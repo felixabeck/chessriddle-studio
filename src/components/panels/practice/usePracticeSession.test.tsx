@@ -11,6 +11,8 @@ import {
   practiceGradingAtom,
   practiceMoveControllerFamily,
   practiceNewPerSessionAtom,
+  practiceCardStartTimeFamily,
+  practiceCompletedSummaryFamily,
   practiceRunRequestFamily,
   practiceSessionEndAtom,
   practiceStateFamily,
@@ -24,6 +26,31 @@ import { partCardKeys } from "@/utils/repertoireCounts";
 import { PRACTICE_REPLAY_STEP_MS } from "./session";
 import type { UseDeckSyncResult } from "./useDeckSync";
 import { usePracticeSession } from "./usePracticeSession";
+
+const recording = vi.hoisted(() => ({
+  append: vi.fn(),
+  end: vi.fn(),
+  settled: vi.fn(),
+  auto: vi.fn(),
+  /** The flush each session's owner handed over, by session id. */
+  pending: new Map<string, () => void>(),
+}));
+vi.mock("@/utils/coach/practiceSessionRecorder", () => ({
+  practiceSessionRecorder: {
+    append: recording.append,
+    end: recording.end,
+    settled: recording.settled,
+    holdPending: (id: string, flush: () => void) => {
+      recording.pending.set(id, flush);
+      return () => {
+        if (recording.pending.get(id) === flush) recording.pending.delete(id);
+      };
+    },
+  },
+}));
+vi.mock("@/utils/coach/practiceFeedback", () => ({
+  autoBoardPracticeFeedback: recording.auto,
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -62,15 +89,18 @@ async function mountSession(options?: {
   extend?: (tree: TreeStore) => void;
   /** Chooses the deck from all cards of the tree; by default only the deepest card, due. */
   positions?: (cards: Position[]) => Position[];
+  /** The repertoire's side; White by default. */
+  orientation?: "white" | "black";
 }) {
+  const orientation = options?.orientation ?? "white";
   const tree = createTreeStore(undefined, defaultTree());
   tree.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5"] });
-  tree.getState().setHeaders({ ...tree.getState().headers, orientation: "white", start: [] });
+  tree.getState().setHeaders({ ...tree.getState().headers, orientation, start: [] });
   options?.extend?.(tree);
   tree.getState().goToMove([]);
 
   // Keep only the deeper card (after 1. e4 e5 2. Nf3 Nc6) so replay takes multiple timed steps.
-  const allCards = buildFromTree(tree.getState().root, "white", []);
+  const allCards = buildFromTree(tree.getState().root, orientation, []);
   // A test that marks 3. Bb5 as a mistake has no such card and chooses its own deck.
   const deepCard = allCards.find(({ answer }) => answer === "Bb5");
   if (deepCard) deepCard.card = { ...deepCard.card, reps: 1, due: new Date(Date.now() - 1_000) };
@@ -111,6 +141,7 @@ async function mountSession(options?: {
       currentTabTreeKey: "tree-a",
       clearSyncMessageTimer,
       syncedWithTreeAndScope: options?.syncedWithTreeAndScope ?? false,
+      fileName: "Ruy Lopez.pgn",
     });
     return null;
   }
@@ -144,6 +175,11 @@ async function mountSession(options?: {
     /** A new deck snapshot, as a rating written by `setDeck` produces. */
     async replaceDeck(positions: Position[]) {
       deck = { ...deck, positions, revision: deck.revision + 1 };
+      await renderTab(true);
+    },
+    /** The deck's write state changes, as a refused write reports. */
+    async setDeckStatus(status: UseDeckSyncResult["deck"]["status"]) {
+      deck = { ...deck, status };
       await renderTab(true);
     },
   };
@@ -623,4 +659,282 @@ test("a part session offers only the part's cards and keeps the cursor inside th
       ...session.getLatest().sessionStats.remainingPositionKeys,
     ]),
   ).toEqual(part);
+});
+
+// ---- f-20261212-03: practice sessions stored for the Coach ----
+
+/** Starts Practice and waits until the card is asked. */
+async function startAndWait(session: Awaited<ReturnType<typeof mountSession>>) {
+  await act(async () => session.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("waiting");
+}
+
+function submit(session: Awaited<ReturnType<typeof mountSession>>, san: string) {
+  return act(async () =>
+    session.atoms.get(practiceMoveControllerFamily(session.tabId))?.submitMove(san),
+  );
+}
+
+test("a wrong answer, a retry and the shown solution are stored as one attempt from the card's position", async () => {
+  const session = await mountSession();
+  const card = session.deck.positions[0];
+  await startAndWait(session);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1500);
+  });
+  const shownAt = session.atoms.get(practiceCardStartTimeFamily(session.tabId));
+  const responseMs = Date.now() - shownAt;
+  expect(responseMs).toBeGreaterThanOrEqual(1500);
+  await submit(session, "Ba6");
+  expect(session.getLatest().practiceState.phase).toBe("retry");
+  // The retry: a second wrong move, after which Practice shows the answer.
+  await submit(session, "Bd3");
+  expect(session.getLatest().practiceState.phase).toBe("revealed");
+  await submit(session, "Bb5");
+  expect(recording.append).not.toHaveBeenCalled();
+  await act(async () => session.getLatest().endPracticeSession("stop"));
+
+  expect(recording.append).toHaveBeenCalledTimes(1);
+  const [start, attempt] = recording.append.mock.calls[0];
+  expect(start).toEqual({
+    id: expect.any(String),
+    surface: "practice",
+    subject: "Ruy Lopez.pgn, chapter 1, due and new cards",
+  });
+  expect(attempt).toMatchObject({
+    exercise: `file-a#0#${getBoardState(card.fen)}`,
+    fen: card.fen,
+    result: "wrong",
+    expected: "Bb5",
+    moves: ["Ba6", "Bd3", "Bb5"],
+    retries: 1,
+    hint: false,
+    solutionShown: true,
+    responseMs,
+  });
+  // The stored position is the card's, not the board after the answer.
+  expect(attempt.fen).not.toBe(session.tree.getState().currentNode().fen);
+  expect(recording.end).toHaveBeenCalledWith(start.id);
+  expect(session.atoms.get(practiceCompletedSummaryFamily(session.tabId))?.sessionId).toBe(
+    start.id,
+  );
+});
+
+test("a Black-to-move card is stored with its own position and side to move", async () => {
+  const session = await mountSession({
+    orientation: "black",
+    positions: (cards) =>
+      cards
+        .filter(({ answer }) => answer === "Nc6")
+        .map((card) => ({ ...card, card: { ...card.card, reps: 1, due: new Date(0) } })),
+  });
+  const card = session.deck.positions[0];
+  expect(card.fen.split(" ")[1]).toBe("b");
+  await startAndWait(session);
+  await submit(session, "Nc6");
+  await act(async () => session.getLatest().endPracticeSession("stop"));
+  const attempt = recording.append.mock.calls[0][1];
+  expect(attempt).toMatchObject({
+    fen: card.fen,
+    result: "right",
+    expected: "Nc6",
+    moves: ["Nc6"],
+  });
+});
+
+test("a timed run's segment writes to the run's session and ends nothing of it", async () => {
+  const session = await mountSession({ syncedWithTreeAndScope: true });
+  const key = getBoardState(session.deck.positions[0].fen);
+  await act(async () => {
+    session.atoms.set(practiceRunRequestFamily(session.tabId), {
+      runId: "run-coach",
+      segmentId: "seg-1",
+      positionKeys: [key],
+      deadline: Date.now() + 60_000,
+    });
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  await submit(session, "Bb5");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(session.atoms.get(practiceSessionEndAtom)?.reason).toBe("queue-exhausted");
+  expect(recording.append).toHaveBeenCalledTimes(1);
+  expect(recording.append.mock.calls[0][0]).toMatchObject({ id: "run-coach" });
+  expect(recording.end).not.toHaveBeenCalled();
+  expect(recording.auto).not.toHaveBeenCalled();
+  expect(
+    session.atoms.get(practiceCompletedSummaryFamily(session.tabId))?.sessionId ?? null,
+  ).toBeNull();
+});
+
+test.each([
+  ["stop", true],
+  ["queue-exhausted", true],
+  ["tab-left", false],
+  ["identity-change", false],
+  ["unwritable", false],
+] as const)(
+  "a session ending by %s asks for the Coach's feedback on its own: %s",
+  async (reason, asked) => {
+    const session = await mountSession();
+    await startAndWait(session);
+    await submit(session, "Bb5");
+    if (reason === "stop") {
+      await act(async () => session.getLatest().endPracticeSession("stop"));
+    } else if (reason === "queue-exhausted") {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+    } else if (reason === "tab-left") {
+      // The harness has no second tab to switch to; the hook reports this reason when one is chosen.
+      await act(async () => session.getLatest().endPracticeSession("tab-left"));
+    } else if (reason === "identity-change") {
+      await session.renderTab(false);
+    } else {
+      await session.setDeckStatus("write-blocked");
+    }
+    // Read from the atom: leaving the panel unmounts the hook.
+    expect(session.atoms.get(practiceStateFamily(session.tabId)).phase).toBe("idle");
+    const sessionId = recording.append.mock.calls[0]?.[0].id;
+    expect(sessionId).toEqual(expect.any(String));
+    // Every way out ends the stored session; only a finite end asks the Coach.
+    expect(recording.end).toHaveBeenCalledWith(sessionId);
+    const askedFor = recording.auto.mock.calls.map(([atoms, tabId, id, board]) => [
+      atoms === session.atoms,
+      tabId,
+      id,
+      typeof board,
+    ]);
+    expect(askedFor).toEqual(asked ? [[true, session.tabId, sessionId, "function"]] : []);
+  },
+);
+
+test("the Show move button after one wrong move is stored as the solution shown, without a retry", async () => {
+  const session = await mountSession();
+  await startAndWait(session);
+  await submit(session, "Ba6");
+  await act(async () => session.getLatest().showMove());
+  expect(session.getLatest().practiceState.phase).toBe("revealed");
+  await submit(session, "Bb5");
+  await act(async () => session.getLatest().endPracticeSession("stop"));
+  expect(recording.append.mock.calls[0][1]).toMatchObject({
+    result: "wrong",
+    moves: ["Ba6", "Bb5"],
+    retries: 0,
+    solutionShown: true,
+  });
+});
+
+test("every card presentation is stored when it ends, not only the last one", async () => {
+  const session = await mountSession({
+    extend: (tree) => {
+      tree.getState().goToMove([]);
+      tree.getState().makeMoves({ payload: ["d4", "d5", "c4"] });
+    },
+    positions: (cards) =>
+      cards
+        .filter(({ answer }) => answer === "Bb5" || answer === "c4")
+        .map((card) => ({ ...card, card: { ...card.card, reps: 1, due: new Date(0) } })),
+  });
+  await startAndWait(session);
+  const first = session.getLatest().liveCard!.answer;
+  await submit(session, first);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 40);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("waiting");
+  const second = session.getLatest().liveCard!.answer;
+  expect(second).not.toBe(first);
+  // The first card was stored when the next one was presented.
+  expect(recording.append).toHaveBeenCalledTimes(1);
+  expect(recording.append.mock.calls[0][1]).toMatchObject({ result: "right", expected: first });
+  await submit(session, second);
+  await act(async () => session.getLatest().endPracticeSession("stop"));
+  expect(recording.append.mock.calls.map(([, attempt]) => attempt.expected)).toEqual([
+    first,
+    second,
+  ]);
+  expect(new Set(recording.append.mock.calls.map(([start]) => start.id)).size).toBe(1);
+});
+
+test("a new card shown first is stored as introduced, and nothing is stored before it was shown", async () => {
+  const unseen = (cards: Position[]) =>
+    cards
+      .filter(({ answer }) => answer === "Bb5")
+      .map((card) => ({ ...card, card: createEmptyCard(new Date(0)) }));
+  const early = await mountSession({ positions: unseen });
+  await act(async () => early.getLatest().startPractice());
+  // Stopped while the line is still being played into the card.
+  await act(async () => early.getLatest().endPracticeSession("stop"));
+  expect(recording.append).not.toHaveBeenCalled();
+
+  mounted = false;
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  mounted = true;
+  recording.append.mockClear();
+  const session = await mountSession({ positions: unseen });
+  await act(async () => session.getLatest().startPractice());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  expect(session.getLatest().practiceState.phase).toBe("learning");
+  await submit(session, "Bb5");
+  await act(async () => session.getLatest().endPracticeSession("stop"));
+  expect(recording.append.mock.calls[0][1]).toMatchObject({
+    result: "introduced",
+    expected: "Bb5",
+    moves: ["Bb5"],
+  });
+});
+
+test("starting again stores the open card and ends the open session before the new one", async () => {
+  const session = await mountSession();
+  await startAndWait(session);
+  await submit(session, "Ba6");
+  await act(async () => session.getLatest().startFullPractice());
+  expect(recording.append).toHaveBeenCalledTimes(1);
+  const firstId = recording.append.mock.calls[0][0].id;
+  expect(recording.append.mock.calls[0][1]).toMatchObject({ moves: ["Ba6"], result: "wrong" });
+  expect(recording.end).toHaveBeenCalledWith(firstId);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  await submit(session, "Bb5");
+  await act(async () => session.getLatest().endPracticeSession("stop"));
+  expect(recording.append.mock.calls[1][0].id).not.toBe(firstId);
+});
+
+test("a timed run ended from outside gets the segment's open card before its end", async () => {
+  const session = await mountSession({ syncedWithTreeAndScope: true });
+  const key = getBoardState(session.deck.positions[0].fen);
+  await act(async () => {
+    session.atoms.set(practiceRunRequestFamily(session.tabId), {
+      runId: "run-left",
+      segmentId: "seg-1",
+      positionKeys: [key],
+      deadline: Date.now() + 60_000,
+    });
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+  });
+  await submit(session, "Ba6");
+  // The run's end (leaving the tab) asks the session's owner before ending.
+  recording.pending.get("run-left")?.();
+  expect(recording.append).toHaveBeenCalledTimes(1);
+  expect(recording.append.mock.calls[0]).toEqual([
+    expect.objectContaining({ id: "run-left" }),
+    expect.objectContaining({ moves: ["Ba6"], result: "wrong" }),
+  ]);
+  // The segment's own end later stores nothing twice.
+  await act(async () => session.getLatest().endPracticeSession("tab-left"));
+  expect(recording.append).toHaveBeenCalledTimes(1);
+  expect(recording.pending.has("run-left")).toBe(false);
 });

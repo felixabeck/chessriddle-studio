@@ -79,6 +79,7 @@ const fixtures = vi.hoisted(() => ({
     correct: number;
     incorrect: number;
     elapsedMs: number;
+    sessionId: string;
   } | null,
 }));
 
@@ -137,6 +138,21 @@ vi.mock("jotai", () => ({
   },
   useSetAtom: (atom: symbol) =>
     atom === fixtures.atoms.practiceMoveController ? fixtures.setPracticeMoveController : vi.fn(),
+}));
+// The stored practice session and its Coach feedback have their own tests (f-20261212-03).
+vi.mock("./PracticeFeedbackOffer", () => ({
+  PracticeFeedbackOffer: ({ sessionId }: { sessionId: string }) => (
+    <div data-testid="practice-feedback-offer" data-session={sessionId} />
+  ),
+}));
+vi.mock("@/utils/coach/practiceFeedback", () => ({ autoBoardPracticeFeedback: vi.fn() }));
+vi.mock("@/utils/coach/practiceSessionRecorder", () => ({
+  practiceSessionRecorder: {
+    append: vi.fn(),
+    end: vi.fn(),
+    settled: vi.fn(),
+    holdPending: vi.fn(() => () => undefined),
+  },
 }));
 vi.mock("./retainedPositions", () => ({
   collectRetainedPracticePositions: fixtures.collectRetainedPracticePositions,
@@ -1028,9 +1044,16 @@ test("the run summary renders from practiceRunSummaryFamily", async () => {
     correct: 3,
     incorrect: 1,
     elapsedMs: 125_000,
+    sessionId: "run-7",
   };
   await rerenderPracticePanel();
   expect(container?.textContent).toContain("Board.Practice.RunSummary:2:05:4:3:1:75");
+  // f-20261212-03: the run's summary offers the Coach's feedback on the run's stored session.
+  expect(
+    container
+      ?.querySelector('[data-testid="practice-feedback-offer"]')
+      ?.getAttribute("data-session"),
+  ).toBe("run-7");
 });
 
 async function rerenderPracticePanel() {

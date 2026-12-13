@@ -1,4 +1,4 @@
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useStore } from "zustand";
@@ -27,6 +27,8 @@ import {
 import { emptyPracticeStats } from "@/state/practiceSessionStats";
 import type { TreeStore } from "@/state/store/tree";
 import { useTabAtom } from "@/state/tabScope";
+import { autoBoardPracticeFeedback } from "@/utils/coach/practiceFeedback";
+import { practiceSessionRecorder } from "@/utils/coach/practiceSessionRecorder";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { getBoardState, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 import {
@@ -43,6 +45,47 @@ import {
 import type { DeckIdentity, UseDeckSyncResult } from "./useDeckSync";
 
 const PRACTICE_ADVANCE_DELAY_MS = 300;
+/** The most moves one stored attempt keeps (the native bound). */
+const MAX_RECORDED_MOVES = 10;
+/** The largest response time a stored attempt can hold. */
+const MAX_RESPONSE_MS = 4_294_967_295;
+
+/** The stored practice session (for the Coach) a running quiz writes to (f-20261212-03). */
+type StoredPracticeSession = { id: string; subject: string; timed: boolean };
+
+/** One card presentation as it is recorded when it ends. */
+type Presentation = {
+    failed: boolean;
+    learning: boolean;
+    rated: boolean;
+    startedAt: number;
+    /** The card's position, taken when the card was presented, never the board after the answer. */
+    fen: string;
+    positionKey: string;
+    expected: string | undefined;
+    moves: string[];
+    wrong: number;
+    revealed: boolean;
+    firstMs: number | null;
+    recorded: boolean;
+};
+
+function newPresentation(): Presentation {
+    return {
+        failed: false,
+        learning: false,
+        rated: false,
+        startedAt: 0,
+        fen: "",
+        positionKey: "",
+        expected: undefined,
+        moves: [],
+        wrong: 0,
+        revealed: false,
+        firstMs: null,
+        recorded: false,
+    };
+}
 
 export type UsePracticeSessionParams = {
     store: TreeStore;
@@ -56,6 +99,8 @@ export type UsePracticeSessionParams = {
     currentTabTreeKey: string | undefined;
     clearSyncMessageTimer: () => void;
     syncedWithTreeAndScope?: boolean;
+    /** The repertoire file's name, for the stored session's subject. */
+    fileName?: string;
 };
 
 export function usePracticeSession({
@@ -70,7 +115,9 @@ export function usePracticeSession({
     currentTabTreeKey,
     clearSyncMessageTimer,
     syncedWithTreeAndScope = false,
+    fileName = "",
 }: UsePracticeSessionParams) {
+    const atoms = useAtomStore();
     const setPracticePath = useStore(store, (s) => s.setPracticePath);
     const activeTab = useAtomValue(activeTabAtom);
     const deckCanWrite = deck.status === "ready";
@@ -94,7 +141,13 @@ export function usePracticeSession({
     sessionStatsRef.current = sessionStats;
     const deckRef = useRef(deck);
     deckRef.current = deck;
-    const presentationRef = useRef({ failed: false, learning: false, rated: false, startedAt: 0 });
+    const presentationRef = useRef<Presentation>(newPresentation());
+    const recordRef = useRef<StoredPracticeSession | null>(null);
+    const releasePendingRef = useRef<() => void>(() => undefined);
+    const deckIdentityRef = useRef(deckIdentity);
+    deckIdentityRef.current = deckIdentity;
+    const currentTabIdRef = useRef(currentTabId);
+    currentTabIdRef.current = currentTabId;
     const [alternative, setAlternative] = useState(false);
     // The last wrong move was one the repertoire marks as a mistake (`?`, `??`, `?!`). Shown only in
     // the retry phase, and every move that leads there sets it, so a new card needs no reset.
@@ -134,6 +187,45 @@ export function usePracticeSession({
         [setSessionStats],
     );
 
+    /**
+     * Stores the current presentation once, when it ends, if anything happened in it (a move, a
+     * shown answer, or a new card shown first).
+     */
+    const recordPresentation = useCallback(() => {
+        const presentation = presentationRef.current;
+        const record = recordRef.current;
+        if (!record || presentation.recorded || presentation.fen === "") return;
+        // A new card counts once it was shown; nothing else counts without a move or a reveal.
+        const shownNew = presentation.learning && presentation.startedAt !== 0;
+        if (!shownNew && presentation.moves.length === 0 && !presentation.revealed) return;
+        presentation.recorded = true;
+        const deck = deckIdentityRef.current;
+        practiceSessionRecorder.append(
+            { id: record.id, surface: "practice", subject: record.subject },
+            {
+                exercise: `${deck.file}#${deck.game}#${presentation.positionKey}`,
+                fen: presentation.fen,
+                result: presentation.learning
+                    ? "introduced"
+                    : presentation.failed
+                      ? "wrong"
+                      : "right",
+                expected: presentation.expected ?? null,
+                moves: presentation.moves.slice(0, MAX_RECORDED_MOVES),
+                // Wrong moves after the first one.
+                retries: Math.max(0, presentation.wrong - 1),
+                hint: false,
+                solutionShown: presentation.revealed,
+                responseMs: Math.min(
+                    MAX_RESPONSE_MS,
+                    Math.max(0, Math.round(presentation.firstMs ?? 0)),
+                ),
+                at: Date.now(),
+                verdict: null,
+            },
+        );
+    }, []);
+
     const endPracticeSession = useCallback(
         (reason: PracticeSessionEndReason = "stop") => {
             if (!sessionStartedRef.current && sessionRef.current.phase === "idle") return;
@@ -141,6 +233,10 @@ export function usePracticeSession({
             endReportedRef.current = true;
             sessionStartedRef.current = false;
             clearPracticeTimers();
+            recordPresentation();
+            releasePendingRef.current();
+            const record = recordRef.current;
+            recordRef.current = null;
             const summary = sessionStatsRef.current;
             const request = runRequestRef.current;
             if (request) {
@@ -167,9 +263,30 @@ export function usePracticeSession({
             setCardStartTime(0);
             setPracticeMoveController(null);
             publishStats(emptyPracticeStats());
-            setCompletedSummary(summary.correct + summary.incorrect > 0 ? summary : null);
+            const answered = summary.correct + summary.incorrect > 0;
+            // A timed run's segment ends nothing of the run's session: the run's end does.
+            const ordinary = record !== null && !record.timed;
+            if (ordinary) practiceSessionRecorder.end(record.id);
+            setCompletedSummary(
+                answered ? { ...summary, sessionId: ordinary ? record.id : null } : null,
+            );
+            const tabId = currentTabIdRef.current;
+            if (
+                ordinary &&
+                answered &&
+                tabId &&
+                (reason === "queue-exhausted" || reason === "stop")
+            ) {
+                void autoBoardPracticeFeedback(atoms, tabId, record.id, () => {
+                    const state = store.getState();
+                    return { documentId: state.documentId, fen: state.currentNode().fen };
+                });
+            }
         },
         [
+            atoms,
+            store,
+            recordPresentation,
             clearPracticeTimers,
             setSession,
             setPracticePath,
@@ -272,6 +389,7 @@ export function usePracticeSession({
                 return;
             }
             clearPracticeTimers();
+            if (transition !== "restart") recordPresentation();
             let latest = sessionStatsRef.current;
             const state = store.getState();
             let resolved: ReturnType<typeof resolvePracticeCard>;
@@ -302,13 +420,14 @@ export function usePracticeSession({
             presentationRef.current = samePresentation
                 ? { ...presentationRef.current, startedAt: 0 }
                 : {
-                      failed: false,
+                      ...newPresentation(),
                       learning:
                           latest.mode === "anki" &&
                           card?.card.reps === 0 &&
                           !latest.introducedPositionKeys.includes(key),
-                      rated: false,
-                      startedAt: 0,
+                      fen: frame.node.fen,
+                      positionKey: key,
+                      expected: resolved.answer,
                   };
             setAlternative(false);
             setInvisible(true);
@@ -381,6 +500,7 @@ export function usePracticeSession({
         },
         [
             clearPracticeTimers,
+            recordPresentation,
             store,
             publishStats,
             endPracticeSession,
@@ -451,6 +571,14 @@ export function usePracticeSession({
             setAlternative(false);
             setMistake(classification === "mistake");
             const timeTaken = Date.now() - presentationRef.current.startedAt;
+            const presentation = presentationRef.current;
+            presentation.moves.push(san);
+            if (presentation.firstMs === null) presentation.firstMs = timeTaken;
+            if (classification !== "answer" && classification !== "own") {
+                presentation.wrong += 1;
+                // A second wrong move shows the answer, as the Show move button does.
+                if (session.phase === "retry") presentation.revealed = true;
+            }
             if (classification === "answer" || classification === "own") {
                 // Another reply of the player's at the card's node is rated like the answer, shown
                 // as the move played, and the session continues from it; in the learning and
@@ -515,6 +643,7 @@ export function usePracticeSession({
     const showMove = useCallback(() => {
         const session = sessionRef.current;
         if (session.phase !== "retry" || !session.answer) return;
+        presentationRef.current.revealed = true;
         setAlternative(false);
         setMistake(false);
         setSession(
@@ -541,8 +670,31 @@ export function usePracticeSession({
         mode: PracticeSessionStats["mode"],
         explicitKeys?: string[],
         part?: ReadonlySet<string>,
+        runId?: string,
     ) {
         if (!deckCanWrite) return;
+        // A session still open here ends first, with its card in progress, so its record is never
+        // continued by another.
+        recordPresentation();
+        releasePendingRef.current();
+        const open = recordRef.current;
+        if (open && !open.timed) practiceSessionRecorder.end(open.id);
+        presentationRef.current = newPresentation();
+        const id = runId ?? crypto.randomUUID();
+        // Whoever ends the stored session first gets this quiz's card in progress.
+        releasePendingRef.current = practiceSessionRecorder.holdPending(id, recordPresentation);
+        recordRef.current = {
+            // A timed run is one stored session over all its segments, under the run's id.
+            id,
+            timed: runId !== undefined,
+            subject:
+                runId !== undefined
+                    ? "Timed run over the repertoire's chapters"
+                    : `${fileName || "Repertoire"}, chapter ${deckIdentity.game + 1}, ${
+                          mode === "full" ? "all cards" : "due and new cards"
+                      }${part ? ", one part" : ""}`,
+        };
+
         const positions = part
             ? deckRef.current.positions.filter((position) => part.has(getBoardState(position.fen)))
             : deckRef.current.positions;
@@ -574,7 +726,7 @@ export function usePracticeSession({
         if (handledRunRequestRef.current === key) return;
         if (!syncedWithTreeAndScope || !deckCanWrite) return;
         handledRunRequestRef.current = key;
-        startSessionRef.current("anki", runRequest.positionKeys);
+        startSessionRef.current("anki", runRequest.positionKeys, undefined, runRequest.runId);
     }, [runRequest, syncedWithTreeAndScope, deckCanWrite]);
 
     const goBackToPosition = useCallback(() => {

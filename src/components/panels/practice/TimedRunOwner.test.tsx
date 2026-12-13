@@ -33,6 +33,13 @@ const harness = vi.hoisted(() => ({
   notify: vi.fn(),
 }));
 
+const recording = vi.hoisted(() => ({ end: vi.fn(), auto: vi.fn() }));
+vi.mock("@/utils/coach/practiceSessionRecorder", () => ({
+  practiceSessionRecorder: { end: recording.end },
+}));
+vi.mock("@/utils/coach/practiceFeedback", () => ({
+  autoBoardPracticeFeedback: recording.auto,
+}));
 vi.mock("@/utils/openFile", () => ({
   openFile: (...args: unknown[]) => harness.openFile(...args),
 }));
@@ -272,7 +279,11 @@ test("advances to the next chapter after queue exhaustion and skips a failed ope
     correct: 1,
     incorrect: 0,
     elapsedMs: expect.any(Number),
+    sessionId: run?.id,
   });
+  // f-20261212-03: the run is one stored session; its finish ends it and may start the feedback.
+  expect(recording.end).toHaveBeenCalledWith(run?.id);
+  expect(recording.auto).toHaveBeenCalledWith(store, "tab-a", run?.id, expect.any(Function));
 });
 
 test("Stop cancels the run", async () => {
@@ -741,10 +752,15 @@ test("cancel while opening after answers still puts the summary on the last segm
   });
   await flush();
   expect(store.get(timedRunAtom)?.phase).toBe("cancelled");
+  const run = store.get(timedRunAtom);
   expect(store.get(practiceRunSummaryFamily("tab-a"))).toMatchObject({
     positions: 1,
     correct: 1,
+    sessionId: run?.id,
   });
+  // f-20261212-03: a cancelled run ends its stored session but never starts the feedback itself.
+  expect(recording.end).toHaveBeenCalledWith(run?.id);
+  expect(recording.auto).not.toHaveBeenCalled();
 });
 
 function hangUntilAbort(signal?: AbortSignal) {

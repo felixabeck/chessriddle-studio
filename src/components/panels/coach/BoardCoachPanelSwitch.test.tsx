@@ -112,3 +112,33 @@ test("a debrief request left when the personal coach is turned off is dropped, n
   expect(store.get(coachExplainRequestFamily("tab-1"))).toEqual(explain);
   expect(seen.requests).toContainEqual(explain);
 });
+
+test("a practice feedback request left when the personal coach is turned off is dropped too", async () => {
+  const store = createStore();
+  store.sub(coachEnabledAtom, () => {});
+  await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
+  store.set(coachConnectionHandlesAtom, ["conn-1"]);
+  store.set(personalCoachNoticeAcceptedAtom, []);
+  const feedback = {
+    id: "practice-feedback-1",
+    kind: "practiceFeedback" as const,
+    practiceSession: "s1",
+    documentId: 1,
+    fen: "fen",
+    clickedAt: Date.now(),
+    question: "",
+  };
+  store.set(coachExplainRequestFamily("tab-1"), feedback);
+  seen.requests.length = 0;
+  await act(async () => {
+    root.render(
+      <Provider store={store}>
+        <WorkspaceTabScope tabId="tab-1">
+          <BoardCoachPanelSwitch />
+        </WorkspaceTabScope>
+      </Provider>,
+    );
+  });
+  expect(store.get(coachExplainRequestFamily("tab-1"))).toBeNull();
+  expect(seen.requests).not.toContainEqual(feedback);
+});

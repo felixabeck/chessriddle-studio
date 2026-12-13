@@ -72,6 +72,8 @@ export type PersonalSendRequest = {
     work?: PersonalTurnWork;
     /** A pattern review's games packet, already read; it is sent in place of the digest. */
     gamesPacket?: string;
+    /** The stored practice session a `practiceFeedback` turn is about (f-20261212-03). */
+    practiceSession?: string;
     /** Optional date injection for deterministic tests. */
     now?: Date;
 };
@@ -393,6 +395,7 @@ const controller = createAiTurnController<
             pageText: prepared.pageText,
             ...(prepared.board ? { board: prepared.board } : {}),
             ...(request.work ? { work: request.work } : {}),
+            ...(request.practiceSession ? { practiceSession: request.practiceSession } : {}),
             // The games the Coach's look-ups see are reviewed under this version (step 4b, D11).
             rulesVersion: REVIEW_RULES_VERSION,
             ...(prepared.lookup ? { lookup: prepared.lookup } : {}),

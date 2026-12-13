@@ -48,6 +48,7 @@ import { useDeckWeights } from "./useDeckWeights";
 import { usePracticeStatistics } from "./usePracticeStatistics";
 import { usePracticeSession } from "./usePracticeSession";
 import { PRACTICE_RUN_COUNTDOWN_TICK_MS } from "./session";
+import { PracticeFeedbackOffer } from "./PracticeFeedbackOffer";
 
 const PRACTICE_START_BUTTON_STYLE = { scrollMarginBlock: "var(--mantine-spacing-xs)" };
 // The three counts as a static grid, laid out as Mantine's SimpleGrid with cols 3 and spacing xs.
@@ -189,6 +190,7 @@ function PracticePanel() {
     currentTabTreeKey: currentTab?.treeKey,
     clearSyncMessageTimer,
     syncedWithTreeAndScope,
+    fileName: tabFile?.name,
   });
   const answerCommented = answerComment !== "" || answerCoachComment !== "";
 
@@ -279,6 +281,7 @@ function PracticePanel() {
               })}
             </Text>
           )}
+          {runSummary && <PracticeFeedbackOffer sessionId={runSummary.sessionId} />}
           {deck.status === "loading" && (
             <Alert icon={<Info />}>{t("Board.Practice.Loading")}</Alert>
           )}
@@ -509,6 +512,9 @@ function PracticePanel() {
                             bestStreak: displayedSessionStats.bestStreak,
                           })}
                         </Text>
+                      )}
+                      {completedSummary?.sessionId && (
+                        <PracticeFeedbackOffer sessionId={completedSummary.sessionId} />
                       )}
                     </Stack>
                   ) : (

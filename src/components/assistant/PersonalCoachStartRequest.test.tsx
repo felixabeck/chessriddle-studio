@@ -812,3 +812,58 @@ describe("the dock's start requests with a model list read before (plan 13, T1 a
     }
   });
 });
+
+describe("feedback on a practice session from the page's start request (f-20261212-03)", () => {
+  test("it sends the fixed message with the session and the work, never as a pattern review", async () => {
+    const store = await readyStore();
+    store.set(personalStartRequestAtom, {
+      id: "start-feedback",
+      clickedAt: Date.now(),
+      question: "Give me feedback on this practice session.",
+      kind: "practiceFeedback",
+      practiceSession: "riddle-session-1",
+    });
+    await mount(dock(), store);
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+    expect(input.work).toBe("practiceFeedback");
+    expect(input.practiceSession).toBe("riddle-session-1");
+    expect(input.question).toBe("Give me feedback on this practice session.");
+    // An ordinary turn's digest, not a pattern review's packet.
+    expect(input.digest.kind).not.toBe("packet");
+  });
+
+  test("a session of which nothing was stored starts nothing and says so", async () => {
+    const { practiceSessionRecorder } = await import("@/utils/coach/practiceSessionRecorder");
+    // The mocked native side has no append command, so the session's only write fails.
+    practiceSessionRecorder.append(
+      { id: "unstored-session", surface: "chessriddle", subject: "ChessRiddle tactics" },
+      {
+        exercise: "tactics:1",
+        fen: "4k3/8/8/8/8/8/8/4K2R w K - 0 1",
+        result: "right",
+        moves: ["O-O"],
+        retries: 0,
+        hint: false,
+        solutionShown: false,
+        responseMs: 1000,
+        at: Date.now(),
+      },
+    );
+    const store = await readyStore();
+    store.set(personalStartRequestAtom, {
+      id: "start-unstored",
+      clickedAt: Date.now(),
+      question: "Give me feedback on this practice session.",
+      kind: "practiceFeedback",
+      practiceSession: "unstored-session",
+    });
+    const el = await mount(dock(), store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-start-status"]')?.textContent).toBe(
+        translations["PersonalCoach.PracticeFeedback.NotStored"],
+      ),
+    );
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+});

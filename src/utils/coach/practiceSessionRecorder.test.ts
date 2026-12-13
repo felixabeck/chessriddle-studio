@@ -55,6 +55,37 @@ function gatedApi() {
 }
 
 describe("practiceSessionRecorder", () => {
+    test("an end from elsewhere writes the owner's attempt in progress before the end", async () => {
+        const { api, calls, releaseAll } = gatedApi();
+        const recorder = createPracticeSessionRecorder(api, vi.fn());
+        recorder.append(start("run"), attempt("e4"));
+        const flush = vi.fn(() => recorder.append(start("run"), attempt("d4")));
+        recorder.holdPending("run", flush);
+        recorder.end("run");
+        await releaseAll();
+        expect(flush).toHaveBeenCalledTimes(1);
+        expect(calls).toEqual(["append run e4", "append run d4", "end run"]);
+    });
+
+    test("a released or replaced owner is not asked at the end", async () => {
+        const { api, releaseAll } = gatedApi();
+        const recorder = createPracticeSessionRecorder(api, vi.fn());
+        recorder.append(start("s"), attempt("e4"));
+        const released = vi.fn();
+        recorder.holdPending("s", released)();
+        const older = vi.fn();
+        const releaseOlder = recorder.holdPending("s", older);
+        const newer = vi.fn();
+        recorder.holdPending("s", newer);
+        // The older owner's release leaves the newer one in place.
+        releaseOlder();
+        recorder.end("s");
+        await releaseAll();
+        expect(released).not.toHaveBeenCalled();
+        expect(older).not.toHaveBeenCalled();
+        expect(newer).toHaveBeenCalledTimes(1);
+    });
+
     test("writes of one session queued from two callers run in order and the end comes last", async () => {
         const { api, calls, releaseAll } = gatedApi();
         const recorder = createPracticeSessionRecorder(api, vi.fn());

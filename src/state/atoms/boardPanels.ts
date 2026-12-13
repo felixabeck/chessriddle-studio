@@ -129,11 +129,19 @@ export interface CoachExplainRequest {
     question: string;
     /**
      * What the request asks for (step 4, K3): an explanation of a moment (the default, also for
-     * today's board Coach) or the debrief of the reviewed game, which only the one Coach takes.
+     * today's board Coach), the debrief of the reviewed game, or feedback on a stored practice
+     * session (f-20261212-03); only the one Coach takes the last two.
      */
-    kind?: "explain" | "debrief";
+    kind?: "explain" | "debrief" | "practiceFeedback";
     /** For a debrief: the analysis key of the moves the review was made for. */
     analysisKey?: string;
+    /** For practice feedback: the stored session it is about. */
+    practiceSession?: string;
+}
+
+/** The request kinds only the one (personal) Coach takes; the board's own Coach drops them. */
+export function isOneCoachRequest(request: CoachExplainRequest): boolean {
+    return request.kind === "debrief" || request.kind === "practiceFeedback";
 }
 
 export const coachExplainRequestFamily = tabAtomFamily((_tab: string) =>

@@ -26,6 +26,8 @@ import { selectStripTab } from "@/state/stripTab";
 import { getCachedTreeStore } from "@/state/store/tree";
 import { openFile } from "@/utils/openFile";
 import { findChapterTab, type SetTabs, type Tab } from "@/utils/tabs";
+import { autoBoardPracticeFeedback } from "@/utils/coach/practiceFeedback";
+import { practiceSessionRecorder } from "@/utils/coach/practiceSessionRecorder";
 import { isAbortError } from "./prepareTimedRun";
 import { planNextSegment, removeChapterCandidates, removeSegmentCandidates } from "./runPlanner";
 
@@ -93,6 +95,16 @@ function finishRun(
       correct: run.correct,
       incorrect: run.incorrect,
       elapsedMs: Date.now() - run.startedAt,
+      sessionId: run.id,
+    });
+  }
+  // The run is one stored practice session; only its end ends it (f-20261212-03).
+  practiceSessionRecorder.end(run.id);
+  // Only a run that finished is a finite session for "always"; a cancelled one offers the button.
+  if (phase === "finished" && answers > 0 && tabId) {
+    void autoBoardPracticeFeedback(store, tabId, run.id, () => {
+      const tree = getCachedTreeStore(tabId)?.getState();
+      return tree ? { documentId: tree.documentId, fen: tree.currentNode().fen } : null;
     });
   }
   store.set(timedRunAtom, { ...run, phase });

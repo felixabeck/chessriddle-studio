@@ -18,6 +18,7 @@ import type { PersonalTurnInput } from "@/bindings";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
+import { practiceSessionRecorder } from "@/utils/coach/practiceSessionRecorder";
 
 const mocks = vi.hoisted(() => ({
   coachAvailable: vi.fn(),
@@ -667,5 +668,89 @@ describe("the game note at the board (area 1)", () => {
         translations["PersonalCoach.WritingGameNote"],
       ),
     );
+  });
+});
+
+describe("feedback on a practice session at the board (f-20261212-03)", () => {
+  function feedbackRequest(tree: ReturnType<typeof createTreeStore>, over: object = {}) {
+    const state = tree.getState();
+    return {
+      id: `practice-feedback-${Math.random()}`,
+      kind: "practiceFeedback" as const,
+      practiceSession: "practice-session-1",
+      documentId: state.documentId,
+      fen: state.currentNode().fen,
+      clickedAt: Date.now(),
+      question: "",
+      ...over,
+    };
+  }
+
+  test("it sends the fixed message with the session, the work and the board part", async () => {
+    const store = await readyStore();
+    const { tab, tree } = boardTab();
+    // Placed for another position: practice feedback does not depend on the board's position.
+    store.set(coachExplainRequestFamily(tab), feedbackRequest(tree, { fen: "other" }));
+    await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+    expect(input.work).toBe("practiceFeedback");
+    expect(input.practiceSession).toBe("practice-session-1");
+    expect(input.question).toBe(translations["PersonalCoach.PracticeFeedback.FirstMessage"]);
+    expect(input.board?.debrief).toBe(false);
+    expect(store.get(coachExplainRequestFamily(tab))).toBeNull();
+  });
+
+  test("a session none of whose attempts was stored sends nothing and says so", async () => {
+    const store = await readyStore();
+    const { tab, tree } = boardTab();
+    // The window has no append command here, so the one write fails and nothing is stored.
+    practiceSessionRecorder.append(
+      { id: "practice-unstored", surface: "practice", subject: "Ruy Lopez.pgn" },
+      {
+        exercise: "card",
+        fen: tree.getState().currentNode().fen,
+        result: "right",
+        expected: "e4",
+        moves: ["e4"],
+        retries: 0,
+        hint: false,
+        solutionShown: false,
+        responseMs: 1000,
+        at: Date.now(),
+      },
+    );
+    store.set(
+      coachExplainRequestFamily(tab),
+      feedbackRequest(tree, { practiceSession: "practice-unstored" }),
+    );
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-start-status"]')?.textContent).toBe(
+        translations["PersonalCoach.PracticeFeedback.NotStored"],
+      ),
+    );
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+    expect(store.get(coachExplainRequestFamily(tab))).toBeNull();
+  });
+
+  test("a move on the board while the start question is open still sends it", async () => {
+    const store = await readyStore();
+    const { tab, tree } = boardTab();
+    store.set(personalConversationAtom, {
+      id: "c",
+      messages: [{ id: "q1", role: "user" as const, text: "Earlier" }],
+    });
+    store.set(coachExplainRequestFamily(tab), feedbackRequest(tree));
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await vi.waitFor(() => expect(button(el, "personal-coach-start-continue")).not.toBeNull());
+    await act(async () => {
+      tree.getState().makeMoves({ payload: ["Nf3"] });
+    });
+    await click(button(el, "personal-coach-start-continue"));
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledTimes(1));
+    const input = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+    expect(input.work).toBe("practiceFeedback");
+    expect(input.practiceSession).toBe("practice-session-1");
   });
 });

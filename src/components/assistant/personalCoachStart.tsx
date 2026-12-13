@@ -6,6 +6,7 @@ import { useStore } from "zustand";
 import AppModal from "@/components/common/AppModal";
 import type { AiModelSelectionState } from "@/components/panels/coach/AiModelSelection";
 import { COACH_EXPLAIN_REQUEST_MAX_AGE_MS, coachExplainRequestFamily } from "@/state/atoms";
+import { preparePracticeFeedback } from "@/utils/coach/practiceFeedback";
 import {
   PERSONAL_START_REQUEST_MAX_AGE_MS,
   personalConversationAtom,
@@ -365,10 +366,30 @@ export function BoardCoachRequests({
     requestAtom: useTabAtom(coachExplainRequestFamily),
     settled,
     maxAgeMs: COACH_EXPLAIN_REQUEST_MAX_AGE_MS,
-    isStale: (request) => request.documentId !== documentId || request.fen !== currentFen,
+    // Practice feedback is about a stored session, not the board's position: a move on the board
+    // does not drop it.
+    isStale: (request) =>
+      request.kind !== "practiceFeedback" &&
+      (request.documentId !== documentId || request.fen !== currentFen),
     staleKey: `${documentId}:${currentFen}`,
     onExpired: reportNotReadyInTime,
     take: (request) => {
+      if (request.kind === "practiceFeedback") {
+        const session = request.practiceSession;
+        if (!session) return;
+        // Bound to the request only: the board may change while the start question is open.
+        void begin({
+          stillValid: () => true,
+          prepare: () => preparePracticeFeedback(session),
+          failedNotice: t("PersonalCoach.PracticeFeedback.NotStored"),
+          send: () =>
+            send(t("PersonalCoach.PracticeFeedback.FirstMessage"), {
+              work: "practiceFeedback",
+              practiceSession: session,
+            }),
+        });
+        return;
+      }
       const text = request.question.trim();
       if (text === "") return;
       if (request.kind !== "debrief") {
@@ -417,7 +438,8 @@ export function BoardCoachRequests({
  * a pattern review reads its games packet first and does not start, with its line, when the
  * games cannot be read or their read was cancelled while the request is still current; talking a
  * review through and planning with the Coach need nothing first, and a plan's question waits in an
- * empty composer while the Coach cannot send yet. All three start through the start procedure,
+ * empty composer while the Coach cannot send yet; feedback on a practice session waits for its
+ * writes first (f-20261212-03). All four start through the start procedure,
  * whose token drops a result silently when the body was left, the connection changed or a newer request came. A
  * request that was already older than its lifetime is dropped silently; one whose lifetime ends
  * while it waits for the lists says that the Coach was not ready in time.
@@ -457,6 +479,17 @@ export function CoachPageStartRequests({
           prepare: async () => "ready",
           failedNotice: "",
           send: () => send(request.question),
+        });
+        return;
+      }
+      if (request.kind === "practiceFeedback") {
+        const session = request.practiceSession;
+        void begin({
+          stillValid: () => true,
+          prepare: () => preparePracticeFeedback(session),
+          failedNotice: t("PersonalCoach.PracticeFeedback.NotStored"),
+          send: () =>
+            send(request.question, { work: "practiceFeedback", practiceSession: session }),
         });
         return;
       }

@@ -35,6 +35,8 @@ type Entry = {
 export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafely) {
     const live = new Map<string, Entry>();
     const kept = new Map<string, PracticeSessionOutcome>();
+    /** Per session, what its owner still holds: called once, right before the session ends. */
+    const pending = new Map<string, () => void>();
 
     const entryOf = (start: PracticeSessionStart): Entry => {
         let entry = live.get(start.id);
@@ -93,6 +95,11 @@ export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafel
          * recorder never wrote has nothing to end.
          */
         end(id: string): void {
+            // The owner's attempt still in progress goes before the end, whoever ends the session
+            // (a timed run ends its session while a segment's card may still be open).
+            const flush = pending.get(id);
+            pending.delete(id);
+            flush?.();
             const entry = live.get(id);
             if (!entry) return;
             entry.chain = entry.chain.then(async () => {
@@ -106,6 +113,17 @@ export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafel
                     keep(id, entry.outcome);
                 }
             });
+        },
+
+        /**
+         * Lets the owner of session `id` hand over its attempt in progress when the session is
+         * ended from elsewhere. Returns the release; a newer owner replaces an older one.
+         */
+        holdPending(id: string, flush: () => void): () => void {
+            pending.set(id, flush);
+            return () => {
+                if (pending.get(id) === flush) pending.delete(id);
+            };
         },
 
         /**

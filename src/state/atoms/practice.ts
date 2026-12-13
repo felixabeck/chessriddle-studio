@@ -67,9 +67,26 @@ export const practiceSessionStatsFamily = tabAtomFamily((_tab: string) =>
     atom<PracticeSessionStats>(emptyPracticeStats()),
 );
 
+/**
+ * A completed session's figures with its stored practice session (f-20261212-03), so its
+ * "Feedback from the Coach" sends that session and no later one. The session is null for a timed
+ * run's segment: the run's summary carries the run's session.
+ */
+export type CompletedPracticeSummary = PracticeSessionStats & { sessionId: string | null };
+
 /** Completed runs remain visible without keeping an inactive session alive. */
 export const practiceCompletedSummaryFamily = tabAtomFamily((_tab: string) =>
-    atom<PracticeSessionStats | null>(null),
+    atom<CompletedPracticeSummary | null>(null),
+);
+
+/**
+ * Whether the Coach starts its feedback on its own after a finite Practice session ends
+ * (f-20261212-03, d-20261212-02). Off unless the player turns it on.
+ */
+export const practiceCoachFeedbackAlwaysAtom = atomWithStorage<boolean>(
+    "practice-coach-feedback-always",
+    false,
+    createZodStorage(z.boolean(), localStorage),
 );
 
 export const practiceGradingAtom = atomWithStorage<"auto" | "manual">(
@@ -209,6 +226,8 @@ export type TimedRunSummary = {
     correct: number;
     incorrect: number;
     elapsedMs: number;
+    /** The run's stored practice session: the run's id (f-20261212-03). */
+    sessionId: string;
 };
 
 export const practiceRunSummaryFamily = tabAtomFamily((_tab: string) =>

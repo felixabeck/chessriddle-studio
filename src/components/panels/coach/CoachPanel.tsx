@@ -12,6 +12,7 @@ import {
   coachTurnFamily,
   enginesAtom,
   fileWorkspaceAtom,
+  isOneCoachRequest,
   referenceDbAtom,
 } from "@/state/atoms";
 import {
@@ -151,6 +152,8 @@ function CoachPanel() {
     }
 
     if (!clearIfCurrent()) return undefined;
+    // A debrief or practice feedback belongs to the one Coach; this panel never takes it.
+    if (isOneCoachRequest(explainRequest)) return undefined;
     const text = explainRequest.question.trim();
     if (text === "") return undefined;
     if (running || !chosen.connection || !chosen.model || !engine) {

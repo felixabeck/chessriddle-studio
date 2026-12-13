@@ -62,6 +62,8 @@ export type PersonalSendOptions = {
     work?: PersonalTurnWork;
     /** A pattern review's games packet, read before its start question. */
     gamesPacket?: string;
+    /** The stored practice session of a `practiceFeedback` start (f-20261212-03). */
+    practiceSession?: string;
     /** The question's pictures from the composer, sent with it once. */
     pictures?: string[];
 };
@@ -141,6 +143,7 @@ export function usePersonalCoachSend(
                 ...(boardSend ? { board: boardSend } : {}),
                 ...(options?.work ? { work: options.work } : {}),
                 ...(options?.gamesPacket !== undefined ? { gamesPacket: options.gamesPacket } : {}),
+                ...(options?.practiceSession ? { practiceSession: options.practiceSession } : {}),
             };
         },
         [atoms, board, connection, effort, language, model, pathname, ready],
