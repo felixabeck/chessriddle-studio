@@ -38,6 +38,7 @@ import {
     buildDocument,
     DOCUMENT_READ_ATTEMPTS,
     documentStamp,
+    lineGameComments,
     practiceColorOf,
     prospectiveDocument,
     readRepertoireDocument,
@@ -567,5 +568,95 @@ describe("prospectiveDocument (f-20261212-07)", () => {
             [false, "lossy", false],
             [true, null, true],
         ]);
+    });
+});
+
+describe("lineGameComments (f-20261212-07, G4)", () => {
+    async function documentOf(...pgns: string[]) {
+        const parsed = [];
+        for (const [index, pgn] of pgns.entries()) {
+            parsed.push({ index, stamp: `s${index}`, parsed: await parsePGNWithLossReport(pgn) });
+        }
+        return buildDocument("r1", parsed, null);
+    }
+
+    /** The board states of `sans` played from the start, through the document's tree. */
+    function statesOf(
+        document: Extract<RepertoireDocument, { status: "ready" }>,
+        ...sans: string[]
+    ): string[] {
+        const states: string[] = [];
+        let node = document.tree!.root;
+        for (const san of sans) {
+            node = node.children.find((child) => child.san === san)!;
+            states.push(getBoardState(node.fen));
+        }
+        return states;
+    }
+
+    test("the first game in file order holding the last move gives the line's comments", async () => {
+        const document = await documentOf(
+            white("1. Nf3 {first Nf3} d5 2. g3 {first g3}"),
+            white("1. Nf3 {second Nf3} d5 2. c4 {second c4}"),
+        );
+        const second = document.games[1].tree!.root.children[0].children[0].children[0];
+        second.startingComment = "Before c4";
+        expect(lineGameComments(document, statesOf(document, "Nf3", "d5", "c4"))).toEqual([
+            { comment: "second Nf3" },
+            { comment: "" },
+            { comment: "second c4", startingComment: "Before c4" },
+        ]);
+        expect(lineGameComments(document, statesOf(document, "Nf3", "d5", "g3"))).toEqual([
+            { comment: "first Nf3" },
+            { comment: "" },
+            { comment: "first g3" },
+        ]);
+        // A move both games hold: the first game's.
+        expect(lineGameComments(document, statesOf(document, "Nf3"))).toEqual([
+            { comment: "first Nf3" },
+        ]);
+    });
+
+    test("moves the line's game does not hold are left out, so they keep the merged comments", async () => {
+        const document = await documentOf(
+            white("1. Nf3 {first Nf3} d5"),
+            white("1. Nf3 {second Nf3} d5 2. c4 {second c4}"),
+        );
+        const states = statesOf(document, "Nf3", "d5", "c4");
+        let c4 = document.tree!.root;
+        for (const san of ["Nf3", "d5", "c4"]) c4 = c4.children.find((child) => child.san === san)!;
+        // The first game named as a holder of a move it does not have.
+        const membership = new Map(document.membership);
+        membership.set(c4, [0, 1]);
+        expect(lineGameComments({ ...document, membership }, states)).toEqual([
+            { comment: "first Nf3" },
+            { comment: "" },
+        ]);
+    });
+
+    test("a game holding one move twice below a node is searched through both", async () => {
+        const plain = await parsePGNWithLossReport(white("1. e4 {plain e4} e5"));
+        const second = await parsePGNWithLossReport(white("1. e4 {second e4} c5 {the Sicilian}"));
+        // The parser joins a repeated move; a game written by another program can hold it twice.
+        plain.tree.root.children.push(second.tree.root.children[0]);
+        expect(plain.tree.root.children.map((child) => child.san)).toEqual(["e4", "e4"]);
+        const document = buildDocument("r1", [{ index: 0, stamp: "s0", parsed: plain }], null);
+        const states = statesOf(document, "e4", "c5");
+        expect(lineGameComments(document, states)).toEqual([
+            { comment: "second e4" },
+            { comment: "the Sicilian" },
+        ]);
+    });
+
+    test("a line that is not a line of the tree, or a document without a tree, has none", async () => {
+        const document = await documentOf(white("1. e4 e5"), white("1. d4 d5"));
+        expect(lineGameComments(document, [getBoardState(SICILIAN)])).toBeNull();
+        expect(lineGameComments(document, [])).toBeNull();
+        expect(
+            lineGameComments(
+                { ...document, tree: null, membership: undefined },
+                statesOf(document, "e4"),
+            ),
+        ).toBeNull();
     });
 });

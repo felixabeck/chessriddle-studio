@@ -788,6 +788,30 @@ export function getBoardState(fen: string): string {
     return boardState;
 }
 
+/**
+ * The longest index path from `root` through moves reaching `states[0]`, `states[1]`, … in order;
+ * `[]` when no child of `root` reaches `states[0]`. A tree holding one move twice below a node is
+ * searched through both, and a path through all of `states` is preferred over a shorter one.
+ */
+export function longestBoardStatePath(root: TreeNode, states: readonly string[]): number[] {
+    let best: number[] = [];
+    const path: number[] = [];
+    const search = (node: TreeNode): boolean => {
+        if (path.length > best.length) best = [...path];
+        if (path.length === states.length) return true;
+        for (const [index, child] of node.children.entries()) {
+            if (getBoardState(child.fen) !== states[path.length]) continue;
+            path.push(index);
+            const complete = search(child);
+            path.pop();
+            if (complete) return true;
+        }
+        return false;
+    };
+    search(root);
+    return best;
+}
+
 // The board state a move leads to, computed once per position and move: the repertoire coverage
 // asks it for every recorded move the tree does not hold, on each edit. Bounded like the cache above.
 const boardStateAfterMoveCache = new Map<string, string | null>();

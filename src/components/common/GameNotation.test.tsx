@@ -9,6 +9,8 @@ import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import type { FileOccurrenceLookup } from "@/state/transpositionTarget";
 import { TreeStateContext } from "./TreeStateContext";
 import { createNode, defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
+import { openingLine } from "@/utils/tests/openingLine";
+import { removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import {
   buildNotationRows,
   NOTATION_ROW_MAX_MOVES,
@@ -156,6 +158,11 @@ const ownerTabState = vi.hoisted(() => ({
 vi.mock("@/state/tabScope", async (original) => ({
   ...(await original<typeof import("@/state/tabScope")>()),
   useOwnerTab: () => [ownerTabState.tab, () => false],
+}));
+// The document of a tree tab's file, as a test sets it (f-20261212-07, G4).
+const lineDocument = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock("@/components/panels/practice/useRepertoireDocument", () => ({
+  useTabRepertoireDocument: (handle: unknown) => (handle ? lineDocument.value : null),
 }));
 vi.mock("@/components/files/repertoireColor", async (original) => ({
   ...(await original<typeof import("@/components/files/repertoireColor")>()),
@@ -360,6 +367,7 @@ vi.mock("./CompleteMoveCell", async () => ({
           data-node={props.node.san}
           data-current={props.isCurrentVariation ? "true" : "false"}
           data-starting-comment={props.startingComment}
+          data-cell-comment={props.comment}
           data-coach-comment={props.coachComment}
           data-score-text={props.scoreText}
           data-analysis={props.analysis ? "true" : "false"}
@@ -4553,5 +4561,131 @@ describe("holdToggledRow", () => {
     const after = offsets.length;
     await frames();
     expect(offsets.length).toBe(after);
+  });
+});
+
+describe("Read on a tree tab shows the comments of the line's game (f-20261212-07, G4)", () => {
+  const TREE_TAB = "line-comments-tree";
+  const handle = { id: { id: "repertoire" }, kind: "fileWorkspace" };
+
+  /** One game of the file: `sans` from the start, `comment` on its first move. */
+  function gameTree(sans: string[], comment: string) {
+    const tree = defaultTree();
+    tree.root = openingLine(sans);
+    tree.root.children[0].comment = comment;
+    return tree;
+  }
+
+  /** The tab's tree 1. Nf3 d5 2. c4 (2. g3), merged from a game with 2. g3 and one with 2. c4. */
+  function setUp() {
+    store.getState().makeMoves({ payload: ["Nf3", "d5", "c4"] });
+    store.getState().goToMove([0, 0]);
+    store.getState().makeMoves({ payload: ["g3"] });
+    store.getState().goToMove([0]);
+    store.getState().setComment("Merged Nf3");
+    store.setState({ dirty: false });
+    const merged = store.getState().root;
+    const [nf3] = merged.children;
+    const [d5] = nf3.children;
+    const [c4, g3] = d5.children;
+    lineDocument.value = {
+      status: "ready",
+      revision: "r1",
+      complete: true,
+      gameCount: 2,
+      bytes: 0,
+      color: "white",
+      tree: { ...store.getState(), root: merged },
+      games: [
+        { index: 0, inTree: true, usable: true, tree: gameTree(["Nf3", "d5", "g3"], "First Nf3") },
+        { index: 1, inTree: true, usable: true, tree: gameTree(["Nf3", "d5", "c4"], "Second Nf3") },
+      ],
+      membership: new Map([
+        [merged, []],
+        [nf3, [0, 1]],
+        [d5, [0, 1]],
+        [c4, [1]],
+        [g3, [0]],
+      ]),
+    };
+    ownerTabState.tab = {
+      value: TREE_TAB,
+      name: "Tree",
+      type: "analysis",
+      gameOrigin: { kind: "repertoireTree", file: { handle, name: "rep", metadata: {} } },
+    };
+    setFileFreshness(TREE_TAB, "verified", { verifiedRevision: "r1" });
+  }
+
+  async function show(path: number[]) {
+    await act(async () => store.getState().goToMove(path));
+    await act(async () =>
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="notation-test">
+            <GameNotation topBar repertoireView />
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      ),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    return host.querySelector('[data-node="Nf3"]')?.getAttribute("data-cell-comment");
+  }
+
+  afterEach(async () => {
+    await act(async () => store.getState().setEditMode(null));
+    ownerTabState.tab = undefined;
+    lineDocument.value = null;
+    removeFileFreshness(TREE_TAB);
+  });
+
+  test("the cursor's game decides; Edit, a dirty tab and an unverified tab show the merged comment", async () => {
+    setUp();
+    store.getState().setEditMode("read");
+    // 2. c4 is only in the second game, 2. g3 only in the first.
+    expect(await show([0, 0, 0])).toBe("Second Nf3");
+    expect(await show([0, 0, 1])).toBe("First Nf3");
+    // A move both games hold: the first game in file order.
+    expect(await show([0])).toBe("First Nf3");
+
+    await act(async () => store.getState().setEditMode("edit"));
+    expect(await show([0, 0, 0])).toBe("Merged Nf3");
+    // Edit's table view puts comments on rows of their own: the merged one there too.
+    notationSettings.showComments = true;
+    notationSettings.tableView = true;
+    try {
+      await show([0, 0, 0]);
+      expect(host.querySelector('[data-comment="Merged Nf3"]')).not.toBeNull();
+      expect(host.querySelector('[data-comment="Second Nf3"]')).toBeNull();
+    } finally {
+      notationSettings.tableView = false;
+    }
+
+    await act(async () => store.getState().setEditMode("read"));
+    expect(await show([0, 0, 0])).toBe("Second Nf3");
+    setFileFreshness(TREE_TAB, "verified", { verifiedRevision: "r0" });
+    expect(await show([0, 0, 0])).toBe("Merged Nf3");
+    setFileFreshness(TREE_TAB, "verified", { verifiedRevision: "r1" });
+    await act(async () => store.setState({ dirty: true }));
+    expect(await show([0, 0, 0])).toBe("Merged Nf3");
+  });
+
+  test("a document with one game in the tree, and a game tab, show the merged comment", async () => {
+    setUp();
+    store.getState().setEditMode("read");
+    const both = lineDocument.value as { games: { inTree: boolean }[] };
+    const [first, second] = both.games;
+    lineDocument.value = { ...both, games: [{ ...first, inTree: false }, second] };
+    expect(await show([0, 0, 0])).toBe("Merged Nf3");
+
+    lineDocument.value = both;
+    expect(await show([0, 0, 0])).toBe("Second Nf3");
+    ownerTabState.tab = {
+      value: TREE_TAB,
+      name: "Game",
+      type: "analysis",
+      gameOrigin: { kind: "file", gameNumber: 1, file: { handle, name: "rep", metadata: {} } },
+    };
+    expect(await show([0, 0, 0])).toBe("Merged Nf3");
   });
 });

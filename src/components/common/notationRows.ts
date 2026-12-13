@@ -2,6 +2,7 @@ import { makeUci } from "chessops";
 import { splitPgnComment } from "@/utils/pgnComment";
 import type { SubtreeCount } from "@/utils/repertoireCounts";
 import type { OpenVariationCheck } from "@/state/openVariations";
+import type { LineComment } from "@/state/repertoireDocument";
 import { getEffectiveGameEnd, isOneMoveSideLine, type TreeNode } from "@/utils/treeReducer";
 
 /** The largest run mounted as one notation row. */
@@ -11,6 +12,8 @@ export type NotationMove = {
     node: TreeNode;
     first: boolean;
     startingComment?: string;
+    /** The move's comment when the notation shows another than its own (`lineComments`). */
+    comment?: string;
     analysis?: boolean;
     /** A diagram row follows this move and carries its comment. */
     diagram?: boolean;
@@ -167,7 +170,17 @@ export type NotationRowOptions = {
      * Takes the place of `focus` and `folds`.
      */
     line?: TreeNode;
+    /**
+     * The comments shown for nodes of `line` in place of their own (a Read repertoire shows those of
+     * the line's game). A node without an entry shows its own.
+     */
+    lineComments?: ReadonlyMap<TreeNode, LineComment>;
 };
+
+/** The comment shown for `node`: the line game's (`lineComments`), else its own. */
+function commentOf(node: TreeNode, options: NotationRowOptions): string {
+    return options.lineComments?.get(node)?.comment ?? node.comment;
+}
 
 /** Which named positions are folded, and the counts their fold rows show. */
 export type NotationFolds = {
@@ -450,7 +463,10 @@ function addComment(
 
 /** A move's own comment shows: the player's, the Coach's, or both. */
 function hasMoveComment(node: TreeNode, options: NotationRowOptions): boolean {
-    return options.showComments && (node.comment.length > 0 || node.coachComment !== undefined);
+    return (
+        options.showComments &&
+        (commentOf(node, options).length > 0 || node.coachComment !== undefined)
+    );
 }
 
 function showsDiagram(node: TreeNode, options: NotationRowOptions): boolean {
@@ -468,7 +484,7 @@ function addDiagram(
         type: "diagram",
         ...placed(placement),
         node,
-        comment: options.showComments ? node.comment : "",
+        comment: options.showComments ? commentOf(node, options) : "",
         ...(options.showComments && node.coachComment !== undefined
             ? { coachComment: node.coachComment }
             : {}),
@@ -489,7 +505,7 @@ function addTableMoveNote(
         addRow(rows, rowForNode, {
             type: "comment",
             depth: 0,
-            comment: node.comment,
+            comment: commentOf(node, options),
             annotatedNode: node,
             ...(node.coachComment !== undefined ? { coachComment: node.coachComment } : {}),
         });
@@ -500,8 +516,10 @@ function addTableMoveNote(
  * move when the variation is promoted. Commands are never shown.
  */
 function startingCommentText(node: TreeNode, options: NotationRowOptions): string {
-    if (!options.showComments || !node.startingComment) return "";
-    return splitPgnComment(node.startingComment).text;
+    const line = options.lineComments?.get(node);
+    const startingComment = line ? line.startingComment : node.startingComment;
+    if (!options.showComments || !startingComment) return "";
+    return splitPgnComment(startingComment).text;
 }
 
 function addInlineVariationRows(
@@ -909,6 +927,8 @@ function appendLeadInRows(
             diagram,
             openVariation: false,
         };
+        const line = options.lineComments?.get(node);
+        if (line) move.comment = line.comment;
         if (node.positionName !== undefined) move.positionName = node.positionName;
         moves.push(move);
         first = diagram;

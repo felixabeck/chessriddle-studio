@@ -1722,6 +1722,77 @@ describe("Read line", () => {
         expect(rowSummary(model.rows)).toEqual(["table:… e4", "table:e5 Nf3"]);
     });
 
+    test("the line game's comments take the place of the merged ones (f-20261212-07, G4)", () => {
+        const tree = focusTree();
+        tree.e4.comment = "Merged e4";
+        tree.e5.comment = "Merged e5";
+        tree.nf3.startingComment = "Merged lead";
+        const lineComments = new Map([
+            [tree.e4, { comment: "Game e4" }],
+            [tree.e5, { comment: "" }],
+            [tree.nf3, { comment: "Game Nf3", startingComment: "Game lead" }],
+        ]);
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.nc6,
+            lineComments,
+        });
+        const line = model.rows[0];
+        if (line.type !== "moves") throw new Error("Expected an inline line");
+        // Nc6 has no entry (the line's game does not hold it): it keeps its own comment.
+        expect(line.moves.map((move) => move.comment ?? move.node.comment)).toEqual([
+            "Game e4",
+            "",
+            "Game Nf3",
+            "",
+        ]);
+        expect(line.moves[2].startingComment).toBe("Game lead");
+        expect(line.moves[3].comment).toBeUndefined();
+
+        // A line game without a starting comment shows none, though the merged move has one.
+        const cleared = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.nc6,
+            lineComments: new Map([[tree.nf3, { comment: "Game Nf3" }]]),
+        }).rows[0];
+        if (cleared.type !== "moves") throw new Error("Expected an inline line");
+        expect(cleared.moves[2].startingComment).toBe("");
+    });
+
+    test("a diagram on the line shows the line game's comment under its board", () => {
+        const tree = focusTree();
+        tree.e5.diagram = true;
+        tree.e5.comment = "Merged e5";
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.e5,
+            lineComments: new Map([[tree.e5, { comment: "Game e5" }]]),
+        });
+        const diagram = model.rows.find((row) => row.type === "diagram");
+        expect(diagram?.type === "diagram" && diagram.comment).toBe("Game e5");
+    });
+
+    test("table view: an empty line-game comment shows no row and keeps the moves paired", () => {
+        const tree = focusTree();
+        tree.e4.comment = "Merged e4";
+        const merged = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            tableView: true,
+            line: tree.e5,
+        });
+        expect(rowSummary(merged.rows)).toEqual(["table:e4 …", "comment:Merged e4", "table:… e5"]);
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            tableView: true,
+            line: tree.e5,
+            lineComments: new Map([
+                [tree.e4, { comment: "" }],
+                [tree.e5, { comment: "Game e5" }],
+            ]),
+        });
+        expect(rowSummary(model.rows)).toEqual(["table:e4 e5", "comment:Game e5"]);
+    });
+
     test("at the start position the line holds no move, only the start comment", () => {
         const tree = focusTree();
         tree.root.comment = "Start";

@@ -1,7 +1,10 @@
 import { useOwnerTab, useTabAtom } from "@/state/tabScope";
 import type { RepertoireColor } from "@/components/files/repertoireColor";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { getTabStoredFile } from "@/utils/tabFiles";
+import { getTabStoredFile, isTreeTab, type TreeTab } from "@/utils/tabFiles";
+import { useFileFreshness } from "@/state/fileFreshness";
+import { lineGameComments, type LineComment } from "@/state/repertoireDocument";
+import { useTabRepertoireDocument } from "@/components/panels/practice/useRepertoireDocument";
 import {
   Box,
   Group,
@@ -52,6 +55,7 @@ import { GameEndRow, ResultFallback } from "@/components/boards/GameResult";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import type { TreeStore } from "@/state/store/tree";
 import { isTreeViewDeferred, useTreeView, useTreeViewDeferred } from "@/state/deferredTreeView";
 import { MoveComments } from "@/components/common/Comment";
 import IconAction from "@/components/common/IconAction";
@@ -80,6 +84,7 @@ import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import {
   displayedScore,
   getEffectiveGameEnd,
+  getBoardState,
   getEffectiveTermination,
   getNodeAtPath,
   type TreeNode,
@@ -774,6 +779,12 @@ function GameNotation({
   const openVariations = useOpenVariationCheck(root);
   // Read rebuilds the rows on every step, since they end at the current move; Edit does not.
   const lineNode = showReadLine ? currentNode : undefined;
+  const lineComments = useLineGameComments(
+    showReadLine && isTreeTab(ownerTab) ? ownerTab : undefined,
+    store,
+    root,
+    position,
+  );
   const model = useMemo<NotationRows>(() => {
     // A remount while deferred has no previous rows. Skipping avoids walking either tree.
     // An already mounted notation keeps its cached rows because this root has not changed.
@@ -791,6 +802,7 @@ function GameNotation({
       focus: focusNode,
       folds,
       line: lineNode,
+      lineComments,
     });
   }, [
     root,
@@ -805,6 +817,7 @@ function GameNotation({
     focusNode,
     folds,
     lineNode,
+    lineComments,
     store,
     fixedView,
   ]);
@@ -1733,7 +1746,7 @@ function moveProps(
     move: move.node.san,
     fen: move.node.fen,
     // A diagram row below the move shows the comment under its board.
-    comment: move.diagram ? "" : move.node.comment,
+    comment: move.diagram ? "" : (move.comment ?? move.node.comment),
     coachComment: move.diagram ? undefined : move.node.coachComment,
     startingComment: move.startingComment,
     annotations: nagGlyphs(move.node.nags),
@@ -2069,3 +2082,45 @@ function TableRow({
 }
 
 export default memo(GameNotation);
+
+/**
+ * The comments a Read tree tab shows along its line: those of the line's game (f-20261212-07,
+ * G4), while the tab's tree is the file's merged tree (Read, not dirty, verified at the document's
+ * revision). Otherwise none, and the notation shows the merged comments.
+ */
+function useLineGameComments(
+  treeTab: TreeTab | undefined,
+  store: TreeStore,
+  root: TreeNode,
+  position: readonly number[],
+): ReadonlyMap<TreeNode, LineComment> | undefined {
+  const document = useTabRepertoireDocument(treeTab?.gameOrigin.file.handle, store, root);
+  const freshness = useFileFreshness(treeTab?.value ?? "");
+  const dirty = useStore(store, (state) => state.dirty);
+  return useMemo(() => {
+    if (
+      !treeTab ||
+      dirty ||
+      document?.status !== "ready" ||
+      freshness.state !== "verified" ||
+      freshness.verifiedRevision !== document.revision ||
+      document.games.filter((game) => game.inTree).length < 2
+    ) {
+      return undefined;
+    }
+    const nodes: TreeNode[] = [];
+    let node = root;
+    for (const index of position) {
+      const child = node.children[index];
+      if (!child) return undefined;
+      nodes.push(child);
+      node = child;
+    }
+    const comments = lineGameComments(
+      document,
+      nodes.map((line) => getBoardState(line.fen)),
+    );
+    if (!comments) return undefined;
+    return new Map(comments.map((comment, index) => [nodes[index], comment]));
+  }, [treeTab, dirty, document, freshness, root, position]);
+}

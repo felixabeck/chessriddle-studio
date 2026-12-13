@@ -21,7 +21,13 @@ import {
     createRepertoireMerger,
     type RepertoireMergeRefusalReason,
 } from "@/utils/repertoireImport";
-import { defaultTree, getBoardState, type TreeNode, type TreeState } from "@/utils/treeReducer";
+import {
+    defaultTree,
+    getBoardState,
+    longestBoardStatePath,
+    type TreeNode,
+    type TreeState,
+} from "@/utils/treeReducer";
 import { INITIAL_FEN } from "chessops/fen";
 import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColorRule";
 
@@ -317,6 +323,44 @@ export function prospectiveDocument(
         read.push({ index: document.gameCount + offset, stamp: "", parsed: { tree, losses: [] } });
     }
     return buildDocument(document.revision, read, null, read.length, document.bytes);
+}
+
+/** A move's comment and starting comment as one game of the repertoire has them. */
+export type LineComment = { comment: string; startingComment?: string };
+
+/**
+ * The comments of the line's game (f-20261212-07, G4): the first game in file order that holds the
+ * line's last move. `boardStates` are the board states of the line's moves from the start; the
+ * result has one entry per move from the start that the game holds, in order (the longest prefix of
+ * the line in the game's own tree), so later moves keep the merged comments. `null` when the line
+ * is not a line of the document's tree or no game holds its last move.
+ */
+export function lineGameComments(
+    document: Extract<RepertoireDocument, { status: "ready" }>,
+    boardStates: readonly string[],
+): LineComment[] | null {
+    if (!document.tree || !document.membership || boardStates.length === 0) return null;
+    let node = document.tree.root;
+    for (const state of boardStates) {
+        const next = node.children.find((child) => getBoardState(child.fen) === state);
+        if (!next) return null;
+        node = next;
+    }
+    const index = document.membership.get(node)?.[0];
+    const game = document.games.find((candidate) => candidate.index === index)?.tree;
+    if (!game) return null;
+    const comments: LineComment[] = [];
+    let current = game.root;
+    for (const childIndex of longestBoardStatePath(game.root, boardStates)) {
+        current = current.children[childIndex];
+        comments.push({
+            comment: current.comment,
+            ...(current.startingComment !== undefined
+                ? { startingComment: current.startingComment }
+                : {}),
+        });
+    }
+    return comments;
 }
 
 /**

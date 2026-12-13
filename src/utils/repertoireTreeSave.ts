@@ -33,6 +33,7 @@ import {
     createNode,
     defaultTree,
     getBoardState,
+    longestBoardStatePath,
     type GameHeaders,
     type TreeNode,
     type TreeState,
@@ -188,16 +189,8 @@ function boardStatesAlong(root: TreeNode, path: readonly number[]): string[] | n
  * holds them all. A game holding one move twice is searched through both.
  */
 function pathOfBoardStates(root: TreeNode, states: readonly string[]): number[] | null {
-    const search = (node: TreeNode, depth: number): number[] | null => {
-        if (depth === states.length) return [];
-        for (const [index, child] of node.children.entries()) {
-            if (getBoardState(child.fen) !== states[depth]) continue;
-            const rest = search(child, depth + 1);
-            if (rest) return [index, ...rest];
-        }
-        return null;
-    };
-    return search(root, 0);
+    const path = longestBoardStatePath(root, states);
+    return path.length === states.length ? path : null;
 }
 
 /**
