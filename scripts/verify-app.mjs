@@ -3092,7 +3092,10 @@ async function loadPracticeDeckThroughIpc(session, fileId, game, globalName) {
     session,
     `load_practice_deck for ${fileId} to settle`,
     globalName,
-    `window.__TAURI_INTERNALS__.invoke("load_practice_deck", ${JSON.stringify({ fileId, game })})`,
+    `window.__TAURI_INTERNALS__.invoke("load_practice_deck", ${JSON.stringify({
+      fileId,
+      deck: { kind: "game", ordinal: game },
+    })})`,
   );
 }
 
@@ -3108,7 +3111,7 @@ async function loadAllPracticeReviews(session, fileId, game, globalPrefix, expec
       `${globalPrefix}${page}`,
       `window.__TAURI_INTERNALS__.invoke("load_practice_reviews", ${JSON.stringify({
         fileId,
-        game,
+        deck: { kind: "game", ordinal: game },
         cursor,
         limit: PRACTICE_REVIEW_PAGE_LIMIT,
         expectedEpoch,

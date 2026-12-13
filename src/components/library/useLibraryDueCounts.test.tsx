@@ -37,6 +37,11 @@ vi.mock("@/state/atoms", () => ({ deckAtomFamily: mocks.family }));
 vi.mock("@/state/practiceStorage", () => ({
   ensurePracticeMigration: mocks.ensurePracticeMigration,
   listPracticeDecks: mocks.listPracticeDecks,
+  isFileDeckKey: (identity: object) => "deck" in identity,
+  sameDeckIdentity: (
+    left: { file: string; game?: number; deck?: string },
+    right: { file: string; game?: number; deck?: string },
+  ) => left.file === right.file && left.game === right.game && left.deck === right.deck,
 }));
 
 let root: Root;
@@ -151,7 +156,7 @@ beforeEach(() => {
   mocks.ensurePracticeMigration.mockReset();
   mocks.ensurePracticeMigration.mockResolvedValue({});
   mocks.listPracticeDecks.mockReset();
-  mocks.listPracticeDecks.mockResolvedValue({ decks: [], anomalies: [] });
+  mocks.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
 });
 
 afterEach(async () => {
@@ -443,7 +448,7 @@ test("inventory failure sets inventoryFailed", async () => {
 
 test("inventory success leaves inventoryFailed false", async () => {
   const row = repertoire(0);
-  mocks.listPracticeDecks.mockResolvedValue({ decks: [], anomalies: [] });
+  mocks.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
   await render([row]);
   await settle(id(row.key, 0), deck("ready"));
   expect(latest.inventoryFailed).toBe(false);

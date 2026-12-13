@@ -1,19 +1,23 @@
 import { atom, type WritableAtom } from "jotai";
 import equal from "fast-deep-equal";
 import type {
+    PracticeDeckAddress,
     PracticeDeckInventory,
     PracticeDeckSnapshot,
     PracticeDeckLoad,
     PracticeEpoch,
+    PracticeFileDeckCreation,
+    PracticeFileDeckSource,
     PracticeMigrationOutcome,
     PracticeReviewPage,
+    PracticeStoreAnomaly,
 } from "@/bindings";
 import { normalizeError, type AppError } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import i18n from "@/i18n";
 import type { ReviewLog } from "ts-fsrs";
 import { z } from "zod";
-import { type Position, positionSchema } from "@/utils/practicePosition";
+import { mergePracticeDecks, type Position, positionSchema } from "@/utils/practicePosition";
 import { pathRefSchema } from "@/utils/pathCapabilities";
 import { getBoardState } from "@/utils/treeReducer";
 import { reportPersistError } from "./persistError";
@@ -61,10 +65,51 @@ export type PracticeDeckValue = {
     orphansAcknowledged: boolean;
     status: PracticeDeckStatus;
     repairable?: boolean;
+    /** Set on a file deck whose problem lies in one of the decks it is built from (A14). */
+    repairTarget?: PracticeRepairTarget;
     error?: AppError;
 };
 
+/** One game's deck of a file (legacy migration, repair of a file deck's sources). */
 export type PracticeDeckKey = { file: string; game: number };
+
+/** A repertoire file's own deck: every game's cards, one card per position. */
+export type PracticeFileDeckKey = { file: string; deck: "file" };
+
+/** Any deck a practice atom can hold. */
+export type PracticeDeckIdentity = PracticeDeckKey | PracticeFileDeckKey;
+
+/** The epoch a file deck reports while it does not exist yet (native `ABSENT_FILE_DECK_EPOCH`). */
+export const PRACTICE_FILE_DECK_ABSENT_EPOCH = "absent";
+
+export function isFileDeckKey(identity: PracticeDeckIdentity): identity is PracticeFileDeckKey {
+    return "deck" in identity;
+}
+
+export function fileDeckKey(file: string): PracticeFileDeckKey {
+    return { file, deck: "file" };
+}
+
+export function sameDeckIdentity(left: PracticeDeckIdentity, right: PracticeDeckIdentity): boolean {
+    if (left.file !== right.file) return false;
+    if (isFileDeckKey(left) || isFileDeckKey(right)) {
+        return isFileDeckKey(left) && isFileDeckKey(right);
+    }
+    return left.game === right.game;
+}
+
+function deckAddress(identity: PracticeDeckIdentity): PracticeDeckAddress {
+    return isFileDeckKey(identity) ? { kind: "file" } : { kind: "game", ordinal: identity.game };
+}
+
+/**
+ * What a file deck's Repair repairs: the file deck itself, the file's deck map, or one per-game
+ * source deck (only through these does a file deck reach a damaged source; f-20261212-09 A14).
+ */
+export type PracticeRepairTarget =
+    | { kind: "file-deck" }
+    | { kind: "map" }
+    | { kind: "game"; ordinal: number; epoch: string | null };
 
 export type PracticeLegacyDeckKey = {
     key: string;
@@ -128,12 +173,14 @@ let practiceMigrationPromise: Promise<PracticeMigrationPassResult> | undefined;
 
 const LEGACY_DECK_KEY = /^deck-(.+)-(-?\d+)$/;
 
-function identityKey(identity: PracticeDeckKey): string {
-    return `${identity.file}\u0000${identity.game}`;
+const FILE_DECK_IDENTITY_SUFFIX = "file";
+
+function identityKey(identity: PracticeDeckIdentity): string {
+    return `${identity.file}\u0000${isFileDeckKey(identity) ? FILE_DECK_IDENTITY_SUFFIX : identity.game}`;
 }
 
-function displayIdentity(identity: PracticeDeckKey): string {
-    return `${identity.file} (${identity.game})`;
+function displayIdentity(identity: PracticeDeckIdentity): string {
+    return isFileDeckKey(identity) ? identity.file : `${identity.file} (${identity.game})`;
 }
 
 function errorAsAppError(error: unknown): AppError {
@@ -151,7 +198,7 @@ class PracticeMigrationBlockedError extends Error {
 }
 
 function reportMigrationFailures(
-    failures: Array<{ identity?: PracticeDeckKey; label?: string }>,
+    failures: Array<{ identity?: PracticeDeckIdentity; label?: string }>,
     reasonKey:
         | "Board.Practice.MigrationFailed"
         | "Board.Practice.MigrationScanFailed"
@@ -204,27 +251,26 @@ export function reportPracticeInventoryAnomalies(inventory: PracticeDeckInventor
     // user notification is deduplicated.
     for (const anomaly of inventory.anomalies) {
         if (anomaly.fileId !== null) {
-            const identity = {
-                file: anomaly.fileId,
-                game: anomaly.game ?? PRACTICE_FILE_WIDE_FAILURE_GAME,
-            };
-            const error: AppError = {
-                ...errorAsAppError(
-                    new Error(
-                        i18n.t(
-                            anomaly.kind === "Unreadable"
-                                ? "Board.Practice.InventoryUnreadable"
-                                : "Board.Practice.InventoryDamaged",
-                            { decks: displayIdentity(identity) },
-                        ),
-                    ),
-                ),
-                backendCategory: anomaly.kind === "Unreadable" ? "io" : "invalid-input",
-            };
+            const identity: PracticeDeckIdentity = anomaly.fileDeck
+                ? fileDeckKey(anomaly.fileId)
+                : {
+                      file: anomaly.fileId,
+                      game: anomaly.game ?? PRACTICE_FILE_WIDE_FAILURE_GAME,
+                  };
+            const error = inventoryAppError(anomaly, displayIdentity(identity));
             // Repair deletes the native deck, so it is offered only where the inventory found this
             // deck's stored content damaged. The inventory validates with the same read path as a
             // load, so a load failure it did not classify is not damage it can prove: I/O, an
             // authorization refusal, or a renderer-side failure. Retry reruns the inventory.
+            // A file deck's repair re-validates the deck natively instead of checking an epoch.
+            if (anomaly.fileDeck) {
+                practiceMigrationFailures.set(identityKey(identity), {
+                    error,
+                    repairable: anomaly.kind !== "Unreadable",
+                    repairEpoch: anomaly.kind !== "Unreadable" ? null : undefined,
+                });
+                continue;
+            }
             practiceMigrationFailures.set(identityKey(identity), {
                 error,
                 repairable:
@@ -259,22 +305,27 @@ export function reportPracticeInventoryAnomalies(inventory: PracticeDeckInventor
         if (anomalies.length === 0) continue;
         reportMigrationFailures(
             anomalies.map((anomaly) =>
-                anomaly.fileId !== null && anomaly.game !== null
-                    ? { identity: { file: anomaly.fileId, game: anomaly.game } }
-                    : { label: anomaly.leaf },
+                anomaly.fileId !== null && anomaly.fileDeck
+                    ? { identity: fileDeckKey(anomaly.fileId) }
+                    : anomaly.fileId !== null && anomaly.game !== null
+                      ? { identity: { file: anomaly.fileId, game: anomaly.game } }
+                      : { label: anomaly.leaf },
             ),
             reasonKey,
         );
     }
 }
 
-function sameIdentity(left: PracticeDeckKey, right: { fileId: string; game: number }): boolean {
-    return left.file === right.fileId && left.game === right.game;
+/** Whether an inventory anomaly is one of `identity`'s own deck. */
+function anomalyOfIdentity(identity: PracticeDeckIdentity, anomaly: PracticeStoreAnomaly): boolean {
+    if (anomaly.fileId !== identity.file) return false;
+    if (isFileDeckKey(identity)) return anomaly.fileDeck;
+    return !anomaly.fileDeck && anomaly.game === identity.game;
 }
 
 function removeIdentityFailuresAndAnomaliesFromResult(
     result: PracticeMigrationPassResult,
-    identity: PracticeDeckKey,
+    identity: PracticeDeckIdentity,
 ): PracticeMigrationPassResult {
     const key = identityKey(identity);
     return {
@@ -286,20 +337,14 @@ function removeIdentityFailuresAndAnomaliesFromResult(
             ? {
                   ...result.inventory,
                   anomalies: result.inventory.anomalies.filter(
-                      (anomaly) =>
-                          anomaly.fileId === null ||
-                          anomaly.game === null ||
-                          !sameIdentity(identity, {
-                              fileId: anomaly.fileId,
-                              game: anomaly.game,
-                          }),
+                      (anomaly) => !anomalyOfIdentity(identity, anomaly),
                   ),
               }
             : null,
     };
 }
 
-function clearPracticeIdentityState(identity: PracticeDeckKey, rerunMigration: boolean): void {
+function clearPracticeIdentityState(identity: PracticeDeckIdentity, rerunMigration: boolean): void {
     practiceMigrationFailures.delete(identityKey(identity));
     practiceMigrationFailures.delete(
         identityKey({ file: identity.file, game: PRACTICE_FILE_WIDE_FAILURE_GAME }),
@@ -312,10 +357,16 @@ function clearPracticeIdentityState(identity: PracticeDeckKey, rerunMigration: b
     practiceMigrationPromise = rerunMigration ? cleaned.then(() => migrationPass()) : cleaned;
 }
 
-/** A delete changes every ordinal in this file, so no cached damage identity survives it. */
+/**
+ * A delete changes every ordinal in this file, so no cached damage identity of a per-game deck
+ * survives it. The file's own deck does not depend on ordinals and keeps its failure.
+ */
 export function clearPracticeFileMigrationFailures(fileId: string): void {
+    const fileDeck = identityKey(fileDeckKey(fileId));
     for (const key of practiceMigrationFailures.keys()) {
-        if (key.startsWith(`${fileId}\u0000`)) practiceMigrationFailures.delete(key);
+        if (key.startsWith(`${fileId}\u0000`) && key !== fileDeck) {
+            practiceMigrationFailures.delete(key);
+        }
     }
 }
 
@@ -372,7 +423,7 @@ async function outcomeForHeldDeck(
 
 async function readMigrationEpoch(identity: PracticeDeckKey): Promise<PracticeEpoch> {
     try {
-        return await readPracticeEpoch(identity.file, identity.game);
+        return await readPracticeEpoch(identity);
     } catch (error) {
         const appError = errorAsAppError(error);
         if (appError.backendCategory === "invalid-input") {
@@ -572,8 +623,12 @@ export async function ensurePracticeFileReorderReady(fileId: string): Promise<vo
         if (!result.scanTrusted || !result.inventoryTrusted || practiceWritesBlocked) {
             throw new Error(i18n.t("Board.Practice.MigrationScanFailed"));
         }
+        const fileDeck = identityKey(fileDeckKey(fileId));
         for (const [key, failure] of practiceMigrationFailures) {
-            if (key.startsWith(`${fileId}\u0000`)) throw new Error(failure.error.message);
+            // A reorder never touches the file's own deck, so its damage does not block one.
+            if (key.startsWith(`${fileId}\u0000`) && key !== fileDeck) {
+                throw new Error(failure.error.message);
+            }
         }
         if (
             result.outcomes.some(
@@ -617,9 +672,15 @@ export async function practiceCarryReadiness(): Promise<PracticeCarryReadiness> 
     };
 }
 
-/** The positions of one stored deck (none when it has no deck); throws when it cannot be read. */
-export async function readPracticeDeckPositions(fileId: string, game: number): Promise<Position[]> {
-    const load = await loadPracticeDeck(fileId, game);
+/**
+ * The positions of one stored deck (none when it has no deck); throws when it cannot be read. A
+ * file deck is read only after its creation step (A8): a failed step is a failure, never "none".
+ */
+export async function readPracticeDeckPositions(
+    identity: PracticeDeckIdentity,
+): Promise<Position[]> {
+    if (isFileDeckKey(identity)) await ensureFileDeck(identity.file);
+    const load = await loadPracticeDeck(identity);
     return load.deck ? parsePositionsDocument(load.deck.positionsDocument) : [];
 }
 
@@ -632,15 +693,218 @@ export async function writeNewPracticeDeck(
     game: number,
     positions: Position[],
 ): Promise<void> {
-    const load = await loadPracticeDeck(fileId, game);
+    const identity = { file: fileId, game };
+    const load = await loadPracticeDeck(identity);
     await syncPracticePositions(
-        fileId,
-        game,
+        identity,
         load.deck?.generation ?? 0,
         load.deck?.revision ?? 0,
         positionsDocument(positions),
         load.epoch,
     );
+}
+
+/** A file deck cannot be built: one of its decks needs repair, or its migration failed. */
+class PracticeFileDeckBlockedError extends Error {
+    constructor(
+        readonly appError: AppError,
+        readonly target: PracticeRepairTarget | undefined,
+    ) {
+        super(appError.message, { cause: appError });
+    }
+}
+
+function inventoryAppError(anomaly: PracticeStoreAnomaly, label: string): AppError {
+    return {
+        ...errorAsAppError(
+            new Error(
+                i18n.t(
+                    anomaly.kind === "Unreadable"
+                        ? "Board.Practice.InventoryUnreadable"
+                        : "Board.Practice.InventoryDamaged",
+                    { decks: label },
+                ),
+            ),
+        ),
+        backendCategory: anomaly.kind === "Unreadable" ? "io" : "invalid-input",
+    };
+}
+
+/**
+ * Why a file deck cannot be used or built, from a fresh inventory: its own damage first, then
+ * (only while it does not exist yet) its map's, then the lowest damaged per-game deck's (A14).
+ */
+function fileDeckBlock(
+    file: string,
+    inventory: PracticeDeckInventory,
+    fileDeckExists: boolean,
+): PracticeFileDeckBlockedError | null {
+    const own = inventory.anomalies.filter((anomaly) => anomaly.fileId === file);
+    const fileDeck = own.find((anomaly) => anomaly.fileDeck);
+    if (fileDeck) {
+        return new PracticeFileDeckBlockedError(
+            inventoryAppError(fileDeck, displayIdentity(fileDeckKey(file))),
+            fileDeck.kind === "Unreadable" ? undefined : { kind: "file-deck" },
+        );
+    }
+    if (fileDeckExists) return null;
+    const map = own.find((anomaly) => !anomaly.fileDeck && anomaly.game === null);
+    if (map) {
+        return new PracticeFileDeckBlockedError(
+            inventoryAppError(map, displayIdentity(fileDeckKey(file))),
+            map.kind === "DamagedDeck" ? { kind: "map" } : undefined,
+        );
+    }
+    const game = own
+        .filter((anomaly) => !anomaly.fileDeck && anomaly.game !== null)
+        .sort((left, right) => left.game! - right.game!)[0];
+    if (game) {
+        return new PracticeFileDeckBlockedError(
+            inventoryAppError(game, displayIdentity({ file, game: game.game! })),
+            game.kind !== "Unreadable" && typeof game.epoch === "string"
+                ? { kind: "game", ordinal: game.game!, epoch: game.epoch }
+                : undefined,
+        );
+    }
+    return null;
+}
+
+function conflictError(message: string): AppError {
+    return { ...errorAsAppError(new Error(message)), backendCategory: "conflict" };
+}
+
+/**
+ * The step that gives a repertoire file its own deck (f-20261212-09 A3/A8): after the file's
+ * legacy migration, from a fresh inventory, the per-game decks are read, merged (the card
+ * reviewed most recently wins per position) and committed natively in one compare-and-swap. A
+ * file that already has a healthy file deck, or has no per-game deck with positions, needs no
+ * step. One rerun on a race; a second race fails.
+ */
+async function runFileDeckStep(file: string): Promise<void> {
+    const pass = await ensurePracticeMigration();
+    if (!pass.scanTrusted || !pass.inventoryTrusted || practiceWritesBlocked) {
+        throw writesBlockedError();
+    }
+    for (let attempt = 0; ; attempt += 1) {
+        const throwIfRetried = (error: unknown) => {
+            if (attempt > 0) throw error;
+        };
+        const inventory = await listPracticeDecks();
+        reportPracticeInventoryAnomalies(inventory);
+        const exists = inventory.fileDecks.some((deck) => deck.fileId === file);
+        const blocked = fileDeckBlock(file, inventory, exists);
+        if (blocked) throw blocked;
+        if (exists) return;
+        const legacy = legacyMigrationBlock(file, pass);
+        if (legacy) throw legacy;
+        const games = inventory.decks
+            .filter((deck) => deck.fileId === file)
+            .map((deck) => deck.game)
+            .sort((left, right) => left - right);
+        if (games.length === 0) return;
+        try {
+            const loads = [];
+            for (const game of games) {
+                loads.push({ game, load: await loadPracticeDeck({ file, game }) });
+            }
+            const epochs = new Set(loads.map(({ load }) => load.epoch));
+            if (epochs.size > 1) {
+                throwIfRetried(conflictError(i18n.t("Board.Practice.ConflictRetryExhausted")));
+                continue;
+            }
+            const sources: PracticeFileDeckSource[] = [];
+            const decks: Position[][] = [];
+            for (const { game, load } of loads) {
+                if (!load.deck) continue;
+                sources.push({
+                    ordinal: game,
+                    generation: load.deck.generation,
+                    revision: load.deck.revision,
+                });
+                decks.push(parsePositionsDocument(load.deck.positionsDocument));
+            }
+            if (sources.length === 0) return;
+            await createPracticeFileDeck(
+                file,
+                loads[0].load.epoch,
+                sources,
+                mergePracticeDecks(decks),
+            );
+            return;
+        } catch (cause) {
+            const error = normalizeError(cause);
+            if (error.backendCategory === "conflict") {
+                throwIfRetried(error);
+                continue;
+            }
+            // A deck damaged since the listing: a fresh inventory names what to repair.
+            throw await classifyFileDeckFailure(file, error);
+        }
+    }
+}
+
+/** An untrusted migration pass fails closed: no repair is offered while practice writes are blocked. */
+function writesBlockedError(): PracticeFileDeckBlockedError {
+    return new PracticeFileDeckBlockedError(
+        errorAsAppError(new Error(i18n.t("Board.Practice.MigrationScanFailed"))),
+        undefined,
+    );
+}
+
+/**
+ * A failed legacy migration of one of the file's games blocks its file deck: the progress it holds
+ * must reach the per-game deck before the file deck is made from it. Its repair target is the
+ * per-game deck when the inventory proved that deck damaged.
+ */
+function legacyMigrationBlock(
+    file: string,
+    pass: PracticeMigrationPassResult,
+): PracticeFileDeckBlockedError | null {
+    const failed = pass.outcomes.find(
+        (outcome) => outcome.identity.file === file && outcome.status === "failed",
+    );
+    if (!failed) return null;
+    const known = practiceMigrationFailures.get(identityKey(failed.identity));
+    return new PracticeFileDeckBlockedError(
+        failed.error ?? errorAsAppError(new Error(i18n.t("Board.Practice.MigrationFailed"))),
+        known?.repairable && typeof known.repairEpoch === "string"
+            ? { kind: "game", ordinal: failed.identity.game, epoch: known.repairEpoch }
+            : undefined,
+    );
+}
+
+/** Names the repair target of a failure from a fresh inventory, or none when it proves no damage. */
+async function classifyFileDeckFailure(
+    file: string,
+    error: unknown,
+): Promise<PracticeFileDeckBlockedError> {
+    try {
+        const inventory = await listPracticeDecks();
+        reportPracticeInventoryAnomalies(inventory);
+        const exists = inventory.fileDecks.some((deck) => deck.fileId === file);
+        const blocked = fileDeckBlock(file, inventory, exists);
+        if (blocked) return blocked;
+    } catch {
+        // The original failure stands.
+    }
+    return new PracticeFileDeckBlockedError(normalizeError(error), undefined);
+}
+
+const fileDeckSteps = new Map<string, Promise<void>>();
+
+/**
+ * Runs the file deck's creation step, one at a time per file. A settled step is forgotten, so a
+ * retry or repair runs it again against a fresh inventory. File keys are capability ids, which
+ * never name a file of another workspace.
+ */
+export function ensureFileDeck(file: string): Promise<void> {
+    const known = fileDeckSteps.get(file);
+    if (known) return known;
+    const step = runFileDeckStep(file).finally(() => {
+        if (fileDeckSteps.get(file) === step) fileDeckSteps.delete(file);
+    });
+    fileDeckSteps.set(file, step);
+    return step;
 }
 
 export function runPracticeMigrationPass(): Promise<PracticeMigrationPassResult> {
@@ -726,6 +990,7 @@ async function migrateLegacyDeckInline(identity: PracticeDeckKey): Promise<void>
 
 export function resetPracticeMigrationForTests(): void {
     practiceMigrationPromise = undefined;
+    fileDeckSteps.clear();
     practiceMigrationFailures = new Map();
     practiceWritesBlocked = false;
     reportedInventoryAnomalies = new Set();
@@ -749,13 +1014,14 @@ function invokePractice<T>(fileId: string | null, call: () => Promise<T>): Promi
     });
 }
 
-export async function loadPracticeDeck(fileId: string, game: number): Promise<PracticeDeckLoad> {
-    return invokePractice(fileId, () => tauri.loadPracticeDeck(fileId, game));
+export async function loadPracticeDeck(identity: PracticeDeckIdentity): Promise<PracticeDeckLoad> {
+    return invokePractice(identity.file, () =>
+        tauri.loadPracticeDeck(identity.file, deckAddress(identity)),
+    );
 }
 
 export async function recordPracticeReview(
-    fileId: string,
-    game: number,
+    identity: PracticeDeckIdentity,
     generation: number,
     revision: number,
     baseRevision: number,
@@ -764,8 +1030,8 @@ export async function recordPracticeReview(
     entryId: string,
     expectedEpoch: string,
 ): Promise<number> {
-    return invokePractice(fileId, () =>
-        tauri.recordPracticeReview(fileId, game, expectedEpoch, {
+    return invokePractice(identity.file, () =>
+        tauri.recordPracticeReview(identity.file, deckAddress(identity), expectedEpoch, {
             generation,
             revision,
             baseRevision,
@@ -777,17 +1043,16 @@ export async function recordPracticeReview(
 }
 
 export async function syncPracticePositions(
-    fileId: string,
-    game: number,
+    identity: PracticeDeckIdentity,
     generation: number,
     revision: number,
     positionsDocument: string,
     expectedEpoch: string,
 ): Promise<number> {
-    return invokePractice(fileId, () =>
+    return invokePractice(identity.file, () =>
         tauri.syncPracticePositions(
-            fileId,
-            game,
+            identity.file,
+            deckAddress(identity),
             generation,
             revision,
             positionsDocument,
@@ -797,17 +1062,16 @@ export async function syncPracticePositions(
 }
 
 export async function resetPracticeDeck(
-    fileId: string,
-    game: number,
+    identity: PracticeDeckIdentity,
     generation: number,
     revision: number,
     positionsDocument: string,
     expectedEpoch: string,
 ): Promise<number> {
-    return invokePractice(fileId, () =>
+    return invokePractice(identity.file, () =>
         tauri.resetPracticeDeck(
-            fileId,
-            game,
+            identity.file,
+            deckAddress(identity),
             generation,
             revision,
             positionsDocument,
@@ -817,14 +1081,19 @@ export async function resetPracticeDeck(
 }
 
 export async function loadPracticeReviews(
-    fileId: string,
-    game: number,
+    identity: PracticeDeckIdentity,
     cursor: string | null,
     limit: number,
     expectedEpoch: string,
 ): Promise<PracticeReviewPage> {
-    return invokePractice(fileId, () =>
-        tauri.loadPracticeReviews(fileId, game, cursor, limit, expectedEpoch),
+    return invokePractice(identity.file, () =>
+        tauri.loadPracticeReviews(
+            identity.file,
+            deckAddress(identity),
+            cursor,
+            limit,
+            expectedEpoch,
+        ),
     );
 }
 
@@ -840,16 +1109,15 @@ export async function migratePracticeDeck(
 }
 
 export async function acknowledgePracticeOrphans(
-    fileId: string,
-    game: number,
+    identity: PracticeDeckIdentity,
     generation: number,
     acknowledgedCount: number,
     expectedEpoch: string,
 ): Promise<null> {
-    return invokePractice(fileId, () =>
+    return invokePractice(identity.file, () =>
         tauri.acknowledgePracticeOrphans(
-            fileId,
-            game,
+            identity.file,
+            deckAddress(identity),
             generation,
             acknowledgedCount,
             expectedEpoch,
@@ -857,16 +1125,35 @@ export async function acknowledgePracticeOrphans(
     );
 }
 
-export async function readPracticeEpoch(fileId: string, game: number): Promise<PracticeEpoch> {
-    return invokePractice(fileId, () => tauri.practiceEpoch(fileId, game));
+export async function readPracticeEpoch(identity: PracticeDeckIdentity): Promise<PracticeEpoch> {
+    return invokePractice(identity.file, () =>
+        tauri.practiceEpoch(identity.file, deckAddress(identity)),
+    );
 }
 
 export async function repairPracticeDeck(
-    fileId: string,
-    game: number,
+    identity: PracticeDeckIdentity,
     epoch: string | null,
 ): Promise<null> {
-    return invokePractice(fileId, () => tauri.repairPracticeDeck(fileId, game, epoch));
+    return invokePractice(identity.file, () =>
+        tauri.repairPracticeDeck(identity.file, deckAddress(identity), epoch),
+    );
+}
+
+/**
+ * Creates a file's own deck (the one native door, A3): `sources` are the per-game decks the
+ * merged `positions` were built from, read under `mapEpoch`; a file without per-game decks passes
+ * none and no epoch.
+ */
+export async function createPracticeFileDeck(
+    fileId: string,
+    mapEpoch: string | null,
+    sources: PracticeFileDeckSource[],
+    positions: Position[],
+): Promise<PracticeFileDeckCreation> {
+    return invokePractice(fileId, () =>
+        tauri.createPracticeFileDeck(fileId, mapEpoch, sources, positionsDocument(positions)),
+    );
 }
 
 export async function listPracticeDecks(): Promise<PracticeDeckInventory> {
@@ -942,7 +1229,7 @@ function sameCard(left: Position["card"], right: Position["card"]): boolean {
 }
 
 type DeckController = {
-    identity: PracticeDeckKey;
+    identity: PracticeDeckIdentity;
     mounted: boolean;
     requestSequence: number;
     writeBlocked: boolean;
@@ -979,8 +1266,9 @@ class PracticeWriteDroppedError extends Error {
     }
 }
 
-async function hydrate(identity: PracticeDeckKey): Promise<PracticeDeckValue> {
+async function hydrate(identity: PracticeDeckIdentity): Promise<PracticeDeckValue> {
     if (identity.file === "") return emptyDeck("ready");
+    if (isFileDeckKey(identity)) return hydrateFileDeck(identity);
     let repairEpoch: string | null | undefined;
     let epochError: unknown;
     try {
@@ -989,11 +1277,11 @@ async function hydrate(identity: PracticeDeckKey): Promise<PracticeDeckValue> {
         if (blocked) throw blocked;
         // Capture authority before observing damage. A delete during the load makes Repair stale.
         try {
-            repairEpoch = (await readPracticeEpoch(identity.file, identity.game)).epoch;
+            repairEpoch = (await readPracticeEpoch(identity)).epoch;
         } catch (error) {
             epochError = error;
         }
-        const snapshot = await loadPracticeDeck(identity.file, identity.game);
+        const snapshot = await loadPracticeDeck(identity);
         return deckFromLoad(snapshot);
     } catch (error) {
         const failed = failureState(emptyDeck(), error);
@@ -1013,11 +1301,87 @@ async function hydrate(identity: PracticeDeckKey): Promise<PracticeDeckValue> {
     }
 }
 
+/**
+ * A file deck: its creation step first (A8), then the deck. A problem in a deck it is built from
+ * names that deck as the repair target (A14).
+ */
+async function hydrateFileDeck(identity: PracticeFileDeckKey): Promise<PracticeDeckValue> {
+    try {
+        await ensurePracticeMigration();
+        if (practiceWritesBlocked) throw writesBlockedError();
+        await ensureFileDeck(identity.file);
+        return deckFromLoad(await loadPracticeDeck(identity));
+    } catch (cause) {
+        const error =
+            cause instanceof PracticeFileDeckBlockedError
+                ? cause
+                : await classifyFileDeckFailure(identity.file, cause);
+        return {
+            ...failureState(emptyDeck(), error.appError),
+            repairable: error.target !== undefined,
+            repairTarget: error.target,
+            repairEpoch: undefined,
+        };
+    }
+}
+
+/**
+ * The first write of a file deck that does not exist yet creates it (A3/A7): `Created` adopts the
+ * new deck; `Exists` reloads it, and the write then goes on against the deck that is there.
+ */
+async function ensureCommittedFileDeck(
+    identity: PracticeDeckIdentity,
+    committed: PracticeDeckValue,
+    positions: Position[],
+): Promise<{ deck: PracticeDeckValue; created: boolean }> {
+    if (!isFileDeckKey(identity) || committed.epoch !== PRACTICE_FILE_DECK_ABSENT_EPOCH) {
+        return { deck: committed, created: false };
+    }
+    const creation = await createPracticeFileDeck(identity.file, null, [], positions);
+    if (creation.status === "created") {
+        return {
+            deck: readyState(
+                {
+                    ...committed,
+                    epoch: creation.epoch,
+                    revision: 1,
+                    generation: 0,
+                    unappliedReviews: 0,
+                    orphansAcknowledged: true,
+                },
+                positions,
+            ),
+            created: true,
+        };
+    }
+    return { deck: deckFromLoad(await loadPracticeDeck(identity)), created: false };
+}
+
+function positionsBeforeRating(mutation: PracticeRatingMutation): Position[] {
+    const key = getBoardState(mutation.sourcePosition.fen);
+    return mutation.positions.map((position) =>
+        getBoardState(position.fen) === key ? mutation.sourcePosition : position,
+    );
+}
+
 async function persistRating(
-    identity: PracticeDeckKey,
+    identity: PracticeDeckIdentity,
     committed: PracticeDeckValue,
     mutation: PracticeRatingMutation,
 ): Promise<PracticeDeckValue> {
+    if (isFileDeckKey(identity) && committed.epoch === PRACTICE_FILE_DECK_ABSENT_EPOCH) {
+        // A rating needs a stored card: create the deck from the cards before this rating, then
+        // record it as a conflict retry would (the reloaded deck is the base).
+        const ensured = await ensureCommittedFileDeck(
+            identity,
+            committed,
+            positionsBeforeRating(mutation),
+        );
+        committed = ensured.deck;
+        if (!ensured.created) {
+            throw new PracticeWriteDroppedError(committed, queuedWriteNotSaved(), "rating");
+        }
+    }
     const baseRevision = committed.revision;
     let revision = committed.revision;
     let generation = committed.generation;
@@ -1026,8 +1390,7 @@ async function persistRating(
     for (let retry = 0; ; retry += 1) {
         try {
             const nextRevision = await recordPracticeReview(
-                identity.file,
-                identity.game,
+                identity,
                 generation,
                 revision,
                 baseRevision,
@@ -1053,7 +1416,7 @@ async function persistRating(
                 });
             }
 
-            const reloaded = await loadPracticeDeck(identity.file, identity.game);
+            const reloaded = await loadPracticeDeck(identity);
             const reloadedDeck = deckFromLoad(reloaded);
             if (reloadedDeck.epoch !== committed.epoch) {
                 throw new PracticeWriteDroppedError(reloadedDeck, error, "rating");
@@ -1092,7 +1455,7 @@ async function persistRating(
 }
 
 async function persistSync(
-    identity: PracticeDeckKey,
+    identity: PracticeDeckIdentity,
     committed: PracticeDeckValue,
     positions: Position[],
     computedGeneration: number,
@@ -1100,11 +1463,16 @@ async function persistSync(
     if (committed.generation !== computedGeneration) {
         return readyState(committed, committed.positions);
     }
+    if (isFileDeckKey(identity)) {
+        const ensured = await ensureCommittedFileDeck(identity, committed, positions);
+        if (ensured.created) return ensured.deck;
+        committed = ensured.deck;
+    }
     let effectiveCommitted = committed;
-    if (committed.revision === 0 && committed.generation === 0) {
+    if (!isFileDeckKey(identity) && committed.revision === 0 && committed.generation === 0) {
         await ensurePracticeMigration();
         await migrateLegacyDeckInline(identity);
-        const snapshot = await loadPracticeDeck(identity.file, identity.game);
+        const snapshot = await loadPracticeDeck(identity);
         const reloadedDeck = deckFromLoad(snapshot);
         if (reloadedDeck.epoch !== committed.epoch) {
             throw new PracticeWriteDroppedError(
@@ -1126,24 +1494,26 @@ async function persistSync(
         return committedCard ? { ...position, card: committedCard } : position;
     });
     const revision = await syncPracticePositions(
-        identity.file,
-        identity.game,
+        identity,
         effectiveCommitted.generation,
         effectiveCommitted.revision,
         positionsDocument(mergedPositions),
-        payloadEpoch(committed),
+        payloadEpoch(effectiveCommitted),
     );
     return readyState({ ...effectiveCommitted, revision }, mergedPositions);
 }
 
 async function persistReset(
-    identity: PracticeDeckKey,
+    identity: PracticeDeckIdentity,
     committed: PracticeDeckValue,
     positions: Position[],
 ): Promise<PracticeDeckValue> {
+    const ensured = await ensureCommittedFileDeck(identity, committed, positions);
+    // A deck this reset itself created holds exactly the reset's cards already.
+    if (ensured.created) return ensured.deck;
+    committed = ensured.deck;
     const revision = await resetPracticeDeck(
-        identity.file,
-        identity.game,
+        identity,
         committed.generation,
         committed.revision,
         positionsDocument(positions),
@@ -1207,7 +1577,34 @@ function enqueueWrite(controller: DeckController, write: QueuedWrite): Promise<P
     return run;
 }
 
-function createController(identity: PracticeDeckKey): DeckController {
+/**
+ * What Repair runs for this deck: a per-game deck repairs itself under its epoch; a file deck
+ * repairs the target its problem names (A14) — itself, its map (today's damaged-map path, which
+ * ignores the ordinal) or one per-game source deck.
+ */
+function repairCall(
+    identity: PracticeDeckIdentity,
+    current: PracticeDeckValue,
+): { identity: PracticeDeckIdentity; epoch: string | null } | null {
+    if (!isFileDeckKey(identity)) {
+        return current.repairEpoch === undefined ? null : { identity, epoch: current.repairEpoch };
+    }
+    switch (current.repairTarget?.kind) {
+        case "file-deck":
+            return { identity, epoch: null };
+        case "map":
+            return { identity: { file: identity.file, game: 0 }, epoch: null };
+        case "game":
+            return {
+                identity: { file: identity.file, game: current.repairTarget.ordinal },
+                epoch: current.repairTarget.epoch,
+            };
+        default:
+            return null;
+    }
+}
+
+function createController(identity: PracticeDeckIdentity): DeckController {
     return {
         identity,
         mounted: false,
@@ -1221,7 +1618,7 @@ function createController(identity: PracticeDeckKey): DeckController {
 }
 
 export function createPracticeDeckAtom(
-    identity: PracticeDeckKey,
+    identity: PracticeDeckIdentity,
 ): WritableAtom<PracticeDeckValue, [PracticeDeckAction], Promise<void> | void> {
     const controller = createController(identity);
     const initial = emptyDeck(identity.file === "" ? "ready" : "loading");
@@ -1384,16 +1781,19 @@ export function createPracticeDeckAtom(
                 const run = enqueueWrite(controller, {
                     allowWhenBlocked: true,
                     task: async () => {
-                        if (current.repairEpoch === undefined) throw queuedWriteNotSaved();
+                        const repair = repairCall(identity, current);
+                        if (!repair) throw queuedWriteNotSaved();
+                        const clear = () => {
+                            if (!sameDeckIdentity(repair.identity, identity)) {
+                                clearPracticeIdentityState(repair.identity, false);
+                            }
+                            clearPracticeIdentityState(identity, true);
+                        };
                         try {
-                            await repairPracticeDeck(
-                                identity.file,
-                                identity.game,
-                                current.repairEpoch,
-                            );
+                            await repairPracticeDeck(repair.identity, repair.epoch);
                         } catch (error) {
                             if (normalizeError(error).backendCategory !== "conflict") throw error;
-                            clearPracticeIdentityState(identity, true);
+                            clear();
                             throw new PracticeWriteDroppedError(
                                 await hydrate(identity),
                                 error,
@@ -1401,7 +1801,7 @@ export function createPracticeDeckAtom(
                             );
                         }
                         controller.writeBlocked = false;
-                        clearPracticeIdentityState(identity, true);
+                        clear();
                         return hydrate(identity);
                     },
                 });
@@ -1428,8 +1828,7 @@ export function createPracticeDeckAtom(
                     task: async (committed) => {
                         if (!committed) throw queuedWriteNotSaved();
                         await acknowledgePracticeOrphans(
-                            identity.file,
-                            identity.game,
+                            identity,
                             committed.generation,
                             committed.unappliedReviews,
                             payloadEpoch(current),

@@ -86,7 +86,7 @@ beforeEach(() => {
   localStorage.clear();
   resetPracticeMigrationForTests();
   resetReferenceStatisticsForTests();
-  mocks.native.listPracticeDecks.mockResolvedValue({ decks: [], anomalies: [] });
+  mocks.native.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
   mocks.native.syncPracticePositions.mockImplementation(
     async (_file, _game, _generation, revision) => revision + 1,
   );

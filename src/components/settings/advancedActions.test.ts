@@ -28,6 +28,11 @@ vi.mock("@/state/practiceStorage", () => ({
     ensurePracticeMigration: mocks.ensureMigration,
     runPracticeMigrationPass: mocks.runMigration,
     retireMigratedLegacyDeckKeysFromBrowser: mocks.retireMigratedKeys,
+    isFileDeckKey: (identity: object) => "deck" in identity,
+    sameDeckIdentity: (
+        left: { file: string; game?: number; deck?: string },
+        right: { file: string; game?: number; deck?: string },
+    ) => left.file === right.file && left.game === right.game && left.deck === right.deck,
 }));
 vi.mock("@/i18n", () => ({
     default: {
@@ -130,7 +135,7 @@ test("the production clear path refuses after a failed migration", async () => {
         clearThroughProductionPath(
             {
                 outcomes,
-                inventory: { decks: [], anomalies: [] },
+                inventory: { decks: [], fileDecks: [], anomalies: [] },
                 scanTrusted: true,
                 inventoryTrusted: true,
             },
@@ -196,7 +201,7 @@ test("the production clear path waits for migration and runs a fresh pass before
     mocks.ensureMigration.mockReturnValueOnce(migration.promise);
     mocks.runMigration.mockResolvedValueOnce({
         outcomes: [],
-        inventory: { decks: [], anomalies: [] },
+        inventory: { decks: [], fileDecks: [], anomalies: [] },
         scanTrusted: true,
         inventoryTrusted: true,
     });
@@ -228,7 +233,7 @@ test("the production clear path waits for path owners before migrating and retir
     mocks.initializePathOwners.mockReturnValueOnce(initialization.promise);
     mocks.runMigration.mockResolvedValueOnce({
         outcomes,
-        inventory: { decks: [], anomalies: [] },
+        inventory: { decks: [], fileDecks: [], anomalies: [] },
         scanTrusted: true,
         inventoryTrusted: true,
     });
@@ -270,7 +275,7 @@ test("the production clear path still refuses failed migration when path owners 
                         status: "failed",
                     },
                 ],
-                inventory: { decks: [], anomalies: [] },
+                inventory: { decks: [], fileDecks: [], anomalies: [] },
                 scanTrusted: true,
                 inventoryTrusted: true,
             },
@@ -297,7 +302,7 @@ test("the production clear path clears clean migration without retirement when p
                     status: "migrated",
                 },
             ],
-            inventory: { decks: [], anomalies: [] },
+            inventory: { decks: [], fileDecks: [], anomalies: [] },
             scanTrusted: true,
             inventoryTrusted: true,
         },
@@ -358,7 +363,7 @@ test("clearSavedData clears through the supplied unsaved-games mirror after conf
     mocks.ask.mockResolvedValueOnce(true);
     mocks.runMigration.mockResolvedValueOnce({
         outcomes: [],
-        inventory: { decks: [], anomalies: [] },
+        inventory: { decks: [], fileDecks: [], anomalies: [] },
         scanTrusted: true,
         inventoryTrusted: true,
     });
@@ -389,7 +394,7 @@ test("clearSavedData shows the migration refusal and clears nothing", async () =
                 status: "failed",
             },
         ],
-        inventory: { decks: [], anomalies: [] },
+        inventory: { decks: [], fileDecks: [], anomalies: [] },
         scanTrusted: true,
         inventoryTrusted: true,
     });
@@ -411,7 +416,7 @@ test("clearSavedData shows the unsaved-games refusal and clears nothing", async 
     mocks.ask.mockResolvedValueOnce(true);
     mocks.runMigration.mockResolvedValueOnce({
         outcomes: [],
-        inventory: { decks: [], anomalies: [] },
+        inventory: { decks: [], fileDecks: [], anomalies: [] },
         scanTrusted: true,
         inventoryTrusted: true,
     });

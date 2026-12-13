@@ -1,4 +1,4 @@
-import type { Position } from "./practicePosition";
+import { latestReviewedCards, type Position } from "./practicePosition";
 import { isValidPositionName, normalizePositionName } from "./pgnComment";
 import {
     getBoardState,
@@ -280,13 +280,6 @@ export function placeChapterComments(
     });
 }
 
-function reviewTime(position: Position): number | null {
-    const last = (position.card as { last_review?: unknown }).last_review;
-    if (last === undefined || last === null) return null;
-    const time = new Date(last as string | number | Date).getTime();
-    return Number.isFinite(time) ? time : null;
-}
-
 /**
  * The deck of the combined tree: for every card of `positions` (built from the new tree), the
  * schedule of the source card of the same position that was reviewed most recently; a position no
@@ -296,22 +289,13 @@ export function carryPracticeProgress(
     positions: readonly Position[],
     sources: readonly (readonly Position[])[],
 ): { positions: Position[]; carried: number } {
-    const latest = new Map<string, { time: number; position: Position }>();
-    for (const deck of sources) {
-        for (const position of deck) {
-            const time = reviewTime(position);
-            if (time === null) continue;
-            const key = getBoardState(position.fen);
-            const known = latest.get(key);
-            if (!known || time > known.time) latest.set(key, { time, position });
-        }
-    }
+    const latest = latestReviewedCards(sources);
     let carried = 0;
     const carriedPositions = positions.map((position) => {
         const source = latest.get(getBoardState(position.fen));
         if (!source) return position;
         carried += 1;
-        return { ...position, card: { ...source.position.card } };
+        return { ...position, card: { ...source.card } };
     });
     return { positions: carriedPositions, carried };
 }

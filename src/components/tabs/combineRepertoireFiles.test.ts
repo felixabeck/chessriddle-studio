@@ -88,6 +88,11 @@ vi.mock("@/state/practiceStorage", () => ({
     practiceCarryReadiness: fakes.readiness,
     readPracticeDeckPositions: fakes.readDeck,
     writeNewPracticeDeck: fakes.writeDeck,
+    isFileDeckKey: (identity: object) => "deck" in identity,
+    sameDeckIdentity: (
+        left: { file: string; game?: number; deck?: string },
+        right: { file: string; game?: number; deck?: string },
+    ) => left.file === right.file && left.game === right.game && left.deck === right.deck,
 }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: fakes.notify } }));
 
@@ -478,7 +483,7 @@ test("a source tab with unsaved work refuses the run before anything is read", a
 test("progress carries by most recent review; a file with a failed migration carries nothing", async () => {
     fakes.sources = { white: ["1. e4 e5 2. Nf3 *", "1. d4 d5 *"], extra: ["1. c4 e5 *"] };
     const afterE5 = AFTER_E4_E5;
-    fakes.readDeck.mockImplementation(async (_file: string, game: number) =>
+    fakes.readDeck.mockImplementation(async ({ game }: { game: number }) =>
         game === 0
             ? [reviewed(afterE5, 2, "2026-01-01T00:00:00Z")]
             : [reviewed(afterE5, 5, "2026-02-01T00:00:00Z")],
@@ -493,7 +498,7 @@ test("progress carries by most recent review; a file with a failed migration car
     // The pass was evaluated once for the whole run.
     expect(fakes.readiness).toHaveBeenCalledOnce();
     // Only the two games of the readable file were read.
-    expect(fakes.readDeck.mock.calls.map(([, game]) => game)).toEqual([0, 1]);
+    expect(fakes.readDeck.mock.calls.map(([{ game }]) => game)).toEqual([0, 1]);
     const [fileId, game, positions] = fakes.writeDeck.mock.calls[0];
     expect([fileId, game]).toEqual([fileWorkspaceKey(created.handle), 0]);
     const carried = (positions as Position[]).find((position) => position.fen === afterE5);
@@ -518,7 +523,7 @@ test("an untrusted pass carries nothing, reads no deck and says so; the combine 
 
 test("a file whose later deck cannot be read carries none of its decks", async () => {
     fakes.sources = { white: ["1. e4 e5 2. Nf3 *", "1. d4 d5 *"] };
-    fakes.readDeck.mockImplementation(async (_file: string, game: number) => {
+    fakes.readDeck.mockImplementation(async ({ game }: { game: number }) => {
         if (game === 1) throw new Error("unreadable deck");
         return [reviewed(AFTER_E4_E5, 3, "2026-01-01T00:00:00Z")];
     });
@@ -532,7 +537,7 @@ test("a file whose later deck cannot be read carries none of its decks", async (
 
 test("a source deck that cannot be read is skipped and named", async () => {
     fakes.sources = { white: ["1. e4 *"], extra: ["1. d4 *"] };
-    fakes.readDeck.mockImplementation(async (file: string) => {
+    fakes.readDeck.mockImplementation(async ({ file }: { file: string }) => {
         if (file.includes("extra")) throw new Error("unreadable deck");
         return [];
     });

@@ -2101,7 +2101,10 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         },
         acknowledge_practice_orphans: { result: null },
         repair_practice_deck: { result: null },
-        list_practice_decks: { result: { decks: [], anomalies: [] } },
+        create_practice_file_deck: {
+            result: { status: "created", epoch: "e2e-practice-file-epoch" },
+        },
+        list_practice_decks: { result: { decks: [], fileDecks: [], anomalies: [] } },
         list_unsaved_games: { result: { records: [], skipped: [], omitted: 0 } },
         remove_unsaved_game: { result: null },
         clear_unsaved_games: { result: [] },

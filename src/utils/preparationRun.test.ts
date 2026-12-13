@@ -125,7 +125,7 @@ beforeEach(() => {
     resetPracticeMigrationForTests();
     invalidateFileDeckAtoms(keyA);
     invalidateFileDeckAtoms(keyB);
-    tauriMocks.listPracticeDecks.mockResolvedValue({ decks: [], anomalies: [] });
+    tauriMocks.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
     tauriMocks.readPracticeEpoch.mockResolvedValue({ epoch: "epoch-1" });
 });
 
@@ -521,10 +521,12 @@ describe("readPreparationDecks", () => {
         }>();
 
         const storedPosition = makeCardPosition(P_W1, { reps: 3, weight: 0.42 });
-        tauriMocks.loadPracticeDeck.mockImplementation((fileId: string, game: number) => {
-            if (fileId === keyA && game === 0) return gate.promise;
-            return Promise.resolve({ epoch: "epoch-1", deck: null });
-        });
+        tauriMocks.loadPracticeDeck.mockImplementation(
+            (fileId: string, { ordinal: game }: { ordinal: number }) => {
+                if (fileId === keyA && game === 0) return gate.promise;
+                return Promise.resolve({ epoch: "epoch-1", deck: null });
+            },
+        );
 
         // Confirm atom is initially unmounted and loading.
         expect(store.get(deckAtomFamily({ file: keyA, game: 0 })).status).toBe("loading");
@@ -541,7 +543,10 @@ describe("readPreparationDecks", () => {
 
         // Wait until loadPracticeDeck is called for keyA:0; promise must not resolve while loading.
         await vi.waitFor(() => {
-            expect(tauriMocks.loadPracticeDeck).toHaveBeenCalledWith(keyA, 0);
+            expect(tauriMocks.loadPracticeDeck).toHaveBeenCalledWith(keyA, {
+                kind: "game",
+                ordinal: 0,
+            });
         });
 
         let settled = false;
@@ -588,7 +593,10 @@ describe("readPreparationDecks", () => {
         const promise = readPreparationDecks(store, [{ file: keyA, game: 0 }], controller.signal);
 
         await vi.waitFor(() => {
-            expect(tauriMocks.loadPracticeDeck).toHaveBeenCalledWith(keyA, 0);
+            expect(tauriMocks.loadPracticeDeck).toHaveBeenCalledWith(keyA, {
+                kind: "game",
+                ordinal: 0,
+            });
         });
 
         controller.abort();
@@ -616,15 +624,17 @@ describe("readPreparationDecks", () => {
         let inFlight = 0;
         let maxInFlight = 0;
 
-        tauriMocks.loadPracticeDeck.mockImplementation((_fileId: string, game: number) => {
-            inFlight += 1;
-            maxInFlight = Math.max(maxInFlight, inFlight);
-            const gate = deferred<{ epoch: string; deck: null }>();
-            gates.set(game, gate);
-            return gate.promise.finally(() => {
-                inFlight -= 1;
-            });
-        });
+        tauriMocks.loadPracticeDeck.mockImplementation(
+            (_fileId: string, { ordinal: game }: { ordinal: number }) => {
+                inFlight += 1;
+                maxInFlight = Math.max(maxInFlight, inFlight);
+                const gate = deferred<{ epoch: string; deck: null }>();
+                gates.set(game, gate);
+                return gate.promise.finally(() => {
+                    inFlight -= 1;
+                });
+            },
+        );
 
         const keys = Array.from({ length: 7 }, (_, game) => ({ file: keyA, game }));
         const controller = new AbortController();

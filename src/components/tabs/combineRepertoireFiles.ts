@@ -252,7 +252,7 @@ export async function combineRepertoireFiles({
             const fileDecks: Position[][] = [];
             try {
                 for (let game = 0; game < games[index]; game += 1) {
-                    fileDecks.push(await readPracticeDeckPositions(fileId, game));
+                    fileDecks.push(await readPracticeDeckPositions({ file: fileId, game }));
                 }
                 decks.push(...fileDecks);
             } catch (error) {

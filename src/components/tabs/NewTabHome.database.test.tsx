@@ -157,7 +157,7 @@ test("idle Home lists reviewed repertoire cards as their future due boundaries p
     lastOpened: 1,
   }));
   mocks.countPgnGames.mockResolvedValue(1);
-  mocks.listPracticeDecks.mockResolvedValue({ decks: [], anomalies: [] });
+  mocks.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
   mocks.loadPracticeDeck.mockImplementation(async (file: string) => ({
     epoch: "no-map",
     deck: {

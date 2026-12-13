@@ -61,7 +61,7 @@ vi.mock("@/platform/tauri", () => ({
     reconcileStartupPathOwners: mocks.reconcileStartupPathOwners,
     reconcileStartupEngineAttachments: vi.fn().mockResolvedValue(null),
     practiceEpoch: vi.fn().mockResolvedValue("epoch-1"),
-    listPracticeDecks: vi.fn().mockResolvedValue({ decks: [], anomalies: [] }),
+    listPracticeDecks: vi.fn().mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] }),
     readWorkspaceSessionFixed: mocks.readWorkspaceSessionFixed,
     readWorkspaceSessionLeaves: mocks.readWorkspaceSessionLeaves,
     listWorkspaceSessionNames: mocks.listWorkspaceSessionNames,

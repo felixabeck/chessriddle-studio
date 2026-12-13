@@ -166,7 +166,7 @@ describe("buildCoachOverview", () => {
         );
         const now = Date.now();
         const fens = fensAfter(["e4", "c5", "Nf3"]);
-        mocks.readPracticeDeckPositions.mockImplementation(async (_file: string, game: number) =>
+        mocks.readPracticeDeckPositions.mockImplementation(async ({ game }: { game: number }) =>
             game === 0
                 ? [
                       card(fens[1], 3, new Date(now - 1000).toISOString()),
@@ -635,7 +635,12 @@ describe("answerPersonalTool", () => {
             expect(text).toContain("· wrong 1×: 1. e4");
             // The older review ends the reading: one page only.
             expect(mocks.loadPracticeReviews).toHaveBeenCalledTimes(1);
-            expect(mocks.loadPracticeReviews).toHaveBeenCalledWith("file-1", 0, null, 100, "e1");
+            expect(mocks.loadPracticeReviews).toHaveBeenCalledWith(
+                { file: "file-1", game: 0 },
+                null,
+                100,
+                "e1",
+            );
         });
 
         test("pages through the log and stops at the newest 500 reviews of a chapter", async () => {
@@ -651,8 +656,7 @@ describe("answerPersonalTool", () => {
             expect(mocks.loadPracticeReviews).toHaveBeenCalledTimes(5);
             expect(mocks.loadPracticeReviews).toHaveBeenNthCalledWith(
                 2,
-                "file-1",
-                0,
+                { file: "file-1", game: 0 },
                 "page-1",
                 100,
                 "e1",

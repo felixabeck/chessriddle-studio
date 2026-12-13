@@ -355,7 +355,7 @@ describe("PlayerPreparation training run", () => {
     harness.openFile.mockReset();
     harness.closeTab.mockReset().mockResolvedValue(undefined);
     harness.navigate.mockResolvedValue(undefined);
-    harness.tauri.listPracticeDecks.mockResolvedValue({ decks: [], anomalies: [] });
+    harness.tauri.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
     harness.tauri.readPracticeEpoch.mockResolvedValue({ epoch: "epoch-1" });
     harness.tauri.loadPracticeDeck.mockResolvedValue({ epoch: "epoch-1", deck: null });
 

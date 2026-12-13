@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { deckAtomFamily } from "@/state/atoms";
 import {
     ensurePracticeMigration,
+    isFileDeckKey,
     listPracticeDecks,
     type PracticeDeckKey,
     type PracticeDeckValue,
@@ -179,6 +180,7 @@ export function useLibraryDueCounts(libraryRows: readonly LibraryRow[]) {
         cleanups.push(
             deckAtomFamily.unstable_listen((event) => {
                 if (controller.signal.aborted) return;
+                if (isFileDeckKey(event.param)) return;
                 if (event.type === "CREATE") {
                     enqueue(event.param.file, event.param.game);
                     queueMicrotask(pump);
@@ -193,7 +195,9 @@ export function useLibraryDueCounts(libraryRows: readonly LibraryRow[]) {
             }),
         );
         for (const row of inputs.current) enqueue(row.key, 0);
-        for (const param of deckAtomFamily.getParams()) enqueue(param.file, param.game);
+        for (const param of deckAtomFamily.getParams()) {
+            if (!isFileDeckKey(param)) enqueue(param.file, param.game);
+        }
         pump();
         publish();
         void (async () => {

@@ -140,7 +140,10 @@ async function readFilePractice(
     for (const chapter of chapters) {
         let positions: Position[];
         try {
-            positions = await readPracticeDeckPositions(file.workspaceKey, chapter.chapter);
+            positions = await readPracticeDeckPositions({
+                file: file.workspaceKey,
+                game: chapter.chapter,
+            });
         } catch {
             practice.failedChapters += 1;
             continue;
@@ -462,18 +465,13 @@ async function chapterReviews(
     chapter: number,
     since: number,
 ): Promise<{ reviews: ReviewEntry[]; cut: boolean }> {
-    const { epoch } = await readPracticeEpoch(file.workspaceKey, chapter);
+    const identity = { file: file.workspaceKey, game: chapter };
+    const { epoch } = await readPracticeEpoch(identity);
     const reviews: ReviewEntry[] = [];
     let cursor: string | null = null;
     let read = 0;
     for (;;) {
-        const page = await loadPracticeReviews(
-            file.workspaceKey,
-            chapter,
-            cursor,
-            PRACTICE_LOG_PAGE_SIZE,
-            epoch,
-        );
+        const page = await loadPracticeReviews(identity, cursor, PRACTICE_LOG_PAGE_SIZE, epoch);
         for (const entry of page.entries) {
             const review = JSON.parse(entry.entry) as ReviewEntry;
             if (new Date(review.review).getTime() < since) return { reviews, cut: false };

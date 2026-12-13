@@ -340,6 +340,8 @@ export function initializePathOwners(): Promise<void> {
             legacyDeckScanComplete = scan.complete;
             const retainedIds = new Set(originalPathOwnersSnapshot.retainedIds.map(({ id }) => id));
             inventory?.decks.forEach(({ fileId }) => retainedIds.add(fileId));
+            // A repertoire file's own deck (f-20261212-09) keeps its file's capability as well.
+            inventory?.fileDecks.forEach(({ fileId }) => retainedIds.add(fileId));
             inventory?.anomalies.forEach((anomaly) => {
                 if (
                     (anomaly.kind === "OrphanShard" ||

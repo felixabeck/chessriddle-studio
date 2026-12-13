@@ -1389,49 +1389,49 @@ async listPuzzleDatabases(ticket: string | null) : Promise<Result<PuzzleDatabase
     else return { status: "error", error: e  as any };
 }
 },
-async loadPracticeDeck(fileId: string, game: number) : Promise<Result<PracticeDeckLoad, ErrorPayload>> {
+async loadPracticeDeck(fileId: string, deck: PracticeDeckAddress) : Promise<Result<PracticeDeckLoad, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("load_practice_deck", { fileId, game }) };
+    return { status: "ok", data: await TAURI_INVOKE("load_practice_deck", { fileId, deck }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async practiceEpoch(fileId: string, game: number) : Promise<Result<PracticeEpoch, ErrorPayload>> {
+async practiceEpoch(fileId: string, deck: PracticeDeckAddress) : Promise<Result<PracticeEpoch, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("practice_epoch", { fileId, game }) };
+    return { status: "ok", data: await TAURI_INVOKE("practice_epoch", { fileId, deck }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async recordPracticeReview(fileId: string, game: number, expectedEpoch: string, write: PracticeReviewWrite) : Promise<Result<number, ErrorPayload>> {
+async recordPracticeReview(fileId: string, deck: PracticeDeckAddress, expectedEpoch: string, write: PracticeReviewWrite) : Promise<Result<number, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("record_practice_review", { fileId, game, expectedEpoch, write }) };
+    return { status: "ok", data: await TAURI_INVOKE("record_practice_review", { fileId, deck, expectedEpoch, write }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async syncPracticePositions(fileId: string, game: number, generation: number, revision: number, positionsDocument: string, expectedEpoch: string) : Promise<Result<number, ErrorPayload>> {
+async syncPracticePositions(fileId: string, deck: PracticeDeckAddress, generation: number, revision: number, positionsDocument: string, expectedEpoch: string) : Promise<Result<number, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("sync_practice_positions", { fileId, game, generation, revision, positionsDocument, expectedEpoch }) };
+    return { status: "ok", data: await TAURI_INVOKE("sync_practice_positions", { fileId, deck, generation, revision, positionsDocument, expectedEpoch }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async resetPracticeDeck(fileId: string, game: number, generation: number, revision: number, positionsDocument: string, expectedEpoch: string) : Promise<Result<number, ErrorPayload>> {
+async resetPracticeDeck(fileId: string, deck: PracticeDeckAddress, generation: number, revision: number, positionsDocument: string, expectedEpoch: string) : Promise<Result<number, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("reset_practice_deck", { fileId, game, generation, revision, positionsDocument, expectedEpoch }) };
+    return { status: "ok", data: await TAURI_INVOKE("reset_practice_deck", { fileId, deck, generation, revision, positionsDocument, expectedEpoch }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async loadPracticeReviews(fileId: string, game: number, cursor: string | null, limit: number, expectedEpoch: string) : Promise<Result<PracticeReviewPage, ErrorPayload>> {
+async loadPracticeReviews(fileId: string, deck: PracticeDeckAddress, cursor: string | null, limit: number, expectedEpoch: string) : Promise<Result<PracticeReviewPage, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("load_practice_reviews", { fileId, game, cursor, limit, expectedEpoch }) };
+    return { status: "ok", data: await TAURI_INVOKE("load_practice_reviews", { fileId, deck, cursor, limit, expectedEpoch }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1445,17 +1445,25 @@ async migratePracticeDeck(fileId: string, game: number, legacyDocument: string, 
     else return { status: "error", error: e  as any };
 }
 },
-async acknowledgePracticeOrphans(fileId: string, game: number, generation: number, acknowledgedCount: number, expectedEpoch: string) : Promise<Result<null, ErrorPayload>> {
+async acknowledgePracticeOrphans(fileId: string, deck: PracticeDeckAddress, generation: number, acknowledgedCount: number, expectedEpoch: string) : Promise<Result<null, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("acknowledge_practice_orphans", { fileId, game, generation, acknowledgedCount, expectedEpoch }) };
+    return { status: "ok", data: await TAURI_INVOKE("acknowledge_practice_orphans", { fileId, deck, generation, acknowledgedCount, expectedEpoch }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async repairPracticeDeck(fileId: string, game: number, expectedEpoch: string | null) : Promise<Result<null, ErrorPayload>> {
+async repairPracticeDeck(fileId: string, deck: PracticeDeckAddress, expectedEpoch: string | null) : Promise<Result<null, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("repair_practice_deck", { fileId, game, expectedEpoch }) };
+    return { status: "ok", data: await TAURI_INVOKE("repair_practice_deck", { fileId, deck, expectedEpoch }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async createPracticeFileDeck(fileId: string, mapEpoch: string | null, sources: PracticeFileDeckSource[], positionsDocument: string) : Promise<Result<PracticeFileDeckCreation, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("create_practice_file_deck", { fileId, mapEpoch, sources, positionsDocument }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -5199,11 +5207,43 @@ export type PracticeAttemptResult =
  * A new card was shown before it was asked.
  */
 "introduced"
+/**
+ * Which deck of a file a command addresses: one game's deck (by its game ordinal, resolved
+ * through the file's deck map) or the file's own deck.
+ */
+export type PracticeDeckAddress = { kind: "game"; ordinal: number } | { kind: "file" }
 export type PracticeDeckIdentity = { fileId: string; game: number }
-export type PracticeDeckInventory = { decks: PracticeDeckIdentity[]; anomalies: PracticeStoreAnomaly[] }
+export type PracticeDeckInventory = { 
+/**
+ * Per-game decks, by game ordinal.
+ */
+decks: PracticeDeckIdentity[]; 
+/**
+ * Files that have their own deck.
+ */
+fileDecks: PracticeFileDeckIdentity[]; anomalies: PracticeStoreAnomaly[] }
 export type PracticeDeckLoad = { epoch: string; deck: PracticeDeckSnapshot | null }
 export type PracticeDeckSnapshot = { positionsDocument: string; revision: number; generation: number; migrated: boolean; unappliedReviews: number; orphansAcknowledged: boolean }
 export type PracticeEpoch = { epoch: string; legacySuperseded: boolean }
+export type PracticeFileDeckCreation = { status: PracticeFileDeckCreationStatus; 
+/**
+ * The file deck's epoch after the call.
+ */
+epoch: string }
+export type PracticeFileDeckCreationStatus = 
+/**
+ * This call wrote the file deck.
+ */
+"created" | 
+/**
+ * A healthy file deck already existed; nothing was written.
+ */
+"exists"
+export type PracticeFileDeckIdentity = { fileId: string }
+/**
+ * One per-game deck the renderer read to build a file deck, as it read it.
+ */
+export type PracticeFileDeckSource = { ordinal: number; generation: number; revision: number }
 export type PracticeMigrationOutcome = { status: PracticeMigrationStatus; entries: number; positions: number; positionsDigest: string; entriesDigest: string }
 export type PracticeMigrationStatus = "migrated" | "alreadyMigrated" | "superseded"
 export type PracticeReviewEntry = { id: string; entry: string }
@@ -5248,7 +5288,12 @@ id: string; surface: PracticeSurface;
  * What was practised, as the player reads it.
  */
 subject: string }
-export type PracticeStoreAnomaly = { kind: PracticeStoreAnomalyKind; leaf: string; fileId: string | null; game: number | null; epoch?: string | null }
+export type PracticeStoreAnomaly = { kind: PracticeStoreAnomalyKind; leaf: string; fileId: string | null; game: number | null; epoch?: string | null; 
+/**
+ * The anomaly belongs to the file's own deck (`game` and `epoch` are then null). A null
+ * `game` without this flag is an anomaly of the file's deck map.
+ */
+fileDeck: boolean }
 export type PracticeStoreAnomalyKind = "OrphanShard" | "DamagedDeck" | "IdentityMismatch" | "Unreadable" | "NotARegularFile" | "StrandedMigration"
 /**
  * Where the player practised.

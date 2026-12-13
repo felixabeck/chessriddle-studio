@@ -153,8 +153,7 @@ export function LogsModal({
       setPageError(null);
       try {
         const page = await loadPracticeReviews(
-          identity.file,
-          identity.game,
+          { file: identity.file, game: identity.game },
           cursor,
           PRACTICE_LOG_PAGE_SIZE,
           epoch,

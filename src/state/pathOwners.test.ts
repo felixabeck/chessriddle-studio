@@ -47,7 +47,7 @@ function setJson(storage: Storage, key: string, value: unknown) {
 beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
-    mocks.list.mockReset().mockResolvedValue({ decks: [], anomalies: [] });
+    mocks.list.mockReset().mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
     mocks.migrate.mockReset().mockResolvedValue({
         status: "migrated",
         entries: 0,
@@ -819,6 +819,7 @@ test("builds the practice union after migration and keeps a key inserted during 
     localStorage.setItem("deck-before-0", JSON.stringify({ positions: [], logs: [] }));
     mocks.list.mockResolvedValue({
         decks: [{ fileId: "native", game: 1 }],
+        fileDecks: [],
         anomalies: [],
     });
     mocks.migrate.mockImplementation(async () => {
@@ -854,11 +855,34 @@ test("builds the practice union after migration and keeps a key inserted during 
     expect(localStorage.getItem("deck-during-2")).not.toBeNull();
 });
 
+test("retains the capability of a file that has its own deck and of a damaged file deck", async () => {
+    mocks.list.mockResolvedValue({
+        decks: [],
+        fileDecks: [{ fileId: "file-deck" }],
+        anomalies: [
+            {
+                kind: "DamagedDeck",
+                leaf: "damaged-positions.json",
+                fileId: "damaged-file-deck",
+                game: null,
+                fileDeck: true,
+            },
+        ],
+    });
+    await ensurePracticeMigration();
+    await initializePathOwners();
+    const owners = mocks.reconcile.mock.calls[0][0];
+    expect(owners.retainedIds).toEqual(
+        expect.arrayContaining([{ id: "file-deck" }, { id: "damaged-file-deck" }]),
+    );
+});
+
 test("retires an already migrated key while retaining its identity from the inventory", async () => {
     expect(startupLegacyDeckScanComplete()).toBe(false);
     localStorage.setItem("deck-held-0", JSON.stringify({ positions: [], logs: [] }));
     mocks.list.mockResolvedValue({
         decks: [{ fileId: "held", game: 0 }],
+        fileDecks: [],
         anomalies: [],
     });
 
@@ -878,6 +902,7 @@ test("keeps migrated legacy keys when the startup scan is incomplete", async () 
     localStorage.setItem("deck-held-0", JSON.stringify({ positions: [], logs: [] }));
     mocks.list.mockResolvedValue({
         decks: [{ fileId: "held", game: 0 }],
+        fileDecks: [],
         anomalies: [],
     });
     const migration = await ensurePracticeMigration();
@@ -904,6 +929,7 @@ test("retires migrated legacy keys after a complete but untrusted startup scan",
     localStorage.setItem("deck-held-0", JSON.stringify({ positions: [], logs: [] }));
     mocks.list.mockResolvedValue({
         decks: [{ fileId: "held", game: 0 }],
+        fileDecks: [],
         anomalies: [],
     });
     await ensurePracticeMigration();
@@ -931,6 +957,7 @@ test("refuses clearing without retiring migrated keys after an incomplete startu
             { fileId: "migrated", game: 0 },
             { fileId: "failed", game: 1 },
         ],
+        fileDecks: [],
         anomalies: [],
     });
     await practice.ensurePracticeMigration();
@@ -945,7 +972,7 @@ test("refuses clearing without retiring migrated keys after an incomplete startu
     }
     expect(localStorage.getItem("deck-migrated-0")).toBe(legacy);
     expect(localStorage.getItem("deck-failed-1")).toBe(legacy);
-    mocks.list.mockResolvedValue({ decks: [], anomalies: [] });
+    mocks.list.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
     mocks.migrate.mockImplementation(async (fileId: string) => {
         if (fileId === "failed") throw new Error("failed migration");
         return {
@@ -975,6 +1002,7 @@ test("refuses clearing without retiring migrated keys after an incomplete startu
 test("retains an orphan identity, distrusts practice data, and reports the anomaly once", async () => {
     mocks.list.mockResolvedValue({
         decks: [],
+        fileDecks: [],
         anomalies: [
             {
                 kind: "OrphanShard",
@@ -997,6 +1025,7 @@ test("retains an orphan identity, distrusts practice data, and reports the anoma
 test("retains a damaged deck identity while distrusting practice data", async () => {
     mocks.list.mockResolvedValue({
         decks: [{ fileId: "damaged", game: 4 }],
+        fileDecks: [],
         anomalies: [
             {
                 kind: "DamagedDeck",
@@ -1018,6 +1047,7 @@ test("retains a damaged deck identity while distrusting practice data", async ()
 test("retains an unreadable deck identity while distrusting practice data", async () => {
     mocks.list.mockResolvedValue({
         decks: [{ fileId: "unreadable", game: 5 }],
+        fileDecks: [],
         anomalies: [
             {
                 kind: "Unreadable",
@@ -1039,6 +1069,7 @@ test("retains an unreadable deck identity while distrusting practice data", asyn
 test("does not retain an identity from an IdentityMismatch anomaly", async () => {
     mocks.list.mockResolvedValue({
         decks: [],
+        fileDecks: [],
         anomalies: [
             {
                 kind: "IdentityMismatch",
@@ -1061,6 +1092,7 @@ test("retains a native identity on the second startup after the legacy key is re
     localStorage.setItem("deck-native-0", JSON.stringify({ positions: [], logs: [] }));
     mocks.list.mockResolvedValue({
         decks: [{ fileId: "native", game: 0 }],
+        fileDecks: [],
         anomalies: [],
     });
 

@@ -38,6 +38,54 @@ const MAP_SUFFIX: &str = "-deck-map.json";
 const NO_MAP_EPOCH: &str = "no-map";
 const MAP_MAX_BYTES: usize = 8 * 1024 * 1024;
 const MAP_MAX_ORDINALS: usize = 1_000_000;
+/// The stored deck number of a repertoire file's one deck. The per-file map never holds a
+/// negative number (`read_map`) and `file_deck_leaves` never attributes one, so game reorder,
+/// delete, retire and damaged-map repair never reach this deck. It never crosses the IPC
+/// boundary: the renderer addresses it as `PracticeDeckAddress::File`.
+const FILE_DECK_NUMBER: i32 = -1;
+/// The epoch a file address reports while the file deck has no leaf.
+const ABSENT_FILE_DECK_EPOCH: &str = "absent";
+
+/// Which deck of a file a command addresses: one game's deck (by its game ordinal, resolved
+/// through the file's deck map) or the file's own deck.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum PracticeDeckAddress {
+    Game { ordinal: i32 },
+    File,
+}
+
+/// One per-game deck the renderer read to build a file deck, as it read it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PracticeFileDeckSource {
+    pub ordinal: i32,
+    pub generation: u32,
+    pub revision: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum PracticeFileDeckCreationStatus {
+    /// This call wrote the file deck.
+    Created,
+    /// A healthy file deck already existed; nothing was written.
+    Exists,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PracticeFileDeckCreation {
+    pub status: PracticeFileDeckCreationStatus,
+    /// The file deck's epoch after the call.
+    pub epoch: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PracticeFileDeckIdentity {
+    pub file_id: String,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,12 +227,18 @@ pub(crate) struct PracticeStoreAnomaly {
     pub game: Option<i32>,
     #[specta(optional)]
     pub epoch: Option<String>,
+    /// The anomaly belongs to the file's own deck (`game` and `epoch` are then null). A null
+    /// `game` without this flag is an anomaly of the file's deck map.
+    pub file_deck: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PracticeDeckInventory {
+    /// Per-game decks, by game ordinal.
     pub decks: Vec<PracticeDeckIdentity>,
+    /// Files that have their own deck.
+    pub file_decks: Vec<PracticeFileDeckIdentity>,
     pub anomalies: Vec<PracticeStoreAnomaly>,
 }
 
@@ -213,6 +267,10 @@ struct PositionsEnvelope {
     migrated_entries: Option<u32>,
     migrated_positions_digest: Option<String>,
     positions: Vec<Value>,
+    /// Present exactly on a file deck: changes when the deck is created, restored or repaired
+    /// away, so a write computed against an earlier deck is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deck_epoch: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -615,13 +673,18 @@ fn retire_deck(directory: &AuthorizedDir, file_id: &str, number: i32) -> Result<
 
 fn remove_deck_by_hash(directory: &AuthorizedDir, hash: &str) -> Result<(), Error> {
     with_deck_lock(directory, hash, || {
-        remove_leaf_if_present(directory, &positions_leaf(hash))?;
-        remove_leaf_if_present(directory, &state_leaf(hash))?;
-        for (leaf, _, _, _, _) in all_shard_leaves(directory, hash)? {
-            remove_leaf_if_present(directory, &leaf)?;
-        }
-        Ok(())
+        remove_deck_by_hash_locked(directory, hash)
     })
+}
+
+/// The caller holds the deck lock of `hash`.
+fn remove_deck_by_hash_locked(directory: &AuthorizedDir, hash: &str) -> Result<(), Error> {
+    remove_leaf_if_present(directory, &positions_leaf(hash))?;
+    remove_leaf_if_present(directory, &state_leaf(hash))?;
+    for (leaf, _, _, _, _) in all_shard_leaves(directory, hash)? {
+        remove_leaf_if_present(directory, &leaf)?;
+    }
+    Ok(())
 }
 
 fn apply_pending(
@@ -1224,6 +1287,18 @@ fn read_positions(
     {
         return Err(invalid_leaf(&leaf, "migration metadata is incomplete"));
     }
+    let file_deck = envelope.game == FILE_DECK_NUMBER;
+    if envelope.game < FILE_DECK_NUMBER
+        || file_deck
+            != envelope
+                .deck_epoch
+                .as_deref()
+                .is_some_and(|epoch| uuid::Uuid::parse_str(epoch).is_ok())
+        || (!file_deck && envelope.deck_epoch.is_some())
+        || (file_deck && envelope.legacy_source != LegacySource::None)
+    {
+        return Err(invalid_leaf(&leaf, "deck kind is invalid"));
+    }
     envelope.positions = envelope
         .positions
         .into_iter()
@@ -1537,6 +1612,34 @@ fn repair_mapped_practice_deck_in(
     })
 }
 
+/// A file deck's write (`file_epoch` is `Some`) must have been computed against the deck that is
+/// there now; an absent deck reports `ABSENT_FILE_DECK_EPOCH`. Per-game decks pass `None`: their
+/// map epoch, checked under the map lock, guards them.
+fn check_file_epoch(
+    envelope: Option<&PositionsEnvelope>,
+    file_epoch: Option<&str>,
+) -> Result<(), Error> {
+    let Some(expected) = file_epoch else {
+        return Ok(());
+    };
+    let actual = envelope
+        .and_then(|envelope| envelope.deck_epoch.as_deref())
+        .unwrap_or(ABSENT_FILE_DECK_EPOCH);
+    if actual != expected {
+        return Err(Error::Conflict("practice file deck epoch changed".into()));
+    }
+    Ok(())
+}
+
+/// A write to a file deck that does not exist is a race with its creation (or its repair), never
+/// damage: only `create_practice_file_deck_in` brings a file deck into being.
+fn refuse_absent_file_deck(absent: bool, file_epoch: Option<&str>) -> Result<(), Error> {
+    if absent && file_epoch.is_some() {
+        return Err(Error::Conflict("practice file deck is absent".into()));
+    }
+    Ok(())
+}
+
 pub(crate) fn load_practice_deck_in(
     directory: &AuthorizedDir,
     file_id: &str,
@@ -1549,6 +1652,214 @@ pub(crate) fn load_practice_deck_in(
                 snapshot_from(&envelope, reconciliation).map(Some)
             })
         })
+    })
+}
+
+fn file_deck_hash(file_id: &str) -> String {
+    hash_deck(file_id, FILE_DECK_NUMBER)
+}
+
+/// The file deck and its epoch (`ABSENT_FILE_DECK_EPOCH` while it has no leaf), read under its
+/// deck lock. A damaged file deck is an error, never "absent".
+fn load_file_deck_locked(
+    directory: &AuthorizedDir,
+    hash: &str,
+) -> Result<(String, Option<PracticeDeckSnapshot>), Error> {
+    match load_valid_deck(directory, hash)? {
+        Some((envelope, _, reconciliation)) => {
+            let epoch = envelope
+                .deck_epoch
+                .clone()
+                .ok_or_else(|| invalid_leaf(&positions_leaf(hash), "deck kind is invalid"))?;
+            Ok((epoch, Some(snapshot_from(&envelope, reconciliation)?)))
+        }
+        None => {
+            if read_state(directory, hash)?.is_some() {
+                return Err(invalid_leaf(
+                    &state_leaf(hash),
+                    "a file deck has no migration state",
+                ));
+            }
+            Ok((ABSENT_FILE_DECK_EPOCH.to_owned(), None))
+        }
+    }
+}
+
+pub(crate) fn load_file_deck_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+) -> Result<PracticeDeckLoad, Error> {
+    let hash = file_deck_hash(file_id);
+    with_deck_lock(directory, &hash, || {
+        let (epoch, deck) = load_file_deck_locked(directory, &hash)?;
+        Ok(PracticeDeckLoad { epoch, deck })
+    })
+}
+
+/// The per-game decks a file deck is built from, as sources (game ordinal, generation and
+/// revision): every deck the map resolves (or, without a map, every deck numbered by its game).
+/// A deck whose only leaf is a `Reset` migration state has no positions and is not a source. Any
+/// damage, an unfinished migration or review shards without positions refuse with the
+/// validation's error.
+fn file_deck_sources(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    map: Option<&FileDeckMap>,
+) -> Result<Vec<PracticeFileDeckSource>, Error> {
+    let numbered: Vec<(i32, i32)> = match map {
+        Some(map) => map
+            .ordinals
+            .iter()
+            .enumerate()
+            .filter_map(|(ordinal, number)| Some((i32::try_from(ordinal).ok()?, (*number)?)))
+            .collect(),
+        None => {
+            let numbers = file_deck_leaves(directory, file_id)?
+                .into_iter()
+                .map(|(_, _, number)| number)
+                .collect::<std::collections::BTreeSet<_>>();
+            numbers.into_iter().map(|number| (number, number)).collect()
+        }
+    };
+    let mut sources = Vec::new();
+    for (ordinal, number) in numbered {
+        let hash = hash_deck(file_id, number);
+        let loaded = with_deck_lock(directory, &hash, || {
+            let validated =
+                read_validated_deck(directory, &hash).map_err(|failure| failure.error)?;
+            if validated
+                .state
+                .as_ref()
+                .is_some_and(|state| state.phase == MigrationPhase::Migrating)
+            {
+                return Err(invalid_leaf(
+                    &state_leaf(&hash),
+                    "practice migration is unfinished",
+                ));
+            }
+            load_valid_deck(directory, &hash)
+        })?;
+        if let Some((envelope, _, _)) = loaded {
+            sources.push(PracticeFileDeckSource {
+                ordinal,
+                generation: envelope.generation,
+                revision: envelope.revision,
+            });
+        }
+    }
+    Ok(sources)
+}
+
+/// Creates a file's own deck from the positions the renderer merged out of `sources`, the
+/// per-game decks it read. Atomic and repeatable: everything is checked under the file's map
+/// lock (which every per-game write, reorder and delete also takes) and the file deck's lock, and
+/// the deck comes into being with one positions-leaf replacement; a crash before it leaves no file
+/// deck. The per-game decks are only read. A healthy existing file deck is reported as `Exists`
+/// with nothing written.
+pub(crate) fn create_practice_file_deck_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    expected_map_epoch: Option<&str>,
+    sources: &[PracticeFileDeckSource],
+    positions_document: &str,
+) -> Result<PracticeFileDeckCreation, Error> {
+    let positions_value = validate_positions_document(positions_document, "incoming-positions")?;
+    if expected_map_epoch.is_none() && !sources.is_empty() {
+        return Err(Error::InvalidInput(
+            "practice file deck sources need the map epoch they were read under".into(),
+        ));
+    }
+    let mut expected = sources.to_vec();
+    for source in &expected {
+        mapped_ordinal(source.ordinal)?;
+    }
+    expected.sort_by_key(|source| source.ordinal);
+    if expected
+        .windows(2)
+        .any(|pair| pair[0].ordinal == pair[1].ordinal)
+    {
+        return Err(Error::InvalidInput(
+            "practice file deck sources repeat a game".into(),
+        ));
+    }
+    with_map_lock(directory, file_id, || {
+        let map = read_map(directory, file_id)?;
+        if map.as_ref().is_some_and(FileDeckMap::has_pending) {
+            return Err(Error::Conflict(
+                "practice delete requires resolution".into(),
+            ));
+        }
+        if expected_map_epoch.is_some_and(|epoch| epoch != map_epoch(map.as_ref())) {
+            return Err(Error::Conflict("practice epoch changed".into()));
+        }
+        let hash = file_deck_hash(file_id);
+        with_deck_lock(directory, &hash, || {
+            let (epoch, existing) = load_file_deck_locked(directory, &hash)?;
+            if existing.is_some() {
+                return Ok(PracticeFileDeckCreation {
+                    status: PracticeFileDeckCreationStatus::Exists,
+                    epoch,
+                });
+            }
+            // (Review shards without a positions document already refused above, as damage.)
+            let current = file_deck_sources(directory, file_id, map.as_ref())?;
+            if current != expected {
+                return Err(Error::Conflict("practice file deck sources changed".into()));
+            }
+            let epoch = uuid::Uuid::new_v4().to_string();
+            let mut envelope = new_positions(
+                file_id,
+                FILE_DECK_NUMBER,
+                positions_array(&positions_value)?,
+            );
+            envelope.deck_epoch = Some(epoch.clone());
+            #[cfg(test)]
+            run_file_deck_before_write_hook()?;
+            write_positions(directory, &hash, &envelope)?;
+            Ok(PracticeFileDeckCreation {
+                status: PracticeFileDeckCreationStatus::Created,
+                epoch,
+            })
+        })
+    })
+}
+
+/// Removes every leaf of a damaged file deck. As per-game repair does, a failure after some
+/// leaves are gone reports `PartialRemoval` (applied, cleanup incomplete), never a raw error.
+fn remove_file_deck_leaves(directory: &AuthorizedDir, hash: &str) -> Result<(), Error> {
+    let shards = all_shard_leaves(directory, hash)?;
+    let leaves = [positions_leaf(hash), state_leaf(hash)]
+        .into_iter()
+        .chain(shards.into_iter().map(|(leaf, ..)| leaf));
+    let mut removed_entries = 0;
+    for leaf in leaves {
+        match remove_leaf_if_present(directory, &leaf) {
+            Ok(removed) => removed_entries += usize::from(removed),
+            Err(cause) if removed_entries > 0 => {
+                return Err(Error::PartialRemoval {
+                    removed_entries,
+                    cause: Box::new(cause),
+                });
+            }
+            Err(cause) => return Err(cause),
+        }
+    }
+    Ok(())
+}
+
+/// Removes a damaged file deck so the next creation builds it again from the per-game decks.
+/// Refused while the deck is healthy: an inventory that saw damage may be older than a restore or
+/// a repair that already replaced it.
+pub(crate) fn repair_file_deck_in(directory: &AuthorizedDir, file_id: &str) -> Result<(), Error> {
+    let hash = file_deck_hash(file_id);
+    with_deck_lock(directory, &hash, || {
+        match load_file_deck_locked(directory, &hash) {
+            Ok(_) => Err(Error::Conflict("practice file deck is not damaged".into())),
+            // Only proven damage is removed, every leaf of it (a file deck keeps no migration
+            // state); an unreadable deck (I/O) fails closed.
+            Err(Error::InvalidInput(_)) => remove_file_deck_leaves(directory, &hash),
+            Err(error) => Err(error),
+        }
     })
 }
 
@@ -1703,6 +2014,43 @@ pub(crate) fn record_practice_review_in(
     entry: &str,
     entry_id: &str,
 ) -> Result<u32, Error> {
+    record_practice_review_checked(
+        directory,
+        file_id,
+        game,
+        None,
+        PracticeReviewWrite {
+            generation,
+            revision,
+            base_revision,
+            positions_document: positions_document.to_owned(),
+            entry: entry.to_owned(),
+            entry_id: entry_id.to_owned(),
+        },
+    )
+}
+
+/// `file_epoch` is `Some` exactly for a file deck: the epoch the write was computed against.
+fn record_practice_review_checked(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    game: i32,
+    file_epoch: Option<&str>,
+    write: PracticeReviewWrite,
+) -> Result<u32, Error> {
+    let PracticeReviewWrite {
+        generation,
+        revision,
+        base_revision,
+        positions_document,
+        entry,
+        entry_id,
+    } = write;
+    let (positions_document, entry, entry_id) = (
+        positions_document.as_str(),
+        entry.as_str(),
+        entry_id.as_str(),
+    );
     if entry_id.is_empty() || entry_id.len() > PRACTICE_ID_MAX_BYTES {
         return Err(Error::InvalidInput("practice entry id is invalid".into()));
     }
@@ -1710,13 +2058,15 @@ pub(crate) fn record_practice_review_in(
     let incoming_entry = validate_entry(entry, "incoming-review")?;
     let hash = hash_deck(file_id, game);
     with_deck_lock(directory, &hash, || {
-        let (mut envelope, shards, reconciliation) = load_valid_deck(directory, &hash)?
-            .ok_or_else(|| {
-                invalid_leaf(
-                    &positions_leaf(&hash),
-                    "a rating needs a positions document",
-                )
-            })?;
+        let loaded = load_valid_deck(directory, &hash)?;
+        check_file_epoch(loaded.as_ref().map(|loaded| &loaded.0), file_epoch)?;
+        refuse_absent_file_deck(loaded.is_none(), file_epoch)?;
+        let (mut envelope, shards, reconciliation) = loaded.ok_or_else(|| {
+            invalid_leaf(
+                &positions_leaf(&hash),
+                "a rating needs a positions document",
+            )
+        })?;
         if envelope.generation != generation {
             return Err(Error::Conflict("practice deck generation changed".into()));
         }
@@ -1813,6 +2163,7 @@ fn new_positions(file_id: &str, game: i32, positions: Vec<Value>) -> PositionsEn
         migrated_entries: None,
         migrated_positions_digest: None,
         positions,
+        deck_epoch: None,
     }
 }
 
@@ -1824,12 +2175,36 @@ pub(crate) fn sync_practice_positions_in(
     revision: u32,
     positions_document: &str,
 ) -> Result<u32, Error> {
+    sync_practice_positions_checked(
+        directory,
+        file_id,
+        game,
+        None,
+        generation,
+        revision,
+        positions_document,
+    )
+}
+
+/// A file deck (`file_epoch` is `Some`) is never created here: only
+/// `create_practice_file_deck_in` creates one.
+fn sync_practice_positions_checked(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    game: i32,
+    file_epoch: Option<&str>,
+    generation: u32,
+    revision: u32,
+    positions_document: &str,
+) -> Result<u32, Error> {
     let positions_value = validate_positions_document(positions_document, "incoming-positions")?;
     let hash = hash_deck(file_id, game);
     with_deck_lock(directory, &hash, || {
         let state = read_state(directory, &hash)?;
         let positions = read_positions(directory, &hash)?;
         let shards = all_shard_leaves(directory, &hash)?;
+        check_file_epoch(positions.as_ref(), file_epoch)?;
+        refuse_absent_file_deck(positions.is_none(), file_epoch)?;
         let Some(mut envelope) = positions else {
             let reset_state = state
                 .as_ref()
@@ -1863,17 +2238,20 @@ pub(crate) fn sync_practice_positions_in(
     })
 }
 
-fn remove_leaf_if_present(directory: &AuthorizedDir, leaf: &str) -> Result<(), Error> {
+/// Removes `leaf` when it exists. Returns whether a leaf was removed, so a caller reporting
+/// `PartialRemoval` counts deleted leaves rather than visited names.
+fn remove_leaf_if_present(directory: &AuthorizedDir, leaf: &str) -> Result<bool, Error> {
     let entries = directory.entries(&mut |name| name == OsStr::new(leaf))?;
     let Some(entry) = entries.into_iter().next() else {
-        return Ok(());
+        return Ok(false);
     };
     if entry.kind != DirectoryEntryKind::RegularFile {
         return Err(invalid_leaf(leaf, "cannot remove a non-regular leaf"));
     }
     directory
         .remove_leaf_identified_pair(OsStr::new(leaf), entry.identity)
-        .map_err(|error| operation_error("remove practice leaf", leaf, error))
+        .map_err(|error| operation_error("remove practice leaf", leaf, error))?;
+    Ok(true)
 }
 
 /// Largest practice leaf a version copies (a positions document plus a legacy migration).
@@ -1910,6 +2288,24 @@ fn copy_deck_leaves(
     hashes: &std::collections::HashSet<String>,
     operation: &str,
 ) -> Result<bool, Error> {
+    copy_deck_leaves_with(from, to, hashes, operation, &mut |hash, copy| {
+        with_deck_lock(locked, hash, copy)
+    })
+}
+
+/// One leaf's copy, run by a `CopyGuard`; returns whether a leaf was copied.
+type LeafCopy<'a> = &'a mut dyn FnMut() -> Result<bool, Error>;
+type CopyGuard<'a> = dyn FnMut(&str, LeafCopy<'_>) -> Result<bool, Error> + 'a;
+
+/// `guard` runs each leaf's copy: under its deck lock, or directly when the caller already holds
+/// every lock the copy needs.
+fn copy_deck_leaves_with(
+    from: &AuthorizedDir,
+    to: &AuthorizedDir,
+    hashes: &std::collections::HashSet<String>,
+    operation: &str,
+    guard: &mut CopyGuard<'_>,
+) -> Result<bool, Error> {
     let mut copied = false;
     for entry in from.entries(&mut |_| true)? {
         if entry.kind != DirectoryEntryKind::RegularFile {
@@ -1925,7 +2321,7 @@ fn copy_deck_leaves(
         if !hashes.contains(&hash) {
             continue;
         }
-        let copied_leaf = with_deck_lock(locked, &hash, || {
+        let copied_leaf = guard(&hash, &mut || {
             let Some(bytes) = read_leaf_bytes(from, &leaf, VERSION_COPY_MAX_BYTES, operation)?
             else {
                 return Ok(false);
@@ -1978,7 +2374,66 @@ pub(crate) fn export_file_state(
             &hashes,
             "copy practice leaf",
         )?;
+        // The file deck is not guarded by the map lock: copy all of its leaves under one hold of
+        // its own lock, so the copy never mixes two revisions of it.
+        let file_hash = file_deck_hash(file_id);
+        copied |= with_deck_lock(directory, &file_hash, || {
+            copy_deck_leaves_with(
+                directory,
+                destination,
+                &std::collections::HashSet::from([file_hash.clone()]),
+                "copy practice leaf",
+                &mut |_, copy| copy(),
+            )
+        })?;
         Ok(copied)
+    })
+}
+
+/// Replaces the file deck with a version's copy (`source`), under one hold of its lock: the
+/// current leaves go, the version's review shards are copied, and its positions document lands
+/// last with a new epoch, so a write computed against the deck the version once held is refused.
+/// Without a copy in the version the file deck is left absent; the next creation rebuilds it from
+/// the restored per-game decks.
+fn restore_file_deck(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    source: Option<&AuthorizedDir>,
+) -> Result<(), Error> {
+    let hash = file_deck_hash(file_id);
+    with_deck_lock(directory, &hash, || {
+        remove_deck_by_hash_locked(directory, &hash)?;
+        let Some(source) = source else {
+            return Ok(());
+        };
+        let positions = read_positions(source, &hash)?;
+        // The review shards first; the positions document, which makes the deck exist, lands
+        // last and already carries its new epoch. A crash before it leaves no file deck (the
+        // inert shards are an orphan the inventory reports).
+        for (leaf, _, _, kind, _) in all_shard_leaves(source, &hash)? {
+            if kind != DirectoryEntryKind::RegularFile {
+                continue;
+            }
+            if let Some(bytes) = read_leaf_bytes(
+                source,
+                &leaf,
+                VERSION_COPY_MAX_BYTES,
+                "restore practice leaf",
+            )? {
+                write_json_bytes(
+                    directory,
+                    &leaf,
+                    &bytes,
+                    DurabilityStage::PracticeState,
+                    "restore practice leaf",
+                )?;
+            }
+        }
+        if let Some(mut envelope) = positions {
+            envelope.deck_epoch = Some(uuid::Uuid::new_v4().to_string());
+            write_positions(directory, &hash, &envelope)?;
+        }
+        Ok(())
     })
 }
 
@@ -2014,6 +2469,7 @@ pub(crate) fn import_file_state(
                 "restore practice leaf",
             )?;
         }
+        restore_file_deck(directory, file_id, source)?;
         let mut map = match restored {
             Some(map) => map,
             None => fresh_map(directory, file_id, restored_game_count, true)?,
@@ -2037,10 +2493,33 @@ pub(crate) fn reset_practice_deck_in(
     revision: u32,
     positions_document: &str,
 ) -> Result<u32, Error> {
+    reset_practice_deck_checked(
+        directory,
+        file_id,
+        game,
+        None,
+        generation,
+        revision,
+        positions_document,
+    )
+}
+
+fn reset_practice_deck_checked(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    game: i32,
+    file_epoch: Option<&str>,
+    generation: u32,
+    revision: u32,
+    positions_document: &str,
+) -> Result<u32, Error> {
     let positions_value = validate_positions_document(positions_document, "incoming-positions")?;
     let hash = hash_deck(file_id, game);
     with_deck_lock(directory, &hash, || {
-        let Some(mut envelope) = read_positions(directory, &hash)? else {
+        let positions = read_positions(directory, &hash)?;
+        check_file_epoch(positions.as_ref(), file_epoch)?;
+        refuse_absent_file_deck(positions.is_none(), file_epoch)?;
+        let Some(mut envelope) = positions else {
             return Err(invalid_leaf(
                 &positions_leaf(&hash),
                 "cannot reset an empty deck",
@@ -2125,9 +2604,22 @@ pub(crate) fn load_practice_reviews_in(
     cursor: Option<String>,
     limit: u32,
 ) -> Result<PracticeReviewPage, Error> {
+    load_practice_reviews_checked(directory, file_id, game, None, cursor, limit)
+}
+
+fn load_practice_reviews_checked(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    game: i32,
+    file_epoch: Option<&str>,
+    cursor: Option<String>,
+    limit: u32,
+) -> Result<PracticeReviewPage, Error> {
     let hash = hash_deck(file_id, game);
     with_deck_lock(directory, &hash, || {
-        let Some((envelope, shards, _)) = load_valid_deck(directory, &hash)? else {
+        let loaded = load_valid_deck(directory, &hash)?;
+        check_file_epoch(loaded.as_ref().map(|loaded| &loaded.0), file_epoch)?;
+        let Some((envelope, shards, _)) = loaded else {
             return Ok(PracticeReviewPage {
                 entries: Vec::new(),
                 next_cursor: None,
@@ -2235,9 +2727,30 @@ pub(crate) fn acknowledge_practice_orphans_in(
     generation: u32,
     acknowledged_count: u32,
 ) -> Result<(), Error> {
+    acknowledge_practice_orphans_checked(
+        directory,
+        file_id,
+        game,
+        None,
+        generation,
+        acknowledged_count,
+    )
+}
+
+fn acknowledge_practice_orphans_checked(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    game: i32,
+    file_epoch: Option<&str>,
+    generation: u32,
+    acknowledged_count: u32,
+) -> Result<(), Error> {
     let hash = hash_deck(file_id, game);
     with_deck_lock(directory, &hash, || {
-        let Some((mut envelope, ..)) = load_valid_deck(directory, &hash)? else {
+        let loaded = load_valid_deck(directory, &hash)?;
+        check_file_epoch(loaded.as_ref().map(|loaded| &loaded.0), file_epoch)?;
+        refuse_absent_file_deck(loaded.is_none(), file_epoch)?;
+        let Some((mut envelope, ..)) = loaded else {
             return Err(invalid_leaf(
                 &positions_leaf(&hash),
                 "cannot acknowledge an empty deck",
@@ -2472,6 +2985,7 @@ pub(crate) fn migrate_practice_deck_in(
             migrated_entries: Some(entry_count),
             migrated_positions_digest: Some(positions_digest.clone()),
             positions,
+            deck_epoch: None,
         };
         ensure_positions_size(&envelope, &positions_leaf(&hash))?;
         let state_value = MigrationStateEnvelope {
@@ -2558,8 +3072,8 @@ pub(crate) fn repair_practice_deck_in(
         let mut removed_entries = 0;
         let mut remove = |leaf: &str| -> Result<(), Error> {
             match remove_leaf_if_present(directory, leaf) {
-                Ok(()) => {
-                    removed_entries += 1;
+                Ok(removed) => {
+                    removed_entries += usize::from(removed);
                     Ok(())
                 }
                 Err(error) if removed_entries > 0 => Err(Error::PartialRemoval {
@@ -2625,6 +3139,7 @@ fn anomaly(
         file_id: identity.map(|identity| identity.0.to_owned()),
         game: identity.map(|identity| identity.1),
         epoch: None,
+        file_deck: false,
     }
 }
 
@@ -2640,6 +3155,25 @@ pub(crate) fn list_practice_decks_in(
     directory: &AuthorizedDir,
 ) -> Result<PracticeDeckInventory, Error> {
     let mut inventory = list_practice_decks_raw(directory)?;
+    // The file deck's number is never in a map: split it off before ordinals are translated.
+    let mut file_decks = Vec::new();
+    inventory.decks.retain(|deck| {
+        if deck.game == FILE_DECK_NUMBER {
+            file_decks.push(PracticeFileDeckIdentity {
+                file_id: deck.file_id.clone(),
+            });
+            false
+        } else {
+            true
+        }
+    });
+    inventory.file_decks = file_decks;
+    for anomaly in &mut inventory.anomalies {
+        if anomaly.game == Some(FILE_DECK_NUMBER) {
+            anomaly.game = None;
+            anomaly.file_deck = true;
+        }
+    }
     let mut maps = HashMap::new();
     let mut files = inventory
         .decks
@@ -2682,6 +3216,7 @@ pub(crate) fn list_practice_decks_in(
                         file_id: Some(file_id.clone()),
                         game: None,
                         epoch: None,
+                        file_deck: false,
                     });
                     maps.insert(file_id, None);
                 }
@@ -2693,6 +3228,7 @@ pub(crate) fn list_practice_decks_in(
                 file_id: None,
                 game: None,
                 epoch: None,
+                file_deck: false,
             });
         }
     }
@@ -2717,6 +3253,7 @@ pub(crate) fn list_practice_decks_in(
                     file_id: Some(file_id.clone()),
                     game: None,
                     epoch: None,
+                    file_deck: false,
                 });
                 maps.insert(file_id, None);
             }
@@ -2742,6 +3279,9 @@ pub(crate) fn list_practice_decks_in(
         }
     });
     inventory.anomalies.retain_mut(|anomaly| {
+        if anomaly.file_deck {
+            return true;
+        }
         if let Some(file_id) = &anomaly.file_id {
             anomaly.epoch = match maps.get(file_id) {
                 Some(map) => map.as_ref().map(|map| map.epoch.clone()),
@@ -2779,6 +3319,9 @@ fn remap_practice_inventory_handles(
         Ok(())
     };
     for deck in &mut inventory.decks {
+        remap(&mut deck.file_id)?;
+    }
+    for deck in &mut inventory.file_decks {
         remap(&mut deck.file_id)?;
     }
     for anomaly in &mut inventory.anomalies {
@@ -2952,6 +3495,7 @@ fn list_practice_decks_raw(directory: &AuthorizedDir) -> Result<PracticeDeckInve
 
     Ok(PracticeDeckInventory {
         decks: decks.into_values().collect(),
+        file_decks: Vec::new(),
         anomalies,
     })
 }
@@ -3290,11 +3834,194 @@ fn acknowledge_mapped_practice_orphans_in(
     )
 }
 
+fn load_addressed_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    deck: &PracticeDeckAddress,
+) -> Result<PracticeDeckLoad, Error> {
+    match deck {
+        PracticeDeckAddress::Game { ordinal } => {
+            load_mapped_practice_deck_in(directory, file_id, *ordinal)
+        }
+        PracticeDeckAddress::File => load_file_deck_in(directory, file_id),
+    }
+}
+
+fn epoch_addressed_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    deck: &PracticeDeckAddress,
+) -> Result<PracticeEpoch, Error> {
+    match deck {
+        PracticeDeckAddress::Game { ordinal } => practice_epoch_in(directory, file_id, *ordinal),
+        PracticeDeckAddress::File => {
+            load_file_deck_in(directory, file_id).map(|load| PracticeEpoch {
+                epoch: load.epoch,
+                legacy_superseded: false,
+            })
+        }
+    }
+}
+
+fn record_addressed_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    deck: &PracticeDeckAddress,
+    expected_epoch: &str,
+    write: PracticeReviewWrite,
+) -> Result<u32, Error> {
+    match deck {
+        PracticeDeckAddress::Game { ordinal } => {
+            record_mapped_practice_review_in(directory, file_id, *ordinal, expected_epoch, write)
+        }
+        PracticeDeckAddress::File => record_practice_review_checked(
+            directory,
+            file_id,
+            FILE_DECK_NUMBER,
+            Some(expected_epoch),
+            write,
+        ),
+    }
+}
+
+fn sync_addressed_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    deck: &PracticeDeckAddress,
+    expected_epoch: &str,
+    generation: u32,
+    revision: u32,
+    positions_document: &str,
+) -> Result<u32, Error> {
+    match deck {
+        PracticeDeckAddress::Game { ordinal } => sync_mapped_practice_positions_in(
+            directory,
+            file_id,
+            *ordinal,
+            expected_epoch,
+            generation,
+            revision,
+            positions_document,
+        ),
+        PracticeDeckAddress::File => sync_practice_positions_checked(
+            directory,
+            file_id,
+            FILE_DECK_NUMBER,
+            Some(expected_epoch),
+            generation,
+            revision,
+            positions_document,
+        ),
+    }
+}
+
+fn reset_addressed_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    deck: &PracticeDeckAddress,
+    expected_epoch: &str,
+    generation: u32,
+    revision: u32,
+    positions_document: &str,
+) -> Result<u32, Error> {
+    match deck {
+        PracticeDeckAddress::Game { ordinal } => reset_mapped_practice_deck_in(
+            directory,
+            file_id,
+            *ordinal,
+            expected_epoch,
+            generation,
+            revision,
+            positions_document,
+        ),
+        PracticeDeckAddress::File => reset_practice_deck_checked(
+            directory,
+            file_id,
+            FILE_DECK_NUMBER,
+            Some(expected_epoch),
+            generation,
+            revision,
+            positions_document,
+        ),
+    }
+}
+
+fn load_reviews_addressed_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    deck: &PracticeDeckAddress,
+    expected_epoch: &str,
+    cursor: Option<String>,
+    limit: u32,
+) -> Result<PracticeReviewPage, Error> {
+    match deck {
+        PracticeDeckAddress::Game { ordinal } => load_mapped_practice_reviews_in(
+            directory,
+            file_id,
+            *ordinal,
+            expected_epoch,
+            cursor,
+            limit,
+        ),
+        PracticeDeckAddress::File => load_practice_reviews_checked(
+            directory,
+            file_id,
+            FILE_DECK_NUMBER,
+            Some(expected_epoch),
+            cursor,
+            limit,
+        ),
+    }
+}
+
+fn acknowledge_addressed_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    deck: &PracticeDeckAddress,
+    expected_epoch: &str,
+    generation: u32,
+    acknowledged_count: u32,
+) -> Result<(), Error> {
+    match deck {
+        PracticeDeckAddress::Game { ordinal } => acknowledge_mapped_practice_orphans_in(
+            directory,
+            file_id,
+            *ordinal,
+            expected_epoch,
+            generation,
+            acknowledged_count,
+        ),
+        PracticeDeckAddress::File => acknowledge_practice_orphans_checked(
+            directory,
+            file_id,
+            FILE_DECK_NUMBER,
+            Some(expected_epoch),
+            generation,
+            acknowledged_count,
+        ),
+    }
+}
+
+/// A file deck's repair takes no epoch: it re-validates the deck under its lock instead.
+fn repair_addressed_in(
+    directory: &AuthorizedDir,
+    file_id: &str,
+    deck: &PracticeDeckAddress,
+    expected_epoch: Option<&str>,
+) -> Result<(), Error> {
+    match deck {
+        PracticeDeckAddress::Game { ordinal } => {
+            repair_mapped_practice_deck_in(directory, file_id, *ordinal, expected_epoch)
+        }
+        PracticeDeckAddress::File => repair_file_deck_in(directory, file_id),
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn load_practice_deck(
     file_id: String,
-    game: i32,
+    deck: PracticeDeckAddress,
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<PracticeDeckLoad, Error> {
@@ -3304,7 +4031,7 @@ pub async fn load_practice_deck(
         state.pgn_repository.clone(),
         file_id,
         true,
-        move |directory, storage_key| load_mapped_practice_deck_in(directory, storage_key, game),
+        move |directory, storage_key| load_addressed_in(directory, storage_key, &deck),
     )
     .await
 }
@@ -3313,7 +4040,7 @@ pub async fn load_practice_deck(
 #[specta::specta]
 pub async fn practice_epoch(
     file_id: String,
-    game: i32,
+    deck: PracticeDeckAddress,
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<PracticeEpoch, Error> {
@@ -3323,7 +4050,7 @@ pub async fn practice_epoch(
         state.pgn_repository.clone(),
         file_id,
         false,
-        move |directory, storage_key| practice_epoch_in(directory, storage_key, game),
+        move |directory, storage_key| epoch_addressed_in(directory, storage_key, &deck),
     )
     .await
 }
@@ -3332,7 +4059,7 @@ pub async fn practice_epoch(
 #[specta::specta]
 pub async fn record_practice_review(
     file_id: String,
-    game: i32,
+    deck: PracticeDeckAddress,
     expected_epoch: String,
     write: PracticeReviewWrite,
     app: tauri::AppHandle,
@@ -3345,7 +4072,7 @@ pub async fn record_practice_review(
         file_id,
         true,
         move |directory, storage_key| {
-            record_mapped_practice_review_in(directory, storage_key, game, &expected_epoch, write)
+            record_addressed_in(directory, storage_key, &deck, &expected_epoch, write)
         },
     )
     .await
@@ -3358,7 +4085,7 @@ pub async fn record_practice_review(
 #[allow(clippy::too_many_arguments)]
 pub async fn sync_practice_positions(
     file_id: String,
-    game: i32,
+    deck: PracticeDeckAddress,
     generation: u32,
     revision: u32,
     positions_document: String,
@@ -3373,10 +4100,10 @@ pub async fn sync_practice_positions(
         file_id,
         true,
         move |directory, storage_key| {
-            sync_mapped_practice_positions_in(
+            sync_addressed_in(
                 directory,
                 storage_key,
-                game,
+                &deck,
                 &expected_epoch,
                 generation,
                 revision,
@@ -3394,7 +4121,7 @@ pub async fn sync_practice_positions(
 #[allow(clippy::too_many_arguments)]
 pub async fn reset_practice_deck(
     file_id: String,
-    game: i32,
+    deck: PracticeDeckAddress,
     generation: u32,
     revision: u32,
     positions_document: String,
@@ -3409,10 +4136,10 @@ pub async fn reset_practice_deck(
         file_id,
         true,
         move |directory, storage_key| {
-            reset_mapped_practice_deck_in(
+            reset_addressed_in(
                 directory,
                 storage_key,
-                game,
+                &deck,
                 &expected_epoch,
                 generation,
                 revision,
@@ -3427,7 +4154,7 @@ pub async fn reset_practice_deck(
 #[specta::specta]
 pub async fn load_practice_reviews(
     file_id: String,
-    game: i32,
+    deck: PracticeDeckAddress,
     cursor: Option<String>,
     limit: u32,
     expected_epoch: String,
@@ -3441,10 +4168,10 @@ pub async fn load_practice_reviews(
         file_id,
         true,
         move |directory, storage_key| {
-            load_mapped_practice_reviews_in(
+            load_reviews_addressed_in(
                 directory,
                 storage_key,
-                game,
+                &deck,
                 &expected_epoch,
                 cursor,
                 limit,
@@ -3492,7 +4219,7 @@ pub async fn migrate_practice_deck(
 #[specta::specta]
 pub async fn acknowledge_practice_orphans(
     file_id: String,
-    game: i32,
+    deck: PracticeDeckAddress,
     generation: u32,
     acknowledged_count: u32,
     expected_epoch: String,
@@ -3506,10 +4233,10 @@ pub async fn acknowledge_practice_orphans(
         file_id,
         true,
         move |directory, storage_key| {
-            acknowledge_mapped_practice_orphans_in(
+            acknowledge_addressed_in(
                 directory,
                 storage_key,
-                game,
+                &deck,
                 &expected_epoch,
                 generation,
                 acknowledged_count,
@@ -3523,7 +4250,7 @@ pub async fn acknowledge_practice_orphans(
 #[specta::specta]
 pub async fn repair_practice_deck(
     file_id: String,
-    game: i32,
+    deck: PracticeDeckAddress,
     expected_epoch: Option<String>,
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
@@ -3535,7 +4262,36 @@ pub async fn repair_practice_deck(
         file_id,
         false,
         move |directory, storage_key| {
-            repair_mapped_practice_deck_in(directory, storage_key, game, expected_epoch.as_deref())
+            repair_addressed_in(directory, storage_key, &deck, expected_epoch.as_deref())
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn create_practice_file_deck(
+    file_id: String,
+    map_epoch: Option<String>,
+    sources: Vec<PracticeFileDeckSource>,
+    positions_document: String,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<PracticeFileDeckCreation, Error> {
+    run_practice_command(
+        app,
+        state.pgn_path_authority.clone(),
+        state.pgn_repository.clone(),
+        file_id,
+        true,
+        move |directory, storage_key| {
+            create_practice_file_deck_in(
+                directory,
+                storage_key,
+                map_epoch.as_deref(),
+                &sources,
+                &positions_document,
+            )
         },
     )
     .await
@@ -3567,6 +4323,12 @@ thread_local! {
     static MIGRATION_BEFORE_READBACK_HOOK: std::cell::RefCell<Option<MigrationHook>> = const { std::cell::RefCell::new(None) };
     static MIGRATION_BEFORE_POSITIONS_HOOK: std::cell::RefCell<Option<MigrationHook>> = const { std::cell::RefCell::new(None) };
     static PRACTICE_POSITIONS_READ_IO_FAILURE_HOOK: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static FILE_DECK_BEFORE_WRITE_HOOK: std::cell::RefCell<Option<MigrationHook>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn run_file_deck_before_write_hook() -> Result<(), Error> {
+    FILE_DECK_BEFORE_WRITE_HOOK.with(|slot| slot.borrow_mut().take().map_or(Ok(()), |hook| hook()))
 }
 
 #[cfg(test)]
@@ -5133,6 +5895,680 @@ mod tests {
         let epoch = practice_epoch_in(&directory, "file", 0).unwrap();
         assert_eq!(epoch.epoch, map.epoch);
         assert!(epoch.legacy_superseded);
+    }
+
+    fn file_positions(fens: &[&str]) -> String {
+        serde_json::json!({
+            "positions": fens.iter().map(|fen| serde_json::json!({"fen": fen})).collect::<Vec<_>>()
+        })
+        .to_string()
+    }
+
+    fn source(directory: &AuthorizedDir, file_id: &str, ordinal: i32) -> PracticeFileDeckSource {
+        let deck = load_mapped_practice_deck_in(directory, file_id, ordinal)
+            .unwrap()
+            .deck
+            .unwrap();
+        PracticeFileDeckSource {
+            ordinal,
+            generation: deck.generation,
+            revision: deck.revision,
+        }
+    }
+
+    fn create_file_deck(
+        directory: &AuthorizedDir,
+        file_id: &str,
+        ordinals: &[i32],
+    ) -> Result<PracticeFileDeckCreation, Error> {
+        let sources = ordinals
+            .iter()
+            .map(|ordinal| source(directory, file_id, *ordinal))
+            .collect::<Vec<_>>();
+        let epoch = practice_epoch_in(directory, file_id, 0).unwrap().epoch;
+        create_practice_file_deck_in(
+            directory,
+            file_id,
+            Some(&epoch),
+            &sources,
+            &file_positions(&["merged"]),
+        )
+    }
+
+    /// Every regular leaf (directories are skipped), without lock files.
+    fn regular_leaf_bytes(directory: &AuthorizedDir) -> BTreeMap<String, Vec<u8>> {
+        fs::read_dir(directory.path())
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .filter(|entry| entry.file_type().unwrap().is_file())
+            .map(|entry| {
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    fs::read(entry.path()).unwrap(),
+                )
+            })
+            .filter(|(leaf, _)| !leaf.ends_with(LOCK_SUFFIX))
+            .collect()
+    }
+
+    fn file_deck_leaf_bytes(directory: &AuthorizedDir, file_id: &str) -> BTreeMap<String, Vec<u8>> {
+        let hash = file_deck_hash(file_id);
+        regular_leaf_bytes(directory)
+            .into_iter()
+            .filter(|(leaf, _)| leaf.starts_with(&hash))
+            .collect()
+    }
+
+    fn per_game_leaf_bytes(directory: &AuthorizedDir, file_id: &str) -> BTreeMap<String, Vec<u8>> {
+        let hash = file_deck_hash(file_id);
+        regular_leaf_bytes(directory)
+            .into_iter()
+            .filter(|(leaf, _)| !leaf.starts_with(&hash))
+            .collect()
+    }
+
+    #[test]
+    fn file_deck_is_created_once_from_its_sources_without_touching_them() {
+        let (_temp, directory) = directory();
+        for game in [0, 1] {
+            sync_practice_positions_in(&directory, "file", game, 0, 0, &positions()).unwrap();
+        }
+        let before = per_game_leaf_bytes(&directory, "file");
+        let created = create_file_deck(&directory, "file", &[0, 1]).unwrap();
+        assert_eq!(created.status, PracticeFileDeckCreationStatus::Created);
+        assert!(uuid::Uuid::parse_str(&created.epoch).is_ok());
+        assert_eq!(per_game_leaf_bytes(&directory, "file"), before);
+        let load = load_file_deck_in(&directory, "file").unwrap();
+        assert_eq!(load.epoch, created.epoch);
+        let deck = load.deck.unwrap();
+        assert_eq!(
+            deck.positions_document,
+            serde_json::json!({"positions": [{"fen": "merged"}]}).to_string()
+        );
+        assert_eq!((deck.revision, deck.generation), (1, 0));
+
+        let all = all_leaf_bytes(&directory);
+        let again = create_file_deck(&directory, "file", &[0, 1]).unwrap();
+        assert_eq!(again.status, PracticeFileDeckCreationStatus::Exists);
+        assert_eq!(again.epoch, created.epoch);
+        assert_eq!(
+            all_leaf_bytes(&directory),
+            all,
+            "a second run changes nothing"
+        );
+    }
+
+    #[test]
+    fn file_deck_creation_refuses_changed_missing_extra_or_stale_sources() {
+        let (_temp, directory) = directory();
+        for game in [0, 1] {
+            sync_practice_positions_in(&directory, "file", game, 0, 0, &positions()).unwrap();
+        }
+        let epoch = practice_epoch_in(&directory, "file", 0).unwrap().epoch;
+        let both = [source(&directory, "file", 0), source(&directory, "file", 1)];
+        let document = file_positions(&["merged"]);
+        let stale = [
+            both[0].clone(),
+            PracticeFileDeckSource {
+                revision: both[1].revision + 1,
+                ..both[1].clone()
+            },
+        ];
+        let extra = [
+            both[0].clone(),
+            both[1].clone(),
+            PracticeFileDeckSource {
+                ordinal: 2,
+                generation: 0,
+                revision: 1,
+            },
+        ];
+        for sources in [&stale[..], &both[..1], &extra[..], &[][..]] {
+            let map_epoch = (!sources.is_empty()).then_some(epoch.as_str());
+            assert!(matches!(
+                create_practice_file_deck_in(&directory, "file", map_epoch, sources, &document),
+                Err(Error::Conflict(_))
+            ));
+        }
+        assert!(matches!(
+            create_practice_file_deck_in(
+                &directory,
+                "file",
+                Some("no-such-epoch"),
+                &both,
+                &document
+            ),
+            Err(Error::Conflict(_))
+        ));
+        assert!(matches!(
+            create_practice_file_deck_in(&directory, "file", None, &both, &document),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(file_deck_leaf_bytes(&directory, "file").is_empty());
+        // A file without per-game decks is created from empty sources and no map epoch.
+        let created =
+            create_practice_file_deck_in(&directory, "fresh", None, &[], &document).unwrap();
+        assert_eq!(created.status, PracticeFileDeckCreationStatus::Created);
+    }
+
+    #[test]
+    fn a_reset_only_per_game_deck_is_not_a_file_deck_source() {
+        let (_temp, directory) = directory();
+        let epoch = practice_epoch_in(&directory, "file", 0).unwrap().epoch;
+        migrate_mapped_practice_deck_in(
+            &directory,
+            "file",
+            0,
+            &epoch,
+            &legacy(&[serde_json::json!({"fen": "a"})], &[]),
+        )
+        .unwrap();
+        repair_practice_deck_in(&directory, "file", 0).unwrap();
+        assert!(load_practice_deck_in(&directory, "file", 0)
+            .unwrap()
+            .is_none());
+        sync_practice_positions_in(&directory, "file", 1, 0, 0, &positions()).unwrap();
+        let created = create_file_deck(&directory, "file", &[1]).unwrap();
+        assert_eq!(created.status, PracticeFileDeckCreationStatus::Created);
+    }
+
+    #[test]
+    fn an_interrupted_file_deck_creation_leaves_no_file_deck_and_reruns() {
+        let (_temp, directory) = directory();
+        sync_practice_positions_in(&directory, "file", 0, 0, 0, &positions()).unwrap();
+        FILE_DECK_BEFORE_WRITE_HOOK.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(|| {
+                Err(Error::Io(Box::new(std::io::Error::other("crash"))))
+            }));
+        });
+        assert!(create_file_deck(&directory, "file", &[0]).is_err());
+        assert!(file_deck_leaf_bytes(&directory, "file").is_empty());
+        assert_eq!(
+            load_file_deck_in(&directory, "file").unwrap().epoch,
+            ABSENT_FILE_DECK_EPOCH
+        );
+        let created = create_file_deck(&directory, "file", &[0]).unwrap();
+        assert_eq!(created.status, PracticeFileDeckCreationStatus::Created);
+    }
+
+    #[test]
+    fn file_deck_creation_refuses_every_anomaly_kind_of_a_source_deck() {
+        type Damage = fn(&AuthorizedDir);
+        let damages: [(&str, Damage); 6] = [
+            ("damaged positions", |directory| {
+                let hash = hash_deck("file", 0);
+                fs::write(directory.path().join(positions_leaf(&hash)), b"{").unwrap();
+            }),
+            ("unreadable positions", |_| {
+                PRACTICE_POSITIONS_READ_IO_FAILURE_HOOK.with(|slot| {
+                    *slot.borrow_mut() = Some(hash_deck("file", 0));
+                });
+            }),
+            ("shard of another identity", |directory| {
+                write_test_shard(
+                    directory,
+                    "file",
+                    0,
+                    0,
+                    0,
+                    vec![ReviewShardEntry {
+                        id: "x".into(),
+                        rev: 1,
+                        entry: serde_json::json!({}),
+                    }],
+                );
+                let hash = hash_deck("file", 0);
+                let leaf = shard_leaf(&hash, 0, 0);
+                let mut value: Value =
+                    serde_json::from_slice(&leaf_bytes(directory, &leaf)).unwrap();
+                value["fileId"] = serde_json::json!("other");
+                fs::write(directory.path().join(leaf), value.to_string()).unwrap();
+            }),
+            ("not a regular file", |directory| {
+                let hash = hash_deck("file", 0);
+                let leaf = shard_leaf(&hash, 0, 0);
+                directory.ensure_child(OsStr::new(&leaf)).unwrap();
+            }),
+            ("stranded migration", |directory| {
+                let hash = hash_deck("file", 0);
+                fs::remove_file(directory.path().join(positions_leaf(&hash))).unwrap();
+                write_json(
+                    directory,
+                    &state_leaf(&hash),
+                    &MigrationStateEnvelope {
+                        version: PRACTICE_STORAGE_VERSION,
+                        file_id: "file".into(),
+                        game: 0,
+                        phase: MigrationPhase::Migrating,
+                        legacy_digest: "a".repeat(64),
+                    },
+                    DurabilityStage::PracticeState,
+                    "test",
+                )
+                .unwrap();
+            }),
+            ("orphan shard", |directory| {
+                let hash = hash_deck("file", 0);
+                write_test_shard(
+                    directory,
+                    "file",
+                    0,
+                    0,
+                    0,
+                    vec![ReviewShardEntry {
+                        id: "x".into(),
+                        rev: 1,
+                        entry: serde_json::json!({}),
+                    }],
+                );
+                fs::remove_file(directory.path().join(positions_leaf(&hash))).unwrap();
+            }),
+        ];
+        for (label, damage) in damages {
+            let (_temp, directory) = directory();
+            // A map, so the sources are read through it rather than discovered by identity.
+            write_map(&directory, &fresh_map(&directory, "file", 1, true).unwrap()).unwrap();
+            sync_practice_positions_in(&directory, "file", 0, 0, 0, &positions()).unwrap();
+            let sources = [source(&directory, "file", 0)];
+            damage(&directory);
+            let result = create_practice_file_deck_in(
+                &directory,
+                "file",
+                Some(NO_MAP_EPOCH),
+                &sources,
+                &file_positions(&["merged"]),
+            );
+            PRACTICE_POSITIONS_READ_IO_FAILURE_HOOK.with(|slot| slot.borrow_mut().take());
+            assert!(result.is_err(), "{label}");
+            assert!(
+                !matches!(result, Err(Error::Conflict(_))),
+                "{label}: a damaged source is not a race"
+            );
+            assert!(
+                file_deck_leaf_bytes(&directory, "file").is_empty(),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_damaged_file_deck_is_refused_never_reported_as_existing() {
+        let (_temp, directory) = directory();
+        create_practice_file_deck_in(&directory, "file", None, &[], &file_positions(&["a"]))
+            .unwrap();
+        let hash = file_deck_hash("file");
+        fs::write(directory.path().join(positions_leaf(&hash)), b"{").unwrap();
+        assert!(matches!(
+            create_practice_file_deck_in(&directory, "file", None, &[], &file_positions(&["a"])),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(load_file_deck_in(&directory, "file").is_err());
+
+        let (_orphan_temp, orphan) = super::tests::directory();
+        write_test_shard(
+            &orphan,
+            "file",
+            FILE_DECK_NUMBER,
+            0,
+            0,
+            vec![ReviewShardEntry {
+                id: "x".into(),
+                rev: 1,
+                entry: serde_json::json!({}),
+            }],
+        );
+        assert!(
+            create_practice_file_deck_in(&orphan, "file", None, &[], &file_positions(&["a"]))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn file_deck_survives_game_delete_and_reorder() {
+        let (_temp, directory) = directory();
+        for game in [0, 1, 2] {
+            sync_practice_positions_in(&directory, "file", game, 0, 0, &positions()).unwrap();
+        }
+        create_file_deck(&directory, "file", &[0, 1, 2]).unwrap();
+        let file_deck = file_deck_leaf_bytes(&directory, "file");
+        let id = prepare_delete_in(&directory, "file", 0, 3).unwrap();
+        finish_delete_in(&directory, "file", &id, true).unwrap();
+        assert_eq!(file_deck_leaf_bytes(&directory, "file"), file_deck);
+        let id = prepare_reorder_in(
+            &directory,
+            "file",
+            2,
+            0,
+            vec![1, 0],
+            "a".repeat(64),
+            "b".repeat(64),
+        )
+        .unwrap();
+        finish_reorder_in(&directory, "file", &id, true).unwrap();
+        assert_eq!(file_deck_leaf_bytes(&directory, "file"), file_deck);
+        assert!(load_file_deck_in(&directory, "file")
+            .unwrap()
+            .deck
+            .is_some());
+        // Repairing a damaged map removes the per-game decks it resolves, never the file deck.
+        fs::write(directory.path().join(map_leaf("file")), b"{").unwrap();
+        repair_mapped_practice_deck_in(&directory, "file", 0, None).unwrap();
+        assert_eq!(file_deck_leaf_bytes(&directory, "file"), file_deck);
+    }
+
+    #[test]
+    fn file_deck_is_captured_and_restored_with_a_new_epoch() {
+        let (_temp, directory) = directory();
+        sync_practice_positions_in(&directory, "file", 0, 0, 0, &positions()).unwrap();
+        let created = create_file_deck(&directory, "file", &[0]).unwrap();
+        let record = PracticeReviewWrite {
+            generation: 0,
+            revision: 1,
+            base_revision: 1,
+            positions_document: file_positions(&["reviewed"]),
+            entry: entry("reviewed"),
+            entry_id: "review-1".into(),
+        };
+        record_addressed_in(
+            &directory,
+            "file",
+            &PracticeDeckAddress::File,
+            &created.epoch,
+            record,
+        )
+        .unwrap();
+        let version = directory.ensure_child(OsStr::new("version")).unwrap();
+        assert!(export_file_state(&directory, "file", 1, &version).unwrap());
+        assert_eq!(
+            file_deck_leaf_bytes(&directory, "file").len(),
+            2,
+            "positions and one review shard"
+        );
+        // A later change, then the restore brings the captured deck back under a new epoch.
+        reset_addressed_in(
+            &directory,
+            "file",
+            &PracticeDeckAddress::File,
+            &created.epoch,
+            0,
+            2,
+            &file_positions(&["after"]),
+        )
+        .unwrap();
+        import_file_state(&directory, "file", 1, 1, Some(&version)).unwrap();
+        let restored = load_file_deck_in(&directory, "file").unwrap();
+        assert_ne!(restored.epoch, created.epoch);
+        let deck = restored.deck.unwrap();
+        assert_eq!(
+            deck.positions_document,
+            serde_json::json!({"positions": [{"fen": "reviewed"}]}).to_string()
+        );
+        assert_eq!(
+            load_reviews_addressed_in(
+                &directory,
+                "file",
+                &PracticeDeckAddress::File,
+                &restored.epoch,
+                None,
+                10
+            )
+            .unwrap()
+            .entries
+            .len(),
+            1
+        );
+        // A session computed against the old deck is refused.
+        assert!(matches!(
+            sync_addressed_in(
+                &directory,
+                "file",
+                &PracticeDeckAddress::File,
+                &created.epoch,
+                0,
+                deck.revision,
+                &positions()
+            ),
+            Err(Error::Conflict(_))
+        ));
+        // A version without a file deck leaves the file without one.
+        import_file_state(&directory, "file", 1, 1, None).unwrap();
+        assert_eq!(
+            load_file_deck_in(&directory, "file").unwrap().epoch,
+            ABSENT_FILE_DECK_EPOCH
+        );
+        assert!(file_deck_leaf_bytes(&directory, "file").is_empty());
+    }
+
+    #[test]
+    fn file_address_writes_check_the_file_deck_epoch_and_never_create_it() {
+        let (_temp, directory) = directory();
+        let file = PracticeDeckAddress::File;
+        assert!(matches!(
+            sync_addressed_in(
+                &directory,
+                "file",
+                &file,
+                ABSENT_FILE_DECK_EPOCH,
+                0,
+                0,
+                &positions()
+            ),
+            Err(Error::Conflict(_))
+        ));
+        assert!(matches!(
+            reset_addressed_in(
+                &directory,
+                "file",
+                &file,
+                ABSENT_FILE_DECK_EPOCH,
+                0,
+                0,
+                &positions()
+            ),
+            Err(Error::Conflict(_))
+        ));
+        assert!(matches!(
+            acknowledge_addressed_in(&directory, "file", &file, ABSENT_FILE_DECK_EPOCH, 0, 0),
+            Err(Error::Conflict(_))
+        ));
+        assert!(matches!(
+            record_addressed_in(
+                &directory,
+                "file",
+                &file,
+                ABSENT_FILE_DECK_EPOCH,
+                PracticeReviewWrite {
+                    generation: 0,
+                    revision: 0,
+                    base_revision: 0,
+                    positions_document: positions(),
+                    entry: entry("start"),
+                    entry_id: "absent".into(),
+                },
+            ),
+            Err(Error::Conflict(_))
+        ));
+        assert!(load_reviews_addressed_in(
+            &directory,
+            "file",
+            &file,
+            ABSENT_FILE_DECK_EPOCH,
+            None,
+            10
+        )
+        .unwrap()
+        .entries
+        .is_empty());
+        assert!(file_deck_leaf_bytes(&directory, "file").is_empty());
+        assert_eq!(
+            epoch_addressed_in(&directory, "file", &file).unwrap().epoch,
+            ABSENT_FILE_DECK_EPOCH
+        );
+        let created =
+            create_practice_file_deck_in(&directory, "file", None, &[], &positions()).unwrap();
+        assert!(matches!(
+            sync_addressed_in(&directory, "file", &file, "stale", 0, 1, &positions()),
+            Err(Error::Conflict(_))
+        ));
+        assert_eq!(
+            sync_addressed_in(
+                &directory,
+                "file",
+                &file,
+                &created.epoch,
+                0,
+                1,
+                &positions()
+            )
+            .unwrap(),
+            2
+        );
+        assert!(matches!(
+            acknowledge_addressed_in(&directory, "file", &file, "stale", 0, 0),
+            Err(Error::Conflict(_))
+        ));
+        acknowledge_addressed_in(&directory, "file", &file, &created.epoch, 0, 0).unwrap();
+        let rating = |epoch: &str| {
+            record_addressed_in(
+                &directory,
+                "file",
+                &file,
+                epoch,
+                PracticeReviewWrite {
+                    generation: 0,
+                    revision: 2,
+                    base_revision: 2,
+                    positions_document: positions(),
+                    entry: entry("start"),
+                    entry_id: "rating".into(),
+                },
+            )
+        };
+        assert!(matches!(rating("stale"), Err(Error::Conflict(_))));
+        assert!(matches!(
+            reset_addressed_in(&directory, "file", &file, "stale", 0, 2, &positions()),
+            Err(Error::Conflict(_))
+        ));
+        assert!(matches!(
+            load_reviews_addressed_in(&directory, "file", &file, "stale", None, 10),
+            Err(Error::Conflict(_))
+        ));
+        assert_eq!(rating(&created.epoch).unwrap(), 3);
+        // A per-game write never reaches the file deck.
+        assert!(load_mapped_practice_deck_in(&directory, "file", 0)
+            .unwrap()
+            .deck
+            .is_none());
+    }
+
+    #[test]
+    fn file_deck_repair_refuses_a_healthy_deck_and_removes_a_damaged_one() {
+        let (_temp, directory) = directory();
+        let file = PracticeDeckAddress::File;
+        create_practice_file_deck_in(&directory, "file", None, &[], &positions()).unwrap();
+        assert!(matches!(
+            repair_addressed_in(&directory, "file", &file, None),
+            Err(Error::Conflict(_))
+        ));
+        let hash = file_deck_hash("file");
+        // A deck that cannot be read right now is not proven damaged: it stays.
+        PRACTICE_POSITIONS_READ_IO_FAILURE_HOOK.with(|slot| {
+            *slot.borrow_mut() = Some(hash.clone());
+        });
+        assert!(matches!(
+            repair_addressed_in(&directory, "file", &file, None),
+            Err(Error::Io(_))
+        ));
+        assert_eq!(file_deck_leaf_bytes(&directory, "file").len(), 1);
+        fs::write(directory.path().join(positions_leaf(&hash)), b"{").unwrap();
+        // A migration state is no part of a file deck: repair removes it with everything else.
+        write_json(
+            &directory,
+            &state_leaf(&hash),
+            &MigrationStateEnvelope {
+                version: PRACTICE_STORAGE_VERSION,
+                file_id: "file".into(),
+                game: FILE_DECK_NUMBER,
+                phase: MigrationPhase::Migrated,
+                legacy_digest: "a".repeat(64),
+            },
+            DurabilityStage::PracticeState,
+            "test",
+        )
+        .unwrap();
+        repair_addressed_in(&directory, "file", &file, None).unwrap();
+        assert!(file_deck_leaf_bytes(&directory, "file").is_empty());
+        assert_eq!(
+            load_file_deck_in(&directory, "file").unwrap().epoch,
+            ABSENT_FILE_DECK_EPOCH
+        );
+        // A leaf that cannot be removed after others were: applied, cleanup incomplete.
+        create_practice_file_deck_in(&directory, "file", None, &[], &positions()).unwrap();
+        fs::write(directory.path().join(positions_leaf(&hash)), b"{").unwrap();
+        directory
+            .ensure_child(OsStr::new(&shard_leaf(&hash, 0, 0)))
+            .unwrap();
+        // Only the positions leaf was deleted: the absent state leaf is not counted.
+        assert!(matches!(
+            repair_addressed_in(&directory, "file", &file, None),
+            Err(Error::PartialRemoval {
+                removed_entries: 1,
+                ..
+            })
+        ));
+        assert!(file_deck_leaf_bytes(&directory, "file").is_empty());
+        // Nothing left to delete before the failing shard: the raw cause, not PartialRemoval.
+        assert!(matches!(
+            repair_addressed_in(&directory, "file", &file, None),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn inventory_lists_file_decks_apart_from_per_game_decks() {
+        let (_temp, directory) = directory();
+        sync_practice_positions_in(&directory, "file", 0, 0, 0, &positions()).unwrap();
+        create_file_deck(&directory, "file", &[0]).unwrap();
+        let inventory = list_practice_decks_in(&directory).unwrap();
+        assert_eq!(
+            inventory.decks,
+            vec![PracticeDeckIdentity {
+                file_id: "file".into(),
+                game: 0
+            }]
+        );
+        assert_eq!(
+            inventory.file_decks,
+            vec![PracticeFileDeckIdentity {
+                file_id: "file".into()
+            }]
+        );
+        assert!(inventory.anomalies.is_empty());
+        // With a map the file deck is still listed (its number is never in the map).
+        let id = prepare_delete_in(&directory, "file", 0, 1).unwrap();
+        finish_delete_in(&directory, "file", &id, true).unwrap();
+        let inventory = list_practice_decks_in(&directory).unwrap();
+        assert!(inventory.decks.is_empty());
+        assert_eq!(inventory.file_decks.len(), 1);
+        // Its damage is reported as a file-deck anomaly without a game or an epoch.
+        let hash = file_deck_hash("file");
+        let mut envelope: Value =
+            serde_json::from_slice(&leaf_bytes(&directory, &positions_leaf(&hash))).unwrap();
+        envelope["appliedEntries"] = serde_json::json!(5);
+        fs::write(
+            directory.path().join(positions_leaf(&hash)),
+            envelope.to_string(),
+        )
+        .unwrap();
+        let inventory = list_practice_decks_in(&directory).unwrap();
+        let anomaly = inventory
+            .anomalies
+            .iter()
+            .find(|anomaly| anomaly.file_deck)
+            .expect("file-deck anomaly");
+        assert_eq!(anomaly.kind, PracticeStoreAnomalyKind::DamagedDeck);
+        assert_eq!(anomaly.file_id.as_deref(), Some("file"));
+        assert_eq!((anomaly.game, anomaly.epoch.as_deref()), (None, None));
     }
 
     fn directory() -> (tempfile::TempDir, AuthorizedDir) {
@@ -8643,6 +10079,7 @@ mod tests {
                 file_id: "shared-key".into(),
                 game: 0,
             }],
+            file_decks: Vec::new(),
             anomalies: Vec::new(),
         };
         assert!(matches!(

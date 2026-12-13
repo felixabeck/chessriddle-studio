@@ -154,7 +154,11 @@ test("explicit initialization preserves raw lossy and sibling ownership after re
     const atoms = await import("./atoms");
     const owners = await import("./pathOwners");
     const { tauri } = await import("@/platform/tauri");
-    vi.mocked(tauri.listPracticeDecks).mockResolvedValue({ decks: [], anomalies: [] });
+    vi.mocked(tauri.listPracticeDecks).mockResolvedValue({
+        decks: [],
+        fileDecks: [],
+        anomalies: [],
+    });
     const cookies = captureCookieWrites();
     atoms.initializeRendererState();
     cookies.restore();
@@ -213,20 +217,24 @@ test("asynchronous path initialization captures original evidence before its fir
     sessionStorage.setItem("expanded-directories", JSON.stringify(["unscoped-directory"]));
     const owners = await import("./pathOwners");
     const { tauri } = await import("@/platform/tauri");
-    let finishInventory!: (inventory: { decks: []; anomalies: [] }) => void;
+    let finishInventory!: (inventory: { decks: []; fileDecks: []; anomalies: [] }) => void;
     vi.mocked(tauri.listPracticeDecks).mockReturnValueOnce(
         new Promise((resolve) => {
             finishInventory = resolve;
         }),
     );
-    vi.mocked(tauri.listPracticeDecks).mockResolvedValue({ decks: [], anomalies: [] });
+    vi.mocked(tauri.listPracticeDecks).mockResolvedValue({
+        decks: [],
+        fileDecks: [],
+        anomalies: [],
+    });
     const startup = owners.initializePathOwners();
     expect(sessionStorage.getItem("expanded-directories")).toBeNull();
     expect(owners.initializeOriginalPathOwners().pathOwners.trustedFamilies).not.toContain(
         "expandedDirectories",
     );
     expect(tauri.reconcileStartupPathOwners).not.toHaveBeenCalled();
-    finishInventory({ decks: [], anomalies: [] });
+    finishInventory({ decks: [], fileDecks: [], anomalies: [] });
     await startup;
     expect(tauri.reconcileEngineAttachments).toHaveBeenCalledExactlyOnceWith({
         action: "reconcile",
