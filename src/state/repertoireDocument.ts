@@ -1,7 +1,7 @@
 /**
- * A repertoire file's document (f-20261212-09, O2 of the three-views plan without the per-node
- * record of which games hold a node): the file's games read at one revision, which of them are
- * usable, the repertoire's colour, which games form the tree and their merge. One document per
+ * A repertoire file's document (f-20261212-09 and f-20261212-08, O2 of the three-views plan): the
+ * file's games read at one revision, which of them are usable, the repertoire's colour, which games
+ * form the tree, their merge and which games hold each merged node. One document per
  * file while something uses it; parsed games are kept by stamp, so a rebuild parses only the
  * games that changed.
  */
@@ -21,7 +21,7 @@ import {
     createRepertoireMerger,
     type RepertoireMergeRefusalReason,
 } from "@/utils/repertoireImport";
-import { defaultTree, getBoardState, type TreeState } from "@/utils/treeReducer";
+import { defaultTree, getBoardState, type TreeNode, type TreeState } from "@/utils/treeReducer";
 import { INITIAL_FEN } from "chessops/fen";
 
 export type RepertoireColor = "white" | "black";
@@ -63,6 +63,11 @@ export type RepertoireDocument =
           color: RepertoireColor;
           /** The merged tree of the member games, or why there is none. */
           tree: TreeState | null;
+          /**
+           * For every node of `tree`, the file indices of the member games that hold it, ascending
+           * (f-20261212-08, C1). Present exactly when `tree` is.
+           */
+          membership?: ReadonlyMap<TreeNode, readonly number[]>;
           noTree?: NoTree;
       }
     | { status: "unavailable"; error: AppError };
@@ -168,19 +173,33 @@ export function buildDocument(
     }
     const target = defaultTree(startFen);
     target.headers = { ...target.headers, orientation: color };
-    const merger = createRepertoireMerger(target, { fixedRoot: true });
+    const membership = new Map<TreeNode, number[]>();
+    let adding = -1;
+    const merger = createRepertoireMerger(target, {
+        fixedRoot: true,
+        onNode: (merged) => {
+            const holders = membership.get(merged);
+            if (!holders) membership.set(merged, [adding]);
+            // A game reaches a merged node at most once per move, but the anchor can repeat.
+            else if (holders[holders.length - 1] !== adding) holders.push(adding);
+        },
+    });
     const members = candidates.filter((game) => {
         if (getBoardState(game.tree!.root.fen) === startKey) return true;
         game.outside = "start";
         return false;
     });
     for (const game of members) {
+        adding = game.index;
         const refusal = merger.add(game.tree!);
         if (refusal !== null) return refused(refusal);
         game.inTree = true;
     }
     const merged = merger.finish();
-    return merged.ok ? { ...base, tree: merged.tree } : refused(merged.reason);
+    if (!merged.ok) return refused(merged.reason);
+    // Every placed game lands on the root; only a tree without member games has no entry yet.
+    if (!membership.has(merged.tree.root)) membership.set(merged.tree.root, []);
+    return { ...base, tree: merged.tree, membership };
 
     /** A refused merge has no tree, so no game is part of one; each keeps its own tree. */
     function refused(bound: DocumentBound): Extract<RepertoireDocument, { status: "ready" }> {
@@ -294,6 +313,25 @@ export async function readRepertoireDocument(
         }
     }
     return { status: "unavailable", error: normalizeError(lastError) };
+}
+
+/**
+ * The document's stamp (C1): SHA-256 over every game's stamp in file order, inside and outside the
+ * tree, each followed by a line break; `null` when a bound stopped the read. A tree tab keeps it as
+ * its `sourceStamp` and is fresh exactly while the file's games still give the same stamp.
+ */
+export async function documentStamp(
+    document: Extract<RepertoireDocument, { status: "ready" }>,
+): Promise<string | null> {
+    if (!document.complete) return null;
+    return stampOfGameStamps(document.games.map((game) => game.stamp));
+}
+
+/** SHA-256 (lowercase hex) over `stamps`, each followed by a line break. */
+export async function stampOfGameStamps(stamps: readonly string[]): Promise<string> {
+    const bytes = new TextEncoder().encode(stamps.map((stamp) => `${stamp}\n`).join(""));
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 type RegistryEntry = {

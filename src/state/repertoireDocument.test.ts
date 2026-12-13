@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { FileWorkspaceHandle, StampedGame } from "@/bindings";
 import { buildFromTree } from "@/components/files/opening";
+import { parsePGNWithLossReport } from "@/utils/chess";
 import { getBoardState, type TreeNode } from "@/utils/treeReducer";
 import { lex } from "./tests/lexPgn";
 
@@ -34,7 +35,9 @@ vi.mock("@/platform/tauri", async (importOriginal) => {
 
 import {
     acquireRepertoireDocument,
+    buildDocument,
     DOCUMENT_READ_ATTEMPTS,
+    documentStamp,
     practiceColorOf,
     readRepertoireDocument,
     repertoireDocumentEntriesForTests,
@@ -441,5 +444,70 @@ describe("a game's practice colour", () => {
         expect(practiceColorOf("white", document)).toBe("white");
         expect(practiceColorOf(undefined, document)).toBe("black");
         expect(practiceColorOf(undefined, null)).toBe("white");
+    });
+});
+
+describe("which games hold each node (f-20261212-08, C1)", () => {
+    function holders(
+        document: Extract<RepertoireDocument, { status: "ready" }>,
+        ...moves: string[]
+    ): readonly number[] | undefined {
+        let node = document.tree!.root;
+        for (const san of moves) {
+            const next = node.children.find((child) => child.san === san);
+            if (!next) return undefined;
+            node = next;
+        }
+        return document.membership?.get(node);
+    }
+
+    test("a shared prefix lists both games, each own line one game, a game outside none", async () => {
+        file.games = [white("1. e4 e5 2. Nf3"), black("1. e4 c5"), white("1. e4 e5 2. Bc4")];
+        const document = await read();
+        expect(holders(document)).toEqual([0, 2]);
+        expect(holders(document, "e4", "e5")).toEqual([0, 2]);
+        expect(holders(document, "e4", "e5", "Nf3")).toEqual([0]);
+        expect(holders(document, "e4", "e5", "Bc4")).toEqual([2]);
+        const listed = [...document.membership!.values()].flat();
+        expect(listed).not.toContain(1);
+    });
+
+    test("a castling move written king-to-square is the same node as king-to-rook", async () => {
+        file.games = [
+            white("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O"),
+            white("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6"),
+        ];
+        const parsed = [];
+        for (const [index, pgn] of file.games.entries()) {
+            parsed.push({ index, stamp: `s${index}`, parsed: await parsePGNWithLossReport(pgn) });
+        }
+        // The parser stores castling as the king taking its rook (e1h1); the second game stores it
+        // as the king's square (e1g1), so only the position-normalised match can join them.
+        let castle = parsed[1].parsed.tree.root;
+        for (let ply = 0; ply < 7; ply++) castle = castle.children[0];
+        expect(castle.move).toEqual({ from: 4, to: 7 });
+        castle.move = { from: 4, to: 6 };
+        const document = buildDocument("r1", parsed, null);
+        expect(holders(document, "e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "O-O")).toEqual([0, 1]);
+        expect(holders(document, "e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "O-O", "Nf6")).toEqual([
+            1,
+        ]);
+    });
+
+    test("the stamp covers every game in file order and is null after a bound", async () => {
+        file.games = [white("1. e4"), black("1. d4 d5"), white("1. c4")];
+        const first = await documentStamp(await read());
+        expect(first).toMatch(/^[0-9a-f]{64}$/);
+        expect(await documentStamp(await read())).toBe(first);
+
+        file.games = [white("1. e4"), black("1. d4 d6"), white("1. c4")];
+        const outsideChanged = await documentStamp(await read());
+        expect(outsideChanged).not.toBe(first);
+
+        file.games = [white("1. c4"), black("1. d4 d5"), white("1. e4")];
+        expect(await documentStamp(await read())).not.toBe(first);
+
+        file.countOverride = 2_001;
+        expect(await documentStamp(await read())).toBeNull();
     });
 });

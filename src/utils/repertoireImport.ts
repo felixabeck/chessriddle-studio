@@ -265,13 +265,13 @@ export async function readRepertoireSource(
     return { read, skipped };
 }
 
-function shapeKey(shape: DrawShape): string {
+export function shapeKey(shape: DrawShape): string {
     return `${shape.orig}|${shape.dest ?? shape.orig}|${shape.brush ?? ""}|${
         shape.modifiers?.lineWidth ?? ""
     }`;
 }
 
-function cloneShape(shape: DrawShape): DrawShape {
+export function cloneShape(shape: DrawShape): DrawShape {
     return shape.modifiers ? { ...shape, modifiers: { ...shape.modifiers } } : { ...shape };
 }
 
@@ -501,6 +501,11 @@ export function createRepertoireMerger(
          * then attaches where that position occurs or is unplaced, instead of becoming the root.
          */
         fixedRoot?: boolean;
+        /**
+         * Called for every node of an added game with the merged node it landed on: the anchor,
+         * a matched move or a new one. Lets a caller record which games hold each merged node.
+         */
+        onNode?: (merged: TreeNode, source: TreeNode) => void;
     },
 ): RepertoireMerger {
     const merged = cloneTreeState(target);
@@ -512,6 +517,7 @@ export function createRepertoireMerger(
     let nodeCount = 0;
     let rootBoardState = getBoardState(merged.root.fen);
     const posCache = new WeakMap<TreeNode, Chess | null>();
+    const onNode = options?.onNode;
 
     const getPosition = (node: TreeNode): Chess | null => {
         if (posCache.has(node)) return posCache.get(node)!;
@@ -583,6 +589,7 @@ export function createRepertoireMerger(
             return null;
         }
         onPlaced?.(anchor.node);
+        onNode?.(anchor.node, game.root);
 
         if (mergeAnnotationsOntoExistingNode(anchor.node, game.root)) {
             changed = true;
@@ -610,6 +617,7 @@ export function createRepertoireMerger(
                           )
                         : undefined;
                 if (directMatch) {
+                    onNode?.(directMatch, sourceChild);
                     if (mergeAnnotationsOntoExistingNode(directMatch, sourceChild)) {
                         changed = true;
                     }
@@ -640,6 +648,7 @@ export function createRepertoireMerger(
                         candidate.move !== null && isSameMove(parentPos!, candidate.move, move),
                 );
                 if (existing) {
+                    onNode?.(existing, sourceChild);
                     if (mergeAnnotationsOntoExistingNode(existing, sourceChild)) {
                         changed = true;
                     }
@@ -672,6 +681,7 @@ export function createRepertoireMerger(
                 });
                 posCache.set(newNode, nextPos);
                 copyAnnotationsToNewNode(newNode, sourceChild);
+                onNode?.(newNode, sourceChild);
 
                 targetParent.children.push(newNode);
                 nodeCount++;

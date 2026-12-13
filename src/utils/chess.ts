@@ -128,15 +128,8 @@ export function getMoveText(
         let content = "{";
 
         if (opt.extraMarkups) {
-            if (tree.score !== null) {
-                const depth = tree.depth === null ? "" : `,${tree.depth}`;
-                const score = tree.score.value;
-                content += match(score.type)
-                    .with("cp", () => `[%eval ${formatScore(score)}${depth}] `)
-                    .with("mate", () => `[%eval #${score.value}${depth}] `)
-                    .with("dtz", () => "")
-                    .exhaustive();
-            }
+            const evaluation = formatPgnEval(tree);
+            if (evaluation) content += `[%eval ${evaluation}] `;
             if (tree.clock !== undefined) {
                 content += `[%clk ${makeClk(tree.clock)}] `;
             }
@@ -316,6 +309,32 @@ export function headersToPGN(game: GameHeaders): string {
 
 export function defaultPGN() {
     return `[Event "?"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "?"]\n[Black "?"]\n[Result "*"]\n\n*`;
+}
+
+/**
+ * A node's saved evaluation as `[%eval]` carries it (`0.29,20`, `#3`), or `""` when none is written
+ * (no score, or a tablebase score).
+ */
+export function formatPgnEval(node: Pick<TreeNode, "score" | "depth">): string {
+    if (node.score === null) return "";
+    const depth = node.depth === null ? "" : `,${node.depth}`;
+    const score = node.score.value;
+    return match(score.type)
+        .with("cp", () => `${formatScore(score)}${depth}`)
+        .with("mate", () => `#${score.value}${depth}`)
+        .with("dtz", () => "")
+        .exhaustive();
+}
+
+/** The PGN a tree is saved as: headers, comments, markup, glyphs and variations. */
+export function serializeTree(state: Pick<TreeState, "root" | "headers">): string {
+    return `${getPGN(state.root, {
+        headers: state.headers,
+        comments: true,
+        extraMarkups: true,
+        glyphs: true,
+        variations: true,
+    })}\n\n`;
 }
 
 export function getPGN(tree: TreeNode, options: Parameters<typeof writePGN>[1]): string {

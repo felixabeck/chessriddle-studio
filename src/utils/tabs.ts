@@ -31,7 +31,7 @@ import {
     type TreeStore,
     type TreeStoreState,
 } from "@/state/store/tree";
-import { defaultPGN, getPGN, parsePGN, parsePGNWithLossReport } from "./chess";
+import { defaultPGN, parsePGN, parsePGNWithLossReport, serializeTree } from "./chess";
 import { getFileGameName, pickPgnFile, readFileGame, writeFileGame } from "./files";
 import { findMainlinePath, type GameHeaders, type TreeState } from "./treeReducer";
 import {
@@ -977,16 +977,7 @@ export function serializeStoreTree(store: StoreApi<TreeStoreState>): string {
     return serializeTree(store.getState());
 }
 
-/** The PGN a tree is saved as: headers, comments, markup, glyphs and variations. */
-export function serializeTree(state: Pick<TreeState, "root" | "headers">): string {
-    return `${getPGN(state.root, {
-        headers: state.headers,
-        comments: true,
-        extraMarkups: true,
-        glyphs: true,
-        variations: true,
-    })}\n\n`;
-}
+export { serializeTree };
 
 function isSameFileGame(
     origin: FileBackedTab["gameOrigin"],
