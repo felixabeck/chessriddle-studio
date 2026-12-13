@@ -102,6 +102,8 @@ export type PracticeSource = {
     start: readonly number[];
     /** A document game's parsed tree: never changed, so its cards are computed once and kept. */
     stable?: boolean;
+    /** Board states this source gives no card for (a tree tab's moves already on disk). */
+    exclude?: ReadonlySet<string>;
 };
 
 const stableSourceCards = new WeakMap<TreeNode, Map<string, { fen: string; answer: string }[]>>();
@@ -135,7 +137,7 @@ export function buildFromSources(sources: readonly PracticeSource[]): Position[]
     for (const source of sources) {
         for (const { fen, answer } of cardsOfSource(source)) {
             const boardState = getBoardState(fen);
-            if (seen.has(boardState)) continue;
+            if (seen.has(boardState) || source.exclude?.has(boardState)) continue;
             seen.add(boardState);
             cards.push({ fen, answer, card: createEmptyCard() });
         }

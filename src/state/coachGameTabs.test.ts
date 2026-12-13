@@ -5,7 +5,7 @@ import { notationFocusFamily } from "@/state/atoms";
 import "@/components/boards/useNotationFocus";
 import type { DatabaseHandle, FileWorkspaceHandle } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
-import { removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
+import { getFileFreshness, removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import { tabStorage } from "@/state/store/tabStorage";
 import { closeTreeStore, createTreeStore, type TreeStore } from "@/state/store/tree";
 import type { Tab } from "@/state/workspaceTypes";
@@ -121,6 +121,39 @@ describe("busy games", () => {
             { kind: "database", database, gameId: 7 },
             { kind: "file", file: handle, gameNumber: 2, stamp: oldStamp },
         ]);
+    });
+
+    test("a tree tab with unsaved changes makes every game of its file busy", () => {
+        const tree: Tab = {
+            value: tabId(),
+            name: "Repertoire",
+            type: "analysis",
+            gameOrigin: { kind: "repertoireTree", file },
+        };
+        loaded(tree, game(oldStamp, "", true));
+        expect(busyGames([tree])).toEqual(
+            [0, 1, 2].map((gameNumber) => ({
+                kind: "file",
+                file: handle,
+                gameNumber,
+            })),
+        );
+    });
+
+    test("a Coach write to one game sends the file's verified tree tab to be checked", async () => {
+        const tree: Tab = {
+            value: tabId(),
+            name: "Repertoire",
+            type: "analysis",
+            gameOrigin: { kind: "repertoireTree", file },
+        };
+        loaded(tree, game(oldStamp));
+        setFileFreshness(tree.value, "verified");
+        await refreshCoachGameTabs(
+            { getTabs: () => [tree] },
+            { database: null, gameId: null, file: handle, gameNumber: 2 },
+        );
+        expect(getFileFreshness(tree.value).state).toBe("unverified");
     });
 
     test("a clean file tab in conflict is busy", () => {
@@ -368,7 +401,6 @@ describe("refreshing tabs after a Coach write or restore", () => {
             { getTabs: () => [showing, elsewhere] },
             { database: null, gameId: null, file: handle, gameNumber: 1 },
         );
-        const { getFileFreshness } = await import("@/state/fileFreshness");
         expect(getFileFreshness(showing.value).state).toBe("unverified");
         expect(getFileFreshness(elsewhere.value).state).toBe("verified");
     });

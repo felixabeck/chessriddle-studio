@@ -12,7 +12,7 @@ function FileInfo(props: React.ComponentProps<typeof OwnerFileInfo>) {
     </WorkspaceTabScope>
   );
 }
-import { getTabFile } from "@/utils/tabs";
+import { getTabStoredFile } from "@/utils/tabs";
 
 const mocks = vi.hoisted(() => {
   const currentTab = {
@@ -85,6 +85,7 @@ vi.mock("@/components/common/IconAction", () => ({
 vi.mock("@/utils/format", () => ({ formatNumber: mocks.formatNumber }));
 vi.mock("@/utils/tabs", () => ({
   getTabFile: vi.fn((tab?: typeof currentTab) => tab?.gameOrigin.file),
+  getTabStoredFile: vi.fn((tab?: typeof currentTab) => tab?.gameOrigin.file),
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -274,7 +275,7 @@ test("renders nothing when no tab is selected", async () => {
 });
 
 test("renders nothing when the tab has no file", async () => {
-  vi.mocked(getTabFile).mockReturnValueOnce(undefined);
+  vi.mocked(getTabStoredFile).mockReturnValueOnce(undefined);
 
   await act(async () => root.render(<FileInfo setGames={mocks.setGames} />));
   expect(container.querySelector("button")).toBeNull();

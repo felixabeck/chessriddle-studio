@@ -11,6 +11,7 @@ import { withFileWrite } from "@/utils/files";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import {
     isFileBackedTab,
+    isTreeTab,
     rebindFileTabsAfterStructureChange,
     type SetTabs,
     type Tab,
@@ -79,14 +80,27 @@ export async function reorderFileLines({
         const fileTabs = tabs.filter(
             (tab) => isFileBackedTab(tab) && fileWorkspaceKey(tab.gameOrigin.file.handle) === key,
         );
-        const affected = fileTabs.filter(
-            (tab) =>
-                isFileBackedTab(tab) &&
-                tab.gameOrigin.gameNumber >= start &&
-                tab.gameOrigin.gameNumber <= end,
-        );
-        if (scanBlockingTabs(affected).length > 0)
-            throw new Error(i18n.t("Files.LineSection.UnsavedTab"));
+        const affected = [
+            ...fileTabs.filter(
+                (tab) =>
+                    isFileBackedTab(tab) &&
+                    tab.gameOrigin.gameNumber >= start &&
+                    tab.gameOrigin.gameNumber <= end,
+            ),
+            // The file's tree tab holds every game (f-20261212-08, O9).
+            ...tabs.filter(
+                (tab) => isTreeTab(tab) && fileWorkspaceKey(tab.gameOrigin.file.handle) === key,
+            ),
+        ];
+        const [blocking] = scanBlockingTabs(affected);
+        if (blocking)
+            throw new Error(
+                i18n.t("Files.LineSection.UnsavedTabNamed", {
+                    defaultValue:
+                        "Save or close {{tab}} first: it holds unsaved changes to these games.",
+                    tab: blocking.name,
+                }),
+            );
         const captured = new Map(
             fileTabs.filter(isFileBackedTab).map((tab) => [
                 tab.value,

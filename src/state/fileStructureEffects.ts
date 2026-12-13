@@ -2,7 +2,7 @@ import { setFileFreshness } from "./fileFreshness";
 import { clearPracticeFileMigrationFailures } from "./practiceStorage";
 import type { Tab } from "./workspaceTypes";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { isFileBackedTab } from "@/utils/tabs";
+import { getTabStoredFile } from "@/utils/tabs";
 
 export function markFileTabsFreshness(
     tabs: readonly Tab[],
@@ -10,7 +10,9 @@ export function markFileTabsFreshness(
     state: "conflict" | "unverified",
 ): void {
     for (const tab of tabs) {
-        if (isFileBackedTab(tab) && fileWorkspaceKey(tab.gameOrigin.file.handle) === fileKey) {
+        // A file's game tabs and its tree tab.
+        const file = getTabStoredFile(tab);
+        if (file && fileWorkspaceKey(file.handle) === fileKey) {
             setFileFreshness(
                 tab.value,
                 state,

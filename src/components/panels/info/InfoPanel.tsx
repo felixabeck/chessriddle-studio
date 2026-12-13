@@ -15,6 +15,7 @@ import {
   getTabFile,
   isFileBackedTab,
   isRepertoireTab,
+  isTreeTab,
   matchesFileGameTab,
   sameTabOwner,
 } from "@/utils/tabs";
@@ -40,6 +41,7 @@ function InfoPanel({ addGame }: { addGame?: () => void }) {
   const [currentTab, setCurrentTab] = useOwnerTab();
   const tabFile = getTabFile(currentTab);
   const isRepertoire = isRepertoireTab(currentTab);
+  const treeTab = isTreeTab(currentTab);
   const derivedTabName = tabFile ? getFileGameName(headers, tabFile) : undefined;
   const previousTabTitle = useRef({ tab: currentTab, store, name: derivedTabName });
 
@@ -69,7 +71,8 @@ function InfoPanel({ addGame }: { addGame?: () => void }) {
       {currentTab?.gameOrigin.kind === "database" && (
         <DatabaseInfo origin={currentTab.gameOrigin} />
       )}
-      <GameSelectorAccordion games={games} setGames={setGames} addGame={addGame} />
+      {/* A tree tab holds no single game: its games are listed in the Repertoire panel. */}
+      {!treeTab && <GameSelectorAccordion games={games} setGames={setGames} addGame={addGame} />}
       <ScrollArea pb="sm">
         <FileInfo setGames={setGames} />
         <Stack px="sm">
@@ -80,7 +83,7 @@ function InfoPanel({ addGame }: { addGame?: () => void }) {
             data-read-locked={reading || undefined}
             style={{ display: "contents" }}
           >
-            <GameInfo headers={headers} simplified={isRepertoire} />
+            {!treeTab && <GameInfo headers={headers} simplified={isRepertoire} />}
             <FenSearch />
           </fieldset>
           <PgnInput />

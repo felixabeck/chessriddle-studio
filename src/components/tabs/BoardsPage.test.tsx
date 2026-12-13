@@ -153,6 +153,7 @@ vi.mock("@/platform/tauri", () => ({
   tauri: { abortGame: fixtures.abortGame, killEngines: fixtures.killEngines },
 }));
 vi.mock("@/state/store/tree", () => ({
+  getCachedTreeStore: () => undefined,
   closeTreeStore: fixtures.closeTreeStore,
   createTreeStore: fixtures.createTreeStore,
   getOrCreateTreeStore: fixtures.createTreeStore,

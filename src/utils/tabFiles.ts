@@ -13,14 +13,27 @@ export function isFileBackedTab(tab?: Tab | null): tab is FileBackedTab {
     return !!tab && (tab.gameOrigin.kind === "file" || tab.gameOrigin.kind === "temp_file");
 }
 
+export type TreeTab = Tab & { gameOrigin: Extract<GameOrigin, { kind: "repertoireTree" }> };
+
+/** The tree tab of a repertoire file: the merge of its games, saved back into them. */
+export function isTreeTab(tab?: Tab | null): tab is TreeTab {
+    return tab?.gameOrigin?.kind === "repertoireTree";
+}
+
+/** The file of one stored game. A tree tab holds no single game, so it has none here. */
 export function getTabFile(tab?: Tab | null): FileMetadata | undefined {
     return isFileBackedTab(tab) ? tab.gameOrigin.file : undefined;
 }
 
-/** The file a tab's game belongs to, including a new game not yet stored in it. */
+/** The stored file a tab shows: a game tab's or a tree tab's (any file type). */
+export function getTabStoredFile(tab?: Tab | null): FileMetadata | undefined {
+    return isTreeTab(tab) ? tab.gameOrigin.file : getTabFile(tab);
+}
+
+/** The file a tab saves into: its game's, a new game's, or its tree's. */
 export function getTabDestinationFile(tab?: Tab | null): FileMetadata | undefined {
     if (tab?.gameOrigin.kind === "fileDraft") return tab.gameOrigin.file;
-    return getTabFile(tab);
+    return getTabStoredFile(tab);
 }
 
 export function isRepertoireTab(tab?: Tab | null): boolean {

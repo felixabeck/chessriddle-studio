@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import type { FileWorkspaceHandle, WriteStamp } from "@/bindings";
@@ -13,7 +13,10 @@ import {
     fileGameHasBlockingOpenTab,
     firstBlockingTabOfFile,
     firstBlockingTabOfFileGame,
+    FileStructureWriteUncertain,
+    runFileStructureWrite,
 } from "./fileGameWrite";
+import { getFileFreshness, removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 
 const mocks = vi.hoisted(() => ({
     scanBlockingTabs: vi.fn(),
@@ -78,6 +81,139 @@ describe("fileGameHasBlockingOpenTab", () => {
         mocks.isTabOfFileGame.mockReturnValue(true);
         mocks.scanBlockingTabs.mockReturnValue([]);
         expect(fileGameHasBlockingOpenTab([line], handle, 3)).toBe(false);
+    });
+});
+
+describe("the file's tree tab holds every game (f-20261212-08)", () => {
+    const tree = {
+        value: "tree",
+        name: "Repertoire",
+        type: "analysis",
+        gameOrigin: { kind: "repertoireTree", file: { handle } },
+    } as Tab;
+
+    test("a blocking tree tab blocks a write into any game of its file, except its own save", () => {
+        mocks.isTabOfFileGame.mockReturnValue(false);
+        mocks.scanBlockingTabs.mockImplementation((tabs: Tab[]) =>
+            tabs.map((candidate) => ({ value: candidate.value })),
+        );
+        expect(firstBlockingTabOfFileGame([tree], handle, 5)).toEqual({ value: "tree" });
+        expect(firstBlockingTabOfFileGame([tree], handle, 5, "tree")).toBeNull();
+        expect(
+            firstBlockingTabOfFileGame([tree], { id: { id: "other" }, kind: "fileWorkspace" }, 5),
+        ).toBeNull();
+    });
+});
+
+describe("runFileStructureWrite", () => {
+    function gameTab(value: string, gameNumber: number): Tab {
+        return {
+            value,
+            name: value,
+            type: "analysis",
+            gameOrigin: { kind: "file", file: { handle, numGames: 3 }, gameNumber },
+        } as unknown as Tab;
+    }
+
+    function harness() {
+        let tabs: Tab[] = [
+            gameTab("g0", 0),
+            gameTab("g1", 1),
+            gameTab("g2", 2),
+            {
+                value: "tree",
+                name: "Repertoire",
+                type: "analysis",
+                gameOrigin: { kind: "repertoireTree", file: { handle, numGames: 3 } },
+            } as unknown as Tab,
+        ];
+        for (const tab of tabs) setFileFreshness(tab.value, "verified");
+        const setTabs = vi.fn((update: Tab[] | ((tabs: Tab[]) => Tab[])) => {
+            tabs = typeof update === "function" ? update(tabs) : update;
+            return true;
+        });
+        return { setTabs, getTabs: () => tabs };
+    }
+
+    afterEach(() => {
+        for (const id of ["g0", "g1", "g2", "tree"]) removeFileFreshness(id);
+    });
+
+    test("a write deleting game 1 moves later game tabs, withholds the deleted game's tab and counts", async () => {
+        const { setTabs, getTabs } = harness();
+        const write = vi.fn(async () => undefined);
+        const outcome = await runFileStructureWrite({
+            handle,
+            setTabs,
+            getTabs,
+            originalCount: 3,
+            numGames: 2,
+            deleted: [1],
+            write,
+            unavailableMessage: "gone",
+        });
+        expect(outcome).toBe("written");
+        expect(write).toHaveBeenCalledOnce();
+        const byValue = new Map(getTabs().map((tab) => [tab.value, tab.gameOrigin]));
+        expect(byValue.get("g2")).toMatchObject({ gameNumber: 1, file: { numGames: 2 } });
+        expect(byValue.get("g0")).toMatchObject({ gameNumber: 0, file: { numGames: 2 } });
+        expect(byValue.get("tree")).toMatchObject({ file: { numGames: 2 } });
+        expect(getFileFreshness("g1").state).toBe("unavailable");
+        expect(getFileFreshness("g0").state).toBe("unverified");
+        expect(getFileFreshness("tree").state).toBe("unverified");
+    });
+
+    test("an uncertain write puts every tab of the file into conflict and rebinds nothing", async () => {
+        const { setTabs, getTabs } = harness();
+        const onFailure = vi.fn();
+        await expect(
+            runFileStructureWrite({
+                handle,
+                setTabs,
+                getTabs,
+                originalCount: 3,
+                numGames: 2,
+                deleted: [1],
+                write: async () => {
+                    throw { category: "applied-despite-error", message: "installed" };
+                },
+                onFailure,
+                unavailableMessage: "gone",
+            }),
+        ).rejects.toBeInstanceOf(FileStructureWriteUncertain);
+        expect(onFailure).toHaveBeenCalledWith(expect.anything(), {
+            uncertain: true,
+            written: false,
+        });
+        expect(getTabs().find((tab) => tab.value === "g2")?.gameOrigin).toMatchObject({
+            gameNumber: 2,
+        });
+        for (const id of ["g0", "g1", "g2", "tree"])
+            expect(getFileFreshness(id).state).toBe("conflict");
+    });
+
+    test("a refused write changes nothing and reports the failure before it is rethrown", async () => {
+        const { setTabs, getTabs } = harness();
+        const onFailure = vi.fn();
+        const stale = { category: "backend", backendCategory: "stale-game", message: "stale" };
+        await expect(
+            runFileStructureWrite({
+                handle,
+                setTabs,
+                getTabs,
+                originalCount: 3,
+                numGames: 2,
+                deleted: [1],
+                write: async () => {
+                    throw stale;
+                },
+                onFailure,
+                unavailableMessage: "gone",
+            }),
+        ).rejects.toBe(stale);
+        expect(onFailure).toHaveBeenCalledWith(stale, { uncertain: false, written: false });
+        expect(setTabs).not.toHaveBeenCalled();
+        expect(getFileFreshness("g1").state).toBe("verified");
     });
 });
 

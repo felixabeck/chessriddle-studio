@@ -60,17 +60,23 @@ import {
     getTabDestinationFile,
     getTabFile,
     getTabGameNumber,
+    getTabStoredFile,
     isFileBackedTab,
     isRepertoireTab,
+    isTreeTab,
     type FileBackedTab,
+    type TreeTab,
 } from "./tabFiles";
 export {
     getTabDestinationFile,
     getTabFile,
     getTabGameNumber,
+    getTabStoredFile,
     isFileBackedTab,
     isRepertoireTab,
+    isTreeTab,
     type FileBackedTab,
+    type TreeTab,
 };
 
 export function matchesFileGameTab(
@@ -78,6 +84,14 @@ export function matchesFileGameTab(
     origin: FileBackedTab["gameOrigin"],
 ): tab is FileBackedTab {
     return isFileBackedTab(tab) && sameFileGameOrigin(tab.gameOrigin, origin);
+}
+
+/** The open tree tab of the file with workspace key `file`, if any (one per file). */
+export function findTreeTab(tabs: readonly Tab[], file: string): TreeTab | undefined {
+    return tabs.find(
+        (tab): tab is TreeTab =>
+            isTreeTab(tab) && fileWorkspaceKey(tab.gameOrigin.file.handle) === file,
+    );
 }
 
 /** Finds an open tab already showing the given file chapter. */
@@ -147,6 +161,23 @@ export function rebindFileTabsAfterStructureChange({
     let matched = false;
     const saved = setTabs((tabs) =>
         tabs.map((tab) => {
+            // A tree tab holds no game number; it follows the file's new count.
+            if (isTreeTab(tab)) {
+                if (
+                    count.kind === "unchanged" ||
+                    fileWorkspaceKey(tab.gameOrigin.file.handle) !== fileKey ||
+                    tab.gameOrigin.file.numGames === count.numGames
+                )
+                    return tab;
+                matched = true;
+                return {
+                    ...tab,
+                    gameOrigin: {
+                        ...tab.gameOrigin,
+                        file: { ...tab.gameOrigin.file, numGames: count.numGames },
+                    },
+                };
+            }
             if (!isFileBackedTab(tab) || fileWorkspaceKey(tab.gameOrigin.file.handle) !== fileKey)
                 return tab;
             const before = captured.get(tab.value);
@@ -197,7 +228,8 @@ export function patchFileTabsSidecar({
             if (
                 origin.kind !== "file" &&
                 origin.kind !== "temp_file" &&
-                origin.kind !== "fileDraft"
+                origin.kind !== "fileDraft" &&
+                origin.kind !== "repertoireTree"
             )
                 return tab;
             if (fileWorkspaceKey(origin.file.handle) !== fileKey) return tab;
@@ -1013,9 +1045,9 @@ export function sameOrigin(left: GameOrigin, right: GameOrigin): boolean {
     if (left.kind === "file" || left.kind === "temp_file") {
         return sameFileGameOrigin(left, right);
     }
-    if (left.kind === "fileDraft") {
+    if (left.kind === "fileDraft" || left.kind === "repertoireTree") {
         return (
-            right.kind === "fileDraft" &&
+            right.kind === left.kind &&
             fileWorkspaceKey(left.file.handle) === fileWorkspaceKey(right.file.handle)
         );
     }
@@ -1051,7 +1083,7 @@ export function isCurrentOriginDestination(
         );
     }
     return (
-        tab.gameOrigin.kind === "file" &&
+        (tab.gameOrigin.kind === "file" || tab.gameOrigin.kind === "repertoireTree") &&
         fileWorkspaceKey(tab.gameOrigin.file.handle) === fileWorkspaceKey(destination.file)
     );
 }
@@ -1673,6 +1705,11 @@ async function saveToFileNow({
                 updateTab,
                 target,
             });
+        }
+        if (isTreeTab(tab)) {
+            // A tree tab saves into the games of its file (f-20261212-08, C4).
+            const { saveTreeTab } = await import("./treeTabSave");
+            return await saveTreeTab({ tab, store, owns, onUncertainWrite });
         }
         const fileOrigin = isFileBackedTab(tab) ? tab.gameOrigin : undefined;
         const databaseOrigin = currentOrigin?.kind === "database" ? currentOrigin : undefined;

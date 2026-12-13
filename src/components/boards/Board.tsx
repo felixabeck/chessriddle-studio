@@ -1,4 +1,5 @@
 import { useTabAtom, useOwnerTabId } from "@/state/tabScope";
+import { useBoardOrientation, useToggleOrientation } from "./useToggleOrientation";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import { Box, Center, Group, Text } from "@mantine/core";
 import { ChevronRight } from "lucide-react";
@@ -243,7 +244,6 @@ function Board({
   // A repertoire in Read is looked at, not edited: nothing is drawn, and a move it does not hold
   // is refused by the store (the notation shows the notice).
   const reading = useStore(store, (s) => s.editMode === "read");
-  const setHeaders = useStore(store, (s) => s.setHeaders);
   const clearShapes = useStore(store, (s) => s.clearShapes);
   const nodeDrawables = useNodeDrawables(store);
   const setFen = useStore(store, (s) => s.setFen);
@@ -292,13 +292,8 @@ function Board({
   }
 
   const turn = shownPos?.turn || "white";
-  const orientation = headers.orientation || "white";
-  const toggleOrientation = () =>
-    setHeaders({
-      ...headers,
-      fen: root.fen,
-      orientation: orientation === "black" ? "white" : "black",
-    });
+  const orientation = useBoardOrientation(headers.orientation || "white");
+  const toggleOrientation = useToggleOrientation();
 
   const keyMap = useAtomValue(keyMapAtom);
   useHotkeys(keyMap.SWAP_ORIENTATION.keys, () => toggleOrientation(), backgroundHotkeyOptions);

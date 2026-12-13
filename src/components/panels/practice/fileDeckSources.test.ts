@@ -2,7 +2,7 @@ import { parseUci } from "chessops";
 import { Chess } from "chessops/chess";
 import { makeFen, parseFen } from "chessops/fen";
 import { parseSan } from "chessops/san";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
     buildFromSources,
     buildFromTree,
@@ -19,7 +19,13 @@ import {
     type TreeNode,
     type TreeState,
 } from "@/utils/treeReducer";
-import { collectOpenTabTrees, fileDeckSources, type OpenTabTree } from "./fileDeckSources";
+import {
+    collectOpenTabTrees,
+    currentTabTree,
+    fileDeckSources,
+    TREE_TAB_GAME,
+    type OpenTabTree,
+} from "./fileDeckSources";
 
 const trees = vi.hoisted(() => ({ cached: vi.fn(), read: vi.fn(), status: vi.fn() }));
 vi.mock("@/state/store/tree", () => ({ getCachedTreeStore: trees.cached }));
@@ -154,6 +160,30 @@ test.each(["cached", "storage", "legacy storage"])(
         expect(trees.status.mock.calls).toEqual(source === "cached" ? [["tree-key"]] : []);
     },
 );
+
+test("the file's tree tab is collected with whether it holds unsaved changes (f-20261212-08)", () => {
+    const root = practiceTree();
+    const game = tab("tree");
+    const treeTab: Tab = {
+        ...game,
+        gameOrigin: {
+            kind: "repertoireTree",
+            file: (game.gameOrigin as Extract<Tab["gameOrigin"], { kind: "file" }>).file,
+        },
+    };
+    trees.cached.mockImplementation((id: string) =>
+        id === "tree"
+            ? ({ getState: () => ({ ...state(root), dirty: true }) } as TreeStore)
+            : undefined,
+    );
+    const result = collectOpenTabTrees({
+        tabs: [treeTab],
+        currentTabId: "current",
+        file: "file-a",
+    });
+    expect(result.trees).toHaveLength(1);
+    expect(result.trees[0]).toMatchObject({ root, tree: { dirty: true } });
+});
 
 test.each(["cached", "storage"])("an unreadable %s tree makes the tabs unreadable", (source) => {
     const fail = () => {
@@ -342,4 +372,72 @@ test("a sync keeps a card only another game holds and removes one no game holds"
     });
     const removed = syncDeck(rated, alone.sources);
     expect(removed.removed).toBe(1);
+});
+
+describe("a tree tab as a source of the file deck (f-20261212-08)", () => {
+    /** One white game 1. e4 e5 2. Nf3 Nc6 3. Bb5 with its Start mark on 2. Nf3. */
+    function startMarkedDocument() {
+        const root = lineTree(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+        const tree = state(root, "white");
+        tree.headers = { ...tree.headers, start: [0, 0, 0] };
+        return buildDocument("r1", [{ index: 0, stamp: "s0", parsed: { tree, losses: [] } }], null);
+    }
+
+    function treeTab(root: TreeNode, dirty: boolean): OpenTabTree {
+        return { game: -1, root, headers: state(root, "white").headers, tree: { dirty } };
+    }
+
+    test("a clean tree tab adds no card; the games on disk keep their Start", () => {
+        const document = startMarkedDocument();
+        const edited = structuredClone(document.tree!.root);
+        const result = fileDeckSources({
+            document,
+            current: treeTab(edited, false),
+            others: { trees: [], unreadable: false },
+        });
+        expect(answers(result.sources)).toEqual(["Bb5"]);
+    });
+
+    test("a dirty tree tab adds only its unsaved positions, never one before a game's Start", () => {
+        const document = startMarkedDocument();
+        const edited = structuredClone(document.tree!.root);
+        // 3... a6 4. Ba4 below the game's last move; the position after 1... e5 stays the game's.
+        let bb5 = edited;
+        for (let ply = 0; ply < 5; ply++) bb5 = bb5.children[0];
+        addLine(bb5, ["a6", "Ba4"]);
+        const result = fileDeckSources({
+            document,
+            current: treeTab(edited, true),
+            others: { trees: [], unreadable: false },
+        });
+        expect(answers(result.sources).sort()).toEqual(["Ba4", "Bb5"]);
+    });
+
+    test("a reply added to a leaf of the document's tree is a card", () => {
+        const document = documentOf([{ root: lineTree(["e4", "e5"]), orientation: "white" }]);
+        if (document.status !== "ready") throw new Error("not ready");
+        const edited = structuredClone(document.tree!.root);
+        addLine(edited.children[0].children[0], ["Nf3"]);
+        const result = fileDeckSources({
+            document,
+            current: treeTab(edited, true),
+            others: { trees: [], unreadable: false },
+        });
+        // The root is never a card; 1... e5, a leaf on disk, becomes one with its new reply.
+        expect(answers(result.sources)).toEqual(["Nf3"]);
+    });
+});
+
+test("the current tab's tree says whether a tree tab is unsaved, never for a game tab", () => {
+    const root = lineTree(["e4"]);
+    const headers = defaultTree().headers;
+    expect(currentTabTree(TREE_TAB_GAME, { root, headers, dirty: false })).toEqual({
+        game: TREE_TAB_GAME,
+        root,
+        headers,
+        tree: { dirty: false },
+    });
+    // An unknown state counts as unsaved: its additions stay cards until the save.
+    expect(currentTabTree(TREE_TAB_GAME, { root, headers }).tree).toEqual({ dirty: true });
+    expect(currentTabTree(2, { root, headers, dirty: true })).toEqual({ game: 2, root, headers });
 });

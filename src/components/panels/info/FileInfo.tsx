@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
 import { formatNumber } from "@/utils/format";
-import { getTabFile } from "@/utils/tabs";
+import { getTabStoredFile } from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { tauri } from "@/platform/tauri";
 import type { GameSelectorRow } from "./GameSelector";
@@ -18,7 +18,8 @@ function FileInfo({
 }) {
   const { t } = useTranslation();
   const [tab, setCurrentTab] = useOwnerTab();
-  const tabFile = getTabFile(tab);
+  // A game tab or a repertoire's tree tab: both show their file and its number of games.
+  const tabFile = getTabStoredFile(tab);
   const tabId = tab?.value;
   const fileKey = tabFile ? fileWorkspaceKey(tabFile.handle) : null;
   const identity = `${tabId}:${fileKey}`;
@@ -52,7 +53,11 @@ function FileInfo({
       let matched = false;
       const saved = setCurrentTab((prev) => {
         if (prev.value !== currentTabId) return prev;
-        if (prev.gameOrigin.kind !== "file" && prev.gameOrigin.kind !== "temp_file") {
+        if (
+          prev.gameOrigin.kind !== "file" &&
+          prev.gameOrigin.kind !== "temp_file" &&
+          prev.gameOrigin.kind !== "repertoireTree"
+        ) {
           return prev;
         }
         if (fileWorkspaceKey(prev.gameOrigin.file.handle) !== activeFileKey) return prev;

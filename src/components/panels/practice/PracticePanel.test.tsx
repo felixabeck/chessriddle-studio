@@ -201,6 +201,8 @@ vi.mock("@/utils/tabs", () => ({
   useTabActions: () => ({ getTab: () => fixtures.currentTab }),
   sameTabOwner: (current: unknown, captured: unknown) => current === captured,
   getTabFile: () => fixtures.tabFile,
+  getTabStoredFile: () => fixtures.tabFile,
+  isTreeTab: () => false,
   getTabGameNumber: () => 0,
   getTabDestinationFile: () => fixtures.destinationFile,
 }));

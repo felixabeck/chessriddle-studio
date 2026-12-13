@@ -143,6 +143,12 @@ Object.defineProperty(window, "ResizeObserver", {
   value: ResizeObserverStub,
 });
 
+vi.mock("./RepertoireGamesView", () => ({
+  RepertoireGamesView: ({ file }: { file: { name: string } }) => (
+    <div data-testid="games-view">{file.name}</div>
+  ),
+}));
+
 const database = { id: { id: "reference" }, kind: "database" as const };
 const readyReference: import("@/bindings").CollectionDescriptor = {
   id: "22222222-2222-4222-8222-222222222222",
@@ -1290,6 +1296,40 @@ test.each([
     expect(mocks.notificationShow).not.toHaveBeenCalled();
   },
 );
+
+test("a preset on a repertoire's tree tab plays its moves and sets no Start (f-20261212-08)", async () => {
+  const initial = defaultTree();
+  initial.headers.orientation = "white";
+  let tree!: TreeStore;
+  await renderRepertoireInfo(
+    initial,
+    "preset-tree-tab",
+    (value) => {
+      tree = value;
+    },
+    undefined,
+    {
+      kind: "repertoireTree",
+      file: {
+        type: "file",
+        handle: { id: { id: "preset-tree" }, kind: "fileWorkspace" },
+        name: "Preset.pgn",
+        numGames: 0,
+        metadata: { type: "repertoire", tags: [] },
+        lastModified: 1,
+      },
+    },
+  );
+  const button = [...host.querySelectorAll("button")].find(
+    (element) => element.textContent === "Italian Game",
+  )!;
+  expect(button).toBeDefined();
+  await act(async () => button.click());
+  const state = tree.getState();
+  expect(state.position).toHaveLength(5);
+  expect(state.headers.start).toBeUndefined();
+  expect(state.dirty).toBe(true);
+});
 
 test("shared teardown clears the debounce scheduled by repertoire edits", async () => {
   let store: TreeStore | undefined;
@@ -2700,4 +2740,33 @@ test("in Read on an empty tree, a start preset switches to Edit and plays its mo
   expect(state.headers.start).toEqual(state.position);
   expect(state.dirty).toBe(true);
   expect(state.readRefusal).toBeNull();
+});
+
+test("a repertoire's tree tab switches between its tree and its games (f-20261212-08)", async () => {
+  const file = {
+    type: "file" as const,
+    handle: { id: { id: "tree-switch" }, kind: "fileWorkspace" as const },
+    name: "Switch.pgn",
+    numGames: 3,
+    metadata: { type: "repertoire" as const, tags: [] },
+    lastModified: 1,
+  };
+  await renderRepertoireInfo(defaultTree(), "tree-switch", undefined, undefined, {
+    kind: "repertoireTree",
+    file,
+  });
+  expect(host.querySelector('[data-testid="games-view"]')).toBeNull();
+  const games = [...host.querySelectorAll("label")].find(
+    (label) => label.textContent === "Repertoire.View.Games",
+  );
+  expect(games).toBeDefined();
+  await act(async () => games!.click());
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="games-view"]')?.textContent).toBe("Switch.pgn"),
+  );
+});
+
+test("a game tab of a repertoire file has no view switch", async () => {
+  await renderRepertoireInfo();
+  expect(host.textContent).not.toContain("Repertoire.View.Games");
 });

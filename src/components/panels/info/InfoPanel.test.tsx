@@ -1660,6 +1660,36 @@ describe("InfoPanel game loading and cancellation", () => {
     expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ file: { numGames: 4 } });
   });
 
+  test("delete is refused, naming the tab, while the file's tree tab holds unsaved changes (f-20261212-08)", async () => {
+    const origin = tabA.gameOrigin;
+    if (origin.kind !== "file") throw new Error("Test tab must be file-backed");
+    const treeId = "55555555-5555-4555-8555-555555555555";
+    tabStorage.seed(treeId, defaultTree());
+    createTreeStore(treeId, defaultTree()).setState({ dirty: true });
+    try {
+      jotaiStore.set(tabsAtom, (tabs) => [
+        ...tabs,
+        {
+          value: treeId,
+          name: "Repertoire tree",
+          type: "analysis",
+          gameOrigin: { kind: "repertoireTree", file: origin.file },
+        },
+      ]);
+      mocks.deleteGame.mockResolvedValue(undefined);
+      await act(async () => root.render(renderPanel()));
+
+      await primeAndDelete();
+
+      expect(mocks.deleteGame).not.toHaveBeenCalled();
+      expect(mocks.notify).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "Files.RemoveGameBlocked" }),
+      );
+    } finally {
+      closeTreeStore(treeId);
+    }
+  });
+
   test("delete refuses native mutation and cache clearing when metadata cannot be saved", async () => {
     mocks.deleteGame.mockResolvedValue(undefined);
     await act(async () => root.render(renderPanel()));

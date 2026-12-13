@@ -29,7 +29,10 @@ vi.mock("@/state/practiceStorage", async (original) => ({
 }));
 vi.mock("@/i18n", async (original) => ({
     ...(await original<typeof import("@/i18n")>()),
-    default: { t: (key: string) => key },
+    default: {
+        t: (key: string, options?: { tab?: string }) =>
+            options?.tab ? `${key} ${options.tab}` : key,
+    },
 }));
 
 const file: FileMetadata = {
@@ -178,10 +181,37 @@ test.each([
     async (_name, movement, dirty) => {
         const { args } = setup(movement);
         createTreeStore(tab(dirty).value, defaultTree()).setState({ dirty: true });
-        await expect(reorderFileLines(args)).rejects.toThrow("Files.LineSection.UnsavedTab");
+        // The refusal names the tab that holds the unsaved work.
+        await expect(reorderFileLines(args)).rejects.toThrow(
+            new Error(`Files.LineSection.UnsavedTabNamed Line ${dirty}`),
+        );
         expect(mocks.move).not.toHaveBeenCalled();
     },
 );
+
+test("refuses while the file's tree tab holds unsaved changes (f-20261212-08)", async () => {
+    const { args, workspace } = setup();
+    const treeId = "00000000-0000-4000-8000-0000000000aa";
+    workspace.set(tabsAtom, (tabs: Tab[]) => [
+        ...tabs,
+        {
+            value: treeId,
+            name: "Tree",
+            type: "analysis",
+            gameOrigin: { kind: "repertoireTree", file },
+        },
+    ]);
+    tabStorage.seed(treeId, defaultTree());
+    createTreeStore(treeId, defaultTree()).setState({ dirty: true });
+    try {
+        await expect(reorderFileLines(args)).rejects.toThrow(
+            new Error("Files.LineSection.UnsavedTabNamed Tree"),
+        );
+        expect(mocks.move).not.toHaveBeenCalled();
+    } finally {
+        closeTreeStore(treeId);
+    }
+});
 
 test("refuses an open that starts during readiness checks and permits reorder after release", async () => {
     const { args, reload, select } = setup();

@@ -195,6 +195,31 @@ test("the two-second poll invalidates a changed file-backed tab without a Boards
     stop();
 });
 
+test("the poll also invalidates a repertoire's tree tab, including one without a tree (f-20261212-08)", async () => {
+    vi.useFakeTimers();
+    const game = fileTab("poll-tree", "file-tree");
+    const tab = {
+        ...game,
+        gameOrigin: {
+            kind: "repertoireTree" as const,
+            file: (game.gameOrigin as Extract<typeof game.gameOrigin, { kind: "file" }>).file,
+        },
+    };
+    setFileFreshness(tab.value, "verified", { verifiedRevision: "r1", treeless: true });
+    expect(getFileFreshness(tab.value).treeless).toBe(true);
+    const revision = vi.fn(async () => "r2");
+    const focus = focusSubscription();
+    const stop = startFileRevisionPoll({
+        getTabs: () => [tab],
+        fileRevision: revision,
+        subscribeFocus: focus.subscribe,
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(revision).toHaveBeenCalledOnce();
+    expect(getFileFreshness(tab.value)).toMatchObject({ state: "unverified", treeless: false });
+    stop();
+});
+
 test.each([
     ["while the write is active", false],
     ["after the write has ended", true],

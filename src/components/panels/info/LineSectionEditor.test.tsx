@@ -29,6 +29,7 @@ vi.mock("@/utils/tabs", () => ({
     handle: unknown,
     gameNumber: number,
   ) => tab.gameOrigin.gameNumber === gameNumber && tab.gameOrigin.file.handle === handle,
+  isTreeTab: () => false,
 }));
 vi.mock("@/components/library/presentation", () => ({ libraryButtonProps: {} }));
 vi.mock("@/components/common/AppModal", () => ({
@@ -259,7 +260,7 @@ test("refuses while this line has unsaved changes in an open tab", async () => {
     gameOrigin: { kind: "file", gameNumber: 4, file: { handle: file } },
   };
   mocks.tabs = [lineTab, otherLineTab];
-  mocks.scanBlockingTabs.mockReturnValue([{ value: "tab" }]);
+  mocks.scanBlockingTabs.mockReturnValue([{ value: "tab", name: "Line 5" }]);
   await render();
   await clickItem("Files.LineSection.Start");
   await submit();
@@ -267,7 +268,7 @@ test("refuses while this line has unsaved changes in an open tab", async () => {
   expect(mocks.readFileGame).not.toHaveBeenCalled();
   expect(mocks.setFileGameSection).not.toHaveBeenCalled();
   expect(vi.mocked(notifications.show).mock.calls[0][0].message).toBe(
-    "Files.LineSection.UnsavedTab",
+    "Files.LineSection.UnsavedTabNamed",
   );
   expect(onClose).toHaveBeenCalledOnce();
 });

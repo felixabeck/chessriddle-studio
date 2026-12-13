@@ -11,7 +11,7 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { libraryButtonProps } from "@/components/library/presentation";
 import { normalizeError } from "@/platform/errors";
 import { tabsAtom } from "@/state/atoms";
-import { fileGameHasBlockingOpenTab } from "@/utils/fileGameWrite";
+import { firstBlockingTabOfFileGame } from "@/utils/fileGameWrite";
 import { readFileGame, setFileGameSection } from "@/utils/files";
 
 export type LineSectionTarget = {
@@ -48,12 +48,15 @@ export default function LineSectionEditor({
   const [pending, setPending] = useState(false);
 
   async function save(section: string | null) {
-    if (fileGameHasBlockingOpenTab(tabs, file, target.index)) {
+    // The game's own tab, or the file's tree tab, holding unsaved work (f-20261212-08).
+    const blocking = firstBlockingTabOfFileGame(tabs, file, target.index);
+    if (blocking) {
       notifications.show({
         color: "danger",
         title: t("Common.Error"),
-        message: t("Files.LineSection.UnsavedTab", {
-          defaultValue: "Save or close this game's open tab first.",
+        message: t("Files.LineSection.UnsavedTabNamed", {
+          defaultValue: "Save or close {{tab}} first: it holds unsaved changes to these games.",
+          tab: blocking.name,
         }),
       });
       onClose();

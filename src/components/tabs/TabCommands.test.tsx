@@ -442,6 +442,30 @@ test("duplicating an endgames tab seeds no tree", async () => {
   expect(fixtures.seed).not.toHaveBeenCalled();
 });
 
+test("duplicating a repertoire tree tab makes an analysis of its own (f-20261212-08)", async () => {
+  const file = {
+    type: "file" as const,
+    handle: { id: { id: "rep" }, kind: "fileWorkspace" as const },
+    name: "rep.pgn",
+    numGames: 2,
+    metadata: { type: "repertoire" as const, tags: [] },
+    lastModified: 1,
+  };
+  store.set(
+    tabsAtom,
+    store
+      .get(tabsAtom)
+      .map((tab) =>
+        tab.value === "current" ? { ...tab, gameOrigin: { kind: "repertoireTree", file } } : tab,
+      ),
+  );
+  await renderOwner();
+  await act(async () => latest!.duplicateTab("current"));
+  expect(store.get(tabsAtom)).toHaveLength(3);
+  expect(store.get(tabsAtom)[0].gameOrigin.kind).toBe("repertoireTree");
+  expect(store.get(tabsAtom)[2].gameOrigin).toEqual({ kind: "none" });
+});
+
 test.each(["new", "endgames"] as const)(
   "closing a %s tab over unreadable storage creates no tree and closes",
   async (type) => {

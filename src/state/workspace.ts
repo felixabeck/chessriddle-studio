@@ -6,6 +6,7 @@ import { decodeCompressedOrJson, serializeStorageValue } from "./store/debounced
 import { persistStorageWriteError } from "./storageWriteError";
 import { createTabIdSchema, tabStorage } from "./store/tabStorage";
 import { reportPersistError } from "./persistError";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import {
     getTabTreeKey,
     newWorkspaceId,
@@ -634,6 +635,8 @@ export function loadWorkspace(storage: SyncStringStorage, key: string): Workspac
     const puzzleRemovalKeys = puzzleRemovalResult.keys;
     if (puzzleRemovalKeys.length > 0) plan.workspace.legacyPuzzleRemovalKeys = puzzleRemovalKeys;
 
+    // Converted before it is stored, so storage and the loaded workspace name the same origins.
+    plan.workspace = withRestoredTreeTabs(plan.workspace);
     const payload = serializeStorageValue(plan.workspace);
     if (storedWorkspace !== payload || legacyStoragePresent) {
         try {
@@ -679,4 +682,41 @@ export function loadWorkspace(storage: SyncStringStorage, key: string): Workspac
         }
     }
     return plan.workspace;
+}
+
+/**
+ * A tab restored from before tree tabs (f-20261212-08, O7): a clean tab on the only game of a
+ * repertoire file becomes that file's tree tab, its gate building the tree from the file. A tab
+ * with unsaved work, one whose stored tree cannot be read, and a second tab of the same file stay
+ * as they are; nothing is closed and no stored tree is rewritten.
+ */
+function withRestoredTreeTabs(workspace: Workspace): Workspace {
+    const withTree = new Set<string>();
+    for (const tab of workspace.tabs) {
+        if (tab.gameOrigin.kind === "repertoireTree") {
+            withTree.add(fileWorkspaceKey(tab.gameOrigin.file.handle));
+        }
+    }
+    let changed = false;
+    const tabs = workspace.tabs.map((tab) => {
+        const origin = tab.gameOrigin;
+        if (
+            tab.type !== "analysis" ||
+            origin.kind !== "file" ||
+            origin.gameNumber !== 0 ||
+            origin.file.numGames !== 1 ||
+            origin.file.metadata.type !== "repertoire"
+        )
+            return tab;
+        const key = fileWorkspaceKey(origin.file.handle);
+        if (withTree.has(key)) return tab;
+        const stored = tabStorage.inspectTree(getTabTreeKey(tab), tab.treeKey !== undefined);
+        if (stored.kind !== "available") return tab;
+        const state = stored.value.state as { dirty?: unknown; appendAttempted?: unknown };
+        if (state.dirty === true || state.appendAttempted === true) return tab;
+        withTree.add(key);
+        changed = true;
+        return { ...tab, gameOrigin: { kind: "repertoireTree" as const, file: origin.file } };
+    });
+    return changed ? { ...workspace, tabs } : workspace;
 }

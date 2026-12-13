@@ -49,6 +49,11 @@ describe("game names", () => {
         expect(initialGameNames(headersWith({})).lineNameKey).toBe("white");
     });
 
+    test("a repertoire's tree tab keeps its file's name when names change (f-20261212-08)", () => {
+        const treeTab = tab("Caro Kann", { kind: "repertoireTree", file: file("repertoire") });
+        expect(apply(treeTab, { white: "?" }, { white: "Main line" }).tab.name).toBe("Caro Kann");
+    });
+
     test("untouched fields keep their spelling and edited ones are trimmed", () => {
         const headers = headersWith({ white: "?", black: " Idea ", event: "" });
         const names = initialGameNames(headers);

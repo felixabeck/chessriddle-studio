@@ -200,6 +200,21 @@ test.each(["conflict", "unavailable"] as const)(
     },
 );
 
+test("a clean repertoire tree tab in conflict blocks like a file tab (f-20261212-08)", () => {
+    const id = uuid();
+    seedStoredTree(id, false);
+    setFileFreshness(id, "conflict");
+    expect(
+        scanBlockingTabs([
+            tab({
+                value: id,
+                type: "analysis",
+                gameOrigin: { kind: "repertoireTree", file: fileMetadata },
+            }),
+        ]),
+    ).toEqual([{ value: id, name: id, uninspectable: false }]);
+});
+
 test("cached unreadable storage blocks even when the store is clean", () => {
     const id = uuid();
     sessionStorage.setItem(id, "not a tree");

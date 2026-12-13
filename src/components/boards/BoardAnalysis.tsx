@@ -83,6 +83,7 @@ import {
   AddGameContext,
   getTabDestinationFile,
   getTabFile,
+  getTabStoredFile,
   isDraftGameOrigin,
   isPersistentGameOrigin,
   isRepertoireTab,
@@ -176,7 +177,7 @@ function setAutoSaveFailed(store: StoreApi<TreeStoreState>, failed: boolean) {
 function FilePositionIndexSync() {
   const [currentTab] = useOwnerTab();
   const tabId = useOwnerTabId();
-  const tabFile = currentTab?.type === "analysis" ? getTabFile(currentTab) : undefined;
+  const tabFile = currentTab?.type === "analysis" ? getTabStoredFile(currentTab) : undefined;
   const fileKey = tabFile ? fileWorkspaceKey(tabFile.handle) : null;
   const { verifiedRevision } = useFileFreshness(tabId);
   const tabFileRef = useRef(tabFile);
@@ -341,7 +342,8 @@ function BoardAnalysis() {
         result === "conflict" &&
         currentTab &&
         getTab(currentTab.value)?.gameOrigin.kind !== "database" &&
-        !getTabFile(getTab(currentTab.value))
+        // A game tab or a tree tab shows the state in its freshness panel.
+        !getTabStoredFile(getTab(currentTab.value))
       ) {
         // A Save As whose read-back failed leaves the tab without a file, so no freshness panel
         // can show the state; the destination may already hold the game.

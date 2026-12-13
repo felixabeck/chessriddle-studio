@@ -125,7 +125,8 @@ export function BoardTabIcon({ tab }: { tab: Tab }) {
   if (
     tab.gameOrigin.kind === "file" ||
     tab.gameOrigin.kind === "temp_file" ||
-    tab.gameOrigin.kind === "fileDraft"
+    tab.gameOrigin.kind === "fileDraft" ||
+    tab.gameOrigin.kind === "repertoireTree"
   ) {
     return <FileIcon type={tab.gameOrigin.file.metadata.type} size="0.875rem" />;
   }

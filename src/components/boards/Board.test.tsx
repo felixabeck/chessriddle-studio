@@ -28,12 +28,14 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 vi.mock("@/state/tabScope", () => ({
   useOwnerTabId: () => "board-test",
+  useOwnerTab: () => [undefined, () => undefined],
   useTabAtom: (family: (id: string) => unknown) => family("board-test"),
 }));
 vi.mock("@/state/atoms", async () => {
   const { atom } = await import("jotai");
   const { matchesReviewFocus } = await import("@/state/atoms/boardPanels");
   const evalOpen = atom(false);
+  const boardTurned = atom(false);
   const showComments = atom(false);
   const notationHidden = atom(false);
   const reviewFocus = atom(null);
@@ -43,6 +45,7 @@ vi.mock("@/state/atoms", async () => {
     enginesAtom: atom([]),
     tabEngineSettingsFamily: () => atom({ enabled: false }),
     evalOpenFamily: () => evalOpen,
+    boardTurnedFamily: () => boardTurned,
     showCommentsFamily: () => showComments,
     invisibleFamily: () => notationHidden,
     matchesReviewFocus,

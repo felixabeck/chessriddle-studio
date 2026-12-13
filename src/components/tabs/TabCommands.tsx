@@ -60,6 +60,7 @@ import {
   createTab,
   genID,
   getTabTreeKey,
+  isTreeTab,
   rollbackStagedTab,
   runTabCreation,
   sameTabOwner,
@@ -579,7 +580,8 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
       void runTabCreation({
         create: () =>
           commitNewTab({
-            tab: { ...tab },
+            // A file has one tree tab; its copy is an analysis of its own.
+            tab: isTreeTab(tab) ? { ...tab, gameOrigin: { kind: "none" } } : { ...tab },
             setTabs,
             seed: (id) => {
               // The endgame trainer keeps no tree, so its duplicate starts empty.

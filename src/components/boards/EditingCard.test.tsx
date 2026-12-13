@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
+import { WorkspaceTabScope } from "@/state/tabScope";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import EditingCard from "./EditingCard";
 
@@ -35,12 +36,14 @@ test("the close button has the translated position-editor name and closes editin
     root.render(
       <MantineProvider>
         <TreeStateContext.Provider value={store}>
-          <EditingCard
-            boardRef={{ current: null }}
-            setEditingMode={setEditingMode}
-            selectedPiece={null}
-            setSelectedPiece={vi.fn()}
-          />
+          <WorkspaceTabScope tabId="editing-card">
+            <EditingCard
+              boardRef={{ current: null }}
+              setEditingMode={setEditingMode}
+              selectedPiece={null}
+              setSelectedPiece={vi.fn()}
+            />
+          </WorkspaceTabScope>
         </TreeStateContext.Provider>
       </MantineProvider>,
     ),

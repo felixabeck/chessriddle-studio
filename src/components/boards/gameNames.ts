@@ -2,7 +2,13 @@ import type { TreeStore } from "@/state/store/tree";
 import { getFileGameName } from "@/utils/files";
 import i18n from "i18next";
 import { lineTitleOf, titleValue } from "@/utils/lineTitle";
-import { getTabDestinationFile, isDraftGameOrigin, type Tab, type UpdateTab } from "@/utils/tabs";
+import {
+    getTabDestinationFile,
+    isDraftGameOrigin,
+    isTreeTab,
+    type Tab,
+    type UpdateTab,
+} from "@/utils/tabs";
 import { getGameName, type GameHeaders } from "@/utils/treeReducer";
 
 /** The names a game is filed under, as the naming fields edit them. */
@@ -40,6 +46,8 @@ export function withGameNames(headers: GameHeaders, names: GameNames): GameHeade
  * keeps its "New game" title until it has a name, and takes the name it is saved under even
  * when that name was set earlier in the Info panel. */
 function retitledTab(tab: Tab, before: GameHeaders, next: GameHeaders): Tab {
+    // A tree tab is named after its file, not after a game.
+    if (isTreeTab(tab)) return tab;
     const file = getTabDestinationFile(tab);
     const titleOf = (headers: GameHeaders) =>
         file ? getFileGameName(headers, file) : getGameName(headers);

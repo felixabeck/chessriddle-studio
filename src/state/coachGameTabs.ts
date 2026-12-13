@@ -8,7 +8,8 @@ import { getCachedTreeStore, sameMainLine, type TreeStore } from "@/state/store/
 import { getTabTreeKey, type Tab } from "@/state/workspaceTypes";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { databaseHandleKey } from "@/utils/db";
-import { isTabOfFileGame } from "@/utils/tabs";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { isTabOfFileGame, isTreeTab } from "@/utils/tabs";
 import { currentTabTreeState } from "@/utils/tabTree";
 import { pathAcrossTrees, type TreeState } from "@/utils/treeReducer";
 
@@ -41,6 +42,11 @@ export function busyGames(tabs: readonly Tab[]): BusyGameInput[] | null {
                 gameNumber: origin.gameNumber,
                 ...(stamp ? { stamp } : {}),
             });
+        } else if (origin.kind === "repertoireTree") {
+            // A tree tab with unsaved work holds every game of its file (f-20261212-08, O7).
+            for (let gameNumber = 0; gameNumber < origin.file.numGames; gameNumber++) {
+                busy.push({ kind: "file", file: origin.file.handle, gameNumber });
+            }
         }
     }
     return busy.length > MAX_BUSY_GAMES ? null : busy;
@@ -184,8 +190,11 @@ export async function refreshCoachGameTabs(
         return;
     }
     if (event.file && event.gameNumber !== null) {
+        const key = fileWorkspaceKey(event.file);
         for (const tab of tabs) {
-            if (!isTabOfFileGame(tab, event.file, event.gameNumber)) continue;
+            const treeOfFile =
+                isTreeTab(tab) && fileWorkspaceKey(tab.gameOrigin.file.handle) === key;
+            if (!treeOfFile && !isTabOfFileGame(tab, event.file, event.gameNumber)) continue;
             if (getFileFreshness(tab.value).state === "verified") {
                 setFileFreshness(tab.value, "unverified");
             }

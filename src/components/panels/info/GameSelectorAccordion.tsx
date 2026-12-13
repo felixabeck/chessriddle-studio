@@ -17,19 +17,16 @@ import { IconAction } from "@/components/common/IconAction";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { tabsAtom } from "@/state/atoms";
 import { formatNumber } from "@/utils/format";
-import {
-  getTabGameNumber,
-  isFileBackedTab,
-  rebindFileTabsAfterStructureChange,
-  type FileBackedTab,
-} from "@/utils/tabs";
+import { getTabGameNumber, isFileBackedTab, type FileBackedTab } from "@/utils/tabs";
 import GameSelector, { type DeleteGameSnapshot, type GameSelectorRow } from "./GameSelector";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { withFileWrite } from "@/utils/files";
-import { setFileFreshness, useFileFreshness } from "@/state/fileFreshness";
-import { beginFileStructureChange, hasFileOpenInFlight } from "@/state/fileStructureChange";
-import { invalidateFileStructureCaches, markFileTabsFreshness } from "@/state/fileStructureEffects";
+import { useFileFreshness } from "@/state/fileFreshness";
+import {
+  FileStructureWriteUncertain,
+  firstBlockingTabOfFileGame,
+  runFileStructureWrite,
+} from "@/utils/fileGameWrite";
 import type { Tab } from "@/state/workspaceTypes";
 
 type FileTabUpdateResult = {
@@ -267,116 +264,72 @@ export default function GameSelectorAccordion({
       return;
     }
 
-    const initialTabMetadata = new Map(
-      workspaceTabs
-        .filter((tab): tab is FileBackedTab => belongsToFile(tab, fileKey))
-        .map((tab) => [
-          tab.value,
-          {
-            numGames: tab.gameOrigin.file.numGames,
-            gameNumber: tab.gameOrigin.gameNumber,
-          },
-        ]),
-    );
-    if (hasFileOpenInFlight(fileKey)) {
-      showStaleRefusal();
+    // A game with unsaved work in a tab, or a file whose tree tab holds unsaved work, is not
+    // deleted (f-20261212-08, O9).
+    const blocking = firstBlockingTabOfFileGame(workspaceTabs, filePath, index);
+    if (blocking) {
+      notifications.show({
+        color: "danger",
+        title: t("Common.Error"),
+        message: t("Files.RemoveGameBlocked", {
+          defaultValue: "Save or close {{tab}} first: it holds unsaved changes to this game.",
+          tab: blocking.name,
+        }),
+      });
       return;
     }
-    const endStructureChange = beginFileStructureChange(fileKey);
+
     try {
-      const optimistic = updateOwnerCount(ownerId, fileKey, originalCount, predictedCount);
-      if (!optimistic.matched) {
+      const outcome = await runFileStructureWrite({
+        handle: filePath,
+        setTabs,
+        getTabs: () => jotaiStore.get(tabsAtom),
+        originalCount,
+        numGames: predictedCount,
+        deleted: [index],
+        optimisticOwner: ownerId,
+        prepare: () => {
+          const optimistic = updateOwnerCount(ownerId, fileKey, originalCount, predictedCount);
+          if (!optimistic.matched) return false;
+          if (!optimistic.saved) throw workspaceWriteRefusedError();
+          return true;
+        },
+        write: () => tauri.deleteGame(filePath, index, stamp, revision).then(() => undefined),
+        // Inside the structure change, so waiters resume after the count is settled.
+        onFailure: async (error, { uncertain, written }) => {
+          if (uncertain) {
+            if (isCurrentOwner(ownerId, fileKey, ownerStore)) setGames(new Map());
+            if (!written) await refreshCount();
+            return;
+          }
+          const rollback = updateOwnerCount(ownerId, fileKey, predictedCount, originalCount);
+          if (normalizeError(error).backendCategory === "stale-game") {
+            showStaleRefusal();
+            const refresh = await refreshCount();
+            if ((rollback.matched && !rollback.saved) || refresh === "refused")
+              throw workspaceWriteRefusedError();
+            return;
+          }
+          if (rollback.matched && !rollback.saved) throw workspaceWriteRefusedError();
+        },
+        unavailableMessage: t("FileFreshness.GameNoLongerInFile"),
+      });
+      if (outcome === "busy") {
+        showStaleRefusal();
+        return;
+      }
+      if (outcome === "abandoned") {
         showStaleRefusal();
         const refresh = await refreshCount();
         if (refresh === "refused") throw workspaceWriteRefusedError();
         return;
       }
-      if (!optimistic.saved) throw workspaceWriteRefusedError();
-
-      let nativeMutationSucceeded = false;
-      let replacementMayBeInstalled = false;
-      try {
-        await withFileWrite(filePath, async () => {
-          try {
-            await tauri.deleteGame(filePath, index, stamp, revision);
-            nativeMutationSucceeded = true;
-            replacementMayBeInstalled = true;
-          } catch (error) {
-            replacementMayBeInstalled = normalizeError(error).category === "applied-despite-error";
-            throw error;
-          }
-        });
-
-        const update = rebindFileTabsAfterStructureChange({
-          setTabs,
-          fileKey,
-          captured: initialTabMetadata,
-          count: {
-            kind: "changed",
-            originalCount,
-            numGames: predictedCount,
-            optimisticOwner: ownerId,
-          },
-          ordinals: new Map(
-            Array.from(initialTabMetadata.values(), ({ gameNumber }) => [
-              gameNumber,
-              gameNumber > index ? gameNumber - 1 : gameNumber,
-            ]),
-          ),
-        });
-        if (!update.saved && update.matched) {
-          markFileTabsFreshness(jotaiStore.get(tabsAtom), fileKey, "conflict");
-          if (isCurrentOwner(ownerId, fileKey, ownerStore)) setGames(new Map());
-          throw new Error("Committed but durability uncertain: file deletion tab metadata");
-        }
-
-        markFileTabsFreshness(jotaiStore.get(tabsAtom), fileKey, "unverified");
-        // A tab that had the deleted game open keeps its number, which now names the next game
-        // (or no game). Withhold it rather than let its reconcile adopt that game. The captured
-        // number tells it apart from the next game's tab, which the rebind just moved to `index`.
-        const replacing = index < predictedCount;
-        for (const tab of jotaiStore.get(tabsAtom)) {
-          if (
-            belongsToFile(tab, fileKey) &&
-            tab.gameOrigin.gameNumber === index &&
-            initialTabMetadata.get(tab.value)?.gameNumber === index
-          ) {
-            setFileFreshness(tab.value, "unavailable", {
-              gameReplaced: replacing,
-              errorMessage: t("FileFreshness.GameNoLongerInFile"),
-            });
-          }
-        }
-        if (isCurrentOwner(ownerId, fileKey, ownerStore)) setGames(new Map());
-      } catch (error) {
-        const errorDetails = normalizeError(error);
-        if (replacementMayBeInstalled || errorDetails.category === "applied-despite-error") {
-          replacementMayBeInstalled = true;
-          markFileTabsFreshness(jotaiStore.get(tabsAtom), fileKey, "conflict");
-          if (isCurrentOwner(ownerId, fileKey, ownerStore)) setGames(new Map());
-          if (!nativeMutationSucceeded) await refreshCount();
-          throw error;
-        }
-        const rollbackCount = () =>
-          updateOwnerCount(ownerId, fileKey, predictedCount, originalCount);
-
-        if (errorDetails.backendCategory === "stale-game") {
-          const rollback = rollbackCount();
-          showStaleRefusal();
-          const refresh = await refreshCount();
-          if ((rollback.matched && !rollback.saved) || refresh === "refused")
-            throw workspaceWriteRefusedError();
-          return;
-        }
-
-        const rollback = rollbackCount();
-        if (rollback.matched && !rollback.saved) throw workspaceWriteRefusedError();
-        throw error;
-      } finally {
-        if (replacementMayBeInstalled) invalidateFileStructureCaches(fileKey);
-      }
-    } finally {
-      endStructureChange();
+      if (isCurrentOwner(ownerId, fileKey, ownerStore)) setGames(new Map());
+    } catch (error) {
+      if (error instanceof FileStructureWriteUncertain) throw error.cause;
+      // A stale refusal was shown and the count refreshed; nothing else to report.
+      if (normalizeError(error).backendCategory === "stale-game") return;
+      throw error;
     }
   }
 

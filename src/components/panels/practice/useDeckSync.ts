@@ -5,10 +5,16 @@ import { deckAtomFamily, practiceSegmentGateFamily, tabsAtom } from "@/state/ato
 import { getBoardState, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { practiceColorOf, type RepertoireDocument } from "@/state/repertoireDocument";
+import { getCachedTreeStore } from "@/state/store/tree";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { getTabFile, getTabGameNumber } from "@/utils/tabs";
+import { getTabGameNumber, getTabStoredFile, isTreeTab } from "@/utils/tabs";
 import type { Tab } from "@/utils/tabs";
-import { collectOpenTabTrees, fileDeckSources } from "./fileDeckSources";
+import {
+    collectOpenTabTrees,
+    currentTabTree,
+    fileDeckSources,
+    TREE_TAB_GAME,
+} from "./fileDeckSources";
 
 export const SYNC_MESSAGE_DISMISS_MS = 5000;
 
@@ -19,8 +25,11 @@ export type DeckIdentity = {
 
 /** A board tab's file (workspace key) and game number; the tab trains its file's deck. */
 export function tabDeckIdentity(tab: Tab | undefined): DeckIdentity {
-    const file = getTabFile(tab);
-    return { file: file ? fileWorkspaceKey(file.handle) : "", game: getTabGameNumber(tab) };
+    const file = getTabStoredFile(tab);
+    return {
+        file: file ? fileWorkspaceKey(file.handle) : "",
+        game: isTreeTab(tab) ? TREE_TAB_GAME : getTabGameNumber(tab),
+    };
 }
 
 /** Whether a deck's positions can be read: ready, or held while a write is pending or blocked. */
@@ -154,7 +163,11 @@ export function useDeckSync({
         // of it, this tab's settled tree standing for this tab.
         const { sources, complete } = fileDeckSources({
             document,
-            current: { game: deckIdentity.game, root, headers },
+            current: currentTabTree(deckIdentity.game, {
+                root,
+                headers,
+                dirty: getCachedTreeStore(currentTabId ?? "")?.getState().dirty,
+            }),
             others: collectOpenTabTrees({
                 tabs: atomStore.get(tabsAtom),
                 currentTabId,

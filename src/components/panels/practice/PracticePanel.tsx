@@ -40,9 +40,9 @@ import {
 import { practiceColorOf } from "@/state/repertoireDocument";
 import { selectStripTab } from "@/state/stripTab";
 import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
-import { getTabDestinationFile, getTabFile } from "@/utils/tabs";
+import { getTabDestinationFile, getTabStoredFile } from "@/utils/tabs";
 import { ChapterColorNotice } from "./ChapterColorNotice";
-import { collectOpenTabTrees, fileDeckSources } from "./fileDeckSources";
+import { collectOpenTabTrees, currentTabTree, fileDeckSources } from "./fileDeckSources";
 import { LogsModal, PositionsModal } from "./PracticeModals";
 import { QualityRatingPanel } from "./QualityRatingPanel";
 import { useDueFigures } from "./useDueFigures";
@@ -101,7 +101,7 @@ function PracticePanel() {
   const deckTreeNotReady = treeViewDeferred || settled.pending;
 
   const [currentTab] = useOwnerTab();
-  const tabFile = getTabFile(currentTab);
+  const tabFile = getTabStoredFile(currentTab);
   const [resetModal, toggleResetModal] = useToggle();
   const [repairModal, toggleRepairModal] = useToggle();
   const [positionsOpen, setPositionsOpen] = useToggle();
@@ -690,7 +690,7 @@ function PracticePanel() {
           const current = store.getState();
           const { sources } = fileDeckSources({
             document: repertoireDocument,
-            current: { game: deckIdentity.game, root: current.root, headers: current.headers },
+            current: currentTabTree(deckIdentity.game, current),
             others: collectOpenTabTrees({
               tabs: atoms.get(tabsAtom),
               currentTabId: currentTab?.value,

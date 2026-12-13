@@ -4,11 +4,54 @@ import { computeReachWeights, type TreeStatistics } from "@/utils/repertoire";
 import { tabStorage } from "@/state/store/tabStorage";
 import { getCachedTreeStore } from "@/state/store/tree";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { getTabFile, getTabGameNumber, getTabTreeKey, type Tab } from "@/utils/tabs";
+import {
+    getTabGameNumber,
+    getTabStoredFile,
+    getTabTreeKey,
+    isTreeTab,
+    type Tab,
+} from "@/utils/tabs";
 import { getBoardState, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 
-/** A tree open in a tab of the file, possibly with edits not yet saved. */
-export type OpenTabTree = { game: number; root: TreeNode; headers: GameHeaders };
+/**
+ * A tree open in a tab of the file, possibly with edits not yet saved. `tree` marks the file's
+ * tree tab, which holds no game of its own (f-20261212-08).
+ */
+export type OpenTabTree = {
+    game: number;
+    root: TreeNode;
+    headers: GameHeaders;
+    tree?: { dirty: boolean };
+};
+
+/** The game number a tree tab stands under: it holds no single game. */
+export const TREE_TAB_GAME = -1;
+
+/** The current tab's tree as a source of its file's deck; a tree tab says whether it is unsaved. */
+export function currentTabTree(
+    game: number,
+    state: { root: TreeNode; headers: GameHeaders; dirty?: boolean },
+): OpenTabTree {
+    return {
+        game,
+        root: state.root,
+        headers: state.headers,
+        ...(game === TREE_TAB_GAME ? { tree: { dirty: state.dirty !== false } } : {}),
+    };
+}
+
+/** The board states of a tree's nodes that have a continuation. */
+function continuedBoardStates(root: TreeNode): Set<string> {
+    const states = new Set<string>();
+    const stack = [root];
+    while (stack.length > 0) {
+        const node = stack.pop()!;
+        if (node.children.length === 0) continue;
+        states.add(getBoardState(node.fen));
+        stack.push(...node.children);
+    }
+    return states;
+}
 
 /**
  * The trees of the file's other open tabs (every game). `unreadable` when one of them cannot be
@@ -27,7 +70,7 @@ export function collectOpenTabTrees({
     let unreadable = false;
     for (const tab of tabs) {
         if (tab.value === currentTabId) continue;
-        const tabFile = getTabFile(tab);
+        const tabFile = getTabStoredFile(tab);
         if (!tabFile || fileWorkspaceKey(tabFile.handle) !== file) continue;
         try {
             const cached = getCachedTreeStore(tab.value);
@@ -42,7 +85,12 @@ export function collectOpenTabTrees({
                 ? cached.getState()
                 : tabStorage.readForClone(getTabTreeKey(tab), tab.treeKey !== undefined);
             if (!state) continue;
-            trees.push({ game: getTabGameNumber(tab), root: state.root, headers: state.headers });
+            trees.push({
+                game: getTabGameNumber(tab),
+                root: state.root,
+                headers: state.headers,
+                ...(isTreeTab(tab) ? { tree: { dirty: state.dirty === true } } : {}),
+            });
         } catch {
             unreadable = true;
         }
@@ -73,7 +121,21 @@ export function fileDeckSources({
     others: { trees: readonly OpenTabTree[]; unreadable: boolean };
 }): FileDeckSources {
     const ranked: { game: number; rank: number; source: PracticeSource }[] = [];
+    let onDisk: Set<string> | null = null;
     const ofTab = (tree: OpenTabTree, rank: number) => {
+        if (tree.tree) {
+            // A clean tree tab is the games on disk. A dirty one adds only its unsaved positions:
+            // a card whose position continues in the document's tree comes from the games, under
+            // each game's own colour and Start.
+            if (!tree.tree.dirty || document?.status !== "ready" || !document.tree) return;
+            onDisk ??= continuedBoardStates(document.tree.root);
+            ranked.push({
+                game: Number.MAX_SAFE_INTEGER,
+                rank,
+                source: { root: tree.root, color: document.color, start: [], exclude: onDisk },
+            });
+            return;
+        }
         // An uncoloured game's colour is the repertoire's, unknown without a ready document.
         if (document?.status !== "ready" && !tree.headers.orientation) return;
         ranked.push({

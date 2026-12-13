@@ -10,6 +10,7 @@ import {
   Progress,
   Stack,
   Text,
+  SegmentedControl,
   ThemeIcon,
   Tooltip,
   UnstyledButton,
@@ -28,7 +29,16 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
-import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
@@ -49,6 +59,7 @@ import {
   invisibleFamily,
   practiceStartRequestFamily,
   repertoireOtherMovesOpenAtom,
+  repertoireViewFamily,
 } from "@/state/atoms";
 import { selectStripTab } from "@/state/stripTab";
 import { formatMoveNumber, roundKeepSum } from "@/utils/format";
@@ -74,7 +85,8 @@ import {
   type PositionStatisticsStatus,
 } from "./usePracticeStatistics";
 import { useDueFigures } from "./useDueFigures";
-import { getTabDestinationFile, getTabFile } from "@/utils/tabs";
+import { getTabDestinationFile, getTabStoredFile, isTreeTab } from "@/utils/tabs";
+import type { FileMetadata } from "@/components/files/file";
 import { fileDeckKey } from "@/state/practiceStorage";
 import { practiceColorOf } from "@/state/repertoireDocument";
 import { deckDueResetKey, deckHasPositions, tabDeckIdentity } from "./useDeckSync";
@@ -97,6 +109,11 @@ function numberedMoveText(
 /** What the panel shows: the table (the default) or one of the lists opened from it. */
 type PanelView = "table" | "lines" | "replies";
 
+// The Games view of a tree tab loads with the file's game list, outside the board route.
+const RepertoireGamesView = lazy(() =>
+  import("./RepertoireGamesView").then((module) => ({ default: module.RepertoireGamesView })),
+);
+
 /** A row of the Repertoire panel's table. */
 type TableRow = PositionMove & {
   /** The tree's node of a move the repertoire holds; absent for a database move. */
@@ -113,6 +130,49 @@ type TableRow = PositionMove & {
  * board's moves are hidden or a drill runs it shows a neutral placeholder.
  */
 function RepertoireInfo() {
+  const { t } = useTranslation();
+  const [currentTab] = useOwnerTab();
+  const [view, setView] = useAtom(useTabAtom(repertoireViewFamily));
+  // A repertoire's tree tab switches between its tree and its games (f-20261212-08, O9).
+  if (!isTreeTab(currentTab)) return <RepertoireTreeInfo />;
+  return (
+    <Stack h="100%" gap={0}>
+      <Group px="sm" pt="sm">
+        <SegmentedControl
+          size="xs"
+          value={view}
+          onChange={(value) => setView(value === "games" ? "games" : "tree")}
+          data={[
+            { value: "tree", label: t("Repertoire.View.Tree") },
+            { value: "games", label: t("Repertoire.View.Games") },
+          ]}
+          data-repertoire-view={view}
+        />
+      </Group>
+      <Box flex="1 1 0" mih={0}>
+        {view === "games" ? (
+          <TreeTabGames file={currentTab.gameOrigin.file} />
+        ) : (
+          <RepertoireTreeInfo />
+        )}
+      </Box>
+    </Stack>
+  );
+}
+
+/** The Games view, with the file's document for the games outside the tree. */
+function TreeTabGames({ file }: { file: FileMetadata }) {
+  const store = useContext(TreeStateContext)!;
+  const root = useStore(store, (s) => s.root);
+  const document = useTabRepertoireDocument(file.handle, store, root);
+  return (
+    <Suspense fallback={null}>
+      <RepertoireGamesView file={file} document={document} />
+    </Suspense>
+  );
+}
+
+function RepertoireTreeInfo() {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
   const hidden = useAtomValue(useTabAtom(invisibleFamily));
@@ -182,7 +242,11 @@ function RepertoireView() {
   const deckIdentity = tabDeckIdentity(currentTab);
   const deck = useAtomValue(deckAtomFamily(fileDeckKey(deckIdentity.file)));
   // A game without its own colour is the repertoire's colour (O2), read from the file's document.
-  const repertoireDocument = useTabRepertoireDocument(getTabFile(currentTab)?.handle, store, root);
+  const repertoireDocument = useTabRepertoireDocument(
+    getTabStoredFile(currentTab)?.handle,
+    store,
+    root,
+  );
   // While the deck loads or cannot be read the due figures are absent; the line figures show.
   const deckPositions = deckHasPositions(deck) ? deck.positions : undefined;
   // The deck's next due time, read again once it has passed: the due counts then include that card.
@@ -535,7 +599,8 @@ function RepertoireView() {
                           notifyUnlessCancelled(t("Common.Error"), result.error);
                           return;
                         }
-                        setStart(store.getState().position);
+                        // A tree tab has no Start of its own: its games keep theirs.
+                        if (!isTreeTab(currentTab)) setStart(store.getState().position);
                       }}
                     >
                       {preset.name}

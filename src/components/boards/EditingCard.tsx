@@ -7,6 +7,7 @@ import { TreeStateContext } from "../common/TreeStateContext";
 import FenInput from "../panels/info/FenInput";
 import classes from "./EditingCard.module.css";
 import PiecesGrid from "./PiecesGrid";
+import { useBoardOrientation } from "./useToggleOrientation";
 
 function EditingCard({
   boardRef,
@@ -23,6 +24,8 @@ function EditingCard({
   const store = useContext(TreeStateContext)!;
   const fen = useStore(store, (s) => s.currentNode().fen);
   const headers = useStore(store, (s) => s.headers);
+  // The squares pieces drop on are the ones the board shows, turned or not.
+  const orientation = useBoardOrientation(headers.orientation || "white");
   const setFen = useStore(store, (s) => s.setFen);
 
   return (
@@ -47,7 +50,7 @@ function EditingCard({
         }}
         selectedPiece={selectedPiece}
         onSelectPiece={setSelectedPiece}
-        orientation={headers.orientation}
+        orientation={orientation}
       />
     </Card>
   );

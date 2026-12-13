@@ -199,7 +199,8 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
             if (
                 tab.gameOrigin.kind === "file" ||
                 tab.gameOrigin.kind === "temp_file" ||
-                tab.gameOrigin.kind === "fileDraft"
+                tab.gameOrigin.kind === "fileDraft" ||
+                tab.gameOrigin.kind === "repertoireTree"
             ) {
                 ids.add(pathRefKey(tab.gameOrigin.file.handle.id));
             } else if (

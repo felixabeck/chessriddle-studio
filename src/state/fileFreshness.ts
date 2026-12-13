@@ -164,6 +164,11 @@ export type FileFreshnessEntry = {
     conflictReason: FileConflictReason | null;
     /** Unavailable because another game now holds this tab's game number. */
     gameReplaced: boolean;
+    /**
+     * Verified, but the repertoire file yields no tree (f-20261212-08): its tree tab shows why and
+     * the file's games instead of the board.
+     */
+    treeless: boolean;
     errorMessage: string | null;
     epoch: number;
 };
@@ -172,6 +177,7 @@ type FreshnessUpdate = {
     verifiedRevision?: string | null;
     conflictReason?: FileConflictReason | null;
     gameReplaced?: boolean;
+    treeless?: boolean;
     errorMessage?: string | null;
 };
 
@@ -180,6 +186,7 @@ const initialEntry: FileFreshnessEntry = Object.freeze({
     verifiedRevision: null,
     conflictReason: null,
     gameReplaced: false,
+    treeless: false,
     errorMessage: null,
     epoch: 0,
 });
@@ -299,6 +306,7 @@ export function setFileFreshness(
                   : null,
         conflictReason: state === "conflict" ? (update.conflictReason ?? "changed") : null,
         gameReplaced: state === "unavailable" && update.gameReplaced === true,
+        treeless: state === "verified" && update.treeless === true,
         errorMessage: update.errorMessage ?? null,
         epoch: previous.epoch + 1,
     };
@@ -435,7 +443,12 @@ export function startFileRevisionPoll(dependencies: FileRevisionPollDependencies
     const fileTabs = () =>
         dependencies.getTabs().flatMap((tab) => {
             const origin = tab.gameOrigin;
-            if (origin.kind !== "file" && origin.kind !== "temp_file") return [];
+            if (
+                origin.kind !== "file" &&
+                origin.kind !== "temp_file" &&
+                origin.kind !== "repertoireTree"
+            )
+                return [];
             return [
                 {
                     tabId: tab.value,

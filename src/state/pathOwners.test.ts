@@ -252,6 +252,15 @@ describe("collectOriginalPathOwners", () => {
                         type: "analysis",
                         gameOrigin: { kind: "file", file, gameNumber: 1 },
                     },
+                    {
+                        name: "Tree",
+                        value: "tree",
+                        type: "analysis",
+                        gameOrigin: {
+                            kind: "repertoireTree",
+                            file: { ...file, handle: fileHandle("tree-file") },
+                        },
+                    },
                 ],
                 activeTab: "current",
             }),
@@ -294,6 +303,7 @@ describe("collectOriginalPathOwners", () => {
                 "engine-resource",
                 "player-resource",
                 "tab-file",
+                "tree-file",
                 "legacy-database",
                 "database-view",
                 "deck-file",

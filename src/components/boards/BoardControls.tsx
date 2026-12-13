@@ -1,4 +1,5 @@
 import { useOwnerTab } from "@/state/tabScope";
+import { useToggleOrientation } from "./useToggleOrientation";
 import { Center, Group, Loader, Menu, Text, Tooltip, VisuallyHidden } from "@mantine/core";
 import {
   Undo2,
@@ -104,7 +105,6 @@ function BoardControls({
   const headers = useStore(store, (s) => s.headers);
   const root = useStore(store, (s) => s.root);
   const position = useStore(store, (s) => s.position);
-  const setHeaders = useStore(store, (s) => s.setHeaders);
   const copyPgn = useStore(store, (s) => s.copyPgn);
   // A repertoire in Read: its colour (the board orientation) and its position are not edited.
   const reading = useStore(store, (s) => s.editMode === "read");
@@ -131,13 +131,7 @@ function BoardControls({
   const pasteBlocked = useGameInProgress(currentTab);
   const snapshotInFlightRef = useRef(false);
 
-  const orientation = headers.orientation || "white";
-  const toggleOrientation = () =>
-    setHeaders({
-      ...headers,
-      fen: root.fen,
-      orientation: orientation === "black" ? "white" : "black",
-    });
+  const toggleOrientation = useToggleOrientation();
 
   function playFromHereOrAnalyze() {
     if (isAnalysis) {

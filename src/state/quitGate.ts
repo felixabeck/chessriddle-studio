@@ -8,7 +8,12 @@ import {
 } from "@/state/store/tabStorage";
 import { getCachedTreeStore } from "@/state/store/tree";
 import { getTabTreeKey, tabOwnsTree, type Tab } from "@/state/workspaceTypes";
-import { asksBeforeDiscardingChanges, isFileBackedTab, type SaveResult } from "@/utils/tabs";
+import {
+    asksBeforeDiscardingChanges,
+    isFileBackedTab,
+    isTreeTab,
+    type SaveResult,
+} from "@/utils/tabs";
 
 export type BlockingTab = {
     value: string;
@@ -160,7 +165,7 @@ function inspectBlockingTabs(
             continue;
         }
 
-        if (isFileBackedTab(tab)) {
+        if (isFileBackedTab(tab) || isTreeTab(tab)) {
             const freshness = inspection.getFileFreshness(tab.value);
             if (freshness.state === "conflict" || freshness.state === "unavailable") {
                 blocking.push({ tab, uninspectable: false, dirty: false });

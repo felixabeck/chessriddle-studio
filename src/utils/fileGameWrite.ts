@@ -8,7 +8,21 @@ import {
     createRepertoireMerger,
     type RepertoireMergeRefusalReason,
 } from "@/utils/repertoireImport";
-import { getTabDestinationFile, isTabOfFileGame, serializeTree, type Tab } from "@/utils/tabs";
+import { beginFileStructureChange, hasFileOpenInFlight } from "@/state/fileStructureChange";
+import { invalidateFileStructureCaches, markFileTabsFreshness } from "@/state/fileStructureEffects";
+import { setFileFreshness } from "@/state/fileFreshness";
+import { withFileWrite } from "@/utils/files";
+import {
+    getTabDestinationFile,
+    isFileBackedTab,
+    isTabOfFileGame,
+    isTreeTab,
+    rebindFileTabsAfterStructureChange,
+    serializeTree,
+    type FileTabPrecondition,
+    type SetTabs,
+    type Tab,
+} from "@/utils/tabs";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { TreeState } from "@/utils/treeReducer";
 
@@ -30,10 +44,18 @@ export function firstBlockingTabOfFileGame(
     tabs: readonly Tab[],
     handle: FileWorkspaceHandle,
     gameNumber: number,
+    /** A tab not counted: the tree tab whose own save writes the game. */
+    except?: string,
 ): BlockingTab | null {
-    return (
-        scanBlockingTabs(tabs.filter((tab) => isTabOfFileGame(tab, handle, gameNumber)))[0] ?? null
+    const key = fileWorkspaceKey(handle);
+    const holders = tabs.filter(
+        (tab) =>
+            (except === undefined || tab.value !== except) &&
+            // The file's tree tab holds every game of the file (f-20261212-08, O7).
+            (isTabOfFileGame(tab, handle, gameNumber) ||
+                (isTreeTab(tab) && fileWorkspaceKey(tab.gameOrigin.file.handle) === key)),
     );
+    return scanBlockingTabs(holders)[0] ?? null;
 }
 
 /**
@@ -52,6 +74,148 @@ export function firstBlockingTabOfFile(
         return file !== undefined && fileWorkspaceKey(file.handle) === key;
     });
     return scanBlockingTabs(ofFile)[0] ?? null;
+}
+
+/** A structure write whose outcome is unknown: it may have replaced the file. */
+export class FileStructureWriteUncertain extends Error {
+    constructor(
+        override readonly cause: unknown,
+        /** The native write returned; only the tabs' metadata could not be stored. */
+        readonly written: boolean,
+    ) {
+        super(normalizeError(cause).message, { cause });
+        this.name = "FileStructureWriteUncertain";
+    }
+}
+
+/**
+ * Runs a write that changes a file's games (deletes, appends) and keeps the open tabs right
+ * (f-20261212-08, C4.6): refused while a file open is in flight, held as one structure change,
+ * open game tabs are moved to their new numbers (a deleted game's tab becomes unavailable), every
+ * tab of the file gets the new count and is checked again, and the file's structure caches are
+ * dropped once the file may have changed. When the outcome is unknown every tab of the file is
+ * put into conflict and `FileStructureWriteUncertain` is thrown; any other failure is rethrown
+ * before anything was replaced.
+ */
+export async function runFileStructureWrite({
+    handle,
+    setTabs,
+    getTabs,
+    originalCount,
+    numGames,
+    deleted,
+    optimisticOwner,
+    prepare,
+    write,
+    onFailure,
+    unavailableMessage,
+}: {
+    handle: FileWorkspaceHandle;
+    setTabs: SetTabs;
+    getTabs: () => readonly Tab[];
+    originalCount: number;
+    numGames: number;
+    /** The original indices of the deleted games. */
+    deleted: readonly number[];
+    /** A tab whose count the caller already set to `numGames` (see `prepare`). */
+    optimisticOwner?: string;
+    /** Runs inside the structure change before the write; `false` abandons the write. */
+    prepare?: () => boolean;
+    write: () => Promise<void>;
+    /**
+     * Runs inside the structure change after a failure, before it is rethrown (or replaced by
+     * what this throws): a caller's rollback or recount happens before waiters resume.
+     */
+    onFailure?: (
+        error: unknown,
+        outcome: { uncertain: boolean; written: boolean },
+    ) => Promise<void> | void;
+    unavailableMessage: string;
+}): Promise<"written" | "busy" | "abandoned"> {
+    const fileKey = fileWorkspaceKey(handle);
+    if (hasFileOpenInFlight(fileKey)) return "busy";
+    const captured = new Map<string, FileTabPrecondition>(
+        getTabs()
+            .filter(
+                (tab) =>
+                    isFileBackedTab(tab) &&
+                    fileWorkspaceKey(tab.gameOrigin.file.handle) === fileKey,
+            )
+            .map((tab) => {
+                const origin = tab.gameOrigin as Extract<Tab["gameOrigin"], { kind: "file" }>;
+                return [
+                    tab.value,
+                    { numGames: origin.file.numGames, gameNumber: origin.gameNumber },
+                ];
+            }),
+    );
+    const removed = new Set(deleted);
+    const endStructureChange = beginFileStructureChange(fileKey);
+    try {
+        if (prepare && !prepare()) return "abandoned";
+        let written = false;
+        let mayBeInstalled = false;
+        try {
+            await withFileWrite(handle, async () => {
+                try {
+                    await write();
+                    written = true;
+                    mayBeInstalled = true;
+                } catch (error) {
+                    mayBeInstalled = normalizeError(error).category === "applied-despite-error";
+                    throw error;
+                }
+            });
+            const ordinals = new Map<number, number>();
+            for (const { gameNumber } of captured.values()) {
+                if (removed.has(gameNumber)) continue;
+                let shift = 0;
+                for (const index of removed) if (index < gameNumber) shift += 1;
+                ordinals.set(gameNumber, gameNumber - shift);
+            }
+            const update = rebindFileTabsAfterStructureChange({
+                setTabs,
+                fileKey,
+                captured,
+                count: { kind: "changed", originalCount, numGames, optimisticOwner },
+                ordinals,
+            });
+            if (!update.saved && update.matched) {
+                throw new Error("Committed but durability uncertain: file structure tab metadata");
+            }
+            markFileTabsFreshness(getTabs(), fileKey, "unverified");
+            // A tab that had a deleted game open keeps its number, which now names another game
+            // (or none). Withhold it rather than let its reconcile adopt that game.
+            for (const tab of getTabs()) {
+                if (
+                    !isFileBackedTab(tab) ||
+                    fileWorkspaceKey(tab.gameOrigin.file.handle) !== fileKey
+                )
+                    continue;
+                const before = captured.get(tab.value)?.gameNumber;
+                if (before === undefined || !removed.has(before)) continue;
+                if (tab.gameOrigin.gameNumber !== before) continue;
+                setFileFreshness(tab.value, "unavailable", {
+                    gameReplaced: before < numGames,
+                    errorMessage: unavailableMessage,
+                });
+            }
+            return "written";
+        } catch (error) {
+            if (written || mayBeInstalled) {
+                mayBeInstalled = true;
+                markFileTabsFreshness(getTabs(), fileKey, "conflict");
+                await onFailure?.(error, { uncertain: true, written });
+                throw new FileStructureWriteUncertain(error, written);
+            }
+            await onFailure?.(error, { uncertain: false, written });
+            throw error;
+        } finally {
+            if (mayBeInstalled) invalidateFileStructureCaches(fileKey);
+        }
+    } finally {
+        endStructureChange();
+    }
 }
 
 /** The first of `games` that an open tab with unsaved work holds, or `null` when none is. */

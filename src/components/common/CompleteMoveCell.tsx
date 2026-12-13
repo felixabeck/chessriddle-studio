@@ -36,7 +36,7 @@ import {
 import type { Annotation } from "@/utils/annotation";
 import { inlineMoveNumber } from "@/utils/format";
 import { type SolutionMarks, solutionMarkKey } from "@/utils/solutionMarks";
-import { isRepertoireTab } from "@/utils/tabs";
+import { isRepertoireTab, isTreeTab } from "@/utils/tabs";
 import {
   getBoardState,
   getEffectiveGameEnd,
@@ -624,7 +624,11 @@ function OpenMoveMenu({
                     else actions.setGameEnd(path);
                   }
                 : undefined,
-            markStart: isRepertoireTab(currentTab) ? () => actions.setStart(path) : undefined,
+            // A tree tab has no Start mark of its own; each game keeps its own (f-20261212-08).
+            markStart:
+              isRepertoireTab(currentTab) && !isTreeTab(currentTab)
+                ? () => actions.setStart(path)
+                : undefined,
             promoteToMainline: () => actions.promoteToMainline(path),
             promote: () => actions.promoteVariation(path),
             copy: () => actions.copyVariationPgn(path),
