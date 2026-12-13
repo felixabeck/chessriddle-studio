@@ -8,8 +8,11 @@ export function markFileTabsFreshness(
     tabs: readonly Tab[],
     fileKey: string,
     state: "conflict" | "unverified",
+    /** A tab that records its own write's outcome and is left as it is. */
+    except?: string,
 ): void {
     for (const tab of tabs) {
+        if (tab.value === except) continue;
         // A file's game tabs and its tree tab.
         const file = getTabStoredFile(tab);
         if (file && fileWorkspaceKey(file.handle) === fileKey) {

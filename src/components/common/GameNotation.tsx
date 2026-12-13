@@ -683,7 +683,10 @@ function GameNotation({
   const preparationInChapter = treeClassification?.inPreparation === true;
 
   // A repertoire in Read shows only the line to the current move: no focus, no folds (row 36).
-  const showReadLine = useStore(store, (s) => s.editMode === "read") && repertoireView === true;
+  // While an opponent preparation decides what is shown (its own filter of the opponent's
+  // lines), the tree tab shows that view in Read too; edits stay refused there.
+  const readMode = useStore(store, (s) => s.editMode === "read");
+  const showReadLine = readMode && repertoireView === true && !preparationInChapter;
   const focusControl = useNotationFocus();
   const focusPath = repertoireView && !showReadLine ? focusControl.path : EMPTY_PATH;
   const focusNode = useMemo(

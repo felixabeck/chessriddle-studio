@@ -145,6 +145,7 @@ export async function saveTreeTab({
                     });
                 },
                 unavailableMessage: i18n.t("FileFreshness.GameNoLongerInFile"),
+                writer: tabId,
             });
             // A file open in flight: nothing was written, the next edit or save tries again.
             if (outcome === "busy") return failed(refusalMessage("busy"));
@@ -176,6 +177,9 @@ export async function saveTreeTab({
             onUncertainWrite?.();
             return "conflict";
         }
+        // The tab's own write is the file's new revision now: a poll that answers while the
+        // stamp below is computed must not send the tab back to be checked.
+        setFileFreshness(tabId, "verified", { verifiedRevision: written.revision });
         let newStamp: string;
         try {
             newStamp = await stampOfGameStamps(written.stamps);

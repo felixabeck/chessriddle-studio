@@ -30,6 +30,7 @@ import {
   repertoireScaleEditExceeded,
   REPERTOIRE_SCALE_STEP_BOUNDS,
   repertoireScaleStepExceeded,
+  scaleRepertoireGames,
   scaleRepertoireMovetext,
   scaleRepertoireTree,
   buildCoachReviewSeedGames,
@@ -382,6 +383,17 @@ test("the --repertoire-scale tree has at least 6,000 moves and its movetext hold
   assert.match(movetext, /\{\[%crname Line%20\d+\]\}/u);
   // Deterministic: a second run writes the same repertoire.
   assert.equal(scaleRepertoireMovetext(scaleRepertoireTree().root), movetext);
+});
+
+test("the --repertoire-scale tree splits into at least 60 games that together hold every move", () => {
+  const { root, count } = scaleRepertoireTree();
+  const games = scaleRepertoireGames(root, 60);
+  assert.ok(games.length >= 60, `only ${games.length} games`);
+  for (const game of games) assert.match(game, /^1\. /u);
+  // Every move stands in at least one game; the moves before the split depth repeat per game.
+  assert.ok(games.reduce((sum, game) => sum + countPgnMoves(`${game} *`), 0) >= count);
+  // Deterministic: a second run writes the same games.
+  assert.deepEqual(scaleRepertoireGames(scaleRepertoireTree().root, 60), games);
 });
 
 test("the --repertoire-lists tree has above 9,800 moves and two White replies at ply 12 only", () => {

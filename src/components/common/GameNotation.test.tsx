@@ -3136,6 +3136,35 @@ describe("opponent preparation notation filtering", () => {
     expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
   });
 
+  test("a tree tab in Read shows the preparation's filtered tree, not only the line (f-20261212-08)", async () => {
+    const { e4, c5 } = setupVariedTree();
+    store.getState().goToMove([0, 0]);
+    store.getState().setEditMode("read");
+    prepState.preparation = makePrep([getBoardState(e4.fen), getBoardState(c5.fen)]);
+    prepState.view = { preparationId: "prep-1", landing: null, showAllLines: false };
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="notation-test">
+            <GameNotation topBar repertoireView />
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      );
+    });
+    expect(host.querySelector("[data-notation-preparation-header]")).not.toBeNull();
+    // The opponent's other first moves are hidden behind their toggle, and the line goes on past
+    // the current move: the preparation's view, not Read's line.
+    expect(host.querySelector('[data-notation-reveal-variations="2"]')).not.toBeNull();
+    expect(host.querySelector('[data-node="d6"]')).not.toBeNull();
+    // Without the preparation, Read shows the line to the current move only.
+    await act(async () => {
+      prepState.view = null;
+      prepState.notify();
+    });
+    expect(host.querySelector('[data-notation-reveal-variations="2"]')).toBeNull();
+    expect(host.querySelector('[data-node="d6"]')).toBeNull();
+  });
+
   test("hides irrelevant side lines with count on toggle row, reveals by toggle and cursor, and user collapse wins", async () => {
     const { e4, c5 } = setupVariedTree();
     // Played: e4, c5 -> d4 & c4 are irrelevant (2 hidden at root); after c5 (Black), White is to move,

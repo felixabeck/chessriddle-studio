@@ -109,6 +109,7 @@ export async function runFileStructureWrite({
     write,
     onFailure,
     unavailableMessage,
+    writer,
 }: {
     handle: FileWorkspaceHandle;
     setTabs: SetTabs;
@@ -131,6 +132,12 @@ export async function runFileStructureWrite({
         outcome: { uncertain: boolean; written: boolean },
     ) => Promise<void> | void;
     unavailableMessage: string;
+    /**
+     * The tab whose own save this write is (a tree tab saving into its games): it records the
+     * written state itself, so it is not sent back to be checked. Checking it would show the
+     * waiting panel over the board between the write and the tab's own record of it.
+     */
+    writer?: string;
 }): Promise<"written" | "busy" | "abandoned"> {
     const fileKey = fileWorkspaceKey(handle);
     if (hasFileOpenInFlight(fileKey)) return "busy";
@@ -183,7 +190,7 @@ export async function runFileStructureWrite({
             if (!update.saved && update.matched) {
                 throw new Error("Committed but durability uncertain: file structure tab metadata");
             }
-            markFileTabsFreshness(getTabs(), fileKey, "unverified");
+            markFileTabsFreshness(getTabs(), fileKey, "unverified", writer);
             // A tab that had a deleted game open keeps its number, which now names another game
             // (or none). Withhold it rather than let its reconcile adopt that game.
             for (const tab of getTabs()) {

@@ -560,8 +560,8 @@ describe("help topics", () => {
         expect(importGame).toContain("An Elo already in the game is kept.");
     });
 
-    test("the Guide says how file repertoires and a combined tree relate and where its limits are", () => {
-        // Felix asked whether both structures exist in parallel and whether they are synchronised.
+    test("the Guide says how a repertoire's games and its tree relate and where its limits are", () => {
+        // A repertoire is its games, seen as one tree or as a list (d-20261212-05).
         const topic = englishTopicSources["./topics/repertoires.md"];
         for (const label of [
             "Repertoire.Combine.Action",
@@ -573,8 +573,11 @@ describe("help topics", () => {
             expect(topic).toContain(`{{label:${label}}}`);
         }
         for (const sentence of [
-            "Combining creates a new file. Your original files are not changed, moved or deleted, and both kinds exist side by side.",
-            "Nothing keeps them in step: an edit in the combined repertoire does not reach the files, and an edit in a file does not reach the combined repertoire. A combined repertoire cannot be split back into files.",
+            "An edit in the tree is saved into the games: a new move goes into the last game that holds the position before it, a removed move leaves every game that held it, and a changed comment or mark is written into every game that holds the move.",
+            "Games the edit does not touch, and games outside the tree, stay exactly as they were.",
+            "Combining creates a new file. Your original files are not changed, moved or deleted. Nothing keeps them in step: an edit in the new repertoire does not reach the files, and an edit in a file does not reach the new repertoire.",
+            "The first game taken from each file starts a section named after that file. Nothing is named and no comment is moved.",
+            "A file that was kept as one tree in an earlier version is a repertoire with one game: it opens as the tree and takes new games like any other.",
             "While the old files exist too, practice and opponent preparation count those positions twice, until you remove the old files yourself.",
             "The website accepts at most 20,000 moves per game, 40 nested variations and 5 MB per file, and it shows no position names and no folding.",
             "The Coach reads at most about 8 KB of the repertoire below the position you ask about. Near the start of a large tree that is only a part, and the Coach is told so.",
@@ -587,7 +590,6 @@ describe("help topics", () => {
             "in practice every reply of yours that the repertoire holds in a position counts as correct",
             // A move marked as a mistake is the one way to keep a line you do not play.
             "mark it as a mistake (?, ?? or ?!): practice then counts it as wrong and never asks for it.",
-            "Where two files play different replies of yours in the same position, both stay, and practice accepts each of them.",
         ]) {
             expect(topic).toContain(sentence);
         }

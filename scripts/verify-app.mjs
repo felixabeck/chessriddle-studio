@@ -12483,6 +12483,7 @@ async function waitForLibraryDragHover(session, name) {
 // (RS3a) shows the whole tree folded and the edits run there; Done saves them and returns to Read
 // (RS4), and the reloaded clean tab opens in Read again.
 const REPERTOIRE_SCALE_MIN_NODES = 6_000;
+const REPERTOIRE_SCALE_MIN_GAMES = 60;
 const REPERTOIRE_SCALE_NAME = "verify-repertoire-scale";
 const REPERTOIRE_SCALE_REFERENCE_NAME = "verify-repertoire-scale-reference";
 const REPERTOIRE_SCALE_ROOT_ID = "verify-repertoire-scale-db-root";
@@ -12654,6 +12655,45 @@ export function scaleRepertoireMovetext(root) {
   return line(root.children, 0, false);
 }
 
+/**
+ * The tree split into at least `minGames` games (f-20261212-08): the shallowest depth with that many
+ * nodes; each game is the line to one node there and everything below it, and a line that ends above
+ * that depth is a game of its own. Merging the games gives the tree back.
+ */
+export function scaleRepertoireGames(root, minGames) {
+  let depth = 0;
+  let frontier = [{ node: root, path: [] }];
+  // At least the first moves: a game of the root alone would hold no move.
+  while (depth === 0 || frontier.length < minGames) {
+    const next = frontier.flatMap(({ node, path }) =>
+      node.children.map((child) => ({ node: child, path: [...path, child] })),
+    );
+    if (next.length === 0) break;
+    depth += 1;
+    frontier = next;
+  }
+  // Lines that end above the chosen depth.
+  const short = [];
+  const walk = (node, path) => {
+    if (path.length >= depth) return;
+    if (path.length > 0 && node.children.length === 0) short.push({ node, path });
+    for (const child of node.children) walk(child, [...path, child]);
+  };
+  walk(root, []);
+  const gameOf = ({ path }) => {
+    // The moves to the node as a chain whose last move keeps the node's subtree.
+    let chain = { children: [] };
+    const top = chain;
+    path.forEach((node, index) => {
+      const copy = { ...node, children: index === path.length - 1 ? node.children : [] };
+      chain.children = [copy];
+      chain = copy;
+    });
+    return scaleRepertoireMovetext(top);
+  };
+  return [...frontier, ...short].map(gameOf);
+}
+
 /** The root-to-leaf lines of the tree, as SAN lists. */
 function scaleRepertoireLines(root) {
   const lines = [];
@@ -12711,19 +12751,21 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       `the generated repertoire has ${count} moves, fewer than ${REPERTOIRE_SCALE_MIN_NODES}`,
     );
   }
-  // A single-tree repertoire (the RepertoireLayout tag): the Library card lists its named
-  // positions, and the board folds them, at the size the kind is made for.
-  const repertoirePgn = fixtureGamePgn(
-    "Scale repertoire",
-    "Scale repertoire",
-    "?",
-    `${scaleRepertoireMovetext(root)} *`,
-  ).replace('[Result "*"]', '[Result "*"]\n[RepertoireLayout "tree"]');
-  if (countPgnMoves(repertoirePgn) !== count) {
-    throw new Error(
-      `the written repertoire holds ${countPgnMoves(repertoirePgn)} moves, not ${count}`,
-    );
+  // A repertoire of at least REPERTOIRE_SCALE_MIN_GAMES games (f-20261212-08) that merge into the
+  // generated tree: it opens as one tree, its card lists the tree's named positions, and a save
+  // goes into the games that hold the edited moves.
+  const gameTexts = scaleRepertoireGames(root, REPERTOIRE_SCALE_MIN_GAMES);
+  if (gameTexts.length < REPERTOIRE_SCALE_MIN_GAMES) {
+    throw new Error(`the repertoire splits into ${gameTexts.length} games`);
   }
+  const repertoirePgn = gameTexts
+    .map((movetext, index) =>
+      fixtureGamePgn(`Scale game ${index + 1}`, "Scale repertoire", "?", `${movetext} *`).replace(
+        '[Result "*"]',
+        '[Result "*"]\n[Orientation "white"]',
+      ),
+    )
+    .join("\n");
   const results = ["1-0", "0-1", "1/2-1/2"];
   const referencePgn = scaleRepertoireLines(root)
     .slice(0, REPERTOIRE_SCALE_REFERENCE_GAMES)
@@ -12747,7 +12789,9 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
     JSON.stringify({ type: "repertoire", tags: [] }),
   );
   await writeFile(join(filesWorkspace, `${REPERTOIRE_SCALE_REFERENCE_NAME}.pgn`), referencePgn);
-  console.log(`  .. repertoire-scale: ${count} moves, ${repertoirePgn.length} bytes`);
+  console.log(
+    `  .. repertoire-scale: ${count} moves in ${gameTexts.length} games, ${repertoirePgn.length} bytes`,
+  );
   await seedDatabaseProfile(profileDirectory, {
     flow: "repertoire-scale",
     filesWorkspace,
@@ -12762,7 +12806,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
     label: "repertoire-scale",
     createLogReader: () => createSinceOpenLogReader(appLogFile(profileDirectory)),
   });
-  const timings = { moves: count, edits: [] };
+  const timings = { moves: count, games: gameTexts.length, edits: [] };
   const rs = flowAssertion("repertoire-scale", screenshotDirectory, session);
   const totalMoves = () => session.execute(scaleTotalMovesScript);
   try {
@@ -12781,13 +12825,8 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         "library-card.png",
         session,
       );
-      const open = await reachableStableCoordinates(
-        session,
-        "the repertoire's Open game button",
-        `[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Open game')`,
-        [],
-        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS },
-      );
+      // Opening the file (a double click on its row) opens its tree; a game list opens games.
+      const open = await filesRowCoordinates(session, REPERTOIRE_SCALE_NAME);
       // Watches for the Repertoire panel's loading line from before the open: the coverage request
       // may start, and end, before the flow reaches the panel. A mutation observer catches a
       // loading line shorter than the poll interval; success is a coverage bar, failure the
@@ -12836,7 +12875,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
           return true;
         `);
       const started = Date.now();
-      await clickAt(session, open.x, open.y);
+      await doubleClickAt(session, open.x, open.y);
       await waitFor(
         "the board tab with its notation",
         () =>
@@ -13361,9 +13400,14 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
           { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
         );
         timings.saveMs = Date.now() - started;
-        const moves = countPgnMoves(written);
-        if (moves !== count - edits) {
-          throw new Error(`the saved file holds ${moves} moves, expected ${count - edits}`);
+        // The deleted moves left the games that held them; the reload checks the merged tree.
+        const removed = countPgnMoves(before) - countPgnMoves(written);
+        if (removed < edits) {
+          throw new Error(`the saved file lost ${removed} moves, fewer than the ${edits} deleted`);
+        }
+        const savedGames = (written.match(/^\[Event /gm) ?? []).length;
+        if (savedGames !== timings.games || written.includes("RepertoireLayout")) {
+          throw new Error(`the saved file holds ${savedGames} games or gained a layout tag`);
         }
         // Reloading while the save is still being recorded reopens the tab as "changed on disk"
         // (seen once on the base commit); the save control shows the saved state once it is done.
@@ -14003,15 +14047,16 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
   }
 }
 
-// --repertoire-combine: combining repertoire files into one tree (O7 of the single-tree plan) in
-// the real app. The fixture files lie in the Library root and are shaped like Felix's: overlapping
-// chapters, several own replies after one move (main moves, side lines, a mistake), a chapter of
-// the other colour, a chapter from another start position, CRLF line endings and a byte-order mark
-// in one file, and a practice deck with one reviewed card. The flow combines them with nothing
-// selected through the Library's dialog and checks the new file (one game, the RepertoireLayout
-// tag, names, the kept replies, no review marks), that the originals are byte for byte unchanged,
-// the carried deck, the closing report, the new file's Library card, keeping the replies practice
-// does not accept, and Add lines from another board.
+// --repertoire-combine: combining repertoire files into a repertoire of games (f-20261212-08, C7)
+// in the real app. The fixture files lie in the Library root and are shaped like Felix's:
+// overlapping chapters, several own replies after one move (main moves, side lines, a mistake), a
+// chapter of the other colour, an uncoloured chapter from another start position in a file whose
+// colour is Black, CRLF line endings and a byte-order mark in one file, and a practice deck with one
+// reviewed card. The flow combines them with nothing selected through the Library's dialog and
+// checks the new file (the White games in file order, a section named after each source file on its
+// first game, Orientation on each, no layout tag, no names, no review marks), that the originals are
+// byte for byte unchanged, the carried deck, the closing report, the new file's Library card (its
+// games), the tree tab's panel, and Add lines from another board.
 const COMBINE_TREE_NAME = "White tree";
 const COMBINE_OPEN_GAMES_ID = "verify-combine-open-games-00000000-0000-4000-8000-000000000001";
 const COMBINE_ROOT_ID = "verify-combine-db-root";
@@ -14176,7 +14221,7 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
       },
     );
     const combined = await rc(
-      "RC2 Combine creates the tree and opens it in a board tab",
+      "RC2 Combine creates a repertoire of the White games and opens its tree",
       async () => {
         if (!dialog) throw new Error("RC1 the dialog did not open");
         // The Library root has no folder name to start from: the name is typed.
@@ -14206,18 +14251,27 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
           { timeoutMs: COMBINE_TIMEOUT_MS, everyMs: 100 },
         );
         const pgn = await readFile(combinedPath, "utf8");
-        const games = (pgn.match(/^\[Event /gm) ?? []).length;
+        const games = pgn.split(/\r?\n(?=\[Event )/).filter((game) => game.includes("[Event "));
+        const white = (game) => game.match(/\[White "([^"]*)"\]/)?.[1];
         const checks = {
-          games: games === 1,
-          tag: pgn.includes('[RepertoireLayout "tree"]'),
-          standardRoot: !pgn.includes("[FEN "),
-          scotchAttached: pgn.includes("Nxd4"),
-          otherColourSkipped: !/(^|[\s.])c5\b/.test(pgn),
+          // Ruy Lopez, Italian, London, Bishop's Opening; Black side and the Scotch (uncoloured, in
+          // the Black file Gambits) are of the other colour.
+          games:
+            JSON.stringify(games.map(white)) ===
+            JSON.stringify(["Ruy Lopez", "Italian", "London", "Bishop's Opening"]),
+          sections:
+            games[0]?.includes('[Section "Open games"]') &&
+            !games[1]?.includes("[Section ") &&
+            games[2]?.includes('[Section "Queen pawn"]') &&
+            !games[3]?.includes("[Section "),
+          orientation: games.every((game) => game.includes('[Orientation "white"]')),
+          noTag: !pgn.includes("RepertoireLayout"),
+          otherColourSkipped: !/(^|[\s.])c5\b/.test(pgn) && !pgn.includes("Nxd4"),
           // Several own replies are normal (2026-12-02): the files' differing replies (2. Nf3 and
           // 2. Bc4 after 1. e4 e5) both stay, and nothing is marked for review or kept.
           bothReplies: /2\. Nf3/.test(pgn) && /2\. Bc4/.test(pgn),
           nothingMarked: !/\[%cr(review|keep)\]/.test(pgn),
-          names: (pgn.match(/\[%crname /g) ?? []).length >= 4,
+          nothingNamed: !pgn.includes("[%crname "),
         };
         const failed = Object.entries(checks).filter(([, ok]) => !ok);
         if (failed.length > 0) {
@@ -14225,9 +14279,7 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
             `the combined file fails ${JSON.stringify(failed.map(([key]) => key))}:\n${pgn}`,
           );
         }
-        console.log(
-          `  .. repertoire-combine file: ${pgn.length} bytes, ${(pgn.match(/\[%crname /g) ?? []).length} names`,
-        );
+        console.log(`  .. repertoire-combine file: ${pgn.length} bytes, ${games.length} games`);
       },
     );
     await rc("RC3 the original files are byte for byte unchanged", async () => {
@@ -14282,12 +14334,10 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
       );
       // Plain counts (2026-12-02): sizes, the progress carried, what was skipped, the originals.
       // WebKit's innerText joins the notice's lines with spaces, so the line is not anchored.
-      if (!/\b5 chapters · \d+ lines · \d+ named positions\b/.test(report)) {
-        throw new Error(`the report lacks the sizes line:\n${report}`);
-      }
       for (const expected of [
+        "4 chapters",
         "Practice progress carried for 1 position.",
-        "Chapters of the other color skipped: 1",
+        "Chapters of the other color skipped: 2",
         "Your original files are unchanged.",
       ]) {
         if (!report.includes(expected))
@@ -14304,20 +14354,21 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
         session,
       );
     });
-    await rc("RC6 the new file's Library card lists its named positions", async () => {
+    await rc("RC6 the new file's Library card lists its four games and no names", async () => {
       if (!combined) throw new Error("RC2 the combine did not finish");
       const fileRow = await filesRowCoordinates(session, COMBINE_TREE_NAME);
       await clickAt(session, fileRow.x, fileRow.y);
-      const named = await waitFor(
-        "the card's named positions",
+      const listed = await waitFor(
+        "the card's games",
         () =>
           session.execute(`
-            const rows = [...document.querySelectorAll('[data-named-positions] [data-named-position]')];
-            return rows.length > 0 ? rows.map((row) => row.dataset.namedPosition + ':' + row.dataset.lines) : false;
+            const rows = document.querySelectorAll('[data-line-index]');
+            return rows.length === 4 ? { rows: rows.length, named: document.querySelectorAll('[data-named-position]').length } : false;
           `),
         { timeoutMs: COMBINE_TIMEOUT_MS },
       );
-      console.log(`  .. repertoire-combine card: ${named.join(", ")}`);
+      if (listed.named !== 0) throw new Error(`the card lists ${listed.named} named positions`);
+      console.log(`  .. repertoire-combine card: ${listed.rows} games`);
       await writeFlowScreenshot(
         "repertoire-combine",
         screenshotDirectory,

@@ -1,5 +1,6 @@
 import type { LexPgnGamesOutcome, Token } from "../src/bindings/generated";
 import {
+    activeWorkspaceTab,
     assertNothingClipped,
     expect,
     filesWorkspaceCommands,
@@ -17,21 +18,25 @@ test("create repertoire from pasted multi-game PGN as Black keeps both own repli
     assertAccessible,
     assertNoHorizontalOverflow,
 }) => {
-    const mergedPgn =
-        '[Event "Sicilian Defense"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "?"]\n[Black "?"]\n[Result "*"]\n[Orientation "black"]\n\n1. e4 c5 2. Nf3 d6 (2... Nc6) *';
-    const mergedTokens: Token[] = [
-        { type: "Header", value: { tag: "Event", value: "Sicilian Defense" } },
+    // The new file holds the two games, each with the chosen colour (f-20261212-08).
+    const createdGame = (reply: string) =>
+        `[Event "?"]\n[Result "*"]\n[Orientation "black"]\n\n1. e4 c5 2. Nf3 ${reply} *`;
+    const createdTokens = (reply: string): Token[] => [
+        { type: "Header", value: { tag: "Event", value: "?" } },
         { type: "Header", value: { tag: "Result", value: "*" } },
         { type: "Header", value: { tag: "Orientation", value: "black" } },
         { type: "San", value: "e4" },
         { type: "San", value: "c5" },
         { type: "San", value: "Nf3" },
-        { type: "San", value: "d6" },
-        { type: "ParenOpen" },
-        { type: "San", value: "Nc6" },
-        { type: "ParenClose" },
+        { type: "San", value: reply },
         { type: "Outcome", value: "*" },
     ];
+    const createdGames = ["d6", "Nc6"].map((reply, index) => ({
+        pgn: createdGame(reply),
+        stamp: String(index + 1).repeat(64),
+        revision: REVISION,
+        present: true,
+    }));
     const lexOutcome: LexPgnGamesOutcome = {
         status: "games",
         games: [
@@ -64,7 +69,7 @@ test("create repertoire from pasted multi-game PGN as Black keeps both own repli
         name: "Sicilian Defense",
         children: [],
         metadata: { type: "repertoire" as const, tags: [] },
-        gameCount: 1,
+        gameCount: 2,
         lastModified: 1,
     };
 
@@ -72,22 +77,16 @@ test("create repertoire from pasted multi-game PGN as Black keeps both own repli
         commands: {
             lex_pgn_games: { result: lexOutcome },
             create_workspace_file: { result: createdEntry },
-            count_pgn_games: { result: 1 },
+            count_pgn_games: { result: 2 },
             file_revision: { result: REVISION },
-            read_games: {
-                pgnGames: [
-                    { pgn: mergedPgn, stamp: "a".repeat(64), revision: REVISION, present: true },
-                ],
-            },
-            read_game: {
-                result: {
-                    pgn: mergedPgn,
-                    stamp: "a".repeat(64),
-                    revision: REVISION,
-                    present: true,
+            read_games: { pgnGames: createdGames },
+            read_game: { pgnGames: createdGames },
+            lex_pgn: {
+                pgnTokens: {
+                    [createdGames[0].pgn]: createdTokens("d6"),
+                    [createdGames[1].pgn]: createdTokens("Nc6"),
                 },
             },
-            lex_pgn: { pgnTokens: { [mergedPgn]: mergedTokens } },
         },
     });
 
@@ -105,14 +104,18 @@ test("create repertoire from pasted multi-game PGN as Black keeps both own repli
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
 
     await expect(dialog).toHaveCount(0);
-    await expect(page.locator(".mantine-Notification-root")).toContainText(
-        "Games read: 2 · Skipped: 0 · Not placed: 0",
-    );
+    await expect(page.locator(".mantine-Notification-root")).toContainText("2 games");
     await expect(page.locator(".cg-wrap.orientation-black").first()).toBeVisible();
+    // The new repertoire opens as its tree: both games merged, both own replies kept.
+    expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({
+        kind: "repertoireTree",
+    });
 
     await expect(page.locator(".mantine-Notification-root")).not.toContainText("Conflicts");
     const notation = page.locator("#bottomRight");
+    await notation.locator('[data-repertoire-mode="read"]').click();
     await expect(notation.getByText(/^(?:Nc6|♘c6)$/)).toHaveCount(1);
+    await expect(notation.getByText(/^d6$/)).toHaveCount(1);
     await expect(notation.locator("[data-notation-review-mark]")).toHaveCount(0);
 
     const createCalls = await page.evaluate(() =>
@@ -121,10 +124,15 @@ test("create repertoire from pasted multi-game PGN as Black keeps both own repli
             .filter((item) => item.command === "create_workspace_file"),
     );
     expect(createCalls).toHaveLength(1);
-    const writtenPgn = (createCalls[0].args as { content: { pgn: string } }).content.pgn;
-    expect(writtenPgn).toContain('[Orientation "black"]');
-    expect(writtenPgn).toContain("Nc6");
-    expect(writtenPgn).not.toContain("[%crreview]");
+    const content = (createCalls[0].args as { content: { kind: string; pgns: string[] } }).content;
+    expect(content.kind).toBe("games");
+    expect(content.pgns).toHaveLength(2);
+    for (const pgn of content.pgns) {
+        expect(pgn).toContain('[Orientation "black"]');
+        expect(pgn).not.toContain("[%crreview]");
+        expect(pgn).not.toContain("RepertoireLayout");
+    }
+    expect(content.pgns[1]).toContain("Nc6");
 });
 
 test("Import dialog Save to collection as Repertoire sets chosen colour without preflighting game 0", async ({
@@ -135,14 +143,14 @@ test("Import dialog Save to collection as Repertoire sets chosen colour without 
 }) => {
     const pickedHandle = { id: { id: "picked-pgn" }, kind: "fileWorkspace" as const };
     const sourcePgn = "1. e4 c5 *";
-    const mergedPgn =
+    const createdGame =
         '[Event "French & Sicilian"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "?"]\n[Black "?"]\n[Result "*"]\n[Orientation "black"]\n\n1. e4 c5 *';
     const sourceTokens: Token[] = [
         { type: "San", value: "e4" },
         { type: "San", value: "c5" },
         { type: "Outcome", value: "*" },
     ];
-    const mergedTokens: Token[] = [
+    const createdTokens: Token[] = [
         { type: "Header", value: { tag: "Event", value: "French & Sicilian" } },
         { type: "Header", value: { tag: "Result", value: "*" } },
         { type: "Header", value: { tag: "Orientation", value: "black" } },
@@ -172,21 +180,24 @@ test("Import dialog Save to collection as Repertoire sets chosen colour without 
                 pgnGames: [
                     { pgn: sourcePgn, stamp: "s".repeat(64), revision: REVISION, present: true },
                 ],
+                // The new file holds the source's game with the chosen colour.
+                byDatabase: {
+                    "imported-rep": [
+                        {
+                            pgn: createdGame,
+                            stamp: "b".repeat(64),
+                            revision: REVISION,
+                            present: true,
+                        },
+                    ],
+                },
             },
             create_workspace_file: { result: createdEntry },
             file_revision: { result: REVISION },
-            read_game: {
-                result: {
-                    pgn: mergedPgn,
-                    stamp: "b".repeat(64),
-                    revision: REVISION,
-                    present: true,
-                },
-            },
             lex_pgn: {
                 pgnTokens: {
                     [sourcePgn]: sourceTokens,
-                    [mergedPgn]: mergedTokens,
+                    [createdGame]: createdTokens,
                 },
             },
         },
@@ -205,18 +216,24 @@ test("Import dialog Save to collection as Repertoire sets chosen colour without 
     await dialog.getByRole("button", { name: "Import", exact: true }).click();
 
     await expect(dialog).toHaveCount(0);
-    await expect(page.locator(".mantine-Notification-root")).toContainText(
-        "Games read: 1 · Skipped: 0 · Not placed: 0",
-    );
+    await expect(page.locator(".mantine-Notification-root")).toContainText("1 game");
     await expect(page.locator(".cg-wrap.orientation-black").first()).toBeVisible();
 
     const invocations = await page.evaluate(() => window.__E2E_TAURI__.invocations());
     const createIndex = invocations.findIndex((item) => item.command === "create_workspace_file");
-    const firstReadGameIndex = invocations.findIndex((item) => item.command === "read_game");
+    // The new file is read only after it exists: no game of it is preflighted.
+    const firstNewFileRead = invocations.findIndex(
+        (item) =>
+            item.command === "read_games" &&
+            (item.args as { file?: { id?: { id?: string } } }).file?.id?.id === "imported-rep",
+    );
     expect(createIndex).toBeGreaterThan(-1);
-    expect(firstReadGameIndex).toBeGreaterThan(createIndex);
-    const writtenPgn = (invocations[createIndex].args as { content: { pgn: string } }).content.pgn;
-    expect(writtenPgn).toContain('[Orientation "black"]');
+    expect(firstNewFileRead).toBeGreaterThan(createIndex);
+    const content = (invocations[createIndex].args as { content: { kind: string; pgns: string[] } })
+        .content;
+    expect(content.kind).toBe("games");
+    expect(content.pgns).toHaveLength(1);
+    expect(content.pgns[0]).toContain('[Orientation "black"]');
 });
 
 test("import PGN into open repertoire without reference DB adds a differing own reply as a plain move", async ({

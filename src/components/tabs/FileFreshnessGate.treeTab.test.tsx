@@ -237,10 +237,16 @@ test("the same document verifies without rebuilding, and the file's game count f
   expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 2 } });
 });
 
-test("a file past a bound keeps its whole game count on the tab", async () => {
+test("a file grown past the games bound says why, shows its games and keeps its whole game count", async () => {
   const before = await documentOf([W("1. e4 e5")]);
   const bound = { ...buildDocument("t-revision", [], "games", 2001) };
   await mount(await treeOf(before), bound);
+  expect(getFileFreshness(tabId)).toMatchObject({ state: "verified", treeless: true });
+  await act(async () => undefined);
+  expect(host.querySelector("[data-tree-unavailable]")).not.toBeNull();
+  expect(host.querySelector('[data-testid="games-view"]')).not.toBeNull();
+  expect(host.querySelector('[data-testid="board"]')).toBeNull();
+  expect(host.textContent).toContain("Repertoire.Tree.NoTreeBound");
   expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 2001 } });
 });
 

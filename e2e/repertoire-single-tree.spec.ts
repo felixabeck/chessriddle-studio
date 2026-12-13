@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Token } from "../src/bindings/generated";
 import {
+    activeWorkspaceTab,
     chooseBoardMoreAction,
     expect,
     filesWorkspaceCommands,
@@ -72,7 +73,8 @@ function treeCommands(extra: Record<string, unknown> = {}) {
         read_games: { pgnGames: games },
         read_game: { pgnGames: games },
         file_revision: { result: REVISION },
-        lex_pgn: { pgnTokens: { [pgn]: tokens } },
+        // A tree save reads the games it writes back before it writes them.
+        lex_pgn: { pgnTokens: { [pgn]: tokens }, lexUnknown: true },
         ...extra,
     });
 }
@@ -102,7 +104,7 @@ test("repertoire-single-tree: the Library card lists named positions and opens t
     await seedSettings(page);
     await openTreeCard(page);
 
-    // The card lists the tree's named positions with their line counts instead of one chapter.
+    // The card lists the tree's named positions with their line counts above its games.
     const list = page.locator("[data-named-positions]");
     await expect(list.locator("[data-named-position]")).toHaveCount(5);
     await expect(list.locator('[data-named-position="Open game"]')).toHaveAttribute(
@@ -129,12 +131,15 @@ test("repertoire-single-tree: the Library card lists named positions and opens t
         "data-moves",
         /./,
     );
-    await expect(page.locator('[data-line-index="0"]')).toHaveCount(0);
+    // The file's one game stays listed below the names (f-20261212-08).
+    await expect(page.locator('[data-line-index="0"]')).toHaveCount(1);
     await page.mouse.move(0, 0);
     await waitForFontsSettled(page);
-    await expect(list).toHaveScreenshot("single-tree-card-named-positions.png", {
-        stylePath: scrollbarFreeScreenshot,
-    });
+    // The names share the card with the game list and scroll in their own box.
+    await expect(page.locator('[class*="namedPositions"]')).toHaveScreenshot(
+        "single-tree-card-named-positions.png",
+        { stylePath: scrollbarFreeScreenshot },
+    );
 
     // Activating one opens the tree in Read with the cursor there: the notation shows the line
     // to it. Edit shows the focus on that part.
@@ -184,7 +189,7 @@ test("repertoire-single-tree: Add lines to a repertoire merges a board into the 
     await page.getByRole("option", { name: treeFile.name, exact: true }).click();
     const submit = dialog.getByRole("button", { name: "Add lines", exact: true });
     await expect(submit).toBeEnabled();
-    // A single-tree repertoire has no chapter to pick.
+    // A repertoire with one game has no game to pick.
     await expect(dialog.locator("[data-add-lines-chapter]")).toHaveCount(0);
     await page.mouse.move(0, 0);
     await waitForFontsSettled(page);
@@ -199,16 +204,17 @@ test("repertoire-single-tree: Add lines to a repertoire merges a board into the 
     await expect(page.getByText(/review/i)).toHaveCount(0);
     await expect(dialog).toHaveCount(0);
 
-    const writes = await page.evaluate(() =>
+    const gameWrites = await page.evaluate(() =>
         window.__E2E_TAURI__.invocations().filter(({ command }) => command === "write_game"),
     );
-    expect(writes).toHaveLength(1);
-    expect(writes[0].args).toMatchObject({
+    expect(gameWrites).toHaveLength(1);
+    expect(gameWrites[0].args).toMatchObject({
         file: treeFile.handle,
         n: 0,
         expected: { kind: "gameAtRevision", stamp, revision: REVISION },
     });
-    const written = (writes[0].args as { pgn: string }).pgn;
+    const written = (gameWrites[0].args as { pgn: string }).pgn;
+    // The tag stays in a file that has it; nothing adds or removes it.
     expect(written).toContain('[RepertoireLayout "tree"]');
     expect(written).toMatch(/1\. e4\s+\(1\. d4\s*\)/);
     expect(written).not.toContain("[%crreview]");
@@ -227,19 +233,13 @@ test("repertoire-single-tree: Add lines to a repertoire merges a board into the 
         revision: `${REVISION}-added`,
         present: true,
     };
-    await page.evaluate(
-        ({ game, lexed }) => {
-            window.__E2E_TAURI__.configure({
-                commands: {
-                    read_game: { pgnGames: [game] },
-                    read_games: { pgnGames: [game] },
-                    file_revision: { result: game.revision },
-                    lex_pgn: { pgnTokens: { [game.pgn]: lexed } },
-                },
-            });
-        },
-        { game: changed, lexed: writtenTokens },
-    );
+    const changedFile = treeCommands({
+        read_game: { pgnGames: [changed] },
+        read_games: { pgnGames: [changed] },
+        file_revision: { result: changed.revision },
+        lex_pgn: { pgnTokens: { [changed.pgn]: writtenTokens }, lexUnknown: true },
+    });
+    await page.evaluate((commands) => window.__E2E_TAURI__.configure({ commands }), changedFile);
     await page
         .locator("header [role='tablist'] [role='tab']")
         .filter({ hasText: treeTabName })
@@ -251,9 +251,22 @@ test("repertoire-single-tree: Add lines to a repertoire merges a board into the 
         page.locator("#bottomRight").getByRole("button", { name: "e5", exact: true }),
     ).toHaveCount(1, { timeout: 10_000 });
     await page.locator('#bottomRight [data-repertoire-mode="read"]').click();
-    await expect(
-        page.locator("#bottomRight").getByRole("button", { name: "d4", exact: true }),
-    ).toHaveCount(1, { timeout: 10_000 });
+    // Edit may open on the named part the card opened (the landing's focus); the whole tree is
+    // one click away, and the added side line stands at its start.
+    const notation = page.locator("#bottomRight");
+    await expect
+        .poll(
+            async () => {
+                const whole = notation.getByRole("button", {
+                    name: "Show whole repertoire",
+                    exact: true,
+                });
+                if ((await whole.count()) > 0) await whole.click();
+                return notation.getByRole("button", { name: "d4", exact: true }).count();
+            },
+            { timeout: 10_000 },
+        )
+        .toBe(1);
     await expect(page.locator("#bottomRight [data-notation-review-mark]")).toHaveCount(0);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
@@ -264,7 +277,9 @@ test("repertoire-single-tree: Read shows the line, refuses a move it does not ho
 }) => {
     await mockScenario({
         commands: treeCommands({
-            write_game: { result: { stamp: "e".repeat(64), revision: `${REVISION}-added` } },
+            apply_pgn_batch: {
+                result: { revision: `${REVISION}-added`, stamps: ["e".repeat(64)] },
+            },
         }),
     });
     await seedSettings(page);
@@ -304,11 +319,7 @@ test("repertoire-single-tree: Read shows the line, refuses a move it does not ho
             ),
         )
         .toEqual(["g8"]);
-    const writes = () =>
-        page.evaluate(() =>
-            window.__E2E_TAURI__.invocations().filter(({ command }) => command === "write_game"),
-        );
-    expect(await writes()).toHaveLength(0);
+    expect(await writes(page)).toHaveLength(0);
 
     // Add this move switches to Edit and adds it; the tab keeps it across a reload, in Edit, and
     // Done writes it to the file and returns to Read.
@@ -321,9 +332,15 @@ test("repertoire-single-tree: Read shows the line, refuses a move it does not ho
     });
     await expect(notation.getByRole("button", { name: "Nf6", exact: true })).toHaveCount(1);
     await notation.locator('[data-repertoire-mode="edit"]').click();
-    await expect.poll(async () => (await writes()).length).toBe(1);
-    const written = ((await writes())[0].args as { pgn: string }).pgn;
+    await expect.poll(async () => (await writes(page)).length).toBe(1);
+    const save = (await writes(page))[0];
+    expect(save.command).toBe("apply_pgn_batch");
+    const batch = (save.args as { batch: { replace: { n: number; pgn: string }[] } }).batch;
+    expect(batch.replace.map(({ n }) => n)).toEqual([0]);
+    const written = batch.replace[0].pgn;
     expect(written).toMatch(/3\. Bb5 .*Nf6/s);
+    // The game keeps its tag, and saving adds nothing else to its headers.
+    expect(written).toContain('[RepertoireLayout "tree"]');
     await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
@@ -338,7 +355,7 @@ test("repertoire-single-tree: named positions are dragged into an order that the
     // sees the old file under the new revision.
     await mockScenario({
         commands: treeCommands({
-            write_game: { hold: true, result: { stamp, revision: ordered } },
+            apply_pgn_batch: { hold: true, result: { revision: ordered, stamps: [stamp] } },
         }),
     });
     await seedSettings(page);
@@ -377,14 +394,11 @@ test("repertoire-single-tree: named positions are dragged into an order that the
     await expect.poll(() => listed(section)).toEqual(after);
 
     // The reorder is a command: saved at once, the ranks standing beside the names.
-    const writes = () =>
-        page.evaluate(() =>
-            window.__E2E_TAURI__.invocations().filter(({ command }) => command === "write_game"),
-        );
-    await expect.poll(async () => (await writes()).length).toBe(1);
+    await expect.poll(async () => (await writes(page)).length).toBe(1);
     // While the save runs, no entry can be dragged: a second command would be refused.
     await expect(grip).not.toHaveAttribute("data-rfd-drag-handle-draggable-id");
-    const written = ((await writes())[0].args as { pgn: string }).pgn;
+    const written = ((await writes(page))[0].args as { batch: { replace: { pgn: string }[] } })
+        .batch.replace[0].pgn;
     expect(written).toContain("[%crname Open%20game] [%crorder 2]");
     expect(written).toContain("[%crname Sicilian] [%crorder 1]");
 
@@ -410,7 +424,7 @@ test("repertoire-single-tree: named positions are dragged into an order that the
             window.__E2E_TAURI__.configure({ commands });
             window.__E2E_TAURI__.release(held);
         },
-        { commands: writtenFile, held: "write_game" },
+        { commands: writtenFile, held: "apply_pgn_batch" },
     );
     await expect(page.locator('#bottomRight [data-repertoire-mode="read"]')).toBeVisible();
     await expect(page.getByText("Not saved, the change was taken back")).toHaveCount(0);
@@ -429,6 +443,122 @@ test("repertoire-single-tree: named positions are dragged into an order that the
     const card = page.locator("[data-named-positions]");
     await expect.poll(() => listed(card)).toEqual(after);
     await expect(card.locator("[data-named-position-grip]")).toHaveCount(0);
-    expect(await writes()).toHaveLength(0);
+    expect(await writes(page)).toHaveLength(0);
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+/** The game writes the page made: a tree tab saves its games in one batch (f-20261212-08). */
+function writes(page: Page) {
+    return page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) => command === "apply_pgn_batch" || command === "write_game"),
+    );
+}
+
+const threeGames = {
+    ...treeFile,
+    handle: { id: { id: "three-game-repertoire" }, kind: "fileWorkspace" as const },
+    name: "Three games",
+    gameCount: 3,
+};
+
+/** One game of the three-game file: its text and stamp (lexed by the mock's own lexer). */
+function threeGameEntry(index: number, white: string, moves: string[], orientation?: string) {
+    const headers: [string, string][] = [
+        ["Event", "?"],
+        ["White", white],
+        ["Result", "*"],
+        ...(orientation ? ([["Orientation", orientation]] as [string, string][]) : []),
+    ];
+    const named = (san: string) => (index === 0 && san === "e4" ? " {[%crname King%20pawn]}" : "");
+    const movetext = moves
+        .map((san, ply) => `${ply % 2 === 0 ? `${ply / 2 + 1}. ` : ""}${san}${named(san)}`)
+        .join(" ");
+    const pgn = `${headers.map(([tag, value]) => `[${tag} "${value}"]`).join("\n")}\n\n${movetext} *`;
+    return { pgn, stamp: String(index).repeat(64), revision: REVISION, present: true };
+}
+
+test("repertoire-single-tree: a file of three games opens as one tree, lists the outside game and saves into the game that held a move", async ({
+    page,
+    mockScenario,
+}) => {
+    const games = [
+        // Two White games make it a White repertoire; the Black game stays outside the tree.
+        threeGameEntry(0, "King pawn", ["e4", "e5", "Nf3"], "white"),
+        threeGameEntry(1, "Queen pawn", ["d4", "d5"], "white"),
+        threeGameEntry(2, "Black answers", ["e4", "c5"], "black"),
+    ];
+    await mockScenario({
+        commands: filesWorkspaceCommands([[threeGames]], {
+            list_file_workspace: { result: { entries: [threeGames], unread: [] } },
+            count_pgn_games: { result: 3 },
+            read_games: { pgnGames: games },
+            read_game: { pgnGames: games },
+            file_revision: { result: REVISION },
+            lex_pgn: { pgnTokens: {}, lexUnknown: true },
+            // The mock's file does not change: the saved games keep their stamps and revision,
+            // so the tab's own save is not taken for a change on disk.
+            apply_pgn_batch: {
+                result: { revision: REVISION, stamps: games.map(({ stamp }) => stamp) },
+            },
+        }),
+    });
+    await seedSettings(page);
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, threeGames.name);
+
+    // The card lists the tree's name above the file's three games; the name opens the tree.
+    await expect(page.locator("[data-named-position]")).toHaveCount(1);
+    await expect(page.locator("[data-line-index]")).toHaveCount(3);
+    await page.locator('[data-named-position="King pawn"]').getByRole("button").click();
+    await expect(page).toHaveURL("/");
+    expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({
+        kind: "repertoireTree",
+    });
+
+    // Games: the black game is not part of the white tree, and says why.
+    await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
+    await page.locator("[data-repertoire-view]").getByText("Games", { exact: true }).click();
+    const outside = page.locator("[data-repertoire-games-outside]");
+    await expect(outside).toContainText("Not part of the tree:");
+    await expect(outside.locator("[data-outside-game]")).toHaveCount(1);
+    await expect(outside).toContainText("Game 3: it is a repertoire for the other color");
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(page.locator("#topRight")).toHaveScreenshot("tree-tab-games-view.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Edit shows both white games' moves; deleting 1... d5 saves into game 2 alone.
+    const notation = page.locator("#bottomRight");
+    await notation.locator('[data-repertoire-mode="read"]').click();
+    // Edit opens on the named part the card opened; the whole tree is one click away.
+    await notation.getByRole("button", { name: "Show whole repertoire", exact: true }).click();
+    await expect(notation.getByRole("button", { name: "d4", exact: true })).toHaveCount(1);
+    await expect(notation.getByRole("button", { name: "c5", exact: true })).toHaveCount(0);
+    await notation.getByRole("button", { name: "d5", exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete Move", exact: true }).click();
+    await expect(notation.getByRole("button", { name: "d5", exact: true })).toHaveCount(0);
+    await notation.locator('[data-repertoire-mode="edit"]').click();
+    await expect.poll(async () => (await writes(page)).length).toBe(1);
+    const [save] = await writes(page);
+    expect(save.command).toBe("apply_pgn_batch");
+    const batch = (
+        save.args as {
+            batch: { replace: { n: number; pgn: string }[]; delete: unknown[]; append: unknown[] };
+        }
+    ).batch;
+    expect(batch.replace.map(({ n }) => n)).toEqual([1]);
+    expect(batch.replace[0].pgn).toContain("1. d4");
+    expect(batch.replace[0].pgn).not.toContain("d5");
+    expect(batch.replace[0].pgn).not.toContain("RepertoireLayout");
+    expect(batch.delete).toEqual([]);
+    expect(batch.append).toEqual([]);
+    // The save landed: the tab is back in Read, the deletion kept.
+    await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
+    await expect(page.getByText("Not saved", { exact: false })).toHaveCount(0);
+    await expect(notation.getByRole("button", { name: "d5", exact: true })).toHaveCount(0);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

@@ -75,12 +75,12 @@ test("opponent-preparation: lists lines and gaps and opens a line at its positio
     await page.getByRole("option", { name: "1", exact: true }).click();
     await expect(prep.locator("[data-preparation-gaps]")).toContainText("♘c3");
 
-    // Activating a line opens the repertoire chapter at the matched position (2...d6).
+    // Activating a line opens the repertoire's tree at the matched position (2...d6): the tree
+    // holds it for the repertoire's colour (f-20261212-08).
     await prep.locator("[data-preparation-line-row]").first().click();
     await expect(page).toHaveURL("/");
     expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({
-        kind: "file",
-        gameNumber: 0,
+        kind: "repertoireTree",
     });
     const notation = page.locator("#bottomRight");
     await expect(notation.getByRole("button", { name: "d6", exact: true })).toHaveAttribute(

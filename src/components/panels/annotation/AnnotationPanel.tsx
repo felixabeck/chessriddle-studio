@@ -315,12 +315,15 @@ function AnnotationPanel() {
         </Collapse>
 
         <ClockInput />
-
-        <ScrollArea offsetScrollbars pl="sm">
+      </Box>
+      {/* In Read nothing in the comment can be focused, so its scrolled area is the tab stop; it
+          stays outside the disabled fieldset, which would make it unfocusable. */}
+      <ScrollArea offsetScrollbars pl="sm" viewportProps={reading ? { tabIndex: 0 } : undefined}>
+        <Box component="fieldset" disabled={reading} style={LOCKED_FIELDS}>
           <AnnotationEditor />
           <CoachCommentBlock />
-        </ScrollArea>
-      </Box>
+        </Box>
+      </ScrollArea>
     </Stack>
   );
 }

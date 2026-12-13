@@ -163,6 +163,23 @@ describe("runFileStructureWrite", () => {
         expect(getFileFreshness("tree").state).toBe("unverified");
     });
 
+    test("the writing tab records its own outcome and is not sent back to be checked", async () => {
+        const { setTabs, getTabs } = harness();
+        await runFileStructureWrite({
+            handle,
+            setTabs,
+            getTabs,
+            originalCount: 3,
+            numGames: 3,
+            deleted: [],
+            write: async () => undefined,
+            unavailableMessage: "gone",
+            writer: "tree",
+        });
+        expect(getFileFreshness("tree").state).toBe("verified");
+        expect(getFileFreshness("g0").state).toBe("unverified");
+    });
+
     test("an uncertain write puts every tab of the file into conflict and rebinds nothing", async () => {
         const { setTabs, getTabs } = harness();
         const onFailure = vi.fn();

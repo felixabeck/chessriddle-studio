@@ -26,6 +26,12 @@ type MockCommand = {
     /** Multi-game fixtures retain the requested native index and PGN identity. */
     pgnGames?: StampedGame[];
     pgnTokens?: Record<string, unknown[]>;
+    /**
+     * `lex_pgn` lexes a text `pgnTokens` does not list with a small headers, moves, comments,
+     * variations, NAGs and results lexer, for PGN the app writes itself (a tree save checks the
+     * games it is about to write by reading them back).
+     */
+    lexUnknown?: boolean;
     /** Current database rows retain orientation writes and the returned CAS stamp. */
     databaseGames?: NormalizedGame[];
     /**
@@ -2538,7 +2544,56 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
                 return response.pgnGames.slice(Number(args.start), Number(args.end) + 1);
             if (command === "read_game") return response.pgnGames[Number(args.n)];
         }
-        if (response.pgnTokens) return response.pgnTokens[String(args.pgn)];
+        if (response.pgnTokens || response.lexUnknown) {
+            const known = response.pgnTokens?.[String(args.pgn)];
+            if (known || !response.lexUnknown) return known;
+            const text = String(args.pgn);
+            const tokens: unknown[] = [];
+            let at = 0;
+            while (at < text.length) {
+                const rest = text.slice(at);
+                const space = /^\s+/.exec(rest);
+                if (space) {
+                    at += space[0].length;
+                    continue;
+                }
+                const header = /^\[(\w+)\s+"((?:[^"\\]|\\.)*)"\]/.exec(rest);
+                if (header) {
+                    const value = header[2].replace(/\\(.)/g, "$1");
+                    tokens.push({ type: "Header", value: { tag: header[1], value } });
+                    at += header[0].length;
+                    continue;
+                }
+                if (rest[0] === "{") {
+                    // An unclosed comment runs to the end of the text.
+                    const close = rest.indexOf("}");
+                    const end = close === -1 ? rest.length : close;
+                    tokens.push({ type: "Comment", value: rest.slice(1, end).trim() });
+                    at += end + 1;
+                    continue;
+                }
+                if (rest[0] === "(" || rest[0] === ")") {
+                    tokens.push({ type: rest[0] === "(" ? "ParenOpen" : "ParenClose" });
+                    at += 1;
+                    continue;
+                }
+                if (rest[0] === "}") {
+                    // A stray closing brace is no token.
+                    at += 1;
+                    continue;
+                }
+                const word = /^[^\s(){}]+/.exec(rest)![0];
+                at += word.length;
+                if (/^\$\d+$/.test(word)) tokens.push({ type: "Nag", value: word });
+                else if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(word))
+                    tokens.push({ type: "Outcome", value: word });
+                else {
+                    const san = word.replace(/^\d+\.(\.\.)?/, "");
+                    if (san) tokens.push({ type: "San", value: san });
+                }
+            }
+            return tokens;
+        }
         let retainedSearch = false;
         if (command === "kill_engines") {
             for (const [key, actor] of actors) {

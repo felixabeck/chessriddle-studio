@@ -409,6 +409,10 @@ test("in Read the comment editor is not editable, symbols are disabled, and clic
   const tiptap = () => host.querySelector<HTMLElement>(".tiptap")!;
   expect(tiptap().getAttribute("contenteditable")).toBe("false");
   expect(goodButton().matches(":disabled")).toBe(true);
+  // Its scroll area stays focusable by keyboard: the disabled fieldset sits inside it.
+  const viewport = () => tiptap().closest<HTMLElement>(".mantine-ScrollArea-viewport")!;
+  expect(viewport().getAttribute("tabindex")).toBe("0");
+  expect(viewport().closest("fieldset:disabled")).toBeNull();
 
   const lockBanner = host.querySelector<HTMLElement>("[data-read-locked]");
   expect(lockBanner).not.toBeNull();
@@ -424,4 +428,5 @@ test("in Read the comment editor is not editable, symbols are disabled, and clic
   expect(host.querySelector("[data-read-locked]")).toBeNull();
   expect(goodButton().matches(":disabled")).toBe(false);
   expect(tiptap().getAttribute("contenteditable")).toBe("true");
+  expect(viewport().hasAttribute("tabindex")).toBe(false);
 });

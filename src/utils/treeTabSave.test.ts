@@ -65,7 +65,12 @@ vi.mock("@/state/quitGate", () => ({
 }));
 
 import { tabsAtom } from "@/state/atoms";
-import { getFileFreshness, removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
+import {
+    getFileFreshness,
+    removeFileFreshness,
+    setFileFreshness,
+    subscribeFileFreshness,
+} from "@/state/fileFreshness";
 import { buildDocument, documentStamp, stampOfGameStamps } from "@/state/repertoireDocument";
 import { beginFileOpen } from "@/state/fileStructureChange";
 import { createTreeStore } from "@/state/store/tree";
@@ -165,6 +170,49 @@ describe("saveTreeTab (f-20261212-08, C4)", () => {
         expect(store.getState().dirty).toBe(false);
         expect(store.getState().sourceStamp).toBe(await stampOfGameStamps(["t0", "t1", "t2"]));
         expect(getFileFreshness("tree").state).toBe("verified");
+    });
+
+    test("the saving tree tab is never sent back to be checked by its own write", async () => {
+        const { store, tab } = await setup([W("1. e4 e5"), W("1. e4 c5")], (root) => {
+            child(root, "e4").nags = [1];
+        });
+        mocks.applyFileBatch.mockResolvedValue({ revision: "r2", stamps: ["t0", "t1"] });
+        // "unverified" would show the waiting panel over the board, and its panels would lose
+        // what they show (the coverage figures, row 39).
+        const seen: string[] = [];
+        const stop = subscribeFileFreshness("tree", () =>
+            seen.push(getFileFreshness("tree").state),
+        );
+        try {
+            expect(await saveTreeTab({ tab, store, owns: () => true })).toBe("saved");
+        } finally {
+            stop();
+        }
+        expect(seen).not.toContain("unverified");
+        expect(getFileFreshness("tree")).toMatchObject({
+            state: "verified",
+            verifiedRevision: "r2",
+        });
+    });
+
+    test("a poll answering while the new stamp is computed already sees the tab's own revision", async () => {
+        const { store, tab } = await setup([W("1. e4 e5"), W("1. e4 c5")], (root) => {
+            child(root, "e4").nags = [1];
+        });
+        mocks.applyFileBatch.mockResolvedValue({ revision: "r2", stamps: ["t0", "t1"] });
+        // The stamp is the last digest of the save: the revision a poll compares with in that gap.
+        const atDigest: (string | null | undefined)[] = [];
+        const digest = crypto.subtle.digest.bind(crypto.subtle);
+        const spy = vi.spyOn(crypto.subtle, "digest").mockImplementation((...args) => {
+            atDigest.push(getFileFreshness("tree").verifiedRevision);
+            return digest(...args);
+        });
+        try {
+            expect(await saveTreeTab({ tab, store, owns: () => true })).toBe("saved");
+        } finally {
+            spy.mockRestore();
+        }
+        expect(atDigest.at(-1)).toBe("r2");
     });
 
     test("a stale document stamp is a conflict and writes nothing", async () => {
