@@ -19,6 +19,7 @@ import {
     PRACTICE_LOG_PAGE_SIZE,
     readPracticeDeckPositions,
     readPracticeEpoch,
+    fileDeckKey,
 } from "@/state/practiceStorage";
 import {
     chapterLabel,
@@ -43,6 +44,7 @@ import {
     runOpponentPreparation,
 } from "@/utils/opponentPreparation";
 import type { Position } from "@/utils/practicePosition";
+import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import { getBoardState } from "@/utils/treeReducer";
 
 /** Most bytes of an answer; must match `MAX_TOOL_ANSWER_BYTES` in `personal_bridge.rs`. */
@@ -119,54 +121,79 @@ type FilePractice = {
     practisedOnce: number;
     never: number;
     total: number;
-    /** Chapters whose deck could not be read. */
-    failedChapters: number;
-    /** In-scope cards by position (`getBoardState`), with their chapter. */
-    cards: Map<string, { card: Position; chapter: number }>;
+    /** The file's deck could not be read (its step failed). */
+    unreadable: boolean;
+    /** In-scope cards by position (`getBoardState`). */
+    cards: Map<string, Position>;
 };
 
+/**
+ * A chapter's own practice cards: user to move under the chapter's colour, a continuation, inside
+ * its Start (A11). A subset of chapters counts these, not every position those chapters hold.
+ */
+function chapterCardStates(chapter: IndexedRepertoireChapter): Set<string> {
+    const color = colorOf(chapter);
+    const start = chapter.headers.start ?? [];
+    const states = new Set<string>();
+    for (const node of chapter.nodes) {
+        if (
+            isUserToMove(node.halfMoves, color) &&
+            node.hasContinuation &&
+            isInPracticeScope(node.path, start)
+        ) {
+            states.add(node.boardState);
+        }
+    }
+    return states;
+}
+
+/**
+ * The practice of one repertoire file from its file deck, read once through its deck step (A8).
+ * With `chapters` (a colour split, a lookup) only those chapters' own cards count.
+ */
 async function readFilePractice(
     file: IndexedRepertoireFile,
-    chapters: readonly IndexedRepertoireChapter[] = file.chapters,
+    chapters?: readonly IndexedRepertoireChapter[],
+    reads?: Map<string, Promise<Position[] | null>>,
 ): Promise<FilePractice> {
     const practice: FilePractice = {
         due: 0,
         practisedOnce: 0,
         never: 0,
         total: 0,
-        failedChapters: 0,
+        unreadable: false,
         cards: new Map(),
     };
-    for (const chapter of chapters) {
-        let positions: Position[];
-        try {
-            positions = await readPracticeDeckPositions({
-                file: file.workspaceKey,
-                game: chapter.chapter,
-            });
-        } catch {
-            practice.failedChapters += 1;
-            continue;
-        }
-        const stats = getStats(positions);
-        practice.due += stats.due;
-        practice.practisedOnce += stats.learned;
-        practice.never += stats.unseen;
-        practice.total += stats.total;
-        for (const card of inScopeCards(positions)) {
-            practice.cards.set(getBoardState(card.fen), { card, chapter: chapter.chapter });
-        }
+    // A caller that splits one file by colour reads its deck once (`reads`).
+    let read = reads?.get(file.workspaceKey);
+    if (!read) {
+        read = readPracticeDeckPositions(fileDeckKey(file.workspaceKey)).catch(() => null);
+        reads?.set(file.workspaceKey, read);
+    }
+    let positions = await read;
+    if (positions === null) {
+        practice.unreadable = true;
+        return practice;
+    }
+    if (chapters) {
+        const states = new Set(chapters.flatMap((chapter) => [...chapterCardStates(chapter)]));
+        positions = positions.filter((position) => states.has(getBoardState(position.fen)));
+    }
+    const stats = getStats(positions);
+    practice.due = stats.due;
+    practice.practisedOnce = stats.learned;
+    practice.never = stats.unseen;
+    practice.total = stats.total;
+    for (const card of inScopeCards(positions)) {
+        practice.cards.set(getBoardState(card.fen), card);
     }
     return practice;
 }
 
 function practiceText(practice: FilePractice): string {
-    const failed =
-        practice.failedChapters > 0
-            ? `${practice.failedChapters} chapter(s) whose practice could not be read`
-            : "";
-    if (practice.total === 0) return failed || "not practised";
-    return `practice: ${practice.due} due, ${practice.practisedOnce} practised at least once, ${practice.never} never practised${failed ? `; ${failed}` : ""}`;
+    if (practice.unreadable) return "the file's practice could not be read";
+    if (practice.total === 0) return "not practised";
+    return `practice: ${practice.due} due, ${practice.practisedOnce} practised at least once, ${practice.never} never practised`;
 }
 
 /** The state of one practice card, as the Coach reads it; the due day is the player's local day. */
@@ -210,6 +237,8 @@ export async function buildCoachOverview(
     if (unreadable(snapshot)) return { kind: "unavailable", reason: "repertoire" };
     if (!snapshot || snapshot.files.length === 0) return { kind: "none" };
     const lines: string[] = [];
+    // Each file's deck is read once, then counted per colour.
+    const reads = new Map<string, Promise<Position[] | null>>();
     for (const color of ["white", "black"] as const) {
         const files = snapshot.files.filter((file) =>
             file.chapters.some((chapter) => colorOf(chapter) === color),
@@ -219,7 +248,7 @@ export async function buildCoachOverview(
         for (const file of files) {
             const chapters = file.chapters.filter((chapter) => colorOf(chapter) === color);
             const positions = chapters.reduce((sum, chapter) => sum + chapter.nodes.length, 0);
-            const practice = await readFilePractice(file, chapters);
+            const practice = await readFilePractice(file, chapters, reads);
             lines.push(
                 `- "${clean(file.file.name)}": ${chapters.length} chapter(s), ${positions} positions${file.partial ? " (read in part)" : ""}; ${practiceText(practice)}`,
             );
@@ -296,7 +325,7 @@ async function repertoireLookup(
         const practice = await readFilePractice(file, chapters);
         const card = practice.cards.get(position);
         states.push(
-            `"${clean(file.file.name)}": ${card ? `this position is a practice card (${cardText(card.card)})` : "this position is no practice card"}; ${practiceText(practice)}`,
+            `"${clean(file.file.name)}": ${card ? `this position is a practice card (${cardText(card)})` : "this position is no practice card"}; ${practiceText(practice)}`,
         );
     }
     return ok(
@@ -331,7 +360,7 @@ function preparationLineText(
     // The practice card at the line's last position, when the player practises it.
     const card = cards.get(line.workspaceKey)?.get(line.boardState);
     const title = clean(line.chapterTitle.name ?? `Chapter ${line.chapter + 1}`);
-    return `- "${clean(line.file.name)}", ${title}: ${numberedLine(line.moves, line.startHalfMoves)} — ${line.games} games, last ${line.lastPlayed ?? "unknown"}${card ? `; practice card: ${cardText(card.card)}` : ""}`;
+    return `- "${clean(line.file.name)}", ${title}: ${numberedLine(line.moves, line.startHalfMoves)} — ${line.games} games, last ${line.lastPlayed ?? "unknown"}${card ? `; practice card: ${cardText(card)}` : ""}`;
 }
 
 function preparationText(
@@ -459,13 +488,12 @@ async function opponentPreparation(
 
 type ReviewEntry = { fen: string; rating: number; review: string };
 
-/** The reviews of one chapter since `since`, newest first, up to [`MAX_REVIEWS_PER_DECK`]. */
-async function chapterReviews(
+/** The reviews of a file's deck since `since`, newest first, up to [`MAX_REVIEWS_PER_DECK`]. */
+async function fileReviews(
     file: IndexedRepertoireFile,
-    chapter: number,
     since: number,
 ): Promise<{ reviews: ReviewEntry[]; cut: boolean }> {
-    const identity = { file: file.workspaceKey, game: chapter };
+    const identity = fileDeckKey(file.workspaceKey);
     const { epoch } = await readPracticeEpoch(identity);
     const reviews: ReviewEntry[] = [];
     let cursor: string | null = null;
@@ -509,30 +537,31 @@ async function practiceResults(
         let reviews = 0;
         let right = 0;
         let cut = false;
-        let failed = 0;
+        let failed = false;
         const wrong = new Map<string, number>();
-        for (const chapter of file.chapters) {
-            if (signal.aborted) return error("tooSlow");
-            let read: Awaited<ReturnType<typeof chapterReviews>>;
+        if (signal.aborted) return error("tooSlow");
+        // Without a readable file deck (its step failed) its reviews cannot be read either.
+        if (practice.unreadable) {
+            failed = true;
+        } else {
             try {
-                read = await chapterReviews(file, chapter.chapter, since);
-            } catch {
-                failed += 1;
-                continue;
-            }
-            cut ||= read.cut;
-            for (const review of read.reviews) {
-                reviews += 1;
-                if (review.rating === Rating.Again) {
-                    const state = getBoardState(review.fen);
-                    wrong.set(state, (wrong.get(state) ?? 0) + 1);
-                } else {
-                    right += 1;
+                const read = await fileReviews(file, since);
+                cut = read.cut;
+                for (const review of read.reviews) {
+                    reviews += 1;
+                    if (review.rating === Rating.Again) {
+                        const state = getBoardState(review.fen);
+                        wrong.set(state, (wrong.get(state) ?? 0) + 1);
+                    } else {
+                        right += 1;
+                    }
                 }
+            } catch {
+                failed = true;
             }
         }
         out.push(
-            `- "${clean(file.file.name)}": ${practiceText(practice)}; ${reviews} reviews${reviews > 0 ? `, ${Math.round((100 * right) / reviews)}% answered right` : ""}${cut ? ` (the newest ${MAX_REVIEWS_PER_DECK} reviews per chapter)` : ""}${failed > 0 ? `; the reviews of ${failed} chapter(s) could not be read` : ""}`,
+            `- "${clean(file.file.name)}": ${practiceText(practice)}; ${reviews} reviews${reviews > 0 ? `, ${Math.round((100 * right) / reviews)}% answered right` : ""}${cut ? ` (the newest ${MAX_REVIEWS_PER_DECK} reviews of the file)` : ""}${failed ? "; the file's reviews could not be read" : ""}`,
         );
         const worst = [...wrong.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_LISTED);
         for (const [state, count] of worst) {

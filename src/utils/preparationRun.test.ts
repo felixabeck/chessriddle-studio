@@ -3,7 +3,11 @@ import { createEmptyCard } from "ts-fsrs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FileMetadata } from "@/components/files/file";
 import { deckAtomFamily, invalidateFileDeckAtoms } from "@/state/atoms";
-import { type PracticeDeckValue, resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import {
+    fileDeckKey,
+    type PracticeDeckValue,
+    resetPracticeMigrationForTests,
+} from "@/state/practiceStorage";
 import type { IndexedRepertoireFile, RepertoireChapterNode } from "@/state/repertoireIndex";
 import { INITIAL_BOARD_STATE } from "@/utils/opponentPreparation";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -11,9 +15,25 @@ import type { Position } from "@/utils/practicePosition";
 import {
     buildPreparationRunCandidates,
     collectPreparationCandidateChapters,
-    preparationDeckKey,
     readPreparationDecks,
+    type PreparationCandidateChapter,
 } from "./preparationRun";
+
+/** Each position trains in the first candidate chapter of its file that holds it. */
+function trainingOf(chapters: readonly PreparationCandidateChapter[]) {
+    const games = new Map<string, Map<string, number>>();
+    for (const chapter of chapters) {
+        let file = games.get(chapter.workspaceKey);
+        if (!file) {
+            file = new Map();
+            games.set(chapter.workspaceKey, file);
+        }
+        for (const node of chapter.nodes) {
+            if (!file.has(node.boardState)) file.set(node.boardState, chapter.chapter);
+        }
+    }
+    return games;
+}
 
 const tauriMocks = vi.hoisted(() => ({
     listPracticeDecks: vi.fn(),
@@ -205,7 +225,7 @@ describe("collectPreparationCandidateChapters & buildPreparationRunCandidates", 
         const futureDue = new Date("2030-01-01T00:00:00Z");
         const decks = new Map<string, PracticeDeckValue>([
             [
-                preparationDeckKey(keyA, 0),
+                keyA,
                 readyDeck([
                     makeCardPosition(P_W1, { reps: 2, due: futureDue, weight: 0.5 }),
                     makeCardPosition(P_W_OPEN1, { reps: 0, weight: 0.25 }),
@@ -219,6 +239,7 @@ describe("collectPreparationCandidateChapters & buildPreparationRunCandidates", 
             candidateChapters,
             { positionGames, total: 10 },
             decks,
+            trainingOf(candidateChapters),
         );
 
         expect(result.skippedChapters).toBe(0);
@@ -276,7 +297,7 @@ describe("collectPreparationCandidateChapters & buildPreparationRunCandidates", 
         // w = 0.8 > w_F = 0.4 -> min(1, w / w_F) = 1 -> weight(P_W_OPEN1) = 1 * 1 = 1
         const decks = new Map<string, PracticeDeckValue>([
             [
-                preparationDeckKey(keyA, 0),
+                keyA,
                 readyDeck([
                     makeCardPosition(P_W1, { reps: 0, weight: 0.4 }),
                     makeCardPosition(P_W_OPEN1, { reps: 0, weight: 0.8 }),
@@ -288,6 +309,7 @@ describe("collectPreparationCandidateChapters & buildPreparationRunCandidates", 
             candidateChapters,
             { positionGames, total: 0 },
             decks,
+            trainingOf(candidateChapters),
         );
 
         expect(result.candidates.map((c) => [c.positionKey, c.weight])).toEqual([
@@ -331,14 +353,13 @@ describe("collectPreparationCandidateChapters & buildPreparationRunCandidates", 
             playedPositions,
         );
         // Empty stored deck -> all 15 become unseen candidates, none capped.
-        const decks = new Map<string, PracticeDeckValue>([
-            [preparationDeckKey(keyA, 0), readyDeck([])],
-        ]);
+        const decks = new Map<string, PracticeDeckValue>([[keyA, readyDeck([])]]);
 
         const result = buildPreparationRunCandidates(
             candidateChapters,
             { positionGames, total: 20 },
             decks,
+            trainingOf(candidateChapters),
         );
 
         expect(result.candidates).toHaveLength(15);
@@ -402,15 +423,15 @@ describe("collectPreparationCandidateChapters & buildPreparationRunCandidates", 
         expect(candidateChapters).toHaveLength(3);
 
         const decks = new Map<string, PracticeDeckValue>([
-            [preparationDeckKey(keyA, 0), failedDeck("read-failed")],
-            [preparationDeckKey(keyA, 1), failedDeck("write-blocked")],
-            [preparationDeckKey(keyB, 0), readyDeck([])],
+            [keyA, failedDeck("read-failed")],
+            [keyB, readyDeck([])],
         ]);
 
         const result = buildPreparationRunCandidates(
             candidateChapters,
             { positionGames, total: 10 },
             decks,
+            trainingOf(candidateChapters),
         );
         expect(result.skippedChapters).toBe(2);
         expect(result.chapters).toEqual([{ file: keyB, game: 0, metadata: fileB }]);
@@ -476,7 +497,7 @@ describe("collectPreparationCandidateChapters & buildPreparationRunCandidates", 
         const lateDate = new Date("2026-11-20T00:00:00Z");
         const decks = new Map<string, PracticeDeckValue>([
             [
-                preparationDeckKey(keyA, 0),
+                keyA,
                 readyDeck([
                     makeCardPosition(P_DUE_LOW_W, { reps: 1, due: earlyDate }),
                     makeCardPosition(P_DUE_HIGH_W, { reps: 1, due: lateDate }),
@@ -492,6 +513,7 @@ describe("collectPreparationCandidateChapters & buildPreparationRunCandidates", 
             candidateChapters,
             { positionGames, total: 10 },
             decks,
+            trainingOf(candidateChapters),
         );
 
         // 1. Weighted due first: P_DUE_HIGH_W (0.8) > P_DUE_LOW_W (0.2)
@@ -504,6 +526,82 @@ describe("collectPreparationCandidateChapters & buildPreparationRunCandidates", 
             [P_DUE_UNW_LATE, undefined, 2],
         ]);
     });
+});
+
+test("a position two chapters of a file hold is one candidate in its training game; a file without training games is left out and counted", () => {
+    const files: IndexedRepertoireFile[] = [
+        {
+            workspaceKey: keyA,
+            file: fileA,
+            partial: false,
+            chapters: [0, 1].map((chapter) => ({
+                chapter,
+                headers: { orientation: "white", white: `Ch${chapter}`, black: "?", event: "?" },
+                nodes: [
+                    makeNode(P_ROOT, -1, [], 0, true, null),
+                    makeNode(P_W1, 0, [0], 2, true, "c5"),
+                    ...(chapter === 1 ? [makeNode(P_W2, 0, [1], 2, true, "e6")] : []),
+                ],
+            })),
+        },
+        {
+            workspaceKey: keyB,
+            file: fileB,
+            partial: false,
+            chapters: [
+                {
+                    chapter: 0,
+                    headers: { orientation: "white", white: "ChB", black: "?", event: "?" },
+                    nodes: [
+                        makeNode(P_ROOT, -1, [], 0, true, null),
+                        makeNode(P_W_OPEN1, 0, [0], 2, true, "d6"),
+                    ],
+                },
+            ],
+        },
+    ];
+    const positionGames = new Map([
+        [P_ROOT, 10],
+        [P_W1, 5],
+        [P_W2, 4],
+        [P_W_OPEN1, 3],
+    ]);
+    const candidateChapters = collectPreparationCandidateChapters(
+        files,
+        "black",
+        new Set([P_ROOT, P_W1, P_W2, P_W_OPEN1]),
+    );
+    // File B's document could not be read in full: it has no training games.
+    const games = new Map([
+        [
+            keyA,
+            new Map([
+                [P_W1, 0],
+                [P_W2, 1],
+            ]),
+        ],
+    ]);
+    const result = buildPreparationRunCandidates(
+        candidateChapters,
+        { positionGames, total: 10 },
+        new Map([
+            [keyA, readyDeck([])],
+            [keyB, readyDeck([])],
+        ]),
+        games,
+    );
+    expect(result.candidates.map((candidate) => [candidate.positionKey, candidate.game])).toEqual(
+        expect.arrayContaining([
+            [P_W1, 0],
+            [P_W2, 1],
+        ]),
+    );
+    expect(result.candidates).toHaveLength(2);
+    expect(result.chapters.map((chapter) => [chapter.file, chapter.game])).toEqual([
+        [keyA, 0],
+        [keyA, 1],
+    ]);
+    expect(result.skippedChapters).toBe(1);
 });
 
 describe("readPreparationDecks", () => {
@@ -521,32 +619,20 @@ describe("readPreparationDecks", () => {
         }>();
 
         const storedPosition = makeCardPosition(P_W1, { reps: 3, weight: 0.42 });
-        tauriMocks.loadPracticeDeck.mockImplementation(
-            (fileId: string, { ordinal: game }: { ordinal: number }) => {
-                if (fileId === keyA && game === 0) return gate.promise;
-                return Promise.resolve({ epoch: "epoch-1", deck: null });
-            },
-        );
+        tauriMocks.loadPracticeDeck.mockImplementation((fileId: string, deck: { kind: string }) => {
+            if (fileId === keyA && deck.kind === "file") return gate.promise;
+            return Promise.resolve({ epoch: "epoch-1", deck: null });
+        });
 
         // Confirm atom is initially unmounted and loading.
-        expect(store.get(deckAtomFamily({ file: keyA, game: 0 })).status).toBe("loading");
+        expect(store.get(deckAtomFamily(fileDeckKey(keyA))).status).toBe("loading");
 
         const controller = new AbortController();
-        const readPromise = readPreparationDecks(
-            store,
-            [
-                { file: keyA, game: 0 },
-                { file: keyB, game: 0 },
-            ],
-            controller.signal,
-        );
+        const readPromise = readPreparationDecks(store, [keyA, keyB], controller.signal);
 
         // Wait until loadPracticeDeck is called for keyA:0; promise must not resolve while loading.
         await vi.waitFor(() => {
-            expect(tauriMocks.loadPracticeDeck).toHaveBeenCalledWith(keyA, {
-                kind: "game",
-                ordinal: 0,
-            });
+            expect(tauriMocks.loadPracticeDeck).toHaveBeenCalledWith(keyA, { kind: "file" });
         });
 
         let settled = false;
@@ -569,8 +655,8 @@ describe("readPreparationDecks", () => {
         });
 
         const decks = await readPromise;
-        const deckA = decks.get(preparationDeckKey(keyA, 0));
-        const deckB = decks.get(preparationDeckKey(keyB, 0));
+        const deckA = decks.get(keyA);
+        const deckB = decks.get(keyB);
         expect(deckA?.status).toBe("ready");
         expect(deckA?.positions).toHaveLength(1);
         expect(deckA?.positions[0].card.reps).toBe(3);
@@ -590,13 +676,10 @@ describe("readPreparationDecks", () => {
         tauriMocks.loadPracticeDeck.mockReturnValue(neverResolving);
 
         const controller = new AbortController();
-        const promise = readPreparationDecks(store, [{ file: keyA, game: 0 }], controller.signal);
+        const promise = readPreparationDecks(store, [keyA], controller.signal);
 
         await vi.waitFor(() => {
-            expect(tauriMocks.loadPracticeDeck).toHaveBeenCalledWith(keyA, {
-                kind: "game",
-                ordinal: 0,
-            });
+            expect(tauriMocks.loadPracticeDeck).toHaveBeenCalledWith(keyA, { kind: "file" });
         });
 
         controller.abort();
@@ -606,7 +689,7 @@ describe("readPreparationDecks", () => {
     test("decks still waiting for a place when the run is aborted are never read", async () => {
         const store = createStore();
         tauriMocks.loadPracticeDeck.mockReturnValue(new Promise<never>(() => {}));
-        const keys = Array.from({ length: 7 }, (_, game) => ({ file: keyA, game }));
+        const keys = Array.from({ length: 7 }, (_, index) => `file-${index}`);
         const controller = new AbortController();
         const promise = readPreparationDecks(store, keys, controller.signal);
         await vi.waitFor(() => {
@@ -624,19 +707,18 @@ describe("readPreparationDecks", () => {
         let inFlight = 0;
         let maxInFlight = 0;
 
-        tauriMocks.loadPracticeDeck.mockImplementation(
-            (_fileId: string, { ordinal: game }: { ordinal: number }) => {
-                inFlight += 1;
-                maxInFlight = Math.max(maxInFlight, inFlight);
-                const gate = deferred<{ epoch: string; deck: null }>();
-                gates.set(game, gate);
-                return gate.promise.finally(() => {
-                    inFlight -= 1;
-                });
-            },
-        );
+        tauriMocks.loadPracticeDeck.mockImplementation((fileId: string) => {
+            const game = Number(fileId.slice("file-".length));
+            inFlight += 1;
+            maxInFlight = Math.max(maxInFlight, inFlight);
+            const gate = deferred<{ epoch: string; deck: null }>();
+            gates.set(game, gate);
+            return gate.promise.finally(() => {
+                inFlight -= 1;
+            });
+        });
 
-        const keys = Array.from({ length: 7 }, (_, game) => ({ file: keyA, game }));
+        const keys = Array.from({ length: 7 }, (_, index) => `file-${index}`);
         const controller = new AbortController();
         const readPromise = readPreparationDecks(store, keys, controller.signal);
 

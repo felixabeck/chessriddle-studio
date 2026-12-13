@@ -218,8 +218,6 @@ export type RepertoireCreationStage = {
         game: TreeState,
         index: number,
     ) => RepertoireMergeRefusalReason | null;
-    /** Source `index` was read with `games` games delivered or skipped. */
-    sourceRead: (index: number, games: number) => void;
     /** Source `index` failed with `message`: "skip" goes on without it, else the refusal shown. */
     sourceFailed: (error: unknown, index: number, message: string) => "skip" | string;
     /**
@@ -277,7 +275,6 @@ export async function runRepertoireCreation({
             const result = await readRepertoireSource(sources[index], { signal, onGame });
             read += result.read;
             skipped += result.skipped;
-            stage?.sourceRead(index, result.read + result.skipped);
         } catch (error) {
             if (errorUnlessCancelled(error) === null || signal?.aborted) {
                 return { status: "cancelled" };

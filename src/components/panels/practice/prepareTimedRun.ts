@@ -1,30 +1,20 @@
-import type { DatabaseHandle, FileWorkspaceHandle } from "@/bindings";
+import type { DatabaseHandle } from "@/bindings";
 import { inScopeCards } from "@/components/files/opening";
+import type { RepertoireDocument } from "@/state/repertoireDocument";
 import type { Position } from "@/utils/practicePosition";
 import { validWeight } from "@/utils/practicePosition";
-import { applyReachWeights, computeReachWeights, fetchTreesStatistics } from "@/utils/repertoire";
-import type { GameHeaders, TreeNode } from "@/utils/treeReducer";
-import { loadFileGame } from "@/utils/files";
+import { applyReachWeights, fetchTreesStatistics } from "@/utils/repertoire";
+import { mergedTreeReachWeights } from "./fileDeckSources";
 
-export type TimedRunPrepareChapter = {
+/** One repertoire file of a timed run: its file deck's cards and its document. */
+export type TimedRunPrepareFile = {
     file: string;
-    game: number;
     positions: Position[];
-    handle: FileWorkspaceHandle;
-};
-
-export type TimedRunPrepareTree = {
-    root: TreeNode;
-    headers: GameHeaders;
+    document: RepertoireDocument;
 };
 
 export type TimedRunPrepareDeps = {
-    loadTree: (
-        handle: FileWorkspaceHandle,
-        game: number,
-        signal: AbortSignal,
-    ) => Promise<TimedRunPrepareTree>;
-    writeDeck: (file: string, game: number, positions: Position[]) => Promise<void>;
+    writeDeck: (file: string, positions: Position[]) => Promise<void>;
     fetchStatistics?: typeof fetchTreesStatistics;
 };
 
@@ -38,54 +28,33 @@ export function isAbortError(error: unknown): boolean {
         : error instanceof Error && error.name === "AbortError";
 }
 
-function chapterNeedsWeights(positions: readonly Position[]): boolean {
+function deckNeedsWeights(positions: readonly Position[]): boolean {
     return inScopeCards(positions).some((position) => validWeight(position.weight) === undefined);
 }
 
-export const defaultTimedRunPrepareDeps: TimedRunPrepareDeps = {
-    loadTree: async (handle, game, signal) => {
-        const loaded = await loadFileGame(handle, game, signal);
-        return { root: loaded.tree.root, headers: loaded.tree.headers };
-    },
-    writeDeck: async () => {
-        throw new Error("writeDeck must be supplied by the entry point");
-    },
-};
-
+/**
+ * Writes the reach weights a timed run orders by (A9): for each file whose deck still lacks some,
+ * from the reference statistics of the file's merged tree, onto that tree's cards only. A file
+ * without a merged tree gets none.
+ */
 export async function prepareTimedRunWeights(options: {
-    chapters: readonly TimedRunPrepareChapter[];
+    files: readonly TimedRunPrepareFile[];
     referenceDb: DatabaseHandle;
     signal: AbortSignal;
-    deps?: Partial<TimedRunPrepareDeps>;
+    deps: TimedRunPrepareDeps;
 }): Promise<TimedRunPrepareResult> {
-    const deps: TimedRunPrepareDeps = { ...defaultTimedRunPrepareDeps, ...options.deps };
-    const fetchStatistics = deps.fetchStatistics ?? fetchTreesStatistics;
-    const needingWeights = options.chapters.filter((chapter) =>
-        chapterNeedsWeights(chapter.positions),
+    const fetchStatistics = options.deps.fetchStatistics ?? fetchTreesStatistics;
+    const needingWeights = options.files.flatMap((file) =>
+        file.document.status === "ready" && file.document.tree && deckNeedsWeights(file.positions)
+            ? [{ ...file, root: file.document.tree.root }]
+            : [],
     );
     if (needingWeights.length === 0) return { status: "ready", statsFailed: false };
-
-    type Loaded = TimedRunPrepareChapter & TimedRunPrepareTree;
-    const loaded: Loaded[] = [];
-    for (const chapter of needingWeights) {
-        if (options.signal.aborted) return { status: "aborted" };
-        try {
-            const tree = await deps.loadTree(chapter.handle, chapter.game, options.signal);
-            if (options.signal.aborted) return { status: "aborted" };
-            loaded.push({ ...chapter, ...tree });
-        } catch (error) {
-            if (isAbortError(error) || options.signal.aborted) return { status: "aborted" };
-        }
-    }
-    if (loaded.length === 0) return { status: "ready", statsFailed: false };
 
     let statistics;
     try {
         statistics = await fetchStatistics(
-            loaded.map((chapter) => ({
-                root: chapter.root,
-                startPath: chapter.headers.start || [],
-            })),
+            needingWeights.map((file) => ({ root: file.root, startPath: [] })),
             options.referenceDb,
             options.signal,
         );
@@ -95,16 +64,14 @@ export async function prepareTimedRunWeights(options: {
     }
     if (options.signal.aborted) return { status: "aborted" };
 
-    for (const chapter of loaded) {
+    for (const file of needingWeights) {
         if (options.signal.aborted) return { status: "aborted" };
-        const orientation = chapter.headers.orientation || "white";
-        const startPath = chapter.headers.start || [];
-        const weights = computeReachWeights(chapter.root, orientation, startPath, statistics);
+        const weights = mergedTreeReachWeights(file.document, statistics);
         if (!weights) continue;
-        const updated = applyReachWeights(chapter.positions, weights);
+        const updated = applyReachWeights(file.positions, weights);
         if (!updated) continue;
         try {
-            await deps.writeDeck(chapter.file, chapter.game, updated);
+            await options.deps.writeDeck(file.file, updated);
         } catch (error) {
             if (isAbortError(error) || options.signal.aborted) return { status: "aborted" };
         }

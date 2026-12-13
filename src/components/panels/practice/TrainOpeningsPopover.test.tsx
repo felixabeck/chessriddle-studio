@@ -12,7 +12,7 @@ import {
   referenceDbAtom,
   timedRunLaunchAtom,
 } from "@/state/atoms";
-import type { PracticeDeckValue } from "@/state/practiceStorage";
+import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import type { Position } from "@/utils/practicePosition";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -31,7 +31,7 @@ vi.mock("@/state/atoms", async (importOriginal) => {
     orphansAcknowledged: true,
   });
   const deckAtomFamily = atomFamily(
-    (_identity: { file: string; game: number }) => {
+    (_identity: { file: string; deck: "file" }) => {
       const inner = atom(emptyDeck());
       return atom(
         (get) => get(inner),
@@ -46,7 +46,7 @@ vi.mock("@/state/atoms", async (importOriginal) => {
         },
       );
     },
-    (left, right) => left.file === right.file && left.game === right.game,
+    (left, right) => left.file === right.file,
   );
   return { ...actual, deckAtomFamily };
 });
@@ -64,8 +64,31 @@ const mocks = vi.hoisted(() => ({
   },
   prepare: vi.fn(),
   notify: vi.fn(),
+  documents: new Map<string, unknown>(),
+  realTraining: false,
 }));
 
+// Every file's document reads in full unless a test says otherwise; each card trains in game 0.
+vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/state/repertoireDocument")>()),
+  currentRepertoireDocument: async (handle: { id: { id: string } }) =>
+    mocks.documents.get(handle.id.id) ?? {
+      status: "ready",
+      revision: "r1",
+      games: [],
+      complete: true,
+      color: "white",
+      tree: null,
+    },
+}));
+vi.mock("./fileDeckSources", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./fileDeckSources")>();
+  return {
+    ...actual,
+    cardTrainingGames: (document: Parameters<typeof actual.cardTrainingGames>[0]) =>
+      mocks.realTraining ? actual.cardTrainingGames(document) : { get: () => 0 },
+  };
+});
 vi.mock("./useReferenceResolution", () => ({
   useReferenceResolution: () => mocks.resolution,
 }));
@@ -151,12 +174,11 @@ function failedDeck(): PracticeDeckValue {
 
 function dueState(overrides: Partial<TrainOpeningsDue> = {}): TrainOpeningsDue {
   const row = repertoireRow("file-a");
-  const decks = new Map([[row.key, new Map([[0, readyDeck(true)]])]]);
+  const decks = new Map([[row.key, readyDeck(true)]]);
   return {
     rows: [{ file: row, count: 1, failed: false }],
     total: 1,
     incomplete: false,
-    inventoryFailed: false,
     discoveryPending: false,
     decks,
     ...overrides,
@@ -207,6 +229,8 @@ async function clickStart() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.documents.clear();
+  mocks.realTraining = false;
   mocks.resolution.selectedReference = null;
   mocks.resolution.referenceDb = null;
   mocks.prepare.mockReset();
@@ -285,88 +309,50 @@ test("Start is disabled while the Library listing is in flight", async () => {
   expect(start.disabled).toBe(true);
 });
 
-test("Start is disabled when a failed sibling sits beside a chapter with no eligible card", async () => {
+test("Start is disabled when a failed file sits beside a file with no eligible card", async () => {
   const row = repertoireRow("file-a");
+  const failed = repertoireRow("file-b");
   const unseen = readyDeck(false);
   store.set(practiceNewPerSessionAtom, 0);
-  store.set(deckAtomFamily({ file: row.key, game: 0 }), unseen);
-  store.set(deckAtomFamily({ file: row.key, game: 1 }), failedDeck());
+  store.set(deckAtomFamily(fileDeckKey(row.key)), unseen);
+  store.set(deckAtomFamily(fileDeckKey(failed.key)), failedDeck());
   await renderPopover(
     dueState({
       decks: new Map([
-        [
-          row.key,
-          new Map([
-            [0, unseen],
-            [1, failedDeck()],
-          ]),
-        ],
+        [row.key, unseen],
+        [failed.key, failedDeck()],
       ]),
       incomplete: true,
       total: 0,
-      rows: [{ file: row, count: 0, failed: true }],
+      rows: [
+        { file: row, count: 0, failed: false },
+        { file: failed, count: null, failed: true },
+      ],
     }),
   );
   await open();
-  let start = [...(dropdown()?.querySelectorAll("button") ?? [])].find(
+  const start = [...(dropdown()?.querySelectorAll("button") ?? [])].find(
     (button) => button.textContent === "Home.TrainOpenings.Start",
   )!;
   expect(start.disabled).toBe(true);
   expect(dropdown()?.textContent).toContain("Home.DuePractice.Incomplete");
   expect(dropdown()?.textContent).toContain("Home.DuePractice.NothingDue");
+});
 
-  await act(async () => root.unmount());
-  store = createStore();
-  store.set(practiceTrainMinutesAtom, 30);
-  store.set(practiceNewPerSessionAtom, 0);
-  store.set(referenceDbAtom, null);
-  host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
-  const due = readyDeck(true);
-  store.set(deckAtomFamily({ file: row.key, game: 0 }), due);
-  store.set(deckAtomFamily({ file: row.key, game: 1 }), failedDeck());
+test("Start stays enabled beside a failed file", async () => {
+  const row = repertoireRow("file-a");
+  const failed = repertoireRow("file-b");
   await renderPopover(
     dueState({
       decks: new Map([
-        [
-          row.key,
-          new Map([
-            [0, due],
-            [1, failedDeck()],
-          ]),
-        ],
+        [row.key, readyDeck(true)],
+        [failed.key, failedDeck()],
       ]),
       incomplete: true,
-      total: 1,
-      rows: [{ file: row, count: 1, failed: true }],
-    }),
-  );
-  await open();
-  start = [...(dropdown()?.querySelectorAll("button") ?? [])].find(
-    (button) => button.textContent === "Home.TrainOpenings.Start",
-  )!;
-  expect(start.disabled).toBe(false);
-  expect(dropdown()?.textContent).toContain("Home.DuePractice.Incomplete");
-  expect(dropdown()?.textContent).not.toContain("Home.DuePractice.NothingDue");
-});
-
-test("Start stays enabled beside a failed sibling deck", async () => {
-  const row = repertoireRow("file-a");
-  const decks = new Map([
-    [
-      row.key,
-      new Map([
-        [0, readyDeck(true)],
-        [1, failedDeck()],
-      ]),
-    ],
-  ]);
-  await renderPopover(
-    dueState({
-      decks,
-      incomplete: true,
-      rows: [{ file: row, count: 1, failed: true }],
+      rows: [
+        { file: row, count: 1, failed: false },
+        { file: failed, count: null, failed: true },
+      ],
     }),
   );
   await open();
@@ -375,6 +361,7 @@ test("Start stays enabled beside a failed sibling deck", async () => {
   )!;
   expect(start.disabled).toBe(false);
   expect(dropdown()?.textContent).toContain("Home.DuePractice.Incomplete");
+  expect(dropdown()?.textContent).not.toContain("Home.DuePractice.NothingDue");
 });
 
 test("the due total pluralises positions and the repertoires that have a count", async () => {
@@ -394,45 +381,6 @@ test("the due total pluralises positions and the repertoires that have a count",
   );
 });
 
-test("Start is disabled when inventory failed and nothing is eligible", async () => {
-  const row = repertoireRow("file-a");
-  const unseen = readyDeck(false);
-  store.set(practiceNewPerSessionAtom, 0);
-  store.set(deckAtomFamily({ file: row.key, game: 0 }), unseen);
-  await renderPopover(
-    dueState({
-      decks: new Map([[row.key, new Map([[0, unseen]])]]),
-      inventoryFailed: true,
-      incomplete: true,
-      total: 0,
-      rows: [{ file: row, count: 0, failed: false }],
-    }),
-  );
-  await open();
-  const start = [...(dropdown()?.querySelectorAll("button") ?? [])].find(
-    (button) => button.textContent === "Home.TrainOpenings.Start",
-  )!;
-  expect(start.disabled).toBe(true);
-  expect(dropdown()?.textContent).toContain("Home.DuePractice.Incomplete");
-  expect(dropdown()?.textContent).toContain("Home.DuePractice.NothingDue");
-});
-
-test("Start stays enabled when inventory failed beside an eligible card", async () => {
-  await renderPopover(
-    dueState({
-      inventoryFailed: true,
-      incomplete: true,
-    }),
-  );
-  await open();
-  const start = [...(dropdown()?.querySelectorAll("button") ?? [])].find(
-    (button) => button.textContent === "Home.TrainOpenings.Start",
-  )!;
-  expect(start.disabled).toBe(false);
-  expect(dropdown()?.textContent).toContain("Home.DuePractice.Incomplete");
-  expect(dropdown()?.textContent).not.toContain("Home.DuePractice.NothingDue");
-});
-
 test("the nothing-due message appears only when Start is disabled for an empty library", async () => {
   const row = repertoireRow("file-a");
   const empty: PracticeDeckValue = {
@@ -445,7 +393,7 @@ test("the nothing-due message appears only when Start is disabled for an empty l
   };
   await renderPopover(
     dueState({
-      decks: new Map([[row.key, new Map([[0, empty]])]]),
+      decks: new Map([[row.key, empty]]),
       total: 0,
       rows: [{ file: row, count: 0, failed: false }],
     }),
@@ -477,7 +425,7 @@ test("shows the unavailable line when a selected reference is unusable", async (
 test("Start writes timedRunLaunchAtom only after preparation deck writes resolve", async () => {
   const due = dueState();
   const row = due.rows[0]!.file;
-  store.set(deckAtomFamily({ file: row.key, game: 0 }), readyDeck(true));
+  store.set(deckAtomFamily(fileDeckKey(row.key)), readyDeck(true));
   mocks.resolution.selectedReference = { id: { id: "db" }, kind: "database" };
   mocks.resolution.referenceDb = { id: { id: "db" }, kind: "database" };
   let release!: () => void;
@@ -487,11 +435,11 @@ test("Start writes timedRunLaunchAtom only after preparation deck writes resolve
   mocks.prepare.mockImplementation(
     async (options: {
       signal: AbortSignal;
-      deps: { writeDeck: (file: string, game: number, positions: unknown) => Promise<void> };
+      deps: { writeDeck: (file: string, positions: unknown) => Promise<void> };
     }) => {
       await gate;
       if (options.signal.aborted) return { status: "aborted" };
-      await options.deps.writeDeck(row.key, 0, readyDeck(true).positions);
+      await options.deps.writeDeck(row.key, readyDeck(true).positions);
       return { status: "ready", statsFailed: false };
     },
   );
@@ -512,7 +460,7 @@ test("Start writes timedRunLaunchAtom only after preparation deck writes resolve
 test("aborting preparation creates no launch", async () => {
   const due = dueState();
   const row = due.rows[0]!.file;
-  store.set(deckAtomFamily({ file: row.key, game: 0 }), readyDeck(true));
+  store.set(deckAtomFamily(fileDeckKey(row.key)), readyDeck(true));
   mocks.resolution.selectedReference = { id: { id: "db" }, kind: "database" };
   mocks.resolution.referenceDb = { id: { id: "db" }, kind: "database" };
   let release!: () => void;
@@ -541,7 +489,7 @@ test("aborting preparation creates no launch", async () => {
 test("a failed statistics request notifies once and still launches", async () => {
   const due = dueState();
   const row = due.rows[0]!.file;
-  store.set(deckAtomFamily({ file: row.key, game: 0 }), readyDeck(true));
+  store.set(deckAtomFamily(fileDeckKey(row.key)), readyDeck(true));
   mocks.resolution.selectedReference = { id: { id: "db" }, kind: "database" };
   mocks.resolution.referenceDb = { id: { id: "db" }, kind: "database" };
   mocks.prepare.mockResolvedValue({
@@ -559,10 +507,10 @@ test("a failed statistics request notifies once and still launches", async () =>
 test("Start stays enabled for unseen-only chapters and disabled when nothing is eligible", async () => {
   const row = repertoireRow("file-a");
   const unseen = readyDeck(false);
-  store.set(deckAtomFamily({ file: row.key, game: 0 }), unseen);
+  store.set(deckAtomFamily(fileDeckKey(row.key)), unseen);
   await renderPopover(
     dueState({
-      decks: new Map([[row.key, new Map([[0, unseen]])]]),
+      decks: new Map([[row.key, unseen]]),
       total: 0,
       rows: [{ file: row, count: 0, failed: false }],
     }),
@@ -586,7 +534,7 @@ test("Start stays enabled for unseen-only chapters and disabled when nothing is 
   root = createRoot(host);
   await renderPopover(
     dueState({
-      decks: new Map([[row.key, new Map([[0, unseen]])]]),
+      decks: new Map([[row.key, unseen]]),
       total: 0,
       rows: [{ file: row, count: 0, failed: false }],
     }),
@@ -641,21 +589,21 @@ test("a deck whose write fails is left out of the launch", async () => {
   const rowA = repertoireRow("file-a");
   const rowB = repertoireRow("file-b");
   const decks = new Map([
-    [rowA.key, new Map([[0, readyWeighted(E4_FEN, "e5", 0.4)]])],
-    [rowB.key, new Map([[0, readyWeighted(D4_FEN, "d5", 0.3)]])],
+    [rowA.key, readyWeighted(E4_FEN, "e5", 0.4)],
+    [rowB.key, readyWeighted(D4_FEN, "d5", 0.3)],
   ]);
-  store.set(deckAtomFamily({ file: rowA.key, game: 0 }), readyWeighted(E4_FEN, "e5", 0.4));
-  store.set(deckAtomFamily({ file: rowB.key, game: 0 }), readyWeighted(D4_FEN, "d5", 0.3));
+  store.set(deckAtomFamily(fileDeckKey(rowA.key)), readyWeighted(E4_FEN, "e5", 0.4));
+  store.set(deckAtomFamily(fileDeckKey(rowB.key)), readyWeighted(D4_FEN, "d5", 0.3));
   mocks.resolution.selectedReference = { id: { id: "db" }, kind: "database" };
   mocks.resolution.referenceDb = { id: { id: "db" }, kind: "database" };
   mocks.prepare.mockImplementation(
     async (options: {
-      deps: { writeDeck: (file: string, game: number, positions: Position[]) => Promise<void> };
+      deps: { writeDeck: (file: string, positions: Position[]) => Promise<void> };
     }) => {
-      await options.deps.writeDeck(rowA.key, 0, [duePosition(E4_FEN, "e5", 0.5)]);
-      await options.deps.writeDeck(rowB.key, 0, [duePosition(D4_FEN, "d5", 0.6)]);
+      await options.deps.writeDeck(rowA.key, [duePosition(E4_FEN, "e5", 0.5)]);
+      await options.deps.writeDeck(rowB.key, [duePosition(D4_FEN, "d5", 0.6)]);
       store.set(
-        deckAtomFamily({ file: rowA.key, game: 0 }),
+        deckAtomFamily(fileDeckKey(rowA.key)),
         writeBlocked([duePosition(E4_FEN, "e5", 0.5)]),
       );
       return { status: "ready", statsFailed: false };
@@ -676,25 +624,29 @@ test("a deck whose write fails is left out of the launch", async () => {
   const launched = store.get(timedRunLaunchAtom);
   expect(launched?.chapters.map((chapter) => chapter.file)).toEqual([rowB.key]);
   expect(launched?.candidates.map((candidate) => candidate.file)).toEqual([rowB.key]);
+  // The file left out is counted in the notice.
+  expect(mocks.notify).toHaveBeenCalledWith(
+    expect.objectContaining({ message: "Home.TrainOpenings.FilesSkipped#1" }),
+  );
 });
 
 test("the launch order reflects newly written weights", async () => {
   const rowA = repertoireRow("file-a");
   const rowB = repertoireRow("file-b");
   const decks = new Map([
-    [rowA.key, new Map([[0, readyWeighted(E4_FEN, "e5", 0.8)]])],
-    [rowB.key, new Map([[0, readyWeighted(D4_FEN, "d5", 0.3)]])],
+    [rowA.key, readyWeighted(E4_FEN, "e5", 0.8)],
+    [rowB.key, readyWeighted(D4_FEN, "d5", 0.3)],
   ]);
-  store.set(deckAtomFamily({ file: rowA.key, game: 0 }), readyWeighted(E4_FEN, "e5", 0.8));
-  store.set(deckAtomFamily({ file: rowB.key, game: 0 }), readyWeighted(D4_FEN, "d5", 0.3));
+  store.set(deckAtomFamily(fileDeckKey(rowA.key)), readyWeighted(E4_FEN, "e5", 0.8));
+  store.set(deckAtomFamily(fileDeckKey(rowB.key)), readyWeighted(D4_FEN, "d5", 0.3));
   mocks.resolution.selectedReference = { id: { id: "db" }, kind: "database" };
   mocks.resolution.referenceDb = { id: { id: "db" }, kind: "database" };
   mocks.prepare.mockImplementation(
     async (options: {
-      deps: { writeDeck: (file: string, game: number, positions: Position[]) => Promise<void> };
+      deps: { writeDeck: (file: string, positions: Position[]) => Promise<void> };
     }) => {
-      await options.deps.writeDeck(rowA.key, 0, [duePosition(E4_FEN, "e5", 0.2)]);
-      await options.deps.writeDeck(rowB.key, 0, [duePosition(D4_FEN, "d5", 0.9)]);
+      await options.deps.writeDeck(rowA.key, [duePosition(E4_FEN, "e5", 0.2)]);
+      await options.deps.writeDeck(rowB.key, [duePosition(D4_FEN, "d5", 0.9)]);
       return { status: "ready", statsFailed: false };
     },
   );
@@ -713,4 +665,104 @@ test("the launch order reflects newly written weights", async () => {
   const launched = store.get(timedRunLaunchAtom);
   expect(launched?.candidates.map((candidate) => candidate.file)).toEqual([rowB.key, rowA.key]);
   expect(launched?.candidates.map((candidate) => candidate.weight)).toEqual([0.9, 0.2]);
+});
+
+test.each([
+  ["whose deck step failed", "step"],
+  ["whose document is unavailable", "unavailable"],
+  ["whose document stopped at a bound", "bound"],
+] as const)(
+  "a file %s offers no candidate and is counted in the notice",
+  async (_name, problem) => {
+    const rowA = repertoireRow("file-a");
+    const rowB = repertoireRow("file-b");
+    const deckB = problem === "step" ? failedDeck() : readyWeighted(D4_FEN, "d5", 0.3);
+    store.set(deckAtomFamily(fileDeckKey(rowA.key)), readyWeighted(E4_FEN, "e5", 0.4));
+    store.set(deckAtomFamily(fileDeckKey(rowB.key)), deckB);
+    if (problem === "unavailable") {
+      mocks.documents.set(rowB.key, {
+        status: "unavailable",
+        error: { category: "unexpected", message: "gone" },
+      });
+    } else if (problem === "bound") {
+      mocks.documents.set(rowB.key, {
+        status: "ready",
+        revision: "r1",
+        games: [],
+        complete: false,
+        color: "white",
+        tree: null,
+        noTree: { reason: "bound", bound: "games" },
+      });
+    }
+    await renderPopover(
+      dueState({
+        decks: new Map([
+          [rowA.key, readyWeighted(E4_FEN, "e5", 0.4)],
+          [rowB.key, deckB],
+        ]),
+        rows: [
+          { file: rowA, count: 1, failed: false },
+          { file: rowB, count: problem === "step" ? null : 1, failed: problem === "step" },
+        ],
+        total: 2,
+      }),
+    );
+    await open();
+    await clickStart();
+    const launched = store.get(timedRunLaunchAtom);
+    expect(launched?.candidates.map((candidate) => candidate.file)).toEqual([rowA.key]);
+    expect(launched?.chapters.map((chapter) => chapter.file)).toEqual([rowA.key]);
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Home.TrainOpenings.FilesSkipped#1" }),
+    );
+  },
+);
+
+test("a timed run over a white and a black game sharing first moves asks each card in its own colour's game", async () => {
+  mocks.realTraining = true;
+  const { buildDocument } = await import("@/state/repertoireDocument");
+  const { createTreeStore } = await import("@/state/store/tree");
+  const { buildFromTree } = await import("@/components/files/opening");
+  const { getBoardState } = await import("@/utils/treeReducer");
+  const game = (moves: string[], orientation: "white" | "black") => {
+    const tree = createTreeStore();
+    expect(tree.getState().makeMoves({ payload: moves }).success).toBe(true);
+    const state = tree.getState();
+    return { ...state, headers: { ...state.headers, orientation } };
+  };
+  const white = game(["e4", "e5", "Nf3"], "white");
+  const black = game(["e4", "e5", "Nf3", "Nc6"], "black");
+  const row = repertoireRow("file-a");
+  mocks.documents.set(
+    row.key,
+    buildDocument(
+      "r1",
+      [white, black].map((tree, index) => ({
+        index,
+        stamp: `s${index}`,
+        parsed: { tree, losses: [] },
+      })),
+      null,
+    ),
+  );
+  const dueCards = (cards: Position[]) =>
+    cards.map((card) => ({
+      ...card,
+      card: { ...card.card, reps: 1, due: new Date(Date.now() - 1000) },
+    }));
+  const whiteCards = dueCards(buildFromTree(white.root, "white", []));
+  const blackCards = dueCards(buildFromTree(black.root, "black", []));
+  const deck: PracticeDeckValue = { ...readyDeck(true), positions: [...whiteCards, ...blackCards] };
+  store.set(deckAtomFamily(fileDeckKey(row.key)), deck);
+  await renderPopover(dueState({ decks: new Map([[row.key, deck]]) }));
+  await open();
+  await clickStart();
+  const launched = store.get(timedRunLaunchAtom)!;
+  const gameOf = new Map(
+    launched.candidates.map((candidate) => [candidate.positionKey, candidate.game]),
+  );
+  for (const card of whiteCards) expect(gameOf.get(getBoardState(card.fen))).toBe(0);
+  for (const card of blackCards) expect(gameOf.get(getBoardState(card.fen))).toBe(1);
+  expect(launched.chapters.map((chapter) => chapter.game)).toEqual([0, 1]);
 });

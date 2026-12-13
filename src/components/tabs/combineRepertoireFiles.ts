@@ -10,8 +10,9 @@ import { tabsAtom } from "@/state/atoms";
 import {
     type PracticeCarryReadiness,
     practiceCarryReadiness,
+    createPracticeFileDeck,
+    fileDeckKey,
     readPracticeDeckPositions,
-    writeNewPracticeDeck,
 } from "@/state/practiceStorage";
 import { firstBlockingTabOfFile } from "@/utils/fileGameWrite";
 import { lineTitleOf } from "@/utils/lineTitle";
@@ -86,10 +87,9 @@ export async function combineRepertoireFiles({
     const deferred: { game: TreeState; file: number; label: string; title: string | undefined }[] =
         [];
     const unplaced: string[] = [];
-    const games: number[] = files.map(() => 0);
     const chapters: number[] = files.map(() => 0);
     let skippedForColor = 0;
-    let readiness: PracticeCarryReadiness = { writable: false, failedFiles: new Set() };
+    let readiness: PracticeCarryReadiness = { writable: false };
     let deck: Position[] | null = null;
     let report: CombineReport | null = null;
 
@@ -161,9 +161,6 @@ export async function combineRepertoireFiles({
                 }
                 return addChapter(merger, game, index, label, title);
             },
-            sourceRead: (index, count) => {
-                games[index] = count;
-            },
             sourceFailed: (error, index, message) =>
                 // A ticked file with no usable game adds nothing; the run goes on.
                 error instanceof RepertoireImportError && error.code === "no-usable-games"
@@ -210,7 +207,17 @@ export async function combineRepertoireFiles({
             created: async (file) => {
                 if (!deck || !report) return;
                 try {
-                    await writeNewPracticeDeck(fileWorkspaceKey(file.handle), 0, deck);
+                    // The new file's deck, created like any file deck (A3) with no source decks.
+                    // A deck already there is not written over: no progress is carried.
+                    const created = await createPracticeFileDeck(
+                        fileWorkspaceKey(file.handle),
+                        null,
+                        [],
+                        deck,
+                    );
+                    if (created.status !== "created") {
+                        throw new Error("The new file already has a practice deck.");
+                    }
                 } catch (error) {
                     // The file stays; the report says that no progress was carried. No retry.
                     warnSafely(
@@ -233,8 +240,9 @@ export async function combineRepertoireFiles({
 
     /**
      * The deck of the combined tree with the sources' progress carried over, or no deck when the
-     * practice store takes none. A file whose migration failed or whose deck cannot be read
-     * carries nothing and is named.
+     * practice store takes none. A source whose file deck cannot be read (its deck step failed,
+     * for a failed migration among other causes) carries nothing and is named; a healthy file
+     * deck is read whatever else its file's inventory reports (A14).
      */
     async function carriedDeck(
         root: TreeNode,
@@ -244,17 +252,10 @@ export async function combineRepertoireFiles({
         const notCarried: string[] = [];
         for (let index = 0; index < files.length; index += 1) {
             const fileId = fileWorkspaceKey(files[index].handle);
-            if (readiness.failedFiles.has(fileId)) {
-                notCarried.push(labels[index]);
-                continue;
-            }
-            // A file carries all of its decks or none: a deck that cannot be read leaves it out.
-            const fileDecks: Position[][] = [];
+            // A source's file deck, read through its deck step (A8); one that cannot be read
+            // leaves the file out.
             try {
-                for (let game = 0; game < games[index]; game += 1) {
-                    fileDecks.push(await readPracticeDeckPositions({ file: fileId, game }));
-                }
-                decks.push(...fileDecks);
+                decks.push(await readPracticeDeckPositions(fileDeckKey(fileId)));
             } catch (error) {
                 warnSafely(
                     `Combine: practice of ${labels[index]} not carried: ${safeFailureContext(error).message}`,

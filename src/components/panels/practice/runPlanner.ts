@@ -91,6 +91,29 @@ export function collectRunCandidates(
     return [...due, ...selectedUnseen];
 }
 
+/**
+ * A file deck's cards split by training game (A10, `cardTrainingGames`), in file order, each
+ * game's cards in deck order: the run's candidates are one per (file, board state) and its
+ * segments one per (file, training game). A card no game on disk asks is not offered.
+ */
+export function trainingGameChapters(
+    file: string,
+    positions: readonly Position[],
+    trainingGames: ReadonlyMap<string, number>,
+): TimedRunChapterPositions[] {
+    const byGame = new Map<number, Position[]>();
+    for (const position of positions) {
+        const game = trainingGames.get(getBoardState(position.fen));
+        if (game === undefined) continue;
+        const cards = byGame.get(game);
+        if (cards) cards.push(position);
+        else byGame.set(game, [position]);
+    }
+    return [...byGame]
+        .sort(([left], [right]) => left - right)
+        .map(([game, cards]) => ({ file, game, positions: cards }));
+}
+
 export function timedRunPaceSeconds(presentedCount: number, elapsedMs: number): number {
     if (presentedCount < TIMED_RUN_PACE_SAMPLE_CARDS) return TIMED_RUN_INITIAL_PACE_SECONDS;
     if (elapsedMs <= 0) return TIMED_RUN_INITIAL_PACE_SECONDS;

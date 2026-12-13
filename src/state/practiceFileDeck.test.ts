@@ -40,12 +40,10 @@ vi.mock("./persistError", () => ({ reportPersistError: vi.fn() }));
 vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
 
 import {
-    clearPracticeFileMigrationFailures,
     createPracticeDeckAtom,
     ensureFileDeck,
     ensurePracticeFileReorderReady,
     ensurePracticeMigration,
-    practiceCarryReadiness,
     fileDeckKey,
     PRACTICE_FILE_DECK_ABSENT_EPOCH,
     PRACTICE_SYNC_DEBOUNCE_MS,
@@ -235,6 +233,28 @@ describe("the file deck's creation step", () => {
         );
         expect(native.create).toHaveBeenCalledOnce();
     });
+});
+
+test("a file deck read started earlier that settles after a later one does not stand", async () => {
+    let releaseFirst!: (value: ReturnType<typeof load>) => void;
+    const first = new Promise<ReturnType<typeof load>>((resolve) => {
+        releaseFirst = resolve;
+    });
+    const older = PRACTICE_FILE_DECK_EXPECTED.slice(0, 1);
+    native.load
+        .mockImplementationOnce(() => first)
+        .mockImplementationOnce(async () => load(PRACTICE_FILE_DECK_EXPECTED, "file-epoch", 2, 0));
+    const { atom, store, unsubscribe } = mountFileDeck();
+    await vi.waitFor(() => expect(native.load).toHaveBeenCalledOnce());
+    // A retry starts a later read, which settles first.
+    await store.set(atom, { type: "retry" });
+    await vi.waitFor(() => expect(store.get(atom).status).toBe("ready"));
+    expect(store.get(atom).positions).toEqual(PRACTICE_FILE_DECK_EXPECTED);
+    // The earlier read settles last: its older deck is not taken.
+    releaseFirst(load(older, "file-epoch", 1, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.get(atom).positions).toEqual(PRACTICE_FILE_DECK_EXPECTED);
+    unsubscribe();
 });
 
 describe("a failure of the step", () => {
@@ -494,15 +514,12 @@ describe("a file deck that does not exist yet, written by Reset or a rating", ()
     });
 });
 
-test("a game delete keeps the file deck's failure; a file deck's damage blocks no reorder", async () => {
+test("a file deck's damage blocks no reorder", async () => {
     native.list.mockResolvedValue(
         inventory({ anomalies: [anomaly({ fileId: "kept", fileDeck: true })] }),
     );
     await ensurePracticeMigration();
-    clearPracticeFileMigrationFailures("kept");
     await expect(ensurePracticeFileReorderReady("kept")).resolves.toBeUndefined();
-    // The file deck's own failure survived the delete: Combine still leaves the file out.
-    expect((await practiceCarryReadiness()).failedFiles).toEqual(new Set(["kept"]));
 });
 
 describe("the step around a legacy migration and blocked writes", () => {

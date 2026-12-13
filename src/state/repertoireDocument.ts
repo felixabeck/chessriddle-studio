@@ -364,6 +364,18 @@ export function acquireRepertoireDocument(handle: FileWorkspaceHandle): Repertoi
     };
 }
 
+/** The document of the file's current revision, for a one-off reader (a run being prepared). */
+export async function currentRepertoireDocument(
+    handle: FileWorkspaceHandle,
+): Promise<RepertoireDocument> {
+    const lease = acquireRepertoireDocument(handle);
+    try {
+        return await lease.refresh();
+    } finally {
+        lease.release();
+    }
+}
+
 /** For tests: the number of files that currently hold a document. */
 export function repertoireDocumentEntriesForTests(): number {
     return registry.size;

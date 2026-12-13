@@ -31,7 +31,6 @@ const mocks = vi.hoisted(() => ({
     error: undefined as unknown,
   },
   due: {} as Record<string, { count: number | null; failed: boolean }>,
-  inventoryFailed: false,
   discoveryPending: false,
   decks: new Map(),
   feed: { games: [] as OwnGame[], loading: false, hasMore: false, incompleteCount: 0 },
@@ -72,8 +71,7 @@ vi.mock("@/components/library/useLibraryDueCounts", async (original) => ({
       rows: values,
       dueRows: values.filter((row) => row.failed || (row.count ?? 0) > 0),
       total: values.reduce((sum, row) => sum + (row.count ?? 0), 0),
-      incomplete: values.some((row) => row.count === null) || mocks.inventoryFailed,
-      inventoryFailed: mocks.inventoryFailed,
+      incomplete: values.some((row) => row.count === null),
       discoveryPending: mocks.discoveryPending,
       decks: mocks.decks,
     };
@@ -235,7 +233,6 @@ beforeEach(() => {
   mocks.listing = { data: undefined, isLoading: true, error: undefined };
   mocks.databases = { data: undefined, isLoading: false, error: undefined };
   mocks.due = {};
-  mocks.inventoryFailed = false;
   mocks.discoveryPending = false;
   mocks.decks = new Map();
   mocks.feed = { games: [], loading: false, hasMore: false, incompleteCount: 0 };
@@ -344,17 +341,6 @@ test("Due omits the total line when no repertoire has overdue positions", async 
   expect(rows()).toHaveLength(0);
   expect(host.textContent).toContain("Home.DuePractice.NothingDue");
   expect(host.textContent).not.toContain("Home.DuePractice.Total");
-  expect(host.querySelector('[role="status"]')).toBeNull();
-});
-
-test("Due with no rows and a failed inventory shows incomplete without Loading", async () => {
-  mocks.listing = { data: [file("Done", "repertoire")], isLoading: false, error: undefined };
-  mocks.inventoryFailed = true;
-  await render();
-  await filter("due");
-  expect(rows()).toHaveLength(0);
-  expect(host.textContent).toContain("Home.DuePractice.Incomplete");
-  expect(host.textContent).not.toContain("Common.Loading");
   expect(host.querySelector('[role="status"]')).toBeNull();
 });
 

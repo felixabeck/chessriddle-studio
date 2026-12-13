@@ -250,27 +250,18 @@ export function reportPracticeInventoryAnomalies(inventory: PracticeDeckInventor
     // Every inventory re-records each deck's classification, because a retry clears it; only the
     // user notification is deduplicated.
     for (const anomaly of inventory.anomalies) {
-        if (anomaly.fileId !== null) {
-            const identity: PracticeDeckIdentity = anomaly.fileDeck
-                ? fileDeckKey(anomaly.fileId)
-                : {
-                      file: anomaly.fileId,
-                      game: anomaly.game ?? PRACTICE_FILE_WIDE_FAILURE_GAME,
-                  };
+        // A file deck's own load classifies its failure and names its repair target, so no
+        // per-identity record is kept for it here.
+        if (anomaly.fileId !== null && !anomaly.fileDeck) {
+            const identity: PracticeDeckIdentity = {
+                file: anomaly.fileId,
+                game: anomaly.game ?? PRACTICE_FILE_WIDE_FAILURE_GAME,
+            };
             const error = inventoryAppError(anomaly, displayIdentity(identity));
             // Repair deletes the native deck, so it is offered only where the inventory found this
             // deck's stored content damaged. The inventory validates with the same read path as a
             // load, so a load failure it did not classify is not damage it can prove: I/O, an
             // authorization refusal, or a renderer-side failure. Retry reruns the inventory.
-            // A file deck's repair re-validates the deck natively instead of checking an epoch.
-            if (anomaly.fileDeck) {
-                practiceMigrationFailures.set(identityKey(identity), {
-                    error,
-                    repairable: anomaly.kind !== "Unreadable",
-                    repairEpoch: anomaly.kind !== "Unreadable" ? null : undefined,
-                });
-                continue;
-            }
             practiceMigrationFailures.set(identityKey(identity), {
                 error,
                 repairable:
@@ -357,14 +348,10 @@ function clearPracticeIdentityState(identity: PracticeDeckIdentity, rerunMigrati
     practiceMigrationPromise = rerunMigration ? cleaned.then(() => migrationPass()) : cleaned;
 }
 
-/**
- * A delete changes every ordinal in this file, so no cached damage identity of a per-game deck
- * survives it. The file's own deck does not depend on ordinals and keeps its failure.
- */
+/** A delete changes every ordinal in this file, so no cached damage identity survives it. */
 export function clearPracticeFileMigrationFailures(fileId: string): void {
-    const fileDeck = identityKey(fileDeckKey(fileId));
     for (const key of practiceMigrationFailures.keys()) {
-        if (key.startsWith(`${fileId}\u0000`) && key !== fileDeck) {
+        if (key.startsWith(`${fileId}\u0000`)) {
             practiceMigrationFailures.delete(key);
         }
     }
@@ -623,10 +610,9 @@ export async function ensurePracticeFileReorderReady(fileId: string): Promise<vo
         if (!result.scanTrusted || !result.inventoryTrusted || practiceWritesBlocked) {
             throw new Error(i18n.t("Board.Practice.MigrationScanFailed"));
         }
-        const fileDeck = identityKey(fileDeckKey(fileId));
+        // Only per-game damage is recorded here: a reorder never touches the file's own deck.
         for (const [key, failure] of practiceMigrationFailures) {
-            // A reorder never touches the file's own deck, so its damage does not block one.
-            if (key.startsWith(`${fileId}\u0000`) && key !== fileDeck) {
+            if (key.startsWith(`${fileId}\u0000`)) {
                 throw new Error(failure.error.message);
             }
         }
@@ -647,8 +633,6 @@ export async function ensurePracticeFileReorderReady(fileId: string): Promise<vo
 export type PracticeCarryReadiness = {
     /** The pass is trusted and practice writes are not blocked: a new deck may be written. */
     writable: boolean;
-    /** Files with a failed migration: their decks are not read and their progress not carried. */
-    failedFiles: ReadonlySet<string>;
 };
 
 /**
@@ -659,17 +643,7 @@ export type PracticeCarryReadiness = {
  */
 export async function practiceCarryReadiness(): Promise<PracticeCarryReadiness> {
     const result = await ensurePracticeMigration();
-    const failedFiles = new Set<string>();
-    for (const key of practiceMigrationFailures.keys()) {
-        failedFiles.add(key.slice(0, key.lastIndexOf("\u0000")));
-    }
-    for (const outcome of result.outcomes) {
-        if (outcome.status === "failed") failedFiles.add(outcome.identity.file);
-    }
-    return {
-        writable: result.scanTrusted && result.inventoryTrusted && !practiceWritesBlocked,
-        failedFiles,
-    };
+    return { writable: result.scanTrusted && result.inventoryTrusted && !practiceWritesBlocked };
 }
 
 /**
@@ -682,26 +656,6 @@ export async function readPracticeDeckPositions(
     if (isFileDeckKey(identity)) await ensureFileDeck(identity.file);
     const load = await loadPracticeDeck(identity);
     return load.deck ? parsePositionsDocument(load.deck.positionsDocument) : [];
-}
-
-/**
- * Writes the deck of a file just created, before any tab of it exists. Call it only when
- * `practiceCarryReadiness` reported `writable`: a trusted pass has no legacy deck left to migrate.
- */
-export async function writeNewPracticeDeck(
-    fileId: string,
-    game: number,
-    positions: Position[],
-): Promise<void> {
-    const identity = { file: fileId, game };
-    const load = await loadPracticeDeck(identity);
-    await syncPracticePositions(
-        identity,
-        load.deck?.generation ?? 0,
-        load.deck?.revision ?? 0,
-        positionsDocument(positions),
-        load.epoch,
-    );
 }
 
 /** A file deck cannot be built: one of its decks needs repair, or its migration failed. */

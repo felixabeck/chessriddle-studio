@@ -9,8 +9,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { notifications } from "@mantine/notifications";
 import { useTranslation } from "react-i18next";
-import type { FileMetadata } from "@/components/files/file";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { libraryFileMetadata, type LibraryRow } from "@/components/library/libraryData";
 import { deckCountable, dueTotalLabel } from "@/components/library/useLibraryDueCounts";
@@ -22,9 +22,15 @@ import {
   timedRunLaunchAtom,
   type TimedRunChapter,
 } from "@/state/atoms";
-import type { PracticeDeckValue } from "@/state/practiceStorage";
-import { prepareTimedRunWeights } from "./prepareTimedRun";
-import { collectRunCandidates } from "./runPlanner";
+import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
+import { currentRepertoireDocument } from "@/state/repertoireDocument";
+import { cardTrainingGames } from "./fileDeckSources";
+import { prepareTimedRunWeights, type TimedRunPrepareFile } from "./prepareTimedRun";
+import {
+  collectRunCandidates,
+  trainingGameChapters,
+  type TimedRunChapterPositions,
+} from "./runPlanner";
 import TrainMinutesControl from "./TrainMinutesControl";
 import { useReferenceResolution } from "./useReferenceResolution";
 
@@ -34,9 +40,9 @@ export type TrainOpeningsDue = {
   rows: { file: FileRow; count: number | null; failed: boolean }[];
   total: number;
   incomplete: boolean;
-  inventoryFailed: boolean;
   discoveryPending: boolean;
-  decks: ReadonlyMap<string, ReadonlyMap<number, PracticeDeckValue>>;
+  /** Each repertoire file's deck (one per file). */
+  decks: ReadonlyMap<string, PracticeDeckValue>;
 };
 
 export function trainOpeningsHasEligible(
@@ -44,15 +50,13 @@ export function trainOpeningsHasEligible(
   now: Date,
   newPerSession: number,
 ): boolean {
-  for (const [file, chapters] of decks) {
-    for (const [game, deck] of chapters) {
-      if (!deckCountable(deck)) continue;
-      if (
-        collectRunCandidates([{ file, game, positions: deck.positions }], now, newPerSession)
-          .length > 0
-      )
-        return true;
-    }
+  for (const [file, deck] of decks) {
+    if (!deckCountable(deck)) continue;
+    if (
+      collectRunCandidates([{ file, game: 0, positions: deck.positions }], now, newPerSession)
+        .length > 0
+    )
+      return true;
   }
   return false;
 }
@@ -109,41 +113,44 @@ export default function TrainOpeningsPopover({
     setPreparing(true);
     const errorTitle = t("Common.Error");
     try {
+      // A10: every file's cards are routed to their training game, read from the file's document.
+      // A file whose deck step failed, whose document cannot be read or stopped at a bound offers
+      // nothing and is counted in the notice.
       const rowsByKey = new Map(due.rows.map((row) => [row.file.key, row.file]));
-      const chapters: {
-        file: string;
-        game: number;
-        positions: PracticeDeckValue["positions"];
-        handle: FileMetadata["handle"];
-        metadata: FileMetadata;
-      }[] = [];
-      for (const [file, games] of due.decks) {
+      const files: (TimedRunPrepareFile & { trainingGames: Map<string, number> })[] = [];
+      const metadataOf = new Map<string, ReturnType<typeof libraryFileMetadata>>();
+      let skippedFiles = 0;
+      for (const [file, deck] of due.decks) {
         const row = rowsByKey.get(file);
         if (!row) continue;
         const metadata = libraryFileMetadata(row.file);
-        for (const [game, deck] of games) {
-          if (!deckCountable(deck)) continue;
-          chapters.push({
-            file,
-            game,
-            positions: deck.positions,
-            handle: metadata.handle,
-            metadata,
-          });
+        if (!deckCountable(deck)) {
+          skippedFiles += 1;
+          continue;
         }
+        const document = await currentRepertoireDocument(metadata.handle);
+        if (controller.signal.aborted) return;
+        if (document.status !== "ready" || !document.complete) {
+          skippedFiles += 1;
+          continue;
+        }
+        metadataOf.set(file, metadata);
+        files.push({
+          file,
+          positions: deck.positions,
+          document,
+          trainingGames: cardTrainingGames(document),
+        });
       }
 
       if (resolution.referenceDb) {
         const prepared = await prepareTimedRunWeights({
-          chapters,
+          files,
           referenceDb: resolution.referenceDb,
           signal: controller.signal,
           deps: {
-            writeDeck: async (file, game, positions) => {
-              await jotaiStore.set(deckAtomFamily({ file, game }), {
-                type: "sync",
-                positions,
-              });
+            writeDeck: async (file, positions) => {
+              await jotaiStore.set(deckAtomFamily(fileDeckKey(file)), { type: "sync", positions });
             },
           },
         });
@@ -156,26 +163,34 @@ export default function TrainOpeningsPopover({
       }
 
       const snapshotChapters: TimedRunChapter[] = [];
-      const snapshotSources: {
-        file: string;
-        game: number;
-        positions: PracticeDeckValue["positions"];
-      }[] = [];
-      for (const chapter of chapters) {
-        const deck = jotaiStore.get(deckAtomFamily({ file: chapter.file, game: chapter.game }));
-        if (!deckCountable(deck)) continue;
-        snapshotSources.push({
-          file: chapter.file,
-          game: chapter.game,
-          positions: deck.positions,
-        });
-        snapshotChapters.push({
-          file: chapter.file,
-          game: chapter.game,
-          metadata: chapter.metadata,
-        });
+      const snapshotSources: TimedRunChapterPositions[] = [];
+      for (const entry of files) {
+        const deck = jotaiStore.get(deckAtomFamily(fileDeckKey(entry.file)));
+        // A deck whose weights could not be written is left out and counted too.
+        if (!deckCountable(deck)) {
+          skippedFiles += 1;
+          continue;
+        }
+        for (const chapter of trainingGameChapters(
+          entry.file,
+          deck.positions,
+          entry.trainingGames,
+        )) {
+          snapshotSources.push(chapter);
+          snapshotChapters.push({
+            file: chapter.file,
+            game: chapter.game,
+            metadata: metadataOf.get(entry.file)!,
+          });
+        }
       }
       if (controller.signal.aborted) return;
+      if (skippedFiles > 0) {
+        notifications.show({
+          color: "warning",
+          message: t("Home.TrainOpenings.FilesSkipped", { count: skippedFiles }),
+        });
+      }
       const candidates = collectRunCandidates(snapshotSources, new Date(), newPerSession);
       setLaunch({
         id: crypto.randomUUID(),

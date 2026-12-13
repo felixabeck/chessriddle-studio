@@ -13,7 +13,7 @@ import {
   tabsAtom,
   type RecentDatabaseGame,
 } from "@/state/atoms";
-import { resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { resetPracticeMigrationForTests, fileDeckKey } from "@/state/practiceStorage";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { defaultTree } from "@/utils/treeReducer";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -186,9 +186,9 @@ test("idle Home lists reviewed repertoire cards as their future due boundaries p
   workspace.set(recentFilesAtom, files);
   await render();
   for (const file of files) {
-    expect(
-      workspace.get(deckAtomFamily({ file: fileWorkspaceKey(file.handle), game: 0 })).status,
-    ).toBe("ready");
+    expect(workspace.get(deckAtomFamily(fileDeckKey(fileWorkspaceKey(file.handle)))).status).toBe(
+      "ready",
+    );
   }
   await act(async () => host.querySelector<HTMLInputElement>('input[value="due"]')!.click());
   const panel = host.querySelector("[data-home-library]")!;

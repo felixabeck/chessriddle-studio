@@ -1,8 +1,14 @@
 import { createEmptyCard } from "ts-fsrs";
 import { describe, expect, it } from "vitest";
 import type { Position } from "@/utils/practicePosition";
+import { buildFromTree } from "@/components/files/opening";
+import { buildDocument } from "@/state/repertoireDocument";
+import { createTreeStore } from "@/state/store/tree";
+import { getBoardState, type TreeState } from "@/utils/treeReducer";
+import { cardTrainingGames } from "./fileDeckSources";
 import {
     collectRunCandidates,
+    trainingGameChapters,
     planNextSegment,
     removeChapterCandidates,
     removeSegmentCandidates,
@@ -294,5 +300,74 @@ describe("candidate removal", () => {
             0,
         );
         expect(remaining.map((entry) => `${entry.file}:${entry.positionKey}`)).toEqual(["b:b1"]);
+    });
+});
+
+describe("routing a file deck's cards to their training games (A10)", () => {
+    function game(moves: string[], orientation: "white" | "black"): TreeState {
+        const store = createTreeStore();
+        expect(store.getState().makeMoves({ payload: moves }).success).toBe(true);
+        const state = store.getState();
+        return { ...state, headers: { ...state.headers, orientation } };
+    }
+
+    it("a white and a black game sharing first moves each ask their own colour's cards", () => {
+        const white = game(["e4", "e5", "Nf3"], "white");
+        const black = game(["e4", "e5", "Nf3", "Nc6"], "black");
+        const document = buildDocument(
+            "r1",
+            [white, black].map((tree, index) => ({
+                index,
+                stamp: `s${index}`,
+                parsed: { tree, losses: [] },
+            })),
+            null,
+        );
+        if (document.status !== "ready") throw new Error("not ready");
+        const due = (cards: Position[]) =>
+            cards.map((position) => ({
+                ...position,
+                card: { ...position.card, reps: 1, due: new Date(NOW.getTime() - 1000) },
+            }));
+        const deck = [
+            ...due(buildFromTree(white.root, "white", [])),
+            ...due(buildFromTree(black.root, "black", [])),
+            // A card no game on disk asks (left from a deleted line) is not offered.
+            ...due([{ ...buildFromTree(game(["d4", "d5"], "black").root, "black", [])[0] }]),
+        ];
+        const chapters = trainingGameChapters("file", deck, cardTrainingGames(document));
+        const candidates = collectRunCandidates(chapters, NOW, 10);
+        const byGame = new Map(
+            candidates.map((candidate) => [candidate.positionKey, candidate.game]),
+        );
+        for (const position of buildFromTree(white.root, "white", [])) {
+            expect(byGame.get(getBoardState(position.fen))).toBe(0);
+        }
+        for (const position of buildFromTree(black.root, "black", [])) {
+            expect(byGame.get(getBoardState(position.fen))).toBe(1);
+        }
+        expect(candidates).toHaveLength(
+            buildFromTree(white.root, "white", []).length +
+                buildFromTree(black.root, "black", []).length,
+        );
+        expect(chapters.map((chapter) => chapter.game)).toEqual([0, 1]);
+    });
+
+    it("a card both games ask trains in the first of them, once", () => {
+        const first = game(["e4", "e5", "Nf3"], "white");
+        const second = game(["e4", "e5", "Nf3", "Nc6", "Bb5"], "white");
+        const document = buildDocument(
+            "r1",
+            [first, second].map((tree, index) => ({
+                index,
+                stamp: `s${index}`,
+                parsed: { tree, losses: [] },
+            })),
+            null,
+        );
+        if (document.status !== "ready") throw new Error("not ready");
+        const shared = buildFromTree(first.root, "white", [])[0];
+        const games = cardTrainingGames(document);
+        expect(games.get(getBoardState(shared.fen))).toBe(0);
     });
 });

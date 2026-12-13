@@ -2701,6 +2701,8 @@
     "Home.Personal.Ratings.Rating": "Wertung",
     "Home.PuzzleTraining": "Puzzletraining",
     "Home.RecentFiles.UntitledGame": "Unbenannte Partie",
+    "Home.TrainOpenings.FilesSkipped_one": "{{count}} Repertoiredatei wurde ausgelassen, da ihre Partien oder Übungsdaten nicht gelesen werden konnten.",
+    "Home.TrainOpenings.FilesSkipped_other": "{{count}} Repertoiredateien wurden ausgelassen, da ihre Partien oder Übungsdaten nicht gelesen werden konnten.",
     "Home.TrainOpenings.Minutes": "{{minutes}} Min.",
     "Home.TrainOpenings.NoReference": "Eine Referenzdatenbank lässt die meistgespielten Varianten zuerst kommen.",
     "Home.TrainOpenings.Start": "Start",

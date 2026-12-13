@@ -158,49 +158,55 @@ describe("buildCoachOverview", () => {
     test("lists each colour's files with chapters' main lines, named positions and practice", async () => {
         mocks.readRepertoireIndex.mockReturnValue(
             snapshot([
-                chapter(0, ["e4", "c5", "Nf3", "d6"], { event: "Open Sicilian" }),
+                chapter(0, ["e4", "c5", "Nf3", "d6", "d4"], { event: "Open Sicilian" }),
                 chapter(1, ["e4", "e5"], { orientation: "black" }, 0, { 1: "Open game" }),
                 chapter(2, ["Nf6"], { orientation: "black", event: "From the middlegame" }, 23),
                 chapter(3, ["d4"], {}),
             ]),
         );
         const now = Date.now();
-        const fens = fensAfter(["e4", "c5", "Nf3"]);
-        mocks.readPracticeDeckPositions.mockImplementation(async ({ game }: { game: number }) =>
-            game === 0
-                ? [
-                      card(fens[1], 3, new Date(now - 1000).toISOString()),
-                      card(fens[3], 2, new Date(now + 86_400_000).toISOString()),
-                      card(fens[2], 0, new Date(now).toISOString()),
-                      { ...card(fens[0], 5, new Date(now).toISOString()), outOfScope: true },
-                  ]
-                : [],
-        );
+        const fens = fensAfter(["e4", "c5", "Nf3", "d6"]);
+        // One read of the file's deck: White's cards after 1. e4 c5 and 2. Nf3 d6, Black's after
+        // 1. e4 (the Open game's own card), and an out-of-scope card.
+        mocks.readPracticeDeckPositions.mockResolvedValue([
+            card(fens[2], 3, new Date(now - 1000).toISOString()),
+            card(fens[4], 2, new Date(now + 86_400_000).toISOString()),
+            card(fens[1], 0, new Date(now).toISOString()),
+            { ...card(fens[3], 5, new Date(now).toISOString()), outOfScope: true },
+        ]);
         const overview = await buildCoachOverview(workspace);
         expect(overview.kind).toBe("text");
         if (overview.kind !== "text") return;
         expect(overview.partial).toBe(false);
         expect(overview.text).toContain("White repertoire:");
         expect(overview.text).toContain("Black repertoire:");
-        expect(overview.text).toContain("· Open Sicilian: 1. e4 c5 2. Nf3 d6");
+        expect(overview.text).toContain("· Open Sicilian: 1. e4 c5 2. Nf3 d6 3. d4");
         expect(overview.text).toContain("· Open game: 1. e4 e5");
         expect(overview.text).toContain("· From the middlegame: 12... Nf6");
         // A chapter without event or players is named by its number.
         expect(overview.text).toContain("· Chapter 4: 1. d4");
-        // The out-of-scope card is not counted; the due card counts as practised at least once.
+        // Each colour counts only its own chapters' cards; the out-of-scope card is not counted;
+        // the due card counts as practised at least once. The file's deck is read once.
         expect(overview.text).toContain(
-            "practice: 1 due, 2 practised at least once, 1 never practised",
+            '"Sicilian.pgn": 2 chapter(s), 8 positions; practice: 1 due, 2 practised at least once, 0 never practised',
         );
+        expect(overview.text).toContain(
+            '"Sicilian.pgn": 2 chapter(s), 5 positions; practice: 0 due, 0 practised at least once, 1 never practised',
+        );
+        expect(mocks.readPracticeDeckPositions).toHaveBeenCalledExactlyOnceWith({
+            file: "file-1",
+            deck: "file",
+        });
     });
 
-    test("names chapters whose practice could not be read and strips control characters", async () => {
+    test("names a file whose practice could not be read and strips control characters", async () => {
         mocks.readRepertoireIndex.mockReturnValue({
             ...snapshot([chapter(0, ["e4"], { event: "Line\u0007one\ntwo" })]),
         });
         mocks.readPracticeDeckPositions.mockRejectedValue(new Error("deck"));
         const overview = await buildCoachOverview(workspace);
         const text = overview.kind === "text" ? overview.text : "";
-        expect(text).toContain("1 chapter(s) whose practice could not be read");
+        expect(text).toContain("the file's practice could not be read");
         expect(text).toContain("· Line one two: 1. e4");
         expect([...text].some((char) => char !== "\n" && char.charCodeAt(0) < 0x20)).toBe(false);
     });
@@ -261,10 +267,11 @@ describe("answerPersonalTool", () => {
     const signal = () => new AbortController().signal;
 
     test("repertoire_lookup reads with colour, line ends and chapter titles, and adds the position's practice card", async () => {
-        const fens = fensAfter(["e4", "c5"]);
-        mocks.readRepertoireIndex.mockReturnValue(snapshot([chapter(0, ["e4", "c5"])]));
+        // White's card after 1. e4 c5 (a continuation follows).
+        const fens = fensAfter(["e4", "c5", "Nf3"]);
+        mocks.readRepertoireIndex.mockReturnValue(snapshot([chapter(0, ["e4", "c5", "Nf3"])]));
         mocks.readPracticeDeckPositions.mockResolvedValue([
-            card(fens[1], 3, new Date(Date.now() - 1000).toISOString(), 1),
+            card(fens[2], 3, new Date(Date.now() - 1000).toISOString(), 1),
         ]);
         mocks.repertoireContextWith.mockResolvedValue({
             text: 'Repertoire file "Sicilian.pgn", Open: 2. Nf3',
@@ -272,11 +279,11 @@ describe("answerPersonalTool", () => {
         });
         const outcome = await answerPersonalTool(
             atoms(),
-            { kind: "repertoireLookup", fen: fens[1], color: "white" },
+            { kind: "repertoireLookup", fen: fens[2], color: "white" },
             signal(),
         );
         expect(mocks.repertoireContextWith).toHaveBeenCalledWith(
-            fens[1],
+            fens[2],
             expect.objectContaining({ color: "white", lineEnds: true, chapterTitles: true }),
         );
         expect(textOf(outcome)).toContain(
@@ -286,26 +293,26 @@ describe("answerPersonalTool", () => {
         // Another colour's chapters are not read for practice.
         const black = await answerPersonalTool(
             atoms(),
-            { kind: "repertoireLookup", fen: fens[1], color: "black" },
+            { kind: "repertoireLookup", fen: fens[2], color: "black" },
             signal(),
         );
         expect(textOf(black)).not.toContain("Practice:");
 
         // An out-of-scope card (kept after its chapter's start changed) is no practice card.
         mocks.readPracticeDeckPositions.mockResolvedValueOnce([
-            { ...card(fens[1], 3, new Date().toISOString()), outOfScope: true },
+            { ...card(fens[2], 3, new Date().toISOString()), outOfScope: true },
         ]);
         const outOfScope = await answerPersonalTool(
             atoms(),
-            { kind: "repertoireLookup", fen: fens[1] },
+            { kind: "repertoireLookup", fen: fens[2] },
             signal(),
         );
         expect(textOf(outOfScope)).toContain("this position is no practice card");
 
-        // A position in the file without a card says so.
+        // A position in the file without a card says so (after 1. e4: Black to move).
         const other = await answerPersonalTool(
             atoms(),
-            { kind: "repertoireLookup", fen: fens[2] },
+            { kind: "repertoireLookup", fen: fens[1] },
             signal(),
         );
         expect(textOf(other)).toContain("this position is no practice card");
@@ -359,14 +366,14 @@ describe("answerPersonalTool", () => {
             return this.getTime() === dueMs ? 14 : date.call(this);
         });
         try {
-            const fens = fensAfter(["e4", "c5"]);
-            mocks.readRepertoireIndex.mockReturnValue(snapshot([chapter(0, ["e4", "c5"])]));
+            const fens = fensAfter(["e4", "c5", "Nf3"]);
+            mocks.readRepertoireIndex.mockReturnValue(snapshot([chapter(0, ["e4", "c5", "Nf3"])]));
             // Practised at 21:00 in New York: due at 02:00 UTC, which is still the 14th there.
-            mocks.readPracticeDeckPositions.mockResolvedValue([card(fens[1], 2, dueUtc)]);
+            mocks.readPracticeDeckPositions.mockResolvedValue([card(fens[2], 2, dueUtc)]);
             mocks.repertoireContextWith.mockResolvedValue({ text: "line", partial: false });
             const outcome = await answerPersonalTool(
                 atoms(),
-                { kind: "repertoireLookup", fen: fens[1], color: "white" },
+                { kind: "repertoireLookup", fen: fens[2], color: "white" },
                 signal(),
             );
             expect(textOf(outcome)).toContain(
@@ -636,14 +643,14 @@ describe("answerPersonalTool", () => {
             // The older review ends the reading: one page only.
             expect(mocks.loadPracticeReviews).toHaveBeenCalledTimes(1);
             expect(mocks.loadPracticeReviews).toHaveBeenCalledWith(
-                { file: "file-1", game: 0 },
+                { file: "file-1", deck: "file" },
                 null,
                 100,
                 "e1",
             );
         });
 
-        test("pages through the log and stops at the newest 500 reviews of a chapter", async () => {
+        test("pages through the log and stops at the newest 500 reviews of the file", async () => {
             let page = 0;
             mocks.loadPracticeReviews.mockImplementation(async () => {
                 page += 1;
@@ -656,26 +663,43 @@ describe("answerPersonalTool", () => {
             expect(mocks.loadPracticeReviews).toHaveBeenCalledTimes(5);
             expect(mocks.loadPracticeReviews).toHaveBeenNthCalledWith(
                 2,
-                { file: "file-1", game: 0 },
+                { file: "file-1", deck: "file" },
                 "page-1",
                 100,
                 "e1",
             );
             expect(text).toContain(
-                "500 reviews, 100% answered right (the newest 500 reviews per chapter)",
+                "500 reviews, 100% answered right (the newest 500 reviews of the file)",
             );
         });
 
-        test("names a chapter whose reviews or deck could not be read, and a file not found", async () => {
+        test("a file of several chapters is read once, and an unreadable deck reads no reviews", async () => {
+            mocks.readRepertoireIndex.mockReturnValue(
+                snapshot([chapter(0, ["e4", "c5"]), chapter(1, ["d4", "d5"])]),
+            );
+            mocks.loadPracticeReviews.mockResolvedValue({ entries: [], nextCursor: null });
+            await run();
+            expect(mocks.loadPracticeReviews).toHaveBeenCalledTimes(1);
+            expect(mocks.readPracticeDeckPositions).toHaveBeenCalledTimes(1);
+
+            mocks.loadPracticeReviews.mockClear();
+            mocks.readPracticeDeckPositions.mockRejectedValue(new Error("step failed"));
+            const text = textOf(await run());
+            expect(mocks.loadPracticeReviews).not.toHaveBeenCalled();
+            expect(text).toContain("the file's practice could not be read");
+            expect(text).toContain("the file's reviews could not be read");
+        });
+
+        test("names a file whose reviews or deck could not be read, and a file not found", async () => {
             mocks.readPracticeEpoch.mockRejectedValue(new Error("epoch"));
             expect(textOf(await run())).toContain(
-                "0 reviews; the reviews of 1 chapter(s) could not be read",
+                "0 reviews; the file's reviews could not be read",
             );
             mocks.readPracticeEpoch.mockResolvedValue({ epoch: "e1" });
             mocks.loadPracticeReviews.mockRejectedValue(new Error("log"));
-            expect(textOf(await run())).toContain("the reviews of 1 chapter(s) could not be read");
+            expect(textOf(await run())).toContain("the file's reviews could not be read");
             mocks.readPracticeDeckPositions.mockRejectedValue(new Error("deck"));
-            expect(textOf(await run())).toContain("1 chapter(s) whose practice could not be read");
+            expect(textOf(await run())).toContain("the file's practice could not be read");
 
             mocks.readRepertoireIndex.mockReturnValue({
                 files: [

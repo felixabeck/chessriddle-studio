@@ -2701,6 +2701,8 @@
     "Home.Personal.Ratings.Rating": "Rating",
     "Home.PuzzleTraining": "Puzzle Training",
     "Home.RecentFiles.UntitledGame": "Untitled game",
+    "Home.TrainOpenings.FilesSkipped_one": "{{count}} repertoire file was left out because its games or practice data could not be read.",
+    "Home.TrainOpenings.FilesSkipped_other": "{{count}} repertoire files were left out because their games or practice data could not be read.",
     "Home.TrainOpenings.Minutes": "{{minutes}} min",
     "Home.TrainOpenings.NoReference": "A reference database lets the most-played lines come first.",
     "Home.TrainOpenings.Start": "Start",

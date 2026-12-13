@@ -114,6 +114,27 @@ export function fileDeckSources({
     };
 }
 
+type ReadyDocument = Extract<RepertoireDocument, { status: "ready" }>;
+
+/**
+ * Each card's training game (A10): the first usable game of the file, in file order, in which the
+ * position is a card under that game's colour and Start. A card no game on disk asks has none.
+ */
+export function cardTrainingGames(document: ReadyDocument): Map<string, number> {
+    const games = new Map<string, number>();
+    for (const game of document.games) {
+        if (!game.usable || !game.tree) continue;
+        const cards = buildFromSources([
+            { root: game.tree.root, color: game.color, start: game.start, stable: true },
+        ]);
+        for (const card of cards) {
+            const boardState = getBoardState(card.fen);
+            if (!games.has(boardState)) games.set(boardState, game.index);
+        }
+    }
+    return games;
+}
+
 /**
  * Reach weights of the file deck (A9): computed on the document's merged tree under the
  * repertoire's colour with no Start, kept only for that tree's own cards (user to move), so a

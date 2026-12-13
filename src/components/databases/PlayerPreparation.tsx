@@ -23,7 +23,9 @@ import {
   uncoloredRepertoires,
 } from "@/components/files/RepertoireColorNotice";
 import DatabaseLoader from "@/components/panels/database/DatabaseLoader";
+import { cardTrainingGames } from "@/components/panels/practice/fileDeckSources";
 import { isAbortError } from "@/components/panels/practice/prepareTimedRun";
+import { currentRepertoireDocument } from "@/state/repertoireDocument";
 import TrainMinutesControl from "@/components/panels/practice/TrainMinutesControl";
 import {
   activeTabAtom,
@@ -309,18 +311,29 @@ export default function PlayerPreparation({
     try {
       const decks = await readPreparationDecks(
         atoms,
-        candidateChapters.map((chapter) => ({
-          file: chapter.workspaceKey,
-          game: chapter.chapter,
-        })),
+        candidateChapters.map((chapter) => chapter.workspaceKey),
         controller.signal,
       );
       if (controller.signal.aborted) return;
+      // Each file's training games (A10), from a document read in full; without one the file's
+      // chapters are left out and counted.
+      const trainingGames = new Map<string, Map<string, number>>();
+      const documentsRead = new Set<string>();
+      for (const chapter of candidateChapters) {
+        if (documentsRead.has(chapter.workspaceKey)) continue;
+        documentsRead.add(chapter.workspaceKey);
+        const document = await currentRepertoireDocument(chapter.file.handle);
+        if (controller.signal.aborted) return;
+        if (document.status === "ready" && document.complete) {
+          trainingGames.set(chapter.workspaceKey, cardTrainingGames(document));
+        }
+      }
 
       const { candidates, chapters, skippedChapters } = buildPreparationRunCandidates(
         candidateChapters,
         activeView,
         decks,
+        trainingGames,
       );
       if (candidates.length === 0) {
         setTrainError("practice-unreadable");

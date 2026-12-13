@@ -45,6 +45,8 @@ const harness = vi.hoisted(() => ({
   notifyShow: vi.fn(),
   prepareTimedRunWeights: vi.fn(),
   createTabOverride: null as ((...args: unknown[]) => Promise<string | null>) | null,
+  documents: new Map<string, unknown>(),
+  documentReads: vi.fn<(workspaceKey: string) => void>(),
   tauri: {
     listPracticeDecks: vi.fn(),
     readPracticeEpoch: vi.fn(),
@@ -73,6 +75,46 @@ vi.mock("@mantine/notifications", () => ({
 }));
 vi.mock("@/platform/tauri", () => ({
   tauri: harness.tauri,
+}));
+// Each file's document reads in full; a position trains in the first chapter of its file that
+// holds it (the index's chapters stand for the document's games).
+vi.mock("@/state/repertoireDocument", async (importOriginal) => {
+  const { fileWorkspaceKey } = await import("@/utils/pathCapabilities");
+  return {
+    ...(await importOriginal<typeof import("@/state/repertoireDocument")>()),
+    currentRepertoireDocument: async (handle: Parameters<typeof fileWorkspaceKey>[0]) => {
+      harness.documentReads(fileWorkspaceKey(handle));
+      return (
+        harness.documents.get(fileWorkspaceKey(handle)) ?? {
+          status: "ready",
+          revision: "r1",
+          games: [],
+          complete: true,
+          color: "white",
+          tree: null,
+          workspaceKey: fileWorkspaceKey(handle),
+        }
+      );
+    },
+  };
+});
+vi.mock("@/components/panels/practice/fileDeckSources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/panels/practice/fileDeckSources")>()),
+  cardTrainingGames: (document: { workspaceKey: string }) => {
+    const games = new Map<string, number>();
+    const snapshot = harness.readRepertoireIndex.mock.results.at(-1)?.value as
+      | RepertoireSnapshot
+      | undefined;
+    for (const file of snapshot?.files ?? []) {
+      if (file.workspaceKey !== document.workspaceKey) continue;
+      for (const chapter of file.chapters) {
+        for (const node of chapter.nodes) {
+          if (!games.has(node.boardState)) games.set(node.boardState, chapter.chapter);
+        }
+      }
+    }
+    return games;
+  },
 }));
 vi.mock("@/components/panels/database/DatabaseLoader", () => ({
   default: ({ label }: { label: string }) => <div>{label}</div>,
@@ -338,6 +380,7 @@ describe("PlayerPreparation training run", () => {
     invalidateFileDeckAtoms(keyA);
     invalidateFileDeckAtoms(keyB);
     harness.createTabOverride = null;
+    harness.documents.clear();
     store = createStore();
     harness.store = store;
     store.set(fileWorkspaceAtom, workspace);
@@ -502,6 +545,55 @@ describe("PlayerPreparation training run", () => {
     expect(harness.tauri.recordPracticeReview).not.toHaveBeenCalled();
     expect(harness.tauri.resetPracticeDeck).not.toHaveBeenCalled();
     expect(harness.prepareTimedRunWeights).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["unavailable", { status: "unavailable", error: { category: "unexpected", message: "gone" } }],
+    [
+      "stopped at a bound",
+      {
+        status: "ready",
+        revision: "r1",
+        games: [],
+        complete: false,
+        color: "white",
+        tree: null,
+        noTree: { reason: "bound", bound: "games" },
+      },
+    ],
+  ])("a file whose document is %s offers nothing and is counted", async (_name, document) => {
+    harness.documents.set(keyB, document);
+    // File B holds two candidate chapters: its document is still read once for the run.
+    const snapshot = twoChapterSnapshot();
+    const fileB = snapshot.files[1];
+    const twoChapters = [
+      ...fileB.chapters,
+      {
+        ...fileB.chapters[0],
+        chapter: 1,
+        headers: { ...fileB.chapters[0].headers, white: "Indian II" },
+      },
+    ];
+    harness.readRepertoireIndex.mockReturnValue({
+      ...snapshot,
+      files: [snapshot.files[0], { ...fileB, chapters: twoChapters }],
+    });
+    await renderWithOwner();
+    const startBtn = container.querySelector<HTMLButtonElement>("[data-preparation-train-start]")!;
+    await act(async () => startBtn.click());
+    await vi.waitFor(() => {
+      expect(store.get(timedRunLaunchAtom)).not.toBeNull();
+    });
+    const launch = store.get(timedRunLaunchAtom)!;
+    expect(launch.candidates.length).toBeGreaterThan(0);
+    expect(launch.candidates.every((candidate) => candidate.file === keyA)).toBe(true);
+    expect(harness.notifyShow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        color: "warning",
+        message: expect.stringContaining("ChaptersSkipped(count=2"),
+      }),
+    );
+    expect(harness.documentReads.mock.calls.filter(([key]) => key === keyB)).toHaveLength(1);
   });
 
   test("when every deck is unreadable, launches nothing, opens no tab, stays on Preparation tab, and re-enables start", async () => {

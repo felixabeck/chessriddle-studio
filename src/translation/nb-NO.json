@@ -2701,6 +2701,8 @@
     "Home.Personal.Ratings.Rating": "Rating",
     "Home.PuzzleTraining": "Oppgavetrening",
     "Home.RecentFiles.UntitledGame": "Parti uten tittel",
+    "Home.TrainOpenings.FilesSkipped_one": "{{count}} repertoarfil ble utelatt fordi partiene eller treningsdataene ikke kunne leses.",
+    "Home.TrainOpenings.FilesSkipped_other": "{{count}} repertoarfiler ble utelatt fordi partiene eller treningsdataene ikke kunne leses.",
     "Home.TrainOpenings.Minutes": "{{minutes}} min",
     "Home.TrainOpenings.NoReference": "En referencedatabase lar de mest spilte variantene komme først.",
     "Home.TrainOpenings.Start": "Start",

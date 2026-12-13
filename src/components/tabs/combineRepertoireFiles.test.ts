@@ -87,7 +87,8 @@ vi.mock("@/utils/fileGameWrite", () => ({ firstBlockingTabOfFile: fakes.blocking
 vi.mock("@/state/practiceStorage", () => ({
     practiceCarryReadiness: fakes.readiness,
     readPracticeDeckPositions: fakes.readDeck,
-    writeNewPracticeDeck: fakes.writeDeck,
+    createPracticeFileDeck: fakes.writeDeck,
+    fileDeckKey: (file: string) => ({ file, deck: "file" }),
     isFileDeckKey: (identity: object) => "deck" in identity,
     sameDeckIdentity: (
         left: { file: string; game?: number; deck?: string },
@@ -160,9 +161,9 @@ beforeEach(() => {
     fakes.sizeChecked = [];
     fakes.createFile.mockResolvedValue(Result.ok(created));
     fakes.openFile.mockResolvedValue("tab-1");
-    fakes.readiness.mockResolvedValue({ writable: true, failedFiles: new Set() });
+    fakes.readiness.mockResolvedValue({ writable: true });
     fakes.readDeck.mockResolvedValue([]);
-    fakes.writeDeck.mockResolvedValue(undefined);
+    fakes.writeDeck.mockResolvedValue({ status: "created", epoch: "new-file-epoch" });
     fakes.blocking.mockReturnValue(null);
 });
 
@@ -480,39 +481,50 @@ test("a source tab with unsaved work refuses the run before anything is read", a
     expect(fakes.readiness).not.toHaveBeenCalled();
 });
 
-test("progress carries by most recent review; a file with a failed migration carries nothing", async () => {
-    fakes.sources = { white: ["1. e4 e5 2. Nf3 *", "1. d4 d5 *"], extra: ["1. c4 e5 *"] };
-    const afterE5 = AFTER_E4_E5;
-    fakes.readDeck.mockImplementation(async ({ game }: { game: number }) =>
-        game === 0
-            ? [reviewed(afterE5, 2, "2026-01-01T00:00:00Z")]
-            : [reviewed(afterE5, 5, "2026-02-01T00:00:00Z")],
-    );
+test("progress carries from each source's file deck by most recent review", async () => {
+    fakes.sources = { white: ["1. e4 e5 2. Nf3 *", "1. d4 d5 *"], extra: ["1. e4 e5 2. Bc4 *"] };
     const { fileWorkspaceKey } = await import("@/utils/pathCapabilities");
-    fakes.readiness.mockResolvedValue({
-        writable: true,
-        failedFiles: new Set([fileWorkspaceKey(extra.handle)]),
-    });
+    fakes.readDeck.mockImplementation(async ({ file }: { file: string }) =>
+        file === fileWorkspaceKey(white.handle)
+            ? [reviewed(AFTER_E4_E5, 2, "2026-01-01T00:00:00Z")]
+            : [reviewed(AFTER_E4_E5, 5, "2026-02-01T00:00:00Z")],
+    );
     const result = await run();
     if (result.status !== "opened") throw new Error("not opened");
-    // The pass was evaluated once for the whole run.
-    expect(fakes.readiness).toHaveBeenCalledOnce();
-    // Only the two games of the readable file were read.
-    expect(fakes.readDeck.mock.calls.map(([{ game }]) => game)).toEqual([0, 1]);
-    const [fileId, game, positions] = fakes.writeDeck.mock.calls[0];
-    expect([fileId, game]).toEqual([fileWorkspaceKey(created.handle), 0]);
-    const carried = (positions as Position[]).find((position) => position.fen === afterE5);
+    // One read per source file, through its file deck.
+    expect(fakes.readDeck.mock.calls.map(([identity]) => identity)).toEqual([
+        { file: fileWorkspaceKey(white.handle), deck: "file" },
+        { file: fileWorkspaceKey(extra.handle), deck: "file" },
+    ]);
+    // The new file's deck is created with no source decks.
+    const [fileId, mapEpoch, sources, positions] = fakes.writeDeck.mock.calls[0];
+    expect([fileId, mapEpoch, sources]).toEqual([fileWorkspaceKey(created.handle), null, []]);
+    const carried = (positions as Position[]).find((position) => position.fen === AFTER_E4_E5);
     expect(carried?.card).toMatchObject({ reps: 5 });
+    expect(result.combine).toMatchObject({ cardsCarried: 1, progressBlocked: false });
+});
+
+test("every source's file deck is read once and its progress carried", async () => {
+    fakes.sources = { white: ["1. e4 e5 2. Nf3 *"], extra: ["1. c4 e5 *"] };
+    const { fileWorkspaceKey } = await import("@/utils/pathCapabilities");
+    fakes.readDeck.mockResolvedValue([reviewed(AFTER_E4_E5, 2, "2026-01-01T00:00:00Z")]);
+    const result = await run();
+    if (result.status !== "opened") throw new Error("not opened");
+    expect(fakes.readiness).toHaveBeenCalledOnce();
+    expect(fakes.readDeck.mock.calls.map(([identity]) => identity.file)).toEqual([
+        fileWorkspaceKey(white.handle),
+        fileWorkspaceKey(extra.handle),
+    ]);
     expect(result.combine).toMatchObject({
         cardsCarried: 1,
-        progressNotCarried: ["Extra"],
+        progressNotCarried: [],
         progressBlocked: false,
     });
 });
 
 test("an untrusted pass carries nothing, reads no deck and says so; the combine proceeds", async () => {
     fakes.sources = { white: ["1. e4 *", "1. d4 *"] };
-    fakes.readiness.mockResolvedValue({ writable: false, failedFiles: new Set() });
+    fakes.readiness.mockResolvedValue({ writable: false });
     const result = await run({ sources: [white] });
     if (result.status !== "opened") throw new Error("not opened");
     expect(fakes.readDeck).not.toHaveBeenCalled();
@@ -521,17 +533,14 @@ test("an untrusted pass carries nothing, reads no deck and says so; the combine 
     expect(reportMessage()).toContain("Repertoire.Combine.Report.NoProgress");
 });
 
-test("a file whose later deck cannot be read carries none of its decks", async () => {
+test("a source whose file deck cannot be read carries nothing", async () => {
     fakes.sources = { white: ["1. e4 e5 2. Nf3 *", "1. d4 d5 *"] };
-    fakes.readDeck.mockImplementation(async ({ game }: { game: number }) => {
-        if (game === 1) throw new Error("unreadable deck");
-        return [reviewed(AFTER_E4_E5, 3, "2026-01-01T00:00:00Z")];
-    });
+    fakes.readDeck.mockRejectedValue(new Error("unreadable deck"));
     const result = await run({ sources: [white] });
     expect(result).toMatchObject({
         combine: { cardsCarried: 0, progressNotCarried: ["White"], progressBlocked: false },
     });
-    const positions = fakes.writeDeck.mock.calls[0][2] as Position[];
+    const positions = fakes.writeDeck.mock.calls[0][3] as Position[];
     expect(positions.every((position) => !(position.card as { reps?: number }).reps)).toBe(true);
 });
 
@@ -554,6 +563,14 @@ test("a deck that cannot be written keeps the file, is not retried and is report
     expect(result).toMatchObject({ status: "opened" });
     expect(fakes.writeDeck).toHaveBeenCalledOnce();
     expect(result).toMatchObject({ combine: { progressBlocked: true } });
+    expect(reportMessage()).toContain("Repertoire.Combine.Report.NoProgress");
+});
+
+test("a new file that already has a deck gets no progress written over it, reported as not written", async () => {
+    fakes.sources = { white: ["1. e4 *"] };
+    fakes.writeDeck.mockResolvedValue({ status: "exists", epoch: "someone-elses" });
+    const result = await run({ sources: [white] });
+    expect(result).toMatchObject({ status: "opened", combine: { progressBlocked: true } });
     expect(reportMessage()).toContain("Repertoire.Combine.Report.NoProgress");
 });
 

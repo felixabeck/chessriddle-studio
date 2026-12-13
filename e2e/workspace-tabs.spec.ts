@@ -1569,6 +1569,7 @@ test("workspace-tabs: real transposed practice card selects and reveals the exis
             ...pgnFileCommands,
             read_game: { result: game },
             read_games: { result: [game] },
+            count_pgn_games: { result: 1 },
             file_revision: { result: game.revision },
             lex_pgn: {
                 result: [

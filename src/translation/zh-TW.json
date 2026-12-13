@@ -2598,6 +2598,7 @@
     "Home.Personal.Ratings.Rating": "等级分",
     "Home.PuzzleTraining": "谜题训练",
     "Home.RecentFiles.UntitledGame": "未命名棋局",
+    "Home.TrainOpenings.FilesSkipped_other": "有 {{count}} 個開局庫檔案因無法讀取其對局或練習資料而被略過。",
     "Home.TrainOpenings.Minutes": "{{minutes}} 分鐘",
     "Home.TrainOpenings.NoReference": "參考資料庫會讓最常見的變化優先出現。",
     "Home.TrainOpenings.Start": "開始",

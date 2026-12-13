@@ -51,7 +51,6 @@ import {
     practiceCarryReadiness,
     practiceDataSchema,
     readPracticeDeckPositions,
-    writeNewPracticeDeck,
     PRACTICE_MAX_CONFLICT_RETRIES,
     PRACTICE_FILE_WIDE_FAILURE_GAME,
     PRACTICE_SYNC_DEBOUNCE_MS,
@@ -182,14 +181,11 @@ afterEach(() => {
 });
 
 describe("carrying progress into a combined deck", () => {
-    test("a trusted pass is writable and names no file", async () => {
-        await expect(practiceCarryReadiness()).resolves.toEqual({
-            writable: true,
-            failedFiles: new Set(),
-        });
+    test("a trusted pass is writable", async () => {
+        await expect(practiceCarryReadiness()).resolves.toEqual({ writable: true });
     });
 
-    test("failing files are named from the one settled pass; no further pass starts", async () => {
+    test("failing files leave the settled pass writable; no further pass starts", async () => {
         native.list.mockResolvedValue({
             decks: [],
             anomalies: [
@@ -199,7 +195,6 @@ describe("carrying progress into a combined deck", () => {
         });
         const first = await practiceCarryReadiness();
         expect(first.writable).toBe(true);
-        expect(first.failedFiles).toEqual(new Set(["file-a", "file-b"]));
         const reports = persistError.report.mock.calls.length;
         // Asked again (another run), the same pass answers: no new inventory, no new notice.
         await practiceCarryReadiness();
@@ -213,20 +208,10 @@ describe("carrying progress into a combined deck", () => {
         expect(native.list).toHaveBeenCalledOnce();
     });
 
-    test("a source deck reads its positions, and a new file's first deck is written once", async () => {
+    test("a source deck reads its positions", async () => {
         native.load.mockResolvedValueOnce(snapshot([position()]));
         await expect(readPracticeDeckPositions({ file: "file-a", game: 2 })).resolves.toHaveLength(
             1,
-        );
-        native.load.mockResolvedValueOnce({ epoch: "fresh", deck: null });
-        await writeNewPracticeDeck("file-new", 0, [position()]);
-        expect(native.sync).toHaveBeenCalledExactlyOnceWith(
-            "file-new",
-            { kind: "game", ordinal: 0 },
-            0,
-            0,
-            JSON.stringify({ positions: [position()] }),
-            "fresh",
         );
     });
 });

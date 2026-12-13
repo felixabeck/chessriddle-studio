@@ -2701,6 +2701,8 @@
     "Home.Personal.Ratings.Rating": "Puan",
     "Home.PuzzleTraining": "Bulmaca çalışması",
     "Home.RecentFiles.UntitledGame": "Adsız oyun",
+    "Home.TrainOpenings.FilesSkipped_one": "Oyunları veya çalışma verileri okunamadığı için {{count}} repertuvar dosyası dışarıda bırakıldı.",
+    "Home.TrainOpenings.FilesSkipped_other": "Oyunları veya çalışma verileri okunamadığı için {{count}} repertuvar dosyası dışarıda bırakıldı.",
     "Home.TrainOpenings.Minutes": "{{minutes}} dk",
     "Home.TrainOpenings.NoReference": "Bir referans veritabanı en çok oynanan varyantların önce gelmesini sağlar.",
     "Home.TrainOpenings.Start": "Başla",

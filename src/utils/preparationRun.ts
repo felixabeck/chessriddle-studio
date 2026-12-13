@@ -3,7 +3,7 @@ import type { FileMetadata } from "@/components/files/file";
 import { deckCountable } from "@/components/library/useLibraryDueCounts";
 import { sortRunCandidates, type TimedRunCandidate } from "@/components/panels/practice/runPlanner";
 import { deckAtomFamily, type TimedRunChapter } from "@/state/atoms";
-import type { PracticeDeckKey, PracticeDeckValue } from "@/state/practiceStorage";
+import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
 import { abortError, subscribeUntil } from "@/state/subscribeUntil";
 import { createConcurrencyLimit } from "@/utils/concurrency";
@@ -17,7 +17,7 @@ import { type Position, validWeight } from "@/utils/practicePosition";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import { getBoardState } from "@/utils/treeReducer";
 
-/** Maximum number of chapter decks hydrated concurrently before starting a preparation run. */
+/** Maximum number of file decks hydrated concurrently before starting a preparation run. */
 const PREPARATION_DECK_CONCURRENCY = 4;
 
 type JotaiStore = ReturnType<typeof createStore>;
@@ -44,7 +44,8 @@ export type PreparationRunBuildResult = {
     skippedChapters: number;
 };
 
-export function preparationDeckKey(file: string, game: number): string {
+/** One chapter of one file, for the run's chapter list. */
+function chapterKey(file: string, game: number): string {
     return `${file}\u0000${game}`;
 }
 
@@ -144,36 +145,51 @@ function computePlayedWeights(
 }
 
 /**
- * Builds timed-run candidates and chapters from the preparation's candidate chapters and their
- * settled stored decks. Chapters whose deck cannot be read or written are left out and counted.
- * All unseen candidates stay (the "New moves per session" cap does not apply).
+ * Builds timed-run candidates and chapters from the preparation's candidate chapters, their files'
+ * settled decks (one per file) and each file's training games (`cardTrainingGames`, A10). One
+ * candidate per (file, position), trained in its training game; a position no game on disk asks
+ * is not offered. Chapters of a file whose deck cannot be read or written, or whose document is
+ * not readable in full (no training games), are left out and counted. All unseen candidates stay
+ * (the "New moves per session" cap does not apply).
  */
 export function buildPreparationRunCandidates(
     candidateChapters: readonly PreparationCandidateChapter[],
     view: Pick<PreparationView, "positionGames" | "total">,
     decks: ReadonlyMap<string, PracticeDeckValue>,
+    trainingGames: ReadonlyMap<string, ReadonlyMap<string, number>>,
 ): PreparationRunBuildResult {
     const playedWeights = computePlayedWeights(view.positionGames, view.total);
     const due: TimedRunCandidate[] = [];
     const unseen: TimedRunCandidate[] = [];
     const chapters: TimedRunChapter[] = [];
     let skippedChapters = 0;
+    const offered = new Set<string>();
+    const chapterKeys = new Set<string>();
+    const deckByBoardOf = new Map<string, Map<string, Position>>();
 
     for (const chapter of candidateChapters) {
-        const deck = decks.get(preparationDeckKey(chapter.workspaceKey, chapter.chapter));
-        if (!deck || !deckCountable(deck)) {
+        const deck = decks.get(chapter.workspaceKey);
+        const games = trainingGames.get(chapter.workspaceKey);
+        if (!deck || !deckCountable(deck) || !games) {
             skippedChapters += 1;
             continue;
         }
 
-        const deckByBoard = new Map<string, Position>();
-        for (const position of deck.positions) {
-            const key = getBoardState(position.fen);
-            if (!deckByBoard.has(key)) deckByBoard.set(key, position);
+        let deckByBoard = deckByBoardOf.get(chapter.workspaceKey);
+        if (!deckByBoard) {
+            deckByBoard = new Map<string, Position>();
+            for (const position of deck.positions) {
+                const key = getBoardState(position.fen);
+                if (!deckByBoard.has(key)) deckByBoard.set(key, position);
+            }
+            deckByBoardOf.set(chapter.workspaceKey, deckByBoard);
         }
 
-        let added = false;
         for (const node of chapter.nodes) {
+            const game = games.get(node.boardState);
+            const key = `${chapter.workspaceKey}\u0000${node.boardState}`;
+            if (game === undefined || offered.has(key)) continue;
+            offered.add(key);
             let weight: number | undefined;
             if (node.status === "played") {
                 weight = validWeight(playedWeights.get(node.boardState));
@@ -193,7 +209,7 @@ export function buildPreparationRunCandidates(
 
             const candidate: TimedRunCandidate = {
                 file: chapter.workspaceKey,
-                game: chapter.chapter,
+                game,
                 positionKey: node.boardState,
                 kind,
                 weight,
@@ -202,15 +218,11 @@ export function buildPreparationRunCandidates(
             };
             if (kind === "due") due.push(candidate);
             else unseen.push(candidate);
-            added = true;
-        }
-
-        if (added) {
-            chapters.push({
-                file: chapter.workspaceKey,
-                game: chapter.chapter,
-                metadata: chapter.file,
-            });
+            const chapterId = chapterKey(chapter.workspaceKey, game);
+            if (!chapterKeys.has(chapterId)) {
+                chapterKeys.add(chapterId);
+                chapters.push({ file: chapter.workspaceKey, game, metadata: chapter.file });
+            }
         }
     }
 
@@ -225,10 +237,10 @@ export function buildPreparationRunCandidates(
 
 function readSingleDeck(
     store: JotaiStore,
-    key: PracticeDeckKey,
+    file: string,
     signal: AbortSignal,
 ): Promise<PracticeDeckValue> {
-    const deckAtom = deckAtomFamily(key);
+    const deckAtom = deckAtomFamily(fileDeckKey(file));
     return subscribeUntil(
         signal,
         (check) => store.sub(deckAtom, check),
@@ -240,32 +252,23 @@ function readSingleDeck(
 }
 
 /**
- * Reads the stored deck of each requested chapter through `deckAtomFamily` (the practice storage's
- * own read path), a few at a time, waiting while a deck is `loading` and unsubscribing on settle
- * or abort. Never writes to any deck.
+ * Reads the deck of each requested file through `deckAtomFamily` (the practice storage's own read
+ * path, which runs the file's deck step), a few at a time, waiting while a deck is `loading` and
+ * unsubscribing on settle or abort. Never writes to any deck.
  */
 export async function readPreparationDecks(
     store: JotaiStore,
-    keys: readonly PracticeDeckKey[],
+    files: readonly string[],
     signal: AbortSignal,
 ): Promise<Map<string, PracticeDeckValue>> {
     if (signal.aborted) throw abortError();
     const results = new Map<string, PracticeDeckValue>();
-    const seen = new Set<string>();
-    const queue: PracticeDeckKey[] = [];
-    for (const key of keys) {
-        const id = preparationDeckKey(key.file, key.game);
-        if (seen.has(id)) continue;
-        seen.add(id);
-        queue.push(key);
-    }
     const run = createConcurrencyLimit(PREPARATION_DECK_CONCURRENCY);
     await Promise.all(
-        queue.map((item) =>
+        [...new Set(files)].map((file) =>
             run(async () => {
                 if (signal.aborted) throw abortError();
-                const deck = await readSingleDeck(store, item, signal);
-                results.set(preparationDeckKey(item.file, item.game), deck);
+                results.set(file, await readSingleDeck(store, file, signal));
             }),
         ),
     );
