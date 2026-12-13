@@ -23,8 +23,9 @@ import {
 } from "@/utils/repertoireImport";
 import { defaultTree, getBoardState, type TreeNode, type TreeState } from "@/utils/treeReducer";
 import { INITIAL_FEN } from "chessops/fen";
+import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColorRule";
 
-export type RepertoireColor = "white" | "black";
+export type { RepertoireColor };
 
 /** Why a game takes no part in deciding the colour, the start position and the tree. */
 export type UnusableReason = "missing" | "omitted" | "unreadable" | "lossy" | "invalid-start";
@@ -103,23 +104,6 @@ class FileChangedError extends Error {}
 function ownColorOf(tree: TreeState | undefined): RepertoireColor | undefined {
     const orientation = tree?.headers.orientation;
     return orientation === "white" || orientation === "black" ? orientation : undefined;
-}
-
-/**
- * The repertoire's colour: the colour more usable coloured games carry, white on a tie, when none
- * is coloured or when no game is usable (O2).
- */
-function repertoireColorOf(
-    games: readonly Pick<DocumentGame, "usable" | "ownColor">[],
-): RepertoireColor {
-    let white = 0;
-    let black = 0;
-    for (const game of games) {
-        if (!game.usable) continue;
-        if (game.ownColor === "white") white += 1;
-        else if (game.ownColor === "black") black += 1;
-    }
-    return black > white ? "black" : "white";
 }
 
 /** The games, their colour, the start position, membership and merge (pure). */

@@ -1,4 +1,4 @@
-import { parsePGN } from "@/utils/chess";
+import { parsePGNWithLossReport } from "@/utils/chess";
 import { getBoardState, treeIterator, type GameHeaders } from "@/utils/treeReducer";
 
 export type ChapterPosition = {
@@ -20,6 +20,8 @@ export type ChapterPosition = {
 export type ChapterScanResult = {
     headers: GameHeaders;
     rootKey: string;
+    /** Saving the chapter would lose content: the repertoire's rules do not use it (O2). */
+    lossy: boolean;
 };
 
 /**
@@ -32,7 +34,7 @@ export async function scanChapterPositions(
     onPosition: (position: ChapterPosition) => boolean | void,
     options?: { signal?: AbortSignal },
 ): Promise<ChapterScanResult> {
-    const tree = await parsePGN(
+    const { tree, losses } = await parsePGNWithLossReport(
         pgn,
         undefined,
         options?.signal ? { signal: options.signal } : undefined,
@@ -59,5 +61,5 @@ export async function scanChapterPositions(
         });
         if (shouldContinue === false) break;
     }
-    return { headers: tree.headers, rootKey };
+    return { headers: tree.headers, rootKey, lossy: losses.length > 0 };
 }

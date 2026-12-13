@@ -1,4 +1,7 @@
-import { useTabAtom } from "@/state/tabScope";
+import { useOwnerTab, useTabAtom } from "@/state/tabScope";
+import type { RepertoireColor } from "@/components/files/repertoireColor";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { getTabStoredFile } from "@/utils/tabFiles";
 import {
   Box,
   Group,
@@ -631,6 +634,32 @@ function GameNotation({
     ? preparationViewForSource(activePreparation.views, activePreparation.source)
     : null;
 
+  // A chapter without its own colour has its repertoire's (O2): read only while a preparation
+  // classifies this tab's moves and the colour is missing.
+  const [ownerTab] = useOwnerTab();
+  const preparationFile =
+    activePreparation && !headers.orientation ? getTabStoredFile(ownerTab) : undefined;
+  const preparationFileRef = useRef(preparationFile);
+  preparationFileRef.current = preparationFile;
+  const preparationFileKey = preparationFile ? fileWorkspaceKey(preparationFile.handle) : null;
+  const [preparationFileColor, setPreparationFileColor] = useState<RepertoireColor | null>(null);
+  useEffect(() => {
+    const file = preparationFileRef.current;
+    // A colour read for another file, or for none, is never used.
+    setPreparationFileColor(null);
+    if (preparationFileKey === null || !file) return;
+    let live = true;
+    void import("@/components/files/repertoireColor")
+      .then(({ repertoireFileColor }) => repertoireFileColor(file))
+      .then(
+        (color) => live && setPreparationFileColor(color),
+        () => live && setPreparationFileColor(null),
+      );
+    return () => {
+      live = false;
+    };
+  }, [preparationFileKey]);
+
   const treeClassification = useMemo(() => {
     if (!activePreparation || !activePreparationView || isTreeViewDeferred(store)) {
       return null;
@@ -640,8 +669,16 @@ function GameNotation({
       headers.orientation,
       activePreparation.opponentColor,
       activePreparationView.playedPositions,
+      preparationFileColor ?? undefined,
     );
-  }, [activePreparation, activePreparationView, headers.orientation, root, store]);
+  }, [
+    activePreparation,
+    activePreparationView,
+    headers.orientation,
+    root,
+    store,
+    preparationFileColor,
+  ]);
 
   const preparationInChapter = treeClassification?.inPreparation === true;
 

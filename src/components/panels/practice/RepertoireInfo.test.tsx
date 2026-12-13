@@ -69,6 +69,7 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@/components/files/repertoireColor", () => ({
   repertoireFileColor: mocks.repertoireFileColor,
+  repertoireSharedColor: mocks.repertoireFileColor,
 }));
 vi.mock("@/utils/db", () => ({ searchPosition: mocks.searchPosition }));
 vi.mock("@/utils/sound", () => ({ playSound: mocks.playSound }));

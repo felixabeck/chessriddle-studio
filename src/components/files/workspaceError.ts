@@ -1,5 +1,6 @@
 import { databaseTreeRefusalMessage } from "@/components/databases/databaseTreeErrors";
 import type { TFunction } from "i18next";
+import type { PgnBatchRefusal } from "@/bindings";
 import i18n from "@/i18n";
 import {
     isOperationAndCleanup,
@@ -86,12 +87,54 @@ export function createFileErrorMessage(
                 t("Settings.Directories.Files"),
             ].join(" → "),
         });
+    // A game the scan refused is named before the name and size refusals that share its category.
+    const batch = normalizeError(error).pgnBatch;
+    if (batch) return pgnBatchRefusalMessage(batch, t);
     if (normalizeError(error).backendCategory === "invalid-input")
         return t("Files.Refusal.InvalidName", {
             defaultValue:
                 'You cannot use this name as a file name. Remove characters such as < > : " / \\ | ? * or choose another name.',
         });
     return filesMutationErrorMessage(error, t("Files.OperationFailed"), t);
+}
+
+/**
+ * Why a batch of games was not written (f-20261212-08): the game it names, counted from 1 in the
+ * games written, and what is wrong with it.
+ */
+export function pgnBatchRefusalMessage(refusal: PgnBatchRefusal, t: TFunction): string {
+    const number = refusal.game + 1;
+    switch (refusal.reason) {
+        case "stale":
+            return t("Files.PgnBatch.Stale", {
+                defaultValue: "Game {{number}} changed on disk. Nothing was written.",
+                number,
+            });
+        case "tooLarge":
+            return t("Files.PgnBatch.TooLarge", {
+                defaultValue: "Game {{number}} is larger than a game may be. Nothing was written.",
+                number,
+            });
+        case "lineTooLong":
+            return t("Files.PgnBatch.LineTooLong", {
+                defaultValue: "Game {{number}} has a line that is too long. Nothing was written.",
+                number,
+            });
+        case "unclosedComment":
+            return t("Files.PgnBatch.UnclosedComment", {
+                defaultValue:
+                    "Game {{number}} has a comment that is never closed. Nothing was written.",
+                number,
+            });
+        case "severalGames":
+        case "notOneGame":
+        case "boundary":
+            return t("Files.PgnBatch.NotOneGame", {
+                defaultValue:
+                    "Game {{number}} would not be read back as one game. Nothing was written.",
+                number,
+            });
+    }
 }
 
 /** Preserve the original refusal, including when the captured listing cannot be reconciled. */

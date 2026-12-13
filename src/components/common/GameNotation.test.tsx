@@ -147,6 +147,11 @@ vi.mock("@/state/atoms", () => ({
   notationFocusFamily: () => atoms.focus,
 }));
 vi.mock("@/state/keybinds", () => ({ keyMapAtom: atoms.keyMap }));
+// No owner tab: a preparation's missing chapter colour is not looked up in these tests.
+vi.mock("@/state/tabScope", async (original) => ({
+  ...(await original<typeof import("@/state/tabScope")>()),
+  useOwnerTab: () => [undefined, () => false],
+}));
 vi.mock("jotai", async () => {
   const { useSyncExternalStore } = await import("react");
   return {

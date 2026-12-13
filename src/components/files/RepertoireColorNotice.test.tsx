@@ -61,6 +61,20 @@ describe("uncoloredRepertoires", () => {
     ]);
   });
 
+  test("suggests the repertoire's colour where its chapters disagree (f-20261212-08, O2)", () => {
+    // Three black chapters, one white, one without: the notice shows and offers Black.
+    const result = uncoloredRepertoires([
+      indexed("Mostly black.pgn", [
+        chapter(0, "black"),
+        chapter(1, "black"),
+        chapter(2, "black"),
+        chapter(3, "white"),
+        chapter(4),
+      ]),
+    ]);
+    expect(result.map((r) => [r.games, r.suggested])).toEqual([[[4], "black"]]);
+  });
+
   test("leaves out a file whose colored chapters are all White", () => {
     expect(uncoloredRepertoires([indexed("White.pgn", [chapter(0, "white"), chapter(1)])])).toEqual(
       [],

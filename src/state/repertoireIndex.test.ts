@@ -19,6 +19,7 @@ vi.mock("@/platform/native", () => ({
 const {
     MAX_COACH_REPERTOIRE_BYTES,
     REPERTOIRE_BOUNDS,
+    indexedRepertoireColor,
     readRepertoireIndex,
     refreshRepertoireIndex,
     repertoireContext,
@@ -676,4 +677,38 @@ test("the Coach's look-up reads one colour, names chapters by title and where li
     expect(plain.text).toContain('Repertoire file "Vienna", game 2:');
     expect(plain.text).not.toContain("the line ends here");
     expect(plain.text).not.toContain("Vienna main");
+});
+
+test("a chapter that would lose content is marked unusable and its colour does not vote (CR-2)", async () => {
+    games = {
+        Mixed: [
+            // A move after the result: saving would drop it.
+            '[Orientation "black"]\n\n1. e4 c5 1-0 2. Nf3 *',
+            '[Orientation "black"]\n\n1. d4 d5 1-0 2. c4 *',
+            "1. e4 e5 2. Nf3 *",
+        ],
+    };
+    serve([file("Mixed", "repertoire", 3)]);
+    await refreshRepertoireIndex(workspace);
+    const indexed = readRepertoireIndex(workspace)!.files[0];
+    expect(indexed.chapters.map((chapter) => chapter.usable)).toEqual([false, false, undefined]);
+    // The usable uncoloured chapter reads White, as the tree does.
+    expect(indexedRepertoireColor(indexed)).toBe("white");
+});
+
+test("the Coach's look-up of one colour reads an uncoloured chapter with its repertoire's colour (O2)", async () => {
+    games = {
+        Defence: [
+            '[Orientation "black"]\n\n1. e4 c5 *',
+            '[Orientation "black"]\n\n1. d4 Nf6 *',
+            '[Event "Uncoloured"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+        ],
+    };
+    serve([file("Defence", "repertoire", 3)]);
+    await refreshRepertoireIndex(workspace);
+    const options = { maxGames: 6, budget: 4096, chapterTitles: true };
+    const black = await repertoireContextWith(AFTER_E4_E5, { ...options, color: "black" });
+    expect(black.text).toContain('Repertoire file "Defence", Uncoloured:\n2. Nf3 Nc6');
+    const white = await repertoireContextWith(AFTER_E4_E5, { ...options, color: "white" });
+    expect(white.text).toBeNull();
 });

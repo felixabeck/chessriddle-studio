@@ -11,22 +11,21 @@ import {
     safeFailureContext,
     warnSafely,
 } from "@/platform/errors";
+import { REPERTOIRE_BOUNDS } from "@/state/repertoireIndex";
 import { MAX_TREE_DEPTH, MAX_TREE_NODES } from "@/state/store/tabStorage";
-import { getPGN } from "@/utils/chess";
+import { getPGN, utf8ByteLength } from "@/utils/chess";
 import { createFile, ensureFileWorkspace } from "@/utils/files";
 import { openFile } from "@/utils/openFile";
 import {
-    createRepertoireMerger,
     MAX_REPERTOIRE_IMPORT_GAMES,
     readRepertoireSource,
     RepertoireImportError,
     type RepertoireImportSource,
-    type RepertoireMerger,
     type RepertoireMergeRefusalReason,
     type RepertoireMergeReport,
 } from "@/utils/repertoireImport";
 import type { SetTabs } from "@/utils/tabs";
-import { defaultTree, type TreeState } from "@/utils/treeReducer";
+import type { TreeState } from "@/utils/treeReducer";
 import type { WorkspaceListingCache } from "@/utils/workspaceListing";
 
 /** Maps a PGN source or read error to a translated user-facing message. */
@@ -83,13 +82,37 @@ export function notifyRepertoireImportSuccess(
     });
 }
 
+/**
+ * The summary of a repertoire created from PGN: the games it holds and, when some were left out,
+ * which ones (numbered from 1 in the source).
+ */
+function notifyRepertoireCreated(
+    t: TFunction,
+    counts: { read: number; skipped: number; leftOut: readonly number[] },
+): void {
+    const lines = [t("Repertoire.Import.SuccessGames", { count: counts.read })];
+    if (counts.skipped > 0)
+        lines.push(
+            t("Repertoire.Import.LeftOut", {
+                count: counts.skipped,
+                list: counts.leftOut.map((index) => index + 1).join(", "),
+            }),
+        );
+    notifications.show({
+        color: counts.skipped > 0 ? "warning" : "success",
+        autoClose: counts.skipped > 0 ? false : undefined,
+        title: t("Repertoire.Import.SuccessTitle"),
+        message: lines.join("\n"),
+        style: { whiteSpace: "pre-line" },
+    });
+}
+
 export type CreateRepertoireFromPgnResult =
     | {
           status: "opened";
           tabId: string;
-          report: RepertoireMergeReport;
+          /** Games in the new file. */
           read: number;
-          skipped: number;
       }
     | { status: "created-in-library"; fileName: string }
     | { status: "cancelled" }
@@ -179,8 +202,9 @@ export async function submitCreateRepertoireFromPgn({
 }
 
 /**
- * Creates a repertoire file from a PGN file or pasted PGN text, merges its lines under the chosen
- * color, writes the file with `Orientation` set, and opens it.
+ * Creates a repertoire file from a PGN file or pasted PGN text: every readable game that saves
+ * without loss becomes one game of the new file, `Orientation` set to the chosen colour where it
+ * has none; the others are left out and named. The file is opened.
  */
 export async function createRepertoireFromPgn({
     source,
@@ -188,7 +212,37 @@ export async function createRepertoireFromPgn({
 }: RepertoireCreationOptions & {
     source: RepertoireImportSource;
 }): Promise<CreateRepertoireFromPgnResult> {
-    return runRepertoireCreation({ ...options, sources: [source] });
+    const { color, t } = options;
+    let read = 0;
+    let skipped = 0;
+    const leftOut: number[] = [];
+    return runRepertoireCreation({
+        ...options,
+        stage: {
+            parent: null,
+            collect: async (signal) => {
+                const games: TreeState[] = [];
+                const result = await readRepertoireSource(source, {
+                    signal,
+                    lossless: true,
+                    onSkipped: (index) => leftOut.push(index),
+                    onGame: (game) => {
+                        game.headers = {
+                            ...game.headers,
+                            orientation: game.headers.orientation ?? color,
+                        };
+                        games.push(game);
+                        return null;
+                    },
+                });
+                read = result.read;
+                skipped = result.skipped;
+                return { games };
+            },
+            created: async () => undefined,
+            announce: () => notifyRepertoireCreated(t, { read, skipped, leftOut }),
+        },
+    });
 }
 
 export type RepertoireCreationOptions = {
@@ -203,46 +257,52 @@ export type RepertoireCreationOptions = {
 };
 
 /**
- * The steps a creation from several sources adds to the pipeline (combining files into one
- * repertoire, `combineRepertoireFiles.ts`). The pipeline keeps reading, merging, error mapping,
- * cancel, creating and the open-or-notice ending; a stage only decides around them.
+ * What a creation adds around the one pipeline: where the file goes, its games (from a PGN source,
+ * or from the files a combine takes) and the report shown once it is created.
  */
 export type RepertoireCreationStage = {
     /** The folder the new file is created in; the Library root when `null`. */
     parent: FileWorkspaceHandle | null;
-    /** Runs before any source is read; a message refuses the run. */
-    prepare: () => Promise<string | null>;
-    /** Takes each game of source `index` instead of a plain merge. */
-    onGame: (
-        merger: RepertoireMerger,
-        game: TreeState,
-        index: number,
-    ) => RepertoireMergeRefusalReason | null;
-    /** Source `index` failed with `message`: "skip" goes on without it, else the refusal shown. */
-    sourceFailed: (error: unknown, index: number, message: string) => "skip" | string;
-    /**
-     * After every source, before the merger finishes: merges what the stage held back. A bound
-     * refusal stays with the merger, which `finish` reports.
-     */
-    mergeHeldBack: (merger: RepertoireMerger) => void;
-    /** The merge passed its bounds: the tree to write, or a refusal message. Cancel follows it. */
-    complete: (tree: TreeState) => Promise<TreeState | { refusal: string }>;
+    /** The new file's games in order, or a refusal message. A thrown error refuses the run. */
+    collect: (signal?: AbortSignal) => Promise<{ games: TreeState[] } | { refusal: string }>;
     /** The file was created; runs before its tab opens. */
     created: (file: FileMetadata) => Promise<void>;
-    /** Shows the run's closing report in place of the import summary. */
+    /** Shows the run's closing report. */
     announce: () => void;
 };
 
+/** The games' PGN, each within the file's bounds (2,000 games, 32 MB), or a refusal message. */
+function serializeGames(games: readonly TreeState[], t: TFunction): string[] | { refusal: string } {
+    if (games.length > REPERTOIRE_BOUNDS.games)
+        return {
+            refusal: t("Repertoire.Import.Error.TooManyGames", { max: REPERTOIRE_BOUNDS.games }),
+        };
+    const pgns: string[] = [];
+    let bytes = 0;
+    for (const game of games) {
+        const pgn = getPGN(game.root, {
+            headers: game.headers,
+            comments: true,
+            extraMarkups: true,
+            glyphs: true,
+            variations: true,
+        });
+        bytes += utf8ByteLength(pgn);
+        if (bytes > REPERTOIRE_BOUNDS.bytes)
+            return { refusal: t("Repertoire.Import.Error.MaxBytes") };
+        pgns.push(pgn);
+    }
+    return pgns;
+}
+
 /**
- * The one creation pipeline (O7 of the single-tree plan): reads every source, merges its games,
- * creates the file and ends by opening it or by the "created in the Library" notice. A `stage`
- * adds the steps of a combine. Cancel is honoured until the create starts; a create once started
- * is never reported as cancelled.
+ * The one creation pipeline (f-20261212-08, C7): takes the games of the new repertoire (from one
+ * PGN source, or from a `stage` such as a combine), creates the file holding exactly those games,
+ * and ends by opening it or by the "created in the Library" notice. Cancel is honoured until the
+ * create starts; a create once started is never reported as cancelled.
  */
 export async function runRepertoireCreation({
     name,
-    color,
-    sources,
     stage,
     listingCache,
     setTabs,
@@ -251,68 +311,33 @@ export async function runRepertoireCreation({
     ownerId,
     store,
 }: RepertoireCreationOptions & {
-    sources: readonly RepertoireImportSource[];
-    stage?: RepertoireCreationStage;
+    stage: RepertoireCreationStage;
 }): Promise<CreateRepertoireFromPgnResult> {
     if (signal?.aborted) return { status: "cancelled" };
-    if (stage) {
-        const refusal = await stage.prepare();
-        if (refusal !== null) return { status: "refused", stage: "source", message: refusal };
-        if (signal?.aborted) return { status: "cancelled" };
-    }
-
-    const base = defaultTree();
-    base.headers = { ...base.headers, event: name, orientation: color };
-    // A stage merges into a fixed standard root; a single source may set the root position.
-    const merger = createRepertoireMerger(base, { fixedRoot: stage !== undefined });
-
-    let read = 0;
-    let skipped = 0;
-    for (let index = 0; index < sources.length; index += 1) {
-        const onGame = (game: TreeState) =>
-            stage ? stage.onGame(merger, game, index) : merger.add(game);
-        try {
-            const result = await readRepertoireSource(sources[index], { signal, onGame });
-            read += result.read;
-            skipped += result.skipped;
-        } catch (error) {
-            if (errorUnlessCancelled(error) === null || signal?.aborted) {
-                return { status: "cancelled" };
-            }
-            const message = repertoireImportErrorMessage(error, t);
-            const handled = stage ? stage.sourceFailed(error, index, message) : message;
-            if (handled === "skip") continue;
-            return { status: "refused", stage: "source", message: handled, error };
+    let collected: Awaited<ReturnType<RepertoireCreationStage["collect"]>>;
+    try {
+        collected = await stage.collect(signal);
+    } catch (error) {
+        if (errorUnlessCancelled(error) === null || signal?.aborted) {
+            return { status: "cancelled" };
         }
-        if (signal?.aborted) return { status: "cancelled" };
-    }
-
-    stage?.mergeHeldBack(merger);
-    const merged = merger.finish();
-    if (!merged.ok) {
         return {
             status: "refused",
             stage: "source",
-            message: repertoireMergeRefusalMessage(merged.reason, t),
+            message: repertoireImportErrorMessage(error, t),
+            error,
         };
     }
-    let tree = merged.tree;
-    if (stage) {
-        const completed = await stage.complete(tree);
-        if ("refusal" in completed) {
-            return { status: "refused", stage: "source", message: completed.refusal };
-        }
-        tree = completed;
-        if (signal?.aborted) return { status: "cancelled" };
+    if (signal?.aborted) return { status: "cancelled" };
+    if ("refusal" in collected) {
+        return { status: "refused", stage: "source", message: collected.refusal };
     }
+    const games = collected.games;
+    const read = games.length;
 
-    const pgn = getPGN(tree.root, {
-        headers: tree.headers,
-        comments: true,
-        extraMarkups: true,
-        glyphs: true,
-        variations: true,
-    });
+    const pgns = serializeGames(games, t);
+    if ("refusal" in pgns) return { status: "refused", stage: "source", message: pgns.refusal };
+    if (signal?.aborted) return { status: "cancelled" };
 
     let fileInfo: FileMetadata;
     let createAttempted = false;
@@ -320,12 +345,13 @@ export async function runRepertoireCreation({
         const workspace = await ensureFileWorkspace();
         if (signal?.aborted || !workspace) return { status: "cancelled" };
         createAttempted = true;
+        // The native side writes exactly these games or nothing, naming a game it refuses.
         const createResult = await createFile({
             filename: name,
             filetype: "repertoire",
-            content: { kind: "text", pgn },
+            content: { kind: "games", pgns },
             workspace,
-            parent: stage?.parent ?? workspace,
+            parent: stage.parent ?? workspace,
             listingCache,
         });
         if (createResult.isErr) {
@@ -338,7 +364,7 @@ export async function runRepertoireCreation({
         }
         return createRefusal(error, createAttempted ? "create" : "collection", t);
     }
-    await stage?.created(fileInfo);
+    await stage.created(fileInfo);
 
     try {
         const tabId = await openFile(fileInfo, setTabs, {
@@ -348,19 +374,18 @@ export async function runRepertoireCreation({
             ...(signal ? { signal } : {}),
         });
         if (tabId === null) {
-            stage?.announce();
+            stage.announce();
             return notifyCreatedInLibrary(t, fileInfo.name);
         }
-        if (stage) stage.announce();
-        else notifyRepertoireImportSuccess(t, { read, skipped, report: merged.report });
-        return { status: "opened", tabId, report: merged.report, read, skipped };
+        stage.announce();
+        return { status: "opened", tabId, read };
     } catch (error) {
         if (errorUnlessCancelled(error) !== null) {
             warnSafely(
                 `Repertoire created in library could not open: ${safeFailureContext(error).message}`,
             );
         }
-        stage?.announce();
+        stage.announce();
         return notifyCreatedInLibrary(t, fileInfo.name);
     }
 }

@@ -6,6 +6,7 @@ import { fileWorkspaceAtom } from "@/state/atoms";
 import {
     type IndexedRepertoireChapter,
     type IndexedRepertoireFile,
+    indexedRepertoireColor,
     readRepertoireIndex,
     refreshRepertoireIndex,
 } from "@/state/repertoireIndex";
@@ -39,24 +40,37 @@ export function isRepertoireFile(file: FileMetadata): boolean {
 }
 
 /**
- * The color of repertoire `file` as its indexed chapters share it (see `sharedChapterColor`), or
- * `null` when the file is no repertoire, is not in the index (outside the index bounds or
- * unreadable), or its chapters have no common color.
+ * The colour of repertoire `file` (O2 of the three-views plan): the colour most of its usable
+ * indexed chapters carry, as its tree has it (`indexedRepertoireColor`). `null` when the file is no
+ * repertoire or is not in the index (outside the index bounds or unreadable), so nothing is
+ * stamped from a guess.
  */
 export async function repertoireFileColor(file: FileMetadata): Promise<RepertoireColor | null> {
+    const indexed = await indexedRepertoireFile(file);
+    return indexed ? indexedRepertoireColor(indexed) : null;
+}
+
+/**
+ * The colour every indexed chapter of repertoire `file` that has one agrees on
+ * (`sharedChapterColor`), or `null`: whether a chapter's missing colour is in doubt.
+ */
+export async function repertoireSharedColor(file: FileMetadata): Promise<RepertoireColor | null> {
     const indexed = await indexedRepertoireFile(file);
     return indexed ? sharedChapterColor(indexed.chapters) : null;
 }
 
 /**
- * The color every indexed chapter of `files` that has one agrees on (`sharedChapterColor` over
- * all of them), or `null`: chapters of two colors, in one file or across files, give none.
+ * The colour of a repertoire made of `files` (Combine's default): O2's rule over all their indexed
+ * chapters, or `null` when none of them is indexed.
  */
 export async function repertoireFilesColor(
     files: readonly FileMetadata[],
 ): Promise<RepertoireColor | null> {
-    const indexed = await Promise.all(files.map(indexedRepertoireFile));
-    return sharedChapterColor(indexed.flatMap((file) => file?.chapters ?? []));
+    const indexed = (await Promise.all(files.map(indexedRepertoireFile))).filter(
+        (file) => file !== null,
+    );
+    if (indexed.length === 0) return null;
+    return indexedRepertoireColor({ chapters: indexed.flatMap((file) => file.chapters) });
 }
 
 /** Repertoire `file` as the brought-up-to-date index holds it, or `null` (see above). */

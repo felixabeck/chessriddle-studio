@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/components/files/repertoireColor", () => ({
-  repertoireFileColor: mocks.repertoireFileColor,
+  repertoireSharedColor: mocks.repertoireFileColor,
 }));
 
 installMatchMediaStub();

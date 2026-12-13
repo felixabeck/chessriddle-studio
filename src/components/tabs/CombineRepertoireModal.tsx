@@ -48,8 +48,8 @@ export default function CombineRepertoireModal({
   const { canCancel, abort, runAbortable } = useAbortableAction(true);
   const { pending, run, isMounted } = useSingleFlight();
 
-  // The colour starts as the one all the files' chapters share, White when they disagree or have
-  // none; a colour the user picked before the answer arrives stays.
+  // The colour starts as the repertoire's colour of the files' chapters together (most of their
+  // coloured chapters, White on a tie or none); a colour picked before the answer arrives stays.
   const colorPicked = useRef(false);
   useEffect(() => {
     let current = true;

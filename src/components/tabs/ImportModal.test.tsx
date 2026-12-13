@@ -591,10 +591,8 @@ test("a PGN file saved as Repertoire writes Orientation without loading game 0 f
     expect.objectContaining({
       filename: "selected.pgn",
       filetype: "repertoire",
-      content: {
-        kind: "text",
-        pgn: expect.stringContaining('[Orientation "black"]'),
-      },
+      // Each game of the source is one game of the new repertoire, in the chosen colour.
+      content: { kind: "games", pgns: [expect.stringContaining('[Orientation "black"]')] },
     }),
   );
   expect(fixtures.openFile).toHaveBeenCalledWith(savedFile, fixtures.setTabs, {
@@ -603,10 +601,12 @@ test("a PGN file saved as Repertoire writes Orientation without loading game 0 f
     store: fixtures.store,
     signal: expect.any(AbortSignal),
   });
+  // The omitted first game is left out and named in the summary.
   expect(fixtures.notificationsShow).toHaveBeenCalledWith(
     expect.objectContaining({
-      color: "success",
+      color: "warning",
       title: "Repertoire.Import.SuccessTitle",
+      message: expect.stringContaining("Repertoire.Import.LeftOut"),
     }),
   );
   expect(setOpenModal).toHaveBeenCalledWith(false);
@@ -1273,7 +1273,7 @@ test("saved pasted PGN as Repertoire routes through createRepertoireFromPgn with
     expect.objectContaining({
       filename: "Najdorf repertoire",
       filetype: "repertoire",
-      content: { kind: "text", pgn: expect.stringContaining('[Orientation "white"]') },
+      content: { kind: "games", pgns: [expect.stringContaining('[Orientation "white"]')] },
     }),
   );
   expect(fixtures.openFile).toHaveBeenCalledWith(savedFile, fixtures.setTabs, {

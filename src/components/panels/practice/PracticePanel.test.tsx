@@ -173,6 +173,7 @@ vi.mock("./useRepertoireDocument", () => ({
 }));
 vi.mock("@/components/files/repertoireColor", () => ({
   repertoireFileColor: fixtures.repertoireFileColor,
+  repertoireSharedColor: fixtures.repertoireFileColor,
 }));
 vi.mock("zustand", () => ({
   useStore: (_store: unknown, selector: (value: typeof fixtures.tree) => unknown) =>

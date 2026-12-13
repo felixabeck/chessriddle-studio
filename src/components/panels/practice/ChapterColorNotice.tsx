@@ -5,7 +5,7 @@ import { useStore } from "zustand";
 import type { FileMetadata } from "@/components/files/file";
 import type { TreeStore } from "@/state/store/tree";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
-import { type RepertoireColor, repertoireFileColor } from "@/components/files/repertoireColor";
+import { type RepertoireColor, repertoireSharedColor } from "@/components/files/repertoireColor";
 
 /**
  * Tells the player that the open repertoire chapter has no color and therefore trains as White,
@@ -36,7 +36,8 @@ export function ChapterColorNotice({
     if (fileKey === null || !target || orientation) return;
     let current = true;
     setFileColor(undefined);
-    void repertoireFileColor(target).then(
+    // Whether it shows follows the colour the file's chapters share, as before (O2 of the plan).
+    void repertoireSharedColor(target).then(
       (color) => current && setFileColor(color),
       () => current && setFileColor(null),
     );

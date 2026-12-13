@@ -5,6 +5,7 @@ import {
     type RepertoireSnapshot,
     readRepertoireIndex,
     refreshRepertoireIndex,
+    indexedRepertoireColor,
 } from "@/state/repertoireIndex";
 import { openFile } from "@/utils/openFile";
 import { chapterOrientation } from "@/utils/opponentPreparation";
@@ -41,7 +42,11 @@ export function findRepertoirePosition(
     let best: { position: RepertoirePosition; rank: number } | null = null;
     for (const file of snapshot.files) {
         for (const chapter of file.chapters) {
-            if (chapterOrientation(chapter.headers.orientation) !== side) continue;
+            if (
+                chapterOrientation(chapter.headers.orientation, indexedRepertoireColor(file)) !==
+                side
+            )
+                continue;
             for (const node of chapter.nodes) {
                 if (node.boardState !== boardState) continue;
                 const rank = (file.file.name === fileName ? 2 : 0) + (node.hasContinuation ? 1 : 0);

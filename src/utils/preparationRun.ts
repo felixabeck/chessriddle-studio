@@ -4,7 +4,7 @@ import { deckCountable } from "@/components/library/useLibraryDueCounts";
 import { sortRunCandidates, type TimedRunCandidate } from "@/components/panels/practice/runPlanner";
 import { deckAtomFamily, type TimedRunChapter } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
-import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
+import { type IndexedRepertoireFile, indexedRepertoireColor } from "@/state/repertoireIndex";
 import { abortError, subscribeUntil } from "@/state/subscribeUntil";
 import { createConcurrencyLimit } from "@/utils/concurrency";
 import {
@@ -64,7 +64,12 @@ export function collectPreparationCandidateChapters(
 
     for (const indexedFile of files) {
         for (const chapter of indexedFile.chapters) {
-            const classification = classifyChapterNodes(chapter, opponentColor, playedPositions);
+            const classification = classifyChapterNodes(
+                chapter,
+                opponentColor,
+                playedPositions,
+                indexedRepertoireColor(indexedFile),
+            );
             if (!classification.inPreparation) continue;
 
             const start = chapter.headers.start ?? [];

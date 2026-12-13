@@ -199,6 +199,21 @@ describe("buildCoachOverview", () => {
         });
     });
 
+    test("a chapter without a colour is listed with its repertoire's colour (f-20261212-08, O2)", async () => {
+        mocks.readRepertoireIndex.mockReturnValue(
+            snapshot([
+                chapter(0, ["e4", "c5"], { orientation: "black", event: "Sicilian" }),
+                chapter(1, ["d4", "Nf6"], { orientation: "black", event: "Indian" }),
+                chapter(2, ["c4", "e5"], { orientation: undefined, event: "Uncoloured" }),
+            ]),
+        );
+        const overview = await buildCoachOverview(workspace);
+        if (overview.kind !== "text") throw new Error(overview.kind);
+        expect(overview.text).toContain("Black repertoire:");
+        expect(overview.text).toContain("· Uncoloured: 1. c4 e5");
+        expect(overview.text).not.toContain("White repertoire:");
+    });
+
     test("names a file whose practice could not be read and strips control characters", async () => {
         mocks.readRepertoireIndex.mockReturnValue({
             ...snapshot([chapter(0, ["e4"], { event: "Line\u0007one\ntwo" })]),

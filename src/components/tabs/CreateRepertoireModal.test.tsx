@@ -86,10 +86,12 @@ vi.mock("react-i18next", async () => {
   const { default: catalogue } = await import("@/translation/en-US.json");
   return {
     useTranslation: () => ({
-      t: (key: string, options?: { defaultValue?: string }) =>
+      t: (key: string, options?: { defaultValue?: string; list?: string }) =>
         key === "Common.NameAlreadyUsed"
           ? catalogue.translation["Common.NameAlreadyUsed"]
-          : (options?.defaultValue ?? key),
+          : // The games a summary names come with their key.
+            (options?.defaultValue ??
+            (options?.list !== undefined ? `${key}: ${options.list}` : key)),
     }),
   };
 });
@@ -600,22 +602,22 @@ test("creating a repertoire from pasted multi-game PGN as Black writes Orientati
     expect.objectContaining({
       filename: "Black Repertoire",
       filetype: "repertoire",
-      content: {
-        kind: "text",
-        pgn: expect.stringContaining('[Orientation "black"]'),
-      },
+      content: { kind: "games", pgns: expect.any(Array) },
     }),
   );
-  const writtenPgn = fixtures.createFile.mock.calls[0][0].content.pgn as string;
-  // Both own replies (1...c5 and 1...e5) are written, neither marked for review.
-  expect(writtenPgn).toContain("1. e4 c5  (1... e5  ) *");
-  expect(writtenPgn).not.toContain("[%crreview]");
+  // Each game of the PGN is one game of the new file, in the chosen colour.
+  const games = fixtures.createFile.mock.calls[0][0].content.pgns as string[];
+  expect(games).toHaveLength(2);
+  expect(games.every((game) => game.includes('[Orientation "black"]'))).toBe(true);
+  expect(games[0]).toContain("1. e4 c5");
+  expect(games[1]).toContain("1. e4 e5");
+  expect(games.join("")).not.toContain("[%crreview]");
   expect(fixtures.openFile).toHaveBeenCalledOnce();
   expect(fixtures.notificationsShow).toHaveBeenCalledWith(
     expect.objectContaining({
       color: "success",
       title: "Repertoire.Import.SuccessTitle",
-      message: "Repertoire.Import.SuccessSummary",
+      message: "Repertoire.Import.SuccessGames",
     }),
   );
   expect(fixtures.navigate).toHaveBeenCalledWith({ to: "/" });
@@ -755,59 +757,90 @@ test("file-source path creates repertoire with Orientation and opens it", async 
     expect.objectContaining({
       filename: "French",
       filetype: "repertoire",
-      content: { kind: "text", pgn: expect.stringContaining('[Orientation "black"]') },
+      content: { kind: "games", pgns: [expect.stringContaining('[Orientation "black"]')] },
     }),
   );
   expect(fixtures.openFile).toHaveBeenCalledOnce();
 });
 
-test("streaming reader depth refusal during repertoire creation shows inline MaxDepth error without creating file", async () => {
-  const tooDeepMoves = Array.from({ length: 513 }, () => ["Nf3", "Nf6", "Ng1", "Ng8"]).flat();
+test("a game the new file's scan refuses is named inline and nothing is opened", async () => {
   fixtures.lexPgnGames.mockResolvedValueOnce({
     status: "games",
     games: [
-      {
-        status: "ok",
-        tokens: tooDeepMoves.map((value) => ({ type: "San", value })),
-      },
+      { status: "ok", tokens: [{ type: "San", value: "e4" }] },
+      { status: "ok", tokens: [{ type: "San", value: "d4" }] },
     ],
   } satisfies LexPgnGamesOutcome);
+  fixtures.createFile.mockResolvedValueOnce(
+    // The backend's refusal as the command returns it (an error payload, not an Error).
+    Result.err({
+      category: "validation",
+      backendCategory: "resource-limit",
+      message: "scan",
+      pgnBatch: { game: 1, reason: "lineTooLong" },
+    } as unknown as Error),
+  );
 
-  await renderCreateForm("Too Deep", "white", "1. Nf3 Nf6 *");
+  await renderCreateForm("Too Long Line", "white", "1. e4 * 1. d4 *");
   await act(async () => submitForm());
 
-  expect(fixtures.createFile).not.toHaveBeenCalled();
+  expect(fixtures.openFile).not.toHaveBeenCalled();
   expect(setOpened).not.toHaveBeenCalled();
-  expect(container.textContent).toContain("Repertoire.Import.Error.MaxDepth");
+  expect(container.textContent).toContain("has a line that is too long");
 });
 
-test("merger.finish() max-line-bytes refusal during repertoire creation shows inline error without creating file", async () => {
+test("a game's own colour is kept; only a game without one takes the chosen colour", async () => {
   fixtures.lexPgnGames.mockResolvedValueOnce({
     status: "games",
     games: [
       {
         status: "ok",
         tokens: [
+          { type: "Header", value: { tag: "Orientation", value: "white" } },
           { type: "San", value: "e4" },
-          { type: "Comment", value: "a".repeat(600 * 1024) },
         ],
       },
+      { status: "ok", tokens: [{ type: "San", value: "d4" }] },
+    ],
+  } satisfies LexPgnGamesOutcome);
+
+  await renderCreateForm("Mixed", "black", "x");
+  await act(async () => submitForm());
+
+  const games = fixtures.createFile.mock.calls[0][0].content.pgns as string[];
+  expect(games[0]).toContain('[Orientation "white"]');
+  expect(games[1]).toContain('[Orientation "black"]');
+});
+
+test("a game that would lose content is left out and named in the summary", async () => {
+  fixtures.lexPgnGames.mockResolvedValueOnce({
+    status: "games",
+    games: [
+      { status: "ok", tokens: [{ type: "San", value: "e4" }] },
       {
         status: "ok",
+        // A move after the result: saving the game would drop it.
         tokens: [
-          { type: "San", value: "e4" },
-          { type: "Comment", value: "b".repeat(600 * 1024) },
+          { type: "San", value: "d4" },
+          { type: "Outcome", value: "1-0" },
+          { type: "San", value: "d5" },
         ],
       },
     ],
   } satisfies LexPgnGamesOutcome);
 
-  await renderCreateForm("Too Long Line", "white", "1. e4 {a} * 1. e4 {b} *");
+  await renderCreateForm("Lossy", "white", "1. e4 * 1. d4 1-0 d5");
   await act(async () => submitForm());
 
-  expect(fixtures.createFile).not.toHaveBeenCalled();
-  expect(setOpened).not.toHaveBeenCalled();
-  expect(container.textContent).toContain("Repertoire.Import.Error.MaxLineBytes");
+  const games = fixtures.createFile.mock.calls[0]?.[0].content.pgns as string[] | undefined;
+  expect(games).toHaveLength(1);
+  // The second game of the source is named, counted from 1.
+  expect(fixtures.notificationsShow).toHaveBeenCalledWith(
+    expect.objectContaining({
+      color: "warning",
+      message: expect.stringContaining("Repertoire.Import.LeftOut: 2"),
+    }),
+  );
 });
 
 test("repertoireImportErrorMessage and repertoireMergeRefusalMessage map every branch", () => {

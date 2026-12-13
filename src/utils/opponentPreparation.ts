@@ -14,6 +14,7 @@ import {
     type RepertoireChapterNode,
     readRepertoireIndex,
     refreshRepertoireIndex,
+    indexedRepertoireColor,
 } from "@/state/repertoireIndex";
 import { type LineTitle, lineTitleOf } from "@/utils/lineTitle";
 import { dateOrderKey } from "@/utils/pgnDate";
@@ -114,9 +115,15 @@ export function userColorForOpponent(opponentColor: PreparationColor): Preparati
     return opponentColor === "white" ? "black" : "white";
 }
 
-/** A missing Orientation header reads as White, as everywhere else. */
-export function chapterOrientation(orientation: PreparationColor | undefined): PreparationColor {
-    return orientation ?? "white";
+/**
+ * A chapter's colour: its own `Orientation`, else its repertoire's colour (O2 of the three-views
+ * plan), White where no repertoire is known.
+ */
+export function chapterOrientation(
+    orientation: PreparationColor | undefined,
+    fileColor: PreparationColor = "white",
+): PreparationColor {
+    return orientation ?? fileColor;
 }
 
 /** Resolves the active `PreparationView` for a source, falling back to `otb` when absent. */
@@ -168,8 +175,9 @@ export function collectPreparationFens(
     const userColor = userColorForOpponent(opponentColor);
     const fens = new Set<string>([INITIAL_BOARD_STATE]);
     for (const file of files) {
+        const fileColor = indexedRepertoireColor(file);
         for (const chapter of file.chapters) {
-            if (chapterOrientation(chapter.headers.orientation) !== userColor) continue;
+            if (chapterOrientation(chapter.headers.orientation, fileColor) !== userColor) continue;
             for (const node of chapter.nodes) fens.add(node.boardState);
         }
     }
@@ -290,7 +298,13 @@ export function computePreparationView(
         const indexedFile = files[fileOrder];
         for (let chapterOrder = 0; chapterOrder < indexedFile.chapters.length; chapterOrder++) {
             const chapter = indexedFile.chapters[chapterOrder];
-            if (chapterOrientation(chapter.headers.orientation) !== userColor) continue;
+            if (
+                chapterOrientation(
+                    chapter.headers.orientation,
+                    indexedRepertoireColor(indexedFile),
+                ) !== userColor
+            )
+                continue;
             const chapterTitle = lineTitleOf(chapter.headers);
             const singleTreeFallback = isSingleTreeRepertoire({
                 type: indexedFile.file.metadata.type,
@@ -457,10 +471,12 @@ export function classifyChapterNodes(
     chapter: Pick<IndexedRepertoireChapter, "headers" | "nodes">,
     opponentColor: PreparationColor,
     playedPositions: ReadonlySet<string>,
+    /** The colour of the chapter's repertoire: a chapter without its own takes it. */
+    fileColor: PreparationColor = "white",
 ): ChapterClassification {
     const userColor = userColorForOpponent(opponentColor);
     const { nodes } = chapter;
-    if (chapterOrientation(chapter.headers.orientation) !== userColor) {
+    if (chapterOrientation(chapter.headers.orientation, fileColor) !== userColor) {
         return {
             inPreparation: false,
             nodes: nodes.map(() => ({ status: "excluded", relevant: false })),
@@ -503,10 +519,12 @@ export function classifyTreeNodes(
     orientation: PreparationColor | undefined,
     opponentColor: PreparationColor,
     playedPositions: ReadonlySet<string>,
+    /** The colour of the tree's repertoire: a tree without its own takes it. */
+    fileColor: PreparationColor = "white",
 ): TreeClassification {
     const userColor = userColorForOpponent(opponentColor);
     const nodes = new Map<TreeNode, NodeClassification>();
-    if (chapterOrientation(orientation) !== userColor) {
+    if (chapterOrientation(orientation, fileColor) !== userColor) {
         const stack: TreeNode[] = [root];
         while (stack.length > 0) {
             const current = stack.pop()!;
@@ -631,7 +649,11 @@ export async function runOpponentPreparation({
     const userColor = userColorForOpponent(opponentColor);
     const hasMatchingChapter = snapshot.files.some((indexedFile) =>
         indexedFile.chapters.some(
-            (chapter) => chapterOrientation(chapter.headers.orientation) === userColor,
+            (chapter) =>
+                chapterOrientation(
+                    chapter.headers.orientation,
+                    indexedRepertoireColor(indexedFile),
+                ) === userColor,
         ),
     );
     if (snapshot.partialReason === "listing-failed" || (snapshot.partial && !hasMatchingChapter)) {

@@ -853,11 +853,16 @@ export function parsePgnTokens(
  * the start position is not legal. Repertoire import and pasting a game share this rule.
  */
 export function parseValidGameTokens(tokens: Token[]): TreeState | null {
-    const { tree, moveLegalityFailures } = parsePgnTokens(tokens);
+    return parseGameTokens(tokens)?.tree ?? null;
+}
+
+/** A game with legal moves from a legal start, and whether saving it would lose content. */
+export function parseGameTokens(tokens: Token[]): { tree: TreeState; lossy: boolean } | null {
+    const { tree, losses, moveLegalityFailures } = parsePgnTokens(tokens);
     if (moveLegalityFailures.length > 0) return null;
     const [pos] = positionFromFen(tree.root.fen);
     if (!pos) return null;
-    return tree;
+    return { tree, lossy: losses.length > 0 };
 }
 
 export async function parsePGN(

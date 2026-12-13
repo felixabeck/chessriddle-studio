@@ -29,6 +29,7 @@ import {
     refreshRepertoireIndex,
     type RepertoireSnapshot,
     repertoireContextWith,
+    indexedRepertoireColor,
 } from "@/state/repertoireIndex";
 import { localTodayCalendarDate } from "@/utils/coach/week";
 import { databaseHandleKey, getDatabases } from "@/utils/db";
@@ -102,8 +103,9 @@ function lineText(chapter: IndexedRepertoireChapter, nodeIndex: number): string 
     return numberedLine(moves, startHalfMoves);
 }
 
-function colorOf(chapter: IndexedRepertoireChapter) {
-    return chapterOrientation(chapter.headers.orientation);
+/** A chapter's colour: its own, else its file's (O2). */
+function colorOf(chapter: IndexedRepertoireChapter, file: Pick<IndexedRepertoireFile, "chapters">) {
+    return chapterOrientation(chapter.headers.orientation, indexedRepertoireColor(file));
 }
 
 /** The chapter's main line (first children only) to `plies` moves. */
@@ -131,8 +133,11 @@ type FilePractice = {
  * A chapter's own practice cards: user to move under the chapter's colour, a continuation, inside
  * its Start (A11). A subset of chapters counts these, not every position those chapters hold.
  */
-function chapterCardStates(chapter: IndexedRepertoireChapter): Set<string> {
-    const color = colorOf(chapter);
+function chapterCardStates(
+    chapter: IndexedRepertoireChapter,
+    file: Pick<IndexedRepertoireFile, "chapters">,
+): Set<string> {
+    const color = colorOf(chapter, file);
     const start = chapter.headers.start ?? [];
     const states = new Set<string>();
     for (const node of chapter.nodes) {
@@ -176,7 +181,9 @@ async function readFilePractice(
         return practice;
     }
     if (chapters) {
-        const states = new Set(chapters.flatMap((chapter) => [...chapterCardStates(chapter)]));
+        const states = new Set(
+            chapters.flatMap((chapter) => [...chapterCardStates(chapter, file)]),
+        );
         positions = positions.filter((position) => states.has(getBoardState(position.fen)));
     }
     const stats = getStats(positions);
@@ -241,12 +248,12 @@ export async function buildCoachOverview(
     const reads = new Map<string, Promise<Position[] | null>>();
     for (const color of ["white", "black"] as const) {
         const files = snapshot.files.filter((file) =>
-            file.chapters.some((chapter) => colorOf(chapter) === color),
+            file.chapters.some((chapter) => colorOf(chapter, file) === color),
         );
         if (files.length === 0) continue;
         lines.push(`${color === "white" ? "White" : "Black"} repertoire:`);
         for (const file of files) {
-            const chapters = file.chapters.filter((chapter) => colorOf(chapter) === color);
+            const chapters = file.chapters.filter((chapter) => colorOf(chapter, file) === color);
             const positions = chapters.reduce((sum, chapter) => sum + chapter.nodes.length, 0);
             const practice = await readFilePractice(file, chapters, reads);
             lines.push(
@@ -318,7 +325,7 @@ async function repertoireLookup(
     for (const file of snapshot.files) {
         const chapters = file.chapters.filter(
             (chapter) =>
-                (color === undefined || colorOf(chapter) === color) &&
+                (color === undefined || colorOf(chapter, file) === color) &&
                 chapter.nodes.some((node) => node.boardState === position),
         );
         if (chapters.length === 0) continue;

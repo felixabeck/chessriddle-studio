@@ -117,7 +117,8 @@ vi.mock("@/platform/tauri", () => ({
     reviewCacheReportInvalid: vi.fn().mockResolvedValue(null),
   },
 }));
-vi.mock("@/state/repertoireIndex", () => ({
+vi.mock("@/state/repertoireIndex", async (original) => ({
+  ...(await original<typeof import("@/state/repertoireIndex")>()),
   refreshRepertoireIndex: mocks.refreshRepertoireIndex,
   readRepertoireIndex: mocks.readRepertoireIndex,
 }));

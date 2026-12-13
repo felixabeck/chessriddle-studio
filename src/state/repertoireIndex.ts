@@ -2,6 +2,7 @@ import type { FileWorkspaceHandle, WorkspaceEntry } from "@/bindings";
 import { type FileMetadata, workspaceEntryToEntry } from "@/components/files/file";
 import { tauri } from "@/platform/tauri";
 import { scanChapterPositions } from "@/state/chapterScan";
+import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColorRule";
 import { repertoireLayoutOf } from "@/utils/repertoireLayout";
 import { getPGN, parsePGN } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
@@ -74,6 +75,11 @@ export type RepertoireChapterNode = {
 export type IndexedRepertoireChapter = {
     /** Zero-based chapter (game) index within the file. */
     chapter: number;
+    /**
+     * `false` when saving it would lose content: the repertoire's rules do not use it (O2) and its
+     * colour does not vote. Absent means usable.
+     */
+    usable?: boolean;
     headers: RepertoireChapterHeaders;
     /** The game's `RepertoireLayout` header tag as written, absent when it has none. */
     layout?: string;
@@ -87,6 +93,27 @@ export type IndexedRepertoireFile = {
     chapters: readonly IndexedRepertoireChapter[];
     partial: boolean;
 };
+
+const indexedColors = new WeakMap<readonly IndexedRepertoireChapter[], RepertoireColor>();
+
+/**
+ * The repertoire's colour by the document's rule (O2) over the file's indexed chapters, so a
+ * chapter without its own `Orientation` reads as the repertoire's colour, as in the tree.
+ */
+export function indexedRepertoireColor(
+    file: Pick<IndexedRepertoireFile, "chapters">,
+): RepertoireColor {
+    const known = indexedColors.get(file.chapters);
+    if (known) return known;
+    const color = repertoireColorOf(
+        file.chapters.map((chapter) => ({
+            usable: chapter.usable !== false,
+            ownColor: chapter.headers.orientation ?? undefined,
+        })),
+    );
+    indexedColors.set(file.chapters, color);
+    return color;
+}
 
 /** Settled view of the workspace's repertoire index. */
 export type RepertoireSnapshot = {
@@ -309,6 +336,7 @@ async function indexFile(
             const layout = repertoireLayoutOf(scanResult.headers);
             file.chapters.push({
                 chapter: game,
+                ...(scanResult.lossy ? { usable: false } : {}),
                 ...(layout !== undefined ? { layout } : {}),
                 headers: {
                     orientation: scanResult.headers.orientation,
@@ -543,10 +571,11 @@ export async function repertoireContextWith(
     if (!index) return { text: null, partial: false };
     let partial = index.partial || index.refreshing !== null;
     const position = getBoardState(fen);
+    // A chapter without its own colour has its repertoire's (O2), as everywhere else.
     const ofColor = (file: IndexedFile, game: number) =>
         options.color === undefined ||
         (file.chapters.find((chapter) => chapter.chapter === game)?.headers.orientation ??
-            "white") === options.color;
+            indexedRepertoireColor(file)) === options.color;
     const games: { file: IndexedFile; occurrence: Occurrence }[] = [];
     const ends: string[] = [];
     for (const file of index.files.values()) {

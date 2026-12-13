@@ -1,6 +1,10 @@
 import type { Color } from "chessops";
 import { matchUserSide } from "@/state/ownGamesIdentity";
-import type { RepertoirePartialReason, RepertoireSnapshot } from "@/state/repertoireIndex";
+import {
+    type RepertoirePartialReason,
+    type RepertoireSnapshot,
+    indexedRepertoireColor,
+} from "@/state/repertoireIndex";
 import { ANNOTATION_INFO } from "./annotation";
 import type { ReviewFact } from "./gameReview";
 import { chapterOrientation } from "./opponentPreparation";
@@ -129,8 +133,9 @@ export function compareGameToRepertoire(
 
     const movesByBoardState = new Map<string, IndexedPositionMoves>();
     for (const file of snapshot.files) {
+        const fileColor = indexedRepertoireColor(file);
         for (const chapter of file.chapters) {
-            if (chapterOrientation(chapter.headers.orientation) !== userSide) continue;
+            if (chapterOrientation(chapter.headers.orientation, fileColor) !== userSide) continue;
             const { nodes } = chapter;
             for (const node of nodes) {
                 if (node.parent < 0 || node.san === null) continue;

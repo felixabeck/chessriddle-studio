@@ -3,22 +3,16 @@ import { createStore } from "jotai";
 import { createInstance, type TFunction } from "i18next";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { FileMetadata } from "@/components/files/file";
-import { lex } from "@/state/tests/lexPgn";
-import { parseValidGameTokens } from "@/utils/chess";
 import type { Position } from "@/utils/practicePosition";
-import type { TreeState } from "@/utils/treeReducer";
 import type { CombineReport } from "./combineRepertoireFiles";
 
 const fakes = vi.hoisted(() => ({
-    /** Chapters per file id; an Error entry makes the read of that file throw it. */
+    /** Chapters per file id; an Error entry makes the read of that file fail with it. */
     sources: {} as Record<string, string[] | Error>,
+    /** File ids whose document is incomplete (over a bound). */
+    incomplete: new Set<string>(),
     readsStarted: [] as string[],
     onRead: undefined as (() => void) | undefined,
-    /** The post-naming check refuses a tree that carries names and the tag. */
-    refuseNamedTree: false,
-    /** The post-naming check refuses a tree whose non-root node carries this comment. */
-    refuseNodeComment: undefined as string | undefined,
-    sizeChecked: [] as TreeState[],
     createFile: vi.fn(),
     openFile: vi.fn(),
     readiness: vi.fn(),
@@ -28,52 +22,41 @@ const fakes = vi.hoisted(() => ({
     notify: vi.fn(),
 }));
 
-vi.mock("@/utils/repertoireImport", async (original) => {
-    const actual = await original<typeof import("@/utils/repertoireImport")>();
-    const { treeIterator } = await import("@/utils/treeReducer");
+vi.mock("@/platform/tauri", async (original) => {
+    const actual = await original<typeof import("@/platform/tauri")>();
+    const { lex: lexPgn } = await import("@/state/tests/lexPgn");
+    return { ...actual, tauri: { ...actual.tauri, lexPgn: async (pgn: string) => lexPgn(pgn) } };
+});
+vi.mock("@/state/repertoireIndex", async (original) => ({
+    ...(await original<typeof import("@/state/repertoireIndex")>()),
+    // Small bounds, so a test can pass them.
+    REPERTOIRE_BOUNDS: { files: 50, games: 5, bytes: 2_000, entries: 300_000 },
+}));
+// Each source is read as the document of its file: its games at one revision, its colour.
+vi.mock("@/state/repertoireDocument", async (original) => {
+    const actual = await original<typeof import("@/state/repertoireDocument")>();
+    const { parsePGNWithLossReport } = await import("@/utils/chess");
     return {
         ...actual,
-        readRepertoireSource: async (
-            source: { kind: "file"; file: { handle: { id: { id: string } } } },
-            options: { onGame: (game: TreeState) => string | null },
-        ) => {
-            const id = source.file.handle.id.id;
+        currentRepertoireDocument: async (handle: { id: { id: string } }) => {
+            const id = handle.id.id;
             fakes.readsStarted.push(id);
             fakes.onRead?.();
             const chapters = fakes.sources[id];
-            if (chapters instanceof Error) throw chapters;
-            let read = 0;
-            for (const pgn of chapters ?? []) {
-                const refusal = options.onGame(parseValidGameTokens(lex(pgn))!);
-                if (refusal !== null) {
-                    throw new actual.RepertoireImportError(
-                        "too-large",
-                        "too large",
-                        undefined,
-                        refusal as never,
-                    );
-                }
-                read += 1;
+            if (chapters instanceof Error)
+                return {
+                    status: "unavailable",
+                    error: { category: "unexpected", message: chapters.message },
+                };
+            const read = [];
+            for (const [index, pgn] of (chapters ?? []).entries()) {
+                read.push({
+                    index,
+                    stamp: `${id}-${index}`,
+                    parsed: await parsePGNWithLossReport(pgn),
+                });
             }
-            if (read === 0) throw new actual.RepertoireImportError("no-usable-games", "none");
-            return { read, skipped: 0 };
-        },
-        // The pipeline's check after names: the merger's own check stays the real one.
-        repertoireSizeRefusal: (tree: TreeState) => {
-            fakes.sizeChecked.push(tree);
-            const named = [...treeIterator(tree.root)].some(({ node }) => node.positionName);
-            const marker = fakes.refuseNodeComment;
-            if (
-                marker !== undefined &&
-                [...treeIterator(tree.root)].some(
-                    ({ node, position }) => position.length > 0 && node.comment.includes(marker),
-                )
-            ) {
-                return "max-bytes";
-            }
-            return fakes.refuseNamedTree && named && tree.headers.other?.RepertoireLayout === "tree"
-                ? "max-line-bytes"
-                : actual.repertoireSizeRefusal(tree);
+            return actual.buildDocument(`${id}-r`, read, fakes.incomplete.has(id) ? "games" : null);
         },
     };
 });
@@ -134,8 +117,11 @@ function run(
     });
 }
 
-function writtenPgn(): string {
-    return fakes.createFile.mock.calls[0][0].content.pgn;
+/** The games the new file was created with. */
+function writtenGames(): string[] {
+    const { content } = fakes.createFile.mock.calls[0][0];
+    expect(content.kind).toBe("games");
+    return content.pgns;
 }
 
 function reportMessage(): string {
@@ -154,11 +140,9 @@ const reviewed = (fen: string, reps: number, at: string): Position => ({
 beforeEach(() => {
     vi.clearAllMocks();
     fakes.sources = {};
+    fakes.incomplete = new Set();
     fakes.readsStarted = [];
     fakes.onRead = undefined;
-    fakes.refuseNamedTree = false;
-    fakes.refuseNodeComment = undefined;
-    fakes.sizeChecked = [];
     fakes.createFile.mockResolvedValue(Result.ok(created));
     fakes.openFile.mockResolvedValue("tab-1");
     fakes.readiness.mockResolvedValue({ writable: true });
@@ -167,50 +151,50 @@ beforeEach(() => {
     fakes.blocking.mockReturnValue(null);
 });
 
-test("standard-start chapters merge first; a custom-start chapter listed first still attaches", async () => {
+test("the new file's games are the chapters in file order, each with its colour, the first of each file under its name", async () => {
     fakes.sources = {
         white: [
-            `[FEN "${AFTER_E4_E5}"]\n[White "Vienna"]\n\n2. Nc3 Nf6 *`,
             '[White "Open"]\n\n1. e4 e5 2. Nf3 *',
+            `[FEN "${AFTER_E4_E5}"]\n[White "Vienna"]\n\n2. Nc3 Nf6 *`,
         ],
-        extra: ['[White "Queen pawn"]\n\n1. d4 d5 *'],
+        extra: ['[White "Queen pawn"]\n[Section "Old"]\n\n1. d4 d5 *'],
     };
     const result = await run();
     expect(result).toMatchObject({ status: "opened", tabId: "tab-1" });
-    const pgn = writtenPgn();
-    expect(pgn).not.toContain("[FEN");
-    expect(pgn).toContain('[RepertoireLayout "tree"]');
-    expect(pgn).toContain("Nc3");
+    const games = writtenGames();
+    expect(games).toHaveLength(3);
+    expect(games[0]).toContain('[Section "White"]');
+    expect(games[0]).toContain('[Orientation "white"]');
+    // The second game of a file has no Section; its start position is kept.
+    expect(games[1]).not.toContain("[Section");
+    expect(games[1]).toContain(`[FEN "${AFTER_E4_E5}"]`);
+    // A source's own Section is replaced by the file's name on its first game.
+    expect(games[2]).toContain('[Section "Extra"]');
+    expect(games[2]).not.toContain('"Old"');
+    expect(games.join("")).not.toContain("RepertoireLayout");
     expect(fakes.createFile).toHaveBeenCalledWith(
         expect.objectContaining({ filename: "Combined", filetype: "repertoire", parent: folder }),
     );
     if (result.status !== "opened") throw new Error("not opened");
-    expect(result.combine).toMatchObject({
-        chaptersMerged: 3,
-        unplaced: [],
-        skippedForColor: 0,
-        // Open, Vienna, Queen pawn, and the White file's shared 1. e4 e5.
-        namesCreated: 4,
-    });
+    expect(result.combine).toMatchObject({ games: 3, unusable: [], skippedForColor: 0 });
     // The new file's deck is written before its tab opens.
     expect(fakes.writeDeck.mock.invocationCallOrder[0]).toBeLessThan(
         fakes.openFile.mock.invocationCallOrder[0],
     );
 });
 
-test("a custom-start chapter whose position never occurs is reported as not placed", async () => {
+test("a chapter that cannot be used is left out and named", async () => {
     fakes.sources = {
-        white: [`[FEN "${AFTER_E4_E5}"]\n[White "Vienna"]\n\n2. Nc3 *`, "1. d4 d5 *"],
+        white: ['[White "Broken"]\n[FEN "8/8/8/8/8/8/8/8 w - - 0 1"]\n\n*', "1. d4 d5 *"],
     };
     const result = await run({ sources: [white] });
     if (result.status !== "opened") throw new Error("not opened");
-    expect(result.combine?.unplaced).toEqual(["White › Vienna"]);
-    // The merge report is the final one: it counts the chapter merged after the others.
-    expect(result.report.unplaced).toBe(1);
-    expect(reportMessage()).toContain("White › Vienna");
+    expect(result.combine?.unusable).toEqual(["White › Broken"]);
+    expect(writtenGames()).toHaveLength(1);
+    expect(reportMessage()).toContain("White › Broken");
 });
 
-test("chapters of the other colour are skipped and counted; chapters without a colour are kept", async () => {
+test("chapters of the other colour are skipped and counted; chapters without a colour take their file's", async () => {
     fakes.sources = {
         white: [
             '[Orientation "black"]\n\n1. e4 c5 *',
@@ -220,20 +204,37 @@ test("chapters of the other colour are skipped and counted; chapters without a c
     };
     const result = await run({ sources: [white] });
     if (result.status !== "opened") throw new Error("not opened");
-    expect(result.combine).toMatchObject({ chaptersMerged: 2, skippedForColor: 1 });
-    expect(writtenPgn()).not.toContain("c5");
+    expect(result.combine).toMatchObject({ games: 2, skippedForColor: 1 });
+    const games = writtenGames();
+    expect(games.join("")).not.toContain("c5");
+    expect(games[0]).toContain('[Orientation "white"]');
+});
+
+test("an uncoloured chapter of a black file taken into a black combine is written as black", async () => {
+    fakes.sources = {
+        white: [
+            '[Orientation "black"]\n\n1. e4 c5 *',
+            '[Orientation "black"]\n\n1. d4 Nf6 *',
+            "1. c4 e5 *",
+        ],
+    };
+    const result = await run({ sources: [white], color: "black" });
+    if (result.status !== "opened") throw new Error("not opened");
+    expect(result.combine).toMatchObject({ games: 3, skippedForColor: 0 });
+    expect(writtenGames()[2]).toContain('[Orientation "black"]');
 });
 
 test.each([
     {
-        case: "no chapter merged",
+        case: "no chapter taken",
         sources: { white: ['[Orientation "black"]\n\n1. e4 c5 *'] },
         message: "Repertoire.Combine.Error.NothingMerged",
     },
     {
         case: "an unreadable source",
+        // The backend's own label never reaches the dialog: a plain reason does.
         sources: { white: new Error("disk gone") },
-        message: "White: disk gone",
+        message: "White: Repertoire.Combine.Error.Unreadable",
     },
 ])("$case refuses and creates nothing", async ({ sources, message }) => {
     fakes.sources = sources;
@@ -244,128 +245,51 @@ test.each([
     expect(fakes.writeDeck).not.toHaveBeenCalled();
 });
 
-test("a source that changes while it is read, or a bound refusal, creates nothing", async () => {
-    const { RepertoireImportError } = await import("@/utils/repertoireImport");
-    fakes.sources = { white: new RepertoireImportError("file-changed", "changed") };
-    expect(await run({ sources: [white] })).toMatchObject({ status: "refused" });
-    fakes.sources = {
-        white: new RepertoireImportError("too-large", "big", undefined, "max-nodes"),
-    };
-    expect(await run({ sources: [white] })).toMatchObject({ status: "refused" });
-    expect(fakes.createFile).not.toHaveBeenCalled();
-});
-
-test("the size check runs on the tree with its names and tag, and refuses before the create", async () => {
-    fakes.sources = { white: ['[White "A"]\n\n1. e4 *', '[White "B"]\n\n1. d4 *'] };
-    fakes.refuseNamedTree = true;
-    const result = await run({ sources: [white] });
-    expect(result).toMatchObject({ status: "refused" });
-    expect(result).toMatchObject({ message: expect.stringContaining("MaxLineBytes") });
-    expect(fakes.sizeChecked).toHaveLength(1);
-    expect(fakes.createFile).not.toHaveBeenCalled();
-});
-
-test("chapters only from another start position never become the root: nothing merged", async () => {
-    fakes.sources = { white: [`[FEN "${AFTER_E4_E5}"]\n[White "Vienna"]\n\n2. Nc3 *`] };
-    const result = await run({ sources: [white] });
-    expect(result).toMatchObject({
+test("a source over a bound, or games over the file's bounds, create nothing", async () => {
+    fakes.sources = { white: ["1. e4 *"] };
+    fakes.incomplete = new Set(["white"]);
+    expect(await run({ sources: [white] })).toMatchObject({
         status: "refused",
-        message: expect.stringContaining("Repertoire.Combine.Error.NothingMerged"),
+        message: expect.stringContaining("Repertoire.Import.Error.TooManyGames"),
+    });
+    fakes.incomplete = new Set();
+    // Six games: one over the (test) bound of five.
+    fakes.sources = {
+        white: ["1. e4 *", "1. d4 *", "1. c4 *"],
+        extra: ["1. Nf3 *", "1. b3 *", "1. g3 *"],
+    };
+    expect(await run()).toMatchObject({
+        status: "refused",
+        message: expect.stringContaining("Repertoire.Import.Error.TooManyGames"),
+    });
+    // Over the (test) byte bound.
+    fakes.sources = { white: [`{${"x".repeat(2_100)}} 1. e4 *`] };
+    expect(await run({ sources: [white] })).toMatchObject({
+        status: "refused",
+        message: "Repertoire.Import.Error.MaxBytes",
     });
     expect(fakes.createFile).not.toHaveBeenCalled();
 });
 
-test("skipped and unplaced chapters take no part in naming", async () => {
-    fakes.sources = {
-        white: [
-            '[White "Alpha"]\n\n1. e4 e5 2. Nf3 *',
-            '[White "Beta"]\n[Orientation "black"]\n\n1. e4 e5 2. Nf3 Nc6 *',
-        ],
-        extra: [
-            '[White "Gamma"]\n\n1. d4 d5 *',
-            '[FEN "4k3/8/8/8/8/8/8/4K3 w - - 0 1"]\n[SetUp "1"]\n[White "Delta"]\n\n1. Kd2 *',
-        ],
-    };
-    const result = await run();
-    expect(result).toMatchObject({ combine: { namesCreated: 2, unplaced: ["Extra › Delta"] } });
-    const pgn = writtenPgn();
-    // Each file has one merged chapter: no file name, and each chapter names its first move.
-    expect(pgn).toMatch(/e4 \{\[%crname Alpha\]/);
-    expect(pgn).toMatch(/d4 \{\[%crname Gamma\]/);
-    expect(pgn).not.toContain("crname White");
-    expect(pgn).not.toContain("crname Extra");
-});
-
-test("names use the file names without their shared prefix; chapter comments leave the root", async () => {
-    const left = repertoire("left", "Weiß_Königsgambit");
-    const right = repertoire("right", "Weiß_Bird");
-    fakes.sources = {
-        left: [
-            '[White "2...exf4"]\n\n{[%cal Ge2e4] Gambit angenommen} 1. e4 e5 2. f4 exf4 3. Nf3 *',
-            '[White "2...d5"]\n\n1. e4 e5 2. f4 d5 *',
-        ],
-        right: ['[White "Leningrad"]\n\n1. f4 g6 *', '[White "From"]\n\n1. f4 e5 *'],
-    };
-    const result = await run({ sources: [left, right] });
-    expect(result).toMatchObject({ status: "opened" });
-    const pgn = writtenPgn();
-    expect(pgn).toContain("[%crname Königsgambit]");
-    expect(pgn).toContain("[%crname Bird]");
-    expect(pgn).not.toContain("Weiß_");
-    // The comment before the chapter's first move is on 2...exf4, not before 1. e4.
-    expect(pgn).toMatch(/exf4 \{\[%crname 2\.\.\.exf4\] ?Gambit angenommen/);
-    expect(pgn).not.toMatch(/\{Gambit angenommen\}\s*1\. e4/);
-    // The arrow belongs to the start position and stays on the root.
-    expect(pgn).toMatch(/\{\[%cal Ge2e4\]\s*\}\s*1\. e4/);
-});
-
-test("the size check sees the chapter comments where they were placed", async () => {
-    fakes.sources = {
-        white: ['[White "A"]\n\n{REFUSE-ME} 1. e4 e5 *', '[White "B"]\n\n1. d4 *'],
-    };
-    fakes.refuseNodeComment = "REFUSE-ME";
+test("a game the file's scan refuses is named, and nothing stays created", async () => {
+    fakes.sources = { white: ["1. e4 *", "1. d4 *"] };
+    const { Result: R } = await import("@badrap/result");
+    fakes.createFile.mockResolvedValue(
+        R.err({
+            category: "validation",
+            backendCategory: "invalid-input",
+            message: "scan",
+            pgnBatch: { game: 1, reason: "unclosedComment" },
+        } as unknown as Error),
+    );
     const result = await run({ sources: [white] });
-    expect(result).toMatchObject({ status: "refused" });
-    expect(fakes.createFile).not.toHaveBeenCalled();
-});
-
-test("comments of a chapter from another position or without moves stay where they were", async () => {
-    const left = repertoire("left", "Rep_Main");
-    const right = repertoire("right", "Rep_Side");
-    fakes.sources = {
-        left: ['[White "Main"]\n\n1. e4 e5 2. Nf3 *', '[White "Empty"]\n\n{nothing to play} *'],
-        right: [
-            `[FEN "${AFTER_E4_E5}"]\n[White "Vienna"]\n\n{after 1...e5} 2. Nc3 *`,
-            '[FEN "4k3/8/8/8/8/8/8/4K3 w - - 0 1"]\n[SetUp "1"]\n[White "Lost"]\n\n1. Kd2 *',
-        ],
-    };
-    const result = await run({ sources: [left, right] });
-    // The report names files as they are called, not shortened.
-    expect(result).toMatchObject({ combine: { unplaced: ["Rep_Side › Lost"] } });
-    const pgn = writtenPgn();
-    // A chapter without moves keeps its comment on the root, as before.
-    expect(pgn).toMatch(/\{nothing to play\}\s*1\. e4/);
-    // A chapter from 1. e4 e5 keeps its comment on the position it was attached to.
-    expect(pgn).toMatch(/e5 \{after 1\.\.\.e5\}/);
-});
-
-// Every own reply counts in practice (2026-12-02): differing replies of two files both stay, with
-// no keep or review mark, and the report is plain counts.
-test("combining keeps each file's own reply without a mark and reports plain counts", async () => {
-    fakes.sources = {
-        // White's 2. Nc3 against 1...c6, with 2. d4 as a side line.
-        white: ['[White "Main"]\n\n1. e4 c6 2. Nc3 (2. d4) d5 *'],
-        // Extra plays 2. Nf3 there, and 1. d4 at the root.
-        extra: ['[White "Special"]\n\n1. e4 c6 2. Nf3 d5 *', '[White "QP"]\n\n1. d4 d5 *'],
-    };
-    const result = await run();
-    expect(result).toMatchObject({ status: "opened", combine: { chaptersMerged: 3 } });
-    const pgn = writtenPgn();
-    expect(pgn).toMatch(/2\. Nc3/);
-    expect(pgn).toMatch(/2\. Nf3/);
-    expect(pgn).not.toMatch(/crkeep|crreview/);
-    if (result.status !== "opened") throw new Error("not opened");
-    expect(reportMessage().split("\n")).toEqual(combineReportLines(t, result.combine!));
+    expect(result).toMatchObject({
+        status: "refused",
+        stage: "create",
+        message: expect.stringContaining("Files.PgnBatch.UnclosedComment"),
+    });
+    expect(result).toMatchObject({ message: expect.stringContaining('"number":2') });
+    expect(fakes.writeDeck).not.toHaveBeenCalled();
 });
 
 const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
@@ -385,11 +309,9 @@ async function catalogueT(locale: "en-US" | "de-DE"): Promise<TFunction> {
 }
 
 const REPORT: CombineReport = {
-    chaptersMerged: 12,
-    lines: 340,
-    unplaced: [],
+    games: 12,
+    unusable: [],
     skippedForColor: 0,
-    namesCreated: 9,
     cardsCarried: 128,
     progressNotCarried: [],
     progressBlocked: false,
@@ -398,19 +320,19 @@ const REPORT: CombineReport = {
 test("the report reads as plain sentences in English and German, singular and plural", async () => {
     const en = await catalogueT("en-US");
     expect(combineReportLines(en, REPORT)).toEqual([
-        "12 chapters · 340 lines · 9 named positions",
+        "12 chapters",
         "Practice progress carried for 128 positions.",
         "Your original files are unchanged.",
     ]);
-    const one = { ...REPORT, chaptersMerged: 1, lines: 1, namesCreated: 1, cardsCarried: 1 };
+    const one = { ...REPORT, games: 1, cardsCarried: 1 };
     expect(combineReportLines(en, one)).toEqual([
-        "1 chapter · 1 line · 1 named position",
+        "1 chapter",
         "Practice progress carried for 1 position.",
         "Your original files are unchanged.",
     ]);
-    // No names and nothing carried: neither is mentioned.
-    expect(combineReportLines(en, { ...REPORT, namesCreated: 0, cardsCarried: 0 })).toEqual([
-        "12 chapters · 340 lines",
+    // Nothing carried: not mentioned.
+    expect(combineReportLines(en, { ...REPORT, cardsCarried: 0 })).toEqual([
+        "12 chapters",
         "Your original files are unchanged.",
     ]);
     expect(
@@ -419,44 +341,55 @@ test("the report reads as plain sentences in English and German, singular and pl
             progressBlocked: true,
             progressNotCarried: ["White"],
             skippedForColor: 2,
-            unplaced: ["White › Vienna"],
+            unusable: ["White › Vienna"],
         }),
     ).toEqual([
-        "12 chapters · 340 lines · 9 named positions",
+        "12 chapters",
         "No practice progress was carried.",
         "Chapters of the other color skipped: 2",
-        "Not placed (1): White › Vienna",
+        "Could not be used (1): White › Vienna",
         "Your original files are unchanged.",
     ]);
     // Some files failed while the deck was written: progress from the others, those named, then
-    // what was skipped or not placed, in that order.
+    // what was skipped or could not be used, in that order.
     expect(
         combineReportLines(en, {
             ...REPORT,
             cardsCarried: 3,
             progressNotCarried: ["Gambits", "QP"],
             skippedForColor: 1,
-            unplaced: ["Gambits › Scotch"],
+            unusable: ["Gambits › Scotch"],
         }),
     ).toEqual([
-        "12 chapters · 340 lines · 9 named positions",
+        "12 chapters",
         "Practice progress carried for 3 positions.",
         "Progress not carried from: Gambits, QP",
         "Chapters of the other color skipped: 1",
-        "Not placed (1): Gambits › Scotch",
+        "Could not be used (1): Gambits › Scotch",
         "Your original files are unchanged.",
     ]);
     const de = await catalogueT("de-DE");
     expect(combineReportLines(de, REPORT)).toEqual([
-        "12 Kapitel · 340 Varianten · 9 benannte Stellungen",
+        "12 Kapitel",
         "Der Trainingsstand von 128 Stellungen ist übernommen.",
         "Deine ursprünglichen Dateien sind unverändert.",
     ]);
     expect(combineReportLines(de, one)).toEqual([
-        "1 Kapitel · 1 Variante · 1 benannte Stellung",
+        "1 Kapitel",
         "Der Trainingsstand von 1 Stellung ist übernommen.",
         "Deine ursprünglichen Dateien sind unverändert.",
     ]);
+});
+
+test("cancel while the sources are read stops before the next file", async () => {
+    const controller = new AbortController();
+    fakes.sources = { white: ["1. e4 *"], extra: ["1. d4 *"] };
+    fakes.onRead = () => controller.abort();
+    expect(await run({ signal: controller.signal })).toEqual({ status: "cancelled" });
+    // The first file was read; the second never was, and no deck was read.
+    expect(fakes.readsStarted).toEqual(["white"]);
+    expect(fakes.readDeck).not.toHaveBeenCalled();
+    expect(fakes.createFile).not.toHaveBeenCalled();
 });
 
 test("cancel before the create creates nothing", async () => {
@@ -588,5 +521,6 @@ test("a ticked file without usable games adds nothing and the run goes on", asyn
     fakes.sources = { white: [], extra: ["1. d4 *"] };
     const result = await run();
     expect(result).toMatchObject({ status: "opened" });
-    expect(writtenPgn()).toContain("d4");
+    expect(writtenGames()).toHaveLength(1);
+    expect(writtenGames()[0]).toContain("d4");
 });

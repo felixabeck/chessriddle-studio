@@ -10,7 +10,7 @@ import { filesMutationErrorMessage } from "@/components/files/workspaceError";
 import { normalizeError } from "@/platform/errors";
 import { RepertoireColorControl } from "@/components/tabs/RepertoireColorControl";
 import { tabsAtom } from "@/state/atoms";
-import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
+import { type IndexedRepertoireFile, indexedRepertoireColor } from "@/state/repertoireIndex";
 import { firstBlockedFileGame, writeGamesOrientation } from "@/utils/fileGameWrite";
 import { type RepertoireColor, sharedChapterColor } from "@/components/files/repertoireColor";
 
@@ -39,7 +39,8 @@ export function uncoloredRepertoires(
     if (games.length === 0) continue;
     const shared = sharedChapterColor(chapters);
     if (shared === "white") continue;
-    result.push({ workspaceKey, file, games, suggested: shared ?? "white" });
+    // The colour offered is the repertoire's (O2), as its tree reads the uncoloured chapters.
+    result.push({ workspaceKey, file, games, suggested: indexedRepertoireColor({ chapters }) });
   }
   return result;
 }

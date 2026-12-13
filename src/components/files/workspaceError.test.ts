@@ -6,6 +6,7 @@ import { TauriCommandError } from "@/platform/tauri";
 import {
     createFileErrorMessage,
     filesMutationErrorMessage,
+    pgnBatchRefusalMessage,
     runFilesMutationWithRefresh,
     workspaceErrorMessage,
 } from "./workspaceError";
@@ -374,4 +375,25 @@ test.each([
         ),
     ).resolves.toEqual({ kind: "committed", value: undefined });
     expect(refresh).toHaveBeenCalledOnce();
+});
+
+test.each([
+    ["stale", "Game 3 changed on disk. Nothing was written."],
+    ["tooLarge", "Game 3 is larger than a game may be. Nothing was written."],
+    ["lineTooLong", "Game 3 has a line that is too long. Nothing was written."],
+    ["unclosedComment", "Game 3 has a comment that is never closed. Nothing was written."],
+    ["severalGames", "Game 3 would not be read back as one game. Nothing was written."],
+    ["notOneGame", "Game 3 would not be read back as one game. Nothing was written."],
+    ["boundary", "Game 3 would not be read back as one game. Nothing was written."],
+] as const)("a batch refused for %s names the game, counted from 1", async (reason, message) => {
+    const translator = await catalogueI18n("en-US");
+    expect(pgnBatchRefusalMessage({ game: 2, reason }, translator.t)).toBe(message);
+    // A creation refused by the scan names the game before the invalid-name branch it shares.
+    const refused = new TauriCommandError({
+        tag: "backend-error",
+        category: "invalid-input",
+        message: "scan",
+        pgnBatch: { game: 2, reason },
+    });
+    expect(createFileErrorMessage(refused, "create", translator.t)).toBe(message);
 });

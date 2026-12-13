@@ -1,11 +1,13 @@
 import { notifications } from "@mantine/notifications";
 import type { TFunction } from "i18next";
 import { getDefaultStore } from "jotai";
-import { INITIAL_FEN } from "chessops/fen";
 import type { FileWorkspaceHandle } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
-import { buildFromTree } from "@/components/files/opening";
+import { LINE_SECTION_TAG } from "@/components/files/lineSection";
+import { buildFromSources, type PracticeSource } from "@/components/files/opening";
+import { filesMutationErrorMessage } from "@/components/files/workspaceError";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
+import { cancellationError } from "@/platform/tauri";
 import { tabsAtom } from "@/state/atoms";
 import {
     type PracticeCarryReadiness,
@@ -14,42 +16,27 @@ import {
     fileDeckKey,
     readPracticeDeckPositions,
 } from "@/state/practiceStorage";
+import { currentRepertoireDocument } from "@/state/repertoireDocument";
+import { REPERTOIRE_BOUNDS } from "@/state/repertoireIndex";
 import { firstBlockingTabOfFile } from "@/utils/fileGameWrite";
 import { lineTitleOf } from "@/utils/lineTitle";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { Position } from "@/utils/practicePosition";
-import {
-    carryPracticeProgress,
-    chapterMainLine,
-    nameCombinedTree,
-    type PlacedChapter,
-    placeChapterComments,
-    shortenFileLabels,
-} from "@/utils/repertoireCombine";
-import {
-    RepertoireImportError,
-    type RepertoireMerger,
-    type RepertoireMergeRefusalReason,
-    repertoireSizeRefusal,
-} from "@/utils/repertoireImport";
-import { withSingleTreeLayout } from "@/utils/repertoireLayout";
-import { getTreeStats } from "@/utils/repertoire";
-import { getBoardState, type TreeNode, type TreeState } from "@/utils/treeReducer";
+import { carryPracticeProgress } from "@/utils/repertoireCombine";
+import type { GameHeaders, TreeState } from "@/utils/treeReducer";
 import {
     type CreateRepertoireFromPgnResult,
     type RepertoireCreationOptions,
-    repertoireMergeRefusalMessage,
     runRepertoireCreation,
 } from "./createRepertoireFromPgn";
 
-/** What a finished combine reports (O7's closing report). */
+/** What a finished combine reports. */
 export type CombineReport = {
-    chaptersMerged: number;
-    lines: number;
-    /** Chapters that could not be placed, as "file › chapter". */
-    unplaced: string[];
+    /** Games of the new file. */
+    games: number;
+    /** Games that could not be used, as "file › chapter". */
+    unusable: string[];
     skippedForColor: number;
-    namesCreated: number;
     cardsCarried: number;
     /** Files whose progress was not carried; every file when `progressBlocked`. */
     progressNotCarried: string[];
@@ -57,18 +44,28 @@ export type CombineReport = {
     progressBlocked: boolean;
 };
 
-const STANDARD_BOARD_STATE = getBoardState(INITIAL_FEN);
-
 function fileLabel(file: FileMetadata): string {
     return file.name.replace(/\.pgn$/i, "");
 }
 
+/** `headers` with its colour and, on a source file's first game only, the file's name as Section. */
+function combinedHeaders(
+    headers: GameHeaders,
+    color: "white" | "black",
+    section: string | null,
+): GameHeaders {
+    const other = { ...headers.other };
+    delete other[LINE_SECTION_TAG];
+    if (section !== null) other[LINE_SECTION_TAG] = section;
+    return { ...headers, orientation: color, other };
+}
+
 /**
- * Combines the chapters of `files` (ticked, in Library order) into one new single-tree repertoire
- * in `parent` through the shared creation pipeline: chapters from the standard position first,
- * then the others where their position occurs; names from the chapters; the `RepertoireLayout
- * "tree"` tag; the practice progress carried into the new deck; a closing report. The originals
- * are never changed (R8). An opened result carries the report.
+ * Combines the chapters of `files` (ticked, in Library order) into one new repertoire in `parent`
+ * (f-20261212-08, C7): its games are the files' usable chapters of the chosen colour (a chapter's
+ * colour is its own, else its file's), in file order, each with that colour written; the first
+ * game of each file carries the file's name as Section. Practice progress is carried into the new
+ * file's deck, a closing report names what was left out. The originals are never changed.
  */
 export async function combineRepertoireFiles({
     files,
@@ -81,128 +78,105 @@ export async function combineRepertoireFiles({
     const { color, t } = options;
     const atoms = options.store ?? getDefaultStore();
     const labels = files.map(fileLabel);
-    // Position names leave out the leading text every file name shares ("Weiß_").
-    const nameLabels = shortenFileLabels(labels);
-    const placed: PlacedChapter[] = [];
-    const deferred: { game: TreeState; file: number; label: string; title: string | undefined }[] =
-        [];
-    const unplaced: string[] = [];
-    const chapters: number[] = files.map(() => 0);
-    let skippedForColor = 0;
     let readiness: PracticeCarryReadiness = { writable: false };
     let deck: Position[] | null = null;
     let report: CombineReport | null = null;
 
-    const addChapter = (
-        merger: RepertoireMerger,
-        game: TreeState,
-        file: number,
-        label: string,
-        title: string | undefined,
-    ): RepertoireMergeRefusalReason | null => {
-        // A chapter from the standard position anchors at the combined root: its comment before
-        // the first move describes the chapter, so it goes on the chapter's position afterwards
-        // (`placeChapterComments`) instead of onto the root. The root's other annotations stay.
-        const comment =
-            getBoardState(game.root.fen) === STANDARD_BOARD_STATE && game.root.comment.trim() !== ""
-                ? game.root.comment
-                : undefined;
-        const source =
-            comment === undefined ? game : { ...game, root: { ...game.root, comment: "" } };
-        let anchor: TreeNode | null = null;
-        const refusal = merger.add(source, (node) => {
-            anchor = node;
-        });
-        if (refusal !== null) return refusal;
-        if (anchor) {
-            placed.push({
-                file,
-                title,
-                mainLine: chapterMainLine(game),
-                anchor,
-                comment,
-            });
-        } else unplaced.push(label);
-        return null;
-    };
-
     const result = await runRepertoireCreation({
         ...options,
-        sources: files.map((file) => ({ kind: "file" as const, file })),
         stage: {
             parent,
-            prepare: async () => {
+            collect: async (signal) => {
                 // A source open with unsaved work, a conflict or an uninspectable state refuses.
                 const tabs = atoms.get(tabsAtom);
                 for (const file of files) {
                     const blocking = firstBlockingTabOfFile(tabs, file.handle);
                     if (blocking)
-                        return t("Repertoire.Combine.Error.OpenTab", { tab: blocking.name });
+                        return {
+                            refusal: t("Repertoire.Combine.Error.OpenTab", { tab: blocking.name }),
+                        };
                 }
                 // The migration pass settles before anything is read, evaluated once for the run.
                 readiness = await practiceCarryReadiness();
-                return null;
-            },
-            onGame: (merger, game, index) => {
-                chapters[index] += 1;
-                const orientation = game.headers.orientation;
-                if (orientation && orientation !== color) {
-                    skippedForColor += 1;
-                    return null;
+                const games: TreeState[] = [];
+                const practice: PracticeSource[] = [];
+                const unusable: string[] = [];
+                let skippedForColor = 0;
+                for (const [index, file] of files.entries()) {
+                    if (signal?.aborted) throw cancellationError();
+                    const document = await currentRepertoireDocument(file.handle);
+                    if (document.status !== "ready")
+                        return {
+                            refusal: `${labels[index]}: ${filesMutationErrorMessage(
+                                document.error,
+                                t("Repertoire.Combine.Error.Unreadable", {
+                                    defaultValue:
+                                        "The file could not be read. Check that it is still there and try again.",
+                                }),
+                                t,
+                            )}`,
+                        };
+                    if (!document.complete)
+                        return {
+                            refusal: `${labels[index]}: ${
+                                document.noTree?.reason === "bound" &&
+                                document.noTree.bound === "games"
+                                    ? t("Repertoire.Import.Error.TooManyGames", {
+                                          max: REPERTOIRE_BOUNDS.games,
+                                      })
+                                    : t("Repertoire.Import.Error.MaxBytes")
+                            }`,
+                        };
+                    let first = true;
+                    for (const game of document.games) {
+                        if (!game.usable || !game.tree) {
+                            const title = game.tree
+                                ? lineTitleOf(game.tree.headers).name
+                                : undefined;
+                            unusable.push(
+                                `${labels[index]} › ${
+                                    title ??
+                                    t("Databases.Preparation.ChapterFallback", {
+                                        number: game.index + 1,
+                                    })
+                                }`,
+                            );
+                            continue;
+                        }
+                        if (game.color !== color) {
+                            skippedForColor += 1;
+                            continue;
+                        }
+                        const tree = structuredClone(game.tree);
+                        tree.headers = combinedHeaders(
+                            tree.headers,
+                            color,
+                            first ? labels[index] : null,
+                        );
+                        first = false;
+                        games.push(tree);
+                        practice.push({
+                            root: game.tree.root,
+                            color,
+                            start: game.start,
+                            stable: true,
+                        });
+                    }
                 }
-                const title = lineTitleOf(game.headers).name;
-                const chapterName =
-                    title ??
-                    t("Databases.Preparation.ChapterFallback", { number: chapters[index] });
-                const label = `${labels[index]} › ${chapterName}`;
-                if (getBoardState(game.root.fen) !== STANDARD_BOARD_STATE) {
-                    deferred.push({ game, file: index, label, title });
-                    return null;
-                }
-                return addChapter(merger, game, index, label, title);
-            },
-            sourceFailed: (error, index, message) =>
-                // A ticked file with no usable game adds nothing; the run goes on.
-                error instanceof RepertoireImportError && error.code === "no-usable-games"
-                    ? "skip"
-                    : `${labels[index]}: ${message}`,
-            mergeHeldBack: (merger) => {
-                for (const chapter of deferred) {
-                    const refusal = addChapter(
-                        merger,
-                        chapter.game,
-                        chapter.file,
-                        chapter.label,
-                        chapter.title,
-                    );
-                    if (refusal !== null) return;
-                }
-            },
-            complete: async (merged) => {
-                if (placed.length === 0) {
+                if (games.length === 0)
                     return { refusal: t("Repertoire.Combine.Error.NothingMerged") };
-                }
-                const namesCreated = nameCombinedTree(merged.root, placed, nameLabels);
-                placeChapterComments(merged.root, placed, nameLabels);
-                const tree = { ...merged, headers: withSingleTreeLayout(merged.headers) };
-                // Names, comments and the tag were added after the merger's checks: it must still fit.
-                const sizeRefusal = repertoireSizeRefusal(tree);
-                if (sizeRefusal !== null) {
-                    return { refusal: repertoireMergeRefusalMessage(sizeRefusal, t) };
-                }
-                const carry = await carriedDeck(tree.root);
+                if (signal?.aborted) throw cancellationError();
+                const carry = await carriedDeck(buildFromSources(practice));
                 deck = carry.deck;
                 report = {
-                    chaptersMerged: placed.length,
-                    lines: getTreeStats(tree.root).leafs,
-                    unplaced,
+                    games: games.length,
+                    unusable,
                     skippedForColor,
-                    namesCreated,
                     cardsCarried: carry.carried,
                     progressNotCarried: carry.notCarried,
                     progressBlocked: !readiness.writable,
                 };
-                return tree;
+                return { games };
             },
             created: async (file) => {
                 if (!deck || !report) return;
@@ -239,21 +213,19 @@ export async function combineRepertoireFiles({
     return result.status === "opened" && report ? { ...result, combine: report } : result;
 
     /**
-     * The deck of the combined tree with the sources' progress carried over, or no deck when the
-     * practice store takes none. A source whose file deck cannot be read (its deck step failed,
-     * for a failed migration among other causes) carries nothing and is named; a healthy file
-     * deck is read whatever else its file's inventory reports (A14).
+     * The new file's cards with the sources' progress carried over, or no deck when the practice
+     * store takes none. A source whose file deck cannot be read (its deck step failed, for a
+     * failed migration among other causes) carries nothing and is named; a healthy file deck is
+     * read whatever else its file's inventory reports (A14).
      */
     async function carriedDeck(
-        root: TreeNode,
+        positions: Position[],
     ): Promise<{ deck: Position[] | null; carried: number; notCarried: string[] }> {
         if (!readiness.writable) return { deck: null, carried: 0, notCarried: labels };
         const decks: Position[][] = [];
         const notCarried: string[] = [];
         for (let index = 0; index < files.length; index += 1) {
             const fileId = fileWorkspaceKey(files[index].handle);
-            // A source's file deck, read through its deck step (A8); one that cannot be read
-            // leaves the file out.
             try {
                 decks.push(await readPracticeDeckPositions(fileDeckKey(fileId)));
             } catch (error) {
@@ -263,26 +235,19 @@ export async function combineRepertoireFiles({
                 notCarried.push(labels[index]);
             }
         }
-        const carry = carryPracticeProgress(buildFromTree(root, color, []), decks);
+        const carry = carryPracticeProgress(positions, decks);
         return { deck: carry.positions, carried: carry.carried, notCarried };
     }
 }
 
 /**
- * The lines of a combine's closing report, in plain words: the sizes; the practice progress only
- * when some was carried, or the warning when it could not be; skipped and unplaced chapters only
+ * The lines of a combine's closing report, in plain words: the games; the practice progress only
+ * when some was carried, or the warning when it could not be; skipped and unusable chapters only
  * when there are any; and that the original files are unchanged.
  */
 export function combineReportLines(t: TFunction, report: CombineReport): string[] {
-    const sizes = [
-        t("Repertoire.Combine.Report.Chapters", { count: report.chaptersMerged }),
-        t("Repertoire.Combine.Report.Lines", { count: report.lines }),
-        ...(report.namesCreated > 0
-            ? [t("Repertoire.Combine.Report.NamedPositions", { count: report.namesCreated })]
-            : []),
-    ];
     return [
-        sizes.join(" · "),
+        t("Repertoire.Combine.Report.Chapters", { count: report.games }),
         ...(report.progressBlocked
             ? [t("Repertoire.Combine.Report.NoProgress")]
             : report.cardsCarried > 0
@@ -298,11 +263,11 @@ export function combineReportLines(t: TFunction, report: CombineReport): string[
         ...(report.skippedForColor > 0
             ? [t("Repertoire.Combine.Report.SkippedColor", { number: report.skippedForColor })]
             : []),
-        ...(report.unplaced.length > 0
+        ...(report.unusable.length > 0
             ? [
-                  t("Repertoire.Combine.Report.Unplaced", {
-                      number: report.unplaced.length,
-                      list: report.unplaced.join(", "),
+                  t("Repertoire.Combine.Report.Unusable", {
+                      number: report.unusable.length,
+                      list: report.unusable.join(", "),
                   }),
               ]
             : []),
@@ -316,7 +281,7 @@ function notifyCombineReport(t: TFunction, report: CombineReport): void {
     const degraded =
         report.progressBlocked ||
         report.progressNotCarried.length > 0 ||
-        report.unplaced.length > 0;
+        report.unusable.length > 0;
     notifications.show({
         color: degraded ? "warning" : "success",
         autoClose: false,

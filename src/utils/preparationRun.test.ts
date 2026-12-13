@@ -256,6 +256,30 @@ describe("collectPreparationCandidateChapters & buildPreparationRunCandidates", 
         ]);
     });
 
+    test("a chapter without a colour is a candidate with its repertoire's colour (f-20261212-08, O2)", () => {
+        const chapter = (index: number, orientation?: "white" | "black") => ({
+            chapter: index,
+            headers: { orientation, white: "?", black: "?", event: "?" },
+            nodes: [
+                makeNode(P_ROOT, -1, [], 0, true, null),
+                makeNode(P_W1, 0, [0], 1, true, "e4"),
+                makeNode(P_B_OPEN, 1, [0, 0], 2, true, "c5"),
+            ],
+        });
+        const files: IndexedRepertoireFile[] = [
+            {
+                workspaceKey: keyA,
+                file: fileA,
+                partial: false,
+                // Two Black chapters and one without a colour: a Black repertoire.
+                chapters: [chapter(0, "black"), chapter(1, "black"), chapter(2)],
+            },
+        ];
+        // Against White the player is Black: all three chapters are candidates.
+        const candidates = collectPreparationCandidateChapters(files, "white", new Set([P_W1]));
+        expect(candidates.map((candidate) => candidate.chapter)).toEqual([0, 1, 2]);
+    });
+
     test("uses 1 / rank by games when total is 0 and clamps open w / w_F to 1", () => {
         const files: IndexedRepertoireFile[] = [
             {

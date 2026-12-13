@@ -537,6 +537,33 @@ describe("lines, gaps, ordering, and transpositions across chapters", () => {
     });
 });
 
+describe("a chapter without a colour (f-20261212-08, O2)", () => {
+    test("counts with its repertoire's colour in preparation and in its own tab", () => {
+        const black = (white: string, san: string) =>
+            buildChapter({
+                headers: { white, orientation: "black" },
+                moves: [{ san: "d4", children: [{ san }] }],
+            }).chapter;
+        const uncoloured = buildChapter({
+            headers: { white: "Sicilian" },
+            moves: [{ san: "e4", children: [{ san: "c5" }] }],
+        });
+        const files = [
+            makeFile("Black", [black("QGD", "d5"), black("KID", "Nf6"), uncoloured.chapter]),
+        ];
+        // Against White the player is Black: the uncoloured chapter is part of the preparation.
+        expect(collectPreparationFens(files, "white")).toContain(boardAfter(["e4", "c5"]));
+        // Opened in its own tab, its moves classify under the repertoire's colour too.
+        const played = new Set([boardAfter(["e4"])]);
+        expect(
+            classifyTreeNodes(uncoloured.root, undefined, "white", played, "black").inPreparation,
+        ).toBe(true);
+        expect(classifyTreeNodes(uncoloured.root, undefined, "white", played).inPreparation).toBe(
+            false,
+        );
+    });
+});
+
 describe("sources: OTB, Online, and Both", () => {
     test("derives all three views from two fetched maps and combines counts and last_played", () => {
         const ch = buildChapter({

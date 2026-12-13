@@ -171,6 +171,69 @@ describe("readRepertoireSource (O1)", () => {
         expect(result.games).toHaveLength(1);
     });
 
+    test("games left out are named by their index in the source, across pages (f-20261212-08)", async () => {
+        mocks.countPgnGames.mockResolvedValueOnce(4);
+        mocks.readGames
+            .mockResolvedValueOnce([
+                { pgn: "1. e4 e5 *", stamp: "s0", revision: "rev1", present: true },
+                { pgn: "", stamp: "s1", revision: "rev1", present: false },
+            ])
+            .mockResolvedValueOnce([
+                { pgn: "1. d4 d5 1-0 2. c4 *", stamp: "s2", revision: "rev1", present: true },
+                { pgn: "1. c4 e5 *", stamp: "s3", revision: "rev1", present: true },
+            ]);
+        mocks.lexPgn
+            .mockResolvedValueOnce(sanTokens(["e4", "e5"]))
+            // A move after the result: saving would lose it.
+            .mockResolvedValueOnce([
+                { type: "San", value: "d4" },
+                { type: "San", value: "d5" },
+                { type: "Outcome", value: "1-0" },
+                { type: "San", value: "c4" },
+            ])
+            .mockResolvedValueOnce(sanTokens(["c4", "e5"]));
+        const leftOut: number[] = [];
+        const games: TreeState[] = [];
+        const result = await readRepertoireSource(
+            { kind: "file", file: { handle: FILE_HANDLE } },
+            {
+                lossless: true,
+                onSkipped: (index) => leftOut.push(index),
+                onGame: (game) => {
+                    games.push(game);
+                    return null;
+                },
+            },
+        );
+        expect(leftOut).toEqual([1, 2]);
+        expect(result).toEqual({ read: 2, skipped: 2 });
+        expect(games.map((game) => game.root.children[0].san)).toEqual(["e4", "c4"]);
+    });
+
+    test("without lossless a game that would lose content is still read", async () => {
+        mocks.lexPgnGames.mockResolvedValueOnce({
+            status: "games",
+            games: [
+                {
+                    status: "ok",
+                    tokens: [
+                        { type: "San", value: "d4" },
+                        { type: "Outcome", value: "1-0" },
+                        { type: "San", value: "d5" },
+                    ],
+                },
+                { status: "failed", message: "bad" },
+            ],
+        });
+        const leftOut: number[] = [];
+        const result = await readRepertoireSource(
+            { kind: "text", pgn: "x" },
+            { onSkipped: (index) => leftOut.push(index), onGame: () => null },
+        );
+        expect(result).toEqual({ read: 1, skipped: 1 });
+        expect(leftOut).toEqual([1]);
+    });
+
     test("an empty page before the count refuses as a changed file (never loops)", async () => {
         mocks.countPgnGames.mockResolvedValueOnce(3);
         mocks.readGames

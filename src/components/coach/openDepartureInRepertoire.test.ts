@@ -27,7 +27,10 @@ const index = vi.hoisted(() => ({
     refreshRepertoireIndex: vi.fn(),
     readRepertoireIndex: vi.fn(),
 }));
-vi.mock("@/state/repertoireIndex", () => index);
+vi.mock("@/state/repertoireIndex", async (original) => ({
+    ...(await original<typeof import("@/state/repertoireIndex")>()),
+    ...index,
+}));
 
 /** The position after 1. e4 e5, before 2. Nf3: where the game below left the repertoire. */
 const AFTER_E4_E5 = getBoardState("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2");
@@ -126,6 +129,15 @@ describe("findRepertoirePosition", () => {
         expect(
             findRepertoirePosition(snapshot([file("e4.pgn", [black])]), AFTER_E4_E5, "white", ""),
         ).toBeNull();
+    });
+
+    test("a chapter without a colour counts with its repertoire's colour (f-20261212-08, O2)", () => {
+        const black = (number: number) =>
+            chapter(number, "black", [{ boardState: START, path: [], hasContinuation: true }]);
+        const uncoloured = { ...whiteLine(4), headers: {} as IndexedRepertoireChapter["headers"] };
+        const repertoire = snapshot([file("Black.pgn", [black(0), black(1), uncoloured])]);
+        expect(findRepertoirePosition(repertoire, AFTER_E4_E5, "black", "")?.chapter).toBe(4);
+        expect(findRepertoirePosition(repertoire, AFTER_E4_E5, "white", "")).toBeNull();
     });
 
     test("the file the review named wins over a place another file goes on from", () => {

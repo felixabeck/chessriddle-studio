@@ -413,6 +413,22 @@ describe("compareGameToRepertoire", () => {
             compareGameToRepertoire(game.getState().root, makeSnapshot([repFile]), "black"),
         ).toEqual({ kind: "none" });
     });
+
+    test("an uncoloured chapter of a mostly black file reads as black, as its tree does (f-20261212-08)", () => {
+        const repFile = makeRepertoireFile("Mostly black", [
+            buildRepertoireChapter([["d4", "Nf6"]], "black", undefined, 0),
+            buildRepertoireChapter([["c4", "e5"]], "black", undefined, 1),
+            buildRepertoireChapter([["Nf3", "d5"]], "black", undefined, 2),
+            buildRepertoireChapter([["b3", "e5"]], "white", undefined, 3),
+            buildRepertoireChapter([["e4", "c5", "Nf3"]], undefined, undefined, 4),
+        ]);
+        const game = createTreeStore();
+        game.getState().makeMoves({ payload: ["e4", "c5", "Nf3"], mainline: true });
+
+        expect(
+            compareGameToRepertoire(game.getState().root, makeSnapshot([repFile]), "black"),
+        ).toMatchObject({ kind: "followed" });
+    });
 });
 
 describe("findMainlineNovelty", () => {

@@ -143,15 +143,20 @@ test("a game that already has a color keeps it", async () => {
     expect(pgn).not.toContain('[Orientation "black"]');
 });
 
-test("chapters that disagree leave the color unset", async () => {
+test("chapters that disagree give the repertoire's colour: the majority, White on a tie (O2)", async () => {
+    mocks.readRepertoireIndex.mockReturnValue(
+        indexWith([chapter(0, "black"), chapter(1, "white"), chapter(2, "black")]),
+    );
+    const mostlyBlack = await appendTo(repertoireFile());
+    expect(mostlyBlack.pgn).toContain('[Orientation "black"]');
+    expect(mostlyBlack.store.getState().headers.orientation).toBe("black");
+
     mocks.readRepertoireIndex.mockReturnValue(
         indexWith([chapter(0, "black"), chapter(1, "white")]),
     );
-
-    const { pgn, store } = await appendTo(repertoireFile());
-
-    expect(pgn).not.toContain("[Orientation");
-    expect(store.getState().headers.orientation).toBeUndefined();
+    mocks.writeGame.mockClear();
+    const tied = await appendTo(repertoireFile());
+    expect(tied.pgn).toContain('[Orientation "white"]');
 });
 
 test("a game file is never colored and never reads the repertoire index", async () => {

@@ -11,7 +11,7 @@ import { MAX_TREE_DEPTH, MAX_TREE_NODES, PGN_TEXT_MAX } from "@/state/store/tabS
 import {
     getPGN,
     MAX_PGN_SCANNER_LINE_BYTES,
-    parseValidGameTokens,
+    parseGameTokens,
     PgnPageError,
     readPgnGamePages,
     utf8ByteLength,
@@ -96,7 +96,7 @@ export type RepertoireMerger = {
     finish: () => RepertoireMergeResult;
 };
 
-type LexedTokens = Parameters<typeof parseValidGameTokens>[0];
+type LexedTokens = Parameters<typeof parseGameTokens>[0];
 
 function tooLargeError(reason: RepertoireMergeRefusalReason = "max-nodes"): RepertoireImportError {
     return new RepertoireImportError("too-large", refusalMessage(reason), undefined, reason);
@@ -135,9 +135,21 @@ export async function readRepertoireSource(
     options: {
         signal?: AbortSignal;
         onGame: (game: TreeState) => RepertoireMergeRefusalReason | null;
+        /** Leaves out a game whose saving would lose content, like an unreadable one. */
+        lossless?: boolean;
+        /** Told the source's index (from 0) of every game left out. */
+        onSkipped?: (index: number) => void;
     },
 ): Promise<ReadRepertoireSourceResult> {
-    const { signal, onGame } = options;
+    const { signal, onGame, lossless = false, onSkipped } = options;
+    const usable = (tokens: LexedTokens): TreeState | null => {
+        const parsed = parseGameTokens(tokens);
+        return parsed && !(lossless && parsed.lossy) ? parsed.tree : null;
+    };
+    const skip = (index: number) => {
+        skipped++;
+        onSkipped?.(index);
+    };
     if (signal?.aborted) throw cancellationError();
 
     let read = 0;
@@ -163,14 +175,14 @@ export async function readRepertoireSource(
             );
         }
 
-        for (const entry of outcome.games) {
+        for (const [index, entry] of outcome.games.entries()) {
             if (signal?.aborted) throw cancellationError();
             const parsed = match(entry)
-                .with({ status: "ok" }, ({ tokens }) => parseValidGameTokens(tokens))
+                .with({ status: "ok" }, ({ tokens }) => usable(tokens))
                 .with({ status: "failed" }, () => null)
                 .exhaustive();
             if (!parsed) {
-                skipped++;
+                skip(index);
                 continue;
             }
             const refusal = onGame(parsed);
@@ -205,17 +217,18 @@ export async function readRepertoireSource(
         }
 
         try {
-            for await (const { games: page } of readPgnGamePages({
+            for await (const { start, games: page } of readPgnGamePages({
                 handle: source.file.handle,
                 totalGames,
                 pageSize: READ_GAMES_PAGE_SIZE,
                 signal,
                 expectedRevision,
             })) {
-                for (const game of page) {
+                for (const [offset, game] of page.entries()) {
+                    const index = start + offset;
                     if (signal?.aborted) throw cancellationError();
                     if (!game.present || game.omission != null) {
-                        skipped++;
+                        skip(index);
                         continue;
                     }
                     let tokens: LexedTokens;
@@ -224,15 +237,15 @@ export async function readRepertoireSource(
                     } catch (error) {
                         if (errorUnlessCancelled(error) === null) throw error;
                         if (isPgnContentError(error)) {
-                            skipped++;
+                            skip(index);
                             continue;
                         }
                         throw new RepertoireImportError("io", normalizeError(error).message, error);
                     }
                     if (signal?.aborted) throw cancellationError();
-                    const parsed = parseValidGameTokens(tokens);
+                    const parsed = usable(tokens);
                     if (!parsed) {
-                        skipped++;
+                        skip(index);
                         continue;
                     }
                     const refusal = onGame(parsed);

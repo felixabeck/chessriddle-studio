@@ -24,7 +24,8 @@ const mocks = vi.hoisted(() => ({
   readRepertoireIndex: vi.fn(),
 }));
 
-vi.mock("@/state/repertoireIndex", () => ({
+vi.mock("@/state/repertoireIndex", async (original) => ({
+  ...(await original<typeof import("@/state/repertoireIndex")>()),
   refreshRepertoireIndex: mocks.refreshRepertoireIndex,
   readRepertoireIndex: mocks.readRepertoireIndex,
 }));
