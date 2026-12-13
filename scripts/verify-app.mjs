@@ -298,6 +298,9 @@ const playTabSwitchOnly = process.argv.includes("--play-tab-switch");
 // A move in the Endgames tab, a game in another tab, then back: the trainer still takes moves.
 const endgameTabSwitchOnly = process.argv.includes("--endgame-tab-switch");
 const timedRunOnly = process.argv.includes("--timed-run");
+// The timed run once more, with a wrong answer, a retry and a shown answer, and the Coach's stored
+// practice session read after the application closed (f-20261212-03).
+const practiceSessionOnly = process.argv.includes("--practice-session");
 const workspaceRestoreOnly = process.argv.includes("--workspace-restore");
 // Real pointer drags in the Library: a game row onto a database, a file row onto a folder, a
 // database into a new database folder.
@@ -326,6 +329,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--game-report",
   "--library-drag",
   "--play-tab-switch",
+  "--practice-session",
   "--progress-contract",
   "--repertoire-combine",
   "--repertoire-lists",
@@ -11589,6 +11593,12 @@ const TIMED_RUN_LEADING_CHAPTER_WEIGHTS = [0.9, 0.6];
 const TIMED_RUN_TRAILING_CHAPTER_WEIGHTS = [0.3, 0.2];
 const TIMED_RUN_FIRST_SEGMENT = TIMED_RUN_PGN_QUEENS_GAMBIT;
 const TIMED_RUN_SECOND_SEGMENT = TIMED_RUN_PGN_ITALIAN;
+// The practice-session flow's wrong moves: 2. d4 instead of 2. Nf3, then 3. Bb5 and 3. Be2 instead
+// of 3. Bc4 (the second wrong move shows the answer).
+const PRACTICE_SESSION_WRONG = ["d2d4", "f1b5", "f1e2"];
+const PRACTICE_SESSION_WRONG_SAN = ["d4", "Bb5", "Be2"];
+// The second segment's two cards, each missed once and asked again.
+const PRACTICE_SESSION_MISSED_CARDS = 2;
 
 function whiteLinePracticePositions(sans) {
   const position = Chess.default();
@@ -11757,7 +11767,8 @@ function assertTimedRunMinutePaint(state, minutes) {
 async function timedRunPageText(session) {
   return session.execute(`
     const tab = document.querySelector('header [role="tablist"] [role="tab"][aria-selected="true"]');
-    const train = [...document.querySelectorAll('[role="tab"]')].find((node) => node.textContent.trim() === 'Train');
+    // The board's Practice tab (Practice once had a Train sub-tab; the run now opens Practice itself).
+    const practiceTab = [...document.querySelectorAll('[role="tab"]')].find((node) => node.textContent.trim() === 'Practice');
     const body = (document.body && document.body.innerText ? document.body.innerText : "").replace(/\\s+/g, " ").trim();
     const countdown = body.match(/(\\d+):(\\d{2}) remaining/);
     const summary = body.match(/(\\d+) positions · (\\d+) correct · (\\d+) wrong · (\\d+)% accuracy/);
@@ -11766,7 +11777,7 @@ async function timedRunPageText(session) {
     return {
       path: location.pathname,
       tab: tab ? tab.textContent.replace(/\\s+/g, ' ').trim() : '',
-      trainSelected: train?.getAttribute('aria-selected') === 'true',
+      practiceSelected: practiceTab?.getAttribute('aria-selected') === 'true',
       countdownSeconds: countdown ? Number(countdown[1]) * 60 + Number(countdown[2]) : null,
       makeYourMove: body.includes('Make your move'),
       summary: summary
@@ -11927,7 +11938,141 @@ async function seedDatabaseProfile(
   }
 }
 
-async function verifyTimedRun(profileDirectory, screenshotDirectory) {
+/**
+ * Answers the second segment's two cards with mistakes: the first wrong once, then right on the
+ * retry; the second wrong twice, so Practice shows the answer, which is then played. The run then
+ * asks both missed cards again, and they are answered right.
+ */
+async function answerPracticeSessionChapter(session, cards, waitAfterLast) {
+  const [retried, revealed] = cards;
+  const bodyText = async () =>
+    (await session.execute("return document.body.innerText")).replace(/\s+/g, " ");
+  const waitForText = (label, text) =>
+    waitFor(label, async () => (await bodyText()).includes(text), {
+      timeoutMs: TIMED_RUN_TIMEOUT_MS,
+    });
+  await waitFor(
+    "practice-session card 1 to finish replay",
+    async () => (await timedRunPageText(session)).makeYourMove,
+    { timeoutMs: TIMED_RUN_TIMEOUT_MS },
+  );
+  await playPracticeBoardMove(session, PRACTICE_SESSION_WRONG[0], "practice-session-0-wrong");
+  await waitForText("practice-session card 1 asks again", "Not this move — try again");
+  await playPracticeBoardMove(session, retried.uci, "practice-session-0-retry");
+  await waitFor(
+    "practice-session card 1's retry accepted and card 2 asked",
+    async () => {
+      const text = await bodyText();
+      return text.includes("Make your move") && !text.includes("Not this move — try again");
+    },
+    { timeoutMs: TIMED_RUN_TIMEOUT_MS },
+  );
+  await playPracticeBoardMove(session, PRACTICE_SESSION_WRONG[1], "practice-session-1-wrong");
+  await waitForText("practice-session card 2 asks again", "Not this move — try again");
+  await playPracticeBoardMove(session, PRACTICE_SESSION_WRONG[2], "practice-session-1-wrong-2");
+  // The answer is named in the board's notation (figurines by default), so only the frame is matched.
+  await waitForText("practice-session card 2 shows its answer", "on the board, or press Space");
+  await playPracticeBoardMove(session, revealed.uci, "practice-session-1-answer");
+  // The run asks both missed cards once more, in the order they were missed.
+  for (const [index, card] of [retried, revealed].entries()) {
+    if (index > 0)
+      await waitForText(`practice-session again ${index} counted correct`, "1 correct");
+    await waitFor(
+      `practice-session card ${index + 1} asked again`,
+      async () => {
+        const text = await bodyText();
+        return text.includes("Make your move") && !text.includes("on the board, or press Space");
+      },
+      { timeoutMs: TIMED_RUN_TIMEOUT_MS },
+    );
+    await playPracticeBoardMove(session, card.uci, `practice-session-again-${index}`);
+  }
+  await waitAfterLast();
+}
+
+/**
+ * Reads the Coach's practice-session store of the closed application's profile and checks the
+ * timed run's one session: six attempts (the two missed cards are asked again), the two mistakes as
+ * played, and the session ended.
+ */
+function assertStoredPracticeSession(profileDirectory, cards) {
+  const path = join(
+    profileDirectory,
+    ".local/share/com.chessriddle.studio/coach/practice-sessions.db3",
+  );
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    const sessions = database
+      .prepare("SELECT Id, Surface, Subject, EndedAt, Attempts FROM PracticeSessions")
+      .all();
+    if (sessions.length !== 1) {
+      throw new Error(`expected one stored session, found ${JSON.stringify(sessions)}`);
+    }
+    const [stored] = sessions;
+    if (stored.Surface !== "practice" || stored.EndedAt === null) {
+      throw new Error(`unexpected session row ${JSON.stringify(stored)}`);
+    }
+    const attempts = database
+      .prepare(
+        "SELECT Fen, Result, Expected, Moves, Retries, Hint, SolutionShown, ResponseMs FROM PracticeAttempts WHERE SessionId = ? ORDER BY Ord",
+      )
+      .all(stored.Id)
+      .map((row) => ({ ...row, Moves: JSON.parse(row.Moves) }));
+    const expected = [
+      { card: cards[0], result: "right", moves: [cards[0].answer], retries: 0, shown: 0 },
+      { card: cards[1], result: "right", moves: [cards[1].answer], retries: 0, shown: 0 },
+      {
+        card: cards[2],
+        result: "wrong",
+        moves: [PRACTICE_SESSION_WRONG_SAN[0], cards[2].answer],
+        // Retries count the wrong moves after the first: one miss, then the answer, is none.
+        retries: 0,
+        shown: 0,
+      },
+      {
+        card: cards[3],
+        result: "wrong",
+        moves: [PRACTICE_SESSION_WRONG_SAN[1], PRACTICE_SESSION_WRONG_SAN[2], cards[3].answer],
+        retries: 1,
+        shown: 1,
+      },
+      // Asked again after the two misses, and answered right.
+      { card: cards[2], result: "right", moves: [cards[2].answer], retries: 0, shown: 0 },
+      { card: cards[3], result: "right", moves: [cards[3].answer], retries: 0, shown: 0 },
+    ];
+    if (stored.Attempts !== expected.length || attempts.length !== expected.length) {
+      throw new Error(`expected ${expected.length} attempts, found ${JSON.stringify(attempts)}`);
+    }
+    for (const [index, want] of expected.entries()) {
+      const got = attempts[index];
+      const matches =
+        got.Fen === want.card.fen &&
+        got.Result === want.result &&
+        got.Expected === want.card.answer &&
+        JSON.stringify(got.Moves) === JSON.stringify(want.moves) &&
+        got.Retries === want.retries &&
+        got.Hint === 0 &&
+        got.SolutionShown === want.shown &&
+        got.ResponseMs > 0;
+      if (!matches) {
+        throw new Error(
+          `attempt ${index + 1} was ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`,
+        );
+      }
+    }
+    console.log(
+      `  .. stored session ${stored.Id}: ${stored.Subject}, ${attempts.length} attempts, ended`,
+    );
+  } finally {
+    database.close();
+  }
+}
+
+async function verifyTimedRun(
+  profileDirectory,
+  screenshotDirectory,
+  { practiceSession = false } = {},
+) {
   const italianCards = timedRunChapterCards(["e4", "e5", "Nf3", "Nc6", "Bc4"]);
   italianCards[0].weight = TIMED_RUN_TRAILING_CHAPTER_WEIGHTS[0];
   italianCards[1].weight = TIMED_RUN_TRAILING_CHAPTER_WEIGHTS[1];
@@ -12090,7 +12235,7 @@ async function verifyTimedRun(profileDirectory, screenshotDirectory) {
                 const snapshot = await timedRunPageText(session);
                 lastSnapshot = snapshot;
                 return snapshot.tab.includes(TIMED_RUN_FIRST_SEGMENT) &&
-                  snapshot.trainSelected &&
+                  snapshot.practiceSelected &&
                   snapshot.countdownSeconds !== null
                   ? snapshot
                   : false;
@@ -12148,7 +12293,7 @@ async function verifyTimedRun(profileDirectory, screenshotDirectory) {
               async () => {
                 const snapshot = await timedRunPageText(session);
                 return snapshot.tab.includes(TIMED_RUN_SECOND_SEGMENT) &&
-                  snapshot.trainSelected &&
+                  snapshot.practiceSelected &&
                   snapshot.countdownSeconds !== null
                   ? snapshot
                   : false;
@@ -12166,29 +12311,51 @@ async function verifyTimedRun(profileDirectory, screenshotDirectory) {
           console.log(`  .. second segment: ${page.tab}`);
         },
       );
-      await tr("TR7 finishing the second segment shows the run summary", async () => {
-        if (!switched) throw new Error("TR6 segment switch did not happen");
-        await answerTimedRunChapter(session, italianCards, "second-segment", async () => {
-          await waitFor(
-            "timed-run summary",
-            async () => {
-              const snapshot = await timedRunPageText(session);
-              return snapshot.summary && snapshot.summary.positions > 0 ? snapshot : false;
-            },
-            { timeoutMs: TIMED_RUN_TIMEOUT_MS },
-          );
-        });
-        const page = await timedRunPageText(session);
-        if (!page.summary) throw new Error("run summary was not visible");
-        if (page.summary.positions !== dueTotal || page.summary.correct !== dueTotal) {
-          throw new Error(`unexpected summary: ${JSON.stringify(page.summary)}`);
-        }
-        await writeFlowScreenshot("timed-run", screenshotDirectory, "summary.png", session);
-        console.log(`  .. summary: ${JSON.stringify(page.summary)}`);
-      });
+      const finished = await tr(
+        "TR7 finishing the second segment shows the run summary",
+        async () => {
+          if (!switched) throw new Error("TR6 segment switch did not happen");
+          const waitForSummary = async () => {
+            await waitFor(
+              "timed-run summary",
+              async () => {
+                const snapshot = await timedRunPageText(session);
+                return snapshot.summary && snapshot.summary.positions > 0 ? snapshot : false;
+              },
+              { timeoutMs: TIMED_RUN_TIMEOUT_MS },
+            );
+          };
+          if (practiceSession)
+            await answerPracticeSessionChapter(session, italianCards, waitForSummary);
+          else await answerTimedRunChapter(session, italianCards, "second-segment", waitForSummary);
+          const page = await timedRunPageText(session);
+          if (!page.summary) throw new Error("run summary was not visible");
+          // Practice-session mode: the run counts each missed card as wrong once.
+          const counted = practiceSession
+            ? page.summary.incorrect === PRACTICE_SESSION_MISSED_CARDS
+            : page.summary.correct === dueTotal;
+          // The summary counts presentations: a missed card asked again counts twice.
+          const positions = practiceSession ? dueTotal + PRACTICE_SESSION_MISSED_CARDS : dueTotal;
+          if (page.summary.positions !== positions || !counted) {
+            throw new Error(`unexpected summary: ${JSON.stringify(page.summary)}`);
+          }
+          await writeFlowScreenshot("timed-run", screenshotDirectory, "summary.png", session);
+          console.log(`  .. summary: ${JSON.stringify(page.summary)}`);
+        },
+      );
       const closed = await closeApplicationThroughTitlebar(session, "timed-run");
       if (!closed.gone || closed.survivors.length > 0) {
         throw new Error(`timed-run processes survived close: ${closed.survivors.join(", ")}`);
+      }
+      if (practiceSession) {
+        // The store is locked while Studio runs; it is read once the application has closed.
+        await tr(
+          "TR8 the Coach's store holds the run as one ended session with its attempts",
+          () => {
+            if (!finished) throw new Error("TR7 run did not finish");
+            assertStoredPracticeSession(profileDirectory, [...queensCards, ...italianCards]);
+          },
+        );
       }
     } finally {
       if (session) {
@@ -17408,6 +17575,14 @@ async function main() {
       await mkdir(timedRunScreenshotDirectory, { recursive: true });
       console.log(`  .. timed-run screenshots: ${timedRunScreenshotDirectory}`);
       await verifyTimedRun(profileDirectory, timedRunScreenshotDirectory);
+    } else if (practiceSessionOnly) {
+      const practiceSessionScreenshotDirectory =
+        screenshotDirectory ?? join(profileDirectory, "practice-session-screenshots");
+      await mkdir(practiceSessionScreenshotDirectory, { recursive: true });
+      console.log(`  .. practice-session screenshots: ${practiceSessionScreenshotDirectory}`);
+      await verifyTimedRun(profileDirectory, practiceSessionScreenshotDirectory, {
+        practiceSession: true,
+      });
     } else if (workspaceRestoreOnly) {
       await verifyWorkspaceRestore(profileDirectory);
     } else if (repertoireListsOnly) {
