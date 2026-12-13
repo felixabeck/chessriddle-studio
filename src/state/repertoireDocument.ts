@@ -1,0 +1,370 @@
+/**
+ * A repertoire file's document (f-20261212-09, O2 of the three-views plan without the per-node
+ * record of which games hold a node): the file's games read at one revision, which of them are
+ * usable, the repertoire's colour, which games form the tree and their merge. One document per
+ * file while something uses it; parsed games are kept by stamp, so a rebuild parses only the
+ * games that changed.
+ */
+import type { FileWorkspaceHandle } from "@/bindings";
+import { isPgnContentError, normalizeError, type AppError } from "@/platform/errors";
+import { tauri } from "@/platform/tauri";
+import { REPERTOIRE_BOUNDS } from "@/state/repertoireIndex";
+import {
+    parsePGNWithLossReport,
+    PgnPageError,
+    readPgnGamePages,
+    utf8ByteLength,
+} from "@/utils/chess";
+import { positionFromFen } from "@/utils/chessops";
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import {
+    createRepertoireMerger,
+    type RepertoireMergeRefusalReason,
+} from "@/utils/repertoireImport";
+import { defaultTree, getBoardState, type TreeState } from "@/utils/treeReducer";
+import { INITIAL_FEN } from "chessops/fen";
+
+export type RepertoireColor = "white" | "black";
+
+/** Why a game takes no part in deciding the colour, the start position and the tree. */
+export type UnusableReason = "missing" | "omitted" | "unreadable" | "lossy" | "invalid-start";
+
+export type DocumentGame = {
+    index: number;
+    stamp: string;
+    /** The game's own `Orientation`, when it has one. */
+    ownColor: RepertoireColor | undefined;
+    /** Its own colour, else the repertoire's. */
+    color: RepertoireColor;
+    /** Its parsed tree; absent when the game could not be read at all. */
+    tree: TreeState | undefined;
+    /** Its Start mark (a path into its own tree). */
+    start: number[];
+    usable: boolean;
+    reason?: UnusableReason;
+    /** Part of the merged tree. */
+    inTree: boolean;
+    /** Why a usable game is not part of the tree: the other colour or another start position. */
+    outside?: "color" | "start";
+};
+
+export type DocumentBound = "games" | "bytes" | RepertoireMergeRefusalReason;
+
+export type NoTree = { reason: "bound"; bound: DocumentBound } | { reason: "starts" };
+
+export type RepertoireDocument =
+    | {
+          status: "ready";
+          revision: string;
+          /** The games read, in file order; after a bound stop only those read before it. */
+          games: DocumentGame[];
+          /** Every game of the file was read. */
+          complete: boolean;
+          color: RepertoireColor;
+          /** The merged tree of the member games, or why there is none. */
+          tree: TreeState | null;
+          noTree?: NoTree;
+      }
+    | { status: "unavailable"; error: AppError };
+
+/**
+ * A game's practice colour: its own `Orientation`, else the repertoire's (O2). Without a ready
+ * document the repertoire's colour is unknown and white stands in, as it did before documents.
+ */
+export function practiceColorOf(
+    orientation: RepertoireColor | undefined,
+    document: RepertoireDocument | null,
+): RepertoireColor {
+    return orientation ?? (document?.status === "ready" ? document.color : "white");
+}
+
+/** Reads that see the file change are retried this often before the document is unavailable. */
+export const DOCUMENT_READ_ATTEMPTS = 3;
+const PAGE_SIZE = 100;
+const STANDARD_BOARD_STATE = getBoardState(INITIAL_FEN);
+
+type ParsedGame = { tree: TreeState; losses: string[] };
+
+/** One game as read from the file: its parse, or why there is none. */
+type ReadGame = {
+    index: number;
+    stamp: string;
+    parsed: ParsedGame | null;
+    reason?: UnusableReason;
+};
+
+class FileChangedError extends Error {}
+
+function ownColorOf(tree: TreeState | undefined): RepertoireColor | undefined {
+    const orientation = tree?.headers.orientation;
+    return orientation === "white" || orientation === "black" ? orientation : undefined;
+}
+
+/**
+ * The repertoire's colour: the colour more usable coloured games carry, white on a tie, when none
+ * is coloured or when no game is usable (O2).
+ */
+function repertoireColorOf(
+    games: readonly Pick<DocumentGame, "usable" | "ownColor">[],
+): RepertoireColor {
+    let white = 0;
+    let black = 0;
+    for (const game of games) {
+        if (!game.usable) continue;
+        if (game.ownColor === "white") white += 1;
+        else if (game.ownColor === "black") black += 1;
+    }
+    return black > white ? "black" : "white";
+}
+
+/** The games, their colour, the start position, membership and merge (pure). */
+export function buildDocument(
+    revision: string,
+    read: readonly ReadGame[],
+    stop: DocumentBound | null,
+): Extract<RepertoireDocument, { status: "ready" }> {
+    const games: DocumentGame[] = read.map(({ index, stamp, parsed, reason }) => {
+        let unusable = reason;
+        if (!unusable && parsed) {
+            if (parsed.losses.length > 0) unusable = "lossy";
+            else if (positionFromFen(parsed.tree.root.fen)[1] !== null) unusable = "invalid-start";
+        }
+        const tree = parsed?.tree;
+        return {
+            index,
+            stamp,
+            ownColor: ownColorOf(tree),
+            color: "white",
+            tree,
+            start: tree?.headers.start ?? [],
+            usable: unusable === undefined && tree !== undefined,
+            ...(unusable ? { reason: unusable } : {}),
+            inTree: false,
+        };
+    });
+    const color = repertoireColorOf(games);
+    for (const game of games) game.color = game.ownColor ?? color;
+    const base = { status: "ready" as const, revision, games, complete: stop === null, color };
+    if (stop !== null) return { ...base, tree: null, noTree: { reason: "bound", bound: stop } };
+
+    for (const game of games) {
+        if (game.usable && game.color !== color) game.outside = "color";
+    }
+    const candidates = games.filter((game) => game.usable && game.color === color);
+    const starts = new Map<string, string>();
+    for (const game of candidates) {
+        const key = getBoardState(game.tree!.root.fen);
+        if (!starts.has(key)) starts.set(key, game.tree!.root.fen);
+    }
+    let startKey: string;
+    let startFen: string;
+    if (starts.size === 0 || starts.has(STANDARD_BOARD_STATE)) {
+        startKey = STANDARD_BOARD_STATE;
+        startFen = INITIAL_FEN;
+    } else if (starts.size === 1) {
+        [[startKey, startFen]] = [...starts];
+    } else {
+        return { ...base, tree: null, noTree: { reason: "starts" } };
+    }
+    const target = defaultTree(startFen);
+    target.headers = { ...target.headers, orientation: color };
+    const merger = createRepertoireMerger(target, { fixedRoot: true });
+    const members = candidates.filter((game) => {
+        if (getBoardState(game.tree!.root.fen) === startKey) return true;
+        game.outside = "start";
+        return false;
+    });
+    for (const game of members) {
+        const refusal = merger.add(game.tree!);
+        if (refusal !== null) return refused(refusal);
+        game.inTree = true;
+    }
+    const merged = merger.finish();
+    return merged.ok ? { ...base, tree: merged.tree } : refused(merged.reason);
+
+    /** A refused merge has no tree, so no game is part of one; each keeps its own tree. */
+    function refused(bound: DocumentBound): Extract<RepertoireDocument, { status: "ready" }> {
+        for (const game of games) game.inTree = false;
+        return { ...base, tree: null, noTree: { reason: "bound", bound } };
+    }
+}
+
+async function revisionMoved(handle: FileWorkspaceHandle, revision: string): Promise<boolean> {
+    try {
+        return (await tauri.fileRevision(handle)) !== revision;
+    } catch {
+        return false;
+    }
+}
+
+async function readOnce(
+    handle: FileWorkspaceHandle,
+    parsedByStamp: Map<string, ParsedGame>,
+    signal: AbortSignal | undefined,
+): Promise<Extract<RepertoireDocument, { status: "ready" }>> {
+    const options = signal ? { signal } : undefined;
+    const revision = await tauri.fileRevision(handle, options);
+    const total = await tauri.countPgnGames(handle, options);
+    const read: ReadGame[] = [];
+    let stop: DocumentBound | null = null;
+    if (total > REPERTOIRE_BOUNDS.games) {
+        stop = "games";
+    } else {
+        let bytes = 0;
+        try {
+            pages: for await (const page of readPgnGamePages({
+                handle,
+                totalGames: total,
+                pageSize: PAGE_SIZE,
+                signal,
+                expectedRevision: revision,
+            })) {
+                for (const [offset, game] of page.games.entries()) {
+                    bytes += utf8ByteLength(game.pgn);
+                    if (bytes > REPERTOIRE_BOUNDS.bytes) {
+                        stop = "bytes";
+                        break pages;
+                    }
+                    const index = page.start + offset;
+                    if (!game.present) {
+                        read.push({ index, stamp: game.stamp, parsed: null, reason: "missing" });
+                    } else if (game.omission) {
+                        read.push({ index, stamp: game.stamp, parsed: null, reason: "omitted" });
+                    } else {
+                        let parsed = parsedByStamp.get(game.stamp);
+                        if (!parsed) {
+                            try {
+                                parsed = await parsePGNWithLossReport(game.pgn, undefined, {
+                                    signal,
+                                });
+                            } catch (cause) {
+                                // One game the lexer refuses is that game's problem, not the file's.
+                                if (signal?.aborted || !isPgnContentError(cause)) throw cause;
+                                read.push({
+                                    index,
+                                    stamp: game.stamp,
+                                    parsed: null,
+                                    reason: "unreadable",
+                                });
+                                continue;
+                            }
+                            parsedByStamp.set(game.stamp, parsed);
+                        }
+                        read.push({ index, stamp: game.stamp, parsed });
+                    }
+                }
+            }
+        } catch (error) {
+            if (error instanceof PgnPageError) throw new FileChangedError(error.message);
+            // A file that shrank after the count refuses the page range: a change, read again.
+            if (!signal?.aborted && (await revisionMoved(handle, revision)) && !signal?.aborted) {
+                throw new FileChangedError("The file changed while it was read.");
+            }
+            throw error;
+        }
+    }
+    if ((await tauri.fileRevision(handle, options)) !== revision) {
+        throw new FileChangedError("The file changed while it was read.");
+    }
+    // Keep only the games of this revision.
+    const stamps = new Set(read.map((game) => game.stamp));
+    for (const stamp of parsedByStamp.keys()) {
+        if (!stamps.has(stamp)) parsedByStamp.delete(stamp);
+    }
+    return buildDocument(revision, read, stop);
+}
+
+/**
+ * Reads the document of the file at one revision: a change seen during the read starts it again,
+ * at most `DOCUMENT_READ_ATTEMPTS` times; a failure to read is an `unavailable` document.
+ */
+export async function readRepertoireDocument(
+    handle: FileWorkspaceHandle,
+    parsedByStamp: Map<string, ParsedGame> = new Map(),
+    signal?: AbortSignal,
+): Promise<RepertoireDocument> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < DOCUMENT_READ_ATTEMPTS; attempt += 1) {
+        try {
+            return await readOnce(handle, parsedByStamp, signal);
+        } catch (error) {
+            if (signal?.aborted) throw error;
+            lastError = error;
+            if (!(error instanceof FileChangedError)) break;
+        }
+    }
+    return { status: "unavailable", error: normalizeError(lastError) };
+}
+
+type RegistryEntry = {
+    handle: FileWorkspaceHandle;
+    users: number;
+    parsedByStamp: Map<string, ParsedGame>;
+    current: Promise<RepertoireDocument> | null;
+};
+
+const registry = new Map<string, RegistryEntry>();
+
+export type RepertoireDocumentLease = {
+    /** The current document; reads it when there is none yet or the last read failed. */
+    document: () => Promise<RepertoireDocument>;
+    /** The document of the file's current revision: reads again only when the file changed. */
+    refresh: () => Promise<RepertoireDocument>;
+    release: () => void;
+};
+
+function build(entry: RegistryEntry): Promise<RepertoireDocument> {
+    const run = readRepertoireDocument(entry.handle, entry.parsedByStamp).then((document) => {
+        // A failed read is not kept: the next request reads again.
+        if (document.status !== "ready" && entry.current === run) entry.current = null;
+        return document;
+    });
+    entry.current = run;
+    return run;
+}
+
+/**
+ * Takes a share of the file's document. Concurrent users share one entry and its in-flight read;
+ * the last release drops the entry with its parsed games.
+ */
+export function acquireRepertoireDocument(handle: FileWorkspaceHandle): RepertoireDocumentLease {
+    const key = fileWorkspaceKey(handle);
+    let entry = registry.get(key);
+    if (!entry) {
+        entry = { handle, users: 0, parsedByStamp: new Map(), current: null };
+        registry.set(key, entry);
+    }
+    entry.users += 1;
+    const owned = entry;
+    let released = false;
+    return {
+        document: () => owned.current ?? build(owned),
+        refresh: async () => {
+            const current = owned.current;
+            if (!current) return build(owned);
+            const document = await current;
+            if (owned.current !== current) return owned.current ?? build(owned);
+            if (document.status !== "ready") return build(owned);
+            let revision: string | null = null;
+            try {
+                revision = await tauri.fileRevision(owned.handle);
+            } catch {
+                revision = null;
+            }
+            if (revision === document.revision) return document;
+            if (owned.current !== current) return owned.current ?? build(owned);
+            return build(owned);
+        },
+        release: () => {
+            if (released) return;
+            released = true;
+            owned.users -= 1;
+            if (owned.users === 0 && registry.get(key) === owned) registry.delete(key);
+        },
+    };
+}
+
+/** For tests: the number of files that currently hold a document. */
+export function repertoireDocumentEntriesForTests(): number {
+    return registry.size;
+}

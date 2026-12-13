@@ -1,0 +1,445 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { FileWorkspaceHandle, StampedGame } from "@/bindings";
+import { buildFromTree } from "@/components/files/opening";
+import { getBoardState, type TreeNode } from "@/utils/treeReducer";
+import { lex } from "./tests/lexPgn";
+
+const file = vi.hoisted(() => ({
+    revision: "r1",
+    games: [] as string[],
+    /** Revisions the next `fileRevision` calls return, before falling back to `revision`. */
+    revisions: [] as string[],
+    countOverride: null as number | null,
+}));
+const native = vi.hoisted(() => ({
+    lexPgn: vi.fn(),
+    fileRevision: vi.fn(),
+    countPgnGames: vi.fn(),
+    readGames: vi.fn(),
+}));
+
+vi.mock("@/platform/tauri", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/platform/tauri")>();
+    return {
+        ...actual,
+        tauri: {
+            ...actual.tauri,
+            lexPgn: native.lexPgn,
+            fileRevision: native.fileRevision,
+            countPgnGames: native.countPgnGames,
+            readGames: native.readGames,
+        },
+    };
+});
+
+import {
+    acquireRepertoireDocument,
+    DOCUMENT_READ_ATTEMPTS,
+    practiceColorOf,
+    readRepertoireDocument,
+    repertoireDocumentEntriesForTests,
+    type RepertoireDocument,
+} from "./repertoireDocument";
+
+const HANDLE = { id: { id: "repertoire" }, kind: "file" } as unknown as FileWorkspaceHandle;
+const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const SICILIAN = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+const SICILIAN_LATER = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 6 30";
+const FRENCH = "rnbqkbnr/pppp1ppp/4p3/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+
+function game(movetext: string, headers: Record<string, string> = {}): string {
+    const tags = Object.entries(headers)
+        .map(([tag, value]) => `[${tag} "${value}"]`)
+        .join("\n");
+    return `${tags}\n\n${movetext} *`;
+}
+
+const white = (movetext: string, extra: Record<string, string> = {}) =>
+    game(movetext, { Orientation: "white", ...extra });
+const black = (movetext: string, extra: Record<string, string> = {}) =>
+    game(movetext, { Orientation: "black", ...extra });
+const from = (fen: string) => ({ SetUp: "1", FEN: fen });
+
+function stamped(pgn: string): StampedGame {
+    return { pgn, stamp: `stamp:${pgn}`, revision: file.revision, present: true, omission: null };
+}
+
+function sans(node: TreeNode | undefined): string[] {
+    if (!node) return [];
+    const out: string[] = [];
+    const walk = (current: TreeNode) => {
+        for (const child of current.children) {
+            out.push(child.san ?? "");
+            walk(child);
+        }
+    };
+    walk(node);
+    return out;
+}
+
+async function read(): Promise<Extract<RepertoireDocument, { status: "ready" }>> {
+    const document = await readRepertoireDocument(HANDLE);
+    if (document.status !== "ready") throw new Error(`unavailable: ${document.error.message}`);
+    return document;
+}
+
+beforeEach(() => {
+    file.revision = "r1";
+    file.games = [];
+    file.revisions = [];
+    file.countOverride = null;
+    native.lexPgn.mockReset().mockImplementation(async (pgn: string) => lex(pgn));
+    native.fileRevision
+        .mockReset()
+        .mockImplementation(async () => file.revisions.shift() ?? file.revision);
+    native.countPgnGames
+        .mockReset()
+        .mockImplementation(async () => file.countOverride ?? file.games.length);
+    native.readGames
+        .mockReset()
+        .mockImplementation(async (_handle: unknown, start: number, end: number) =>
+            file.games.slice(start, end + 1).map((pgn) => stamped(pgn)),
+        );
+});
+
+describe("the tree of a repertoire file", () => {
+    test("games of the other colour, from another start or unreadable add no move, each with its reason", async () => {
+        file.games = [
+            white("1. e4 e5 2. Nf3"),
+            black("1. d4 d5"),
+            white("2. Nf3 d6", from(SICILIAN)),
+            white("1. e4 e4"),
+        ];
+        const document = await read();
+        expect(document.color).toBe("white");
+        expect(sans(document.tree?.root)).toEqual(["e4", "e5", "Nf3"]);
+        expect(document.games.map((entry) => [entry.inTree, entry.outside, entry.reason])).toEqual([
+            [true, undefined, undefined],
+            [false, "color", undefined],
+            [false, "start", undefined],
+            [false, undefined, "lossy"],
+        ]);
+    });
+
+    test("a start position differing only in its move counters is the same start", async () => {
+        file.games = [white("2. Nf3", from(SICILIAN)), white("2. Nc3", from(SICILIAN_LATER))];
+        const document = await read();
+        expect(getBoardState(document.tree!.root.fen)).toBe(getBoardState(SICILIAN));
+        expect(sans(document.tree?.root).sort()).toEqual(["Nc3", "Nf3"]);
+    });
+
+    test("a game without a colour joins a black file's tree as black", async () => {
+        file.games = [black("1. e4 c5"), game("1. e4 e6")];
+        const document = await read();
+        expect(document.color).toBe("black");
+        expect(document.games[1]).toMatchObject({
+            ownColor: undefined,
+            color: "black",
+            inTree: true,
+        });
+        expect(sans(document.tree?.root)).toEqual(["e4", "c5", "e6"]);
+    });
+
+    test("three black games and one white game give a black tree whose cards are black's moves", async () => {
+        file.games = [
+            black("1. e4 c5"),
+            black("1. d4 Nf6"),
+            white("1. e4 e5 2. Nf3"),
+            black("1. c4 e5"),
+        ];
+        const document = await read();
+        expect(document.color).toBe("black");
+        expect(document.games[2]).toMatchObject({ inTree: false, outside: "color" });
+        const cards = buildFromTree(document.tree!.root, "black", []);
+        expect(cards.map((card) => card.answer).sort()).toEqual(["Nf6", "c5", "e5"]);
+        expect(cards.every((card) => card.fen.split(" ")[1] === "b")).toBe(true);
+    });
+
+    test("one white and one black game give a white tree", async () => {
+        file.games = [black("1. e4 c5"), white("1. d4 d5 2. c4")];
+        expect((await read()).color).toBe("white");
+    });
+
+    test("games without a colour give a white tree", async () => {
+        file.games = [game("1. e4 e5"), game("1. d4 d5")];
+        const document = await read();
+        expect(document.color).toBe("white");
+        expect(document.games.every((entry) => entry.inTree)).toBe(true);
+    });
+
+    test("a file without games gives an empty tree at the standard position", async () => {
+        const document = await read();
+        expect(document.games).toEqual([]);
+        expect(document.tree?.root.fen).toBe(START);
+        expect(document.tree?.root.children).toEqual([]);
+        expect(document.noTree).toBeUndefined();
+    });
+
+    test("two white games from the same non-standard position give a tree there", async () => {
+        file.games = [white("2. Nf3", from(SICILIAN)), white("2. c3", from(SICILIAN))];
+        const document = await read();
+        expect(getBoardState(document.tree!.root.fen)).toBe(getBoardState(SICILIAN));
+        expect(sans(document.tree?.root).sort()).toEqual(["Nf3", "c3"]);
+    });
+
+    test("two from different non-standard positions give no tree", async () => {
+        file.games = [white("2. Nf3", from(SICILIAN)), white("2. d4", from(FRENCH))];
+        const document = await read();
+        expect(document.tree).toBeNull();
+        expect(document.noTree).toEqual({ reason: "starts" });
+    });
+
+    test("games with an illegal move or content a rewrite would lose decide neither colour nor start", async () => {
+        file.games = [white("2. Nf3", from(SICILIAN)), white("1. e4 e4"), white("1. d4 ) d5")];
+        const document = await read();
+        expect(getBoardState(document.tree!.root.fen)).toBe(getBoardState(SICILIAN));
+        expect(document.games.map((entry) => entry.reason)).toEqual([undefined, "lossy", "lossy"]);
+
+        file.games = [white("1. e4"), black("1. e4 e4"), black("1. d4 ) d5")];
+        expect((await read()).color).toBe("white");
+    });
+
+    test("a file whose games are all unusable gives an empty tree, not the no-tree state", async () => {
+        file.games = [black("1. e4 e4"), white("1. d4 ) d5")];
+        const document = await read();
+        expect(document.tree?.root.children).toEqual([]);
+        expect(document.noTree).toBeUndefined();
+    });
+
+    test("a move-less game from an illegal setup is not usable", async () => {
+        file.games = [game("", { Orientation: "black", ...from("8/8/8/8/8/8/8/8 w - - 0 1") })];
+        const document = await read();
+        expect(document.games[0]).toMatchObject({ usable: false, reason: "invalid-start" });
+        expect(document.color).toBe("white");
+    });
+
+    test("a merge over the tab bounds gives no tree and keeps every game's own tree", async () => {
+        const deep = [];
+        for (let move = 1; move <= 1030; move += 1) {
+            deep.push(move % 2 === 1 ? `${move}. Nf3 Nf6` : `${move}. Ng1 Ng8`);
+        }
+        file.games = [white("1. e4 e5"), white(deep.join(" ")), white("2. Nf3", from(SICILIAN))];
+        const document = await read();
+        // Membership by start is decided before the merge, so a refused merge still names it.
+        expect(document.games[2].outside).toBe("start");
+        expect(document.tree).toBeNull();
+        expect(document.noTree).toEqual({ reason: "bound", bound: "max-depth" });
+        expect(document.games.map((entry) => entry.inTree)).toEqual([false, false, false]);
+        expect(document.games[1].tree?.root.children).toHaveLength(1);
+    });
+
+    test("a missing, an omitted and an unlexable game are unusable; the others still form the tree", async () => {
+        file.games = [white("1. e4 e5"), white("1. d4"), white("1. c4"), white("1. Nf3 {")];
+        native.readGames.mockImplementation(async (_handle: unknown, start: number, end: number) =>
+            file.games.slice(start, end + 1).map((pgn, offset) => {
+                const index = start + offset;
+                if (index === 1) return { ...stamped(""), stamp: "gone", present: false };
+                if (index === 2) return { ...stamped(""), stamp: "big", omission: "tooLarge" };
+                return stamped(pgn);
+            }),
+        );
+        native.lexPgn.mockImplementation(async (pgn: string) => {
+            if (pgn.includes("{")) {
+                throw { tag: "backend-error", category: "invalid-input", message: "unclosed" };
+            }
+            return lex(pgn);
+        });
+        const document = await read();
+        expect(document.games.map((entry) => [entry.usable, entry.reason])).toEqual([
+            [true, undefined],
+            [false, "missing"],
+            [false, "omitted"],
+            [false, "unreadable"],
+        ]);
+        expect(sans(document.tree?.root)).toEqual(["e4", "e5"]);
+    });
+});
+
+describe("reading at one revision within the bounds", () => {
+    test("2,001 games stop the read before any game is read", async () => {
+        file.countOverride = 2001;
+        const document = await read();
+        expect(document).toMatchObject({ complete: false, tree: null, games: [] });
+        expect(document.noTree).toEqual({ reason: "bound", bound: "games" });
+        expect(native.readGames).not.toHaveBeenCalled();
+    });
+
+    test("game text of 32 MB plus one byte stops the read", async () => {
+        file.games = ["*", `{${"x".repeat(32 * 1024 * 1024 - 4)}} *`];
+        const document = await read();
+        expect(document.noTree).toEqual({ reason: "bound", bound: "bytes" });
+        expect(document.games).toHaveLength(1);
+        // The game over the bound was never parsed.
+        expect(native.lexPgn).toHaveBeenCalledOnce();
+    });
+
+    test("an empty file is a ready document without games", async () => {
+        expect((await readRepertoireDocument(HANDLE)).status).toBe("ready");
+    });
+
+    test("a change between the count and the last page restarts the read", async () => {
+        file.games = [white("1. e4")];
+        file.revisions = ["r1", "r2"];
+        const document = await read();
+        expect(document.revision).toBe("r1");
+        expect(native.countPgnGames).toHaveBeenCalledTimes(2);
+    });
+
+    test("a file that keeps changing is unavailable after the last attempt", async () => {
+        file.games = [white("1. e4")];
+        native.fileRevision.mockImplementation(async () => `r${Math.random()}`);
+        const document = await readRepertoireDocument(HANDLE);
+        expect(document.status).toBe("unavailable");
+        expect(native.countPgnGames).toHaveBeenCalledTimes(DOCUMENT_READ_ATTEMPTS);
+    });
+
+    test("a lexer failure that is not about the game's content makes the file unavailable", async () => {
+        file.games = [white("1. e4")];
+        native.lexPgn.mockRejectedValue({ tag: "backend-error", category: "io", message: "gone" });
+        expect((await readRepertoireDocument(HANDLE)).status).toBe("unavailable");
+    });
+
+    test("a file that shrank after the count is read again", async () => {
+        file.games = [white("1. e4"), white("1. d4")];
+        native.readGames.mockImplementationOnce(async () => {
+            file.games = [white("1. e4")];
+            file.revision = "r2";
+            throw { tag: "backend-error", category: "invalid-input", message: "out of bounds" };
+        });
+        const document = await read();
+        expect(document.revision).toBe("r2");
+        expect(document.games).toHaveLength(1);
+    });
+
+    test("an aborted read rejects instead of reporting the file unavailable", async () => {
+        file.games = [white("1. e4")];
+        const controller = new AbortController();
+        controller.abort();
+        await expect(
+            readRepertoireDocument(HANDLE, new Map(), controller.signal),
+        ).rejects.toMatchObject({ message: "Cancellation" });
+    });
+
+    test("an abort while the revision is re-checked after a failed page rejects, never restarts", async () => {
+        file.games = [white("1. e4")];
+        const controller = new AbortController();
+        native.readGames.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "invalid-input",
+            message: "out of bounds",
+        });
+        native.fileRevision
+            .mockImplementationOnce(async () => "r1")
+            .mockImplementationOnce(async () => {
+                controller.abort();
+                return "r2";
+            });
+        await expect(
+            readRepertoireDocument(HANDLE, new Map(), controller.signal),
+        ).rejects.toMatchObject({ message: "out of bounds" });
+        expect(native.countPgnGames).toHaveBeenCalledOnce();
+    });
+
+    test("a read that fails is unavailable", async () => {
+        native.countPgnGames.mockRejectedValue({
+            tag: "backend-error",
+            category: "io",
+            message: "gone",
+        });
+        expect((await readRepertoireDocument(HANDLE)).status).toBe("unavailable");
+    });
+});
+
+describe("one document per file while something uses it", () => {
+    test("a rebuild after one game changed parses only that game", async () => {
+        file.games = [white("1. e4 e5"), white("1. d4 d5"), white("1. c4 e5")];
+        const lease = acquireRepertoireDocument(HANDLE);
+        await lease.document();
+        expect(native.lexPgn).toHaveBeenCalledTimes(3);
+        file.games[1] = white("1. d4 Nf6");
+        file.revision = "r2";
+        const rebuilt = await lease.refresh();
+        expect(native.lexPgn).toHaveBeenCalledTimes(4);
+        expect(rebuilt.status === "ready" && sans(rebuilt.tree?.root)).toContain("Nf6");
+        lease.release();
+    });
+
+    test("games of an older revision are not kept", async () => {
+        file.games = [white("1. e4 e5")];
+        const lease = acquireRepertoireDocument(HANDLE);
+        await lease.document();
+        file.games = [white("1. d4 d5")];
+        file.revision = "r2";
+        await lease.refresh();
+        file.games = [white("1. e4 e5")];
+        file.revision = "r3";
+        await lease.refresh();
+        // The first game was dropped with revision r1, so it is parsed again.
+        expect(native.lexPgn).toHaveBeenCalledTimes(3);
+        lease.release();
+    });
+
+    test("a refresh that cannot read the revision reads the file again", async () => {
+        file.games = [white("1. e4 e5")];
+        const lease = acquireRepertoireDocument(HANDLE);
+        await lease.document();
+        native.fileRevision.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "io",
+            message: "x",
+        });
+        expect((await lease.refresh()).status).toBe("ready");
+        expect(native.countPgnGames).toHaveBeenCalledTimes(2);
+        lease.release();
+    });
+
+    test("an unchanged file is not read again", async () => {
+        file.games = [white("1. e4 e5")];
+        const lease = acquireRepertoireDocument(HANDLE);
+        const first = await lease.document();
+        expect(await lease.refresh()).toBe(first);
+        expect(native.countPgnGames).toHaveBeenCalledOnce();
+        lease.release();
+    });
+
+    test("users share one read; the last release drops the document", async () => {
+        file.games = [white("1. e4 e5")];
+        const a = acquireRepertoireDocument(HANDLE);
+        const b = acquireRepertoireDocument(HANDLE);
+        const [first, second] = await Promise.all([a.document(), b.document()]);
+        expect(first).toBe(second);
+        expect(native.countPgnGames).toHaveBeenCalledOnce();
+        a.release();
+        // A second release of one share does not count twice.
+        a.release();
+        expect(repertoireDocumentEntriesForTests()).toBe(1);
+        b.release();
+        expect(repertoireDocumentEntriesForTests()).toBe(0);
+        const c = acquireRepertoireDocument(HANDLE);
+        await c.document();
+        expect(native.countPgnGames).toHaveBeenCalledTimes(2);
+        c.release();
+    });
+
+    test("a failed read is not kept", async () => {
+        native.countPgnGames.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "io",
+            message: "x",
+        });
+        const lease = acquireRepertoireDocument(HANDLE);
+        expect((await lease.document()).status).toBe("unavailable");
+        expect((await lease.document()).status).toBe("ready");
+        lease.release();
+    });
+});
+
+describe("a game's practice colour", () => {
+    test("is its own, else the repertoire's, else white without a ready document", async () => {
+        file.games = [black("1. e4 c5")];
+        const document = await read();
+        expect(practiceColorOf("white", document)).toBe("white");
+        expect(practiceColorOf(undefined, document)).toBe("black");
+        expect(practiceColorOf(undefined, null)).toBe("white");
+    });
+});
