@@ -529,7 +529,7 @@
     "Board.Practice.Repair.Description": "Это удалит собственную историю тренировок для {{name}}. Автоматическое восстановление не выполняется. Продолжить?",
     "Board.Practice.Repair.Title": "Восстановить данные тренировки",
     "Board.Practice.Replaying": "Воспроизведение варианта...",
-    "Board.Practice.Reset.Description": "Сбросить данные дебюта «{{name}}»? Весь прогресс обучения будет потерян.",
+    "Board.Practice.Reset.FileDescription": "Сбросить прогресс тренировки всех партий в «{{name}}»? Весь прогресс обучения этого файла будет потерян.",
     "Board.Practice.Reset.Title": "Сбросить данные дебюта",
     "Board.Practice.ResultDistribution": "Белые {{white}}% / Ничьи {{draw}}% / Чёрные {{black}}%",
     "Board.Practice.Retry": "Повторить",

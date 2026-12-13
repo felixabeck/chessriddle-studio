@@ -17,7 +17,7 @@ import {
   tabsAtom,
 } from "@/state/atoms";
 import type { PanelAreaId } from "@/state/boardArrangement";
-import { resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { resetPracticeMigrationForTests, fileDeckKey } from "@/state/practiceStorage";
 import { resetReferenceStatisticsForTests } from "@/state/referenceStatistics";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
@@ -53,6 +53,12 @@ vi.mock("@/platform/tauri", async (original) => {
       },
     }),
   };
+});
+// The tab's file holds no other game: the deck's only source is the tab itself.
+vi.mock("./useRepertoireDocument", async () => {
+  const { buildDocument } = await import("@/state/repertoireDocument");
+  const document = buildDocument("r1", [], null);
+  return { useTabRepertoireDocument: () => document };
 });
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("@mantine/notifications", () => ({
@@ -206,7 +212,7 @@ function cards() {
 }
 
 function deckAtom() {
-  return deckAtomFamily({ file: fileWorkspaceKey(getTabFile(owner)!.handle), game: 0 });
+  return deckAtomFamily(fileDeckKey(fileWorkspaceKey(getTabFile(owner)!.handle)));
 }
 
 /** A failed write leaves the held deck write-blocked. */

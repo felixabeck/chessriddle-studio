@@ -525,7 +525,7 @@
     "Board.Practice.Repair.Description": "Isto elimina o histórico nativo de treino de {{name}}. Nada será reparado automaticamente. Continuar?",
     "Board.Practice.Repair.Title": "Reparar dados de treino",
     "Board.Practice.Replaying": "A reproduzir a linha...",
-    "Board.Practice.Reset.Description": "Tem a certeza de que pretende repor os dados de abertura de \"{{name}}\"? Todo o progresso de aprendizagem será perdido.",
+    "Board.Practice.Reset.FileDescription": "Repor o progresso de treino de todas as partidas em \"{{name}}\"? Todo o progresso de aprendizagem deste ficheiro será perdido.",
     "Board.Practice.Reset.Title": "Repor dados de abertura",
     "Board.Practice.ResultDistribution": "Brancas {{white}}% / Empates {{draw}}% / Pretas {{black}}%",
     "Board.Practice.Retry": "Tentar novamente",

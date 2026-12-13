@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { buildFromTree } from "@/components/files/opening";
 import { deckAtomFamily, practiceSegmentGateFamily, tabsAtom } from "@/state/atoms";
-import { resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { fileDeckKey, resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { buildDocument } from "@/state/repertoireDocument";
 import { createTreeStore } from "@/state/store/tree";
 import { defaultTree } from "@/utils/treeReducer";
 import {
@@ -40,6 +41,9 @@ vi.mock("@/platform/tauri", async (original) => {
 });
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+/** A file without games on disk: the tab's own tree is the deck's only source. */
+const EMPTY_DOCUMENT = buildDocument("r1", [], null);
 
 let host: HTMLDivElement;
 let root: Root;
@@ -102,7 +106,7 @@ async function mountSyncedDeck() {
   let latest!: UseDeckSyncResult;
   // Another reader of deck A (the Library's due counts in the app) keeps its atom loaded.
   function Keeper() {
-    useAtomValue(deckAtomFamily(deckIdentity));
+    useAtomValue(deckAtomFamily(fileDeckKey(deckIdentity.file)));
     return null;
   }
   // The synced flag of every render, in order.
@@ -126,6 +130,7 @@ async function mountSyncedDeck() {
             headers={{ ...tree.getState().headers, orientation: "white", start: [] }}
             treeNotReady={options.treeNotReady ?? false}
             deckIdentity={options.identity ?? deckIdentity}
+            document={EMPTY_DOCUMENT}
             currentTabId={tabId}
           />
         </Provider>,

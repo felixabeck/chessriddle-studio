@@ -1,44 +1,32 @@
 import { useEffect, useRef } from "react";
 import type { PracticeDeckValue } from "@/state/practiceStorage";
-import { applyReachWeights, computeReachWeights, reachWeightsChange } from "@/utils/repertoire";
-import type { GameHeaders, TreeNode } from "@/utils/treeReducer";
-import type { PracticeStatistics } from "./usePracticeStatistics";
+import type { RepertoireDocument } from "@/state/repertoireDocument";
+import { applyReachWeights, reachWeightsChange, type TreeStatistics } from "@/utils/repertoire";
+import { mergedTreeReachWeights } from "./fileDeckSources";
 import type { UseDeckSyncResult } from "./useDeckSync";
 
 export type UseDeckWeightsParams = {
-    root: TreeNode;
-    headers: GameHeaders;
-    /** A deferred file install, or a settled tree behind the store: no weights are written. */
-    treeNotReady: boolean;
+    /** The file's document: weights come from its merged tree, never from one game's. */
+    document: RepertoireDocument | null;
     deck: PracticeDeckValue;
     setDeck: UseDeckSyncResult["setDeck"];
-    statistics: PracticeStatistics;
+    /** Reference statistics of the merged tree's positions (`useMergedTreeStatistics`). */
+    statistics: TreeStatistics | null;
 };
 
-export function useDeckWeights({
-    root,
-    headers,
-    treeNotReady,
-    deck,
-    setDeck,
-    statistics,
-}: UseDeckWeightsParams) {
+/**
+ * Reach weights of the file deck (A9): computed on the merged tree under the repertoire's colour,
+ * with no Start, and written only onto cards that are cards of that tree; every other card (a
+ * game of the other colour, another start) keeps its stored weight. Without a merged tree no
+ * weight is written.
+ */
+export function useDeckWeights({ document, deck, setDeck, statistics }: UseDeckWeightsParams) {
     const setDeckRef = useRef(setDeck);
     setDeckRef.current = setDeck;
 
     useEffect(() => {
-        if (treeNotReady) return;
-        if (deck.status !== "ready") return;
-        if (statistics.statisticsStatus !== "success" || !statistics.statisticsResult) return;
-
-        const orientation = headers.orientation || "white";
-        const startPath = headers.start || [];
-        const weights = computeReachWeights(
-            root,
-            orientation,
-            startPath,
-            statistics.statisticsResult.dbMovesMap,
-        );
+        if (deck.status !== "ready" || !statistics) return;
+        const weights = mergedTreeReachWeights(document, statistics);
         if (!weights) return;
 
         if (!reachWeightsChange(deck.positions, weights)) return;
@@ -48,13 +36,5 @@ export function useDeckWeights({
             const updated = applyReachWeights(previous.positions, weights);
             return updated ? { ...previous, positions: updated } : previous;
         });
-    }, [
-        root,
-        headers,
-        treeNotReady,
-        deck.status,
-        deck.positions,
-        statistics.statisticsStatus,
-        statistics.statisticsResult,
-    ]);
+    }, [document, deck.status, deck.positions, statistics]);
 }

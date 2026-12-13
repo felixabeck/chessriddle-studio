@@ -25,7 +25,7 @@ import ConfirmModal from "@/components/common/ConfirmModal";
 import { MoveComments } from "@/components/common/Comment";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { IconAction } from "@/components/common/IconAction";
-import { buildFromTree, getStats } from "@/components/files/opening";
+import { buildFromSources, firstPracticeCards, getStats } from "@/components/files/opening";
 import { useFocusLabel, useNotationFocus } from "@/components/boards/useNotationFocus";
 import { partCardKeys } from "@/utils/repertoireCounts";
 import { getBoardState } from "@/utils/treeReducer";
@@ -33,19 +33,23 @@ import {
   notationFocusFamily,
   practiceRunSummaryFamily,
   practiceStartRequestFamily,
+  tabsAtom,
   timedRunAtom,
   type NotationFocus,
 } from "@/state/atoms";
+import { practiceColorOf } from "@/state/repertoireDocument";
 import { selectStripTab } from "@/state/stripTab";
 import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
 import { getTabDestinationFile, getTabFile } from "@/utils/tabs";
 import { ChapterColorNotice } from "./ChapterColorNotice";
+import { collectOpenTabTrees, fileDeckSources } from "./fileDeckSources";
 import { LogsModal, PositionsModal } from "./PracticeModals";
 import { QualityRatingPanel } from "./QualityRatingPanel";
 import { useDueFigures } from "./useDueFigures";
 import { deckDueResetKey, deckHasPositions, tabDeckIdentity, useDeckSync } from "./useDeckSync";
 import { useDeckWeights } from "./useDeckWeights";
-import { usePracticeStatistics } from "./usePracticeStatistics";
+import { useTabRepertoireDocument } from "./useRepertoireDocument";
+import { useMergedTreeStatistics } from "./usePracticeStatistics";
 import { usePracticeSession } from "./usePracticeSession";
 import { PRACTICE_RUN_COUNTDOWN_TICK_MS } from "./session";
 import { PracticeFeedbackOffer } from "./PracticeFeedbackOffer";
@@ -83,8 +87,9 @@ function PracticePanel() {
   const { shownPanelAreas } = useContext(BoardArrangementContext);
 
   const store = useContext(TreeStateContext)!;
-  // The practice session follows the store; the deck sync, the reach weights and the counts follow
-  // the settled tree, so an edit paints before the whole tree is walked.
+  // The practice session follows the store; the deck sync and the counts follow the settled tree,
+  // so an edit paints before the whole tree is walked. The reach weights follow the file's merged
+  // tree on disk.
   const liveRoot = useStore(store, (s) => s.root);
   const liveHeaders = useStore(store, (s) => s.headers);
   const settled = useSettledPair(liveRoot, liveHeaders);
@@ -104,6 +109,9 @@ function PracticePanel() {
   const timedRun = useAtomValue(timedRunAtom);
   const runSummary = useAtomValue(useTabAtom(practiceRunSummaryFamily));
   const deckIdentity = tabDeckIdentity(currentTab);
+  // The tab trains its file's deck, built from every game of the file (its document).
+  const repertoireDocument = useTabRepertoireDocument(tabFile?.handle, store, root);
+  const repertoireColor = practiceColorOf(undefined, repertoireDocument);
 
   const {
     deck,
@@ -117,24 +125,40 @@ function PracticePanel() {
     headers,
     treeNotReady: deckTreeNotReady,
     deckIdentity,
+    document: repertoireDocument,
     currentTabId: currentTab?.value,
   });
-  const referenceStatistics = usePracticeStatistics();
+  // The weights read the merged tree's statistics, a query of its own (A9).
+  const mergedTree =
+    repertoireDocument?.status === "ready" ? (repertoireDocument.tree?.root ?? null) : null;
+  const mergedStatistics = useMergedTreeStatistics(
+    mergedTree,
+    repertoireDocument?.status === "ready" ? `merged:${repertoireDocument.revision}` : null,
+  );
   useDeckWeights({
-    root,
-    headers,
-    treeNotReady: deckTreeNotReady,
+    document: repertoireDocument,
     deck,
     setDeck,
-    statistics: referenceStatistics,
+    statistics: mergedStatistics,
   });
 
   const deckCanWrite = deck.status === "ready";
   // With a focus set, the Practice panel trains the cards of that part of the tree (O4's cards: the
   // first occurrence of each position in tree order) and counts only them.
   const { path: focusPath, clearFocus } = useNotationFocus(root);
-  const practiceColor = headers.orientation || "white";
+  const practiceColor = headers.orientation ?? repertoireColor;
   const practiceStart = useMemo(() => headers.start || [], [headers.start]);
+  // The file deck holds every game's cards; this tab trains and counts only its own (A9).
+  const tabKeys = useMemo(
+    () =>
+      new Set(
+        Array.from(
+          firstPracticeCards(root, practiceColor, practiceStart),
+          (card) => card.boardState,
+        ),
+      ),
+    [root, practiceColor, practiceStart],
+  );
   const partKeys = useMemo(
     () =>
       focusPath.length > 0 && !treeViewDeferred
@@ -142,11 +166,14 @@ function PracticePanel() {
         : null,
     [focusPath, practiceColor, practiceStart, root, treeViewDeferred],
   );
+  const trainKeys = partKeys ?? tabKeys;
   const partLabel = useFocusLabel(root, focusPath);
   // Which cards are due, in the deck and in the focused part, read again once the next falls due.
   const { stats, trainStats } = useDueFigures(
     () => {
-      const all = getStats(deck.positions);
+      const all = getStats(
+        deck.positions.filter((position) => tabKeys.has(getBoardState(position.fen))),
+      );
       return {
         stats: all,
         trainStats: partKeys
@@ -191,6 +218,7 @@ function PracticePanel() {
     clearSyncMessageTimer,
     syncedWithTreeAndScope,
     fileName: tabFile?.name,
+    repertoireColor,
   });
   const answerCommented = answerComment !== "" || answerCoachComment !== "";
 
@@ -226,7 +254,7 @@ function PracticePanel() {
     }
     if (deck.status !== "ready" || !syncedWithTreeAndScope || deckTreeNotReady) return;
     setPendingStart(null);
-    startPractice(partCardKeys(root, practiceColor, practiceStart, focusPath));
+    startPractice(partCardKeys(root, practiceColor, practiceStart, focusPath), true);
   }, [
     pendingStart,
     focus,
@@ -429,7 +457,7 @@ function PracticePanel() {
                             size="md"
                             variant="light"
                             fullWidth
-                            onClick={() => startPractice(partKeys ?? undefined)}
+                            onClick={() => startPractice(trainKeys, partKeys !== null)}
                             style={PRACTICE_START_BUTTON_STYLE}
                             disabled={!deckCanWrite}
                             leftSection={<Target size={20} />}
@@ -448,7 +476,7 @@ function PracticePanel() {
                           variant="light"
                           color="gray"
                           fullWidth
-                          onClick={() => startFullPractice(partKeys ?? undefined)}
+                          onClick={() => startFullPractice(trainKeys, partKeys !== null)}
                           style={PRACTICE_START_BUTTON_STYLE}
                           disabled={!deckCanWrite || trainStats.total === 0}
                           leftSection={<RepertoireIcon size={20} />}
@@ -636,7 +664,8 @@ function PracticePanel() {
                       variant="subtle"
                       size="xs"
                       color="danger"
-                      disabled={!deckCanWrite}
+                      // Reset rebuilds the deck from every game of the file: it waits for the file.
+                      disabled={!deckCanWrite || repertoireDocument?.status !== "ready"}
                       onClick={() => toggleResetModal()}
                     >
                       {t("Common.Reset")}
@@ -651,19 +680,24 @@ function PracticePanel() {
 
       <ConfirmModal
         title={t("Board.Practice.Reset.Title")}
-        description={t("Board.Practice.Reset.Description", {
+        description={t("Board.Practice.Reset.FileDescription", {
           name: tabFile?.name,
         })}
         opened={resetModal}
         onClose={toggleResetModal}
         onConfirm={async () => {
+          // The deck is the file's: Reset starts every game of the file again (A9).
           const current = store.getState();
-          const cards = buildFromTree(
-            current.root,
-            current.headers.orientation || "white",
-            current.headers.start || [],
-          );
-          await setDeck({ type: "reset", positions: cards });
+          const { sources } = fileDeckSources({
+            document: repertoireDocument,
+            current: { game: deckIdentity.game, root: current.root, headers: current.headers },
+            others: collectOpenTabTrees({
+              tabs: atoms.get(tabsAtom),
+              currentTabId: currentTab?.value,
+              file: deckIdentity.file,
+            }),
+          });
+          await setDeck({ type: "reset", positions: buildFromSources(sources) });
           endPracticeSession();
         }}
         confirmLabel={t("Common.Reset")}
@@ -679,14 +713,20 @@ function PracticePanel() {
         confirmLabel={t("Board.Practice.Repair")}
       />
       {positionsOpen && (
-        <PositionsModal open={positionsOpen} setOpen={setPositionsOpen} deck={deck} />
+        <PositionsModal
+          open={positionsOpen}
+          setOpen={setPositionsOpen}
+          deck={deck}
+          repertoireColor={repertoireColor}
+        />
       )}
       <LogsModal
         open={logsOpen}
         setOpen={setLogsOpen}
-        identity={deckIdentity}
+        file={deckIdentity.file}
         generation={deck.generation}
         epoch={deck.epoch}
+        repertoireColor={repertoireColor}
       />
     </>
   );

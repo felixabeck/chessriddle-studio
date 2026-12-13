@@ -525,7 +525,7 @@
     "Board.Practice.Repair.Description": "Questo eliminerà la cronologia nativa degli allenamenti di {{name}}. Non verrà eseguita alcuna riparazione automatica. Continuare?",
     "Board.Practice.Repair.Title": "Ripara dati di allenamento",
     "Board.Practice.Replaying": "Riproduzione della linea...",
-    "Board.Practice.Reset.Description": "Sei sicure di voler resettare i dati sulle aperture per \"{{name}}\"? Tutti i progressi di apprendimento andranno persi.",
+    "Board.Practice.Reset.FileDescription": "Resettare i progressi di allenamento di tutte le partite in \"{{name}}\"? Tutti i progressi di apprendimento di questo file andranno persi.",
     "Board.Practice.Reset.Title": "Resetta dati aperture",
     "Board.Practice.ResultDistribution": "Bianchi {{white}}% / Patte {{draw}}% / Neri {{black}}%",
     "Board.Practice.Retry": "Riprova",

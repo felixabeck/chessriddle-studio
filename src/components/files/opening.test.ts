@@ -1,6 +1,6 @@
 import { parseUci } from "chessops";
 import { type Card, createEmptyCard } from "ts-fsrs";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import {
     buildFromTree,
     classifyPracticeAnswer,
@@ -116,13 +116,13 @@ test("the live resolver answers an empty key without walking the tree", () => {
 
 test("deck synchronization creates and retains the White-to-move Start card", () => {
     const root = openingLine(["e4", "e5", "Nf3"]);
-    const created = syncDeck([], root, "white", [0, 0]);
+    const created = syncDeck([], [{ root: root, color: "white", start: [0, 0] }]);
     expect(created.positions.map(({ answer }) => answer)).toEqual(["Nf3"]);
     expect(created.added).toBe(1);
 
     const [existing] = buildFromTree(root, "white", []);
     existing.card.reps = 4;
-    const retained = syncDeck([existing], root, "white", [0, 0]);
+    const retained = syncDeck([existing], [{ root: root, color: "white", start: [0, 0] }]);
     expect(retained.positions).toEqual([existing]);
     expect(retained.positions[0].card).toBe(existing.card);
     expect(retained).toMatchObject({ added: 0, removed: 0, updated: 0 });
@@ -142,21 +142,21 @@ test("setting Start flags a sibling-branch card during deck synchronization", ()
     const existing = buildFromTree(root, "white", []);
     existing[0].card.reps = 4;
 
-    const result = syncDeck(existing, root, "white", [0, 0]);
+    const result = syncDeck(existing, [{ root: root, color: "white", start: [0, 0] }]);
 
     expect(result.positions.map(({ answer }) => answer)).toEqual(["Nf3", "c4"]);
     expect(result.positions[0].card).toBe(existing[0].card);
     expect(result.positions[1]).toEqual({ ...existing[1], outOfScope: true });
     expect(result).toMatchObject({ added: 0, removed: 0, updated: 1 });
 
-    const widened = syncDeck(result.positions, root, "white", []);
+    const widened = syncDeck(result.positions, [{ root: root, color: "white", start: [] }]);
     expect(widened).toMatchObject({ added: 0, removed: 0, updated: 1, reordered: false });
     expect(widened.positions[1]).toEqual(existing[1]);
     expect(widened.positions[1].card).toBe(existing[1].card);
     expect(widened.positions[1]).not.toHaveProperty("outOfScope");
 });
 
-test("deck synchronization retains another tab's rated Bb5 card lazily", () => {
+test("deck synchronization retains a rated Bb5 card the retained set holds", () => {
     const treeA = openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
     const treeB = openingLine(["e4", "e5", "Nf3", "Nc6"]);
     const deck = buildFromTree(treeA, "white", []);
@@ -164,37 +164,51 @@ test("deck synchronization retains another tab's rated Bb5 card lazily", () => {
     const rated = updateCardPerformance(deck, index, deck[index].card, 3)!.positions;
     const bb5 = rated[index];
     expect(bb5.card.reps).toBeGreaterThan(0);
-    const retained = vi.fn(() => new Set([getBoardState(bb5.fen)]));
+    const retained = new Set([getBoardState(bb5.fen)]);
 
-    const result = syncDeck(rated, treeB, "white", [], retained);
+    const result = syncDeck(rated, [{ root: treeB, color: "white", start: [] }], retained);
 
     expect(result).toMatchObject({ removed: 0, added: 0, reordered: false });
     expect(result.positions[index]).toBe(bb5);
     expect(result.positions[index].card.reps).toBeGreaterThan(0);
     expect(result.positions[index].card.due).toEqual(bb5.card.due);
-    expect(retained).toHaveBeenCalledOnce();
-    expect(syncDeck(rated, treeB, "white", []).removed).toBe(1);
-    retained.mockClear();
-    expect(syncDeck(rated, treeA, "white", [], retained).removed).toBe(0);
-    expect(retained).not.toHaveBeenCalled();
+    expect(syncDeck(rated, [{ root: treeB, color: "white", start: [] }]).removed).toBe(1);
+    expect(syncDeck(rated, [{ root: treeA, color: "white", start: [] }], retained).removed).toBe(0);
+});
+
+test("a retained card a readable source holds only off scope stays as it is, not out of scope", () => {
+    // Bb5 is a White card of the unread game; the readable source (Black) holds its position.
+    const unread = openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+    const readable = openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]);
+    const deck = buildFromTree(unread, "white", []);
+    const bb5 = deck.find((position) => position.answer === "Bb5")!;
+
+    const flagged = syncDeck(deck, [{ root: readable, color: "black", start: [] }]);
+    expect(flagged.positions.find((position) => position.fen === bb5.fen)?.outOfScope).toBe(true);
+
+    const retained = new Set(deck.map((position) => getBoardState(position.fen)));
+    const kept = syncDeck(deck, [{ root: readable, color: "black", start: [] }], retained);
+    expect(kept.positions.find((position) => position.fen === bb5.fen)).toBe(bb5);
+    expect(kept.removed).toBe(0);
 });
 
 test("retained cards follow tree cards in existing order with deduplication and reordering", () => {
     const tree = openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4"]);
     const cards = buildFromTree(tree, "white", []);
     const existing = [cards[1], cards[2], cards[0], cards[1]];
-    const retained = vi.fn(() => new Set(cards.map((position) => getBoardState(position.fen))));
+    const retained = new Set(cards.map((position) => getBoardState(position.fen)));
 
-    const result = syncDeck(existing, openingLine(["e4", "e5", "Nf3"]), "white", [], retained);
+    const result = syncDeck(
+        existing,
+        [{ root: openingLine(["e4", "e5", "Nf3"]), color: "white", start: [] }],
+        retained,
+    );
 
     expect(result.positions).toEqual([cards[0], cards[1], cards[2]]);
     expect(result).toMatchObject({ added: 0, removed: 1, reordered: false });
-    expect(retained).toHaveBeenCalledOnce();
     const reordered = syncDeck(
         existing.slice(0, 3),
-        openingLine(["e4", "e5", "Nf3"]),
-        "white",
-        [],
+        [{ root: openingLine(["e4", "e5", "Nf3"]), color: "white", start: [] }],
         retained,
     );
     expect(reordered).toMatchObject({ removed: 0, reordered: true });
@@ -290,7 +304,7 @@ test("deck synchronization preserves a card across clock-only FEN changes", () =
 
     const refreshedTree = defaultTree().root;
     refreshedTree.children.push(practiceNode("8/8/8/8/8/8/4P3/K6k w - - 30 44", "e6"));
-    const result = syncDeck([existing], refreshedTree, "white", []);
+    const result = syncDeck([existing], [{ root: refreshedTree, color: "white", start: [] }]);
 
     expect(result).toMatchObject({ added: 0, removed: 0, updated: 1 });
     expect(result.positions[0].card.reps).toBe(4);
@@ -305,7 +319,7 @@ test("deck synchronization reports a clock-only FEN change as an update", () => 
 
     const refreshedTree = defaultTree().root;
     refreshedTree.children.push(practiceNode("8/8/8/8/8/8/4P3/K6k w - - 30 44", "e5"));
-    const result = syncDeck([existing], refreshedTree, "white", []);
+    const result = syncDeck([existing], [{ root: refreshedTree, color: "white", start: [] }]);
 
     expect(result).toMatchObject({ added: 0, removed: 0, updated: 1 });
     expect(result.positions[0].fen).toBe("8/8/8/8/8/8/4P3/K6k w - - 30 44");
@@ -324,11 +338,13 @@ test("deck synchronization reports a reordering of the same cards", () => {
         practiceNode("8/8/8/8/8/8/3P4/K6k w - - 0 12", "d5"),
         practiceNode("8/8/8/8/8/8/4P3/K6k w - - 0 12", "e5"),
     );
-    const result = syncDeck(existing, reorderedTree, "white", []);
+    const result = syncDeck(existing, [{ root: reorderedTree, color: "white", start: [] }]);
 
     expect(result).toMatchObject({ added: 0, removed: 0, updated: 0, reordered: true });
     expect(result.positions.map((card) => card.answer)).toEqual(["d5", "e5"]);
-    expect(syncDeck(existing, originalTree, "white", []).reordered).toBe(false);
+    expect(syncDeck(existing, [{ root: originalTree, color: "white", start: [] }]).reordered).toBe(
+        false,
+    );
 });
 
 test.each([
@@ -352,9 +368,7 @@ test.each([
 
     const result = syncDeck(
         existing.map((index) => cards[index]),
-        refreshed,
-        "white",
-        [],
+        [{ root: refreshed, color: "white", start: [] }],
     );
 
     expect(result).toMatchObject({ added, removed, updated: 0, reordered: false });
@@ -393,7 +407,7 @@ test.each(
             buildFromTree(refreshed, "white", []).map(({ fen, answer }) => ({ fen, answer })),
         ).toEqual([{ fen: canonical, answer: "Kf2" }]);
 
-        const result = syncDeck(existing, refreshed, "white", []);
+        const result = syncDeck(existing, [{ root: refreshed, color: "white", start: [] }]);
         expect(result).toMatchObject({
             added: 0,
             removed: duplicate ? 1 : 0,
@@ -430,7 +444,7 @@ test.each(identityRefreshes)(
         const refreshed = defaultTree().root;
         refreshed.children.push(practiceNode(canonical, "e4"));
 
-        const result = syncDeck(existing, refreshed, "white", []);
+        const result = syncDeck(existing, [{ root: refreshed, color: "white", start: [] }]);
 
         expect(result.positions).toEqual([last]);
         expect(result.positions[0].card).toBe(last.card);
@@ -439,7 +453,9 @@ test.each(identityRefreshes)(
         expect(review.entry.fen).toBe(raw);
         expect(review.entryId).toMatch(/^[0-9a-f-]{36}$/);
         expect(result).toMatchObject({ added: 0, removed: 1, updated: 0, reordered: false });
-        expect(syncDeck(result.positions, refreshed, "white", [])).toEqual({
+        expect(
+            syncDeck(result.positions, [{ root: refreshed, color: "white", start: [] }]),
+        ).toEqual({
             positions: result.positions,
             added: 0,
             removed: 0,
@@ -465,7 +481,7 @@ test("flipping orientation keeps the other side's cards out of scope with their 
     const white = scheduleWhiteCards(root);
     const blackAnswers = buildFromTree(root, "black", []).map(({ answer }) => answer);
 
-    const flipped = syncDeck(white, root, "black", []);
+    const flipped = syncDeck(white, [{ root: root, color: "black", start: [] }]);
 
     expect(flipped).toMatchObject({ added: 3, removed: 0 });
     const flagged = flipped.positions.filter((position) => position.outOfScope);
@@ -477,7 +493,7 @@ test("flipping orientation keeps the other side's cards out of scope with their 
     }
     expect(inScopeCards(flipped.positions).map(({ answer }) => answer)).toEqual(blackAnswers);
 
-    const restored = syncDeck(flipped.positions, root, "white", []);
+    const restored = syncDeck(flipped.positions, [{ root: root, color: "white", start: [] }]);
     expect(restored).toMatchObject({ added: 0, removed: 0 });
     const inScope = inScopeCards(restored.positions);
     expect(inScope.map(({ answer, card, outOfScope }) => ({ answer, card, outOfScope }))).toEqual(
@@ -497,7 +513,7 @@ test("narrowing Start flags earlier cards and widening restores their schedule",
     const root = openingLine([...ruyLopez]);
     const all = scheduleWhiteCards(root);
 
-    const narrowed = syncDeck(all, root, "white", [0, 0, 0, 0]);
+    const narrowed = syncDeck(all, [{ root: root, color: "white", start: [0, 0, 0, 0] }]);
     expect(narrowed).toMatchObject({ removed: 0 });
     expect(inScopeCards(narrowed.positions).map(({ answer }) => answer)).toEqual(
         buildFromTree(root, "white", [0, 0, 0, 0]).map(({ answer }) => answer),
@@ -507,7 +523,7 @@ test("narrowing Start flags earlier cards and widening restores their schedule",
     expect(nf3Card?.card.reps).toBe(5);
     expect(nf3Card?.card.due).toEqual(dueInTwentyDays);
 
-    const widened = syncDeck(narrowed.positions, root, "white", []);
+    const widened = syncDeck(narrowed.positions, [{ root: root, color: "white", start: [] }]);
     const restoredNf3Card = widened.positions.find((position) => position.answer === "Nf3");
     expect(widened).toMatchObject({ added: 0, removed: 0, updated: 1 });
     expect(restoredNf3Card).not.toHaveProperty("outOfScope");
@@ -520,7 +536,7 @@ test("removing a line from the tree still drops its card", () => {
     const existing = scheduleWhiteCards(root);
     const shorter = openingLine(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
 
-    const result = syncDeck(existing, shorter, "white", []);
+    const result = syncDeck(existing, [{ root: shorter, color: "white", start: [] }]);
 
     expect(result.removed).toBeGreaterThan(0);
     expect(result.positions.map(({ answer }) => answer)).toEqual(
@@ -578,7 +594,7 @@ test("sync and rating keep a stored weight", () => {
     const root = openingLine(["e4", "e5", "Nf3"]);
     const [position] = buildFromTree(root, "white", []);
     const weighted = { ...position, weight: 0.8 };
-    const synced = syncDeck([weighted], root, "white", []);
+    const synced = syncDeck([weighted], [{ root: root, color: "white", start: [] }]);
     expect(synced.positions[0].weight).toBe(0.8);
     const rated = updateCardPerformance(synced.positions, 0, synced.positions[0].card, 3)!;
     expect(rated.positions[0].weight).toBe(0.8);

@@ -521,7 +521,7 @@
     "Board.Practice.Repair.Description": "Der native Trainingsverlauf für {{name}} wird gelöscht. Es erfolgt keine automatische Reparatur. Fortfahren?",
     "Board.Practice.Repair.Title": "Trainingsdaten reparieren",
     "Board.Practice.Replaying": "Die Zugfolge wird abgespielt...",
-    "Board.Practice.Reset.Description": "Möchtest du die Eröffnungsdaten für „{{name}}“ wirklich zurücksetzen? Der gesamte Lernfortschritt geht verloren.",
+    "Board.Practice.Reset.FileDescription": "Möchtest du den Trainingsfortschritt aller Partien in „{{name}}“ wirklich zurücksetzen? Der gesamte Lernfortschritt dieser Datei geht verloren.",
     "Board.Practice.Reset.Title": "Eröffnungsdaten zurücksetzen",
     "Board.Practice.ResultDistribution": "Weiß {{white}}% / Remis {{draw}}% / Schwarz {{black}}%",
     "Board.Practice.Retry": "Erneut versuchen",

@@ -1,6 +1,7 @@
+import { useStore } from "zustand";
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { MantineProvider } from "@mantine/core";
-import { Provider, createStore } from "jotai";
+import { Provider, atom, createStore, useAtomValue } from "jotai";
 import { act, useContext } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -126,11 +127,19 @@ function repertoireTree(start?: number[]): TreeState {
   return builder.getState();
 }
 
+/** The repertoire's colour the probe passes for a game without its own Orientation. */
+const repertoireColorAtom = atom<"white" | "black">("white");
+
 type Probe = { results: PracticeStatistics[]; statuses: string[] };
 
 function Hook({ probe, onStore }: { probe: Probe; onStore?: (store: TreeStore) => void }) {
-  const result = usePracticeStatistics();
-  onStore?.(useContext(TreeStateContext)!);
+  const store = useContext(TreeStateContext)!;
+  // The panel's colour: the game's own Orientation, else the repertoire's (white unless a test
+  // sets another for a game without a colour).
+  const repertoireColor = useAtomValue(repertoireColorAtom);
+  const orientation = useStore(store, (state) => state.headers.orientation ?? repertoireColor);
+  const result = usePracticeStatistics(orientation);
+  onStore?.(store);
   probe.results.push(result);
   probe.statuses.push(result.statisticsStatus);
   return null;
@@ -439,6 +448,27 @@ test.each(["orientation", "threshold", "Start"])(
     expect(latest(probe).statisticsResult).toBeNull();
   },
 );
+
+test("a game without a colour takes the colour it is given, not white", async () => {
+  const jotai = jotaiStore();
+  let tree!: TreeStore;
+  const probe = newProbe();
+  await render(jotai, repertoireTree(), [probe], (store) => (tree = store));
+  await resolveLookups();
+  holdCalls = true;
+  await act(async () => {
+    tree.getState().setHeaders({ ...tree.getState().headers, orientation: undefined });
+    tree.getState().goToMove([1, 0]);
+    tree.getState().makeMove({ payload: "c4" });
+  });
+  await settle();
+  expect(latest(probe).statisticsStatus).toBe("refreshing");
+  // Only the repertoire's colour changes; the game's headers stay without a colour.
+  await act(async () => jotai.set(repertoireColorAtom, "black"));
+  await settle();
+  expect(latest(probe).statisticsStatus).toBe("loading");
+  expect(latest(probe).statisticsResult).toBeNull();
+});
 
 test.each(["reference", "document"])(
   "another %s while older figures show switches to loading",

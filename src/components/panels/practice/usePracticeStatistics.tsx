@@ -29,18 +29,18 @@ import {
   type TreeStatistics,
   type TreeStatisticsEntry,
 } from "@/utils/repertoire";
-import { getBoardState, getMemoizedBoardStateMap } from "@/utils/treeReducer";
+import { getBoardState, getMemoizedBoardStateMap, type TreeNode } from "@/utils/treeReducer";
 import { useTranslation } from "react-i18next";
 
 /**
- * Lifecycle of the reference statistics (coverage and Train weights). "pending" while the selected
+ * Lifecycle of the tab's reference statistics (coverage). "pending" while the selected
  * reference is still being resolved, "absent" without a usable reference database. "refreshing"
  * while positions an edit added load: the figures are the last complete ones, laid over the
  * current tree (its new positions have none), and are shown marked as being updated.
  */
 export type CoverageStatus = "absent" | "pending" | "loading" | "refreshing" | "error" | "success";
 
-/** Reference statistics for coverage and Train weights, including the path to Start. */
+/** The tab's reference statistics for coverage, including the path to Start. */
 export type PracticeStatistics = {
   statisticsResult: TreeCoverage | null;
   statisticsStatus: CoverageStatus;
@@ -74,9 +74,17 @@ function useStatisticsFailureReport() {
   return useCallback((error: unknown) => notifyUnlessCancelled(errorTitleRef.current, error), []);
 }
 
-/** The resolved reference and its identity in the statistics store. */
+/** The resolved reference and its identity in the statistics store; a currency failure is reported. */
 function useStatisticsReference() {
+  const reportFailure = useStatisticsFailureReport();
   const resolution = useReferenceResolution();
+  const { currencyError } = resolution;
+  useEffect(() => {
+    if (!currencyError) return;
+    reportFailure(currencyError);
+    // The Repertoire and Practice panels each resolve the reference: one notice per failure.
+    markErrorReported(currencyError);
+  }, [currencyError, reportFailure]);
   const writes = useDatabaseWriteRevision(resolution.referenceDb);
   const statisticsIdentity =
     resolution.referenceDb && resolution.referenceKey
@@ -85,27 +93,22 @@ function useStatisticsReference() {
   return { ...resolution, statisticsIdentity };
 }
 
-export function usePracticeStatistics(): PracticeStatistics {
-  const reportFailure = useStatisticsFailureReport();
+/**
+ * The tab's coverage statistics, under `orientation`: the colour the tab's game is trained in (its
+ * own `Orientation`, else the repertoire's), the same colour its cards are placed under.
+ */
+export function usePracticeStatistics(orientation: "white" | "black"): PracticeStatistics {
   const store = useContext(TreeStateContext)!;
   const { root, headers, documentId } = useSettledTree(store);
 
   const {
     selectedReference,
     referenceDb,
-    currencyError,
     currencyPending,
     statisticsIdentity: identity,
   } = useStatisticsReference();
-  useEffect(() => {
-    if (!currencyError) return;
-    reportFailure(currencyError);
-    // The Repertoire and Practice panels each resolve the reference: one notice per failure.
-    markErrorReported(currencyError);
-  }, [currencyError, reportFailure]);
 
   const minGames = useAtomValue(coverageMinGamesAtom);
-  const orientation = useMemo(() => headers.orientation || "white", [headers.orientation]);
   const startPath = useMemo(() => headers.start || [], [headers.start]);
   const boardStateMap = useMemo(() => {
     if (isTreeViewDeferred(store)) return {};
@@ -253,6 +256,22 @@ function useReferenceStatisticsQuery(
     progressId: held === null ? (state?.progressId ?? null) : null,
     retry: retryStatistics,
   };
+}
+
+/**
+ * The reference statistics of a file's merged tree, for the Train weights (A9): a demand of its
+ * own beside the tab's coverage query, for the merged tree's positions. Null until all are held.
+ */
+export function useMergedTreeStatistics(
+  mergedRoot: TreeNode | null,
+  documentKey: string | null,
+): TreeStatistics | null {
+  const { referenceDb, statisticsIdentity: identity } = useStatisticsReference();
+  const fens = useMemo(
+    () => (mergedRoot ? collectStatisticsFens(mergedRoot, []) : null),
+    [mergedRoot],
+  );
+  return useReferenceStatisticsQuery(identity, referenceDb, fens, "tree", documentKey).statistics;
 }
 
 export type PositionStatisticsStatus = "absent" | "loading" | "error" | "success";

@@ -525,7 +525,7 @@
     "Board.Practice.Repair.Description": "Cela supprimera l’historique natif d’entraînement de {{name}}. Rien ne sera réparé automatiquement. Continuer ?",
     "Board.Practice.Repair.Title": "Réparer les données d’entraînement",
     "Board.Practice.Replaying": "Lecture de la ligne...",
-    "Board.Practice.Reset.Description": "Êtes-vous sûr de vouloir réinitialiser les données d'ouverture pour « {{name}} » ? Toute la progression de l'apprentissage sera perdue.",
+    "Board.Practice.Reset.FileDescription": "Réinitialiser la progression d'entraînement de toutes les parties de « {{name}} » ? Toute la progression d'apprentissage de ce fichier sera perdue.",
     "Board.Practice.Reset.Title": "Réinitialiser les données d'ouverture",
     "Board.Practice.ResultDistribution": "Blancs {{white}}% / Nuls {{draw}}% / Noirs {{black}}%",
     "Board.Practice.Retry": "Réessayer",

@@ -243,7 +243,7 @@ async function renderRepertoireInfo(
   if (deckPositions) {
     // A board without a file has a ready, unwritten deck, mounted by the panel: seed its cards.
     await act(async () =>
-      store.set(deckAtomFamily({ file: "", game: 0 }), {
+      store.set(deckAtomFamily({ file: "", deck: "file" }), {
         positions: deckPositions,
         revision: 0,
         generation: 0,

@@ -20,7 +20,11 @@ import {
   tabsAtom,
   moveNotationTypeAtom,
 } from "@/state/atoms";
-import { PRACTICE_SYNC_DEBOUNCE_MS, resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import {
+  PRACTICE_SYNC_DEBOUNCE_MS,
+  resetPracticeMigrationForTests,
+  fileDeckKey,
+} from "@/state/practiceStorage";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -289,7 +293,7 @@ test("Show All marks a reviewed card hydrated with a past ISO due as Due", async
   const due = new Date(Date.now() - 1_000);
   await mountStudy(cases[0], undefined, false, { reviewedDue: due, startPractice: false });
   const hydrated = atoms.get(
-    deckAtomFamily({ file: fileWorkspaceKey(getTabFile(owner)!.handle), game: 0 }),
+    deckAtomFamily(fileDeckKey(fileWorkspaceKey(getTabFile(owner)!.handle))),
   );
   expect(hydrated.positions[0].card.due).toBe(due.toISOString());
 
@@ -336,30 +340,32 @@ test("idle practice becomes available at the earlier of two future dues", async 
   expect(tree.getState().currentNode().children[0].san).toBe("Bb5");
 });
 
-test("adding an earlier reviewed card re-arms the idle practice due timer", async () => {
-  const card = await mountStudy(cases[0], undefined, false, {
-    reviewedDue: new Date(Date.now() + 10_000),
+test("a rating that moves a card earlier re-arms the idle practice due timer", async () => {
+  const later = new Date(Date.now() + 3_600_000);
+  await mountStudy(cases[0], ["d4", "d5", "c4"], false, {
+    reviewedDues: [later, later],
     startPractice: false,
   });
-  const earlier = {
-    ...card,
-    fen: tree.getState().root.fen,
-    answer: "e4",
-    card: { ...card.card, due: new Date(Date.now() + 1_000) },
-  };
+  // Another card of this tab's tree is rated (from another tab of this game): due again soon.
+  const deckAtom = deckAtomFamily(fileDeckKey(fileWorkspaceKey(getTabFile(owner)!.handle)));
+  const positions = atoms.get(deckAtom).positions;
+  const second = getBoardState(buildFromTree(tree.getState().root, "white", [])[1].fen);
+  const index = positions.findIndex((position) => getBoardState(position.fen) === second);
+  const update = updateCardPerformance(positions, index, positions[index].card, 1)!;
+  const due = new Date(update.positions[index].card.due).getTime();
+  expect(due).toBeLessThan(later.getTime());
   await act(async () => {
-    const writing = atoms.set(
-      deckAtomFamily({ file: fileWorkspaceKey(getTabFile(owner)!.handle), game: 0 }),
-      { type: "sync", positions: [card, earlier] },
-    );
+    const writing = atoms.set(deckAtom, {
+      type: "rating",
+      ...update,
+      sourcePosition: positions[index],
+    });
     await vi.advanceTimersByTimeAsync(PRACTICE_SYNC_DEBOUNCE_MS);
     await writing;
   });
   expect(host.textContent).not.toContain("Board.Practice.StartPractice");
-  await act(async () => vi.advanceTimersByTimeAsync(1_001 - PRACTICE_SYNC_DEBOUNCE_MS));
+  await act(async () => vi.advanceTimersByTimeAsync(due - Date.now() + 1));
   expect(host.textContent).toContain("Board.Practice.StartPractice");
-  await click("Board.Practice.StartPractice");
-  expect(tree.getState().position).toEqual([]);
 });
 
 function phase() {
@@ -975,6 +981,7 @@ test("PositionsModal shows empty when every stored card is out of scope", async 
           <PositionsModal
             open
             setOpen={() => {}}
+            repertoireColor="white"
             deck={{
               status: "ready",
               positions: [
@@ -998,6 +1005,41 @@ test("PositionsModal shows empty when every stored card is out of scope", async 
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("Board.Practice.NoPositionsYet");
 });
+
+test.each([
+  ["black", 1],
+  ["white", 0],
+] as const)(
+  "PositionsModal lists an uncoloured game's cards under the repertoire's colour (%s)",
+  async (repertoireColor, shown) => {
+    tree = createTreeStore(undefined, defaultTree(standard));
+    expect(tree.getState().makeMoves({ payload: ["e4", "c5"] }).success).toBe(true);
+    const [card] = buildFromTree(tree.getState().root, "black", []);
+    await act(async () =>
+      root.render(
+        <MantineProvider env="test">
+          <TreeStateContext.Provider value={tree}>
+            <PositionsModal
+              open
+              setOpen={() => {}}
+              repertoireColor={repertoireColor}
+              deck={{
+                status: "ready",
+                positions: [card],
+                revision: 1,
+                generation: 0,
+                unappliedReviews: 0,
+                orphansAcknowledged: true,
+              }}
+            />
+          </TreeStateContext.Provider>
+        </MantineProvider>,
+      ),
+    );
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelectorAll(".mantine-Card-root")).toHaveLength(shown);
+  },
+);
 
 test("scoped transpositions use the in-scope occurrence for PositionsModal, replay and answers", async () => {
   await mountScopedTransposition(false);
@@ -1448,9 +1490,7 @@ test.each([2, 0])("spaced session queues due reviews and at most %s new moves", 
       startPractice: false,
     },
   );
-  const deck = atoms.get(
-    deckAtomFamily({ file: fileWorkspaceKey(getTabFile(owner)!.handle), game: 0 }),
-  );
+  const deck = atoms.get(deckAtomFamily(fileDeckKey(fileWorkspaceKey(getTabFile(owner)!.handle))));
   expect(deck.positions.map(({ answer }) => answer)).toEqual([
     "Nf3",
     "Bb5",

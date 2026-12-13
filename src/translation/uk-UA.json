@@ -529,7 +529,7 @@
     "Board.Practice.Repair.Description": "Це видалить власну історію тренувань для {{name}}. Автоматичне відновлення не виконується. Продовжити?",
     "Board.Practice.Repair.Title": "Відновити дані тренування",
     "Board.Practice.Replaying": "Відтворення варіанта...",
-    "Board.Practice.Reset.Description": "Скинути дані дебюту «{{name}}»? Увесь прогрес навчання буде втрачено.",
+    "Board.Practice.Reset.FileDescription": "Скинути прогрес тренування всіх партій у «{{name}}»? Увесь прогрес навчання цього файлу буде втрачено.",
     "Board.Practice.Reset.Title": "Скинути дані дебюту",
     "Board.Practice.ResultDistribution": "Білі {{white}}% / Нічиї {{draw}}% / Чорні {{black}}%",
     "Board.Practice.Retry": "Повторити",

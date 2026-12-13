@@ -15,24 +15,32 @@ import {
   loadPracticeReviews,
   PRACTICE_LOG_PAGE_SIZE,
   type PracticeDeckValue,
-  type PracticeDeckKey,
+  fileDeckKey,
 } from "@/state/practiceStorage";
+import type { RepertoireColor } from "@/state/repertoireDocument";
 import { getBoardState, type TreeState } from "@/utils/treeReducer";
 
-function resolveCardInTree(root: TreeState["root"], headers: TreeState["headers"], fen: string) {
+function resolveCardInTree(
+  root: TreeState["root"],
+  headers: TreeState["headers"],
+  fen: string,
+  repertoireColor: RepertoireColor,
+) {
   return resolvePracticeCard(
     root,
     getBoardState(fen),
-    headers.orientation || "white",
+    headers.orientation ?? repertoireColor,
     headers.start || [],
   );
 }
 
 function GoToPracticePositionAction({
   fen,
+  repertoireColor,
   onNavigated,
 }: {
   fen: string;
+  repertoireColor: RepertoireColor;
   onNavigated: () => void;
 }) {
   const { t } = useTranslation();
@@ -45,7 +53,7 @@ function GoToPracticePositionAction({
       variant="subtle"
       onClick={() => {
         const state = store.getState();
-        const current = resolveCardInTree(state.root, state.headers, fen);
+        const current = resolveCardInTree(state.root, state.headers, fen, repertoireColor);
         if (!current) return;
         goToMove(current.frame.position);
         onNavigated();
@@ -60,10 +68,12 @@ export function PositionsModal({
   open,
   setOpen,
   deck,
+  repertoireColor,
 }: {
   open: boolean;
   setOpen: (open: boolean) => void;
   deck: PracticeDeckValue;
+  repertoireColor: RepertoireColor;
 }) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
@@ -82,7 +92,7 @@ export function PositionsModal({
       {positions.length === 0 && <Text>{t("Board.Practice.NoPositionsYet")}</Text>}
       <SimpleGrid cols={2}>
         {positions.map((c) => {
-          const resolved = resolveCardInTree(root, headers, c.fen);
+          const resolved = resolveCardInTree(root, headers, c.fen, repertoireColor);
           if (!resolved) return null;
           const node = resolved.frame.node;
           const status = getCardStatus(c.card);
@@ -111,7 +121,11 @@ export function PositionsModal({
                   </Text>
                   <Text>{formatDate(c.card.due)}</Text>
                 </Stack>
-                <GoToPracticePositionAction fen={c.fen} onNavigated={() => setOpen(false)} />
+                <GoToPracticePositionAction
+                  fen={c.fen}
+                  repertoireColor={repertoireColor}
+                  onNavigated={() => setOpen(false)}
+                />
               </Group>
             </Card>
           );
@@ -124,13 +138,16 @@ export function PositionsModal({
 export function LogsModal({
   open,
   setOpen,
-  identity,
+  file,
   generation,
   epoch,
+  repertoireColor,
 }: {
   open: boolean;
   setOpen: (open: boolean) => void;
-  identity: PracticeDeckKey;
+  /** The file (workspace key) whose deck's reviews are listed. */
+  file: string;
+  repertoireColor: RepertoireColor;
   generation: number;
   epoch?: string;
 }) {
@@ -147,13 +164,13 @@ export function LogsModal({
 
   const loadPage = useCallback(
     async (cursor: string | null, replace: boolean) => {
-      if (identity.file === "" || !epoch) return;
+      if (file === "" || !epoch) return;
       const sequence = ++requestSequence.current;
       setLoading(true);
       setPageError(null);
       try {
         const page = await loadPracticeReviews(
-          { file: identity.file, game: identity.game },
+          fileDeckKey(file),
           cursor,
           PRACTICE_LOG_PAGE_SIZE,
           epoch,
@@ -171,7 +188,7 @@ export function LogsModal({
         if (sequence === requestSequence.current) setLoading(false);
       }
     },
-    [identity.file, identity.game, epoch],
+    [file, epoch],
   );
 
   useEffect(() => {
@@ -200,7 +217,7 @@ export function LogsModal({
           <Text>{t("Board.Practice.NoLogsYet")}</Text>
         )}
         {logs.map((log) => {
-          const resolved = resolveCardInTree(root, headers, log.fen);
+          const resolved = resolveCardInTree(root, headers, log.fen, repertoireColor);
           const node = resolved?.frame.node ?? null;
 
           return (
@@ -242,7 +259,11 @@ export function LogsModal({
                   <Text>{formatDate(log.review)}</Text>
                 </Stack>
                 {resolved && (
-                  <GoToPracticePositionAction fen={log.fen} onNavigated={() => setOpen(false)} />
+                  <GoToPracticePositionAction
+                    fen={log.fen}
+                    repertoireColor={repertoireColor}
+                    onNavigated={() => setOpen(false)}
+                  />
                 )}
               </Group>
             </Card>

@@ -529,7 +529,7 @@
     "Board.Practice.Repair.Description": "Гэта выдаліць уласную гісторыю трэніроўкі для {{name}}. Аўтаматычнае аднаўленне не выконваецца. Працягнуць?",
     "Board.Practice.Repair.Title": "Аднаўленне дадзеных трэніроўкі",
     "Board.Practice.Replaying": "Прайграванне варыянта...",
-    "Board.Practice.Reset.Description": "Вы ўпэўнены, што хочаце скінуць даныя дэбюту «{{name}}»? Увесь прагрэс навучання будзе страчаны.",
+    "Board.Practice.Reset.FileDescription": "Скінуць прагрэс трэніроўкі ўсіх партый у «{{name}}»? Увесь прагрэс навучання гэтага файла будзе страчаны.",
     "Board.Practice.Reset.Title": "Скінуць даныя дэбюту",
     "Board.Practice.ResultDistribution": "Белыя {{white}}% / Нічыя {{draw}}% / Чорныя {{black}}%",
     "Board.Practice.Retry": "Паўтарыць",

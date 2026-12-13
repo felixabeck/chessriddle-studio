@@ -95,13 +95,61 @@ export function buildFromTree(tree: TreeNode, color: "white" | "black", start: n
     return cards;
 }
 
+/** One tree a file deck takes cards from: a game of the file or an open tab, under its colour and Start. */
+export type PracticeSource = {
+    root: TreeNode;
+    color: "white" | "black";
+    start: readonly number[];
+    /** A document game's parsed tree: never changed, so its cards are computed once and kept. */
+    stable?: boolean;
+};
+
+const stableSourceCards = new WeakMap<TreeNode, Map<string, { fen: string; answer: string }[]>>();
+
+function cardsOfSource({ root, color, start, stable }: PracticeSource) {
+    if (!stable) return [...firstPracticeCards(root, color, [...start])];
+    const key = JSON.stringify([color, start]);
+    let byScope = stableSourceCards.get(root);
+    if (!byScope) {
+        byScope = new Map();
+        stableSourceCards.set(root, byScope);
+    }
+    let cards = byScope.get(key);
+    if (!cards) {
+        cards = [];
+        for (const { fen, answer } of firstPracticeCards(root, color, [...start])) {
+            cards.push({ fen, answer });
+        }
+        byScope.set(key, cards);
+    }
+    return cards;
+}
+
+/**
+ * The cards of every source, one per board state, in source order: the first source holding a
+ * position as a card gives its answer (A7).
+ */
+export function buildFromSources(sources: readonly PracticeSource[]): Position[] {
+    const cards: Position[] = [];
+    const seen = new Set<string>();
+    for (const source of sources) {
+        for (const { fen, answer } of cardsOfSource(source)) {
+            const boardState = getBoardState(fen);
+            if (seen.has(boardState)) continue;
+            seen.add(boardState);
+            cards.push({ fen, answer, card: createEmptyCard() });
+        }
+    }
+    return cards;
+}
+
 /** Empty Start covers every non-root position; the root is never a card. Union of both
  * orientations is every board state the tree can still practise under any scope. */
-export function anyScopeBoardStates(tree: TreeNode): Set<string> {
+export function anyScopeBoardStates(tree: TreeNode, stable = false): Set<string> {
     const boardStates = new Set<string>();
     for (const color of ["white", "black"] as const) {
-        for (const pos of buildFromTree(tree, color, [])) {
-            boardStates.add(getBoardState(pos.fen));
+        for (const { fen } of cardsOfSource({ root: tree, color, start: [], stable })) {
+            boardStates.add(getBoardState(fen));
         }
     }
     return boardStates;
@@ -204,15 +252,24 @@ export function updateCardPerformance(
     };
 }
 
+/**
+ * Brings a deck up to date with its sources: their cards, in source order, keep the existing
+ * schedules by board state; a card in no source's card set but in some source's tree (any scope)
+ * stays `outOfScope`; one in no tree is removed. A card `retained` holds and no source asks is
+ * kept unchanged.
+ */
 export function syncDeck(
     existing: Position[],
-    tree: TreeNode,
-    color: "white" | "black",
-    start: number[],
-    retained?: () => ReadonlySet<string>,
+    sources: readonly PracticeSource[],
+    retained: ReadonlySet<string> = new Set(),
 ): { positions: Position[]; added: number; removed: number; updated: number; reordered: boolean } {
-    const freshPositions = buildFromTree(tree, color, start);
-    const inTree = anyScopeBoardStates(tree);
+    const freshPositions = buildFromSources(sources);
+    const inTree = new Set<string>();
+    for (const source of sources) {
+        for (const boardState of anyScopeBoardStates(source.root, source.stable)) {
+            inTree.add(boardState);
+        }
+    }
 
     const existingByFen = new Map<string, Position>();
     for (const pos of existing) {
@@ -242,11 +299,20 @@ export function syncDeck(
         mergedBoardStates.add(boardState);
     }
 
+    // A retained card (its source could not be read) stays exactly as it is: it is neither
+    // flagged out of scope nor removed on the evidence of the sources that could be read.
+    const retainedBoardStates = retained;
+
     // Cards still in the tree for another orientation or Start stay in the deck, flagged, with
     // their schedule. Deduplicate by board state (first remaining card wins).
     for (const pos of existing) {
         const boardState = getBoardState(pos.fen);
-        if (mergedBoardStates.has(boardState) || !inTree.has(boardState)) continue;
+        if (
+            mergedBoardStates.has(boardState) ||
+            !inTree.has(boardState) ||
+            retainedBoardStates.has(boardState)
+        )
+            continue;
         merged.push({ ...pos, outOfScope: true });
         mergedBoardStates.add(boardState);
         if (!pos.outOfScope) updated++;
@@ -255,8 +321,7 @@ export function syncDeck(
     // Each merged board state keeps one existing card, discarding equivalent duplicates.
     // `removed` counts only cards absent from the tree for every scope (and not retained).
     let removed = existing.length - (merged.length - added);
-    if (removed > 0 && retained) {
-        const retainedBoardStates = retained();
+    if (removed > 0) {
         for (const pos of existing) {
             const boardState = getBoardState(pos.fen);
             if (!mergedBoardStates.has(boardState) && retainedBoardStates.has(boardState)) {

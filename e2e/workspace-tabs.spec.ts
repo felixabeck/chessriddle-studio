@@ -1327,7 +1327,7 @@ test("workspace-tabs: incorrect practice reveals the existing answer and its rev
     };
     expect(reviewArgs).toMatchObject({
         fileId: repertoireFile.handle.id.id,
-        deck: { kind: "game", ordinal: 0 },
+        deck: { kind: "file" },
         expectedEpoch: "e2e-practice-epoch",
     });
     const review = reviewArgs.write;
@@ -1657,7 +1657,7 @@ test("workspace-tabs: real transposed practice card selects and reveals the exis
     expect(sync).toHaveLength(1);
     expect(sync[0].args).toMatchObject({
         fileId: repertoireFile.handle.id.id,
-        deck: { kind: "game", ordinal: 0 },
+        deck: { kind: "file" },
         generation: 0,
         revision: 0,
         expectedEpoch: "e2e-practice-epoch",

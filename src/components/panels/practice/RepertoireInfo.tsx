@@ -74,8 +74,11 @@ import {
   type PositionStatisticsStatus,
 } from "./usePracticeStatistics";
 import { useDueFigures } from "./useDueFigures";
-import { getTabDestinationFile } from "@/utils/tabs";
+import { getTabDestinationFile, getTabFile } from "@/utils/tabs";
+import { fileDeckKey } from "@/state/practiceStorage";
+import { practiceColorOf } from "@/state/repertoireDocument";
 import { deckDueResetKey, deckHasPositions, tabDeckIdentity } from "./useDeckSync";
+import { useTabRepertoireDocument } from "./useRepertoireDocument";
 import { RetryableLazyPanel } from "@/components/common/PanelErrorBoundary";
 import { ChapterColorNotice } from "./ChapterColorNotice";
 import { ImportIntoRepertoireModal } from "./ImportIntoRepertoireModal";
@@ -172,23 +175,14 @@ function RepertoireView() {
   const makeMoves = useStore(store, (s) => s.makeMoves);
   const setStart = useStore(store, (s) => s.setStart);
 
-  const {
-    statisticsResult: coverageResult,
-    statisticsStatus: coverageStatus,
-    coverageMap,
-    retryStatistics: retryCoverage,
-    loadingProgress,
-    indexing,
-    referenceDb,
-    selectedReference,
-    statisticsIdentity,
-  } = usePracticeStatistics();
   const [currentTab] = useOwnerTab();
   const minGames = useAtomValue(coverageMinGamesAtom);
 
-  // The board's practice deck, read only (the Practice panel is its only writer): the due counts.
+  // The file's practice deck, read only (the Practice panel is its only writer): the due counts.
   const deckIdentity = tabDeckIdentity(currentTab);
-  const deck = useAtomValue(deckAtomFamily(deckIdentity));
+  const deck = useAtomValue(deckAtomFamily(fileDeckKey(deckIdentity.file)));
+  // A game without its own colour is the repertoire's colour (O2), read from the file's document.
+  const repertoireDocument = useTabRepertoireDocument(getTabFile(currentTab)?.handle, store, root);
   // While the deck loads or cannot be read the due figures are absent; the line figures show.
   const deckPositions = deckHasPositions(deck) ? deck.positions : undefined;
   // The deck's next due time, read again once it has passed: the due counts then include that card.
@@ -200,7 +194,18 @@ function RepertoireView() {
   const nextDueTime = nextDue?.getTime() ?? null;
   const showDue = deckPositions !== undefined;
 
-  const orientation = useMemo(() => headers.orientation || "white", [headers.orientation]);
+  const orientation = practiceColorOf(headers.orientation, repertoireDocument);
+  const {
+    statisticsResult: coverageResult,
+    statisticsStatus: coverageStatus,
+    coverageMap,
+    retryStatistics: retryCoverage,
+    loadingProgress,
+    indexing,
+    referenceDb,
+    selectedReference,
+    statisticsIdentity,
+  } = usePracticeStatistics(orientation);
 
   // The cursor's statistics: from the store, or a one-position read of their own that never waits
   // for the whole tree's request.

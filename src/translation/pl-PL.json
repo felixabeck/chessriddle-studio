@@ -529,7 +529,7 @@
     "Board.Practice.Repair.Description": "Spowoduje to usunięcie natywnej historii treningu dla {{name}}. Nic nie zostanie naprawione automatycznie. Kontynuować?",
     "Board.Practice.Repair.Title": "Napraw dane treningowe",
     "Board.Practice.Replaying": "Odtwarzanie wariantu...",
-    "Board.Practice.Reset.Description": "Czy na pewno chcesz zresetować dane debiutu „{{name}}”? Cały postęp nauki zostanie utracony.",
+    "Board.Practice.Reset.FileDescription": "Zresetować postęp treningu wszystkich partii w „{{name}}”? Cały postęp nauki tego pliku zostanie utracony.",
     "Board.Practice.Reset.Title": "Zresetuj dane debiutu",
     "Board.Practice.ResultDistribution": "Białe {{white}}% / Remisy {{draw}}% / Czarne {{black}}%",
     "Board.Practice.Retry": "Spróbuj ponownie",

@@ -6,8 +6,8 @@ import { createTreeStore } from "@/state/store/tree";
 import { defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
 import type { TreeStatistics } from "@/utils/repertoire";
 import { buildFromTree } from "@/components/files/opening";
+import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { useDeckWeights, type UseDeckWeightsParams } from "./useDeckWeights";
-import type { PracticeStatistics } from "./usePracticeStatistics";
 import type { PracticeDeckValue } from "@/state/practiceStorage";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -53,29 +53,29 @@ function opponentE5Stats(root: TreeNode, e5Games = 30, otherGames = 70): TreeSta
   ]);
 }
 
-function successStatistics(dbMovesMap: TreeStatistics): PracticeStatistics {
-  return {
-    statisticsResult: {
-      coverageMap: new Map(),
-      gamesMap: new Map(),
-      missingGamesMap: new Map(),
-      dbMovesMap,
-    },
-    statisticsStatus: "success",
-    coverageMap: new Map(),
-    retryStatistics: () => undefined,
-    loadingProgress: null,
-    indexing: false,
-    referenceDb: { id: { id: "reference" }, kind: "database" },
-    selectedReference: { id: { id: "reference" }, kind: "database" },
-    statisticsIdentity: "reference",
-  };
+function treeOf(moves: string[], orientation?: "white" | "black") {
+  const store = createTreeStore();
+  expect(store.getState().makeMoves({ payload: moves }).success).toBe(true);
+  const state = store.getState();
+  return { root: state.root, headers: { ...state.headers, orientation } };
 }
 
-function italianTree() {
-  const store = createTreeStore();
-  expect(store.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
-  return store;
+/** A ready document of the given games (all usable). */
+function documentOf(...games: ReturnType<typeof treeOf>[]): RepertoireDocument {
+  return buildDocument(
+    "r1",
+    games.map((tree, index) => ({
+      index,
+      stamp: `s${index}`,
+      parsed: { tree: { ...defaultTree(), ...tree }, losses: [] },
+    })),
+    null,
+  );
+}
+
+function mergedRoot(document: RepertoireDocument): TreeNode {
+  if (document.status !== "ready" || !document.tree) throw new Error("no merged tree");
+  return document.tree.root;
 }
 
 async function renderWeights(params: UseDeckWeightsParams) {
@@ -95,19 +95,17 @@ async function renderWeights(params: UseDeckWeightsParams) {
   };
 }
 
-test("weights are written when the deck is ready and statistics are current", async () => {
-  const store = italianTree();
-  const positions = buildFromTree(store.getState().root, "white", []);
+test("weights are written from the merged tree when the deck is ready and statistics are held", async () => {
+  const document = documentOf(treeOf(["e4", "e5", "Nf3"], "white"));
+  const positions = buildFromTree(mergedRoot(document), "white", []);
   const setDeck = vi.fn((update) =>
     typeof update === "function" ? update(readyDeck(positions)) : update,
   );
   await renderWeights({
-    root: store.getState().root,
-    headers: store.getState().headers,
-    treeNotReady: false,
+    document,
     deck: readyDeck(positions),
     setDeck,
-    statistics: successStatistics(opponentE5Stats(store.getState().root)),
+    statistics: opponentE5Stats(mergedRoot(document)),
   });
   expect(setDeck).toHaveBeenCalledOnce();
   const next = setDeck.mock.calls[0][0](readyDeck(positions));
@@ -115,93 +113,71 @@ test("weights are written when the deck is ready and statistics are current", as
 });
 
 test("nothing is written when no stored weight changed", async () => {
-  const store = italianTree();
-  const positions = buildFromTree(store.getState().root, "white", []).map((position) => ({
+  const document = documentOf(treeOf(["e4", "e5", "Nf3"], "white"));
+  const positions = buildFromTree(mergedRoot(document), "white", []).map((position) => ({
     ...position,
     weight: 0.3,
   }));
   const setDeck = vi.fn();
   await renderWeights({
-    root: store.getState().root,
-    headers: store.getState().headers,
-    treeNotReady: false,
+    document,
     deck: readyDeck(positions),
     setDeck,
-    statistics: successStatistics(opponentE5Stats(store.getState().root)),
+    statistics: opponentE5Stats(mergedRoot(document)),
   });
   expect(setDeck).not.toHaveBeenCalled();
 });
 
 test("nothing is written when the deck is not ready", async () => {
-  const store = italianTree();
-  const positions = buildFromTree(store.getState().root, "white", []);
+  const document = documentOf(treeOf(["e4", "e5", "Nf3"], "white"));
+  const positions = buildFromTree(mergedRoot(document), "white", []);
   const setDeck = vi.fn();
   await renderWeights({
-    root: store.getState().root,
-    headers: store.getState().headers,
-    treeNotReady: false,
+    document,
     deck: { ...readyDeck(positions), status: "loading" },
     setDeck,
-    statistics: successStatistics(new Map()),
+    statistics: opponentE5Stats(mergedRoot(document)),
   });
   expect(setDeck).not.toHaveBeenCalled();
 });
 
-test("nothing is written when the tree view is deferred", async () => {
-  const store = italianTree();
-  const positions = buildFromTree(store.getState().root, "white", []);
+test("nothing is written before the merged tree's statistics are held", async () => {
+  const document = documentOf(treeOf(["e4", "e5", "Nf3"], "white"));
   const setDeck = vi.fn();
   await renderWeights({
-    root: store.getState().root,
-    headers: store.getState().headers,
-    treeNotReady: true,
-    deck: readyDeck(positions),
+    document,
+    deck: readyDeck(buildFromTree(mergedRoot(document), "white", [])),
     setDeck,
-    statistics: successStatistics(new Map()),
+    statistics: null,
   });
   expect(setDeck).not.toHaveBeenCalled();
 });
 
-test("nothing is written when the statistics read failed", async () => {
-  const store = italianTree();
-  const positions = buildFromTree(store.getState().root, "white", []);
+test.each([
+  { name: "is not read yet", document: null },
+  {
+    name: "is unavailable",
+    document: { status: "unavailable", error: { message: "x" } } as RepertoireDocument,
+  },
+  {
+    name: "has no merged tree",
+    document: buildDocument("r1", [], "games"),
+  },
+])("nothing is written when the document $name", async ({ document }) => {
+  const tree = treeOf(["e4", "e5", "Nf3"], "white");
   const setDeck = vi.fn();
-  const statistics = successStatistics(new Map());
-  statistics.statisticsStatus = "error";
-  statistics.statisticsResult = null;
   await renderWeights({
-    root: store.getState().root,
-    headers: store.getState().headers,
-    treeNotReady: false,
-    deck: readyDeck(positions),
+    document,
+    deck: readyDeck(buildFromTree(tree.root, "white", [])),
     setDeck,
-    statistics,
-  });
-  expect(setDeck).not.toHaveBeenCalled();
-});
-
-test("nothing is written from the older figures shown while new positions load", async () => {
-  const store = italianTree();
-  const positions = buildFromTree(store.getState().root, "white", []);
-  const setDeck = vi.fn();
-  // The same statistics that write a weight when current (the first test), shown as older ones.
-  const statistics = successStatistics(opponentE5Stats(store.getState().root));
-  statistics.statisticsStatus = "refreshing";
-  expect(statistics.statisticsResult).not.toBeNull();
-  await renderWeights({
-    root: store.getState().root,
-    headers: store.getState().headers,
-    treeNotReady: false,
-    deck: readyDeck(positions),
-    setDeck,
-    statistics,
+    statistics: opponentE5Stats(tree.root),
   });
   expect(setDeck).not.toHaveBeenCalled();
 });
 
 test("out-of-scope cards keep their stored weight", async () => {
-  const store = italianTree();
-  const [inScope] = buildFromTree(store.getState().root, "white", []);
+  const document = documentOf(treeOf(["e4", "e5", "Nf3"], "white"));
+  const [inScope] = buildFromTree(mergedRoot(document), "white", []);
   const outOfScope = {
     fen: defaultTree().root.fen,
     answer: "e4",
@@ -213,15 +189,43 @@ test("out-of-scope cards keep their stored weight", async () => {
     typeof update === "function" ? update(readyDeck([inScope, outOfScope])) : update,
   );
   await renderWeights({
-    root: store.getState().root,
-    headers: store.getState().headers,
-    treeNotReady: false,
+    document,
     deck: readyDeck([inScope, outOfScope]),
     setDeck,
-    statistics: successStatistics(opponentE5Stats(store.getState().root)),
+    statistics: opponentE5Stats(mergedRoot(document)),
   });
   const next = setDeck.mock.calls[0][0](readyDeck([inScope, outOfScope]));
   expect(next.positions[0].weight).toBe(0.3);
   expect(next.positions[1].weight).toBe(0.4);
   expect(next.positions[1].outOfScope).toBe(true);
+});
+
+test("in a white file, a black game sharing the first moves keeps its cards' stored weights", async () => {
+  const whiteGame = treeOf(["e4", "e5", "Nf3"], "white");
+  const blackGame = treeOf(["e4", "e5", "Nf3", "Nc6"], "black");
+  const document = documentOf(whiteGame, treeOf(["d4", "d5", "c4"], "white"), blackGame);
+  expect(document.status === "ready" && document.color).toBe("white");
+  const whiteCards = buildFromTree(mergedRoot(document), "white", []);
+  const blackCards = buildFromTree(blackGame.root, "black", []).map((card) => ({
+    ...card,
+    weight: 0.7,
+  }));
+  const deck = readyDeck([...whiteCards, ...blackCards]);
+  const setDeck = vi.fn((update) => (typeof update === "function" ? update(deck) : update));
+  await renderWeights({
+    document,
+    deck,
+    setDeck,
+    statistics: opponentE5Stats(mergedRoot(document)),
+  });
+  const next = setDeck.mock.calls[0][0](deck);
+  const byAnswer = new Map(
+    next.positions.map((position: PracticeDeckValue["positions"][number]) => [
+      position.answer,
+      position.weight,
+    ]),
+  );
+  // The white card after 1. e4 e5 gets the merged tree's reach; Black's cards keep theirs.
+  expect(byAnswer.get("Nf3")).toBe(0.3);
+  for (const card of blackCards) expect(byAnswer.get(card.answer)).toBe(0.7);
 });

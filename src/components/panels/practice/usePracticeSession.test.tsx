@@ -679,6 +679,24 @@ function submit(session: Awaited<ReturnType<typeof mountSession>>, san: string) 
   );
 }
 
+test.each([
+  [false, "Ruy Lopez.pgn, chapter 1, due and new cards"],
+  [true, "Ruy Lopez.pgn, chapter 1, due and new cards, one part"],
+])(
+  "a session over the tab's cards is stored as one part only when a part was focused (%s)",
+  async (part, subject) => {
+    const session = await mountSession();
+    const cards = new Set(session.deck.positions.map((position) => getBoardState(position.fen)));
+    await act(async () => session.getLatest().startPractice(cards, part));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PRACTICE_REPLAY_STEP_MS * 20);
+    });
+    await submit(session, "Ba6");
+    await act(async () => session.getLatest().endPracticeSession("stop"));
+    expect(recording.append.mock.calls[0][0]).toMatchObject({ subject });
+  },
+);
+
 test("a wrong answer, a retry and the shown solution are stored as one attempt from the card's position", async () => {
   const session = await mountSession();
   const card = session.deck.positions[0];

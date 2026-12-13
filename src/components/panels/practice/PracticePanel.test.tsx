@@ -30,7 +30,16 @@ const fixtures = vi.hoisted(() => ({
   deck: null as any,
   setDeck: vi.fn(),
   atomStore: { get: vi.fn(), set: vi.fn() },
-  collectRetainedPracticePositions: vi.fn(() => new Set<string>()),
+  collectOpenTabTrees: vi.fn(() => ({ trees: [] as unknown[], unreadable: false })),
+  // The tab's file document: a file without other games unless a test says otherwise.
+  repertoireDocument: {
+    status: "ready",
+    revision: "r1",
+    games: [],
+    complete: true,
+    color: "white",
+    tree: null,
+  } as any,
   practiceState: { phase: "idle" } as any,
   setPracticeState: vi.fn(),
   practiceStats: {
@@ -43,7 +52,7 @@ const fixtures = vi.hoisted(() => ({
   } as any,
   setPracticeStats: vi.fn(),
   setPracticeMoveController: vi.fn(),
-  buildFromTree: vi.fn(() => []),
+  buildFromSources: vi.fn(() => []),
   getNextReviewTimes: vi.fn(() => null as Record<1 | 2 | 3 | 4, Date> | null),
   syncDeck: vi.fn((..._args: unknown[]) => ({
     added: 0,
@@ -155,8 +164,12 @@ vi.mock("@/utils/coach/practiceSessionRecorder", () => ({
     holdPending: vi.fn(() => () => undefined),
   },
 }));
-vi.mock("./retainedPositions", () => ({
-  collectRetainedPracticePositions: fixtures.collectRetainedPracticePositions,
+vi.mock("./fileDeckSources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./fileDeckSources")>()),
+  collectOpenTabTrees: fixtures.collectOpenTabTrees,
+}));
+vi.mock("./useRepertoireDocument", () => ({
+  useTabRepertoireDocument: () => fixtures.repertoireDocument,
 }));
 vi.mock("@/components/files/repertoireColor", () => ({
   repertoireFileColor: fixtures.repertoireFileColor,
@@ -174,10 +187,11 @@ vi.mock("react-hotkeys-hook", () => ({ useHotkeys: vi.fn() }));
 vi.mock("@/state/practiceStorage", () => ({
   PRACTICE_LOG_PAGE_SIZE: 100,
   loadPracticeReviews: fixtures.loadPracticeReviews,
+  fileDeckKey: (file: string) => ({ file, deck: "file" }),
 }));
 vi.mock("@/components/files/opening", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/files/opening")>()),
-  buildFromTree: fixtures.buildFromTree,
+  buildFromSources: fixtures.buildFromSources,
   getNextReviewTimes: fixtures.getNextReviewTimes,
   getStats: () => fixtures.stats,
   syncDeck: fixtures.syncDeck,
@@ -269,20 +283,7 @@ vi.mock("@/components/common/IconAction", () => ({
   ),
 }));
 vi.mock("./RepertoireInfo", () => ({ default: () => null }));
-vi.mock("./usePracticeStatistics", () => {
-  const statistics = {
-    statisticsResult: null,
-    statisticsStatus: "absent" as const,
-    coverageMap: undefined,
-    retryStatistics: () => undefined,
-    loadingProgress: null,
-    indexing: false,
-    referenceDb: null,
-    selectedReference: null,
-    statisticsIdentity: null,
-  };
-  return { usePracticeStatistics: () => statistics };
-});
+vi.mock("./usePracticeStatistics", () => ({ useMergedTreeStatistics: () => null }));
 vi.mock("./useDeckWeights", () => ({ useDeckWeights: vi.fn() }));
 vi.mock("lucide-react", async (importOriginal) => {
   const Icon = () => null;
@@ -375,10 +376,13 @@ vi.mock("ts-fsrs", async (importOriginal) => ({
 
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
-import { createNode, defaultTree, type TreeNode } from "@/utils/treeReducer";
+import { createNode, defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
 import PracticePanel from "./PracticePanel";
-import { useDeckWeights } from "./useDeckWeights";
 import { PRACTICE_RUN_COUNTDOWN_TICK_MS } from "./session";
+
+/** The sources the panel's `index`-th deck sync was given (the current tab's tree first). */
+const syncedSources = (index: number) =>
+  fixtures.syncDeck.mock.calls[index][1] as { root: unknown; color: string; start: number[] }[];
 
 const position = (fen: string, card = { due: "2026-09-22T00:00:00.000Z", reps: 0 }) => ({
   fen,
@@ -716,35 +720,30 @@ test("re-diffs an unchanged tree when the practised side or start changes", asyn
   fixtures.tree.headers = { orientation: "black", start: [] };
   await rerenderPracticePanel();
   expect(fixtures.syncDeck).toHaveBeenCalledTimes(1);
-  expect(fixtures.syncDeck.mock.calls[0][2]).toBe("black");
+  expect(syncedSources(0)[0].color).toBe("black");
 
   fixtures.tree.headers = { orientation: "black", start: [0] };
   await rerenderPracticePanel();
   expect(fixtures.syncDeck).toHaveBeenCalledTimes(2);
-  expect(fixtures.syncDeck.mock.calls[1][3]).toEqual([0]);
+  expect(syncedSources(1)[0].start).toEqual([0]);
 });
 
-test("deck sync reads the latest tabs only when retention is requested", async () => {
-  expect(fixtures.atomStore.get).not.toHaveBeenCalled();
-  const retained = fixtures.syncDeck.mock.calls[0][4] as () => ReadonlySet<string>;
-  expect(retained).toBeTypeOf("function");
+test("a sync reads the file's open tabs and, while one cannot be inspected, retains every card", async () => {
   const latestTabs = [fixtures.currentTab, { value: "other-tab" }];
   fixtures.atomStore.get.mockReturnValue(latestTabs);
+  fixtures.collectOpenTabTrees.mockReturnValueOnce({ trees: [], unreadable: true });
+  fixtures.syncDeck.mockClear();
+  fixtures.tree.root = { ...fixtures.tree.root };
   await rerenderPracticePanel();
-  expect(fixtures.syncDeck).toHaveBeenCalledOnce();
-  expect(fixtures.atomStore.get).not.toHaveBeenCalled();
-
-  const collected = new Set(["retained-position"]);
-  fixtures.collectRetainedPracticePositions.mockReturnValueOnce(collected);
-  expect(retained()).toBe(collected);
-
-  expect(fixtures.atomStore.get).toHaveBeenCalledWith(fixtures.atoms.currentTab);
-  expect(fixtures.collectRetainedPracticePositions).toHaveBeenCalledWith({
+  expect(fixtures.collectOpenTabTrees).toHaveBeenCalledWith({
     tabs: latestTabs,
     currentTabId: fixtures.currentTab.value,
-    identity: { file: "file-a", game: 0 },
-    existing: fixtures.deck.positions,
+    file: "file-a",
   });
+  const retained = fixtures.syncDeck.mock.calls[0][2] as ReadonlySet<string>;
+  expect(retained).toEqual(
+    new Set(fixtures.deck.positions.map((card: { fen: string }) => getBoardState(card.fen))),
+  );
 });
 
 test("persists a changed answer even when no position was added or removed", async () => {
@@ -799,12 +798,12 @@ test("defers deck sync until the retained view is released", async () => {
   const deferredStore = store as unknown as Parameters<typeof deferTreeView>[0];
   deferTreeView(deferredStore);
   fixtures.syncDeck.mockClear();
-  fixtures.buildFromTree.mockClear();
+  fixtures.buildFromSources.mockClear();
   fixtures.tree.root = { children: [] };
   await rerenderPracticePanel();
 
   expect(fixtures.syncDeck).not.toHaveBeenCalled();
-  expect(fixtures.buildFromTree).not.toHaveBeenCalled();
+  expect(fixtures.buildFromSources).not.toHaveBeenCalled();
 
   releaseTreeView(deferredStore);
   await act(async () => {});
@@ -813,12 +812,12 @@ test("defers deck sync until the retained view is released", async () => {
 
 test("does not create a native deck when an empty tree yields no positions", async () => {
   fixtures.setDeck.mockClear();
-  fixtures.buildFromTree.mockClear();
+  fixtures.buildFromSources.mockClear();
   fixtures.deck = deck({ positions: [] });
   fixtures.tree.root = {};
   await rerenderPracticePanel();
 
-  expect(fixtures.buildFromTree).toHaveBeenCalledOnce();
+  expect(fixtures.buildFromSources).toHaveBeenCalledOnce();
   expect(fixtures.setDeck).not.toHaveBeenCalled();
 });
 
@@ -1069,23 +1068,15 @@ async function rerenderPracticePanel() {
   );
 }
 
-test("while the settled tree is behind the edit, no deck is synced or weighted from it", async () => {
-  const before = fixtures.tree.root;
-  vi.mocked(useDeckWeights).mockClear();
+test("while the settled tree is behind the edit, no deck is synced from it", async () => {
   fixtures.syncDeck.mockClear();
   const after = { ...defaultTree().root };
   fixtures.tree.root = after;
   await rerenderPracticePanel();
-  const weightCalls = vi.mocked(useDeckWeights).mock.calls;
-  const weights = weightCalls.map(([params]) => ({
-    root: params.root,
-    notReady: params.treeNotReady,
-  }));
-  // The edit's own render still carries the tree before it, as not ready; the settled render then
-  // carries the edited tree.
-  expect(weights[0]).toEqual({ root: before, notReady: true });
-  expect(weights.at(-1)).toEqual({ root: after, notReady: false });
-  expect(fixtures.syncDeck.mock.calls.every(([, root]) => root === after)).toBe(true);
+  expect(fixtures.syncDeck).toHaveBeenCalled();
+  expect(
+    fixtures.syncDeck.mock.calls.every((_, index) => syncedSources(index)[0].root === after),
+  ).toBe(true);
 });
 
 test("a chapter switch with an edit never syncs the previous tree into the new chapter's deck", async () => {
@@ -1096,7 +1087,9 @@ test("a chapter switch with an edit never syncs the previous tree into the new c
   fixtures.tree.root = after;
   await rerenderPracticePanel();
   expect(fixtures.syncDeck).toHaveBeenCalled();
-  expect(fixtures.syncDeck.mock.calls.every(([, root]) => root === after)).toBe(true);
+  expect(
+    fixtures.syncDeck.mock.calls.every((_, index) => syncedSources(index)[0].root === after),
+  ).toBe(true);
 });
 
 test("the Train counts are marked busy while the deck is not synced with the edited tree", async () => {

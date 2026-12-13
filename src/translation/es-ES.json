@@ -525,7 +525,7 @@
     "Board.Practice.Repair.Description": "Esto eliminará el historial nativo de práctica de {{name}}. No se reparará nada automáticamente. ¿Continuar?",
     "Board.Practice.Repair.Title": "Reparar datos de práctica",
     "Board.Practice.Replaying": "Reproduciendo la línea...",
-    "Board.Practice.Reset.Description": "¿Seguro que deseas restablecer los datos de apertura de «{{name}}»? Se perderá todo el progreso de aprendizaje.",
+    "Board.Practice.Reset.FileDescription": "¿Restablecer el progreso de práctica de todas las partidas de «{{name}}»? Se perderá todo el progreso de aprendizaje de este archivo.",
     "Board.Practice.Reset.Title": "Restablecer datos de apertura",
     "Board.Practice.ResultDistribution": "Blancas {{white}}% / Tablas {{draw}}% / Negras {{black}}%",
     "Board.Practice.Retry": "Reintentar",

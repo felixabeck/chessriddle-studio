@@ -521,7 +521,7 @@
     "Board.Practice.Repair.Description": "This deletes native practice history for {{name}}. Nothing will be repaired automatically. Continue?",
     "Board.Practice.Repair.Title": "Repair practice data",
     "Board.Practice.Replaying": "Replaying the line...",
-    "Board.Practice.Reset.Description": "Are you sure you want to reset the opening data for \"{{name}}\"? All the learning progress will be lost.",
+    "Board.Practice.Reset.FileDescription": "Reset the practice progress of every game in \"{{name}}\"? All learning progress of this file will be lost.",
     "Board.Practice.Reset.Title": "Reset opening data",
     "Board.Practice.ResultDistribution": "{{white}}% / {{draw}}% / {{black}}%",
     "Board.Practice.Retry": "Retry",

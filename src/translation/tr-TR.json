@@ -521,7 +521,7 @@
     "Board.Practice.Repair.Description": "Bu, {{name}} için yerel çalışma geçmişini siler. Hiçbir şey otomatik olarak onarılmayacak. Devam edilsin mi?",
     "Board.Practice.Repair.Title": "Çalışma verilerini onar",
     "Board.Practice.Replaying": "Varyant oynatılıyor...",
-    "Board.Practice.Reset.Description": "\"{{name}}\" için açılış verilerini sıfırlamak istediğinizden emin misiniz? Tüm öğrenme ilerlemesi kaybolacak.",
+    "Board.Practice.Reset.FileDescription": "\"{{name}}\" içindeki tüm oyunların çalışma ilerlemesi sıfırlansın mı? Bu dosyanın tüm öğrenme ilerlemesi kaybolacak.",
     "Board.Practice.Reset.Title": "Açılış verilerini sıfırla",
     "Board.Practice.ResultDistribution": "Beyaz {{white}}% / Beraberlik {{draw}}% / Siyah {{black}}%",
     "Board.Practice.Retry": "Tekrar dene",

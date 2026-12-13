@@ -517,7 +517,7 @@
     "Board.Practice.Repair.Description": "這會刪除 {{name}} 的原生練習歷史記錄。不會自動修復任何內容。要繼續嗎？",
     "Board.Practice.Repair.Title": "修復練習資料",
     "Board.Practice.Replaying": "正在重播棋路...",
-    "Board.Practice.Reset.Description": "您确定要重置“{{name}}”的开局数据吗？所有的学习进度都将丢失！",
+    "Board.Practice.Reset.FileDescription": "重置「{{name}}」中所有對局的練習進度嗎？此檔案的所有學習進度都將遺失！",
     "Board.Practice.Reset.Title": "重置开局数据",
     "Board.Practice.ResultDistribution": "白方 {{white}}% / 和棋 {{draw}}% / 黑方 {{black}}%",
     "Board.Practice.Retry": "重試",

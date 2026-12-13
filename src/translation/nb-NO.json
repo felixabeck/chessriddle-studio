@@ -521,7 +521,7 @@
     "Board.Practice.Repair.Description": "Dette sletter den opprinnelige treningshistorikken for {{name}}. Ingenting repareres automatisk. Fortsette?",
     "Board.Practice.Repair.Title": "Reparer treningsdata",
     "Board.Practice.Replaying": "Spiller gjennom varianten...",
-    "Board.Practice.Reset.Description": "Er du sikker på at du vil tilbakestille åpningsdataene for \"{{name}}\"? All læringsframdrift går tapt.",
+    "Board.Practice.Reset.FileDescription": "Tilbakestille treningsframdriften for alle partier i \"{{name}}\"? All læringsframdrift for denne filen går tapt.",
     "Board.Practice.Reset.Title": "Tilbakestill åpningsdata",
     "Board.Practice.ResultDistribution": "Hvit {{white}}% / Remis {{draw}}% / Svart {{black}}%",
     "Board.Practice.Retry": "Prøv igjen",

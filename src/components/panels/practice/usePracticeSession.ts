@@ -99,6 +99,8 @@ export type UsePracticeSessionParams = {
     syncedWithTreeAndScope?: boolean;
     /** The repertoire file's name, for the stored session's subject. */
     fileName?: string;
+    /** The colour a game without its own `Orientation` is trained in (the repertoire's). */
+    repertoireColor?: "white" | "black";
 };
 
 export function usePracticeSession({
@@ -114,7 +116,10 @@ export function usePracticeSession({
     clearSyncMessageTimer,
     syncedWithTreeAndScope = false,
     fileName = "",
+    repertoireColor = "white",
 }: UsePracticeSessionParams) {
+    const repertoireColorRef = useRef(repertoireColor);
+    repertoireColorRef.current = repertoireColor;
     const atoms = useAtomStore();
     const setPracticePath = useStore(store, (s) => s.setPracticePath);
     const activeTab = useAtomValue(activeTabAtom);
@@ -357,7 +362,7 @@ export function usePracticeSession({
     const liveCard = resolvePracticeCard(
         root,
         practiceState.positionKey ?? "",
-        headers.orientation || "white",
+        headers.orientation ?? repertoireColor,
         headers.start || [],
     );
     const answerFrame = liveCard?.frame;
@@ -396,7 +401,7 @@ export function usePracticeSession({
                 resolved = resolvePracticeCard(
                     state.root,
                     key,
-                    state.headers.orientation || "white",
+                    state.headers.orientation ?? repertoireColorRef.current,
                     state.headers.start || [],
                 );
                 if (resolved) break;
@@ -454,7 +459,7 @@ export function usePracticeSession({
                 const liveCard = resolvePracticeCard(
                     live.root,
                     key,
-                    live.headers.orientation || "white",
+                    live.headers.orientation ?? repertoireColorRef.current,
                     live.headers.start || [],
                 );
                 if (!liveCard) {
@@ -542,7 +547,7 @@ export function usePracticeSession({
             const card = resolvePracticeCard(
                 live.root,
                 session.positionKey ?? "",
-                live.headers.orientation || "white",
+                live.headers.orientation ?? repertoireColorRef.current,
                 live.headers.start || [],
             );
             if (!card) {
@@ -661,14 +666,15 @@ export function usePracticeSession({
 
     /**
      * Starts a session. `explicitKeys` run exactly those cards (the timed run, preparation
-     * training); `part` limits the deck to the cards of one part of the tree before the usual
-     * queue is built, so both start actions keep their meaning inside it.
+     * training); `cards` limits the file's deck to these cards (the tab's own, or one focused
+     * part, `part`) before the usual queue is built, so both start actions keep their meaning.
      */
     function startSession(
         mode: PracticeSessionStats["mode"],
         explicitKeys?: string[],
-        part?: ReadonlySet<string>,
+        cards?: ReadonlySet<string>,
         runId?: string,
+        part = false,
     ) {
         if (!deckCanWrite) return;
         // A session still open here ends first, with its card in progress, so its record is never
@@ -693,8 +699,8 @@ export function usePracticeSession({
                       }${part ? ", one part" : ""}`,
         };
 
-        const positions = part
-            ? deckRef.current.positions.filter((position) => part.has(getBoardState(position.fen)))
+        const positions = cards
+            ? deckRef.current.positions.filter((position) => cards.has(getBoardState(position.fen)))
             : deckRef.current.positions;
         sessionStartedRef.current = true;
         endReportedRef.current = false;
@@ -708,10 +714,12 @@ export function usePracticeSession({
         });
         newPractice("first");
     }
-    /** Due and new cards, of the whole deck or of one part. */
-    const startPractice = (part?: ReadonlySet<string>) => startSession("anki", undefined, part);
-    /** Every card, of the whole deck or of one part. */
-    const startFullPractice = (part?: ReadonlySet<string>) => startSession("full", undefined, part);
+    /** Due and new cards among `cards` (the tab's own, or one part's when `part`). */
+    const startPractice = (cards?: ReadonlySet<string>, part = false) =>
+        startSession("anki", undefined, cards, undefined, part);
+    /** Every card among `cards` (the tab's own, or one part's when `part`). */
+    const startFullPractice = (cards?: ReadonlySet<string>, part = false) =>
+        startSession("full", undefined, cards, undefined, part);
     const startSessionRef = useRef(startSession);
     startSessionRef.current = startSession;
 
@@ -732,7 +740,7 @@ export function usePracticeSession({
         const card = resolvePracticeCard(
             state.root,
             sessionRef.current.positionKey ?? "",
-            state.headers.orientation || "white",
+            state.headers.orientation ?? repertoireColorRef.current,
             state.headers.start || [],
         );
         const frame = card?.frame;
@@ -829,7 +837,7 @@ export function usePracticeSession({
                 const card = resolvePracticeCard(
                     state.root,
                     sessionRef.current.positionKey ?? "",
-                    state.headers.orientation || "white",
+                    state.headers.orientation ?? repertoireColorRef.current,
                     state.headers.start || [],
                 );
                 if (card) submitMove(card.answer);
@@ -865,7 +873,7 @@ export function usePracticeSession({
         const card = resolvePracticeCard(
             root,
             session.positionKey ?? "",
-            headers.orientation || "white",
+            headers.orientation ?? repertoireColor,
             headers.start || [],
         );
         if (!card) {
@@ -910,6 +918,7 @@ export function usePracticeSession({
         root,
         headers.start,
         headers.orientation,
+        repertoireColor,
         deck.positions,
         newPractice,
         publishStats,

@@ -12,7 +12,7 @@ import {
   referenceDbAtom,
   tabsAtom,
 } from "@/state/atoms";
-import { resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { resetPracticeMigrationForTests, fileDeckKey } from "@/state/practiceStorage";
 import { resetReferenceStatisticsForTests } from "@/state/referenceStatistics";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
@@ -20,6 +20,7 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { defaultTree, getBoardState } from "@/utils/treeReducer";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { getTabFile } from "@/utils/tabs";
+import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import PracticePanel from "./PracticePanel";
 
 const mocks = vi.hoisted(() => ({
@@ -33,7 +34,11 @@ const mocks = vi.hoisted(() => ({
     collectionForDatabase: vi.fn(async () => null),
   },
   notificationShow: vi.fn(),
+  document: null as RepertoireDocument | null,
 }));
+
+// The file on disk holds the tab's game: the weights read its merged tree.
+vi.mock("./useRepertoireDocument", () => ({ useTabRepertoireDocument: () => mocks.document }));
 
 vi.mock("@/platform/tauri", async (original) => {
   const actual = await original<typeof import("@/platform/tauri")>();
@@ -106,6 +111,7 @@ function distinctiveOpenings(fen: string, e5Games: number) {
 }
 
 beforeEach(() => {
+  otherGames = [];
   vi.clearAllMocks();
   sessionStorage.clear();
   localStorage.clear();
@@ -131,9 +137,42 @@ afterEach(async () => {
   localStorage.clear();
 });
 
+/** Games on disk beside the tab's own (game 0), for the merged tree. */
+let otherGames: string[][] = [];
+
 async function mountPanel(start: number[] = []) {
   tree = createTreeStore(undefined, defaultTree());
   expect(tree.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
+  mocks.document = buildDocument(
+    "r1",
+    [
+      {
+        index: 0,
+        stamp: "s0",
+        parsed: {
+          tree: {
+            ...tree.getState(),
+            headers: { ...tree.getState().headers, orientation: "white" },
+          },
+          losses: [],
+        },
+      },
+      ...otherGames.map((moves, offset) => {
+        const other = createTreeStore(undefined, defaultTree());
+        expect(other.getState().makeMoves({ payload: moves }).success).toBe(true);
+        const state = other.getState();
+        return {
+          index: offset + 1,
+          stamp: `s${offset + 1}`,
+          parsed: {
+            tree: { ...state, headers: { ...state.headers, orientation: "white" as const } },
+            losses: [],
+          },
+        };
+      }),
+    ],
+    null,
+  );
   tree.getState().setStart(start);
   tree.getState().save("a".repeat(64));
   const cards = buildFromTree(tree.getState().root, "white", start);
@@ -185,11 +224,27 @@ async function mountPanel(start: number[] = []) {
   return cards;
 }
 
-function deckIdentity() {
-  return { file: fileWorkspaceKey(getTabFile(owner)!.handle), game: 0 };
+async function mountPanelAgain() {
+  await act(async () =>
+    root.render(
+      <MantineProvider env="test">
+        <Provider store={atoms}>
+          <WorkspaceTabScope tabId={owner.value}>
+            <TreeStateContext.Provider value={tree}>
+              <PracticePanel />
+            </TreeStateContext.Provider>
+          </WorkspaceTabScope>
+        </Provider>
+      </MantineProvider>,
+    ),
+  );
 }
 
-test("Practice writes weights from one batch that includes the path to Start", async () => {
+function deckIdentity() {
+  return fileDeckKey(fileWorkspaceKey(getTabFile(owner)!.handle));
+}
+
+test("Practice writes weights from one batch over the merged tree, whatever the tab's Start", async () => {
   mocks.native.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
     fens.map((fen) => ({ fen, moves: distinctiveOpenings(fen, 30) })),
   );
@@ -210,7 +265,7 @@ test("Practice writes weights from one batch that includes the path to Start", a
   expect(mocks.native.searchPositionsCounts).toHaveBeenCalledOnce();
 });
 
-test("a narrowed Start keeps the in-flight request, whose positions it still wants, and writes weights from its reply", async () => {
+test("a narrowed Start keeps the merged tree's in-flight request and writes weights from its reply", async () => {
   const pending: { signal: AbortSignal; resolve: (e5Games: number) => void }[] = [];
   mocks.native.searchPositionsCounts.mockImplementation(
     async (_db, fens: string[], _operation: string, { signal }: { signal: AbortSignal }) => {
@@ -274,4 +329,32 @@ test("a notation focus leaves the coverage request and the reach weights unchang
       .positions.map((position) => [position.fen, position.weight]),
   ).toEqual(weights);
   notationFocusFamily.remove(owner.value);
+});
+
+test("the weights' request holds the positions of every game of the file, not only the tab's", async () => {
+  otherGames = [["d4", "d5", "c4"]];
+  await mountPanel([]);
+  await vi.waitFor(() => expect(mocks.native.searchPositionsCounts).toHaveBeenCalledOnce());
+  const other = createTreeStore(undefined, defaultTree());
+  expect(other.getState().makeMoves({ payload: ["d4", "d5"] }).success).toBe(true);
+  const fens = mocks.native.searchPositionsCounts.mock.calls[0][1] as string[];
+  expect(fens).toEqual(
+    expect.arrayContaining([
+      getBoardState(other.getState().root.children[0].fen),
+      getBoardState(other.getState().root.children[0].children[0].fen),
+    ]),
+  );
+});
+
+test("without a merged tree no statistics are asked for the weights", async () => {
+  await mountPanel([]);
+  mocks.native.searchPositionsCounts.mockClear();
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  // Nothing is held any more: a merged tree would be asked for again.
+  resetReferenceStatisticsForTests();
+  mocks.document = buildDocument("r1", [], "games");
+  await mountPanelAgain();
+  await act(async () => {});
+  expect(mocks.native.searchPositionsCounts).not.toHaveBeenCalled();
 });
