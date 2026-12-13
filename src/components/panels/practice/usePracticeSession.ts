@@ -28,7 +28,7 @@ import { emptyPracticeStats } from "@/state/practiceSessionStats";
 import type { TreeStore } from "@/state/store/tree";
 import { useTabAtom } from "@/state/tabScope";
 import { autoBoardPracticeFeedback } from "@/utils/coach/practiceFeedback";
-import { practiceSessionRecorder } from "@/utils/coach/practiceSessionRecorder";
+import { MAX_RECORDED_MOVES, practiceSessionRecorder } from "@/utils/coach/practiceSessionRecorder";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { getBoardState, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 import {
@@ -45,8 +45,6 @@ import {
 import type { DeckIdentity, UseDeckSyncResult } from "./useDeckSync";
 
 const PRACTICE_ADVANCE_DELAY_MS = 300;
-/** The most moves one stored attempt keeps (the native bound). */
-const MAX_RECORDED_MOVES = 10;
 /** The largest response time a stored attempt can hold. */
 const MAX_RESPONSE_MS = 4_294_967_295;
 

@@ -3601,6 +3601,7 @@
     "Training.Classify.WrongPositional": "Feil — dette var en posisjonell oppgave",
     "Training.Classify.WrongTactic": "Feil — dette var en taktisk oppgave",
     "Training.ClassifyFirst": "Bestem oppgavetypen først",
+    "Training.CoachFeedback": "Tilbakemelding fra treneren",
     "Training.ConnectBenefits": "Oppgaver på ditt nivå, en rating som følger fremgangen din og gratis oppgaver hver dag.",
     "Training.ConnectPrompt": "Koble til ChessRiddle-kontoen din for taktikkoppgaver og for å prøve feilene dine på nytt.",
     "Training.Difficulty.Easier": "Lettere (-250)",

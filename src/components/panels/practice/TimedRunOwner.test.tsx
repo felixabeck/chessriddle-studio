@@ -35,6 +35,7 @@ const harness = vi.hoisted(() => ({
 
 const recording = vi.hoisted(() => ({ end: vi.fn(), auto: vi.fn() }));
 vi.mock("@/utils/coach/practiceSessionRecorder", () => ({
+  MAX_RECORDED_MOVES: 10,
   practiceSessionRecorder: { end: recording.end },
 }));
 vi.mock("@/utils/coach/practiceFeedback", () => ({

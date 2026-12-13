@@ -3724,6 +3724,7 @@
     "Training.Classify.WrongPositional": "Faux — c'était un puzzle positionnel",
     "Training.Classify.WrongTactic": "Faux — c'était un puzzle tactique",
     "Training.ClassifyFirst": "Veuillez d'abord classifier le type de puzzle",
+    "Training.CoachFeedback": "Retour du Coach",
     "Training.ConnectBenefits": "Des problèmes à votre niveau, un classement qui suit vos progrès et des problèmes gratuits chaque jour.",
     "Training.ConnectPrompt": "Connectez votre compte ChessRiddle pour résoudre des problèmes tactiques et retravailler vos erreurs.",
     "Training.Difficulty.Easier": "Facile (-250)",

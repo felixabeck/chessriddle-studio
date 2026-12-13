@@ -3478,6 +3478,7 @@
     "Training.Classify.WrongPositional": "错误——这是一道局面题",
     "Training.Classify.WrongTactic": "错误——这是一道战术题",
     "Training.ClassifyFirst": "请先分类题目类型",
+    "Training.CoachFeedback": "教练反馈",
     "Training.ConnectBenefits": "获得适合你水平的题目、反映进步的等级分以及每日免费题目。",
     "Training.ConnectPrompt": "连接你的 ChessRiddle 账户，即可进行战术训练并重做错题。",
     "Training.Difficulty.Easier": "较简单 (-250)",

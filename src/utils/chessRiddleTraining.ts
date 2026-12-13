@@ -97,6 +97,14 @@ export function trainingMoveNotice(
 }
 
 /**
+ * The path in Studio's tree (rooted at the decision position) of the move the verdict calls wrong:
+ * the server's path counts from the first submitted move, and `[-1]` is that move itself.
+ */
+export function verdictWrongMovePath(serverPath: readonly number[]): number[] {
+    return serverPath.length === 1 && serverPath[0] === -1 ? [0] : [0, ...serverPath];
+}
+
+/**
  * The verdict's notation: the submitted tree with a solution mark per move (`SolutionMark`), the
  * server's correction of a wrong move, and, only after "Show solution", the stored solution line.
  * That line is one of possibly many solutions, so it is not shown against a solver's own line, as
@@ -150,7 +158,7 @@ export function trainingVerdictTree(
     };
     const serverPath = verdict.incorrectMovePath;
     if (!verdict.isCorrect && serverPath && verdict.incorrectMove && verdict.correctMove) {
-        const path = serverPath.length === 1 && serverPath[0] === -1 ? [0] : [0, ...serverPath];
+        const path = verdictWrongMovePath(serverPath);
         const wrong = follow(path);
         const parent = follow(path.slice(0, -1));
         const parsed = parseUci(verdict.incorrectMove);

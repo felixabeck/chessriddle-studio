@@ -36,6 +36,7 @@ const recording = vi.hoisted(() => ({
   pending: new Map<string, () => void>(),
 }));
 vi.mock("@/utils/coach/practiceSessionRecorder", () => ({
+  MAX_RECORDED_MOVES: 10,
   practiceSessionRecorder: {
     append: recording.append,
     end: recording.end,

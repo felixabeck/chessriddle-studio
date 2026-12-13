@@ -3847,6 +3847,7 @@
     "Training.Classify.WrongPositional": "Неправильно — це була позиційна задача",
     "Training.Classify.WrongTactic": "Неправильно — це була тактична задача",
     "Training.ClassifyFirst": "Спочатку визначте тип задачі",
+    "Training.CoachFeedback": "Відгук тренера",
     "Training.ConnectBenefits": "Задачі вашого рівня, рейтинг, що відображає прогрес, і безкоштовні задачі щодня.",
     "Training.ConnectPrompt": "Підключіть обліковий запис ChessRiddle для розв’язування тактичних задач і повторної роботи над помилками.",
     "Training.Difficulty.Easier": "Легша (-250)",

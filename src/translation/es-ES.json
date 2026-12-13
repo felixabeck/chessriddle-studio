@@ -3724,6 +3724,7 @@
     "Training.Classify.WrongPositional": "Incorrecto — este era un problema posicional",
     "Training.Classify.WrongTactic": "Incorrecto — este era un problema táctico",
     "Training.ClassifyFirst": "Por favor clasifica el tipo de problema primero",
+    "Training.CoachFeedback": "Comentarios del Coach",
     "Training.ConnectBenefits": "Recibe problemas de tu nivel, una puntuación que sigue tu progreso y problemas gratis cada día.",
     "Training.ConnectPrompt": "Conecta tu cuenta de ChessRiddle para resolver problemas tácticos y repasar tus errores.",
     "Training.Difficulty.Easier": "Fácil (-250)",

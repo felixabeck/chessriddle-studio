@@ -3,7 +3,7 @@ import { makeUci, parseUci } from "chessops";
 import type { Key } from "@lichess-org/chessground/types";
 import { positionFromFen } from "@/utils/chessops";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import AppModal from "@/components/common/AppModal";
@@ -18,6 +18,8 @@ import {
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
 import { tabsAtom } from "@/state/atoms";
+import { personalCoachOnAtom } from "@/state/coachAvailability";
+import { startPersonalCoachWork } from "@/state/dockMode";
 import { keyMapAtom } from "@/state/keybinds";
 import { tauri } from "@/platform/tauri";
 import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platform/chessriddle";
@@ -80,6 +82,8 @@ export default function ChessRiddleTraining({
   const [websiteError, setWebsiteError] = useState<AccountError | null>(null);
   const [websitePending, setWebsitePending] = useState(false);
   const setTabs = useSetAtom(tabsAtom);
+  const atoms = useAtomStore();
+  const personalCoachOn = useAtomValue(personalCoachOnAtom);
   const keys = useAtomValue(keyMapAtom);
   const { puzzle, phase, verdict, treeStore, atStart, hint } = state;
   const tree = useTrainingTree(treeStore);
@@ -363,6 +367,26 @@ export default function ChessRiddleTraining({
                     : undefined
                 }
               />
+              {personalCoachOn && (
+                <Button
+                  variant="light"
+                  size="xs"
+                  data-training-coach-feedback
+                  disabled={!state.coachSession?.attempts}
+                  onClick={() => {
+                    // The run stays open; the Coach gets its attempts so far.
+                    const session = state.coachSession;
+                    if (session)
+                      startPersonalCoachWork(atoms, {
+                        kind: "practiceFeedback",
+                        practiceSession: session.id,
+                        question: t("PersonalCoach.PracticeFeedback.FirstMessage"),
+                      });
+                  }}
+                >
+                  {t("Training.CoachFeedback")}
+                </Button>
+              )}
             </>
           )}
         </div>

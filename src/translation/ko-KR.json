@@ -3478,6 +3478,7 @@
     "Training.Classify.WrongPositional": "오답 — 이것은 포지셔널 퍼즐이었습니다",
     "Training.Classify.WrongTactic": "오답 — 이것은 전술 퍼즐이었습니다",
     "Training.ClassifyFirst": "먼저 퍼즐 유형을 분류하세요",
+    "Training.CoachFeedback": "코치의 피드백",
     "Training.ConnectBenefits": "내 수준에 맞는 퍼즐, 실력 향상을 반영하는 레이팅, 매일 무료 퍼즐을 만나보세요.",
     "Training.ConnectPrompt": "전술 퍼즐을 풀고 틀린 문제를 다시 풀려면 ChessRiddle 계정을 연결하세요.",
     "Training.Difficulty.Easier": "쉬움 (-250)",

@@ -1,5 +1,6 @@
 import type {
     AccountError,
+    PracticeAttemptInput,
     TrainingMode,
     TrainingPuzzle,
     TrainingPuzzleType,
@@ -8,6 +9,7 @@ import type {
     TrainingVerdict,
 } from "@/bindings";
 import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platform/chessriddle";
+import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { trainingSettings } from "./chessRiddleTrainingSettings";
 import { trainingSummary } from "./chessRiddleTrainingSummary";
@@ -16,6 +18,14 @@ import { defaultTree } from "@/utils/treeReducer";
 import { produce } from "immer";
 import { parseUci } from "chessops";
 import type { SolutionMarks } from "@/utils/solutionMarks";
+import {
+    MAX_RECORDED_MOVES,
+    MAX_RECORDED_SHOWN_PLIES,
+    practiceSessionRecorder,
+    type PracticeSessionRecorder,
+} from "@/utils/coach/practiceSessionRecorder";
+import type { TreeNode } from "@/utils/treeReducer";
+import { walkUciLine } from "@/utils/uciLine";
 import {
     MAX_TRAINING_SUBMISSION_PLIES,
     MAX_TRAINING_DURATION_MS,
@@ -26,6 +36,7 @@ import {
     trainingMoveNotice,
     trainingSubmissionTree,
     trainingVerdictTree,
+    verdictWrongMovePath,
 } from "@/utils/chessRiddleTraining";
 
 type TrainingApi = Pick<
@@ -96,7 +107,88 @@ export type TrainingSession = {
     classification: TrainingClassificationResult | null;
     classifyPending: boolean;
     classifyError: AccountError | null;
+    /**
+     * The tab's open run of attempts kept for the Coach (f-20261212-03), with how many attempts it
+     * holds; null before the first one and after the run ended.
+     */
+    coachSession: { id: string; attempts: number } | null;
 };
+
+/** The SAN line of UCI `tokens` from `fen`, at most `limit` plies; empty when a token does not convert. */
+function sanLine(fen: string, tokens: readonly string[], limit: number): string[] {
+    try {
+        // The first step is the start position itself, reached by no move.
+        return walkUciLine(fen, tokens.slice(0, limit))
+            .slice(1)
+            .map((step) => step.san);
+    } catch {
+        return [];
+    }
+}
+
+/** The SAN of UCI `token` played after `path` of `root`, the path resolved as the verdict tree does. */
+function sanAt(root: TreeNode, path: readonly number[], token: string | null): string | null {
+    if (!token) return null;
+    let node: TreeNode | undefined = root;
+    for (const index of path) node = node?.children[index];
+    if (!node) return null;
+    return sanLine(node.fen, [token], 1)[0] ?? null;
+}
+
+/** The path along the first child at every move: the line the solver entered first. */
+function mainlinePath(root: TreeNode): number[] {
+    const path: number[] = [];
+    for (let node = root; node.children.length > 0; node = node.children[0]) path.push(0);
+    return path;
+}
+
+type CoachRecord = { id: string; source: TrainingSource; mode: TrainingMode; attempts: number };
+
+/**
+ * One ChessRiddle Training attempt as the Coach keeps it, read only from what was submitted and the
+ * verdict: the tab's tree changes after the verdict and is never read here.
+ */
+function trainingAttempt(
+    submitted: { request: TrainingSubmission; line: string[]; root: TreeNode; hintUsed: boolean },
+    verdict: TrainingVerdict,
+    at: number,
+): PracticeAttemptInput {
+    const { request, line, root } = submitted;
+    // The wrong move is converted on the position it was played in, as the verdict tree finds it.
+    const parent = verdict.incorrectMovePath
+        ? verdictWrongMovePath(verdict.incorrectMovePath).slice(0, -1)
+        : null;
+    return {
+        exercise: `${request.source}#${request.puzzleId}`,
+        fen: request.decisionFen,
+        result: verdict.isCorrect ? "right" : "wrong",
+        expected: null,
+        moves: sanLine(request.decisionFen, line, MAX_RECORDED_MOVES),
+        retries: 0,
+        hint: submitted.hintUsed,
+        solutionShown: request.solutionShown,
+        responseMs: request.elapsedMs,
+        at,
+        verdict: {
+            correct: verdict.isCorrect,
+            ratingChange: verdict.rated ? verdict.ratingChange : null,
+            shownLine: sanLine(
+                request.decisionFen,
+                verdict.correctVariation,
+                MAX_RECORDED_SHOWN_PLIES,
+            ),
+            incorrectMove: parent !== null ? sanAt(root, parent, verdict.incorrectMove) : null,
+            correctMove: parent !== null ? sanAt(root, parent, verdict.correctMove) : null,
+        },
+    };
+}
+
+/** What the Coach's record says was practised in a run. */
+function trainingSubject(source: TrainingSource, mode: TrainingMode): string {
+    return source === "tactics"
+        ? `ChessRiddle Training, tactics, ${mode} mode`
+        : "ChessRiddle Training, mistakes";
+}
 
 type Entry = {
     state: TrainingSession;
@@ -109,6 +201,23 @@ type Entry = {
     classifyRequest: symbol | null;
     listeners: Set<() => void>;
     unsubscribeTree?: () => void;
+    /**
+     * The Coach's copy of what the latest submission was made from (its line, tree and hint), frozen
+     * with it; `frozenSubmission` in the state is the server request a retry sends again.
+     */
+    coachCopy: {
+        request: TrainingSubmission;
+        line: string[];
+        root: TreeNode;
+        hintUsed: boolean;
+    } | null;
+    /** The submission in flight; it settles whatever its outcome and never rejects. */
+    inflight: Promise<void> | null;
+    /**
+     * The tab's open Coach record: taken by a submission when it starts, so a verdict that comes
+     * back after the run ended still lands in the run it belongs to.
+     */
+    record: CoachRecord | null;
 };
 const retryable = new Set<AccountError>([
     "network",
@@ -127,6 +236,8 @@ export function createChessRiddleTrainingSessions(
     uuid: () => string = () => crypto.randomUUID(),
     settings = trainingSettings,
     summary = trainingSummary,
+    recorder: Pick<PracticeSessionRecorder, "append" | "end"> = practiceSessionRecorder,
+    wallClock: () => number = () => Date.now(),
 ) {
     const entries = new Map<string, Entry>();
     const get = (tabId: string) => entries.get(tabId)?.state;
@@ -163,6 +274,7 @@ export function createChessRiddleTrainingSessions(
                     classification: null,
                     classifyPending: false,
                     classifyError: null,
+                    coachSession: null,
                 },
                 request: null,
                 availabilityRequest: null,
@@ -172,6 +284,9 @@ export function createChessRiddleTrainingSessions(
                 hintRequest: null,
                 classifyRequest: null,
                 listeners: new Set(),
+                coachCopy: null,
+                inflight: null,
+                record: null,
             });
         return entries.get(tabId)!;
     };
@@ -195,6 +310,45 @@ export function createChessRiddleTrainingSessions(
     const disposeTree = (entry: Entry) => {
         entry.unsubscribeTree?.();
         entry.unsubscribeTree = undefined;
+    };
+    /**
+     * Closes the tab's open Coach record at once (the next submission opens another); its end is
+     * written once the submission in flight has settled and queued its attempt, if one came back.
+     */
+    const endRecord = (entry: Entry) => {
+        const record = entry.record;
+        if (!record) return;
+        entry.record = null;
+        if (entry.state.coachSession) publish(entry, { coachSession: null });
+        void (entry.inflight ?? Promise.resolve()).then(() => recorder.end(record.id));
+    };
+    /** Keeps one attempt in `record`; the tab shows it while the record is still its open one. */
+    const recordAttempt = (
+        entry: Entry,
+        record: CoachRecord,
+        submitted: NonNullable<Entry["coachCopy"]>,
+        verdict: TrainingVerdict,
+    ) => {
+        try {
+            recorder.append(
+                {
+                    id: record.id,
+                    surface: "chessriddle",
+                    subject: trainingSubject(record.source, record.mode),
+                },
+                trainingAttempt(submitted, verdict, wallClock()),
+            );
+            record.attempts += 1;
+            if (entry.record === record)
+                publish(entry, { coachSession: { id: record.id, attempts: record.attempts } });
+        } catch (cause) {
+            // Nothing here is expected to throw: a move that does not convert leaves its field
+            // empty, and the recorder only queues. The guard keeps a surprise from turning the
+            // server's stored verdict into a submit failure; only the Coach's copy is lost.
+            warnSafely(
+                `ChessRiddle Training attempt ${submitted.request.source}#${submitted.request.puzzleId} not kept for the Coach's session ${record.id}: ${cause instanceof Error ? cause.message : "unknown error"}`,
+            );
+        }
     };
     const current = (tabId: string, entry: Entry, identity: symbol) =>
         entries.get(tabId) === entry && entry.request === identity;
@@ -265,6 +419,14 @@ export function createChessRiddleTrainingSessions(
         const identity = begin(entry);
         const selectedSource = source ?? entry.state.source;
         const selectedMode = mode ?? entry.state.mode;
+        const record = entry.record;
+        // Another source or mode starts another run for the Coach.
+        if (
+            record &&
+            (record.source !== selectedSource ||
+                record.mode !== trainingFetchMode(selectedSource, selectedMode))
+        )
+            endRecord(entry);
         disposeTree(entry);
         entry.hintRequest = null;
         entry.classifyRequest = null;
@@ -345,8 +507,23 @@ export function createChessRiddleTrainingSessions(
             if (entry.request === identity) entry.request = null;
         }
     };
-    const send = async (tabId: string, entry: Entry, request: TrainingSubmission) => {
+    const send = (tabId: string, entry: Entry, request: TrainingSubmission) => {
+        const settled = sendOnce(tabId, entry, request);
+        entry.inflight = settled;
+        return settled.finally(() => {
+            if (entry.inflight === settled) entry.inflight = null;
+        });
+    };
+    const sendOnce = async (tabId: string, entry: Entry, request: TrainingSubmission) => {
         const identity = begin(entry);
+        const submitted = entry.coachCopy?.request === request ? entry.coachCopy : null;
+        entry.record ??= {
+            id: uuid(),
+            source: entry.state.source,
+            mode: trainingFetchMode(entry.state.source, entry.state.mode),
+            attempts: 0,
+        };
+        const record = entry.record;
         const accountIdentity = summary.identity();
         // No classify request can be pending: an unclassified puzzle is never submitted.
         entry.hintRequest = null;
@@ -364,6 +541,8 @@ export function createChessRiddleTrainingSessions(
             const verdict = await api.chessriddleTrainingSubmit(request);
             // The server already recorded the attempt, and the summary is global across tabs.
             summary.record(verdict, request.kind, accountIdentity);
+            // Kept even when the tab left meanwhile; its end waits for this submission.
+            if (!verdict.tooShort && submitted) recordAttempt(entry, record, submitted, verdict);
             if (!current(tabId, entry, identity)) return;
             let solutionMarks: SolutionMarks | null = null;
             if (!verdict.tooShort && entry.state.puzzle && entry.state.treeStore) {
@@ -412,6 +591,15 @@ export function createChessRiddleTrainingSessions(
             kind: puzzle.kind,
             classifiedAs: entry.state.classification?.classifiedAs ?? null,
         });
+        entry.coachCopy = {
+            request,
+            line: trainingLine({
+                root: treeStore.getState().root,
+                position: mainlinePath(treeStore.getState().root),
+            }),
+            root: treeStore.getState().root,
+            hintUsed: entry.state.hintUsed,
+        };
         await send(tabId, entry, request);
     };
     const canSubmit = (tabId: string) => {
@@ -495,9 +683,17 @@ export function createChessRiddleTrainingSessions(
                 entry.listeners.delete(listener);
             };
         },
+        /** The tab left ChessRiddle Training: its run for the Coach ends. */
+        leave(tabId: string) {
+            const entry = entries.get(tabId);
+            if (entry) endRecord(entry);
+        },
         remove(tabId: string) {
             const entry = entries.get(tabId);
-            if (entry) disposeTree(entry);
+            if (entry) {
+                endRecord(entry);
+                disposeTree(entry);
+            }
             entries.delete(tabId);
             entry?.listeners.clear();
         },

@@ -3478,6 +3478,7 @@
     "Training.Classify.WrongPositional": "錯誤——這是一道局面題",
     "Training.Classify.WrongTactic": "錯誤——這是一道戰術題",
     "Training.ClassifyFirst": "請先分類題目類型",
+    "Training.CoachFeedback": "教練回饋",
     "Training.ConnectBenefits": "獲得適合你程度的題目、反映進步的等級分以及每日免費題目。",
     "Training.ConnectPrompt": "連結你的 ChessRiddle 帳戶，即可進行戰術訓練並重做錯題。",
     "Training.Difficulty.Easier": "較簡單 (-250)",

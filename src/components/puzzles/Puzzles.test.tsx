@@ -1,6 +1,6 @@
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { MantineProvider } from "@mantine/core";
-import { Provider, createStore, useAtom } from "jotai";
+import { Provider, createStore, useAtom, type PrimitiveAtom } from "jotai";
 import { act, useContext, type ComponentProps } from "react";
 import type { Config } from "@lichess-org/chessground/config";
 import type { DrawShape } from "@lichess-org/chessground/draw";
@@ -44,6 +44,7 @@ import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTrai
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
 import { keyMapAtom } from "@/state/keybinds";
+import { personalStartRequestAtom } from "@/state/personalCoach";
 import { replyPaceAtom, type ReplyPace } from "@/state/replyPace";
 import * as puzzleSessions from "@/state/puzzleSession";
 import { TauriCommandError } from "@/platform/tauri";
@@ -108,6 +109,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/utils/sound", () => ({ playSound: mocks.playSound }));
+const coachOn = vi.hoisted(() => ({ atom: null as unknown }));
+vi.mock("@/state/coachAvailability", async (importOriginal) => {
+  const { atom } = await import("jotai");
+  coachOn.atom = atom(false);
+  return { ...(await importOriginal<object>()), personalCoachOnAtom: coachOn.atom };
+});
 vi.mock("@/platform/native", async () => ({
   ...(await vi.importActual<typeof import("@/platform/native")>("@/platform/native")),
   platform: () => "linux",
@@ -451,6 +458,47 @@ test("the rendered source control disables during submission and enables after s
     }),
   );
   expect(inputs().every((node) => !node.disabled)).toBe(true);
+});
+
+test("Feedback from the Coach sends the run's attempts so far; leaving for offline puzzles ends the run", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  const atoms = await renderSource("chessriddle");
+  const action = () => document.querySelector<HTMLButtonElement>("[data-training-coach-feedback]");
+  // Without the personal Coach there is no action at all.
+  expect(action()).toBeNull();
+  await act(async () => atoms.set(coachOn.atom as PrimitiveAtom<boolean>, true));
+  // Nothing kept yet: the action stands but waits for the first attempt.
+  expect(action()?.disabled).toBe(true);
+  mocks.chessriddleTrainingSubmit.mockResolvedValue({
+    isCorrect: false,
+    tooShort: false,
+    ratingChange: 0,
+    playerRating: null,
+    puzzleRating: 1500,
+    rated: false,
+    ratingPending: false,
+    feedback: { code: "incorrect" },
+    correctVariation: [],
+    incorrectMove: null,
+    correctMove: null,
+    incorrectMovePath: null,
+  });
+  await clickTraining("Training.ShowSolution");
+  const session = sessions.get("puzzles-test")?.coachSession;
+  expect(session?.attempts).toBe(1);
+  expect(action()?.disabled).toBe(false);
+  await act(async () => action()!.click());
+  expect(atoms.get(personalStartRequestAtom)).toMatchObject({
+    kind: "practiceFeedback",
+    practiceSession: session!.id,
+    question: "PersonalCoach.PracticeFeedback.FirstMessage",
+  });
+  // The run stays open after the click.
+  expect(sessions.get("puzzles-test")?.coachSession).toEqual(session);
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('input[value="offline"]')!.click(),
+  );
+  expect(sessions.get("puzzles-test")?.coachSession).toBeNull();
 });
 
 test("failed availability renders its typed error, Retry and a working offline escape", async () => {

@@ -1,4 +1,5 @@
 import { trainingSubmissionTree } from "@/utils/chessRiddleTraining";
+import { defaultTree } from "@/utils/treeReducer";
 import { makeUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { expect, test, vi } from "vitest";
@@ -90,16 +91,20 @@ function fixture(
             durability_uncertain: false,
         }),
     );
+    const recorder = { append: vi.fn(), end: vi.fn() };
     const sessions = createChessRiddleTrainingSessions(
         api,
         () => clock,
         () => `00000000-0000-4000-8000-${String(++key).padStart(12, "0")}`,
         settings,
         summary,
+        recorder,
+        () => 1_765_620_000_000,
     );
     sessions.ensure("tab");
     return {
         api,
+        recorder,
         sessions,
         settings,
         summary,
@@ -1444,4 +1449,264 @@ test("a Show moves change takes effect on the open puzzle, and submitting stays 
     pending.resolve(verdict);
     await submitted;
     expect(sessions.get("tab")?.phase).toBe("verdict");
+});
+
+// ---- f-20261212-03: ChessRiddle Training attempts kept for the Coach ----
+
+/** A puzzle whose king may castle only after the solver's first move cleared f8. */
+const castlePuzzle: TrainingPuzzle = {
+    ...puzzle,
+    id: 7,
+    preEntranceFen: "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1",
+    entranceMove: "g1f3",
+    decisionFen: "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 1",
+};
+/** A puzzle whose first move promotes. */
+const promotionPuzzle: TrainingPuzzle = {
+    ...puzzle,
+    id: 8,
+    preEntranceFen: "4k3/8/8/8/8/8/1p6/3K4 w - - 0 1",
+    entranceMove: "d1e1",
+    decisionFen: "4k3/8/8/8/8/8/1p6/4K3 b - - 1 1",
+};
+
+test("a right verdict keeps the attempt with its SAN line, hint and shown solution", async () => {
+    const { api, sessions, recorder } = fixture();
+    api.chessriddleTrainingNext.mockResolvedValueOnce(promotionPuzzle);
+    await sessions.next("tab");
+    sessions.append("tab", "b2b1q");
+    await sessions.hint("tab");
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+        ...verdict,
+        correctVariation: ["b2b1q", "e1d2", "b1b2"],
+    });
+    await sessions.submit("tab", true);
+    expect(recorder.append).toHaveBeenCalledOnce();
+    const [start, attempt] = recorder.append.mock.calls[0];
+    expect(start).toEqual({
+        id: expect.any(String),
+        surface: "chessriddle",
+        subject: "ChessRiddle Training, tactics, tactic mode",
+    });
+    expect(attempt).toEqual({
+        exercise: "tactics#8",
+        fen: promotionPuzzle.decisionFen,
+        result: "right",
+        expected: null,
+        moves: ["b1=Q+"],
+        retries: 0,
+        hint: true,
+        solutionShown: true,
+        responseMs: 0,
+        at: 1_765_620_000_000,
+        verdict: {
+            correct: true,
+            ratingChange: 8,
+            shownLine: ["b1=Q+", "Kd2", "Qb2+"],
+            incorrectMove: null,
+            correctMove: null,
+        },
+    });
+    expect(sessions.get("tab")?.coachSession).toEqual({ id: start.id, attempts: 1 });
+});
+
+test("a wrong move at a later ply is named on the position it was played in", async () => {
+    const { api, sessions, recorder } = fixture();
+    api.chessriddleTrainingNext.mockResolvedValueOnce(castlePuzzle);
+    await sessions.next("tab");
+    for (const token of ["f8c5", "b1c3", "e8g8"]) sessions.append("tab", token);
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+        ...verdict,
+        isCorrect: false,
+        rated: false,
+        ratingChange: 0,
+        // The server writes the castle as the king takes its rook.
+        correctVariation: ["f8c5", "b1c3", "e8h8"],
+        incorrectMove: "e8g8",
+        correctMove: "d7d6",
+        incorrectMovePath: [0, 0],
+    });
+    await sessions.submit("tab");
+    const attempt = recorder.append.mock.calls[0][1];
+    expect(attempt).toMatchObject({
+        result: "wrong",
+        moves: ["Bc5", "Nc3", "O-O"],
+        hint: false,
+        solutionShown: false,
+        verdict: {
+            correct: false,
+            ratingChange: null,
+            shownLine: ["Bc5", "Nc3", "O-O"],
+            // Castling is legal only after Bc5; read on the decision position it would not convert.
+            incorrectMove: "O-O",
+            correctMove: "d6",
+        },
+    });
+    // The verdict tree that the tab shows afterwards changes nothing that was kept.
+    expect(sessions.get("tab")?.phase).toBe("verdict");
+});
+
+test("a token that does not convert leaves its field empty and the verdict is still shown", async () => {
+    const { api, sessions, recorder } = fixture();
+    await sessions.next("tab");
+    fill(sessions);
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+        ...verdict,
+        isCorrect: false,
+        correctVariation: ["e7e5", "zz99"],
+        incorrectMove: "a1a8",
+        correctMove: "e7e5",
+        incorrectMovePath: [-1],
+    });
+    await sessions.submit("tab");
+    expect(sessions.get("tab")).toMatchObject({ phase: "verdict", error: null });
+    expect(recorder.append.mock.calls[0][1]).toMatchObject({
+        moves: ["e5", "Nf3", "Nc6"],
+        verdict: { shownLine: [], incorrectMove: null, correctMove: "e5" },
+    });
+});
+
+test("a too short submission keeps nothing; attempts of one run share its record", async () => {
+    const { api, sessions, recorder } = fixture();
+    await sessions.next("tab");
+    sessions.append("tab", "e7e5");
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({ ...verdict, tooShort: true });
+    await sessions.submit("tab");
+    expect(recorder.append).not.toHaveBeenCalled();
+    expect(sessions.get("tab")?.coachSession).toBeNull();
+    sessions.append("tab", "g1f3");
+    sessions.append("tab", "b8c6");
+    await sessions.submit("tab");
+    await sessions.next("tab");
+    fill(sessions);
+    await sessions.submit("tab");
+    expect(recorder.append).toHaveBeenCalledTimes(2);
+    expect(recorder.append.mock.calls[1][0].id).toBe(recorder.append.mock.calls[0][0].id);
+    expect(sessions.get("tab")?.coachSession?.attempts).toBe(2);
+    expect(recorder.end).not.toHaveBeenCalled();
+});
+
+test.each(["remove", "leave", "source", "mode"] as const)(
+    "the run ends on %s and the next attempt opens another",
+    async (how) => {
+        const { sessions, recorder } = fixture();
+        await sessions.next("tab");
+        fill(sessions);
+        await sessions.submit("tab");
+        const first = recorder.append.mock.calls[0][0].id;
+        if (how === "remove") {
+            sessions.remove("tab");
+            sessions.ensure("tab");
+        } else if (how === "leave") sessions.leave("tab");
+        if (how === "mode") await sessions.next("tab", "tactics", "mixed");
+        else await sessions.next("tab", how === "source" ? "mistakes" : undefined);
+        await vi.waitFor(() => expect(recorder.end).toHaveBeenCalledExactlyOnceWith(first));
+        expect(sessions.get("tab")?.coachSession).toBeNull();
+        fill(sessions);
+        await sessions.submit("tab");
+        expect(recorder.append.mock.calls[1][0].id).not.toBe(first);
+        expect(recorder.append.mock.calls[1][0].subject).toBe(
+            {
+                remove: "ChessRiddle Training, tactics, tactic mode",
+                leave: "ChessRiddle Training, tactics, tactic mode",
+                source: "ChessRiddle Training, mistakes",
+                mode: "ChessRiddle Training, tactics, mixed mode",
+            }[how],
+        );
+    },
+);
+
+test("a verdict that comes back after the tab closed is kept before the run's end", async () => {
+    const { api, sessions, recorder } = fixture();
+    await sessions.next("tab");
+    fill(sessions);
+    await sessions.submit("tab");
+    await sessions.next("tab");
+    fill(sessions);
+    const pending = deferred<TrainingVerdict>();
+    api.chessriddleTrainingSubmit.mockReturnValueOnce(pending.promise);
+    const submitting = sessions.submit("tab");
+    sessions.remove("tab");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(recorder.end).not.toHaveBeenCalled();
+    pending.resolve(verdict);
+    await submitting;
+    await vi.waitFor(() => expect(recorder.end).toHaveBeenCalledOnce());
+    const id = recorder.append.mock.calls[0][0].id;
+    expect(recorder.append.mock.calls.map(([start]) => start.id)).toEqual([id, id]);
+    expect(recorder.end).toHaveBeenCalledWith(id);
+    expect(recorder.append.mock.invocationCallOrder[1]).toBeLessThan(
+        recorder.end.mock.invocationCallOrder[0],
+    );
+});
+
+test("a failed submission still lets the run end, and nothing is kept for it", async () => {
+    const { api, sessions, recorder } = fixture();
+    await sessions.next("tab");
+    fill(sessions);
+    await sessions.submit("tab");
+    await sessions.next("tab");
+    fill(sessions);
+    const pending = deferred<TrainingVerdict>();
+    api.chessriddleTrainingSubmit.mockReturnValueOnce(pending.promise);
+    const submitting = sessions.submit("tab");
+    sessions.remove("tab");
+    pending.reject("network");
+    await submitting;
+    await vi.waitFor(() => expect(recorder.end).toHaveBeenCalledOnce());
+    expect(recorder.append).toHaveBeenCalledOnce();
+});
+
+test("the shown line keeps its first 40 plies, converted before anything past them is read", async () => {
+    const { api, sessions, recorder } = fixture();
+    await sessions.next("tab");
+    fill(sessions);
+    // Forty legal plies of knight moves, then a token that is not a legal move there.
+    const shuffle = Array.from({ length: 10 }, () => ["g8f6", "g1f3", "f6g8", "f3g1"]).flat();
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+        ...verdict,
+        correctVariation: [...shuffle, "a1a8"],
+    });
+    await sessions.submit("tab");
+    const shown = recorder.append.mock.calls[0][1].verdict.shownLine;
+    expect(shown).toHaveLength(40);
+    expect(shown.slice(0, 4)).toEqual(["Nf6", "Nf3", "Ng8", "Ng1"]);
+});
+
+test("the moves kept are the line entered first, wherever the cursor stood at the submission", async () => {
+    const { sessions, recorder } = fixture();
+    await sessions.next("tab");
+    fill(sessions);
+    // A side line for the opponent's reply, and the cursor left on it, short of the end.
+    sessions.step("tab", "previous");
+    sessions.step("tab", "previous");
+    sessions.append("tab", "d2d4");
+    sessions.step("tab", "first");
+    sessions.toDecision("tab");
+    await sessions.submit("tab");
+    expect(recorder.append.mock.calls[0][1].moves).toEqual(["e5", "Nf3", "Nc6"]);
+});
+
+test("the kept attempt is the submission's, even when the tab's tree changed while it was in flight", async () => {
+    const { api, sessions, recorder } = fixture();
+    await sessions.next("tab");
+    fill(sessions);
+    const pending = deferred<TrainingVerdict>();
+    api.chessriddleTrainingSubmit.mockReturnValueOnce(pending.promise);
+    const submitting = sessions.submit("tab");
+    // The tree is replaced under the submission: the kept moves still come from the submission.
+    // An empty tree: read live, the kept moves and the wrong move would be gone.
+    sessions.get("tab")!.treeStore!.getState().setState(defaultTree(puzzle.decisionFen));
+    pending.resolve({
+        ...verdict,
+        isCorrect: false,
+        incorrectMove: "b8c6",
+        correctMove: "d7d6",
+        incorrectMovePath: [0, 0],
+    });
+    await submitting;
+    expect(recorder.append.mock.calls[0][1]).toMatchObject({
+        moves: ["e5", "Nf3", "Nc6"],
+        verdict: { incorrectMove: "Nc6", correctMove: "d6" },
+    });
 });

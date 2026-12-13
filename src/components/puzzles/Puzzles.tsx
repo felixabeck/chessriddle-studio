@@ -49,6 +49,7 @@ import {
 import { createTab, runTabCreation, useTabActions } from "@/utils/tabs";
 import ChessRiddleTraining from "../chessriddle/ChessRiddleTraining";
 import { useTrainingSession } from "../chessriddle/useTrainingSession";
+import { chessRiddleTrainingSessions } from "@/state/chessRiddleTraining";
 import PuzzleSourceControl, { type PuzzleSource } from "./PuzzleSourceControl";
 import { playMoveSound } from "@/utils/moveSound";
 import {
@@ -87,6 +88,8 @@ function Puzzles({ id }: { id: string }) {
     tab?.puzzleSource === "chessriddle" && training.available !== false ? "chessriddle" : "offline";
   const changeSource = (puzzleSource: PuzzleSource) => {
     if (training.phase === "submitting") return;
+    // Leaving ChessRiddle Training ends the tab's run of attempts kept for the Coach.
+    if (puzzleSource === "offline") chessRiddleTrainingSessions.leave(id);
     updateTab(id, (previous) => ({ ...previous, puzzleSource }));
   };
   const sourceControl =

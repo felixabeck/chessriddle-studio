@@ -3601,6 +3601,7 @@
     "Training.Classify.WrongPositional": "Yanlış — bu pozisyonel bir bulmacaydı",
     "Training.Classify.WrongTactic": "Yanlış — bu taktiksel bir bulmacaydı",
     "Training.ClassifyFirst": "Lütfen önce bulmaca türünü sınıflandır",
+    "Training.CoachFeedback": "Antrenörden geri bildirim",
     "Training.ConnectBenefits": "Seviyenize uygun bulmacalar, ilerlemenizi yansıtan bir puan ve her gün ücretsiz bulmacalar edinin.",
     "Training.ConnectPrompt": "Taktik bulmacaları çözmek ve hatalarını yeniden denemek için ChessRiddle hesabını bağla.",
     "Training.Difficulty.Easier": "Daha Kolay (-250)",

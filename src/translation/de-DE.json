@@ -3601,6 +3601,7 @@
     "Training.Classify.WrongPositional": "Falsch — das war eine positionelle Aufgabe",
     "Training.Classify.WrongTactic": "Falsch — das war eine Taktik-Aufgabe",
     "Training.ClassifyFirst": "Bitte zuerst den Aufgabentyp bestimmen",
+    "Training.CoachFeedback": "Feedback vom Coach",
     "Training.ConnectBenefits": "Erhalte Aufgaben auf deinem Niveau, eine Wertung, die deinen Fortschritt zeigt, und täglich kostenlose Aufgaben.",
     "Training.ConnectPrompt": "Verbinde dein ChessRiddle-Konto für Taktikaufgaben und das Wiederholen deiner Fehler.",
     "Training.Difficulty.Easier": "Einfacher (-250)",

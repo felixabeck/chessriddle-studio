@@ -10,6 +10,11 @@ import { tauri } from "@/platform/tauri";
  */
 export type PracticeSessionOutcome = { stored: number; cut: boolean; failed: boolean };
 
+/** The most moves one stored attempt keeps (`MAX_MOVES_PLAYED` in `practice_sessions.rs`). */
+export const MAX_RECORDED_MOVES = 10;
+/** The most plies of a shown line one stored attempt keeps (`MAX_SHOWN_PLIES` natively). */
+export const MAX_RECORDED_SHOWN_PLIES = 40;
+
 /** Settled sessions whose outcome stays readable after their end. */
 export const KEPT_PRACTICE_SESSION_OUTCOMES = 50;
 
