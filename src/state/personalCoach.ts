@@ -62,6 +62,9 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     "personal-coach-notice-accepted-v15",
     // Procedures: every question carries an index of title and when-to-use.
     "personal-coach-notice-accepted-v16",
+    // Practice sessions: the Coach looks up stored Practice and ChessRiddle Training sessions, and
+    // "Feedback from the Coach" sends one session (f-20261212-03).
+    "personal-coach-notice-accepted-v17",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */

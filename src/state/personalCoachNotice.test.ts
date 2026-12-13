@@ -19,7 +19,8 @@ const V12_KEY = "personal-coach-notice-accepted-v12";
 const V13_KEY = "personal-coach-notice-accepted-v13";
 const V14_KEY = "personal-coach-notice-accepted-v14";
 const V15_KEY = "personal-coach-notice-accepted-v15";
-const NEW_KEY = "personal-coach-notice-accepted-v16";
+const V16_KEY = "personal-coach-notice-accepted-v16";
+const NEW_KEY = "personal-coach-notice-accepted-v17";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -56,6 +57,8 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         localStorage.setItem(V14_KEY, JSON.stringify(["conn-1"]));
         // Accepted under the pictures text: asked once more for the procedures index.
         localStorage.setItem(V15_KEY, JSON.stringify(["conn-1"]));
+        // Accepted under the procedures text: asked once more for the practice sessions.
+        localStorage.setItem(V16_KEY, JSON.stringify(["conn-1"]));
         const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
             await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(NEW_KEY);
@@ -87,6 +90,7 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         expect(localStorage.getItem(V13_KEY)).toBeNull();
         expect(localStorage.getItem(V14_KEY)).toBeNull();
         expect(localStorage.getItem(V15_KEY)).toBeNull();
+        expect(localStorage.getItem(V16_KEY)).toBeNull();
     });
 
     /** Every English text of the notice (opening, headings, items, closing), in key order. */
@@ -152,6 +156,16 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         expect(enUS.translation["PersonalCoach.Notice.OnStart.ImportNotes"]).toContain(
             "the titles and beginnings of the principles, lessons and notes already in your notebook",
         );
+    });
+
+    test("the notice names the practice sessions looked up and the one sent for feedback", () => {
+        expect(enUS.translation["PersonalCoach.Notice.LookUp.PracticeSessions"]).toBe(
+            "Your practice sessions in repertoire Practice and ChessRiddle Training: the positions, your answers, retries, hints, shown solutions and response times",
+        );
+        expect(enUS.translation["PersonalCoach.Notice.OnStart.PracticeFeedback"]).toBe(
+            "Feedback from the Coach: the practice session you send, with its positions, answers, retries, hints, shown solutions and response times",
+        );
+        expect(noticeText()).toContain("Your practice sessions in repertoire Practice");
     });
 
     test("the notice names the pictures attached to a question, sent with it only", () => {
@@ -235,6 +249,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         V13_KEY,
         V14_KEY,
         V15_KEY,
+        V16_KEY,
     ];
 
     /** Every earlier key's stored string, to prove the helpers never write or remove one. */
@@ -255,7 +270,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         } = await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
-        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(16);
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(17);
     });
 
     test("without any earlier key nothing has changed", async () => {
@@ -265,24 +280,24 @@ describe("personal coach after a notice change (step 8b)", () => {
         expect(earlierKeysSnapshot()).toEqual(EARLIER_KEYS.map(() => null));
     });
 
-    test("on under -v15 and not under the current key: changed", async () => {
-        localStorage.setItem(V15_KEY, JSON.stringify(["conn-1"]));
+    test("on under -v16 and not under the current key: changed", async () => {
+        localStorage.setItem(V16_KEY, JSON.stringify(["conn-1"]));
         const before = earlierKeysSnapshot();
         expect(await changedFor("conn-1")).toBe(true);
         expect(await changedFor("conn-2")).toBe(false);
         expect(earlierKeysSnapshot()).toEqual(before);
     });
 
-    test("the newest earlier key decides: absent from -v15 but in -v8 is not changed", async () => {
-        localStorage.setItem(V15_KEY, JSON.stringify(["conn-2"]));
+    test("the newest earlier key decides: absent from -v16 but in -v8 is not changed", async () => {
+        localStorage.setItem(V16_KEY, JSON.stringify(["conn-2"]));
         localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
         const before = earlierKeysSnapshot();
         expect(await changedFor("conn-1")).toBe(false);
         expect(earlierKeysSnapshot()).toEqual(before);
     });
 
-    test("an empty -v15 (turned off then) decides over -v8: not changed", async () => {
-        localStorage.setItem(V15_KEY, JSON.stringify([]));
+    test("an empty -v16 (turned off then) decides over -v8: not changed", async () => {
+        localStorage.setItem(V16_KEY, JSON.stringify([]));
         localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
         const before = earlierKeysSnapshot();
         const { newestEarlierNoticeAcceptance } = await loadPersonalCoachAfterRestart();
@@ -292,14 +307,14 @@ describe("personal coach after a notice change (step 8b)", () => {
     });
 
     test("a key that cannot be read is passed over, down to the oldest unversioned key", async () => {
-        localStorage.setItem(V15_KEY, JSON.stringify(["conn-2"]));
+        localStorage.setItem(V16_KEY, JSON.stringify(["conn-2"]));
         localStorage.setItem(OLD_KEY, JSON.stringify(["conn-1"]));
         const getItem = Storage.prototype.getItem;
         const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
             this: Storage,
             key: string,
         ) {
-            if (key === V15_KEY) throw new Error("storage refused");
+            if (key === V16_KEY) throw new Error("storage refused");
             return getItem.call(this, key);
         });
         try {
@@ -310,26 +325,26 @@ describe("personal coach after a notice change (step 8b)", () => {
         }
     });
 
-    test("an invalid -v15 is passed over, unrepaired, for -v8", async () => {
+    test("an invalid -v16 is passed over, unrepaired, for -v8", async () => {
         for (const invalid of [
             "not json",
             JSON.stringify({ handles: ["conn-2"] }),
             JSON.stringify(["x".repeat(65)]),
         ]) {
             localStorage.clear();
-            localStorage.setItem(V15_KEY, invalid);
+            localStorage.setItem(V16_KEY, invalid);
             localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
             const before = earlierKeysSnapshot();
             const { newestEarlierNoticeAcceptance } = await loadPersonalCoachAfterRestart();
             expect(newestEarlierNoticeAcceptance()).toEqual(["conn-1"]);
             expect(await changedFor("conn-1")).toBe(true);
             expect(earlierKeysSnapshot()).toEqual(before);
-            expect(localStorage.getItem(V15_KEY)).toBe(invalid);
+            expect(localStorage.getItem(V16_KEY)).toBe(invalid);
         }
     });
 
     test("accepted under the current key: not changed", async () => {
-        localStorage.setItem(V15_KEY, JSON.stringify(["conn-1"]));
+        localStorage.setItem(V16_KEY, JSON.stringify(["conn-1"]));
         localStorage.setItem(NEW_KEY, JSON.stringify(["conn-1"]));
         const before = earlierKeysSnapshot();
         expect(await changedFor("conn-1")).toBe(false);
@@ -338,7 +353,7 @@ describe("personal coach after a notice change (step 8b)", () => {
 
     test("turned off under the current key: not changed, also for an acceptance made before the record existed", async () => {
         // Accepted under the current key before a turned-off record was kept for it.
-        localStorage.setItem(V15_KEY, JSON.stringify(["conn-1", "conn-2"]));
+        localStorage.setItem(V16_KEY, JSON.stringify(["conn-1", "conn-2"]));
         localStorage.setItem(NEW_KEY, JSON.stringify(["conn-1", "conn-2"]));
         const before = earlierKeysSnapshot();
         const {
@@ -347,7 +362,7 @@ describe("personal coach after a notice change (step 8b)", () => {
             turnOffPersonalCoachAtom,
             PERSONAL_COACH_NOTICE_TURNED_OFF_KEY,
         } = await loadPersonalCoachAfterRestart();
-        expect(PERSONAL_COACH_NOTICE_TURNED_OFF_KEY).toBe("personal-coach-notice-turned-off-v16");
+        expect(PERSONAL_COACH_NOTICE_TURNED_OFF_KEY).toBe("personal-coach-notice-turned-off-v17");
         const store = createStore();
         store.set(turnOffPersonalCoachAtom, "conn-1");
         expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-2"]);

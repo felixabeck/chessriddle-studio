@@ -65,6 +65,7 @@ export function PersonalCoachNoticeModal({
               t("PersonalCoach.Notice.LookUp.Background"),
               t("PersonalCoach.Notice.LookUp.Games"),
               t("PersonalCoach.Notice.LookUp.Repertoire"),
+              t("PersonalCoach.Notice.LookUp.PracticeSessions"),
               t("PersonalCoach.Notice.LookUp.Databases"),
               t("PersonalCoach.Notice.LookUp.File"),
             ]}
@@ -87,6 +88,7 @@ export function PersonalCoachNoticeModal({
               t("PersonalCoach.Notice.OnStart.GameNotes"),
               t("PersonalCoach.Notice.OnStart.TrackingSheet"),
               t("PersonalCoach.Notice.OnStart.Picture"),
+              t("PersonalCoach.Notice.OnStart.PracticeFeedback"),
             ]}
           />
           <Text size="sm">{t("PersonalCoach.Notice.Closing")}</Text>
