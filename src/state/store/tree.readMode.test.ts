@@ -8,6 +8,7 @@ import {
     createTreeStore,
     READ_ACCESS,
     type ReadTakeBackPoint,
+    retryTreeStoreStorage,
     type TreeStore,
     type TreeStoreState,
 } from "./tree";
@@ -479,5 +480,32 @@ describe("session-only state", () => {
         expect(restored.getState().editMode).toBeNull();
         expect(restored.getState().readRefusal).toBeNull();
         expect(getNodeAtPath(restored.getState().root, [0]).san).toBe("e4");
+    });
+
+    test("a rehydrated tree leaves the mode undecided, so its arrival is no Read command", async () => {
+        const id = crypto.randomUUID();
+        persistedIds.push(id);
+        const store = createTreeStore(id);
+        store.getState().makeMove({ payload: "e4" });
+        tabStorage.flush();
+        const stored = sessionStorage.getItem(id);
+        expect(stored).not.toBeNull();
+        store.getState().save();
+        store.getState().goToMove([]);
+        store.getState().deleteMove([0]);
+        store.getState().save();
+        expect(store.getState().setEditMode("read")).toBe(true);
+        const seen: (string | null)[] = [];
+        const unsubscribe = store.subscribe((state, previous) => {
+            if (state.root !== previous.root) seen.push(state.editMode);
+        });
+        tabStorage.flush();
+        sessionStorage.setItem(id, stored!);
+        await retryTreeStoreStorage(id);
+        unsubscribe();
+        expect(store.getState().dirty).toBe(true);
+        expect(getNodeAtPath(store.getState().root, [0]).san).toBe("e4");
+        expect(seen).toEqual([null]);
+        expect(store.getState().editMode).toBeNull();
     });
 });

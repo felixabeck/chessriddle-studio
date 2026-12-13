@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, før det som filer eller som ett tre, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: 2193efba11ecff3d
+source: c95a59ad3a561ef1
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
@@ -49,13 +49,19 @@ Et repertoar som ett tre:
 - En rapport til slutt oppgir antall kapitler, linjer og navngitte stillinger, den overførte treningsfremgangen og eventuelle kapitler som ble hoppet over eller ikke plassert.
 - Et repertoar som holdes som ett tre tar ikke imot et parti nummer to: brettet tilbyr ikke {{label:Board.Action.AddGame}}, og {{label:Databases.NewGame}} eller {{label:Board.Database.Save}} til filen blir avvist. I [[page:library]] viser kortet de navngitte stillingene; klikk én for å åpne treet der.
 
+Les og Rediger, i et repertoar som holdes som ett tre:
+- Treet åpnes i Les, slik at du kan se gjennom det uten å endre det. Et trekk du spiller på brettet eller klikker i en tabell følger repertoarets egne trekk. Et trekk repertoaret ikke har, blir ikke spilt: et varsel over trekkene nevner det og tilbyr {{label:Repertoire.Mode.AddThisMove}}, som bytter til Rediger og legger det til.
+- I Les viser notasjonen bare trekkene fra starten til gjeldende trekk, med kommentarene sine. Høyrepilen følger trekket som spilles oftest i referansedatabasen når fanen {{label:Board.Tabs.Repertoire}} viser tallene sine, ellers det første trekket; under øving følger den kortet.
+- Å slette et trekk eller linjer, importere en PGN, legge til linjer fra et annet brett, navngi en stilling og å angre eller gjøre om dette fungerer også i Les. De lagres med en gang, uansett innstillingen for automatisk lagring; hvis lagringen mislykkes, blir endringen tatt tilbake og grunnen vist.
+- Å tegne på brettet, sette annotasjoner, fremheve en variant og all annen redigering krever Rediger: klikk {{label:Repertoire.Mode.Edit}} i notasjonens topplinje, eller høyreklikk et trekk og velg {{label:Repertoire.Mode.EditLinesFromHere}} for å redigere delen under det. Rediger viser hele treet og fungerer som før, inkludert automatisk lagring. {{label:Repertoire.Mode.Done}} lagrer og går tilbake til Les. En fane som åpnes på nytt med ulagrede endringer åpnes i Rediger.
+
 For å hente linjer inn i et repertoar fra et hvilket som helst analysebrett velger du {{label:Repertoire.AddLines.Action}} fra brettets {{label:Board.Action.More}}-meny. Velg repertoaret og, for et repertoar med kapitler, kapittelet. Brettets trekk, kommentarer og merker slås sammen; et eget svar som avviker fra repertoarets, legges ved siden av, aldri i stedet, og treningen godtar begge. Ingenting blir skrevet mens en åpen fane av det repertoarpartiet har ulagrede endringer eller en konflikt, når brettets startstilling ikke forekommer i repertoaret, eller når det ikke er noe nytt; hvis repertoaret endres mens linjene legges til, blir ingenting skrevet og du kan prøve igjen. En åpen fane av repertoaret uten ulagrede endringer viser de nye linjene av seg selv.
 
 Navngitte stillinger og én del av treet:
 - Høyreklikk et trekk i notasjonen og velg {{label:Notation.Name.NamePosition}} for å navngi stillingen det når, for eksempel «Najdorf». {{label:Notation.Name.Rename}} og {{label:Notation.Name.Remove}} endrer eller fjerner et navn.
 - Fanen {{label:Board.Tabs.Repertoire}} viser {{label:Board.Practice.Build.NamedPositions}} i treets rekkefølge med linjer og forfalte kort, og tabellen viser en kolonne {{label:Board.Practice.Build.Lines}}. Klikk på en navngitt stilling for å gå dit og bare vise den delen; {{label:Board.Practice.Build.TrainPart}} i menyen åpner {{label:Board.Tabs.Practice}} og øver bare på den delen.
 - En navngitt stilling uten en navngitt stilling over seg på sine egne trekk vises under den navngitte delen der linjen går over i den, så et navn du legger til etter å ha fulgt en trekkomstilling, blir værende hos åpningen du kom fra.
-- Høyreklikk et trekk og velg {{label:Notation.Focus.ShowLinesFromHere}} for å vise bare delen under det: trekkene som leder dit vises som én enkel linje med kommentarene sine, fulgt av alt nedenfor. {{label:Notation.Focus.ShowWhole}} i overskriften til notasjonen viser hele treet igjen.
+- I Rediger, høyreklikk et trekk og velg {{label:Notation.Focus.ShowLinesFromHere}} for å vise bare delen under det: trekkene som leder dit vises som én enkel linje med kommentarene sine, fulgt av alt nedenfor. {{label:Notation.Focus.ShowWhole}} i overskriften til notasjonen viser hele treet igjen.
 - Når mer enn 400 trekk er i visningen, åpnes en navngitt stilling sammenslått som én rad med navn og antall linjer; klikk på raden for å folde den ut.
 - {{label:Notation.CollapseAll}} i notasjonens topplinje slår sammen alle navngitte stillinger igjen og går tilbake til toppen av listen, slik at du ser den korte listen over åpningene dine. Brettet blir stående til du går til et annet trekk; sidevarianter blir som de er.
 - Over trekkene står navnene på de navngitte stillingene dine på veien til det gjeldende trekket på én linje, den ytterste først, for eksempel «Caro-Kann › Fremstøt», etterfulgt av åpningens boknavn. Klikk på et navn for å gå tilbake til den stillingen; overskriften åpnes. Er det ingen navngitt stilling på veien, viser linjen bare boknavnet.

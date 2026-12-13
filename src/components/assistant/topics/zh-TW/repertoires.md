@@ -2,7 +2,7 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、以檔案或單一樹狀結構管理、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。 清單顯示某一局面下的變化，以及你有多步己方著法的局面。
-source: 2193efba11ecff3d
+source: c95a59ad3a561ef1
 ---
 
 開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。
@@ -49,13 +49,19 @@ source: 2193efba11ecff3d
 - 合併結束後的報告會列出章節、變化與已命名局面的數量、沿用的訓練進度，以及被略過或未能放置的章節（如有）。
 - 以單一樹狀結構保存的開局庫不接受第二盤對局：其棋盤不提供 {{label:Board.Action.AddGame}}，且向其檔案執行 {{label:Databases.NewGame}} 或 {{label:Board.Database.Save}} 會被拒絕。在 [[page:library]] 中，其卡片會列出已命名的局面；點擊其中一項即可在該處開啟樹狀結構。
 
+以單一樹狀結構保存的開局庫中的閱讀與編輯：
+- 樹狀結構會以閱讀模式開啟，方便您在不變更內容的情況下瀏覽。您在棋盤上走出的著法或在表格中點擊的著法會沿著開局庫自身的著法前進。開局庫中沒有的著法不會被走出：著法上方會顯示提示並列出該著法，同時提供 {{label:Repertoire.Mode.AddThisMove}}，點擊後會切換到編輯模式並將其加入。
+- 在閱讀模式下，記譜只顯示從開局到目前著法的著法及其註解。當 {{label:Board.Tabs.Repertoire}} 分頁顯示參考資料庫的數據後，右方向鍵會跟隨參考資料庫中最常走的著法，否則跟隨第一個著法；練習時則跟隨卡片。
+- 刪除著法或變化、匯入 PGN、從其他棋盤加入變化、為局面命名，以及復原或重做這些操作在閱讀模式下同樣可用。無論自動儲存設定為何，它們都會立即儲存；若該次儲存失敗，變更會被撤回並顯示原因。
+- 在棋盤上繪圖、新增評註符號、提升變著以及其他所有編輯操作都需要進入編輯模式：點擊記譜標題列中的 {{label:Repertoire.Mode.Edit}}，或在某步著法上按右鍵並選取 {{label:Repertoire.Mode.EditLinesFromHere}} 以編輯其下方的部分。編輯模式會顯示整棵樹，並按原有方式運作（包含自動儲存）。{{label:Repertoire.Mode.Done}} 會儲存並返回閱讀模式。帶著未儲存變更重新開啟的分頁會在編輯模式下開啟。
+
 若要從任何分析棋盤將變化加入開局庫，請在棋盤的 {{label:Board.Action.More}} 選單中選擇 {{label:Repertoire.AddLines.Action}}。選取目標開局庫；若是帶章節的開局庫，再選取章節。棋盤上的著法、註解與標記會被合併；與開局庫不同的己方應著會加在原應著旁邊，而不會取代它，練習接受兩者。只要該開局庫對局的已開啟分頁有未儲存變更或衝突、棋盤起始局面未出現在開局庫中，或沒有任何新內容，就不會寫入任何資料；若在加入變化的同時開局庫發生變動，也不會寫入任何資料，您可以重試。沒有未儲存變更的已開啟開局庫分頁會自動顯示新加入的變化。
 
 已命名的局面與樹的一部分：
 - 在記譜中的著法上按右鍵並選取 {{label:Notation.Name.NamePosition}}，即可為其到達的局面命名，例如「Najdorf」。{{label:Notation.Name.Rename}} 與 {{label:Notation.Name.Remove}} 可變更或移除名稱。
 - {{label:Board.Tabs.Repertoire}} 分頁按樹的順序列出 {{label:Board.Practice.Build.NamedPositions}}，並顯示其變例數和到期卡片，表格中有一欄 {{label:Board.Practice.Build.Lines}}。點擊已命名的局面即可前往並只顯示該部分；其選單中的 {{label:Board.Practice.Build.TrainPart}} 會開啟 {{label:Board.Tabs.Practice}} 並只練習該部分。
 - 如果一個已命名的局面在自己的著法上方沒有已命名的局面，它會列在其變例轉入該局面的那個已命名部分下面，因此你在跟隨換序之後新增的名稱會留在你來時的開局下。
-- 在著法上按右鍵並選取 {{label:Notation.Focus.ShowLinesFromHere}}，可只顯示其下方的部分：通往該處的著法會連同註解顯示為一條單純的主線，後面接著其下方的全部內容。記譜標頭中的 {{label:Notation.Focus.ShowWhole}} 可重新顯示整棵樹。
+- 在編輯模式下，在著法上按右鍵並選取 {{label:Notation.Focus.ShowLinesFromHere}}，可只顯示其下方的部分：通往該處的著法會連同註解顯示為一條單純的主線，後面接著其下方的全部內容。記譜標頭中的 {{label:Notation.Focus.ShowWhole}} 可重新顯示整棵樹。
 - 當視野中有超過 400 步著法時，已命名的局面會摺疊開啟，僅顯示為包含名稱與變化數的一列；點擊該列即可展開。
 - 記譜標題列中的 {{label:Notation.CollapseAll}} 會重新摺疊所有已命名的局面，並回到列表頂端，讓你看到開局的簡短列表。在你轉到其他著法之前，棋盤保持不變；支線保持原樣。
 - 著法上方的一行列出通往目前著法途中你命名的局面名稱，從最外層開始，例如「卡羅-康 › 推進變例」，後面是開局的書名。點擊某個名稱即可回到該局面，其標題會展開。途中沒有已命名的局面時，這一行只顯示書名。

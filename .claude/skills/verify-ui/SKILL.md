@@ -121,12 +121,13 @@ now does (proof 2 below).
    the native save dialog and is left to e2e.
    `pnpm verify:app --repertoire-scale` opens a generated White single-tree repertoire
    (`[RepertoireLayout "tree"]`) of about 6,500 moves with nine named positions and a reference
-   database: the Library card must list the named positions, the board must open them folded and
+   database: the Library card must list the named positions, the board must open the tree in Read
+   (refusing a board move the tree does not hold), show them folded once switched to Edit, and
    on its Repertoire panel, which must list them; returning to the panel from another panel,
    another board tab and the Library must show the coverage without a loading line (`RS2c`); it
    then steps through the tree reading the panel's move table, deletes the main line's last move
-   five times with the Repertoire panel open and five times with the Info tab open, saves and
-   reloads, and prints the card, open, coverage-request, return, per-edit, save and reload
+   five times with the Repertoire panel open and five times with the Info tab open, saves
+   through Done (back to Read) and reloads, and prints the card, open, coverage-request, return, per-edit, save and reload
    timings (`RS1`–`RS5`); after the reload it imports a line with a new position through "Import
    PGN" and asserts that the coverage figures stay on screen with the updating marker ("Updating
    coverage for your new moves..."), that the loading line never shows and that the marker clears

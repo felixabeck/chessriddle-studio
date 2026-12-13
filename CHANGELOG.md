@@ -2,6 +2,15 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### Repertoires
+
+- A repertoire kept as one tree now opens in Read: you can look through it without changing it. Moves you play on the board or click in a table follow the repertoire's own moves, and a move it does not hold is not added. A notice names that move and offers "Add this move", which switches to Edit and adds it.
+- In Read the notation shows only the moves from the start to the current move, with their comments. The right arrow follows the move played most often in the reference database, once the Repertoire tab shows its figures.
+- Deleting moves or lines, importing a PGN, adding lines from another board and naming a position still work in Read and are saved at once. If such a save fails, the change is taken back and the reason is shown.
+- Drawing, annotating, promoting and every other edit need Edit: click "Edit" above the notation, or right-click a move and choose "Edit lines from here". "Done" saves and returns to Read.
+
 ## 1.10.0
 
 This release lets the personal Coach write for you, with every change listed and undoable: game notes, comments and variations in your stored games, and your training. It also takes pictures in the chat, keeps its memory of you on a Profile you can edit, and the opening explorer gets time-control buttons and player tabs.

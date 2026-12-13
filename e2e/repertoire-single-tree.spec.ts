@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import type { Token } from "../src/bindings/generated";
 import {
     chooseBoardMoreAction,
@@ -6,6 +7,7 @@ import {
     filesWorkspaceFixture,
     newWorkspaceTabButton,
     playBoardMove,
+    preserveStorageForReload,
     scrollbarFreeScreenshot,
     seedBoardLayouts,
     selectFilesTreeRow,
@@ -60,32 +62,45 @@ const tokens: Token[] = [
     { type: "Outcome", value: "*" },
 ];
 
+/** The tree file's commands: one game, read and lexed, plus `extra`. */
+function treeCommands(extra: Record<string, unknown> = {}) {
+    const games = [{ pgn, stamp: "d".repeat(64), revision: REVISION, present: true }];
+    return filesWorkspaceCommands([[treeFile]], {
+        // The Library and the repertoire index both list the workspace: a standing answer.
+        list_file_workspace: { result: { entries: [treeFile], unread: [] } },
+        count_pgn_games: { result: 1 },
+        read_games: { pgnGames: games },
+        read_game: { pgnGames: games },
+        file_revision: { result: REVISION },
+        lex_pgn: { pgnTokens: { [pgn]: tokens } },
+        ...extra,
+    });
+}
+
+/** Light theme, letter notation (the container lacks the figurine font subset), no autosave. */
+async function seedSettings(page: Page) {
+    await seedBoardLayouts(page);
+    await page.addInitScript(() => {
+        localStorage.setItem("mantine-color-scheme", "light");
+        localStorage.setItem("letters", JSON.stringify("letters"));
+        localStorage.setItem("auto-save", "false");
+    });
+}
+
+/** Opens the Library on the tree file's card. */
+async function openTreeCard(page: Page) {
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, treeFile.name);
+}
+
 test("repertoire-single-tree: the Library card lists named positions and opens the tree at one", async ({
     page,
     mockScenario,
 }) => {
-    const games = [{ pgn, stamp: "d".repeat(64), revision: REVISION, present: true }];
-    await mockScenario({
-        commands: filesWorkspaceCommands([[treeFile]], {
-            // The Library and the repertoire index both list the workspace: a standing answer.
-            list_file_workspace: { result: { entries: [treeFile], unread: [] } },
-            count_pgn_games: { result: 1 },
-            read_games: { pgnGames: games },
-            read_game: { pgnGames: games },
-            file_revision: { result: REVISION },
-            lex_pgn: { pgnTokens: { [pgn]: tokens } },
-        }),
-    });
-    await seedBoardLayouts(page);
-    await page.addInitScript(() => {
-        localStorage.setItem("mantine-color-scheme", "light");
-        // Letter notation: the preview's figurines need a font subset the container lacks.
-        localStorage.setItem("letters", JSON.stringify("letters"));
-        localStorage.setItem("auto-save", "false");
-    });
-    await page.goto("/library");
-    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await selectFilesTreeRow(page, treeFile.name);
+    await mockScenario({ commands: treeCommands() });
+    await seedSettings(page);
+    await openTreeCard(page);
 
     // The card lists the tree's named positions with their line counts instead of one chapter.
     const list = page.locator("[data-named-positions]");
@@ -121,10 +136,16 @@ test("repertoire-single-tree: the Library card lists named positions and opens t
         stylePath: scrollbarFreeScreenshot,
     });
 
-    // Activating one opens the tree with the cursor and the focus there.
+    // Activating one opens the tree in Read with the cursor there: the notation shows the line
+    // to it. Edit shows the focus on that part.
     await list.locator('[data-named-position="Ruy Lopez"]').getByRole("button").click();
     await expect(page).toHaveURL("/");
     const notation = page.locator("#bottomRight");
+    await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
+    await expect(notation.getByRole("button", { name: "Bb5", exact: true })).toHaveCount(1);
+    await expect(notation.getByRole("button", { name: "Bc4", exact: true })).toHaveCount(0);
+    await expect(notation.locator("[data-notation-focus-header]")).toHaveCount(0);
+    await notation.locator('[data-repertoire-mode="read"]').click();
     await expect(notation.locator("[data-notation-focus-header]")).toContainText(
         "Lines from Ruy Lopez",
     );
@@ -136,29 +157,15 @@ test("repertoire-single-tree: Add lines to a repertoire merges a board into the 
     mockScenario,
 }) => {
     const stamp = "d".repeat(64);
-    const games = [{ pgn, stamp, revision: REVISION, present: true }];
     await mockScenario({
-        commands: filesWorkspaceCommands([[treeFile]], {
-            list_file_workspace: { result: { entries: [treeFile], unread: [] } },
-            count_pgn_games: { result: 1 },
-            read_games: { pgnGames: games },
-            read_game: { pgnGames: games },
-            file_revision: { result: REVISION },
-            lex_pgn: { pgnTokens: { [pgn]: tokens } },
+        commands: treeCommands({
             write_game: { result: { stamp: "e".repeat(64), revision: `${REVISION}-added` } },
         }),
     });
-    await seedBoardLayouts(page);
-    await page.addInitScript(() => {
-        localStorage.setItem("mantine-color-scheme", "light");
-        localStorage.setItem("letters", JSON.stringify("letters"));
-        localStorage.setItem("auto-save", "false");
-    });
+    await seedSettings(page);
 
     // The tree is open, unedited, in its own tab.
-    await page.goto("/library");
-    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await selectFilesTreeRow(page, treeFile.name);
+    await openTreeCard(page);
     await page.locator('[data-named-position="Open game"]').getByRole("button").click();
     await expect(page).toHaveURL("/");
     const treeTab = page.locator("header [role='tablist'] [role='tab'][aria-selected='true']");
@@ -237,10 +244,86 @@ test("repertoire-single-tree: Add lines to a repertoire merges a board into the 
         .locator("header [role='tablist'] [role='tab']")
         .filter({ hasText: treeTabName })
         .click();
-    // The notation shows the added side line as a plain move.
+    // The reloaded tree is in Read at the open game, so the new side line is not on its line;
+    // Edit shows the whole tree with the added side line as a plain move.
+    await expect(page.locator('#bottomRight [data-repertoire-mode="read"]')).toBeVisible();
+    await expect(
+        page.locator("#bottomRight").getByRole("button", { name: "e5", exact: true }),
+    ).toHaveCount(1, { timeout: 10_000 });
+    await page.locator('#bottomRight [data-repertoire-mode="read"]').click();
     await expect(
         page.locator("#bottomRight").getByRole("button", { name: "d4", exact: true }),
     ).toHaveCount(1, { timeout: 10_000 });
     await expect(page.locator("#bottomRight [data-notation-review-mark]")).toHaveCount(0);
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("repertoire-single-tree: Read shows the line, refuses a move it does not hold, and Add this move keeps it", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({
+        commands: treeCommands({
+            write_game: { result: { stamp: "e".repeat(64), revision: `${REVISION}-added` } },
+        }),
+    });
+    await seedSettings(page);
+    await openTreeCard(page);
+    await page.locator('[data-named-position="Ruy Lopez"]').getByRole("button").click();
+    await expect(page).toHaveURL("/");
+
+    // Read: only the moves to 3. Bb5, with the names on them.
+    const notation = page.locator("#bottomRight");
+    await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
+    for (const san of ["e4", "e5", "Nf3", "Nc6", "Bb5"]) {
+        await expect(notation.getByRole("button", { name: san, exact: true })).toHaveCount(1);
+    }
+    for (const san of ["c5", "d6", "Bc4", "Bc5", "a6"]) {
+        await expect(notation.getByRole("button", { name: san, exact: true })).toHaveCount(0);
+    }
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(notation).toHaveScreenshot("single-tree-read-line.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // 3... Nf6 is not in the repertoire: it is not played, the knight goes back to g8, and the
+    // notice names the move.
+    const board = page.locator("cg-board").first();
+    await playBoardMove(page, board, "g8", "f6");
+    const notice = page.locator("[data-read-refusal]");
+    await expect(notice).toContainText("Nf6 is not in the repertoire.");
+    await expect(notation.getByRole("button", { name: "Nf6", exact: true })).toHaveCount(0);
+    await expect
+        .poll(() =>
+            page.evaluate(() =>
+                [...document.querySelectorAll("cg-board piece")]
+                    .filter((piece) => !piece.classList.contains("ghost"))
+                    .map((piece) => (piece as HTMLElement & { cgKey?: string }).cgKey)
+                    .filter((key) => key === "g8" || key === "f6"),
+            ),
+        )
+        .toEqual(["g8"]);
+    const writes = () =>
+        page.evaluate(() =>
+            window.__E2E_TAURI__.invocations().filter(({ command }) => command === "write_game"),
+        );
+    expect(await writes()).toHaveLength(0);
+
+    // Add this move switches to Edit and adds it; the tab keeps it across a reload, in Edit, and
+    // Done writes it to the file and returns to Read.
+    await notice.getByRole("button", { name: "Add this move", exact: true }).click();
+    await expect(notation.locator('[data-repertoire-mode="edit"]')).toBeVisible();
+    await expect(notation.getByRole("button", { name: "Nf6", exact: true })).toHaveCount(1);
+    await preserveStorageForReload(page);
+    await expect(notation.locator('[data-repertoire-mode="edit"]')).toBeVisible({
+        timeout: 10_000,
+    });
+    await expect(notation.getByRole("button", { name: "Nf6", exact: true })).toHaveCount(1);
+    await notation.locator('[data-repertoire-mode="edit"]').click();
+    await expect.poll(async () => (await writes()).length).toBe(1);
+    const written = ((await writes())[0].args as { pgn: string }).pgn;
+    expect(written).toMatch(/3\. Bb5 .*Nf6/s);
+    await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

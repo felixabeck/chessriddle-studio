@@ -12475,7 +12475,10 @@ async function waitForLibraryDragHover(session, name) {
 // stay within the edit bounds below (f-20261201-06); open, save and reload have no time limit. After the
 // reload a line with a new position is imported through "Import PGN" (the cursor stays): the coverage
 // figures stay on screen marked as being updated, the loading line never shows, and the marker
-// clears (RS6, d-20261208-04).
+// clears (RS6, d-20261208-04). The tree opens in Read (f-20261212-11): the open and the steps run
+// in Read with the line notation, and a board move the tree does not hold is refused (RS1b); Edit
+// (RS3a) shows the whole tree folded and the edits run there; Done saves them and returns to Read
+// (RS4), and the reloaded clean tab opens in Read again.
 const REPERTOIRE_SCALE_MIN_NODES = 6_000;
 const REPERTOIRE_SCALE_NAME = "verify-repertoire-scale";
 const REPERTOIRE_SCALE_REFERENCE_NAME = "verify-repertoire-scale-reference";
@@ -12835,25 +12838,57 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         "the board tab with its notation",
         () =>
           session.execute(
+            // In Read at the start the line holds no move yet: the mode control marks the notation.
             `return location.pathname === '/' && !!document.querySelector('cg-board') &&
-              !!document.querySelector('[data-notation-current], [data-index]');`,
+              !!document.querySelector('[data-notation-current], [data-index], [data-repertoire-mode]');`,
           ),
         { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
       );
       timings.openMs = Date.now() - started;
-      // Above 400 moves the named positions open folded: one row each, nothing rendered below.
-      const folds = await waitFor(
-        "the folded named positions",
+      // A single tree opens in Read (f-20261212-11): the notation shows the line to the current
+      // move, so no named position is folded there.
+      await waitFor(
+        "the tree in Read",
         () =>
           session.execute(
-            `const rows = [...document.querySelectorAll('[data-notation-fold]')];
-             const folded = rows.filter((row) => row.getAttribute('data-notation-fold') === 'folded').length;
-             return folded > 0 ? { rows: rows.length, folded } : false;`,
+            `return document.querySelector('[data-repertoire-mode="read"]') !== null &&
+               document.querySelector('[data-notation-fold]') === null`,
           ),
         { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
       );
-      timings.foldRows = folds;
-      await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "folded.png", session);
+      await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "read-line.png", session);
+    });
+    // In Read a board move the repertoire does not hold is refused: the piece goes back, a notice
+    // names it, and nothing is written. The generated tree holds only 1. Na3 at the start.
+    await rs("RS1b in Read a board move the repertoire does not hold is refused", async () => {
+      if (!opened) throw new Error("RS1 the repertoire did not open");
+      const before = await readFile(repertoirePath, "utf8");
+      await dragBoardMove(session, "e2e4");
+      await waitFor(
+        "the refusal notice",
+        () =>
+          session.execute(
+            `return document.querySelector('[data-read-refusal]')?.textContent.includes('e4 is not in the repertoire.') === true`,
+          ),
+        { timeoutMs: 10_000, everyMs: 50 },
+      );
+      const board = await session.execute(`
+        const keys = [...document.querySelectorAll('cg-board piece')]
+          .filter((piece) => !piece.classList.contains('ghost')).map((piece) => piece.cgKey);
+        return { e2: keys.includes('e2'), e4: keys.includes('e4'),
+          current: document.querySelector('[data-notation-current="true"]')?.textContent ?? null };
+      `);
+      if (!board.e2 || board.e4)
+        throw new Error(`the pawn did not go back: ${JSON.stringify(board)}`);
+      if (board.current !== null) throw new Error(`the cursor moved to ${board.current}`);
+      await writeFlowScreenshot(
+        "repertoire-scale",
+        screenshotDirectory,
+        "read-refusal.png",
+        session,
+      );
+      if ((await readFile(repertoirePath, "utf8")) !== before)
+        throw new Error("the refused move changed the file");
     });
     const covered = await rs("RS2 the Repertoire panel's coverage request completes", async () => {
       if (!opened) throw new Error("RS1 the repertoire did not open");
@@ -13231,10 +13266,34 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       editedViews.add(view);
       if (failures.length > 0) throw new Error(failures.join("; "));
     };
+    // Edit shows the whole tree: above 400 moves the named positions open folded, one row each,
+    // nothing rendered below. The edits below run in Edit, as before Read existed.
+    const editing = await rs(
+      "RS3a Edit shows the whole tree with its named positions folded",
+      async () => {
+        if (!returned) throw new Error("RS2c the returns to the Repertoire panel did not complete");
+        await session.execute(
+          `document.querySelector('[data-repertoire-mode="read"]')?.click(); return true;`,
+        );
+        const folds = await waitFor(
+          "Edit and the folded named positions",
+          () =>
+            session.execute(
+              `if (document.querySelector('[data-repertoire-mode="edit"]') === null) return false;
+             const rows = [...document.querySelectorAll('[data-notation-fold]')];
+             const folded = rows.filter((row) => row.getAttribute('data-notation-fold') === 'folded').length;
+             return folded > 0 ? { rows: rows.length, folded } : false;`,
+            ),
+          { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+        );
+        timings.foldRows = folds;
+        await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "folded.png", session);
+      },
+    );
     await rs(
       `RS3 ${REPERTOIRE_SCALE_EDITS} edits in the Repertoire panel each remove one move within the edit bounds`,
       async () => {
-        if (!returned) throw new Error("RS2c the returns to the Repertoire panel did not complete");
+        if (!editing) throw new Error("RS3a the tab did not switch to Edit");
         await editSeries("repertoire");
       },
     );
@@ -13280,65 +13339,85 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
         );
       }
     });
-    const saved = await rs("RS4 saving writes the edited tree to the file", async () => {
-      if (!editedViews.has("info")) throw new Error("RS3b the edits did not complete");
-      const before = await readFile(repertoirePath, "utf8");
-      await session.execute("document.activeElement?.blur(); return true;");
-      await pressKeys(session, [
-        { type: "keyDown", value: WEBDRIVER_KEY.control },
-        { type: "keyDown", value: "s" },
-        { type: "keyUp", value: "s" },
-        { type: "keyUp", value: WEBDRIVER_KEY.control },
-      ]);
-      const started = Date.now();
-      const written = await waitFor(
-        "the saved repertoire file",
-        async () => {
-          const text = await readFile(repertoirePath, "utf8");
-          return text !== before ? text : false;
-        },
-        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
-      );
-      timings.saveMs = Date.now() - started;
-      const moves = countPgnMoves(written);
-      if (moves !== count - edits) {
-        throw new Error(`the saved file holds ${moves} moves, expected ${count - edits}`);
-      }
-      // Reloading while the save is still being recorded reopens the tab as "changed on disk"
-      // (seen once on the base commit); the save control shows the saved state once it is done.
-      await waitFor("the tab to show its save as done", () =>
-        session.execute(`
+    // Done saves the edited tree (a user save) and returns it to Read.
+    const saved = await rs(
+      "RS4 Done writes the edited tree to the file and returns to Read",
+      async () => {
+        if (!editedViews.has("info")) throw new Error("RS3b the edits did not complete");
+        const before = await readFile(repertoirePath, "utf8");
+        await session.execute(
+          `document.querySelector('[data-repertoire-mode="edit"]')?.click(); return true;`,
+        );
+        const started = Date.now();
+        const written = await waitFor(
+          "the saved repertoire file",
+          async () => {
+            const text = await readFile(repertoirePath, "utf8");
+            return text !== before ? text : false;
+          },
+          { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+        );
+        timings.saveMs = Date.now() - started;
+        const moves = countPgnMoves(written);
+        if (moves !== count - edits) {
+          throw new Error(`the saved file holds ${moves} moves, expected ${count - edits}`);
+        }
+        // Reloading while the save is still being recorded reopens the tab as "changed on disk"
+        // (seen once on the base commit); the save control shows the saved state once it is done.
+        await waitFor("the tab to show its save as done", () =>
+          session.execute(`
           const saveButton = [...document.querySelectorAll('button')]
             .some((button) => (button.getAttribute('aria-label') ?? '').startsWith('Save PGN'));
           const saving = [...document.querySelectorAll('[role="status"]')]
             .some((status) => status.textContent.includes('Saving'));
           return !saveButton && !saving;
         `),
-      );
-    });
-    const restored = await rs("RS5 after a reload the tab shows the edited tree", async () => {
-      if (!saved) throw new Error("RS4 the file was not saved");
-      // The sentinel is gone only in the reloaded document, so the old one cannot pass the check.
-      await session.execute("window.__scaleBeforeReload = true; location.reload(); return true;");
-      const started = Date.now();
-      await waitFor(
-        "the restored tab's stats line",
-        async () => {
-          const reloaded = await session
-            .execute("return window.__scaleBeforeReload !== true")
-            .catch(() => false);
-          return reloaded && (await totalMoves().catch(() => null)) === count - edits;
-        },
-        { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
-      );
-      timings.reloadMs = Date.now() - started;
-      await writeFlowScreenshot(
-        "repertoire-scale",
-        screenshotDirectory,
-        "after-reload.png",
-        session,
-      );
-    });
+        );
+        await waitFor(
+          "the saved tree back in Read",
+          () =>
+            session.execute(
+              `return document.querySelector('[data-repertoire-mode="read"]') !== null`,
+            ),
+          { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+        );
+      },
+    );
+    const restored = await rs(
+      "RS5 after a reload the tab opens in Read with the edited tree",
+      async () => {
+        if (!saved) throw new Error("RS4 the file was not saved");
+        // The sentinel is gone only in the reloaded document, so the old one cannot pass the check.
+        await session.execute("window.__scaleBeforeReload = true; location.reload(); return true;");
+        const started = Date.now();
+        await waitFor(
+          "the restored tab's stats line",
+          async () => {
+            const reloaded = await session
+              .execute("return window.__scaleBeforeReload !== true")
+              .catch(() => false);
+            return reloaded && (await totalMoves().catch(() => null)) === count - edits;
+          },
+          { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+        );
+        timings.reloadMs = Date.now() - started;
+        // A clean tab is restored in Read.
+        await waitFor(
+          "the restored tab in Read",
+          () =>
+            session.execute(
+              `return document.querySelector('[data-repertoire-mode="read"]') !== null`,
+            ),
+          { timeoutMs: REPERTOIRE_SCALE_TIMEOUT_MS, everyMs: 50 },
+        );
+        await writeFlowScreenshot(
+          "repertoire-scale",
+          screenshotDirectory,
+          "after-reload.png",
+          session,
+        );
+      },
+    );
     await rs(
       "RS6 an imported line's new position keeps the older coverage on screen, marked as updating, without a loading line",
       async () => {

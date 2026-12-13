@@ -2,7 +2,7 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、以文件或单棵树形式管理、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。 列表显示某一局面下的变化，以及你有多步己方着法的局面。
-source: 2193efba11ecff3d
+source: c95a59ad3a561ef1
 ---
 
 开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。
@@ -49,13 +49,19 @@ source: 2193efba11ecff3d
 - 合并结束后的报告会给出章节、变化和已命名局面的数量、沿用的训练进度，以及被跳过或未能放置的章节（如有）。
 - 以单棵树保存的开局库不接受第二盘对局：其棋盘不提供 {{label:Board.Action.AddGame}}，向其文件执行 {{label:Databases.NewGame}} 或 {{label:Board.Database.Save}} 也会被拒绝。在 [[page:library]] 中，其卡片会列出已命名的局面；点击其中一项即可在该位置打开这棵树。
 
+以单棵树保存的开局库中的阅读与编辑：
+- 树以阅读模式打开，方便您在不改动内容的情况下浏览。您在棋盘上走出的着法或在表格中点击的着法会沿着开局库自身的着法前进。开局库中没有的着法不会被走出：着法上方会显示提示并列出该着法，同时提供 {{label:Repertoire.Mode.AddThisMove}}，点击后切换到编辑模式并将其添加。
+- 在阅读模式下，记谱只显示从开局到当前着法的着法及其注释。当 {{label:Board.Tabs.Repertoire}} 选项卡显示参考数据库的数据后，右方向键会跟随参考数据库中走得最多的着法，否则跟随第一个着法；练习时则跟随卡片。
+- 删除着法或变化、导入 PGN、从其他棋盘添加变化、为局面命名，以及撤销或重做这些操作在阅读模式下同样可用。无论自动保存设置如何，它们都会立即保存；如果保存失败，更改会被撤回并显示原因。
+- 在棋盘上绘图、添加注释符号、提升变着以及其他所有编辑操作都需要进入编辑模式：点击记谱标题栏中的 {{label:Repertoire.Mode.Edit}}，或右键点击某步着法并选择 {{label:Repertoire.Mode.EditLinesFromHere}} 以编辑其下方的部分。编辑模式会显示整棵树，并按原有方式工作（包括自动保存）。{{label:Repertoire.Mode.Done}} 会保存并返回阅读模式。带着未保存更改重新打开的选项卡会在编辑模式下打开。
+
 要从任意分析棋盘向开局库中加入变化，请从棋盘的 {{label:Board.Action.More}} 菜单中选择 {{label:Repertoire.AddLines.Action}}。选择开局库；如果是带章节的开局库，再选择章节。棋盘上的着法、注释和标记会被合并；与开局库不同的己方应着会加在原应着旁边，而不会取代它，练习接受两者。如果该开局库对局的已打开标签页存在未保存的更改或冲突、棋盘起始局面未出现在开局库中，或没有任何新内容，则不会写入任何内容；如果在添加变化期间开局库发生了变化，也不会写入任何内容，您可以重试。没有未保存更改的已打开开局库标签页会自动显示新加入的变化。
 
 已命名的局面与树的一部分：
 - 右键点击记谱中的着法并选择 {{label:Notation.Name.NamePosition}}，可为其到达的局面命名，例如“Najdorf”。{{label:Notation.Name.Rename}} 和 {{label:Notation.Name.Remove}} 可修改或移除名称。
 - {{label:Board.Tabs.Repertoire}} 选项卡按树的顺序列出 {{label:Board.Practice.Build.NamedPositions}}，并显示其变例数和到期卡片，表格中有一列 {{label:Board.Practice.Build.Lines}}。点击已命名的局面即可前往并只显示该部分；其菜单中的 {{label:Board.Practice.Build.TrainPart}} 会打开 {{label:Board.Tabs.Practice}} 并只练习该部分。
 - 如果一个已命名的局面在自己的着法上方没有已命名的局面，它会列在其变例转入该局面的那个已命名部分下面，因此你在跟随换序之后添加的名称会留在你来时的开局下。
-- 右键点击着法并选择 {{label:Notation.Focus.ShowLinesFromHere}} 可只显示其下方的部分：通往该处的着法会连同其评论显示为一条平铺主线，后面紧接其下方的全部内容。记谱标题栏中的 {{label:Notation.Focus.ShowWhole}} 可重新显示整棵树。
+- 在编辑模式下，右键点击着法并选择 {{label:Notation.Focus.ShowLinesFromHere}} 可只显示其下方的部分：通往该处的着法会连同其评论显示为一条平铺主线，后面紧接其下方的全部内容。记谱标题栏中的 {{label:Notation.Focus.ShowWhole}} 可重新显示整棵树。
 - 当视野中超过 400 步着法时，已命名的局面会折叠打开，只显示为一行名称和变化数；点击该行即可展开。
 - 记谱标题栏中的 {{label:Notation.CollapseAll}} 会重新折叠所有已命名的局面，并回到列表顶部，让你看到开局的简短列表。在你转到其他着法之前，棋盘保持不变；支线保持原样。
 - 着法上方的一行列出通往当前着法途中你命名的局面名称，从最外层开始，例如“卡罗-康 › 推进变例”，后面是开局的书名。点击某个名称即可回到该局面，其标题会展开。途中没有已命名的局面时，这一行只显示书名。

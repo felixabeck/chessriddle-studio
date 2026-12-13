@@ -194,7 +194,9 @@ export const autoPromoteAtom = atomWithStorage<boolean>(
     true,
     createPreferenceStorage(true),
 );
-export const autoSaveAtom = atomWithStorage<boolean>(
+// Read before first use: a board's first render after a reload must not autosave a restored
+// unsaved tab on the default while the stored choice is off.
+export const autoSaveAtom = documentPreferences.atomWithStorage<boolean>(
     "auto-save",
     true,
     createPreferenceStorage(true),

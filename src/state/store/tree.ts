@@ -2211,6 +2211,14 @@ export const createTreeStore = (
                 ...state
             }) =>
                 state.scoresheetReview ? state : { ...state, root: stripUnsureMarks(state.root) },
+            // A rehydrated tree replaces the shown one, so its Read or Edit mode is decided again
+            // from the stored tree: kept, the change would count as a Read command and be saved.
+            merge: (persisted, current) => ({
+                ...current,
+                ...(persisted as Partial<PersistedTreeStoreState>),
+                editMode: null,
+                readRefusal: null,
+            }),
             onRehydrateStorage: () => (state, error) => {
                 if (!error && state) {
                     // A renderer reload cannot resume the JavaScript completion owner that
