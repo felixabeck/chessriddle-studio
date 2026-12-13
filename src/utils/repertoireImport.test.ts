@@ -792,6 +792,24 @@ describe("mergeIntoRepertoire (O2)", () => {
         expect(e4.children[0].children[0].children[0].positionName).toBe("Two knights");
         expect(d4.positionName).toBe("Queen's pawn");
 
+        // A name's rank comes with it; an existing name keeps its own rank (or none).
+        const rankedTarget = buildGame(["e4", "e5"]);
+        rankedTarget.root.children[0].positionName = "King's pawn";
+        const ranked = buildGame(["e4", "e5", "Nf3"]);
+        ranked.root.children[0].positionName = "Other name";
+        ranked.root.children[0].positionOrder = 1;
+        ranked.root.children[0].children[0].positionName = "Open game";
+        ranked.root.children[0].children[0].positionOrder = 2;
+        ranked.root.children[0].children[0].children[0].positionName = "Knight";
+        ranked.root.children[0].children[0].children[0].positionOrder = 3;
+        const rankedResult = mergeIntoRepertoire(rankedTarget, [ranked]);
+        if (!rankedResult.ok) throw new Error(rankedResult.message);
+        const rankedE4 = rankedResult.tree.root.children[0];
+        expect(rankedE4.positionName).toBe("King's pawn");
+        expect(rankedE4.positionOrder).toBeUndefined();
+        expect(rankedE4.children[0].positionOrder).toBe(2);
+        expect(rankedE4.children[0].children[0].positionOrder).toBe(3);
+
         // A merge that only adds a name still counts as a change.
         const nameOnly = buildGame(["e4", "e5"]);
         nameOnly.root.children[0].children[0].positionName = "Open";

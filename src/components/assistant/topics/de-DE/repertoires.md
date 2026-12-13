@@ -2,7 +2,7 @@
 id: repertoires
 title: Eröffnungsrepertoires
 summary: Repertoire anlegen, als Dateien oder als einen Baum führen, Varianten importieren und hinzufügen, Stellungen benennen und an einem Teil arbeiten, Abdeckung anhand einer Referenzdatenbank aufbauen, mit verteilter Wiederholung üben, in einer Stellung mehrere eigene Antworten behalten und offene Varianten und Zugumstellungen verfolgen. Listen zeigen die Varianten unter einer Stellung und die Stellungen mit mehreren eigenen Zügen.
-source: c95a59ad3a561ef1
+source: 89adc562fd04c296
 ---
 
 Repertoires sind PGN-Dateien vom Typ Repertoire, die dem Analysebrett die Reiter {{label:Board.Tabs.Repertoire}} und {{label:Board.Tabs.Practice}} hinzufügen. Das Brett eines Repertoires öffnet sich im Reiter {{label:Board.Tabs.Repertoire}}.
@@ -60,6 +60,7 @@ Um Varianten von einem beliebigen Analysebrett in ein Repertoire zu bringen, wä
 Benannte Stellungen und ein Teil des Baums:
 - Rechtsklicke auf einen Zug in der Notation und wähle {{label:Notation.Name.NamePosition}}, um die Stellung nach dem Zug zu benennen, zum Beispiel „Najdorf“. {{label:Notation.Name.Rename}} und {{label:Notation.Name.Remove}} ändern oder entfernen einen Namen.
 - Der Reiter {{label:Board.Tabs.Repertoire}} listet die {{label:Board.Practice.Build.NamedPositions}} in Baumreihenfolge mit ihren Varianten und fälligen Karten, und die Tabelle zeigt eine Spalte {{label:Board.Practice.Build.Lines}}. Klicke auf eine benannte Stellung, um dorthin zu gehen und nur diesen Teil zu zeigen; {{label:Board.Practice.Build.TrainPart}} in ihrem Menü öffnet {{label:Board.Tabs.Practice}} und übt nur diesen Teil.
+- Ziehe eine benannte Stellung an ihrem Griff, um sie unter den Namen ihrer Ebene in deine eigene Reihenfolge zu bringen; auf dem Griff hebt die Leertaste sie an, die Pfeiltasten verschieben sie und die Leertaste legt sie ab. Die Namen darunter wandern mit. Die Reihenfolge wird sofort in der Datei gespeichert, auch beim Lesen, und die Karte in [[page:library]] zeigt sie ebenfalls. Ein Name, den du nicht platziert hast, folgt den platzierten in Baumreihenfolge.
 - Eine benannte Stellung, über der auf ihren eigenen Zügen keine benannte Stellung steht, wird unter dem benannten Teil aufgeführt, dessen Variante in sie übergeht. So bleibt ein Name, den du nach einer Zugumstellung anlegst, bei der Eröffnung, aus der du gekommen bist.
 - Rechtsklicke in Bearbeiten auf einen Zug und wähle {{label:Notation.Focus.ShowLinesFromHere}}, um nur den Teil darunter zu zeigen: Die Züge bis dorthin stehen als eine schlichte Reihe mit ihren Kommentaren, danach folgt alles darunter. {{label:Notation.Focus.ShowWhole}} im Kopf der Notation zeigt wieder den ganzen Baum.
 - Sind mehr als 400 Züge zu sehen, öffnet sich eine benannte Stellung zugeklappt, als eine Zeile mit ihrem Namen und der Zahl ihrer Varianten; klicke auf die Zeile, um sie aufzuklappen.

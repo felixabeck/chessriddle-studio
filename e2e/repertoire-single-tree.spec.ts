@@ -327,3 +327,108 @@ test("repertoire-single-tree: Read shows the line, refuses a move it does not ho
     await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
+
+test("repertoire-single-tree: named positions are dragged into an order that the file keeps", async ({
+    page,
+    mockScenario,
+}) => {
+    const ordered = `${REVISION}-ordered`;
+    const stamp = "e".repeat(64);
+    // The write is held until the mock holds the written file, so the tab's freshness check never
+    // sees the old file under the new revision.
+    await mockScenario({
+        commands: treeCommands({
+            write_game: { hold: true, result: { stamp, revision: ordered } },
+        }),
+    });
+    await seedSettings(page);
+    await openTreeCard(page);
+    await page.locator('[data-named-position="Open game"]').getByRole("button").click();
+    await expect(page).toHaveURL("/");
+    await expect(page.locator('#bottomRight [data-repertoire-mode="read"]')).toBeVisible();
+    await page.getByRole("tab", { name: "Practice", exact: true }).click();
+    await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
+
+    const section = page.locator("[data-named-positions-section]");
+    const listed = (list: typeof section) =>
+        list
+            .locator("[data-named-position]")
+            .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-named-position")));
+    const before = ["Open game", "Ruy Lopez", "Main line", "Sicilian", "Main line"];
+    const after = ["Sicilian", "Main line", "Open game", "Ruy Lopez", "Main line"];
+    await expect.poll(() => listed(section)).toEqual(before);
+    // Only the two top-level entries share a level: they have grips, the nested ones do not.
+    await expect(section.locator("[data-named-position-grip]")).toHaveCount(2);
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await section.screenshot({ path: test.info().outputPath("named-positions-grips.png") });
+
+    // In Read, by keyboard: Sicilian moves above Open game, with its own Main line. A keyboard
+    // user tabs to the grip; focus that arrives by Tab stays where it lands.
+    const grip = section
+        .locator('[data-named-position="Sicilian"]')
+        .locator("[data-named-position-grip]");
+    await page.keyboard.press("Tab");
+    await grip.focus();
+    await expect(grip).toBeFocused();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Space");
+    await expect.poll(() => listed(section)).toEqual(after);
+
+    // The reorder is a command: saved at once, the ranks standing beside the names.
+    const writes = () =>
+        page.evaluate(() =>
+            window.__E2E_TAURI__.invocations().filter(({ command }) => command === "write_game"),
+        );
+    await expect.poll(async () => (await writes()).length).toBe(1);
+    // While the save runs, no entry can be dragged: a second command would be refused.
+    await expect(grip).not.toHaveAttribute("data-rfd-drag-handle-draggable-id");
+    const written = ((await writes())[0].args as { pgn: string }).pgn;
+    expect(written).toContain("[%crname Open%20game] [%crorder 2]");
+    expect(written).toContain("[%crname Sicilian] [%crorder 1]");
+
+    // From now on the file holds what was written.
+    const writtenTokens = tokens.map((token) =>
+        token.type !== "Comment"
+            ? token
+            : token.value === "[%crname Open%20game]"
+              ? { ...token, value: "[%crname Open%20game] [%crorder 2]" }
+              : token.value === "[%crname Sicilian]"
+                ? { ...token, value: "[%crname Sicilian] [%crorder 1]" }
+                : token,
+    );
+    const game = { pgn: written, stamp, revision: ordered, present: true };
+    const writtenFile = treeCommands({
+        read_games: { pgnGames: [game] },
+        read_game: { pgnGames: [game] },
+        file_revision: { result: ordered },
+        lex_pgn: { result: writtenTokens },
+    });
+    await page.evaluate(
+        ({ commands, held }) => {
+            window.__E2E_TAURI__.configure({ commands });
+            window.__E2E_TAURI__.release(held);
+        },
+        { commands: writtenFile, held: "write_game" },
+    );
+    await expect(page.locator('#bottomRight [data-repertoire-mode="read"]')).toBeVisible();
+    await expect(page.getByText("Not saved, the change was taken back")).toHaveCount(0);
+    await expect.poll(() => listed(section)).toEqual(after);
+    await expect(grip).toHaveAttribute("data-rfd-drag-handle-draggable-id", "0.1");
+
+    // The order holds in the panel after a reload ...
+    await mockScenario({ commands: writtenFile });
+    await preserveStorageForReload(page);
+    await page.getByRole("tab", { name: "Practice", exact: true }).click();
+    await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
+    await expect.poll(() => listed(section)).toEqual(after);
+
+    // ... and on the Library card, which reads the file.
+    await openTreeCard(page);
+    const card = page.locator("[data-named-positions]");
+    await expect.poll(() => listed(card)).toEqual(after);
+    await expect(card.locator("[data-named-position-grip]")).toHaveCount(0);
+    expect(await writes()).toHaveLength(0);
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});

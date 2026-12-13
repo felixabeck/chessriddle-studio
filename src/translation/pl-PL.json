@@ -465,6 +465,7 @@
     "Board.Practice.Build.Presets": "Szybki start",
     "Board.Practice.Build.PresetsDesc": "Wybierz jedno z tych ustawień wstępnych, aby rozpocząć, lub wykonuj posunięcia na szachownicy.",
     "Board.Practice.Build.RareTooltip": "Za mało partii, aby wymagało przygotowania",
+    "Board.Practice.Build.ReorderNamedPosition": "Przeciągnij, aby zmienić kolejność: {{name}}",
     "Board.Practice.Build.Results": "Wyniki",
     "Board.Practice.Build.SetAsStart": "Ustaw jako początek",
     "Board.Practice.Build.TrainPart": "Trenuj tę część",

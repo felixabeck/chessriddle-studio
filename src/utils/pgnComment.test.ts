@@ -266,3 +266,62 @@ describe("the Coach's comment codec (shared with game_comment_edit.rs)", () => {
         expect(nodeMarkCommands({ coachComment: " not normalised" })).toEqual([]);
     });
 });
+
+describe("position order marks", () => {
+    const marks = { modelNodeMarks: true };
+
+    test("a well-formed rank beside a name is lifted, before or after it", () => {
+        expect(splitPgnComment("[%crname Open] [%crorder 3]", marks)).toMatchObject({
+            positionName: "Open",
+            positionOrder: 3,
+            commands: "",
+        });
+        expect(splitPgnComment("[%crorder 2] [%crname Open]", marks)).toMatchObject({
+            positionName: "Open",
+            positionOrder: 2,
+            commands: "",
+        });
+        expect(splitPgnComment("[%crorder 999999]", { ...marks, named: true }).positionOrder).toBe(
+            999999,
+        );
+    });
+
+    test("a malformed rank is ignored and kept verbatim", () => {
+        for (const body of ["0", "01", "1000000", "-1", "1.5", "abc", "", "2 3"]) {
+            const mark = `[%crorder ${body}]`.replace("crorder ]", "crorder]");
+            const split = splitPgnComment(`[%crname Open] ${mark}`, marks);
+            expect(split.positionOrder).toBeUndefined();
+            expect(split.commands).toBe(mark);
+            expect(split.droppedMarks).toBe(false);
+        }
+        // Not modeled (the root): kept verbatim.
+        const root = splitPgnComment("[%crname Open] [%crorder 1]");
+        expect(root.positionOrder).toBeUndefined();
+        expect(root.commands).toBe("[%crname Open] [%crorder 1]");
+    });
+
+    test("a redundant well-formed rank is dropped, never kept to rank a later name", () => {
+        const twice = splitPgnComment("[%crname Open] [%crorder 1] [%crorder 2]", marks);
+        expect(twice).toMatchObject({ positionOrder: 1, commands: "", droppedMarks: true });
+        // A rank stands only beside a name: on an unnamed move it is dropped.
+        const unnamed = splitPgnComment("[%evp 0,1] [%crorder 1] [%emt 0:00:05]", marks);
+        expect(unnamed.positionOrder).toBeUndefined();
+        expect(unnamed.commands).toBe("[%evp 0,1] [%emt 0:00:05]");
+        expect(unnamed.droppedMarks).toBe(true);
+        // The node already holds a rank (an earlier comment of the move).
+        const ranked = splitPgnComment("[%crorder 1]", { ...marks, named: true, ordered: true });
+        expect(ranked).toMatchObject({ commands: "", droppedMarks: true });
+        expect(ranked.positionOrder).toBeUndefined();
+    });
+
+    test("the rank is written right after the name, and only with one", () => {
+        expect(nodeMarkCommands({ positionName: "Open", positionOrder: 4 })).toEqual([
+            "[%crname Open]",
+            "[%crorder 4]",
+        ]);
+        expect(nodeMarkCommands({ positionOrder: 4 })).toEqual([]);
+        expect(nodeMarkCommands({ positionName: "Open", positionOrder: 0 })).toEqual([
+            "[%crname Open]",
+        ]);
+    });
+});

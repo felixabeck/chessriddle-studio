@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, mantenha-o em ficheiros ou como uma única árvore, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições. As listas mostram as linhas abaixo de uma posição e as posições com vários lances seus.
-source: c95a59ad3a561ef1
+source: 89adc562fd04c296
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}.
@@ -60,6 +60,7 @@ Para trazer linhas para um repertório a partir de qualquer tabuleiro de anális
 Posições com nome e uma parte da árvore:
 - Clique com o botão direito num lance da notação e escolha {{label:Notation.Name.NamePosition}} para dar nome à posição que atinge, por exemplo «Najdorf». {{label:Notation.Name.Rename}} e {{label:Notation.Name.Remove}} mudam ou removem um nome.
 - O separador {{label:Board.Tabs.Repertoire}} lista as {{label:Board.Practice.Build.NamedPositions}} pela ordem da árvore com as suas linhas e cartões pendentes, e a tabela mostra uma coluna {{label:Board.Practice.Build.Lines}}. Clica numa posição com nome para ires lá e mostrares só essa parte; {{label:Board.Practice.Build.TrainPart}} no seu menu abre {{label:Board.Tabs.Practice}} e pratica só essa parte.
+- Arraste uma posição com nome pela sua pega para a colocar na sua própria ordem entre os nomes do mesmo nível; na pega, Espaço levanta-a, as setas movem-na e Espaço larga-a. Os nomes abaixo dela movem-se com ela. A ordem é guardada logo no ficheiro, também em leitura, e o cartão em [[page:library]] também a mostra. Um nome que não colocou segue os colocados pela ordem da árvore.
 - Uma posição com nome sem outra posição com nome acima nos seus próprios lances aparece abaixo da parte com nome cuja linha transpõe para ela, por isso um nome que acrescentas depois de seguir uma transposição fica com a abertura de onde vieste.
 - Em Editar, clique com o botão direito num lance e escolha {{label:Notation.Focus.ShowLinesFromHere}} para mostrar apenas a parte abaixo dele: os lances que conduzem até aí aparecem numa só linha simples com os seus comentários, seguidos de tudo o que está abaixo. {{label:Notation.Focus.ShowWhole}} no cabeçalho da notação volta a mostrar toda a árvore.
 - Quando há mais de 400 lances visíveis, uma posição com nome abre recolhida numa única linha com o nome e o número de linhas; clique na linha para a expandir.

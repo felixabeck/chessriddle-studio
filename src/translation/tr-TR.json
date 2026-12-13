@@ -457,6 +457,7 @@
     "Board.Practice.Build.Presets": "Hızlı başlangıç",
     "Board.Practice.Build.PresetsDesc": "Başlamak için bu ön ayarlardan birini seçin veya tahtada hamle yapmaya başlayın.",
     "Board.Practice.Build.RareTooltip": "Hazırlık gerektirmeyecek kadar az oyun",
+    "Board.Practice.Build.ReorderNamedPosition": "{{name}} sırasını değiştirmek için sürükleyin",
     "Board.Practice.Build.Results": "Sonuçlar",
     "Board.Practice.Build.SetAsStart": "Başlangıç olarak ayarla",
     "Board.Practice.Build.TrainPart": "Bu bölümü çalış",

@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, gestiscilo come file o come un unico albero, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: c95a59ad3a561ef1
+source: 89adc562fd04c296
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
@@ -60,6 +60,7 @@ Per portare linee in un repertorio da qualsiasi scacchiera di analisi, scegli {{
 Posizioni con nome e una parte dell’albero:
 - Fai clic destro su una mossa nella notazione e scegli {{label:Notation.Name.NamePosition}} per dare un nome alla posizione raggiunta, ad esempio «Najdorf». {{label:Notation.Name.Rename}} e {{label:Notation.Name.Remove}} modificano o rimuovono un nome.
 - La scheda {{label:Board.Tabs.Repertoire}} elenca le {{label:Board.Practice.Build.NamedPositions}} nell’ordine dell’albero con le loro linee e carte in scadenza, e la tabella mostra una colonna {{label:Board.Practice.Build.Lines}}. Fai clic su una posizione con nome per andarci e mostrare solo quella parte; {{label:Board.Practice.Build.TrainPart}} nel suo menu apre {{label:Board.Tabs.Practice}} ed esercita solo quella parte.
+- Trascina una posizione con nome dalla sua maniglia per metterla nel tuo ordine tra i nomi del suo livello; sulla maniglia, Spazio la solleva, le frecce la spostano e Spazio la rilascia. I nomi sotto di essa si spostano con lei. L’ordine viene salvato subito nel file, anche in lettura, e anche la scheda in [[page:library]] lo mostra. Un nome che non hai collocato segue quelli collocati nell’ordine dell’albero.
 - Una posizione con nome senza un’altra posizione con nome sopra di sé nelle proprie mosse è elencata sotto la parte con nome la cui linea traspone in essa, così un nome aggiunto dopo aver seguito una trasposizione resta con l’apertura da cui sei arrivato.
 - In Modifica, fai clic destro su una mossa e scegli {{label:Notation.Focus.ShowLinesFromHere}} per mostrare solo la parte sottostante: le mosse che vi conducono compaiono come un’unica riga semplice con i loro commenti, seguite da tutto ciò che sta sotto. {{label:Notation.Focus.ShowWhole}} nell’intestazione della notazione mostra di nuovo l’intero albero.
 - Quando sono visibili più di 400 mosse, una posizione con nome si apre chiusa, in un’unica riga con il proprio nome e il numero di linee; fai clic sulla riga per aprirla.

@@ -457,6 +457,7 @@
     "Board.Practice.Build.Presets": "Schnellstart",
     "Board.Practice.Build.PresetsDesc": "Wähle eine dieser Voreinstellungen oder beginne, Züge auf dem Brett zu machen.",
     "Board.Practice.Build.RareTooltip": "Zu wenige Partien, um Vorbereitung zu erfordern",
+    "Board.Practice.Build.ReorderNamedPosition": "{{name}} zum Umsortieren ziehen",
     "Board.Practice.Build.Results": "Ergebnisse",
     "Board.Practice.Build.SetAsStart": "Als Start festlegen",
     "Board.Practice.Build.TrainPart": "Diesen Teil trainieren",

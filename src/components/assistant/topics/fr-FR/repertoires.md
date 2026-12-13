@@ -2,7 +2,7 @@
 id: repertoires
 title: Répertoires d’ouvertures
 summary: Créez un répertoire, gérez-le en fichiers ou en un seul arbre, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions. Des listes montrent les lignes sous une position et les positions où vous avez plusieurs coups.
-source: c95a59ad3a561ef1
+source: 89adc562fd04c296
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent les onglets {{label:Board.Tabs.Repertoire}} et {{label:Board.Tabs.Practice}} à l’échiquier d’analyse. L’échiquier d’un répertoire s’ouvre sur {{label:Board.Tabs.Repertoire}}.
@@ -60,6 +60,7 @@ Pour ajouter des lignes à un répertoire depuis n’importe quel échiquier d�
 Positions nommées et une partie de l’arbre :
 - Faites un clic droit sur un coup dans la notation et choisissez {{label:Notation.Name.NamePosition}} pour nommer la position qu’il atteint, par exemple « Najdorf ». {{label:Notation.Name.Rename}} et {{label:Notation.Name.Remove}} modifient ou suppriment un nom.
 - L’onglet {{label:Board.Tabs.Repertoire}} liste les {{label:Board.Practice.Build.NamedPositions}} dans l’ordre de l’arbre avec leurs lignes et leurs cartes à réviser, et le tableau affiche une colonne {{label:Board.Practice.Build.Lines}}. Cliquez sur une position nommée pour y aller et n’afficher que cette partie ; {{label:Board.Practice.Build.TrainPart}} dans son menu ouvre {{label:Board.Tabs.Practice}} et entraîne seulement cette partie.
+- Faites glisser une position nommée par sa poignée pour la placer dans votre propre ordre parmi les noms de son niveau ; sur la poignée, Espace la soulève, les flèches la déplacent et Espace la dépose. Les noms en dessous se déplacent avec elle. L’ordre est enregistré aussitôt dans le fichier, aussi en lecture, et la carte dans [[page:library]] l’affiche également. Un nom que vous n’avez pas placé suit les noms placés dans l’ordre de l’arbre.
 - Une position nommée sans position nommée au-dessus d’elle sur ses propres coups est listée sous la partie nommée dont la ligne transpose vers elle : un nom ajouté après avoir suivi une transposition reste avec l’ouverture d’où vous venez.
 - En mode Modifier, faites un clic droit sur un coup et choisissez {{label:Notation.Focus.ShowLinesFromHere}} pour n’afficher que la partie située dessous : les coups qui y mènent apparaissent sur une ligne simple avec leurs commentaires, suivis de tout ce qui se trouve en dessous. {{label:Notation.Focus.ShowWhole}} dans l’en-tête de la notation réaffiche tout l’arbre.
 - Quand plus de 400 coups sont affichés, une position nommée s’ouvre repliée, sur une seule ligne avec son nom et le nombre de lignes ; cliquez sur la ligne pour la déplier.

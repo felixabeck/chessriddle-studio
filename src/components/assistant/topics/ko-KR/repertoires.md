@@ -2,7 +2,7 @@
 id: repertoires
 title: 오프닝 레퍼토리
 summary: 레퍼토리 만들기, 파일 또는 하나의 트리로 관리하기, 수순 가져오기 및 추가하기, 국면에 이름 붙여 일부만 작업하기, 참조 데이터베이스를 기준으로 수순 구축하기, 간격 반복 학습으로 연습하기, 한 국면에서 여러 내 응수 유지하기, 미완성 변형 수순·전위 추적하기. 목록으로 한 포지션 아래의 변화와 내 수가 여러 개인 포지션을 볼 수 있습니다.
-source: c95a59ad3a561ef1
+source: 89adc562fd04c296
 ---
 
 레퍼토리는 분석 보드에 {{label:Board.Tabs.Repertoire}} 탭과 {{label:Board.Tabs.Practice}} 탭을 추가하는 레퍼토리 유형의 PGN 파일입니다. 레퍼토리 보드는 {{label:Board.Tabs.Repertoire}} 탭에서 열립니다.
@@ -60,6 +60,7 @@ source: c95a59ad3a561ef1
 이름 붙인 국면과 트리의 일부:
 - 기보에서 수를 마우스 오른쪽 버튼으로 클릭하고 {{label:Notation.Name.NamePosition}}을(를) 선택해 그 수가 도달하는 국면에 예컨대 “Najdorf” 같은 이름을 붙이세요. {{label:Notation.Name.Rename}} 및 {{label:Notation.Name.Remove}}로 이름을 바꾸거나 지울 수 있습니다.
 - {{label:Board.Tabs.Repertoire}} 탭은 {{label:Board.Practice.Build.NamedPositions}}을 트리 순서대로 라인 수와 복습할 카드와 함께 나열하고, 표에는 {{label:Board.Practice.Build.Lines}} 열이 있습니다. 이름 붙인 국면을 클릭하면 그곳으로 가서 그 부분만 보여주며, 메뉴의 {{label:Board.Practice.Build.TrainPart}}는 {{label:Board.Tabs.Practice}} 탭을 열고 그 부분만 연습합니다.
+- 이름 붙인 포지션의 손잡이를 끌어 같은 단계의 이름들 사이에서 원하는 순서로 놓으세요. 손잡이에서 Space로 들어 올리고 화살표 키로 옮긴 뒤 Space로 내려놓습니다. 그 아래의 이름들도 함께 옮겨집니다. 순서는 읽기 모드에서도 즉시 파일에 저장되며 [[page:library]]의 카드에도 표시됩니다. 직접 배치하지 않은 이름은 배치한 이름들 뒤에 트리 순서대로 이어집니다.
 - 자기 수순 위에 이름 붙인 국면이 없는 이름 붙인 국면은 수순 전환으로 그 국면에 이르는 라인이 속한 이름 붙인 부분 아래에 나열됩니다. 따라서 수순 전환을 따라간 뒤 추가한 이름은 출발했던 오프닝 아래에 남습니다.
 - 편집 모드에서 수를 마우스 오른쪽 버튼으로 클릭하고 {{label:Notation.Focus.ShowLinesFromHere}}를 선택하면 그 아래 부분만 표시됩니다. 거기까지 이어지는 수들은 주석과 함께 한 줄의 단순 수순으로 나타나고 그 아래 모든 내용이 뒤따릅니다. 기보 헤더의 {{label:Notation.Focus.ShowWhole}}을(를) 누르면 전체 트리가 다시 표시됩니다.
 - 화면에 400수를 초과하는 수가 표시되면 이름 붙인 국면이 이름과 수순 수만 보이는 한 줄로 접힌 채 열립니다. 해당 줄을 클릭하면 펼쳐집니다.

@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { moveNotationTypeAtom } from "@/state/atoms";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import { NamedPositionList, type NamedPositionEntry } from "./NamedPositionList";
+import { droppedGroupOrder, NamedPositionList, type NamedPositionEntry } from "./NamedPositionList";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -50,14 +50,17 @@ const entry = (
   lines,
 });
 
-async function render(entries: NamedPositionEntry[]) {
+async function render(
+  entries: NamedPositionEntry[],
+  reorder?: { onReorder: (keys: string[]) => void; reorderDisabled?: boolean },
+) {
   const store = createStore();
   store.set(moveNotationTypeAtom, "letters");
   await act(async () =>
     root.render(
       <MantineProvider>
         <Provider store={store}>
-          <NamedPositionList entries={entries} onActivate={() => {}} />
+          <NamedPositionList entries={entries} onActivate={() => {}} {...reorder} />
         </Provider>
       </MantineProvider>,
     ),
@@ -118,4 +121,87 @@ test("a White move after a Black-to-move start keeps the number its ply gives", 
     `2.${NBSP}d4`,
     `2...${NBSP}d5`,
   ]);
+});
+
+/** `entry` at `depth`. */
+const nested = (key: string, name: string, depth: number) => ({
+  ...entry(key, name, "e4"),
+  depth,
+});
+
+test("with reordering, entries of a group of two or more get a grip; one alone does not", async () => {
+  const entries = [
+    nested("0", "King pawn", 0),
+    nested("0.0", "Open", 1),
+    nested("0.0.0", "Ruy Lopez", 2),
+    nested("0.1", "Sicilian", 1),
+    nested("1", "Queen pawn", 0),
+  ];
+  const rows = await render(entries, { onReorder: () => {} });
+  const grips = rows.map((row) => row.querySelector("[data-named-position-grip]") !== null);
+  expect(rows.map((row) => row.dataset.namedPosition)).toEqual([
+    "King pawn",
+    "Open",
+    "Ruy Lopez",
+    "Sicilian",
+    "Queen pawn",
+  ]);
+  expect(grips).toEqual([true, true, false, true, true]);
+  // The entry without a grip keeps the grip's column, so names line up by their level.
+  expect(rows[2].firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+  const grip = rows[1].querySelector<HTMLElement>("[data-named-position-grip]")!;
+  expect(grip.getAttribute("aria-label")).toBe("Board.Practice.Build.ReorderNamedPosition");
+  // A keyboard user reaches the grip.
+  expect(grip.tabIndex).toBe(0);
+  // Each group nests in its parent's entry, so a drag carries the names below with it.
+  const openEntry = rows[1].parentElement!;
+  expect(openEntry.contains(rows[2])).toBe(true);
+  expect(openEntry.contains(rows[3])).toBe(false);
+});
+
+test("with reordering but no level holding two entries, no row has a grip or its column", async () => {
+  const rows = await render([nested("0", "King pawn", 0), nested("0.0", "Open", 1)], {
+    onReorder: () => {},
+  });
+  expect(host.querySelectorAll("[data-named-position-grip]")).toHaveLength(0);
+  expect(rows.map((row) => row.querySelector("[aria-hidden]"))).toEqual([null, null]);
+});
+
+test("without reordering, or while a change is saved, no entry can be dragged", async () => {
+  const entries = [nested("0", "King pawn", 0), nested("1", "Queen pawn", 0)];
+  let rows = await render(entries);
+  expect(host.querySelectorAll("[data-named-position-grip]")).toHaveLength(0);
+  expect(rows[0].querySelector("[aria-hidden]")).toBeNull();
+  rows = await render(entries, { onReorder: () => {}, reorderDisabled: true });
+  const grip = rows[0].querySelector<HTMLElement>("[data-named-position-grip]");
+  // The grip stays in place, but it is no drag handle: not reachable, nothing to lift.
+  expect(grip).not.toBeNull();
+  expect(grip?.hasAttribute("data-rfd-drag-handle-draggable-id")).toBe(false);
+  expect(grip?.hasAttribute("tabindex")).toBe(false);
+});
+
+test("a drop gives the new order of the group it changed, nested groups included", () => {
+  const entries = [
+    nested("0", "King pawn", 0),
+    nested("0.0", "Open", 1),
+    nested("0.1", "Sicilian", 1),
+    nested("0.2", "French", 1),
+    nested("1", "Queen pawn", 0),
+  ];
+  const groups = new Map([
+    [-1, [0, 4]],
+    [0, [1, 2, 3]],
+  ]);
+  const drop = (droppableId: string, from: number, to: number | null, toId = droppableId) =>
+    droppedGroupOrder(entries, groups, {
+      source: { droppableId, index: from },
+      destination: to === null ? null : { droppableId: toId, index: to },
+    });
+  expect(drop("named-group:0", 2, 0)).toEqual(["0.2", "0.0", "0.1"]);
+  expect(drop("named-group:0", 0, 2)).toEqual(["0.1", "0.2", "0.0"]);
+  expect(drop("named-group:-1", 1, 0)).toEqual(["1", "0"]);
+  // Nothing changed: dropped outside, in another group, or where it started.
+  expect(drop("named-group:0", 1, null)).toBeNull();
+  expect(drop("named-group:0", 1, 0, "named-group:-1")).toBeNull();
+  expect(drop("named-group:0", 1, 1)).toBeNull();
 });

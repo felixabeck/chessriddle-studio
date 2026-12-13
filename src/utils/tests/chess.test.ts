@@ -2576,3 +2576,42 @@ test("writePGN keeps ordinary games byte-identical without extra movetext newlin
     expect(movetext).not.toContain("\n");
     expect(movetext).toBe("1. e4 e5 2. Nf3 Nc6  (2... d6  3. d4) 3. Bb5 a6 *");
 });
+
+test("position ranks round-trip beside their names; unnamed and second ranks are dropped", async () => {
+    mockCommentLexer();
+    const parsed = await parsePGN(
+        "1. e4 {[%crname Open] [%crorder 2]} {[%crorder 5] [%crorder x]} (1. d4 {[%crorder 1] Queen}) (1. c4 {[%crorder 3] [%crname English]}) (1. Nf3 {[%crorder 4]} {[%crname Reti]}) *",
+    );
+    const [e4, d4, c4, nf3] = parsed.root.children;
+    expect(e4.positionOrder).toBe(2);
+    // A second well-formed rank is dropped; a malformed one stays verbatim and is ignored.
+    expect(e4.commands).toBe("[%crorder x]");
+    expect(d4.positionOrder).toBeUndefined();
+    expect(d4.commands).toBeUndefined();
+    expect(d4.comment).toBe("Queen");
+    expect(c4.positionName).toBe("English");
+    expect(c4.positionOrder).toBe(3);
+    // A rank in a comment before the one that names the move counts for nothing.
+    expect(nf3.positionName).toBe("Reti");
+    expect(nf3.positionOrder).toBeUndefined();
+
+    const saved = getPGN(parsed.root, { ...ALL_MARKUPS, headers: parsed.headers });
+    expect(saved).toContain("{[%crname Open] [%crorder 2] [%crorder x] }");
+    expect(saved).toContain("{[%crname English] [%crorder 3] }");
+    const reparsed = await parsePGN(saved);
+    expect(reparsed.root).toEqual(parsed.root);
+
+    // Naming the unranked move gives it no rank: nothing was kept that could become one.
+    d4.positionName = "Queen pawn";
+    const named = await parsePGN(getPGN(parsed.root, { ...ALL_MARKUPS, headers: parsed.headers }));
+    expect(named.root.children[1].positionName).toBe("Queen pawn");
+    expect(named.root.children[1].positionOrder).toBeUndefined();
+
+    // A save that leaves the Coach's marks out still carries the rank with the name.
+    const withoutCoach = getPGN(parsed.root, {
+        ...ALL_MARKUPS,
+        headers: parsed.headers,
+        coachMarks: "omit",
+    });
+    expect(withoutCoach).toContain("[%crname English] [%crorder 3]");
+});

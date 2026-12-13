@@ -465,6 +465,7 @@
     "Board.Practice.Build.Presets": "Быстрый старт",
     "Board.Practice.Build.PresetsDesc": "Выберите один из этих вариантов или начните делать ходы на доске.",
     "Board.Practice.Build.RareTooltip": "Слишком мало партий, чтобы требовалась подготовка",
+    "Board.Practice.Build.ReorderNamedPosition": "Перетащите, чтобы изменить порядок: {{name}}",
     "Board.Practice.Build.Results": "Результаты",
     "Board.Practice.Build.SetAsStart": "Сделать стартовой",
     "Board.Practice.Build.TrainPart": "Тренировать эту часть",

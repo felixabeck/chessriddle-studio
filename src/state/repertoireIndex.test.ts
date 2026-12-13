@@ -619,7 +619,7 @@ test("countPgnGames rejection makes the file partial, and its count overrides li
 test("the index keeps each chapter's layout tag and its node names", async () => {
     games = {
         Tree: [
-            '[RepertoireLayout "tree"]\n\n1. e4 {[%crname King%20pawn]} e5 {[%crname Open]} 2. Nf3 (2. Nc3) *',
+            '[RepertoireLayout "tree"]\n\n1. e4 {[%crname King%20pawn] [%crorder 2]} e5 {[%crname Open]} 2. Nf3 (2. Nc3) *',
         ],
         Chapters: ["1. d4 d5 *"],
     };
@@ -630,6 +630,15 @@ test("the index keeps each chapter's layout tag and its node names", async () =>
     expect(
         tree.chapters[0].nodes.filter((node) => node.name !== undefined).map((node) => node.name),
     ).toEqual(["King pawn", "Open"]);
+    // A name's rank comes with it; an unranked name has none.
+    expect(
+        tree.chapters[0].nodes
+            .filter((node) => node.name !== undefined)
+            .map((node) => [node.name, node.order]),
+    ).toEqual([
+        ["King pawn", 2],
+        ["Open", undefined],
+    ]);
     expect(chapters.chapters[0].layout).toBeUndefined();
     expect(chapters.chapters[0].nodes.some((node) => "name" in node)).toBe(false);
 });

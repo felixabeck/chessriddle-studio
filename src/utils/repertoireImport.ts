@@ -294,6 +294,7 @@ function copyAnnotationsToNewNode(target: TreeNode, source: TreeNode): void {
     }
     if (source.positionName !== undefined) {
         target.positionName = source.positionName;
+        if (source.positionOrder !== undefined) target.positionOrder = source.positionOrder;
     }
     if (source.coachComment !== undefined) {
         target.coachComment = source.coachComment;
@@ -370,9 +371,11 @@ function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): b
         changed = true;
     }
 
-    // An existing name wins; the source names only an unnamed node.
+    // An existing name wins; the source names only an unnamed node, its rank going with its name.
     if (target.positionName === undefined && source.positionName !== undefined) {
         target.positionName = source.positionName;
+        if (source.positionOrder !== undefined) target.positionOrder = source.positionOrder;
+        else delete target.positionOrder;
         changed = true;
     }
 

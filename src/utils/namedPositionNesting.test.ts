@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { nestNamedPositions, type NestingNode } from "./namedPositionNesting";
+import { listParents, nestNamedPositions, type NestingNode } from "./namedPositionNesting";
 
 /** A pre-order node list from `[parent, boardState, name?]` rows; continuations are derived. */
 function tree(rows: readonly (readonly [number, string, string?])[]): NestingNode[] {
@@ -161,4 +161,72 @@ test("the root's name is never listed and never counts as a part", () => {
         [0, "e4", "King pawn"],
     ]);
     expect(listed(nodes)).toEqual([["King pawn", 0]]);
+});
+
+test("ranked siblings come first by rank, the others after them in tree order", () => {
+    const nodes = tree([
+        [-1, "root"],
+        [0, "e4", "King pawn"],
+        [1, "e5", "Open"],
+        [1, "c5", "Sicilian"],
+        [1, "e6", "French"],
+        [0, "d4", "Queen pawn"],
+        [0, "c4", "English"],
+    ]);
+    nodes[6].order = 1; // English
+    nodes[1].order = 2; // King pawn
+    nodes[4].order = 1; // French, ranked inside King pawn's group
+    expect(listed(nodes)).toEqual([
+        ["English", 0],
+        ["King pawn", 0],
+        ["French", 1],
+        ["Open", 1],
+        ["Sicilian", 1],
+        ["Queen pawn", 0],
+    ]);
+    // Equal ranks keep tree order.
+    nodes[6].order = 2;
+    expect(listed(nodes).map(([name]) => name)).toEqual([
+        "King pawn",
+        "French",
+        "Open",
+        "Sicilian",
+        "English",
+        "Queen pawn",
+    ]);
+});
+
+test("a name nested through a transposition is ordered among its new siblings", () => {
+    // "QGD" has no named ancestor; the leaf of the Queen's pawn part transposes into its line, so
+    // it is listed below "Queen pawn" beside "Slav", and its rank orders it there.
+    const nodes = tree([
+        [-1, "root"],
+        [0, "d4", "Queen pawn"],
+        [1, "d5"],
+        [2, "c4"],
+        [3, "c6", "Slav"],
+        [3, "X"],
+        [0, "c4"],
+        [6, "d5"],
+        [7, "X"],
+        [8, "e6", "QGD"],
+    ]);
+    expect(listed(nodes)).toEqual([
+        ["Queen pawn", 0],
+        ["Slav", 1],
+        ["QGD", 1],
+    ]);
+    nodes[9].order = 1;
+    expect(listed(nodes)).toEqual([
+        ["Queen pawn", 0],
+        ["QGD", 1],
+        ["Slav", 1],
+    ]);
+});
+
+test("listParents gives each entry the entry it is listed below", () => {
+    expect(
+        listParents([{ depth: 0 }, { depth: 1 }, { depth: 2 }, { depth: 1 }, { depth: 0 }]),
+    ).toEqual([-1, 0, 1, 0, -1]);
+    expect(listParents([])).toEqual([]);
 });

@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, mantenlo como archivos o como un solo árbol, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones. Las listas muestran las líneas bajo una posición y las posiciones con varias jugadas tuyas.
-source: c95a59ad3a561ef1
+source: 89adc562fd04c296
 ---
 
 Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}.
@@ -60,6 +60,7 @@ Para llevar líneas a un repertorio desde cualquier tablero de análisis, elige 
 Posiciones con nombre y una parte del árbol:
 - Haz clic derecho sobre una jugada en la notación y elige {{label:Notation.Name.NamePosition}} para poner nombre a la posición a la que llega, por ejemplo «Najdorf». {{label:Notation.Name.Rename}} y {{label:Notation.Name.Remove}} cambian o quitan un nombre.
 - La pestaña {{label:Board.Tabs.Repertoire}} lista las {{label:Board.Practice.Build.NamedPositions}} en el orden del árbol con sus líneas y tarjetas pendientes, y la tabla muestra una columna {{label:Board.Practice.Build.Lines}}. Haz clic en una posición con nombre para ir allí y mostrar solo esa parte; {{label:Board.Practice.Build.TrainPart}} en su menú abre {{label:Board.Tabs.Practice}} y practica solo esa parte.
+- Arrastra una posición con nombre por su asa para colocarla en tu propio orden entre los nombres de su nivel; sobre el asa, Espacio la levanta, las flechas la mueven y Espacio la suelta. Los nombres que tiene debajo se mueven con ella. El orden se guarda en el archivo al instante, también en lectura, y la tarjeta en [[page:library]] también lo muestra. Un nombre que no has colocado sigue a los colocados en el orden del árbol.
 - Una posición con nombre sin otra posición con nombre por encima en sus propias jugadas aparece debajo de la parte con nombre cuya línea transpone a ella, así que un nombre que añades tras seguir una transposición se queda con la apertura de la que venías.
 - En Editar, haz clic derecho sobre una jugada y elige {{label:Notation.Focus.ShowLinesFromHere}} para mostrar solo la parte que queda debajo: las jugadas que llevan hasta ahí aparecen como una línea simple con sus comentarios, seguida de todo lo que hay debajo. {{label:Notation.Focus.ShowWhole}} en la cabecera de la notación vuelve a mostrar todo el árbol.
 - Cuando hay más de 400 jugadas a la vista, una posición con nombre se abre plegada, en una sola fila con su nombre y el número de líneas; haz clic en la fila para desplegarla.

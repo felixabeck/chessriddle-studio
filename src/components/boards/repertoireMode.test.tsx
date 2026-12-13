@@ -90,6 +90,22 @@ describe("a command made in Read", () => {
     expect(sans()).toEqual(["e4"]);
   });
 
+  test("a reorder of named positions is a command, saved at once", async () => {
+    saves.saveToFile.mockImplementation(async () => {
+      store.getState().save("b".repeat(64));
+      return "saved";
+    });
+    store.getState().setPositionName([0], "Open");
+    expect(await readCommandOutcome(store)).toEqual({ kind: "saved" });
+    store.getState().setPositionName([1], "Queen pawn");
+    expect(await readCommandOutcome(store)).toEqual({ kind: "saved" });
+    store.getState().setPositionOrder([[1], [0]]);
+    expect(await readCommandOutcome(store)).toEqual({ kind: "saved" });
+    expect(saves.saveToFile).toHaveBeenCalledTimes(3);
+    expect(store.getState().root.children.map((child) => child.positionOrder)).toEqual([2, 1]);
+    expect(store.getState().dirty).toBe(false);
+  });
+
   test("is taken back with the reason shown when its save fails before writing", async () => {
     const failure = { category: "validation", message: "Refused" };
     saves.saveToFile.mockResolvedValue({ status: "failed", error: failure });

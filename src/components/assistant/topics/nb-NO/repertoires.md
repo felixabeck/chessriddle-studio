@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, før det som filer eller som ett tre, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: c95a59ad3a561ef1
+source: 89adc562fd04c296
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
@@ -60,6 +60,7 @@ For å hente linjer inn i et repertoar fra et hvilket som helst analysebrett vel
 Navngitte stillinger og én del av treet:
 - Høyreklikk et trekk i notasjonen og velg {{label:Notation.Name.NamePosition}} for å navngi stillingen det når, for eksempel «Najdorf». {{label:Notation.Name.Rename}} og {{label:Notation.Name.Remove}} endrer eller fjerner et navn.
 - Fanen {{label:Board.Tabs.Repertoire}} viser {{label:Board.Practice.Build.NamedPositions}} i treets rekkefølge med linjer og forfalte kort, og tabellen viser en kolonne {{label:Board.Practice.Build.Lines}}. Klikk på en navngitt stilling for å gå dit og bare vise den delen; {{label:Board.Practice.Build.TrainPart}} i menyen åpner {{label:Board.Tabs.Practice}} og øver bare på den delen.
+- Dra en navngitt stilling etter håndtaket for å sette den i din egen rekkefølge blant navnene på samme nivå; på håndtaket løfter mellomrom den, piltastene flytter den og mellomrom slipper den. Navnene under den flyttes med. Rekkefølgen lagres i filen med en gang, også i lesemodus, og kortet i [[page:library]] viser den også. Et navn du ikke har plassert, kommer etter de plasserte i treets rekkefølge.
 - En navngitt stilling uten en navngitt stilling over seg på sine egne trekk vises under den navngitte delen der linjen går over i den, så et navn du legger til etter å ha fulgt en trekkomstilling, blir værende hos åpningen du kom fra.
 - I Rediger, høyreklikk et trekk og velg {{label:Notation.Focus.ShowLinesFromHere}} for å vise bare delen under det: trekkene som leder dit vises som én enkel linje med kommentarene sine, fulgt av alt nedenfor. {{label:Notation.Focus.ShowWhole}} i overskriften til notasjonen viser hele treet igjen.
 - Når mer enn 400 trekk er i visningen, åpnes en navngitt stilling sammenslått som én rad med navn og antall linjer; klikk på raden for å folde den ut.

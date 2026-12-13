@@ -457,6 +457,7 @@
     "Board.Practice.Build.Presets": "Quick start",
     "Board.Practice.Build.PresetsDesc": "Choose one of these presets to begin, or start making moves on the board.",
     "Board.Practice.Build.RareTooltip": "Too few games to require preparation",
+    "Board.Practice.Build.ReorderNamedPosition": "Drag to reorder {{name}}",
     "Board.Practice.Build.Results": "Results",
     "Board.Practice.Build.SetAsStart": "Set as Start",
     "Board.Practice.Build.TrainPart": "Train this part",

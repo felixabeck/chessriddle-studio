@@ -465,6 +465,7 @@
     "Board.Practice.Build.Presets": "Хуткі пачатак",
     "Board.Practice.Build.PresetsDesc": "Выберыце адзін з гэтых шаблонаў, каб пачаць, або рабіце хады на дошцы.",
     "Board.Practice.Build.RareTooltip": "Занадта мала гульняў, каб патрабаваць падрыхтоўкі",
+    "Board.Practice.Build.ReorderNamedPosition": "Перацягніце, каб змяніць парадак: {{name}}",
     "Board.Practice.Build.Results": "Вынікі",
     "Board.Practice.Build.SetAsStart": "Задаць як пачатковую",
     "Board.Practice.Build.TrainPart": "Трэніраваць гэтую частку",

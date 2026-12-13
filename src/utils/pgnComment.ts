@@ -8,7 +8,9 @@ import {
     KEEP_BOTH_COMMAND,
     MAX_COACH_COMMENT_BYTES,
     MAX_POSITION_NAME_LENGTH,
+    MAX_POSITION_ORDER,
     POSITION_NAME_COMMAND,
+    POSITION_ORDER_COMMAND,
     REVIEW_MARK_COMMAND,
     type TreeNode,
 } from "./treeReducer";
@@ -48,8 +50,9 @@ export type SplitComment = {
     /** The comment carried a diagram marker, which is not part of `text`. */
     diagram: boolean;
     /**
-     * The comment carried a retired Studio mark that was lifted and dropped: `[%crreview]`
-     * anywhere, or a bare `[%crkeep]` where node marks are modeled. Neither sets anything.
+     * The comment carried a mark that was lifted and dropped: the retired `[%crreview]` anywhere,
+     * a bare `[%crkeep]` where node marks are modeled, or a redundant well-formed `[%crorder …]`
+     * (a second one, or one on a node without a name). None sets anything.
      */
     droppedMarks: boolean;
     /**
@@ -57,6 +60,13 @@ export type SplitComment = {
      * node has no name yet. Any other `crname` stays verbatim in `commands`, in source order.
      */
     positionName?: string;
+    /**
+     * The first well-formed `[%crorder …]` of the comment, only when node marks are modeled, the
+     * node has no rank yet, and it is named (`named`) or this comment names it. Every other
+     * well-formed `crorder` is dropped (`droppedMarks`); a malformed one stays verbatim in
+     * `commands`.
+     */
+    positionOrder?: number;
     /** The first decodable `[%crcoach …]`, only when node marks are modeled and none is held. */
     coachComment?: string;
     /** A bare `[%crcoachline]`, only when node marks are modeled on a variation's first move. */
@@ -67,12 +77,15 @@ export type SplitCommentOptions = {
     /** Lift `[%gameend …]` into `gameEnds` (a move, never the root). */
     modelGameEnd?: boolean;
     /**
-     * Lift `[%crname …]` and `[%crcoach …]`, a bare `[%crcoachline]` on a variation's first move,
-     * and drop a bare `[%crkeep]` (a move, never the root).
+     * Lift `[%crname …]`, `[%crorder …]` beside a name and `[%crcoach …]`, a bare `[%crcoachline]`
+     * on a variation's first move, and drop a bare `[%crkeep]` and redundant ranks (a move, never
+     * the root).
      */
     modelNodeMarks?: boolean;
     /** The node already holds a name: no `crname` is lifted, every one stays in `commands`. */
     named?: boolean;
+    /** The node already holds a rank: no `crorder` is lifted; well-formed ones are dropped. */
+    ordered?: boolean;
     /** The node already holds a Coach comment: no `crcoach` is lifted. */
     coached?: boolean;
     /** The node opens a variation: a bare `crcoachline` is lifted (elsewhere it stays verbatim). */
@@ -126,6 +139,24 @@ export function decodePositionName(body: string): string | undefined {
         return undefined;
     }
     return isValidPositionName(name) && encodePositionName(name) === body ? name : undefined;
+}
+
+/** A stored rank of a named position: an integer from 1 to `MAX_POSITION_ORDER`. */
+export function isValidPositionOrder(order: unknown): order is number {
+    return (
+        Number.isInteger(order) && (order as number) >= 1 && (order as number) <= MAX_POSITION_ORDER
+    );
+}
+
+/**
+ * The rank a `crorder` command body holds (the text after its separating space): a decimal number
+ * without a leading zero within `MAX_POSITION_ORDER`. `undefined` for anything else, so a body
+ * that reads is always written back byte for byte.
+ */
+export function decodePositionOrder(body: string): number | undefined {
+    if (!/^[1-9][0-9]*$/.test(body)) return undefined;
+    const order = Number(body);
+    return isValidPositionOrder(order) ? order : undefined;
 }
 
 /**
@@ -182,18 +213,22 @@ export function isValidCoachComment(text: unknown): text is string {
 }
 
 /**
- * The node marks a node writes into its comment, in writing order: its name, the Coach's comment,
- * and the Coach line mark when `variationStart`. They lead the node's verbatim commands, so a
+ * The node marks a node writes into its comment, in writing order: its name and its rank beside
+ * it, the Coach's comment, and the Coach line mark when `variationStart`. They lead the node's verbatim commands, so a
  * second `crname` or `crcoach` kept there is read back as the second one again. An invalid name
  * or Coach comment is not written.
  */
 export function nodeMarkCommands(
-    node: Pick<TreeNode, "positionName" | "coachComment" | "coachLine">,
+    node: Pick<TreeNode, "positionName" | "positionOrder" | "coachComment" | "coachLine">,
     { variationStart = false }: { variationStart?: boolean } = {},
 ): string[] {
     const marks: string[] = [];
     if (isValidPositionName(node.positionName)) {
         marks.push(`[%${POSITION_NAME_COMMAND} ${encodePositionName(node.positionName)}]`);
+        // A rank only stands beside a name: an unnamed node's rank is not written.
+        if (isValidPositionOrder(node.positionOrder)) {
+            marks.push(`[%${POSITION_ORDER_COMMAND} ${node.positionOrder}]`);
+        }
     }
     if (isValidCoachComment(node.coachComment)) {
         marks.push(`[%${COACH_COMMENT_COMMAND} ${encodeCoachComment(node.coachComment)}]`);
@@ -215,8 +250,9 @@ function isWellFormedModeled(command: string): boolean {
  * command chessops refuses as malformed is kept the same way rather than shown as prose. One pass
  * in source order, so the kept commands keep their order.
  *
- * `modelNodeMarks` lifts a decodable `[%crname …]` (unless the node is already `named`), a
- * decodable `[%crcoach …]` (unless already `coached`), a bare `[%crcoachline]` where the node is
+ * `modelNodeMarks` lifts a decodable `[%crname …]` (unless the node is already `named`), the
+ * first well-formed `[%crorder …]` when the node is or becomes named (unless already `ordered`;
+ * other well-formed ranks are dropped), a decodable `[%crcoach …]` (unless already `coached`), a bare `[%crcoachline]` where the node is
  * a `variationStart`, and drops a bare `[%crkeep]`; without it (the root, or a reader that does
  * not know the node), all of them stay verbatim in `commands`. The retired `[%crreview]` is always dropped. Dropped marks set nothing
  * (`droppedMarks` only tells a migration that the commands changed).
@@ -227,6 +263,7 @@ export function splitPgnComment(
         modelGameEnd = false,
         modelNodeMarks = false,
         named = false,
+        ordered = false,
         coached = false,
         variationStart = false,
     }: SplitCommentOptions = {},
@@ -236,6 +273,9 @@ export function splitPgnComment(
     const gameEnds: SplitComment["gameEnds"] = [];
     let droppedMarks = false;
     let positionName: string | undefined;
+    let positionOrder: number | undefined;
+    // The comment's first well-formed rank; it counts once the pass shows the node is named.
+    let pendingOrder: number | undefined;
     let coachComment: string | undefined;
     let coachLine = false;
     const marker = extractDiagramMarker(drawings.text);
@@ -265,6 +305,16 @@ export function splitPgnComment(
                 return " ";
             }
         }
+        if (modelNodeMarks && name === POSITION_ORDER_COMMAND && body?.startsWith(" ")) {
+            const decoded = decodePositionOrder(body.slice(1));
+            if (decoded !== undefined) {
+                // The first one ranks a named node; any other well-formed rank is redundant and
+                // dropped, so a kept copy can never become the rank of a name given later.
+                if (!ordered && pendingOrder === undefined) pendingOrder = decoded;
+                else droppedMarks = true;
+                return " ";
+            }
+        }
         if (
             modelNodeMarks &&
             !coached &&
@@ -287,6 +337,10 @@ export function splitPgnComment(
         commands.push(match);
         return " ";
     });
+    if (pendingOrder !== undefined) {
+        if (named || positionName !== undefined) positionOrder = pendingOrder;
+        else droppedMarks = true;
+    }
     const parsed = parseComment(rest);
     return {
         text: gameEnds.length > 0 && parsed.text.trim() === GAME_END_PROSE ? "" : parsed.text,
@@ -298,6 +352,7 @@ export function splitPgnComment(
         diagram: marker.diagram,
         droppedMarks,
         ...(positionName !== undefined ? { positionName } : {}),
+        ...(positionOrder !== undefined ? { positionOrder } : {}),
         ...(coachComment !== undefined ? { coachComment } : {}),
         ...(coachLine ? { coachLine: true as const } : {}),
     };

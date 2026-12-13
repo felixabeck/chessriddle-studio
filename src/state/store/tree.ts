@@ -83,6 +83,7 @@ import {
     pathAcrossTrees,
     acceptsStartingComment,
     MAX_GAME_END_TERMINATION_LENGTH,
+    MAX_POSITION_ORDER,
     treeIterator,
 } from "@/utils/treeReducer";
 import {
@@ -253,6 +254,13 @@ export interface TreeStoreState extends TreeState {
      * removes the name, an over-long one is refused. One undo step.
      */
     setPositionName: (path: number[], name: string) => void;
+    /**
+     * Ranks named positions 1, 2, … in the order of `paths`: at least two, each a named position,
+     * none twice; anything else changes nothing. The caller passes one whole sibling group of the
+     * named-position list (`siblingGroupPaths`, which keeps the nesting rule out of the entry
+     * bundle). One undo step; in Read a command, saved at once.
+     */
+    setPositionOrder: (paths: number[][]) => void;
     /**
      * Applies a finished repertoire merge as one undoable edit if the store's `documentId`,
      * `root`, and `headers` still match the snapshot the merge was built on. Returns `false` when
@@ -864,6 +872,7 @@ type TreeMarkupActions = Pick<
     | "clearUnsureMark"
     | "clearScoresheetLayout"
     | "setPositionName"
+    | "setPositionOrder"
 >;
 
 /**
@@ -1672,9 +1681,41 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     if (normalized !== "" && !isValidPositionName(normalized)) return;
                     const next = normalized === "" ? undefined : normalized;
                     if (node.positionName === next) return;
+                    // The rank stands beside the name and goes with it; a renamed position keeps
+                    // its place, a newly named one joins the end of its sibling group.
+                    if (next === undefined || node.positionName === undefined) {
+                        delete node.positionOrder;
+                    }
                     if (next === undefined) delete node.positionName;
                     else node.positionName = next;
                     state.dirty = true;
+                }),
+            ),
+
+        setPositionOrder: (paths) =>
+            set(
+                produce((state) => {
+                    if (!Array.isArray(paths) || paths.length < 2) return;
+                    if (paths.length > MAX_POSITION_ORDER) return;
+                    const nodes = new Set<TreeNode>();
+                    for (const path of paths) {
+                        if (
+                            !Array.isArray(path) ||
+                            path.length === 0 ||
+                            getResolvedPathLength(state.root, path) !== path.length
+                        )
+                            return;
+                        const node = getNodeAtPath(state.root, path);
+                        if (node.positionName === undefined || nodes.has(node)) return;
+                        nodes.add(node);
+                    }
+                    let changed = false;
+                    [...nodes].forEach((node, index) => {
+                        if (node.positionOrder === index + 1) return;
+                        node.positionOrder = index + 1;
+                        changed = true;
+                    });
+                    if (changed) state.dirty = true;
                 }),
             ),
     };
@@ -1715,6 +1756,7 @@ const UNDOABLE_EDITS = [
     "applyStoredReview",
     "clearShapes",
     "setPositionName",
+    "setPositionOrder",
 ] as const;
 
 /**
@@ -1844,6 +1886,7 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
     deleteMovesAfter: "command",
     applyRepertoireImport: "command",
     setPositionName: "command",
+    setPositionOrder: "command",
     makeMove: "move",
     makeMoves: "move",
     copyPgn: "view",

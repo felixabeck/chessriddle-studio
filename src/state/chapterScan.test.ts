@@ -115,3 +115,19 @@ test("propagates AbortSignal cancellation", async () => {
         scanChapterPositions("1. e4 e5 *", () => undefined, { signal: controller.signal }),
     ).rejects.toThrow(/Cancellation/i);
 });
+
+test("carries a position's name and its rank, and leaves a rank without a name out", async () => {
+    const visited: Array<{ san: string | null; positionName?: string; positionOrder?: number }> =
+        [];
+    await scanChapterPositions(
+        "1. e4 {[%crname Open] [%crorder 2]} e5 {[%crorder 1]} *",
+        ({ san, positionName, positionOrder }) => {
+            visited.push({ san, positionName, positionOrder });
+        },
+    );
+    expect(visited).toEqual([
+        { san: null, positionName: undefined, positionOrder: undefined },
+        { san: "e4", positionName: "Open", positionOrder: 2 },
+        { san: "e5", positionName: undefined, positionOrder: undefined },
+    ]);
+});

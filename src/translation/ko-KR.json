@@ -453,6 +453,7 @@
     "Board.Practice.Build.Presets": "빠른 시작",
     "Board.Practice.Build.PresetsDesc": "시작하려면 프리셋 중 하나를 선택하거나 보드에서 수를 두기 시작하세요.",
     "Board.Practice.Build.RareTooltip": "준비가 필요할 만큼 대국 수가 많지 않음",
+    "Board.Practice.Build.ReorderNamedPosition": "{{name}} 순서를 바꾸려면 끌어서 놓으세요",
     "Board.Practice.Build.Results": "결과",
     "Board.Practice.Build.SetAsStart": "시작으로 설정",
     "Board.Practice.Build.TrainPart": "이 부분 연습",

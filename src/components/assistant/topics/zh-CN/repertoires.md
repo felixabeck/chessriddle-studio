@@ -2,7 +2,7 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、以文件或单棵树形式管理、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。 列表显示某一局面下的变化，以及你有多步己方着法的局面。
-source: c95a59ad3a561ef1
+source: 89adc562fd04c296
 ---
 
 开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。
@@ -60,6 +60,7 @@ source: c95a59ad3a561ef1
 已命名的局面与树的一部分：
 - 右键点击记谱中的着法并选择 {{label:Notation.Name.NamePosition}}，可为其到达的局面命名，例如“Najdorf”。{{label:Notation.Name.Rename}} 和 {{label:Notation.Name.Remove}} 可修改或移除名称。
 - {{label:Board.Tabs.Repertoire}} 选项卡按树的顺序列出 {{label:Board.Practice.Build.NamedPositions}}，并显示其变例数和到期卡片，表格中有一列 {{label:Board.Practice.Build.Lines}}。点击已命名的局面即可前往并只显示该部分；其菜单中的 {{label:Board.Practice.Build.TrainPart}} 会打开 {{label:Board.Tabs.Practice}} 并只练习该部分。
+- 拖动命名局面的手柄，即可在同一层级的名称中按你自己的顺序排列；在手柄上按空格键拿起，用方向键移动，再按空格键放下。它下面的名称会随之移动。顺序会立即保存到文件中，阅读模式下也是如此，[[page:library]] 中的卡片也会显示该顺序。未排列的名称按树的顺序排在已排列的名称之后。
 - 如果一个已命名的局面在自己的着法上方没有已命名的局面，它会列在其变例转入该局面的那个已命名部分下面，因此你在跟随换序之后添加的名称会留在你来时的开局下。
 - 在编辑模式下，右键点击着法并选择 {{label:Notation.Focus.ShowLinesFromHere}} 可只显示其下方的部分：通往该处的着法会连同其评论显示为一条平铺主线，后面紧接其下方的全部内容。记谱标题栏中的 {{label:Notation.Focus.ShowWhole}} 可重新显示整棵树。
 - 当视野中超过 400 步着法时，已命名的局面会折叠打开，只显示为一行名称和变化数；点击该行即可展开。

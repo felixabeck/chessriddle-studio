@@ -23,6 +23,7 @@ import {
     treeIteratorMainLine,
     type TreeNode,
 } from "@/utils/treeReducer";
+import { siblingGroupPaths } from "@/utils/namedPositionNesting";
 import { newCoachSession } from "@/state/coachSession";
 import {
     clearAllScoresheetPhotosForTests,
@@ -3755,4 +3756,111 @@ test("the Annotate panel's Coach actions delete or move the Coach's comment, eac
     store.getState().deleteCoachComment();
     expect(store.getState().root).toBe(settled);
     expect(store.getState().history.past).toHaveLength(past);
+});
+
+test("siblingGroupPaths and setPositionOrder rank exactly one whole sibling group", () => {
+    const initial = defaultTree();
+    const e4 = addMove(initial.root, "e2e4");
+    const e5 = addMove(e4, "e7e5");
+    const c5 = addMove(e4, "c7c5");
+    const d4 = addMove(initial.root, "d2d4");
+    const c4 = addMove(initial.root, "c2c4");
+    e4.positionName = "King pawn";
+    e5.positionName = "Open";
+    c5.positionName = "Sicilian";
+    d4.positionName = "Queen pawn";
+    c4.positionName = "English";
+    const store = createTreeStore(undefined, initial);
+    const orders = () => {
+        const root = store.getState().root;
+        return [
+            root.children[0],
+            root.children[0].children[0],
+            root.children[0].children[1],
+            ...root.children.slice(1),
+        ].map((node) => node.positionOrder);
+    };
+    const group = (...keys: string[]) => siblingGroupPaths(store.getState().root, keys);
+    // Only a whole group of one level, every member once, two or more.
+    expect(group("2", "0")).toBeNull(); // part of the top-level group
+    expect(group("0", "0.0")).toBeNull(); // across levels
+    expect(group("0.1")).toBeNull(); // a single entry
+    expect(group("2", "0", "1", "1")).toBeNull(); // a member twice
+    expect(group("2", "0", "1", "0.0")).toBeNull(); // a member of another group
+    expect(group("2", "0", "5")).toBeNull(); // no such entry
+    expect(group("2", "0", "1")).toEqual([[2], [0], [1]]);
+
+    // The command itself refuses what no group can be.
+    const refused = (paths: number[][]) => {
+        store.getState().setPositionOrder(paths);
+        expect(orders()).toEqual([undefined, undefined, undefined, undefined, undefined]);
+        expect(store.getState().history.past).toHaveLength(0);
+        expect(store.getState().dirty).toBe(false);
+    };
+    refused([[0, 1]]);
+    refused([[2], [2]]);
+    refused([[2], [5]]);
+    refused([[2], []]);
+    refused([]);
+    const unnamed = defaultTree();
+    addMove(unnamed.root, "e2e4");
+    addMove(unnamed.root, "d2d4").positionName = "Queen pawn";
+    const unnamedStore = createTreeStore(undefined, unnamed);
+    unnamedStore.getState().setPositionOrder([[1], [0]]);
+    expect(unnamedStore.getState().dirty).toBe(false);
+
+    store.getState().setPositionOrder(group("2", "0", "1")!);
+    expect(orders()).toEqual([2, undefined, undefined, 3, 1]);
+    expect(store.getState().dirty).toBe(true);
+    expect(store.getState().history.past).toHaveLength(1);
+    // The same order again changes nothing.
+    store.getState().setPositionOrder(group("2", "0", "1")!);
+    expect(store.getState().history.past).toHaveLength(1);
+    store.getState().setPositionOrder([
+        [0, 1],
+        [0, 0],
+    ]);
+    expect(orders()).toEqual([2, 2, 1, 3, 1]);
+    store.getState().undo();
+    expect(orders()).toEqual([2, undefined, undefined, 3, 1]);
+
+    // Renaming keeps the rank, removing the name removes it, naming again gives none.
+    store.getState().setPositionName([2], "English opening");
+    expect(store.getState().root.children[2].positionOrder).toBe(1);
+    store.getState().setPositionName([2], "");
+    expect(store.getState().root.children[2].positionOrder).toBeUndefined();
+    store.getState().setPositionName([2], "English");
+    expect(store.getState().root.children[2].positionOrder).toBeUndefined();
+});
+
+test("a name nested through a transposition is ranked among the siblings it is listed with", () => {
+    // 1. d4 "Queen pawn" d5 2. c4: c6 "Slav", or e6 as a leaf. 1. c4 d5 2. d4 e6 3. Nc3 "QGD"
+    // transposes there: the Queen pawn part's leaf continues in it, so QGD is listed below Queen
+    // pawn beside Slav (d-20261209-15).
+    const initial = defaultTree();
+    const d4 = addMove(initial.root, "d2d4");
+    const qgDecline = addMove(addMove(addMove(d4, "d7d5"), "c2c4"), "c7c6");
+    const leaf = addMove(d4.children[0].children[0], "e7e6");
+    const transposed = addMove(
+        addMove(addMove(addMove(addMove(initial.root, "c2c4"), "d7d5"), "d2d4"), "e7e6"),
+        "b1c3",
+    );
+    expect(leaf.children).toHaveLength(0);
+    d4.positionName = "Queen pawn";
+    qgDecline.positionName = "Slav";
+    transposed.positionName = "QGD";
+    const store = createTreeStore(undefined, initial);
+
+    // QGD sits on its own path at the top level, but its list group is Queen pawn's.
+    expect(siblingGroupPaths(store.getState().root, ["1.0.0.0.0", "0"])).toBeNull();
+    const paths = siblingGroupPaths(store.getState().root, ["1.0.0.0.0", "0.0.0.0"]);
+    expect(paths).toEqual([
+        [1, 0, 0, 0, 0],
+        [0, 0, 0, 0],
+    ]);
+    store.getState().setPositionOrder(paths!);
+    const root = store.getState().root;
+    expect(root.children[1].children[0].children[0].children[0].children[0].positionOrder).toBe(1);
+    expect(root.children[0].children[0].children[0].children[0].positionOrder).toBe(2);
+    expect(root.children[0].positionOrder).toBeUndefined();
 });

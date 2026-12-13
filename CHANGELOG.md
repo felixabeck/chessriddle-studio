@@ -10,6 +10,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - In Read the notation shows only the moves from the start to the current move, with their comments. The right arrow follows the move played most often in the reference database, once the Repertoire tab shows its figures.
 - Deleting moves or lines, importing a PGN, adding lines from another board and naming a position still work in Read and are saved at once. If such a save fails, the change is taken back and the reason is shown.
 - Drawing, annotating, promoting and every other edit need Edit: click "Edit" above the notation, or right-click a move and choose "Edit lines from here". "Done" saves and returns to Read.
+- Put your named positions in your own order: in the Repertoire tab, drag a name by its grip among the names at its level, or use Space and the arrow keys on the grip. The names below it move with it. The order is saved in the file at once, also in Read, and the repertoire's card in the Library shows it too. Names you have not placed follow in tree order.
 
 ## 1.10.0
 

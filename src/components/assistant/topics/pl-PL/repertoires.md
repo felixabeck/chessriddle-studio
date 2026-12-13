@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertuary debiutowe
 summary: Utwórz repertuar, prowadź go jako pliki lub jako jedno drzewo, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje. Listy pokazują warianty pod pozycją i pozycje, w których masz kilka własnych ruchów.
-source: c95a59ad3a561ef1
+source: 89adc562fd04c296
 ---
 
 Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}.
@@ -60,6 +60,7 @@ Aby przenieść warianty do repertuaru z dowolnej szachownicy analizy, wybierz {
 Nazwane pozycje i jedna część drzewa:
 - Kliknij prawym przyciskiem ruch w notacji i wybierz {{label:Notation.Name.NamePosition}}, aby nazwać pozycję, do której prowadzi, na przykład „Najdorf”. {{label:Notation.Name.Rename}} i {{label:Notation.Name.Remove}} zmieniają lub usuwają nazwę.
 - Karta {{label:Board.Tabs.Repertoire}} wymienia {{label:Board.Practice.Build.NamedPositions}} w kolejności drzewa z ich wariantami i zaległymi kartami, a tabela pokazuje kolumnę {{label:Board.Practice.Build.Lines}}. Kliknij nazwaną pozycję, aby do niej przejść i pokazać tylko tę część; {{label:Board.Practice.Build.TrainPart}} w jej menu otwiera {{label:Board.Tabs.Practice}} i ćwiczy tylko tę część.
+- Przeciągnij nazwaną pozycję za uchwyt, aby ustawić ją we własnej kolejności wśród nazw na jej poziomie; na uchwycie Spacja ją podnosi, strzałki przesuwają, a Spacja odkłada. Nazwy pod nią przesuwają się razem z nią. Kolejność od razu zapisuje się w pliku, także w trybie czytania, a karta w [[page:library]] również ją pokazuje. Nazwa, której nie ustawiono, następuje po ustawionych w kolejności drzewa.
 - Nazwana pozycja, nad którą w jej własnych ruchach nie ma nazwanej pozycji, jest wymieniona pod nazwaną częścią, której wariant przechodzi w nią. Nazwa dodana po przejściu przez transpozycję zostaje więc przy debiucie, z którego przyszedłeś.
 - W trybie edycji kliknij ruch prawym przyciskiem i wybierz {{label:Notation.Focus.ShowLinesFromHere}}, aby pokazać wyłącznie część poniżej niego: ruchy prowadzące do tego miejsca pojawiają się jako jedna prosta linia z komentarzami, a po niej wszystko poniżej. {{label:Notation.Focus.ShowWhole}} w nagłówku notacji przywraca całe drzewo.
 - Gdy w widoku jest ponad 400 ruchów, nazwana pozycja otwiera się zwinięta w jeden wiersz z nazwą i liczbą wariantów; kliknij ten wiersz, aby go rozwinąć.

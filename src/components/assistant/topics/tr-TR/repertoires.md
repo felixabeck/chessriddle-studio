@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, dosya olarak veya tek bir ağaç halinde tutma, varyant içe aktarma ve ekleme, konumları adlandırma ve bir bölüm üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: c95a59ad3a561ef1
+source: 89adc562fd04c296
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.
@@ -60,6 +60,7 @@ Herhangi bir analiz tahtasından bir repertuvara varyant aktarmak için tahtanı
 Adlandırılmış konumlar ve ağacın bir bölümü:
 - Notasyondaki bir hamleye sağ tıklayıp {{label:Notation.Name.NamePosition}} seçeneğini seçerek ulaştığı konuma ad verin, örneğin "Najdorf". {{label:Notation.Name.Rename}} ve {{label:Notation.Name.Remove}} bir adı değiştirir veya kaldırır.
 - {{label:Board.Tabs.Repertoire}} sekmesi {{label:Board.Practice.Build.NamedPositions}} öğelerini ağaç sırasıyla varyantları ve vadesi gelen kartlarıyla listeler; tablo bir {{label:Board.Practice.Build.Lines}} sütunu gösterir. Oraya gitmek ve yalnızca o bölümü göstermek için adlandırılmış bir konuma tıkla; menüsündeki {{label:Board.Practice.Build.TrainPart}}, {{label:Board.Tabs.Practice}} sekmesini açar ve yalnızca o bölümü çalıştırır.
+- Adlandırılmış bir konumu tutamağından sürükleyerek kendi düzeyindeki adlar arasında kendi sıranıza koyun; tutamak üzerinde Boşluk onu kaldırır, ok tuşları taşır ve Boşluk bırakır. Altındaki adlar da onunla birlikte taşınır. Sıra, okuma modunda da hemen dosyaya kaydedilir ve [[page:library]] içindeki kart da onu gösterir. Yerleştirmediğiniz bir ad, yerleştirilenlerin ardından ağaç sırasıyla gelir.
 - Kendi hamleleri üzerinde üstünde adlandırılmış konum olmayan adlandırılmış bir konum, varyantı ona geçen adlandırılmış bölümün altında listelenir; böylece bir geçişi izledikten sonra eklediğiniz ad, geldiğiniz açılışın altında kalır.
 - Düzenle modunda bir hamleye sağ tıklayıp {{label:Notation.Focus.ShowLinesFromHere}} seçeneğini seçerek yalnızca altındaki bölümü gösterin: oraya götüren hamleler yorumlarıyla birlikte tek bir düz hat olarak görünür, ardından altındaki her şey gelir. Notasyon başlığındaki {{label:Notation.Focus.ShowWhole}} tüm ağacı yeniden gösterir.
 - Görünümde 400 hamleden fazlası olduğunda, adlandırılmış bir konum adı ve varyant sayısıyla tek satır halinde katlanmış olarak açılır; açmak için satıra tıklayın.

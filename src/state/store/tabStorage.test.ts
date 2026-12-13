@@ -4003,3 +4003,79 @@ test("legacy migration lifts names off non-root nodes, drops a move's keep mark,
     expect(again.root.commands).toBe("[%crname Root] [%crkeep]");
     expect(again.root.positionName).toBeUndefined();
 });
+
+test("tab storage keeps a named position's rank and reads an invalid or orphan one as absent", () => {
+    const tree = treeWithPaths({});
+    tree.root.children[0].positionName = "Open game";
+    tree.root.children[0].positionOrder = 2;
+    storage.seed("rank-valid", tree);
+    const read = storage.read("rank-valid")?.state as ReturnType<typeof defaultTree>;
+    expect(read.root.children[0].positionOrder).toBe(2);
+
+    for (const invalid of [0, -1, 1.5, 1_000_000, "2", null]) {
+        const malformed = treeWithPaths({});
+        malformed.root.children[0].positionName = "Open game";
+        (malformed.root.children[0] as unknown as Record<string, unknown>).positionOrder = invalid;
+        const tabId = `rank-bad-${JSON.stringify(invalid)}`;
+        persistTree(tabId, malformed);
+        const hydrated = storage.read(tabId)?.state as ReturnType<typeof defaultTree>;
+        expect(hydrated.root.children[0].positionOrder).toBeUndefined();
+        expect(hydrated.root.children[0].positionName).toBe("Open game");
+    }
+
+    // A rank whose name is missing or did not survive, and one on the root, read as absent.
+    const orphan = treeWithPaths({});
+    orphan.root.positionName = "Root";
+    orphan.root.positionOrder = 1;
+    orphan.root.children[0].positionOrder = 1;
+    (orphan.root.children[1] as unknown as Record<string, unknown>).positionName = "two\nlines";
+    orphan.root.children[1].positionOrder = 1;
+    persistTree("rank-orphan", orphan);
+    const hydrated = storage.read("rank-orphan")?.state as ReturnType<typeof defaultTree>;
+    expect(hydrated.root.positionOrder).toBeUndefined();
+    expect(hydrated.root.children.map((child) => child.positionOrder)).toEqual([
+        undefined,
+        undefined,
+    ]);
+});
+
+test("migrating stored commands lifts a rank beside its name, never onto an orphan", () => {
+    const legacy = treeWithPaths({}) as unknown as {
+        root: { children: Record<string, unknown>[] };
+    };
+    legacy.root.children[0].commands = "[%evp 0,1] [%crname Open] [%crorder 3]";
+    legacy.root.children[1].positionOrder = 7;
+    legacy.root.children[1].commands = "[%crname Other] [%crorder 4]";
+    const migrated = migrateTreeForStorage(legacy) as ReturnType<typeof defaultTree>;
+    expect(migrated.root.children[0]).toMatchObject({
+        positionName: "Open",
+        positionOrder: 3,
+        commands: "[%evp 0,1]",
+    });
+    expect(migrated.root.children[1]).toMatchObject({
+        positionName: "Other",
+        positionOrder: 4,
+        commands: "",
+    });
+});
+
+test("hydrates a legacy comment's name and rank, and drops a rank without a name", () => {
+    const tree = structuredClone(defaultTree());
+    const named = { ...tree.root, children: [], comment: "[%crname Open] [%crorder 3] prose" };
+    const unnamed = { ...tree.root, children: [], comment: "[%crorder 2] more" };
+    delete named.commands;
+    delete unnamed.commands;
+    delete tree.root.commands;
+    tree.root.children = [named, unnamed];
+    storeLegacyTree("legacy-comment-rank", tree);
+
+    const read = storage.read("legacy-comment-rank")?.state as ReturnType<typeof defaultTree>;
+    expect(read.root.children[0]).toMatchObject({
+        comment: "prose",
+        positionName: "Open",
+        positionOrder: 3,
+    });
+    expect(read.root.children[1].comment).toBe("more");
+    expect(read.root.children[1].positionOrder).toBeUndefined();
+    expect(read.root.children[1].commands ?? "").toBe("");
+});

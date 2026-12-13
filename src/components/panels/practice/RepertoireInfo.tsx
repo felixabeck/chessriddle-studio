@@ -54,8 +54,8 @@ import { selectStripTab } from "@/state/stripTab";
 import { formatMoveNumber, roundKeepSum } from "@/utils/format";
 import { isPrefix } from "@/utils/misc";
 import { findBiggestGap, findNextGap, type PositionMove } from "@/utils/repertoire";
+import { collectNamedPositions, siblingGroupPaths } from "@/utils/namedPositionNesting";
 import {
-  collectNamedPositions,
   countRepertoireParts,
   lineAlong,
   placePracticeCards,
@@ -1214,6 +1214,8 @@ function NamedPositionsSection({
   const store = useContext(TreeStateContext)!;
   const { focusAt } = useNotationFocus();
   const naming = usePositionNameDialog();
+  // A command made in Read is being saved: a further one would be refused, so dragging waits.
+  const saving = useStore(store, (s) => s.readCommandSave !== null);
   const named = useMemo(() => collectNamedPositions(root), [root]);
   const byKey = useMemo(
     () => new Map(named.map((position) => [position.path.join("."), position])),
@@ -1261,6 +1263,12 @@ function NamedPositionsSection({
           const position = resolve(entry);
           if (position) onTrainPart(position.path);
         }}
+        onReorder={(keys) => {
+          if (!isSettledCurrent()) return;
+          const paths = siblingGroupPaths(store.getState().root, keys);
+          if (paths) store.getState().setPositionOrder(paths);
+        }}
+        reorderDisabled={saving}
       />
       {naming.dialog}
     </Stack>

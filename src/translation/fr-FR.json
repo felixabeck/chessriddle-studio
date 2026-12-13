@@ -461,6 +461,7 @@
     "Board.Practice.Build.Presets": "Démarrage rapide",
     "Board.Practice.Build.PresetsDesc": "Choisissez l'un de ces préréglages pour commencer, ou lancez-vous directement sur l'échiquier.",
     "Board.Practice.Build.RareTooltip": "Il y a trop peu de parties pour qu'une préparation soit nécessaire",
+    "Board.Practice.Build.ReorderNamedPosition": "Faire glisser pour réordonner {{name}}",
     "Board.Practice.Build.Results": "Résultats",
     "Board.Practice.Build.SetAsStart": "Définir comme point de départ",
     "Board.Practice.Build.TrainPart": "Entraîner cette partie",

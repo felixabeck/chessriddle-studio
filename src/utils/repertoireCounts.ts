@@ -7,7 +7,7 @@ import {
 import { isPrefix } from "./misc";
 import type { RepertoireChapterNode } from "@/state/repertoireIndex";
 import type { LineMove } from "./namedPositionLines";
-import { nestNamedPositions, type NestingNode } from "./namedPositionNesting";
+import { nestNamedPositions } from "./namedPositionNesting";
 import type { Position } from "./practicePosition";
 import { getBoardState, getMemoizedBoardStateMap, type TreeNode } from "./treeReducer";
 
@@ -194,49 +194,6 @@ export function countRepertoireParts(
         counts.set(node, count);
     });
     return counts;
-}
-
-/** A named position of the tree, for the named-position list. */
-export type NamedPosition = {
-    node: TreeNode;
-    path: number[];
-    name: string;
-    /** Named positions it is listed below: its indent in the list. */
-    depth: number;
-};
-
-/**
- * Every named position of `root` in list order, each indented below the named position it belongs
- * to, by its own path or by a line that transposes into it (`nestNamedPositions`).
- */
-export function collectNamedPositions(root: TreeNode): NamedPosition[] {
-    const flat: { node: TreeNode; path: number[] }[] = [];
-    const nodes: NestingNode[] = [];
-    const stack: { node: TreeNode; path: number[]; parent: number }[] = [
-        { node: root, path: [], parent: -1 },
-    ];
-    while (stack.length > 0) {
-        const frame = stack.pop();
-        if (!frame) break;
-        const { node, path, parent } = frame;
-        const index = nodes.length;
-        flat.push({ node, path });
-        nodes.push({
-            parent,
-            boardState: getBoardState(node.fen),
-            hasContinuation: node.children.length > 0,
-            name: node.positionName,
-        });
-        for (let child = node.children.length - 1; child >= 0; child -= 1) {
-            stack.push({ node: node.children[child], path: [...path, child], parent: index });
-        }
-    }
-    return nestNamedPositions(nodes).map(({ index, depth }) => ({
-        node: flat[index].node,
-        path: flat[index].path,
-        name: nodes[index].name!,
-        depth,
-    }));
 }
 
 /**

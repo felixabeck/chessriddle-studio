@@ -38,6 +38,9 @@ const KEY_HANDLING_WIDGETS: { selector: string; keys: readonly string[] }[] = [
     { selector: '[role="slider"]', keys: [...ARROW_KEYS, "Home", "End"] },
     // the Assistant dock's width handle (AssistantPanelHost.tsx)
     { selector: '[role="separator"]', keys: ["ArrowLeft", "ArrowRight"] },
+    // a named position's drag grip (NamedPositionList.tsx): Space lifts and drops, the arrows
+    // move, Escape cancels
+    { selector: "[data-named-position-grip]", keys: [...ARROW_KEYS, " ", "Escape"] },
 ];
 
 /** True when the event target is inside a widget that handles this key itself (keydown targets the focused element). */

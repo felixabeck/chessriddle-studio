@@ -154,6 +154,23 @@ test.each([
     expect(isKeyHandledByFocusedWidget(event)).toBe(handled);
 });
 
+test.each([
+    { key: " ", handled: true },
+    { key: "ArrowUp", handled: true },
+    { key: "ArrowDown", handled: true },
+    { key: "Escape", handled: true },
+    { key: "Enter", handled: false },
+])("$key on a named position's drag grip is handled=$handled", ({ key, handled }) => {
+    const grip = document.createElement("span");
+    grip.setAttribute("data-named-position-grip", "");
+    grip.setAttribute("role", "button");
+    host.append(grip);
+    const event = new KeyboardEvent("keydown", { key, bubbles: true });
+    grip.dispatchEvent(event);
+
+    expect(isKeyHandledByFocusedWidget(event)).toBe(handled);
+});
+
 test("withKeyboardOwnership does not call the handler for ArrowLeft on a slider", () => {
     const handler = vi.fn();
     root = createRoot(host);

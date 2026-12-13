@@ -457,6 +457,7 @@
     "Board.Practice.Build.Presets": "Hurtigstart",
     "Board.Practice.Build.PresetsDesc": "Velg en av disse forhåndsinnstillingene for å begynne, eller begynn å gjøre trekk på brettet.",
     "Board.Practice.Build.RareTooltip": "For få partier til å kreve forberedelse",
+    "Board.Practice.Build.ReorderNamedPosition": "Dra for å endre rekkefølgen på {{name}}",
     "Board.Practice.Build.Results": "Resultater",
     "Board.Practice.Build.SetAsStart": "Angi som start",
     "Board.Practice.Build.TrainPart": "Tren denne delen",

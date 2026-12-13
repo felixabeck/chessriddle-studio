@@ -13,6 +13,8 @@ export type ChapterPosition = {
     san: string | null;
     /** The node's position name (`[%crname]`), absent when it has none. */
     positionName?: string;
+    /** The rank of the node's name in the named-position list (`[%crorder]`), absent when none. */
+    positionOrder?: number;
 };
 
 export type ChapterScanResult = {
@@ -53,6 +55,7 @@ export async function scanChapterPositions(
             halfMoves: node.halfMoves,
             san: node.san,
             ...(node.positionName !== undefined ? { positionName: node.positionName } : {}),
+            ...(node.positionOrder !== undefined ? { positionOrder: node.positionOrder } : {}),
         });
         if (shouldContinue === false) break;
     }

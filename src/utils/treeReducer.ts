@@ -64,6 +64,13 @@ export const REVIEW_MARK_COMMAND = "crreview";
 /** Studio comment command naming a position: `[%crname <encoded text>]`. */
 export const POSITION_NAME_COMMAND = "crname";
 /**
+ * Studio comment command ranking a named position among its siblings in the named-position list:
+ * `[%crorder <n>]`, written right after the node's `crname`.
+ */
+export const POSITION_ORDER_COMMAND = "crorder";
+/** Highest rank `[%crorder …]` holds; a larger number is not a rank and is kept verbatim. */
+export const MAX_POSITION_ORDER = 999_999;
+/**
  * Retired Studio mark that kept an own reply beside the main one in training (`[%crkeep]`, never
  * released). Practice accepts every own reply now, so a bare one on a move is read and dropped.
  */
@@ -134,6 +141,12 @@ export interface TreeNode {
      * `MAX_POSITION_NAME_LENGTH` characters. Persisted as `[%crname …]` in PGN and in tab storage.
      */
     positionName?: string;
+    /**
+     * Rank of this named position among its siblings in the named-position list (1 to
+     * `MAX_POSITION_ORDER`), set by dragging the list. Ranked siblings come first by rank, the
+     * others follow in tree order. Persisted as `[%crorder …]` beside the name, and only with it.
+     */
+    positionOrder?: number;
     /**
      * The Coach's comment on this move (never on the root), apart from the player's `comment`:
      * normalised text of at most `MAX_COACH_COMMENT_BYTES` UTF-8 bytes. Persisted as

@@ -2,6 +2,27 @@
   border-bottom: 1px solid var(--cf-border);
 }
 
+.grip {
+  display: flex;
+  flex-shrink: 0;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  color: var(--mantine-color-dimmed);
+  cursor: grab;
+}
+
+.gripSpace {
+  flex-shrink: 0;
+  width: 1.25rem;
+}
+
+.grip:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
 .entry {
   display: flex;
   flex: 1;

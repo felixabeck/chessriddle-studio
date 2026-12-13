@@ -66,6 +66,8 @@ export type RepertoireChapterNode = {
     hasContinuation: boolean;
     /** The node's position name, absent when it has none. */
     name?: string;
+    /** The rank of its name among its siblings in the named-position list, absent when none. */
+    order?: number;
 };
 
 /** One indexed chapter of a repertoire file. */
@@ -275,6 +277,9 @@ async function indexFile(
                     hasContinuation: occurrence.hasContinuation,
                     ...(occurrence.positionName !== undefined
                         ? { name: occurrence.positionName }
+                        : {}),
+                    ...(occurrence.positionOrder !== undefined
+                        ? { order: occurrence.positionOrder }
                         : {}),
                 });
                 return true;

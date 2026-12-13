@@ -461,6 +461,7 @@
     "Board.Practice.Build.Presets": "Início rápido",
     "Board.Practice.Build.PresetsDesc": "Escolha uma destas predefinições para começar ou faça lances no tabuleiro.",
     "Board.Practice.Build.RareTooltip": "Poucas partidas para exigir preparação",
+    "Board.Practice.Build.ReorderNamedPosition": "Arraste para reordenar {{name}}",
     "Board.Practice.Build.Results": "Resultados",
     "Board.Practice.Build.SetAsStart": "Definir como início",
     "Board.Practice.Build.TrainPart": "Treinar esta parte",

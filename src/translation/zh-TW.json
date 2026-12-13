@@ -453,6 +453,7 @@
     "Board.Practice.Build.Presets": "快速开始",
     "Board.Practice.Build.PresetsDesc": "从以下预设中选择开始，或在棋盘上走棋",
     "Board.Practice.Build.RareTooltip": "对局数量过少，无需准备",
+    "Board.Practice.Build.ReorderNamedPosition": "拖曳以調整 {{name}} 的順序",
     "Board.Practice.Build.Results": "结果",
     "Board.Practice.Build.SetAsStart": "设为起始",
     "Board.Practice.Build.TrainPart": "練習這一部分",
