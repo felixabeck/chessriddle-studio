@@ -109,6 +109,97 @@ pub(crate) enum StoreRunError<D> {
     Domain(D),
 }
 
+/// The errors a Coach store built on [`CoachSqliteStore`] answers with, so a run's outcome maps
+/// the same way in every such store.
+pub(crate) trait StoreDomainError: Sized {
+    /// The store could not be opened, was damaged, or was written by a newer Studio.
+    fn unavailable() -> Self;
+    /// A storage failure while the store was open.
+    fn storage() -> Self;
+    /// The run was cancelled.
+    fn cancelled() -> Self;
+}
+
+/// A run's outcome in the store's own errors: unavailable, damaged and too-new all answer
+/// unavailable.
+pub(crate) fn map_store_run<R, E: StoreDomainError>(
+    outcome: Result<R, StoreRunError<E>>,
+) -> Result<R, E> {
+    match outcome {
+        Ok(value) => Ok(value),
+        Err(StoreRunError::Unavailable | StoreRunError::Damaged | StoreRunError::TooNew) => {
+            Err(E::unavailable())
+        }
+        Err(StoreRunError::Storage) => Err(E::storage()),
+        Err(StoreRunError::Cancelled) => Err(E::cancelled()),
+        Err(StoreRunError::Domain(error)) => Err(error),
+    }
+}
+
+/// One Coach store file and its schema, for [`open_or_recreate_store`].
+pub(crate) struct StoreFileSpec<'a> {
+    /// The store's name in log lines.
+    pub(crate) log_label: &'a str,
+    pub(crate) file_name: &'a str,
+    /// Every leaf a reset removes: the database and its journal files.
+    pub(crate) side_files: &'a [&'a str],
+    pub(crate) schema_version: i32,
+    pub(crate) required_tables: &'a [&'a str],
+    /// The statements that create an empty store at `schema_version`.
+    pub(crate) schema_sql: &'a str,
+}
+
+/// The open policy of a Coach store kept beside the notebook: an existing file of the expected
+/// schema is opened and handed to `after_open`; a newer Studio's file is left untouched and
+/// answers too new; a damaged or older file is removed and created again empty.
+pub(crate) fn open_or_recreate_store(
+    app_data: &AppDataDir,
+    spec: &StoreFileSpec<'_>,
+    after_open: impl FnOnce(&BoundConnection<Connection>) -> Result<(), String>,
+) -> OpenOutcome<BoundConnection<Connection>> {
+    let label = spec.log_label;
+    let dir = match open_coach_dir(app_data) {
+        Ok(dir) => dir,
+        Err(reason) => return OpenOutcome::Unavailable(reason),
+    };
+    let existing = match entry_exists(&dir, spec.file_name) {
+        Ok(exists) => exists,
+        Err(reason) => {
+            log::warn!("{label}: {reason}, attempting reset");
+            true
+        }
+    };
+    if existing {
+        match open_existing_and_validate(
+            &dir,
+            spec.file_name,
+            spec.schema_version,
+            spec.required_tables,
+        ) {
+            Ok(connection) => {
+                return match after_open(&connection) {
+                    Ok(()) => OpenOutcome::Opened(connection),
+                    Err(reason) => OpenOutcome::Unavailable(reason),
+                };
+            }
+            // A newer Studio's records survive a downgrade: the file is left untouched.
+            Err(error @ OpenExistingError::TooNew { .. }) => {
+                return OpenOutcome::TooNew(error.to_string())
+            }
+            Err(error) => {
+                log::warn!("{label}: resetting a damaged or older store: {error}");
+                if let Err(reason) = remove_database_files(&dir, spec.side_files) {
+                    return OpenOutcome::Unavailable(reason);
+                }
+            }
+        }
+    }
+    match create_fresh_database(&dir, spec.file_name, spec.schema_sql) {
+        Ok(connection) => OpenOutcome::Opened(connection),
+        Err(reason) => OpenOutcome::Unavailable(reason),
+    }
+}
+
 pub(crate) struct StoreInner<T> {
     pub(crate) app_data: Option<AppDataDir>,
     pub(crate) app_data_locked: bool,

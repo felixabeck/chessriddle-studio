@@ -68,7 +68,7 @@ export type PersonalSendRequest = {
      * turn then carries the board part and holds the tab's analysis reservation.
      */
     board?: PersonalBoardSend;
-    /** The piece of work the first message begins away from the board (step 4, K5). */
+    /** The piece of work the first message begins (step 4, K5); practice feedback may begin at the board. */
     work?: PersonalTurnWork;
     /** A pattern review's games packet, already read; it is sent in place of the digest. */
     gamesPacket?: string;

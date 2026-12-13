@@ -162,8 +162,8 @@ pub(crate) enum PersonalGamesDigest {
     Packet { text: String },
 }
 
-/// A piece of work a turn away from the board begins with its fixed first message (step 4, K5).
-/// The debrief is the board part's own flag.
+/// A piece of work a turn begins with its fixed first message (step 4, K5), away from the board,
+/// or at the board for feedback on a practice session. The debrief is the board part's own flag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum PersonalTurnWork {

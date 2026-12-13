@@ -171,7 +171,8 @@ function trainingAttempt(
         at,
         verdict: {
             correct: verdict.isCorrect,
-            ratingChange: verdict.rated ? verdict.ratingChange : null,
+            // The server's change may carry a fraction; the store keeps whole points, as shown.
+            ratingChange: verdict.rated ? Math.round(verdict.ratingChange) : null,
             shownLine: sanLine(
                 request.decisionFen,
                 verdict.correctVariation,

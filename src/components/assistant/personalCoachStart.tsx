@@ -1,6 +1,7 @@
 import { Button, Stack, Text } from "@mantine/core";
 import { type PrimitiveAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import AppModal from "@/components/common/AppModal";
@@ -334,11 +335,32 @@ function useTakeRequest<R extends { id: string; clickedAt: number }>({
 }
 
 /**
- * Consumes the Review panel's request for the board's Coach panel (step 4, K3) once the lists
- * have settled, with today's rules for a changed document, a changed position and the lifetime.
- * Explain is an ordinary question with the board part, or the draft when it cannot be sent now;
- * a debrief starts through the start procedure, and its moves must still have the request's
- * analysis key. Rendered only in a board panel.
+ * The start work of feedback on stored practice session `session`, on the board and on the Coach
+ * page alike: it waits for the session's writes, says so when nothing was stored, and sends `text`
+ * with the session. Bound to the request only, not to a document or position.
+ */
+function practiceFeedbackWork(
+  session: string,
+  text: string,
+  send: (text: string, options?: PersonalSendOptions) => void,
+  t: TFunction,
+): StartWork {
+  return {
+    stillValid: () => true,
+    prepare: () => preparePracticeFeedback(session),
+    failedNotice: t("PersonalCoach.PracticeFeedback.NotStored"),
+    send: () => send(text, { work: "practiceFeedback", practiceSession: session }),
+  };
+}
+
+/**
+ * Consumes a request for the board's Coach panel (step 4, K3) once the lists have settled: the
+ * Review panel's Explain and debrief, dropped when the document or the position changed or the
+ * request outlived its lifetime, and Practice's feedback on a stored session, which only the
+ * lifetime drops. Explain is an ordinary question with the board part, or the draft when it
+ * cannot be sent now; a debrief starts through the start procedure, and its moves must still have
+ * the request's analysis key; practice feedback starts through the start procedure with
+ * {@link practiceFeedbackWork}. Rendered only in a board panel.
  */
 export function BoardCoachRequests({
   board,
@@ -378,16 +400,9 @@ export function BoardCoachRequests({
         const session = request.practiceSession;
         if (!session) return;
         // Bound to the request only: the board may change while the start question is open.
-        void begin({
-          stillValid: () => true,
-          prepare: () => preparePracticeFeedback(session),
-          failedNotice: t("PersonalCoach.PracticeFeedback.NotStored"),
-          send: () =>
-            send(t("PersonalCoach.PracticeFeedback.FirstMessage"), {
-              work: "practiceFeedback",
-              practiceSession: session,
-            }),
-        });
+        void begin(
+          practiceFeedbackWork(session, t("PersonalCoach.PracticeFeedback.FirstMessage"), send, t),
+        );
         return;
       }
       const text = request.question.trim();
@@ -483,14 +498,7 @@ export function CoachPageStartRequests({
         return;
       }
       if (request.kind === "practiceFeedback") {
-        const session = request.practiceSession;
-        void begin({
-          stillValid: () => true,
-          prepare: () => preparePracticeFeedback(session),
-          failedNotice: t("PersonalCoach.PracticeFeedback.NotStored"),
-          send: () =>
-            send(request.question, { work: "practiceFeedback", practiceSession: session }),
-        });
+        void begin(practiceFeedbackWork(request.practiceSession, request.question, send, t));
         return;
       }
       if (request.kind === "reviewTalk") {

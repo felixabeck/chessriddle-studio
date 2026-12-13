@@ -43,9 +43,8 @@ use super::{
     pdf_text::{read_pdf_text_in_helper, PageStatus, PdfText},
     plain,
     sqlite_store::{
-        create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
-        remove_database_files, CoachSqliteStore, OpenExistingError, OpenOutcome, StoreOpError,
-        StoreRunError,
+        map_store_run, open_or_recreate_store, CoachSqliteStore, OpenOutcome, StoreDomainError,
+        StoreFileSpec, StoreOpError,
     },
     TurnSlot, TurnSlots,
 };
@@ -873,7 +872,7 @@ impl MaterialFileStore {
             + Send
             + 'static,
     {
-        map_run(self.store.run(operation, open_or_recreate, work).await)
+        map_store_run(self.store.run(operation, open_or_recreate, work).await)
     }
 
     /// [`Self::run`] that also stops on the Coach turn's cancellation.
@@ -892,7 +891,7 @@ impl MaterialFileStore {
             + Send
             + 'static,
     {
-        map_run(
+        map_store_run(
             self.store
                 .run_with_caller(operation, turn, open_or_recreate, work)
                 .await,
@@ -1026,18 +1025,15 @@ impl MaterialFileStore {
     }
 }
 
-/// The run's outcome in the store's own errors.
-fn map_run<R>(
-    outcome: Result<R, StoreRunError<MaterialStoreError>>,
-) -> Result<R, MaterialStoreError> {
-    match outcome {
-        Ok(value) => Ok(value),
-        Err(StoreRunError::Unavailable | StoreRunError::Damaged | StoreRunError::TooNew) => {
-            Err(MaterialStoreError::Unavailable)
-        }
-        Err(StoreRunError::Storage) => Err(MaterialStoreError::Storage),
-        Err(StoreRunError::Cancelled) => Err(MaterialStoreError::Cancelled),
-        Err(StoreRunError::Domain(error)) => Err(error),
+impl StoreDomainError for MaterialStoreError {
+    fn unavailable() -> Self {
+        Self::Unavailable
+    }
+    fn storage() -> Self {
+        Self::Storage
+    }
+    fn cancelled() -> Self {
+        Self::Cancelled
     }
 }
 
@@ -1655,32 +1651,6 @@ fn now_millis() -> i64 {
 }
 
 fn open_or_recreate(app_data: &AppDataDir, _cancel: &CancellationToken) -> OpenOutcome<OpenFiles> {
-    let dir = match open_coach_dir(app_data) {
-        Ok(dir) => dir,
-        Err(reason) => return OpenOutcome::Unavailable(reason),
-    };
-    let existing = match entry_exists(&dir, STORE_FILE_NAME) {
-        Ok(exists) => exists,
-        Err(reason) => {
-            log::warn!("material files: {reason}, attempting reset");
-            true
-        }
-    };
-    if existing {
-        match open_existing_and_validate(&dir, STORE_FILE_NAME, SCHEMA_VERSION, REQUIRED_TABLES) {
-            Ok(connection) => return OpenOutcome::Opened(connection),
-            // A newer Studio's texts survive a downgrade: the file is left untouched.
-            Err(error @ OpenExistingError::TooNew { .. }) => {
-                return OpenOutcome::TooNew(error.to_string())
-            }
-            Err(error) => {
-                log::warn!("material files: resetting a damaged or older store: {error}");
-                if let Err(reason) = remove_database_files(&dir, STORE_SIDE_FILES) {
-                    return OpenOutcome::Unavailable(reason);
-                }
-            }
-        }
-    }
     let schema = format!(
         "PRAGMA journal_mode=DELETE; \
          PRAGMA synchronous=NORMAL; \
@@ -1710,10 +1680,18 @@ fn open_or_recreate(app_data: &AppDataDir, _cancel: &CancellationToken) -> OpenO
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     );
-    match create_fresh_database(&dir, STORE_FILE_NAME, &schema) {
-        Ok(connection) => OpenOutcome::Opened(connection),
-        Err(reason) => OpenOutcome::Unavailable(reason),
-    }
+    open_or_recreate_store(
+        app_data,
+        &StoreFileSpec {
+            log_label: "material files",
+            file_name: STORE_FILE_NAME,
+            side_files: STORE_SIDE_FILES,
+            schema_version: SCHEMA_VERSION,
+            required_tables: REQUIRED_TABLES,
+            schema_sql: &schema,
+        },
+        |_| Ok(()),
+    )
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1478,6 +1478,8 @@ test("a right verdict keeps the attempt with its SAN line, hint and shown soluti
     await sessions.hint("tab");
     api.chessriddleTrainingSubmit.mockResolvedValueOnce({
         ...verdict,
+        // A fractional change is kept as the whole points it is shown as.
+        ratingChange: 7.6,
         correctVariation: ["b2b1q", "e1d2", "b1b2"],
     });
     await sessions.submit("tab", true);

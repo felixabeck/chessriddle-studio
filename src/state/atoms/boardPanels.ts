@@ -116,7 +116,8 @@ export const reviewFocusFamily = tabAtomFamily((_tab: string) => atom<ReviewFocu
 export const COACH_EXPLAIN_REQUEST_MAX_AGE_MS = 30_000;
 
 /**
- * Transient per-tab request from Game Review ("Explain") to the Coach panel (O7). Never
+ * Transient per-tab request to the board's Coach panel, from Game Review ("Explain", the debrief)
+ * or from Practice (feedback on a stored session) (O7). Never
  * persisted; disposed with the tab. At most one request per tab exists; a newer one replaces it.
  */
 export interface CoachExplainRequest {

@@ -58,7 +58,7 @@ export type PersonalCoachSend = {
 export type PersonalSendOptions = {
     debrief?: boolean;
     boardSend?: PersonalBoardSend;
-    /** The piece of work the first message begins away from the board (K5). */
+    /** The piece of work the first message begins (K5); practice feedback may begin at the board. */
     work?: PersonalTurnWork;
     /** A pattern review's games packet, read before its start question. */
     gamesPacket?: string;

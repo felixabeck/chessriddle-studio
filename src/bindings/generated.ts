@@ -5004,8 +5004,8 @@ export type PersonalTurnUpdate = { type: "text"; delta: string } |
  */
 { type: "activity"; source: PersonalActivitySource; text: string | null; line?: string[] | null; startHalfMoves?: number | null; beforeMove?: string | null } | { type: "completed"; text: string; segments: PersonalSegment[]; planProposal?: PersonalPlanProposal | null; tasksProposal?: PersonalTasksProposal | null; board?: PersonalBoardAnswer | null } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 /**
- * A piece of work a turn away from the board begins with its fixed first message (step 4, K5).
- * The debrief is the board part's own flag.
+ * A piece of work a turn begins with its fixed first message (step 4, K5), away from the board,
+ * or at the board for feedback on a practice session. The debrief is the board part's own flag.
  */
 export type PersonalTurnWork = 
 /**

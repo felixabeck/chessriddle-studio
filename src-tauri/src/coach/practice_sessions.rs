@@ -37,9 +37,8 @@ use super::{
     personal::PersonalActivity,
     personal_tools::{bound_tool_result_with_tail, coded_error_result, MAX_TOOL_RESULT_BYTES},
     sqlite_store::{
-        create_fresh_database, entry_exists, open_coach_dir, open_existing_and_validate,
-        remove_database_files, CoachSqliteStore, OpenExistingError, OpenOutcome, StoreOpError,
-        StoreRunError,
+        map_store_run, open_or_recreate_store, CoachSqliteStore, OpenOutcome, StoreDomainError,
+        StoreFileSpec, StoreOpError,
     },
 };
 use crate::{db::bound_sqlite::BoundConnection, error::Error, infra::path_authority::AppDataDir};
@@ -389,7 +388,7 @@ impl PracticeSessionStore {
             + Send
             + 'static,
     {
-        map_run(self.store.run(operation, open_or_recreate, work).await)
+        map_store_run(self.store.run(operation, open_or_recreate, work).await)
     }
 
     async fn run_for_turn<R, F>(
@@ -407,7 +406,7 @@ impl PracticeSessionStore {
             + Send
             + 'static,
     {
-        map_run(
+        map_store_run(
             self.store
                 .run_with_caller(operation, turn, open_or_recreate, work)
                 .await,
@@ -492,17 +491,15 @@ impl PracticeSessionStore {
     }
 }
 
-fn map_run<R>(
-    outcome: Result<R, StoreRunError<PracticeStoreError>>,
-) -> Result<R, PracticeStoreError> {
-    match outcome {
-        Ok(value) => Ok(value),
-        Err(StoreRunError::Unavailable | StoreRunError::Damaged | StoreRunError::TooNew) => {
-            Err(PracticeStoreError::Unavailable)
-        }
-        Err(StoreRunError::Storage) => Err(PracticeStoreError::Storage),
-        Err(StoreRunError::Cancelled) => Err(PracticeStoreError::Cancelled),
-        Err(StoreRunError::Domain(error)) => Err(error),
+impl StoreDomainError for PracticeStoreError {
+    fn unavailable() -> Self {
+        Self::Unavailable
+    }
+    fn storage() -> Self {
+        Self::Storage
+    }
+    fn cancelled() -> Self {
+        Self::Cancelled
     }
 }
 
@@ -698,44 +695,6 @@ fn open_or_recreate(
     app_data: &AppDataDir,
     _cancel: &CancellationToken,
 ) -> OpenOutcome<OpenSessions> {
-    let dir = match open_coach_dir(app_data) {
-        Ok(dir) => dir,
-        Err(reason) => return OpenOutcome::Unavailable(reason),
-    };
-    let existing = match entry_exists(&dir, STORE_FILE_NAME) {
-        Ok(exists) => exists,
-        Err(reason) => {
-            log::warn!("practice sessions: {reason}, attempting reset");
-            true
-        }
-    };
-    if existing {
-        match open_existing_and_validate(&dir, STORE_FILE_NAME, SCHEMA_VERSION, REQUIRED_TABLES) {
-            Ok(connection) => {
-                // No session of an earlier run can still be going on: each ends at its last
-                // attempt.
-                return match connection.execute(
-                    "UPDATE PracticeSessions SET EndedAt = LastAt WHERE EndedAt IS NULL",
-                    [],
-                ) {
-                    Ok(_) => OpenOutcome::Opened(connection),
-                    Err(error) => {
-                        OpenOutcome::Unavailable(format!("closing open sessions failed: {error}"))
-                    }
-                };
-            }
-            // A newer Studio's records survive a downgrade: the file is left untouched.
-            Err(error @ OpenExistingError::TooNew { .. }) => {
-                return OpenOutcome::TooNew(error.to_string())
-            }
-            Err(error) => {
-                log::warn!("practice sessions: resetting a damaged or older store: {error}");
-                if let Err(reason) = remove_database_files(&dir, STORE_SIDE_FILES) {
-                    return OpenOutcome::Unavailable(reason);
-                }
-            }
-        }
-    }
     let schema = format!(
         "PRAGMA journal_mode=DELETE; \
          PRAGMA synchronous=NORMAL; \
@@ -772,10 +731,27 @@ fn open_or_recreate(
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     );
-    match create_fresh_database(&dir, STORE_FILE_NAME, &schema) {
-        Ok(connection) => OpenOutcome::Opened(connection),
-        Err(reason) => OpenOutcome::Unavailable(reason),
-    }
+    open_or_recreate_store(
+        app_data,
+        &StoreFileSpec {
+            log_label: "practice sessions",
+            file_name: STORE_FILE_NAME,
+            side_files: STORE_SIDE_FILES,
+            schema_version: SCHEMA_VERSION,
+            required_tables: REQUIRED_TABLES,
+            schema_sql: &schema,
+        },
+        |connection| {
+            // No session of an earlier run can still be going on: each ends at its last attempt.
+            connection
+                .execute(
+                    "UPDATE PracticeSessions SET EndedAt = LastAt WHERE EndedAt IS NULL",
+                    [],
+                )
+                .map(drop)
+                .map_err(|error| format!("closing open sessions failed: {error}"))
+        },
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
