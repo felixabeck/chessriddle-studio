@@ -34045,3 +34045,21 @@ Handled by drain b9ec891e (build, full auto), package A of the three-views plan 
 * **Found by:** the friend's feedback sheet and his answers of 2026-12-10, relayed by Felix on 2026-12-12; mechanism read by a read-only trace in planning session df11b248 (Claude Code, Fable 5.2), 2026-12-12.
 * **Closed (2026-12-12, drain next-finding, lens tier):** fixed in `f67802566`. `boardStateAfterMove` (`src/utils/treeReducer.ts`) plays a SAN from a position and keys the result by `getBoardState`. Coverage (`heldMoveTargets` in `src/utils/repertoire.ts`) resolves an opponent move the position holds no node of to that position when it stands under Start, so coverage continues there and no games are counted missing. The gap search follows from the coverage. The Repertoire table (`transposingMovesAt` in `src/utils/repertoireLines.ts`) lists such a database move as held with the transposition sign. A click goes to the first occurrence (inside Start when there is one) through `goToMove`, silently, the root included, and adds no node. Scope decision `d-20261212-09`: opponent's turn only; "Several replies" and "Lines from here" stay on moves with their own node. Proof: unit tests for coverage and gap search (`repertoire.test.ts`) and table moves (`repertoireLines.test.ts`), and component tests that a click on d5 at 1.Nf3 e6 2.g3 and on Ng8 back into the root move the cursor and leave the tree unchanged (`RepertoireInfo.test.tsx`). Each test failed on the previous sources. Lenses (Grok executor): correctness REVISE r1 (a root target with path [] fell into makeMove; the click sounded the other order's move) → both fixed and closed in r2 APPROVED; root-cause APPROVED; chess-semantics APPROVED. diff_adopted_per_round r1=2 r2=0.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"b08e3be3663d04ea9398ded33e6e548b460cf6571ab9068429868d1750b46157","header_sha256":"c263b8a8a11ac92212307893c872602446bf96fa92e3b0dc2c1dbc87b2b5a09c","header_status":"handled","input_sha256":"25bdb6de875e27759f574444ccd273c25919d9d3cac95688b859cc694a9db1cb","kind":"mutation-receipt","operation":"5b15bbbe81643d2f75e70377751f149a7c0c30ed6bae75756035ed7a008a3dab","options":{"section":null},"request_id_sha256":null,"results":["f-20261212-13"],"target":"f-20261212-13","v":1} -->
+
+---
+
+## 2026-12-13 — filed through the inbox spool
+
+### Scheduled Mutation run 49132299524: tree-path, workspace-storage and annotate-comment red with eleven survivors in recent repertoire code
+
+* **ID:** f-20261213-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 59854463-7bbc-4df3-906d-96bc7fc7fcf6
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-13, `pnpm ci:remote:check` before the f-20261212-08 push (drain 59854463-7bbc-4df3-906d-96bc7fc7fcf6)
+* **CI run:** 49132299524
+* **Repair owner:** 59854463-7bbc-4df3-906d-96bc7fc7fcf6 on tuxedo-atlas, 2026-12-13T19:09:33Z
+* **First red:** scheduled Mutation run 49132299524 on `8b0939343` (2026-12-13); the last success of these jobs was 49000920160 on `ec09a8cee` (2026-12-12).
+* **Where:** `src/utils/treeReducer.ts` (boardStateAfterMove's cache: hit and bound), `src/state/store/tabStorage.ts` (positionOrder lifted on migration, dropped without a name on read), `src/components/panels/annotation/AnnotationEditor.tsx` (editable in Read: initial value and the switch).
+* **Failure scenario:** `frontend-mutation (tree-path)` 98.92: five survivors at treeReducer.ts:802 and :810; `(workspace-storage)` 99.83: three at tabStorage.ts:552, :557, :700; `(annotate-comment)` 99.64: three at AnnotationEditor.tsx:153 and :184. Each job breaks at threshold 100, so the daily sweep is red and `ci:remote:check` refuses every push.
+* **Defect:** No test observes boardStateAfterMove's cache (a repeated question recomputes, the bound is never reached), no test migrates a stored rank mark alone or reads a stored rank without its name, and no test mounts the comment editor in Read or checks that switching it emits no update.
+* **Proof:** Each surviving mutation applied by hand makes a new test fail; the next scheduled Mutation run's three jobs are green.
