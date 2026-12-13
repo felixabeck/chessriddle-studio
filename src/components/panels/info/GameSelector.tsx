@@ -1,5 +1,5 @@
 import { tauri } from "@/platform/tauri";
-import { Box, Group, ScrollArea, Text } from "@mantine/core";
+import { Box, Button, Checkbox, Group, ScrollArea, Text } from "@mantine/core";
 import { useToggle } from "@mantine/hooks";
 import { SeparatorHorizontal, Trash2 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -23,7 +23,11 @@ import { errorUnlessCancelled } from "@/platform/errors";
 import { fontSizeAtom } from "@/state/atoms";
 import { parsePGN } from "@/utils/chess";
 import { createConcurrencyLimit } from "@/utils/concurrency";
-import { advanceRowsAfterTagWrite, certainWriteIdentity } from "@/utils/fileGameWrite";
+import {
+  advanceRowsAfterTagWrite,
+  certainWriteIdentity,
+  type FileGameSnapshot,
+} from "@/utils/fileGameWrite";
 import { formatNumber } from "@/utils/format";
 import { getGameName } from "@/utils/treeReducer";
 import classes from "./GameSelector.module.css";
@@ -54,9 +58,26 @@ export type GameSelectorRow = {
   identity?: Pick<StampedGame, "stamp" | "revision">;
 };
 
-export type DeleteGameSnapshot = { index: number; stamp: string; revision: string };
+export type DeleteGameSnapshot = FileGameSnapshot;
 
-type DeleteGame = (snapshot: DeleteGameSnapshot) => void | Promise<void>;
+/**
+ * Deletes the given games in one step (f-20261212-07, G1). A rejection is shown in the
+ * confirmation, which stays open for another try.
+ */
+type DeleteGames = (snapshots: DeleteGameSnapshot[]) => void | Promise<void>;
+
+/**
+ * The identity a row is deleted by. A game over the native read limit is read without a stamp
+ * and cannot be deleted.
+ */
+function deletableSnapshot(
+  index: number,
+  row: GameSelectorRow | undefined,
+): DeleteGameSnapshot | null {
+  const identity = row?.identity;
+  if (!identity?.stamp || !identity.revision || row?.omission === "tooLarge") return null;
+  return { index, stamp: identity.stamp, revision: identity.revision };
+}
 
 function sectionSpacePx(section: string | undefined, index: number) {
   if (section === undefined) return 0;
@@ -71,7 +92,10 @@ export default function GameSelector({
   total,
   path,
   activePage,
-  deleteGame,
+  deleteGames,
+  selectable = false,
+  rowNote,
+  onFileChanged,
   onActivate,
   editableSections = false,
   revealActivePage = false,
@@ -89,7 +113,13 @@ export default function GameSelector({
   total: number;
   path: FileWorkspaceHandle;
   activePage: number;
-  deleteGame?: DeleteGame;
+  deleteGames?: DeleteGames;
+  /** Rows can be selected (checkbox, Ctrl/Cmd+click, Shift+click) and deleted together. */
+  selectable?: boolean;
+  /** A short note shown in a row: why a repertoire's game is not part of its tree. */
+  rowNote?: (index: number) => string | undefined;
+  /** Runs when the section editor wrote the file, or found that it changed. */
+  onFileChanged?: () => void;
   onActivate?: (index: number) => void | Promise<void>;
   editableSections?: boolean;
   revealActivePage?: boolean;
@@ -104,6 +134,17 @@ export default function GameSelector({
 }) {
   const { t } = useTranslation();
   const [sectionTarget, setSectionTarget] = useState<LineSectionTarget | null>(null);
+  // Selected rows by index, and the row a Shift+click extends from.
+  const [selected, setSelected] = useState<ReadonlySet<number>>(() => new Set());
+  const selectionAnchor = useRef<number | null>(null);
+  // The games the open confirmation deletes, taken when it opened; kept for another try.
+  const [pendingDelete, setPendingDelete] = useState<DeleteGameSnapshot[] | null>(null);
+  const clearSelection = useCallback(() => {
+    selectionAnchor.current = null;
+    setSelected((previous) => (previous.size === 0 ? previous : new Set()));
+  }, []);
+  // A reload, another revision or another file names other games under the same numbers.
+  useEffect(clearSelection, [clearSelection, reloadGeneration, verifiedRevision, path.id.id]);
   const currentRow = useCallback(
     (row: GameSelectorRow | undefined) =>
       verifiedRevision === undefined || row?.identity?.revision === verifiedRevision
@@ -202,6 +243,11 @@ export default function GameSelector({
     previousRepertoire.current = repertoire;
     setGames(new Map());
   }, [repertoire, setGames]);
+
+  // Rows dropped for a fresh read may come back as other games.
+  useEffect(() => {
+    if (games.size === 0) clearSelection();
+  }, [games, clearSelection]);
 
   const fontSize = useAtomValue(fontSizeAtom);
 
@@ -376,7 +422,34 @@ export default function GameSelector({
     }
   }, [games, loadMoreRows, total, visibleStart, visibleEnd, currentRow]);
 
-  return (
+  const selectRow = selectable
+    ? (index: number, range: boolean) => {
+        const anchor = selectionAnchor.current;
+        const deletable = deletableSnapshot(index, currentRow(games.get(index))) !== null;
+        setSelected((previous) => {
+          const next = new Set(previous);
+          if (range && anchor !== null) {
+            const [from, to] = anchor < index ? [anchor, index] : [index, anchor];
+            for (let at = from; at <= to; at += 1) {
+              if (deletableSnapshot(at, currentRow(games.get(at)))) next.add(at);
+            }
+            return next;
+          }
+          // Only a game that can be deleted is selected; it may still start a range.
+          if (previous.has(index)) next.delete(index);
+          else if (deletable) next.add(index);
+          return next;
+        });
+        // A first Shift+click starts the range it cannot extend yet.
+        if (!range || anchor === null) selectionAnchor.current = index;
+      }
+    : undefined;
+  const selectedSnapshots = () =>
+    [...selected]
+      .sort((a, b) => a - b)
+      .map((index) => deletableSnapshot(index, currentRow(games.get(index))))
+      .filter((snapshot): snapshot is DeleteGameSnapshot => snapshot !== null);
+  const list = (
     <ScrollArea
       viewportRef={parentRef}
       h={maxHeight === undefined ? "100%" : totalSize}
@@ -405,7 +478,10 @@ export default function GameSelector({
             repertoire={repertoire}
             title={virtualRow.index === activePage ? activeTitle : undefined}
             setPage={setPage}
-            deleteGame={deleteGame}
+            deleteGames={deleteGames}
+            selected={selectable ? selected.has(virtualRow.index) : undefined}
+            onSelect={selectRow}
+            note={rowNote?.(virtualRow.index)}
             activePage={activePage}
             onActivate={onActivate}
             rowHeight={ROW_HEIGHT_PX * (fontSize / 100)}
@@ -426,8 +502,12 @@ export default function GameSelector({
           file={path}
           target={sectionTarget}
           onClose={() => setSectionTarget(null)}
-          onRefresh={() => setGames(new Map())}
+          onRefresh={() => {
+            onFileChanged?.();
+            setGames(new Map());
+          }}
           onSaved={(index, section, written) => {
+            onFileChanged?.();
             const confirmed = certainWriteIdentity(written);
             if (!confirmed) {
               setGames(new Map());
@@ -449,6 +529,57 @@ export default function GameSelector({
       )}
     </ScrollArea>
   );
+  if (!selectable) return list;
+  const count = selected.size;
+  return (
+    <Box h="100%" style={{ display: "flex", flexDirection: "column" }}>
+      {count > 0 && deleteGames && (
+        <Group
+          gap="xs"
+          px="xs"
+          py={4}
+          wrap="nowrap"
+          justify="space-between"
+          className={classes.selectionBar}
+          data-games-selection={count}
+        >
+          <Text fz="sm" truncate>
+            {t("Files.SelectedGames", { count })}
+          </Text>
+          <Group gap="xs" wrap="nowrap">
+            <Button size="compact-xs" variant="subtle" onClick={clearSelection}>
+              {t("Files.ClearSelection")}
+            </Button>
+            <Button
+              size="compact-xs"
+              color="danger"
+              variant="light"
+              leftSection={<Trash2 size={12} />}
+              onClick={() => setPendingDelete(selectedSnapshots())}
+            >
+              {t("Files.RemoveSelected")}
+            </Button>
+          </Group>
+        </Group>
+      )}
+      {deleteGames && (
+        <ConfirmModal
+          title={t("Files.RemoveGames", { count: pendingDelete?.length ?? 0 })}
+          description={t("Files.RemoveGamesConfirm", { count: pendingDelete?.length ?? 0 })}
+          opened={pendingDelete !== null}
+          onClose={() => setPendingDelete(null)}
+          onConfirm={async () => {
+            if (!pendingDelete || pendingDelete.length === 0) return;
+            await deleteGames(pendingDelete);
+            clearSelection();
+          }}
+        />
+      )}
+      <Box flex="1 1 0" mih={0}>
+        {list}
+      </Box>
+    </Box>
+  );
 }
 
 function GameRow({
@@ -457,7 +588,10 @@ function GameRow({
   game,
   setPage,
   activePage,
-  deleteGame,
+  deleteGames,
+  selected,
+  onSelect,
+  note,
   onActivate,
   rowHeight,
   onSectionMenu,
@@ -469,7 +603,12 @@ function GameRow({
   game: GameSelectorRow | undefined;
   setPage: (v: number) => void;
   activePage: number;
-  deleteGame?: DeleteGame;
+  deleteGames?: DeleteGames;
+  /** Whether the row is selected; absent when the list has no selection. */
+  selected?: boolean;
+  /** Toggles the row, or with `range` extends the selection to it. */
+  onSelect?: (index: number, range: boolean) => void;
+  note?: string;
   onActivate?: (index: number) => void | Promise<void>;
   rowHeight: number;
   onSectionMenu?: (target: LineSectionTarget) => void;
@@ -479,7 +618,7 @@ function GameRow({
   const { t } = useTranslation();
   const [deleteModal, toggleDelete] = useToggle();
   const [deleteSnapshot, setDeleteSnapshot] = useState<DeleteGameSnapshot | null>(null);
-  const canDelete = !game?.omission && !!game?.identity?.stamp && !!game.identity.revision;
+  const deletable = deletableSnapshot(index, game);
   const omitted = game?.omission === "tooLarge";
   const section = game?.section;
   const identity = game?.identity;
@@ -529,7 +668,7 @@ function GameRow({
           : undefined
       }
     >
-      {deleteGame && (
+      {deleteGames && (
         <ConfirmModal
           title={t("Files.RemoveGame")}
           description={t("Files.RemoveGameConfirm")}
@@ -540,7 +679,7 @@ function GameRow({
           }}
           onConfirm={() => {
             if (!deleteSnapshot) throw new Error("Deletion confirmation has no game snapshot");
-            return deleteGame(deleteSnapshot);
+            return deleteGames([deleteSnapshot]);
           }}
         />
       )}
@@ -563,6 +702,16 @@ function GameRow({
           [classes.active]: index === activePage,
         })}
       >
+        {selected !== undefined && (
+          <Checkbox
+            size="xs"
+            ml="xs"
+            checked={selected}
+            disabled={!deletable}
+            aria-label={t("Files.SelectGame", { number: index + 1 })}
+            onChange={() => onSelect?.(index, false)}
+          />
+        )}
         <Group
           role="button"
           aria-current={index === activePage ? "true" : undefined}
@@ -573,7 +722,11 @@ function GameRow({
           wrap="nowrap"
           gap="xs"
           className={classes.rowControl}
-          onClick={() => {
+          onClick={(event) => {
+            if (onSelect && (event.shiftKey || event.ctrlKey || event.metaKey)) {
+              onSelect(index, event.shiftKey);
+              return;
+            }
             if (omitted) return;
             setPage(index);
           }}
@@ -584,14 +737,19 @@ function GameRow({
           <Text fz="sm" truncate flex={1} lh="sm">
             {title || game ? <GameTitle title={title ?? game!} repertoire={repertoire} /> : "..."}
           </Text>
+          {note && (
+            <Text fz="xs" c="dimmed" truncate maw="50%" data-outside-game={index} title={note}>
+              {note}
+            </Text>
+          )}
         </Group>
-        {deleteGame && (
+        {deleteGames && (
           <IconAction
             label={t("Files.RemoveGame")}
-            disabled={!canDelete}
+            disabled={!deletable}
             onClick={() => {
-              if (!game?.identity) return;
-              setDeleteSnapshot({ index, ...game.identity });
+              if (!deletable) return;
+              setDeleteSnapshot(deletable);
               toggleDelete(true);
             }}
             variant="subtle"

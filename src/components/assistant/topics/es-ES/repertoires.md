@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, consulta sus partidas como un solo árbol o como una lista, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones. Las listas muestran las líneas bajo una posición y las posiciones con varias jugadas tuyas.
-source: d91597a17133fc96
+source: a4451d7afce4982d
 ---
 
 Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. Un repertorio guarda partidas, por ejemplo una por apertura o capítulo. Al abrir un archivo de repertorio, todas sus partidas se muestran combinadas en un solo árbol (ver más abajo). El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}.
@@ -40,7 +40,7 @@ Listas sobre el árbol:
 El árbol y las partidas de un repertorio:
 - Al abrir un repertorio desde [[page:library]] o [[page:new-tab]] se abre su árbol: una pestaña por archivo en la que cada partida del color del repertorio se combina en un solo árbol. Volver a abrir el archivo te lleva de nuevo a esa pestaña.
 - El color del repertorio es el color con el que se juegan la mayoría de sus partidas; una partida sin color propio cuenta como del color del repertorio. Las partidas del otro color, las que empiezan desde otra posición y las que no se pueden leer permanecen en el archivo, pero no forman parte del árbol.
-- En la pestaña {{label:Board.Tabs.Repertoire}}, cambia entre {{label:Repertoire.View.Tree}} y {{label:Repertoire.View.Games}}. La vista de partidas lista las partidas del archivo: abre una en su propia pestaña, reordénalas o empieza una sección. Debajo de la lista, {{label:Repertoire.Games.Outside}} indica cada partida que no forma parte del árbol y el motivo.
+- En la pestaña {{label:Board.Tabs.Repertoire}}, cambia entre {{label:Repertoire.View.Tree}} y {{label:Repertoire.View.Games}}. La vista de partidas lista las partidas del archivo: abre una en su propia pestaña, reordénalas o empieza una sección. Una partida que no forma parte del árbol indica el motivo en su fila. Para eliminar varias partidas a la vez, márcalas (o haz Ctrl-clic, Mayús-clic para un rango) y pulsa {{label:Files.RemoveSelected}}; la confirmación indica cuántas partidas se eliminan.
 - Una edición en el árbol se guarda en las partidas: una jugada nueva va a la última partida que contiene la posición anterior, una jugada eliminada desaparece de cada partida que la contenía y un comentario o marca cambiado se escribe en cada partida que tiene la jugada. Las partidas que la edición no toca, y las que están fuera del árbol, quedan exactamente como estaban.
 - Se rechaza el guardado, y el árbol conserva tu cambio, cuando otra pestaña tiene cambios sin guardar en una partida afectada por el cambio (el mensaje nombra esa pestaña), cuando tendría que cambiar el orden de jugadas procedentes de distintas partidas o cuando una partida perdería contenido. Guarda o cierra la otra pestaña y vuelve a guardar.
 - El tablero del árbol solo gira para verlo: el color de las partidas se mantiene tal como está. {{label:Board.Action.AddGame}} no se ofrece en el árbol; para añadir una partida, usa {{label:Databases.NewGame}} o abre una partida. Todo repertorio admite partidas nuevas, incluso uno que solo tiene una.

@@ -1,4 +1,4 @@
-import type { FileWorkspaceHandle, WriteStamp } from "@/bindings";
+import type { FileWorkspaceHandle, PgnBatchRefusal, WriteStamp } from "@/bindings";
 import { type BlockingTab, scanBlockingTabs } from "@/state/quitGate";
 import { normalizeError } from "@/platform/errors";
 import { cancellationError } from "@/platform/tauri";
@@ -11,7 +11,7 @@ import {
 import { beginFileStructureChange, hasFileOpenInFlight } from "@/state/fileStructureChange";
 import { invalidateFileStructureCaches, markFileTabsFreshness } from "@/state/fileStructureEffects";
 import { setFileFreshness } from "@/state/fileFreshness";
-import { withFileWrite } from "@/utils/files";
+import { applyFileBatch, withFileWrite } from "@/utils/files";
 import {
     getTabDestinationFile,
     isFileBackedTab,
@@ -239,6 +239,100 @@ export async function runFileStructureWrite({
         }
     } finally {
         endStructureChange();
+    }
+}
+
+/** A game of a file as a list read it: its number, its stamp and the revision it was read at. */
+export type FileGameSnapshot = { index: number; stamp: string; revision: string };
+
+/**
+ * What `deleteFileGames` did. Only `deleted` and `uncertain` may have changed the file; every
+ * other outcome left it as it was.
+ */
+export type DeleteFileGamesOutcome =
+    | { status: "deleted" }
+    /** A tab of a chosen game, or the file's tree tab, holds unsaved work. */
+    | { status: "blocked"; tab: BlockingTab }
+    /** The games were read at different revisions, or the file changed since. */
+    | { status: "stale" }
+    /** A file open was in flight; nothing was written. */
+    | { status: "busy" }
+    /** The caller's `prepare` gave the write up. */
+    | { status: "abandoned" }
+    /** The native command refused a game. */
+    | { status: "refused"; refusal: PgnBatchRefusal }
+    /** The write may have replaced the file; the file's tabs are in conflict. Never retried. */
+    | { status: "uncertain"; cause: unknown; written: boolean };
+
+/**
+ * Deletes `snapshots` from the file `handle` in one native batch pinned to the revision they were
+ * read at (f-20261212-07, G1): the one delete path of the Games view and the board's game list.
+ * Refused, writing nothing, while a tab of a chosen game or the file's tree tab holds unsaved work.
+ * `prepare`, `optimisticOwner` and `onFailure` are passed to `runFileStructureWrite`. A failure
+ * other than those named in `DeleteFileGamesOutcome` is thrown before anything was replaced.
+ */
+export async function deleteFileGames({
+    handle,
+    snapshots,
+    originalCount,
+    setTabs,
+    getTabs,
+    unavailableMessage,
+    optimisticOwner,
+    prepare,
+    onFailure,
+}: {
+    handle: FileWorkspaceHandle;
+    snapshots: readonly FileGameSnapshot[];
+    originalCount: number;
+    setTabs: SetTabs;
+    getTabs: () => readonly Tab[];
+    unavailableMessage: string;
+    optimisticOwner?: string;
+    prepare?: () => boolean;
+    onFailure?: Parameters<typeof runFileStructureWrite>[0]["onFailure"];
+}): Promise<DeleteFileGamesOutcome> {
+    const revisions = new Set(snapshots.map((snapshot) => snapshot.revision));
+    const indices = new Set(snapshots.map((snapshot) => snapshot.index));
+    // One batch pins one revision; rows read at two can no longer name the same file.
+    if (revisions.size !== 1 || indices.size !== snapshots.length) return { status: "stale" };
+    const [revision] = revisions;
+    const blocking = firstBlockingTabOfFileGames(getTabs(), handle, (game) => indices.has(game));
+    if (blocking) return { status: "blocked", tab: blocking };
+    try {
+        const outcome = await runFileStructureWrite({
+            handle,
+            setTabs,
+            getTabs,
+            originalCount,
+            numGames: originalCount - snapshots.length,
+            deleted: [...indices],
+            optimisticOwner,
+            prepare,
+            write: () =>
+                applyFileBatch(handle, revision, {
+                    replace: [],
+                    delete: snapshots.map(({ index, stamp }) => ({ n: index, stamp })),
+                    append: [],
+                }).then(() => undefined),
+            onFailure,
+            unavailableMessage,
+        });
+        if (outcome === "written") return { status: "deleted" };
+        return { status: outcome };
+    } catch (error) {
+        if (error instanceof FileStructureWriteUncertain) {
+            return { status: "uncertain", cause: error.cause, written: error.written };
+        }
+        const normalized = normalizeError(error);
+        if (
+            normalized.backendCategory === "stale-game" ||
+            normalized.pgnBatch?.reason === "stale"
+        ) {
+            return { status: "stale" };
+        }
+        if (normalized.pgnBatch) return { status: "refused", refusal: normalized.pgnBatch };
+        throw error;
     }
 }
 

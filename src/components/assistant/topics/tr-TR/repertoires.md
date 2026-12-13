@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, oyunlarını tek bir ağaç veya liste olarak görme, varyant içe aktarma ve ekleme, konumları adlandırma ve bir bölüm üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: d91597a17133fc96
+source: a4451d7afce4982d
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvar oyunlar içerir, örneğin her açılış veya bölüm için bir oyun. Bir repertuvar dosyasını açmak tüm oyunlarını tek bir ağaçta birleştirilmiş olarak gösterir (aşağıya bakın). Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.
@@ -40,7 +40,7 @@ Ağaç üzerindeki listeler:
 Bir repertuvarın ağacı ve oyunları:
 - [[page:library]] veya [[page:new-tab]] üzerinden bir repertuvar açmak onun ağacını açar: dosya başına bir sekme; repertuvarın rengindeki her oyun burada tek bir ağaçta birleştirilir. Dosyayı yeniden açmak o sekmeye geri döner.
 - Repertuvarın rengi, oyunlarının çoğunun oynandığı renktir; kendi rengi olmayan bir oyun repertuvarın renginden sayılır. Diğer renkteki oyunlar, başka bir konumdan başlayan oyunlar ve okunamayan oyunlar dosyada kalır ancak ağacın parçası olmaz.
-- {{label:Board.Tabs.Repertoire}} sekmesinde {{label:Repertoire.View.Tree}} ve {{label:Repertoire.View.Games}} arasında geçiş yapın. Oyunlar görünümü dosyanın oyunlarını listeler: birini kendi sekmesinde açın, sıralarını değiştirin veya bir bölüm başlatın. Listenin altında {{label:Repertoire.Games.Outside}} ağacın parçası olmayan her oyunu ve nedenini adlandırır.
+- {{label:Board.Tabs.Repertoire}} sekmesinde {{label:Repertoire.View.Tree}} ve {{label:Repertoire.View.Games}} arasında geçiş yapın. Oyunlar görünümü dosyanın oyunlarını listeler: birini kendi sekmesinde açın, sıralarını değiştirin veya bir bölüm başlatın. Ağacın parçası olmayan bir oyun, nedenini kendi satırında gösterir. Birden çok oyunu birlikte kaldırmak için onları işaretleyin (veya Ctrl ile tıklayın, aralık için Shift ile tıklayın) ve {{label:Files.RemoveSelected}} düğmesine tıklayın; onay kaç oyunun kaldırılacağını söyler.
 - Ağaçtaki bir düzenleme oyunlara kaydedilir: yeni bir hamle kendisinden önceki konumu içeren son oyuna gider, kaldırılan bir hamle onu içeren her oyundan çıkar ve değiştirilen bir yorum ya da işaret o hamleyi içeren her oyuna yazılır. Düzenlemenin dokunmadığı oyunlar ve ağaç dışındaki oyunlar olduğu gibi kalır.
 - Başka bir sekme düzenlemenin dokunduğu bir oyunda kaydedilmemiş değişiklikler tutuyorsa (mesaj o sekmeyi adlandırır), farklı oyunlardan gelen hamlelerin sırası değişmek zorunda kalacaksa veya bir oyun içerik kaybedecekse kaydetme reddedilir ve ağaç değişikliğinizi korur. Diğer sekmeyi kaydedin ya da kapatın ve yeniden kaydedin.
 - Ağacın tahtası yalnızca görüntüleme için döner: oyunların rengi olduğu gibi kalır. Ağaçta {{label:Board.Action.AddGame}} sunulmaz; oyun eklemek için {{label:Databases.NewGame}} kullanın veya bir oyun açın. Yalnızca bir oyunu olanlar da dahil her repertuvar yeni oyunlar alır.

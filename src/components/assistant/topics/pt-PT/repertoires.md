@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, veja as suas partidas como uma única árvore ou como uma lista, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições. As listas mostram as linhas abaixo de uma posição e as posições com vários lances seus.
-source: d91597a17133fc96
+source: a4451d7afce4982d
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. Um repertório guarda partidas, por exemplo uma por abertura ou capítulo. Abrir um ficheiro de repertório mostra todas as suas partidas fundidas numa única árvore (ver abaixo). O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}.
@@ -40,7 +40,7 @@ Listas sobre a árvore:
 A árvore e as partidas de um repertório:
 - Abrir um repertório a partir de [[page:library]] ou [[page:new-tab]] abre a sua árvore: um separador por ficheiro em que cada partida da cor do repertório é fundida numa única árvore. Voltar a abrir o ficheiro regressa a esse separador.
 - A cor do repertório é a cor com que a maioria das suas partidas é jogada; uma partida sem cor própria conta como sendo do repertório. As partidas da outra cor, as partidas que começam noutra posição e as partidas que não podem ser lidas permanecem no ficheiro, mas não fazem parte da árvore.
-- No separador {{label:Board.Tabs.Repertoire}}, alterne entre {{label:Repertoire.View.Tree}} e {{label:Repertoire.View.Games}}. A vista das partidas lista as partidas do ficheiro: abra uma no seu próprio separador, reordene-as ou comece uma secção. Abaixo da lista, {{label:Repertoire.Games.Outside}} indica cada partida que não faz parte da árvore e o motivo.
+- No separador {{label:Board.Tabs.Repertoire}}, alterne entre {{label:Repertoire.View.Tree}} e {{label:Repertoire.View.Games}}. A vista das partidas lista as partidas do ficheiro: abra uma no seu próprio separador, reordene-as ou comece uma secção. Uma partida que não faz parte da árvore indica o motivo na sua linha. Para remover várias partidas de uma vez, marque-as (ou Ctrl-clique, Shift-clique para um intervalo) e clique em {{label:Files.RemoveSelected}}; a confirmação indica quantas partidas são removidas.
 - Uma edição na árvore é guardada nas partidas: um lance novo entra na última partida que contém a posição anterior, um lance removido sai de todas as partidas que o continham e um comentário ou marca alterado é escrito em todas as partidas que contêm o lance. As partidas em que a edição não toca, e as partidas fora da árvore, ficam exatamente como estavam.
 - A gravação é recusada, e a árvore mantém a sua alteração, quando outro separador tem alterações por guardar numa partida afetada pela mudança (a mensagem indica esse separador), quando a ordem dos lances de partidas diferentes teria de mudar ou quando uma partida perderia conteúdo. Guarde ou feche o outro separador e volte a guardar.
 - O tabuleiro da árvore roda apenas para visualização: a cor das partidas mantém-se como está. {{label:Board.Action.AddGame}} não é disponibilizado na árvore; para adicionar uma partida, use {{label:Databases.NewGame}} ou abra uma partida. Todos os repertórios aceitam novas partidas, mesmo um que tenha apenas uma.

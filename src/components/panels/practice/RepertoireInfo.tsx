@@ -150,7 +150,7 @@ function RepertoireInfo() {
       </Group>
       <Box flex="1 1 0" mih={0}>
         {view === "games" ? (
-          <TreeTabGames file={currentTab.gameOrigin.file} />
+          <TreeTabGames file={currentTab.gameOrigin.file} tabId={currentTab.value} />
         ) : (
           <RepertoireTreeInfo />
         )}
@@ -160,13 +160,13 @@ function RepertoireInfo() {
 }
 
 /** The Games view, with the file's document for the games outside the tree. */
-function TreeTabGames({ file }: { file: FileMetadata }) {
+function TreeTabGames({ file, tabId }: { file: FileMetadata; tabId: string }) {
   const store = useContext(TreeStateContext)!;
   const root = useStore(store, (s) => s.root);
   const document = useTabRepertoireDocument(file.handle, store, root);
   return (
     <Suspense fallback={null}>
-      <RepertoireGamesView file={file} document={document} />
+      <RepertoireGamesView file={file} document={document} tabId={tabId} />
     </Suspense>
   );
 }

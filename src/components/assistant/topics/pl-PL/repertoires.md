@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertuary debiutowe
 summary: Utwórz repertuar, przeglądaj jego partie jako jedno drzewo lub jako listę, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje. Listy pokazują warianty pod pozycją i pozycje, w których masz kilka własnych ruchów.
-source: d91597a17133fc96
+source: a4451d7afce4982d
 ---
 
 Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Repertuar zawiera partie, na przykład po jednej na debiut lub rozdział. Otwarcie pliku repertuaru pokazuje wszystkie jego partie połączone w jedno drzewo (zobacz niżej). Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}.
@@ -40,7 +40,7 @@ Listy w drzewie:
 Drzewo i partie repertuaru:
 - Otwarcie repertuaru z [[page:library]] lub [[page:new-tab]] otwiera jego drzewo: jedną kartę na plik, w której każda partia w kolorze repertuaru jest scalona w jedno drzewo. Ponowne otwarcie pliku wraca do tej karty.
 - Kolor repertuaru to kolor, którym rozgrywana jest większość jego partii; partia bez własnego koloru liczy się jako partia w kolorze repertuaru. Partie drugiego koloru, partie zaczynające się od innej pozycji oraz partie, których nie da się wczytać, pozostają w pliku, ale nie należą do drzewa.
-- Na karcie {{label:Board.Tabs.Repertoire}} przełączaj się między {{label:Repertoire.View.Tree}} a {{label:Repertoire.View.Games}}. Widok partii wymienia partie pliku: otwórz jedną na osobnej karcie, zmień ich kolejność lub rozpocznij sekcję. Pod listą {{label:Repertoire.Games.Outside}} wymienia każdą partię nienależącą do drzewa i podaje powód.
+- Na karcie {{label:Board.Tabs.Repertoire}} przełączaj się między {{label:Repertoire.View.Tree}} a {{label:Repertoire.View.Games}}. Widok partii wymienia partie pliku: otwórz jedną na osobnej karcie, zmień ich kolejność lub rozpocznij sekcję. Partia, która nie należy do drzewa, podaje powód w swoim wierszu. Aby usunąć kilka partii naraz, zaznacz je (lub kliknij z Ctrl, z Shift dla zakresu) i kliknij {{label:Files.RemoveSelected}}; potwierdzenie podaje, ile partii zostanie usuniętych.
 - Edycja w drzewie jest zapisywana w partiach: nowy ruch trafia do ostatniej partii zawierającej pozycję przed nim, usunięty ruch znika z każdej partii, która go miała, a zmieniony komentarz lub oznaczenie zapisuje się w każdej partii zawierającej ten ruch. Partie, których edycja nie dotyczy, oraz partie spoza drzewa pozostają dokładnie takie, jakie były.
 - Zapis zostaje odrzucony, a drzewo zachowuje twoją zmianę, gdy inna karta ma niezapisane zmiany w partii dotkniętej zmianą (komunikat podaje nazwę tej karty), gdy trzeba by zmienić kolejność ruchów z różnych partii albo gdy partia straciłaby treść. Zapisz lub zamknij tamtą kartę i zapisz ponownie.
 - Szachownica drzewa obraca się wyłącznie do podglądu: kolor partii pozostaje bez zmian. W drzewie nie jest oferowana opcja {{label:Board.Action.AddGame}}; aby dodać partię, użyj {{label:Databases.NewGame}} albo otwórz partię. Każdy repertuar przyjmuje nowe partie, także taki, który ma tylko jedną.

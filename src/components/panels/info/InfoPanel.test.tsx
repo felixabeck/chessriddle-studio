@@ -45,7 +45,7 @@ function dimmedIdea(title: Element) {
 }
 
 const mocks = vi.hoisted(() => ({
-  deleteGame: vi.fn(),
+  applyPgnBatch: vi.fn(),
   deleteRejected: vi.fn(),
   loadFileGame: vi.fn(),
   writeGame: vi.fn(),
@@ -100,7 +100,7 @@ vi.mock("@/platform/tauri", async () => {
     ...actual,
     tauri: {
       ...actual.tauri,
-      deleteGame: mocks.deleteGame,
+      applyPgnBatch: mocks.applyPgnBatch,
       readGames: mocks.readGames,
       readGame: mocks.readGame,
       lexPgn: mocks.lexPgn,
@@ -134,7 +134,7 @@ vi.mock("./GameSelector", async (importOriginal) => {
       games,
       setGames,
       setPage,
-      deleteGame,
+      deleteGames,
       onActivate,
       ...actualProps
     }: {
@@ -142,7 +142,9 @@ vi.mock("./GameSelector", async (importOriginal) => {
       setGames: React.Dispatch<React.SetStateAction<Map<number, GameSelectorRow>>>;
       setPage: (page: number) => Promise<void>;
       onActivate?: (page: number) => Promise<void>;
-      deleteGame: (snapshot: { index: number; stamp: string; revision: string }) => Promise<void>;
+      deleteGames: (
+        snapshots: { index: number; stamp: string; revision: string }[],
+      ) => Promise<void>;
       path: { id: { id: string }; kind: "fileWorkspace" };
       activePage: number;
       total: number;
@@ -154,7 +156,7 @@ vi.mock("./GameSelector", async (importOriginal) => {
             setGames={setGames}
             setPage={setPage}
             onActivate={onActivate}
-            deleteGame={deleteGame}
+            deleteGames={deleteGames}
             {...actualProps}
           />
         );
@@ -192,11 +194,13 @@ vi.mock("./GameSelector", async (importOriginal) => {
             data-testid="delete-game"
             onClick={() => {
               mocks.beforeDelete();
-              void deleteGame({
-                index: 1,
-                stamp: "selected-stamp",
-                revision: "selected-revision",
-              }).catch(mocks.deleteRejected);
+              void deleteGames([
+                {
+                  index: 1,
+                  stamp: "selected-stamp",
+                  revision: "selected-revision",
+                },
+              ]).catch(mocks.deleteRejected);
             }}
           >
             Delete game
@@ -331,7 +335,7 @@ describe("InfoPanel game loading and cancellation", () => {
       tree.sourceStamp = "b".repeat(64);
       return { pgn: "fresh", stamp: tree.sourceStamp, revision: "r1", present: true, tree };
     });
-    mocks.deleteGame.mockReset();
+    mocks.applyPgnBatch.mockReset();
     mocks.deleteRejected.mockReset();
     mocks.parsePGN.mockReset();
     mocks.notify.mockReset();
@@ -1642,7 +1646,7 @@ describe("InfoPanel game loading and cancellation", () => {
     const endOpen = beginFileOpen("workspace-token-a");
     try {
       await primeAndDelete();
-      expect(mocks.deleteGame).not.toHaveBeenCalled();
+      expect(mocks.applyPgnBatch).not.toHaveBeenCalled();
       expect(mocks.countPgnGames).not.toHaveBeenCalled();
       expect(observedOrigins).toEqual([]);
       expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toEqual(tabA.gameOrigin);
@@ -1656,9 +1660,9 @@ describe("InfoPanel game loading and cancellation", () => {
       endOpen();
       unsubscribe();
     }
-    mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.applyPgnBatch.mockResolvedValueOnce(undefined);
     await primeAndDelete();
-    expect(mocks.deleteGame).toHaveBeenCalledOnce();
+    expect(mocks.applyPgnBatch).toHaveBeenCalledOnce();
     expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ file: { numGames: 4 } });
   });
 
@@ -1678,12 +1682,12 @@ describe("InfoPanel game loading and cancellation", () => {
           gameOrigin: { kind: "repertoireTree", file: origin.file },
         },
       ]);
-      mocks.deleteGame.mockResolvedValue(undefined);
+      mocks.applyPgnBatch.mockResolvedValue(undefined);
       await act(async () => root.render(renderPanel()));
 
       await primeAndDelete();
 
-      expect(mocks.deleteGame).not.toHaveBeenCalled();
+      expect(mocks.applyPgnBatch).not.toHaveBeenCalled();
       expect(mocks.notify).toHaveBeenCalledWith(
         expect.objectContaining({ message: "Files.RemoveGameBlocked Repertoire tree" }),
       );
@@ -1692,14 +1696,34 @@ describe("InfoPanel game loading and cancellation", () => {
     }
   });
 
+  test("a game the batch command refuses is named and the count is restored (f-20261212-07)", async () => {
+    mocks.applyPgnBatch.mockRejectedValueOnce({
+      tag: "backend-error",
+      category: "invalid-input",
+      message: "two games",
+      pgnBatch: { game: 1, reason: "severalGames" },
+    });
+    await act(async () => root.render(renderPanel()));
+
+    await primeAndDelete();
+    await act(async () => Promise.resolve());
+
+    expect(mocks.applyPgnBatch).toHaveBeenCalledOnce();
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Common.Error", message: "Files.PgnBatch.NotOneGame" }),
+    );
+    expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({ file: { numGames: 5 } });
+    expect(mocks.deleteRejected).not.toHaveBeenCalled();
+  });
+
   test("delete refuses native mutation and cache clearing when metadata cannot be saved", async () => {
-    mocks.deleteGame.mockResolvedValue(undefined);
+    mocks.applyPgnBatch.mockResolvedValue(undefined);
     await act(async () => root.render(renderPanel()));
     refuseWorkspaceWrites();
 
     await primeAndDelete();
 
-    expect(mocks.deleteGame).not.toHaveBeenCalled();
+    expect(mocks.applyPgnBatch).not.toHaveBeenCalled();
     expect(container.querySelector('[data-testid="game-cache-size"]')?.textContent).toBe("1");
     expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({
       file: { numGames: 5 },
@@ -1733,7 +1757,7 @@ describe("InfoPanel game loading and cancellation", () => {
     );
 
     const handle = tabA.gameOrigin.kind === "file" ? tabA.gameOrigin.file.handle : null;
-    expect(mocks.deleteGame).not.toHaveBeenCalled();
+    expect(mocks.applyPgnBatch).not.toHaveBeenCalled();
     expect(mocks.countPgnGames).toHaveBeenCalledWith(handle, { signal: expect.any(AbortSignal) });
     expect(container.querySelector('[data-testid="game-cache-size"]')?.textContent).toBe("0");
     expect(mocks.notify).toHaveBeenCalledWith(
@@ -1748,7 +1772,7 @@ describe("InfoPanel game loading and cancellation", () => {
 
     await act(async () => actualDeleteConfirmButton().click());
 
-    expect(mocks.deleteGame).not.toHaveBeenCalled();
+    expect(mocks.applyPgnBatch).not.toHaveBeenCalled();
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.body.querySelector('[role="alert"]')?.textContent).toBe(
       "Common.ConfirmationError.unexpected",
@@ -1757,7 +1781,7 @@ describe("InfoPanel game loading and cancellation", () => {
   });
 
   test("a post-delete workspace write refusal reports an applied outcome in the real modal", async () => {
-    mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.applyPgnBatch.mockResolvedValueOnce(undefined);
     await openActualDeleteModal();
     const storageWrites = refuseSecondWorkspaceWrite();
     const readsBeforeDelete = mocks.readGames.mock.calls.length;
@@ -1772,7 +1796,7 @@ describe("InfoPanel game loading and cancellation", () => {
       expect(mocks.readGames.mock.calls.length).toBeGreaterThan(readsBeforeDelete),
     );
 
-    expect(mocks.deleteGame).toHaveBeenCalledOnce();
+    expect(mocks.applyPgnBatch).toHaveBeenCalledOnce();
     expect(storageWrites.mock.calls.filter(([key]) => key === "workspace")).toHaveLength(2);
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.body.querySelector('[role="alert"]')?.textContent).not.toMatch(/try again/i);
@@ -1785,7 +1809,7 @@ describe("InfoPanel game loading and cancellation", () => {
       category: "stale-game",
       message: "stale game",
     });
-    mocks.deleteGame.mockRejectedValueOnce(stale);
+    mocks.applyPgnBatch.mockRejectedValueOnce(stale);
     mocks.countPgnGames.mockResolvedValueOnce(6);
     await openActualDeleteModal();
 
@@ -1796,7 +1820,11 @@ describe("InfoPanel game loading and cancellation", () => {
     );
 
     const handle = tabA.gameOrigin.kind === "file" ? tabA.gameOrigin.file.handle : null;
-    expect(mocks.deleteGame).toHaveBeenCalledWith(handle, 0, "selected-stamp", "selected-revision");
+    expect(mocks.applyPgnBatch).toHaveBeenCalledWith(handle, "selected-revision", {
+      replace: [],
+      delete: [{ n: 0, stamp: "selected-stamp" }],
+      append: [],
+    });
     expect(mocks.notify).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Common.Error", message: "Files.RemoveGameStale" }),
     );
@@ -1806,7 +1834,7 @@ describe("InfoPanel game loading and cancellation", () => {
   test("delete restores the captured count and retains cache when native deletion rejects", async () => {
     const failure = new Error("delete failed");
     let rejectDelete!: (error: unknown) => void;
-    mocks.deleteGame.mockReturnValueOnce(
+    mocks.applyPgnBatch.mockReturnValueOnce(
       new Promise((_, reject) => {
         rejectDelete = reject;
       }),
@@ -1826,7 +1854,7 @@ describe("InfoPanel game loading and cancellation", () => {
       await Promise.resolve();
     });
 
-    expect(mocks.deleteGame).toHaveBeenCalledOnce();
+    expect(mocks.applyPgnBatch).toHaveBeenCalledOnce();
     expect(jotaiStore.get(currentTabAtom)).toMatchObject({
       name: "Concurrent title",
       gameOrigin: { gameNumber: 2, file: { numGames: 5 } },
@@ -1841,7 +1869,7 @@ describe("InfoPanel game loading and cancellation", () => {
       category: "stale-game",
       message: "stale game",
     });
-    mocks.deleteGame.mockRejectedValueOnce(stale);
+    mocks.applyPgnBatch.mockRejectedValueOnce(stale);
     mocks.countPgnGames.mockImplementationOnce(async () => {
       expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({
         file: { numGames: 5 },
@@ -1854,7 +1882,11 @@ describe("InfoPanel game loading and cancellation", () => {
     await act(async () => Promise.resolve());
 
     const handle = tabA.gameOrigin.kind === "file" ? tabA.gameOrigin.file.handle : null;
-    expect(mocks.deleteGame).toHaveBeenCalledWith(handle, 1, "selected-stamp", "selected-revision");
+    expect(mocks.applyPgnBatch).toHaveBeenCalledWith(handle, "selected-revision", {
+      replace: [],
+      delete: [{ n: 1, stamp: "selected-stamp" }],
+      append: [],
+    });
     expect(mocks.deleteRejected).not.toHaveBeenCalled();
     expect(jotaiStore.get(currentTabAtom)?.gameOrigin).toMatchObject({
       file: { numGames: 6 },
@@ -1871,7 +1903,7 @@ describe("InfoPanel game loading and cancellation", () => {
       category: "stale-game",
       message: "stale game",
     });
-    mocks.deleteGame.mockRejectedValueOnce(stale);
+    mocks.applyPgnBatch.mockRejectedValueOnce(stale);
     mocks.countPgnGames.mockRejectedValueOnce(new Error("count refresh failed"));
     await act(async () => root.render(renderPanel()));
 
@@ -1893,7 +1925,7 @@ describe("InfoPanel game loading and cancellation", () => {
       category: "durability",
       message: "Committed but durability uncertain: PGN edit",
     });
-    mocks.deleteGame.mockRejectedValueOnce(uncertain);
+    mocks.applyPgnBatch.mockRejectedValueOnce(uncertain);
     mocks.countPgnGames.mockResolvedValueOnce(4);
     await act(async () => root.render(renderPanel()));
 
@@ -1915,7 +1947,7 @@ describe("InfoPanel game loading and cancellation", () => {
       message: "stale game",
     });
     let resolveCount!: (count: number) => void;
-    mocks.deleteGame.mockRejectedValueOnce(stale);
+    mocks.applyPgnBatch.mockRejectedValueOnce(stale);
     mocks.countPgnGames.mockImplementationOnce(
       (_handle: unknown, options?: { signal?: AbortSignal }) => {
         return new Promise<number>((resolve) => {
@@ -1952,7 +1984,7 @@ describe("InfoPanel game loading and cancellation", () => {
     });
     let resolveCount!: (count: number) => void;
     let capturedSignal!: AbortSignal;
-    mocks.deleteGame.mockRejectedValueOnce(stale);
+    mocks.applyPgnBatch.mockRejectedValueOnce(stale);
     mocks.countPgnGames.mockImplementationOnce(
       (_handle: unknown, options?: { signal?: AbortSignal }) => {
         capturedSignal = options!.signal!;
@@ -1980,7 +2012,7 @@ describe("InfoPanel game loading and cancellation", () => {
 
   test("delete does not resurrect a captured owner closed before native rejection", async () => {
     let rejectDelete!: (error: unknown) => void;
-    mocks.deleteGame.mockReturnValueOnce(
+    mocks.applyPgnBatch.mockReturnValueOnce(
       new Promise((_, reject) => {
         rejectDelete = reject;
       }),
@@ -2001,7 +2033,7 @@ describe("InfoPanel game loading and cancellation", () => {
   });
 
   test("successful delete keeps the decremented count and clears its cache", async () => {
-    mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.applyPgnBatch.mockResolvedValueOnce(undefined);
     await act(async () => root.render(renderPanel()));
 
     await primeAndDelete();
@@ -2041,12 +2073,12 @@ describe("InfoPanel game loading and cancellation", () => {
     async (_name, error, installed, refuseMetadata) => {
       const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileMigrationFailures");
       const deletion = deferred<void>();
-      mocks.deleteGame.mockReturnValueOnce(deletion.promise);
+      mocks.applyPgnBatch.mockReturnValueOnce(deletion.promise);
       await act(async () => root.render(renderPanel()));
       const initialFreshness = getFileFreshness(tabAId).state;
       if (refuseMetadata) refuseSecondWorkspaceWrite();
       await primeAndDelete();
-      expect(mocks.deleteGame).toHaveBeenCalledOnce();
+      expect(mocks.applyPgnBatch).toHaveBeenCalledOnce();
       const resumed = vi.fn(async () => ({
         failureClearCalls: clearFailures.mock.calls.slice(),
         freshness: getFileFreshness(tabAId).state,
@@ -2083,7 +2115,7 @@ describe("InfoPanel game loading and cancellation", () => {
   test("a renderer exception after native success invalidates the file's caches and releases the barrier", async () => {
     const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileMigrationFailures");
     const deletion = deferred<void>();
-    mocks.deleteGame.mockReturnValueOnce(deletion.promise);
+    mocks.applyPgnBatch.mockReturnValueOnce(deletion.promise);
     await act(async () => root.render(renderPanel()));
     await primeAndDelete();
     const resumed = vi.fn(async () => ({
@@ -2112,7 +2144,7 @@ describe("InfoPanel game loading and cancellation", () => {
   test("an applied-error barrier spans the count refresh even when that refresh fails", async () => {
     const deletion = deferred<void>();
     const count = deferred<number>();
-    mocks.deleteGame.mockReturnValueOnce(deletion.promise);
+    mocks.applyPgnBatch.mockReturnValueOnce(deletion.promise);
     mocks.countPgnGames.mockReturnValueOnce(count.promise);
     const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileMigrationFailures");
     await act(async () => root.render(renderPanel()));
@@ -2160,7 +2192,7 @@ describe("InfoPanel game loading and cancellation", () => {
       value: "55555555-5555-4555-8555-555555555555",
       gameOrigin: { ...ownerOrigin, gameNumber: 0 },
     };
-    mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.applyPgnBatch.mockResolvedValueOnce(undefined);
     jotaiStore.set(tabsAtom, [owner, siblingAfter, siblingAtRemovedIndex, siblingBefore, tabB]);
     jotaiStore.set(activeTabAtom, tabAId);
     await act(async () => root.render(renderPanel()));
@@ -2203,14 +2235,14 @@ describe("InfoPanel game loading and cancellation", () => {
       value: "44444444-4444-4444-8444-444444444444",
       gameOrigin: { ...ownerOrigin, file: twoGames, gameNumber: 1 },
     };
-    mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.applyPgnBatch.mockResolvedValueOnce(undefined);
     jotaiStore.set(tabsAtom, [owner, siblingOnLast]);
     jotaiStore.set(activeTabAtom, tabAId);
     await act(async () => root.render(renderPanel()));
 
     await primeAndDelete();
 
-    expect(mocks.deleteGame).toHaveBeenCalledOnce();
+    expect(mocks.applyPgnBatch).toHaveBeenCalledOnce();
     expect(getFileFreshness(siblingOnLast.value)).toMatchObject({
       state: "unavailable",
       gameReplaced: false,
@@ -2223,7 +2255,7 @@ describe("InfoPanel game loading and cancellation", () => {
     const ownerOrigin = tabA.gameOrigin;
     if (ownerOrigin.kind !== "file") throw new Error("Test tab must be file-backed");
     let resolveDelete!: () => void;
-    mocks.deleteGame.mockReturnValueOnce(
+    mocks.applyPgnBatch.mockReturnValueOnce(
       new Promise<void>((resolve) => {
         resolveDelete = resolve;
       }),
@@ -2264,7 +2296,7 @@ describe("InfoPanel game loading and cancellation", () => {
       gameOrigin: { ...ownerOrigin, gameNumber: 3 },
     };
     let resolveDelete!: () => void;
-    mocks.deleteGame.mockReturnValueOnce(
+    mocks.applyPgnBatch.mockReturnValueOnce(
       new Promise<void>((resolve) => {
         resolveDelete = resolve;
       }),
@@ -2308,7 +2340,7 @@ describe("InfoPanel game loading and cancellation", () => {
         file: { ...ownerOrigin.file, numGames: 4 },
       },
     };
-    mocks.deleteGame.mockResolvedValueOnce(undefined);
+    mocks.applyPgnBatch.mockResolvedValueOnce(undefined);
     jotaiStore.set(tabsAtom, [tabA, sibling, tabB]);
     await act(async () => root.render(renderPanel()));
 
@@ -2321,7 +2353,7 @@ describe("InfoPanel game loading and cancellation", () => {
 
   test("successful delete does not clear the cache after the active owner changes", async () => {
     let resolveDelete!: () => void;
-    mocks.deleteGame.mockReturnValueOnce(
+    mocks.applyPgnBatch.mockReturnValueOnce(
       new Promise<void>((resolve) => {
         resolveDelete = resolve;
       }),

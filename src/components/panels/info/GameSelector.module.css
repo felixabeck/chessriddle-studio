@@ -98,3 +98,9 @@
     opacity: 1;
   }
 }
+
+/* The count of selected games and their actions, above the list. */
+.selectionBar {
+  flex: none;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}

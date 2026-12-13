@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, se partiene som ett tre eller som en liste, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: d91597a17133fc96
+source: a4451d7afce4982d
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Et repertoar inneholder partier, for eksempel ett per åpning eller kapittel. Når du åpner en repertoarfil, vises alle partiene i den slått sammen til ett tre (se nedenfor). Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
@@ -40,7 +40,7 @@ Lister over treet:
 Treet og partiene i et repertoar:
 - Når du åpner et repertoar fra [[page:library]] eller [[page:new-tab]], åpnes treet: én fane per fil der hvert parti i repertoarets farge er slått sammen til ett tre. Åpner du filen igjen, går du tilbake til den fanen.
 - Repertoarets farge er fargen de fleste av partiene spilles med; et parti uten egen farge teller som repertoarets farge. Partier i den andre fargen, partier som starter fra en annen stilling, og partier som ikke kan leses, blir liggende i filen, men er ikke en del av treet.
-- I fanen {{label:Board.Tabs.Repertoire}} bytter du mellom {{label:Repertoire.View.Tree}} og {{label:Repertoire.View.Games}}. Partivisningen lister opp partiene i filen: åpne ett i sin egen fane, endre rekkefølgen eller start en seksjon. Under listen nevner {{label:Repertoire.Games.Outside}} hvert parti som ikke er en del av treet, og hvorfor.
+- I fanen {{label:Board.Tabs.Repertoire}} bytter du mellom {{label:Repertoire.View.Tree}} og {{label:Repertoire.View.Games}}. Partivisningen lister opp partiene i filen: åpne ett i sin egen fane, endre rekkefølgen eller start en seksjon. Et parti som ikke er en del av treet, sier i sin rad hvorfor. For å fjerne flere partier samtidig, kryss dem av (eller Ctrl-klikk, Shift-klikk for et område) og klikk {{label:Files.RemoveSelected}}; bekreftelsen sier hvor mange partier som fjernes.
 - En endring i treet lagres i partiene: et nytt trekk går inn i det siste partiet som inneholder stillingen før det, et fjernet trekk forsvinner fra hvert parti som hadde det, og en endret kommentar eller markering skrives inn i hvert parti som inneholder trekket. Partier som endringen ikke berører, og partier utenfor treet, forblir akkurat som de var.
 - Lagring avvises, og treet beholder endringen din, når en annen fane har ulagrede endringer i et parti som endringen berører (meldingen nevner den fanen), når rekkefølgen på trekk fra ulike partier måtte endres, eller når et parti ville miste innhold. Lagre eller lukk den andre fanen og lagre på nytt.
 - Brettet til treet snur seg bare for visning: fargen til partiene forblir som den er. {{label:Board.Action.AddGame}} tilbys ikke i treet; for å legge til et parti bruker du {{label:Databases.NewGame}} eller åpner et parti. Hvert repertoar tar imot nye partier, også ett som bare har ett.

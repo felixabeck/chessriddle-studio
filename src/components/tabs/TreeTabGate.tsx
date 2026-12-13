@@ -268,7 +268,9 @@ export default function TreeTabGate({
   );
 
   if (state === "verified" && freshness.treeless) {
-    return wrapper(<TreelessGames file={file} message={freshness.errorMessage} lease={leaseRef} />);
+    return wrapper(
+      <TreelessGames file={file} tabId={tabId} message={freshness.errorMessage} lease={leaseRef} />,
+    );
   }
   if (state === "verified") return wrapper(children);
   if (state === "unverified" || state === "overdue") {
@@ -296,10 +298,12 @@ export default function TreeTabGate({
 /** A repertoire file without a tree: why, and its games (the document gives the outside reasons). */
 function TreelessGames({
   file,
+  tabId,
   message,
   lease,
 }: {
   file: TreeTab["gameOrigin"]["file"];
+  tabId: string;
   message: string | null;
   lease: React.RefObject<RepertoireDocumentLease | null>;
 }) {
@@ -319,7 +323,7 @@ function TreelessGames({
   return (
     <Stack className={classes.panel} h="100%" gap="sm" p="sm" data-tree-unavailable>
       {message && <Text>{message}</Text>}
-      <RepertoireGamesView file={file} document={document} />
+      <RepertoireGamesView file={file} document={document} tabId={tabId} />
     </Stack>
   );
 }

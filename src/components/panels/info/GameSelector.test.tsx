@@ -220,11 +220,13 @@ afterEach(async () => {
 
 function renderSelector(
   games: Map<number, GameSelectorRow>,
-  deleteGame: (snapshot: {
-    index: number;
-    stamp: string;
-    revision: string;
-  }) => void | Promise<void>,
+  deleteGame: (
+    snapshots: {
+      index: number;
+      stamp: string;
+      revision: string;
+    }[],
+  ) => void | Promise<void>,
 ) {
   root.render(
     <GameSelector
@@ -234,7 +236,7 @@ function renderSelector(
       total={1}
       path={path}
       activePage={0}
-      deleteGame={deleteGame}
+      deleteGames={deleteGame}
     />,
   );
 }
@@ -534,7 +536,7 @@ test.each(["tooLarge", "unreadable"] as const)(
           path={path}
           activePage={0}
           verifiedRevision={revision}
-          deleteGame={vi.fn()}
+          deleteGames={vi.fn()}
           editableSections
         />
       );
@@ -543,7 +545,10 @@ test.each(["tooLarge", "unreadable"] as const)(
     expect(host.querySelector('[data-line-index] [role="button"]')?.textContent).toBe(
       `1${translation.t(failure === "tooLarge" ? "Files.GameTooLarge" : "Files.GameUnreadable")}`,
     );
-    expect(host.querySelector("button[aria-label]")?.hasAttribute("disabled")).toBe(true);
+    // An unreadable game can be removed (f-20261212-07); one over the read limit cannot.
+    expect(host.querySelector("button[aria-label]")?.hasAttribute("disabled")).toBe(
+      failure === "tooLarge",
+    );
     expect(host.querySelectorAll("button[aria-label]")).toHaveLength(1);
     expect(mocks.readGames).toHaveBeenCalledOnce();
 
@@ -647,11 +652,13 @@ test("a failed row read during reveal adds no read and never changes the selecte
 });
 
 function renderPageLoader(
-  deleteGame: (snapshot: {
-    index: number;
-    stamp: string;
-    revision: string;
-  }) => void | Promise<void>,
+  deleteGame: (
+    snapshots: {
+      index: number;
+      stamp: string;
+      revision: string;
+    }[],
+  ) => void | Promise<void>,
   total = 1,
   initialGames = new Map<number, GameSelectorRow>(),
   setPage = vi.fn(),
@@ -670,7 +677,7 @@ function renderPageLoader(
         total={total}
         path={path}
         activePage={0}
-        deleteGame={deleteGame}
+        deleteGames={deleteGame}
       />
     );
   }
@@ -699,11 +706,13 @@ test("loads the stamped page through the page callback and submits its identity"
   await act(async () => deleteButton().click());
   await act(async () => confirmButton().click());
 
-  expect(deleteGame).toHaveBeenCalledWith({
-    index: 0,
-    stamp: "stamp-first",
-    revision: "revision-first",
-  });
+  expect(deleteGame).toHaveBeenCalledWith([
+    {
+      index: 0,
+      stamp: "stamp-first",
+      revision: "revision-first",
+    },
+  ]);
 });
 
 const secondGame: StampedGame = {
@@ -737,7 +746,7 @@ test("single click selects, non-first double-click and row Enter activate explic
         total={2}
         path={path}
         activePage={0}
-        deleteGame={vi.fn()}
+        deleteGames={vi.fn()}
       />,
     ),
   );
@@ -1063,7 +1072,7 @@ test("a header parse failure after abort is silent and returns no unreadable row
   expect(notifications.show).not.toHaveBeenCalled();
 });
 
-test("an unreadable row selects, activates, and cannot delete", async () => {
+test("an unreadable row selects, activates, and can be deleted (f-20261212-07)", async () => {
   mocks.visibleIndices = [0, 1, 2];
   mocks.readGames.mockResolvedValueOnce([firstGame, secondGame, firstGame]);
   mocks.parsePGN
@@ -1092,7 +1101,7 @@ test("an unreadable row selects, activates, and cannot delete", async () => {
   const unreadable = rows[1];
   expect(unreadable.textContent).toContain(translation.t("Files.GameUnreadable"));
   expect(unreadable.closest('[data-line-part="line"]')!.querySelector("button")?.disabled).toBe(
-    true,
+    false,
   );
 
   await act(async () => unreadable.click());
@@ -1181,11 +1190,13 @@ test("keeps the confirmation snapshot when the displayed row changes", async () 
   expect(host.textContent).toContain("Updated row");
   await act(async () => confirmButton().click());
 
-  expect(deleteGame).toHaveBeenCalledWith({
-    index: 0,
-    stamp: "stamp-original",
-    revision: "revision-original",
-  });
+  expect(deleteGame).toHaveBeenCalledWith([
+    {
+      index: 0,
+      stamp: "stamp-original",
+      revision: "revision-original",
+    },
+  ]);
 });
 
 test("an unloaded row cannot open a delete confirmation", async () => {
@@ -1205,7 +1216,7 @@ test("keeps an ordinary failure retryable and closes after retry", async () => {
   const firstAttempt = deferred<void>();
   const secondAttempt = deferred<void>();
   const deleteGame = vi
-    .fn<(snapshot: { index: number; stamp: string; revision: string }) => Promise<void>>()
+    .fn<(snapshots: { index: number; stamp: string; revision: string }[]) => Promise<void>>()
     .mockReturnValueOnce(firstAttempt.promise)
     .mockReturnValueOnce(secondAttempt.promise);
   const row = {
@@ -1413,7 +1424,7 @@ test("the row actions sit beside the row control, never inside it", async () => 
         games={new Map([[0, { name: "First", identity }]])}
         setGames={vi.fn()}
         setPage={vi.fn()}
-        deleteGame={vi.fn()}
+        deleteGames={vi.fn()}
         total={1}
         path={path}
         activePage={0}

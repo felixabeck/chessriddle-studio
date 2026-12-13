@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, vedi le sue partite come un unico albero o come elenco, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: d91597a17133fc96
+source: a4451d7afce4982d
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. Un repertorio contiene partite, ad esempio una per apertura o capitolo. Aprendo un file di repertorio, tutte le sue partite vengono mostrate unite in un unico albero (vedi sotto). La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
@@ -40,7 +40,7 @@ Elenchi sull’albero:
 L’albero e le partite di un repertorio:
 - Aprendo un repertorio da [[page:library]] o [[page:new-tab]] si apre il suo albero: una scheda per file in cui ogni partita del colore del repertorio è unita in un unico albero. Riaprendo il file si torna a quella scheda.
 - Il colore del repertorio è il colore con cui si gioca la maggior parte delle sue partite; una partita senza un colore proprio conta come del repertorio. Le partite dell’altro colore, le partite che iniziano da un’altra posizione e le partite che non possono essere lette restano nel file ma non fanno parte dell’albero.
-- Nella scheda {{label:Board.Tabs.Repertoire}}, passa tra {{label:Repertoire.View.Tree}} e {{label:Repertoire.View.Games}}. La vista delle partite elenca le partite del file: aprine una nella propria scheda, riordinale o inizia una sezione. Sotto l’elenco, {{label:Repertoire.Games.Outside}} indica ogni partita che non fa parte dell’albero e il motivo.
+- Nella scheda {{label:Board.Tabs.Repertoire}}, passa tra {{label:Repertoire.View.Tree}} e {{label:Repertoire.View.Games}}. La vista delle partite elenca le partite del file: aprine una nella propria scheda, riordinale o inizia una sezione. Una partita che non fa parte dell’albero indica il motivo nella sua riga. Per rimuovere più partite insieme, spuntale (o Ctrl-clic, Maiusc-clic per un intervallo) e fai clic su {{label:Files.RemoveSelected}}; la conferma indica quante partite vengono rimosse.
 - Una modifica nell’albero viene salvata nelle partite: una nuova mossa entra nell’ultima partita che contiene la posizione precedente, una mossa rimossa esce da ogni partita che la conteneva e un commento o un contrassegno modificato viene scritto in ogni partita che contiene la mossa. Le partite che la modifica non tocca, e le partite fuori dall’albero, restano esattamente com’erano.
 - Il salvataggio viene rifiutato, e l’albero mantiene la tua modifica, quando un’altra scheda ha modifiche non salvate a una partita toccata dal cambiamento (il messaggio indica quella scheda), quando l’ordine delle mosse di partite diverse dovrebbe cambiare oppure quando una partita perderebbe contenuto. Salva o chiudi l’altra scheda e salva di nuovo.
 - La scacchiera dell’albero si gira solo per la visualizzazione: il colore delle partite resta invariato. {{label:Board.Action.AddGame}} non è disponibile nell’albero; per aggiungere una partita, usa {{label:Databases.NewGame}} oppure apri una partita. Ogni repertorio accetta nuove partite, anche uno che ne ha una sola.

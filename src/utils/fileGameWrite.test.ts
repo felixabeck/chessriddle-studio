@@ -10,6 +10,7 @@ import {
     addLinesToFileGame,
     advanceRowsAfterTagWrite,
     certainWriteIdentity,
+    deleteFileGames,
     fileGameHasBlockingOpenTab,
     firstBlockingTabOfFile,
     firstBlockingTabOfFileGame,
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     scanBlockingTabs: vi.fn(),
     readFileGame: vi.fn(),
     writeFileGame: vi.fn(),
+    applyFileBatch: vi.fn(),
     parsePGNWithLossReport: vi.fn(),
     mergerOverride: null as null | ((...args: unknown[]) => unknown),
 }));
@@ -31,6 +33,7 @@ vi.mock("@/utils/files", async (original) => ({
     ...(await original<typeof import("@/utils/files")>()),
     readFileGame: mocks.readFileGame,
     writeFileGame: mocks.writeFileGame,
+    applyFileBatch: mocks.applyFileBatch,
 }));
 vi.mock("@/utils/chess", async (original) => ({
     ...(await original<typeof import("@/utils/chess")>()),
@@ -220,6 +223,107 @@ describe("runFileStructureWrite", () => {
         expect(onFailure).toHaveBeenCalledWith(stale, { uncertain: false, written: false });
         expect(setTabs).not.toHaveBeenCalled();
         expect(getFileFreshness("g1").state).toBe("verified");
+    });
+});
+
+describe("deleteFileGames (f-20261212-07)", () => {
+    function harness(dirty: readonly string[]) {
+        let tabs: Tab[] = [0, 1, 2].map(
+            (gameNumber) =>
+                ({
+                    value: `g${gameNumber}`,
+                    name: `Game ${gameNumber + 1}`,
+                    type: "analysis",
+                    gameOrigin: { kind: "file", file: { handle, numGames: 3 }, gameNumber },
+                }) as unknown as Tab,
+        );
+        mocks.scanBlockingTabs.mockImplementation((candidates: Tab[]) =>
+            candidates
+                .filter((candidate) => dirty.includes(candidate.value))
+                .map((candidate) => ({ value: candidate.value, name: candidate.name })),
+        );
+        const setTabs = vi.fn((update: Tab[] | ((tabs: Tab[]) => Tab[])) => {
+            tabs = typeof update === "function" ? update(tabs) : update;
+            return true;
+        });
+        return { setTabs, getTabs: () => tabs };
+    }
+    const run = (
+        context: ReturnType<typeof harness>,
+        snapshots: { index: number; stamp: string; revision: string }[],
+    ) =>
+        deleteFileGames({
+            handle,
+            snapshots,
+            originalCount: 3,
+            unavailableMessage: "gone",
+            ...context,
+        });
+
+    afterEach(() => {
+        for (const id of ["g0", "g1", "g2"]) removeFileFreshness(id);
+        mocks.applyFileBatch.mockReset();
+    });
+
+    test("a dirty tab of a chosen game refuses, naming it, without a write", async () => {
+        const outcome = await run(harness(["g1"]), [
+            { index: 0, stamp: "s0", revision: "r" },
+            { index: 1, stamp: "s1", revision: "r" },
+        ]);
+        expect(outcome).toEqual({ status: "blocked", tab: { value: "g1", name: "Game 2" } });
+        expect(mocks.applyFileBatch).not.toHaveBeenCalled();
+    });
+
+    test("a dirty tab of a game not chosen does not hold the delete back", async () => {
+        mocks.applyFileBatch.mockResolvedValue({ revision: "r2", stamps: ["s1"] });
+        const context = harness(["g1"]);
+        const outcome = await run(context, [
+            { index: 0, stamp: "s0", revision: "r" },
+            { index: 2, stamp: "s2", revision: "r" },
+        ]);
+        expect(outcome).toEqual({ status: "deleted" });
+        expect(mocks.applyFileBatch).toHaveBeenCalledExactlyOnceWith(handle, "r", {
+            replace: [],
+            delete: [
+                { n: 0, stamp: "s0" },
+                { n: 2, stamp: "s2" },
+            ],
+            append: [],
+        });
+        expect(context.getTabs().find((tab) => tab.value === "g1")?.gameOrigin).toMatchObject({
+            gameNumber: 0,
+            file: { numGames: 1 },
+        });
+    });
+
+    test("games read at two revisions are stale without a write", async () => {
+        const outcome = await run(harness([]), [
+            { index: 0, stamp: "s0", revision: "r" },
+            { index: 1, stamp: "s1", revision: "q" },
+        ]);
+        expect(outcome).toEqual({ status: "stale" });
+        expect(mocks.applyFileBatch).not.toHaveBeenCalled();
+    });
+
+    test("a refused game is named and a stale batch is stale", async () => {
+        mocks.applyFileBatch.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "invalid-input",
+            message: "two games",
+            pgnBatch: { game: 1, reason: "severalGames" },
+        });
+        expect(await run(harness([]), [{ index: 1, stamp: "s1", revision: "r" }])).toEqual({
+            status: "refused",
+            refusal: { game: 1, reason: "severalGames" },
+        });
+        mocks.applyFileBatch.mockRejectedValueOnce({
+            tag: "backend-error",
+            category: "stale-game",
+            message: "stale",
+        });
+        expect(await run(harness([]), [{ index: 1, stamp: "s1", revision: "r" }])).toEqual({
+            status: "stale",
+        });
     });
 });
 
