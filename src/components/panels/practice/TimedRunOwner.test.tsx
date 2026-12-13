@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { boardLayoutFamily } from "@/state/layoutStorage";
 import {
+  closingTabsAtom,
   activeTabAtom,
   practiceRunRequestFamily,
   practiceRunSummaryFamily,
@@ -285,6 +286,74 @@ test("advances to the next chapter after queue exhaustion and skips a failed ope
   // f-20261212-03: the run is one stored session; its finish ends it and may start the feedback.
   expect(recording.end).toHaveBeenCalledWith(run?.id);
   expect(recording.auto).toHaveBeenCalledWith(store, "tab-a", run?.id, expect.any(Function));
+});
+
+test("a tree segment opens the file without a game number and reuses its open tree tab (C6)", async () => {
+  const fileA = fileWorkspaceKey(metadata("a").handle);
+  const treeTab = {
+    value: "tab-a",
+    name: "a",
+    type: "analysis" as const,
+    gameOrigin: { kind: "repertoireTree" as const, file: metadata("a") },
+  };
+  harness.openFile.mockImplementation(async () => {
+    store.set(tabsAtom, [treeTab, homeTab()]);
+    store.set(activeTabAtom, "tab-a");
+    store.set(tabFamily("tab-a"), "practice");
+    store.set(practiceSegmentGateFamily("tab-a"), { synced: true, status: "ready" });
+    return "tab-a";
+  });
+  await renderOwner();
+  await act(async () => {
+    store.set(
+      timedRunLaunchAtom,
+      launch({
+        candidates: [
+          { ...dueCandidate("a", "a1"), game: "tree" },
+          { ...dueCandidate("a", "a2", 0.2), game: "tree" },
+        ],
+        chapters: [{ file: fileA, game: "tree", metadata: metadata("a") }],
+      }),
+    );
+  });
+  await flush();
+  expect(harness.openFile).toHaveBeenCalledOnce();
+  expect(harness.openFile.mock.calls[0]?.[2]).not.toHaveProperty("gameNumber");
+  expect(store.get(timedRunAtom)?.currentSegment).toMatchObject({ game: "tree", tabId: "tab-a" });
+  expect(store.get(practiceRunRequestFamily("tab-a"))?.positionKeys).toEqual(["a1", "a2"]);
+
+  // The next tree segment of the file finds that tab open and trains there; one being closed is
+  // not reused (checked at the end).
+  await endSegment("tab-a", "stop");
+  harness.openFile.mockClear();
+  await act(async () => {
+    store.set(
+      timedRunLaunchAtom,
+      launch({
+        id: "run-2",
+        candidates: [{ ...dueCandidate("a", "a3"), game: "tree" }],
+        chapters: [{ file: fileA, game: "tree", metadata: metadata("a") }],
+      }),
+    );
+  });
+  await flush();
+  expect(harness.openFile).not.toHaveBeenCalled();
+  expect(store.get(practiceRunRequestFamily("tab-a"))?.positionKeys).toEqual(["a3"]);
+
+  await endSegment("tab-a", "stop");
+  store.set(closingTabsAtom, new Set(["tab-a"]));
+  await act(async () => {
+    store.set(
+      timedRunLaunchAtom,
+      launch({
+        id: "run-3",
+        candidates: [{ ...dueCandidate("a", "a4"), game: "tree" }],
+        chapters: [{ file: fileA, game: "tree", metadata: metadata("a") }],
+      }),
+    );
+  });
+  await flush();
+  expect(harness.openFile).toHaveBeenCalledOnce();
 });
 
 test("Stop cancels the run", async () => {

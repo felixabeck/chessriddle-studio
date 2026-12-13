@@ -263,6 +263,8 @@ describe("reading at one revision within the bounds", () => {
         file.countOverride = 2001;
         const document = await read();
         expect(document).toMatchObject({ complete: false, tree: null, games: [] });
+        // The file's own count stays known, though no game was read.
+        expect(document).toMatchObject({ gameCount: 2001 });
         expect(document.noTree).toEqual({ reason: "bound", bound: "games" });
         expect(native.readGames).not.toHaveBeenCalled();
     });
@@ -272,6 +274,7 @@ describe("reading at one revision within the bounds", () => {
         const document = await read();
         expect(document.noTree).toEqual({ reason: "bound", bound: "bytes" });
         expect(document.games).toHaveLength(1);
+        expect(document).toMatchObject({ gameCount: 2 });
         // The game over the bound was never parsed.
         expect(native.lexPgn).toHaveBeenCalledOnce();
     });

@@ -236,8 +236,8 @@ describe("a command made in Read", () => {
   });
 });
 
-function ModeProbe({ target, singleTree }: { target: TreeStore; singleTree: boolean }) {
-  const mode = useRepertoireMode(target, singleTree);
+function ModeProbe({ target, treeTab }: { target: TreeStore; treeTab: boolean }) {
+  const mode = useRepertoireMode(target, treeTab);
   return <span data-mode={String(mode)} />;
 }
 
@@ -246,23 +246,23 @@ async function render(node: React.ReactNode) {
 }
 
 describe("the mode of a tab", () => {
-  test("a clean single-tree tab opens in Read, one with unsaved changes in Edit", async () => {
+  test("a clean tree tab opens in Read, one with unsaved changes in Edit", async () => {
     const clean = createTreeStore();
-    await render(<ModeProbe target={clean} singleTree />);
+    await render(<ModeProbe target={clean} treeTab />);
     expect(clean.getState().editMode).toBe("read");
 
     const unsaved = createTreeStore();
     unsaved.getState().makeMove({ payload: "e4" });
-    await render(<ModeProbe target={unsaved} singleTree />);
+    await render(<ModeProbe target={unsaved} treeTab />);
     expect(unsaved.getState().editMode).toBe("edit");
   });
 
-  test("any other tab has no mode, and a tab that stops being single-tree loses it", async () => {
+  test("any other tab has no mode, and a tab that stops being a tree tab loses it", async () => {
     const other = createTreeStore();
-    await render(<ModeProbe target={other} singleTree={false} />);
+    await render(<ModeProbe target={other} treeTab={false} />);
     expect(other.getState().editMode).toBeNull();
     other.getState().setEditMode("read");
-    await render(<ModeProbe target={other} singleTree={false} />);
+    await render(<ModeProbe target={other} treeTab={false} />);
     expect(other.getState().editMode).toBeNull();
   });
 });

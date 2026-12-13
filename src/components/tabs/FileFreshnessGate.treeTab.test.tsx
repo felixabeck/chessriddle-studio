@@ -237,6 +237,13 @@ test("the same document verifies without rebuilding, and the file's game count f
   expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 2 } });
 });
 
+test("a file past a bound keeps its whole game count on the tab", async () => {
+  const before = await documentOf([W("1. e4 e5")]);
+  const bound = { ...buildDocument("t-revision", [], "games", 2001) };
+  await mount(await treeOf(before), bound);
+  expect(jotaiStore.get(tabsAtom)[0].gameOrigin).toMatchObject({ file: { numGames: 2001 } });
+});
+
 test("an unreadable file is unavailable", async () => {
   const before = await documentOf([W("1. e4 e5")]);
   await mount(await treeOf(before), {

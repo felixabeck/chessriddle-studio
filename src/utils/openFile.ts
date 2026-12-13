@@ -1,20 +1,17 @@
 import { getDefaultStore } from "jotai";
 import type { FileMetadata } from "@/components/files/file";
 import {
-    activeTabAtom,
     addRecentFileAtom,
     applyPreviewMovesHidden,
     type FocusLanding,
     focusLandingFamily,
-    tabsAtom,
 } from "@/state/atoms";
 import { selectStripTab } from "@/state/stripTab";
 import { setFileFreshness } from "@/state/fileFreshness";
 import { beginFileOpen, StaleFileGameError } from "@/state/fileStructureChange";
 import { getFileGameName, loadFileGame } from "./files";
 import { fileWorkspaceKey } from "./pathCapabilities";
-import { isSingleTreeRepertoire, repertoireLayoutOf } from "./repertoireLayout";
-import { createTab, findChapterTab, type SetTabs } from "./tabs";
+import { createTab, type SetTabs } from "./tabs";
 
 export async function openFile(
     file: FileMetadata,
@@ -33,6 +30,11 @@ export async function openFile(
         landing?: FocusLanding;
     },
 ) {
+    // A repertoire file opens as its tree tab; one of its games opens when it is asked for.
+    if (options?.gameNumber === undefined && file.metadata.type === "repertoire") {
+        const { openTreeTab } = await import("./openTreeTab");
+        return openTreeTab(file, setTabs, options);
+    }
     const store = options?.store ?? getDefaultStore();
     const gameNumber = options?.gameNumber ?? 0;
     const endOpen = beginFileOpen(fileWorkspaceKey(file.handle));
@@ -45,28 +47,6 @@ export async function openFile(
         ) {
             throw new StaleFileGameError();
         }
-        // A single-tree repertoire has one tab: opening it again activates that tab, and the tab
-        // the request came from stays as it is. The game just loaded decides the kind.
-        const singleTree = isSingleTreeRepertoire({
-            type: file.metadata.type,
-            games: file.numGames,
-            layout: repertoireLayoutOf(loaded.tree.headers),
-        });
-        const existing = singleTree
-            ? findChapterTab(store.get(tabsAtom), fileWorkspaceKey(file.handle), gameNumber)
-            : undefined;
-        if (existing) {
-            if (!store.set(activeTabAtom, existing.value)) return null;
-            if (options?.landing) store.set(focusLandingFamily(existing.value), options.landing);
-            if (options?.panel === "practice") selectStripTab(store, existing.value, "practice");
-            store.set(addRecentFileAtom, {
-                name: file.name,
-                handle: file.handle,
-                type: file.metadata.type,
-            });
-            return existing.value;
-        }
-
         const tabName = options?.tabName ?? getFileGameName(loaded.tree.headers, file);
 
         const id = await createTab({

@@ -1,6 +1,13 @@
-import { buildFromSources, type PracticeSource } from "@/components/files/opening";
+import {
+    buildFromSources,
+    getCardStatus,
+    inScopeCards,
+    type PracticeSource,
+} from "@/components/files/opening";
+import type { Position } from "@/utils/practicePosition";
 import { practiceColorOf, type RepertoireDocument } from "@/state/repertoireDocument";
 import { computeReachWeights, type TreeStatistics } from "@/utils/repertoire";
+import type { TrainingTarget } from "./runPlanner";
 import { tabStorage } from "@/state/store/tabStorage";
 import { getCachedTreeStore } from "@/state/store/tree";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -179,11 +186,19 @@ export function fileDeckSources({
 type ReadyDocument = Extract<RepertoireDocument, { status: "ready" }>;
 
 /**
- * Each card's training game (A10): the first usable game of the file, in file order, in which the
- * position is a card under that game's colour and Start. A card no game on disk asks has none.
+ * Each card's training target (A10, C6): `"tree"` for a card of the merged tree under the
+ * repertoire's colour, trained in the tree tab; else the first usable game of the file, in file
+ * order, in which the position is a card under that game's colour and Start. A card no game on
+ * disk asks has none.
  */
-export function cardTrainingGames(document: ReadyDocument): Map<string, number> {
-    const games = new Map<string, number>();
+export function cardTrainingGames(document: ReadyDocument): Map<string, TrainingTarget> {
+    const games = new Map<string, TrainingTarget>();
+    if (document.tree) {
+        const cards = buildFromSources([
+            { root: document.tree.root, color: document.color, start: [], stable: true },
+        ]);
+        for (const card of cards) games.set(getBoardState(card.fen), "tree");
+    }
     for (const game of document.games) {
         if (!game.usable || !game.tree) continue;
         const cards = buildFromSources([
@@ -218,4 +233,24 @@ export function mergedTreeReachWeights(
     );
     for (const key of [...weights.keys()]) if (!cards.has(key)) weights.delete(key);
     return weights;
+}
+
+/**
+ * Where Home's due row trains the file (C6): the tree tab when any due card targets it, else the
+ * game of the first due card, in deck order, that has a game; `null` when no due card has one.
+ */
+export function dueTrainingTarget(
+    document: ReadyDocument,
+    positions: Position[],
+    now: Date = new Date(),
+): TrainingTarget | null {
+    const targets = cardTrainingGames(document);
+    let first: number | null = null;
+    for (const position of inScopeCards(positions)) {
+        if (getCardStatus(position.card, now) !== "due") continue;
+        const target = targets.get(getBoardState(position.fen));
+        if (target === "tree") return "tree";
+        if (target !== undefined && first === null) first = target;
+    }
+    return first;
 }

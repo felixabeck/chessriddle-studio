@@ -9,7 +9,7 @@ import { emptyPracticeStats, type PracticeSessionStats } from "../practiceSessio
 import { initializeRendererState } from "./rendererState";
 import { tabAtomFamily } from "./tabFamilies";
 import type { FileMetadata } from "@/components/files/file";
-import type { TimedRunCandidate } from "@/components/panels/practice/runPlanner";
+import type { TimedRunCandidate, TrainingTarget } from "@/components/panels/practice/runPlanner";
 
 export type { PracticeData } from "../practiceStorage";
 
@@ -123,7 +123,7 @@ export const practiceCardStartTimeFamily = tabAtomFamily((_tab: string) => atom<
 
 export type TimedRunChapter = {
     file: string;
-    game: number;
+    game: TrainingTarget;
     metadata: FileMetadata;
 };
 
@@ -143,7 +143,7 @@ export type TimedRunSegmentStatus = "opening" | "waiting" | "active";
 export type TimedRunSegment = {
     id: string;
     file: string;
-    game: number;
+    game: TrainingTarget;
     positionKeys: string[];
     tabId: string | null;
     status: TimedRunSegmentStatus;

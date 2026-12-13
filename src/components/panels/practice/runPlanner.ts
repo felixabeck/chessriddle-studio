@@ -9,9 +9,15 @@ export const TIMED_RUN_PACE_SAMPLE_CARDS = 5;
 
 export type TimedRunCandidateKind = "due" | "unseen";
 
+/**
+ * Where a card is trained (C6): `"tree"` in the file's tree tab, else the index of the game whose
+ * tab trains it.
+ */
+export type TrainingTarget = number | "tree";
+
 export type TimedRunCandidate = {
     file: string;
-    game: number;
+    game: TrainingTarget;
     positionKey: string;
     kind: TimedRunCandidateKind;
     weight?: number;
@@ -21,17 +27,17 @@ export type TimedRunCandidate = {
 
 export type TimedRunChapterPositions = {
     file: string;
-    game: number;
+    game: TrainingTarget;
     positions: readonly Position[];
 };
 
 export type TimedRunSegmentPlan = {
     file: string;
-    game: number;
+    game: TrainingTarget;
     positionKeys: string[];
 };
 
-function chapterKey(file: string, game: number): string {
+function chapterKey(file: string, game: TrainingTarget): string {
     return `${file}\u0000${game}`;
 }
 
@@ -92,16 +98,17 @@ export function collectRunCandidates(
 }
 
 /**
- * A file deck's cards split by training game (A10, `cardTrainingGames`), in file order, each
- * game's cards in deck order: the run's candidates are one per (file, board state) and its
- * segments one per (file, training game). A card no game on disk asks is not offered.
+ * A file deck's cards split by training target (A10, `cardTrainingGames`): the tree tab's first,
+ * then the games' in file order, each target's cards in deck order. The run's candidates are one
+ * per (file, board state) and its segments one per (file, training target). A card no game on
+ * disk asks is not offered.
  */
 export function trainingGameChapters(
     file: string,
     positions: readonly Position[],
-    trainingGames: ReadonlyMap<string, number>,
+    trainingGames: ReadonlyMap<string, TrainingTarget>,
 ): TimedRunChapterPositions[] {
-    const byGame = new Map<number, Position[]>();
+    const byGame = new Map<TrainingTarget, Position[]>();
     for (const position of positions) {
         const game = trainingGames.get(getBoardState(position.fen));
         if (game === undefined) continue;
@@ -110,7 +117,7 @@ export function trainingGameChapters(
         else byGame.set(game, [position]);
     }
     return [...byGame]
-        .sort(([left], [right]) => left - right)
+        .sort(([left], [right]) => (left === "tree" ? -1 : right === "tree" ? 1 : left - right))
         .map(([game, cards]) => ({ file, game, positions: cards }));
 }
 
@@ -159,7 +166,7 @@ export function removeSegmentCandidates(
 export function removeChapterCandidates(
     candidates: readonly TimedRunCandidate[],
     file: string,
-    game: number,
+    game: TrainingTarget,
 ): TimedRunCandidate[] {
     return candidates.filter((candidate) => candidate.file !== file || candidate.game !== game);
 }

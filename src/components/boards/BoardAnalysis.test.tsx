@@ -1910,46 +1910,25 @@ describe("BoardAnalysis", () => {
     },
   );
 
-  test("a single-tree repertoire's board offers no Add game; any other file keeps it", async () => {
+  test("a repertoire's tree tab offers no Add game; a game tab of the same file keeps it", async () => {
     expect(mocks.addGameActivation).toBeTypeOf("function");
     if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
-    const treeTab: Tab = {
-      ...tab,
-      gameOrigin: {
-        ...tab.gameOrigin,
-        gameNumber: 0,
-        file: { ...tab.gameOrigin.file, numGames: 1, metadata: { type: "repertoire", tags: [] } },
-      },
-    };
+    const file = { ...tab.gameOrigin.file, metadata: { type: "repertoire" as const, tags: [] } };
+    const treeTab: Tab = { ...tab, gameOrigin: { kind: "repertoireTree", file } };
     await act(async () => jotaiStore.set(tabsAtom, [treeTab], tabId));
-    await act(async () => {
-      const { headers, setHeaders } = treeStore.getState();
-      setHeaders({ ...headers, other: { RepertoireLayout: "tree" } });
-    });
     expect(mocks.addGameActivation).toBeUndefined();
-    // Another tag value is a chapter repertoire again.
-    await act(async () => {
-      const { headers, setHeaders } = treeStore.getState();
-      setHeaders({ ...headers, other: { RepertoireLayout: "chapters" } });
-    });
+    const gameTab: Tab = { ...tab, gameOrigin: { ...tab.gameOrigin, file } };
+    await act(async () => jotaiStore.set(tabsAtom, [gameTab], tabId));
     expect(mocks.addGameActivation).toBeTypeOf("function");
   });
 
-  test("a clean single-tree repertoire opens in Read: no autosave, a command saves at once", async () => {
+  test("a clean tree tab opens in Read: no autosave, a command saves at once", async () => {
     if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
-    const treeTab: Tab = {
-      ...tab,
-      gameOrigin: {
-        ...tab.gameOrigin,
-        gameNumber: 0,
-        file: { ...tab.gameOrigin.file, numGames: 1, metadata: { type: "repertoire", tags: [] } },
-      },
-    };
+    const file = { ...tab.gameOrigin.file, metadata: { type: "repertoire" as const, tags: [] } };
+    const treeTab: Tab = { ...tab, gameOrigin: { kind: "repertoireTree", file } };
     await act(async () => jotaiStore.set(tabsAtom, [treeTab], tabId));
     await act(async () => {
-      const state = treeStore.getState();
-      state.makeMove({ payload: "e4" });
-      state.setHeaders({ ...treeStore.getState().headers, other: { RepertoireLayout: "tree" } });
+      treeStore.getState().makeMove({ payload: "e4" });
       treeStore.getState().save();
     });
     // The board sets the mode of a tab without one: Read, since the tree is clean.

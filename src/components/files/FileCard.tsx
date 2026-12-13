@@ -33,9 +33,10 @@ import GamePreview from "../databases/GamePreview";
 import GameSelector, { type GameSelectorRow } from "../panels/info/GameSelector";
 import { NamedPositionList, type NamedPositionEntry } from "../panels/practice/NamedPositionList";
 import type { FocusLanding } from "@/state/atoms";
-import { indexedNamedPositions, type IndexedNamedPosition } from "@/utils/repertoireCounts";
+import { lineAlong, subtreeCountsFor, type SubtreeCount } from "@/utils/repertoireCounts";
+import { collectNamedPositions, type NamedPosition } from "@/utils/namedPositionNesting";
+import { getBoardState, type TreeNode } from "@/utils/treeReducer";
 import type { FileMetadata } from "./file";
-import { singleTreeChapterOf } from "./repertoireColor";
 import { reorderFileLines, type MoveLines } from "./reorderLines";
 import classes from "./FileCard.module.css";
 
@@ -131,25 +132,42 @@ function FileCard({
     };
   }, [handleKey, page, t, reloadGeneration]);
 
-  // A single-tree repertoire lists its named positions instead of a one-entry chapter list; the
-  // repertoire index answers which kind the file is and holds the names (O6).
-  const [tree, setTree] = useState<{ key: string; named: IndexedNamedPosition[] } | null>(null);
-  const maybeSingleTree = selected.metadata.type === "repertoire" && selected.numGames === 1;
+  // A repertoire lists the named positions of its tree above its games (f-20261212-08, C6), read
+  // from the file's document; the document code loads with the first repertoire shown.
+  const [tree, setTree] = useState<{
+    key: string;
+    root: TreeNode;
+    named: NamedPosition[];
+    counts: ReadonlyMap<TreeNode, SubtreeCount>;
+  } | null>(null);
+  const isRepertoire = selected.metadata.type === "repertoire";
   useEffect(() => {
-    if (!maybeSingleTree) {
+    if (!isRepertoire) {
       setTree(null);
       return;
     }
     let current = true;
-    void singleTreeChapterOf(selectedRef.current).then((chapter) => {
-      if (!current) return;
-      setTree(chapter ? { key: handleKey, named: indexedNamedPositions(chapter.nodes) } : null);
-    });
+    const file = selectedRef.current;
+    void import("@/state/repertoireDocument")
+      .then(({ currentRepertoireDocument }) => currentRepertoireDocument(file.handle))
+      .then(
+        (document) => {
+          if (!current) return;
+          const root = document.status === "ready" ? document.tree?.root : undefined;
+          const named = root ? collectNamedPositions(root) : [];
+          setTree(
+            root && named.length > 0
+              ? { key: handleKey, root, named, counts: subtreeCountsFor(root) }
+              : null,
+          );
+        },
+        () => current && setTree(null),
+      );
     return () => {
       current = false;
     };
-  }, [handleKey, maybeSingleTree, selected.lastModified, reloadGeneration]);
-  const singleTree = tree !== null && tree.key === handleKey ? tree : null;
+  }, [handleKey, isRepertoire, selected.lastModified, reloadGeneration]);
+  const namedTree = tree !== null && tree.key === handleKey ? tree : null;
 
   const reloadGames = useCallback((reset: boolean) => {
     if (!mounted.current) return;
@@ -286,13 +304,20 @@ function FileCard({
       landing,
     }: {
       file: FileMetadata;
-      index: number;
+      /** The game to open; none opens the repertoire's tree tab. */
+      index?: number;
       expected?: GameSelectorRow["identity"];
       landing?: FocusLanding;
     }) =>
       runTabCreation({
         create: () =>
-          openFile(file, setTabs, { gameNumber: index, expected, fromPreview: true, landing }),
+          openFile(
+            file,
+            setTabs,
+            index === undefined
+              ? { landing }
+              : { gameNumber: index, expected, fromPreview: true, landing },
+          ),
         onSuccess: () => navigate({ to: "/" }),
         onError: reportOpenError,
       }),
@@ -305,20 +330,20 @@ function FileCard({
   };
 
   const namedEntries: NamedPositionEntry[] =
-    singleTree?.named.map((named) => ({
+    namedTree?.named.map((named) => ({
       key: named.path.join("."),
       name: named.name,
-      line: named.line,
+      line: () => lineAlong(namedTree.root, named.path),
       depth: named.depth,
-      lines: named.lines,
+      lines: namedTree.counts.get(named.node)?.lines ?? 0,
     })) ?? [];
+  // A named position opens the repertoire's tree tab there.
   const openNamedPosition = (entry: NamedPositionEntry) => {
-    const target = singleTree?.named.find((named) => named.path.join(".") === entry.key);
+    const target = namedTree?.named.find((named) => named.path.join(".") === entry.key);
     if (!target) return;
     return gameOpen.activate({
       file: selected,
-      index: 0,
-      landing: { path: target.path, boardState: target.boardState },
+      landing: { path: target.path, boardState: getBoardState(target.node.fen) },
     });
   };
 
@@ -393,7 +418,7 @@ function FileCard({
 
       {/* When both parts render, they share what the header leaves, by ratio, from a zero basis:
           a fixed preview share once left the list two rows in a short window. The floor keeps ~4 rows. */}
-      {singleTree && (
+      {namedTree && (
         <Box flex="2 1 0" mih={GAME_LIST_MIN_HEIGHT} className={classes.namedPositions}>
           <Divider />
           <Text fz="xs" fw={600} c="dimmed" px="xs" pt={6}>
@@ -403,7 +428,7 @@ function FileCard({
           <Divider />
         </Box>
       )}
-      {selected.numGames > 0 && !singleTree && (
+      {selected.numGames > 0 && (
         <Box flex="2 1 0" mih={GAME_LIST_MIN_HEIGHT}>
           <Divider />
           <GameSelector

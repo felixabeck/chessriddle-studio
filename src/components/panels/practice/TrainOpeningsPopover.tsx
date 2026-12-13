@@ -30,6 +30,7 @@ import {
   collectRunCandidates,
   trainingGameChapters,
   type TimedRunChapterPositions,
+  type TrainingTarget,
 } from "./runPlanner";
 import TrainMinutesControl from "./TrainMinutesControl";
 import { useReferenceResolution } from "./useReferenceResolution";
@@ -117,7 +118,7 @@ export default function TrainOpeningsPopover({
       // A file whose deck step failed, whose document cannot be read or stopped at a bound offers
       // nothing and is counted in the notice.
       const rowsByKey = new Map(due.rows.map((row) => [row.file.key, row.file]));
-      const files: (TimedRunPrepareFile & { trainingGames: Map<string, number> })[] = [];
+      const files: (TimedRunPrepareFile & { trainingGames: Map<string, TrainingTarget> })[] = [];
       const metadataOf = new Map<string, ReturnType<typeof libraryFileMetadata>>();
       let skippedFiles = 0;
       for (const [file, deck] of due.decks) {

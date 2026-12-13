@@ -7,7 +7,6 @@ import { fixtureNode } from "@/tests/treeFixtures";
 import { parseSanOrUci, positionFromFen } from "./chessops";
 import {
     countRepertoireParts,
-    indexedNamedPositions,
     placePracticeCards,
     countSubtrees,
     lineAlong,
@@ -385,31 +384,4 @@ test("subtreeCountsFor counts a tree once and gives the countSubtrees figures", 
         countSubtrees(state.root).get(state.root.children[0]),
     );
     expect(counts.get(state.root.children[0])).toEqual({ nodes: 4, lines: 2 });
-});
-
-test("indexedNamedPositions lists ranked siblings first, as the panel does", () => {
-    const node = (parent: number, path: number[], name?: string, order?: number) => ({
-        boardState: path.join("."),
-        parent,
-        san: path.length === 0 ? null : "e4",
-        path,
-        halfMoves: path.length,
-        hasContinuation: false,
-        ...(name !== undefined ? { name } : {}),
-        ...(order !== undefined ? { order } : {}),
-    });
-    const nodes = [
-        node(-1, []),
-        node(0, [0], "King pawn"),
-        node(0, [1], "Queen pawn", 2),
-        node(0, [2], "English", 1),
-    ];
-    for (const entry of nodes) {
-        entry.hasContinuation = nodes.some((other) => other.parent === nodes.indexOf(entry));
-    }
-    expect(indexedNamedPositions(nodes).map(({ name }) => name)).toEqual([
-        "English",
-        "Queen pawn",
-        "King pawn",
-    ]);
 });

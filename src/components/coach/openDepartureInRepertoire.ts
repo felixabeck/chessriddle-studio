@@ -80,8 +80,9 @@ export type OpenDepartureInRepertoireResult =
  * Opens the repertoire at the position where a reviewed game left it, so the board shows the
  * repertoire's move there. The position is read from the game as it is stored now, and looked up
  * in the repertoire as it is now, so an edited repertoire file is found where it has the position
- * today. A chapter already open in a tab, not one that is closing, is activated there; otherwise
- * the file opens in a new tab (`activateOrOpenTab`). The board lands on the position with the
+ * today. A position of the merged tree under the repertoire's colour is shown in the file's tree
+ * tab, any other in the game that holds it. A tab already open, not one that is closing, is
+ * activated; otherwise it opens (`activateOrOpenTab`). The board lands on the position with the
  * notation focused.
  */
 export async function openDepartureInRepertoire(
@@ -124,14 +125,27 @@ export async function openDepartureInRepertoire(
         };
     }
 
+    // A position of the merged tree under the repertoire's colour is shown in the file's tree tab
+    // (C6); any other, in the game that holds it.
+    const file = position.file.file;
+    let treeLanding = null;
+    if (indexedRepertoireColor(position.file) === before.side) {
+        // A failed load of the tree code shows the game, as an unreadable document does.
+        treeLanding = await import("@/utils/openTreeTab")
+            .then(({ treeLandingOf }) => treeLandingOf(file, before.boardState, before.side))
+            .catch(() => null);
+        if (signal?.aborted) return { status: "cancelled" };
+    }
     const open = deps.openFile ?? openFile;
     return activateOrOpenTab({
         store: deps.store,
-        origin: { kind: "file", file: position.file.file, gameNumber: position.chapter },
-        landing: position.landing,
+        origin: treeLanding
+            ? { kind: "repertoireTree", file }
+            : { kind: "file", file, gameNumber: position.chapter },
+        landing: treeLanding ?? position.landing,
         open: () =>
-            open(position.file.file, deps.setTabs, {
-                gameNumber: position.chapter,
+            open(file, deps.setTabs, {
+                ...(treeLanding ? {} : { gameNumber: position.chapter }),
                 store: deps.store,
                 signal,
             }),

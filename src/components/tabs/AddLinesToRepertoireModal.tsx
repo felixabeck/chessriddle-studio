@@ -57,7 +57,7 @@ type LoadedTarget = { key: string; target: RepertoireLinesTarget };
 
 /**
  * "Add lines to a repertoire…" (O8 of the single-tree plan): picks a repertoire file of the
- * Library and, for a chapter repertoire, a chapter, then merges this board's tree into that game
+ * Library and one of its games, then merges this board's tree into that game
  * through the guarded file-game write. The board's own game is never offered. Mounted only while
  * open.
  */
@@ -107,15 +107,13 @@ export default function AddLinesToRepertoireModal({
     void repertoireLinesTarget(selected).then((target) => {
       if (!current) return;
       setLoaded({ key, target });
-      if (target.kind === "chapters") {
-        // A listing refresh runs this again; a chapter already picked stays while it is offered.
-        const offered = target.chapters
-          .filter(({ game }) => !isTabOfFileGame(tab, selected.handle, game))
-          .map(({ game }) => String(game));
-        setChapter((picked) =>
-          picked !== null && offered.includes(picked) ? picked : (offered[0] ?? null),
-        );
-      }
+      // A listing refresh runs this again; a chapter already picked stays while it is offered.
+      const offered = target.chapters
+        .filter(({ game }) => !isTabOfFileGame(tab, selected.handle, game))
+        .map(({ game }) => String(game));
+      setChapter((picked) =>
+        picked !== null && offered.includes(picked) ? picked : (offered[0] ?? null),
+      );
     });
     return () => {
       current = false;
@@ -124,20 +122,16 @@ export default function AddLinesToRepertoireModal({
 
   const target = selected && loaded?.key === selectedKey ? loaded.target : null;
   const chapters =
-    target?.kind === "chapters" && selected
+    target && selected
       ? target.chapters.filter(({ game }) => !isTabOfFileGame(tab, selected.handle, game))
       : [];
-  // The board's own game is never a target, whatever kind the file turned out to be.
+  // The board's own game is never a target.
   const gameNumber =
     !selected || !target
       ? null
-      : target.kind === "tree"
-        ? isTabOfFileGame(tab, selected.handle, 0)
-          ? null
-          : 0
-        : chapters.some(({ game }) => String(game) === chapter)
-          ? Number(chapter)
-          : null;
+      : chapters.some(({ game }) => String(game) === chapter)
+        ? Number(chapter)
+        : null;
 
   async function submit() {
     if (!selected || gameNumber === null) return;
@@ -218,7 +212,7 @@ export default function AddLinesToRepertoireModal({
             searchable
           />
           {selected && !target && <Loader size="sm" />}
-          {target?.kind === "chapters" && chapters.length > 1 && (
+          {chapters.length > 1 && (
             <Select
               label={t("Repertoire.AddLines.Chapter")}
               value={chapter}

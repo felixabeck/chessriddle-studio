@@ -116,18 +116,17 @@ test("propagates AbortSignal cancellation", async () => {
     ).rejects.toThrow(/Cancellation/i);
 });
 
-test("carries a position's name and its rank, and leaves a rank without a name out", async () => {
-    const visited: Array<{ san: string | null; positionName?: string; positionOrder?: number }> =
-        [];
+test("carries a position's name", async () => {
+    const visited: Array<{ san: string | null; positionName?: string }> = [];
     await scanChapterPositions(
         "1. e4 {[%crname Open] [%crorder 2]} e5 {[%crorder 1]} *",
-        ({ san, positionName, positionOrder }) => {
-            visited.push({ san, positionName, positionOrder });
+        ({ san, positionName }) => {
+            visited.push({ san, positionName });
         },
     );
     expect(visited).toEqual([
-        { san: null, positionName: undefined, positionOrder: undefined },
-        { san: "e4", positionName: "Open", positionOrder: 2 },
-        { san: "e5", positionName: undefined, positionOrder: undefined },
+        { san: null, positionName: undefined },
+        { san: "e4", positionName: "Open" },
+        { san: "e5", positionName: undefined },
     ]);
 });

@@ -22,7 +22,7 @@ import { saveToFile, type SaveResult } from "@/utils/tabs";
 import { getNodeAtPath } from "@/utils/treeReducer";
 
 /**
- * Read and Edit of a single-tree repertoire tab (f-20261212-11). The tree store holds the mode and
+ * Read and Edit of a repertoire's tree tab (f-20261212-11). The tree store holds the mode and
  * refuses edits in Read (`READ_ACCESS`); this module sets the mode when the board mounts, saves a
  * command made in Read at once and takes it back when that save fails before writing.
  */
@@ -138,21 +138,21 @@ function refusalReason(tabId: string): Error {
 }
 
 /**
- * Sets a single-tree repertoire tab's mode when its board mounts: Read for a clean tree, Edit for a
+ * Sets a repertoire tree tab's mode when its board mounts: Read for a clean tree, Edit for a
  * tree restored with unsaved changes. Any other tab has no mode. Returns the mode.
  */
-export function useRepertoireMode(store: TreeStore, singleTree: boolean) {
+export function useRepertoireMode(store: TreeStore, treeTab: boolean) {
   const editMode = useStore(store, (s) => s.editMode);
   useLayoutEffect(() => {
     const state = store.getState();
-    if (singleTree && state.editMode === null) state.setEditMode(state.dirty ? "edit" : "read");
-    else if (!singleTree && state.editMode !== null) state.setEditMode(null);
-  }, [store, singleTree, editMode]);
-  return singleTree ? editMode : null;
+    if (treeTab && state.editMode === null) state.setEditMode(state.dirty ? "edit" : "read");
+    else if (!treeTab && state.editMode !== null) state.setEditMode(null);
+  }, [store, treeTab, editMode]);
+  return treeTab ? editMode : null;
 }
 
 /**
- * The notation header's switch of a single-tree repertoire: "Edit" in Read; "Done" in Edit, which
+ * The notation header's switch of a repertoire's tree tab: "Edit" in Read; "Done" in Edit, which
  * saves when needed and returns to Read only when the tree is saved.
  */
 export function RepertoireModeControl({

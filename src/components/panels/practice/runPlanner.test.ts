@@ -5,7 +5,7 @@ import { buildFromTree } from "@/components/files/opening";
 import { buildDocument } from "@/state/repertoireDocument";
 import { createTreeStore } from "@/state/store/tree";
 import { getBoardState, type TreeState } from "@/utils/treeReducer";
-import { cardTrainingGames } from "./fileDeckSources";
+import { cardTrainingGames, dueTrainingTarget } from "./fileDeckSources";
 import {
     collectRunCandidates,
     trainingGameChapters,
@@ -303,7 +303,7 @@ describe("candidate removal", () => {
     });
 });
 
-describe("routing a file deck's cards to their training games (A10)", () => {
+describe("routing a file deck's cards to their training targets (A10, C6)", () => {
     function game(moves: string[], orientation: "white" | "black"): TreeState {
         const store = createTreeStore();
         expect(store.getState().makeMoves({ payload: moves }).success).toBe(true);
@@ -311,7 +311,7 @@ describe("routing a file deck's cards to their training games (A10)", () => {
         return { ...state, headers: { ...state.headers, orientation } };
     }
 
-    it("a white and a black game sharing first moves each ask their own colour's cards", () => {
+    it("a card of the merged tree trains in the tree tab; a black game's card in that game, though its position stands in the white tree", () => {
         const white = game(["e4", "e5", "Nf3"], "white");
         const black = game(["e4", "e5", "Nf3", "Nc6"], "black");
         const document = buildDocument(
@@ -340,8 +340,9 @@ describe("routing a file deck's cards to their training games (A10)", () => {
         const byGame = new Map(
             candidates.map((candidate) => [candidate.positionKey, candidate.game]),
         );
+        // One white and one black game: the repertoire is White, the black game is outside it.
         for (const position of buildFromTree(white.root, "white", [])) {
-            expect(byGame.get(getBoardState(position.fen))).toBe(0);
+            expect(byGame.get(getBoardState(position.fen))).toBe("tree");
         }
         for (const position of buildFromTree(black.root, "black", [])) {
             expect(byGame.get(getBoardState(position.fen))).toBe(1);
@@ -350,10 +351,12 @@ describe("routing a file deck's cards to their training games (A10)", () => {
             buildFromTree(white.root, "white", []).length +
                 buildFromTree(black.root, "black", []).length,
         );
-        expect(chapters.map((chapter) => chapter.game)).toEqual([0, 1]);
+        // After 1. e4 the black card's position is in the white tree, yet not one of its cards.
+        expect(byGame.get(getBoardState(buildFromTree(black.root, "black", [])[0].fen))).toBe(1);
+        expect(chapters.map((chapter) => chapter.game)).toEqual(["tree", 1]);
     });
 
-    it("a card both games ask trains in the first of them, once", () => {
+    it("a card both games of the tree ask trains in the tree tab, once", () => {
         const first = game(["e4", "e5", "Nf3"], "white");
         const second = game(["e4", "e5", "Nf3", "Nc6", "Bb5"], "white");
         const document = buildDocument(
@@ -368,6 +371,42 @@ describe("routing a file deck's cards to their training games (A10)", () => {
         if (document.status !== "ready") throw new Error("not ready");
         const shared = buildFromTree(first.root, "white", [])[0];
         const games = cardTrainingGames(document);
-        expect(games.get(getBoardState(shared.fen))).toBe(0);
+        expect(games.get(getBoardState(shared.fen))).toBe("tree");
+    });
+
+    it("Home's due row trains in the tree tab when a due card is the tree's, else in the first due card's game", () => {
+        const white = game(["e4", "e5", "Nf3"], "white");
+        const whiteToo = game(["d4", "d5", "c4"], "white");
+        const black = game(["c4", "e5", "Nc3", "Nf6"], "black");
+        const document = buildDocument(
+            "r1",
+            [white, whiteToo, black].map((tree, index) => ({
+                index,
+                stamp: `s${index}`,
+                parsed: { tree, losses: [] },
+            })),
+            null,
+        );
+        if (document.status !== "ready") throw new Error("not ready");
+        const dueNow = (position: Position): Position => ({
+            ...position,
+            card: { ...position.card, reps: 1, due: new Date(NOW.getTime() - 1000) },
+        });
+        const later = (position: Position): Position => ({
+            ...position,
+            card: { ...position.card, reps: 1, due: new Date(NOW.getTime() + 86_400_000) },
+        });
+        const treeCards = buildFromTree(white.root, "white", []);
+        const blackCards = buildFromTree(black.root, "black", []);
+        // Only a card of the outside black game is due: its game.
+        expect(
+            dueTrainingTarget(document, [...treeCards.map(later), ...blackCards.map(dueNow)], NOW),
+        ).toBe(2);
+        // A due card of the tree, even after it: the tree tab.
+        expect(
+            dueTrainingTarget(document, [...blackCards.map(dueNow), dueNow(treeCards[0])], NOW),
+        ).toBe("tree");
+        // Nothing due, or due cards no game asks: no target.
+        expect(dueTrainingTarget(document, treeCards.map(later), NOW)).toBeNull();
     });
 });

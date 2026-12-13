@@ -61,6 +61,8 @@ export type RepertoireDocument =
           games: DocumentGame[];
           /** Every game of the file was read. */
           complete: boolean;
+          /** The number of games in the file at this revision, also those a bound left unread. */
+          gameCount: number;
           color: RepertoireColor;
           /** The merged tree of the member games, or why there is none. */
           tree: TreeState | null;
@@ -111,6 +113,7 @@ export function buildDocument(
     revision: string,
     read: readonly ReadGame[],
     stop: DocumentBound | null,
+    gameCount: number = read.length,
 ): Extract<RepertoireDocument, { status: "ready" }> {
     const games: DocumentGame[] = read.map(({ index, stamp, parsed, reason }) => {
         let unusable = reason;
@@ -133,7 +136,14 @@ export function buildDocument(
     });
     const color = repertoireColorOf(games);
     for (const game of games) game.color = game.ownColor ?? color;
-    const base = { status: "ready" as const, revision, games, complete: stop === null, color };
+    const base = {
+        status: "ready" as const,
+        revision,
+        games,
+        complete: stop === null,
+        gameCount,
+        color,
+    };
     if (stop !== null) return { ...base, tree: null, noTree: { reason: "bound", bound: stop } };
 
     for (const game of games) {
@@ -274,7 +284,7 @@ async function readOnce(
     for (const stamp of parsedByStamp.keys()) {
         if (!stamps.has(stamp)) parsedByStamp.delete(stamp);
     }
-    return buildDocument(revision, read, stop);
+    return buildDocument(revision, read, stop, total);
 }
 
 /**

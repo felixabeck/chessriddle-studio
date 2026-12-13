@@ -4,14 +4,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { FileMetadata } from "@/components/files/file";
-import { initializeI18n } from "@/i18n";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import NewGameButton from "./NewGameButton";
 
 const mocks = vi.hoisted(() => ({
   createTab: vi.fn(async () => "tab"),
   repertoireFileColor: vi.fn(async (): Promise<"white" | "black" | null> => null),
-  singleTreeChapterOf: vi.fn(async (): Promise<object | null> => null),
   notifyUnlessCancelled: vi.fn(),
 }));
 
@@ -22,7 +20,6 @@ vi.mock("@/utils/tabs", async (importOriginal) => ({
 vi.mock("@/components/files/repertoireColor", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/files/repertoireColor")>()),
   repertoireFileColor: mocks.repertoireFileColor,
-  singleTreeChapterOf: mocks.singleTreeChapterOf,
 }));
 vi.mock("@/components/files/notifyError", () => ({
   notifyUnlessCancelled: mocks.notifyUnlessCancelled,
@@ -48,7 +45,6 @@ let root: Root;
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.repertoireFileColor.mockResolvedValue(null);
-  mocks.singleTreeChapterOf.mockResolvedValue(null);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -91,27 +87,9 @@ test("a repertoire without a shared color and a game file start from an empty tr
   expect(mocks.repertoireFileColor).not.toHaveBeenCalled();
 });
 
-test("a single-tree repertoire refuses a new game before any tab exists", async () => {
-  await initializeI18n();
-  mocks.singleTreeChapterOf.mockResolvedValue({ chapter: 0, headers: {}, nodes: [] });
-  await act(async () => {
-    root.render(
-      <Provider store={createStore()}>
-        <MantineProvider>
-          <NewGameButton
-            origin={{ kind: "fileDraft", file: { ...file("repertoire"), numGames: 1 } }}
-            explanation=""
-          />
-        </MantineProvider>
-      </Provider>,
-    );
-  });
-  await act(async () => container.querySelector("button")!.click());
-  await vi.waitFor(() => expect(mocks.notifyUnlessCancelled).toHaveBeenCalledTimes(1));
-  expect(mocks.notifyUnlessCancelled.mock.calls[0][1]).toMatchObject({
-    category: "validation",
-    message: expect.stringContaining("Add lines to a repertoire"),
-  });
-  expect(mocks.createTab).not.toHaveBeenCalled();
-  expect(mocks.repertoireFileColor).not.toHaveBeenCalled();
+test("a one-game repertoire takes a new game from its colour (f-20261212-08)", async () => {
+  mocks.repertoireFileColor.mockResolvedValue("white");
+  const call = await clickNewGame({ ...file("repertoire"), numGames: 1 });
+  expect(call.initialTree?.headers).toMatchObject({ orientation: "white" });
+  expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
 });

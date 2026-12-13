@@ -1,5 +1,4 @@
 import { useTabAtom, useOwnerTab, useOwnerTabId } from "@/state/tabScope";
-import { useSingleTreeTab } from "./useSingleTreeTab";
 import {
   ReadRefusalNotice,
   RepertoireModeControl,
@@ -84,6 +83,7 @@ import {
   getTabDestinationFile,
   getTabFile,
   getTabStoredFile,
+  isTreeTab,
   isDraftGameOrigin,
   isPersistentGameOrigin,
   isRepertoireTab,
@@ -407,15 +407,14 @@ function BoardAnalysis() {
     saveLayoutAs: openSaveLayoutAs,
     manageLayouts: openManageLayouts,
   });
-  // A single-tree repertoire opens in Read (f-20261212-11). Read has no autosave: a command made
+  // A repertoire's tree tab opens in Read (f-20261212-11). Read has no autosave: a command made
   // there is saved at once, and taken back when that save fails before writing.
-  // A single-tree repertoire takes no second game, so its board offers no Add game (O6).
-  const singleTree = useSingleTreeTab(store);
-  const editMode = useRepertoireMode(store, singleTree);
+  // The tree tab is the file's games merged, not one game, so its board offers no Add game.
+  const treeTab = currentTab?.type === "analysis" && isTreeTab(currentTab);
+  const editMode = useRepertoireMode(store, treeTab);
   useEffect(
-    () =>
-      singleTree && tabId ? watchReadCommands(store, tabId, { getTab, updateTab }) : undefined,
-    [singleTree, store, tabId, getTab, updateTab],
+    () => (treeTab && tabId ? watchReadCommands(store, tabId, { getTab, updateTab }) : undefined),
+    [treeTab, store, tabId, getTab, updateTab],
   );
   const userSave = useCallback(() => saveFile(true), [saveFile]);
   useAutoSave(store, hasPersistentOrigin && autoSave && editMode !== "read", saveFile);
@@ -707,7 +706,7 @@ function BoardAnalysis() {
         retryLabel={t("Common.Retry")}
       />
     ),
-    info: () => <InfoPanel addGame={singleTree ? undefined : addGame} />,
+    info: () => <InfoPanel addGame={treeTab ? undefined : addGame} />,
   };
 
   const takeOutPanels = PANEL_AREA_IDS.filter(
@@ -1037,7 +1036,7 @@ function BoardAnalysis() {
               }
               headerActions={
                 <>
-                  {singleTree && <RepertoireModeControl store={store} save={userSave} />}
+                  {treeTab && <RepertoireModeControl store={store} save={userSave} />}
                   {arrangingAvailable && tabsHidden && (
                     <IconAction
                       label={t("Board.Arrange.ShowTabs")}
@@ -1052,7 +1051,7 @@ function BoardAnalysis() {
                   )}
                 </>
               }
-              notice={singleTree ? <ReadRefusalNotice store={store} /> : undefined}
+              notice={treeTab ? <ReadRefusalNotice store={store} /> : undefined}
             />
             <MoveControls />
           </NotationColumn>

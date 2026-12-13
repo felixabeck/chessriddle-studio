@@ -14,12 +14,7 @@ const native = vi.hoisted(() => ({
     countPgnGames: vi.fn(),
     collectionForDatabase: vi.fn(),
 }));
-const layout = vi.hoisted(() => ({ singleTreeChapterOf: vi.fn() }));
 vi.mock("@/platform/tauri", () => ({ tauri: native }));
-vi.mock("@/components/files/repertoireColor", async (importOriginal) => ({
-    ...(await importOriginal<typeof import("@/components/files/repertoireColor")>()),
-    singleTreeChapterOf: layout.singleTreeChapterOf,
-}));
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("@/state/persistError", () => ({ reportPersistError: vi.fn() }));
 
@@ -58,9 +53,6 @@ beforeEach(async () => {
     native.writeGame.mockReset().mockResolvedValue({ stamp: "b".repeat(64), revision: "saved" });
     native.countPgnGames.mockReset().mockResolvedValue(1);
     native.collectionForDatabase.mockReset().mockResolvedValue(null);
-    layout.singleTreeChapterOf
-        .mockReset()
-        .mockResolvedValue({ chapter: 0, headers: {}, nodes: [] });
 });
 afterEach(() => {
     ids.splice(0).forEach((id) => {
@@ -71,32 +63,23 @@ afterEach(() => {
     sessionStorage.clear();
 });
 
-test("Save to an existing single-tree file refuses before anything is written", async () => {
-    const f = fixture({ kind: "none" });
-    const result = await saveToLibraryFile({ ...f.args(), file: treeFile });
-    expect(result).toMatchObject({
-        status: "failed",
-        error: { message: expect.stringContaining("Add lines to a repertoire") },
-    });
-    expect(native.countPgnGames).not.toHaveBeenCalled();
-    expect(native.writeGame).not.toHaveBeenCalled();
-    // Nothing was attempted, so a later store to another file is not reported as uncertain.
-    expect(f.store.getState().storeAttempts ?? []).toEqual([]);
-    expect(f.getTab(f.id)?.gameOrigin).toEqual({ kind: "none" });
-});
-
-test("a new-game draft of a single-tree file refuses its save the same way", async () => {
-    const f = fixture({ kind: "fileDraft", file: treeFile });
-    const result = await saveToFile({ ...f.args(), isUserSave: true });
-    expect(result).toMatchObject({ status: "failed" });
-    expect(native.writeGame).not.toHaveBeenCalled();
-    expect(f.getTab(f.id)?.gameOrigin).toEqual({ kind: "fileDraft", file: treeFile });
-});
-
-test("a chapter repertoire still takes the game", async () => {
-    layout.singleTreeChapterOf.mockResolvedValue(null);
+// A repertoire is its games (f-20261212-08): a one-game repertoire — tagged single-tree once or
+// not — takes a second game like any other file.
+test("Save to an existing one-game repertoire appends the game as its second", async () => {
     const f = fixture({ kind: "none" });
     expect(await saveToLibraryFile({ ...f.args(), file: treeFile })).toBe("saved");
+    expect(native.writeGame).toHaveBeenCalledExactlyOnceWith(
+        treeFile.handle,
+        1,
+        expect.stringContaining("e4"),
+        { kind: "append" },
+    ); // No write marks a repertoire as one tree any more.
+    expect(native.writeGame.mock.calls[0][2]).not.toContain("RepertoireLayout");
+});
+
+test("a new-game draft of a one-game repertoire saves as its second game", async () => {
+    const f = fixture({ kind: "fileDraft", file: treeFile });
+    expect(await saveToFile({ ...f.args(), isUserSave: true })).toBe("saved");
     expect(native.writeGame).toHaveBeenCalledExactlyOnceWith(
         treeFile.handle,
         1,
@@ -105,19 +88,18 @@ test("a chapter repertoire still takes the game", async () => {
     );
 });
 
-test("a tab closed while the kind is asked writes nothing", async () => {
-    let answer!: (chapter: null) => void;
-    layout.singleTreeChapterOf.mockReturnValue(
+test("a tab closed while the games are counted writes nothing", async () => {
+    let answer!: (count: number) => void;
+    native.countPgnGames.mockReturnValue(
         new Promise((resolve) => {
             answer = resolve;
         }),
     );
     const f = fixture({ kind: "none" });
     const saving = saveToLibraryFile({ ...f.args(), file: treeFile });
-    await vi.waitFor(() => expect(layout.singleTreeChapterOf).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(native.countPgnGames).toHaveBeenCalledOnce());
     f.workspace.set(tabsAtom, []);
-    answer(null);
+    answer(1);
     expect(await saving).toBe("superseded");
-    expect(native.countPgnGames).not.toHaveBeenCalled();
     expect(native.writeGame).not.toHaveBeenCalled();
 });

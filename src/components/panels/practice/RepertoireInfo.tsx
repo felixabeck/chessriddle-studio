@@ -75,7 +75,6 @@ import {
 import { tableMovesAt, transposingMovesAt } from "@/utils/repertoireLines";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import { useNotationFocus } from "@/components/boards/useNotationFocus";
-import { useSingleTreeTab } from "@/components/boards/useSingleTreeTab";
 import { NamedPositionList, type NamedPositionEntry } from "./NamedPositionList";
 import { getBoardState, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 import {
@@ -295,10 +294,10 @@ function RepertoireView() {
 
   const startPath = useMemo(() => headers.start || [], [headers.start]);
   const hasStart = headers.start != null && headers.start.length > 0;
-  // A single tree holds the whole repertoire: a Start would take every other part out of
+  // A tree tab holds the whole repertoire: a Start would take every other part out of
   // practice, and "Train this part" trains one part. Its board therefore gets no Start hint;
   // "Mark as start" in the move menu and the before-Start notice stay.
-  const singleTree = useSingleTreeTab(store);
+  const treeTab = currentTab?.type === "analysis" && isTreeTab(currentTab);
   const isBeforeStart =
     hasStart && position.length < startPath.length && isPrefix(position, startPath);
   const isEmptyTree = root.children.length === 0;
@@ -688,7 +687,7 @@ function RepertoireView() {
             />
           )}
           {colorNotice}
-          {!hasStart && !isEmptyTree && !singleTree && (
+          {!hasStart && !isEmptyTree && !treeTab && (
             <Paper p="sm" withBorder>
               <Stack gap="xs">
                 <Text fz="xs" c="dimmed">

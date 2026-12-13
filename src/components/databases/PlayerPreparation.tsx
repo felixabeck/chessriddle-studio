@@ -24,11 +24,13 @@ import {
 } from "@/components/files/RepertoireColorNotice";
 import DatabaseLoader from "@/components/panels/database/DatabaseLoader";
 import { cardTrainingGames } from "@/components/panels/practice/fileDeckSources";
+import type { TrainingTarget } from "@/components/panels/practice/runPlanner";
 import { isAbortError } from "@/components/panels/practice/prepareTimedRun";
 import { currentRepertoireDocument } from "@/state/repertoireDocument";
 import TrainMinutesControl from "@/components/panels/practice/TrainMinutesControl";
 import {
   activeTabAtom,
+  closingTabsAtom,
   opponentPreparationAtom,
   practiceTrainMinutesAtom,
   tabPreparationViewFamily,
@@ -65,7 +67,7 @@ import {
   collectPreparationCandidateChapters,
   readPreparationDecks,
 } from "@/utils/preparationRun";
-import { createTab, findChapterTab, runTabCreation } from "@/utils/tabs";
+import { createTab, findChapterTab, findTreeTab, runTabCreation } from "@/utils/tabs";
 import {
   DEFAULT_PREPARATION_PERIOD,
   opponentPeriodLabel,
@@ -192,11 +194,23 @@ export default function PlayerPreparation({
       openAbortRef.current = controller;
       setOpening(true);
       const preparationId = state.preparation.id;
-      const landing = { path: [...row.path], boardState: row.boardState };
       const isStillValid = () =>
         !controller.signal.aborted && atoms.get(opponentPreparationAtom)?.id === preparationId;
       try {
-        const existing = findChapterTab(atoms.get(tabsAtom), row.workspaceKey, row.chapter);
+        // A position of the merged tree under the repertoire's colour is shown in the file's tree
+        // tab (C6); any other, in the game that holds it.
+        // A failed load of the tree code shows the game, as an unreadable document does.
+        const treeLanding = await import("@/utils/openTreeTab")
+          .then(({ treeLandingOf }) =>
+            treeLandingOf(row.file, row.boardState, userColorForOpponent(opponentColor)),
+          )
+          .catch(() => null);
+        if (!isStillValid()) return;
+        const landing = treeLanding ?? { path: [...row.path], boardState: row.boardState };
+        const tabs = atoms.get(tabsAtom);
+        const existing = treeLanding
+          ? findTreeTab(tabs, row.workspaceKey, atoms.get(closingTabsAtom))
+          : findChapterTab(tabs, row.workspaceKey, row.chapter);
         if (existing) {
           if (!isStillValid()) return;
           if (!atoms.set(activeTabAtom, existing.value)) return;
@@ -217,7 +231,7 @@ export default function PlayerPreparation({
         await runTabCreation({
           create: () =>
             openFile(row.file, setTabs, {
-              gameNumber: row.chapter,
+              ...(treeLanding ? {} : { gameNumber: row.chapter }),
               store: atoms,
               signal: controller.signal,
             }),
@@ -243,7 +257,7 @@ export default function PlayerPreparation({
         }
       }
     },
-    [atoms, navigate, setTabs, state, t],
+    [atoms, navigate, opponentColor, setTabs, state, t],
   );
 
   const colorLabel = t("Databases.OpeningTree.PlayerPlays", {
@@ -317,7 +331,7 @@ export default function PlayerPreparation({
       if (controller.signal.aborted) return;
       // Each file's training games (A10), from a document read in full; without one the file's
       // chapters are left out and counted.
-      const trainingGames = new Map<string, Map<string, number>>();
+      const trainingGames = new Map<string, Map<string, TrainingTarget>>();
       const documentsRead = new Set<string>();
       for (const chapter of candidateChapters) {
         if (documentsRead.has(chapter.workspaceKey)) continue;

@@ -39,8 +39,6 @@ import {
     isRepertoireFile,
     needsRepertoireColor,
     repertoireFileColor,
-    singleTreeChapterOf,
-    singleTreeSecondGameRefusal,
 } from "@/components/files/repertoireColor";
 import { fileWorkspaceKey } from "./pathCapabilities";
 import type {
@@ -86,11 +84,20 @@ export function matchesFileGameTab(
     return isFileBackedTab(tab) && sameFileGameOrigin(tab.gameOrigin, origin);
 }
 
-/** The open tree tab of the file with workspace key `file`, if any (one per file). */
-export function findTreeTab(tabs: readonly Tab[], file: string): TreeTab | undefined {
+/**
+ * The open tree tab of the file with workspace key `file`, if any (one per file); a tab in
+ * `closing` is being closed and is none.
+ */
+export function findTreeTab(
+    tabs: readonly Tab[],
+    file: string,
+    closing: ReadonlySet<string> = new Set(),
+): TreeTab | undefined {
     return tabs.find(
         (tab): tab is TreeTab =>
-            isTreeTab(tab) && fileWorkspaceKey(tab.gameOrigin.file.handle) === file,
+            isTreeTab(tab) &&
+            !closing.has(tab.value) &&
+            fileWorkspaceKey(tab.gameOrigin.file.handle) === file,
     );
 }
 
@@ -1410,9 +1417,6 @@ async function storeIntoPgnFile({
     return runStoreAttempt(
         { tab, store, getTab, updateTab, destination: fileStoreKey(file.handle) },
         async ({ owns, pgn, clearAttempt, setCompletionOwner, markAttempted }) => {
-            // A single-tree repertoire takes no second game. Thrown before the write is marked
-            // attempted, so the failure path clears the store attempt: nothing was written.
-            if (await singleTreeChapterOf(file)) throw singleTreeSecondGameRefusal();
             if (!owns()) return "superseded";
             const numGames = await tauri.countPgnGames(file.handle);
             if (!owns()) return "superseded";

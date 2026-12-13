@@ -11,7 +11,7 @@
   min-width: 0;
 }
 
-/* A single-tree repertoire's named positions take the chapter list's share and scroll inside it. */
+/* A repertoire's named positions share the space with its game list and scroll inside it. */
 .namedPositions {
   overflow-y: auto;
 }

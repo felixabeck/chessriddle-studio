@@ -3,7 +3,6 @@ import { type FileMetadata, workspaceEntryToEntry } from "@/components/files/fil
 import { tauri } from "@/platform/tauri";
 import { scanChapterPositions } from "@/state/chapterScan";
 import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColorRule";
-import { repertoireLayoutOf } from "@/utils/repertoireLayout";
 import { getPGN, parsePGN } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
@@ -67,8 +66,6 @@ export type RepertoireChapterNode = {
     hasContinuation: boolean;
     /** The node's position name, absent when it has none. */
     name?: string;
-    /** The rank of its name among its siblings in the named-position list, absent when none. */
-    order?: number;
 };
 
 /** One indexed chapter of a repertoire file. */
@@ -81,8 +78,6 @@ export type IndexedRepertoireChapter = {
      */
     usable?: boolean;
     headers: RepertoireChapterHeaders;
-    /** The game's `RepertoireLayout` header tag as written, absent when it has none. */
-    layout?: string;
     nodes: readonly RepertoireChapterNode[];
 };
 
@@ -305,9 +300,6 @@ async function indexFile(
                     ...(occurrence.positionName !== undefined
                         ? { name: occurrence.positionName }
                         : {}),
-                    ...(occurrence.positionOrder !== undefined
-                        ? { order: occurrence.positionOrder }
-                        : {}),
                 });
                 return true;
             });
@@ -333,11 +325,9 @@ async function indexFile(
                 if (occurrences) occurrences.push({ game, path: node.path });
                 else file.positions.set(node.boardState, [{ game, path: node.path }]);
             }
-            const layout = repertoireLayoutOf(scanResult.headers);
             file.chapters.push({
                 chapter: game,
                 ...(scanResult.lossy ? { usable: false } : {}),
-                ...(layout !== undefined ? { layout } : {}),
                 headers: {
                     orientation: scanResult.headers.orientation,
                     start: scanResult.headers.start,

@@ -1463,7 +1463,9 @@ test.each([false, true])(
         });
         vi.spyOn(tauri, "lexPgn").mockResolvedValueOnce([{ type: "Outcome", value: "*" }]);
         const append = vi.fn();
+        // Game 0: a repertoire opened without a game number opens its tree tab instead.
         const id = await openFile(file, append, {
+            gameNumber: 0,
             ownerId: fixture.owner.value,
             store: fixture.store,
             ...(practice ? { panel: "practice" as const } : {}),
@@ -1513,6 +1515,7 @@ test.each(["removed", "closing", "replaced", "tree", "workspace"] as const)(
         vi.spyOn(tauri, "lexPgn").mockResolvedValueOnce([{ type: "Outcome", value: "*" }]);
         const append = vi.fn();
         const opening = openFile(file, append, {
+            gameNumber: 0,
             ownerId: fixture.owner.value,
             store: fixture.store,
             panel: "practice",

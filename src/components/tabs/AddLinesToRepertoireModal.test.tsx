@@ -109,9 +109,8 @@ beforeEach(async () => {
   });
   mocks.target.mockImplementation(async (picked: FileMetadata) =>
     picked.numGames === 1
-      ? { kind: "tree" }
+      ? { chapters: [{ game: 0, title: undefined }] }
       : {
-          kind: "chapters",
           chapters: [
             { game: 0, title: "Sicilian" },
             { game: 1, title: "French" },
@@ -186,7 +185,7 @@ test("a chapter repertoire offers its chapters except this board's own and write
   expect(onClose).toHaveBeenCalledOnce();
 });
 
-test("a single-tree repertoire needs no chapter; a refusal stays in the dialog", async () => {
+test("a one-game repertoire, tagged single-tree once or not, needs no chapter: its game is the target; a refusal stays in the dialog", async () => {
   mocks.addLines.mockResolvedValue({ status: "unplaced" });
   await render(chapterTab);
   await pick("Repertoire", "White tree");
@@ -256,7 +255,6 @@ test("a picked chapter that a refreshed listing no longer offers falls back to t
   await pick("Chapter", "Chapter 3");
   // The file lost its third game: the index now reads two chapters.
   mocks.target.mockResolvedValue({
-    kind: "chapters",
     chapters: [
       { game: 0, title: "Sicilian" },
       { game: 1, title: "French" },
@@ -274,13 +272,13 @@ test("a picked chapter that a refreshed listing no longer offers falls back to t
   expect(mocks.addLines).toHaveBeenCalledWith(expect.objectContaining({ gameNumber: 0 }));
 });
 
-test("a file the listing still counts two games in but the index reads as this board's tree is no target", async () => {
+test("a file the listing still counts two games in but the index reads as only this board's game is no target", async () => {
   mocks.listing.mockReturnValue({
     data: [{ ...own, numGames: 2 }],
     error: undefined,
     isLoading: false,
   });
-  mocks.target.mockResolvedValue({ kind: "tree" });
+  mocks.target.mockResolvedValue({ chapters: [{ game: 0, title: undefined }] });
   await render(ownTreeTab);
   await pick("Repertoire", "Own tree");
   expect(mocks.target).toHaveBeenCalled();

@@ -106,6 +106,7 @@ test("opening a file a restored tab already shows renders the new tab first and 
   let id: string | null = null;
   await act(async () => {
     id = await openFile(file, (update, active) => store.set(tabsAtom, update, active), {
+      gameNumber: 0,
       store,
     });
     // `runTabCreation`'s onSuccess navigates to the board once the creation resolves.

@@ -18,13 +18,8 @@ vi.mock("@/state/repertoireIndex", async (original) => ({
     ...index,
 }));
 
-const {
-    repertoireFileColor,
-    repertoireFilesColor,
-    repertoireLinesTarget,
-    repertoireSharedColor,
-    singleTreeChapterOf,
-} = await import("./repertoireColor");
+const { repertoireFileColor, repertoireFilesColor, repertoireLinesTarget, repertoireSharedColor } =
+    await import("./repertoireColor");
 
 const workspace = { id: { id: "workspace" }, kind: "fileWorkspace" } as const;
 const file: FileMetadata = {
@@ -37,7 +32,7 @@ const file: FileMetadata = {
     lastModified: 1,
 };
 const headers = { white: "", black: "", event: "" };
-const chapter: IndexedRepertoireChapter = { chapter: 0, headers, layout: "tree", nodes: [] };
+const chapter: IndexedRepertoireChapter = { chapter: 0, headers, nodes: [] };
 
 function indexed(overrides: Partial<IndexedRepertoireFile> = {}): IndexedRepertoireFile {
     return {
@@ -58,44 +53,6 @@ function serve(files: IndexedRepertoireFile[] | null) {
 beforeEach(() => {
     vi.clearAllMocks();
     getDefaultStore().set(fileWorkspaceAtom, workspace);
-});
-
-test("a fully indexed repertoire with one tagged game is a single tree", async () => {
-    serve([indexed()]);
-    await expect(singleTreeChapterOf(file)).resolves.toBe(chapter);
-    expect(index.refreshRepertoireIndex).toHaveBeenCalledWith(workspace);
-});
-
-test.each([
-    { case: "the index is not settled", files: null },
-    { case: "the file is outside the index", files: [] as IndexedRepertoireFile[] },
-    { case: "the file was only partly read", files: [indexed({ partial: true })] },
-    {
-        case: "the index counted two games",
-        files: [indexed({ file: { ...file, numGames: 2 }, chapters: [chapter, chapter] })],
-    },
-    {
-        case: "one game was read of a two-game file",
-        files: [indexed({ file: { ...file, numGames: 2 } })],
-    },
-    {
-        case: "the tag reads otherwise",
-        files: [indexed({ chapters: [{ ...chapter, layout: "x" }] })],
-    },
-    {
-        case: "the tag is missing",
-        files: [indexed({ chapters: [{ chapter: 0, headers, nodes: [] }] })],
-    },
-])("$case: a chapter repertoire", async ({ files }) => {
-    serve(files);
-    await expect(singleTreeChapterOf(file)).resolves.toBeNull();
-});
-
-test("a game file never asks the index", async () => {
-    await expect(
-        singleTreeChapterOf({ ...file, metadata: { type: "game", tags: [] } }),
-    ).resolves.toBeNull();
-    expect(index.refreshRepertoireIndex).not.toHaveBeenCalled();
 });
 
 test("the files' colour is the repertoire's: most of their usable coloured chapters (CR-1)", async () => {
@@ -154,9 +111,11 @@ test("a file's colour reads an uncoloured chapter as its tree does; whether a no
     await expect(repertoireFileColor(file)).resolves.toBeNull();
 });
 
-test("lines go into the one tree of a single-tree repertoire", async () => {
+test("a one-game repertoire that once carried the single-tree tag offers its game like any other", async () => {
     serve([indexed()]);
-    await expect(repertoireLinesTarget(file)).resolves.toEqual({ kind: "tree" });
+    await expect(repertoireLinesTarget({ ...file, numGames: 1 })).resolves.toEqual({
+        chapters: [{ game: 0, title: undefined }],
+    });
 });
 
 test("a chapter repertoire offers every game, titled from the chapters the index read", async () => {
@@ -171,7 +130,6 @@ test("a chapter repertoire offers every game, titled from the chapters the index
         }),
     ]);
     await expect(repertoireLinesTarget({ ...file, numGames: 3 })).resolves.toEqual({
-        kind: "chapters",
         chapters: [
             { game: 0, title: "Sicilian" },
             { game: 1, title: "French" },
@@ -183,7 +141,6 @@ test("a chapter repertoire offers every game, titled from the chapters the index
 test("a repertoire outside the index still offers its games, untitled", async () => {
     serve([]);
     await expect(repertoireLinesTarget({ ...file, numGames: 2 })).resolves.toEqual({
-        kind: "chapters",
         chapters: [
             { game: 0, title: undefined },
             { game: 1, title: undefined },

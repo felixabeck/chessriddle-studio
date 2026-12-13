@@ -1,3 +1,4 @@
+import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { MantineProvider } from "@mantine/core";
 import i18n from "i18next";
 import { Provider, createStore } from "jotai";
@@ -57,8 +58,7 @@ vi.mock("@/hooks/useDatabaseList", () => ({
 }));
 vi.mock("swr", () => ({ useSWRConfig: () => ({ mutate: vi.fn(), cache: new Map() }) }));
 vi.mock("@/components/library/useLibraryDueCounts", async (original) => ({
-  dueTotalLabel: (await original<typeof import("@/components/library/useLibraryDueCounts")>())
-    .dueTotalLabel,
+  ...(await original<typeof import("@/components/library/useLibraryDueCounts")>()),
   useLibraryDueCounts: (rows: LibraryRow[]) => {
     const values = rows
       .filter(
@@ -101,6 +101,8 @@ vi.mock("@/utils/db", async (original) => ({
   query_games: mocks.query,
 }));
 vi.mock("@/utils/openFile", () => ({ openFile: mocks.openFile }));
+const treeTarget = vi.hoisted(() => ({ dueTrainingTargetOf: vi.fn() }));
+vi.mock("@/utils/openTreeTab", () => treeTarget);
 vi.mock("@/utils/chess", async (original) => ({
   ...(await original<typeof import("@/utils/chess")>()),
   parsePGN: async (pgn: string) => {
@@ -1209,8 +1211,8 @@ function chapterGames(revision = "original") {
   }));
 }
 
-async function expandChapters(type: "game" | "repertoire" = "game") {
-  mocks.listing = { data: [file("Chapters.pgn", type)], isLoading: false, error: undefined };
+async function expandChapters() {
+  mocks.listing = { data: [file("Chapters.pgn")], isLoading: false, error: undefined };
   mocks.count.mockResolvedValue(2);
   await render();
   await open("Chapters");
@@ -1355,16 +1357,46 @@ test.each(["click", "keyboard"] as const)(
   },
 );
 
-test("a Due chapter opens on Practice and clicking its expanded row collapses it", async () => {
-  await expandChapters("repertoire");
-  await open("Chapters");
-  expect(host.querySelector('[role="list"]')).toBeNull();
-  mocks.due["Chapters.pgn"] = { count: 3, failed: false };
-  await filter("due");
-  await open("Chapters");
-  await activateChapter();
-  expect(mocks.openFile.mock.lastCall![2]).toMatchObject({ panel: "practice", gameNumber: 1 });
-});
+test.each([
+  { target: "tree" as const, expected: undefined },
+  { target: 1, expected: 1 },
+  // An unreadable document opens the tree, whose gate says why.
+  { target: new Error("unreadable"), expected: undefined },
+])(
+  "a repertoire of several games opens without a picker; its Due row trains where its due cards are ($target)",
+  async ({ target, expected }) => {
+    mocks.listing = {
+      data: [file("Chapters.pgn", "repertoire")],
+      isLoading: false,
+      error: undefined,
+    };
+    mocks.count.mockResolvedValue(3);
+    await render();
+    // Outside Due the repertoire opens its tree tab: no game number, no picker.
+    await open("Chapters");
+    expect(host.querySelector('[role="list"]')).toBeNull();
+    expect(mocks.openFile.mock.lastCall![2]).not.toHaveProperty("gameNumber");
+
+    mocks.due["Chapters.pgn"] = { count: 3, failed: false };
+    const positions = [{ fen: "due-card" }];
+    mocks.decks = new Map([
+      [fileWorkspaceKey(handle("Chapters.pgn")), { status: "ready", positions }],
+    ]);
+    if (target instanceof Error) treeTarget.dueTrainingTargetOf.mockRejectedValue(target);
+    else treeTarget.dueTrainingTargetOf.mockResolvedValue(target);
+    await filter("due");
+    await open("Chapters");
+    await vi.waitFor(() => expect(treeTarget.dueTrainingTargetOf).toHaveBeenCalled());
+    expect(treeTarget.dueTrainingTargetOf).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Chapters.pgn", numGames: 3 }),
+      positions,
+    );
+    await vi.waitFor(() => expect(mocks.openFile).toHaveBeenCalledTimes(2));
+    expect(mocks.openFile.mock.lastCall![2]).toMatchObject({ panel: "practice" });
+    expect(mocks.openFile.mock.lastCall![2].gameNumber).toBe(expected);
+    expect(host.querySelector('[role="list"]')).toBeNull();
+  },
+);
 
 test.each([new Error("Read failed"), new Error("Parse failed"), new StaleFileGameError()])(
   "a rejected chapter activation keeps the picker expanded: %s",

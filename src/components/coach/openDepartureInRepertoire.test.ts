@@ -23,6 +23,9 @@ import { findRepertoirePosition, openDepartureInRepertoire } from "./openDepartu
 const native = vi.hoisted(() => ({ lexPgn: vi.fn() }));
 vi.mock("@/platform/tauri", () => ({ tauri: native }));
 
+const treeTab = vi.hoisted(() => ({ treeLandingOf: vi.fn() }));
+vi.mock("@/utils/openTreeTab", () => treeTab);
+
 const index = vi.hoisted(() => ({
     refreshRepertoireIndex: vi.fn(),
     readRepertoireIndex: vi.fn(),
@@ -175,6 +178,8 @@ describe("openDepartureInRepertoire", () => {
         ]);
         index.refreshRepertoireIndex.mockReset().mockResolvedValue(undefined);
         index.readRepertoireIndex.mockReset();
+        // By default the merged tree does not hold the position: the game that holds it opens.
+        treeTab.treeLandingOf.mockReset().mockResolvedValue(null);
     });
 
     async function open(
@@ -232,6 +237,65 @@ describe("openDepartureInRepertoire", () => {
             boardState: AFTER_E4_E5,
         });
         expect(navigateToBoard).toHaveBeenCalledOnce();
+    });
+
+    test("a position of the merged tree opens the file's tree tab there (C6)", async () => {
+        const e4 = file("e4.pgn", [whiteLine(1)]);
+        index.readRepertoireIndex.mockReturnValue(snapshot([e4]));
+        const landing = { path: [0, 0, 0], boardState: AFTER_E4_E5 };
+        treeTab.treeLandingOf.mockResolvedValue(landing);
+        const store = storeWithWorkspace();
+        const { result, openFile } = await open(store);
+        expect(result).toEqual({ status: "opened", tabId: "tab-rep" });
+        expect(treeTab.treeLandingOf).toHaveBeenCalledWith(e4.file, AFTER_E4_E5, "white");
+        expect(openFile).toHaveBeenCalledWith(
+            e4.file,
+            expect.any(Function),
+            expect.not.objectContaining({ gameNumber: expect.anything() }),
+        );
+        expect(store.get(focusLandingFamily("tab-rep"))).toEqual(landing);
+
+        // A tree tab already open is activated and lands there.
+        const tree: Tab = {
+            value: "tab-tree",
+            name: "e4",
+            type: "analysis",
+            gameOrigin: { kind: "repertoireTree", file: e4.file },
+        };
+        store.set(tabsAtom, [tree], "tab-tree");
+        const again = await open(store);
+        expect(again.result).toEqual({ status: "opened", tabId: "tab-tree" });
+        expect(again.openFile).not.toHaveBeenCalled();
+        expect(store.get(focusLandingFamily("tab-tree"))).toEqual(landing);
+    });
+
+    test("a tree that cannot be looked up shows the game that holds the position", async () => {
+        const e4 = file("e4.pgn", [whiteLine(1)]);
+        index.readRepertoireIndex.mockReturnValue(snapshot([e4]));
+        treeTab.treeLandingOf.mockRejectedValue(new Error("chunk failed"));
+        const { result, openFile } = await open(storeWithWorkspace());
+        expect(result).toEqual({ status: "opened", tabId: "tab-rep" });
+        expect(openFile).toHaveBeenCalledWith(
+            e4.file,
+            expect.any(Function),
+            expect.objectContaining({ gameNumber: 1 }),
+        );
+    });
+
+    test("a departure of the side the repertoire does not play opens the game that holds it", async () => {
+        // Two black chapters make the file a Black repertoire; the white departure is in chapter 1.
+        const blackLine = (number: number) =>
+            chapter(number, "black", [{ boardState: START, path: [], hasContinuation: true }]);
+        const mixed = file("e4.pgn", [whiteLine(1), blackLine(2), blackLine(3)]);
+        index.readRepertoireIndex.mockReturnValue(snapshot([mixed]));
+        const { result, openFile } = await open(storeWithWorkspace());
+        expect(result).toEqual({ status: "opened", tabId: "tab-rep" });
+        expect(treeTab.treeLandingOf).not.toHaveBeenCalled();
+        expect(openFile).toHaveBeenCalledWith(
+            mixed.file,
+            expect.any(Function),
+            expect.objectContaining({ gameNumber: 1 }),
+        );
     });
 
     test("a chapter already open in a tab becomes active and lands there", async () => {

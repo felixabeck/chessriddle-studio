@@ -2050,9 +2050,9 @@ const hasStartHint = () =>
     (button) => button.textContent === "Board.Practice.Build.SetAsStart",
   );
 
-test("a chapter repertoire keeps the Start hint, also with a stray tree tag", async () => {
+test("a game tab of a repertoire keeps the Start hint, also with a stray tree tag", async () => {
   const fixture = await realCoverageFixture();
-  // Two games: a chapter repertoire whatever its tag says (O6).
+  // A game of the file, whatever its tag says: the tree tab alone holds the whole repertoire.
   const initial = {
     ...fixture.initial,
     headers: { ...fixture.initial.headers, other: { RepertoireLayout: "tree" } },
@@ -2068,21 +2068,18 @@ test("a chapter repertoire keeps the Start hint, also with a stray tree tag", as
   expect(hasStartHint()).toBe(true);
 });
 
-test("a single-tree repertoire gets no Start hint; a Start it has stays visible", async () => {
+test("a tree tab gets no Start hint; a Start it has stays visible", async () => {
   const fixture = await realCoverageFixture();
-  const initial = {
-    ...fixture.initial,
-    headers: { ...fixture.initial.headers, other: { RepertoireLayout: "tree" } },
-  };
   let tree!: TreeStore;
+  const { file } = repertoireFileOrigin(1) as Extract<Tab["gameOrigin"], { kind: "file" }>;
   await renderRepertoireInfo(
-    initial,
-    "single-tree-start",
+    fixture.initial,
+    "tree-tab-start",
     (value) => {
       tree = value;
     },
     undefined,
-    repertoireFileOrigin(1),
+    { kind: "repertoireTree", file },
   );
   expect(host.textContent).not.toContain("Board.Practice.MarkStart");
   expect(hasStartHint()).toBe(false);

@@ -18,6 +18,7 @@ import {
     computePreparationView,
     computePreparationViews,
     INITIAL_BOARD_STATE,
+    nearestPositionName,
     parsePreparationMinGames,
     type NodeClassification,
     type PreparationColor,
@@ -1020,9 +1021,9 @@ describe("move numbering anchor", () => {
     });
 });
 
-describe("single-tree repertoire titles", () => {
-    /** White tree: 1. e4 [King pawn] e5 [Open] 2. Nf3, 1. e4 c5, 1. d4 d5. */
-    function treeFile(layout: string | undefined) {
+describe("line titles", () => {
+    /** White chapter: 1. e4 [King pawn] e5 [Open] 2. Nf3, 1. e4 c5, 1. d4 d5. */
+    function namedFile() {
         const { chapter } = buildChapter({
             headers: { white: "Chapter header", orientation: "white" },
             moves: [
@@ -1036,9 +1037,7 @@ describe("single-tree repertoire titles", () => {
                 ? { ...node, name: names[node.san] }
                 : node,
         );
-        return makeFile("Tree.pgn", [
-            { ...chapter, nodes, ...(layout !== undefined ? { layout } : {}) },
-        ]);
+        return makeFile("Tree.pgn", [{ ...chapter, nodes }]);
     }
     const stats = new Map<string, PositionStats[]>([
         [boardAfter(["e4"]), [statRow("e5", { white: 2 }), statRow("e6", { white: 2 })]],
@@ -1047,22 +1046,53 @@ describe("single-tree repertoire titles", () => {
         [boardAfter(["d4", "d5"]), [statRow("*", { white: 1 }, "2025.01.01")]],
     ]);
 
-    test("a line or gap is titled by the nearest named position, else by the file name", () => {
-        const view = computePreparationView([treeFile("tree")], "black", stats, 1);
+    test("a line or gap is titled by the nearest named position, else by its chapter", () => {
+        const view = computePreparationView([namedFile()], "black", stats, 1);
         expect(view.lines.map((line) => [line.moves.join(" "), line.chapterTitle])).toEqual([
             ["e4 e5 Nf3", { name: "Open" }],
-            ["d4 d5", { name: "Tree" }],
+            ["d4 d5", expect.objectContaining({ name: "Chapter header" })],
         ]);
         expect(view.gaps.map((gap) => [gap.move, gap.chapterTitle])).toEqual([
             ["e6", { name: "King pawn" }],
         ]);
     });
+});
 
-    test("without the tag the chapter headers title the lines as before", () => {
-        const view = computePreparationView([treeFile(undefined)], "black", stats, 1);
-        expect(view.lines.map((line) => line.chapterTitle.name)).toEqual([
-            "Chapter header",
-            "Chapter header",
-        ]);
+/** A small indexed tree with two names, for the line titles. */
+function indexedTree(): RepertoireChapterNode[] {
+    const node = (
+        parent: number,
+        san: string | null,
+        path: number[],
+        name?: string,
+    ): RepertoireChapterNode => ({
+        boardState: `b${path.join("")}`,
+        parent,
+        san,
+        path,
+        halfMoves: path.length,
+        hasContinuation: false,
+        ...(name !== undefined ? { name } : {}),
     });
+    const nodes = [
+        node(-1, null, []),
+        node(0, "e4", [0], "King pawn"),
+        node(1, "e5", [0, 0], "Open"),
+        node(2, "Nf3", [0, 0, 0]),
+        node(2, "Nc3", [0, 0, 1]),
+        node(1, "c5", [0, 1]),
+        node(0, "d4", [1]),
+    ];
+    for (const { parent } of nodes) if (parent >= 0) nodes[parent].hasContinuation = true;
+    return nodes;
+}
+
+test("the nearest named position at or above a node titles it", () => {
+    const nodes = indexedTree();
+    expect(nearestPositionName(nodes, 3)).toBe("Open");
+    expect(nearestPositionName(nodes, 2)).toBe("Open");
+    expect(nearestPositionName(nodes, 5)).toBe("King pawn");
+    expect(nearestPositionName(nodes, 6)).toBeUndefined();
+    expect(nearestPositionName(nodes, 0)).toBeUndefined();
+    expect(nearestPositionName(nodes, 99)).toBeUndefined();
 });

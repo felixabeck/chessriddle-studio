@@ -719,7 +719,7 @@ test.each([
   },
 );
 
-test("a timed run over a white and a black game sharing first moves asks each card in its own colour's game", async () => {
+test("a timed run trains the merged tree's cards in the tree tab and a black game's cards in that game", async () => {
   mocks.realTraining = true;
   const { buildDocument } = await import("@/state/repertoireDocument");
   const { createTreeStore } = await import("@/state/store/tree");
@@ -762,7 +762,8 @@ test("a timed run over a white and a black game sharing first moves asks each ca
   const gameOf = new Map(
     launched.candidates.map((candidate) => [candidate.positionKey, candidate.game]),
   );
-  for (const card of whiteCards) expect(gameOf.get(getBoardState(card.fen))).toBe(0);
+  // One white and one black game: the repertoire is White and the white game is its tree.
+  for (const card of whiteCards) expect(gameOf.get(getBoardState(card.fen))).toBe("tree");
   for (const card of blackCards) expect(gameOf.get(getBoardState(card.fen))).toBe(1);
-  expect(launched.chapters.map((chapter) => chapter.game)).toEqual([0, 1]);
+  expect(launched.chapters.map((chapter) => chapter.game)).toEqual(["tree", 1]);
 });

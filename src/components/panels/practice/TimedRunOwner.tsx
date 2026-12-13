@@ -10,6 +10,7 @@ import { getTabTreeKey } from "@/state/workspaceTypes";
 import { useTabCommands } from "@/components/tabs/TabCommands";
 import {
   activeTabAtom,
+  closingTabsAtom,
   practiceRunRequestFamily,
   practiceRunSummaryFamily,
   practiceSegmentGateFamily,
@@ -25,11 +26,16 @@ import {
 import { selectStripTab } from "@/state/stripTab";
 import { getCachedTreeStore } from "@/state/store/tree";
 import { openFile } from "@/utils/openFile";
-import { findChapterTab, type SetTabs, type Tab } from "@/utils/tabs";
+import { findChapterTab, findTreeTab, type SetTabs, type Tab } from "@/utils/tabs";
 import { autoBoardPracticeFeedback } from "@/utils/coach/practiceFeedback";
 import { practiceSessionRecorder } from "@/utils/coach/practiceSessionRecorder";
 import { isAbortError } from "./prepareTimedRun";
-import { planNextSegment, removeChapterCandidates, removeSegmentCandidates } from "./runPlanner";
+import {
+  planNextSegment,
+  removeChapterCandidates,
+  removeSegmentCandidates,
+  type TrainingTarget,
+} from "./runPlanner";
 
 /** PracticePanel publishes the gate only once it mounts. TreeRecoveryGate and
  *  FileFreshnessGate keep it unmounted for an unreadable tree or a blocked file,
@@ -216,7 +222,7 @@ async function driveRun(options: {
     options.store.set(timedRunAtom, next);
   };
 
-  const skipChapter = (file: string, game: number) => {
+  const skipChapter = (file: string, game: TrainingTarget) => {
     if (!owns()) return;
     notifications.show({ color: "warning", message: options.skipMessage.current });
     const openedTab = run.currentSegment?.tabId
@@ -266,9 +272,12 @@ async function driveRun(options: {
       if (options.signal.aborted) step.abort(options.signal.reason);
       else options.signal.addEventListener("abort", onRunAbort);
       try {
-        const existing = chapter
-          ? findChapterTab(options.store.get(tabsAtom), plan.file, plan.game)
-          : undefined;
+        const tabs = options.store.get(tabsAtom);
+        const existing = !chapter
+          ? undefined
+          : plan.game === "tree"
+            ? findTreeTab(tabs, plan.file, options.store.get(closingTabsAtom))
+            : findChapterTab(tabs, plan.file, plan.game);
         const origin = options.store.get(activeTabAtom);
         const target = existing?.value;
         const present = new Set(options.store.get(tabsAtom).map((tab) => tab.value));
@@ -440,8 +449,10 @@ async function openSegment(options: {
       openedByRun: options.run.openedTabIds.includes(options.existing.value),
     };
   }
+  // A file opened without a game number opens its tree tab.
+  const { game } = options.segment;
   const tabId = await openFile(options.chapter.metadata, options.setTabs, {
-    gameNumber: options.segment.game,
+    ...(game === "tree" ? {} : { gameNumber: game }),
     ownerId: options.first ? options.run.newTabId : undefined,
     panel: "practice",
     store: options.store,

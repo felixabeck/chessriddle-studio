@@ -330,7 +330,7 @@ export interface TreeStoreState extends TreeState {
     redo: () => void;
 
     /**
-     * Read or Edit of a single-tree repertoire tab; `null` for every other tab, where every action
+     * Read or Edit of a repertoire's tree tab; `null` for every other tab, where every action
      * works as it always did. Session-only: set by the tab's board on mount, never persisted.
      */
     editMode: EditMode | null;
@@ -1874,7 +1874,7 @@ function recordingEditActions(
 }
 
 /**
- * What an edit action may do in a Read tab (a single-tree repertoire looked at, not edited): a
+ * What an edit action may do in a Read tab (a repertoire's tree looked at, not edited): a
  * `command` names its change and runs (the tab saves it at once), a `move` only follows a
  * continuation the repertoire holds, a `view` action changes no document, and an `edit` is
  * refused. Every edit action is listed, or this table stops compiling.

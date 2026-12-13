@@ -106,12 +106,12 @@ export default function TreeTabGate({
   const syncGameCount = useCallback(
     (document: ReadyDocument) =>
       updateTab(tabId, (current) =>
-        isTreeTab(current) && current.gameOrigin.file.numGames !== document.games.length
+        isTreeTab(current) && current.gameOrigin.file.numGames !== document.gameCount
           ? {
               ...current,
               gameOrigin: {
                 ...current.gameOrigin,
-                file: { ...current.gameOrigin.file, numGames: document.games.length },
+                file: { ...current.gameOrigin.file, numGames: document.gameCount },
               },
             }
           : current,

@@ -20,7 +20,6 @@ import { type LineTitle, lineTitleOf } from "@/utils/lineTitle";
 import { dateOrderKey } from "@/utils/pgnDate";
 import { isUserToMove } from "@/utils/practiceScope";
 import { fetchBatchStatistics, mergePositionStats } from "@/utils/repertoire";
-import { isSingleTreeRepertoire, nearestPositionName } from "@/utils/repertoireLayout";
 import { getBoardState, type TreeNode } from "@/utils/treeReducer";
 
 export type PreparationColor = "white" | "black";
@@ -205,21 +204,33 @@ type NodeOccurrence = {
     file: FileMetadata;
     chapter: number;
     chapterTitle: LineTitle;
-    /**
-     * The file's name when it is a single-tree repertoire, whose lines are titled by the nearest
-     * named position at or above them instead of the chapter headers; `null` otherwise.
-     */
-    singleTreeFallback: string | null;
     nodes: readonly RepertoireChapterNode[];
     nodeIndex: number;
     fileOrder: number;
     chapterOrder: number;
 };
 
-/** The title of a line or gap at `occ`: its chapter's, or in a single tree its nearest name. */
+/** The name of the nearest named node at or above `index` in `nodes`, or `undefined`. */
+export function nearestPositionName(
+    nodes: readonly RepertoireChapterNode[],
+    index: number,
+): string | undefined {
+    for (let at = index; at >= 0 && at < nodes.length; at = nodes[at].parent) {
+        const node = nodes[at];
+        // The root never carries a name (O1).
+        if (node.parent < 0) return undefined;
+        if (node.name !== undefined) return node.name;
+    }
+    return undefined;
+}
+
+/**
+ * The title of a line or gap at `occ` (f-20261212-08, C6): the nearest named position at or above
+ * it, else its game's title.
+ */
 function occurrenceTitle(occ: NodeOccurrence): LineTitle {
-    if (occ.singleTreeFallback === null) return occ.chapterTitle;
-    return { name: nearestPositionName(occ.nodes, occ.nodeIndex) ?? occ.singleTreeFallback };
+    const name = nearestPositionName(occ.nodes, occ.nodeIndex);
+    return name !== undefined ? { name } : occ.chapterTitle;
 }
 
 type MovesFromRoot = { moves: string[]; startHalfMoves: number };
@@ -306,13 +317,6 @@ export function computePreparationView(
             )
                 continue;
             const chapterTitle = lineTitleOf(chapter.headers);
-            const singleTreeFallback = isSingleTreeRepertoire({
-                type: indexedFile.file.metadata.type,
-                games: indexedFile.file.numGames,
-                layout: chapter.layout,
-            })
-                ? indexedFile.file.name.replace(/\.pgn$/i, "")
-                : null;
             const { nodes } = chapter;
             for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex++) {
                 const node = nodes[nodeIndex];
@@ -322,7 +326,6 @@ export function computePreparationView(
                         file: indexedFile.file,
                         chapter: chapter.chapter,
                         chapterTitle,
-                        singleTreeFallback,
                         nodes,
                         nodeIndex,
                         fileOrder,

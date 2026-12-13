@@ -1,7 +1,11 @@
 import type { createStore } from "jotai";
 import type { FileMetadata } from "@/components/files/file";
 import { deckCountable } from "@/components/library/useLibraryDueCounts";
-import { sortRunCandidates, type TimedRunCandidate } from "@/components/panels/practice/runPlanner";
+import {
+    sortRunCandidates,
+    type TimedRunCandidate,
+    type TrainingTarget,
+} from "@/components/panels/practice/runPlanner";
 import { deckAtomFamily, type TimedRunChapter } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { type IndexedRepertoireFile, indexedRepertoireColor } from "@/state/repertoireIndex";
@@ -45,7 +49,7 @@ export type PreparationRunBuildResult = {
 };
 
 /** One chapter of one file, for the run's chapter list. */
-function chapterKey(file: string, game: number): string {
+function chapterKey(file: string, game: TrainingTarget): string {
     return `${file}\u0000${game}`;
 }
 
@@ -161,7 +165,7 @@ export function buildPreparationRunCandidates(
     candidateChapters: readonly PreparationCandidateChapter[],
     view: Pick<PreparationView, "positionGames" | "total">,
     decks: ReadonlyMap<string, PracticeDeckValue>,
-    trainingGames: ReadonlyMap<string, ReadonlyMap<string, number>>,
+    trainingGames: ReadonlyMap<string, ReadonlyMap<string, TrainingTarget>>,
 ): PreparationRunBuildResult {
     const playedWeights = computePlayedWeights(view.positionGames, view.total);
     const due: TimedRunCandidate[] = [];

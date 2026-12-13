@@ -8,6 +8,7 @@ import type { DatabaseHandle, FileWorkspaceHandle, Player, PositionStats } from 
 import type { FileMetadata } from "@/components/files/file";
 import { INITIAL_FEN } from "chessops/fen";
 import {
+  closingTabsAtom,
   activeTabAtom,
   fileWorkspaceAtom,
   moveNotationTypeAtom,
@@ -91,6 +92,8 @@ vi.mock("./useOnlineGames", () => ({
 vi.mock("@/utils/openFile", () => ({
   openFile: mocks.openFile,
 }));
+const treeTab = vi.hoisted(() => ({ treeLandingOf: vi.fn() }));
+vi.mock("@/utils/openTreeTab", () => treeTab);
 vi.mock("@/components/files/notifyError", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/files/notifyError")>()),
   notifyUnlessCancelled: mocks.notifyUnlessCancelled,
@@ -214,6 +217,8 @@ describe("PlayerPreparation", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // By default the merged tree does not hold the line: the game that holds it opens.
+    treeTab.treeLandingOf.mockReset().mockResolvedValue(null);
     store = createStore();
     // Persisted in localStorage, so a test that switches to letters would leak into the next.
     store.set(moveNotationTypeAtom, "symbols");
@@ -699,8 +704,8 @@ describe("PlayerPreparation", () => {
     const row = container.querySelector<HTMLTableRowElement>("[data-preparation-line-row]")!;
     await act(async () => row.click());
 
+    await vi.waitFor(() => expect(store.get(activeTabAtom)).toBe("existing-tab-1"));
     expect(mocks.openFile).not.toHaveBeenCalled();
-    expect(store.get(activeTabAtom)).toBe("existing-tab-1");
     expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
     const view = store.get(tabPreparationViewFamily("existing-tab-1"));
     expect(view).toEqual({
@@ -708,6 +713,65 @@ describe("PlayerPreparation", () => {
       landing: { path: [0, 0], boardState: AFTER_E4_C5 },
       showAllLines: false,
     });
+  });
+
+  test("a line of the merged tree opens the file's tree tab at the tree's path (C6)", async () => {
+    const landing = { path: [0, 0, 0], boardState: AFTER_E4_C5 };
+    treeTab.treeLandingOf.mockResolvedValue(landing);
+    mocks.openFile.mockResolvedValue("tree-tab");
+    await renderTab();
+    await vi.waitFor(() => {
+      expect(container.querySelector("[data-preparation-line-row]")).not.toBeNull();
+    });
+    const row = container.querySelector<HTMLTableRowElement>("[data-preparation-line-row]")!;
+    await act(async () => row.click());
+    await vi.waitFor(() => expect(mocks.openFile).toHaveBeenCalledOnce());
+    // The user plays the side the opponent does not: Black against this White opponent.
+    expect(treeTab.treeLandingOf).toHaveBeenCalledWith(repFile, AFTER_E4_C5, "black");
+    expect(mocks.openFile.mock.calls[0][2]).not.toHaveProperty("gameNumber");
+    await vi.waitFor(() =>
+      expect(store.get(tabPreparationViewFamily("tree-tab"))).toMatchObject({ landing }),
+    );
+
+    // Opened again, the tree tab is activated, not the game tab of the same file.
+    const gameTab: Tab = {
+      name: "Sicilian",
+      value: "game-tab",
+      type: "analysis",
+      gameOrigin: { kind: "file", file: repFile, gameNumber: 0 },
+    };
+    const tree: Tab = {
+      name: "Repertoire",
+      value: "tree-tab",
+      type: "analysis",
+      gameOrigin: { kind: "repertoireTree", file: repFile },
+    };
+    store.set(tabsAtom, [gameTab, tree]);
+    mocks.openFile.mockClear();
+    await act(async () => row.click());
+    await vi.waitFor(() => expect(store.get(activeTabAtom)).toBe("tree-tab"));
+    expect(mocks.openFile).not.toHaveBeenCalled();
+
+    // A tree tab being closed is not reused: the file opens again.
+    store.set(activeTabAtom, "game-tab");
+    store.set(closingTabsAtom, new Set(["tree-tab"]));
+    await act(async () => row.click());
+    await vi.waitFor(() => expect(mocks.openFile).toHaveBeenCalledOnce());
+    expect(mocks.openFile.mock.calls[0][2]).not.toHaveProperty("gameNumber");
+    expect(store.get(activeTabAtom)).toBe("game-tab");
+  });
+
+  test("a tree that cannot be looked up shows the line in the game that holds it", async () => {
+    treeTab.treeLandingOf.mockRejectedValue(new Error("chunk failed"));
+    mocks.openFile.mockResolvedValue("game-tab");
+    await renderTab();
+    await vi.waitFor(() => {
+      expect(container.querySelector("[data-preparation-line-row]")).not.toBeNull();
+    });
+    const row = container.querySelector<HTMLTableRowElement>("[data-preparation-line-row]")!;
+    await act(async () => row.click());
+    await vi.waitFor(() => expect(mocks.openFile).toHaveBeenCalledOnce());
+    expect(mocks.openFile.mock.calls[0][2]).toMatchObject({ gameNumber: 0 });
   });
 
   test("opening a line opens a new tab, ignores overlapping activation, and reports failures without navigating", async () => {

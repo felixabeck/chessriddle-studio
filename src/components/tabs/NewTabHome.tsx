@@ -54,7 +54,11 @@ import { useTrainingSession } from "@/components/chessriddle/useTrainingSession"
 import { chessRiddleTrainingSessions as trainingSessions } from "@/state/chessRiddleTraining";
 
 import { useLibraryData } from "@/components/library/useLibraryData";
-import { dueTotalLabel, useLibraryDueCounts } from "@/components/library/useLibraryDueCounts";
+import {
+  deckCountable,
+  dueTotalLabel,
+  useLibraryDueCounts,
+} from "@/components/library/useLibraryDueCounts";
 import TrainOpeningsPopover from "@/components/panels/practice/TrainOpeningsPopover";
 import { useOwnGamesFeed } from "@/components/library/useOwnGamesFeed";
 import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
@@ -406,11 +410,25 @@ export default function NewTabHome({ id }: { id: string }) {
         });
         if (fileRequest.current !== request || request.controller.signal.aborted) return;
         const counted = { ...file, numGames };
-        if (numGames > 1) setPicker({ request, file: counted });
+        // A repertoire opens its tree tab (C6); its due row trains where its due cards are.
+        const repertoire = counted.metadata.type === "repertoire";
+        if (numGames > 1 && !repertoire) setPicker({ request, file: counted });
         else {
+          let index: number | undefined;
+          const deck = due.decks.get(row.key);
+          if (repertoire && filter === "due" && deck && deckCountable(deck)) {
+            const { dueTrainingTargetOf } = await import("@/utils/openTreeTab");
+            // An unreadable document opens the tree tab, whose gate says why.
+            const target = await dueTrainingTargetOf(counted, deck.positions).catch(
+              () => "tree" as const,
+            );
+            if (fileRequest.current !== request || request.controller.signal.aborted) return;
+            if (target !== "tree") index = target;
+          }
           await fileOpen.activate({
             file: counted,
             request,
+            ...(index !== undefined ? { index } : {}),
             panel: filter === "due" ? "practice" : undefined,
           });
           if (fileRequest.current === request) retireRowOpens();
