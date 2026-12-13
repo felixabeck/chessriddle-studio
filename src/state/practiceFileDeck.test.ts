@@ -50,7 +50,8 @@ import {
     readPracticeDeckPositions,
     resetPracticeMigrationForTests,
 } from "./practiceStorage";
-import { deckAtomFamily, invalidateFileDeckAtoms } from "./atoms";
+import { deckAtomFamily } from "./atoms";
+import { invalidateFileStructureCaches } from "./fileStructureEffects";
 
 const FILE = "repertoire";
 
@@ -514,6 +515,25 @@ describe("a file deck that does not exist yet, written by Reset or a rating", ()
     });
 });
 
+test("a file deck's Retry drops a per-game problem the rerun inventory no longer finds", async () => {
+    // At startup one game's deck could not be read: the file's reorder is refused.
+    native.list.mockResolvedValue(
+        inventory({
+            decks: [{ fileId: FILE, game: 1 }],
+            anomalies: [anomaly({ kind: "Unreadable", game: 0 })],
+        }),
+    );
+    const { atom, store, unsubscribe } = mountFileDeck();
+    await vi.waitFor(() => expect(store.get(atom).status).toBe("read-failed"));
+    await expect(ensurePracticeFileReorderReady(FILE)).rejects.toBeInstanceOf(Error);
+    // The cause is fixed; Retry on the file's deck reruns the inventory, which is clean now.
+    native.list.mockResolvedValue(inventory({ decks: [{ fileId: FILE, game: 1 }] }));
+    await store.set(atom, { type: "retry" });
+    await vi.waitFor(() => expect(store.get(atom).status).not.toBe("loading"));
+    await expect(ensurePracticeFileReorderReady(FILE)).resolves.toBeUndefined();
+    unsubscribe();
+});
+
 test("a file deck's damage blocks no reorder", async () => {
     native.list.mockResolvedValue(
         inventory({ anomalies: [anomaly({ fileId: "kept", fileDeck: true })] }),
@@ -591,13 +611,8 @@ describe("the step around a legacy migration and blocked writes", () => {
     });
 });
 
-test("a game delete or reorder keeps the file deck's atom and evicts per-game ones", () => {
+test("a game delete or reorder keeps the file deck's atom", () => {
     const fileAtom = deckAtomFamily(fileDeckKey("structure"));
-    deckAtomFamily({ file: "structure", game: 0 });
-    invalidateFileDeckAtoms("structure");
-    const params = Array.from(deckAtomFamily.getParams()).filter(
-        (param) => param.file === "structure",
-    );
-    expect(params).toEqual([fileDeckKey("structure")]);
+    invalidateFileStructureCaches("structure");
     expect(deckAtomFamily(fileDeckKey("structure"))).toBe(fileAtom);
 });

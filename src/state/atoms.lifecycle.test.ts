@@ -1362,8 +1362,8 @@ test("every exported atom family is tab-registered unless it is not keyed by a t
         )
         .map(([name]) => name)
         .sort();
-    // scoreTypeFamily is keyed by engine; deckAtomFamily by file and game, invalidated by
-    // invalidateFileDeckAtoms.
+    // scoreTypeFamily is keyed by engine; deckAtomFamily by repertoire file, and its atom is
+    // kept across a game delete or reorder (f-20261212-09).
     expect(unregistered).toEqual(["deckAtomFamily", "scoreTypeFamily"]);
 });
 

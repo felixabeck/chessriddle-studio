@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createStore } from "jotai";
 import { deckAtomFamily, tabsAtom } from "@/state/atoms";
+import { fileDeckKey } from "@/state/practiceStorage";
 import { getFileFreshness, removeFileFreshness } from "@/state/fileFreshness";
 import { afterFileStructureChange, beginFileOpen } from "@/state/fileStructureChange";
 import { loadWorkspace, WORKSPACE_STORAGE_KEY } from "@/state/workspace";
@@ -102,9 +103,9 @@ afterEach(() => {
     for (let i = 0; i < 6; i += 1) closeTreeStore(tab(i).value);
 });
 
-test("moves tab ordinals and persists them, follows the current selection, and evicts practice atoms", async () => {
+test("moves tab ordinals and persists them, follows the current selection, and keeps the file deck", async () => {
     const { args, workspace, reload, select } = setup();
-    const oldDeck = deckAtomFamily({ file: "move-file", game: 0 });
+    const fileDeck = deckAtomFamily(fileDeckKey("move-file"));
     await reorderFileLines(args);
     expect(mocks.move).toHaveBeenCalledExactlyOnceWith(file.handle, args.movement, "list-revision");
     expect(workspace.get(tabsAtom).map((tab) => tab.gameOrigin)).toEqual(
@@ -116,7 +117,8 @@ test("moves tab ordinals and persists them, follows the current selection, and e
     expect(select).toHaveBeenCalledWith(1);
     expect(reload).toHaveBeenCalledExactlyOnceWith(false);
     expect(getFileFreshness(tab(0).value).state).toBe("unverified");
-    expect(deckAtomFamily({ file: "move-file", game: 0 })).not.toBe(oldDeck);
+    // The file deck is not addressed by ordinal: its atom survives the move (f-20261212-09).
+    expect(deckAtomFamily(fileDeckKey("move-file"))).toBe(fileDeck);
     expect(mocks.clear).toHaveBeenCalledWith("move-file");
 });
 

@@ -9,8 +9,8 @@ import type { FileMetadata } from "@/components/files/file";
 import TimedRunOwner from "@/components/panels/practice/TimedRunOwner";
 import {
   activeTabAtom,
+  deckAtomFamily,
   fileWorkspaceAtom,
-  invalidateFileDeckAtoms,
   opponentPreparationAtom,
   practiceNewPerSessionAtom,
   practiceRunRequestFamily,
@@ -21,7 +21,7 @@ import {
   timedRunAtom,
   timedRunLaunchAtom,
 } from "@/state/atoms";
-import { resetPracticeMigrationForTests } from "@/state/practiceStorage";
+import { fileDeckKey, resetPracticeMigrationForTests } from "@/state/practiceStorage";
 import type { RepertoireChapterNode, RepertoireSnapshot } from "@/state/repertoireIndex";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
@@ -377,8 +377,8 @@ describe("PlayerPreparation training run", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetPracticeMigrationForTests();
-    invalidateFileDeckAtoms(keyA);
-    invalidateFileDeckAtoms(keyB);
+    deckAtomFamily.remove(fileDeckKey(keyA));
+    deckAtomFamily.remove(fileDeckKey(keyB));
     harness.createTabOverride = null;
     harness.documents.clear();
     store = createStore();
@@ -410,8 +410,8 @@ describe("PlayerPreparation training run", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
-    invalidateFileDeckAtoms(keyA);
-    invalidateFileDeckAtoms(keyB);
+    deckAtomFamily.remove(fileDeckKey(keyA));
+    deckAtomFamily.remove(fileDeckKey(keyB));
     harness.store = null;
   });
 

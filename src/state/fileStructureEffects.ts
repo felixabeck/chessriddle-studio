@@ -1,4 +1,3 @@
-import { invalidateFileDeckAtoms } from "./atoms";
 import { setFileFreshness } from "./fileFreshness";
 import { clearPracticeFileMigrationFailures } from "./practiceStorage";
 import type { Tab } from "./workspaceTypes";
@@ -21,10 +20,10 @@ export function markFileTabsFreshness(
     }
 }
 
+/**
+ * A delete or reorder changes the file's game ordinals: no cached per-game damage survives it. The
+ * file's own deck is not addressed by ordinal, so its atom stays (f-20261212-09).
+ */
 export function invalidateFileStructureCaches(fileKey: string): void {
-    try {
-        invalidateFileDeckAtoms(fileKey);
-    } finally {
-        clearPracticeFileMigrationFailures(fileKey);
-    }
+    clearPracticeFileMigrationFailures(fileKey);
 }

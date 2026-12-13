@@ -3,8 +3,8 @@ import { atom } from "jotai";
 import { atomFamily, atomWithStorage } from "jotai/utils";
 import { z } from "zod";
 import { createZodStorage, initializeBeforeUse } from "../utils";
-import { createPracticeDeckAtom, isFileDeckKey, sameDeckIdentity } from "../practiceStorage";
-import type { PracticeDeckIdentity, PracticeDeckStatus } from "../practiceStorage";
+import { createPracticeDeckAtom, sameDeckIdentity } from "../practiceStorage";
+import type { PracticeDeckStatus, PracticeFileDeckKey } from "../practiceStorage";
 import { emptyPracticeStats, type PracticeSessionStats } from "../practiceSessionStats";
 import { initializeRendererState } from "./rendererState";
 import { tabAtomFamily } from "./tabFamilies";
@@ -14,21 +14,11 @@ import type { TimedRunCandidate } from "@/components/panels/practice/runPlanner"
 export type { PracticeData } from "../practiceStorage";
 
 export const deckAtomFamily = atomFamily(
-    (identity: PracticeDeckIdentity) =>
+    (identity: PracticeFileDeckKey) =>
         initializeBeforeUse(createPracticeDeckAtom(identity), initializeRendererState),
 
     sameDeckIdentity,
 );
-
-/**
- * A delete changes ordinal resolution for the whole file, including decks without open tabs. The
- * file's own deck is not addressed by ordinal and keeps its atom (f-20261212-09).
- */
-export function invalidateFileDeckAtoms(file: string): void {
-    for (const identity of Array.from(deckAtomFamily.getParams())) {
-        if (identity.file === file && !isFileDeckKey(identity)) deckAtomFamily.remove(identity);
-    }
-}
 
 export type PracticePhase =
     | "idle" // Not practicing

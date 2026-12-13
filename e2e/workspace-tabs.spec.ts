@@ -954,6 +954,7 @@ function practiceFeedbackSetup(now: Date, { colored = true }: { colored?: boolea
         ...pgnFileCommands,
         read_games: { result: [game] },
         read_game: { result: game },
+        count_pgn_games: { result: 1 },
         file_revision: { result: game.revision },
         lex_pgn: {
             result: [
@@ -1402,6 +1403,7 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
         ...pgnFileCommands,
         read_game: { result: game },
         read_games: { result: [game] },
+        count_pgn_games: { result: 1 },
         file_revision: { result: game.revision },
         lex_pgn: {
             result: [

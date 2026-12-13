@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createStore, Provider } from "jotai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PracticeDeckInventory } from "@/bindings";
+import { fileWorkspaceAtom } from "@/state/atoms";
 import {
   PRACTICE_FILE_DECK_ABSENT_EPOCH,
   resetPracticeMigrationForTests,
@@ -84,6 +85,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-04-01T12:00:00Z"));
   resetPracticeMigrationForTests();
+  for (const mock of Object.values(native)) mock.mockReset();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -143,4 +145,45 @@ test("Home counts a never-opened repertoire's file deck; a damaged file shows it
   expect(failed).toMatchObject({ failed: true, count: null });
   expect(latest.dueRows.map((entry) => entry.file.key)).toEqual([NEVER_OPENED, DAMAGED]);
   expect(latest.total).toBe(PRACTICE_FILE_DECK_DUE_ON_2026_04_01);
+});
+
+test("a file deck read that settles after a workspace change is not counted in the new workspace", async () => {
+  const store = createStore();
+  let releaseEarlier!: () => void;
+  const earlier = new Promise<void>((resolve) => {
+    releaseEarlier = resolve;
+  });
+  const answer = native.load.getMockImplementation()!;
+  native.load.mockImplementation(async (file: string, deck: { kind: string }) => {
+    // The earlier workspace's file deck is still being read when the workspace changes.
+    if (file === NEVER_OPENED && deck.kind === "file") await earlier;
+    return answer(file, deck);
+  });
+  const first = { kind: "fileWorkspace" as const, id: { id: "first-workspace" } };
+  const second = { kind: "fileWorkspace" as const, id: { id: "second-workspace" } };
+  store.set(fileWorkspaceAtom, first);
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <Consumer rows={[row(NEVER_OPENED)]} />
+      </Provider>,
+    ),
+  );
+  await vi.waitFor(() => expect(native.create).toHaveBeenCalledOnce());
+  expect(latest.discoveryPending).toBe(true);
+
+  await act(async () => {
+    store.set(fileWorkspaceAtom, second);
+    root.render(
+      <Provider store={store}>
+        <Consumer rows={[row(DAMAGED)]} />
+      </Provider>,
+    );
+  });
+  await act(async () => releaseEarlier());
+  await vi.waitFor(() => expect(latest.discoveryPending).toBe(false));
+
+  expect(latest.rows.map((entry) => entry.file.key)).toEqual([DAMAGED]);
+  expect(latest.total).toBe(0);
+  expect(latest.dueRows.map((entry) => entry.file.key)).toEqual([DAMAGED]);
 });

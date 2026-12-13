@@ -12,7 +12,7 @@ import { tabStorage } from "@/state/store/tabStorage";
 import { deserializeStorageValue } from "@/state/store/debouncedStorage";
 import { getTabTreeKey } from "@/state/workspaceTypes";
 import { loadWorkspace, WORKSPACE_STORAGE_KEY } from "@/state/workspace";
-import { activeTabAtom, currentTabAtom, deckAtomFamily, tabsAtom } from "@/state/atoms";
+import { activeTabAtom, currentTabAtom, tabsAtom } from "@/state/atoms";
 import {
   afterFileStructureChange,
   beginFileOpen,
@@ -2011,15 +2011,12 @@ describe("InfoPanel game loading and cancellation", () => {
       const deletion = deferred<void>();
       mocks.deleteGame.mockReturnValueOnce(deletion.promise);
       await act(async () => root.render(renderPanel()));
-      const before = [0, 1, 9].map((game) => deckAtomFamily({ file: "workspace-token-a", game }));
-      const other = deckAtomFamily({ file: "workspace-token-b", game: 0 });
       const initialFreshness = getFileFreshness(tabAId).state;
       if (refuseMetadata) refuseSecondWorkspaceWrite();
       await primeAndDelete();
       expect(mocks.deleteGame).toHaveBeenCalledOnce();
       const resumed = vi.fn(async () => ({
         failureClearCalls: clearFailures.mock.calls.slice(),
-        decks: [0, 1, 9].map((game) => deckAtomFamily({ file: "workspace-token-a", game })),
         freshness: getFileFreshness(tabAId).state,
         origin: jotaiStore.get(currentTabAtom)?.gameOrigin,
       }));
@@ -2037,10 +2034,6 @@ describe("InfoPanel game loading and cancellation", () => {
       const observed = await waiting;
       expect(observed.failureClearCalls).toEqual(installed ? [["workspace-token-a"]] : []);
       clearFailures.mockRestore();
-      observed.decks.forEach((deck, index) => {
-        expect(deck === before[index]).toBe(!installed);
-      });
-      expect(deckAtomFamily({ file: "workspace-token-b", game: 0 })).toBe(other);
       const expectedFreshness = installed
         ? error || refuseMetadata
           ? "conflict"
@@ -2055,14 +2048,14 @@ describe("InfoPanel game loading and cancellation", () => {
     },
   );
 
-  test("a renderer exception after native success invalidates decks and releases the barrier", async () => {
+  test("a renderer exception after native success invalidates the file's caches and releases the barrier", async () => {
+    const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileMigrationFailures");
     const deletion = deferred<void>();
     mocks.deleteGame.mockReturnValueOnce(deletion.promise);
     await act(async () => root.render(renderPanel()));
-    const before = deckAtomFamily({ file: "workspace-token-a", game: 0 });
     await primeAndDelete();
     const resumed = vi.fn(async () => ({
-      deck: deckAtomFamily({ file: "workspace-token-a", game: 0 }),
+      failureClearCalls: clearFailures.mock.calls.slice(),
       freshness: getFileFreshness(tabAId).state,
     }));
     const waiting = afterFileStructureChange("workspace-token-a", resumed);
@@ -2075,11 +2068,12 @@ describe("InfoPanel game loading and cancellation", () => {
         await waiting;
       });
       expect(resumed).toHaveBeenCalledOnce();
-      expect((await waiting).deck).not.toBe(before);
+      expect((await waiting).failureClearCalls).toEqual([["workspace-token-a"]]);
       expect((await waiting).freshness).toBe("conflict");
       expect(mocks.deleteRejected).toHaveBeenCalledOnce();
     } finally {
       unsubscribe();
+      clearFailures.mockRestore();
     }
   });
 
@@ -2088,8 +2082,8 @@ describe("InfoPanel game loading and cancellation", () => {
     const count = deferred<number>();
     mocks.deleteGame.mockReturnValueOnce(deletion.promise);
     mocks.countPgnGames.mockReturnValueOnce(count.promise);
+    const clearFailures = vi.spyOn(practiceStorage, "clearPracticeFileMigrationFailures");
     await act(async () => root.render(renderPanel()));
-    const before = deckAtomFamily({ file: "workspace-token-a", game: 0 });
     await primeAndDelete();
     const resumed = vi.fn().mockResolvedValue(null);
     const waiting = afterFileStructureChange("workspace-token-a", resumed);
@@ -2104,7 +2098,8 @@ describe("InfoPanel game loading and cancellation", () => {
       await waiting;
     });
     expect(resumed).toHaveBeenCalledOnce();
-    expect(deckAtomFamily({ file: "workspace-token-a", game: 0 })).not.toBe(before);
+    expect(clearFailures).toHaveBeenCalledWith("workspace-token-a");
+    clearFailures.mockRestore();
     expect(mocks.deleteRejected).toHaveBeenCalledWith({
       category: "applied-despite-error",
       message: "installed",

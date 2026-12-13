@@ -2,7 +2,7 @@ import { createStore } from "jotai";
 import { createEmptyCard } from "ts-fsrs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { FileMetadata } from "@/components/files/file";
-import { deckAtomFamily, invalidateFileDeckAtoms } from "@/state/atoms";
+import { deckAtomFamily } from "@/state/atoms";
 import {
     fileDeckKey,
     type PracticeDeckValue,
@@ -143,15 +143,15 @@ function deferred<T>() {
 beforeEach(() => {
     vi.clearAllMocks();
     resetPracticeMigrationForTests();
-    invalidateFileDeckAtoms(keyA);
-    invalidateFileDeckAtoms(keyB);
+    deckAtomFamily.remove(fileDeckKey(keyA));
+    deckAtomFamily.remove(fileDeckKey(keyB));
     tauriMocks.listPracticeDecks.mockResolvedValue({ decks: [], fileDecks: [], anomalies: [] });
     tauriMocks.readPracticeEpoch.mockResolvedValue({ epoch: "epoch-1" });
 });
 
 afterEach(() => {
-    invalidateFileDeckAtoms(keyA);
-    invalidateFileDeckAtoms(keyB);
+    deckAtomFamily.remove(fileDeckKey(keyA));
+    deckAtomFamily.remove(fileDeckKey(keyB));
 });
 
 describe("collectPreparationCandidateChapters & buildPreparationRunCandidates", () => {
@@ -630,7 +630,7 @@ describe("readPreparationDecks", () => {
         const controller = new AbortController();
         const readPromise = readPreparationDecks(store, [keyA, keyB], controller.signal);
 
-        // Wait until loadPracticeDeck is called for keyA:0; promise must not resolve while loading.
+        // Wait until keyA's file deck is loaded; the promise must not resolve while loading.
         await vi.waitFor(() => {
             expect(tauriMocks.loadPracticeDeck).toHaveBeenCalledWith(keyA, { kind: "file" });
         });
@@ -642,7 +642,7 @@ describe("readPreparationDecks", () => {
         await Promise.resolve();
         expect(settled).toBe(false);
 
-        // Now resolve the stored deck for keyA:0.
+        // Now resolve keyA's stored file deck.
         gate.resolve({
             epoch: "epoch-1",
             deck: {
