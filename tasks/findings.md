@@ -34052,7 +34052,7 @@ Handled by drain b9ec891e (build, full auto), package A of the three-views plan 
 
 ### Scheduled Mutation run 49132299524: tree-path, workspace-storage and annotate-comment red with eleven survivors in recent repertoire code
 
-* **ID:** f-20261213-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261213-01 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 59854463-7bbc-4df3-906d-96bc7fc7fcf6
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-13, `pnpm ci:remote:check` before the f-20261212-08 push (drain 59854463-7bbc-4df3-906d-96bc7fc7fcf6)
@@ -34063,3 +34063,5 @@ Handled by drain b9ec891e (build, full auto), package A of the three-views plan 
 * **Failure scenario:** `frontend-mutation (tree-path)` 98.92: five survivors at treeReducer.ts:802 and :810; `(workspace-storage)` 99.83: three at tabStorage.ts:552, :557, :700; `(annotate-comment)` 99.64: three at AnnotationEditor.tsx:153 and :184. Each job breaks at threshold 100, so the daily sweep is red and `ci:remote:check` refuses every push.
 * **Defect:** No test observes boardStateAfterMove's cache (a repeated question recomputes, the bound is never reached), no test migrates a stored rank mark alone or reads a stored rank without its name, and no test mounts the comment editor in Read or checks that switching it emits no update.
 * **Proof:** Each surviving mutation applied by hand makes a new test fail; the next scheduled Mutation run's three jobs are green.
+* **Handled (2026-12-13, drain 59854463-7bbc-4df3-906d-96bc7fc7fcf6):** fixed in 2a2f81f03. New tests kill every survivor of run 49132299524 (each mutation applied by hand turns a test red): boardStateAfterMove cache hit and bound in `src/utils/tests/treeReducer.test.ts`; rank migration beside a stored name and a kept stored rank in `src/state/store/tabStorage.test.ts`; an editor created read-only in Read and a mode switch that writes no comment in `AnnotationEditor.test.tsx`. Two survivors were unreachable code and are removed instead: the orphan-rank delete in `validatePersistedTree` (the migration every read runs first drops it with the same predicate) and the `isEditable` guard before `setEditable(!reading, false)` (an unchanged value emits nothing). Proof: the next scheduled Mutation run's three jobs are green.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"17940626bc2e65760a157c65b54abde4e5c6001a79ce769c2ba3aee9fd745e8c","header_sha256":"a86f6eb56ddbe30bed839ca90d6cd627f3c3eb8bb17434e76c5683539083420b","header_status":"handled","input_sha256":"daa04389f63a011d904c20c4933934962222a8ec4e2eaf1177220bc10bbb15bc","kind":"mutation-receipt","operation":"606bf1e01f974f67acff9cd4a8e50cfce59021d2dc3615eff7fa87dd537018df","options":{"section":null},"request_id_sha256":null,"results":["f-20261213-01"],"target":"f-20261213-01","v":1} -->
