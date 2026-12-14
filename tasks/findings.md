@@ -34206,3 +34206,18 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
 * **Proof:** `topics.test.ts` green with the new hash; the e2e passes with the post-save assertions limited to what the mock can show (written PGN, Read, no trial moves, no notice); the next Test run green.
 * **Handled (2026-12-14, session 4ecef8d7-6e4b-4f4d-b490-1dd4cd7940c7):** fixed in 725d0722f. The 14 repertoires translations carry the English topic's source hash 2dc2013ca65f584c (topics.test.ts 24 passed). Both row-75 save tests hold apply_pgn_batch, assert the written PGN, serve the written game through releaseTreeWrite, wait for the Read command's save to end and then assert the added moves (e2e container repertoire-single-tree --repeat-each=3: 30 passed). Reviewed by agy correctness, root-cause and tests (three rounds, approved). Proof that remains: the next Test run green.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"8005b9b6860a793d2d6cde14c1436dae677e80e10b3b2f7eace094e55ae77f7a","header_sha256":"ee5471fb041511dc134b10b3e6229990554f8dd30cdedb911e43585f550a5c2c","header_status":"handled","input_sha256":"6186cc49a26949869f5bfb1cd9ab1461fe64be215f6c7e185720c3add8d4f89c","kind":"mutation-receipt","operation":"37c7397d69ff0d7b86c564dfe417aba092053fcc5f7a585e03eb3a2ca8171cf9","options":{"section":null},"request_id_sha256":null,"results":["f-20261214-05"],"target":"f-20261214-05","v":1} -->
+
+---
+
+## 2026-12-14 — filed through the inbox spool
+
+### Coach composer: the caret stops blinking or disappears after a question is sent with Enter while the answer runs
+
+* **ID:** f-20261214-06 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** f8f35b48-d514-4f2b-850d-7b28cf9a3838
+* **Impact class:** ux
+* **Found by:** Felix, 2026-12-14, in the installed app (a39f9ec8d), board Coach panel (personal Coach)
+* **Where:** `src/components/panels/coach/AiComposer.tsx` (shared by the Coach, the personal Coach and the Assistant); the cause is not located.
+* **Failure scenario:** Felix types a question in the Coach field and sends it with Enter. The field keeps its gold focus border, but the caret no longer blinks: sometimes it stays frozen visible, more often it is gone, also in a fresh conversation, and once also after clicking away and back into the field. Typing letters and deleting them, or clicking away and back, sometimes brings it back. Screenshots: Felix's messages in session f8f35b48 (2026-12-14 21:19 and later).
+* **Defect:** Not reproduced. Off-screen measurements (nested KWin with ScreenShot2 captures, caret painted red, sampled every ~200 ms): the installed a39f9ec8d binary on WebKitGTK with GPU painting, driven by WebKitWebDriver with a fake OpenAI-compatible server, keeps the caret blinking after an Enter send, both while the turn is held silent and while an answer streams a word every 150 ms (patterns 1110011000… before and during the stream). Playwright WebKit 2336 with the real renderer and mocked IPC agrees. The remaining differences to Felix's run: real keyboard input through GTK's Wayland text-input path (WebDriver bypasses it), a real provider turn with reasoning and tool calls (engine checks, notebook changes), and the live Plasma session. A blur+focus after the owner empties the field was built (worktree `composer-caret`, uncommitted) and rejected: it mirrors a remedy without a proven mechanism, and Felix's later observation (caret frozen during the turn, gone even after refocus) points elsewhere.
+* **Proof:** In the real app, a caret sampling run that reproduces Felix's frozen or missing caret after an Enter send fails before the fix and blinks after it; Felix confirms in the installed app.
