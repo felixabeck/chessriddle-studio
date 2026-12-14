@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Motora karşı oynama
 summary: Yerel bir motora veya başka bir insana karşı oyun yapılandırma, zaman kontrollerini ve açılış kitaplarını ayarlama ve herhangi bir konumdan oynama.
-source: d1a33227c979f2cf
+source: 2b9da6e61aeca42b
 ---
 
 Bir oyun başlatmak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.PlayChess.Button}} düğmesine tıklayın. Ayrıca tahtanın üst çubuğundaki {{label:Board.Action.PlayFromHere}} düğmesine tıklayarak veya notasyondaki bir hamleye sağ tıklayarak analiz tahtasındaki herhangi bir konumdan oynayabilirsiniz.
@@ -10,7 +10,8 @@ Bir oyun başlatmak için [[page:new-tab]] sayfasını açın ve {{label:Home.Ca
 Oyuna başlamadan önce:
 - Her taraf için {{label:Board.Opponent.Human}} (bir adla birlikte) veya {{label:Common.Engine}} ([[page:engines]] üzerinden yüklü bir motor seçip oyun içi UCI seçeneklerini ayarlayın) seçin.
 - Beyaz ve Siyah tarafları değiştirmek için {{label:Board.Action.ChangeColors}} düğmesine tıklayın.
-- {{label:Board.Opponent.TimeSettings}} altında insan tarafı {{label:GoMode.Time}} ({{label:GoMode.Time}} ve {{label:Board.Opponent.Increment}} ile) veya {{label:Board.Opponent.Unlimited}} seçer. Motor tarafı {{label:Board.Opponent.PerMove}} seçerse her hamlede sabit bir süre düşünür (değiştirmezseniz 3 saniye ya da bunun yerine bir derinlik veya düğüm sayısı); {{label:Board.Opponent.Clock}} seçerse bir insan gibi saatle oynar. {{label:Board.Opponent.SameTimeControl}} iki tarafa aynı saati verir; {{label:Board.Opponent.PerMove}} ayarındaki bir motor kendi süresini korur.
+- {{label:Board.Opponent.TimeSettings}} altında insan tarafı {{label:GoMode.Time}} ({{label:GoMode.Time}} ve {{label:Board.Opponent.Increment}} ile) veya {{label:Board.Opponent.Unlimited}} seçer. Motor tarafı {{label:Board.Opponent.PerMove}} seçerse her hamlede sabit bir süre düşünür (değiştirmezseniz 3 saniye ya da bunun yerine bir derinlik veya düğüm sayısı); {{label:Board.Opponent.Clock}} seçerse bir insan gibi saatle oynar. İki taraf da saatle oynarken {{label:Board.Opponent.SameTimeControl}} sürelerini eşit tutar: bir tarafın süresini değiştirirsen diğerininki de değişir. Bir motor {{label:Board.Opponent.PerMove}} ile oynarken bu seçenek görünmez, çünkü o motor kendi süresini korur.
+- Motor tarafı için {{label:Board.Opponent.Strength}}, {{label:Board.Opponent.FullStrength}} veya {{label:Board.Opponent.LimitedStrength}} seçeneği sunar. {{label:Board.Opponent.LimitedStrength}} seçildiğinde bir kaydırıcı motorun oynadığı reytingi belirler, örneğin yaklaşık 1500 Elo. Bu yalnızca Stockfish gibi güç sınırlamayı destekleyen motorlarda görünür. Motorun CPU iş parçacıkları ve hash boyutu {{label:Board.Opponent.AdvancedSettings}} altındadır.
 - İsteğe bağlı olarak {{label:Board.Opponent.EnableOpeningBook}} kutusunu işaretleyin, bir {{label:Board.Opponent.OpeningBookFile}} seçin ve {{label:Board.Opponent.OpeningBookMaxPlies}} değerini ayarlayın.
 - Özel bir konumdan oynamak istiyorsanız başlamadan önce tahtanın üst çubuğundaki {{label:Board.Action.More}} menüsünden {{label:Board.Action.EditPosition}} seçeneğini kullanın (veya `E` tuşuna basın).
 - Başlamak için {{label:Board.Opponent.StartGame}} düğmesine tıklayın.

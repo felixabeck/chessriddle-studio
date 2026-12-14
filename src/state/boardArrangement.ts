@@ -460,23 +460,30 @@ export function resolveArrangementEngines(
     return current;
 }
 
-/** The arrangement shown without the areas in `hiddenAreas`; the stored tree keeps them. */
-export function shownArrangement(
-    stored: BoardArrangement,
-    hiddenAreas: ReadonlySet<HideableAreaId>,
-): BoardArrangement {
+/**
+ * The arrangement shown without the areas in `hiddenAreas`; the stored tree keeps them. It serves
+ * the analysis arrangement and the shared `windowsState` layout of the other boards alike.
+ */
+export function shownArrangement<Leaf extends BoardAreaId>(
+    stored: MosaicNode<Leaf>,
+    hiddenAreas: ReadonlySet<BoardAreaId>,
+): MosaicNode<Leaf> {
     if (hiddenAreas.size === 0) return stored;
     let current = stored;
     for (const area of hiddenAreas) {
-        const next = removeLeaf<BoardAreaId>(current, area);
+        // An area outside `Leaf` matches no leaf, so removing it leaves the tree as it is.
+        const next = removeLeaf<Leaf>(current, area as Leaf);
         if (next !== null) current = next;
     }
     return current;
 }
 
-function hasVisibleLeaf(node: BoardArrangement, hiddenAreas: ReadonlySet<HideableAreaId>): boolean {
+function hasVisibleLeaf<Leaf extends BoardAreaId>(
+    node: MosaicNode<Leaf>,
+    hiddenAreas: ReadonlySet<BoardAreaId>,
+): boolean {
     if (typeof node === "string") {
-        return node === "left" || node === "bottomRight" || !hiddenAreas.has(node);
+        return node === "left" || !hiddenAreas.has(node);
     }
     return hasVisibleLeaf(node.first, hiddenAreas) || hasVisibleLeaf(node.second, hiddenAreas);
 }
@@ -485,11 +492,11 @@ function hasVisibleLeaf(node: BoardArrangement, hiddenAreas: ReadonlySet<Hideabl
  * Writes divider changes from a tab's shown arrangement back to the stored arrangement so that
  * hidden areas keep their positions and own split percentages.
  */
-export function applyShownSplits(
-    stored: BoardArrangement,
-    nextShown: BoardArrangement,
-    hiddenAreas: ReadonlySet<HideableAreaId>,
-): BoardArrangement {
+export function applyShownSplits<Leaf extends BoardAreaId>(
+    stored: MosaicNode<Leaf>,
+    nextShown: MosaicNode<Leaf>,
+    hiddenAreas: ReadonlySet<BoardAreaId>,
+): MosaicNode<Leaf> {
     if (typeof stored === "string") return stored;
     const firstVisible = hasVisibleLeaf(stored.first, hiddenAreas);
     const secondVisible = hasVisibleLeaf(stored.second, hiddenAreas);

@@ -1,5 +1,7 @@
 import {
+  Button,
   Center,
+  Collapse,
   Divider,
   Group,
   InputWrapper,
@@ -7,6 +9,8 @@ import {
   Stack,
   TextInput,
 } from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { PersonIcon, EngineIcon } from "@/components/common/iconCatalog";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,6 +25,7 @@ import {
   type OpponentSettings,
 } from "@/state/opponentSettings";
 import { DEFAULT_GAME_ENGINE_MOVE_TIME_MS, effectiveGameGo } from "@/utils/engines";
+import { EngineStrengthInput } from "./EngineStrengthInput";
 import { EnginesSelect } from "./EnginesSelect";
 
 export { DEFAULT_TIME_CONTROL, type OpponentSettings } from "@/state/opponentSettings";
@@ -36,7 +41,7 @@ export function OpponentForm({
 }: {
   sameTimeControl: boolean;
   opponent: OpponentSettings;
-  /** The other player, whose clock this player joins under "Same time control". */
+  /** The other player, whose clock this player joins under "Same clock for both sides". */
   otherOpponent: OpponentSettings;
   setOpponent: React.Dispatch<React.SetStateAction<OpponentSettings>>;
   setOtherOpponent: React.Dispatch<React.SetStateAction<OpponentSettings>>;
@@ -47,9 +52,11 @@ export function OpponentForm({
   const { t } = useTranslation();
   const timeId = useId();
   const incrementId = useId();
+  const advancedId = useId();
+  const [advancedOpened, { toggle: toggleAdvanced }] = useDisclosure(false);
 
   /**
-   * Changes this player's clock and, under "Same time control", the other player's clock with it.
+   * Changes this player's clock and, under "Same clock for both sides", the other player's clock with it.
    * An engine that plays per move keeps its own limit (see `withLinkedTimeControl`).
    */
   function updateClock(update: (prev: OpponentSettings) => OpponentSettings) {
@@ -60,7 +67,7 @@ export function OpponentForm({
     }
   }
 
-  /** Under "Same time control", a player entering the link takes the other player's clock. */
+  /** Under "Same clock for both sides", a player entering the link takes the other player's clock. */
   function joinOther(next: OpponentSettings): OpponentSettings {
     return sameTimeControl ? withLinkedTimeControl(next, otherOpponent) : next;
   }
@@ -102,7 +109,7 @@ export function OpponentForm({
         <TextInput
           value={opponent.name ?? ""}
           onChange={(e) => setOpponent((prev) => ({ ...prev, name: e.target.value }))}
-          aria-label={t("Common.Name")}
+          label={t("Common.Name")}
         />
       )}
 
@@ -130,6 +137,26 @@ export function OpponentForm({
         />
       )}
 
+      {opponent.type === "engine" && opponent.engine && (
+        <EngineStrengthInput
+          key={opponent.engine.id}
+          engine={opponent.engine}
+          settings={opponent.engineSettings || opponent.engine.settings || []}
+          updateSettings={(update) => {
+            const engineId = opponent.engine?.id;
+            setOpponent((prev) =>
+              // A change made for one engine never lands on another chosen meanwhile.
+              prev.type === "engine" && prev.engine?.id === engineId
+                ? {
+                    ...prev,
+                    engineSettings: update(prev.engineSettings || prev.engine?.settings || []),
+                  }
+                : prev,
+            );
+          }}
+        />
+      )}
+
       <Divider variant="dashed" label={t("Board.Opponent.TimeSettings")} />
       {opponent.type === "engine" ? (
         <SegmentedControl
@@ -143,7 +170,7 @@ export function OpponentForm({
               setOpponent((prev) => ({ ...prev, timeControl: undefined }));
               return;
             }
-            // A clock joins the other player's clock under "Same time control", or starts at
+            // A clock joins the other player's clock under "Same clock for both sides", or starts at
             // the default when there is none to join; the other player is not changed by it.
             setOpponent((prev) => joinOther({ ...prev, timeControl: DEFAULT_TIME_CONTROL }));
           }}
@@ -228,10 +255,23 @@ export function OpponentForm({
         </Group>
       )}
 
-      {opponent.type === "engine" && (
-        <Stack>
-          <Divider variant="dashed" label={t("Board.Opponent.EngineSettings", "Engine Settings")} />
-          {opponent.engine && (
+      {opponent.type === "engine" && opponent.engine && (
+        <Stack gap="xs">
+          <Button
+            variant="subtle"
+            color="gray"
+            size="compact-sm"
+            justify="flex-start"
+            leftSection={
+              advancedOpened ? <ChevronDown size="1rem" /> : <ChevronRight size="1rem" />
+            }
+            aria-expanded={advancedOpened}
+            aria-controls={advancedId}
+            onClick={toggleAdvanced}
+          >
+            {t("Board.Opponent.AdvancedSettings")}
+          </Button>
+          <Collapse in={advancedOpened} id={advancedId}>
             <EngineSettingsForm
               engine={opponent.engine}
               remote={false}
@@ -262,7 +302,7 @@ export function OpponentForm({
               }
               minimal={true}
             />
-          )}
+          </Collapse>
         </Stack>
       )}
     </Stack>

@@ -1,7 +1,10 @@
+import type { MosaicNode } from "react-mosaic-component";
 import { describe, expect, test } from "vitest";
 import {
     applyRetiredEngineCarryOver,
     applyShownSplits,
+    type BaseAreaId,
+    type BoardAreaId,
     arrangementEngineAreas,
     arrangementLeaves,
     arrangementPanelAreas,
@@ -433,6 +436,39 @@ describe("placeArea, returnPanelArea and canTakeOutPanel", () => {
 });
 
 describe("shownArrangement and applyShownSplits", () => {
+    test("hides the notation of the shared three-area layout and keeps its size in the stored tree", () => {
+        const stored: MosaicNode<BaseAreaId> = {
+            direction: "row",
+            splitPercentage: 50,
+            first: "left",
+            second: {
+                direction: "column",
+                splitPercentage: 55,
+                first: "topRight",
+                second: "bottomRight",
+            },
+        };
+        const hidden = new Set<BoardAreaId>(["bottomRight"]);
+
+        const shown = shownArrangement(stored, hidden);
+        expect(shown).toEqual({
+            direction: "row",
+            splitPercentage: 50,
+            first: "left",
+            second: "topRight",
+        });
+
+        // Moving the board divider while the notation is hidden is kept, and so is the
+        // notation with its own 55 % split.
+        const afterDrag = applyShownSplits(
+            stored,
+            { direction: "row", splitPercentage: 60, first: "left", second: "topRight" },
+            hidden,
+        );
+        expect(afterDrag).toEqual({ ...stored, splitPercentage: 60 });
+        expect(shownArrangement(afterDrag, new Set())).toEqual(afterDrag);
+    });
+
     test("hides unavailable panels and writes divider, place and return changes past them", () => {
         const stored: BoardArrangement = {
             direction: "row",

@@ -34,6 +34,9 @@ function GoModeInput({
 }) {
   const { t } = useTranslation();
 
+  // A game limit is spent before each move, so it reads as thinking time rather than repeating
+  // the "Time" of the clock settings around it.
+  const timeLabel = gameMode ? t("GoMode.ThinkingTime") : t("GoMode.Time");
   const timeTypes = ["Time", "Depth", "Nodes"];
   if (!gameMode) {
     timeTypes.push("Infinite");
@@ -44,7 +47,10 @@ function GoModeInput({
       <Select
         aria-label={t("GoMode.Limit")}
         allowDeselect={false}
-        data={timeTypes.map((v) => ({ value: v, label: t(`GoMode.${v}`) }))}
+        data={timeTypes.map((v) => ({
+          value: v,
+          label: v === "Time" ? timeLabel : t(`GoMode.${v}`),
+        }))}
         value={displayedGoKind(goMode, gameMode)}
         onChange={(v) => {
           const newGo = match<string | null, GoMode>(v)
@@ -88,7 +94,7 @@ function GoModeInput({
           <TimeInput
             value={v.c}
             defaultType={timeUnit}
-            ariaLabel={t("GoMode.Time")}
+            ariaLabel={timeLabel}
             unitLabel={t("GoMode.TimeUnit")}
             setValue={(next) =>
               setGoMode(

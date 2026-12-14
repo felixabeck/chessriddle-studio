@@ -333,3 +333,21 @@ test("a missing limit shows Time in a game and Infinite elsewhere", () => {
   });
   expect(host.querySelector("select")?.value).toBe("Infinite");
 });
+
+test.each([
+  { gameMode: true, timeLabel: "GoMode.ThinkingTime" },
+  { gameMode: false, timeLabel: "GoMode.Time" },
+])(
+  "a time limit reads $timeLabel when gameMode is $gameMode, in the list and on its field",
+  ({ gameMode, timeLabel }) => {
+    act(() => {
+      root.render(
+        <GoModeInput gameMode={gameMode} goMode={{ t: "Time", c: 3_000 }} setGoMode={vi.fn()} />,
+      );
+    });
+    const labels = Array.from(host.querySelector("select")!.options, (option) => option.text);
+    expect(labels[0]).toBe(timeLabel);
+    expect(labels.slice(1, 3)).toEqual(["GoMode.Depth", "GoMode.Nodes"]);
+    expect(host.querySelector(`input[aria-label="${timeLabel}"]`)).not.toBeNull();
+  },
+);

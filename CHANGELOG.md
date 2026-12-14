@@ -29,6 +29,15 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Games of one repertoire that share their opening are read as one: a one-move side line that another game of the same colour continues is no longer marked open, and the Coach counts each position once, lists a shared line once and does not read a game twice for what another game already plays.
 - Practice progress now belongs to the whole repertoire file. All games of a file share one set of cards, built once from the progress each game already had: where several games held the same position, its most recent review counts. A game's tab practises and counts its own cards, and a game without its own colour is practised in the repertoire's colour. Reset starts every game of the file again. The due counts on Home, Train openings, preparation runs and the Coach read the file's cards, and a run asks each position once per file.
 
+### Playing against an engine
+
+- Set how strong an engine plays: under Strength, choose "Full strength" or "Limited" and pick a rating with the slider, for example about 1500 Elo. It is shown for engines that support a strength limit, such as Stockfish.
+- CPU threads and hash size moved under "Advanced settings", closed until you open it. The hash slider now shows its size without hovering.
+- "Same time control" is now "Same clock for both sides", with a line that says what it does. It is shown only when it changes something; while an engine thinks a fixed time per move, it is hidden.
+- Before a game from the starting position, the empty move list makes room for the game settings. It appears once the game starts.
+- The name and engine fields have labels, and an engine's per-move limit reads "Thinking time".
+
+
 ## 1.10.0
 
 This release lets the personal Coach write for you, with every change listed and undoable: game notes, comments and variations in your stored games, and your training. It also takes pictures in the chat, keeps its memory of you on a Profile you can edit, and the opening explorer gets time-control buttons and player tabs.

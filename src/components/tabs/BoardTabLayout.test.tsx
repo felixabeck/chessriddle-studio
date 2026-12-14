@@ -67,6 +67,7 @@ import { createStore as createZustandStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import type { TreeStore, TreeStoreState } from "@/state/store/tree";
 import BoardTabLayout, { BoardArrangementContext, boardAreaTargetId } from "./BoardTabLayout";
+import { BoardNotationVisibilityContext } from "./boardNotationVisibility";
 import { fontSizeAtom } from "@/state/atoms";
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import {
@@ -599,6 +600,76 @@ test("non-arrangeable boards (play, puzzles) ignore analysis layouts and stay on
   expect(latestContext?.arrangingAvailable).toBe(false);
   expect([...(latestContext?.shownPanelAreas ?? [])]).toEqual([]);
   expect(mosaicTree()).toEqual(defaultBoardArrangement());
+});
+
+function NotationHider({ hidden }: { hidden: boolean }) {
+  const setNotationHidden = useContext(BoardNotationVisibilityContext);
+  useEffect(() => setNotationHidden(hidden), [hidden, setNotationHidden]);
+  return null;
+}
+
+async function renderPlayBoard(width: number, notationHidden: boolean) {
+  measured.width = width;
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <MantineProvider>
+          <BoardTabLayout>
+            <StatefulConsumer />
+            <NotationHider hidden={notationHidden} />
+          </BoardTabLayout>
+        </MantineProvider>
+      </Provider>,
+    ),
+  );
+}
+
+test("a play board hides its notation area without changing the shared layout", async () => {
+  const saved = defaultBoardArrangement();
+  localStorage.setItem(WINDOWS_STATE_KEY, JSON.stringify({ currentNode: saved }));
+  await renderPlayBoard(1400, true);
+  const writes = vi.spyOn(Storage.prototype, "setItem");
+
+  expect(mosaicTree()).toEqual({ ...(saved as object), second: "topRight" });
+  // The target stays mounted, so the notation portal keeps its state while hidden.
+  const notationTarget = document.getElementById("bottomRight");
+  expect(notationTarget?.isConnected).toBe(true);
+  expect(container.querySelector("[data-mosaic-tree]")?.contains(notationTarget!)).toBe(false);
+
+  // Moving the board divider while hidden is stored around the notation and its own split.
+  await act(async () =>
+    dividers.get("left+topRight")!({
+      direction: "row",
+      first: "left",
+      second: "topRight",
+      splitPercentage: 61,
+    }),
+  );
+  expect(JSON.parse(localStorage.getItem(WINDOWS_STATE_KEY)!)).toEqual({
+    currentNode: { ...(saved as object), splitPercentage: 61 },
+  });
+
+  // Shown again, the notation returns at its stored place and size.
+  writes.mockClear();
+  await renderPlayBoard(1400, false);
+  expect(mosaicTree()).toEqual({ ...(saved as object), splitPercentage: 61 });
+  expect(document.getElementById("bottomRight")).toBe(notationTarget);
+  expect(writes.mock.calls.filter(([key]) => key === WINDOWS_STATE_KEY)).toEqual([]);
+});
+
+/** The slots the stacked layout shows, without the hidden host that keeps unshown targets. */
+const stackedSlots = () =>
+  [...container.querySelectorAll("[data-board-slot]")]
+    .filter((slot) => slot.closest("[hidden]") === null)
+    .map((slot) => slot.getAttribute("data-board-slot"));
+
+test("the stacked layout of a narrow play board also leaves out a hidden notation area", async () => {
+  await renderPlayBoard(300, true);
+  expect(layoutMode()).toBe("stacked");
+  expect(stackedSlots()).toEqual(["left", "topRight"]);
+  expect(document.getElementById("bottomRight")?.isConnected).toBe(true);
+  await renderPlayBoard(300, false);
+  expect(stackedSlots()).toEqual(["left", "topRight", "bottomRight"]);
 });
 
 function rect(left: number, top: number, width: number, height: number): DOMRect {

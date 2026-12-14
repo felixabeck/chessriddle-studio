@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Гра проти рушія
 summary: Налаштування партії проти локального рушія чи іншої людини, вибір контролю часу та дебютних книг і гра з будь-якої позиції.
-source: d1a33227c979f2cf
+source: 2b9da6e61aeca42b
 ---
 
 Щоб розпочати партію, відкрийте [[page:new-tab]] та натисніть {{label:Home.Card.PlayChess.Button}}. Ви також можете зіграти з будь-якої позиції на дошці аналізу, натиснувши {{label:Board.Action.PlayFromHere}} на верхній панелі дошки або клацнувши правою кнопкою по ходу в нотації.
@@ -10,7 +10,8 @@ source: d1a33227c979f2cf
 Перед початком гри:
 - Для кожної сторони виберіть {{label:Board.Opponent.Human}} (з іменем) або {{label:Common.Engine}} (виберіть установлений рушій зі сторінки [[page:engines]] та налаштуйте його параметри UCI для цієї партії).
 - Натисніть {{label:Board.Action.ChangeColors}}, щоб поміняти білих і чорних місцями.
-- У {{label:Board.Opponent.TimeSettings}} сторона людини вибирає {{label:GoMode.Time}} (з {{label:GoMode.Time}} і {{label:Board.Opponent.Increment}}) або {{label:Board.Opponent.Unlimited}}. Сторона рушія вибирає {{label:Board.Opponent.PerMove}}: він думає над кожним ходом фіксований час (3 секунди, якщо ви це не зміните, або замість цього глибину чи кількість вузлів), або {{label:Board.Opponent.Clock}}: тоді він грає з годинником, як людина. {{label:Board.Opponent.SameTimeControl}} дає обом сторонам однаковий годинник; рушій із {{label:Board.Opponent.PerMove}} зберігає свій час.
+- У {{label:Board.Opponent.TimeSettings}} сторона людини вибирає {{label:GoMode.Time}} (з {{label:GoMode.Time}} і {{label:Board.Opponent.Increment}}) або {{label:Board.Opponent.Unlimited}}. Сторона рушія вибирає {{label:Board.Opponent.PerMove}}: він думає над кожним ходом фіксований час (3 секунди, якщо ви це не зміните, або замість цього глибину чи кількість вузлів), або {{label:Board.Opponent.Clock}}: тоді він грає з годинником, як людина. Коли обидві сторони грають з годинником, {{label:Board.Opponent.SameTimeControl}} тримає їхній час однаковим: якщо змінити час однієї сторони, зміниться й час іншої. Поки рушій грає в режимі {{label:Board.Opponent.PerMove}}, цієї опції немає, бо такий рушій зберігає свій час.
+- Для сторони-рушія {{label:Board.Opponent.Strength}} пропонує {{label:Board.Opponent.FullStrength}} або {{label:Board.Opponent.LimitedStrength}}. За {{label:Board.Opponent.LimitedStrength}} повзунок задає рейтинг, з яким грає рушій, наприклад близько 1500 Ело. Це з'являється лише в рушіїв, що підтримують обмеження сили, як-от Stockfish. Потоки процесора й розмір хешу рушія містяться в розділі {{label:Board.Opponent.AdvancedSettings}}.
 - За потреби позначте {{label:Board.Opponent.EnableOpeningBook}}, виберіть {{label:Board.Opponent.OpeningBookFile}} і задайте {{label:Board.Opponent.OpeningBookMaxPlies}}.
 - Використовуйте {{label:Board.Action.EditPosition}} у меню {{label:Board.Action.More}} верхньої панелі дошки (або натисніть `E`) перед початком, якщо хочете зіграти з довільної позиції.
 - Натисніть {{label:Board.Opponent.StartGame}}, щоб почати.

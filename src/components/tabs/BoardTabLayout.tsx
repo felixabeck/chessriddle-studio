@@ -48,6 +48,7 @@ import type { BoardLayoutKind } from "@/state/layoutPresets";
 import { boardLayoutFamily, type ViewId, windowsStateAtom } from "@/state/layoutStorage";
 import { arrangementFitsWidth, needsTwoPaneStack } from "@/state/paneLayout";
 import BoardArrangeOverlay from "./BoardArrangeOverlay";
+import { BoardNotationVisibilityContext } from "./boardNotationVisibility";
 import classes from "./BoardsPage.module.css";
 import { type EngineCardReorderOptions, useBoardArranging } from "./useBoardArranging";
 
@@ -104,6 +105,8 @@ export interface BoardArrangementContextValue {
   /** Hides or shows the tab strip; it keeps its place and size in the arrangement. */
   setTabsHidden: (hidden: boolean) => void;
 }
+
+const NOTATION_HIDDEN: ReadonlySet<BoardAreaId> = new Set<BoardAreaId>(["bottomRight"]);
 
 export const BoardArrangementContext = createContext<BoardArrangementContextValue>({
   shownPanelAreas: EMPTY_PANEL_SET,
@@ -241,6 +244,18 @@ export default function BoardTabLayout({
     () => shownArrangement(storedArrangement, hiddenAreas),
     [storedArrangement, hiddenAreas],
   );
+
+  const [notationHidden, setNotationHidden] = useState(false);
+  const displayedWindowsNode = useMemo(
+    () =>
+      notationHidden && windowsState.currentNode
+        ? shownArrangement(windowsState.currentNode, NOTATION_HIDDEN)
+        : windowsState.currentNode,
+    [notationHidden, windowsState.currentNode],
+  );
+  const stackedAreaIds = notationHidden
+    ? BASE_AREA_IDS.filter((id) => id !== "bottomRight")
+    : BASE_AREA_IDS;
 
   const stacked = needsTwoPaneStack(width, rootFont);
   // Three cases for an analysis tab: stacked below two pane floors, the shown arrangement when it
@@ -391,11 +406,11 @@ export default function BoardTabLayout({
   );
 
   const shown: readonly BoardAreaId[] = stacked
-    ? BASE_AREA_IDS
+    ? stackedAreaIds
     : useArrangement
       ? arrangementLeaves(displayedArrangement)
-      : windowsState.currentNode
-        ? arrangementLeaves(windowsState.currentNode)
+      : displayedWindowsNode
+        ? arrangementLeaves(displayedWindowsNode)
         : [];
 
   return (
@@ -403,7 +418,7 @@ export default function BoardTabLayout({
       <div ref={ref} className={classes.boardLayout} data-board-layout={mode}>
         {stacked ? (
           <div className={classes.boardStack}>
-            {BASE_AREA_IDS.map((id) => (
+            {stackedAreaIds.map((id) => (
               <TargetHost key={id} target={targets.get(id)!} />
             ))}
           </div>
@@ -425,8 +440,15 @@ export default function BoardTabLayout({
           <Mosaic<ViewId>
             key="mosaic"
             renderTile={(id) => <TargetHost target={targets.get(id)!} direct />}
-            value={windowsState.currentNode}
-            onChange={(currentNode) => setWindowsState({ currentNode })}
+            value={displayedWindowsNode}
+            onChange={(currentNode) =>
+              setWindowsState((prev) => ({
+                currentNode:
+                  notationHidden && currentNode && prev.currentNode
+                    ? applyShownSplits(prev.currentNode, currentNode, NOTATION_HIDDEN)
+                    : currentNode,
+              }))
+            }
             resize={resize}
           />
         )}
@@ -448,7 +470,9 @@ export default function BoardTabLayout({
         )}
       </div>
       <BoardArrangementContext.Provider value={arrangementContext}>
-        {children}
+        <BoardNotationVisibilityContext.Provider value={setNotationHidden}>
+          {children}
+        </BoardNotationVisibilityContext.Provider>
       </BoardArrangementContext.Provider>
     </>
   );

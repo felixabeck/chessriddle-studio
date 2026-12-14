@@ -11,11 +11,11 @@ vi.mock("@mantine/core", () => ({
   Select: ({
     value,
     data,
-    "aria-label": label,
+    label,
   }: {
     value: string;
     data: Array<{ value: string; label: string }>;
-    "aria-label"?: string;
+    label?: string;
   }) => (
     <div
       aria-label={label}

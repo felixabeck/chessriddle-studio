@@ -167,8 +167,14 @@ vi.mock("@mantine/core", () => {
         {children}
       </button>
     ),
-    Checkbox: ({ label, checked, onChange }: any) => (
-      <input type="checkbox" aria-label={label} checked={!!checked} onChange={onChange} />
+    Checkbox: ({ label, description, checked, onChange }: any) => (
+      <input
+        type="checkbox"
+        aria-label={label}
+        aria-description={description}
+        checked={!!checked}
+        onChange={onChange}
+      />
     ),
     Divider: () => null,
     Group: Box,
@@ -334,6 +340,7 @@ import BoardGame from "./BoardGame";
 import { makeUci, parseUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { TreeStateContext } from "../common/TreeStateContext";
+import { BoardNotationVisibilityContext } from "../tabs/boardNotationVisibility";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -723,6 +730,89 @@ test("settingUp reset clears a retained interruption after remount", async () =>
   await render();
   expect(store.get(gameInterruptionFamily("tab-a"))).toBeNull();
   expect(host.querySelector('[role="alert"]')).toBeNull();
+});
+
+const sameClockBox = () =>
+  host.querySelector<HTMLInputElement>('input[aria-label="Board.Opponent.SameTimeControl"]');
+
+test("the same-clock option shows only when both players take part in the link", async () => {
+  // Two humans: a change to one clock changes the other.
+  await render();
+  expect(sameClockBox()?.checked).toBe(true);
+  expect(sameClockBox()?.getAttribute("aria-description")).toBe(
+    "Board.Opponent.SameTimeControl.Desc",
+  );
+
+  // An engine thinking a fixed time per move keeps its own limit, so the option has no effect.
+  await act(async () =>
+    store.set(gamePlayer2SettingsAtom, {
+      type: "engine",
+      engine: null,
+      go: { t: "Time", c: 2_000 },
+    }),
+  );
+  expect(sameClockBox()).toBeNull();
+
+  // The same engine on a clock joins the link again.
+  await act(async () =>
+    store.set(gamePlayer2SettingsAtom, {
+      type: "engine",
+      engine: null,
+      go: { t: "Time", c: 2_000 },
+      timeControl: { seconds: 180_000, increment: 2_000 },
+    }),
+  );
+  expect(sameClockBox()).not.toBeNull();
+});
+
+async function renderInLayout(setNotationHidden: (hidden: boolean) => void) {
+  await act(async () =>
+    root.render(
+      <BoardNotationVisibilityContext.Provider value={setNotationHidden}>
+        <WorkspaceTabScope tabId="tab-a">
+          <TreeStateContext.Provider value={fixtures.treeStore}>
+            <BoardGame tabId="tab-a" />
+          </TreeStateContext.Provider>
+        </WorkspaceTabScope>
+      </BoardNotationVisibilityContext.Provider>,
+    ),
+  );
+}
+
+test("the empty notation gives way to the set-up form until the game starts", async () => {
+  const setNotationHidden = vi.fn();
+  await renderInLayout(setNotationHidden);
+  expect(setNotationHidden).toHaveBeenLastCalledWith(true);
+
+  await start();
+  expect(setNotationHidden).toHaveBeenLastCalledWith(false);
+
+  await act(async () => root.render(<></>));
+  expect(setNotationHidden).toHaveBeenLastCalledWith(false);
+});
+
+test("closing the set-up tab gives the notation area back to the layout", async () => {
+  const setNotationHidden = vi.fn();
+  await renderInLayout(setNotationHidden);
+  expect(setNotationHidden).toHaveBeenLastCalledWith(true);
+  await act(async () => root.render(<></>));
+  expect(setNotationHidden).toHaveBeenLastCalledWith(false);
+});
+
+test("the position editor keeps the notation area it is shown in", async () => {
+  const setNotationHidden = vi.fn();
+  await renderInLayout(setNotationHidden);
+  expect(setNotationHidden).toHaveBeenLastCalledWith(true);
+  await act(async () => fixtures.boardProps.actions.props.toggleEditingMode());
+  expect(setNotationHidden).toHaveBeenLastCalledWith(false);
+});
+
+test("moves to play on from keep the notation during set-up", async () => {
+  fixtures.tree.root.children = [{ fen: INITIAL_FEN, move: parseUci("e2e4"), children: [] }];
+  const setNotationHidden = vi.fn();
+  await renderInLayout(setNotationHidden);
+  expect(setNotationHidden).not.toHaveBeenCalledWith(true);
+  expect(setNotationHidden).toHaveBeenLastCalledWith(false);
 });
 
 test("passes timeControlReadOnly to GameInfo while playing and after game over", async () => {
@@ -2639,17 +2729,14 @@ test("each opponent form is given the other player, and the link leaves a per-mo
   expect(forms[0]).toMatchObject({ opponent: human, otherOpponent: engine });
   expect(forms[1]).toMatchObject({ opponent: engine, otherOpponent: human });
 
-  const link = host.querySelector<HTMLInputElement>(
-    'input[aria-label="Board.Opponent.SameTimeControl"]',
-  )!;
-  await act(async () => link.click());
-  expect(store.get(gameSameTimeControlAtom)).toBe(true);
+  // The link cannot reach an engine that thinks per move, so it is not offered.
+  expect(sameClockBox()).toBeNull();
   expect(store.get(gamePlayer2SettingsAtom)).toEqual(engine);
 
   // A second human does join the first player's clock.
-  await act(async () => link.click());
-  store.set(gamePlayer2SettingsAtom, { type: "human", name: "Bo" });
-  await act(async () => link.click());
+  await act(async () => store.set(gamePlayer2SettingsAtom, { type: "human", name: "Bo" }));
+  await act(async () => sameClockBox()!.click());
+  expect(store.get(gameSameTimeControlAtom)).toBe(true);
   expect(store.get(gamePlayer2SettingsAtom)).toMatchObject({ timeControl: human.timeControl });
 });
 

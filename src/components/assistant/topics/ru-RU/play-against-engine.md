@@ -2,7 +2,7 @@
 id: play-against-engine
 title: Игра против движка
 summary: Настройка партии против локального движка или другого человека, выбор контроля времени и дебютных книг, а также игра с любой позиции.
-source: d1a33227c979f2cf
+source: 2b9da6e61aeca42b
 ---
 
 Чтобы начать партию, откройте [[page:new-tab]] и нажмите {{label:Home.Card.PlayChess.Button}}. Вы также можете начать игру с любой позиции на доске анализа, нажав {{label:Board.Action.PlayFromHere}} на верхней панели доски или щёлкнув правой кнопкой по ходу в нотации.
@@ -10,7 +10,8 @@ source: d1a33227c979f2cf
 Перед началом партии:
 - Для каждой стороны выберите {{label:Board.Opponent.Human}} (с указанием имени) или {{label:Common.Engine}} (выберите установленный движок из [[page:engines]] и при необходимости настройте его параметры UCI для этой партии).
 - Нажмите {{label:Board.Action.ChangeColors}}, чтобы поменять белых и чёрных местами.
-- В {{label:Board.Opponent.TimeSettings}} сторона человека выбирает {{label:GoMode.Time}} (с {{label:GoMode.Time}} и {{label:Board.Opponent.Increment}}) или {{label:Board.Opponent.Unlimited}}. Сторона движка выбирает {{label:Board.Opponent.PerMove}}: он думает над каждым ходом фиксированное время (3 секунды, если вы это не измените, или вместо этого глубину или число узлов), либо {{label:Board.Opponent.Clock}}: тогда он играет с часами, как человек. {{label:Board.Opponent.SameTimeControl}} даёт обеим сторонам одинаковые часы; движок с {{label:Board.Opponent.PerMove}} сохраняет своё время.
+- В {{label:Board.Opponent.TimeSettings}} сторона человека выбирает {{label:GoMode.Time}} (с {{label:GoMode.Time}} и {{label:Board.Opponent.Increment}}) или {{label:Board.Opponent.Unlimited}}. Сторона движка выбирает {{label:Board.Opponent.PerMove}}: он думает над каждым ходом фиксированное время (3 секунды, если вы это не измените, или вместо этого глубину или число узлов), либо {{label:Board.Opponent.Clock}}: тогда он играет с часами, как человек. Когда обе стороны играют с часами, {{label:Board.Opponent.SameTimeControl}} держит их время одинаковым: если изменить время одной стороны, изменится и время другой. Пока движок играет в режиме {{label:Board.Opponent.PerMove}}, этой опции нет, потому что такой движок сохраняет своё время.
+- Для стороны-движка {{label:Board.Opponent.Strength}} предлагает {{label:Board.Opponent.FullStrength}} или {{label:Board.Opponent.LimitedStrength}}. При {{label:Board.Opponent.LimitedStrength}} ползунок задаёт рейтинг, с которым играет движок, например около 1500 Эло. Это появляется только у движков, поддерживающих ограничение силы, например у Stockfish. Потоки процессора и размер хеша движка находятся в разделе {{label:Board.Opponent.AdvancedSettings}}.
 - При желании отметьте {{label:Board.Opponent.EnableOpeningBook}}, выберите {{label:Board.Opponent.OpeningBookFile}} и задайте {{label:Board.Opponent.OpeningBookMaxPlies}}.
 - Используйте {{label:Board.Action.EditPosition}} в меню {{label:Board.Action.More}} на верхней панели доски (или нажмите `E`) перед стартом, если хотите сыграть с произвольной позиции.
 - Нажмите {{label:Board.Opponent.StartGame}}, чтобы начать.

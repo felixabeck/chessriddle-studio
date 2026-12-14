@@ -25,7 +25,6 @@ import { AlertCircle, ChevronDown, ChevronRight, Copy, Folder, ImagePlus } from 
 import { useAtom, useStore } from "jotai";
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import useSWRImmutable from "swr/immutable";
 import { match, P } from "ts-pattern";
 import DraftNumberInput from "@/components/common/DraftNumberInput";
 import { IconAction } from "@/components/common/IconAction";
@@ -33,6 +32,7 @@ import { notifyUnlessCancelled, runUnlessCancelled } from "@/components/files/no
 import { enginesAtom } from "@/state/atoms";
 import type { EngineOwnerSaveReceipt } from "@/state/engineOwnerStorage";
 import { useEngineEditDraft } from "./engineEditDraft";
+import { useEngineConfig } from "./useEngineConfig";
 import { EngineAttachmentDraft, replaceEngineById } from "./engineAttachments";
 import {
   isEngineResourceFileOptionName,
@@ -45,7 +45,6 @@ import {
   requiredEngineSettings,
   requiredEngineSettingsDefaults,
 } from "@/utils/engines";
-import { capabilityKey } from "@/utils/pathCapabilities";
 import { errorUnlessCancelled } from "@/platform/errors";
 import ConfirmModal from "../common/ConfirmModal";
 import GoModeInput from "../common/GoModeInput";
@@ -92,12 +91,7 @@ export default function EngineSettings({
       void draft.close().catch((error) => notifyUnlessCancelled(errorTitle, error));
     };
   }, [errorTitle, targetId]);
-  const { data: options, error: configError } = useSWRImmutable(
-    ["engine-config", capabilityKey(engine.handle)],
-    async () => {
-      return await tauri.getEngineConfig(engine.handle);
-    },
-  );
+  const { data: options, error: configError } = useEngineConfig(engine);
   const configFailure = configError === undefined ? null : errorUnlessCancelled(configError);
 
   const saveAttachment = useCallback(

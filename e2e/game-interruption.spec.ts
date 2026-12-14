@@ -1,4 +1,11 @@
-import { test, expect, activeWorkspaceTab, createLiveGameState } from "./fixtures";
+import {
+    test,
+    expect,
+    activeWorkspaceTab,
+    createLiveGameState,
+    focusByKeyboard,
+    seedAnalysisEngines,
+} from "./fixtures";
 import { deserializeStorageValue } from "../src/state/store/debouncedStorage";
 
 const liveState = createLiveGameState();
@@ -152,4 +159,62 @@ test("play form: an engine opponent without a clock explains its search limit", 
     // opponent's settings that hold it, so the shot keeps the line between its neighbours.
     const form = help.locator("xpath=ancestor::div[contains(@class, 'mantine-Stack-root')][2]");
     await expect(form).toHaveScreenshot("opponent-search-limit-help.png");
+});
+
+test("play form: an engine with a strength limit offers a target rating, and its threads stay under Advanced settings", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({
+        commands: {
+            get_engine_config: {
+                result: {
+                    name: "E2E Stockfish",
+                    options: [
+                        { type: "check", value: { name: "UCI_LimitStrength", default: false } },
+                        {
+                            type: "spin",
+                            value: { name: "UCI_Elo", default: 1320, min: 1320, max: 3190 },
+                        },
+                    ],
+                },
+            },
+        },
+    });
+    await seedAnalysisEngines(page, [
+        {
+            id: "stockfish",
+            name: "Stockfish 19",
+            handleId: "engine-handle",
+            settings: [
+                { type: "string", name: "Threads", value: "1" },
+                { type: "string", name: "Hash", value: "256" },
+            ],
+        },
+    ]);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    const black = page.getByRole("group", { name: "Black", exact: true });
+    await black.getByText("Engine", { exact: true }).first().click();
+    await expect(black.getByText("Full strength", { exact: true })).toBeVisible();
+    await black.getByText("Limited", { exact: true }).click();
+    const rating = black.getByRole("slider", { name: "Target Elo", exact: true });
+    await expect(rating).toHaveAttribute("aria-valuenow", "1320");
+    // Focus returns to the board after a pointer action; a keyboard user reaches the slider.
+    await focusByKeyboard(rating);
+    await expect(rating).toBeFocused();
+    // Each step builds on the one before while the player's settings are still being saved.
+    for (let elo = 1330; elo <= 1500; elo += 10) {
+        await page.keyboard.press("ArrowRight");
+        await expect(rating).toHaveAttribute("aria-valuenow", String(elo));
+    }
+    await expect(black.getByText("About 1500 Elo", { exact: true })).toBeVisible();
+    // An engine on Per move keeps its own time, so the same-clock option is not offered.
+    await expect(page.getByText("Same clock for both sides", { exact: true })).toHaveCount(0);
+    const advanced = black.getByRole("button", { name: "Advanced settings", exact: true });
+    await expect(advanced).toHaveAttribute("aria-expanded", "false");
+    await expect(black).toHaveScreenshot("opponent-engine-strength.png");
+    await advanced.click();
+    await expect(advanced).toHaveAttribute("aria-expanded", "true");
+    await expect(black.getByText("Size of Hash", { exact: true })).toBeVisible();
 });

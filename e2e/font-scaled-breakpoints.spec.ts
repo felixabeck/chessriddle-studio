@@ -3,6 +3,7 @@ import {
     assertButtonGlyphsUnclipped,
     assertNothingClipped,
     assertPageNotClipped,
+    createLiveGameState,
     databaseCommands,
     expect,
     filesWorkspaceCommands,
@@ -275,10 +276,23 @@ for (const host of ["analysis", "play"] as const) {
                 await page.getByRole("button", { name: "Open game", exact: true }).click();
                 await expect(page).toHaveURL("/");
             } else {
+                const liveState = createLiveGameState({ blackPlayer: "Human" });
+                await mockScenario({
+                    commands: {
+                        start_game: { gameState: liveState },
+                        get_game_state: { gameState: liveState },
+                    },
+                });
                 await page.goto("/");
                 await page.getByRole("button", { name: "Play", exact: true }).click();
+                const startGame = page.getByRole("button", { name: "Start game", exact: true });
+                await expect(startGame).toBeVisible();
+                // Before a game from the starting position the set-up form has the notation's
+                // room; the notation column appears once the game starts.
+                await expect(page.locator("#bottomRight")).toBeHidden();
+                await startGame.click();
                 await expect(
-                    page.getByRole("button", { name: "Start game", exact: true }),
+                    page.getByRole("button", { name: "Resign", exact: true }),
                 ).toBeVisible();
             }
             await waitForFontsSettled(page);

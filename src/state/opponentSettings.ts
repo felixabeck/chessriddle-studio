@@ -87,7 +87,7 @@ export function upgradeOpponentEngine(
 }
 
 /**
- * Whether the "Same time control" link reaches this player. A human always has a clock setting
+ * Whether the "Same clock for both sides" link reaches this player. A human always has a clock setting
  * (a time or Unlimited); an engine without a clock plays each move within its own search limit,
  * which no human clock overwrites.
  */
@@ -96,7 +96,15 @@ function sharesTimeControl(opponent: OpponentSettings): boolean {
 }
 
 /**
- * Copies `source`'s clock onto `target` under "Same time control", when both take part in it.
+ * Whether "Same clock for both sides" changes anything for this pair of players: only when both take part
+ * in the link. An engine thinking a fixed time per move takes no part, so the option is not shown.
+ */
+export function timeControlLinkApplies(a: OpponentSettings, b: OpponentSettings): boolean {
+    return sharesTimeControl(a) && sharesTimeControl(b);
+}
+
+/**
+ * Copies `source`'s clock onto `target` under "Same clock for both sides", when both take part in it.
  * An engine has no Unlimited: an Unlimited human leaves an engine's clock as it is, since a timed
  * engine against an untimed human is a valid game (d-20261109-07).
  */
@@ -104,7 +112,7 @@ export function withLinkedTimeControl(
     target: OpponentSettings,
     source: OpponentSettings,
 ): OpponentSettings {
-    if (!sharesTimeControl(target) || !sharesTimeControl(source)) return target;
+    if (!timeControlLinkApplies(target, source)) return target;
     if (target.type === "engine" && source.timeControl === undefined) return target;
     return {
         ...target,

@@ -66,6 +66,7 @@ import { getMainlineUcis, isCurrentQueuedGameUpdate } from "./gameSession";
 import { useGameReconciliation, useReconciliationState } from "./useGameReconciliation";
 import { useGameSetup } from "./useGameSetup";
 import { useNativeGameOwnership } from "./useNativeGameOwnership";
+import { BoardNotationVisibilityContext } from "../tabs/boardNotationVisibility";
 import {
   recordGameCommandError,
   translateGameCommandError,
@@ -73,7 +74,7 @@ import {
   type GameCommandError,
 } from "./gameCommandError";
 import { OpponentForm, type OpponentSettings } from "./OpponentForm";
-import { withLinkedTimeControl } from "@/state/opponentSettings";
+import { timeControlLinkApplies, withLinkedTimeControl } from "@/state/opponentSettings";
 import { NO_TIME_CONTROL_TAG } from "@/utils/clock";
 import { hasStartableTimeControl, toPlayerConfig } from "./playerConfig";
 import { PRODUCT_NAME } from "@/utils/product.json";
@@ -971,6 +972,15 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
 
   const [sameTimeControl, setSameTimeControl] = useAtom(gameSameTimeControlAtom);
 
+  // Before a game from the starting position there are no moves to show, so the set-up form
+  // gets the notation's room. Moves to play on from, and the position editor, keep it.
+  const setNotationHidden = useContext(BoardNotationVisibilityContext);
+  const hideNotation = gameState === "settingUp" && !editingMode && root.children.length === 0;
+  useEffect(() => {
+    setNotationHidden(hideNotation);
+  }, [hideNotation, setNotationHidden]);
+  useEffect(() => () => setNotationHidden(false), [setNotationHidden]);
+
   const timeControlsStartable =
     hasStartableTimeControl(player1Settings) && hasStartableTimeControl(player2Settings);
 
@@ -1216,21 +1226,28 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
 
                       <Paper withBorder p="sm">
                         <Stack>
-                          <Checkbox
-                            label={t("Board.Opponent.SameTimeControl")}
-                            checked={sameTimeControl}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              setSameTimeControl(checked);
-                              if (checked) {
-                                setPlayer2Settings((prev) =>
-                                  withLinkedTimeControl(prev, player1Settings),
-                                );
-                              }
-                            }}
-                          />
+                          {/* Shown only where the link changes something: an engine thinking a
+                              fixed time per move keeps its own limit. */}
+                          {timeControlLinkApplies(player1Settings, player2Settings) && (
+                            <>
+                              <Checkbox
+                                label={t("Board.Opponent.SameTimeControl")}
+                                description={t("Board.Opponent.SameTimeControl.Desc")}
+                                checked={sameTimeControl}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setSameTimeControl(checked);
+                                  if (checked) {
+                                    setPlayer2Settings((prev) =>
+                                      withLinkedTimeControl(prev, player1Settings),
+                                    );
+                                  }
+                                }}
+                              />
 
-                          <Divider variant="dashed" />
+                              <Divider variant="dashed" />
+                            </>
+                          )}
 
                           <Checkbox
                             label={t("Board.Opponent.EnableOpeningBook")}

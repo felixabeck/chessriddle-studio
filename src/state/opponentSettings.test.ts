@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { DEFAULT_GAME_ENGINE_GO, effectiveGameGo } from "@/utils/engines";
 import {
     opponentSettingsSchema,
+    timeControlLinkApplies,
     withLinkedTimeControl,
     type OpponentSettings,
 } from "./opponentSettings";
@@ -43,6 +44,23 @@ const perMoveEngine: OpponentSettings = {
     engine: null,
     go: { t: "Time", c: 3_000 },
 };
+
+test("the clock link applies only when neither player is an engine thinking per move", () => {
+    const unlimitedHuman: OpponentSettings = { type: "human", name: "Bo" };
+    const timedEngine: OpponentSettings = {
+        ...perMoveEngine,
+        timeControl: { seconds: 180_000, increment: 2_000 },
+    };
+    // The screenshot case: an Unlimited human against an engine on Per move.
+    expect(timeControlLinkApplies(unlimitedHuman, perMoveEngine)).toBe(false);
+    expect(timeControlLinkApplies(perMoveEngine, clockHuman)).toBe(false);
+    expect(timeControlLinkApplies(perMoveEngine, perMoveEngine)).toBe(false);
+    expect(timeControlLinkApplies(clockHuman, unlimitedHuman)).toBe(true);
+    expect(timeControlLinkApplies(unlimitedHuman, unlimitedHuman)).toBe(true);
+    expect(timeControlLinkApplies(timedEngine, clockHuman)).toBe(true);
+    expect(timeControlLinkApplies(unlimitedHuman, timedEngine)).toBe(true);
+    expect(timeControlLinkApplies(timedEngine, timedEngine)).toBe(true);
+});
 
 test("a linked clock never overwrites an engine that plays per move, in either direction", () => {
     expect(withLinkedTimeControl(perMoveEngine, clockHuman)).toBe(perMoveEngine);

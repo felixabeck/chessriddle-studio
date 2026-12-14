@@ -44,7 +44,7 @@ export function EnginesSelect({
 
   return (
     <Select
-      aria-label={t("Common.Engine")}
+      label={t("Common.Engine")}
       allowDeselect={false}
       data={engines.map((engine) => ({
         label: engine.name,

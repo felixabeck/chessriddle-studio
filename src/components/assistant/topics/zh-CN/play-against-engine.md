@@ -2,7 +2,7 @@
 id: play-against-engine
 title: 与引擎对弈
 summary: 配置与本地引擎或另一位棋手的对局、设置时限和开局库，并从任意局面开始对弈。
-source: d1a33227c979f2cf
+source: 2b9da6e61aeca42b
 ---
 
 要开始对弈，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.PlayChess.Button}}。您也可以点击分析棋盘顶部栏中的 {{label:Board.Action.PlayFromHere}}，或右键点击记谱中的某个着法，从任意局面开始对弈。
@@ -10,7 +10,8 @@ source: d1a33227c979f2cf
 开始对弈前：
 - 为每一方选择 {{label:Board.Opponent.Human}}（填写姓名）或 {{label:Common.Engine}}（从 [[page:engines]] 中选择已安装的引擎并调整本局的 UCI 选项）。
 - 点击 {{label:Board.Action.ChangeColors}} 交换白方和黑方。
-- 在{{label:Board.Opponent.TimeSettings}}中，人类一方选择{{label:GoMode.Time}}（含{{label:GoMode.Time}}和{{label:Board.Opponent.Increment}}）或{{label:Board.Opponent.Unlimited}}。引擎一方选择{{label:Board.Opponent.PerMove}}时，每步思考固定时间（若不更改则为 3 秒，也可改为深度或节点数）；选择{{label:Board.Opponent.Clock}}时，它像人类一样用棋钟下棋。{{label:Board.Opponent.SameTimeControl}}让双方使用同一棋钟；设为{{label:Board.Opponent.PerMove}}的引擎保留自己的时间。
+- 在{{label:Board.Opponent.TimeSettings}}中，人类一方选择{{label:GoMode.Time}}（含{{label:GoMode.Time}}和{{label:Board.Opponent.Increment}}）或{{label:Board.Opponent.Unlimited}}。引擎一方选择{{label:Board.Opponent.PerMove}}时，每步思考固定时间（若不更改则为 3 秒，也可改为深度或节点数）；选择{{label:Board.Opponent.Clock}}时，它像人类一样用棋钟下棋。双方都用时钟下棋时，{{label:Board.Opponent.SameTimeControl}} 让双方时间保持一致：更改一方的时间时，另一方的时间也会随之更改。引擎使用 {{label:Board.Opponent.PerMove}} 时不显示此选项，因为该引擎保留自己的时间。
+- 对于引擎一方，{{label:Board.Opponent.Strength}} 提供 {{label:Board.Opponent.FullStrength}} 或 {{label:Board.Opponent.LimitedStrength}}。选择 {{label:Board.Opponent.LimitedStrength}} 时，可用滑块设置引擎下棋的等级分，例如约 1500 Elo。只有支持限制棋力的引擎（如 Stockfish）才会显示。引擎的 CPU 线程数和哈希大小位于 {{label:Board.Opponent.AdvancedSettings}} 中。
 - 可选勾选 {{label:Board.Opponent.EnableOpeningBook}}，选择一个 {{label:Board.Opponent.OpeningBookFile}}，并设置 {{label:Board.Opponent.OpeningBookMaxPlies}}。
 - 如果想从自定义局面开始对弈，请在开始前打开棋盘顶部栏的 {{label:Board.Action.More}} 菜单并选择 {{label:Board.Action.EditPosition}}（或按 `E`）。
 - 点击 {{label:Board.Opponent.StartGame}} 开始对局。

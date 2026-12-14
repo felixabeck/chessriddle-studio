@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { OpponentSettings } from "@/state/opponentSettings";
@@ -43,7 +43,27 @@ vi.mock("@/components/common/TimeInput", () => ({
     return null;
   },
 }));
-vi.mock("@/components/panels/analysis/EngineSettingsForm", () => ({ default: () => null }));
+vi.mock("@/components/panels/analysis/EngineSettingsForm", () => ({
+  default: () => <div data-testid="engine-settings-form" />,
+}));
+const strength = vi.hoisted(() => ({
+  mounts: 0,
+  props: null as {
+    settings: readonly unknown[];
+    updateSettings: (update: (prev: readonly unknown[]) => unknown[]) => void;
+  } | null,
+}));
+vi.mock("./EngineStrengthInput", () => ({
+  EngineStrengthInput: (props: {
+    settings: readonly unknown[];
+    updateSettings: (update: (prev: readonly unknown[]) => unknown[]) => void;
+  }) => {
+    strength.props = props;
+    // Counts mounts: state is created once per mounted instance.
+    useState(() => ++strength.mounts);
+    return null;
+  },
+}));
 const picker = vi.hoisted(() => ({ setEngine: null as ((engine: unknown) => void) | null }));
 vi.mock("./EnginesSelect", () => ({
   EnginesSelect: ({ setEngine }: { setEngine: (engine: unknown) => void }) => {
@@ -52,6 +72,39 @@ vi.mock("./EnginesSelect", () => ({
   },
 }));
 vi.mock("@mantine/core", () => ({
+  Button: ({
+    children,
+    onClick,
+    ...rest
+  }: {
+    children: React.ReactNode;
+    onClick: () => void;
+    "aria-expanded"?: boolean;
+    "aria-controls"?: string;
+  }) => (
+    <button
+      type="button"
+      data-testid="advanced"
+      aria-expanded={rest["aria-expanded"]}
+      aria-controls={rest["aria-controls"]}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  ),
+  Collapse: ({
+    children,
+    in: opened,
+    id,
+  }: {
+    children: React.ReactNode;
+    in: boolean;
+    id: string;
+  }) => (
+    <div id={id} data-opened={String(opened)}>
+      {opened ? children : null}
+    </div>
+  ),
   Center: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Divider: () => null,
   Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -88,6 +141,8 @@ let host: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  strength.mounts = 0;
+  strength.props = null;
   inputs.goMode = null;
   inputs.time.clear();
   host = document.createElement("div");
@@ -446,4 +501,92 @@ test("a linked engine switched back to a human takes the other human's clock", (
     timeControl: humanClock.timeControl,
     timeUnit: "m",
   });
+});
+
+const installedEngine = {
+  type: "local" as const,
+  id: "engine-a",
+  name: "Engine A",
+  version: "1",
+  filename: "a",
+  handle: { id: { id: "a" }, kind: "engine" as const },
+  settings: [{ type: "string" as const, name: "Threads", value: "2" }],
+};
+
+test("the strength control reads and writes this player's engine settings", () => {
+  const { getCurrent } = renderOpponent({ ...perMoveEngine, engine: installedEngine });
+
+  // Without per-game settings the engine's own settings are the starting point.
+  expect(strength.props?.settings).toEqual(installedEngine.settings);
+  const limit = { type: "string" as const, name: "UCI_LimitStrength", value: "true" };
+  act(() => strength.props?.updateSettings((prev) => [...prev, limit]));
+  expect(getCurrent()).toMatchObject({
+    engineSettings: [...installedEngine.settings, limit],
+    engine: installedEngine,
+  });
+});
+
+test("a strength change applies to the player's current settings and never to another engine", () => {
+  const { getCurrent, setOpponent } = renderOpponent({ ...perMoveEngine, engine: installedEngine });
+  const limit = { type: "string" as const, name: "UCI_LimitStrength", value: "true" };
+  const update = strength.props!.updateSettings;
+
+  // Threads were changed in Advanced settings after this form rendered.
+  act(() =>
+    setOpponent((prev) =>
+      prev.type === "engine"
+        ? { ...prev, engineSettings: [{ type: "string", name: "Threads", value: "8" }] }
+        : prev,
+    ),
+  );
+  act(() => update((prev) => [...prev, limit]));
+  expect(getCurrent()).toMatchObject({
+    engineSettings: [{ type: "string", name: "Threads", value: "8" }, limit],
+  });
+
+  // Another engine chosen meanwhile keeps its own settings.
+  const other = { ...installedEngine, id: "engine-b", settings: [] };
+  act(() =>
+    setOpponent((prev) =>
+      prev.type === "engine" ? { ...prev, engine: other, engineSettings: undefined } : prev,
+    ),
+  );
+  act(() => update((prev) => [...prev, limit]));
+  expect(getCurrent()).toMatchObject({ engine: other, engineSettings: undefined });
+});
+
+test("a player's own engine settings win over the engine's in the strength control", () => {
+  const own = [{ type: "string" as const, name: "UCI_Elo", value: "1500" }];
+  renderOpponent({ ...perMoveEngine, engine: installedEngine, engineSettings: own });
+  expect(strength.props?.settings).toEqual(own);
+});
+
+test("CPU threads and hash stay closed under Advanced settings until it is opened", () => {
+  renderOpponent({ ...perMoveEngine, engine: installedEngine });
+  const advanced = host.querySelector<HTMLButtonElement>("[data-testid='advanced']")!;
+  expect(advanced.textContent).toBe("Board.Opponent.AdvancedSettings");
+  expect(advanced.getAttribute("aria-expanded")).toBe("false");
+  expect(host.querySelector("[data-testid='engine-settings-form']")).toBeNull();
+  expect(document.getElementById(advanced.getAttribute("aria-controls")!)).not.toBeNull();
+
+  act(() => advanced.click());
+  expect(advanced.getAttribute("aria-expanded")).toBe("true");
+  expect(host.querySelector("[data-testid='engine-settings-form']")).not.toBeNull();
+});
+
+test("a human player has no strength control and no advanced settings", () => {
+  renderOpponent(humanClock);
+  expect(strength.props).toBeNull();
+  expect(host.querySelector("[data-testid='advanced']")).toBeNull();
+});
+
+test("choosing another engine starts its strength control afresh", () => {
+  renderOpponent({ ...perMoveEngine, engine: installedEngine });
+  expect(strength.mounts).toBe(1);
+  // The same engine with new settings keeps the control and what it shows.
+  renderOpponent({ ...perMoveEngine, engine: { ...installedEngine, settings: [] } });
+  expect(strength.mounts).toBe(1);
+  // Another engine never shows the rating last chosen for the previous one.
+  renderOpponent({ ...perMoveEngine, engine: { ...installedEngine, id: "engine-b" } });
+  expect(strength.mounts).toBe(2);
 });
