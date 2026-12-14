@@ -34142,3 +34142,20 @@ Handled by drain b9ec891e (build, full auto), package A of the three-views plan 
 
 Fixed in b1154284e (fix(play): keep the time control's selection pill across a human/engine switch). The glossary test allows Board.Opponent.Strength = "Spielstärke". The screenshot race had a product cause found by review-root-cause: the human and engine time SegmentedControls shared one JSX position, so a Human-to-Engine switch reused the control and Mantine dropped the selection indicator ("Per move" showed no pill in opponent-search-limit-help). Distinct keys fix it; the re-recorded opponent-engine-strength.png is pixel-identical to CI's actual render of run 49223259459, and the shot waits until every indicator covers its segment on all four edges. Proof: pnpm test:e2e:container --project=game-interruption --repeat-each=5 → 20 passed; vitest de-DE catalogue test and OpponentForm tests green; the next Test run of the push is green.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c25a3d602150e609815640842c496ffa709d8645f8b6e68112cb64a16eeb4ac9","header_sha256":"cf9bdbc6d341052cd9237a5dae48cdbcb402a303b2c075ddfe5d18cf68826668","header_status":"handled","input_sha256":"43d51c6a3eaf8f63c212cb18af9423c4976082a35864e1b089ed003954919c0b","kind":"mutation-receipt","operation":"8f258b87ecc9c7a5c12936e0d4c7c20850604ee0abc0f53e1845bce9ffe2d7a3","options":{"section":null},"request_id_sha256":null,"results":["f-20261214-02"],"target":"f-20261214-02","v":1} -->
+
+---
+
+## 2026-12-14 — filed through the inbox spool
+
+### Test run 49275868394 on db1d7039d: frontend red after the lesson training push
+
+* **ID:** f-20261214-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** c63b57ed-718f-4fbc-b677-2691c614c35f
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-14, the CI wait after pushing 4dcfa2050..db1d7039d (lesson training)
+* **CI run:** 49275868394
+* **Repair owner:** c63b57ed-718f-4fbc-b677-2691c614c35f on tuxedo-atlas, 2026-12-14T12:00:00Z
+* **First red:** Test run 49275868394 on `db1d7039d`; every other job of the run is green.
+* **Where:** `src/components/puzzles/Puzzles.test.tsx` (the lesson training tests).
+* **Failure scenario:** `frontend`: "lesson training hides the title, takes one move, reveals and rates without a verdict" (1032 ms) and "leaving lesson training ends its session; coming back loads again" (1011 ms) time out in `vi.waitFor`. The lesson view is a lazy chunk; its first import under coverage instrumentation takes longer than waitFor's 1000 ms default, so whichever lesson tests run first fail, the later ones find the module cached.
+* **Fix:** import the lazy lesson module once before the tests, so no test's wait includes its first transform.
