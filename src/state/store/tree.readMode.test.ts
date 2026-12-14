@@ -64,6 +64,7 @@ const EDIT_CALLS: Record<string, (state: TreeStoreState) => unknown> = {
     promoteVariation: (state) => state.promoteVariation([0, 0, 1]),
     promoteToMainline: (state) => state.promoteToMainline([0, 0, 1]),
     continueScoresheet: (state) => state.continueScoresheet(),
+    fixScoresheetStop: (state) => state.fixScoresheetStop("e4"),
     setStart: (state) => state.setStart([0]),
     setAnnotation: (state) => state.setAnnotation("!"),
     setClock: (state) => state.setClock(30),
@@ -116,6 +117,7 @@ describe("Read mode", () => {
             Object.keys(EDIT_CALLS).filter((name) => !edited.some(([edit]) => edit === name)),
         ).toEqual([
             "continueScoresheet",
+            "fixScoresheetStop",
             "applyReport",
             "applyStoredReview",
             "clearUnsureMark",

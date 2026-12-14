@@ -170,3 +170,10 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+.stopFix {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-block: 2px;
+}

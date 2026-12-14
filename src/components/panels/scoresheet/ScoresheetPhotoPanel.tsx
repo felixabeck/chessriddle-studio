@@ -1,4 +1,4 @@
-import { Button, Group, Text } from "@mantine/core";
+import { Button, Group, Text, TextInput } from "@mantine/core";
 import { COLORS, type Color } from "chessops";
 import {
   Check,
@@ -42,10 +42,14 @@ import {
 import { useOwnerTabId } from "@/state/tabScope";
 import { resolveTimeControlTag } from "@/utils/clock";
 import { formatNumberedMove, numberMoves } from "@/utils/format";
+import { localePieceLetters } from "@/utils/moveNotation";
 import {
   findScoresheetCell,
+  findScoresheetStuckMove,
   getScoresheetPhotoIds,
+  matchTypedCorrection,
   planScoresheetContinuation,
+  rankScoresheetCorrections,
   SCORESHEET_LAYOUT_SCALE,
   scoresheetLayoutMatchesPhotos,
   type ScoresheetCell,
@@ -94,6 +98,81 @@ export function adjacentUnsurePath(
     if (onMainLine ? ply < mainDepth : ply <= mainDepth) return unsurePaths[i];
   }
   return unsurePaths[unsurePaths.length - 1];
+}
+
+/** How many suggested moves the stop notice offers at once. */
+const CORRECTION_SUGGESTIONS = 6;
+
+/**
+ * The stop notice's fix: the legal moves most like the misread one, and a field that narrows them
+ * to what the user types. Choosing one plays it and continues with the rest of the sheet.
+ */
+function ScoresheetStopFix({ fen, token }: { fen: string; token: string }) {
+  const { t, i18n } = useTranslation();
+  const formatSan = useFormatSan();
+  const store = useContext(TreeStateContext)!;
+  const fixScoresheetStop = useStore(store, (s) => s.fixScoresheetStop);
+  const [typed, setTyped] = useState("");
+  const language = i18n.resolvedLanguage || i18n.language;
+  const ranked = useMemo(() => rankScoresheetCorrections(fen, token), [fen, token]);
+  const {
+    matches,
+    exact,
+    typed: hasQuery,
+  } = useMemo(
+    () => matchTypedCorrection(ranked, typed, localePieceLetters(language)),
+    [ranked, typed, language],
+  );
+  // An unreadable move gives no hint to rank by, so only typing offers moves.
+  const shown = token === "?" && !hasQuery ? [] : matches.slice(0, CORRECTION_SUGGESTIONS);
+  // Enter plays only a move the text names unambiguously.
+  const enterMove = hasQuery && (exact === 1 || matches.length === 1) ? matches[0] : undefined;
+
+  const choose = (san: string) => {
+    setTyped("");
+    fixScoresheetStop(san);
+  };
+
+  return (
+    <div className={classes.stopFix} data-scoresheet-stop-fix>
+      <Text size="xs">{t("Scoresheet.PickCorrectMove")}</Text>
+      <TextInput
+        size="xs"
+        value={typed}
+        onChange={(event) => setTyped(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && enterMove !== undefined) choose(enterMove);
+        }}
+        placeholder={t("Scoresheet.TypeCorrectMove")}
+        aria-label={t("Scoresheet.TypeCorrectMove")}
+        data-scoresheet-correction-input
+      />
+      {shown.length > 0 ? (
+        <Group gap={4} data-scoresheet-corrections>
+          {shown.map((san) => (
+            <Button
+              key={san}
+              size="compact-xs"
+              variant="default"
+              onClick={() => choose(san)}
+              data-scoresheet-correction={san}
+            >
+              {formatSan(san)}
+            </Button>
+          ))}
+        </Group>
+      ) : (
+        hasQuery && (
+          <Text size="xs" c="dimmed" data-scoresheet-no-correction>
+            {t("Scoresheet.NoMatchingMove")}
+          </Text>
+        )
+      )}
+      <Text size="xs" c="dimmed">
+        {t("Scoresheet.FixOnBoardHint")}
+      </Text>
+    </div>
+  );
 }
 
 interface ImageBox {
@@ -390,6 +469,7 @@ function ScoresheetPhotoPanel() {
         : "",
     [remaining, root.halfMoves, formatSan],
   );
+  const stuck = useMemo(() => findScoresheetStuckMove(root, review), [root, review]);
   const continuationPlan = useMemo(
     () => planScoresheetContinuation(root, position, review),
     [root, position, review],
@@ -640,18 +720,25 @@ function ScoresheetPhotoPanel() {
           {remaining && (
             <div className={classes.stopNotice} data-scoresheet-stop-notice>
               <Text size="xs" fw={600}>
-                {remaining.failedToken !== undefined
-                  ? remaining.color === "white"
-                    ? t("Scoresheet.StoppedAtWhite", { move: remaining.moveNumber })
-                    : t("Scoresheet.StoppedAtBlack", { move: remaining.moveNumber })
+                {stuck
+                  ? stuck.color === "white"
+                    ? t("Scoresheet.StoppedAtWhite", { move: stuck.moveNumber })
+                    : t("Scoresheet.StoppedAtBlack", { move: stuck.moveNumber })
                   : remaining.color === "white"
                     ? t("Scoresheet.NextOnSheetWhite", { move: remaining.moveNumber })
                     : t("Scoresheet.NextOnSheetBlack", { move: remaining.moveNumber })}
               </Text>
-              {remaining.failedToken !== undefined && (
+              {stuck && (
                 <Text size="xs" c="dimmed" data-scoresheet-failed-token>
-                  {t("Scoresheet.CouldNotPlay", { token: formatSan(remaining.failedToken) })}
+                  {t("Scoresheet.CouldNotPlay", { token: formatSan(stuck.token) })}
                 </Text>
+              )}
+              {stuck && (
+                <ScoresheetStopFix
+                  key={`${tabId}:${stuck.fen}:${stuck.token}`}
+                  fen={stuck.fen}
+                  token={stuck.token}
+                />
               )}
               <Text className={classes.remainingTokens} data-scoresheet-remaining-tokens>
                 {remainingText}
@@ -659,7 +746,7 @@ function ScoresheetPhotoPanel() {
             </div>
           )}
 
-          {continuationPlan && (
+          {continuationPlan && !(stuck && continuationPlan.kind === "after-stop") && (
             <div className={classes.continueBox} data-scoresheet-continue>
               <Text size="xs" c="dimmed">
                 {t("Scoresheet.ContinueHint")}

@@ -883,8 +883,6 @@ export interface ScoresheetRemaining {
     tokens: string[];
     /** Optional per-token remaining clock times in seconds, parallel to `tokens`. */
     clocks?: (number | null)[];
-    /** The token that did not fit, present only while the main line still ends at the stop. */
-    failedToken?: string;
 }
 
 /**
@@ -892,7 +890,8 @@ export interface ScoresheetRemaining {
  * main-line length `L`. Returns `null` when nothing remains.
  *
  * - `L < ply`: the stop is at `ply` and all tokens remain (the game no longer ends at the stop).
- * - `L === ply`: the game still ends at the stop; `tokens[0]` is `failedToken` and all tokens remain.
+ * - `L === ply`: the game still ends at the stop; `tokens[0]` is the token that did not fit and
+ *   all tokens remain.
  * - `L > ply`: the next token is `tokens[L - ply]` and the tokens from there on remain, or `null`
  *   once `L - ply >= tokens.length`.
  */
@@ -906,7 +905,6 @@ export function deriveScoresheetRemaining(
     let nextPly: number;
     let remaining: string[];
     let remainingClocks: (number | null)[] | undefined;
-    let failedToken: string | undefined;
 
     if (mainLineLength < ply) {
         nextPly = ply;
@@ -918,7 +916,6 @@ export function deriveScoresheetRemaining(
         nextPly = mainLineLength;
         remaining = tokens.slice(offset);
         remainingClocks = clocks?.slice(offset);
-        if (offset === 0) failedToken = tokens[0];
     }
 
     const halfMoves = initialHalfMoves + nextPly + 1;
@@ -931,7 +928,6 @@ export function deriveScoresheetRemaining(
         color,
         tokens: remaining,
         ...(remainingClocks !== undefined ? { clocks: remainingClocks } : {}),
-        ...(failedToken !== undefined ? { failedToken } : {}),
     };
 }
 

@@ -55,8 +55,10 @@ import {
 } from "@/utils/pgnComment";
 import {
     isPlainScoresheetLine,
+    findScoresheetStuckMove,
     planScoresheetContinuation,
     replayScoresheetMoves,
+    settleScoresheetUserMove,
 } from "@/utils/scoresheet";
 import { removeFileFreshness } from "@/state/fileFreshness";
 import { nextOpenVariation, type OpenVariationCheck } from "@/state/openVariations";
@@ -268,6 +270,12 @@ export interface TreeStoreState extends TreeState {
     setFolderMarks: (changes: readonly FolderMarkChange[]) => void;
     /** Replays remaining moves from the scoresheet after a stop or a mid-game correction. One undo step. */
     continueScoresheet: () => void;
+    /**
+     * Plays `san` in place of the sheet move the reading could not play at the main line's end,
+     * then the rest of the sheet up to the next move that does not fit, and goes to the new end.
+     * Nothing happens when no sheet move is stuck or `san` is not legal there. One undo step.
+     */
+    fixScoresheetStop: (san: string) => void;
 
     setFen: (fen: string) => void;
     /**
@@ -839,6 +847,7 @@ type TreeMutationActions = Pick<
     | "promoteVariation"
     | "promoteToMainline"
     | "continueScoresheet"
+    | "fixScoresheetStop"
     | "applyPgnEdit"
 >;
 
@@ -1279,6 +1288,31 @@ function treeMutationActions(
                     }
                 }),
             ),
+        fixScoresheetStop: (san) =>
+            set(
+                produce((state) => {
+                    const stuck = findScoresheetStuckMove(state.root, state.scoresheetReview);
+                    if (!stuck) return;
+                    const endPath = Array.from({ length: countMainPly(state.root) }, () => 0);
+                    const tail = getNodeAtPath(state.root, endPath);
+                    const replayed = replayScoresheetMoves(tail, [
+                        {
+                            san,
+                            unsure: false,
+                            ...(stuck.clock !== undefined ? { clock: stuck.clock } : {}),
+                        },
+                        ...stuck.rest,
+                    ]);
+                    if (replayed === 0) return;
+                    // A move the user played right on the stopped sheet move is settled as Continue does.
+                    const stoppedPly = state.scoresheetReview?.stopped?.ply;
+                    if (stoppedPly !== undefined && endPath.length === stoppedPly + 1) {
+                        settleScoresheetUserMove(tail, stuck.stoppedPlyClock);
+                    }
+                    state.position = [...endPath, ...Array.from({ length: replayed }, () => 0)];
+                    state.dirty = true;
+                }),
+            ),
         continueScoresheet: () =>
             set(
                 produce((state) => {
@@ -1291,16 +1325,9 @@ function treeMutationActions(
 
                     if (plan.kind === "after-stop") {
                         const userNode = getNodeAtPath(state.root, state.position);
-                        const rescuedClock =
-                            userNode.clock === undefined && plan.stoppedPlyClock !== undefined;
-                        if (rescuedClock) {
-                            userNode.clock = plan.stoppedPlyClock;
-                        }
+                        const settled = settleScoresheetUserMove(userNode, plan.stoppedPlyClock);
                         const replayed = replayScoresheetMoves(userNode, plan.moves);
-                        if (replayed > 0 || rescuedClock || userNode.unsure !== undefined) {
-                            delete userNode.unsure;
-                            state.dirty = true;
-                        }
+                        if (replayed > 0 || settled) state.dirty = true;
                         return;
                     }
 
@@ -1730,6 +1757,7 @@ const UNDOABLE_EDITS = [
     "promoteVariation",
     "promoteToMainline",
     "continueScoresheet",
+    "fixScoresheetStop",
     "setStart",
     "setAnnotation",
     "setClock",
@@ -1894,6 +1922,7 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
     promoteVariation: "edit",
     promoteToMainline: "edit",
     continueScoresheet: "edit",
+    fixScoresheetStop: "edit",
     setStart: "edit",
     setAnnotation: "edit",
     setClock: "edit",

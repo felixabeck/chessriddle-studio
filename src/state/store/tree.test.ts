@@ -2792,7 +2792,6 @@ test("deriveScoresheetRemaining covers L < ply, L = ply, L > ply and exhausted t
         moveNumber: 3,
         color: "white",
         tokens: ["Nxe5", "d6", "Nf3"],
-        failedToken: "Nxe5",
     });
     expect(deriveScoresheetRemaining(stopped, 5)).toStrictEqual({
         nextPly: 5,
@@ -3118,6 +3117,109 @@ test("continueScoresheet after a stop replays tokens[L - ply] onward, stops at i
     expect(restoredSans).toEqual(["e4", "e5", "Nf3", "Nc6"]);
     expect(getNodeAtPath(store.getState().root, [0, 0, 0, 0]).unsure).toBe(true);
     expect(store.getState().position).toEqual([0, 0, 0, 0]);
+});
+
+test("fixScoresheetStop plays the chosen move with the stuck move's clock, replays the sheet to the next stop, goes to the end, and is one undo step", () => {
+    const initial = defaultTree();
+    const e4 = addMove(initial.root, "e2e4");
+    const e5 = addMove(e4, "e7e5");
+    addMove(e5, "g1f3");
+    // Reading stopped at 2... "Nc5"; the sheet goes on with 3. Bb5 and an illegal 3... "Qxf7".
+    initial.scoresheetReview = {
+        stopped: {
+            ply: 3,
+            tokens: ["Nc5", "Bb5", "Qxf7", "Ba4"],
+            clocks: [3540, 3500, null, 3400],
+        },
+    };
+    initial.position = [];
+
+    const store = createTreeStore(undefined, initial);
+    store.getState().fixScoresheetStop("Nc6");
+
+    const main = Array.from(treeIteratorMainLine(store.getState().root)).slice(1);
+    expect(main.map(({ node }) => node.san)).toEqual(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+    expect(main.map(({ node }) => node.clock)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        3540,
+        3500,
+    ]);
+    expect(main[3].node.unsure).toBeUndefined();
+    expect(store.getState().position).toEqual([0, 0, 0, 0, 0]);
+    expect(store.getState().dirty).toBe(true);
+    expect(store.getState().history.past).toHaveLength(1);
+    // The stop record is never rewritten.
+    expect(store.getState().scoresheetReview?.stopped?.tokens).toEqual([
+        "Nc5",
+        "Bb5",
+        "Qxf7",
+        "Ba4",
+    ]);
+
+    // The next stuck move is fixed the same way.
+    store.getState().fixScoresheetStop("a6");
+    expect(
+        Array.from(treeIteratorMainLine(store.getState().root))
+            .slice(1)
+            .map(({ node }) => node.san),
+    ).toEqual(["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4"]);
+
+    store.getState().undo();
+    store.getState().undo();
+    expect(
+        Array.from(treeIteratorMainLine(store.getState().root))
+            .slice(1)
+            .map(({ node }) => node.san),
+    ).toEqual(["e4", "e5", "Nf3"]);
+    expect(store.getState().position).toEqual([]);
+});
+
+test("fixScoresheetStop settles a move the user played on the stopped sheet move, as Continue does", () => {
+    const initial = defaultTree();
+    const nc6 = addMove(addMove(addMove(addMove(initial.root, "e2e4"), "e7e5"), "g1f3"), "b8c6");
+    nc6.unsure = true;
+    // The user played 2... Nc6 for the misread "Nc5"; the next sheet move "Bxf9" does not fit either.
+    initial.scoresheetReview = {
+        stopped: { ply: 3, tokens: ["Nc5", "Bxf9", "a6"], clocks: [5220, 5200, 5100] },
+    };
+    const store = createTreeStore(undefined, initial);
+    store.getState().fixScoresheetStop("Bb5");
+    const main = Array.from(treeIteratorMainLine(store.getState().root)).slice(1);
+    expect(main.map(({ node }) => node.san)).toEqual(["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]);
+    expect(main.map(({ node }) => node.clock).slice(3)).toEqual([5220, 5200, 5100]);
+    expect(main[3].node.unsure).toBeUndefined();
+});
+
+test("fixScoresheetStop ignores an illegal move, a legal next sheet move past the stop, and a game without a review", () => {
+    const initial = defaultTree();
+    const e4 = addMove(initial.root, "e2e4");
+    const e5 = addMove(e4, "e7e5");
+    addMove(e5, "g1f3");
+    initial.scoresheetReview = { stopped: { ply: 3, tokens: ["Nc5", "Bb5"] } };
+    const store = createTreeStore(undefined, initial);
+    const before = store.getState().root;
+    store.getState().fixScoresheetStop("Nc5");
+    expect(store.getState().root).toBe(before);
+    expect(store.getState().dirty).toBe(false);
+
+    // Past the stop with a legal next sheet move, Continue replays it; nothing is stuck.
+    const past = defaultTree();
+    const nc6 = addMove(addMove(addMove(addMove(past.root, "e2e4"), "e7e5"), "g1f3"), "b8c6");
+    expect(nc6.san).toBe("Nc6");
+    past.scoresheetReview = { stopped: { ply: 3, tokens: ["Nc5", "Bb5"] } };
+    const pastStore = createTreeStore(undefined, past);
+    const pastRoot = pastStore.getState().root;
+    pastStore.getState().fixScoresheetStop("Bb5");
+    expect(pastStore.getState().root).toBe(pastRoot);
+
+    const plain = defaultTree();
+    addMove(plain.root, "e2e4");
+    const plainStore = createTreeStore(undefined, plain);
+    const plainRoot = plainStore.getState().root;
+    plainStore.getState().fixScoresheetStop("e5");
+    expect(plainStore.getState().root).toBe(plainRoot);
 });
 
 test("continueScoresheet is a no-op for L <= ply and outside a review", () => {

@@ -33,9 +33,11 @@ const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
   { eager: true, import: "default" },
 );
 
+const i18nState = vi.hoisted(() => ({ language: "en-US" }));
+
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    i18n: { language: "en-US" },
+    i18n: { language: i18nState.language },
     t: (key: string, options?: Record<string, unknown>) => {
       if (!options) return key;
       const parts = Object.entries(options)
@@ -115,6 +117,7 @@ vi.mock("@mantine/core", () => ({
   ),
   Group: ({ children, ...props }: any) => <div {...props}>{children}</div>,
   Text: ({ children, ...props }: any) => <div {...props}>{children}</div>,
+  TextInput: ({ size: _size, ...props }: any) => <input {...props} />,
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -551,7 +554,7 @@ test("hides the review controls row when no scoresheet review is active (reopene
 
 test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) and hides it when nothing remains", async () => {
   // Game has 4 plies (e4, e5, Nf3, Nc6).
-  // L = ply = 4 (White): game ends at stop -> shows StoppedAtWhite(move=3), failedToken, and all remaining tokens.
+  // L = ply = 4 (White): game ends at stop -> shows StoppedAtWhite(move=3), failed token, and all remaining tokens.
   const atStopWhite = buildReviewStore("tab-stop-w", {
     stopped: { ply: 4, tokens: ["Bb5", "a6", "Ba4"] },
   });
@@ -567,7 +570,7 @@ test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) an
     "3. ♗b5 a6 4. ♗a4",
   );
 
-  // L = ply = 3 (Black): 3 plies (e4, e5, Nf3) -> shows StoppedAtBlack(move=2) and failedToken.
+  // L = ply = 3 (Black): 3 plies (e4, e5, Nf3) -> shows StoppedAtBlack(move=2) and failed token.
   const atStopBlack = buildReviewStore("tab-stop-b", {
     moves: ["e2e4", "e7e5", "g1f3"],
     stopped: { ply: 3, tokens: ["Nc6", "Bb5"] },
@@ -583,7 +586,7 @@ test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) an
     "2... ♘c6 3. ♗b5",
   );
 
-  // L < ply (4 < 6, White): game shorter than stop -> shows NextOnSheetWhite(move=4), no failedToken, all tokens.
+  // L < ply (4 < 6, White): game shorter than stop -> shows NextOnSheetWhite(move=4), no failed token, all tokens.
   const shorterWhite = buildReviewStore("tab-short-w", {
     stopped: { ply: 6, tokens: ["Ba4", "Nf6"] },
   });
@@ -594,7 +597,7 @@ test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) an
   expect(host.querySelector("[data-scoresheet-failed-token]")).toBeNull();
   expect(host.querySelector("[data-scoresheet-remaining-tokens]")?.textContent).toBe("4. ♗a4 ♘f6");
 
-  // L < ply (4 < 5, Black): shows NextOnSheetBlack(move=3), no failedToken.
+  // L < ply (4 < 5, Black): shows NextOnSheetBlack(move=3), no failed token.
   const shorterBlack = buildReviewStore("tab-short-b", {
     stopped: { ply: 5, tokens: ["a6", "Ba4"] },
   });
@@ -607,7 +610,7 @@ test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) an
     "3... a6 4. ♗a4",
   );
 
-  // L > ply (4 > 3, White): next token is tokens[1] at ply 4 (3. White), no failedToken.
+  // L > ply (4 > 3, White): next token is tokens[1] at ply 4 (3. White), no failed token.
   const pastStop = buildReviewStore("tab-past", {
     stopped: { ply: 3, tokens: ["Nc6", "Bb5", "a6"] },
   });
@@ -624,6 +627,199 @@ test("renders the stop notice for L < ply, L = ply, L > ply (White and Black) an
   });
   await renderPanel(exhausted, "tab-done");
   expect(host.querySelector("[data-scoresheet-stop-notice]")).toBeNull();
+});
+
+test("the stop notice offers the closest legal moves and a typed move, and a choice continues with the sheet", async () => {
+  // Reading stopped at 2... "Nc5"; the sheet goes on with 3. Bb5 and an illegal 3... "Qxf7".
+  const store = buildReviewStore("tab-fix", {
+    moves: ["e2e4", "e7e5", "g1f3"],
+    stopped: { ply: 3, tokens: ["Nc5", "Bb5", "Qxf7", "Ba4"] },
+  });
+  await renderPanel(store, "tab-fix");
+  expect(host.querySelector("[data-scoresheet-stop-fix]")?.textContent).toContain(
+    "Scoresheet.PickCorrectMove",
+  );
+  expect(host.querySelector("[data-scoresheet-stop-fix]")?.textContent).toContain(
+    "Scoresheet.FixOnBoardHint",
+  );
+  expect(correctionSuggestions()).toHaveLength(6);
+  expect(correctionSuggestions()).toContain("Nc6");
+  // Suggestions read in the reader's notation, figurines by default.
+  expect(host.querySelector('[data-scoresheet-correction="Nc6"]')?.textContent).toBe("♘c6");
+
+  // Typing narrows the moves; a move that no legal move matches says so.
+  await typeCorrection("Qh9");
+  expect(correctionSuggestions()).toEqual([]);
+  expect(host.querySelector("[data-scoresheet-no-correction]")?.textContent).toBe(
+    "Scoresheet.NoMatchingMove",
+  );
+  await typeCorrection("Nc");
+  expect(correctionSuggestions()).toEqual(["Nc6"]);
+
+  // Clicking plays the move and replays the sheet up to the next stuck move.
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-scoresheet-correction="Nc6"]')!.click(),
+  );
+  expect(store.getState().position).toEqual([0, 0, 0, 0, 0]);
+  expect(getNodeAtPath(store.getState().root, [0, 0, 0, 0, 0]).san).toBe("Bb5");
+  expect(host.querySelector("[data-scoresheet-stop-notice]")?.textContent).toContain(
+    "Scoresheet.StoppedAtBlack(move=3)",
+  );
+  expect(host.querySelector("[data-scoresheet-failed-token]")?.textContent).toBe(
+    "Scoresheet.CouldNotPlay(token=♕xf7)",
+  );
+  // The field starts empty for the next stuck move, and Continue stays hidden while the fix applies.
+  expect(host.querySelector<HTMLInputElement>("[data-scoresheet-correction-input]")!.value).toBe(
+    "",
+  );
+  expect(host.querySelector("[data-scoresheet-continue-button]")).toBeNull();
+
+  // Enter plays a typed move that names exactly one legal move.
+  await typeCorrection("a6");
+  await pressEnterInCorrection();
+  expect(getNodeAtPath(store.getState().root, [0, 0, 0, 0, 0, 0]).san).toBe("a6");
+  expect(getNodeAtPath(store.getState().root, [0, 0, 0, 0, 0, 0, 0]).san).toBe("Ba4");
+  expect(host.querySelector("[data-scoresheet-stop-notice]")).toBeNull();
+});
+
+function correctionSuggestions() {
+  return Array.from(host.querySelectorAll<HTMLButtonElement>("[data-scoresheet-correction]")).map(
+    (button) => button.dataset.scoresheetCorrection,
+  );
+}
+
+async function typeCorrection(text: string) {
+  const input = host.querySelector<HTMLInputElement>("[data-scoresheet-correction-input]")!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function pressEnterInCorrection() {
+  const input = host.querySelector<HTMLInputElement>("[data-scoresheet-correction-input]")!;
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+}
+
+test("Enter plays a typed move only when the text names exactly one move", async () => {
+  // White to move after 1. e4 e5 2. Nf3 Nc6; the sheet's "Bc5" is not legal for White.
+  const store = buildReviewStore("tab-fix-enter", {
+    stopped: { ply: 4, tokens: ["Bc5", "a6"] },
+  });
+  await renderPanel(store, "tab-fix-enter");
+  const before = store.getState().root;
+
+  // Nothing typed, or only ignored characters: Enter does nothing.
+  await pressEnterInCorrection();
+  await typeCorrection("+");
+  await pressEnterInCorrection();
+  // An ambiguous start ("B" names Bb5, Bc4, ...): Enter does nothing.
+  await typeCorrection("B");
+  await pressEnterInCorrection();
+  // Several moves contain "4" and none is named exactly.
+  await typeCorrection("4");
+  await pressEnterInCorrection();
+  expect(store.getState().root).toBe(before);
+
+  // "c4" names exactly one move though "Bc4" and "Nxc4"-like moves also contain it.
+  await typeCorrection("c4");
+  expect(correctionSuggestions()).toEqual(["c4", "Bc4"]);
+  await pressEnterInCorrection();
+  expect(getNodeAtPath(store.getState().root, [0, 0, 0, 0, 0]).san).toBe("c4");
+  expect(getNodeAtPath(store.getState().root, [0, 0, 0, 0, 0, 0]).san).toBe("a6");
+});
+
+test("Enter plays nothing when the text names two moves exactly or only ignored characters", async () => {
+  // White to move after 1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5: Spanish "Rf1" is Kf1, English "Rf1" the rook.
+  i18nState.language = "es-ES";
+  try {
+    const store = buildReviewStore("tab-fix-two-exact", {
+      moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"],
+      stopped: { ply: 6, tokens: ["Qxf9", "a6"] },
+    });
+    await renderPanel(store, "tab-fix-two-exact");
+    const before = store.getState().root;
+    await typeCorrection("Rf1");
+    expect(correctionSuggestions()).toEqual(["Kf1", "Rf1"]);
+    await pressEnterInCorrection();
+    expect(store.getState().root).toBe(before);
+  } finally {
+    i18nState.language = "en-US";
+  }
+
+  // 1. e4 f5 2. Qh5+ leaves Black the single move g6; "+" alone names nothing.
+  const single = buildReviewStore("tab-fix-single", {
+    moves: ["e2e4", "f7f5", "d1h5"],
+    stopped: { ply: 3, tokens: ["Kf7", "Nf3"] },
+  });
+  await renderPanel(single, "tab-fix-single");
+  const singleBefore = single.getState().root;
+  await typeCorrection("+");
+  await pressEnterInCorrection();
+  expect(single.getState().root).toBe(singleBefore);
+  await typeCorrection("g");
+  await pressEnterInCorrection();
+  expect(getNodeAtPath(single.getState().root, [0, 0, 0, 0]).san).toBe("g6");
+});
+
+test("typing reads the app language's piece letters", async () => {
+  i18nState.language = "de-DE";
+  try {
+    const store = buildReviewStore("tab-fix-german", {
+      stopped: { ply: 4, tokens: ["Bc5", "a6"] },
+    });
+    await renderPanel(store, "tab-fix-german");
+    // German "L" is the bishop.
+    await typeCorrection("Lc4");
+    expect(correctionSuggestions()).toEqual(["Bc4"]);
+  } finally {
+    i18nState.language = "en-US";
+  }
+});
+
+test("Continue stays offered beside an earlier correction while the end is stuck", async () => {
+  // Reading stopped at 2... "Nc5"; the user replaces 1... e5 with 1... c5 on the board.
+  const store = buildReviewStore("tab-fix-middle", {
+    moves: ["e2e4", "e7e5", "g1f3"],
+    stopped: { ply: 3, tokens: ["Nc5", "Bb5"] },
+  });
+  await renderPanel(store, "tab-fix-middle");
+  expect(host.querySelector("[data-scoresheet-stop-fix]")).not.toBeNull();
+  await act(async () => {
+    store.getState().goToMove([0]);
+    store.getState().makeMove({ payload: parseUci("c7c5")! });
+  });
+  expect(store.getState().position).toEqual([0, 1]);
+  expect(host.querySelector("[data-scoresheet-stop-fix]")).not.toBeNull();
+  expect(host.querySelector("[data-scoresheet-continue-button]")).not.toBeNull();
+});
+
+test("typed text stays with its tab when another tab is stuck on the same move", async () => {
+  const stop = { moves: ["e2e4", "e7e5", "g1f3"], stopped: { ply: 3, tokens: ["Nc5", "Bb5"] } };
+  const first = buildReviewStore("tab-fix-a", stop);
+  const second = buildReviewStore("tab-fix-b", stop);
+  await renderPanel(first, "tab-fix-a");
+  await typeCorrection("Nc");
+  await renderPanel(second, "tab-fix-b");
+  expect(host.querySelector<HTMLInputElement>("[data-scoresheet-correction-input]")!.value).toBe(
+    "",
+  );
+  expect(host.querySelectorAll("[data-scoresheet-correction]")).toHaveLength(6);
+});
+
+test("an unreadable stuck move offers moves only once the user types", async () => {
+  const store = buildReviewStore("tab-fix-unreadable", {
+    moves: ["e2e4", "e7e5", "g1f3"],
+    stopped: { ply: 3, tokens: ["?", "Bb5"] },
+  });
+  await renderPanel(store, "tab-fix-unreadable");
+  expect(host.querySelector("[data-scoresheet-corrections]")).toBeNull();
+  expect(host.querySelector("[data-scoresheet-no-correction]")).toBeNull();
+  await typeCorrection("Nc6");
+  expect(correctionSuggestions()).toEqual(["Nc6"]);
 });
 
 test("pure formatting and adjacent unsure path helpers handle Black starts and variations", () => {
@@ -989,6 +1185,10 @@ test.each(Object.entries(catalogues))(
       ["Scoresheet.ContinueHint", undefined],
       ["Scoresheet.ContinueWithSheet", undefined],
       ["Scoresheet.CouldNotPlay", { token: "Nxe5" }],
+      ["Scoresheet.FixOnBoardHint", undefined],
+      ["Scoresheet.NoMatchingMove", undefined],
+      ["Scoresheet.PickCorrectMove", undefined],
+      ["Scoresheet.TypeCorrectMove", undefined],
       ["Scoresheet.FitToPanel", undefined],
       ["Scoresheet.FullSize", undefined],
       ["Scoresheet.LoadFailed", undefined],

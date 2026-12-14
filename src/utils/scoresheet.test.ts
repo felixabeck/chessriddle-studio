@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { makeFen } from "chessops/fen";
+import { INITIAL_FEN, makeFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
 import type { ScoresheetGame } from "@/bindings";
 import { headersToPGN } from "@/utils/chess";
@@ -7,12 +7,15 @@ import { positionFromFen } from "@/utils/chessops";
 import {
     buildScoresheetTree,
     findScoresheetCell,
+    findScoresheetStuckMove,
     formatScoresheetPhotosTag,
     getScoresheetPhotoIds,
     hasScoresheetPhotoPanel,
     isPlainScoresheetLine,
+    matchTypedCorrection,
     parseScoresheetPhotosTag,
     planScoresheetContinuation,
+    rankScoresheetCorrections,
     replayScoresheetMoves,
     SCORESHEET_PHOTOS_TAG,
     scoresheetGameToPgn,
@@ -703,5 +706,165 @@ describe("scoresheet layout cells", () => {
         mocks.parsePGN.mockResolvedValueOnce(makeParsedTree(["e4", "e5", "Nf3"], "1-0"));
         const none = await buildScoresheetTree(sampleGame({ layout: [] }));
         expect(none.scoresheetReview).toEqual({});
+    });
+});
+
+describe("fixing a stuck sheet move", () => {
+    // White: Kg1, Rd1, pawns f2 g2 h2; Black: Kg8, pawns f7 g7 h7. White to move.
+    const ROOK_FEN = "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1";
+
+    test("ranks the moves most like the misread one first", () => {
+        expect(rankScoresheetCorrections(ROOK_FEN, "Rd8")[0]).toBe("Rd8#");
+        // A dropped piece letter: the rook move to the same square beats other edits.
+        const ranked = rankScoresheetCorrections("K7/8/8/8/8/6k1/8/R7 w - - 0 1", "g1");
+        expect(ranked[0]).toBe("Rg1+");
+        expect(rankScoresheetCorrections(INITIAL_FEN, "e4")[0]).toBe("e4");
+        // At equal edits the same target square comes first, then the same piece, then board order.
+        const italian = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3";
+        const nc4 = rankScoresheetCorrections(italian, "Nc4");
+        expect(nc4.slice(0, 2).sort()).toEqual(["Bc4", "c4"]);
+        expect(nc4[2]).toBe("Nc3");
+        const twoKnights = rankScoresheetCorrections("7k/8/8/8/8/1N3N2/8/2B4K w - - 0 1", "Nd2");
+        expect(twoKnights.slice(0, 3)).toEqual(["Nbd2", "Nfd2", "Bd2"]);
+        // A square written from the other side of the board, by the same piece or pawn: a5 as h5
+        // (files), c6 as c3 (ranks), f6 as c3 (both); each beats every one-character change.
+        // From White's start "h5" reads as a4 (both mirrored) or h4 (rank mirrored), before h3.
+        expect(rankScoresheetCorrections(INITIAL_FEN, "h5").slice(0, 3)).toEqual([
+            "a4",
+            "h4",
+            "h3",
+        ]);
+        const afterE4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+        // Black's a-pawn is blocked, so "a5" was h5 written from White's side; b5 is one
+        // character off too and comes earlier on the board, yet ranks behind.
+        const blockedA = "4k3/1p5p/p7/P7/8/8/8/4K3 b - - 0 1";
+        expect(rankScoresheetCorrections(blockedA, "a5").slice(0, 2)).toEqual(["h5", "b5"]);
+        expect(rankScoresheetCorrections(afterE4, "c3").slice(0, 3)).toEqual(["c6", "f6", "c5"]);
+        // Both mirrored knight readings of "Nc3" lead.
+        expect(rankScoresheetCorrections(afterE4, "Nc3").slice(0, 2)).toEqual(["Nc6", "Nf6"]);
+        // Another piece on a mirrored square is no mirrored reading: Be2 for "Nd2" stays behind
+        // the knight's one-character changes Nd4 and Nd6.
+        const knightAndBishop = rankScoresheetCorrections(
+            "4k3/8/8/1N6/8/8/8/5B1K w - - 0 1",
+            "Nd2",
+        );
+        expect(knightAndBishop.slice(0, 2)).toEqual(["Nd4", "Nd6+"]);
+        expect(knightAndBishop.indexOf("Be2")).toBeGreaterThan(1);
+        // A mirrored move that needs a disambiguating file still counts as the mirrored reading.
+        expect(
+            rankScoresheetCorrections("4k3/8/8/8/8/2N3N1/8/2B4K w - - 0 1", "Nd2").slice(0, 3),
+        ).toEqual(["Nce2", "Nge2", "Bd2"]);
+        // The token itself, when legal, still comes first.
+        expect(rankScoresheetCorrections(afterE4, "a5")[0]).toBe("a5");
+        // A move without a square (castling) has no mirrored reading.
+        expect(
+            rankScoresheetCorrections("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "O-O-O+").slice(0, 2),
+        ).toEqual(["O-O-O", "O-O"]);
+        // Without a mirrored reading the order is untouched: one-character changes in board
+        // order, then the two-character ones in board order.
+        expect(rankScoresheetCorrections("K7/8/8/8/8/6k1/8/R7 w - - 0 1", "Rd4")).toEqual([
+            "Rd1",
+            "Ra4",
+            "Rb1",
+            "Rc1",
+            "Re1",
+            "Rf1",
+            "Rg1+",
+            "Rh1",
+            "Ra2",
+            "Ra3+",
+            "Ra5",
+            "Ra6",
+            "Ra7",
+            "Ka7",
+            "Kb7",
+            "Kb8",
+        ]);
+    });
+
+    test("lists every legal move once, castling and each promotion included", () => {
+        const castling = rankScoresheetCorrections("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "?");
+        expect(castling.filter((san) => san === "O-O")).toHaveLength(1);
+        expect(castling.filter((san) => san === "O-O-O")).toHaveLength(1);
+        expect(new Set(castling).size).toBe(castling.length);
+        expect(rankScoresheetCorrections(INITIAL_FEN, "?")).toHaveLength(20);
+
+        const promotions = rankScoresheetCorrections("8/P7/8/8/8/8/8/k6K w - - 0 1", "a8");
+        expect(promotions.slice(0, 4).sort()).toEqual(["a8=B", "a8=N", "a8=Q+", "a8=R+"]);
+    });
+
+    test("matches typed text in English or the reader's letters, exact matches first", () => {
+        const sans = ["Rg5", "Kg5", "g5", "Rxg7"];
+        const german = { K: "K", Q: "D", R: "T", B: "L", N: "S" } as const;
+        expect(matchTypedCorrection(sans, "Tg5", german)).toEqual({
+            matches: ["Rg5"],
+            exact: 1,
+            typed: true,
+        });
+        expect(matchTypedCorrection(sans, "g5", german)).toEqual({
+            matches: ["g5", "Rg5", "Kg5"],
+            exact: 1,
+            typed: true,
+        });
+        // Without the reader's letters only English letters match.
+        expect(matchTypedCorrection(sans, "Tg5").matches).toEqual([]);
+        expect(matchTypedCorrection(sans, "Rg7")).toEqual({
+            matches: ["Rxg7"],
+            exact: 1,
+            typed: true,
+        });
+        // Spanish "R" is the king, English "R" the rook: two exact matches, none chosen alone.
+        const spanish = { K: "R", Q: "D", R: "T", B: "A", N: "C" } as const;
+        expect(matchTypedCorrection(sans, "Rg5", spanish).exact).toBe(2);
+        expect(matchTypedCorrection(["O-O", "Kf1"], "0-0").matches).toEqual(["O-O"]);
+        // Only ignored characters count as nothing typed.
+        expect(matchTypedCorrection(sans, "  ")).toEqual({ matches: sans, exact: 0, typed: false });
+        expect(matchTypedCorrection(sans, "+?")).toEqual({ matches: sans, exact: 0, typed: false });
+    });
+
+    function line(sans: string[]): TreeNode {
+        const root = defaultTree().root;
+        let tail = root;
+        for (const san of sans) tail = appendSan(tail, san);
+        return root;
+    }
+
+    test("finds the stuck move at the stop and past it only when the next sheet move does not fit", () => {
+        const atStop = line(["e4", "e5", "Nf3"]);
+        const stopped = { ply: 3, tokens: ["Nc5", "Bb5", "Qxf7"], clocks: [60, null, 50] };
+        expect(findScoresheetStuckMove(atStop, { stopped })).toEqual({
+            token: "Nc5",
+            fen: atStop.children[0].children[0].children[0].fen,
+            moveNumber: 2,
+            color: "black",
+            clock: 60,
+            rest: [
+                { san: "Bb5", unsure: false },
+                { san: "Qxf7", unsure: false, clock: 50 },
+            ],
+        });
+        // At the stop even a legal sheet move is offered for fixing (nothing else would replay it).
+        expect(
+            findScoresheetStuckMove(atStop, { stopped: { ply: 3, tokens: ["Nc6"] } })?.token,
+        ).toBe("Nc6");
+
+        const past = line(["e4", "e5", "Nf3", "Nc6"]);
+        expect(findScoresheetStuckMove(past, { stopped })).toBeNull();
+        expect(planScoresheetContinuation(past, [0, 0, 0, 0], { stopped })?.kind).toBe(
+            "after-stop",
+        );
+
+        const pastBb5 = line(["e4", "e5", "Nf3", "Nc6", "Bb5"]);
+        expect(findScoresheetStuckMove(pastBb5, { stopped })).toMatchObject({
+            token: "Qxf7",
+            moveNumber: 3,
+            color: "black",
+            clock: 50,
+            rest: [],
+        });
+
+        expect(findScoresheetStuckMove(line(["e4"]), { stopped })).toBeNull();
+        expect(findScoresheetStuckMove(atStop, {})).toBeNull();
+        expect(findScoresheetStuckMove(atStop, undefined)).toBeNull();
     });
 });

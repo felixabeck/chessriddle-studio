@@ -680,6 +680,52 @@ test("selecting a move turns to its photo page and marks its cell in fit and ful
     await expect.poll(async () => (await markerGeometry()).inView).toBe(true);
 });
 
+test("a misread move is fixed in the stop notice and reading continues with the sheet", async ({
+    page,
+    mockScenario,
+}) => {
+    // Reading stopped at 2... "Nc5"; the sheet goes on with 3. Bb5 a6 4. Ba4.
+    const readMoves = stubScoresheetGame.moves.slice(0, 3);
+    const tokens = stubScoresheetPgnTokens
+        .filter((token) => !(token.type === "San" && token.value === "Nc6"))
+        .map((token) =>
+            token.type === "Outcome" ? { type: "Outcome" as const, value: "*" } : token,
+        );
+    await mockScenario({
+        commands: {
+            ...scoresheetPhotoCommands(),
+            scoresheet_read: {
+                result: {
+                    ...stubScoresheetGame,
+                    moves: readMoves,
+                    stopped: { ply: 3, tokens: ["Nc5", "Bb5", "a6", "Ba4"] },
+                },
+            },
+            lex_pgn: { result: tokens },
+        },
+    });
+    await page.goto("/");
+    await importFromPhoto(page);
+
+    const notice = page.locator("[data-scoresheet-stop-notice]");
+    await expect(notice).toContainText("Reading stopped at move 2 (Black)");
+    await expect(notice.locator("[data-scoresheet-correction]")).toHaveCount(6);
+    await expect(notice.locator('[data-scoresheet-correction="Nc6"]')).toBeVisible();
+    await notice.scrollIntoViewIfNeeded();
+    await page.mouse.move(0, 0);
+    await waitForTransitionsSettled(page);
+    await expect(notice).toHaveScreenshot("import-photo-stop-fix.png");
+
+    // Typing narrows the moves; the one left is played with the rest of the sheet.
+    const input = notice.getByRole("textbox", { name: "Type the move", exact: true });
+    await input.fill("Nc");
+    await expect(notice.locator("[data-scoresheet-correction]")).toHaveCount(1);
+    await input.press("Enter");
+    // The notice disappears only once every sheet move is on the board (2... Nc6 to 4. Ba4).
+    await expect(page.locator("[data-scoresheet-stop-notice]")).toHaveCount(0);
+    await expect(page.locator("[data-scoresheet-continue]")).toHaveCount(0);
+});
+
 test("the Photo panel completes a misread player from the FIDE list", async ({
     page,
     mockScenario,

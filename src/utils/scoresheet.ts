@@ -2,19 +2,27 @@ import { INITIAL_FEN, makeFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
 import type { Outcome, ScoresheetGame, ScoresheetMove } from "@/bindings";
 import { headersToPGN, makeClk, parsePGN } from "@/utils/chess";
+import { squareRank } from "chessops";
 import { positionFromFen } from "@/utils/chessops";
 import { parseTimeControl } from "@/utils/clock";
+import {
+    ENGLISH_PIECE_LETTERS,
+    formatSanForDisplay,
+    type PieceLetters,
+} from "@/utils/moveNotation";
 import {
     countMainPly,
     createNode,
     deriveScoresheetRemaining,
     getBoardState,
+    getMainlineEndNode,
     getNodeAtPath,
     getResolvedPathLength,
     type GameHeaders,
     type ScoresheetRemaining,
     type ScoresheetReview,
     type ScoresheetReviewLayout,
+    type ScoresheetReviewStop,
     type TreeNode,
     type TreeState,
 } from "@/utils/treeReducer";
@@ -272,10 +280,7 @@ export function planScoresheetContinuation(
         }
         const remaining = deriveScoresheetRemaining(stopped, mainLineLength, root.halfMoves);
         if (!remaining || remaining.tokens.length === 0) return null;
-        const stoppedPlyClock =
-            mainLineLength === stopped.ply + 1 && typeof stopped.clocks?.[0] === "number"
-                ? stopped.clocks[0]
-                : undefined;
+        const stoppedPlyClock = stoppedPlyClockFor(stopped, mainLineLength);
         return {
             kind: "after-stop",
             moves: remainingToScoresheetMoves(remaining),
@@ -387,6 +392,221 @@ export function replayScoresheetMoves(
         replayed += 1;
     }
     return replayed;
+}
+
+/** The clock written for the stopped sheet move, when the main line's last move sits right on it. */
+function stoppedPlyClockFor(stopped: ScoresheetReviewStop, mainLineLength: number) {
+    const clock = stopped.clocks?.[0];
+    return mainLineLength === stopped.ply + 1 && typeof clock === "number" ? clock : undefined;
+}
+
+/**
+ * Settles the user's own move at the main line's end before the sheet is replayed after it: it
+ * takes the stopped sheet move's clock when it has none, and loses its unsure mark. Returns
+ * whether it changed.
+ */
+export function settleScoresheetUserMove(node: TreeNode, stoppedPlyClock: number | undefined) {
+    const rescuedClock = node.clock === undefined && stoppedPlyClock !== undefined;
+    if (rescuedClock) node.clock = stoppedPlyClock;
+    const hadMark = node.unsure !== undefined;
+    delete node.unsure;
+    return rescuedClock || hadMark;
+}
+
+function isPlayableSan(fen: string, san: string): boolean {
+    const [pos] = positionFromFen(fen);
+    if (!pos || !san || san === "?") return false;
+    const move = parseSan(pos, san);
+    return move !== undefined && pos.isLegal(move);
+}
+
+/**
+ * The sheet move to fix at the end of the main line: present while the main line still ends at
+ * the stop, or ends after it on a next sheet move that is not legal there (a legal one is
+ * replayed by "Continue with the rest of the sheet" instead). `fen` is the main line's last
+ * position, `rest` the sheet moves after `token`.
+ */
+export interface ScoresheetStuckMove {
+    token: string;
+    fen: string;
+    moveNumber: number;
+    color: "white" | "black";
+    /** The clock written beside `token`, kept for the move that replaces it. */
+    clock?: number;
+    rest: ScoresheetMove[];
+    /** The clock of the stopped sheet move, for a user's move at the end that sits right on it. */
+    stoppedPlyClock?: number;
+}
+
+export function findScoresheetStuckMove(
+    root: TreeNode,
+    scoresheetReview: ScoresheetReview | undefined,
+): ScoresheetStuckMove | null {
+    const stopped = scoresheetReview?.stopped;
+    if (!stopped) return null;
+    const mainLineLength = countMainPly(root);
+    const remaining = deriveScoresheetRemaining(stopped, mainLineLength, root.halfMoves);
+    if (!remaining || remaining.nextPly !== mainLineLength) return null;
+    const fen = getMainlineEndNode(root).fen;
+    const [token, ...restTokens] = remaining.tokens;
+    if (mainLineLength !== stopped.ply && isPlayableSan(fen, token)) return null;
+    const clock = remaining.clocks?.[0];
+    const stoppedPlyClock = stoppedPlyClockFor(stopped, mainLineLength);
+    return {
+        token,
+        fen,
+        moveNumber: remaining.moveNumber,
+        color: remaining.color,
+        ...(typeof clock === "number" ? { clock } : {}),
+        rest: remainingToScoresheetMoves({
+            tokens: restTokens,
+            ...(remaining.clocks !== undefined ? { clocks: remaining.clocks.slice(1) } : {}),
+        }),
+        ...(stoppedPlyClock !== undefined ? { stoppedPlyClock } : {}),
+    };
+}
+
+/** Strips what a reader may or may not write (captures, checks, marks) and spells castling with O. */
+function normalizeSanForMatch(text: string): string {
+    return text
+        .replace(/[\sx:+#!?=]/g, "")
+        .replace(/0/g, "O")
+        .replace(/o/g, "O");
+}
+
+function editDistance(a: string, b: string): number {
+    const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i += 1) {
+        let diagonal = row[0];
+        row[0] = i;
+        for (let j = 1; j <= b.length; j += 1) {
+            const above = row[j];
+            row[j] = Math.min(
+                row[j] + 1,
+                row[j - 1] + 1,
+                diagonal + (a[i - 1] === b[j - 1] ? 0 : 1),
+            );
+            diagonal = above;
+        }
+    }
+    return row[b.length];
+}
+
+const SQUARE_RE = /[a-h][1-8]/g;
+
+function lastSquare(text: string): string | undefined {
+    return text.match(SQUARE_RE)?.at(-1);
+}
+
+/** Char codes of the outer files: a file and its mirror add up to their sum (a + h, b + g, ...). */
+const FILE_MIRROR_SUM = "a".charCodeAt(0) + "h".charCodeAt(0);
+/** A rank and its mirror add up to 9 (1 + 8, 3 + 6, ...). */
+const RANK_MIRROR_SUM = 9;
+/**
+ * The edit cost of a target square written from the other side of the board: below one edit, so
+ * such a move beats every other one-character change, and above zero, so a legal token stays first.
+ */
+const MIRRORED_SQUARE_EDITS = 0.5;
+
+function mirrorFile(file: string): string {
+    return String.fromCharCode(FILE_MIRROR_SUM - file.charCodeAt(0));
+}
+
+function mirrorRank(rank: string): string {
+    return String(RANK_MIRROR_SUM - Number(rank));
+}
+
+/** `square` as seen from the other side of the board: files mirrored, ranks mirrored, and both. */
+function mirroredSquares(square: string): string[] {
+    const [file, rank] = square;
+    return [
+        `${mirrorFile(file)}${rank}`,
+        `${file}${mirrorRank(rank)}`,
+        `${mirrorFile(file)}${mirrorRank(rank)}`,
+    ];
+}
+
+/**
+ * Every legal move at `fen` in English SAN, the ones most like the misread `token` first: fewest
+ * character edits, then the same target square, then the same piece. A square written from the
+ * other side of the board (a5 as h5, c6 as c3) is one confusion: a move of the token's piece (or
+ * pawn) to a mirror of its target square comes before every other one-character change. An
+ * unreadable token ("?") gives the moves in board order.
+ */
+export function rankScoresheetCorrections(fen: string, token: string): string[] {
+    const [pos] = positionFromFen(fen);
+    if (!pos) return [];
+    // A set: castling can be reached through more than one destination square.
+    const found = new Set<string>();
+    for (const [from, dests] of pos.allDests()) {
+        for (const to of dests) {
+            const promotes =
+                pos.board.pawn.has(from) && (squareRank(to) === 7 || squareRank(to) === 0);
+            const roles = promotes ? (["queen", "rook", "bishop", "knight"] as const) : [undefined];
+            for (const promotion of roles) {
+                found.add(makeSan(pos, promotion ? { from, to, promotion } : { from, to }));
+            }
+        }
+    }
+    const sans = [...found];
+    const target = normalizeSanForMatch(token);
+    if (!target) return sans;
+    const targetSquare = lastSquare(target);
+    const targetPiece = /^[KQRBN]/.test(target) ? target[0] : "";
+    const mirrors = targetSquare === undefined ? [] : mirroredSquares(targetSquare);
+    const scored = sans.map((san, index) => {
+        const candidate = normalizeSanForMatch(san);
+        const piece = /^[KQRBN]/.test(candidate) ? candidate[0] : "";
+        return {
+            san,
+            index,
+            edits:
+                piece === targetPiece && mirrors.includes(lastSquare(candidate) ?? "")
+                    ? MIRRORED_SQUARE_EDITS
+                    : editDistance(target, candidate),
+            otherSquare:
+                targetSquare !== undefined && lastSquare(candidate) === targetSquare ? 0 : 1,
+            otherPiece: piece === targetPiece ? 0 : 1,
+        };
+    });
+    scored.sort(
+        (a, b) =>
+            a.edits - b.edits ||
+            a.otherSquare - b.otherSquare ||
+            a.otherPiece - b.otherPiece ||
+            a.index - b.index,
+    );
+    return scored.map(({ san }) => san);
+}
+
+/**
+ * The moves of `candidates` (English SAN, in rank order) that match what the user typed, read in
+ * English letters or `localeLetters`: exact matches first, then moves that start with the text,
+ * then moves that contain it. Captures, checks and castling digits are ignored on both sides.
+ * `exact` counts the exact matches, which lead `matches`; `typed` is false when nothing but
+ * ignored characters was typed, and then every candidate matches.
+ */
+export function matchTypedCorrection(
+    candidates: readonly string[],
+    text: string,
+    localeLetters?: PieceLetters,
+): { matches: string[]; exact: number; typed: boolean } {
+    const query = normalizeSanForMatch(text);
+    if (!query) return { matches: [...candidates], exact: 0, typed: false };
+    const sets =
+        localeLetters === undefined
+            ? [ENGLISH_PIECE_LETTERS]
+            : [ENGLISH_PIECE_LETTERS, localeLetters];
+    const tiers: string[][] = [[], [], []];
+    for (const san of candidates) {
+        const forms = sets.map((letters) =>
+            normalizeSanForMatch(formatSanForDisplay(san, letters)),
+        );
+        if (forms.some((form) => form === query)) tiers[0].push(san);
+        else if (forms.some((form) => form.startsWith(query))) tiers[1].push(san);
+        else if (forms.some((form) => form.includes(query))) tiers[2].push(san);
+    }
+    return { matches: tiers.flat(), exact: tiers[0].length, typed: true };
 }
 
 /** A point in normalised photo coordinates (0..=1000 of the width and height). */
