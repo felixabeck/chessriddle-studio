@@ -284,10 +284,7 @@ export default function GameSelectorAccordion({
         }
         const rollback = updateOwnerCount(ownerId, fileKey, predictedCount, originalCount);
         const normalized = normalizeError(error);
-        if (
-          normalized.backendCategory === "stale-game" ||
-          normalized.pgnBatch?.reason === "stale"
-        ) {
+        if (normalized.backendCategory === "stale-game") {
           showStaleRefusal();
           const refresh = await refreshCount();
           if ((rollback.matched && !rollback.saved) || refresh === "refused")

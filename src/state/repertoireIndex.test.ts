@@ -755,6 +755,22 @@ describe("the Coach's look-up under overlap (f-20261212-07, O12)", () => {
         expect(mocks.readGame).toHaveBeenCalledOnce();
     });
 
+    test("a game reaching the position twice is taken where it adds a position", async () => {
+        games = {
+            Lines: [
+                '[Event "First"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+                // 1. e4 e5 again (repeating First below it), and the same position after
+                // 1. Nf3 Nf6 2. Ng1 Ng8 3. e4 e5, where it goes on with a move First lacks.
+                '[Event "Second"]\n\n1. e4 (1. Nf3 Nf6 2. Ng1 Ng8 3. e4 e5 4. Bc4) 1... e5 2. Nf3 Nc6 *',
+            ],
+        };
+        serve([file("Lines", "repertoire", 2)]);
+        await refreshRepertoireIndex(workspace);
+        const answer = await repertoireContextWith(AFTER_E4_E5, { ...options, maxGames: 2 });
+        expect(answer.text).toContain("First:");
+        expect(answer.text).toContain("Second:");
+    });
+
     test("with no colour asked, a white and a black game sharing the continuation are both read", async () => {
         games = {
             Both: [

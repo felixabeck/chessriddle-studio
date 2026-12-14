@@ -568,12 +568,15 @@ export async function repertoireContextWith(
     const games: { file: IndexedFile; occurrence: Occurrence }[] = [];
     const ends: string[] = [];
     for (const file of index.files.values()) {
+        // The games that hold the position and go on from it (no "line ends here" for them).
         const seen = new Set<number>();
+        const read = new Set<number>();
         // Per colour, the board states the games taken so far play below this position: a game
-        // that adds none repeats them and is not read (f-20261212-07, O12).
+        // that adds none repeats them and is not read (f-20261212-07, O12). A game reaching the
+        // position twice is judged at each place until one adds something.
         const taken = new Map<RepertoireColor, Set<string>>();
         for (const occurrence of file.positions.get(position) ?? []) {
-            if (seen.has(occurrence.game) || !ofColor(file, occurrence.game)) continue;
+            if (read.has(occurrence.game) || !ofColor(file, occurrence.game)) continue;
             seen.add(occurrence.game);
             const chapter = file.chapters.find((item) => item.chapter === occurrence.game);
             const below = chapter ? statesBelow(chapter, occurrence.path) : null;
@@ -585,6 +588,7 @@ export async function repertoireContextWith(
                 if (below.every((state) => states.has(state))) continue;
                 for (const state of below) states.add(state);
             }
+            read.add(occurrence.game);
             games.push({ file, occurrence });
         }
         if (!options.lineEnds) continue;
