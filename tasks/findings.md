@@ -34162,3 +34162,22 @@ Fixed in b1154284e (fix(play): keep the time control's selection pill across a h
 
 Fixed in e07d327e0 (test(puzzles): load the lazy lesson view before its tests wait). A file-level beforeAll in `Puzzles.test.tsx` imports `./LessonTraining` once (60 s hook timeout), so the first transform of the lazy chunk under coverage instrumentation no longer falls inside a test's 1000 ms `vi.waitFor`. Lenses review-root-cause, review-tests and review-correctness (agy) approved. Proof: Test run 49286116612 on `e07d327e0`: `frontend` green.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d0f8ebb9bff835815f2ba491ed6c6578fdc39419659c0817d3f0a0a85cbfba42","header_sha256":"45b46e4cbd2f0d85f7644954326befa9f68c3a13562b3132aa13aa2294c98c0e","header_status":"handled","input_sha256":"6eb6414d43f05988fcce7115ca44f70dccdef149907b102d0b7a60148460617c","kind":"mutation-receipt","operation":"4db842017e07cf0dac4057d81cdbfc09c508b102e6a00b27ebf1ab82191fcba7","options":{"section":null},"request_id_sha256":null,"results":["f-20261214-03"],"target":"f-20261214-03","v":1} -->
+
+---
+
+## 2026-12-14 — filed through the inbox spool
+
+### Test run 49349208097 on 8fcbdd39f: frontend red, the import modal's size-bound test timed out
+
+* **ID:** f-20261214-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** abd58293-5dd3-428d-a8b0-abb283f5c826
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-14, the CI wait after pushing 26095c378..8fcbdd39f (sheet row 74, Read shows only the current move's comment)
+* **CI run:** 49349208097
+* **Repair owner:** abd58293-5dd3-428d-a8b0-abb283f5c826 on tuxedo-atlas, 2026-12-14T18:30:37Z
+* **First red:** Test run 49349208097 on `8fcbdd39f`; every other job of the run is green, and `frontend` of 26095c378's run was green.
+* **Where:** `src/components/panels/practice/ImportIntoRepertoireModal.test.tsx` ("the read stops once the source holds more than a repertoire may hold").
+* **Failure scenario:** `frontend`: the test times out at Vitest's 5000 ms default. It builds two 17 MiB comments so that the source crosses the production bound `REPERTOIRE_BOUNDS.bytes` (32 MiB), and the modal serializes and measures both games under coverage instrumentation. The file took 3460 ms in run 49316... (26095c378) and 5561 ms in 49349208097; locally the whole file passes in under 1 s. The pushed change does not touch the import path.
+* **Defect:** the test's workload grows with the production byte bound, so it sits near its time limit on a loaded CI runner and fails there by chance.
+* **Fix:** run the test against a small byte bound (mock `REPERTOIRE_BOUNDS.bytes`, as `combineRepertoireFiles.test.ts` does) with comments of about 1.5 KB, so the first game fits and the second crosses the bound, without building 34 MiB of text.
+* **Proof:** the test stays red when the modal's bound check is removed, passes with it, and runs in milliseconds; the next Test run's `frontend` job is green.
