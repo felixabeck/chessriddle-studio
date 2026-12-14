@@ -370,6 +370,88 @@ test("repertoire-single-tree: Read shows the line, refuses a move it does not ho
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
+/** The tree file with prose comments on 1. e4, 2. Nf3 and 3. Bb5 (sheet row 74). */
+function commentedTreeCommands() {
+    const commented = pgn
+        .replace("1. e4 e5", "1. e4 {Controls the centre.} e5")
+        .replace(
+            "2. Nf3 Nc6 3. Bb5 {[%crname Ruy%20Lopez]}",
+            "2. Nf3 {Attacks e5.} Nc6 3. Bb5 {Pins the knight. [%crname Ruy%20Lopez]}",
+        );
+    const commentedTokens: Token[] = [];
+    let sans = 0;
+    for (const token of tokens) {
+        if (token.type === "Comment" && token.value === "[%crname Ruy%20Lopez]") {
+            commentedTokens.push({
+                type: "Comment",
+                value: "Pins the knight. [%crname Ruy%20Lopez]",
+            });
+            continue;
+        }
+        commentedTokens.push(token);
+        if (token.type !== "San") continue;
+        sans += 1;
+        // The first SAN is 1. e4; the sixth is the main line's 2. Nf3 (after c5 Nf3 d6).
+        if (sans === 1) commentedTokens.push({ type: "Comment", value: "Controls the centre." });
+        if (sans === 6) commentedTokens.push({ type: "Comment", value: "Attacks e5." });
+    }
+    const games = [{ pgn: commented, stamp: "d".repeat(64), revision: REVISION, present: true }];
+    return treeCommands({
+        read_games: { pgnGames: games },
+        read_game: { pgnGames: games },
+        lex_pgn: { pgnTokens: { [commented]: commentedTokens }, lexUnknown: true },
+    });
+}
+
+test("repertoire-single-tree: Read shows only the current move's comment until the View menu shows them all", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: commentedTreeCommands() });
+    await seedSettings(page);
+    await openTreeCard(page);
+    await page.locator('[data-named-position="Ruy Lopez"]').getByRole("button").click();
+    await expect(page).toHaveURL("/");
+
+    const notation = page.locator("#bottomRight");
+    await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
+    // 3. Bb5 is the current move: its comment shows; 1. e4 and 2. Nf3 carry a marker instead.
+    await expect(notation.getByText("Pins the knight.", { exact: true })).toBeVisible();
+    await expect(notation.getByText("Controls the centre.", { exact: true })).toHaveCount(0);
+    await expect(notation.getByText("Attacks e5.", { exact: true })).toHaveCount(0);
+    const markers = notation.locator("[data-notation-hidden-comment]");
+    await expect(markers).toHaveCount(2);
+    await expect(markers.first()).toHaveAccessibleName("Comment: Controls the centre.");
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(notation).toHaveScreenshot("single-tree-read-current-comment.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // The View menu shows every comment of the line, and turns the rule back on.
+    // Mantine renders every View-menu entry as a menuitem.
+    const viewItem = page.getByRole("menuitem", {
+        name: "Only the current move's comment",
+        exact: true,
+    });
+    await notation.getByRole("button", { name: "View options", exact: true }).click();
+    await viewItem.click();
+    await expect(notation.getByText("Controls the centre.", { exact: true })).toBeVisible();
+    await expect(notation.getByText("Attacks e5.", { exact: true })).toBeVisible();
+    await expect(notation.getByText("Pins the knight.", { exact: true })).toBeVisible();
+    await expect(notation.locator("[data-notation-hidden-comment]")).toHaveCount(0);
+    await viewItem.click();
+    await page.keyboard.press("Escape");
+    await expect(markers).toHaveCount(2);
+
+    // A marker goes to its move, whose comment then shows; Bb5 is no longer on the line.
+    await markers.first().click();
+    await expect(notation.getByText("Controls the centre.", { exact: true })).toBeVisible();
+    await expect(notation.getByText("Pins the knight.", { exact: true })).toHaveCount(0);
+    await expect(markers).toHaveCount(0);
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
 test("repertoire-single-tree: named positions are dragged into an order that the file keeps", async ({
     page,
     mockScenario,

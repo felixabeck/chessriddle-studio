@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, consulta sus partidas como un solo árbol, como una lista o en carpetas, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones. Las listas muestran las líneas bajo una posición y las posiciones con varias jugadas tuyas.
-source: 4157c7d93ca3951f
+source: bc5f101d56f9f4ae
 ---
 
 Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. Un repertorio guarda partidas, por ejemplo una por apertura o capítulo. Al abrir un archivo de repertorio, todas sus partidas se muestran combinadas en un solo árbol (ver más abajo). El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}.
@@ -66,6 +66,7 @@ Carpetas:
 Lectura y Editar, en el árbol de un repertorio:
 - El árbol se abre en Lectura, para que puedas recorrerlo sin cambiarlo. Una jugada que hagas en el tablero o pulses en una tabla sigue las jugadas propias del repertorio. Una jugada que el repertorio no contiene no se realiza: un aviso sobre las jugadas la nombra y ofrece {{label:Repertoire.Mode.AddThisMove}}, que cambia a Editar y la añade.
 - En Lectura, la notación muestra solo las jugadas desde el inicio hasta la jugada actual, con los comentarios de la partida de la que viene la jugada actual: la primera partida del archivo que la contiene. Una jugada que esa partida no contiene muestra el comentario del árbol, que reúne los comentarios de todas las partidas. La flecha derecha sigue la jugada más practicada en la base de referencia una vez que la pestaña {{label:Board.Tabs.Repertoire}} muestra sus cifras, o de lo contrario la primera jugada; durante la práctica sigue la tarjeta.
+- Lectura muestra solo el comentario de la jugada actual. Una jugada anterior de la línea que tiene un comentario muestra en su lugar un pequeño signo de comentario: sitúa el puntero sobre él para leer el comentario o haz clic para ir a esa jugada. Para ver todos los comentarios de la línea, desactiva {{label:Notation.CurrentCommentOnly}} en el menú {{label:Notation.ViewOptions}} de la notación.
 - Borrar una jugada o líneas, importar un PGN, añadir líneas desde otro tablero, nombrar una posición, mover líneas a una carpeta y deshacer o rehacer estas acciones también funcionan en Lectura. Se guardan al instante, sea cual sea el ajuste de guardado automático; si ese guardado falla, se deshace el cambio y se muestra el motivo.
 - Dibujar en el tablero, anotar, promover una variante y cualquier otra edición requieren Editar: haz clic en {{label:Repertoire.Mode.Edit}} en la cabecera de la notación, o haz clic derecho sobre una jugada y elige {{label:Repertoire.Mode.EditLinesFromHere}} para editar la parte que queda debajo. Editar muestra todo el árbol y funciona como antes, incluido el guardado automático. {{label:Repertoire.Mode.Done}} guarda y vuelve a Lectura. Una pestaña que se vuelve a abrir con cambios sin guardar se abre en Editar.
 

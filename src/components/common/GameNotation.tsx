@@ -23,6 +23,7 @@ import {
   Check,
   Split,
   MessageSquare,
+  MessageSquareText,
   Eye,
   EyeOff,
   Grid2x2,
@@ -74,6 +75,7 @@ import {
   tableViewAtom,
   showClockTimesAtom,
   showEvaluationsAtom,
+  readCurrentCommentOnlyAtom,
 } from "@/state/atoms";
 import { classifyTreeNodes, preparationViewForSource } from "@/utils/opponentPreparation";
 import { keyMapAtom } from "@/state/keybinds";
@@ -588,6 +590,7 @@ function GameNotation({
   const hasScoresheetReview = useStore(store, (s) => s.scoresheetReview !== undefined);
   const practicing = useStore(store, (s) => s.practicePath !== null);
   const showComments = useAtomValue(useTabAtom(showCommentsFamily));
+  const readCurrentCommentOnly = useAtomValue(readCurrentCommentOnlyAtom);
   const showVariations = useAtomValue(useTabAtom(showVariationsFamily));
   const showDiagrams = useAtomValue(useTabAtom(showDiagramsFamily));
   const [tableView] = useAtom(tableViewAtom);
@@ -779,6 +782,8 @@ function GameNotation({
   const openVariations = useOpenVariationCheck(root, store);
   // Read rebuilds the rows on every step, since they end at the current move; Edit does not.
   const lineNode = showReadLine ? currentNode : undefined;
+  // Read shows only the current move's comment unless the View menu shows them all (row 74).
+  const commentsAt = showReadLine && readCurrentCommentOnly ? currentNode : undefined;
   const lineComments = useLineGameComments(
     showReadLine && isTreeTab(ownerTab) ? ownerTab : undefined,
     store,
@@ -803,6 +808,7 @@ function GameNotation({
       folds,
       line: lineNode,
       lineComments,
+      commentsAt,
     });
   }, [
     root,
@@ -818,6 +824,7 @@ function GameNotation({
     folds,
     lineNode,
     lineComments,
+    commentsAt,
     store,
     fixedView,
   ]);
@@ -1207,6 +1214,7 @@ function GameNotation({
             namePath={namePath}
             currentDepth={position.length}
             onGoToName={goToNamedPosition}
+            readLine={showReadLine}
             arrange={arrange}
             headerActions={headerActions}
           />
@@ -1372,6 +1380,7 @@ function NotationHeader({
   namePath,
   currentDepth,
   onGoToName,
+  readLine,
   arrange,
   headerActions,
 }: {
@@ -1384,12 +1393,15 @@ function NotationHeader({
   /** The length of the current move's path: a part of that length is the current move. */
   currentDepth: number;
   onGoToName: (path: number[]) => void;
+  /** A repertoire in Read shows its line: the View menu offers "Only the current move's comment". */
+  readLine: boolean;
   arrange?: NotationArrangeProps;
   headerActions?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const [invisible, setInvisible] = useAtom(useTabAtom(invisibleFamily));
   const [showComments, setShowComments] = useAtom(useTabAtom(showCommentsFamily));
+  const [readCurrentCommentOnly, setReadCurrentCommentOnly] = useAtom(readCurrentCommentOnlyAtom);
   const [showVariations, setShowVariations] = useAtom(useTabAtom(showVariationsFamily));
   const [showDiagrams, setShowDiagrams] = useAtom(useTabAtom(showDiagramsFamily));
   const [tableView, setTableView] = useAtom(tableViewAtom);
@@ -1460,6 +1472,19 @@ function NotationHeader({
                 >
                   {t("Notation.ShowComments")}
                 </Menu.Item>
+                {readLine && (
+                  <Menu.Item
+                    role="menuitemcheckbox"
+                    aria-checked={readCurrentCommentOnly}
+                    disabled={!showComments}
+                    data-notation-current-comment-only
+                    leftSection={<MessageSquareText size="0.875rem" />}
+                    rightSection={readCurrentCommentOnly ? <Check size="0.875rem" /> : null}
+                    onClick={() => setReadCurrentCommentOnly((value) => !value)}
+                  >
+                    {t("Notation.CurrentCommentOnly")}
+                  </Menu.Item>
+                )}
                 <Menu.Item
                   role="menuitemcheckbox"
                   aria-checked={showClockTimes}
@@ -1745,9 +1770,11 @@ function moveProps(
     halfMoves: move.node.halfMoves,
     move: move.node.san,
     fen: move.node.fen,
-    // A diagram row below the move shows the comment under its board.
-    comment: move.diagram ? "" : (move.comment ?? move.node.comment),
-    coachComment: move.diagram ? undefined : move.node.coachComment,
+    // A diagram row below the move shows the comment under its board; a hidden comment shows
+    // only as its marker.
+    comment: move.diagram || move.commentsHidden ? "" : (move.comment ?? move.node.comment),
+    coachComment: move.diagram || move.commentsHidden ? undefined : move.node.coachComment,
+    hiddenComment: move.hiddenComment,
     startingComment: move.startingComment,
     annotations: nagGlyphs(move.node.nags),
     showComments,

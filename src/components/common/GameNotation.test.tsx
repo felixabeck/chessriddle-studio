@@ -29,6 +29,7 @@ const atoms = vi.hoisted(() => ({
   table: Symbol("table"),
   clockTimes: Symbol("clock-times"),
   evaluations: Symbol("evaluations"),
+  currentCommentOnly: Symbol("current-comment-only"),
   keyMap: Symbol("key-map"),
   focus: Symbol("notation-focus"),
 }));
@@ -90,7 +91,8 @@ const notationSettings = vi.hoisted(() => {
       | "showDiagrams"
       | "tableView"
       | "clockTimes"
-      | "evaluations",
+      | "evaluations"
+      | "currentCommentOnly",
     updater: boolean | ((prev: boolean) => boolean),
   ) => {
     state[key] = typeof updater === "function" ? updater(state[key]) : updater;
@@ -103,6 +105,8 @@ const notationSettings = vi.hoisted(() => {
     tableView: false,
     clockTimes: true,
     evaluations: true,
+    // Read shows every comment here unless a test asks for the current move's only.
+    currentCommentOnly: false,
     invisible: false,
     // The opening tree switch: off here, so tests of the notation alone keep their rows.
     realMenu: false,
@@ -130,6 +134,9 @@ const notationSettings = vi.hoisted(() => {
     setEvaluations: vi.fn((updater: boolean | ((prev: boolean) => boolean)) =>
       apply("evaluations", updater),
     ),
+    setCurrentCommentOnly: vi.fn((updater: boolean | ((prev: boolean) => boolean)) =>
+      apply("currentCommentOnly", updater),
+    ),
     setInvisible: vi.fn(),
   };
   return state;
@@ -146,6 +153,7 @@ vi.mock("@/state/atoms", () => ({
   tableViewAtom: atoms.table,
   showClockTimesAtom: atoms.clockTimes,
   showEvaluationsAtom: atoms.evaluations,
+  readCurrentCommentOnlyAtom: atoms.currentCommentOnly,
   notationFocusFamily: () => atoms.focus,
 }));
 vi.mock("@/state/keybinds", () => ({ keyMapAtom: atoms.keyMap }));
@@ -197,8 +205,14 @@ vi.mock("jotai", async () => {
         notationSettings.subscribe,
         () => notationSettings.evaluations,
       );
+      const currentCommentOnly = useSyncExternalStore(
+        notationSettings.subscribe,
+        () => notationSettings.currentCommentOnly,
+      );
       const focus = useSyncExternalStore(focusState.subscribe, () => focusState.value);
       if (atom === atoms.focus) return [focus, focusState.set];
+      if (atom === atoms.currentCommentOnly)
+        return [currentCommentOnly, notationSettings.setCurrentCommentOnly];
       if (atom === atoms.table) return [tableView, notationSettings.setTableView];
       if (atom === atoms.clockTimes) return [clockTimes, notationSettings.setClockTimes];
       if (atom === atoms.evaluations) return [evaluations, notationSettings.setEvaluations];
@@ -216,6 +230,11 @@ vi.mock("jotai", async () => {
         notationSettings.subscribe,
         () => notationSettings.evaluations,
       );
+      const currentCommentOnly = useSyncExternalStore(
+        notationSettings.subscribe,
+        () => notationSettings.currentCommentOnly,
+      );
+      if (atom === atoms.currentCommentOnly) return currentCommentOnly;
       if (atom === atoms.variations) return notationSettings.showVariations;
       if (atom === atoms.diagrams) return notationSettings.showDiagrams;
       if (atom === atoms.evaluations) return evaluations;
@@ -380,6 +399,7 @@ vi.mock("./CompleteMoveCell", async () => ({
           data-open-variation={props.openVariation ? "true" : "false"}
           data-unsure={props.unsure ? "true" : "false"}
           data-position-name={props.positionName}
+          data-hidden-comment={props.hiddenComment}
           onClick={() => store.getState().goToMove(path)}
         >
           {props.move}
@@ -415,6 +435,7 @@ vi.mock("@mantine/core", async (importOriginal) => {
             type="button"
             role={props.role ?? "menuitem"}
             aria-checked={props["aria-checked"]}
+            disabled={props.disabled}
             onClick={props.onClick}
           >
             {props.children}
@@ -3924,6 +3945,75 @@ describe("repertoire view: focus and folding", () => {
       );
       expect(host.querySelector("[data-notation-focus-header]")).not.toBeNull();
     } finally {
+      await act(async () => store.getState().setEditMode(null));
+    }
+  });
+
+  test("Read shows only the current move's comment unless the View menu shows them all (row 74)", async () => {
+    const state = repertoire();
+    const e4 = state.root.children[0];
+    const nf3 = e4.children[0].children[0];
+    e4.comment = "Centre";
+    e4.coachComment = "Coach on e4";
+    // A comment of commands only: hidden like the others, and with no prose for a marker.
+    e4.children[0].comment = "[%clk 0:05:00]";
+    nf3.comment = "Develops";
+    nf3.children[0].comment = "Defends";
+    store.getState().goToMove([0, 0, 0]);
+    store.getState().setEditMode("read");
+    notationSettings.showComments = true;
+    notationSettings.currentCommentOnly = true;
+    const cell = (san: string) => host.querySelector(`[data-node="${san}"]`)!;
+    const viewItem = () =>
+      [...host.querySelectorAll('[role="menuitemcheckbox"]')].find((item) =>
+        item.textContent?.includes("Notation.CurrentCommentOnly"),
+      );
+    try {
+      await renderNotation();
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+      expect(cell("e4").getAttribute("data-cell-comment")).toBe("");
+      // The Coach's comment of an earlier move is hidden with the player's.
+      expect(cell("e4").hasAttribute("data-coach-comment")).toBe(false);
+      expect(cell("e4").getAttribute("data-hidden-comment")).toBe("Centre Coach on e4");
+      expect(cell("e5").getAttribute("data-cell-comment")).toBe("");
+      expect(cell("e5").hasAttribute("data-hidden-comment")).toBe(false);
+      expect(cell("Nf3").getAttribute("data-cell-comment")).toBe("Develops");
+      expect(cell("Nf3").hasAttribute("data-hidden-comment")).toBe(false);
+      expect(viewItem()?.getAttribute("aria-checked")).toBe("true");
+      expect((viewItem() as HTMLButtonElement).disabled).toBe(false);
+
+      // With comments off the item has nothing to choose between.
+      await act(async () => notationSettings.setShowComments(false));
+      expect((viewItem() as HTMLButtonElement).disabled).toBe(true);
+      await act(async () => notationSettings.setShowComments(true));
+      notationSettings.setShowComments.mockClear();
+
+      // A step on: the next move's comment shows, Nf3's becomes a marker.
+      await act(async () => store.getState().goToMove([0, 0, 0, 0]));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+      expect(cell("Nf3").getAttribute("data-hidden-comment")).toBe("Develops");
+      expect(cell("Nc6").getAttribute("data-cell-comment")).toBe("Defends");
+
+      // The View menu item switches every comment back on.
+      await act(async () => (viewItem() as HTMLElement).click());
+      expect(notationSettings.setCurrentCommentOnly).toHaveBeenCalledOnce();
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+      expect(cell("e4").getAttribute("data-cell-comment")).toBe("Centre");
+      expect(cell("e4").getAttribute("data-coach-comment")).toBe("Coach on e4");
+      expect(cell("e4").hasAttribute("data-hidden-comment")).toBe(false);
+      expect(viewItem()?.getAttribute("aria-checked")).toBe("false");
+
+      // Edit shows every comment and offers no such item.
+      notationSettings.currentCommentOnly = true;
+      await act(async () => store.getState().setEditMode("edit"));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+      expect(cell("e4").getAttribute("data-cell-comment")).toBe("Centre");
+      expect(cell("e4").hasAttribute("data-hidden-comment")).toBe(false);
+      expect(viewItem()).toBeUndefined();
+    } finally {
+      notationSettings.showComments = false;
+      notationSettings.currentCommentOnly = false;
+      notationSettings.setCurrentCommentOnly.mockClear();
       await act(async () => store.getState().setEditMode(null));
     }
   });

@@ -12,7 +12,8 @@ type BooleanPreference =
     | "showEvaluationsAtom"
     | "repertoireOtherMovesOpenAtom"
     | "printIncludeEvaluationsAtom"
-    | "showKeyMomentInaccuraciesAtom";
+    | "showKeyMomentInaccuraciesAtom"
+    | "readCurrentCommentOnlyAtom";
 
 /** Boolean preferences stored through `createPreferenceStorage(default)`. */
 const preferences: { name: string; atom: BooleanPreference; key: string; fallback: boolean }[] = [
@@ -44,6 +45,12 @@ const preferences: { name: string; atom: BooleanPreference; key: string; fallbac
         name: "Key moments inaccuracies",
         atom: "showKeyMomentInaccuraciesAtom",
         key: "key-moments-inaccuracies",
+        fallback: true,
+    },
+    {
+        name: "Read's current-move comment only",
+        atom: "readCurrentCommentOnlyAtom",
+        key: "read-current-comment-only",
         fallback: true,
     },
 ];

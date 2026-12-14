@@ -166,8 +166,13 @@ vi.mock("@/components/common/Comment", () => {
   };
 });
 vi.mock("@/components/common/IconAction", () => ({
-  default: ({ children, label, onClick }: any) => (
-    <button type="button" aria-label={label} onClick={onClick}>
+  default: ({ children, label, onClick, ...props }: any) => (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      {...Object.fromEntries(Object.entries(props).filter(([key]) => key.startsWith("data-")))}
+    >
       {children}
     </button>
   ),
@@ -2284,6 +2289,57 @@ describe("recorded clock times", () => {
     // The memo comparator ignores the switch; the cell reads it itself and re-renders on change.
     expect(clockTime()).toBeNull();
   });
+});
+
+test("a hidden comment shows as a marker whose tooltip holds it and whose click goes to the move (row 74)", async () => {
+  const tree = defaultTree();
+  const e4 = createNode({
+    fen: "after-e4 b - - 0 1",
+    move: parseUci("e2e4")!,
+    san: "e4",
+    halfMoves: 1,
+  });
+  e4.comment = "Centre";
+  tree.root.children = [e4];
+  const store = createTreeStore(undefined, tree);
+  const nodeIndex = createNotationNodeIndex(store.getState().root);
+  const render = (hiddenComment: string | undefined) =>
+    act(async () =>
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="tab">
+            <CompleteMoveCell
+              node={e4}
+              nodeIndex={nodeIndex}
+              root={store.getState().root}
+              halfMoves={1}
+              move="e4"
+              fen={e4.fen}
+              comment=""
+              annotations={[]}
+              showComments
+              hiddenComment={hiddenComment}
+            />
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      ),
+    );
+  moveCell.useReal = true;
+  try {
+    await render("Centre");
+    const marker = host.querySelector<HTMLButtonElement>("[data-notation-hidden-comment]");
+    expect(marker?.getAttribute("aria-label")).toBe("Notation.HiddenComment");
+    expect(host.textContent).not.toContain("Centre");
+    expect(store.getState().position).toEqual([]);
+    await act(async () => marker!.click());
+    expect(store.getState().position).toEqual([0]);
+
+    // The memoised cell follows the prop: no marker once the comment shows.
+    await render(undefined);
+    expect(host.querySelector("[data-notation-hidden-comment]")).toBeNull();
+  } finally {
+    moveCell.useReal = false;
+  }
 });
 
 test("the repertoire view's move menu names, renames and removes names and shows lines from a move", async () => {

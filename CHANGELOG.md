@@ -2,6 +2,12 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### Repertoires
+
+- In Read, the notation shows only the comment of the current move. An earlier move of the line that has a comment shows a small comment sign instead: point at it to read the comment, or click it to go to that move. "Only the current move's comment" in the notation's View menu turns this off and shows every comment of the line again.
+
 ## 1.11.0
 
 This release opens a repertoire as one tree that you can read, edit and sort into folders, while its games stay as they are. The personal Coach gives feedback on your practice sessions, writes lessons and keeps procedures, and an engine you play against can be set to a rating.

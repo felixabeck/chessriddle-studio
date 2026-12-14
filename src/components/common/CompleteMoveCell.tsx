@@ -2,6 +2,7 @@ import { useOwnerTab, useTabAtom } from "@/state/tabScope";
 import { Box, Menu, Text } from "@mantine/core";
 import {
   Merge,
+  MessageSquareText,
   Pencil,
   ArrowUpRight,
   Copy,
@@ -87,6 +88,8 @@ type CompleteMoveCellProps = {
   unsure?: boolean;
   /** The position name shown beside the move. */
   positionName?: string;
+  /** The prose of the move's comments when the notation hides them: shown as a marker. */
+  hiddenComment?: string;
   isStart?: boolean;
   isCurrentVariation?: boolean;
   root: TreeNode;
@@ -118,6 +121,7 @@ function CompleteMoveCell({
   openVariation,
   unsure,
   positionName,
+  hiddenComment,
   isStart: providedIsStart,
   isCurrentVariation: providedIsCurrentVariation,
   root,
@@ -275,6 +279,14 @@ function CompleteMoveCell({
         )}
         {clockElement}
         {positionNameElement}
+        {hiddenComment !== undefined && (
+          <HiddenCommentAction
+            comment={hiddenComment}
+            onClick={() => {
+              if (store.getState().root === root) store.getState().goToMove(path);
+            }}
+          />
+        )}
         {transpositionTarget && (
           <TranspositionAction
             target={transpositionTarget}
@@ -328,6 +340,29 @@ function TranspositionAction({
       }}
     >
       <Merge size="0.875rem" />
+    </IconAction>
+  );
+}
+
+/**
+ * The marker of a move whose comments the notation hides (Read shows only the current move's): its
+ * tooltip carries their prose, and a click goes to the move, where they show.
+ */
+function HiddenCommentAction({ comment, onClick }: { comment: string; onClick: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <IconAction
+      label={t("Notation.HiddenComment", { comment })}
+      size="xs"
+      variant="subtle"
+      color="gray"
+      data-notation-hidden-comment
+      onClick={(event) => {
+        releasePointerFocus(event);
+        onClick();
+      }}
+    >
+      <MessageSquareText size="0.75rem" />
     </IconAction>
   );
 }
@@ -681,6 +716,7 @@ export default memo(CompleteMoveCell, (prev, next) => {
     prev.openVariation === next.openVariation &&
     prev.unsure === next.unsure &&
     prev.positionName === next.positionName &&
+    prev.hiddenComment === next.hiddenComment &&
     prev.isStart === next.isStart &&
     prev.isCurrentVariation === next.isCurrentVariation
   );

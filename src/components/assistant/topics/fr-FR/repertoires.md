@@ -2,7 +2,7 @@
 id: repertoires
 title: Répertoires d’ouvertures
 summary: Créez un répertoire, affichez ses parties en un seul arbre, en liste ou en dossiers, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions. Des listes montrent les lignes sous une position et les positions où vous avez plusieurs coups.
-source: 4157c7d93ca3951f
+source: bc5f101d56f9f4ae
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent les onglets {{label:Board.Tabs.Repertoire}} et {{label:Board.Tabs.Practice}} à l’échiquier d’analyse. Un répertoire contient des parties, par exemple une par ouverture ou par chapitre. Ouvrir un fichier de répertoire affiche toutes ses parties fusionnées en un seul arbre (voir ci-dessous). L’échiquier d’un répertoire s’ouvre sur {{label:Board.Tabs.Repertoire}}.
@@ -66,6 +66,7 @@ Dossiers :
 Lecture et Modifier, dans l’arbre d’un répertoire :
 - L’arbre s’ouvre en Lecture, afin que vous puissiez le parcourir sans le modifier. Un coup que vous jouez sur l’échiquier ou cliquez dans un tableau suit les coups du répertoire. Un coup que le répertoire ne contient pas n’est pas joué : un avis au-dessus des coups le nomme et propose {{label:Repertoire.Mode.AddThisMove}}, qui passe en mode Modifier et l’ajoute.
 - En Lecture, la notation n’affiche que les coups du début jusqu’au coup actuel, avec les commentaires de la partie dont vient le coup actuel : la première partie du fichier qui le contient. Un coup que cette partie ne contient pas affiche le commentaire de l’arbre, qui réunit les commentaires de toutes les parties. La flèche droite suit le coup le plus joué dans la base de référence dès que l’onglet {{label:Board.Tabs.Repertoire}} affiche ses chiffres, sinon le premier coup ; pendant l’entraînement, elle suit la carte.
+- La Lecture n’affiche que le commentaire du coup actuel. Un coup précédent de la ligne qui a un commentaire affiche à la place un petit signe de commentaire : survolez-le pour lire le commentaire, ou cliquez dessus pour aller à ce coup. Pour voir tous les commentaires de la ligne, désactivez {{label:Notation.CurrentCommentOnly}} dans le menu {{label:Notation.ViewOptions}} de la notation.
 - Supprimer un coup ou des lignes, importer un PGN, ajouter des lignes depuis un autre échiquier, nommer une position, déplacer des lignes vers un dossier et annuler ou rétablir ces actions fonctionnent aussi en Lecture. Elles sont enregistrées aussitôt, quel que soit le réglage d’enregistrement automatique ; si cet enregistrement échoue, la modification est annulée et la raison est affichée.
 - Tracer sur l’échiquier, annoter, promouvoir une variante et toute autre édition nécessitent Modifier : cliquez sur {{label:Repertoire.Mode.Edit}} dans l’en-tête de la notation, ou faites un clic droit sur un coup et choisissez {{label:Repertoire.Mode.EditLinesFromHere}} pour modifier la partie située dessous. Modifier affiche tout l’arbre et fonctionne comme avant, enregistrement automatique compris. {{label:Repertoire.Mode.Done}} enregistre et revient en Lecture. Un onglet rouvert avec des modifications non enregistrées s’ouvre en mode Modifier.
 

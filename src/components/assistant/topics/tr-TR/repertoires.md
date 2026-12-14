@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, oyunlarını tek bir ağaç, liste veya klasörler halinde görme, varyant içe aktarma ve ekleme, konumları adlandırma ve bir bölüm üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: 4157c7d93ca3951f
+source: bc5f101d56f9f4ae
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvar oyunlar içerir, örneğin her açılış veya bölüm için bir oyun. Bir repertuvar dosyasını açmak tüm oyunlarını tek bir ağaçta birleştirilmiş olarak gösterir (aşağıya bakın). Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.
@@ -66,6 +66,7 @@ Klasörler:
 Bir repertuvarın ağacında Oku ve Düzenle:
 - Ağaç Oku modunda açılır, böylece değiştirmeden inceleyebilirsiniz. Tahtada oynadığınız veya bir tabloda tıkladığınız hamle, repertuvarın kendi hamlelerini izler. Repertuvarda bulunmayan bir hamle oynanmaz: hamlelerin üzerindeki bir bildirim hamleyi adlandırır ve Düzenle moduna geçip onu ekleyen {{label:Repertoire.Mode.AddThisMove}} seçeneğini sunar.
 - Oku modunda notasyon yalnızca baştan geçerli hamleye kadar olan hamleleri, geçerli hamlenin geldiği oyunun yorumlarıyla birlikte gösterir: dosyada onu içeren ilk oyun. O oyunun içermediği bir hamle, tüm oyunların yorumlarını toplayan ağacın yorumunu gösterir. Sağ ok, {{label:Board.Tabs.Repertoire}} sekmesi verilerini gösterdiğinde referans veritabanında en sık oynanan hamleyi, aksi halde ilk hamleyi izler; çalışma sırasında kartı izler.
+- Okuma yalnızca geçerli hamlenin yorumunu gösterir. Varyantın yorumu olan önceki bir hamlesi bunun yerine küçük bir yorum işareti gösterir: yorumu okumak için üzerine gelin ya da o hamleye gitmek için tıklayın. Varyantın tüm yorumlarını görmek için notasyonun {{label:Notation.ViewOptions}} menüsünde {{label:Notation.CurrentCommentOnly}} seçeneğini kapatın.
 - Bir hamleyi veya varyantları silme, PGN içe aktarma, başka bir tahtadan varyant ekleme, bir konumu adlandırma, varyantları bir klasöre taşıma ve bunları geri alma ya da yineleme Oku modunda da çalışır. Otomatik kaydetme ayarından bağımsız olarak hemen kaydedilirler; bu kayıt başarısız olursa değişiklik geri alınır ve nedeni gösterilir.
 - Tahta üzerinde çizim yapma, açıklama ekleme, bir varyasyonu yükseltme ve diğer tüm düzenlemeler Düzenle modunu gerektirir: notasyon başlığındaki {{label:Repertoire.Mode.Edit}} düğmesine tıklayın veya bir hamleye sağ tıklayıp altındaki bölümü düzenlemek için {{label:Repertoire.Mode.EditLinesFromHere}} seçeneğini seçin. Düzenle tüm ağacı gösterir ve otomatik kaydetme dahil eskisi gibi çalışır. {{label:Repertoire.Mode.Done}} kaydeder ve Oku moduna geri döner. Kaydedilmemiş değişikliklerle yeniden açılan bir sekme Düzenle modunda açılır.
 

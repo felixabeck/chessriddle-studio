@@ -24,6 +24,13 @@ export type NotationMove = {
     openVariation: boolean;
     /** The position name shown beside the move; absent where a fold row carries it instead. */
     positionName?: string;
+    /** The move's comments are not shown, because `commentsAt` names another move. */
+    commentsHidden?: true;
+    /**
+     * The prose of the move's hidden comments, for the marker that stands in for them. Absent
+     * where they show or have no prose (an empty comment, or commands only).
+     */
+    hiddenComment?: string;
 };
 
 /**
@@ -166,8 +173,8 @@ export type NotationRowOptions = {
     folds?: NotationFolds;
     /**
      * A node of the tree (a Read repertoire's current move): only the moves from the start to it
-     * are shown, as one plain line with their comments, with no side lines and no later moves.
-     * Takes the place of `focus` and `folds`.
+     * are shown, as one plain line with their comments (or only the current one's, `commentsAt`),
+     * with no side lines and no later moves. Takes the place of `focus` and `folds`.
      */
     line?: TreeNode;
     /**
@@ -175,11 +182,64 @@ export type NotationRowOptions = {
      * the line's game). A node without an entry shows its own.
      */
     lineComments?: ReadonlyMap<TreeNode, LineComment>;
+    /**
+     * With `line`: only this node's comments show (the current move's, or the start comment at the
+     * root); every other move of the line keeps a marker for its comments instead (sheet row 74).
+     * Absent, every comment shows. Ignored without `line`.
+     */
+    commentsAt?: TreeNode;
 };
 
 /** The comment shown for `node`: the line game's (`lineComments`), else its own. */
 function commentOf(node: TreeNode, options: NotationRowOptions): string {
     return options.lineComments?.get(node)?.comment ?? node.comment;
+}
+
+/** The starting comment shown for `node`: the line game's (`lineComments`), else its own. */
+function startingCommentOf(node: TreeNode, options: NotationRowOptions): string | undefined {
+    const line = options.lineComments?.get(node);
+    return line ? line.startingComment : node.startingComment;
+}
+
+/** Whether `node`'s comments show: comments are on, and `commentsAt` names no other node. */
+function commentsShown(node: TreeNode, options: NotationRowOptions): boolean {
+    return (
+        options.showComments &&
+        (options.line === undefined ||
+            options.commentsAt === undefined ||
+            options.commentsAt === node)
+    );
+}
+
+/** The longest prose a hidden-comment marker carries; the rest is cut with an ellipsis. */
+const HIDDEN_COMMENT_MAX_LENGTH = 300;
+
+/**
+ * The prose of `node`'s comments (its starting comment, its own and the Coach's, in reading
+ * order), cut for a marker; `undefined` when there is none.
+ */
+function hiddenCommentText(node: TreeNode, options: NotationRowOptions): string | undefined {
+    const text = [startingCommentOf(node, options), commentOf(node, options), node.coachComment]
+        .map((comment) => (comment ? splitPgnComment(comment).text.trim() : ""))
+        .filter((comment) => comment.length > 0)
+        .join(" ");
+    if (text.length === 0) return undefined;
+    // Cut by code points, so a character outside the BMP is never split.
+    const characters = Array.from(text);
+    return characters.length > HIDDEN_COMMENT_MAX_LENGTH
+        ? `${characters
+              .slice(0, HIDDEN_COMMENT_MAX_LENGTH - 1)
+              .join("")
+              .trimEnd()}…`
+        : text;
+}
+
+/** Marks `move` when its comments are hidden, with their prose for the marker. */
+function markHiddenComments(move: NotationMove, options: NotationRowOptions): void {
+    if (!options.showComments || commentsShown(move.node, options)) return;
+    move.commentsHidden = true;
+    const hiddenComment = hiddenCommentText(move.node, options);
+    if (hiddenComment !== undefined) move.hiddenComment = hiddenComment;
 }
 
 /** Which named positions are folded, and the counts their fold rows show. */
@@ -464,7 +524,7 @@ function addComment(
 /** A move's own comment shows: the player's, the Coach's, or both. */
 function hasMoveComment(node: TreeNode, options: NotationRowOptions): boolean {
     return (
-        options.showComments &&
+        commentsShown(node, options) &&
         (commentOf(node, options).length > 0 || node.coachComment !== undefined)
     );
 }
@@ -484,8 +544,8 @@ function addDiagram(
         type: "diagram",
         ...placed(placement),
         node,
-        comment: options.showComments ? commentOf(node, options) : "",
-        ...(options.showComments && node.coachComment !== undefined
+        comment: commentsShown(node, options) ? commentOf(node, options) : "",
+        ...(commentsShown(node, options) && node.coachComment !== undefined
             ? { coachComment: node.coachComment }
             : {}),
     });
@@ -516,9 +576,8 @@ function addTableMoveNote(
  * move when the variation is promoted. Commands are never shown.
  */
 function startingCommentText(node: TreeNode, options: NotationRowOptions): string {
-    const line = options.lineComments?.get(node);
-    const startingComment = line ? line.startingComment : node.startingComment;
-    if (!options.showComments || !startingComment) return "";
+    const startingComment = startingCommentOf(node, options);
+    if (!commentsShown(node, options) || !startingComment) return "";
     return splitPgnComment(startingComment).text;
 }
 
@@ -736,6 +795,7 @@ function tableMove(
     };
     const positionName = shownPositionName(node, fold);
     if (positionName !== undefined) move.positionName = positionName;
+    markHiddenComments(move, options);
     return move;
 }
 
@@ -870,7 +930,8 @@ function nodesOnPath(root: TreeNode, path: readonly number[]): TreeNode[] {
 
 /**
  * The moves from the root to a node (the focus, or a Read line's current move) as one plain
- * line: every move with its comment, no side lines, no fold points. Table view pairs a White move
+ * line: every move with its comment (in Read with `commentsAt`, only the current move's, the
+ * others marked), no side lines, no fold points. Table view pairs a White move
  * with Black's reply as the main line does.
  */
 function appendLeadInRows(
@@ -929,6 +990,7 @@ function appendLeadInRows(
         };
         const line = options.lineComments?.get(node);
         if (line) move.comment = line.comment;
+        markHiddenComments(move, options);
         if (node.positionName !== undefined) move.positionName = node.positionName;
         moves.push(move);
         first = diagram;
@@ -969,7 +1031,7 @@ export function buildNotationRows(root: TreeNode, options: NotationRowOptions): 
 
     if (showsDiagram(root, options)) {
         addDiagram(rows, rowForNode, MAIN_LINE, root, options);
-    } else if (options.showComments && root.comment.length > 0) {
+    } else if (commentsShown(root, options) && root.comment.length > 0) {
         addComment(rows, rowForNode, root.comment, root);
     }
 

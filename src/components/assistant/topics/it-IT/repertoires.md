@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, vedi le sue partite come un unico albero, come elenco o in cartelle, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: 4157c7d93ca3951f
+source: bc5f101d56f9f4ae
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. Un repertorio contiene partite, ad esempio una per apertura o capitolo. Aprendo un file di repertorio, tutte le sue partite vengono mostrate unite in un unico albero (vedi sotto). La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
@@ -66,6 +66,7 @@ Cartelle:
 Lettura e Modifica, nell’albero di un repertorio:
 - L’albero si apre in Lettura, così puoi scorrerlo senza cambiarlo. Una mossa che giochi sulla scacchiera o su cui fai clic in una tabella segue le mosse proprie del repertorio. Una mossa che il repertorio non contiene non viene giocata: un avviso sopra le mosse la indica e offre {{label:Repertoire.Mode.AddThisMove}}, che passa a Modifica e la aggiunge.
 - In Lettura la notazione mostra solo le mosse dall’inizio alla mossa attuale, con i commenti della partita da cui viene la mossa attuale: la prima partita del file che la contiene. Una mossa che quella partita non contiene mostra il commento dell’albero, che raccoglie i commenti di tutte le partite. La freccia destra segue la mossa giocata più spesso nel database di riferimento una volta che la scheda {{label:Board.Tabs.Repertoire}} mostra le sue cifre, altrimenti la prima mossa; durante l’allenamento segue la carta.
+- Lettura mostra solo il commento della mossa attuale. Una mossa precedente della linea che ha un commento mostra invece un piccolo segno di commento: passaci sopra per leggere il commento, oppure fai clic per andare a quella mossa. Per vedere tutti i commenti della linea, disattiva {{label:Notation.CurrentCommentOnly}} nel menu {{label:Notation.ViewOptions}} della notazione.
 - Eliminare una mossa o delle linee, importare un PGN, aggiungere linee da un’altra scacchiera, dare un nome a una posizione, spostare linee in una cartella e annullare o ripetere queste azioni funzionano anche in Lettura. Vengono salvate subito, qualunque sia l’impostazione di salvataggio automatico; se il salvataggio non riesce, la modifica viene annullata e ne viene mostrato il motivo.
 - Disegnare sulla scacchiera, annotare, promuovere una variante e ogni altra modifica richiedono Modifica: fai clic su {{label:Repertoire.Mode.Edit}} nell’intestazione della notazione, oppure fai clic destro su una mossa e scegli {{label:Repertoire.Mode.EditLinesFromHere}} per modificare la parte sottostante. Modifica mostra l’intero albero e funziona come prima, salvataggio automatico incluso. {{label:Repertoire.Mode.Done}} salva e torna in Lettura. Una scheda riaperta con modifiche non salvate si apre in Modifica.
 

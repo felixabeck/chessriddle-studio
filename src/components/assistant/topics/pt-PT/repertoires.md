@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, veja as suas partidas como uma única árvore, como uma lista ou em pastas, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições. As listas mostram as linhas abaixo de uma posição e as posições com vários lances seus.
-source: 4157c7d93ca3951f
+source: bc5f101d56f9f4ae
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. Um repertório guarda partidas, por exemplo uma por abertura ou capítulo. Abrir um ficheiro de repertório mostra todas as suas partidas fundidas numa única árvore (ver abaixo). O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}.
@@ -66,6 +66,7 @@ Pastas:
 Leitura e Editar, na árvore de um repertório:
 - A árvore abre em Leitura, para poder percorrê-la sem a alterar. Um lance que faça no tabuleiro ou clique numa tabela segue os lances do próprio repertório. Um lance que o repertório não contém não é jogado: um aviso acima dos lances indica-o e disponibiliza {{label:Repertoire.Mode.AddThisMove}}, que muda para Editar e o adiciona.
 - Em Leitura, a notação mostra apenas os lances do início até ao lance atual, com os comentários da partida de onde vem o lance atual: a primeira partida do ficheiro que o contém. Um lance que essa partida não contém mostra o comentário da árvore, que reúne os comentários de todas as partidas. A seta para a direita segue o lance mais jogado na base de referência assim que o separador {{label:Board.Tabs.Repertoire}} mostra os seus números, caso contrário o primeiro lance; durante o treino, segue o cartão.
+- A Leitura mostra apenas o comentário do lance atual. Um lance anterior da linha que tem um comentário mostra em vez disso um pequeno sinal de comentário: aponte para ele para ler o comentário, ou clique para ir para esse lance. Para ver todos os comentários da linha, desative {{label:Notation.CurrentCommentOnly}} no menu {{label:Notation.ViewOptions}} da notação.
 - Eliminar um lance ou linhas, importar um PGN, adicionar linhas a partir de outro tabuleiro, dar nome a uma posição, mover linhas para uma pasta e desfazer ou refazer estas ações também funcionam em Leitura. São gravadas de imediato, qualquer que seja a definição de gravação automática; se essa gravação falhar, a alteração é anulada e o motivo é mostrado.
 - Desenhar no tabuleiro, anotar, promover uma variante e qualquer outra edição precisam de Editar: clique em {{label:Repertoire.Mode.Edit}} no cabeçalho da notação, ou clique com o botão direito num lance e escolha {{label:Repertoire.Mode.EditLinesFromHere}} para editar a parte abaixo dele. Editar mostra toda a árvore e funciona como antes, incluindo a gravação automática. {{label:Repertoire.Mode.Done}} grava e regressa a Leitura. Um separador reaberto com alterações por guardar abre em Editar.
 

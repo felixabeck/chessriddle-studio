@@ -2,7 +2,7 @@
 id: repertoires
 title: Eröffnungsrepertoires
 summary: Repertoire anlegen, seine Partien als einen Baum, als Liste oder in Ordnern sehen, Varianten importieren und hinzufügen, Stellungen benennen und an einem Teil arbeiten, Abdeckung anhand einer Referenzdatenbank aufbauen, mit verteilter Wiederholung üben, in einer Stellung mehrere eigene Antworten behalten und offene Varianten und Zugumstellungen verfolgen. Listen zeigen die Varianten unter einer Stellung und die Stellungen mit mehreren eigenen Zügen.
-source: 4157c7d93ca3951f
+source: bc5f101d56f9f4ae
 ---
 
 Repertoires sind PGN-Dateien vom Typ Repertoire, die dem Analysebrett die Reiter {{label:Board.Tabs.Repertoire}} und {{label:Board.Tabs.Practice}} hinzufügen. Ein Repertoire enthält Partien, zum Beispiel eine pro Eröffnung oder Kapitel. Öffnest du eine Repertoiredatei, werden alle ihre Partien zu einem Baum zusammengeführt (siehe unten). Das Brett eines Repertoires öffnet sich im Reiter {{label:Board.Tabs.Repertoire}}.
@@ -66,6 +66,7 @@ Ordner:
 Lesen und Bearbeiten, im Baum eines Repertoires:
 - Der Baum öffnet in Lesen, damit du ihn durchsehen kannst, ohne etwas zu ändern. Ein Zug, den du auf dem Brett spielst oder in einer Tabelle anklickst, folgt den Zügen des Repertoires. Ein Zug, den das Repertoire nicht enthält, wird nicht gespielt: Ein Hinweis über den Zügen nennt ihn und bietet {{label:Repertoire.Mode.AddThisMove}} an, was zu Bearbeiten wechselt und ihn hinzufügt.
 - In Lesen zeigt die Notation nur die Züge vom Anfang bis zum aktuellen Zug, mit den Kommentaren der Partie, aus der der aktuelle Zug stammt: der ersten Partie der Datei, die ihn enthält. Ein Zug, den diese Partie nicht enthält, zeigt den Kommentar des Baums, der die Kommentare aller Partien sammelt. Die Pfeiltaste nach rechts folgt dem in der Referenzdatenbank am häufigsten gespielten Zug, sobald der Reiter {{label:Board.Tabs.Repertoire}} seine Zahlen anzeigt, sonst dem ersten Zug; beim Üben folgt sie der Karte.
+- Lesen zeigt nur den Kommentar zum aktuellen Zug. Ein früherer Zug der Variante mit einem Kommentar zeigt stattdessen ein kleines Kommentarzeichen: Zeige darauf, um den Kommentar zu lesen, oder klicke darauf, um zu diesem Zug zu gehen. Um alle Kommentare der Variante zu sehen, schalte {{label:Notation.CurrentCommentOnly}} im Menü {{label:Notation.ViewOptions}} der Notation aus.
 - Das Löschen eines Zugs oder von Varianten, das Importieren eines PGN, das Hinzufügen von Varianten von einem anderen Brett, das Benennen einer Stellung, das Verschieben von Varianten in einen Ordner sowie das Rückgängigmachen oder Wiederherstellen davon funktionieren auch in Lesen. Sie werden sofort gespeichert, unabhängig von der Einstellung für automatisches Speichern; schlägt dieses Speichern fehl, wird die Änderung zurückgenommen und der Grund angezeigt.
 - Zeichnen auf dem Brett, Annotieren, Hochstufen einer Variante und jede andere Bearbeitung erfordern Bearbeiten: Klicke auf {{label:Repertoire.Mode.Edit}} im Kopf der Notation oder rechtsklicke einen Zug und wähle {{label:Repertoire.Mode.EditLinesFromHere}}, um den Teil darunter zu bearbeiten. Bearbeiten zeigt den ganzen Baum und arbeitet wie bisher, automatisches Speichern eingeschlossen. {{label:Repertoire.Mode.Done}} speichert und kehrt zu Lesen zurück. Ein Tab, der mit ungespeicherten Änderungen wieder geöffnet wird, öffnet in Bearbeiten.
 

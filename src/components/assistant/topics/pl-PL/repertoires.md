@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertuary debiutowe
 summary: Utwórz repertuar, przeglądaj jego partie jako jedno drzewo, jako listę lub w folderach, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje. Listy pokazują warianty pod pozycją i pozycje, w których masz kilka własnych ruchów.
-source: 4157c7d93ca3951f
+source: bc5f101d56f9f4ae
 ---
 
 Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Repertuar zawiera partie, na przykład po jednej na debiut lub rozdział. Otwarcie pliku repertuaru pokazuje wszystkie jego partie połączone w jedno drzewo (zobacz niżej). Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}.
@@ -66,6 +66,7 @@ Foldery:
 Odczyt i edycja w drzewie repertuaru:
 - Drzewo otwiera się w trybie odczytu, abyś mógł je przeglądać bez wprowadzania zmian. Ruch wykonany na szachownicy lub kliknięty w tabeli podąża za ruchami samego repertuaru. Ruch, którego repertuar nie zawiera, nie zostaje wykonany: powiadomienie nad ruchami podaje jego nazwę i oferuje {{label:Repertoire.Mode.AddThisMove}}, co przełącza w tryb edycji i go dodaje.
 - W trybie odczytu notacja pokazuje tylko ruchy od początku do bieżącego ruchu wraz z komentarzami partii, z której pochodzi bieżący ruch: pierwszej partii w pliku, która go zawiera. Ruch, którego ta partia nie zawiera, pokazuje komentarz drzewa, zbierający komentarze wszystkich partii. Strzałka w prawo podąża za ruchem granym najczęściej w bazie referencyjnej, gdy tylko karta {{label:Board.Tabs.Repertoire}} wyświetli jej liczby, a w przeciwnym razie za pierwszym ruchem; podczas treningu podąża za kartą.
+- Czytanie pokazuje tylko komentarz do bieżącego ruchu. Wcześniejszy ruch wariantu, który ma komentarz, pokazuje zamiast niego mały znak komentarza: wskaż go, aby przeczytać komentarz, albo kliknij, aby przejść do tego ruchu. Aby zobaczyć wszystkie komentarze wariantu, wyłącz {{label:Notation.CurrentCommentOnly}} w menu {{label:Notation.ViewOptions}} notacji.
 - Usuwanie ruchu lub wariantów, importowanie PGN, dodawanie wariantów z innej szachownicy, nazywanie pozycji, przenoszenie wariantów do folderu oraz cofanie i ponawianie tych czynności działają także w trybie odczytu. Są one zapisywane od razu, niezależnie od ustawienia automatycznego zapisu; jeśli ten zapis się nie powiedzie, zmiana zostaje cofnięta i pojawia się przyczyna.
 - Rysowanie na szachownicy, dodawanie adnotacji, promowanie wariantu i każda inna edycja wymagają trybu edycji: kliknij {{label:Repertoire.Mode.Edit}} w nagłówku notacji albo kliknij ruch prawym przyciskiem i wybierz {{label:Repertoire.Mode.EditLinesFromHere}}, aby edytować część poniżej niego. Tryb edycji pokazuje całe drzewo i działa jak dotąd, włącznie z automatycznym zapisem. {{label:Repertoire.Mode.Done}} zapisuje i wraca do trybu odczytu. Karta otwarta ponownie z niezapisanymi zmianami otwiera się w trybie edycji.
 

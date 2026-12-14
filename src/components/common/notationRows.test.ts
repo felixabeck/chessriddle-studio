@@ -1800,3 +1800,228 @@ describe("Read line", () => {
         expect(rowSummary(model.rows)).toEqual(["comment:Start"]);
     });
 });
+
+describe("Read line with only the current move's comment (sheet row 74)", () => {
+    function commented() {
+        const tree = focusTree();
+        tree.root.comment = "Start";
+        tree.e4.comment = "King's pawn";
+        tree.e4.coachComment = "Coach on e4";
+        tree.e5.startingComment = "Before e5";
+        tree.nf3.comment = "Knight out";
+        tree.nc6.comment = "Defends e5";
+        return tree;
+    }
+
+    test("inline: the current move's comments show, earlier moves carry a marker instead", () => {
+        const tree = commented();
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.nc6,
+            commentsAt: tree.nc6,
+        });
+        // No start comment row: the cursor is not at the start.
+        expect(rowSummary(model.rows)).toEqual(["moves@0:e4 e5 Nf3 Nc6"]);
+        const line = model.rows[0];
+        if (line.type !== "moves") throw new Error("Expected an inline line");
+        expect(line.moves.map((move) => move.hiddenComment)).toEqual([
+            "King's pawn Coach on e4",
+            "Before e5",
+            "Knight out",
+            undefined,
+        ]);
+        expect(line.moves.map((move) => move.commentsHidden)).toEqual([
+            true,
+            true,
+            true,
+            undefined,
+        ]);
+        // The hidden starting comment is not shown before its move.
+        expect(line.moves[1].startingComment).toBe("");
+    });
+
+    test("at the start position the start comment shows", () => {
+        const tree = commented();
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.root,
+            commentsAt: tree.root,
+        });
+        expect(rowSummary(model.rows)).toEqual(["comment:Start"]);
+    });
+
+    test("the starting comment of the current move shows before it", () => {
+        const tree = commented();
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.e5,
+            commentsAt: tree.e5,
+        });
+        const line = model.rows[0];
+        if (line.type !== "moves") throw new Error("Expected an inline line");
+        expect(line.moves[1].startingComment).toBe("Before e5");
+        expect(line.moves[1].hiddenComment).toBeUndefined();
+    });
+
+    test("table view: hidden comments add no row and let the moves pair", () => {
+        const tree = commented();
+        tree.e5.startingComment = undefined;
+        const all = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            tableView: true,
+            line: tree.nc6,
+        });
+        expect(rowSummary(all.rows)).toEqual([
+            "comment:Start",
+            "table:e4 …",
+            "comment:King's pawn",
+            "table:… e5",
+            "table:Nf3 …",
+            "comment:Knight out",
+            "table:… Nc6",
+            "comment:Defends e5",
+        ]);
+        const current = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            tableView: true,
+            line: tree.nc6,
+            commentsAt: tree.nc6,
+        });
+        expect(rowSummary(current.rows)).toEqual([
+            "table:e4 e5",
+            "table:Nf3 Nc6",
+            "comment:Defends e5",
+        ]);
+        const first = current.rows[0];
+        if (first.type !== "table") throw new Error("Expected a table row");
+        expect(first.white?.hiddenComment).toBe("King's pawn Coach on e4");
+    });
+
+    test("a comment of commands or blanks only is hidden too, with no marker", () => {
+        const tree = commented();
+        tree.e4.comment = "[%clk 0:05:00]";
+        tree.e4.coachComment = "   ";
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.e5,
+            commentsAt: tree.e5,
+        });
+        const line = model.rows[0];
+        if (line.type !== "moves") throw new Error("Expected an inline line");
+        expect(line.moves[0].commentsHidden).toBe(true);
+        expect(line.moves[0].hiddenComment).toBeUndefined();
+    });
+
+    test("a diagram on the current move keeps its comment and the Coach's under the board", () => {
+        const tree = commented();
+        tree.nf3.diagram = true;
+        tree.nf3.coachComment = "Coach on Nf3";
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.nf3,
+            commentsAt: tree.nf3,
+        });
+        const diagram = model.rows.find((row) => row.type === "diagram");
+        expect(diagram).toMatchObject({ comment: "Knight out", coachComment: "Coach on Nf3" });
+    });
+
+    test("a marker carries the line game's starting comment, not the merged one", () => {
+        const tree = commented();
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.nf3,
+            commentsAt: tree.nf3,
+            lineComments: new Map([
+                [tree.e5, { comment: "Game e5", startingComment: "Game lead" }],
+                [tree.e4, { comment: "Game e4" }],
+            ]),
+        });
+        const line = model.rows[0];
+        if (line.type !== "moves") throw new Error("Expected an inline line");
+        expect(line.moves[1].hiddenComment).toBe("Game lead Game e5");
+        // A line game without a starting comment drops the merged one ("Before e5") as well.
+        const without = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.nf3,
+            commentsAt: tree.nf3,
+            lineComments: new Map([[tree.e5, { comment: "Game e5" }]]),
+        }).rows[0];
+        if (without.type !== "moves") throw new Error("Expected an inline line");
+        expect(without.moves[1].hiddenComment).toBe("Game e5");
+    });
+
+    test("a cut marker never splits a character outside the BMP", () => {
+        const tree = commented();
+        tree.e4.coachComment = undefined;
+        tree.e4.comment = `${"x".repeat(298)}😀😀😀`;
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.e5,
+            commentsAt: tree.e5,
+        });
+        const line = model.rows[0];
+        if (line.type !== "moves") throw new Error("Expected an inline line");
+        expect(line.moves[0].hiddenComment).toBe(`${"x".repeat(298)}😀…`);
+    });
+
+    test("a diagram on an earlier move keeps its board without the comment", () => {
+        const tree = commented();
+        tree.e4.diagram = true;
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.nf3,
+            commentsAt: tree.nf3,
+        });
+        const diagram = model.rows.find((row) => row.type === "diagram");
+        expect(diagram?.type === "diagram" && diagram.comment).toBe("");
+        expect(diagram).not.toHaveProperty("coachComment");
+    });
+
+    test("the line game's comment is what an earlier move's marker carries", () => {
+        const tree = commented();
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.nf3,
+            commentsAt: tree.nf3,
+            lineComments: new Map([[tree.e4, { comment: "Game e4" }]]),
+        });
+        const line = model.rows[0];
+        if (line.type !== "moves") throw new Error("Expected an inline line");
+        expect(line.moves[0].hiddenComment).toBe("Game e4 Coach on e4");
+    });
+
+    test("a long comment is cut for the marker; commands never show", () => {
+        const tree = commented();
+        tree.e4.comment = `[%clk 0:05:00] ${"x".repeat(400)}`;
+        tree.e4.coachComment = undefined;
+        const model = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.e5,
+            commentsAt: tree.e5,
+        });
+        const line = model.rows[0];
+        if (line.type !== "moves") throw new Error("Expected an inline line");
+        const marker = line.moves[0].hiddenComment!;
+        expect(marker.length).toBe(300);
+        expect(marker.endsWith("…")).toBe(true);
+        expect(marker).not.toContain("%clk");
+    });
+
+    test("comments off: no marker; without a line, commentsAt changes nothing", () => {
+        const tree = commented();
+        const off = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            showComments: false,
+            line: tree.nc6,
+            commentsAt: tree.nc6,
+        });
+        const line = off.rows[0];
+        if (line.type !== "moves") throw new Error("Expected an inline line");
+        expect(line.moves.every((move) => move.hiddenComment === undefined)).toBe(true);
+
+        const whole = buildNotationRows(tree.root, { ...FOCUS_OPTIONS, commentsAt: tree.nc6 });
+        expect(whole.rows[0]).toMatchObject({ type: "comment", comment: "Start" });
+        const moves = whole.rows.flatMap((row) => (row.type === "moves" ? row.moves : []));
+        expect(moves.every((move) => move.hiddenComment === undefined)).toBe(true);
+    });
+});

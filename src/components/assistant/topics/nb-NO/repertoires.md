@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, se partiene som ett tre, som en liste eller i mapper, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: 4157c7d93ca3951f
+source: bc5f101d56f9f4ae
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Et repertoar inneholder partier, for eksempel ett per åpning eller kapittel. Når du åpner en repertoarfil, vises alle partiene i den slått sammen til ett tre (se nedenfor). Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
@@ -66,6 +66,7 @@ Mapper:
 Les og Rediger, i treet til et repertoar:
 - Treet åpnes i Les, slik at du kan se gjennom det uten å endre det. Et trekk du spiller på brettet eller klikker i en tabell følger repertoarets egne trekk. Et trekk repertoaret ikke har, blir ikke spilt: et varsel over trekkene nevner det og tilbyr {{label:Repertoire.Mode.AddThisMove}}, som bytter til Rediger og legger det til.
 - I Les viser notasjonen bare trekkene fra starten til gjeldende trekk, med kommentarene fra partiet gjeldende trekk kommer fra: det første partiet i filen som har det. Et trekk som det partiet ikke har, viser kommentaren i treet, som samler kommentarene fra alle partiene. Høyrepilen følger trekket som spilles oftest i referansedatabasen når fanen {{label:Board.Tabs.Repertoire}} viser tallene sine, ellers det første trekket; under øving følger den kortet.
+- Les viser bare kommentaren til gjeldende trekk. Et tidligere trekk i varianten som har en kommentar, viser i stedet et lite kommentartegn: pek på det for å lese kommentaren, eller klikk på det for å gå til det trekket. For å se alle kommentarene i varianten, slå av {{label:Notation.CurrentCommentOnly}} i notasjonens {{label:Notation.ViewOptions}}-meny.
 - Å slette et trekk eller linjer, importere en PGN, legge til linjer fra et annet brett, navngi en stilling, flytte linjer til en mappe og å angre eller gjøre om dette fungerer også i Les. De lagres med en gang, uansett innstillingen for automatisk lagring; hvis lagringen mislykkes, blir endringen tatt tilbake og grunnen vist.
 - Å tegne på brettet, sette annotasjoner, fremheve en variant og all annen redigering krever Rediger: klikk {{label:Repertoire.Mode.Edit}} i notasjonens topplinje, eller høyreklikk et trekk og velg {{label:Repertoire.Mode.EditLinesFromHere}} for å redigere delen under det. Rediger viser hele treet og fungerer som før, inkludert automatisk lagring. {{label:Repertoire.Mode.Done}} lagrer og går tilbake til Les. En fane som åpnes på nytt med ulagrede endringer åpnes i Rediger.
 

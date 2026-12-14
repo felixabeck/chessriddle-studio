@@ -40,6 +40,17 @@ export const tableViewAtom = atomWithStorage<boolean>(
     createPreferenceStorage(false),
 );
 
+/**
+ * A repertoire in Read shows only the current move's comment; earlier moves of the line show a
+ * comment marker instead (View menu, sheet row 74). On unless switched off. Has no effect outside
+ * Read or with comments off. An unreadable stored value reads as on.
+ */
+export const readCurrentCommentOnlyAtom = atomWithStorage<boolean>(
+    "read-current-comment-only",
+    true,
+    createPreferenceStorage(true),
+);
+
 /** Recorded clock times after each move in the notation (View menu); on unless switched off. */
 export const showClockTimesAtom = atomWithStorage<boolean>(
     "notation-clock-times",
