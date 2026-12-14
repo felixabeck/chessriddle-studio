@@ -158,8 +158,11 @@ export function OpponentForm({
       )}
 
       <Divider variant="dashed" label={t("Board.Opponent.TimeSettings")} />
+      {/* Keyed apart: reused across a human/engine switch, Mantine keeps the old segments' refs
+          and drops the selection indicator. */}
       {opponent.type === "engine" ? (
         <SegmentedControl
+          key="engine-time"
           data={[
             { value: "perMove", label: t("Board.Opponent.PerMove") },
             { value: "clock", label: t("Board.Opponent.Clock") },
@@ -177,6 +180,7 @@ export function OpponentForm({
         />
       ) : (
         <SegmentedControl
+          key="human-time"
           data={[
             { value: "time", label: t("GoMode.Time") },
             { value: "unlimited", label: t("Board.Opponent.Unlimited") },

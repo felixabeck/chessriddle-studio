@@ -59,6 +59,7 @@ test("de-DE catalogue never says Spiel or Position for a chess game or position"
             "Spiele einige Züge und markiere Start, sobald du die Ausgangsstellung der gewünschten Eröffnung erreichst.",
         "Board.Practice.PlayRevealedMove":
             "Spiele {{move}} auf dem Brett oder drücke die Leertaste",
+        "Board.Opponent.Strength": "Spielstärke",
         "Engines.Options.SkillLevel.Label": "Spielstärke-Stufe",
         "Engines.Options.UCI_Elo.Description":
             "Die Spielstärke, die die Engine bei aktiver Begrenzung anstrebt.",

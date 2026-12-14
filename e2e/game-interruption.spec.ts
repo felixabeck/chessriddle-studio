@@ -5,6 +5,7 @@ import {
     createLiveGameState,
     focusByKeyboard,
     seedAnalysisEngines,
+    waitForTransitionsSettled,
 } from "./fixtures";
 import { deserializeStorageValue } from "../src/state/store/debouncedStorage";
 
@@ -213,6 +214,27 @@ test("play form: an engine with a strength limit offers a target rating, and its
     await expect(page.getByText("Same clock for both sides", { exact: true })).toHaveCount(0);
     const advanced = black.getByRole("button", { name: "Advanced settings", exact: true });
     await expect(advanced).toHaveAttribute("aria-expanded", "false");
+    // Each segment indicator is placed by Mantine after measuring; the shot waits until every one
+    // covers its chosen segment on all four edges.
+    await expect
+        .poll(() =>
+            black.evaluate((group) =>
+                [...group.querySelectorAll(".mantine-SegmentedControl-root")].every((root) => {
+                    const indicator = root.querySelector(".mantine-SegmentedControl-indicator");
+                    const active = root.querySelector(
+                        ".mantine-SegmentedControl-control[data-active]",
+                    );
+                    if (!indicator || !active) return false;
+                    const a = indicator.getBoundingClientRect();
+                    const b = active.getBoundingClientRect();
+                    return (["top", "left", "bottom", "right"] as const).every(
+                        (edge) => Math.abs(a[edge] - b[edge]) < 0.5,
+                    );
+                }),
+            ),
+        )
+        .toBe(true);
+    await waitForTransitionsSettled(page);
     await expect(black).toHaveScreenshot("opponent-engine-strength.png");
     await advanced.click();
     await expect(advanced).toHaveAttribute("aria-expanded", "true");
