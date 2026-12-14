@@ -46,7 +46,12 @@ import { enginesAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coach";
 import type { BoardLayoutKind } from "@/state/layoutPresets";
 import { boardLayoutFamily, type ViewId, windowsStateAtom } from "@/state/layoutStorage";
-import { arrangementFitsWidth, needsTwoPaneStack } from "@/state/paneLayout";
+import {
+  arrangementFitsWidth,
+  ENGINE_AREA_FLOOR_REM,
+  enforceLeafFloors,
+  needsTwoPaneStack,
+} from "@/state/paneLayout";
 import BoardArrangeOverlay from "./BoardArrangeOverlay";
 import { BoardNotationVisibilityContext } from "./boardNotationVisibility";
 import classes from "./BoardsPage.module.css";
@@ -263,6 +268,16 @@ export default function BoardTabLayout({
   const useArrangement =
     arrangeable && !stacked && arrangementFitsWidth(displayedArrangement, width, rootFont);
   const tabsHidden = useArrangement && tabsHiddenHere;
+  // A pulled-out engine card never gets narrower than its compact header, whether a divider
+  // is dragged, the window shrinks, or a narrower split was stored before.
+  const leafFloor = useCallback(
+    (leaf: BoardAreaId) => (isEngineArea(leaf) ? ENGINE_AREA_FLOOR_REM * rootFont : 0),
+    [rootFont],
+  );
+  const mosaicArrangement = useMemo(
+    () => enforceLeafFloors(displayedArrangement, width, leafFloor),
+    [displayedArrangement, width, leafFloor],
+  );
   const mode: "stacked" | "mosaic" = stacked ? "stacked" : "mosaic";
 
   // React owns the hosts, while this mount owns the portal destinations.
@@ -429,10 +444,11 @@ export default function BoardTabLayout({
               const target = targets.get(id);
               return target ? <TargetHost target={target} direct /> : <></>;
             }}
-            value={displayedArrangement}
+            value={mosaicArrangement}
             onChange={(next) => {
               if (next === null) return;
-              setStoredArrangement((stored) => applyShownSplits(stored, next, hiddenAreas));
+              const floored = enforceLeafFloors(next, width, leafFloor);
+              setStoredArrangement((stored) => applyShownSplits(stored, floored, hiddenAreas));
             }}
             resize={resize}
           />

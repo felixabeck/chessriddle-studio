@@ -1,5 +1,37 @@
 .engine {
   border-left: 3px solid var(--cf-engine-status);
+  container: engine-card / inline-size;
+}
+
+/* A narrowing card sheds header width in two steps, so grip, toggle, depth and the right-end
+   actions keep their place and only the title shortens; the steps let the worst case (threat
+   mode with depth shown) fit down to the 20rem engine-area floor (ENGINE_AREA_FLOOR_REM).
+   Below 32rem the Threat badge goes: the pressed red threat toggle and the red stripe still
+   mark threat mode. Below 26rem the 1-5 line selector becomes a content-sized Select and the
+   depth loses its label, which stays in the stats' title. */
+.linesCompact {
+  display: none;
+}
+
+.threatBadge {
+  display: flex;
+}
+
+@container engine-card (max-width: 32rem) {
+  .threatBadge {
+    display: none;
+  }
+}
+
+@container engine-card (max-width: 26rem) {
+  .linesFull,
+  .depthLabel {
+    display: none;
+  }
+
+  .linesCompact {
+    display: block;
+  }
 }
 
 .engine .header {

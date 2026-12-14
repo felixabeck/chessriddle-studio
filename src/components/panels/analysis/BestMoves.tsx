@@ -52,7 +52,7 @@ import AssessmentSymbol from "./AssessmentSymbol";
 import classes from "./BestMoves.module.css";
 import EngineLogsModal from "./EngineLogsModal";
 import EngineSettingsForm from "./EngineSettingsForm";
-import LinesSlider, { LINE_COUNT_OPTIONS } from "./LinesSlider";
+import LinesSlider, { LINE_COUNT_OPTIONS, LinesSelect } from "./LinesSlider";
 import { ThreatBadge } from "./ThreatBadge";
 import { engineFailureMessage } from "./engineFailure";
 import { useDisplayedEngineLines } from "./useDisplayedEngineLines";
@@ -166,6 +166,13 @@ function BestMovesComponent({
     (option) => option.name === "MultiPV" && option.type === "string",
   );
   const multiPv = engineMultiPv(settings.settings);
+  const lineCount = Math.min(Math.max(1, multiPv), LINE_COUNT_OPTIONS.length);
+  const setLineCount = (count: number) => {
+    setSettings((previous) => ({
+      ...previous,
+      settings: setEngineMultiPv(previous.settings, count),
+    }));
+  };
   const engineArea = engineAreaId(engine.id);
   const isWindow = mode === "window";
   const showLoading = loading && settings.enabled && !isGameOver && !error;
@@ -173,11 +180,20 @@ function BestMovesComponent({
   const headerStatus =
     threat || showLoading || hasVariations ? (
       <>
-        {threat && <ThreatBadge />}
+        {threat && (
+          <Box className={classes.threatBadge}>
+            <ThreatBadge />
+          </Box>
+        )}
         {showLoading && <Code fz="xs">{t("Common.Loading")}</Code>}
         {hasVariations && engineVariations && (
-          <Group gap={4} wrap="nowrap" className={classes.stats}>
-            <Text fz="xs" fw={700} tt="uppercase" c="dimmed">
+          <Group
+            gap={4}
+            wrap="nowrap"
+            className={classes.stats}
+            title={`${t("GoMode.Depth")} ${engineVariations[0].depth}`}
+          >
+            <Text fz="xs" fw={700} tt="uppercase" c="dimmed" className={classes.depthLabel}>
               {t("GoMode.Depth")}
             </Text>
             <Text fz="sm" fw={700} c={dimmed ? "dimmed" : undefined}>
@@ -264,20 +280,26 @@ function BestMovesComponent({
         actions={
           <>
             {hasMultiPv && (
-              <Tooltip label={t("Engines.Settings.NumOfLines")}>
-                <Box>
-                  <LinesSlider
-                    ariaLabel={t("Engines.Settings.NumOfLines")}
-                    value={Math.min(Math.max(1, multiPv), LINE_COUNT_OPTIONS.length)}
-                    setValue={(count) => {
-                      setSettings((previous) => ({
-                        ...previous,
-                        settings: setEngineMultiPv(previous.settings, count),
-                      }));
-                    }}
-                  />
-                </Box>
-              </Tooltip>
+              <>
+                <Tooltip label={t("Engines.Settings.NumOfLines")}>
+                  <Box className={classes.linesFull}>
+                    <LinesSlider
+                      ariaLabel={t("Engines.Settings.NumOfLines")}
+                      value={lineCount}
+                      setValue={setLineCount}
+                    />
+                  </Box>
+                </Tooltip>
+                <Tooltip label={t("Engines.Settings.NumOfLines")}>
+                  <Box className={classes.linesCompact}>
+                    <LinesSelect
+                      ariaLabel={t("Engines.Settings.NumOfLines")}
+                      value={lineCount}
+                      setValue={setLineCount}
+                    />
+                  </Box>
+                </Tooltip>
+              </>
             )}
             <IconAction
               label={t("Board.Analysis.CheckThreat")}

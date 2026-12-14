@@ -30,11 +30,11 @@
 
 .status {
   flex-shrink: 0;
-  margin-right: auto;
 }
 
 .actions {
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .chromeSlot {
@@ -52,11 +52,6 @@
   cursor: grab;
 }
 
-.titleGroup {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
 .icon {
   display: inline-flex;
   align-items: center;
@@ -64,6 +59,7 @@
 }
 
 .title {
+  flex: 0 1 auto;
   min-width: 0;
 }
 

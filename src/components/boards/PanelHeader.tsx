@@ -29,6 +29,9 @@ export interface PanelHeaderProps {
  * Shared window header frame for detached panels, the notation card, and engine cards: optional
  * arrange grip and drag handling, leading controls, identity icon, title, status, right-end
  * actions excluded from drag start, and an optional bottom-edge progress bar.
+ *
+ * Every control and the icon are fixed-width children of the header row and only the title
+ * shrinks, so a narrow header truncates its title instead of drawing controls over each other.
  */
 export default function PanelHeader({
   area,
@@ -57,7 +60,6 @@ export default function PanelHeader({
   return (
     <Group
       className={headerClassName}
-      justify="space-between"
       gap="xs"
       wrap="nowrap"
       data-panel-header={area}
@@ -72,38 +74,36 @@ export default function PanelHeader({
       }
       onClickCapture={arrangeable ? onSuppressClick : undefined}
     >
-      <Group className={classes.titleGroup} gap="xs" wrap="nowrap">
-        {arrangeable && area && (
-          <IconAction
-            label={t("Board.Arrange.MoveArea", { area: title })}
-            size="sm"
-            variant="subtle"
-            className={classes.grip}
-            data-arrange-grip={area}
-            onClick={onStartPlacing}
-          >
-            <GripVertical size="0.875rem" />
-          </IconAction>
-        )}
-        {leading && (
-          <Group
-            gap={4}
-            wrap="nowrap"
-            className={classes.leading}
-            data-no-drag={arrangeable ? "true" : undefined}
-          >
-            {leading}
-          </Group>
-        )}
-        {icon && (
-          <span className={classes.icon} aria-hidden>
-            {icon}
-          </span>
-        )}
-        <Text fw={600} fz="sm" truncate className={classes.title}>
-          {title}
-        </Text>
-      </Group>
+      {arrangeable && area && (
+        <IconAction
+          label={t("Board.Arrange.MoveArea", { area: title })}
+          size="sm"
+          variant="subtle"
+          className={classes.grip}
+          data-arrange-grip={area}
+          onClick={onStartPlacing}
+        >
+          <GripVertical size="0.875rem" />
+        </IconAction>
+      )}
+      {leading && (
+        <Group
+          gap={4}
+          wrap="nowrap"
+          className={classes.leading}
+          data-no-drag={arrangeable ? "true" : undefined}
+        >
+          {leading}
+        </Group>
+      )}
+      {icon && (
+        <span className={classes.icon} aria-hidden>
+          {icon}
+        </span>
+      )}
+      <Text fw={600} fz="sm" truncate className={classes.title}>
+        {title}
+      </Text>
       {status && (
         <Group gap={6} wrap="nowrap" className={classes.status}>
           {status}

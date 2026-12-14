@@ -9,9 +9,12 @@ import {
     seedAnalysisEngines,
     seedBoardLayouts,
     test,
+    bestMovesPayload,
+    type AnalysisRequest,
 } from "./fixtures";
 import { importFromPhoto, scoresheetPhotoCommands } from "./scoresheetPhotoImport";
 import { defaultLayoutForKind } from "../src/state/layoutPresets";
+import { MOSAIC_DIVIDER_ALLOWANCE_PX } from "../src/state/paneLayout";
 
 async function openAnalysisBoard(page: Page) {
     await page.goto("/");
@@ -741,4 +744,190 @@ test("board-arrange: Photo panel pulls out, hides on non-review tabs while keepi
     await expect(photoArea).toHaveCount(0);
     await expect(photoTab).toBeVisible();
     await expect(photoTab).toHaveAttribute("aria-selected", "true");
+});
+
+test("board-arrange: a narrowed engine card keeps a compact header and stops at its floor", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+}) => {
+    await mockScenario({});
+    const multiPv = [{ type: "string" as const, name: "MultiPV", value: "4" }];
+    await seedAnalysisEngines(page, [
+        {
+            id: "narrow-engine-1",
+            name: "Narrow Stockfish",
+            handleId: "e2e-engine-handle",
+            settings: multiPv,
+        },
+        {
+            id: "narrow-engine-2",
+            name: "Narrow ChessDB",
+            handleId: "e2e-engine-handle",
+            settings: multiPv,
+        },
+    ]);
+    await openAnalysisBoard(page);
+
+    const tabsArea = page.locator("#topRight");
+    await tabsArea.getByRole("tab", { name: "Analysis", exact: true }).click();
+    const placingDialog = page.getByTestId("board-arrange-placing");
+    await tabsArea.locator('[data-arrange-grip="engine:narrow-engine-1"]').click();
+    await page.getByRole("menuitem", { name: "Show as its own area", exact: true }).click();
+    await placingDialog.getByRole("button", { name: "Below the board", exact: true }).click();
+    await tabsArea.locator('[data-arrange-grip="engine:narrow-engine-2"]').click();
+    await page.getByRole("menuitem", { name: "Show as its own area", exact: true }).click();
+    await placingDialog
+        .getByRole("button", { name: "Right of Narrow Stockfish", exact: true })
+        .click();
+
+    const left = page.locator('[data-engine-window="narrow-engine-1"]');
+    const right = page.locator('[data-engine-window="narrow-engine-2"]');
+    await expect(left).toBeVisible();
+    await expect(right).toBeVisible();
+    const requests = (id: string) =>
+        page.evaluate(
+            (id) =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .filter(({ command }) => command === "get_best_moves")
+                    .map(({ args }) => args as AnalysisRequest)
+                    .filter((args) => args.id === id),
+            id,
+        );
+    for (const card of [left, right]) {
+        await card.getByRole("button", { name: "Enable engine", exact: true }).click();
+    }
+    await expect.poll(async () => (await requests("narrow-engine-2")).length).toBeGreaterThan(0);
+    const before = {
+        "narrow-engine-1": (await requests("narrow-engine-1")).length,
+        "narrow-engine-2": (await requests("narrow-engine-2")).length,
+    };
+    await left.getByRole("button", { name: "Check the opponent's threat", exact: true }).click();
+    for (const id of ["narrow-engine-1", "narrow-engine-2"] as const) {
+        await expect.poll(async () => (await requests(id)).length).toBeGreaterThan(before[id]);
+        const request = (await requests(id)).at(-1)!;
+        await emitTauriEvent({
+            event: "best-moves-payload",
+            payload: bestMovesPayload(request, ["e4", "e5"], ["e2e4", "e7e5"], 34),
+        });
+    }
+    const header = left.locator("[data-panel-header]");
+    const linesFull = left.getByRole("radiogroup", { name: "Number of lines" });
+    const linesCompact = left.getByRole("textbox", { name: "Number of lines" });
+    const threatBadge = left.getByTestId("threat-badge");
+    const depthLabel = left.getByText("Depth", { exact: true });
+    // Every shown header control sits beside the previous one inside the header box.
+    const expectHeaderFits = async () => {
+        const boxes = await header.evaluate((element) => {
+            // The progress bar is absolutely placed along the header's bottom edge.
+            const controls = [...element.querySelectorAll<HTMLElement>(":scope > *")]
+                .filter((child) => getComputedStyle(child).position !== "absolute")
+                .flatMap((child) =>
+                    child.dataset.noDrag === "true" || child.matches("[class*=status]")
+                        ? [...child.children]
+                        : [child],
+                );
+            const shown = controls
+                .map((control) => control.getBoundingClientRect())
+                .filter((rect) => rect.width > 0);
+            const own = element.getBoundingClientRect();
+            return {
+                overflow: element.scrollWidth - element.clientWidth,
+                inside: shown.every((rect) => rect.left >= own.left && rect.right <= own.right),
+                ordered: shown.every((rect, i) => i === 0 || rect.left >= shown[i - 1]!.right),
+            };
+        });
+        expect(boxes).toEqual({ overflow: 0, inside: true, ordered: true });
+    };
+    const dragDividerTo = async (leftWidth: number) => {
+        const l = (await left.boundingBox())!;
+        const r = (await right.boundingBox())!;
+        const y = l.y + l.height / 2;
+        await page.mouse.move((l.x + l.width + r.x) / 2, y);
+        await page.mouse.down();
+        await page.mouse.move(l.x + leftWidth, y, { steps: 12 });
+        await page.mouse.up();
+    };
+
+    // Wide: the full header with the Threat badge, the 1-5 selector and the Depth label.
+    await page.setViewportSize({ width: 1920, height: 900 });
+    await dragDividerTo(560);
+    await expect.poll(async () => (await left.boundingBox())!.width).toBeGreaterThan(32 * 16);
+    await expect(threatBadge).toBeVisible();
+    await expect(linesFull).toBeVisible();
+    await expect(linesCompact).toBeHidden();
+    await expect(depthLabel).toBeVisible();
+    await expectHeaderFits();
+
+    // Below 32rem the badge goes; the pressed threat toggle still marks threat mode.
+    await dragDividerTo(470);
+    await expect(threatBadge).toBeHidden();
+    await expect(
+        left.getByRole("button", { name: "Check the opponent's threat", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(linesFull).toBeVisible();
+    await expect(linesCompact).toBeHidden();
+    await expect(depthLabel).toBeVisible();
+    await expectHeaderFits();
+
+    // Dragged far past the floor, the card stops at 20rem with the compact header.
+    await dragDividerTo(40);
+    const floor = 20 * 16;
+    const narrow = (await left.boundingBox())!.width;
+    expect(narrow).toBeGreaterThanOrEqual(floor - 8);
+    expect(narrow).toBeLessThan(floor + 8);
+    await expect(linesFull).toBeHidden();
+    await expect(linesCompact).toBeVisible();
+    await expect(depthLabel).toBeHidden();
+    await expect(left.getByTitle("Depth 20")).toBeVisible();
+    await expect(
+        left.getByRole("button", { name: "Return to the Engines panel", exact: true }),
+    ).toBeVisible();
+    await expect(
+        left.getByRole("button", { name: "Move Narrow Stockfish", exact: true }),
+    ).toBeVisible();
+    await expect(left.getByRole("button", { name: "Disable engine", exact: true })).toBeVisible();
+    const title = header.getByText("Narrow Stockfish", { exact: true });
+    expect((await title.boundingBox())!.width).toBeGreaterThan(16);
+    await expectHeaderFits();
+    await expect(header).toHaveScreenshot("board-arrange-engine-card-floor.png");
+    // The floored split is what gets stored, not only what is drawn.
+    const storedEngineSplit = await page.evaluate(() => {
+        type Node = string | { first: Node; second: Node; splitPercentage?: number };
+        const find = (node: Node): number | undefined =>
+            typeof node === "string"
+                ? undefined
+                : node.first === "engine:narrow-engine-1" &&
+                    node.second === "engine:narrow-engine-2"
+                  ? (node.splitPercentage ?? 50)
+                  : (find(node.first) ?? find(node.second));
+        return find(
+            JSON.parse(localStorage.getItem("analysis-board-layouts")!).kinds.game.arrangement,
+        );
+    });
+    const leftNow = (await left.boundingBox())!;
+    const rightNow = (await right.boundingBox())!;
+    // Each Mosaic tile keeps a 4px margin on both sides (src/styles/react-mosaic.css).
+    const tileMargins = 8;
+    const rowWidth = rightNow.x + rightNow.width - leftNow.x + tileMargins;
+    expect(storedEngineSplit).toBeGreaterThanOrEqual(
+        ((floor + MOSAIC_DIVIDER_ALLOWANCE_PX / 2) / rowWidth) * 100 - 0.5,
+    );
+
+    // The compact Select sets the same line count the wide selector shows.
+    await linesCompact.click();
+    await page.getByRole("option", { name: "2", exact: true }).click();
+    await expect(linesCompact).toHaveValue("2");
+    await dragDividerTo(560);
+    await expect(linesFull.getByRole("radio", { name: "2", exact: true })).toBeChecked();
+
+    // A narrower window keeps the right card at its floor although its stored share shrinks.
+    const wideLeft = (await left.boundingBox())!;
+    const wideRight = (await right.boundingBox())!;
+    await dragDividerTo(wideRight.x + wideRight.width - wideLeft.x - floor - 20);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect
+        .poll(async () => (await right.boundingBox())!.width)
+        .toBeGreaterThanOrEqual(floor - 8);
 });
