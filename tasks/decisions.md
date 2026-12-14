@@ -20563,3 +20563,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The record must match the pushed tree. Reversal path: re-measure when the next change touches these chunks.
 * **Decided by:** Claude Code (Opus 5.5), build run lesson training, 2026-12-14 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"89eb2b65013ce3b40fa97021ff767dc32146216fb0c4cb04182374b781abde7f","input_sha256":"66cc68cdf9fd00817f742d6ae4da3807639ab7ab00008806b27da669093d5d39","kind":"mutation-receipt","operation":"17dec665938851c54f00987ba9b0f93fd135ae7de3d0b683f65b62f941fb7e5c","options":{"section":null},"request_id_sha256":null,"results":["d-20261214-06"],"target":"decisions-ledger","v":1} -->
+
+### d-20261214-07 — Which measurement records lesson training's bundle as committed?
+
+* **Question:** The last review repairs of lesson training (the lesson view's failure shown in the top-right panel with the source switch, the boundary's lead slot) moved the candidate re-measured in `d-20261214-06` by a few dozen bytes. Which figures does `bundle-budgets.json` record?
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** The committed candidate on base `719a6f78e` (735,862 B Entry, 737,690 B largest lazy, 4,010,851 B total), measured with `vite build` as `pnpm build-vite` runs it and production `buildBundleReport`: 736,859 B Entry, 747,179 B largest lazy (`src/routes/index.lazy.tsx`) and 4,047,138 B total; deltas +997 B, +9,489 B and +36,287 B. The ceilings of `d-20261214-05` stay; margins are 3,141 B, 12,821 B and 12,862 B. This supersedes the measurement of `d-20261214-06`.
+* **Rejected:** Keeping the figures of `d-20261214-06`: they describe a tree that is not committed.
+* **Reason:** The record must match the pushed tree. Reversal path: re-measure when the next change touches these chunks.
+* **Decided by:** Claude Code (Opus 5.5), build run lesson training, 2026-12-14 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"3d1b22b23960b9d9677659d6c363281ac76666db1c88e29cfa151bc4713a99ef","input_sha256":"aae779ffe3c3a0d6cef69b1ada104aa306a9669809cdb2150153f1df94721e54","kind":"mutation-receipt","operation":"6c15596050aa385995365df7d5c1733d701d4992d014eed644ec7e19784c4e42","options":{"section":null},"request_id_sha256":null,"results":["d-20261214-07"],"target":"decisions-ledger","v":1} -->
