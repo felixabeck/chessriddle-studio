@@ -76,7 +76,7 @@ export default function TreeTabGate({
     "reload" | "append"
   >(`${tabId}|${fileKey}`, store);
   const onReload = useCallback(() => setReloadCount((count) => count + 1), []);
-  const installTree = useInstallTree(store, tabId, onReload);
+  const installTree = useInstallTree(store, tabId, onReload, undefined, true);
   // The file's document is held while the tab is mounted, so a rebuild parses only changed games.
   const leaseRef = useRef<RepertoireDocumentLease | null>(null);
   useEffect(() => {

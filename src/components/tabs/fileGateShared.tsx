@@ -29,6 +29,8 @@ export function useInstallTree(
   tabId: string,
   onReload: () => void,
   onInstalled?: (previous: GameHeaders, next: GameHeaders) => void,
+  /** The tab's file is its document (a repertoire tree tab): a reload never replaces it. */
+  sameDocument = false,
 ) {
   return useCallback(
     (
@@ -39,7 +41,7 @@ export function useInstallTree(
       try {
         const previousHeaders = store.getState().headers;
         // Whichever reload reaches the tab first, the same game keeps the tab's own state.
-        store.getState().installStoredGame(tree);
+        store.getState().installStoredGame(tree, { sameDocument });
         onInstalled?.(previousHeaders, store.getState().headers);
         const hooks = globalThis as {
           __verifyAppRecordTreeApplied?: () => void;
@@ -58,7 +60,7 @@ export function useInstallTree(
         releaseTreeView(store);
       }
     },
-    [store, tabId, onReload, onInstalled],
+    [store, tabId, onReload, onInstalled, sameDocument],
   );
 }
 export function isUnavailableFileError(error: ReturnType<typeof normalizeError>) {

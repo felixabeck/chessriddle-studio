@@ -2,7 +2,7 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、將對局顯示為單一樹狀結構或清單、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。 清單顯示某一局面下的變化，以及你有多步己方著法的局面。
-source: a4451d7afce4982d
+source: abbc4b21d7b125af
 ---
 
 開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫包含對局，例如每個開局或每章一局。開啟開局庫檔案時，其所有對局會合併成一棵樹顯示（見下文）。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。
@@ -10,7 +10,7 @@ source: a4451d7afce4982d
 若要建立開局庫，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.NewRepertoire.Title}}（或在 [[page:library]] 中建立開局庫檔案）。輸入 {{label:Common.Name}}，選取 {{label:Common.WHITE}} 或 {{label:Common.BLACK}}，也可於 {{label:Home.Card.NewRepertoire.FromPgn}} 下選擇或貼上 PGN，然後點擊 {{label:Common.Create}}。該 PGN 中的每一局都會成為新開局庫中的一個對局；無法讀取或會遺失著法或註解的對局會被略過，並在報告中列出名稱。您也能在 {{label:Home.Card.ImportGame.Title}} 中勾選 {{label:Import.SaveToCollection}} 並將檔案類型設為 {{label:Files.FileType.Repertoire}} 來匯入 PGN。
 
 在 {{label:Board.Tabs.Repertoire}} 分頁中建立你的開局庫：
-- 點擊 {{label:Board.Practice.Build.ImportPgn}}，將 PGN 檔案或貼上的對局合併至目前開啟的開局庫（不論是否設定參考資料庫皆可使用）。
+- 點擊 {{label:Board.Practice.Build.ImportPgn}}，可將 PGN 檔案中的對局或貼上的對局加入開啟的開局庫（有無參考資料庫皆可）。每局都會作為一局獨立的對局加到檔案末尾，一步完成。無法讀取、或會遺失著法或註解的對局會被略去並列出；如果開局庫會超出其限制，則不寫入任何內容。加入的對局若屬於另一方顏色，或從另一個局面開始，會留在檔案中，並列在 {{label:Repertoire.View.Games}} 下。
 - 在 [[page:library]] 中設定一個 {{label:Databases.Settings.ReferenceDatabase}}，讓建立器能顯示著法頻率與覆蓋率。
 - 在空白開局庫中，您可以從內建的 {{label:Board.Practice.Build.Presets}} 之一開始，或直接在棋盤上輸入著法。
 - 使用 {{label:Board.Practice.Build.SetAsStart}}（或在記譜中的著法上按右鍵並選取 {{label:Menu.MarkAsStart}}）標記您開局庫的起始局面。此後練習僅涵蓋該局面以下的變化。整個開局庫的樹狀結構不會要求設定起始局面：它包含您的整個開局庫，改由 {{label:Board.Practice.Build.TrainPart}} 練習其中的一部分。
@@ -57,11 +57,11 @@ source: a4451d7afce4982d
 
 開局庫樹中的閱讀與編輯：
 - 樹狀結構會以閱讀模式開啟，方便您在不變更內容的情況下瀏覽。您在棋盤上走出的著法或在表格中點擊的著法會沿著開局庫自身的著法前進。開局庫中沒有的著法不會被走出：著法上方會顯示提示並列出該著法，同時提供 {{label:Repertoire.Mode.AddThisMove}}，點擊後會切換到編輯模式並將其加入。
-- 在閱讀模式下，記譜只顯示從開局到目前著法的著法及其註解。當 {{label:Board.Tabs.Repertoire}} 分頁顯示參考資料庫的數據後，右方向鍵會跟隨參考資料庫中最常走的著法，否則跟隨第一個著法；練習時則跟隨卡片。
+- 在閱讀模式下，記譜只顯示從開局到目前著法的著法，註解取自目前著法所來自的對局：檔案中第一個包含該著法的對局。該對局不包含的著法顯示樹的註解，樹彙集了所有對局的註解。當 {{label:Board.Tabs.Repertoire}} 分頁顯示參考資料庫的數據後，右方向鍵會跟隨參考資料庫中最常走的著法，否則跟隨第一個著法；練習時則跟隨卡片。
 - 刪除著法或變化、匯入 PGN、從其他棋盤加入變化、為局面命名，以及復原或重做這些操作在閱讀模式下同樣可用。無論自動儲存設定為何，它們都會立即儲存；若該次儲存失敗，變更會被撤回並顯示原因。
 - 在棋盤上繪圖、新增評註符號、提升變著以及其他所有編輯操作都需要進入編輯模式：點擊記譜標題列中的 {{label:Repertoire.Mode.Edit}}，或在某步著法上按右鍵並選取 {{label:Repertoire.Mode.EditLinesFromHere}} 以編輯其下方的部分。編輯模式會顯示整棵樹，並按原有方式運作（包含自動儲存）。{{label:Repertoire.Mode.Done}} 會儲存並返回閱讀模式。帶著未儲存變更重新開啟的分頁會在編輯模式下開啟。
 
-若要從任何分析棋盤將變化加入開局庫，請在棋盤的 {{label:Board.Action.More}} 選單中選擇 {{label:Repertoire.AddLines.Action}}。選取目標開局庫；若其中包含多個對局，再選取對局。棋盤上的著法、註解與標記會被合併；與開局庫不同的己方應著會加在原應著旁邊，而不會取代它，練習接受兩者。只要該開局庫對局的已開啟分頁有未儲存變更或衝突、棋盤起始局面未出現在開局庫中，或沒有任何新內容，就不會寫入任何資料；若在加入變化的同時開局庫發生變動，也不會寫入任何資料，您可以重試。沒有未儲存變更的已開啟開局庫分頁會自動顯示新加入的變化。
+要從任意分析棋盤把變化帶入開局庫，請在棋盤的 {{label:Board.Action.More}} 選單中選擇 {{label:Repertoire.AddLines.Action}}，然後選擇開局庫。棋盤的著法、註解和標記會作為一局新對局加到檔案末尾，使用開局庫的顏色；棋盤保持不變。這些著法像其他對局的著法一樣併入樹中：與開局庫不同的己方應著會放在其旁邊，練習兩者都接受。當開局庫的樹或其最後一局在開啟的分頁中有未儲存的變更時，或開局庫會超出其限制時，不寫入任何內容；如果加入期間開局庫發生變化，則不寫入任何內容，你可以再試一次。沒有未儲存變更的已開啟開局庫樹會自動顯示新的變化。
 
 已命名的局面與樹的一部分：
 - 在記譜中的著法上按右鍵並選取 {{label:Notation.Name.NamePosition}}，即可為其到達的局面命名，例如「Najdorf」。{{label:Notation.Name.Rename}} 與 {{label:Notation.Name.Remove}} 可變更或移除名稱。

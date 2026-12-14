@@ -59,6 +59,13 @@ export type PracticeStatistics = {
 /** Per-position coverage with the statistics it was computed from and what it was computed for. */
 type ComputedCoverage = { key: string; statistics: TreeStatistics; byPosition: PositionCoverage };
 
+/**
+ * The last complete figures of each tree store, so a panel mounted again keeps showing them while
+ * new positions load: after an import or Add lines writes the file, the tree tab waits for the
+ * file and mounts its panels again (f-20261212-07, d-20261208-04). One entry per live store.
+ */
+const lastCompleteByStore = new WeakMap<object, ComputedCoverage>();
+
 /** Same entries for every position: the earlier map, so the figures are not computed again. */
 function sameStatistics(left: TreeStatistics, right: TreeStatistics) {
   if (left.size !== right.size) return false;
@@ -165,13 +172,22 @@ export function usePracticeStatistics(orientation: "white" | "black"): PracticeS
   );
   // The last complete figures, kept while new positions load (and across a Retry).
   const lastComplete = useRef<ComputedCoverage | null>(null);
-  if (complete) lastComplete.current = complete;
+  if (complete) {
+    lastComplete.current = complete;
+    lastCompleteByStore.set(store, complete);
+  }
+  // A panel mounted again starts from the store's last figures.
+  lastComplete.current ??= lastCompleteByStore.get(store) ?? null;
   // Not while a file install defers the tree: no figures are derived from a retained tree.
   const older =
     !complete && !query.failed && neededFens !== null && lastComplete.current?.key === figuresKey
       ? lastComplete.current
       : null;
   const shown = complete ?? older;
+  // Mounted while a file install still defers the tree: no figures come from the retained tree,
+  // but the store's figures for this document are being updated, not loaded for the first time.
+  const updatingDeferred =
+    !complete && !query.failed && neededFens === null && lastComplete.current?.key === figuresKey;
   const statisticsResult = useMemo(
     () => (shown ? coverageOverTree(root, startPath, shown.byPosition, shown.statistics) : null),
     [shown, root, startPath],
@@ -186,7 +202,7 @@ export function usePracticeStatistics(orientation: "white" | "black"): PracticeS
           ? "success"
           : query.failed
             ? "error"
-            : older
+            : older || updatingDeferred
               ? "refreshing"
               : "loading";
 

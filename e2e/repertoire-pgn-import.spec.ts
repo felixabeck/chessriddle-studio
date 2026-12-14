@@ -236,7 +236,7 @@ test("Import dialog Save to collection as Repertoire sets chosen colour without 
     expect(content.pgns[0]).toContain('[Orientation "black"]');
 });
 
-test("import PGN into open repertoire without reference DB adds a differing own reply as a plain move", async ({
+test("import PGN into open repertoire without reference DB adds each game as its own game, and the tree shows a differing own reply as a plain move", async ({
     page,
     mockScenario,
     assertAccessible,
@@ -269,7 +269,14 @@ test("import PGN into open repertoire without reference DB adds a differing own 
             read_games: { pgnGames: [chapter] },
             read_game: { pgnGames: [chapter] },
             file_revision: { result: REVISION },
-            lex_pgn: { pgnTokens: { [initialPgn]: initialTokens } },
+            lex_pgn: { pgnTokens: { [initialPgn]: initialTokens }, lexUnknown: true },
+            apply_pgn_batch: {
+                hold: true,
+                result: {
+                    revision: `${REVISION}-imported`,
+                    stamps: ["c".repeat(64), "f".repeat(64)],
+                },
+            },
             lex_pgn_games: {
                 result: {
                     status: "games",
@@ -293,9 +300,11 @@ test("import PGN into open repertoire without reference DB adds a differing own 
     });
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-    await selectFilesTreeRow(page, "White Rep");
-    await page.locator('[data-line-index="0"] [role="button"]').dblclick();
+    // Opening the file opens its tree: the import adds games to the file, not to one game's tab.
+    const row = await selectFilesTreeRow(page, "White Rep");
+    await row.getByText("White Rep", { exact: true }).dblclick();
     await expect(page).toHaveURL("/");
+    expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({ kind: "repertoireTree" });
 
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
     await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
@@ -313,17 +322,65 @@ test("import PGN into open repertoire without reference DB adds a differing own 
     await assertAccessible();
     await dialog.getByRole("button", { name: "Import", exact: true }).click();
 
+    // One native write appends the PGN's game as a game of its own (f-20261212-07).
+    const append = () =>
+        page.evaluate(() =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter(({ command }) => command === "apply_pgn_batch" || command === "write_game"),
+        );
+    await expect.poll(async () => (await append()).length).toBe(1);
+    const [write] = await append();
+    expect(write.command).toBe("apply_pgn_batch");
+    expect(write.args).toMatchObject({ file: repertoireFile.handle, revision: REVISION });
+    const batch = (
+        write.args as { batch: { replace: unknown[]; delete: unknown[]; append: string[] } }
+    ).batch;
+    expect(batch.replace).toEqual([]);
+    expect(batch.delete).toEqual([]);
+    expect(batch.append).toHaveLength(1);
+    expect(batch.append[0]).toMatch(/1\. d4 d5/);
+    expect(batch.append[0]).not.toContain("1. e4");
+
+    // From now on the file holds both games.
+    const games = [
+        { ...chapter, revision: `${REVISION}-imported` },
+        {
+            pgn: batch.append[0],
+            stamp: "f".repeat(64),
+            revision: `${REVISION}-imported`,
+            present: true,
+        },
+    ];
+    await page.evaluate(
+        ({ commands }) => {
+            window.__E2E_TAURI__.configure({ commands });
+            window.__E2E_TAURI__.release("apply_pgn_batch");
+        },
+        {
+            commands: filesWorkspaceCommands([[{ ...repertoireFile, gameCount: 2 }]], {
+                count_pgn_games: { result: 2 },
+                read_games: { pgnGames: games },
+                read_game: { pgnGames: games },
+                file_revision: { result: `${REVISION}-imported` },
+                lex_pgn: { pgnTokens: { [initialPgn]: initialTokens }, lexUnknown: true },
+            }),
+        },
+    );
+
     await expect(dialog).toHaveCount(0);
     const notification = page.locator(".mantine-Notification-root");
-    await expect(notification).toContainText("Games read: 1 · Skipped: 0 · Not placed: 0");
-    await expect(notification).not.toContainText("Conflicts");
+    await expect(notification).toContainText("1 game added to “White Rep”");
     await notification.locator(".mantine-Notification-closeButton").click();
     await expect(notification).toHaveCount(0);
 
-    // 1. d4 is added beside 1. e4 as a plain move: no review mark, no Mark as reviewed.
+    // The tree rebuilt from the file holds 1. d4 beside 1. e4 as a plain move: Edit shows the
+    // whole tree, with no review mark and no Mark as reviewed.
     const notation = page.locator("#bottomRight");
+    await notation.locator('[data-repertoire-mode="read"]').click();
     const added = notation.getByRole("button", { name: "d4", exact: true });
-    await expect(added).toHaveCount(1);
+    await expect(added).toHaveCount(1, { timeout: 10_000 });
+    await expect(notation.getByRole("button", { name: "e4", exact: true })).toHaveCount(1);
     await expect(notation.locator("[data-notation-review-mark]")).toHaveCount(0);
 
     await assertNoHorizontalOverflow();

@@ -294,9 +294,10 @@ export interface TreeStoreState extends TreeState {
     /**
      * Installs a newer version of the tab's stored game. The same game with other annotations (a
      * Coach write or undo, an edit elsewhere) stays the same document: the tab keeps its
-     * conversation, review, sessions and cursor (following its moves). Another game replaces it.
+     * conversation, review, sessions and cursor (following its moves). Another game replaces it,
+     * unless `sameDocument` says the tab's file is its document (a repertoire tree tab).
      */
-    installStoredGame: (state: CompleteTreeState) => void;
+    installStoredGame: (state: CompleteTreeState, options?: { sameDocument?: boolean }) => void;
     reset: () => void;
     save: (stamp?: string, revision?: string) => void;
     setSourceStamp: (stamp: string | null, revision?: string) => void;
@@ -2162,8 +2163,13 @@ export const createTreeStore = (
             set(() => treeReplacementState(state));
         },
 
-        installStoredGame: (tree) => {
-            if (!sameMainLine(get().root, tree.root)) {
+        installStoredGame: (tree, options) => {
+            // A repertoire tree tab reloading its own file stays its document while it starts
+            // from the same position (f-20261212-07): an added game can extend the main line.
+            const sameDocument =
+                options?.sameDocument === true &&
+                getBoardState(get().root.fen) === getBoardState(tree.root.fen);
+            if (!sameDocument && !sameMainLine(get().root, tree.root)) {
                 get().setState(tree);
                 return;
             }

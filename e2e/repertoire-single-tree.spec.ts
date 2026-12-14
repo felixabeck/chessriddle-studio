@@ -158,14 +158,16 @@ test("repertoire-single-tree: the Library card lists named positions and opens t
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
-test("repertoire-single-tree: Add lines to a repertoire merges a board into the tree and the open tree shows it", async ({
+test("repertoire-single-tree: Add lines to a repertoire adds the board as a new game and the open tree shows it", async ({
     page,
     mockScenario,
 }) => {
-    const stamp = "d".repeat(64);
+    const added = `${REVISION}-added`;
     await mockScenario({
         commands: treeCommands({
-            write_game: { result: { stamp: "e".repeat(64), revision: `${REVISION}-added` } },
+            apply_pgn_batch: {
+                result: { revision: added, stamps: ["d".repeat(64), "e".repeat(64)] },
+            },
         }),
     });
     await seedSettings(page);
@@ -190,7 +192,7 @@ test("repertoire-single-tree: Add lines to a repertoire merges a board into the 
     await page.getByRole("option", { name: treeFile.name, exact: true }).click();
     const submit = dialog.getByRole("button", { name: "Add lines", exact: true });
     await expect(submit).toBeEnabled();
-    // A repertoire with one game has no game to pick.
+    // The board becomes a new game: there is no game to pick (f-20261212-07).
     await expect(dialog.locator("[data-add-lines-chapter]")).toHaveCount(0);
     await page.mouse.move(0, 0);
     await waitForFontsSettled(page);
@@ -200,60 +202,54 @@ test("repertoire-single-tree: Add lines to a repertoire merges a board into the 
 
     await submit.click();
     await expect(page.getByText("Lines added", { exact: true })).toBeVisible();
-    // A plain count: the differing own reply is added, not marked for review (2026-12-02).
-    await expect(page.getByText(/New moves: 1$/)).toBeVisible();
-    await expect(page.getByText(/review/i)).toHaveCount(0);
+    await expect(page.getByText(`Added to “${treeFile.name}” as game 2.`)).toBeVisible();
     await expect(dialog).toHaveCount(0);
 
-    const gameWrites = await page.evaluate(() =>
-        window.__E2E_TAURI__.invocations().filter(({ command }) => command === "write_game"),
+    // One native write appends the board as a game of its own; no game is rewritten.
+    const writes = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) => command === "apply_pgn_batch" || command === "write_game"),
     );
-    expect(gameWrites).toHaveLength(1);
-    expect(gameWrites[0].args).toMatchObject({
-        file: treeFile.handle,
-        n: 0,
-        expected: { kind: "gameAtRevision", stamp, revision: REVISION },
-    });
-    const written = (gameWrites[0].args as { pgn: string }).pgn;
-    // The tag stays in a file that has it; nothing adds or removes it.
-    expect(written).toContain('[RepertoireLayout "tree"]');
-    expect(written).toMatch(/1\. e4\s+\(1\. d4\s*\)/);
-    expect(written).not.toContain("[%crreview]");
+    expect(writes).toHaveLength(1);
+    expect(writes[0].command).toBe("apply_pgn_batch");
+    expect(writes[0].args).toMatchObject({ file: treeFile.handle, revision: REVISION });
+    const batch = (
+        writes[0].args as { batch: { replace: unknown[]; delete: unknown[]; append: string[] } }
+    ).batch;
+    expect(batch.replace).toEqual([]);
+    expect(batch.delete).toEqual([]);
+    expect(batch.append).toHaveLength(1);
+    const appended = batch.append[0];
+    expect(appended).toMatch(/1\. d4/);
+    expect(appended).not.toContain("1. e4");
+    expect(appended).not.toContain("[%crreview]");
 
-    // The file now holds the merged tree: the unedited tree tab reloads it through the poll.
-    const writtenTokens: Token[] = [
-        ...tokens.slice(0, 5),
-        { type: "ParenOpen" },
-        { type: "San", value: "d4" },
-        { type: "ParenClose" },
-        ...tokens.slice(5),
+    // The file now holds two games: the unedited tree tab reloads it through the poll.
+    const games = [
+        { pgn, stamp: "d".repeat(64), revision: added, present: true },
+        { pgn: appended, stamp: "e".repeat(64), revision: added, present: true },
     ];
-    const changed = {
-        pgn: written,
-        stamp: "e".repeat(64),
-        revision: `${REVISION}-added`,
-        present: true,
-    };
     const changedFile = treeCommands({
-        read_game: { pgnGames: [changed] },
-        read_games: { pgnGames: [changed] },
-        file_revision: { result: changed.revision },
-        lex_pgn: { pgnTokens: { [changed.pgn]: writtenTokens }, lexUnknown: true },
+        count_pgn_games: { result: 2 },
+        read_game: { pgnGames: games },
+        read_games: { pgnGames: games },
+        file_revision: { result: added },
     });
     await page.evaluate((commands) => window.__E2E_TAURI__.configure({ commands }), changedFile);
     await page
         .locator("header [role='tablist'] [role='tab']")
         .filter({ hasText: treeTabName })
         .click();
-    // The reloaded tree is in Read at the open game, so the new side line is not on its line;
-    // Edit shows the whole tree with the added side line as a plain move.
+    // The reloaded tree is in Read at the open game, so the new move is not on its line; Edit
+    // shows the whole tree with 1. d4 beside 1. e4.
     await expect(page.locator('#bottomRight [data-repertoire-mode="read"]')).toBeVisible();
     await expect(
         page.locator("#bottomRight").getByRole("button", { name: "e5", exact: true }),
     ).toHaveCount(1, { timeout: 10_000 });
     await page.locator('#bottomRight [data-repertoire-mode="read"]').click();
     // Edit may open on the named part the card opened (the landing's focus); the whole tree is
-    // one click away, and the added side line stands at its start.
+    // one click away, and the added move stands at its start.
     const notation = page.locator("#bottomRight");
     await expect
         .poll(
@@ -529,6 +525,143 @@ async function openThreeGameTree(
     });
 }
 
+test("repertoire-single-tree: model games imported with a PGN are ticked in Games, removed in one step, and their moves leave the tree", async ({
+    page,
+    mockScenario,
+}) => {
+    // A repertoire of one game; its PGN source also holds two model games (feedback row 38).
+    const own = threeGameEntry(0, "King pawn", ["e4", "e5", "Nf3"], "white");
+    const imported = `${REVISION}-imported`;
+    const removed = `${REVISION}-removed`;
+    const san = (...moves: string[]) => [
+        ...moves.map((value) => ({ type: "San", value })),
+        { type: "Outcome", value: "*" },
+    ];
+    await mockScenario({
+        commands: {
+            ...threeGameCommands([own]),
+            apply_pgn_batch: {
+                hold: true,
+                result: { revision: imported, stamps: [own.stamp, "1".repeat(64), "2".repeat(64)] },
+            },
+            lex_pgn_games: {
+                result: {
+                    status: "games",
+                    games: [
+                        { status: "ok", tokens: san("d4", "d5", "c4", "e6") },
+                        { status: "ok", tokens: san("c4", "e5", "Nc3") },
+                    ],
+                },
+            },
+        },
+    });
+    await seedSettings(page);
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, threeGames.name);
+    await page.locator('[data-named-position="King pawn"]').getByRole("button").click();
+    await expect(page).toHaveURL("/");
+    const notation = page.locator("#bottomRight");
+    await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
+
+    // Import PGN adds each model game as a game of its own, in one native write.
+    await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
+    await page.getByRole("button", { name: "Import PGN", exact: true }).click();
+    const importDialog = page.getByRole("dialog", { name: "Import PGN into repertoire" });
+    await importDialog
+        .getByRole("textbox", { name: "PGN Game", exact: true })
+        .fill("1. d4 d5 2. c4 e6 *\n\n1. c4 e5 2. Nc3 *");
+    await importDialog.getByRole("button", { name: "Import", exact: true }).click();
+    const nativeWrites = () =>
+        page.evaluate(() =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter(
+                    ({ command }) => command === "apply_pgn_batch" || command === "delete_game",
+                ),
+        );
+    await expect.poll(async () => (await nativeWrites()).length).toBe(1);
+    const appended = ((await nativeWrites())[0].args as { batch: { append: string[] } }).batch
+        .append;
+    expect(appended).toHaveLength(2);
+    const models = appended.map((pgn, index) => ({
+        pgn,
+        stamp: String(index + 1).repeat(64),
+        revision: imported,
+        present: true,
+    }));
+    const afterImport = [{ ...own, revision: imported }, ...models];
+    await page.evaluate(
+        ({ next }) => {
+            window.__E2E_TAURI__.configure({ commands: next });
+            window.__E2E_TAURI__.release("apply_pgn_batch");
+        },
+        {
+            next: {
+                ...threeGameCommands(afterImport, imported),
+                apply_pgn_batch: { hold: true, result: { revision: removed, stamps: [own.stamp] } },
+            },
+        },
+    );
+    await expect(page.getByText("2 games added to", { exact: false })).toBeVisible();
+
+    // Games: tick the two model games and remove them after a confirmation naming the count.
+    await page.locator("[data-repertoire-view]").getByText("Games", { exact: true }).click();
+    await expect(page.locator("#topRight [data-line-index]")).toHaveCount(3, { timeout: 10_000 });
+    await page.getByRole("checkbox", { name: "Select game 2", exact: true }).check();
+    await page.getByRole("checkbox", { name: "Select game 3", exact: true }).check();
+    await expect(page.locator("[data-games-selection]")).toHaveAttribute(
+        "data-games-selection",
+        "2",
+    );
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "Remove 2 games" });
+    await expect(confirm).toContainText("Remove these 2 games from the file?");
+    await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+
+    // One native write removes both, pinned to the revision the rows were read at.
+    await expect.poll(async () => (await nativeWrites()).length).toBe(2);
+    const write = (await nativeWrites())[1];
+    expect(write.command).toBe("apply_pgn_batch");
+    expect(write.args).toMatchObject({
+        file: threeGames.handle,
+        revision: imported,
+        batch: {
+            replace: [],
+            delete: [
+                { n: 1, stamp: models[0].stamp },
+                { n: 2, stamp: models[1].stamp },
+            ],
+            append: [],
+        },
+    });
+
+    // From now on the file holds the one game left.
+    await page.evaluate(
+        ({ next }) => {
+            window.__E2E_TAURI__.configure({ commands: next });
+            window.__E2E_TAURI__.release("apply_pgn_batch");
+        },
+        { next: threeGameCommands([{ ...own, revision: removed }], removed) },
+    );
+    await expect(confirm).toHaveCount(0);
+    await expect(page.locator("#topRight [data-line-index]")).toHaveCount(1);
+
+    // Back to Tree: the model games' moves are gone and the rest is unchanged.
+    await page.locator("[data-repertoire-view]").getByText("Tree", { exact: true }).click();
+    await notation.locator('[data-repertoire-mode="read"]').click();
+    const whole = notation.getByRole("button", { name: "Show whole repertoire", exact: true });
+    if ((await whole.count()) > 0) await whole.click();
+    await expect(notation.getByRole("button", { name: "d4", exact: true })).toHaveCount(0, {
+        timeout: 10_000,
+    });
+    await expect(notation.getByRole("button", { name: "c4", exact: true })).toHaveCount(0);
+    for (const move of ["e4", "e5", "Nf3"]) {
+        await expect(notation.getByRole("button", { name: move, exact: true })).toHaveCount(1);
+    }
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
 test("repertoire-single-tree: a file of three games opens as one tree, lists the outside game and saves into the game that held a move", async ({
     page,
     mockScenario,
@@ -538,10 +671,11 @@ test("repertoire-single-tree: a file of three games opens as one tree, lists the
     // Games: the black game is not part of the white tree, and says why.
     await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
     await page.locator("[data-repertoire-view]").getByText("Games", { exact: true }).click();
-    const outside = page.locator("[data-repertoire-games-outside]");
-    await expect(outside).toContainText("Not part of the tree:");
-    await expect(outside.locator("[data-outside-game]")).toHaveCount(1);
-    await expect(outside).toContainText("Game 3: it is a repertoire for the other color");
+    // The game's own row says it is not part of the tree and why (f-20261212-07).
+    const outside = page.locator("#topRight [data-outside-game]");
+    await expect(outside).toHaveCount(1);
+    await expect(outside).toHaveAttribute("data-outside-game", "2");
+    await expect(outside).toHaveText("Not in the tree: it is a repertoire for the other color");
     await page.mouse.move(0, 0);
     await waitForFontsSettled(page);
     await expect(page.locator("#topRight")).toHaveScreenshot("tree-tab-games-view.png", {

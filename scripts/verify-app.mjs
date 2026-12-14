@@ -13466,7 +13466,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       },
     );
     await rs(
-      "RS6 an imported line's new position keeps the older coverage on screen, marked as updating, without a loading line",
+      "RS6 an import adds a game to the file, the tree holds its move, and the older coverage stays on screen, marked as updating, without a loading line",
       async () => {
         if (!restored) throw new Error("RS5 the tab did not reload");
         // The restored cursor can stand where every move is below the threshold: the first moves
@@ -13504,6 +13504,8 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
           window.__scaleImportStop = () => observer.disconnect();
           return true;
         `);
+        const gamesBefore = ((await readFile(repertoirePath, "utf8")).match(/^\[Event /gm) ?? [])
+          .length;
         await clickButton(session, "Import PGN");
         await waitFor("the import dialog's text field", () =>
           session.execute(`return !!document.querySelector('[role="dialog"] textarea');`),
@@ -13514,6 +13516,22 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
             .find((button) => button.textContent.trim() === 'Import')?.click();
            return true;`,
         );
+        // The import adds the PGN's game as a game of its own (f-20261212-07): the file holds one
+        // more game, the last one being the imported line, and the tree tab rebuilds with it.
+        const imported = await waitFor(
+          "the imported game in the file",
+          async () => {
+            const text = await readFile(repertoirePath, "utf8");
+            return (text.match(/^\[Event /gm) ?? []).length === gamesBefore + 1 ? text : false;
+          },
+          { timeoutMs: 30_000, everyMs: 50 },
+        );
+        const lastGame = imported.slice(imported.lastIndexOf("[Event "));
+        if (!new RegExp(`\\n1\\. ${first}\\s`).test(lastGame)) {
+          throw new Error(
+            `the file's last game is not the imported line: ${lastGame.slice(0, 200)}`,
+          );
+        }
         await waitFor(
           "the imported move in the tree",
           async () =>
@@ -13601,6 +13619,8 @@ const REPERTOIRE_LISTS_TIMEOUT_MS = 120_000;
 const REPERTOIRE_LISTS_SHOW_MS = 5_000;
 /** The virtualised list renders the rows in view plus an overscan: never the whole list. */
 const REPERTOIRE_LISTS_MAX_ROWS = 60;
+/** The generated tree is split into at least this many games (f-20261212-07). */
+const REPERTOIRE_LISTS_MIN_GAMES = 60;
 /** Lines selected and deleted together in RL4. */
 const REPERTOIRE_LISTS_DELETED = 3;
 /** After the Practice panel shows, a deck write would have come by now (sync debounce 250 ms). */
@@ -13642,12 +13662,20 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
       `the generated repertoire has ${count} moves, fewer than ${REPERTOIRE_LISTS_MIN_NODES}`,
     );
   }
-  const repertoirePgn = fixtureGamePgn(
-    "Lists repertoire",
-    "Lists repertoire",
-    "?",
-    `${scaleRepertoireMovetext(root)} *`,
-  ).replace('[Result "*"]', '[Result "*"]\n[RepertoireLayout "tree"]');
+  // A repertoire of games (f-20261212-07): the tree split into at least
+  // REPERTOIRE_LISTS_MIN_GAMES games, opened as the merged tree tab with one deck for the file.
+  const gameTexts = scaleRepertoireGames(root, REPERTOIRE_LISTS_MIN_GAMES);
+  if (gameTexts.length < REPERTOIRE_LISTS_MIN_GAMES) {
+    throw new Error(`the repertoire splits into ${gameTexts.length} games`);
+  }
+  const repertoirePgn = gameTexts
+    .map((movetext, index) =>
+      fixtureGamePgn(`Lists game ${index + 1}`, "Lists repertoire", "?", `${movetext} *`).replace(
+        '[Result "*"]',
+        '[Result "*"]\n[Orientation "white"]',
+      ),
+    )
+    .join("\n");
   await mkdir(filesWorkspace, { recursive: true });
   await writeFile(repertoirePath, repertoirePgn);
   await writeFile(
@@ -13660,7 +13688,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
   );
   const leaves = scaleRepertoireLines(root).length;
   console.log(
-    `  .. repertoire-lists: ${count} moves, ${leaves} lines, ${repertoirePgn.length} bytes`,
+    `  .. repertoire-lists: ${count} moves, ${leaves} lines, ${gameTexts.length} games, ${repertoirePgn.length} bytes`,
   );
   await seedDatabaseProfile(profileDirectory, {
     flow: "repertoire-lists",
@@ -13700,6 +13728,11 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
     await clickAt(session, point.x, point.y);
   };
   const totalMoves = () => session.execute(scaleTotalMovesScript);
+  /** A Read command's save is done: the notation's Edit control is enabled again. */
+  const readCommandSettled = () =>
+    session.execute(
+      `const edit = document.querySelector('[data-repertoire-mode="read"]'); return !!edit && !edit.disabled;`,
+    );
   // Opens the lines list and checks it: the shown count is the table's Lines sum, the rows come
   // within the time bound, and only a window of them is rendered.
   const checkLinesList = async (place) => {
@@ -13737,16 +13770,9 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
           session.execute(closeControlProbe),
         );
         await session.call("POST", "/window/rect", { width: 1400, height: 900 });
+        // Opening the file (a double click on its row) opens its tree; Open game would open game 1.
         const file = await filesRowCoordinates(session, REPERTOIRE_LISTS_NAME);
-        await clickAt(session, file.x, file.y);
-        const open = await reachableStableCoordinates(
-          session,
-          "the repertoire's Open game button",
-          `[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Open game')`,
-          [],
-          { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
-        );
-        await clickAt(session, open.x, open.y);
+        await doubleClickAt(session, file.x, file.y);
         await waitFor(
           "the Repertoire panel's table",
           () =>
@@ -13760,6 +13786,11 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
         });
         if (shown !== count)
           throw new Error(`the stats line shows ${shown} moves, expected ${count}`);
+        // The file's games open as their merged tree tab (f-20261212-07).
+        const { tab } = await readActiveTabTree(session);
+        if (tab?.gameOrigin?.kind !== "repertoireTree") {
+          throw new Error(`the repertoire opened as ${JSON.stringify(tab?.gameOrigin?.kind)}`);
+        }
       },
     );
     const rootList = await rl(
@@ -13907,6 +13938,11 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
             `the tree lost ${movesBefore - movesAfter} moves, the confirmation said ${match[1]}`,
           );
         }
+        // In Read the delete is saved into the games at once, and undo waits for that save
+        // (f-20261212-11): the Edit control is enabled again once it is done.
+        await waitFor("the delete saved", readCommandSettled, {
+          timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS,
+        });
         await pressKeys(session, [
           { type: "keyDown", value: WEBDRIVER_KEY.control },
           { type: "keyDown", value: "z" },
@@ -13914,6 +13950,9 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
           { type: "keyUp", value: WEBDRIVER_KEY.control },
         ]);
         await waitFor("the undo", async () => (await totalMoves()) === movesBefore);
+        await waitFor("the undo saved", readCommandSettled, {
+          timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS,
+        });
         await clickSelector("the Lines from here button", "[data-open-lines]");
         await waitFor("every line back", async () => (await state()).count === listed.count);
         const textsAfter = await rowTexts();
@@ -13931,7 +13970,8 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
         if (!opened) throw new Error("RL1 the repertoire did not open");
         const deckFile = join(
           practiceDirectory,
-          `${practiceDeckHash(REPERTOIRE_LISTS_FILE_ID, 0)}-positions.json`,
+          // The tree tab practises the file's one deck (`FILE_DECK_NUMBER` in practice.rs).
+          `${practiceDeckHash(REPERTOIRE_LISTS_FILE_ID, -1)}-positions.json`,
         );
         const strip = (tab) =>
           `[...document.querySelectorAll('#topRight [role="tab"]')].find((element) => element.textContent.trim() === '${tab}')`;
@@ -14427,7 +14467,7 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
       },
     );
     await rc(
-      "RC8 Add lines to a repertoire merges another board's game and adds its reply unmarked",
+      "RC8 Add lines to a repertoire adds another board as a new game, with no game to pick",
       async () => {
         if (!combined) throw new Error("RC2 the combine did not finish");
         const openGamesPath = join(filesWorkspace, "Open games.pgn");
@@ -14458,6 +14498,10 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
           `[...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.trim() === 'Add lines to a repertoire…')`,
         );
         await clickAt(session, action.x, action.y);
+        // The file starts with a byte-order mark (the fixture's CRLF and BOM file).
+        const gamesBefore = (
+          (await readFile(openGamesPath, "utf8")).match(/^\uFEFF?\[Event /gm) ?? []
+        ).length;
         const pick = async (label, option) => {
           const input = await reachableStableCoordinates(
             session,
@@ -14477,7 +14521,11 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
           await clickAt(session, choice.x, choice.y);
         };
         await pick("Repertoire", "Open games");
-        await pick("Chapter", "Ruy Lopez");
+        // The board becomes a game of its own (f-20261212-07): the dialog offers no game to pick.
+        const picker = await session.execute(
+          `return !!document.querySelector('[role="dialog"] [data-add-lines-chapter]');`,
+        );
+        if (picker) throw new Error("the dialog still offers a game to merge into");
         const submit = await reachableStableCoordinates(
           session,
           "the dialog's Add lines button",
@@ -14496,17 +14544,20 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
           `),
           { timeoutMs: COMBINE_TIMEOUT_MS },
         );
-        if (!/Added to “Open games”\. New moves: \d+/.test(notice) || /review/i.test(notice)) {
+        if (!new RegExp(`Added to “Open games” as game ${gamesBefore + 1}\\.`).test(notice)) {
           throw new Error(`the notice reads: ${notice}`);
         }
         const written = await readFile(openGamesPath, "utf8");
-        const [ruyLopez] = written.split(/\r?\n(?=\[Event )/);
+        const games = written.split(/\r?\n(?=\[Event )/);
+        const added = games.at(-1) ?? "";
         if (
-          !/2\. Bc4/.test(ruyLopez) ||
-          !ruyLopez.includes("d3") ||
-          /\[%cr(review|keep)\]/.test(ruyLopez)
+          games.length !== gamesBefore + 1 ||
+          !/2\. Bc4/.test(added) ||
+          !added.includes("d3") ||
+          /\[%cr(review|keep)\]/.test(added) ||
+          /\[(Section|Start) /.test(added)
         ) {
-          throw new Error(`Open games' first chapter after the merge:\n${ruyLopez}`);
+          throw new Error(`Open games after Add lines (${games.length} games), last:\n${added}`);
         }
         console.log(`  .. repertoire-combine add lines: ${notice.replace(/\s+/g, " ")}`);
         await writeFlowScreenshot(
@@ -14563,6 +14614,61 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
             `the export differs: ${exported.length} bytes against the saved file's ${saved.length}`,
           );
         }
+      },
+    );
+    await rc(
+      "RC10 New Repertoire from a pasted three-game PGN writes the three games to the new file",
+      async () => {
+        const name = "Created from three games";
+        const pgn = [
+          '[Event "First"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 *',
+          '[Event "Second"]\n[Result "*"]\n\n1. d4 d5 2. c4 *',
+          '[Event "Third"]\n[Result "*"]\n\n1. c4 e5 2. Nc3 *',
+        ].join("\n\n");
+        await session.execute(`
+          [...document.querySelectorAll('button')]
+            .find((button) => /^(New Tab|Neuer Tab)$/.test(button.getAttribute('aria-label') ?? button.textContent.trim()))?.click();
+          return true;
+        `);
+        const card = await reachableStableCoordinates(
+          session,
+          "the New Repertoire card",
+          `[...document.querySelectorAll('button')].find((button) => button.textContent.includes('New Repertoire'))`,
+          [],
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        await clickAt(session, card.x, card.y);
+        const nameField = '[role="dialog"] input[placeholder="Enter repertoire name"]';
+        await waitFor("the New Repertoire dialog", () =>
+          session.execute(`return !!document.querySelector(arguments[0]);`, [nameField]),
+        );
+        await fillInput(session, nameField, name);
+        // WebKitWebDriver drops "\n" from typed text: each line break is the Enter key.
+        await fillInput(session, '[role="dialog"] textarea', pgn.replaceAll("\n", "\uE007"));
+        await writeFlowScreenshot(
+          "repertoire-combine",
+          screenshotDirectory,
+          "create-from-pgn.png",
+          session,
+        );
+        await clickButton(session, "Create");
+        // Every game of the PGN becomes a game of the new repertoire (f-20261212-07).
+        const createdPath = join(filesWorkspace, `${name}.pgn`);
+        const created = await waitFor(
+          "the new repertoire file with three games",
+          async () => {
+            const text = await readFile(createdPath, "utf8").catch(() => "");
+            return (text.match(/^\[Event /gm) ?? []).length === 3 ? text : false;
+          },
+          { timeoutMs: COMBINE_TIMEOUT_MS, everyMs: 100 },
+        );
+        const games = created.split(/\r?\n(?=\[Event )/);
+        const expected = ["1. e4 e5 2. Nf3", "1. d4 d5 2. c4", "1. c4 e5 2. Nc3"];
+        expected.forEach((line, index) => {
+          if (!games[index]?.includes(line)) {
+            throw new Error(`game ${index + 1} of the new repertoire:\n${games[index]}`);
+          }
+        });
       },
     );
   } finally {

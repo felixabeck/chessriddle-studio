@@ -2,7 +2,7 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、将对局显示为单棵树或列表、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。 列表显示某一局面下的变化，以及你有多步己方着法的局面。
-source: a4451d7afce4982d
+source: abbc4b21d7b125af
 ---
 
 开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库中包含对局，例如每个开局或每章一局。打开开局库文件时，所有对局会合并为一棵树显示（见下文）。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。
@@ -10,7 +10,7 @@ source: a4451d7afce4982d
 要创建开局库，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.NewRepertoire.Title}}（或在 [[page:library]] 中创建开局库文件）。输入 {{label:Common.Name}}，选择 {{label:Common.WHITE}} 或 {{label:Common.BLACK}}，也可以在 {{label:Home.Card.NewRepertoire.FromPgn}} 下选择或粘贴 PGN，然后点击 {{label:Common.Create}}。该 PGN 中的每一局都会成为新开局库中的一个对局；无法读取或会丢失着法或注释的对局会被略过，并在报告中列出其名称。您还可以在 {{label:Home.Card.ImportGame.Title}} 中勾选 {{label:Import.SaveToCollection}} 并将文件类型设为 {{label:Files.FileType.Repertoire}} 来导入 PGN。
 
 在 {{label:Board.Tabs.Repertoire}} 选项卡中构建您的开局库：
-- 点击 {{label:Board.Practice.Build.ImportPgn}}，将 PGN 文件或粘贴的对局合并到当前打开的开局库中（无论是否配置参考数据库均可用）。
+- 点击 {{label:Board.Practice.Build.ImportPgn}}，可将 PGN 文件中的对局或粘贴的对局添加到打开的开局库中（有无参考数据库均可）。每局都会作为一局独立的对局添加到文件末尾，一步完成。无法读取、或会丢失着法或注释的对局会被略去并列出；如果开局库会超出其限制，则不写入任何内容。添加的对局若属于另一方颜色，或从另一个局面开始，会留在文件中，并列在 {{label:Repertoire.View.Games}} 下。
 - 在 [[page:library]] 中设置一个 {{label:Databases.Settings.ReferenceDatabase}}，以便构建器显示着法频率和覆盖情况。
 - 在空的开局库中，您可以从内置的 {{label:Board.Practice.Build.Presets}} 之一开始，或在棋盘上直接输入着法。
 - 使用 {{label:Board.Practice.Build.SetAsStart}}（或右键点击记谱中的着法并选择 {{label:Menu.MarkAsStart}}）标记您开局库的起始局面。此后练习仅涵盖该局面以下的变化。整个开局库的树不要求设置起始局面：它包含您的整个开局库，改为由 {{label:Board.Practice.Build.TrainPart}} 练习其中的一部分。
@@ -57,11 +57,11 @@ source: a4451d7afce4982d
 
 开局库树中的阅读与编辑：
 - 树以阅读模式打开，方便您在不改动内容的情况下浏览。您在棋盘上走出的着法或在表格中点击的着法会沿着开局库自身的着法前进。开局库中没有的着法不会被走出：着法上方会显示提示并列出该着法，同时提供 {{label:Repertoire.Mode.AddThisMove}}，点击后切换到编辑模式并将其添加。
-- 在阅读模式下，记谱只显示从开局到当前着法的着法及其注释。当 {{label:Board.Tabs.Repertoire}} 选项卡显示参考数据库的数据后，右方向键会跟随参考数据库中走得最多的着法，否则跟随第一个着法；练习时则跟随卡片。
+- 在阅读模式下，记谱只显示从开局到当前着法的着法，注释取自当前着法所来自的对局：文件中第一个包含该着法的对局。该对局不包含的着法显示树的注释，树汇集了所有对局的注释。当 {{label:Board.Tabs.Repertoire}} 选项卡显示参考数据库的数据后，右方向键会跟随参考数据库中走得最多的着法，否则跟随第一个着法；练习时则跟随卡片。
 - 删除着法或变化、导入 PGN、从其他棋盘添加变化、为局面命名，以及撤销或重做这些操作在阅读模式下同样可用。无论自动保存设置如何，它们都会立即保存；如果保存失败，更改会被撤回并显示原因。
 - 在棋盘上绘图、添加注释符号、提升变着以及其他所有编辑操作都需要进入编辑模式：点击记谱标题栏中的 {{label:Repertoire.Mode.Edit}}，或右键点击某步着法并选择 {{label:Repertoire.Mode.EditLinesFromHere}} 以编辑其下方的部分。编辑模式会显示整棵树，并按原有方式工作（包括自动保存）。{{label:Repertoire.Mode.Done}} 会保存并返回阅读模式。带着未保存更改重新打开的选项卡会在编辑模式下打开。
 
-要从任意分析棋盘向开局库中加入变化，请从棋盘的 {{label:Board.Action.More}} 菜单中选择 {{label:Repertoire.AddLines.Action}}。选择开局库；如果其中包含多个对局，再选择对局。棋盘上的着法、注释和标记会被合并；与开局库不同的己方应着会加在原应着旁边，而不会取代它，练习接受两者。如果该开局库对局的已打开标签页存在未保存的更改或冲突、棋盘起始局面未出现在开局库中，或没有任何新内容，则不会写入任何内容；如果在添加变化期间开局库发生了变化，也不会写入任何内容，您可以重试。没有未保存更改的已打开开局库标签页会自动显示新加入的变化。
+要从任意分析棋盘把变化带入开局库，请在棋盘的 {{label:Board.Action.More}} 菜单中选择 {{label:Repertoire.AddLines.Action}}，然后选择开局库。棋盘的着法、注释和标记会作为一局新对局添加到文件末尾，使用开局库的颜色；棋盘保持不变。这些着法像其他对局的着法一样并入树中：与开局库不同的己方应着会放在其旁边，练习两者都接受。当开局库的树或其最后一局在打开的标签页中有未保存的更改时，或开局库会超出其限制时，不写入任何内容；如果添加期间开局库发生变化，则不写入任何内容，你可以再试一次。没有未保存更改的已打开开局库树会自动显示新的变化。
 
 已命名的局面与树的一部分：
 - 右键点击记谱中的着法并选择 {{label:Notation.Name.NamePosition}}，可为其到达的局面命名，例如“Najdorf”。{{label:Notation.Name.Rename}} 和 {{label:Notation.Name.Remove}} 可修改或移除名称。

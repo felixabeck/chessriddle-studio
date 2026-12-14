@@ -14,6 +14,7 @@ import {
 } from "@/state/referenceStatistics";
 import { cancellationError } from "@/platform/tauri";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
 import {
   collectStatisticsFens,
   coverageFromStatistics,
@@ -416,6 +417,102 @@ test("after an added move the older figures stay (refreshing), the new position 
   await settle();
   expect(latest(probe).statisticsStatus).toBe("success");
   expect(latest(probe).statisticsResult!.coverageMap.has("1,0,0")).toBe(true);
+});
+
+/** Renders the tab's provider with no hook: the panel is unmounted, the tree store stays. */
+async function unmountPanel(jotai: ReturnType<typeof createStore>) {
+  await act(async () =>
+    root.render(
+      <MantineProvider>
+        <Provider store={jotai}>
+          <TreeStateProvider id={TREE_ID} initial={repertoireTree()}>
+            <WorkspaceTabScope tabId="tab">{null}</WorkspaceTabScope>
+          </TreeStateProvider>
+        </Provider>
+      </MantineProvider>,
+    ),
+  );
+}
+
+/** The tab's tree with 2. c4 added after 1. d4 d5: the rebuilt tree of a file with one game more. */
+function withAddedMove(
+  tree: TreeStore,
+): Parameters<ReturnType<TreeStore["getState"]>["installStoredGame"]>[0] {
+  const builder = createTreeStore(undefined, tree.getState());
+  builder.getState().goToMove([1, 0]);
+  expect(builder.getState().makeMoves({ payload: ["c4"] }).success).toBe(true);
+  const rebuilt = builder.getState();
+  return { ...defaultTree(), root: rebuilt.root, headers: rebuilt.headers };
+}
+
+/**
+ * Figures complete, the panel unmounts (the tree tab waits for its file), the file install adds a
+ * move, and the panel mounts again, with the install still deferring the tree when `deferred`.
+ */
+async function remountAfterFileInstall(deferred: boolean) {
+  const jotai = jotaiStore();
+  let tree!: TreeStore;
+  const probe = newProbe();
+  await render(jotai, repertoireTree(), [probe], (store) => (tree = store));
+  await resolveLookups();
+  expect(latest(probe).statisticsStatus).toBe("success");
+  const documentId = tree.getState().documentId;
+  await unmountPanel(jotai);
+  holdCalls = true;
+  await act(async () => {
+    deferTreeView(tree);
+    tree.getState().installStoredGame(withAddedMove(tree));
+  });
+  if (!deferred) await act(async () => releaseTreeView(tree));
+  expect(tree.getState().documentId).toBe(documentId);
+  const again = newProbe();
+  await render(jotai, repertoireTree(), [again]);
+  // The reference resolves first (pending shows no line), as on every mount.
+  await resolveLookups();
+  return { tree, again };
+}
+
+async function answerAndExpectNoLoading(again: Probe) {
+  await sendWaiting();
+  await act(async () => calls.at(-1)!.resolve());
+  await settle();
+  expect(latest(again).statisticsStatus).toBe("success");
+  expect(again.statuses).not.toContain("loading");
+}
+
+test("a panel mounted again after a file install with an added move shows the older figures as updating, never loading (f-20261212-07, d-20261208-04)", async () => {
+  const { again } = await remountAfterFileInstall(false);
+  expect(latest(again).statisticsStatus).toBe("refreshing");
+  expect(latest(again).statisticsResult).not.toBeNull();
+  await answerAndExpectNoLoading(again);
+});
+
+test("a panel mounted while the file install still defers the tree says updating without figures, never loading", async () => {
+  const { tree, again } = await remountAfterFileInstall(true);
+  expect(latest(again).statisticsStatus).toBe("refreshing");
+  // No figures from the retained tree while the install defers it.
+  expect(latest(again).statisticsResult).toBeNull();
+  await act(async () => releaseTreeView(tree));
+  await settle();
+  expect(latest(again).statisticsStatus).toBe("refreshing");
+  expect(latest(again).statisticsResult).not.toBeNull();
+  await answerAndExpectNoLoading(again);
+});
+
+test("a panel mounted again with another reference database loads: the store's figures are another reference's", async () => {
+  const jotai = jotaiStore();
+  const probe = newProbe();
+  await render(jotai, repertoireTree(), [probe]);
+  await resolveLookups();
+  expect(latest(probe).statisticsStatus).toBe("success");
+  await unmountPanel(jotai);
+  holdCalls = true;
+  jotai.set(referenceDbAtom, { id: { id: "other-reference" }, kind: "database" as const });
+  const again = newProbe();
+  await render(jotai, repertoireTree(), [again]);
+  await resolveLookups();
+  expect(latest(again).statisticsStatus).toBe("loading");
+  expect(latest(again).statisticsResult).toBeNull();
 });
 
 test.each(["orientation", "threshold", "Start"])(

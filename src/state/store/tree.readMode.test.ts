@@ -407,6 +407,38 @@ describe("Read mode", () => {
         expect(store.getState().readCommandSave).toBe(second);
     });
 
+    test("a tree tab's reload of its own file keeps the document though the main line grew (f-20261212-07)", () => {
+        const store = readRepertoire();
+        const documentId = store.getState().documentId;
+        // The file gained a game that extends the main line: another game for the store's rule.
+        const longer = createTreeStore(undefined, { ...other(), root: store.getState().root });
+        longer.getState().goToMove([0, 0, 0, 0]);
+        expect(longer.getState().makeMoves({ payload: ["Bb5"] }).success).toBe(true);
+        const reloaded = { ...other(), root: longer.getState().root };
+        store.getState().installStoredGame(reloaded, { sameDocument: true });
+        expect(store.getState().documentId).toBe(documentId);
+        expect(
+            store.getState().root.children[0].children[0].children[0].children[0].children,
+        ).toHaveLength(1);
+        // Without the option the longer main line is another game: a new document.
+        const plain = readRepertoire();
+        const plainId = plain.getState().documentId;
+        plain.getState().installStoredGame({ ...other(), root: longer.getState().root });
+        expect(plain.getState().documentId).not.toBe(plainId);
+        // A tree that now starts from another position is another document, cursor at its start.
+        const moved = readRepertoire();
+        const movedId = moved.getState().documentId;
+        const later = defaultTree("rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2");
+        moved
+            .getState()
+            .installStoredGame(
+                { ...other(), root: later.root, position: [] },
+                { sameDocument: true },
+            );
+        expect(moved.getState().documentId).not.toBe(movedId);
+        expect(moved.getState().position).toEqual([]);
+    });
+
     test("a save starts only in Read", () => {
         const store = readRepertoire();
         store.getState().setEditMode("edit");
