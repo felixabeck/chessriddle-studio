@@ -15,7 +15,10 @@ import {
   coverageMinGamesAtom,
   deckAtomFamily,
   invisibleFamily,
+  repertoireViewFamily,
   notationFocusFamily,
+  practiceStartRequestFamily,
+  tabFamily,
   referenceDbAtom,
   moveNotationTypeAtom,
   tabsAtom,
@@ -25,6 +28,7 @@ import { createEmptyCard } from "ts-fsrs";
 import { createNode, defaultTree, getBoardState, getNodeAtPath } from "@/utils/treeReducer";
 import { parseUci } from "chessops";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { focusTokens } from "@/components/common/notationRows";
 import type { Tab } from "@/utils/tabs";
 import RepertoireInfo from "./RepertoireInfo";
 import { startFileRevisionPoll } from "@/state/fileFreshness";
@@ -48,6 +52,8 @@ const mocks = vi.hoisted(() => ({
     async () => null,
   ),
   placePracticeCards: { spy: null as null | ReturnType<typeof vi.fn> },
+  /** `lineCardPositions`: each line's card positions for the Folders view. */
+  lineCardPositions: { spy: null as null | ReturnType<typeof vi.fn> },
   /** `coverageOverTree`: the figures shown. */
   coverage: { spy: null as null | ReturnType<typeof vi.fn> },
   /** `coverageByPosition`: what they were computed from (side, threshold, the tree's moves). */
@@ -116,6 +122,14 @@ vi.mock("@/utils/repertoireCounts", async () => {
   const spy = vi.fn(actual.placePracticeCards);
   mocks.placePracticeCards.spy = spy;
   return { ...actual, placePracticeCards: spy };
+});
+vi.mock("@/utils/repertoireFolders", async () => {
+  const actual = await vi.importActual<typeof import("@/utils/repertoireFolders")>(
+    "@/utils/repertoireFolders",
+  );
+  const spy = vi.fn(actual.lineCardPositions);
+  mocks.lineCardPositions.spy = spy;
+  return { ...actual, lineCardPositions: spy };
 });
 vi.mock("@/utils/repertoire", async () => {
   const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
@@ -2762,6 +2776,169 @@ test("a repertoire's tree tab switches between its tree and its games (f-2026121
   await vi.waitFor(() =>
     expect(host.querySelector('[data-testid="games-view"]')?.textContent).toBe("Switch.pgn"),
   );
+});
+
+test("a tree tab's Folders view is the lines list: from the view switch or Lines from here, over an open list, hidden with the moves", async () => {
+  const file = {
+    type: "file" as const,
+    handle: { id: { id: "tree-folders" }, kind: "fileWorkspace" as const },
+    name: "Folders.pgn",
+    numGames: 1,
+    metadata: { type: "repertoire" as const, tags: [] },
+    lastModified: 1,
+  };
+  const initial = defaultTree();
+  initial.root = treeFromLines([
+    ["e4", "e5", "Nf3"],
+    ["e4", "e5", "Bc4"],
+    ["d4", "d5"],
+  ]);
+  initial.headers.orientation = "white";
+  let tree!: TreeStore;
+  const atoms = await renderRepertoireInfo(
+    initial,
+    "tree-folders",
+    (value) => {
+      tree = value;
+    },
+    undefined,
+    { kind: "repertoireTree", file },
+  );
+  await flush();
+  const label = (name: string) =>
+    [...host.querySelectorAll("label")].find((element) => element.textContent === name)!;
+  const lineCards = () => mocks.lineCardPositions.spy!.mock.calls.length;
+  mocks.lineCardPositions.spy!.mockClear();
+  // jsdom lays nothing out; the lines list virtualises its rows by `offsetHeight`.
+  const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.hasAttribute("data-lines-scroll") ? 400 : 30;
+    },
+  });
+  onTestFinished(() => {
+    if (offsetHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+  });
+
+  // The Tree view computes no line's card positions; Folders takes over an open list.
+  await act(async () => host.querySelector<HTMLElement>("[data-open-several-replies]")!.click());
+  await vi.waitFor(() => expect(host.querySelector("[data-several-replies]")).not.toBeNull());
+  expect(lineCards()).toBe(0);
+  await act(async () => label("Repertoire.View.Folders").click());
+  await vi.waitFor(() => expect(host.querySelector("[data-repertoire-lines]")).not.toBeNull());
+  expect(host.querySelector("[data-several-replies]")).toBeNull();
+  // The view switch is the way back: the list has no back button.
+  expect(host.querySelector("[data-repertoire-list-back]")).toBeNull();
+  expect(host.querySelector("[data-folder-header]")).not.toBeNull();
+  const computed = lineCards();
+  expect(computed).toBeGreaterThan(0);
+  // Moving the cursor lists other lines from the same card positions.
+  await act(async () => tree.getState().goToMove([0]));
+  await flush();
+  expect(host.querySelectorAll("[data-line-row]")).toHaveLength(2);
+  expect(lineCards()).toBe(computed);
+
+  // Back on Tree the table shows, not the list that was open before.
+  await act(async () => label("Repertoire.View.Tree").click());
+  expect(host.querySelector("[data-repertoire-table]")).not.toBeNull();
+  expect(host.querySelector("[data-several-replies]")).toBeNull();
+  await act(async () => tree.getState().goToMove([1]));
+  await flush();
+  expect(lineCards()).toBe(computed);
+  // "Lines from here" opens the Folders view of the tab.
+  await act(async () => host.querySelector<HTMLElement>("[data-open-lines]")!.click());
+  expect(atoms.get(repertoireViewFamily("tab"))).toBe("folders");
+  await vi.waitFor(() => expect(host.querySelector("[data-repertoire-lines]")).not.toBeNull());
+  // While the moves are hidden the Folders view shows the placeholder, as the table does.
+  await act(async () => atoms.set(invisibleFamily("tab"), true));
+  expect(host.querySelector("[data-repertoire-placeholder]")).not.toBeNull();
+  expect(host.querySelector("[data-repertoire-lines]")).toBeNull();
+  invisibleFamily.remove("tab");
+  repertoireViewFamily.remove("tab");
+});
+
+test("Train on a folder hands Practice the folder's cards for this tree; the deck and a running save reach the list", async () => {
+  // A game tab: its lines list opens in place, grouped by folder.
+  const builder = createTreeStore();
+  expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] }).success).toBe(true);
+  builder.getState().goToStart();
+  expect(builder.getState().makeMoves({ payload: ["e4", "c5", "Nf3"] }).success).toBe(true);
+  builder.getState().goToStart();
+  builder.getState().save();
+  const initial = builder.getState();
+  const afterE5 = getBoardState(initial.root.children[0].children[0].fen);
+  // The card after 1... e5 is due; the one after 1... c5 was never practised.
+  const deck = buildFromTree(initial.root, "white", []).map((position) =>
+    getBoardState(position.fen) === afterE5
+      ? { ...position, card: { ...createEmptyCard(), reps: 1, due: new Date(Date.now() - 60_000) } }
+      : position,
+  );
+  const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.hasAttribute("data-lines-scroll") ? 400 : 30;
+    },
+  });
+  onTestFinished(() => {
+    if (offsetHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+  });
+  let tree!: TreeStore;
+  const atoms = await renderRepertoireInfo(
+    initial,
+    "folder-train",
+    (value) => {
+      tree = value;
+    },
+    undefined,
+    { kind: "none" },
+    deck,
+  );
+  await flush();
+  await act(async () => host.querySelector<HTMLElement>("[data-open-lines]")!.click());
+  await vi.waitFor(() => expect(host.querySelector("[data-folder-header]")).not.toBeNull());
+  // A game tab's list keeps its way back.
+  expect(host.querySelector("[data-repertoire-list-back]")).not.toBeNull();
+  const main = host.querySelector<HTMLElement>('[data-folder-header=""]')!;
+  // The deck's states reach the list: its learned and due figures show, and Train can start.
+  expect(main.querySelector("[data-folder-due]")).not.toBeNull();
+  expect(main.querySelector("[data-folder-learned]")).not.toBeNull();
+  expect(main.querySelector<HTMLButtonElement>("[data-folder-train]")?.disabled).toBe(false);
+
+  await act(async () => main.querySelector<HTMLElement>("[data-folder-train]")!.click());
+  // Practice gets the folder and where its lines are listed, and reads their cards itself.
+  expect(atoms.get(practiceStartRequestFamily("tab"))).toEqual({
+    documentId: tree.getState().documentId,
+    tokens: [],
+    folder: "",
+  });
+  expect(atoms.get(tabFamily("tab"))).toBe("practice");
+  practiceStartRequestFamily.remove("tab");
+
+  // A named folder below a position: the request names that folder and the position's moves.
+  await act(async () => tree.getState().setFolderMarks([{ path: [0, 1], folder: "Sicilian" }]));
+  await act(async () => tree.getState().goToMove([0]));
+  await flush();
+  const sicilian = await vi.waitFor(() => {
+    const found = host.querySelector<HTMLElement>('[data-folder-header="Sicilian"]');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  await act(async () => sicilian.querySelector<HTMLElement>("[data-folder-train]")!.click());
+  expect(atoms.get(practiceStartRequestFamily("tab"))).toEqual({
+    documentId: tree.getState().documentId,
+    tokens: focusTokens(tree.getState().root, [0]),
+    folder: "Sicilian",
+  });
+  practiceStartRequestFamily.remove("tab");
+
+  // While a command made in Read is being saved, the list offers no Move or Delete.
+  await act(async () => host.querySelector<HTMLElement>("[data-line-row]")!.click());
+  expect(host.querySelector<HTMLButtonElement>("[data-lines-move]")?.disabled).toBe(false);
+  await act(async () => tree.setState({ readCommandSave: 1 }));
+  expect(host.querySelector<HTMLButtonElement>("[data-lines-move]")?.disabled).toBe(true);
+  expect(host.querySelector<HTMLButtonElement>("[data-lines-delete]")?.disabled).toBe(true);
 });
 
 test("a game tab of a repertoire file has no view switch", async () => {

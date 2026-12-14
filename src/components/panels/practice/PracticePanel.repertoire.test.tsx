@@ -23,6 +23,7 @@ import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { defaultTree, getBoardState } from "@/utils/treeReducer";
+import { focusTokens } from "@/components/common/notationRows";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { getTabFile } from "@/utils/tabs";
 import PracticePanel from "./PracticePanel";
@@ -293,6 +294,125 @@ test("Train this part focuses the part, selects Practice, and Practice starts it
   await vi.waitFor(() => expect(phase()).not.toBe("idle"));
   expectOpenGameCard();
   notationFocusFamily.remove(owner.value);
+});
+
+/**
+ * "Train" on `folder` as the Folders view lists it at `path` (by default Main after 1. e4: the line
+ * 1... e5 2. Nf3 and its card).
+ */
+async function trainFolderOfOpenGame(path: number[] = [0], folder = "") {
+  await act(async () => showPanels({ repertoire: false, practice: true }));
+  await act(async () =>
+    atoms.set(practiceStartRequestFamily(owner.value), {
+      documentId: tree.getState().documentId,
+      tokens: focusTokens(tree.getState().root, path),
+      folder,
+    }),
+  );
+  expect(atoms.get(practiceStartRequestFamily(owner.value))).toBeNull();
+}
+
+test("a folder's Train starts the cards of the folder's lines once the deck is ready", async () => {
+  const load = deferred<unknown>();
+  await mount(() => load.promise);
+  await trainFolderOfOpenGame();
+  await act(async () => load.resolve(deckResponse(cards())));
+  await vi.waitFor(() => expect(phase()).not.toBe("idle"));
+  // The folder's one card below 1. e4, not the whole repertoire (1. d4 d5 2. c4 is not asked).
+  expectOpenGameCard();
+});
+
+test("a folder's Train is dropped after the document changed or its position left the tree", async () => {
+  for (const spoil of ["document", "deleted", "deeper", "other-folder"] as const) {
+    const load = deferred<unknown>();
+    await mount(() => load.promise);
+    if (spoil === "deeper") {
+      // 1. e4 also holds 1... c5 2. Nf3, so 1. e4 keeps lines once 1... e5 is gone.
+      await act(async () => {
+        tree.getState().goToMove([0]);
+        tree.getState().makeMoves({ payload: ["c5", "Nf3"] });
+        tree.getState().goToStart();
+      });
+    }
+    await trainFolderOfOpenGame(spoil === "deeper" ? [0, 0] : [0]);
+    const state = tree.getState();
+    if (spoil === "document") {
+      await act(async () => tree.setState({ documentId: state.documentId + 1 }));
+    } else if (spoil === "deleted") {
+      // 1. e4 goes: the index path [0] would now name 1. d4, the move tokens name nothing.
+      await act(async () => state.deleteMove([0]));
+    } else if (spoil === "deeper") {
+      // Listed after 1. e4 e5, and 1... e5 goes: the part of the position still there is not it.
+      await act(async () => state.deleteMove([0, 0]));
+    } else {
+      // Every line below 1. e4 moved to another folder: Main holds nothing there any more.
+      await act(async () => state.setFolderMarks([{ path: [0], folder: "Smith" }]));
+    }
+    const stats = atoms.get(practiceSessionStatsFamily(owner.value));
+    await act(async () => load.resolve(deckResponse(cards())));
+    await flush();
+    expect({ spoil, phase: phase() }).toEqual({ spoil, phase: "idle" });
+    // Nothing was started, not even a session over no card.
+    expect({ spoil, same: atoms.get(practiceSessionStatsFamily(owner.value)) === stats }).toEqual({
+      spoil,
+      same: true,
+    });
+    await act(async () => root.render(null));
+  }
+});
+
+test("a folder's Train reads the cards in the tab's colour", async () => {
+  const load = deferred<unknown>();
+  await mount(() => load.promise);
+  await act(async () =>
+    tree.setState({ headers: { ...tree.getState().headers, orientation: "black" } }),
+  );
+  await trainFolderOfOpenGame();
+  await act(async () =>
+    load.resolve(deckResponse(buildFromTree(tree.getState().root, "black", []))),
+  );
+  await vi.waitFor(() => expect(phase()).not.toBe("idle"));
+  // As Black the line 1. e4 e5 2. Nf3 holds Black's card after 1. e4, not White's after 1... e5.
+  const e4 = tree.getState().root.children.find((node) => node.san === "e4")!;
+  expect(atoms.get(practiceSessionStatsFamily(owner.value)).remainingPositionKeys).toEqual([
+    getBoardState(e4.fen),
+  ]);
+});
+
+test("a folder's Train reads the named folder's cards when Practice starts", async () => {
+  const load = deferred<unknown>();
+  await mount(() => load.promise);
+  // From the start, a folder named on 1. e4 holds 1... e5 2. Nf3 only: not 1. d4 d5 2. c4.
+  await act(async () => tree.getState().setFolderMarks([{ path: [0], folder: "Smith" }]));
+  await trainFolderOfOpenGame([], "Smith");
+  await act(async () => load.resolve(deckResponse(cards())));
+  await vi.waitFor(() => expect(phase()).not.toBe("idle"));
+  expectOpenGameCard();
+});
+
+test("a folder's Train reads its cards under the tab's Start: a folder outside Start trains nothing", async () => {
+  const load = deferred<unknown>();
+  await mount(() => load.promise);
+  // 1. e3 e6 2. e4 e5 reaches the position after 1. e4 e5 (the card inside Start) by another move
+  // order, outside Start; its folder holds no card position under that Start.
+  await act(async () => {
+    const state = tree.getState();
+    state.makeMoves({ payload: ["e3", "e6", "e4", "e5", "Nf3"] });
+    state.goToStart();
+    state.setFolderMarks([{ path: [2], folder: "Out" }]);
+  });
+  await trainFolderOfOpenGame([], "Out");
+  // Start is set after the request: Practice reads it when it starts.
+  await act(async () => tree.getState().setStart([0, 0]));
+  const stats = atoms.get(practiceSessionStatsFamily(owner.value));
+  await act(async () => load.resolve(deckResponse(cards())));
+  // Past the deck sync's debounce, so a start would have happened by now.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  await flush();
+  expect(phase()).toBe("idle");
+  expect(atoms.get(practiceSessionStatsFamily(owner.value))).toBe(stats);
 });
 
 test("the start is dropped when another focus is set, after a chapter switch, or on an unreadable deck", async () => {

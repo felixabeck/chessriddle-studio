@@ -3,6 +3,7 @@ import { createTreeStore } from "@/state/store/tree";
 import type { Position } from "./practicePosition";
 import { cardStatuses, placePracticeCards } from "./repertoireCounts";
 import {
+    folderCardKeys,
     folderFigures,
     folderMoveChanges,
     folderNames,
@@ -297,4 +298,25 @@ test("folder figures: lines, learned, due and what training asks", () => {
         due: null,
         trainable: null,
     });
+});
+
+test("folderCardKeys: the card positions of one folder's lines below a position, read from the tree", () => {
+    const root = treeOf(["e4", "e5", "Nf3"], ["e4", "c5", "Nf3"], ["d4", "d5", "c4"]);
+    at(root, "e4", "c5").folder = "Sicilian";
+    const afterE5 = getBoardState(at(root, "e4", "e5").fen);
+    const afterC5 = getBoardState(at(root, "e4", "c5").fen);
+    expect(folderCardKeys(root, "white", [], [0], MAIN_FOLDER)).toEqual(new Set([afterE5]));
+    expect(folderCardKeys(root, "white", [], [0], "Sicilian")).toEqual(new Set([afterC5]));
+    // From the root Main also holds 1. d4 d5 2. c4.
+    expect(folderCardKeys(root, "white", [], [], MAIN_FOLDER).size).toBe(2);
+    // As Black the cards are Black's: the positions after 1. e4 and 1. d4.
+    expect(folderCardKeys(root, "black", [], [], MAIN_FOLDER)).toEqual(
+        new Set([getBoardState(at(root, "e4").fen), getBoardState(at(root, "d4").fen)]),
+    );
+    // Under a Start on 1. e4 e5 only the card inside it is asked, and Main below 1. d4 has none.
+    expect(folderCardKeys(root, "white", [0, 0], [], MAIN_FOLDER)).toEqual(new Set([afterE5]));
+    expect(folderCardKeys(root, "white", [0, 0], [1], MAIN_FOLDER).size).toBe(0);
+    // A position that is not in the tree, and a folder without lines there, give nothing.
+    expect(folderCardKeys(root, "white", [], [5], MAIN_FOLDER).size).toBe(0);
+    expect(folderCardKeys(root, "white", [], [1], "Sicilian").size).toBe(0);
 });

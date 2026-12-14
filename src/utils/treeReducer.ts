@@ -85,6 +85,11 @@ export const MAIN_FOLDER = "";
 export const KEEP_BOTH_COMMAND = "crkeep";
 /** Longest position name, in characters (code points). */
 export const MAX_POSITION_NAME_LENGTH = 80;
+/**
+ * A name field's `maxLength`: one character can take two UTF-16 units, which is what the input
+ * counts. The exact limit is checked on the normalised name.
+ */
+export const POSITION_NAME_INPUT_MAX_UNITS = MAX_POSITION_NAME_LENGTH * 2;
 /** Studio comment command carrying the Coach's comment on a move: `[%crcoach <encoded text>]`. */
 export const COACH_COMMENT_COMMAND = "crcoach";
 /** Bare Studio comment command on the first move of a variation the Coach wrote. */

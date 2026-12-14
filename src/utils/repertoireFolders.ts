@@ -1,8 +1,9 @@
 import type { CardStatus } from "@/components/files/opening";
 import type { FolderMarkChange } from "@/state/store/tree";
 import { isInPracticeScope } from "./practiceScope";
-import { lineDeletion, type RepertoireLine } from "./repertoireLines";
-import { getBoardState, MAIN_FOLDER, type TreeNode } from "./treeReducer";
+import { placePracticeCards } from "./repertoireCounts";
+import { lineDeletion, linesFrom, type RepertoireLine } from "./repertoireLines";
+import { getBoardState, getResolvedPathLength, MAIN_FOLDER, type TreeNode } from "./treeReducer";
 
 /**
  * The Folders view of a repertoire (f-20261212-06): a folder is a mark on a move
@@ -218,4 +219,23 @@ export function folderFigures(
         keys,
         trainable: statuses ? trainable : null,
     };
+}
+
+/**
+ * What training `folder` from the position `path` asks: the card positions on the folder's lines
+ * below that position, for `root` under `color` and `start` (the Folders view's `keys` for that
+ * folder). Empty when the path no longer resolves or the folder holds no line there.
+ */
+export function folderCardKeys(
+    root: TreeNode,
+    color: "white" | "black",
+    start: number[],
+    path: readonly number[],
+    folder: string,
+): ReadonlySet<string> {
+    if (getResolvedPathLength(root, [...path]) !== path.length) return new Set();
+    const lines = linesFrom(root, path, start).filter((line) => lineFolder(root, line) === folder);
+    if (lines.length === 0) return new Set();
+    const cards = lineCardPositions(root, placePracticeCards(root, color, start), start);
+    return folderFigures(lines, cards, null).keys;
 }

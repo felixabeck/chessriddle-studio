@@ -8,12 +8,23 @@ import { moveNotationTypeAtom } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { fixtureNode, treeFromLines } from "@/tests/treeFixtures";
-import { defaultTree, getNodeAtPath, type TreeNode, type TreeState } from "@/utils/treeReducer";
+import {
+  defaultTree,
+  getBoardState,
+  getNodeAtPath,
+  type TreeNode,
+  type TreeState,
+} from "@/utils/treeReducer";
+import type { CardStatus } from "@/components/files/opening";
+import { watchReadCommands } from "@/components/boards/repertoireMode";
+import { placePracticeCards } from "@/utils/repertoireCounts";
+import { lineCardPositions } from "@/utils/repertoireFolders";
 import { RepertoireLinesList } from "./RepertoireLinesList";
 
 const mocks = vi.hoisted(() => ({
   createTab: vi.fn(async (_args: { initialTree?: unknown; tab: { name: string } }) => "new-tab"),
   notify: vi.fn(),
+  saveToFile: vi.fn(async (_args: unknown) => "saved" as const),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -49,6 +60,7 @@ vi.mock("@/components/common/AppModal", () => ({
 vi.mock("@/utils/tabs", () => ({
   createTab: mocks.createTab,
   runTabCreation: async ({ create }: { create: () => Promise<string | null> }) => create(),
+  saveToFile: mocks.saveToFile,
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -92,11 +104,24 @@ async function renderList(
     position,
     startPath = [],
     undoKeys,
+    statuses = null,
+    commandSaving = false,
+    onTrainFolder = () => {},
+    folders = false,
+    cards = true,
   }: {
     settled?: () => boolean;
     position?: number[];
     startPath?: number[];
     undoKeys?: string;
+    /** The deck's card states by board state; `null` while the deck is unavailable. */
+    statuses?: ReadonlyMap<string, CardStatus> | null;
+    commandSaving?: boolean;
+    onTrainFolder?: (folder: string) => void;
+    /** As a tree tab's Folders view: no back button. */
+    folders?: boolean;
+    /** The cards are placed; `false` as while a file install defers the tree. */
+    cards?: boolean;
   } = {},
 ) {
   const atoms = createStore();
@@ -121,7 +146,20 @@ async function renderList(
               headers={{ orientation: "white" }}
               tabName="My repertoire"
               isSettledCurrent={settled}
-              onBack={() => {}}
+              onBack={folders ? undefined : () => {}}
+              // The card positions as the Repertoire panel computes them for this tree.
+              lineCards={
+                cards
+                  ? lineCardPositions(
+                      state.root,
+                      placePracticeCards(state.root, "white", start),
+                      start,
+                    )
+                  : null
+              }
+              statuses={statuses}
+              commandSaving={commandSaving}
+              onTrainFolder={onTrainFolder}
             />
           </Provider>
         </MantineProvider>,
@@ -376,4 +414,319 @@ test("a position without lines says so", async () => {
   await renderList(store);
   expect(host.querySelector("[data-lines-empty]")).not.toBeNull();
   expect(rows()).toEqual([]);
+});
+
+// As fourLines, with a reply after 1... c5, so that line holds a position to train.
+const foldersTree = () =>
+  treeFromLines([
+    ["e4", "e5", "Nf3"],
+    ["e4", "e5", "Bc4"],
+    ["e4", "c5", "Nf3"],
+    ["d4", "d5"],
+  ]);
+
+const header = (folder: string) =>
+  [...host.querySelectorAll<HTMLElement>("[data-folder-header]")].find(
+    (element) => element.dataset.folderHeader === folder,
+  )!;
+const headers = () =>
+  [...host.querySelectorAll<HTMLElement>("[data-folder-header]")].map(
+    (element) => element.dataset.folderHeader,
+  );
+
+test("a Shift+click range starts at the line clicked, also after an earlier folder closed", async () => {
+  const tree = treeFromLines([
+    ["e4", "e5"],
+    ["e4", "c5"],
+    ["d4", "d5"],
+    ["d4", "Nf6"],
+    ["d4", "e6"],
+  ]);
+  getNodeAtPath(tree, [1]).folder = "Queen";
+  const store = storeOf(tree);
+  await renderList(store);
+  await click(row("d5"));
+  await click(header("").querySelector("[data-folder-toggle]")!);
+  await click(row("e6"), { shiftKey: true });
+  expect(selectedKeys()).toEqual(["1.0", "1.1", "1.2"]);
+});
+
+test("Train does nothing once the list's tree or position is no longer the store's", async () => {
+  const tree = foldersTree();
+  const store = storeOf(tree);
+  const train = vi.fn();
+  let current = true;
+  const afterE5 = getBoardState(getNodeAtPath(tree, [0, 0]).fen);
+  await renderList(store, {
+    settled: () => current,
+    onTrainFolder: train,
+    statuses: new Map<string, CardStatus>([[afterE5, "due"]]),
+  });
+  current = false;
+  await click(header("").querySelector("[data-folder-train]")!);
+  expect(train).not.toHaveBeenCalled();
+  // Nor after the store's cursor moved away from the list's position.
+  current = true;
+  await act(async () => store.getState().goToMove([1]));
+  await click(header("").querySelector("[data-folder-train]")!);
+  expect(train).not.toHaveBeenCalled();
+});
+
+/** Types `value` into the move dialog's new-folder field. */
+async function typeFolderName(value: string) {
+  const name = document.querySelector<HTMLInputElement>("[data-folder-name]")!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(name, value);
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+const createButton = () => document.querySelector<HTMLButtonElement>("[data-folder-create]")!;
+
+test("lines are grouped by folder, Main first, each folder with its figures", async () => {
+  const tree = foldersTree();
+  getNodeAtPath(tree, [0, 1]).folder = "Sicilian";
+  const store = storeOf(tree);
+  // The deck: the position after 1... e5 practised, after 1... c5 due.
+  const afterE5 = getBoardState(getNodeAtPath(tree, [0, 0]).fen);
+  const afterC5 = getBoardState(getNodeAtPath(tree, [0, 1]).fen);
+  const statuses = new Map<string, CardStatus>([
+    [afterE5, "practiced"],
+    [afterC5, "due"],
+  ]);
+  await renderList(store, { statuses, folders: true });
+  expect(headers()).toEqual(["", "Sicilian"]);
+  expect(host.querySelector("[data-repertoire-list-back]")).toBeNull();
+  expect(header("").textContent).toContain("Board.Repertoire.Folders.Main");
+  expect(header("").querySelector("[data-folder-lines]")?.textContent).toContain('"count":3');
+  // Main: e5 Nf3, e5 Bc4 (their card practised) and d4 d5 (no card position): all learned.
+  expect(header("").querySelector("[data-folder-learned]")?.textContent).toContain('"count":3');
+  expect(header("").querySelector("[data-folder-due]")?.textContent).toContain('"count":0');
+  expect(header("Sicilian").querySelector("[data-folder-due]")?.textContent).toContain('"count":1');
+  // The rows follow their folder's head.
+  const order = [
+    ...host.querySelectorAll<HTMLElement>("[data-folder-header], [data-line-row]"),
+  ].map((element) => element.dataset.folderHeader ?? element.dataset.lineRow);
+  expect(order).toEqual(["", "0.0.0", "0.0.1", "1.0", "Sicilian", "0.1.0"]);
+
+  // Without the deck no learned or due figure is shown, never 0.
+  await renderList(store, { statuses: null, folders: true });
+  expect(header("").querySelector("[data-folder-learned]")).toBeNull();
+  expect(header("").querySelector("[data-folder-due]")).toBeNull();
+  expect(header("").querySelector("[data-folder-lines]")).not.toBeNull();
+});
+
+test("moving two lines to a new folder is one command, saved once in Read, and the folder counts them", async () => {
+  const store = storeOf(fourLines());
+  store.getState().setEditMode("read");
+  const steps = store.getState().history.past.length;
+  const tab = { value: "tab-1" } as unknown as import("@/state/workspaceTypes").Tab;
+  const unwatch = watchReadCommands(store, "tab-1", { getTab: () => tab, updateTab: vi.fn() });
+  const setFolderMarks = vi.spyOn(store.getState(), "setFolderMarks");
+  const draw = await renderList(store, { statuses: new Map(), folders: true });
+  await click(row("Nf3"));
+  await click(row("Bc4"));
+  await click(host.querySelector("[data-lines-move]")!);
+  // "Main" is refused as a name.
+  await typeFolderName("main");
+  expect(document.querySelector<HTMLButtonElement>("[data-folder-create]")?.disabled).toBe(true);
+  expect(document.body.textContent).toContain("Board.Repertoire.Folders.NameMain");
+  await typeFolderName("  Smith   prep ");
+  await click(document.querySelector("[data-folder-create]")!);
+  await act(async () => {
+    await Promise.resolve();
+  });
+
+  expect(setFolderMarks).toHaveBeenCalledOnce();
+  expect(setFolderMarks).toHaveBeenCalledWith([{ path: [0, 0], folder: "Smith prep" }]);
+  expect(mocks.saveToFile).toHaveBeenCalledOnce();
+  expect(store.getState().history.past).toHaveLength(steps + 1);
+  expect(document.querySelector("[data-folder-dialog]")).toBeNull();
+  await draw();
+  expect(headers()).toEqual(["", "Smith prep"]);
+  expect(header("Smith prep").querySelector("[data-folder-lines]")?.textContent).toContain(
+    '"count":2',
+  );
+  // Nothing practised yet: the folder's two lines are not learned, none is due.
+  expect(header("Smith prep").querySelector("[data-folder-learned]")?.textContent).toContain(
+    '"count":0',
+  );
+  expect(header("").querySelector("[data-folder-lines]")?.textContent).toContain('"count":2');
+  unwatch();
+});
+
+test("an existing folder is a target of its own, and moving lines already there changes nothing", async () => {
+  const tree = fourLines();
+  getNodeAtPath(tree, [0, 1]).folder = "Sicilian";
+  const store = storeOf(tree);
+  const draw = await renderList(store);
+  await click(row("d5"));
+  await click(host.querySelector("[data-lines-move]")!);
+  const targets = [...document.querySelectorAll<HTMLElement>("[data-folder-target]")].map(
+    (element) => element.dataset.folderTarget,
+  );
+  expect(targets).toEqual(["", "Sicilian"]);
+  await click(document.querySelector('[data-folder-target="Sicilian"]')!);
+  expect(store.getState().getNode([1])?.folder).toBe("Sicilian");
+  await draw();
+  const steps = store.getState().history.past.length;
+  await click(row("d5"));
+  await click(host.querySelector("[data-lines-move]")!);
+  await click(document.querySelector('[data-folder-target="Sicilian"]')!);
+  expect(store.getState().history.past).toHaveLength(steps);
+});
+
+test("Move and Delete wait while a command is being saved", async () => {
+  const store = storeOf(fourLines());
+  await renderList(store, { commandSaving: true });
+  await click(row("Nf3"));
+  expect(host.querySelector<HTMLButtonElement>("[data-lines-move]")?.disabled).toBe(true);
+  expect(host.querySelector<HTMLButtonElement>("[data-lines-delete]")?.disabled).toBe(true);
+});
+
+test("Train hands over a folder's card positions, and waits for a folder with nothing to train", async () => {
+  const tree = foldersTree();
+  getNodeAtPath(tree, [1]).folder = "Queen pawn";
+  getNodeAtPath(tree, [0, 1]).folder = "Sicilian";
+  const store = storeOf(tree);
+  const train = vi.fn();
+  const afterE5 = getBoardState(getNodeAtPath(tree, [0, 0]).fen);
+  const afterC5 = getBoardState(getNodeAtPath(tree, [0, 1]).fen);
+  await renderList(store, {
+    onTrainFolder: train,
+    statuses: new Map<string, CardStatus>([
+      [afterE5, "due"],
+      [afterC5, "practiced"],
+    ]),
+  });
+  const trainOf = (folder: string) =>
+    header(folder).querySelector<HTMLButtonElement>("[data-folder-train]")!;
+  // 1. d4 d5 holds no position to train; the Sicilian's only card is practised and not due.
+  expect(trainOf("Queen pawn").disabled).toBe(true);
+  expect(trainOf("Queen pawn").parentElement?.title).toBe("Board.Repertoire.Folders.TrainNoCards");
+  expect(trainOf("Sicilian").disabled).toBe(true);
+  expect(trainOf("Sicilian").parentElement?.title).toBe("Board.Repertoire.Folders.TrainNothingDue");
+  await click(trainOf(""));
+  expect(train).toHaveBeenCalledExactlyOnceWith("");
+  // Without the deck nothing can be trained.
+  await renderList(store, { statuses: null, onTrainFolder: train });
+  expect(trainOf("").disabled).toBe(true);
+  expect(trainOf("").parentElement?.title).toBe("Board.Repertoire.Folders.TrainNoDeck");
+  // Nor before the cards are placed: no figure is shown as if the lines held none.
+  await renderList(store, { cards: false, statuses: new Map(), onTrainFolder: train });
+  expect(trainOf("Sicilian").disabled).toBe(true);
+  expect(trainOf("Sicilian").parentElement?.title).toBe("Board.Repertoire.Folders.TrainNoDeck");
+  expect(header("Sicilian").querySelector("[data-folder-learned]")).toBeNull();
+  expect(header("Sicilian").querySelector("[data-folder-due]")).toBeNull();
+});
+
+test("a closed folder hides its lines; selecting a folder chooses all of its lines", async () => {
+  const tree = fourLines();
+  getNodeAtPath(tree, [0, 1]).folder = "Sicilian";
+  const store = storeOf(tree);
+  await renderList(store);
+  await click(header("").querySelector("[data-folder-toggle]")!);
+  expect(rows().map((element) => element.dataset.lineRow)).toEqual(["0.1"]);
+  await click(header("").querySelector("[data-folder-toggle]")!);
+  expect(rows()).toHaveLength(4);
+  const folderBox = () => header("").querySelector<HTMLInputElement>("[data-folder-select]")!;
+  await click(row("Nf3"));
+  expect(folderBox().indeterminate).toBe(true);
+  await click(folderBox());
+  expect(selectedKeys()).toEqual(["0.0.0", "0.0.1", "1.0"]);
+  expect(folderBox().checked).toBe(true);
+  // A second click on a fully chosen folder lets its lines go.
+  await click(folderBox());
+  expect(selectedKeys()).toEqual([]);
+});
+
+test("with a folder closed, Shift+click takes the lines shown and Enter opens the line shown", async () => {
+  const tree = fourLines();
+  getNodeAtPath(tree, [0, 0, 1]).folder = "Bishop";
+  getNodeAtPath(tree, [1]).folder = "Queen";
+  const store = storeOf(tree);
+  await renderList(store);
+  await click(header("Bishop").querySelector("[data-folder-toggle]")!);
+  expect(rows().map((element) => element.dataset.lineRow)).toEqual(["0.0.0", "0.1", "1.0"]);
+  await click(row("Nf3"));
+  await click(row("d5"), { shiftKey: true });
+  // The closed folder's line stays out of the range.
+  expect(selectedKeys()).toEqual(["0.0.0", "0.1", "1.0"]);
+  await click(header("Bishop").querySelector("[data-folder-toggle]")!);
+  expect(selectedKeys()).toEqual(["0.0.0", "0.1", "1.0"]);
+  await click(header("Bishop").querySelector("[data-folder-toggle]")!);
+  await act(async () => {
+    row("d5").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  const args = mocks.createTab.mock.calls[0][0] as { initialTree: TreeState };
+  expect(args.initialTree.root.children[0].san).toBe("d4");
+});
+
+test("the move dialog refuses an empty, over-long or Main name and joins a folder named in another case", async () => {
+  const tree = fourLines();
+  getNodeAtPath(tree, [0, 1]).folder = "Sicilian";
+  const store = storeOf(tree);
+  await renderList(store);
+  await click(row("d5"));
+  await click(host.querySelector("[data-lines-move]")!);
+  expect(createButton().disabled).toBe(true);
+  await typeFolderName("   ");
+  expect(createButton().disabled).toBe(true);
+  await typeFolderName("x".repeat(81));
+  expect(createButton().disabled).toBe(true);
+  expect(document.body.textContent).toContain("Notation.Name.TooLong");
+  // The Main folder's name in the user's language is refused too.
+  await typeFolderName("board.repertoire.folders.main");
+  expect(createButton().disabled).toBe(true);
+  expect(document.body.textContent).toContain("Board.Repertoire.Folders.NameMain");
+  await typeFolderName("sicilian");
+  expect(createButton().disabled).toBe(false);
+  await click(createButton());
+  expect(store.getState().getNode([1])?.folder).toBe("Sicilian");
+});
+
+test("lines go back to Main from the dialog", async () => {
+  const tree = fourLines();
+  getNodeAtPath(tree, [1]).folder = "Queen";
+  const store = storeOf(tree);
+  await renderList(store);
+  await click(row("d5"));
+  await click(host.querySelector("[data-lines-move]")!);
+  await click(document.querySelector('[data-folder-target=""]')!);
+  expect(store.getState().getNode([1])?.folder).toBeUndefined();
+});
+
+test("an edit or a move while the move dialog is open closes it and moves nothing", async () => {
+  for (const spoil of ["edit", "cursor"] as const) {
+    const store = storeOf(fourLines());
+    const draw = await renderList(store);
+    await click(row("d5"));
+    await click(host.querySelector("[data-lines-move]")!);
+    expect(document.querySelector("[data-folder-dialog]")).not.toBeNull();
+    await act(async () => {
+      if (spoil === "edit") store.getState().makeMove({ payload: "c4", changePosition: false });
+      else store.getState().goToMove([1]);
+    });
+    await draw();
+    expect({ spoil, open: document.querySelector("[data-folder-dialog]") !== null }).toEqual({
+      spoil,
+      open: false,
+    });
+    expect(store.getState().getNode([1])?.folder).toBeUndefined();
+  }
+});
+
+test("a move chosen after the tree stopped being the store's moves nothing", async () => {
+  const store = storeOf(fourLines());
+  let current = true;
+  await renderList(store, { settled: () => current });
+  await click(row("d5"));
+  await click(host.querySelector("[data-lines-move]")!);
+  await typeFolderName("Queen");
+  current = false;
+  const marks = vi.spyOn(store.getState(), "setFolderMarks");
+  await click(createButton());
+  expect(marks).not.toHaveBeenCalled();
+  expect(store.getState().getNode([1])?.folder).toBeUndefined();
+  expect(document.querySelector("[data-folder-dialog]")).toBeNull();
 });

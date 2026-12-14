@@ -6,11 +6,7 @@ import { focusTokens, resolveFocusPath } from "@/components/common/notationRows"
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { wrappingButton } from "@/components/common/wrappingButton";
 import { normalizePositionName } from "@/utils/pgnComment";
-import { MAX_POSITION_NAME_LENGTH } from "@/utils/treeReducer";
-
-// The limit counts characters; one character can take two UTF-16 units, which is what the input's
-// maxLength counts. The exact limit is checked on the normalised name.
-const NAME_INPUT_MAX_UNITS = MAX_POSITION_NAME_LENGTH * 2;
+import { MAX_POSITION_NAME_LENGTH, POSITION_NAME_INPUT_MAX_UNITS } from "@/utils/treeReducer";
 
 /**
  * Names or renames one position of a repertoire. Mounted per opening, so the field starts from
@@ -50,7 +46,7 @@ export default function PositionNameModal({
             label={t("Notation.Name.Label")}
             placeholder={t("Notation.Name.Placeholder")}
             value={name}
-            maxLength={NAME_INPUT_MAX_UNITS}
+            maxLength={POSITION_NAME_INPUT_MAX_UNITS}
             error={tooLong ? t("Notation.Name.TooLong", { max: MAX_POSITION_NAME_LENGTH }) : null}
             onChange={(event) => setName(event.currentTarget.value)}
           />

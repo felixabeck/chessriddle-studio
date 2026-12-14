@@ -169,11 +169,28 @@ export type TimedRun = {
 export const timedRunAtom = atom<TimedRun | null>(null);
 
 /**
- * "Train this part" from the Repertoire panel: the focus it set, for the Practice panel to start
- * that part's due and new cards once its deck is ready. One-shot, kept for the tab, never persisted.
+ * "Train" on a folder of the Folders view: the folder and the position its lines were listed at.
+ * The Practice panel reads the folder's card positions from its own tree, colour and Start when
+ * it starts, as it does for a part.
+ */
+export type PracticeFolderRequest = {
+    documentId: number;
+    /**
+     * The position the Folders view listed the lines at, as move tokens from the root
+     * (`focusTokens`): a path of indices would point elsewhere after an edit.
+     */
+    tokens: string[];
+    /** The folder (`MAIN_FOLDER` for Main). */
+    folder: string;
+};
+
+/**
+ * "Train this part" from the Repertoire panel (the focus it set) or "Train" on a folder (its card
+ * positions), for the Practice panel to start those due and new cards once its deck is ready.
+ * One-shot, kept for the tab, never persisted.
  */
 export const practiceStartRequestFamily = tabAtomFamily((_tab: string) =>
-    atom<import("./boardPanels").NotationFocus | null>(null),
+    atom<import("./boardPanels").NotationFocus | PracticeFolderRequest | null>(null),
 );
 
 export type PracticeRunRequest = {

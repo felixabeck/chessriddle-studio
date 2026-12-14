@@ -60,6 +60,7 @@ import {
   practiceStartRequestFamily,
   repertoireOtherMovesOpenAtom,
   repertoireViewFamily,
+  type RepertoireView as RepertoireViewName,
 } from "@/state/atoms";
 import { selectStripTab } from "@/state/stripTab";
 import { formatMoveNumber, roundKeepSum } from "@/utils/format";
@@ -67,11 +68,13 @@ import { isPrefix } from "@/utils/misc";
 import { findBiggestGap, findNextGap, type PositionMove } from "@/utils/repertoire";
 import { collectNamedPositions, siblingGroupPaths } from "@/utils/namedPositionNesting";
 import {
+  cardStatuses,
   countRepertoireParts,
   lineAlong,
   placePracticeCards,
   type PartCount,
 } from "@/utils/repertoireCounts";
+import { lineCardPositions } from "@/utils/repertoireFolders";
 import { tableMovesAt, transposingMovesAt } from "@/utils/repertoireLines";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import { useNotationFocus } from "@/components/boards/useNotationFocus";
@@ -132,7 +135,8 @@ function RepertoireInfo() {
   const { t } = useTranslation();
   const [currentTab] = useOwnerTab();
   const [view, setView] = useAtom(useTabAtom(repertoireViewFamily));
-  // A repertoire's tree tab switches between its tree and its games (f-20261212-08, O9).
+  // A repertoire's tree tab switches between its tree, its games (f-20261212-08, O9) and its
+  // folders (f-20261212-06, O10).
   if (!isTreeTab(currentTab)) return <RepertoireTreeInfo />;
   return (
     <Stack h="100%" gap={0}>
@@ -140,10 +144,11 @@ function RepertoireInfo() {
         <SegmentedControl
           size="xs"
           value={view}
-          onChange={(value) => setView(value === "games" ? "games" : "tree")}
+          onChange={(value) => setView(isRepertoireView(value) ? value : "tree")}
           data={[
             { value: "tree", label: t("Repertoire.View.Tree") },
             { value: "games", label: t("Repertoire.View.Games") },
+            { value: "folders", label: t("Repertoire.View.Folders") },
           ]}
           data-repertoire-view={view}
         />
@@ -157,6 +162,10 @@ function RepertoireInfo() {
       </Box>
     </Stack>
   );
+}
+
+function isRepertoireView(value: string): value is RepertoireViewName {
+  return value === "tree" || value === "games" || value === "folders";
 }
 
 /** The Games view, with the file's document for the games outside the tree. */
@@ -236,6 +245,7 @@ function RepertoireView() {
 
   const [currentTab] = useOwnerTab();
   const minGames = useAtomValue(coverageMinGamesAtom);
+  const [repertoireView, setRepertoireView] = useAtom(useTabAtom(repertoireViewFamily));
 
   // The file's practice deck, read only (the Practice panel is its only writer): the due counts.
   const deckIdentity = tabDeckIdentity(currentTab);
@@ -452,10 +462,50 @@ function RepertoireView() {
   const [importOpen, setImportOpen] = useState(false);
   // Not stored: the panel opens on the table, and a list shows only while the user asked for it.
   const [shownView, setShownView] = useState<PanelView>("table");
+  // A tree tab's Folders view is the lines list grouped by folder (f-20261212-06): it takes
+  // precedence over a list the Tree view had open, and switching the view goes back to the table.
+  const folders = treeTab && repertoireView === "folders";
+  const [shownFor, setShownFor] = useState(folders);
+  if (shownFor !== folders) {
+    setShownFor(folders);
+    setShownView("table");
+  }
+  const linesShown = folders || shownView === "lines";
+  // Each line's card positions follow the tree, its Start and the card placement only, so moving
+  // the cursor in the list reuses them; nothing is computed while the lines list is not shown.
+  const lineCards = useMemo(
+    () => (linesShown && placedCards ? lineCardPositions(root, placedCards, startPath) : null),
+    [linesShown, placedCards, root, startPath],
+  );
+  // The deck's card states, read again when the deck changes and when a card falls due; absent
+  // while the deck loads or cannot be read (the folders then show no learned or due figures).
+  const statuses = useMemo(
+    () =>
+      linesShown && deckPositions
+        ? cardStatuses(deckPositions, nextDueTime !== null ? new Date(nextDueTime - 1) : new Date())
+        : null,
+    [linesShown, deckPositions, nextDueTime],
+  );
+  const commandSaving = useStore(store, (s) => s.readCommandSave !== null);
+  // "Train" on a folder: open Practice and hand it the folder and the position its lines are
+  // listed at; Practice reads the folder's cards when its deck is ready (a one-shot request).
+  const trainFolder = useCallback(
+    (folder: string) => {
+      if (!currentTab) return;
+      const state = store.getState();
+      atoms.set(practiceStartRequestFamily(currentTab.value), {
+        documentId: state.documentId,
+        tokens: focusTokens(state.root, position),
+        folder,
+      });
+      selectStripTab(atoms, currentTab.value, "practice");
+    },
+    [atoms, currentTab, position, store],
+  );
 
   if (!currentTab) return null;
 
-  if (shownView !== "table") {
+  if (folders || shownView !== "table") {
     const back = () => setShownView("table");
     return (
       <Box
@@ -467,7 +517,7 @@ function RepertoireView() {
         data-repertoire-pane
       >
         {/* The lists load when the user opens one; a failed load offers Retry in place. */}
-        {shownView === "lines" ? (
+        {linesShown ? (
           <RetryableLazyPanel
             key="lines"
             load={() => import("./RepertoireLinesList")}
@@ -480,7 +530,12 @@ function RepertoireView() {
               headers: { orientation, variant: headers.variant },
               tabName: currentTab.name,
               isSettledCurrent,
-              onBack: back,
+              // In Folders the view switch is the way back.
+              onBack: folders ? undefined : back,
+              lineCards,
+              statuses,
+              commandSaving,
+              onTrainFolder: trainFolder,
             }}
             operation="repertoire-lines-load"
             logLabel="Repertoire lines list failed to load"
@@ -647,7 +702,8 @@ function RepertoireView() {
                 variant="default"
                 size="xs"
                 leftSection={<ListTree size={16} />}
-                onClick={() => setShownView("lines")}
+                // A tree tab's lines are its Folders view; a game tab opens the list in place.
+                onClick={() => (treeTab ? setRepertoireView("folders") : setShownView("lines"))}
                 data-open-lines
               >
                 {t("Board.Repertoire.Lines.Open")}

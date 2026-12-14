@@ -27,7 +27,9 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { IconAction } from "@/components/common/IconAction";
 import { buildFromSources, firstPracticeCards, getStats } from "@/components/files/opening";
 import { useFocusLabel, useNotationFocus } from "@/components/boards/useNotationFocus";
+import { resolveFocusPath } from "@/components/common/notationRows";
 import { partCardKeys } from "@/utils/repertoireCounts";
+import { folderCardKeys } from "@/utils/repertoireFolders";
 import { getBoardState } from "@/utils/treeReducer";
 import {
   notationFocusFamily,
@@ -36,6 +38,7 @@ import {
   tabsAtom,
   timedRunAtom,
   type NotationFocus,
+  type PracticeFolderRequest,
 } from "@/state/atoms";
 import { practiceColorOf } from "@/state/repertoireDocument";
 import { selectStripTab } from "@/state/stripTab";
@@ -231,10 +234,13 @@ function PracticePanel() {
   }, [setDeck]);
   if (rereadingAtMount.current && deck.status !== "write-blocked") rereadingAtMount.current = false;
 
-  // "Train this part" from the Repertoire panel: taken over at once, started when the deck is ready
-  // and synced and the board still shows that part; dropped otherwise (never persisted).
+  // "Train this part" or "Train" on a folder from the Repertoire panel: taken over at once, started
+  // when the deck is ready and synced and the board still shows that part or document; dropped
+  // otherwise (never persisted).
   const [startRequest, setStartRequest] = useAtom(useTabAtom(practiceStartRequestFamily));
-  const [pendingStart, setPendingStart] = useState<NotationFocus | null>(null);
+  const [pendingStart, setPendingStart] = useState<NotationFocus | PracticeFolderRequest | null>(
+    null,
+  );
   useEffect(() => {
     if (startRequest === null) return;
     setPendingStart(startRequest);
@@ -244,17 +250,34 @@ function PracticePanel() {
   const documentId = useStore(store, (s) => s.documentId);
   useEffect(() => {
     if (pendingStart === null) return;
-    const stillFocused = sameFocus(focus, pendingStart) && documentId === pendingStart.documentId;
+    const folder = "folder" in pendingStart;
+    // Both requests are read against the board as it is when Practice starts: a folder's cards
+    // come from the tree, colour and Start of then (an edit, a reload or another colour can not
+    // leave stale cards), a part's while the board still shows that part.
+    const stillShown =
+      documentId === pendingStart.documentId &&
+      (folder || (sameFocus(focus, pendingStart) && focusPath.length > 0));
     const unwritable =
       deck.status === "read-failed" ||
       (deck.status === "write-blocked" && !rereadingAtMount.current);
-    if (!stillFocused || unwritable || practiceState.phase !== "idle" || focusPath.length === 0) {
+    if (!stillShown || unwritable || practiceState.phase !== "idle") {
       setPendingStart(null);
       return;
     }
     if (deck.status !== "ready" || !syncedWithTreeAndScope || deckTreeNotReady) return;
     setPendingStart(null);
-    startPractice(partCardKeys(root, practiceColor, practiceStart, focusPath), true);
+    let keys: ReadonlySet<string>;
+    if (folder) {
+      // The listed position must still be in the tree, every move of it.
+      const path = resolveFocusPath(root, pendingStart.tokens);
+      if (path.length !== pendingStart.tokens.length) return;
+      keys = folderCardKeys(root, practiceColor, practiceStart, path, pendingStart.folder);
+      // A folder without a card position there any more has nothing to start.
+      if (keys.size === 0) return;
+    } else {
+      keys = partCardKeys(root, practiceColor, practiceStart, focusPath);
+    }
+    startPractice(keys, true);
   }, [
     pendingStart,
     focus,

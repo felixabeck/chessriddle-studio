@@ -96,3 +96,24 @@
 .entryHead:hover {
   background: var(--cf-primary-row-hover);
 }
+
+/* A folder's head in the lines list: its name, its figures and Train. */
+.folder {
+  cursor: default;
+  background: var(--cf-surface-inset);
+}
+
+.folder:hover {
+  background: var(--cf-surface-inset);
+}
+
+.figure {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.train {
+  display: inline-flex;
+  flex-shrink: 0;
+}

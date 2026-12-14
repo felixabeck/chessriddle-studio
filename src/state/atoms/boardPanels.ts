@@ -17,8 +17,11 @@ export const invisibleFamily = tabAtomFamily((_tab: string) => atom(false));
  */
 export const boardTurnedFamily = tabAtomFamily((_tab: string) => atom(false));
 
+/** The views of a repertoire's tree tab: its tree, its games (O9) or its folders (O10). */
+export type RepertoireView = "tree" | "games" | "folders";
+
 /** A tree tab's view of its repertoire (f-20261212-08, O9): kept while the tab lives, not stored. */
-export const repertoireViewFamily = tabAtomFamily((_tab: string) => atom<"tree" | "games">("tree"));
+export const repertoireViewFamily = tabAtomFamily((_tab: string) => atom<RepertoireView>("tree"));
 
 export const showCommentsFamily = tabAtomFamily((_tab: string) => atom(true));
 
