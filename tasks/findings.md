@@ -34193,7 +34193,7 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
 
 ### Test run 49373636940 red on row 75 (ef128ead2): Guide translations keep the old source hash; the Add this line e2e races the mocked file reload
 
-* **ID:** f-20261214-05 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261214-05 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 4ecef8d7-6e4b-4f4d-b490-1dd4cd7940c7
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-14, CI wait after pushing ef128ead2 (sheet row 75)
@@ -34204,3 +34204,5 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
 * **Failure scenario:** `frontend`: `topics.test.ts` "every required non-English locale translates every English topic with matching refs and source hash" lists 14 locales whose `source` is still bc5f101d56f9f4ae while the rewritten English topic hashes to 2dc2013ca65f584c. `e2e (3/3)`: "Read shows the line, plays a move it does not hold beside it, and Add this line keeps it (row 75)" finds no Nf6 button after the save (35.5 s run).
 * **Defect:** The row-75 commit rewrote the Read paragraph in all 15 languages but left each translation's recorded source hash. The e2e asserts the notation after the save while the scenario's `read_games` still serves the original PGN, so a file reload in between (CI timing) shows the tree without Nf6; the written PGN asserted just before already proves the save.
 * **Proof:** `topics.test.ts` green with the new hash; the e2e passes with the post-save assertions limited to what the mock can show (written PGN, Read, no trial moves, no notice); the next Test run green.
+* **Handled (2026-12-14, session 4ecef8d7-6e4b-4f4d-b490-1dd4cd7940c7):** fixed in 725d0722f. The 14 repertoires translations carry the English topic's source hash 2dc2013ca65f584c (topics.test.ts 24 passed). Both row-75 save tests hold apply_pgn_batch, assert the written PGN, serve the written game through releaseTreeWrite, wait for the Read command's save to end and then assert the added moves (e2e container repertoire-single-tree --repeat-each=3: 30 passed). Reviewed by agy correctness, root-cause and tests (three rounds, approved). Proof that remains: the next Test run green.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"8005b9b6860a793d2d6cde14c1436dae677e80e10b3b2f7eace094e55ae77f7a","header_sha256":"ee5471fb041511dc134b10b3e6229990554f8dd30cdedb911e43585f550a5c2c","header_status":"handled","input_sha256":"6186cc49a26949869f5bfb1cd9ab1461fe64be215f6c7e185720c3add8d4f89c","kind":"mutation-receipt","operation":"37c7397d69ff0d7b86c564dfe417aba092053fcc5f7a585e03eb3a2ca8171cf9","options":{"section":null},"request_id_sha256":null,"results":["f-20261214-05"],"target":"f-20261214-05","v":1} -->
