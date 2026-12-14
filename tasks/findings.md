@@ -34129,7 +34129,7 @@ Handled by drain b9ec891e (build, full auto), package A of the three-views plan 
 
 ### Test run 49223259459 on 338525f20: frontend and e2e (1/3) red after the New Game form push
 
-* **ID:** f-20261214-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261214-02 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 8eb62b06-b8b1-4a4e-a2d3-07da36f6d72f
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-14, the CI wait after pushing 6190fa3f0..338525f20 (New Game form: engine strength, same-clock option, Advanced settings)
@@ -34139,3 +34139,6 @@ Handled by drain b9ec891e (build, full auto), package A of the three-views plan 
 * **Where:** `src/translation/de-DE.test.ts` (the Spiel/Position glossary test) and `e2e/game-interruption.spec.ts` (the new strength screenshot).
 * **Failure scenario:** `frontend`: the glossary test flags the new key `Board.Opponent.Strength` = "Spielstärke", a legitimate compound its allow-list did not list; the pre-commit related tests did not select this catalogue test. `e2e (1/3)`: `opponent-engine-strength.png` differs by 250 pixels, all of them the bottom edge of the "Per move" segment indicator, one pixel lower in CI: the Strength row moved the control after the indicator was measured, and the shot was taken before Mantine re-placed it.
 * **Fix:** add the key to the glossary test's allow-list; before the shot, wait until every segment indicator in the form sits on its chosen segment, then for transitions to settle.
+
+Fixed in b1154284e (fix(play): keep the time control's selection pill across a human/engine switch). The glossary test allows Board.Opponent.Strength = "Spielstärke". The screenshot race had a product cause found by review-root-cause: the human and engine time SegmentedControls shared one JSX position, so a Human-to-Engine switch reused the control and Mantine dropped the selection indicator ("Per move" showed no pill in opponent-search-limit-help). Distinct keys fix it; the re-recorded opponent-engine-strength.png is pixel-identical to CI's actual render of run 49223259459, and the shot waits until every indicator covers its segment on all four edges. Proof: pnpm test:e2e:container --project=game-interruption --repeat-each=5 → 20 passed; vitest de-DE catalogue test and OpponentForm tests green; the next Test run of the push is green.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"c25a3d602150e609815640842c496ffa709d8645f8b6e68112cb64a16eeb4ac9","header_sha256":"cf9bdbc6d341052cd9237a5dae48cdbcb402a303b2c075ddfe5d18cf68826668","header_status":"handled","input_sha256":"43d51c6a3eaf8f63c212cb18af9423c4976082a35864e1b089ed003954919c0b","kind":"mutation-receipt","operation":"8f258b87ecc9c7a5c12936e0d4c7c20850604ee0abc0f53e1845bce9ffe2d7a3","options":{"section":null},"request_id_sha256":null,"results":["f-20261214-02"],"target":"f-20261214-02","v":1} -->
