@@ -12479,7 +12479,8 @@ async function waitForLibraryDragHover(session, name) {
 // reload a line with a new position is imported through "Import PGN" (the cursor stays): the coverage
 // figures stay on screen marked as being updated, the loading line never shows, and the marker
 // clears (RS6, d-20261208-04). The tree opens in Read (f-20261212-11): the open and the steps run
-// in Read with the line notation, and a board move the tree does not hold is refused (RS1b); Edit
+// in Read with the line notation, and a board move the tree does not hold is played beside it
+// without writing the file (RS1b, row 75); Edit
 // (RS3a) shows the whole tree folded and the edits run there; Done saves them and returns to Read
 // (RS4), and the reloaded clean tab opens in Read again.
 const REPERTOIRE_SCALE_MIN_NODES = 6_000;
@@ -12900,38 +12901,56 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
       );
       await writeFlowScreenshot("repertoire-scale", screenshotDirectory, "read-line.png", session);
     });
-    // In Read a board move the repertoire does not hold is refused: the piece goes back, a notice
-    // names it, and nothing is written. The generated tree holds only 1. Na3 at the start.
-    await rs("RS1b in Read a board move the repertoire does not hold is refused", async () => {
-      if (!opened) throw new Error("RS1 the repertoire did not open");
-      const before = await readFile(repertoirePath, "utf8");
-      await dragBoardMove(session, "e2e4");
-      await waitFor(
-        "the refusal notice",
-        () =>
-          session.execute(
-            `return document.querySelector('[data-read-refusal]')?.textContent.includes('e4 is not in the repertoire.') === true`,
-          ),
-        { timeoutMs: 10_000, everyMs: 50 },
-      );
-      const board = await session.execute(`
+    // In Read a board move the repertoire does not hold is played beside it (row 75): the piece
+    // stays, a notice names it with "Add this line", the notation shows it as a trial move, and
+    // nothing is written. The left arrow takes it back. The generated tree holds only 1. Na3 at
+    // the start.
+    await rs(
+      "RS1b in Read a board move the repertoire does not hold is played beside it",
+      async () => {
+        if (!opened) throw new Error("RS1 the repertoire did not open");
+        const before = await readFile(repertoirePath, "utf8");
+        await dragBoardMove(session, "e2e4");
+        await waitFor(
+          "the trial line's notice",
+          () =>
+            session.execute(
+              `const notice = document.querySelector('[data-read-moves="line"]');
+             return notice?.textContent.includes('e4 is not in the repertoire.') === true &&
+               notice.textContent.includes('Add this line');`,
+            ),
+          { timeoutMs: 10_000, everyMs: 50 },
+        );
+        const pieces = (script) => session.execute(script);
+        const boardState = `
         const keys = [...document.querySelectorAll('cg-board piece')]
           .filter((piece) => !piece.classList.contains('ghost')).map((piece) => piece.cgKey);
+        const trial = document.querySelector('[data-trial-move][data-notation-current="true"]');
         return { e2: keys.includes('e2'), e4: keys.includes('e4'),
-          current: document.querySelector('[data-notation-current="true"]')?.textContent ?? null };
-      `);
-      if (!board.e2 || board.e4)
-        throw new Error(`the pawn did not go back: ${JSON.stringify(board)}`);
-      if (board.current !== null) throw new Error(`the cursor moved to ${board.current}`);
-      await writeFlowScreenshot(
-        "repertoire-scale",
-        screenshotDirectory,
-        "read-refusal.png",
-        session,
-      );
-      if ((await readFile(repertoirePath, "utf8")) !== before)
-        throw new Error("the refused move changed the file");
-    });
+          trial: trial?.textContent ?? null };
+      `;
+        const board = await pieces(boardState);
+        if (board.e2 || !board.e4 || !board.trial?.includes("e4"))
+          throw new Error(`the move is not shown beside the repertoire: ${JSON.stringify(board)}`);
+        await writeFlowScreenshot(
+          "repertoire-scale",
+          screenshotDirectory,
+          "read-trial-move.png",
+          session,
+        );
+        if ((await readFile(repertoirePath, "utf8")) !== before)
+          throw new Error("the move played beside the repertoire changed the file");
+        // Back to the start, where the next checks begin.
+        await pressKeys(session, [
+          { type: "keyDown", value: WEBDRIVER_KEY.arrowLeft },
+          { type: "keyUp", value: WEBDRIVER_KEY.arrowLeft },
+        ]);
+        await waitFor("the start position again", async () => {
+          const back = await pieces(boardState);
+          return back.e2 && !back.e4 && back.trial === null;
+        });
+      },
+    );
     const covered = await rs("RS2 the Repertoire panel's coverage request completes", async () => {
       if (!opened) throw new Error("RS1 the repertoire did not open");
       // The watcher started before the file opened. A repertoire opens on its Repertoire panel.

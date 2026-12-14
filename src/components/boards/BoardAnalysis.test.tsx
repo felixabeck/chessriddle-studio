@@ -428,12 +428,14 @@ vi.mock("../panels/analysis/BestMoves", () => ({
     id,
     engine,
     mode,
+    moves,
     onReturn,
     onStartPlacing,
   }: {
     id: number;
     engine: Engine;
     mode?: string;
+    moves?: string[];
     onReturn?: () => void;
     onStartPlacing?: () => void;
   }) => (
@@ -442,6 +444,7 @@ vi.mock("../panels/analysis/BestMoves", () => ({
       data-engine-id={engine.id}
       data-color-index={id}
       data-mode={mode}
+      data-moves={moves?.join(",")}
     >
       <button type="button" data-arrange-grip={engineAreaId(engine.id)} onClick={onStartPlacing}>
         grip
@@ -1019,6 +1022,28 @@ describe("BoardAnalysis", () => {
       expect(jotaiStore.get(clockEntryFocusFamily(tabId))).toEqual([0]);
     });
 
+    test("does nothing on a move played beside a repertoire in Read (row 75)", async () => {
+      if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
+      const file = { ...tab.gameOrigin.file, metadata: { type: "repertoire" as const, tags: [] } };
+      const treeTab: Tab = { ...tab, gameOrigin: { kind: "repertoireTree", file } };
+      await act(async () => jotaiStore.set(tabsAtom, [treeTab], tabId));
+      await playE4E5();
+      await act(async () => {
+        treeStore.getState().save();
+        treeStore.getState().setEditMode("read");
+      });
+      jotaiStore.set(tabFamily(tabId), "info");
+      await renderWithArrangement([]);
+      await act(async () => treeStore.getState().makeMove({ payload: "Qh5" }));
+      expect(treeStore.getState().readLine?.ply).toBe(1);
+
+      await doubleClickClock("white");
+      expect(treeStore.getState().position).toEqual([0, 0]);
+      expect(treeStore.getState().readLine?.ply).toBe(1);
+      expect(jotaiStore.get(tabFamily(tabId))).toBe("info");
+      expect(jotaiStore.get(clockEntryFocusFamily(tabId))).toBeNull();
+    });
+
     test("leaves the strip's selection alone when Annotate has its own area", async () => {
       await playE4E5();
       jotaiStore.set(tabFamily(tabId), "info");
@@ -1409,6 +1434,26 @@ describe("BoardAnalysis", () => {
     expect(jotaiStore.get(tabFamily(tabId))).toBe("coach");
   });
 
+  test("a pulled-out engine window analyses a move played beside a repertoire in Read (row 75)", async () => {
+    if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
+    const file = { ...tab.gameOrigin.file, metadata: { type: "repertoire" as const, tags: [] } };
+    const treeTab: Tab = { ...tab, gameOrigin: { kind: "repertoireTree", file } };
+    await act(async () => jotaiStore.set(tabsAtom, [treeTab], tabId));
+    const engine = { ...displayEngine, id: "window", name: "Window", loaded: true };
+    await act(async () => {
+      await jotaiStore.set(enginesAtom, [engine]);
+      treeStore.getState().makeMove({ payload: "e4" });
+      treeStore.getState().save();
+      treeStore.getState().setEditMode("read");
+    });
+    const area = engineAreaId(engine.id);
+    await renderWithArrangement([], vi.fn(), { shownEngineAreas: new Set([area]) });
+    await act(async () => treeStore.getState().makeMove({ payload: "c5" }));
+    const card = () =>
+      container.querySelector(`[data-portal-target="${area}"] [data-testid="mock-engine-card"]`);
+    expect(card()?.getAttribute("data-moves")).toBe("e2e4,c7c5");
+  });
+
   test("pulled-out engine window renders once in its own tile without PanelArea header, preserves loaded-order color index, and returns via ×", async () => {
     const first = { ...displayEngine, id: "first", name: "Alpha", loaded: true };
     const second = {
@@ -1542,6 +1587,31 @@ describe("BoardAnalysis", () => {
         expect(treeStore.getState().root.children).toHaveLength(2);
       },
     );
+
+    test("Space on a move played beside a repertoire in Read plays the shown position's best move (row 75)", async () => {
+      if (!isFileBackedTab(tab)) throw new Error("Expected file owner");
+      const file = { ...tab.gameOrigin.file, metadata: { type: "repertoire" as const, tags: [] } };
+      const treeTab: Tab = { ...tab, gameOrigin: { kind: "repertoireTree", file } };
+      await act(async () => jotaiStore.set(tabsAtom, [treeTab], tabId));
+      await act(async () => {
+        treeStore.getState().makeMove({ payload: "e4" });
+        treeStore.getState().goToStart();
+        treeStore.getState().save();
+        treeStore.getState().setEditMode("read");
+        treeStore.getState().makeMove({ payload: "d4" });
+        await jotaiStore.set(enginesAtom, [displayEngine]);
+        engineLines(
+          displayEngine,
+          "d7d5",
+          analysisSearch(treeStore.getState().root.fen, ["d2d4"], false).key!,
+        );
+      });
+      const root = treeStore.getState().root;
+      const event = await engineKey("PLAY_BEST_ENGINE_MOVE");
+      expect(event.defaultPrevented).toBe(true);
+      expect(treeStore.getState().readLine?.nodes.map((node) => node.san)).toEqual(["d4", "d5"]);
+      expect(treeStore.getState().root).toBe(root);
+    });
 
     test("Space from a focused blocking dialog leaves the tree and native default unchanged", async () => {
       await act(async () => {

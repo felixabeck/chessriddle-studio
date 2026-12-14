@@ -12,6 +12,7 @@ import {
     newCoachSession,
 } from "./coachSession";
 import { boardTurnContext } from "./coachBoardContext";
+import { shownTree } from "./store/shownTree";
 import { getCachedTreeStore, type TreeStore } from "./store/tree";
 
 /**
@@ -131,7 +132,9 @@ export async function sendCoachMessage(atoms: Atoms, request: CoachSendRequest):
     const { tab, tree, question } = request;
     if (activeTurns.has(tab)) return;
     const state = tree.getState();
-    const path = [...state.position];
+    // The game as the board shows it: moves played in Read beside a repertoire included (row 75).
+    const shown = shownTree(state);
+    const path = [...shown.position];
     const active: ActiveTurn = {
         tab,
         tree,
@@ -167,7 +170,7 @@ export async function sendCoachMessage(atoms: Atoms, request: CoachSendRequest):
     // What the repertoire files play here is read now, for the position the question is about.
     const context = await boardTurnContext(
         {
-            root: state.root,
+            root: shown.root,
             headers: state.headers,
             fen: active.fen,
             path,

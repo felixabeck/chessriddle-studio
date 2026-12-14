@@ -171,6 +171,28 @@ test("has no inner tablist and no score pills; hides start/pause-all when no eng
   expect(h.host.querySelector('[data-testid="all-engines-pulled-out"]')).toBeNull();
 });
 
+test("an engine card analyses the shown line, moves played beside a repertoire in Read included (row 75)", async () => {
+  installResizeObserverStub();
+  h = engineDisplayHarness();
+  const engine = { ...displayEngine, id: "shown-line", loaded: true };
+  await h.store.set(enginesAtom, [engine]);
+  const tree = createTreeStore();
+  tree.getState().makeMove({ payload: "e4" });
+  tree.getState().save();
+  tree.getState().setEditMode("read");
+  tree.getState().makeMove({ payload: "c5" });
+  await h.render(
+    <BoardArrangementContext.Provider value={makeArrangementCtx()}>
+      <TreeStateContext.Provider value={tree}>
+        <AnalysisPanel />
+      </TreeStateContext.Provider>
+    </BoardArrangementContext.Provider>,
+  );
+  const card = reorder.cards.get("shown-line") as { moves?: string[]; halfMoves?: number };
+  expect(card.moves).toEqual(["e2e4", "c7c5"]);
+  expect(card.halfMoves).toBe(2);
+});
+
 test("pulled-out engines are omitted from the panel, remaining engines keep their loaded-order index, and all-out shows hint and hides start-all", async () => {
   installResizeObserverStub();
   h = engineDisplayHarness();

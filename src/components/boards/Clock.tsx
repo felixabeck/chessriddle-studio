@@ -3,6 +3,7 @@ import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { match } from "ts-pattern";
 import { useStore } from "zustand";
+import { shownTree } from "@/state/store/shownTree";
 import { positionFromFen } from "@/utils/chessops";
 import { formatTimeControl, getClockInfo, resolveTimeControl } from "@/utils/clock";
 import { formatDecimal } from "@/utils/format";
@@ -25,8 +26,9 @@ function Clock({
 }) {
   const { t, i18n } = useTranslation();
   const store = useContext(TreeStateContext)!;
-  const root = useStore(store, (s) => s.root);
-  const position = useStore(store, (s) => s.position);
+  // The clocks of the position on the board, a move played in Read beside a repertoire included.
+  const root = useStore(store, (s) => shownTree(s).root);
+  const position = useStore(store, (s) => shownTree(s).position);
   const headers = useStore(store, (s) => s.headers);
   const currentNode = useStore(store, (s) => s.currentNode());
   const [pos] = positionFromFen(currentNode.fen);

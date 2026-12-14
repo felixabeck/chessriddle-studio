@@ -30,7 +30,7 @@ import {
   tabEngineSettingsFamily,
   tabsAtom,
 } from "@/state/atoms";
-import { getVariationLine } from "@/utils/chess";
+import { shownLine } from "@/state/store/shownTree";
 import { getBestMoves as chessdbGetBestMoves } from "@/utils/chessdb/api";
 import { analysisSearch } from "@/utils/analysisSearch";
 import { AnalysisLineMemory } from "@/utils/analysisLineMemory";
@@ -105,7 +105,7 @@ function EvalListener() {
 
   const moves = useStore(
     store,
-    useShallow((s) => getVariationLine(s.root, s.position)),
+    useShallow((s) => shownLine(s)),
   );
 
   const { position, searchingFen, searchingMoves, key } = useMemo(
@@ -125,8 +125,7 @@ function EvalListener() {
   useEffect(() => {
     if (!liveScore) return;
     const state = store.getState();
-    if (state.root.fen !== fen || !equal(getVariationLine(state.root, state.position), moves))
-      return;
+    if (state.root.fen !== fen || !equal(shownLine(state), moves)) return;
     if (equal(state.currentNode().engineScore, liveScore)) return;
     state.setEngineScore(liveScore);
   }, [liveScore, store, fen, moves]);

@@ -2,6 +2,7 @@ import { parseUci } from "chessops";
 import { produce } from "immer";
 import { afterEach, describe, expect, test } from "vitest";
 import type { GameAnalysis } from "@/bindings";
+import { getVariationLine } from "@/utils/chess";
 import { defaultTree, getBoardState, getNodeAtPath } from "@/utils/treeReducer";
 import {
     closeTreeStore,
@@ -12,6 +13,7 @@ import {
     type TreeStore,
     type TreeStoreState,
 } from "./tree";
+import { shownLine, shownTree } from "./shownTree";
 import { tabStorage } from "./tabStorage";
 
 const persistedIds: string[] = [];
@@ -234,7 +236,7 @@ describe("Read mode", () => {
         store.getState().makeMoves({ payload: ["Nf3", "Nc6"] });
         expect(store.getState().position).toEqual([0, 0, 0, 0]);
         expect(documentOf(store.getState())).toEqual(before);
-        expect(store.getState().readRefusal).toBeNull();
+        expect(store.getState().readLine).toBeNull();
     });
 
     test("a held move that would end the game adjudicates nothing in Read", () => {
@@ -255,41 +257,23 @@ describe("Read mode", () => {
         expect(store.getState().headers.result).toBe("*");
     });
 
-    test("an unknown move is refused, recorded for the notice and adds no node", () => {
-        const store = readRepertoire();
-        const before = documentOf(store.getState());
-        store.getState().makeMove({ payload: "Qh5" });
-        expect(documentOf(store.getState())).toEqual(before);
-        expect(store.getState().position).toEqual([0, 0]);
-        expect(store.getState().readRefusal).toMatchObject({
-            position: [0, 0],
-            missing: 0,
-            missingSan: "Qh5",
-        });
-        // Moving the cursor ends the refusal.
-        store.getState().goToMove([0]);
-        expect(store.getState().readRefusal).toBeNull();
-    });
-
-    test("a call whose second move is missing moves nothing and names that move", () => {
+    test("a call whose second move is not held follows the first and plays the second beside it", () => {
         const store = readRepertoire();
         store.getState().goToMove([]);
+        const root = store.getState().root;
         const result = store.getState().makeMoves({ payload: ["e4", "c5"] });
-        expect(result.success).toBe(false);
-        expect(store.getState().position).toEqual([]);
-        expect(store.getState().readRefusal).toMatchObject({
-            position: [],
-            missing: 1,
-            missingSan: "c5",
-        });
-        expect(store.getState().readRefusal?.moves).toHaveLength(2);
+        expect(result.success).toBe(true);
+        expect(store.getState().position).toEqual([0]);
+        expect(store.getState().readLine).toMatchObject({ anchor: [0], ply: 1 });
+        expect(store.getState().currentNode().san).toBe("c5");
+        expect(store.getState().root).toBe(root);
     });
 
-    test("an illegal move records no refusal", () => {
+    test("an illegal move plays nothing", () => {
         const store = readRepertoire();
         store.getState().makeMove({ payload: parseUci("e2e4")! });
         store.getState().makeMove({ payload: "Ke3" });
-        expect(store.getState().readRefusal).toBeNull();
+        expect(store.getState().readLine).toBeNull();
         expect(store.getState().position).toEqual([0, 0]);
     });
 
@@ -301,7 +285,7 @@ describe("Read mode", () => {
         store.getState().save();
         store.getState().setEditMode("read");
         store.getState().makeMove({ payload: "Bb5" });
-        expect(store.getState().readRefusal).toBeNull();
+        expect(store.getState().readLine).toBeNull();
         expect(store.getState().position).toEqual([0, 0, 0, 0, 0]);
         expect(store.getState().dirty).toBe(false);
         // The step went through the transposition, so the left arrow goes back along it.
@@ -318,7 +302,7 @@ describe("Read mode", () => {
         store.getState().setEditMode("read");
         store.getState().goToMove([1, 0, 0, 0]);
         store.getState().makeMove({ payload: "Bb5" });
-        expect(store.getState().readRefusal).toBeNull();
+        expect(store.getState().readLine).toBeNull();
         expect(store.getState().position).toEqual([0, 0, 0, 0, 0]);
         expect(
             store.getState().root.children[1].children[0].children[0].children[0].children,
@@ -328,7 +312,7 @@ describe("Read mode", () => {
         expect(store.getState().position).toEqual([1, 0, 0, 0]);
     });
 
-    test("during a drill a move held only at another occurrence is refused", () => {
+    test("during a drill a move held only at another occurrence plays nothing", () => {
         const store = createTreeStore();
         store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bb5"] });
         store.getState().goToMove([]);
@@ -337,18 +321,21 @@ describe("Read mode", () => {
         store.getState().setEditMode("read");
         store.getState().goToMove([1, 0, 0, 0]);
         store.getState().setPracticePath([1, 0, 0, 0, 0]);
+        const root = store.getState().root;
         store.getState().makeMove({ payload: "Bb5" });
-        expect(store.getState().readRefusal?.missingSan).toBe("Bb5");
+        expect(store.getState().readLine).toBeNull();
         expect(store.getState().position).toEqual([1, 0, 0, 0]);
+        expect(store.getState().root).toBe(root);
     });
 
-    test("an undone command clears a refusal it made out of date", () => {
+    test("an undone command ends a trial line it made out of date", () => {
         const store = readRepertoire();
         store.getState().deleteMove([0, 0, 1]);
         store.getState().makeMove({ payload: "Bc4" });
-        expect(store.getState().readRefusal?.missingSan).toBe("Bc4");
+        expect(store.getState().readLine?.nodes.map((node) => node.san)).toEqual(["Bc4"]);
         store.getState().undo();
-        expect(store.getState().readRefusal).toBeNull();
+        expect(store.getState().readLine).toBeNull();
+        expect(store.getState().position).toEqual([0, 0]);
     });
 
     test("while a command is being saved, commands, undo, redo and a mode change are refused", () => {
@@ -406,6 +393,8 @@ describe("Read mode", () => {
             practicePath: state.practicePath,
             history: state.history,
             dirty: state.dirty,
+            readLine: null,
+            readReturn: null,
         };
         store.getState().deleteMove([0]);
         expect(store.getState().practicePath).toEqual([0]);
@@ -548,7 +537,7 @@ describe("right arrow in Read", () => {
 });
 
 describe("session-only state", () => {
-    test("the mode, refusal, figures and save flag are never written to tab storage", () => {
+    test("the mode, trial moves, figures and save flag are never written to tab storage", () => {
         const id = crypto.randomUUID();
         persistedIds.push(id);
         const store = createTreeStore(id);
@@ -560,12 +549,22 @@ describe("session-only state", () => {
         tabStorage.flush();
         const stored = tabStorage.read<Record<string, unknown>>(id)?.state;
         expect(stored).toBeDefined();
-        const sessionFields = ["editMode", "readRefusal", "nextMoveFigures", "readCommandSave"];
+        // e5 is not in the repertoire: it is played beside it, at the anchor 1. e4.
+        expect(store.getState().readLine?.ply).toBe(1);
+        expect(stored?.position).toEqual([0]);
+        const sessionFields = [
+            "editMode",
+            "readLine",
+            "readReturn",
+            "nextMoveFigures",
+            "readCommandSave",
+        ];
         expect(Object.keys(stored ?? {}).filter((key) => sessionFields.includes(key))).toEqual([]);
         closeTreeStore(id);
         const restored = createTreeStore(id);
         expect(restored.getState().editMode).toBeNull();
-        expect(restored.getState().readRefusal).toBeNull();
+        expect(restored.getState().readLine).toBeNull();
+        expect(restored.getState().position).toEqual([0]);
         expect(getNodeAtPath(restored.getState().root, [0]).san).toBe("e4");
     });
 
@@ -611,5 +610,351 @@ describe("session-only state", () => {
         expect(getNodeAtPath(store.getState().root, [0]).san).toBe("e4");
         expect(seen).toEqual([null]);
         expect(store.getState().editMode).toBeNull();
+    });
+
+    test("a rehydrated tree drops trial moves and the transposition offer at once", async () => {
+        for (const extra of [[], ["a3"]]) {
+            const id = crypto.randomUUID();
+            persistedIds.push(id);
+            const store = createTreeStore(id);
+            store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6"] });
+            store.getState().save();
+            tabStorage.flush();
+            const stored = sessionStorage.getItem(id);
+            // The live tree moves on, so the stored one differs and is installed again.
+            store.getState().goToMove([]);
+            store.getState().makeMove({ payload: "d4" });
+            store.getState().save();
+            tabStorage.flush();
+            store.getState().setEditMode("read");
+            store.getState().goToMove([0]);
+            // The way back into the repertoire, then (second run) a trial move from there.
+            store.getState().makeMoves({ payload: ["Nc6", "Nf3", "e5", ...extra] });
+            const held = () => store.getState().readLine ?? store.getState().readReturn;
+            expect(held()).not.toBeNull();
+            const seen: boolean[] = [];
+            const unsubscribe = store.subscribe((state, previous) => {
+                if (state.root !== previous.root)
+                    seen.push(state.readLine === null && state.readReturn === null);
+            });
+            tabStorage.flush();
+            sessionStorage.setItem(id, stored!);
+            await retryTreeStoreStorage(id);
+            unsubscribe();
+            expect(seen).toEqual([true]);
+            expect(held()).toBeNull();
+        }
+    });
+});
+
+describe("moves beside the repertoire in Read (row 75)", () => {
+    const sans = (store: TreeStore) => store.getState().readLine?.nodes.map((node) => node.san);
+
+    test("a move the repertoire does not hold is shown, and the document stays as it was", () => {
+        const store = readRepertoire();
+        const before = documentOf(store.getState());
+        store.getState().makeMove({ payload: "Qh5" });
+        expect(documentOf(store.getState())).toEqual(before);
+        expect(store.getState().position).toEqual([0, 0]);
+        expect(store.getState().readLine).toMatchObject({ anchor: [0, 0], ply: 1 });
+        expect(store.getState().currentNode().san).toBe("Qh5");
+        expect(store.getState().currentNode().children).toEqual([]);
+        expect(shownLine(store.getState())).toEqual(["e2e4", "e7e5", "d1h5"]);
+        // A SAN is read at the shown position, Black to move after 2. Qh5.
+        store.getState().makeMove({ payload: "Nc6" });
+        expect(sans(store)).toEqual(["Qh5", "Nc6"]);
+        expect(documentOf(store.getState())).toEqual(before);
+    });
+
+    test("the arrows step along the trial line and back to its anchor", () => {
+        const store = readRepertoire();
+        store.getState().makeMoves({ payload: ["Qh5", "Nc6", "Bc4"] });
+        expect(store.getState().readLine?.ply).toBe(3);
+        store.getState().goToPrevious();
+        store.getState().goToPrevious();
+        expect(store.getState().currentNode().san).toBe("Qh5");
+        store.getState().goToPrevious();
+        // At the anchor the line is kept, and the right arrow goes back into it.
+        expect(store.getState().currentNode().san).toBe("e5");
+        expect(store.getState().readLine?.ply).toBe(0);
+        store.getState().goToNext();
+        expect(store.getState().currentNode().san).toBe("Qh5");
+        store.getState().goToReadLinePly(3);
+        expect(store.getState().currentNode().san).toBe("Bc4");
+        store.getState().goToNext();
+        expect(store.getState().readLine?.ply).toBe(3);
+        expect(store.getState().position).toEqual([0, 0]);
+    });
+
+    test("a move from an earlier trial move replaces the later ones", () => {
+        const store = readRepertoire();
+        store.getState().makeMoves({ payload: ["Qh5", "Nc6", "Bc4"] });
+        store.getState().goToReadLinePly(1);
+        store.getState().makeMove({ payload: "Nf6" });
+        expect(sans(store)).toEqual(["Qh5", "Nf6"]);
+        expect(store.getState().readLine?.ply).toBe(2);
+    });
+
+    test("stepping back from the anchor or into the tree ends a kept line", () => {
+        for (const step of [
+            (state: TreeStoreState) => state.goToPrevious(),
+            (state: TreeStoreState) => state.goToContinuation(0),
+        ]) {
+            const store = readRepertoire();
+            store.getState().makeMove({ payload: "Qh5" });
+            store.getState().goToPrevious();
+            step(store.getState());
+            expect(store.getState().readLine).toBeNull();
+            expect(store.getState().position).not.toEqual([0, 0]);
+        }
+    });
+
+    test("every other navigation ends the trial line, also where the cursor does not move", () => {
+        const calls: Record<string, (state: TreeStoreState) => void> = {
+            goToMove: (state) => state.goToMove([0, 0]),
+            goToMoveWithSound: (state) => state.goToMoveWithSound([0]),
+            goToStart: (state) => state.goToStart(),
+            goToEnd: (state) => state.goToEnd(),
+            goToBranchStart: (state) => state.goToBranchStart(),
+            goToBranchEnd: (state) => state.goToBranchEnd(),
+            goToBranchEndOrNextLine: (state) => state.goToBranchEndOrNextLine(),
+            nextBranch: (state) => state.nextBranch(),
+            previousBranch: (state) => state.previousBranch(),
+            nextBranching: (state) => state.nextBranching(),
+            previousBranching: (state) => state.previousBranching(),
+            goToAnnotation: (state) => state.goToAnnotation("!", "white"),
+            goToNextOpenVariation: (state) => state.goToNextOpenVariation(),
+        };
+        const kept: string[] = [];
+        for (const [name, call] of Object.entries(calls)) {
+            for (const anchor of [[0, 0], []]) {
+                const store = readRepertoire();
+                store.getState().goToMove(anchor);
+                store.getState().makeMove({ payload: "a4" });
+                expect(store.getState().readLine).not.toBeNull();
+                call(store.getState());
+                if (store.getState().readLine !== null) kept.push(`${name} at [${anchor.join()}]`);
+            }
+        }
+        expect(kept).toEqual([]);
+    });
+
+    test("a trial line that reaches a position of the repertoire goes there and offers the transposition", () => {
+        const store = readRepertoire();
+        store.getState().goToMove([0]);
+        const before = documentOf(store.getState());
+        store.getState().makeMoves({ payload: ["Nc6", "Nf3", "e5"] });
+        expect(store.getState().readLine).toBeNull();
+        expect(store.getState().position).toEqual([0, 0, 0, 0]);
+        expect(store.getState().readReturn).toMatchObject({
+            anchor: [0],
+            moves: ["Nc6", "Nf3", "e5"],
+            arrival: [0, 0, 0, 0],
+        });
+        expect(documentOf(store.getState())).toEqual(before);
+        // Inside the reached position's moves the offer stays; elsewhere it ends.
+        store.getState().goToMove([0, 0, 0]);
+        expect(store.getState().readReturn).toBeNull();
+    });
+
+    test("Add transposition adds the way back as a Read command, the cursor stays", () => {
+        const store = readRepertoire();
+        store.getState().goToMove([0]);
+        store.getState().makeMoves({ payload: ["Nc6", "Nf3", "e5"] });
+        const before = store.getState().root;
+        const result = store.getState().addReadMoves("transposition");
+        expect(result.success).toBe(true);
+        expect(store.getState().editMode).toBe("read");
+        expect(store.getState().position).toEqual([0, 0, 0, 0]);
+        expect(store.getState().currentNode().san).toBe("Nc6");
+        expect(store.getState().root.children[0].children.map((node) => node.san)).toEqual([
+            "e5",
+            "Nc6",
+        ]);
+        expect(getBoardState(getNodeAtPath(store.getState().root, [0, 1, 0, 0]).fen)).toBe(
+            getBoardState(getNodeAtPath(store.getState().root, [0, 0, 0, 0]).fen),
+        );
+        expect(store.getState().readReturn).toBeNull();
+        expect(store.getState().dirty).toBe(true);
+        store.getState().undo();
+        expect(store.getState().root).toBe(before);
+    });
+
+    test("Add this line adds the shown trial moves and goes to the last one", () => {
+        const store = readRepertoire();
+        store.getState().makeMoves({ payload: ["Qh5", "Nc6", "Bc4"] });
+        store.getState().goToPrevious();
+        expect(store.getState().addReadMoves("line").success).toBe(true);
+        expect(store.getState().readLine).toBeNull();
+        expect(store.getState().position).toEqual([0, 0, 2, 0]);
+        expect(store.getState().currentNode().san).toBe("Nc6");
+        expect(store.getState().currentNode().children).toEqual([]);
+        expect(store.getState().history.past.at(-1)?.edit).toBe("addReadMoves");
+    });
+
+    test("an add that cannot apply fails and changes nothing", () => {
+        // Nothing to add: no line, a line back at its anchor, no offer.
+        const empty = readRepertoire();
+        expect(empty.getState().addReadMoves("line").success).toBe(false);
+        expect(empty.getState().addReadMoves("transposition").success).toBe(false);
+        empty.getState().makeMove({ payload: "Qh5" });
+        empty.getState().goToPrevious();
+        const root = empty.getState().root;
+        expect(empty.getState().addReadMoves("line").success).toBe(false);
+        expect(empty.getState().root).toBe(root);
+        // A line whose anchor no longer resolves.
+        const stale = readRepertoire();
+        stale.getState().makeMove({ payload: "Qh5" });
+        stale.setState({ readLine: { ...stale.getState().readLine!, anchor: [0, 0, 7] } });
+        expect(stale.getState().addReadMoves("line").success).toBe(false);
+        // Another document's line.
+        const other = readRepertoire();
+        other.getState().makeMove({ payload: "Qh5" });
+        other.setState({ readLine: { ...other.getState().readLine!, documentId: -1 } });
+        expect(other.getState().addReadMoves("line").success).toBe(false);
+        // While a command is being saved the guard refuses it with the same result.
+        const saving = readRepertoire();
+        saving.getState().makeMove({ payload: "Qh5" });
+        saving.getState().beginReadCommandSave();
+        const refused = saving.getState().addReadMoves("line");
+        expect(refused.success).toBe(false);
+        expect(saving.getState().readLine?.ply).toBe(1);
+    });
+
+    test("on a trial move commands are refused, Delete drops trial moves, no engine score is written", () => {
+        const store = readRepertoire();
+        store.getState().makeMoves({ payload: ["Qh5", "Nc6"] });
+        const before = documentOf(store.getState());
+        store.getState().deleteMove([1]);
+        store.getState().setPositionName([0], "Name");
+        store.getState().setEngineScore({ value: { type: "cp", value: 50 }, wdl: null } as never);
+        expect(documentOf(store.getState())).toEqual(before);
+        store.getState().deleteMove();
+        expect(sans(store)).toEqual(["Qh5"]);
+        store.getState().deleteMove();
+        expect(store.getState().readLine).toBeNull();
+        expect(documentOf(store.getState())).toEqual(before);
+        expect(store.getState().position).toEqual([0, 0]);
+    });
+
+    test("Edit, a command, another document and a reload of the file end the trial moves", () => {
+        const edit = readRepertoire();
+        edit.getState().makeMove({ payload: "Qh5" });
+        edit.getState().setEditMode("edit");
+        expect(edit.getState().readLine).toBeNull();
+        expect(edit.getState().position).toEqual([0, 0]);
+
+        const command = readRepertoire();
+        command.getState().makeMove({ payload: "Qh5" });
+        command.getState().goToPrevious();
+        command.getState().deleteMove([1]);
+        expect(command.getState().readLine).toBeNull();
+
+        const reloaded = readRepertoire();
+        reloaded.getState().goToMove([0]);
+        reloaded.getState().makeMoves({ payload: ["Nc6", "Nf3", "e5"] });
+        expect(reloaded.getState().readReturn).not.toBeNull();
+        const root = reloaded.getState().root;
+        reloaded.getState().installStoredGame({ ...other(), root }, { sameDocument: true });
+        expect(reloaded.getState().readReturn).toBeNull();
+        expect(reloaded.getState().readLine).toBeNull();
+    });
+
+    test("a failed save of an add gives the trial moves back", () => {
+        const store = readRepertoire();
+        store.getState().makeMove({ payload: "Qh5" });
+        const state = store.getState();
+        const before: ReadTakeBackPoint = { ...state };
+        expect(store.getState().addReadMoves("line").success).toBe(true);
+        const token = store.getState().beginReadCommandSave()!;
+        expect(store.getState().takeBackReadCommand(token, before)).toBe(true);
+        expect(store.getState().readLine).toBe(before.readLine);
+        expect(store.getState().currentNode().san).toBe("Qh5");
+        expect(store.getState().root).toBe(before.root);
+    });
+
+    test("the notice's close keeps the moves; a new line from the tree shows it again", () => {
+        const store = readRepertoire();
+        store.getState().makeMove({ payload: "Qh5" });
+        store.getState().hideReadLineNotice();
+        store.getState().makeMove({ payload: "Nc6" });
+        expect(store.getState().readLine).toMatchObject({ ply: 2, noticeHidden: true });
+        store.getState().goToMove([0, 0]);
+        store.getState().makeMove({ payload: "Qh5" });
+        expect(store.getState().readLine?.noticeHidden).toBe(false);
+    });
+
+    test("the shown tree follows several trial moves and the one shown", () => {
+        const store = readRepertoire();
+        store.getState().makeMoves({ payload: ["Qh5", "Nc6", "Bc4"] });
+        expect(shownLine(store.getState())).toEqual(["e2e4", "e7e5", "d1h5", "b8c6", "f1c4"]);
+        const tree = shownTree(store.getState());
+        expect(getNodeAtPath(tree.root, tree.position).san).toBe("Bc4");
+        expect(tree.position).toEqual([0, 0, 2, 0, 0]);
+        store.getState().goToReadLinePly(2);
+        expect(shownLine(store.getState())).toEqual(["e2e4", "e7e5", "d1h5", "b8c6"]);
+        expect(shownTree(store.getState()).position).toEqual([0, 0, 2, 0]);
+        // The document itself has no such moves.
+        expect(store.getState().root.children[0].children[0].children).toHaveLength(2);
+    });
+
+    test("on a trial move a continuation does nothing; a held move from a kept line's anchor ends it", () => {
+        const store = readRepertoire();
+        store.getState().makeMove({ payload: "Qh5" });
+        store.getState().goToContinuation(0);
+        expect(store.getState().readLine?.ply).toBe(1);
+        expect(store.getState().position).toEqual([0, 0]);
+        store.getState().goToPrevious();
+        store.getState().makeMove({ payload: "Nf3" });
+        expect(store.getState().readLine).toBeNull();
+        expect(store.getState().position).toEqual([0, 0, 0]);
+    });
+
+    test("the transposition offer stays on the moves below the position it reached", () => {
+        const store = readRepertoire();
+        store.getState().goToMove([]);
+        // 1. Nf3 e5 2. e4 reaches 1. e4 e5 2. Nf3, which 2... Nc6 continues.
+        store.getState().makeMoves({ payload: ["Nf3", "e5", "e4"] });
+        expect(store.getState().readReturn?.arrival).toEqual([0, 0, 0]);
+        store.getState().goToNext();
+        expect(store.getState().position).toEqual([0, 0, 0, 0]);
+        store.getState().goToPrevious();
+        expect(store.getState().readReturn?.arrival).toEqual([0, 0, 0]);
+        store.getState().goToPrevious();
+        expect(store.getState().readReturn).toBeNull();
+    });
+
+    test("held moves after the way back that leave its position end the offer at once", () => {
+        const store = createTreeStore();
+        store.getState().makeMoves({ payload: ["d4", "d5", "c4", "e6"] });
+        store.getState().goToMove([]);
+        store.getState().makeMoves({ payload: ["c4", "d5", "d4", "e6", "Nc3"] });
+        store.getState().goToMove([]);
+        store.getState().makeMoves({ payload: ["c4", "e6", "d4"] });
+        store.getState().save();
+        store.getState().setEditMode("read");
+        store.getState().goToMove([1, 1, 0]);
+        // 2... d5 reaches 1. d4 d5 2. c4 e6 (a leaf); 3. Nc3 is held only after 1. c4 d5 2. d4 e6.
+        store.getState().makeMoves({ payload: ["d5", "Nc3"] });
+        expect(store.getState().position).toEqual([1, 0, 0, 0, 0]);
+        expect(store.getState().readReturn).toBeNull();
+    });
+
+    test("the shown line is the document's own line without trial moves, castling normalised with them", () => {
+        const store = createTreeStore();
+        store.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"] });
+        store.getState().save();
+        store.getState().setEditMode("read");
+        const plain = shownTree(store.getState());
+        expect(plain.root).toBe(store.getState().root);
+        expect(plain.position).toBe(store.getState().position);
+        store.getState().makeMove({ payload: "O-O" });
+        // The same castling played in Edit gives the line the engine expects.
+        const edited = createTreeStore();
+        edited.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "O-O"] });
+        expect(shownLine(store.getState())).toEqual(
+            getVariationLine(edited.getState().root, edited.getState().position),
+        );
+        expect(shownTree(store.getState())).toBe(shownTree(store.getState()));
     });
 });

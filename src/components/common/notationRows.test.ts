@@ -1700,6 +1700,35 @@ describe("Read line", () => {
         expect(line.moves.map((move) => move.node.comment)).toEqual(["King's pawn", "", "Italian"]);
     });
 
+    test("moves played beside the tree follow the line as trial moves (row 75)", () => {
+        const tree = focusTree();
+        const qh5 = fixtureNode("Qh5", { halfMoves: 3 });
+        const nc6 = fixtureNode("Nc6", { halfMoves: 4 });
+        const inline = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            line: tree.e5,
+            trial: [qh5, nc6],
+        });
+        expect(rowSummary(inline.rows)).toEqual(["moves@0:e4 e5 Qh5 Nc6"]);
+        const row = inline.rows[0];
+        if (row.type !== "moves") throw new Error("Expected an inline line");
+        expect(row.moves.map((move) => move.trialPly)).toEqual([undefined, undefined, 1, 2]);
+        expect(inline.rowForNode.get(nc6)).toBe(0);
+        const table = buildNotationRows(tree.root, {
+            ...FOCUS_OPTIONS,
+            tableView: true,
+            line: tree.e5,
+            trial: [qh5, nc6],
+        });
+        expect(rowSummary(table.rows)).toEqual(["table:e4 e5", "table:Qh5 Nc6"]);
+        const pair = table.rows[1];
+        if (pair.type !== "table") throw new Error("Expected a table row");
+        expect([pair.white?.trialPly, pair.black?.trialPly]).toEqual([1, 2]);
+        // Without a line there are no trial moves to show.
+        const tree2 = buildNotationRows(tree.root, { ...FOCUS_OPTIONS, trial: [qh5] });
+        expect(tree2.rowForNode.has(qh5)).toBe(false);
+    });
+
     test("a line takes the place of a focus and of folds", () => {
         const tree = focusTree();
         tree.e5.positionName = "Open game";

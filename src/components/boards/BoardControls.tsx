@@ -34,6 +34,7 @@ import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { shownTree } from "@/state/store/shownTree";
 import IconAction from "@/components/common/IconAction";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { keyMapAtom } from "@/state/keybinds";
@@ -104,7 +105,6 @@ function BoardControls({
   const store = useContext(TreeStateContext)!;
   const headers = useStore(store, (s) => s.headers);
   const root = useStore(store, (s) => s.root);
-  const position = useStore(store, (s) => s.position);
   const copyPgn = useStore(store, (s) => s.copyPgn);
   // A repertoire in Read: its colour (the board orientation) and its position are not edited.
   const reading = useStore(store, (s) => s.editMode === "read");
@@ -135,7 +135,9 @@ function BoardControls({
 
   function playFromHereOrAnalyze() {
     if (isAnalysis) {
-      playFromHere(root, headers.orientation, position);
+      // The game as the board shows it, moves played in Read beside a repertoire included.
+      const shown = shownTree(store.getState());
+      playFromHere(shown.root, headers.orientation, shown.position);
       return;
     }
     setCurrentTab((tab) => ({

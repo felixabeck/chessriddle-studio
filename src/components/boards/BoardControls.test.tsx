@@ -856,6 +856,27 @@ describe("BoardControls", () => {
     expect(jotaiStore.get(gameInputColorAtom)).toBe("random");
   });
 
+  test("Play from here on a move played beside a repertoire in Read seeds the line the board shows (row 75)", async () => {
+    await act(async () => {
+      treeStore.getState().makeMoves({ payload: ["e4", "e5"] });
+      treeStore.getState().save();
+      treeStore.getState().setEditMode("read");
+      // 2. Qh5 is not in the repertoire: played beside it.
+      treeStore.getState().makeMove({ payload: "Qh5" });
+    });
+    expect(treeStore.getState().readLine?.ply).toBe(1);
+    await act(async () => {
+      actionButton("Board.Action.PlayFromHere")!.click();
+    });
+    const playTab = jotaiStore.get(tabsAtom).find((open) => open.type === "play");
+    const playStore = getCachedTreeStore(playTab!.value) ?? createTreeStore(playTab!.value);
+    const playState = playStore.getState();
+    expect(playState.position).toEqual([0, 0, 0]);
+    expect(playState.currentNode().san).toBe("Qh5");
+    // The repertoire is untouched.
+    expect(treeStore.getState().root.children[0].children[0].children).toEqual([]);
+  });
+
   test.each(["white", "black", "random"] as const)(
     "Play from here after 1.e4 writes a seed and leaves global colour %s",
     async (prior) => {

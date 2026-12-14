@@ -1,6 +1,6 @@
 import { useTabAtom, useOwnerTab, useOwnerTabId } from "@/state/tabScope";
 import {
-  ReadRefusalNotice,
+  ReadMovesNotice,
   RepertoireModeControl,
   useRepertoireMode,
   watchReadCommands,
@@ -40,6 +40,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { type StoreApi, useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
+import { shownLine } from "@/state/store/shownTree";
 import type { TreeStoreState } from "@/state/store/tree";
 import {
   allEnabledFamily,
@@ -67,7 +68,7 @@ import { selectStripTab } from "@/state/stripTab";
 import { resolveBoardLayoutKind } from "@/state/boardLayoutKind";
 import type { BoardLayoutKind } from "@/state/layoutPresets";
 import { applyBoardLayoutToKind, boardLayoutListAtom } from "@/state/layoutStorage";
-import { getVariationLine } from "@/utils/chess";
+
 import { hasScoresheetPhotoPanel } from "@/utils/scoresheet";
 import { positionFromFen } from "@/utils/chessops";
 import { clockEntryTarget } from "@/utils/clock";
@@ -213,7 +214,7 @@ function EngineWindowCard({
   const rootFen = useStore(store, (s) => s.root.fen);
   const moves = useStore(
     store,
-    useShallow((s) => getVariationLine(s.root, s.position)),
+    useShallow((s) => shownLine(s)),
   );
   const halfMoves = useStore(store, (s) => s.currentNode().halfMoves);
   const orientation = useStore(store, (s) => s.headers.orientation || "white");
@@ -513,6 +514,8 @@ function BoardAnalysis() {
   const focusClockEntry = (color: "white" | "black") => {
     if (practicing) return;
     const state = store.getState();
+    // A move played in Read beside a repertoire has no clock to edit.
+    if (state.readLine !== null && state.readLine.ply > 0) return;
     const [pos] = positionFromFen(state.currentNode().fen);
     if (!pos) return;
     const target = clockEntryTarget(state.position, pos.turn, color);
@@ -532,7 +535,7 @@ function BoardAnalysis() {
           if (event.defaultPrevented || practicing || editingMode || atoms.get(threatFamily(tabId)))
             return;
           const state = store.getState();
-          const moves = getVariationLine(state.root, state.position);
+          const moves = shownLine(state);
           for (const engine of atoms.get(enginesAtom) ?? []) {
             const lines = readEngineLines(
               atoms.get,
@@ -1051,7 +1054,7 @@ function BoardAnalysis() {
                   )}
                 </>
               }
-              notice={treeTab ? <ReadRefusalNotice store={store} /> : undefined}
+              notice={treeTab ? <ReadMovesNotice store={store} /> : undefined}
             />
             <MoveControls />
           </NotationColumn>

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createStore } from "zustand";
 import type { DatabaseHandle, NotebookEntry, NormalizedGame } from "@/bindings";
 import type { GameOrigin } from "@/utils/tabs";
+import { createTreeStore } from "@/state/store/tree";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { NotebookCommandError } from "@/platform/coach";
 import type { TreeStoreState } from "@/state/store/tree";
@@ -356,6 +357,34 @@ describe("SavePositionToNotebookModal (N4, D7)", () => {
       rootFen: treeStore.getState().root.fen,
     });
     expect(afterSnapshot).toBe(beforeSnapshot);
+  });
+
+  test("a move played beside a repertoire in Read is the position saved (row 75)", async () => {
+    const treeStore = createTreeStore();
+    treeStore.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] });
+    treeStore.getState().goToMove([0, 0]);
+    treeStore.getState().save();
+    treeStore.getState().setEditMode("read");
+    // 2. Qh5 is not in the repertoire: played beside it.
+    treeStore.getState().makeMove({ payload: "Qh5" });
+    await act(async () => {
+      root.render(
+        <TreeStateContext.Provider value={treeStore}>
+          <MantineProvider env="test">
+            <SavePositionToNotebookModal opened onClose={vi.fn()} />
+          </MantineProvider>
+        </TreeStateContext.Provider>,
+      );
+    });
+    await act(async () => {});
+    expect(
+      (document.querySelector('[data-testid="notebook-dialog-position"]') as HTMLInputElement)
+        .value,
+    ).toBe(treeStore.getState().currentNode().fen);
+    // Nothing follows the trial move: the repertoire's 2. Nf3 is not its line.
+    expect(
+      (document.querySelector('[data-testid="notebook-dialog-line"]') as HTMLInputElement).value,
+    ).toBe("");
   });
 
   test("attaches origin when the saved position is in the stored game", async () => {

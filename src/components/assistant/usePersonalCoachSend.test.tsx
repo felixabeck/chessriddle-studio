@@ -154,3 +154,27 @@ describe("usePersonalCoachSend", () => {
     expect(mocks.addWaitingQuestion).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("personalBoardSend", () => {
+  test("on a move played beside a repertoire in Read the game, path and position agree (row 75)", async () => {
+    const { personalBoardSend } = await import("./usePersonalCoachSend");
+    const { createTreeStore } = await import("@/state/store/tree");
+    const { getVariationLine } = await import("@/utils/chess");
+    const { getNodeAtPath } = await import("@/utils/treeReducer");
+    const tree = createTreeStore();
+    tree.getState().makeMoves({ payload: ["e4", "e5"] });
+    tree.getState().save();
+    tree.getState().setEditMode("read");
+    tree.getState().makeMove({ payload: "Nf3" });
+    const send = personalBoardSend(
+      store,
+      { tab: "tab", tree, engine: { id: "engine" } as never, referenceDb: null },
+      false,
+    )!;
+    expect(send.fen).toBe(tree.getState().currentNode().fen);
+    expect(getNodeAtPath(send.root, send.path).fen).toBe(send.fen);
+    expect(getVariationLine(send.root, send.path)).toEqual(["e2e4", "e7e5", "g1f3"]);
+    // The tree itself is untouched.
+    expect(tree.getState().root.children[0].children[0].children).toEqual([]);
+  });
+});

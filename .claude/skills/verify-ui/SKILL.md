@@ -122,7 +122,8 @@ now does (proof 2 below).
    `pnpm verify:app --repertoire-scale` opens a generated White single-tree repertoire
    (`[RepertoireLayout "tree"]`) of about 6,500 moves with nine named positions and a reference
    database: the Library card must list the named positions, the board must open the tree in Read
-   (refusing a board move the tree does not hold), show them folded once switched to Edit, and
+   (a board move the tree does not hold is played beside it, with the trial notice and no write),
+   show them folded once switched to Edit, and
    on its Repertoire panel, which must list them; returning to the panel from another panel,
    another board tab and the Library must show the coverage without a loading line (`RS2c`); it
    then steps through the tree reading the panel's move table, deletes the main line's last move

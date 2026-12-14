@@ -175,3 +175,22 @@ test("marks a carried-forward clock as estimated and says so in the tooltip", as
   expect(recorded.hasAttribute("data-estimated")).toBe(false);
   expect(recorded.getAttribute("title")).toBe("90 min + 30 s per move");
 });
+
+test("on a move played beside a repertoire in Read each side shows its own clock (row 75)", async () => {
+  const store = createTreeStore();
+  await act(async () => {
+    store.getState().makeMove({ payload: parseUci("e2e4")! });
+    store.getState().setClock(5160);
+    store.getState().makeMove({ payload: parseUci("e7e5")! });
+    store.getState().setClock(5100);
+    store.getState().save();
+    store.getState().setEditMode("read");
+    // 2. Qh5 is not in the repertoire: played beside it, Black to move.
+    store.getState().makeMove({ payload: "Qh5" });
+  });
+  expect(store.getState().readLine?.ply).toBe(1);
+  // Black's clock is the one 1... e5 recorded, not White's from 1. e4.
+  const black = await renderClock(store, "black", "black");
+  expect(black.textContent).toContain("1:25:00");
+  expect(black.textContent).not.toContain("1:26:00");
+});

@@ -61,6 +61,7 @@ import {
     settleScoresheetUserMove,
 } from "@/utils/scoresheet";
 import { removeFileFreshness } from "@/state/fileFreshness";
+import { shownNode, shownTrialNode } from "./shownTree";
 import { nextOpenVariation, type OpenVariationCheck } from "@/state/openVariations";
 import {
     createNode,
@@ -203,6 +204,13 @@ export interface TreeStoreState extends TreeState {
         mainline?: boolean;
         changeHeaders?: boolean;
     }) => MoveSequenceResult;
+    /**
+     * Adds moves played in Read to the document: the shown part of the trial line (`line`, the
+     * cursor goes to its last move) or the way back into the repertoire (`transposition`, the
+     * cursor stays). Changes nothing and fails unless the tab is in Read and the record belongs to
+     * this document and still applies to it.
+     */
+    addReadMoves: (source: ReadMovesSource) => MoveSequenceResult;
     deleteMove: (path?: number[]) => void;
     /**
      * Deletes the subtrees at `paths` as one edit: repeated paths and paths below another path of
@@ -339,9 +347,19 @@ export interface TreeStoreState extends TreeState {
     editMode: EditMode | null;
     /** Changes the mode; refused (false) while a Read command is being saved. */
     setEditMode: (mode: EditMode | null) => boolean;
-    /** The last move refused in Read because the repertoire does not hold it. Session-only. */
-    readRefusal: ReadRefusal | null;
-    clearReadRefusal: () => void;
+    /**
+     * The moves played in Read that the repertoire does not hold: shown on the board, never part
+     * of `root` (row 75). `position` stays on their anchor. Session-only.
+     */
+    readLine: ReadLine | null;
+    /** The way back into the repertoire the last trial line took, offered as a transposition. Session-only. */
+    readReturn: ReadReturn | null;
+    /** Hides the trial line's notice; the moves stay. */
+    hideReadLineNotice: () => void;
+    /** Drops the transposition offer. */
+    clearReadReturn: () => void;
+    /** Shows trial move `ply` of the trial line (0 is its anchor); nothing without a trial line. */
+    goToReadLinePly: (ply: number) => void;
     /** The reference figures of a position, published by the Repertoire panel. Session-only. */
     nextMoveFigures: NextMoveFigures | null;
     setNextMoveFigures: (figures: NextMoveFigures | null) => void;
@@ -370,14 +388,29 @@ export type EditMode = "read" | "edit";
 /** One move's folder mark for `setFolderMarks`: a folder mark, or `undefined` to remove its own. */
 export type FolderMarkChange = { path: number[]; folder: string | undefined };
 
-/** A move call refused in Read: `moves` replayed from `position` add it; `missing` is the first one not held. */
-export type ReadRefusal = {
+/**
+ * Moves played in Read that the repertoire does not hold, kept beside the document. `nodes` are
+ * built from `anchor`'s position, each with no children, so nothing that walks a tree sees them;
+ * `ply` of them are shown on the board (0 shows the anchor and keeps the line for the right arrow).
+ */
+export type ReadLine = {
     documentId: number;
-    position: number[];
-    moves: Move[];
-    missing: number;
-    missingSan: string;
+    anchor: number[];
+    nodes: TreeNode[];
+    ply: number;
+    noticeHidden: boolean;
 };
+
+/** A trial line that reached a position of the repertoire: `moves` from `anchor` lead to `arrival`. */
+export type ReadReturn = {
+    documentId: number;
+    anchor: number[];
+    moves: string[];
+    arrival: number[];
+};
+
+/** Where "Add" in Read takes its moves from: the shown trial line, or the way back into the repertoire. */
+export type ReadMovesSource = "line" | "transposition";
 
 /** Games per move (SAN) of one position (`getBoardState`) in the reference database. */
 export type NextMoveFigures = { boardState: string; games: Record<string, number> };
@@ -385,7 +418,15 @@ export type NextMoveFigures = { boardState: string; games: Record<string, number
 /** The document state a failed Read command returns to. */
 export type ReadTakeBackPoint = Pick<
     TreeStoreState,
-    "documentId" | "root" | "headers" | "position" | "practicePath" | "history" | "dirty"
+    | "documentId"
+    | "root"
+    | "headers"
+    | "position"
+    | "practicePath"
+    | "history"
+    | "dirty"
+    | "readLine"
+    | "readReturn"
 >;
 
 /** Session-only fields: never written to tab storage. */
@@ -393,7 +434,8 @@ type SessionOnlyField =
     | "documentId"
     | "history"
     | "editMode"
-    | "readRefusal"
+    | "readLine"
+    | "readReturn"
     | "nextMoveFigures"
     | "readCommandSave";
 
@@ -479,7 +521,9 @@ function treeReplacementState(tree: CompleteTreeState) {
         linkedSource: tree.linkedSource ?? null,
         practicePath: null,
         history: EMPTY_TREE_HISTORY,
-        readRefusal: null,
+        // Trial moves and their offer belong to the document they were played in.
+        readLine: null,
+        readReturn: null,
         // An installed document ends a Read command's save: it never takes back over it.
         readCommandSave: null,
     };
@@ -832,6 +876,7 @@ type TreeNavigationActions = Pick<
     | "nextBranching"
     | "previousBranching"
     | "goToNextOpenVariation"
+    | "goToReadLinePly"
 >;
 
 type TreeMutationActions = Pick<
@@ -840,6 +885,7 @@ type TreeMutationActions = Pick<
     | "makeMove"
     | "appendMove"
     | "makeMoves"
+    | "addReadMoves"
     | "deleteMove"
     | "deleteMoves"
     | "deleteVariation"
@@ -909,6 +955,23 @@ function stepSibling(step: 1 | -1) {
     });
 }
 
+/** Navigation that leaves a trial line: every action except the steps along it. */
+const LINE_ENDING_NAVIGATION = [
+    "goToAnnotation",
+    "goToEnd",
+    "goToStart",
+    "goToMove",
+    "goToMoveWithSound",
+    "goToBranchStart",
+    "goToBranchEnd",
+    "goToBranchEndOrNextLine",
+    "nextBranch",
+    "previousBranch",
+    "nextBranching",
+    "previousBranching",
+    "goToNextOpenVariation",
+] as const satisfies readonly (keyof TreeNavigationActions)[];
+
 /** Cursor movement. Never edits the tree, so none of these mark the document dirty. */
 function treeNavigationActions(
     set: TreeSet,
@@ -916,12 +979,20 @@ function treeNavigationActions(
     moveSoundEnabled: MoveSoundEnabled,
     jumps: TranspositionJump[],
 ): TreeNavigationActions {
-    return {
-        currentNode: () => getNodeAtPath(get().root, get().position),
+    const actions: TreeNavigationActions = {
+        currentNode: () => shownNode(get()),
         getNode: (path: number[]) => getNodeAtPath(get().root, path),
 
         goToNext: () => {
             set((state) => {
+                // On a trial line (or back at its anchor) the right arrow steps along it.
+                const line = state.readLine;
+                if (line !== null) {
+                    if (line.ply >= line.nodes.length) return {};
+                    const node = line.nodes[line.ply];
+                    if (node.san && moveSoundEnabled()) playMoveSound(node.san);
+                    return { readLine: { ...line, ply: line.ply + 1 } };
+                }
                 const { practicePath } = state;
                 if (
                     practicePath !== null &&
@@ -945,16 +1016,20 @@ function treeNavigationActions(
         },
         goToContinuation: (index) => {
             set((state) => {
-                if (state.practicePath !== null) return {};
+                if (state.practicePath !== null || shownTrialNode(state) !== null) return {};
                 const c = nextContinuation(state);
                 if (!c) return {};
                 const step = stepIntoChild(c.path, c.children, index, moveSoundEnabled());
                 if (step.position) rememberJump(jumps, state, c);
-                return step;
+                return { ...step, readLine: null };
             });
         },
         goToPrevious: () => {
             set((state) => {
+                // On a trial move the left arrow steps back along the trial line, down to its anchor.
+                const line = state.readLine;
+                if (line !== null && line.ply > 0)
+                    return { readLine: { ...line, ply: line.ply - 1 } };
                 const parent = state.position.slice(0, -1);
                 // On the first move after a transposition jump: back to where the jump came from.
                 const jump = jumps[jumps.length - 1];
@@ -965,9 +1040,9 @@ function treeNavigationActions(
                     isPrefix(jump.target, parent) &&
                     jumpHolds(jump, state.root)
                 ) {
-                    return { position: [...jump.origin] };
+                    return { position: [...jump.origin], readLine: null };
                 }
-                return { position: parent };
+                return { position: parent, readLine: null };
             });
         },
 
@@ -1138,7 +1213,24 @@ function treeNavigationActions(
                 }),
             );
         },
+
+        goToReadLinePly: (ply) => {
+            const line = get().readLine;
+            if (line === null || ply < 0 || ply > line.nodes.length || ply === line.ply) return;
+            const san = ply > 0 ? line.nodes[ply - 1].san : undefined;
+            if (san && moveSoundEnabled()) playMoveSound(san);
+            set({ readLine: { ...line, ply } });
+        },
     };
+    // Any other movement leaves the trial line first, whether or not the cursor then moves.
+    for (const name of LINE_ENDING_NAVIGATION) {
+        const action = actions[name] as (...args: unknown[]) => void;
+        (actions as Record<string, unknown>)[name] = (...args: unknown[]) => {
+            if (get().readLine !== null) set({ readLine: null });
+            action(...args);
+        };
+    }
+    return actions;
 }
 
 /** Tree edits; the node bookkeeping lives in the module-level helpers (`installRoot`, `makeMove`, `deleteMove`, `promoteVariation`). */
@@ -1167,7 +1259,7 @@ function treeMutationActions(
         makeMove: ({ payload, changePosition, mainline, clock, changeHeaders = true }) => {
             set(
                 produce((state) => {
-                    const move = moveAtCursor(state, payload);
+                    const move = moveAtNode(getNodeAtPath(state.root, state.position), payload);
                     if (!move) return;
                     makeMove({
                         state,
@@ -1214,6 +1306,56 @@ function treeMutationActions(
                             changeHeaders,
                         });
                     }
+                }),
+            );
+            return result;
+        },
+
+        addReadMoves: (source) => {
+            const state = get();
+            if (state.editMode !== "read") return readMovesRefused();
+            const line = state.readLine;
+            const offer = state.readReturn;
+            const record =
+                source === "line"
+                    ? line && line.ply > 0
+                        ? {
+                              documentId: line.documentId,
+                              anchor: line.anchor,
+                              moves: line.nodes.slice(0, line.ply).map((node) => node.san ?? ""),
+                          }
+                        : null
+                    : offer;
+            if (
+                record === null ||
+                record.moves.length === 0 ||
+                record.documentId !== state.documentId ||
+                getResolvedPathLength(state.root, record.anchor) !== record.anchor.length
+            )
+                return readMovesRefused();
+            const result = validateMoveSequence(
+                getNodeAtPath(state.root, record.anchor).fen,
+                record.moves,
+            );
+            if (!result.success) return result;
+            const cursor = [...state.position];
+            set(
+                produce((draft) => {
+                    draft.position = [...record.anchor];
+                    for (const move of result.moves) {
+                        makeMove({
+                            state: draft,
+                            move,
+                            last: false,
+                            changeHeaders: false,
+                            sound: false,
+                        });
+                    }
+                    // A new move is appended after the existing ones, so the cursor's path still
+                    // names the position the way back reached.
+                    if (source === "transposition") draft.position = cursor;
+                    draft.readLine = null;
+                    draft.readReturn = null;
                 }),
             );
             return result;
@@ -1750,6 +1892,7 @@ const UNDOABLE_EDITS = [
     "makeMove",
     "appendMove",
     "makeMoves",
+    "addReadMoves",
     "deleteMove",
     "deleteMoves",
     "deleteVariation",
@@ -1879,16 +2022,26 @@ function recordingEditActions(
     for (const name of Object.keys(READ_ACCESS) as (keyof EditActions)[]) {
         const action = recorded[name] as (...args: unknown[]) => unknown;
         const access = READ_ACCESS[name];
+        const refused = () =>
+            name === "addReadMoves" ? readMovesRefused() : READ_REFUSED_VALUE[name];
         guarded[name] = (...args: unknown[]) => {
             const state = get();
+            // A trial move's engine score would land on its anchor, the document node at the cursor.
+            if (name === "setEngineScore" && shownTrialNode(state) !== null) return undefined;
             if (state.editMode !== "read" || access === "view") return action(...args);
+            if (access === "command" && shownTrialNode(state) !== null) {
+                // Commands name document paths and the cursor is the trial line's anchor: on a
+                // trial move only adding the line works, and the Delete key drops trial moves.
+                if (name === "deleteMove" && args[0] === undefined) return dropShownTrialMoves(set);
+                if (name !== "addReadMoves") return refused();
+            }
             if (access === "command" && state.readCommandSave === null) return action(...args);
             if (access === "move") {
                 return name === "makeMoves"
                     ? readMoves.makeMoves(args[0] as Parameters<EditActions["makeMoves"]>[0])
                     : readMoves.makeMove(args[0] as Parameters<EditActions["makeMove"]>[0]);
             }
-            return READ_REFUSED_VALUE[name];
+            return refused();
         };
     }
     return guarded as EditActions;
@@ -1896,9 +2049,10 @@ function recordingEditActions(
 
 /**
  * What an edit action may do in a Read tab (a repertoire's tree looked at, not edited): a
- * `command` names its change and runs (the tab saves it at once), a `move` only follows a
- * continuation the repertoire holds, a `view` action changes no document, and an `edit` is
- * refused. Every edit action is listed, or this table stops compiling.
+ * `command` names its change and runs (the tab saves it at once), a `move` follows a continuation
+ * the repertoire holds or is played beside the document (`readMoveActions`, row 75), a `view`
+ * action changes no document, and an `edit` is refused. Every edit action is listed, or this
+ * table stops compiling.
  */
 export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" | "edit"> = {
     deleteMove: "command",
@@ -1910,6 +2064,7 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
     setFolderMarks: "command",
     makeMove: "move",
     makeMoves: "move",
+    addReadMoves: "command",
     copyPgn: "view",
     copyVariationPgn: "view",
     setEngineScore: "view",
@@ -1951,29 +2106,35 @@ const READ_REFUSED_VALUE: Partial<Record<keyof EditActions, unknown>> = {
     deleteMoves: 0,
 };
 
+/** The result of an "Add" in Read that cannot run (not in Read, nothing to add, a stale record). */
+function readMovesRefused(): MoveSequenceResult {
+    return { success: false, error: new Error(i18n.t("Repertoire.Mode.CannotAdd")) };
+}
+
+/** Drops the shown trial move and those after it; the line ends with its first move. */
+function dropShownTrialMoves(set: TreeSet): void {
+    set((state) => {
+        const line = state.readLine;
+        if (line === null || line.ply === 0) return {};
+        const ply = line.ply - 1;
+        return {
+            readLine: ply === 0 ? null : { ...line, nodes: line.nodes.slice(0, ply), ply },
+        };
+    });
+}
+
 /** Whether `edit` names an action that may change a Read tab's document. */
 function isReadCommand(edit: string | undefined): boolean {
     return edit !== undefined && READ_ACCESS[edit as keyof EditActions] === "command";
 }
 
-/** `payload` as a move from the cursor's position: a SAN is parsed there; `undefined` if it is not legal SAN. */
-function moveAtCursor(
-    state: Pick<TreeState, "root" | "position">,
-    payload: string | Move,
-): Move | undefined {
+/** `payload` as a move from `node`'s position: a SAN is parsed there; `undefined` if it is not legal SAN. */
+function moveAtNode(node: TreeNode | null | undefined, payload: string | Move): Move | undefined {
     if (typeof payload !== "string") return payload;
-    const node = getNodeAtPath(state.root, state.position);
     const [pos] = node ? positionFromFen(node.fen) : [null];
     return pos ? parseSan(pos, payload) : undefined;
 }
 
-/**
- * The move actions of a Read tab. Legality is checked first as in Edit (an illegal move does
- * nothing). Each move is then looked up by SAN among the continuations the right arrow follows
- * (`nextContinuation`: the node's children, at a leaf those of the first other node of the same
- * position). When the repertoire holds every move the cursor goes there and nothing else
- * changes; otherwise nothing moves and the refusal is recorded for the notice.
- */
 /**
  * Where the repertoire holds `san` at the node at `path`: the node's own continuation, else
  * (outside a drill) another occurrence of the same board state that holds it, as the Repertoire
@@ -2004,6 +2165,15 @@ function heldContinuation(
     return null;
 }
 
+/**
+ * The move actions of a Read tab (row 75). Legality is checked first, at the node on the board (an
+ * illegal move does nothing). From a node of the document a move the repertoire holds is followed
+ * (`heldContinuation`). Any other move is played beside the document: into a position the
+ * repertoire holds, the cursor goes to that position's first occurrence and the way there is
+ * offered as a transposition (`readReturn`); otherwise it becomes the next move of the trial line
+ * (`readLine`), whose later moves it replaces. The document itself never changes. In a drill a
+ * move the drill does not hold does nothing.
+ */
 function readMoveActions(
     set: TreeSet,
     get: TreeGet,
@@ -2012,47 +2182,79 @@ function readMoveActions(
 ) {
     const follow = (moves: Move[]): boolean => {
         const state = get();
+        const boardStates = () => getMemoizedBoardStateMap(state.root, state.headers.start ?? []);
         let path = state.position;
+        let line = state.readLine;
+        let offer = state.readReturn;
         const taken: { from: number[]; continuation: { path: number[] } }[] = [];
         let lastSan: string | undefined;
-        for (const [index, move] of moves.entries()) {
-            const node = getNodeAtPath(state.root, path);
+        for (const move of moves) {
+            const onTrial = line !== null && line.ply > 0;
+            const node = onTrial ? line!.nodes[line!.ply - 1] : getNodeAtPath(state.root, path);
             const [pos] = node ? positionFromFen(node.fen) : [null];
             if (!pos || !pos.isLegal(move)) return false;
             const san = makeSan(pos, move);
-            const held = heldContinuation(state, path, node, san);
-            if (!held) {
-                set({
-                    readRefusal: {
-                        documentId: state.documentId,
-                        position: [...state.position],
-                        moves: [...moves],
-                        missing: index,
-                        missingSan: san,
-                    },
-                });
-                return false;
-            }
-            taken.push({ from: path, continuation: held.continuation });
-            path = [...held.continuation.path, held.childIndex];
             lastSan = san;
+            if (!onTrial) {
+                const held = heldContinuation(state, path, node, san);
+                if (held) {
+                    taken.push({ from: path, continuation: held.continuation });
+                    path = [...held.continuation.path, held.childIndex];
+                    line = null;
+                    continue;
+                }
+                if (state.practicePath !== null) return false;
+            }
+            pos.play(move);
+            const fen = makeFen(pos.toSetup());
+            const anchor = onTrial ? line!.anchor : path;
+            const before = onTrial ? line!.nodes.slice(0, line!.ply) : [];
+            const known = boardStates()[getBoardState(fen)]?.[0];
+            if (known) {
+                offer = {
+                    documentId: state.documentId,
+                    anchor: [...anchor],
+                    moves: [...before.map((trial) => trial.san ?? ""), san],
+                    arrival: [...known.path],
+                };
+                path = known.path;
+                line = null;
+                continue;
+            }
+            const nodes = [
+                ...before,
+                createNode({ fen, move, san, halfMoves: node.halfMoves + 1 }),
+            ];
+            if (!onTrial) offer = null;
+            line = {
+                documentId: state.documentId,
+                anchor: onTrial ? line!.anchor : [...path],
+                nodes,
+                ply: nodes.length,
+                noticeHidden: onTrial ? line!.noticeHidden : false,
+            };
         }
         for (const step of taken) {
             rememberJump(jumps, { root: state.root, position: step.from }, step.continuation);
         }
         if (lastSan !== undefined && moveSoundEnabled()) playMoveSound(lastSan);
-        set({ position: path });
+        // Held moves after the way back can leave the position it reached: the offer ends there.
+        if (offer !== null && !isPrefix(offer.arrival, path)) offer = null;
+        set({
+            ...(path !== state.position ? { position: path } : {}),
+            readLine: line,
+            readReturn: offer,
+        });
         return true;
     };
     return {
         makeMove: ({ payload }: Parameters<EditActions["makeMove"]>[0]) => {
-            const move = moveAtCursor(get(), payload);
+            const move = moveAtNode(shownNode(get()), payload);
             if (move) follow([move]);
         },
         makeMoves: ({ payload }: Parameters<EditActions["makeMoves"]>[0]): MoveSequenceResult => {
             if (payload.length === 0) return { success: true, moves: [] };
-            const node = getNodeAtPath(get().root, get().position);
-            const result = validateMoveSequence(node.fen, payload);
+            const result = validateMoveSequence(shownNode(get()).fen, payload);
             if (!result.success) return result;
             return follow(result.moves)
                 ? result
@@ -2153,11 +2355,18 @@ export const createTreeStore = (
             const state = get();
             if (state.editMode === mode) return true;
             if (state.readCommandSave !== null) return false;
-            set({ editMode: mode, readRefusal: null });
+            // Trial moves are not carried into Edit, which would add them unasked: the cursor
+            // stays on their anchor, the last position of the repertoire.
+            set({ editMode: mode, readLine: null, readReturn: null });
             return true;
         },
-        readRefusal: null,
-        clearReadRefusal: () => set({ readRefusal: null }),
+        readLine: null,
+        readReturn: null,
+        hideReadLineNotice: () =>
+            set((state) =>
+                state.readLine ? { readLine: { ...state.readLine, noticeHidden: true } } : {},
+            ),
+        clearReadReturn: () => set({ readReturn: null }),
         nextMoveFigures: null,
         setNextMoveFigures: (figures) => set({ nextMoveFigures: figures }),
         readCommandSave: null,
@@ -2187,7 +2396,9 @@ export const createTreeStore = (
                 history: before.history,
                 dirty: before.dirty,
                 readCommandSave: null,
-                readRefusal: null,
+                // The moves the command added go back to being played beside the repertoire.
+                readLine: before.readLine,
+                readReturn: before.readReturn,
             });
             return true;
         },
@@ -2291,19 +2502,30 @@ export const createTreeStore = (
         // Transposition jumps of this store; its subscription is the only place they are dropped.
         const jumps: TranspositionJump[] = [];
         api.subscribe((state) => dropStaleJumps(jumps, state));
-        // A Read refusal belongs to the cursor and document it was made at: a cursor move, an
-        // install, a recorded edit (a command, undo, redo) or a mode change ends it. A live engine
-        // score replaces the root without an edit, so the root alone does not end it.
+        // Trial moves and the transposition offer belong to the document as it was when they were
+        // played: another document, a recorded edit (a command, undo, redo), a mode change or a
+        // drill ends them, unless that same change set them (a take-back restores them). A live
+        // engine score replaces the root without an edit, so the root alone does not end them. The
+        // offer also ends when the cursor leaves the position it reached and the moves below it.
         api.subscribe((state, previous) => {
-            if (
-                state.readRefusal !== null &&
-                state.readRefusal === previous.readRefusal &&
-                (state.position !== previous.position ||
-                    state.documentId !== previous.documentId ||
-                    state.history !== previous.history ||
-                    state.editMode !== previous.editMode)
-            )
-                set({ readRefusal: null });
+            // Hydration installs the first state with no previous one, and with neither record.
+            if ((state.readLine === null && state.readReturn === null) || !previous) return;
+            const ended =
+                state.documentId !== previous.documentId ||
+                state.history !== previous.history ||
+                state.editMode !== previous.editMode ||
+                (state.practicePath !== null && previous.practicePath === null);
+            const endLine =
+                state.readLine !== null && state.readLine === previous.readLine && ended;
+            const endOffer =
+                state.readReturn !== null &&
+                state.readReturn === previous.readReturn &&
+                (ended || !isPrefix(state.readReturn.arrival, state.position));
+            if (endLine || endOffer)
+                set({
+                    ...(endLine ? { readLine: null } : {}),
+                    ...(endOffer ? { readReturn: null } : {}),
+                });
         });
         return treeStoreState(set, get, jumps);
     };
@@ -2317,7 +2539,8 @@ export const createTreeStore = (
                 documentId: _documentId,
                 history: _history,
                 editMode: _editMode,
-                readRefusal: _readRefusal,
+                readLine: _readLine,
+                readReturn: _readReturn,
                 nextMoveFigures: _nextMoveFigures,
                 readCommandSave: _readCommandSave,
                 ...state
@@ -2329,7 +2552,8 @@ export const createTreeStore = (
                 ...current,
                 ...(persisted as Partial<PersistedTreeStoreState>),
                 editMode: null,
-                readRefusal: null,
+                readLine: null,
+                readReturn: null,
             }),
             onRehydrateStorage: () => (state, error) => {
                 if (!error && state) {

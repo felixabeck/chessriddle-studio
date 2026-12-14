@@ -9,7 +9,7 @@ import { tabStorage } from "@/state/store/tabStorage";
 import type { Tab } from "@/state/workspaceTypes";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import {
-  ReadRefusalNotice,
+  ReadMovesNotice,
   readCommandOutcome,
   RepertoireModeControl,
   useRepertoireMode,
@@ -26,7 +26,7 @@ vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: notice
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, string>) =>
-      options?.move ? `${key}:${options.move}` : key,
+      options?.move || options?.moves ? `${key}:${options.move ?? options.moves}` : key,
   }),
 }));
 
@@ -325,40 +325,75 @@ describe("Edit and Done", () => {
   });
 });
 
-describe("the notice of a refused move", () => {
-  test("names the move and adds it on request, switching to Edit", async () => {
-    store.getState().makeMove({ payload: "c5" });
-    expect(store.getState().position).toEqual([0]);
-    await render(<ReadRefusalNotice store={store} />);
-    expect(host.textContent).toContain("Repertoire.Mode.MoveNotHeld:c5");
-    const add = [...host.querySelectorAll("button")].find(
-      (button) => button.textContent === "Repertoire.Mode.AddThisMove",
-    )!;
-    await act(async () => add.click());
-    expect(store.getState().editMode).toBe("edit");
-    expect(store.getState().getNode([0, 1])?.san).toBe("c5");
-    expect(store.getState().position).toEqual([0, 1]);
-    expect(host.querySelector("[data-read-refusal]")).toBeNull();
-  });
+describe("the notice of moves played beside the repertoire (row 75)", () => {
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((element) => element.textContent === label);
+  const savedAtOnce = () =>
+    saves.saveToFile.mockImplementation(async () => {
+      store.getState().save("b".repeat(64));
+      return "saved";
+    });
 
-  test("adds every refused move of a line from where it was tried", async () => {
-    store.getState().goToMove([]);
-    store.getState().makeMoves({ payload: ["e4", "c5", "Nf3"] });
-    await render(<ReadRefusalNotice store={store} />);
+  test("names the first trial move and adds the line in Read, saved at once", async () => {
+    savedAtOnce();
+    store.getState().makeMoves({ payload: ["c5", "Nf3"] });
+    expect(store.getState().position).toEqual([0]);
+    await render(<ReadMovesNotice store={store} />);
     expect(host.textContent).toContain("Repertoire.Mode.MoveNotHeld:c5");
-    const add = [...host.querySelectorAll("button")].find(
-      (button) => button.textContent === "Repertoire.Mode.AddThisMove",
-    )!;
-    await act(async () => add.click());
+    await act(async () => button("Repertoire.Mode.AddThisLine")!.click());
+    expect(await readCommandOutcome(store)).toEqual({ kind: "saved" });
+    expect(store.getState().editMode).toBe("read");
     expect(store.getState().position).toEqual([0, 1, 0]);
     expect(store.getState().currentNode().san).toBe("Nf3");
+    expect(store.getState().dirty).toBe(false);
+    expect(host.querySelector("[data-read-moves]")).toBeNull();
   });
 
-  test("is gone once the cursor moves", async () => {
+  test("its close hides the notice and keeps the moves on the board", async () => {
     store.getState().makeMove({ payload: "c5" });
-    await render(<ReadRefusalNotice store={store} />);
-    expect(host.querySelector("[data-read-refusal]")).not.toBeNull();
-    await act(async () => store.getState().goToMove([]));
-    expect(host.querySelector("[data-read-refusal]")).toBeNull();
+    await render(<ReadMovesNotice store={store} />);
+    const close = host.querySelector<HTMLButtonElement>('button[aria-label="Common.Close"]')!;
+    await act(async () => close.click());
+    expect(host.querySelector("[data-read-moves]")).toBeNull();
+    expect(store.getState().currentNode().san).toBe("c5");
+  });
+
+  test("its button is disabled while a command is being saved", async () => {
+    store.getState().makeMove({ payload: "c5" });
+    store.getState().beginReadCommandSave();
+    await render(<ReadMovesNotice store={store} />);
+    expect(button("Repertoire.Mode.AddThisLine")!.disabled).toBe(true);
+  });
+
+  test("a failed save takes the line back and offers it again", async () => {
+    const failure = { category: "validation", message: "Refused" };
+    saves.saveToFile.mockResolvedValue({ status: "failed", error: failure });
+    store.getState().makeMove({ payload: "c5" });
+    await render(<ReadMovesNotice store={store} />);
+    await act(async () => button("Repertoire.Mode.AddThisLine")!.click());
+    expect(await readCommandOutcome(store)).toEqual({ kind: "taken-back", error: failure });
+    expect(sans()).toEqual(["e4", "d4"]);
+    expect(store.getState().currentNode().san).toBe("c5");
+    expect(host.textContent).toContain("Repertoire.Mode.MoveNotHeld:c5");
+  });
+
+  test("after the moves reach a position of the repertoire it offers the transposition", async () => {
+    savedAtOnce();
+    store.getState().setEditMode("edit");
+    store.getState().goToMove([1]);
+    store.getState().makeMoves({ payload: ["d5", "c4"] });
+    store.getState().save("c".repeat(64));
+    store.getState().setEditMode("read");
+    store.getState().goToMove([]);
+    store.getState().makeMoves({ payload: ["c4", "d5", "d4"] });
+    expect(store.getState().position).toEqual([1, 0, 0]);
+    await render(<ReadMovesNotice store={store} />);
+    expect(host.textContent).toContain("Repertoire.Mode.ReachesRepertoire:1. c4 d5 2. d4");
+    await act(async () => button("Repertoire.Mode.AddTransposition")!.click());
+    expect(await readCommandOutcome(store)).toEqual({ kind: "saved" });
+    expect(sans()).toEqual(["e4", "d4", "c4"]);
+    expect(store.getState().position).toEqual([1, 0, 0]);
+    expect(store.getState().editMode).toBe("read");
+    expect(host.querySelector("[data-read-moves]")).toBeNull();
   });
 });

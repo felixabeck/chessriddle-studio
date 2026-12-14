@@ -62,6 +62,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A move played in Read beside the repertoire (row 75): italic and quieter than the tree's moves. */
+.trialMove {
+  font-style: italic;
+  opacity: 0.75;
+}
+
+.trialMove[data-notation-current="true"] {
+  opacity: 1;
+}
+
 /* A recorded clock time after its move, like the minutes written beside a move on a scoresheet. */
 .clockTime {
   margin-left: 3px;

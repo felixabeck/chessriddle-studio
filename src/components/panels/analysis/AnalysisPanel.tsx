@@ -22,7 +22,7 @@ import { BoardArrangementContext } from "@/components/tabs/BoardTabLayout";
 import { useTabCommands } from "@/components/tabs/TabCommands";
 import { allEnabledFamily, enableAllFamily, enginesAtom } from "@/state/atoms";
 import { engineAreaId } from "@/state/boardArrangement";
-import { getVariationLine } from "@/utils/chess";
+import { shownLine } from "@/state/store/shownTree";
 import { getPiecesCount, hasCaptures, isOp1, positionFromFen } from "@/utils/chessops";
 import type { Engine } from "@/utils/engines";
 import BestMoves from "./BestMoves";
@@ -53,7 +53,7 @@ function AnalysisPanel() {
   );
   const moves = useStore(
     store,
-    useShallow((s) => getVariationLine(s.root, s.position)),
+    useShallow((s) => shownLine(s)),
   );
   const currentNodeHalfMoves = useStore(
     store,

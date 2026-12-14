@@ -121,9 +121,12 @@ vi.mock("./Clock", () => ({
   ),
 }));
 vi.mock("./EvalBar", () => ({ default: () => null }));
-vi.mock("./useEvalBarScore", () => ({
-  useEvalBarScore: ({ score }: { score: unknown }) => (score ? { score, engineName: null } : null),
-}));
+const evalBarScore = vi.hoisted(() =>
+  vi.fn(({ score }: { score: unknown; moves: string[] }) =>
+    score ? { score, engineName: null } : null,
+  ),
+);
+vi.mock("./useEvalBarScore", () => ({ useEvalBarScore: evalBarScore }));
 const promotionModal = vi.hoisted(() =>
   vi.fn((_props: ComponentProps<typeof PromotionModal>) => null),
 );
@@ -857,7 +860,7 @@ test("a typed move waits while a dropped move is still waiting", async () => {
   await act(async () => answer.resolve(false));
 });
 
-test("in Read an unknown board move leaves the tree unchanged and re-renders the board with the live position", async () => {
+test("in Read a move the repertoire does not hold stays on the board beside an unchanged tree", async () => {
   tree.getState().makeMove({ payload: "e4" });
   tree.getState().goToStart();
   tree.setState({ dirty: false });
@@ -873,8 +876,9 @@ test("in Read an unknown board move leaves the tree unchanged and re-renders the
   expect(tree.getState().root).toBe(rootBefore);
   expect(tree.getState().position).toEqual([]);
   expect(tree.getState().dirty).toBe(false);
-  expect(tree.getState().readRefusal).toMatchObject({ missingSan: "d4" });
-  expect(boardConfig.current).not.toBe(before);
-  expect(boardConfig.current.fen).toBe(before.fen);
-  expect(boardConfig.current.movable.dests.get("d2")).toContain("d4");
+  expect(tree.getState().readLine).toMatchObject({ anchor: [], ply: 1 });
+  // The board shows the move, and the engine's line (eval bar, arrows) is the shown one.
+  expect(boardConfig.current.fen).toBe(tree.getState().currentNode().fen);
+  expect(boardConfig.current.fen).not.toBe(before.fen);
+  expect(evalBarScore.mock.lastCall?.[0].moves).toEqual(["d2d4"]);
 });

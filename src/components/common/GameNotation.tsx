@@ -114,6 +114,8 @@ import {
   type NotationRows,
 } from "./notationRows";
 import styles from "./GameNotation.module.css";
+import MoveCell from "./MoveCell";
+import { inlineMoveNumber } from "@/utils/format";
 import OpeningName from "./OpeningName";
 import { GameReferenceProvider } from "./GameReference";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
@@ -781,7 +783,20 @@ function GameNotation({
 
   const openVariations = useOpenVariationCheck(root, store);
   // Read rebuilds the rows on every step, since they end at the current move; Edit does not.
-  const lineNode = showReadLine ? currentNode : undefined;
+  // On a move played beside the repertoire (row 75) the line ends at its anchor, the cursor's node
+  // of the tree, and the shown trial moves follow it.
+  const readLine = useStore(store, (s) => s.readLine);
+  const lineNode = useMemo(
+    () => (showReadLine ? getNodeAtPath(root, position) : undefined),
+    [showReadLine, root, position],
+  );
+  const trialMoves = useMemo(
+    () =>
+      showReadLine && readLine !== null && readLine.ply > 0 && readLine.documentId === documentId
+        ? readLine.nodes.slice(0, readLine.ply)
+        : undefined,
+    [showReadLine, readLine, documentId],
+  );
   // Read shows only the current move's comment unless the View menu shows them all (row 74).
   const commentsAt = showReadLine && readCurrentCommentOnly ? currentNode : undefined;
   const lineComments = useLineGameComments(
@@ -809,6 +824,7 @@ function GameNotation({
       line: lineNode,
       lineComments,
       commentsAt,
+      trial: trialMoves,
     });
   }, [
     root,
@@ -825,6 +841,7 @@ function GameNotation({
     lineNode,
     lineComments,
     commentsAt,
+    trialMoves,
     store,
     fixedView,
   ]);
@@ -1113,6 +1130,8 @@ function GameNotation({
     collapseAllRequest,
     // Read and Edit show other rows for the same cursor (a line, a tree): a view change.
     showReadLine,
+    // A step along a trial line moves the shown move without moving the cursor (row 75).
+    trialMoves?.length,
   ]);
 
   // The viewport's height changes after the scroll effect ran when the header above the list changes
@@ -1830,6 +1849,55 @@ function NotationGuides({ guides }: { guides: readonly GuideSegment[] }) {
   );
 }
 
+/**
+ * A move played in Read beside the repertoire (row 75): not a node of the tree, so it has no menu,
+ * no comments and no path. A click shows it on the board.
+ */
+function TrialMoveCell({
+  node,
+  ply,
+  first,
+  tableLayout,
+  isCurrent,
+}: {
+  node: TreeNode;
+  /** Its place in the trial line, counted from 1. */
+  ply: number;
+  first: boolean;
+  tableLayout: boolean;
+  isCurrent: boolean;
+}) {
+  const { t } = useTranslation();
+  const store = useContext(TreeStateContext)!;
+  const moveNumber = tableLayout ? undefined : inlineMoveNumber(node.halfMoves, first);
+  return (
+    <Box
+      component="span"
+      className={styles.trialMove}
+      data-trial-move={ply}
+      data-notation-current={isCurrent ? "true" : undefined}
+      title={t("Repertoire.Mode.NotInRepertoire")}
+      style={{
+        display: tableLayout ? "flex" : "inline-block",
+        marginLeft: moveNumber !== undefined ? 6 : 0,
+        fontSize: "80%",
+        width: tableLayout ? "100%" : undefined,
+      }}
+    >
+      {moveNumber !== undefined && <span className={styles.moveNumber}>{moveNumber}</span>}
+      <MoveCell
+        move={node.san ?? ""}
+        annotations={[]}
+        isStart={false}
+        isCurrentVariation={isCurrent}
+        onClick={() => store.getState().goToReadLinePly(ply)}
+        onContextMenu={(event) => event.preventDefault()}
+        fullWidth={tableLayout}
+      />
+    </Box>
+  );
+}
+
 function InlineRow({
   row,
   index,
@@ -1849,20 +1917,31 @@ function InlineRow({
 }) {
   return (
     <Box {...placementProps(row)}>
-      {row.moves.map((move) => (
-        <CompleteMoveCell
-          key={move.node.fen}
-          {...moveProps(
-            move,
-            index,
-            root,
-            currentNode,
-            startNode,
-            showComments,
-            hasScoresheetReview && !row.sideLine && move.node.unsure === true,
-          )}
-        />
-      ))}
+      {row.moves.map((move) =>
+        move.trialPly !== undefined ? (
+          <TrialMoveCell
+            key={`trial-${move.trialPly}`}
+            node={move.node}
+            ply={move.trialPly}
+            first={move.first}
+            tableLayout={false}
+            isCurrent={move.node === currentNode}
+          />
+        ) : (
+          <CompleteMoveCell
+            key={move.node.fen}
+            {...moveProps(
+              move,
+              index,
+              root,
+              currentNode,
+              startNode,
+              showComments,
+              hasScoresheetReview && !row.sideLine && move.node.unsure === true,
+            )}
+          />
+        ),
+      )}
     </Box>
   );
 }
@@ -2061,7 +2140,15 @@ function TableRow({
         <Table.Tr>
           <Table.Td className={styles.moveTableMoveNumber}>{row.moveNumber}</Table.Td>
           <Table.Td className={styles.moveTableCell}>
-            {row.white ? (
+            {row.white?.trialPly !== undefined ? (
+              <TrialMoveCell
+                node={row.white.node}
+                ply={row.white.trialPly}
+                first
+                tableLayout
+                isCurrent={row.white.node === currentNode}
+              />
+            ) : row.white ? (
               <CompleteMoveCell
                 {...moveProps(
                   row.white,
@@ -2082,7 +2169,15 @@ function TableRow({
             )}
           </Table.Td>
           <Table.Td className={styles.moveTableCell}>
-            {row.black ? (
+            {row.black?.trialPly !== undefined ? (
+              <TrialMoveCell
+                node={row.black.node}
+                ply={row.black.trialPly}
+                first
+                tableLayout
+                isCurrent={row.black.node === currentNode}
+              />
+            ) : row.black ? (
               <CompleteMoveCell
                 {...moveProps(
                   row.black,

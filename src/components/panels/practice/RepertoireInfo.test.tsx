@@ -2549,6 +2549,44 @@ test("the threshold's preset list stays inside its popover: Custom keeps it open
   expect(document.body.textContent).toContain("Board.Repertoire.ThresholdHelp");
 });
 
+test("on a move played beside the repertoire the lines list numbers its lines from the tree's position (row 75)", async () => {
+  const initial = defaultTree();
+  initial.root = treeFromLines([
+    ["e4", "e5", "Nf3"],
+    ["e4", "e5", "Bc4"],
+  ]);
+  initial.headers.orientation = "white";
+  let tree!: TreeStore;
+  await renderRepertoireInfo(initial, "repertoire-info-lines-trial", (value) => {
+    tree = value;
+  });
+  await flush();
+  await act(async () => {
+    tree.getState().goToMove([0, 0]);
+    tree.getState().setEditMode("read");
+  });
+  await act(async () => tree.getState().makeMove({ payload: "Qh5" }));
+  expect(tree.getState().readLine?.ply).toBe(1);
+  // jsdom lays nothing out; the lines list virtualises its rows by `offsetHeight`.
+  const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.hasAttribute("data-lines-scroll") ? 400 : 30;
+    },
+  });
+  onTestFinished(() => {
+    if (offsetHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+  });
+  await act(async () => host.querySelector<HTMLElement>("[data-open-lines]")!.click());
+  await vi.waitFor(() => expect(host.querySelector("[data-repertoire-lines]")).not.toBeNull());
+  await vi.waitFor(() => expect(host.querySelectorAll("[data-line-row]")).toHaveLength(2));
+  const text = host.querySelector("[data-repertoire-lines]")!.textContent ?? "";
+  // Numbered from 1... e5 (the tree's node), not from the trial move 2. Qh5.
+  expect(text).toMatch(/2\.[\s\u00a0]Nf3/);
+  expect(text).not.toMatch(/2\.\.\.[\s\u00a0]Nf3/);
+});
+
 test("the lists open from buttons under the table and go back to it; the table counts no replies", async () => {
   const initial = defaultTree();
   initial.root = treeFromLines([
@@ -2727,6 +2765,47 @@ test("publishes cursor figures for Read right-arrow navigation and clears them w
   expect(tree.getState().nextMoveFigures).toBeNull();
 });
 
+test("in Read on a move beside the repertoire the table lists only the shown position's reference moves (row 75)", async () => {
+  const initial = defaultTree();
+  initial.root = treeFromLines([
+    ["e4", "e5"],
+    ["d4", "d5"],
+  ]);
+  const afterC4 = getBoardState("rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1");
+  mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
+    fens.map((fen) => ({
+      fen,
+      moves:
+        fen === afterC4
+          ? [
+              { move: "e5", white: 4, draw: 2, black: 2 },
+              { move: "c5", white: 3, draw: 1, black: 1 },
+            ]
+          : [],
+    })),
+  );
+  let tree!: TreeStore;
+  await renderRepertoireInfo(initial, "read-trial-move", (value) => {
+    tree = value;
+  });
+  await flush();
+  await act(async () => {
+    tree.getState().setEditMode("read");
+  });
+  const before = tree.getState().root;
+  await act(async () => tree.getState().makeMove({ payload: "c4" }));
+  await flush();
+  const row = (san: string) => host.querySelector<HTMLElement>(`[data-repertoire-row="${san}"]`);
+  await vi.waitFor(() => expect(row("e5")).not.toBeNull());
+  expect(row("c5")).not.toBeNull();
+  // The tree's own moves at the anchor (1. e4, 1. d4) are not this position's.
+  expect(host.querySelector("[data-in-repertoire]")).toBeNull();
+  expect(row("e4")).toBeNull();
+  await act(async () => row("e5")!.click());
+  expect(tree.getState().readLine?.nodes.map((node) => node.san)).toEqual(["c4", "e5"]);
+  expect(tree.getState().root).toBe(before);
+});
+
 test("in Read on an empty tree, a start preset switches to Edit and plays its moves", async () => {
   const initial = defaultTree();
   initial.headers.orientation = "white";
@@ -2751,7 +2830,7 @@ test("in Read on an empty tree, a start preset switches to Edit and plays its mo
   expect(state.currentNode().san).toBe("Bc4");
   expect(state.headers.start).toEqual(state.position);
   expect(state.dirty).toBe(true);
-  expect(state.readRefusal).toBeNull();
+  expect(state.readLine).toBeNull();
 });
 
 test("a repertoire's tree tab switches between its tree and its games (f-20261212-08)", async () => {

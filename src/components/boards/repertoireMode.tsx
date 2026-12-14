@@ -1,6 +1,5 @@
 import { Alert, Button, Group, Text } from "@mantine/core";
 import { Check, Pencil, X } from "lucide-react";
-import { makeSan } from "chessops/san";
 import { useCallback, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -17,8 +16,8 @@ import {
 import { getFileFreshness } from "@/state/fileFreshness";
 import { documentChanged } from "@/state/store/treeHistory";
 import type { Tab } from "@/state/workspaceTypes";
-import { positionFromFen } from "@/utils/chessops";
 import { saveToFile, type SaveResult } from "@/utils/tabs";
+import { formatNumberedMove, numberMoves } from "@/utils/format";
 import { getNodeAtPath } from "@/utils/treeReducer";
 
 /**
@@ -59,6 +58,8 @@ function takeBackPoint(state: TreeStoreState): ReadTakeBackPoint {
     practicePath: state.practicePath,
     history: state.history,
     dirty: state.dirty,
+    readLine: state.readLine,
+    readReturn: state.readReturn,
   };
 }
 
@@ -208,62 +209,63 @@ export function RepertoireModeControl({
   );
 }
 
-/** The SANs of `refusal.moves`, played from the refusal's position. */
-function refusedSans(state: TreeStoreState): string[] | null {
-  const refusal = state.readRefusal;
-  if (!refusal) return null;
-  const node = getNodeAtPath(state.root, refusal.position);
-  const [pos] = node ? positionFromFen(node.fen) : [null];
-  if (!pos) return null;
-  const sans: string[] = [];
-  for (const move of refusal.moves) {
-    if (!pos.isLegal(move)) return null;
-    sans.push(makeSan(pos, move));
-    pos.play(move);
-  }
-  return sans;
+/** The way back into the repertoire as notation, numbered from the position it left. */
+function routeText(state: TreeStoreState, anchor: number[], moves: string[]): string {
+  return numberMoves(moves, getNodeAtPath(state.root, anchor).halfMoves)
+    .map((move) => formatNumberedMove(move))
+    .join(" ");
 }
 
 /**
- * The notice of a move Read refused: it names the move and offers "Add this move", which switches
- * to Edit and plays the refused moves from where they were tried.
+ * The notice of moves played in Read beside the repertoire (row 75). On a trial move it names the
+ * line's first move and offers "Add this line"; after the moves reached a position of the
+ * repertoire it offers "Add transposition". Either is a command of Read: added, recorded and saved
+ * at once. Its close button hides the notice only; the moves stay on the board.
  */
-export function ReadRefusalNotice({ store }: { store: TreeStore }) {
+export function ReadMovesNotice({ store }: { store: TreeStore }) {
   const { t } = useTranslation();
-  const refusal = useStore(store, (s) =>
-    s.readRefusal !== null && s.readRefusal.documentId === s.documentId ? s.readRefusal : null,
+  const line = useStore(store, (s) =>
+    s.readLine !== null &&
+    s.readLine.documentId === s.documentId &&
+    s.readLine.ply > 0 &&
+    !s.readLine.noticeHidden
+      ? s.readLine
+      : null,
   );
-  if (!refusal) return null;
+  const storedOffer = useStore(store, (s) =>
+    s.readReturn !== null && s.readReturn.documentId === s.documentId ? s.readReturn : null,
+  );
+  const offer = line === null ? storedOffer : null;
+  const saving = useStore(store, (s) => s.readCommandSave !== null);
+  const route = useStore(store, (s) => (offer ? routeText(s, offer.anchor, offer.moves) : ""));
+  if (!line && !offer) return null;
   const add = () => {
-    const state = store.getState();
-    const sans = refusedSans(state);
-    if (!sans || !state.setEditMode("edit")) return;
-    store.getState().goToMove(refusal.position);
-    const result = store.getState().makeMoves({ payload: sans });
+    const result = store.getState().addReadMoves(line ? "line" : "transposition");
     if (!result.success) notifyUnlessCancelled(t("Common.Error"), result.error);
   };
+  const close = () =>
+    line ? store.getState().hideReadLineNotice() : store.getState().clearReadReturn();
   return (
     <Alert
       variant="light"
-      color="warning"
+      color={line ? "warning" : "primary"}
       py={6}
       px="sm"
       radius={0}
-      data-read-refusal
+      data-read-moves={line ? "line" : "transposition"}
       aria-live="polite"
     >
       <Group justify="space-between" gap="xs" wrap="nowrap">
-        <Text size="sm">{t("Repertoire.Mode.MoveNotHeld", { move: refusal.missingSan })}</Text>
+        <Text size="sm">
+          {line
+            ? t("Repertoire.Mode.MoveNotHeld", { move: line.nodes[0].san })
+            : t("Repertoire.Mode.ReachesRepertoire", { moves: route })}
+        </Text>
         <Group gap={4} wrap="nowrap">
-          <Button size="compact-xs" variant="filled" onClick={add}>
-            {t("Repertoire.Mode.AddThisMove")}
+          <Button size="compact-xs" variant="filled" disabled={saving} onClick={add}>
+            {line ? t("Repertoire.Mode.AddThisLine") : t("Repertoire.Mode.AddTransposition")}
           </Button>
-          <IconAction
-            label={t("Common.Close")}
-            size="sm"
-            variant="subtle"
-            onClick={() => store.getState().clearReadRefusal()}
-          >
+          <IconAction label={t("Common.Close")} size="sm" variant="subtle" onClick={close}>
             <X size="0.875rem" />
           </IconAction>
         </Group>

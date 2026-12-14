@@ -13,6 +13,7 @@ import {
     type WaitingQuestionRefusal,
 } from "@/state/personalCoachTurns";
 import type { PersonalBoardSend } from "@/state/personalCoachBoard";
+import { shownTree } from "@/state/store/shownTree";
 import type { TreeStore } from "@/state/store/tree";
 import { pageKindOf } from "@/utils/coach/pageKind";
 import type { LocalEngine } from "@/utils/engines";
@@ -76,13 +77,15 @@ export function personalBoardSend(
 ): PersonalBoardSend | null {
     if (!board.engine) return null;
     const state = board.tree.getState();
+    // The game as the board shows it: moves played in Read beside a repertoire included (row 75).
+    const shown = shownTree(state);
     return {
         tab: board.tab,
         tree: board.tree,
-        root: state.root,
+        root: shown.root,
         headers: state.headers,
         fen: state.currentNode().fen,
-        path: [...state.position],
+        path: [...shown.position],
         engine: board.engine,
         referenceDb: board.referenceDb,
         summary: state.report.summary ?? null,

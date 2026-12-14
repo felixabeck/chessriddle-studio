@@ -60,7 +60,7 @@ import {
 import { keyMapAtom } from "@/state/keybinds";
 import classes from "@/styles/Chessboard.module.css";
 import { nagGlyphs } from "@/utils/annotation";
-import { getVariationLine } from "@/utils/chess";
+import { shownLine } from "@/state/store/shownTree";
 import { hasTreeClock } from "@/utils/clock";
 import { displayedScore } from "@/utils/treeReducer";
 import {
@@ -179,7 +179,7 @@ function Board({
   const rootFen = useStore(store, (s) => s.root.fen);
   const moves = useStore(
     store,
-    useShallow((s) => getVariationLine(s.root, s.position)),
+    useShallow((s) => shownLine(s)),
   );
   const headers = useStore(store, (s) => s.headers);
   const currentNode = useStore(store, (s) => s.currentNode());
@@ -334,14 +334,14 @@ function Board({
         }
         return;
       }
-      const refusal = store.getState().readRefusal;
+      const shown = store.getState().currentNode();
       storeMakeMove({
         payload: move,
         clock: pos.turn === "white" ? whiteTime : blackTime,
       });
-      // Chessground already moved the piece. A move Read refused changes no tree field, so put
-      // the live position back as for a rejected practice move.
-      if (store.getState().readRefusal !== refusal) restoreLiveBoard((revision) => revision + 1);
+      // Chessground already moved the piece. A move the store did not take leaves the shown node
+      // as it was, so put the live position back as for a rejected practice move.
+      if (store.getState().currentNode() === shown) restoreLiveBoard((revision) => revision + 1);
       setPendingMove(null);
     }
   }

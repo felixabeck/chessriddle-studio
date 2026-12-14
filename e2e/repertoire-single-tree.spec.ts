@@ -296,7 +296,20 @@ test("repertoire-single-tree: Add lines to a repertoire adds the board as a new 
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
-test("repertoire-single-tree: Read shows the line, refuses a move it does not hold, and Add this move keeps it", async ({
+/** Where the board's pieces stand on `squares`. */
+function piecesOn(page: Page, squares: string[]) {
+    return page.evaluate(
+        (wanted) =>
+            [...document.querySelectorAll("cg-board piece")]
+                .filter((piece) => !piece.classList.contains("ghost"))
+                .map((piece) => (piece as HTMLElement & { cgKey?: string }).cgKey)
+                .filter((key): key is string => key !== undefined && wanted.includes(key))
+                .sort(),
+        squares,
+    );
+}
+
+test("repertoire-single-tree: Read shows the line, plays a move it does not hold beside it, and Add this line keeps it (row 75)", async ({
     page,
     mockScenario,
 }) => {
@@ -327,36 +340,41 @@ test("repertoire-single-tree: Read shows the line, refuses a move it does not ho
         stylePath: scrollbarFreeScreenshot,
     });
 
-    // 3... Nf6 is not in the repertoire: it is not played, the knight goes back to g8, and the
-    // notice names the move.
+    // 3... Nf6 is not in the repertoire: it is played beside it. The knight stays on f6, the
+    // notation shows it as a trial move, the notice names it, and nothing is written.
     const board = page.locator("cg-board").first();
     await playBoardMove(page, board, "g8", "f6");
-    const notice = page.locator("[data-read-refusal]");
+    const notice = page.locator('[data-read-moves="line"]');
     await expect(notice).toContainText("Nf6 is not in the repertoire.");
-    await expect(notation.getByRole("button", { name: "Nf6", exact: true })).toHaveCount(0);
-    await expect
-        .poll(() =>
-            page.evaluate(() =>
-                [...document.querySelectorAll("cg-board piece")]
-                    .filter((piece) => !piece.classList.contains("ghost"))
-                    .map((piece) => (piece as HTMLElement & { cgKey?: string }).cgKey)
-                    .filter((key) => key === "g8" || key === "f6"),
-            ),
-        )
-        .toEqual(["g8"]);
+    await expect.poll(() => piecesOn(page, ["g8", "f6"])).toEqual(["f6"]);
+    const trial = notation.locator("[data-trial-move]");
+    await expect(trial).toHaveCount(1);
+    await expect(trial).toHaveAttribute("data-notation-current", "true");
+    // Play on: 4. d3 follows it.
+    await playBoardMove(page, board, "d2", "d3");
+    await expect(trial).toHaveCount(2);
+    await page.mouse.move(0, 0);
+    await expect(notation).toHaveScreenshot("single-tree-read-trial-line.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    // A click on the first trial move shows it again; the later one leaves the line.
+    await trial.first().getByRole("button").click();
+    await expect(trial).toHaveCount(1);
+    await expect.poll(() => piecesOn(page, ["d2", "d3"])).toEqual(["d2"]);
     expect(await writes(page)).toHaveLength(0);
 
-    // Add this move switches to Edit and adds it; the tab keeps it across a reload, in Edit, and
-    // Done writes it to the file and returns to Read.
-    await notice.getByRole("button", { name: "Add this move", exact: true }).click();
-    await expect(notation.locator('[data-repertoire-mode="edit"]')).toBeVisible();
-    await expect(notation.getByRole("button", { name: "Nf6", exact: true })).toHaveCount(1);
+    // A reload drops the trial moves: the tab reopens in Read on 3. Bb5.
     await preserveStorageForReload(page);
-    await expect(notation.locator('[data-repertoire-mode="edit"]')).toBeVisible({
+    await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible({
         timeout: 10_000,
     });
-    await expect(notation.getByRole("button", { name: "Nf6", exact: true })).toHaveCount(1);
-    await notation.locator('[data-repertoire-mode="edit"]').click();
+    await expect(notation.locator("[data-trial-move]")).toHaveCount(0);
+    await expect(page.locator("[data-read-moves]")).toHaveCount(0);
+    await expect(notation.getByRole("button", { name: "Bb5", exact: true })).toHaveCount(1);
+
+    // Add this line writes 3... Nf6 to the file at once, and the tab stays in Read on it.
+    await playBoardMove(page, board, "g8", "f6");
+    await notice.getByRole("button", { name: "Add this line", exact: true }).click();
     await expect.poll(async () => (await writes(page)).length).toBe(1);
     const save = (await writes(page))[0];
     expect(save.command).toBe("apply_pgn_batch");
@@ -367,6 +385,59 @@ test("repertoire-single-tree: Read shows the line, refuses a move it does not ho
     // The game keeps its tag, and saving adds nothing else to its headers.
     expect(written).toContain('[RepertoireLayout "tree"]');
     await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
+    await expect(notation.locator("[data-trial-move]")).toHaveCount(0);
+    await expect(notation.getByRole("button", { name: "Nf6", exact: true })).toHaveCount(1);
+    await expect(page.locator("[data-read-moves]")).toHaveCount(0);
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("repertoire-single-tree: moves beside the repertoire that reach a known position offer Add transposition (row 75)", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({
+        commands: treeCommands({
+            apply_pgn_batch: {
+                result: { revision: `${REVISION}-added`, stamps: ["e".repeat(64)] },
+            },
+        }),
+    });
+    await seedSettings(page);
+    await openTreeCard(page);
+    await page.locator('[data-named-position="Ruy Lopez"]').getByRole("button").click();
+    await expect(page).toHaveURL("/");
+    const notation = page.locator("#bottomRight");
+    await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
+    await notation.getByRole("button", { name: "e4", exact: true }).click();
+
+    // 1... d6 2. Nf3 c5 is the repertoire's 1... c5 2. Nf3 d6 by another move order.
+    const board = page.locator("cg-board").first();
+    await playBoardMove(page, board, "d7", "d6");
+    await expect(page.locator('[data-read-moves="line"]')).toContainText(
+        "d6 is not in the repertoire.",
+    );
+    await playBoardMove(page, board, "g1", "f3");
+    await playBoardMove(page, board, "c7", "c5");
+    const notice = page.locator('[data-read-moves="transposition"]');
+    await expect(notice).toContainText("1... d6 2. Nf3 c5 leads to a position of the repertoire.");
+    // The board is back in the repertoire: its line is 1. e4 c5 2. Nf3 d6.
+    await expect(notation.locator("[data-trial-move]")).toHaveCount(0);
+    for (const san of ["e4", "c5", "Nf3", "d6"]) {
+        await expect(notation.getByRole("button", { name: san, exact: true })).toHaveCount(1);
+    }
+    expect(await writes(page)).toHaveLength(0);
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(notation).toHaveScreenshot("single-tree-read-transposition.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    await notice.getByRole("button", { name: "Add transposition", exact: true }).click();
+    await expect.poll(async () => (await writes(page)).length).toBe(1);
+    const batch = ((await writes(page))[0].args as { batch: { replace: { pgn: string }[] } }).batch;
+    expect(batch.replace[0].pgn).toMatch(/1\. e4 .*\(1\.\.\. d6\s+2\. Nf3 c5\)/s);
+    await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
+    await expect(page.locator("[data-read-moves]")).toHaveCount(0);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 

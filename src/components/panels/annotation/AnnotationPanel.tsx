@@ -241,6 +241,19 @@ function AnnotationPanel() {
   const [showMoreSymbols, setShowMoreSymbols] = useAtom(showMoreSymbolsAtom);
   // A repertoire in Read is annotated only after switching to Edit (the store refuses it too).
   const reading = useStore(store, (s) => s.editMode === "read");
+  // A move played in Read beside the repertoire (row 75) is no node of the tree: it has nothing
+  // to show, and every control here addresses the tree's node at the cursor.
+  const onTrialMove = useStore(store, (s) => s.readLine !== null && s.readLine.ply > 0);
+
+  if (onTrialMove) {
+    return (
+      <Stack h="100%" p="sm" data-annotation-trial-move>
+        <Text size="sm" c="dimmed">
+          {t("Repertoire.Mode.NotInRepertoire")}
+        </Text>
+      </Stack>
+    );
+  }
 
   return (
     <Stack h="100%" gap={0} py="sm">

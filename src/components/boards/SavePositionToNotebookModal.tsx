@@ -10,6 +10,7 @@ import {
 } from "@/components/coach/NotebookEntryDialog";
 import { storedGameOfTab, type StoredGameMissReason } from "@/components/coach/openGameNote";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { shownTree } from "@/state/store/shownTree";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { coachRouteSearch } from "@/routes/coach";
@@ -66,9 +67,11 @@ export default function SavePositionToNotebookModal({
   const initialDraft = useMemo(() => {
     if (!opened) return undefined;
     const state = store.getState();
+    // The position on the board, a move played in Read beside a repertoire included.
+    const shown = shownTree(state);
     const defaults = buildLessonDefaultsFromTree({
-      root: state.root,
-      position: state.position,
+      root: shown.root,
+      position: shown.position,
       headers: headers ?? state.headers,
     });
     return {

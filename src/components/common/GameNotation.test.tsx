@@ -364,6 +364,15 @@ vi.mock("./OpeningName", () => ({
 }));
 vi.mock("@/components/common/MiniBoard", () => ({ MiniBoard: () => null }));
 const fixedViewContext = vi.hoisted(() => ({ current: null as React.Context<boolean> | null }));
+// A trial move's cell (TrialMoveCell) renders a MoveCell: a plain button here, like the mock above.
+vi.mock("./MoveCell", () => ({
+  default: (props: { move: string; onClick: () => void }) => (
+    <button type="button" data-move-cell="true" onClick={props.onClick}>
+      {props.move}
+    </button>
+  ),
+  releasePointerFocus: () => undefined,
+}));
 vi.mock("./CompleteMoveCell", async () => ({
   NotationMoveActionsContext: (await import("react")).createContext<
     import("./CompleteMoveCell").NotationMoveActions | undefined
@@ -3893,6 +3902,25 @@ describe("repertoire view: focus and folding", () => {
 
   const shown = () =>
     [...host.querySelectorAll("[data-move-cell]")].map((cell) => cell.textContent);
+
+  test("in Read moves played beside the repertoire follow the line, marked, and a click shows one (row 75)", async () => {
+    store.getState().makeMoves({ payload: ["e4", "e5", "Nf3"] });
+    store.getState().goToMove([0, 0]);
+    store.getState().save();
+    store.getState().setEditMode("read");
+    await renderNotation();
+    await act(async () => store.getState().makeMoves({ payload: ["Qh5", "Nc6"] }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(shown()).toEqual(["e4", "e5", "Qh5", "Nc6"]);
+    const trial = [...host.querySelectorAll<HTMLElement>("[data-trial-move]")];
+    expect(trial.map((cell) => cell.dataset.trialMove)).toEqual(["1", "2"]);
+    expect(trial[1].dataset.notationCurrent).toBe("true");
+    await act(async () => trial[0].querySelector<HTMLElement>("[data-move-cell]")!.click());
+    expect(store.getState().readLine?.ply).toBe(1);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    // The line ends at the shown move.
+    expect(shown()).toEqual(["e4", "e5", "Qh5"]);
+  });
 
   test("in Read only the line to the current move shows and follows the cursor; Edit shows the tree", async () => {
     repertoire();

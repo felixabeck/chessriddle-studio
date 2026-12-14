@@ -26,6 +26,8 @@ export type NotationMove = {
     positionName?: string;
     /** The move's comments are not shown, because `commentsAt` names another move. */
     commentsHidden?: true;
+    /** A move played in Read beside the repertoire (`trial`): its place in the trial line, from 1. */
+    trialPly?: number;
     /**
      * The prose of the move's hidden comments, for the marker that stands in for them. Absent
      * where they show or have no prose (an empty comment, or commands only).
@@ -188,6 +190,11 @@ export type NotationRowOptions = {
      * Absent, every comment shows. Ignored without `line`.
      */
     commentsAt?: TreeNode;
+    /**
+     * With `line`: moves played beside the tree after the line's last node (a Read repertoire's
+     * trial moves, row 75), shown after it as plain moves without comments. Ignored without `line`.
+     */
+    trial?: readonly TreeNode[];
 };
 
 /** The comment shown for `node`: the line game's (`lineComments`), else its own. */
@@ -796,7 +803,14 @@ function tableMove(
     const positionName = shownPositionName(node, fold);
     if (positionName !== undefined) move.positionName = positionName;
     markHiddenComments(move, options);
+    markTrialMove(move, options);
     return move;
+}
+
+/** Flags a trial move (`trial`) with its place in the trial line. */
+function markTrialMove(move: NotationMove, options: RowBuildOptions): void {
+    const index = options.line ? (options.trial?.indexOf(move.node) ?? -1) : -1;
+    if (index !== -1) move.trialPly = index + 1;
 }
 
 function addTableRow(
@@ -991,6 +1005,7 @@ function appendLeadInRows(
         const line = options.lineComments?.get(node);
         if (line) move.comment = line.comment;
         markHiddenComments(move, options);
+        markTrialMove(move, options);
         if (node.positionName !== undefined) move.positionName = node.positionName;
         moves.push(move);
         first = diagram;
@@ -1038,7 +1053,12 @@ export function buildNotationRows(root: TreeNode, options: NotationRowOptions): 
     const focusPath = focus && !options.line ? pathForNotationNode(index, focus) : undefined;
     if (options.line) {
         const linePath = pathForNotationNode(index, options.line) ?? [];
-        appendLeadInRows(rows, rowForNode, nodesOnPath(root, linePath), buildOptions);
+        appendLeadInRows(
+            rows,
+            rowForNode,
+            [...nodesOnPath(root, linePath), ...(options.trial ?? [])],
+            buildOptions,
+        );
     } else if (focus && focusPath !== undefined) {
         appendLeadInRows(rows, rowForNode, nodesOnPath(root, focusPath), buildOptions);
         addRow(rows, rowForNode, { type: "focusBoundary" });

@@ -38,6 +38,8 @@ const fixtures = vi.hoisted(() => ({
   // The tree store's position when it has moved on since the listener last rendered.
   storeFen: null as string | null,
   storeMoves: null as string[] | null,
+  // The shown line when moves are played beside a repertoire in Read (row 75).
+  trialMoves: null as string[] | null,
   t: (key: string) => key,
 }));
 
@@ -60,8 +62,9 @@ vi.mock("@/utils/engines", () => ({
   releaseEngineSearch: fixtures.releaseEngineSearch,
 }));
 // The tree store's own root carries `storeMoves` once it has moved on; renders read `moves`.
-vi.mock("@/utils/chess", () => ({
-  getVariationLine: (root?: { storeMoves?: string[] | null }) => root?.storeMoves ?? fixtures.moves,
+vi.mock("@/state/store/shownTree", () => ({
+  shownLine: (state: { root?: { storeMoves?: string[] | null } }) =>
+    fixtures.trialMoves ?? state.root?.storeMoves ?? fixtures.moves,
 }));
 vi.mock("@/utils/chessdb/api", () => ({ getBestMoves: fixtures.chessdbGetBestMoves }));
 vi.mock("@/utils/lichess/api", () => ({ getBestMoves: fixtures.lichessGetBestMoves }));
@@ -234,6 +237,7 @@ beforeEach(() => {
   fixtures.nodeScore = undefined;
   fixtures.storeFen = null;
   fixtures.storeMoves = null;
+  fixtures.trialMoves = null;
   fixtures.setEngineScore.mockImplementation((score: unknown) => {
     fixtures.nodeScore = score;
   });
@@ -279,6 +283,18 @@ afterEach(async () => {
   await unmount();
   host.remove();
   vi.useRealTimers();
+});
+
+test("the engine analyses the shown line, moves played beside a repertoire included (row 75)", async () => {
+  fixtures.trialMoves = ["e2e4", "c7c5"];
+  await rerender();
+  expect(fixtures.getBestMoves).toHaveBeenCalledWith(
+    engine,
+    "tab-1",
+    { t: "Infinite" },
+    expect.objectContaining({ moves: ["e2e4", "c7c5"] }),
+    "generation-1",
+  );
 });
 
 test("first change starts immediately without advancing timers", async () => {
@@ -1377,6 +1393,8 @@ test("a cloud engine running alone writes the node score", async () => {
 test.each([
   ["another root", () => (fixtures.storeFen = positionB)],
   ["another move of the same game", () => (fixtures.storeMoves = ["e2e4"])],
+  // The tree's own line is unchanged; only the shown line has a move played beside it (row 75).
+  ["a move played beside a repertoire in Read", () => (fixtures.trialMoves = ["e2e4"])],
 ])("a live score is not written once the tree has left for %s", async (_where, leave) => {
   await rerender();
   leave();

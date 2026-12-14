@@ -430,3 +430,23 @@ test("in Read the comment editor is not editable, symbols are disabled, and clic
   expect(tiptap().getAttribute("contenteditable")).toBe("true");
   expect(viewport().hasAttribute("tabindex")).toBe(false);
 });
+
+test("in Read on a move played beside the repertoire the panel shows no node's annotations (row 75)", async () => {
+  tree = createTreeStore();
+  tree.getState().makeMove({ payload: "e4" });
+  tree.getState().setComment("The anchor's comment");
+  tree.getState().save();
+  tree.getState().setEditMode("read");
+  await renderPanel();
+  expect(host.querySelector("[data-annotation-trial-move]")).toBeNull();
+
+  await act(async () => tree.getState().makeMove({ payload: "c5" }));
+  expect(host.querySelector("[data-annotation-trial-move]")?.textContent).toBe(
+    "Repertoire.Mode.NotInRepertoire",
+  );
+  expect(host.textContent).not.toContain("The anchor's comment");
+  expect(host.querySelector("button")).toBeNull();
+
+  await act(async () => tree.getState().goToPrevious());
+  expect(host.querySelector("[data-annotation-trial-move]")).toBeNull();
+});

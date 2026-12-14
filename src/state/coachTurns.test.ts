@@ -187,6 +187,22 @@ test("the repertoire lines of the asked position and the reference database go w
     expect(input).toMatchObject({ referenceDb, repertoire: "2. Nf3 Nc6", repertoirePartial: true });
 });
 
+test("a question on a move played beside a repertoire in Read sends the game as the board shows it (row 75)", async () => {
+    const atoms = createStore();
+    const { tab, tree } = openTab();
+    tree.getState().save();
+    tree.getState().setEditMode("read");
+    tree.getState().makeMove({ payload: "Nf3" });
+    expect(tree.getState().readLine?.ply).toBe(1);
+    mocks.coachTurn.mockResolvedValue(completed);
+    await sendCoachMessage(atoms, request(tab, tree));
+    const input = mocks.coachTurn.mock.calls[0][2] as TurnInput;
+    expect(input.moves).toEqual(["e2e4", "e7e5", "g1f3"]);
+    expect(mocks.repertoireContext).toHaveBeenCalledExactlyOnceWith(
+        tree.getState().currentNode().fen,
+    );
+});
+
 test("a stop while the repertoire is still being read ends the turn before anything is sent", async () => {
     const atoms = createStore();
     const { tab, tree } = openTab();

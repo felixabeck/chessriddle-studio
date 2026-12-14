@@ -45,6 +45,7 @@ import { useStore } from "zustand";
 import { isTreeViewDeferred, useSettledTree, useTreeView } from "@/state/deferredTreeView";
 import { ResultBar } from "@/components/common/ResultBar";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { shownNode } from "@/state/store/shownTree";
 import { TreeStatsBar } from "@/components/common/TreeStatsBar";
 import AppPopover from "@/components/common/AppPopover";
 import IconAction from "@/components/common/IconAction";
@@ -217,9 +218,22 @@ function RepertoireView() {
   // The cursor from the same view as the tree (the retained one while a file install defers it).
   const view = useTreeView(store);
   const livePosition = view.position;
-  const liveNode = useMemo(() => getNodeAtPath(view.root, livePosition), [view.root, livePosition]);
+  // The node on the board: a move played in Read beside the repertoire is no node of the tree
+  // (row 75). The tree's own and transposing moves are then none, and the table lists only the
+  // reference moves of the shown position.
+  const liveNode = useMemo(
+    () => shownNode({ root: view.root, position: livePosition, readLine: view.readLine }),
+    [view.root, livePosition, view.readLine],
+  );
+  const liveDocumentNode = useMemo(
+    () => getNodeAtPath(view.root, livePosition),
+    [view.root, livePosition],
+  );
   const position = useDeferredValue(livePosition);
   const currentNode = useDeferredValue(liveNode);
+  // The tree's node at the cursor, for what is numbered from the cursor's path (the lines list).
+  const documentNode = useDeferredValue(liveDocumentNode);
+  const onTrialMove = useDeferredValue(view.readLine !== null && view.readLine.ply > 0);
   const pending = treePending || position !== livePosition || currentNode !== liveNode;
   // Acts on a settled figure only while its tree and headers are the store's.
   const isSettledCurrent = useCallback(() => {
@@ -330,8 +344,8 @@ function RepertoireView() {
 
   // Every move the tree holds at the cursor's position (`tableMovesAt`, d-20261202-87).
   const repertoireMoves = useMemo(
-    () => (isTreeViewDeferred(store) ? [] : tableMovesAt(root, position, startPath)),
-    [position, root, startPath, store],
+    () => (isTreeViewDeferred(store) || onTrialMove ? [] : tableMovesAt(root, position, startPath)),
+    [position, root, startPath, store, onTrialMove],
   );
 
   const { heldRows, otherRows } = useMemo(() => {
@@ -352,15 +366,16 @@ function RepertoireView() {
     };
     // At the opponent's turn a recorded move into a position the tree holds after another move order
     // is held there, as the coverage counts it (f-20261212-13).
-    const transposing = isTreeViewDeferred(store)
-      ? []
-      : transposingMovesAt(
-          root,
-          position,
-          startPath,
-          orientation,
-          movesFromDb.map((dbMove) => dbMove.move),
-        );
+    const transposing =
+      isTreeViewDeferred(store) || onTrialMove
+        ? []
+        : transposingMovesAt(
+            root,
+            position,
+            startPath,
+            orientation,
+            movesFromDb.map((dbMove) => dbMove.move),
+          );
     const held: TableRow[] = [...repertoireMoves, ...transposing].map((move) => ({
       san: move.san,
       ...statisticsOf(move.san),
@@ -388,13 +403,26 @@ function RepertoireView() {
       }))
       .sort((a, b) => b.games - a.games);
     return { heldRows: held, otherRows: other };
-  }, [positionEntry, repertoireMoves, coverageMap, startPath, position, orientation, root, store]);
+  }, [
+    positionEntry,
+    repertoireMoves,
+    coverageMap,
+    startPath,
+    position,
+    orientation,
+    root,
+    store,
+    onTrialMove,
+  ]);
 
   const handleMoveClick = useCallback(
     (move: TableRow) => {
       // The row belongs to the settled cursor; a move is added at the store's cursor.
       const cursor = store.getState().position;
-      const sameCursor = cursor.length === position.length && isPrefix(cursor, position);
+      const sameCursor =
+        cursor.length === position.length &&
+        isPrefix(cursor, position) &&
+        store.getState().currentNode() === currentNode;
       if (!isSettledCurrent() || !sameCursor) return;
       if (!move.inRepertoire) {
         makeMove({ payload: move.san });
@@ -406,7 +434,7 @@ function RepertoireView() {
         goToMove(move.path);
       }
     },
-    [goToMove, goToMoveWithSound, makeMove, isSettledCurrent, store, position],
+    [goToMove, goToMoveWithSound, makeMove, isSettledCurrent, store, position, currentNode],
   );
 
   const nextGap = useMemo(
@@ -525,7 +553,7 @@ function RepertoireView() {
               store,
               root,
               position,
-              currentNode,
+              currentNode: documentNode,
               startPath,
               headers: { orientation, variant: headers.variant },
               tabName: currentTab.name,
@@ -595,7 +623,7 @@ function RepertoireView() {
       >
         <Stack>
           {/* An empty tree starts from a preset or an import. */}
-          {isEmptyTree && position.length === 0 && (
+          {isEmptyTree && position.length === 0 && !onTrialMove && (
             <Paper p="sm" withBorder>
               <Stack gap="xs">
                 <Text fz="sm" fw={600}>
