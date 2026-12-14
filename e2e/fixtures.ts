@@ -1228,6 +1228,18 @@ export async function playBoardMove(page: Page, board: Locator, from: string, to
     }
 }
 
+/** `playBoardMove` with squares named from White's side, on a board shown either way up. */
+export async function playOrientedBoardMove(page: Page, board: Locator, from: string, to: string) {
+    const flipped = await board.evaluate((element) =>
+        element.closest(".cg-wrap")?.classList.contains("orientation-black"),
+    );
+    const square = (value: string) =>
+        flipped
+            ? `${String.fromCharCode(104 - (value.charCodeAt(0) - 97))}${9 - Number(value[1])}`
+            : value;
+    await playBoardMove(page, board, square(from), square(to));
+}
+
 // Selects a Files tree row by its name. Once a row wraps at a narrow width its centre can be one of
 // its icon buttons, so a plain row click would not select; the name always does.
 export async function selectFilesTreeRow(page: Page, name: string): Promise<Locator> {

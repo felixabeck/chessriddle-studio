@@ -18,6 +18,32 @@ test.each([
         { type: "puzzles", puzzleSource: "offline" },
         { type: "puzzles", puzzleSource: "offline" },
     ],
+    [
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: "Endgames" },
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: "Endgames" },
+    ],
+    [
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: null },
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: null },
+    ],
+    // A group the notebook accepts: 64 characters, here astral ones (128 UTF-16 units).
+    [
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: "𝄞".repeat(64) },
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: "𝄞".repeat(64) },
+    ],
+    // Corrupt groups fall back to all groups and keep the tab.
+    [
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: "" },
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: undefined },
+    ],
+    [
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: "x".repeat(65) },
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: undefined },
+    ],
+    [
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: 7 },
+        { type: "puzzles", puzzleSource: "lessons", lessonGroup: undefined },
+    ],
 ])("hydrates puzzle metadata %j", (input, expected) => {
     expect(
         tabSchema.parse({ name: "Puzzles", value: "tab", gameOrigin: { kind: "none" }, ...input }),

@@ -6,7 +6,7 @@ summary: Solve tactics with ChessRiddle online training or offline puzzle databa
 
 To start solving puzzles, open [[page:new-tab]] and click {{label:Home.Card.Puzzle.Title}}.
 
-When ChessRiddle training is available, you can switch between {{label:Puzzle.Source.ChessRiddle}} and {{label:Puzzle.Source.Offline}} using the source selector at the top of the puzzle panel (or click {{label:Puzzle.Source.UseOffline}} to go straight to offline puzzles).
+When ChessRiddle training is available, you can switch between {{label:Puzzle.Source.ChessRiddle}} and {{label:Puzzle.Source.Offline}} using the source selector at the top of the puzzle panel (or click {{label:Puzzle.Source.UseOffline}} to go straight to offline puzzles). The selector also offers {{label:Puzzle.Source.Lessons}} and is shown even when ChessRiddle training is not available.
 
 **{{label:Puzzle.Source.ChessRiddle}}** requires a connected ChessRiddle account (you can connect directly from the puzzle panel or on [[page:accounts]]):
 - Choose {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} or {{label:Training.Mistakes}} in the mode menu. A positional puzzle takes exactly one move.
@@ -20,3 +20,10 @@ When ChessRiddle training is available, you can switch between {{label:Puzzle.So
 - Click {{label:SideBar.Settings}} (the gear icon) to set {{label:Puzzle.RatingRange}}, filter by {{label:Puzzle.Theme}}, and toggle {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}}, and {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} or {{label:Training.Reply.Slow}}) sets how long Studio waits after your move before it plays the opponent's reply. It is the same setting as in the Endgames tab.
 - Remove the selected puzzle database with {{label:Puzzle.DeleteDatabase}}.
+
+**{{label:Puzzle.Source.Lessons}}** trains the lessons of your notebook that have a position, like flashcards:
+- The board shows only the position and the side to move; the lesson's title stays hidden until you reveal it.
+- Think the position through, then play one move. The board then locks until you click {{label:LessonTraining.Reveal}}. A lesson without a move line goes straight to {{label:LessonTraining.Reveal}}.
+- After revealing you see the title, your note and the stored line, with your own move as a variation, and whether your move was the lesson's. The board is free again and the engine starts.
+- Rate yourself with {{label:Board.Practice.Again}}, {{label:Board.Practice.Hard}}, {{label:Board.Practice.Good}} or {{label:Board.Practice.Easy}}, or press 1 to 4. Lessons you know come back less often; a lesson rated {{label:Board.Practice.Again}} comes back later in the same session.
+- Choose {{label:LessonTraining.AllGroups}} or one group of your lessons at the top.

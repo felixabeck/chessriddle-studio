@@ -2,12 +2,12 @@
 id: puzzles
 title: Галаваломкі і тактычная трэніроўка
 summary: Рашэнне тактычных задач з дапамогай анлайн-трэніроўкі ChessRiddle або аўтаномных баз задач.
-source: 25b687a377ecd247
+source: a30d64e262162498
 ---
 
 Каб пачаць рашаць галаваломкі, адкрыйце [[page:new-tab]] і націсніце {{label:Home.Card.Puzzle.Title}}.
 
-Калі даступная трэніроўка ChessRiddle, вы можаце пераключацца паміж {{label:Puzzle.Source.ChessRiddle}} і {{label:Puzzle.Source.Offline}} з дапамогай пераключальніка крыніцы ў верхняй частцы панэлі задач (або націснуць {{label:Puzzle.Source.UseOffline}}, каб адразу перайсці да аўтаномных задач).
+Калі даступная трэніроўка ChessRiddle, вы можаце пераключацца паміж {{label:Puzzle.Source.ChessRiddle}} і {{label:Puzzle.Source.Offline}} з дапамогай пераключальніка крыніцы ў верхняй частцы панэлі задач (або націснуць {{label:Puzzle.Source.UseOffline}}, каб адразу перайсці да аўтаномных задач). У пераключальніку таксама ёсць {{label:Puzzle.Source.Lessons}}, і ён бачны, нават калі трэніроўка ChessRiddle недаступная.
 
 **{{label:Puzzle.Source.ChessRiddle}}** патрабуе падключанага акаўнта ChessRiddle (падключыць яго можна непасрэдна з панэлі задач або на старонцы [[page:accounts]]):
 - Выберыце ў меню рэжыму {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} або {{label:Training.Mistakes}}. Пазіцыйная задача вырашаецца роўна адным ходам.
@@ -21,3 +21,10 @@ source: 25b687a377ecd247
 - Націсніце {{label:SideBar.Settings}} (значок шасцярні), каб задаць {{label:Puzzle.RatingRange}}, адфільтраваць па {{label:Puzzle.Theme}} і пераключыць {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} і {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} ці {{label:Training.Reply.Slow}}) вызначае, колькі Studio чакае пасля вашага ходу, перш чым згуляць адказ саперніка. Гэта тая ж налада, што і ва ўкладцы эндшпіляў.
 - Выдаліце выбраную базу задач кнопкай {{label:Puzzle.DeleteDatabase}}.
+
+**{{label:Puzzle.Source.Lessons}}** трэніруе ўрокі з вашага нататніка, якія маюць пазіцыю, як карткі:
+- Дошка паказвае толькі пазіцыю і чаргу ходу; назва ўрока схавана, пакуль вы яго не адкрыеце.
+- Абдумайце пазіцыю, потым зрабіце адзін ход. Пасля гэтага дошка заблакаваная, пакуль вы не націснеце {{label:LessonTraining.Reveal}}. Урок без паслядоўнасці ходаў адразу пераходзіць да {{label:LessonTraining.Reveal}}.
+- Пасля адкрыцця вы бачыце назву, сваю нататку і захаваную паслядоўнасць ходаў з вашым ходам як варыянтам, а таксама ці супаў ваш ход з ходам урока. Дошка зноў вольная, і рухавік запускаецца.
+- Ацаніце сябе кнопкамі {{label:Board.Practice.Again}}, {{label:Board.Practice.Hard}}, {{label:Board.Practice.Good}} або {{label:Board.Practice.Easy}} ці націсніце 1–4. Урокі, якія вы ведаеце, вяртаюцца радзей; урок з ацэнкай {{label:Board.Practice.Again}} вернецца пазней у той жа сесіі.
+- Уверсе выберыце {{label:LessonTraining.AllGroups}} або адну групу ўрокаў.

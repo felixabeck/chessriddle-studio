@@ -13,7 +13,7 @@ import {
     activeWorkspaceTab,
     closeSelectedWorkspaceTab,
     expect,
-    playBoardMove,
+    playOrientedBoardMove,
     preserveStorageForReload,
     scrollbarFreeScreenshot,
     splitTextWords,
@@ -615,7 +615,7 @@ test("keyboard submit, navigation, ignored keys, next and Analyse", async ({
         ["g1", "f3"],
         ["b8", "c6"],
     ])
-        await playTrainingMove(page, board, from, to);
+        await playOrientedBoardMove(page, board, from, to);
     await panel.click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("ArrowLeft");
     await expect(
@@ -716,13 +716,13 @@ test("account solution length setting shows deepest branch plies and gates submi
     const panel = page.locator("[data-training-panel]");
     const board = page.locator("#left cg-board");
     await expect(panel.locator("[data-training-move-count]")).toHaveText("0 / 3");
-    await playTrainingMove(page, board, "e7", "e5");
+    await playOrientedBoardMove(page, board, "e7", "e5");
     await expect(panel.locator("[data-training-move-count]")).toHaveText("1 / 3");
     await expect(
         panel.getByRole("button", { name: "Submit solution", exact: true }),
     ).toBeDisabled();
-    await playTrainingMove(page, board, "g1", "f3");
-    await playTrainingMove(page, board, "b8", "c6");
+    await playOrientedBoardMove(page, board, "g1", "f3");
+    await playOrientedBoardMove(page, board, "b8", "c6");
     await expect(panel.locator("[data-training-move-count]")).toHaveText("3 / 3");
     await expect(panel.getByRole("button", { name: "Submit solution", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "First position", exact: true }).click();
@@ -743,8 +743,8 @@ test("with Show moves off the board keeps the puzzle position until the verdict"
     await page.getByRole("button", { name: "Puzzles", exact: true }).click();
     const panel = page.locator("[data-training-panel]");
     const input = page.locator("#left [data-puzzle-input-layer] cg-board");
-    await playTrainingMove(page, input, "e7", "e5");
-    await playTrainingMove(page, input, "g1", "f3");
+    await playOrientedBoardMove(page, input, "e7", "e5");
+    await playOrientedBoardMove(page, input, "g1", "f3");
     // Both moves are in the Variation Tree (Nf3 shows with a piece icon).
     await expect(panel).toContainText("e5");
     await expect(panel).toContainText("f3");
@@ -784,7 +784,7 @@ test("solution length changes immediately on the current puzzle and preserves de
     const submit = panel.getByRole("button", { name: "Submit solution", exact: true });
     const counter = panel.locator("[data-training-move-count]");
     await expect(counter).toHaveText("0 / 3");
-    await playTrainingMove(page, board, "e7", "e5");
+    await playOrientedBoardMove(page, board, "e7", "e5");
     await expect(submit).toBeDisabled();
     await changeSolutionLength(page, false);
     await expect(counter).toHaveCount(0);
@@ -792,22 +792,22 @@ test("solution length changes immediately on the current puzzle and preserves de
     await changeSolutionLength(page, true);
     await expect(counter).toHaveText("1 / 3");
     await expect(submit).toBeDisabled();
-    await playTrainingMove(page, board, "g1", "f3");
-    await playTrainingMove(page, board, "b8", "c6");
+    await playOrientedBoardMove(page, board, "g1", "f3");
+    await playOrientedBoardMove(page, board, "b8", "c6");
     await expect(submit).toBeEnabled();
-    await playTrainingMove(page, board, "f1", "c4");
+    await playOrientedBoardMove(page, board, "f1", "c4");
     await expect(counter).toHaveText("3 / 3");
     await expect(
         panel.getByText(en.translation["Training.InputLimit"], { exact: true }),
     ).toBeVisible();
     await changeSolutionLength(page, false);
-    await playTrainingMove(page, board, "f1", "c4");
+    await playOrientedBoardMove(page, board, "f1", "c4");
     await changeSolutionLength(page, true);
     await expect(counter).toHaveText("4 / 3");
     await expect(
         page.locator('[data-training-tree] [data-notation-current="true"] button'),
     ).toHaveText(/[B♗]c4/);
-    await playTrainingMove(page, board, "g8", "f6");
+    await playOrientedBoardMove(page, board, "g8", "f6");
     await expect(counter).toHaveText("4 / 3");
     await expect(
         panel.getByText(en.translation["Training.InputLimit"], { exact: true }),
@@ -822,8 +822,8 @@ test("solution length changes immediately on the current puzzle and preserves de
         ["d2", "d3"],
         ["f8", "c5"],
     ])
-        await playTrainingMove(page, board, from, to);
-    await playTrainingMove(page, board, "c2", "c3");
+        await playOrientedBoardMove(page, board, from, to);
+    await playOrientedBoardMove(page, board, "c2", "c3");
     await expect(counter).toHaveCount(0);
     await expect(
         page.locator('[data-training-tree] [data-notation-current="true"] button'),
@@ -882,7 +882,7 @@ test("solution length toggles preserve too-short recovery and require a changed 
         ["g1", "f3"],
         ["b8", "c6"],
     ])
-        await playTrainingMove(page, board, from, to);
+        await playOrientedBoardMove(page, board, from, to);
     await submit.click();
     await expect(
         panel.getByText(en.translation["Training.TooShort"], { exact: true }),
@@ -912,7 +912,7 @@ test("solution length toggles preserve too-short recovery and require a changed 
             },
         },
     ]);
-    await playTrainingMove(page, board, "f1", "c4");
+    await playOrientedBoardMove(page, board, "f1", "c4");
     await expect(panel.locator("[data-training-move-count]")).toHaveText("4 / 3");
     await expect(submit).toBeEnabled();
     for (let i = 0; i < 3; i++)
@@ -959,8 +959,8 @@ test("opponent-ending branches require confirmation and cancellation keeps the t
     await page.getByRole("button", { name: "Puzzles", exact: true }).click();
     const panel = page.locator("[data-training-panel]");
     const board = page.locator("#left cg-board");
-    await playTrainingMove(page, board, "e7", "e5");
-    await playTrainingMove(page, board, "g1", "f3");
+    await playOrientedBoardMove(page, board, "e7", "e5");
+    await playOrientedBoardMove(page, board, "g1", "f3");
     await panel.getByRole("button", { name: "Submit solution", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText(en.translation["Training.IncompleteVariationMessage"]);
@@ -1026,17 +1026,6 @@ for (const layout of ["desktop", "scaled"] as const) {
         await assertNoHorizontalOverflow();
         await captureTraining(page, page, `en-US-${layout}-timer.png`);
     });
-}
-
-async function playTrainingMove(page: Page, board: Locator, from: string, to: string) {
-    const flipped = await board.evaluate((element) =>
-        element.closest(".cg-wrap")?.classList.contains("orientation-black"),
-    );
-    const square = (value: string) =>
-        flipped
-            ? `${String.fromCharCode(104 - (value.charCodeAt(0) - 97))}${9 - Number(value[1])}`
-            : value;
-    await playBoardMove(page, board, square(from), square(to));
 }
 
 async function captureTraining(
@@ -1161,7 +1150,7 @@ for (const layout of ["desktop", "narrow"] as const) {
             page.locator("[data-training-panel]").getByText("Black to move", { exact: true }),
         ).toBeVisible();
         const owner = (await activeWorkspaceTab(page))!;
-        await playTrainingMove(page, page.locator("#left cg-board"), "e7", "e5");
+        await playOrientedBoardMove(page, page.locator("#left cg-board"), "e7", "e5");
         await page
             .locator(".mantine-SegmentedControl-label")
             .filter({ hasText: /Offline databases$/ })
@@ -1175,7 +1164,7 @@ for (const layout of ["desktop", "narrow"] as const) {
         await assertControlLabelsFit(offlinePanel);
         await assertNoHorizontalOverflow();
         await captureTraining(page, page, `en-US-${layout}-offline.png`);
-        await playTrainingMove(page, page.locator("#left cg-board"), "e7", "e5");
+        await playOrientedBoardMove(page, page.locator("#left cg-board"), "e7", "e5");
         const offlineMove = page.locator("#bottomRight").getByText("e5", { exact: true });
         await expect(offlineMove).toBeVisible();
         await page
@@ -1274,7 +1263,7 @@ test("offline puzzles wait for the chosen reply speed, set in the puzzle setting
     await page.getByRole("button", { name: "New Puzzle", exact: true }).click();
     await expect(page.locator("#left cg-board piece")).toHaveCount(32);
     const notation = page.locator("#bottomRight");
-    await playTrainingMove(page, page.locator("#left cg-board"), "e7", "e5");
+    await playOrientedBoardMove(page, page.locator("#left cg-board"), "e7", "e5");
     await expect(notation.getByText("e5", { exact: true })).toBeVisible();
     // Slow waits 1.5 s: the reply is still missing right after the move, then arrives.
     // The notation draws the knight as a figurine, so the reply reads as "f3".
@@ -1479,9 +1468,9 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     );
                 }
                 await captureTraining(page, page, `${locale}-${layout}-solving.png`);
-                await playTrainingMove(page, board, "e7", "e5");
-                await playTrainingMove(page, board, "g1", "f3");
-                await playTrainingMove(page, board, "b8", "c6");
+                await playOrientedBoardMove(page, board, "e7", "e5");
+                await playOrientedBoardMove(page, board, "g1", "f3");
+                await playOrientedBoardMove(page, board, "b8", "c6");
                 // "Start" and the entrance move 1.e4 lead the entered line, as on the website.
                 const entranceRow = page.locator("[data-training-tree] [data-training-entrance]");
                 await expect(entranceRow).toHaveText(`1.${text("Training.Start")}e4`);
@@ -1513,16 +1502,16 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 );
                 await expect(start).not.toHaveAttribute("aria-current", "true");
                 await expect(board.locator("square.last-move:visible")).toHaveCount(2);
-                await playTrainingMove(page, board, "c7", "c5");
+                await playOrientedBoardMove(page, board, "c7", "c5");
                 await expect(
                     panel.getByText(text("Training.OnlyOneMoveAllowed"), { exact: true }),
                 ).toBeVisible();
-                await playTrainingMove(page, board, "e7", "e5");
+                await playOrientedBoardMove(page, board, "e7", "e5");
                 await expect(
                     page.locator('[data-training-tree] [data-notation-current="true"] button'),
                 ).toHaveText("e5");
-                await playTrainingMove(page, board, "f1", "c4");
-                await playTrainingMove(page, board, "g8", "f6");
+                await playOrientedBoardMove(page, board, "f1", "c4");
+                await playOrientedBoardMove(page, board, "g8", "f6");
                 const notation = page.locator("[data-training-tree]");
                 await expect(notation).toContainText("1...");
                 await expect(notation).toContainText("2.");
@@ -1748,14 +1737,14 @@ for (const locale of ["en-US", "de-DE"] as const) {
             });
             await chooseTrainingMode(page, text("Training.Tactics"));
             const board = page.locator("#left cg-board");
-            await playTrainingMove(page, board, "e7", "e5");
+            await playOrientedBoardMove(page, board, "e7", "e5");
             await panel
                 .getByRole("button", { name: text("Training.SubmitSolution"), exact: true })
                 .click();
             await expect(panel.getByText(text("Training.TooShort"))).toBeVisible();
             await captureTraining(page, panel, `${locale}-too-short.png`);
-            await playTrainingMove(page, board, "g1", "f3");
-            await playTrainingMove(page, board, "b8", "c6");
+            await playOrientedBoardMove(page, board, "g1", "f3");
+            await playOrientedBoardMove(page, board, "b8", "c6");
             await panel
                 .getByRole("button", { name: text("Training.SubmitSolution"), exact: true })
                 .click();
@@ -1957,7 +1946,7 @@ test("a hint marks the piece to move, and Show solution reveals the stored line"
     const panel = page.locator("[data-training-panel]");
     const board = page.locator("#left cg-board");
     await expect(panel.getByText(en.translation["Training.BlackToMove"])).toBeVisible();
-    await playTrainingMove(page, board, "e7", "e5");
+    await playOrientedBoardMove(page, board, "e7", "e5");
     const hint = panel.getByRole("button", { name: en.translation["Training.Hint"], exact: true });
     await hint.click();
     await expect(panel.locator("[data-training-hint-used]")).toHaveText(
@@ -1975,7 +1964,7 @@ test("a hint marks the piece to move, and Show solution reveals the stored line"
     await expect(circle).toHaveCount(1);
     await captureTraining(page, page, "en-US-desktop-hint.png");
     // The hint belongs to its position: a move takes it off the board.
-    await playTrainingMove(page, board, "g1", "f3");
+    await playOrientedBoardMove(page, board, "g1", "f3");
     await expect(circle).toHaveCount(0);
     // A position without a hint says so; a refused hint shows its error and the puzzle goes on.
     await hint.click();
@@ -2050,8 +2039,8 @@ test("Positional takes one move and is submitted as a positional puzzle", async 
     await expect(page.locator("[data-training-mode]")).toContainText(
         en.translation["Training.Positional"],
     );
-    await playTrainingMove(page, board, "e7", "e5");
-    await playTrainingMove(page, board, "g1", "f3");
+    await playOrientedBoardMove(page, board, "e7", "e5");
+    await playOrientedBoardMove(page, board, "g1", "f3");
     await expect(panel.getByText(en.translation["Training.OneDecisionMove"])).toBeVisible();
     await panel
         .getByRole("button", { name: en.translation["Training.SubmitSolution"], exact: true })
@@ -2104,7 +2093,7 @@ test("Mixed asks for the puzzle type before the first move", async ({ page, mock
         panel.getByRole("button", { name: en.translation["Training.Hint"], exact: true }),
     ).toHaveCount(0);
     await captureTraining(page, page, "en-US-desktop-mixed-classify.png");
-    await playTrainingMove(page, page.locator("#left cg-board"), "e7", "e5");
+    await playOrientedBoardMove(page, page.locator("#left cg-board"), "e7", "e5");
     await expect(panel.getByText(en.translation["Training.ClassifyFirst"])).toBeVisible();
     await page.locator('[data-training-actions] [data-training-classify-choice="tactic"]').click();
     await expect(tree.locator('[data-training-classification="wrong"]')).toContainText(

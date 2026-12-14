@@ -1,4 +1,4 @@
-import { Button, Stack, Text } from "@mantine/core";
+import { Box, Button, Stack, Text } from "@mantine/core";
 import { Component, lazy, Suspense, useState, type ComponentType, type ReactNode } from "react";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 
@@ -11,6 +11,8 @@ export interface PanelErrorBoundaryProps {
   retryLabel: string;
   onRetry: () => void;
   className?: string;
+  /** Shown above the failure message, e.g. the controls that lead away from the failed panel. */
+  lead?: ReactNode;
   children: ReactNode;
 }
 
@@ -44,6 +46,15 @@ export class PanelErrorBoundary extends Component<PanelErrorBoundaryProps, { has
           gap="sm"
           role="alert"
         >
+          {/* Full width: the stack aligns its items to the start, which would shrink a lead
+              that sizes itself from its container (a segmented control) to nothing. */}
+          {this.props.lead !== undefined &&
+            this.props.lead !== null &&
+            this.props.lead !== false && (
+              <Box w="100%" data-panel-error-lead>
+                {this.props.lead}
+              </Box>
+            )}
           <Text c="danger">{this.props.loadFailedText}</Text>
           <Button
             variant="default"
@@ -69,6 +80,7 @@ export interface RetryableLazyPanelProps<P extends object> {
   loadFailedText: string;
   retryLabel: string;
   className?: string;
+  lead?: ReactNode;
 }
 
 /**
@@ -83,6 +95,7 @@ export function RetryableLazyPanel<P extends object>({
   loadFailedText,
   retryLabel,
   className,
+  lead,
 }: RetryableLazyPanelProps<P>) {
   const [loadState, setLoadState] = useState(() => ({
     attempt: 0,
@@ -97,6 +110,7 @@ export function RetryableLazyPanel<P extends object>({
       loadFailedText={loadFailedText}
       retryLabel={retryLabel}
       className={className}
+      lead={lead}
       onRetry={() =>
         setLoadState((current) => ({
           attempt: current.attempt + 1,

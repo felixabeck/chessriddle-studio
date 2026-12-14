@@ -2,12 +2,12 @@
 id: puzzles
 title: Sjakknøtter og taktikktrening
 summary: Løs taktikkoppgaver med nettbasert ChessRiddle-trening eller frakoblede oppgavedatabaser.
-source: 25b687a377ecd247
+source: a30d64e262162498
 ---
 
 For å begynne å løse oppgaver åpner du [[page:new-tab]] og klikker {{label:Home.Card.Puzzle.Title}}.
 
-Når ChessRiddle-trening er tilgjengelig, kan du bytte mellom {{label:Puzzle.Source.ChessRiddle}} og {{label:Puzzle.Source.Offline}} med kildevelgeren øverst i oppgavepanelet (eller klikke {{label:Puzzle.Source.UseOffline}} for å gå rett til frakoblede oppgaver).
+Når ChessRiddle-trening er tilgjengelig, kan du bytte mellom {{label:Puzzle.Source.ChessRiddle}} og {{label:Puzzle.Source.Offline}} med kildevelgeren øverst i oppgavepanelet (eller klikke {{label:Puzzle.Source.UseOffline}} for å gå rett til frakoblede oppgaver). Velgeren tilbyr også {{label:Puzzle.Source.Lessons}} og vises selv når ChessRiddle-treningen ikke er tilgjengelig.
 
 **{{label:Puzzle.Source.ChessRiddle}}** krever en tilkoblet ChessRiddle-konto (du kan koble til direkte fra oppgavepanelet eller på [[page:accounts]]):
 - Velg {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} eller {{label:Training.Mistakes}} i modusmenyen. En posisjonell oppgave løses med nøyaktig ett trekk.
@@ -21,3 +21,10 @@ Når ChessRiddle-trening er tilgjengelig, kan du bytte mellom {{label:Puzzle.Sou
 - Klikk {{label:SideBar.Settings}} (tannhjulikonet) for å angi {{label:Puzzle.RatingRange}}, filtrere etter {{label:Puzzle.Theme}} og slå av/på {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} og {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} eller {{label:Training.Reply.Slow}}) bestemmer hvor lenge Studio venter etter trekket ditt før det spiller motstanderens svar. Det er den samme innstillingen som i sluttspillfanen.
 - Fjern den valgte oppgavedatabasen med {{label:Puzzle.DeleteDatabase}}.
+
+**{{label:Puzzle.Source.Lessons}}** trener leksjonene i notatboken din som har en stilling, som kort:
+- Brettet viser bare stillingen og hvem som er i trekket; tittelen på leksjonen er skjult til du viser den.
+- Tenk gjennom stillingen og spill så ett trekk. Brettet er deretter låst til du klikker {{label:LessonTraining.Reveal}}. En leksjon uten trekkrekke går rett til {{label:LessonTraining.Reveal}}.
+- Når den er vist, ser du tittelen, notatet ditt og den lagrede trekkrekken med ditt eget trekk som variant, og om trekket ditt var leksjonens. Brettet er fritt igjen, og motoren starter.
+- Vurder deg selv med {{label:Board.Practice.Again}}, {{label:Board.Practice.Hard}}, {{label:Board.Practice.Good}} eller {{label:Board.Practice.Easy}}, eller trykk 1 til 4. Leksjoner du kan, kommer sjeldnere tilbake; en leksjon vurdert {{label:Board.Practice.Again}} kommer tilbake senere i samme økt.
+- Velg {{label:LessonTraining.AllGroups}} eller én gruppe av leksjonene dine øverst.

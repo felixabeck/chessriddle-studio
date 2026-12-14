@@ -1,15 +1,5 @@
-import { Group, Paper, Stack, Text } from "@mantine/core";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  ChevronFirst,
-  ChevronLast,
-  ChevronLeft,
-  ChevronRight,
-  CircleCheckBig,
-  CircleX,
-  Undo2,
-} from "lucide-react";
+import { Paper, Stack, Text } from "@mantine/core";
+import { ArrowDownRight, ArrowUpRight, CircleCheckBig, CircleX, Undo2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import GameNotation from "@/components/common/GameNotation";
@@ -26,6 +16,7 @@ import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTrai
 import { walkUciLine } from "@/utils/uciLine";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import TrainingCardHeader from "./TrainingCardHeader";
+import { LineNavigation, SideToMovePill } from "./TrainingTreeParts";
 import { trainingFeedbackMessage, TYPE_GLYPHS } from "./trainingLabels";
 import { useTrainingTree } from "./useTrainingSession";
 import classes from "./VariationTreeCard.module.css";
@@ -66,12 +57,7 @@ export default function VariationTreeCard({
       data-result={solved ? (solved.isCorrect ? "correct" : "incorrect") : undefined}
     >
       <TrainingCardHeader glyph={emojiOf("variationTree")} title={t("Training.VariationTree")}>
-        {puzzle && (
-          <span className={classes.side} data-training-side={puzzle.sideToMove}>
-            <span className={classes.dot} aria-hidden />
-            {puzzle.sideToMove === "white" ? t("Training.WhiteToMove") : t("Training.BlackToMove")}
-          </span>
-        )}
+        {puzzle && <SideToMovePill side={puzzle.sideToMove} />}
         {solved?.rated && !solved.ratingPending && (
           <span
             className={classes.change}
@@ -188,35 +174,11 @@ export default function VariationTreeCard({
         )}
       </Stack>
       {puzzle && tree && (
-        <Group gap="xs" wrap="wrap" className={classes.navigation}>
-          <IconAction
-            label={t("Training.FirstPosition")}
-            disabled={atStart}
-            onClick={() => sessions.step(id, "first")}
-          >
-            <ChevronFirst />
-          </IconAction>
-          <IconAction
-            label={t("Training.PreviousPosition")}
-            disabled={atStart}
-            onClick={() => sessions.step(id, "previous")}
-          >
-            <ChevronLeft />
-          </IconAction>
-          <IconAction
-            label={t("Training.NextPosition")}
-            disabled={!atStart && !node?.children.length}
-            onClick={() => sessions.step(id, "next")}
-          >
-            <ChevronRight />
-          </IconAction>
-          <IconAction
-            label={t("Training.LastPosition")}
-            disabled={!atStart && !node?.children.length}
-            onClick={() => sessions.step(id, "last")}
-          >
-            <ChevronLast />
-          </IconAction>
+        <LineNavigation
+          atFirst={atStart}
+          atLast={!atStart && !node?.children.length}
+          onStep={(step) => sessions.step(id, step)}
+        >
           {solving && (
             <IconAction
               label={t("Training.Undo")}
@@ -227,7 +189,7 @@ export default function VariationTreeCard({
               <Undo2 />
             </IconAction>
           )}
-        </Group>
+        </LineNavigation>
       )}
     </Paper>
   );

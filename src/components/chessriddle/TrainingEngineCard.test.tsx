@@ -19,9 +19,6 @@ vi.mock("@/platform/tauri", async (importOriginal) => {
     tauri: { ...actual.tauri, reconcileEngineAttachments: vi.fn().mockResolvedValue(undefined) },
   };
 });
-vi.mock("@/state/chessRiddleTraining", () => ({
-  chessRiddleTrainingSessions: { markEngineAutoStarted: mocks.markEngineAutoStarted },
-}));
 // The listener's own start/stop is EvalListener's tested path; here only its mounting matters.
 vi.mock("@/components/boards/EvalListener", async () => {
   const { useEffect } = await import("react");
@@ -66,8 +63,26 @@ function session(patch: Partial<TrainingSession> = {}): TrainingSession {
     ...patch,
   } as TrainingSession;
 }
+/** Stable, as ChessRiddle training's memoised callback is. */
+const onAutoStarted = () => mocks.markEngineAutoStarted("display-tab");
+/** ChessRiddle training's mapping of its session onto the shared card. */
 const render = (state: TrainingSession) =>
-  h.render(<TrainingEngineCard id="display-tab" state={state} onOpenAnalysis={null} />);
+  h.render(
+    <TrainingEngineCard
+      id="display-tab"
+      treeStore={state.treeStore}
+      open={state.phase === "verdict"}
+      analysing={!state.atStart}
+      autoStarted={state.engineAutoStarted}
+      onAutoStarted={onAutoStarted}
+      waitingText={
+        state.phase === "verdict" && state.treeStore !== null
+          ? "Training.EngineAtStart"
+          : "Training.EngineWaiting"
+      }
+      onOpenAnalysis={null}
+    />,
+  );
 const enabled = () => h.store.get(h.settingsAtom).enabled;
 
 test("the first verdict starts the tab's loaded engines once and latches", async () => {

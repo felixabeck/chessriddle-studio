@@ -2,12 +2,12 @@
 id: puzzles
 title: Puzzle e allenamento tattico
 summary: Risolvi esercizi tattici con l’allenamento online di ChessRiddle oppure con i database di puzzle offline.
-source: 25b687a377ecd247
+source: a30d64e262162498
 ---
 
 Per iniziare a risolvere puzzle, apri [[page:new-tab]] e fai clic su {{label:Home.Card.Puzzle.Title}}.
 
-Quando l’allenamento ChessRiddle è disponibile, puoi passare tra {{label:Puzzle.Source.ChessRiddle}} e {{label:Puzzle.Source.Offline}} usando il selettore della fonte in cima al pannello dei puzzle (oppure fai clic su {{label:Puzzle.Source.UseOffline}} per passare subito ai puzzle offline).
+Quando l’allenamento ChessRiddle è disponibile, puoi passare tra {{label:Puzzle.Source.ChessRiddle}} e {{label:Puzzle.Source.Offline}} usando il selettore della fonte in cima al pannello dei puzzle (oppure fai clic su {{label:Puzzle.Source.UseOffline}} per passare subito ai puzzle offline). Il selettore offre anche {{label:Puzzle.Source.Lessons}} e compare anche quando l'allenamento ChessRiddle non è disponibile.
 
 **{{label:Puzzle.Source.ChessRiddle}}** richiede un account ChessRiddle collegato (puoi collegarlo direttamente dal pannello dei puzzle o su [[page:accounts]]):
 - Scegli {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} o {{label:Training.Mistakes}} nel menu delle modalità. Un problema posizionale si risolve con esattamente una mossa.
@@ -21,3 +21,10 @@ Quando l’allenamento ChessRiddle è disponibile, puoi passare tra {{label:Puzz
 - Fai clic su {{label:SideBar.Settings}} (l’icona dell’ingranaggio) per impostare {{label:Puzzle.RatingRange}}, filtrare per {{label:Puzzle.Theme}} e attivare o disattivare {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} e {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} o {{label:Training.Reply.Slow}}) stabilisce quanto Studio aspetta dopo la tua mossa prima di giocare la risposta dell’avversario. È la stessa impostazione della scheda dei finali.
 - Rimuovi il database di puzzle selezionato con {{label:Puzzle.DeleteDatabase}}.
+
+**{{label:Puzzle.Source.Lessons}}** allena come flashcard le lezioni del tuo quaderno che hanno una posizione:
+- La scacchiera mostra solo la posizione e il lato che muove; il titolo della lezione resta nascosto finché non la riveli.
+- Rifletti sulla posizione, poi gioca una mossa. La scacchiera resta poi bloccata finché non fai clic su {{label:LessonTraining.Reveal}}. Una lezione senza linea di mosse passa direttamente a {{label:LessonTraining.Reveal}}.
+- Dopo averla rivelata vedi il titolo, la tua nota e la linea salvata, con la tua mossa come variante, e se la tua mossa era quella della lezione. La scacchiera torna libera e il motore parte.
+- Valutati con {{label:Board.Practice.Again}}, {{label:Board.Practice.Hard}}, {{label:Board.Practice.Good}} o {{label:Board.Practice.Easy}}, oppure premi da 1 a 4. Le lezioni che sai tornano meno spesso; una lezione valutata {{label:Board.Practice.Again}} torna più avanti nella stessa sessione.
+- Scegli in alto {{label:LessonTraining.AllGroups}} o un gruppo delle tue lezioni.

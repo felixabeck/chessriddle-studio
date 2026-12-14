@@ -23,6 +23,7 @@ import {
   Ellipsis,
   FileInput,
   FileOutput,
+  GraduationCap,
   Plus,
   Search,
   Table2,
@@ -139,6 +140,9 @@ function formatChangeTimestamp(timestampMs: number, locale: string | undefined):
 }
 
 export type NotebookOnlyKind = "coachNote" | "procedure";
+
+/** The pending key of "Train lessons": no entry id can take it (ids are UUIDs). */
+const TRAIN_LESSONS_PENDING_KEY = "train-lessons";
 
 export function NotebookSection({
   activeKind = "principle",
@@ -592,20 +596,17 @@ export function NotebookSection({
     }
   }, [deleteTarget, handleCardActionError, reloadAfterWrite]);
 
-  const openAnalysisTree = useCallback(
-    async (pendingKey: string, name: string, tree: TreeState | null, failureMessage: string) => {
-      if (!tree) return;
+  /** Opens a board tab and goes to the board; `pendingKey` marks the control that opened it. */
+  const openBoardTab = useCallback(
+    async (
+      pendingKey: string,
+      tab: Parameters<typeof createTab>[0]["tab"],
+      initialTree: TreeState | undefined,
+      failureMessage: string,
+    ) => {
       setPendingEntryId(pendingKey);
       try {
-        const tabId = await createTab({
-          tab: {
-            name,
-            type: "analysis",
-          },
-          setTabs,
-          initialTree: tree,
-          store: jotaiStore,
-        });
+        const tabId = await createTab({ tab, setTabs, initialTree, store: jotaiStore });
         if (!mountedRef.current) return;
         if (tabId !== null) {
           await onNavigateToBoard?.();
@@ -623,14 +624,28 @@ export function NotebookSection({
   );
 
   const handleOpenLesson = useCallback(
-    (entry: NotebookEntry) =>
-      openAnalysisTree(
+    async (entry: NotebookEntry) => {
+      const tree = buildLessonAnalysisTree(entry);
+      if (!tree) return;
+      await openBoardTab(
         entry.id,
-        entry.title,
-        buildLessonAnalysisTree(entry),
+        { name: entry.title, type: "analysis" },
+        tree,
         t("Coach.Notebook.OpenLessonFailed"),
+      );
+    },
+    [openBoardTab, t],
+  );
+
+  const handleTrainLessons = useCallback(
+    () =>
+      openBoardTab(
+        TRAIN_LESSONS_PENDING_KEY,
+        { name: t("LessonTraining.TabName"), type: "puzzles", puzzleSource: "lessons" },
+        undefined,
+        t("LessonTraining.OpenFailed"),
       ),
-    [openAnalysisTree, t],
+    [openBoardTab, t],
   );
 
   const handleOpenOrigin = useCallback(
@@ -1110,6 +1125,19 @@ export function NotebookSection({
                       onChange={(event) => setShowArchived(event.currentTarget.checked)}
                       data-testid="notebook-show-archived"
                     />
+                    {kind === "lesson" && (
+                      <Button
+                        variant="default"
+                        className={classes.notebookToolbarButton}
+                        classNames={{ label: buttonClasses.ellipsisLabel }}
+                        leftSection={<GraduationCap size="1rem" strokeWidth={2} aria-hidden />}
+                        loading={pendingEntryId === TRAIN_LESSONS_PENDING_KEY}
+                        onClick={() => void handleTrainLessons()}
+                        data-testid="notebook-train-lessons-button"
+                      >
+                        {t("LessonTraining.TrainLessons")}
+                      </Button>
+                    )}
                     {onlyKind !== "coachNote" && (
                       <Button
                         leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}

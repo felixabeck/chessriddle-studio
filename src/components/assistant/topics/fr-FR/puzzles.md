@@ -2,12 +2,12 @@
 id: puzzles
 title: Puzzles et entraînement tactique
 summary: Résolvez des exercices tactiques avec l’entraînement en ligne ChessRiddle ou avec des bases de problèmes hors ligne.
-source: 25b687a377ecd247
+source: a30d64e262162498
 ---
 
 Pour commencer à résoudre des problèmes, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.Puzzle.Title}}.
 
-Lorsque l’entraînement ChessRiddle est disponible, vous pouvez basculer entre {{label:Puzzle.Source.ChessRiddle}} et {{label:Puzzle.Source.Offline}} à l’aide du sélecteur de source en haut du panneau de problèmes (ou cliquer sur {{label:Puzzle.Source.UseOffline}} pour accéder directement aux problèmes hors ligne).
+Lorsque l’entraînement ChessRiddle est disponible, vous pouvez basculer entre {{label:Puzzle.Source.ChessRiddle}} et {{label:Puzzle.Source.Offline}} à l’aide du sélecteur de source en haut du panneau de problèmes (ou cliquer sur {{label:Puzzle.Source.UseOffline}} pour accéder directement aux problèmes hors ligne). Le sélecteur propose aussi {{label:Puzzle.Source.Lessons}} et s'affiche même quand l'entraînement ChessRiddle n'est pas disponible.
 
 **{{label:Puzzle.Source.ChessRiddle}}** nécessite un compte ChessRiddle connecté (vous pouvez vous connecter directement depuis le panneau de problèmes ou sur [[page:accounts]]) :
 - Choisissez {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} ou {{label:Training.Mistakes}} dans le menu des modes. Un puzzle positionnel se résout en exactement un coup.
@@ -21,3 +21,10 @@ Lorsque l’entraînement ChessRiddle est disponible, vous pouvez basculer entre
 - Cliquez sur {{label:SideBar.Settings}} (l’icône d’engrenage) pour définir {{label:Puzzle.RatingRange}}, filtrer par {{label:Puzzle.Theme}} et activer ou désactiver {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} et {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} ou {{label:Training.Reply.Slow}}) définit combien de temps Studio attend après votre coup avant de jouer la réponse de l’adversaire. C’est le même réglage que dans l’onglet des finales.
 - Supprimez la base de problèmes sélectionnée avec {{label:Puzzle.DeleteDatabase}}.
+
+**{{label:Puzzle.Source.Lessons}}** entraîne comme des fiches les leçons de votre carnet qui ont une position :
+- L'échiquier montre seulement la position et le camp au trait ; le titre de la leçon reste caché jusqu'à ce que vous la révéliez.
+- Réfléchissez à la position, puis jouez un coup. L'échiquier est ensuite verrouillé jusqu'à ce que vous cliquiez sur {{label:LessonTraining.Reveal}}. Une leçon sans suite de coups passe directement à {{label:LessonTraining.Reveal}}.
+- Après la révélation, vous voyez le titre, votre note et la suite enregistrée, avec votre propre coup en variante, et si votre coup était celui de la leçon. L'échiquier est de nouveau libre et le moteur démarre.
+- Notez-vous avec {{label:Board.Practice.Again}}, {{label:Board.Practice.Hard}}, {{label:Board.Practice.Good}} ou {{label:Board.Practice.Easy}}, ou appuyez sur 1 à 4. Les leçons que vous connaissez reviennent moins souvent ; une leçon notée {{label:Board.Practice.Again}} revient plus tard dans la même séance.
+- Choisissez en haut {{label:LessonTraining.AllGroups}} ou un groupe de vos leçons.

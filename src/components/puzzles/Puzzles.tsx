@@ -37,7 +37,13 @@ import { persistStorageWriteError } from "@/state/storageWriteError";
 import { reportPersistError } from "@/state/persistError";
 import { formatThemeLabel } from "@/utils/format";
 import { capabilityKey } from "@/utils/pathCapabilities";
-import { normalizeError, runDestructiveWithRefresh } from "@/platform/errors";
+import {
+  logFailureSafely,
+  normalizeError,
+  runDestructiveWithRefresh,
+  safeFailureContext,
+} from "@/platform/errors";
+import { RetryableLazyPanel } from "@/components/common/PanelErrorBoundary";
 import {
   captureTreePositionOwner,
   getPuzzleProgress,
@@ -80,32 +86,78 @@ function pausedTimer(timer: PuzzleTimer, elapsed: number): PuzzleTimer {
 
 const emptySession = emptyPuzzleSession();
 
+// Lesson training (and its scheduler) loads only when the tab opens it.
+const loadLessonTraining = () => import("./LessonTraining");
+/**
+ * Ends a tab's lesson training session once its module answers, unless the tab went back to
+ * lesson training meanwhile (`stillAway`), whose session that is now.
+ */
+export const leaveLessonTraining = (tabId: string, stillAway: () => boolean) =>
+  void import("@/state/lessonTraining")
+    .then(({ lessonTrainingSessions }) => {
+      if (stillAway()) lessonTrainingSessions.remove(tabId);
+    })
+    .catch((cause: unknown) =>
+      logFailureSafely(
+        "Lesson training could not be released",
+        { operation: "lesson-training-leave", primaryFailure: safeFailureContext(cause) },
+        "lesson-training-leave",
+      ),
+    );
+
 function Puzzles({ id }: { id: string }) {
+  const { t } = useTranslation();
   const tab = useAtomValue(tabsAtom).find((candidate) => candidate.value === id);
   const training = useTrainingSession(id, tab?.puzzleSource !== "chessriddle");
-  const { updateTab } = useTabActions();
-  const source =
-    tab?.puzzleSource === "chessriddle" && training.available !== false ? "chessriddle" : "offline";
+  const { updateTab, getTab } = useTabActions();
+  const [lessonSaving, setLessonSaving] = useState(false);
+  const source: PuzzleSource =
+    tab?.puzzleSource === "lessons"
+      ? "lessons"
+      : tab?.puzzleSource === "chessriddle" && training.available !== false
+        ? "chessriddle"
+        : "offline";
+  // A submission or a lesson rating in flight keeps the source until it has an answer.
+  const sourceLocked = training.phase === "submitting" || lessonSaving;
   const changeSource = (puzzleSource: PuzzleSource) => {
-    if (training.phase === "submitting") return;
-    // Leaving ChessRiddle Training ends the tab's run of attempts kept for the Coach.
-    if (puzzleSource === "offline") chessRiddleTrainingSessions.leave(id);
-    updateTab(id, (previous) => ({ ...previous, puzzleSource }));
+    if (sourceLocked || puzzleSource === source) return;
+    const leaving = source;
+    if (!updateTab(id, (previous) => ({ ...previous, puzzleSource }))) return;
+    // Leaving ChessRiddle Training ends the tab's run of attempts kept for the Coach; leaving
+    // lesson training ends its session.
+    if (leaving === "chessriddle") chessRiddleTrainingSessions.leave(id);
+    if (leaving === "lessons")
+      leaveLessonTraining(id, () => getTab(id)?.puzzleSource !== "lessons");
   };
-  const sourceControl =
-    training.available === true ? (
-      <PuzzleSourceControl
-        source={source}
-        disabled={training.phase === "submitting"}
-        onChange={changeSource}
-      />
-    ) : null;
+  const sourceControl = (
+    <PuzzleSourceControl
+      source={source}
+      disabled={sourceLocked}
+      chessRiddle={training.available === true}
+      onChange={changeSource}
+    />
+  );
   return source === "chessriddle" ? (
     <ChessRiddleTraining
       id={id}
       sourceControl={sourceControl}
       onOffline={() => changeSource("offline")}
     />
+  ) : source === "lessons" ? (
+    // The view fills the board layout through its own portals, so this one stays empty; only a
+    // failed load shows here, top right, with the source switch above its message and Retry.
+    <Portal target="#topRight">
+      <RetryableLazyPanel
+        key={id}
+        load={loadLessonTraining}
+        panelProps={{ id, sourceControl, onSavingChange: setLessonSaving }}
+        operation="lesson-training-load"
+        logLabel="Lesson training failed to load"
+        loadFailedText={t("LessonTraining.LoadFailed")}
+        retryLabel={t("Training.Retry")}
+        lead={sourceControl}
+      />
+    </Portal>
   ) : (
     <OfflinePuzzles id={id} sourceControl={sourceControl} />
   );
@@ -826,12 +878,15 @@ function PuzzleSessionView({ sourceControl }: { sourceControl: ReactNode }) {
         />
       </Portal>
       <Portal target="#topRight" style={{ height: "100%" }}>
+        {/* Scrolls rather than clips: the source switch above the database toolbar can take
+            several rows in a narrow or scaled column. */}
         <Paper
           h="100%"
           withBorder
           p="md"
           style={{
-            overflow: "hidden",
+            overflowX: "hidden",
+            overflowY: "auto",
           }}
         >
           {sourceControl && <Stack pb="sm">{sourceControl}</Stack>}

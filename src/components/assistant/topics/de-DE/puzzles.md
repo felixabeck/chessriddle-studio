@@ -2,12 +2,12 @@
 id: puzzles
 title: Puzzles und Taktiktraining
 summary: Löse Taktikaufgaben mit dem Online-Training von ChessRiddle oder mit lokalen Puzzledatenbanken.
-source: 25b687a377ecd247
+source: a30d64e262162498
 ---
 
 Um Puzzles zu lösen, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Puzzle.Title}}.
 
-Wenn das ChessRiddle-Training verfügbar ist, kannst du oben im Puzzle-Panel mit der Quellenauswahl zwischen {{label:Puzzle.Source.ChessRiddle}} und {{label:Puzzle.Source.Offline}} wechseln (oder auf {{label:Puzzle.Source.UseOffline}} klicken, um direkt zu den Offline-Aufgaben zu gehen).
+Wenn das ChessRiddle-Training verfügbar ist, kannst du oben im Puzzle-Panel mit der Quellenauswahl zwischen {{label:Puzzle.Source.ChessRiddle}} und {{label:Puzzle.Source.Offline}} wechseln (oder auf {{label:Puzzle.Source.UseOffline}} klicken, um direkt zu den Offline-Aufgaben zu gehen). Die Auswahl bietet außerdem {{label:Puzzle.Source.Lessons}} und erscheint auch, wenn das ChessRiddle-Training nicht verfügbar ist.
 
 **{{label:Puzzle.Source.ChessRiddle}}** erfordert ein verbundenes ChessRiddle-Konto (du kannst es direkt im Puzzle-Panel oder auf [[page:accounts]] verbinden):
 - Wähle im Modusmenü {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} oder {{label:Training.Mistakes}}. Eine positionelle Aufgabe löst du mit genau einem Zug.
@@ -21,3 +21,10 @@ Wenn das ChessRiddle-Training verfügbar ist, kannst du oben im Puzzle-Panel mit
 - Klicke auf {{label:SideBar.Settings}} (das Zahnradsymbol), um {{label:Puzzle.RatingRange}} festzulegen, nach {{label:Puzzle.Theme}} zu filtern sowie {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} und {{label:Puzzle.TrackPuzzleTime}} umzuschalten.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} oder {{label:Training.Reply.Slow}}) legt fest, wie lange Studio nach deinem Zug wartet, bevor es die Antwort des Gegners spielt. Es ist dieselbe Einstellung wie im Endspiel-Tab.
 - Entferne die ausgewählte Puzzledatenbank mit {{label:Puzzle.DeleteDatabase}}.
+
+**{{label:Puzzle.Source.Lessons}}** trainiert die Lektionen deines Notizbuchs, die eine Stellung haben, wie Karteikarten:
+- Das Brett zeigt nur die Stellung und die Seite am Zug; der Titel der Lektion bleibt verborgen, bis du sie aufdeckst.
+- Denk die Stellung durch und spiel dann einen Zug. Danach ist das Brett gesperrt, bis du auf {{label:LessonTraining.Reveal}} klickst. Eine Lektion ohne Zugfolge geht direkt zu {{label:LessonTraining.Reveal}}.
+- Nach dem Aufdecken siehst du den Titel, deine Notiz und die gespeicherte Zugfolge mit deinem eigenen Zug als Variante, und ob dein Zug der Zug der Lektion war. Das Brett ist wieder frei, und die Engine startet.
+- Bewerte dich mit {{label:Board.Practice.Again}}, {{label:Board.Practice.Hard}}, {{label:Board.Practice.Good}} oder {{label:Board.Practice.Easy}} oder drück 1 bis 4. Lektionen, die du kannst, kommen seltener wieder; eine mit {{label:Board.Practice.Again}} bewertete Lektion kommt später in derselben Sitzung wieder.
+- Wähl oben {{label:LessonTraining.AllGroups}} oder eine Gruppe deiner Lektionen.

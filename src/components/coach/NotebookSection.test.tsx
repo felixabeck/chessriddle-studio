@@ -1242,6 +1242,51 @@ describe("NotebookSection states (N3, N7)", () => {
     });
   });
 
+  test("Train lessons opens a puzzle tab on the lessons source and shows only on the lessons tab", async () => {
+    mocks.notebookListEntries.mockResolvedValue(makeListResult({ entries: [], total: 0 }));
+    mocks.createTab.mockResolvedValue("tab-train-1");
+    const onNavigateToBoard = vi.fn();
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "principle");
+    await renderNotebook(store, { onNavigateToBoard });
+    expect(host.querySelector('[data-testid="notebook-train-lessons-button"]')).toBeNull();
+    await act(async () => store.set(coachNotebookKindAtom, "lesson"));
+    await act(async () => {});
+    const button = host.querySelector<HTMLButtonElement>(
+      '[data-testid="notebook-train-lessons-button"]',
+    )!;
+    await act(async () => button.click());
+    await act(async () => {});
+    expect(mocks.createTab).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tab: { name: "LessonTraining.TabName", type: "puzzles", puzzleSource: "lessons" },
+      }),
+    );
+    expect(onNavigateToBoard).toHaveBeenCalledTimes(1);
+  });
+
+  test("Train lessons stays put when the tab is declined and reports a failed tab", async () => {
+    mocks.notebookListEntries.mockResolvedValue(makeListResult({ entries: [], total: 0 }));
+    const onNavigateToBoard = vi.fn();
+    const store = createTestStore();
+    store.set(coachNotebookKindAtom, "lesson");
+    await renderNotebook(store, { onNavigateToBoard });
+    const button = () =>
+      host.querySelector<HTMLButtonElement>('[data-testid="notebook-train-lessons-button"]')!;
+    mocks.createTab.mockResolvedValueOnce(null);
+    await act(async () => button().click());
+    await act(async () => {});
+    expect(onNavigateToBoard).not.toHaveBeenCalled();
+    mocks.createTab.mockRejectedValueOnce(new Error("tab refused"));
+    await act(async () => button().click());
+    await act(async () => {});
+    expect(onNavigateToBoard).not.toHaveBeenCalled();
+    expect(mocks.notificationsShow).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "LessonTraining.OpenFailed" }),
+    );
+    expect(button().disabled).toBe(false);
+  });
+
   test("handleOpenLesson handles declined tab creation (null) and rejected createTab cleanly", async () => {
     const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
     const lesson = makeEntry({

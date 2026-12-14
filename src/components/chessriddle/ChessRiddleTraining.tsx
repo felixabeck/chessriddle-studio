@@ -2,7 +2,7 @@ import { Button, Group, Kbd, Loader, Paper, Portal, Stack, Text } from "@mantine
 import { makeUci, parseUci } from "chessops";
 import type { Key } from "@lichess-org/chessground/types";
 import { positionFromFen } from "@/utils/chessops";
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
@@ -27,16 +27,12 @@ import type { AccountError } from "@/bindings";
 import { trainingNeedsConfirmation } from "@/utils/chessRiddleTraining";
 import { uciLineTree } from "@/utils/uciLine";
 import { createTab, runTabCreation } from "@/utils/tabs";
-import {
-  isEngineLinePreviewOpen,
-  isKeyboardOwnedElsewhere,
-  isKeyHandledByFocusedWidget,
-} from "@/utils/keyboardOwnership";
 import { formatKeymap } from "@/utils/formatKeymap";
 import TrainingActionDock from "./TrainingActionDock";
 import TrainingEngineCard from "./TrainingEngineCard";
 import TrainingSettings from "./TrainingSettings";
 import TrainingTopBar from "./TrainingTopBar";
+import { trainingHotkeyOptions } from "./trainingHotkeys";
 import VariationTreeCard from "./VariationTreeCard";
 import { difficultyOptions, motifLabel } from "./trainingLabels";
 import TrainingError, { trainingErrorMessage } from "./TrainingError";
@@ -130,6 +126,7 @@ export default function ChessRiddleTraining({
   };
   const waiting = phase === "idle" || phase === "loading" || phase === "submitting";
   const actions = sessions.actions(id, state);
+  const markEngineAutoStarted = useCallback(() => sessions.markEngineAutoStarted(id), [id]);
   const needsAccount =
     state.failedOperation !== "availability" && requiresChessRiddleConnection(state.error);
   const resume = () => {
@@ -138,21 +135,7 @@ export default function ChessRiddleTraining({
       void sessions.refreshMistakeCount(id);
     });
   };
-  const shortcutOptions = {
-    preventDefault: true,
-    ignoreEventWhen: (event: KeyboardEvent) =>
-      event.repeat ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey ||
-      settingsOpen ||
-      shortcutsOpen ||
-      document.querySelector('[aria-modal="true"]') !== null ||
-      isKeyboardOwnedElsewhere(event, null) ||
-      // The engine panel's line preview and its sliders keep their own keys.
-      isEngineLinePreviewOpen() ||
-      isKeyHandledByFocusedWidget(event),
-  };
+  const shortcutOptions = trainingHotkeyOptions(() => settingsOpen || shortcutsOpen);
   useHotkeys(
     "enter,a",
     () => {
@@ -446,7 +429,22 @@ export default function ChessRiddleTraining({
         </dl>
       </AppModal>
       <Portal target="#bottomRight" style={{ height: "100%" }}>
-        <TrainingEngineCard id={id} state={state} onOpenAnalysis={openAnalysis} />
+        <TrainingEngineCard
+          id={id}
+          treeStore={state.treeStore}
+          open={phase === "verdict"}
+          // At Start the board shows the position before the entrance move, which the tree does
+          // not hold.
+          analysing={!atStart}
+          autoStarted={state.engineAutoStarted}
+          onAutoStarted={markEngineAutoStarted}
+          waitingText={
+            phase === "verdict" && state.treeStore !== null
+              ? t("Training.EngineAtStart")
+              : t("Training.EngineWaiting")
+          }
+          onOpenAnalysis={openAnalysis}
+        />
       </Portal>
     </>
   );

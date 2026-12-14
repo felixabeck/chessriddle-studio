@@ -2,14 +2,14 @@
 id: coach-notebook
 title: Coach: dein Notizbuch
 summary: Eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen mit Fehlerzählung direkt in Studio führen, mit täglichen Sicherungen und Markdown-Export.
-source: b9e9cc8b65565b74
+source: aa97727ebd708a3f
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), um eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen an einem Ort zu sammeln. Das Notizbuch startet leer, bleibt auf diesem Computer und funktioniert ohne KI-Verbindung.
 
 Das Notizbuch hat vier Tabs mit Zählern:
 - {{label:Coach.Notebook.Tab.Principles}}: Regeln und Gewohnheiten, nach denen du spielen möchtest. Setze mit dem Zielscheiben-Knopf bis zu fünf Prinzipien in den Fokus: Ein Prinzip im Fokus zeigt auf seiner Karte eine gefüllte Zielscheibe und {{label:Coach.Notebook.Badge.InFocus}}, und die Karte bleibt an ihrem Platz. Beim Laden der Liste stehen Prinzipien im Fokus oben. Studio empfiehlt etwa drei; beim Archivieren verlässt ein Prinzip den Fokus. Ein Prinzip zeigt über die zehn neuesten bewertenden Partienotizen hinweg, in wie vielen von M bewerteten Partien es eingehalten wurde („in N von M bewerteten Partien eingehalten“).
-- {{label:Coach.Notebook.Tab.Lessons}}: Schlüsselsituationen mit optionaler Zugfolge und Notizen. Klicke auf einer Lektionskarte auf {{label:Coach.Notebook.Action.OpenInAnalysis}}, um die Stellung samt Zugfolge in einem neuen Analyse-Tab zu öffnen.
+- {{label:Coach.Notebook.Tab.Lessons}}: Schlüsselsituationen mit optionaler Zugfolge und Notizen. Klicke auf einer Lektionskarte auf {{label:Coach.Notebook.Action.OpenInAnalysis}}, um die Stellung samt Zugfolge in einem neuen Analyse-Tab zu öffnen. Klicke auf {{label:LessonTraining.TrainLessons}}, um die Lektionen mit Stellung unter {{label:Puzzle.Source.Lessons}} mit verborgenem Titel zu trainieren.
 - {{label:Coach.Notebook.Tab.Notes}}: freie Lernnotizen, Rückblicke und Erinnerungen.
 - {{label:Coach.Notebook.Tab.GameNotes}}: Fazit, Erkenntnisse zu einzelnen Zügen, Prinzipienbewertungen und eine Fehlerzählung über deine Partien.
 

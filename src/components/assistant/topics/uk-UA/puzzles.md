@@ -2,12 +2,12 @@
 id: puzzles
 title: Задачі та тактичне тренування
 summary: Розв’язуйте тактичні задачі за допомогою онлайн-тренування ChessRiddle або офлайн-баз задач.
-source: 25b687a377ecd247
+source: a30d64e262162498
 ---
 
 Щоб почати розв’язувати задачі, відкрийте [[page:new-tab]] та натисніть {{label:Home.Card.Puzzle.Title}}.
 
-Коли доступне тренування ChessRiddle, ви можете перемикатися між {{label:Puzzle.Source.ChessRiddle}} і {{label:Puzzle.Source.Offline}} за допомогою перемикача джерела у верхній частині панелі задач (або натиснути {{label:Puzzle.Source.UseOffline}}, щоб одразу перейти до локальних задач).
+Коли доступне тренування ChessRiddle, ви можете перемикатися між {{label:Puzzle.Source.ChessRiddle}} і {{label:Puzzle.Source.Offline}} за допомогою перемикача джерела у верхній частині панелі задач (або натиснути {{label:Puzzle.Source.UseOffline}}, щоб одразу перейти до локальних задач). У перемикачі також є {{label:Puzzle.Source.Lessons}}, і його видно, навіть коли тренування ChessRiddle недоступне.
 
 **{{label:Puzzle.Source.ChessRiddle}}** вимагає підключеного облікового запису ChessRiddle (підключити його можна безпосередньо з панелі задач або на сторінці [[page:accounts]]):
 - Виберіть у меню режиму {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} або {{label:Training.Mistakes}}. Позиційна задача розв'язується рівно одним ходом.
@@ -21,3 +21,10 @@ source: 25b687a377ecd247
 - Натисніть {{label:SideBar.Settings}} (значок шестірні), щоб задати {{label:Puzzle.RatingRange}}, відфільтрувати за {{label:Puzzle.Theme}} і перемкнути {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} та {{label:Puzzle.TrackPuzzleTime}}.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} або {{label:Training.Reply.Slow}}) визначає, скільки Studio чекає після вашого ходу, перш ніж зіграти відповідь суперника. Це те саме налаштування, що й у вкладці ендшпілів.
 - Видалити вибрану базу задач можна за допомогою {{label:Puzzle.DeleteDatabase}}.
+
+**{{label:Puzzle.Source.Lessons}}** тренує уроки з вашого блокнота, що мають позицію, як картки:
+- Дошка показує лише позицію й чергу ходу; назва уроку прихована, доки ви його не відкриєте.
+- Обміркуйте позицію, потім зробіть один хід. Після цього дошку заблоковано, доки ви не натиснете {{label:LessonTraining.Reveal}}. Урок без послідовності ходів одразу переходить до {{label:LessonTraining.Reveal}}.
+- Після відкриття ви бачите назву, свою нотатку й збережену послідовність ходів із вашим ходом як варіантом, а також чи збігся ваш хід із ходом уроку. Дошка знову вільна, і рушій запускається.
+- Оцініть себе кнопками {{label:Board.Practice.Again}}, {{label:Board.Practice.Hard}}, {{label:Board.Practice.Good}} або {{label:Board.Practice.Easy}} чи натисніть 1–4. Уроки, які ви знаєте, повертаються рідше; урок з оцінкою {{label:Board.Practice.Again}} повернеться пізніше в тій самій сесії.
+- Угорі виберіть {{label:LessonTraining.AllGroups}} або одну групу уроків.

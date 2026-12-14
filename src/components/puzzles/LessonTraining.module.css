@@ -1,0 +1,40 @@
+/* The lesson training's top bar: the group choice and the session's progress. */
+.topBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+}
+
+.group {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+/* The lesson card keeps room for the note above the rating; its body scrolls inside it. */
+.card {
+  min-height: 15rem;
+}
+
+/* The revealed line under the note: the virtualized notation needs a definite height. */
+.notation {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  height: 4.5rem;
+}
+
+.note {
+  overflow-wrap: anywhere;
+}
+
+/* Pinned to the bottom of the scrolling column like the training's action dock, so the rating
+   never scrolls away while the lesson card scrolls beneath it. */
+.ratingDock {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--mantine-color-body);
+}

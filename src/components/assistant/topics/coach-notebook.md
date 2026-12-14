@@ -8,7 +8,7 @@ Open [[page:coach]] ({{label:SideBar.Coach}}) and switch to [[page:coach-noteboo
 
 The notebook has four tabs with counts:
 - {{label:Coach.Notebook.Tab.Principles}}: rules and habits you want to play by. Put up to five principles in focus with the target button: a principle in focus shows a filled target and {{label:Coach.Notebook.Badge.InFocus}} on its card, and the card stays where it is. When the list is loaded, principles in focus come first. Studio recommends around three; archiving a principle removes it from focus. A principle shows "kept in N of M rated games" across the newest ten game notes that rate it.
-- {{label:Coach.Notebook.Tab.Lessons}}: key positions with an optional move line and notes. Click {{label:Coach.Notebook.Action.OpenInAnalysis}} on a lesson card to open that position and its line in a new analysis tab.
+- {{label:Coach.Notebook.Tab.Lessons}}: key positions with an optional move line and notes. Click {{label:Coach.Notebook.Action.OpenInAnalysis}} on a lesson card to open that position and its line in a new analysis tab. Click {{label:LessonTraining.TrainLessons}} to train the lessons that have a position on {{label:Puzzle.Source.Lessons}}, with their titles hidden.
 - {{label:Coach.Notebook.Tab.Notes}}: free-form study notes, reflections, and reminders.
 - {{label:Coach.Notebook.Tab.GameNotes}}: conclusions, move takeaways, principle ratings, and a mistake tally for your games.
 

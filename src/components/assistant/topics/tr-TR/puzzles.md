@@ -2,12 +2,12 @@
 id: puzzles
 title: Bulmacalar ve taktik antrenmanı
 summary: ChessRiddle çevrimiçi antrenmanı veya çevrimdışı bulmaca veritabanları ile taktik çözün.
-source: 25b687a377ecd247
+source: a30d64e262162498
 ---
 
 Bulmaca çözmeye başlamak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.Puzzle.Title}} öğesine tıklayın.
 
-ChessRiddle antrenmanı kullanılabilir olduğunda, bulmaca panelinin üst kısmındaki kaynak seçiciyi kullanarak {{label:Puzzle.Source.ChessRiddle}} ve {{label:Puzzle.Source.Offline}} arasında geçiş yapabilirsiniz (veya doğrudan çevrimdışı bulmacalara gitmek için {{label:Puzzle.Source.UseOffline}} düğmesine tıklayabilirsiniz).
+ChessRiddle antrenmanı kullanılabilir olduğunda, bulmaca panelinin üst kısmındaki kaynak seçiciyi kullanarak {{label:Puzzle.Source.ChessRiddle}} ve {{label:Puzzle.Source.Offline}} arasında geçiş yapabilirsiniz (veya doğrudan çevrimdışı bulmacalara gitmek için {{label:Puzzle.Source.UseOffline}} düğmesine tıklayabilirsiniz). Seçici ayrıca {{label:Puzzle.Source.Lessons}} seçeneğini sunar ve ChessRiddle antrenmanı kullanılamadığında da görünür.
 
 **{{label:Puzzle.Source.ChessRiddle}}** için bağlı bir ChessRiddle hesabı gerekir (doğrudan bulmaca panelinden veya [[page:accounts]] sayfasından bağlayabilirsiniz):
 - Mod menüsünden {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} veya {{label:Training.Mistakes}} seçin. Pozisyonel bir bulmaca tam olarak tek hamleyle çözülür.
@@ -21,3 +21,10 @@ ChessRiddle antrenmanı kullanılabilir olduğunda, bulmaca panelinin üst kısm
 - {{label:Puzzle.RatingRange}} ayarlamak, {{label:Puzzle.Theme}} ile filtrelemek ve {{label:Puzzle.Progressive}}, {{label:Puzzle.HideRating}}, {{label:Puzzle.JumpToNextPuzzleImmediately}} ile {{label:Puzzle.TrackPuzzleTime}} ayarlarını açıp kapatmak için {{label:SideBar.Settings}} (dişli simgesi) düğmesine tıklayın.
 - {{label:Training.ReplyLabel}} ({{label:Training.Reply.Instant}}, {{label:Training.Reply.Normal}} veya {{label:Training.Reply.Slow}}), Studio'nun hamlenizden sonra rakibin yanıtını oynamadan önce ne kadar bekleyeceğini belirler. Oyun sonları sekmesindeki ayarla aynıdır.
 - Seçili bulmaca veritabanını {{label:Puzzle.DeleteDatabase}} ile kaldırın.
+
+**{{label:Puzzle.Source.Lessons}}**, defterinizdeki konumu olan dersleri kartlar gibi çalıştırır:
+- Tahta yalnızca konumu ve sıranın kimde olduğunu gösterir; dersin başlığı siz gösterene kadar gizli kalır.
+- Konumu iyice düşünün, sonra bir hamle oynayın. Ardından tahta, {{label:LessonTraining.Reveal}} düğmesine tıklayana kadar kilitlenir. Hamle dizisi olmayan bir ders doğrudan {{label:LessonTraining.Reveal}} adımına geçer.
+- Gösterdikten sonra başlığı, notunuzu ve kayıtlı diziyi kendi hamleniz varyant olarak görürsünüz; hamlenizin dersin hamlesi olup olmadığını da görürsünüz. Tahta yeniden serbest kalır ve motor başlar.
+- Kendinizi {{label:Board.Practice.Again}}, {{label:Board.Practice.Hard}}, {{label:Board.Practice.Good}} veya {{label:Board.Practice.Easy}} ile puanlayın ya da 1 ile 4 arasına basın. Bildiğiniz dersler daha seyrek gelir; {{label:Board.Practice.Again}} ile puanlanan bir ders aynı oturumda daha sonra yeniden gelir.
+- Üstten {{label:LessonTraining.AllGroups}} ya da derslerinizin bir grubunu seçin.

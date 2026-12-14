@@ -8,6 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type {
   ErrorCategory,
+  NotebookEntry,
   TrainingPuzzle,
   TrainingVerdict,
   PathRef,
@@ -41,6 +42,7 @@ import {
   tabsAtom,
 } from "@/state/atoms";
 import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
+import { lessonTrainingSessions as lessonSessions } from "@/state/lessonTraining";
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
 import { keyMapAtom } from "@/state/keybinds";
@@ -48,6 +50,7 @@ import { personalStartRequestAtom } from "@/state/personalCoach";
 import { replyPaceAtom, type ReplyPace } from "@/state/replyPace";
 import * as puzzleSessions from "@/state/puzzleSession";
 import { TauriCommandError } from "@/platform/tauri";
+import { NotebookCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installInlineComputedStyleStub } from "@/tests/computedStyle";
 import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
@@ -55,7 +58,7 @@ import i18n from "@/i18n";
 import type { SupportedLocale } from "@/i18n";
 import deDECatalogue from "@/translation/de-DE.json";
 import enUSCatalogue from "@/translation/en-US.json";
-import Puzzles from "./Puzzles";
+import Puzzles, { leaveLessonTraining } from "./Puzzles";
 import ChessRiddleTraining from "@/components/chessriddle/ChessRiddleTraining";
 import { defaultTrainingSettings } from "@/state/chessRiddleTrainingSettings";
 import type AddPuzzle from "./AddPuzzle";
@@ -73,6 +76,8 @@ import { deserializeStorageValue, serializeStorageValue } from "@/state/store/de
 const mocks = vi.hoisted(() => ({
   language: "en-US",
   chessriddleTrainingAvailable: vi.fn(),
+  notebookLessonTrainingItems: vi.fn(),
+  notebookRecordLessonReview: vi.fn(),
   chessriddleTrainingSettings: vi.fn(),
   chessriddleSaveTrainingSettings: vi.fn(),
   chessriddleTrainingMotifs: vi.fn(),
@@ -141,6 +146,8 @@ vi.mock("@/platform/tauri", async () => {
     tauriSubscriptions: { ...actual.tauriSubscriptions, progress: mocks.subscribeProgress },
     tauri: {
       chessriddleTrainingAvailable: mocks.chessriddleTrainingAvailable,
+      notebookLessonTrainingItems: mocks.notebookLessonTrainingItems,
+      notebookRecordLessonReview: mocks.notebookRecordLessonReview,
       chessriddleTrainingSettings: mocks.chessriddleTrainingSettings,
       chessriddleSaveTrainingSettings: mocks.chessriddleSaveTrainingSettings,
       chessriddleTrainingMotifs: mocks.chessriddleTrainingMotifs,
@@ -309,6 +316,7 @@ test.each(shippedCatalogues())(
       "Puzzle.Source.Label",
       "Puzzle.Source.ChessRiddle",
       "Puzzle.Source.Offline",
+      "Puzzle.Source.Lessons",
       "Puzzle.Source.UseOffline",
       "Training.ConnectPrompt",
       "Training.TryAgain",
@@ -319,7 +327,7 @@ test.each(shippedCatalogues())(
   },
 );
 
-async function renderSource(puzzleSource?: "chessriddle" | "offline") {
+async function renderSource(puzzleSource?: "chessriddle" | "offline" | "lessons") {
   const atoms = createStore();
   atoms.set(tabsAtom, [
     {
@@ -373,11 +381,263 @@ test.each([undefined, "offline", "chessriddle"] as const)(
       expect(document.querySelector("[data-training-panel]") !== null).toBe(
         source === "chessriddle" && available,
       );
-      expect(document.querySelector('[aria-label="Puzzle.Source.Label"]') !== null).toBe(available);
+      // The switch is always there; it offers ChessRiddle only while it is available.
+      expect(document.querySelector('[aria-label="Puzzle.Source.Label"]')).not.toBeNull();
+      expect(document.querySelector('input[value="chessriddle"]') !== null).toBe(available);
       expect(atoms.get(tabsAtom)[0].puzzleSource).toBe(source);
     }
   },
 );
+
+const lessonReviewStored = {
+  due: 1_900_000_000_000,
+  stability: 3,
+  difficulty: 5,
+  elapsedDays: 0,
+  scheduledDays: 3,
+  reps: 1,
+  lapses: 0,
+  state: "review",
+  lastReview: 1_800_000_000_000,
+  updatedAt: 1_800_000_000_000,
+} as const;
+const lessonEntry: NotebookEntry = {
+  id: "lesson-1",
+  kind: "lesson",
+  writer: "user",
+  title: "Restrict opponent's play",
+  body: "White wants Nb3; a5 stops it.",
+  group: null,
+  source: null,
+  inFocus: false,
+  archived: false,
+  positionFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+  orientation: "black",
+  lineSan: ["c5", "Nf3"],
+  createdAt: 1000,
+  updatedAt: 1000,
+  pictureId: null,
+  coachChanged: false,
+  whenToUse: null,
+  sourceId: null,
+  contentId: null,
+  rowNumberHint: null,
+  originLabel: null,
+  originWhite: null,
+};
+
+test("lesson training hides the title, takes one move, reveals and rates without a verdict", async () => {
+  mocks.notebookLessonTrainingItems.mockResolvedValue({
+    items: [{ entry: lessonEntry, review: null }],
+    groups: [],
+  });
+  mocks.notebookRecordLessonReview.mockImplementation(async (input: { due: number }) => ({
+    ...input,
+    updatedAt: 2000,
+  }));
+  await renderSource("lessons");
+  // The lesson view is loaded on demand.
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-lesson-training-thinking]")).not.toBeNull(),
+  );
+  const card = () => document.querySelector("[data-lesson-training-card]")!;
+  expect(card().textContent).toContain("LessonTraining.HiddenTitle");
+  expect(card().textContent).not.toContain(lessonEntry.title);
+  const reveal = () =>
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (node) => node.textContent === "LessonTraining.Reveal",
+    )!;
+  expect(reveal().disabled).toBe(true);
+  expect(mocks.board?.movable?.color).toBe("black");
+  await act(async () => mocks.board!.movable!.events!.after!("c7", "c5", { premove: false }));
+  // One move only: the board locks until Reveal.
+  expect(mocks.board?.movable?.color).toBeUndefined();
+  expect(document.querySelector("[data-lesson-training-committed]")).not.toBeNull();
+  await act(async () => reveal().click());
+  expect(card().textContent).toContain(lessonEntry.title);
+  expect(document.querySelector('[data-lesson-training-same="true"]')).not.toBeNull();
+  expect(document.body.textContent).not.toContain("Board.Practice.Correct");
+  expect(document.body.textContent).toContain("LessonTraining.HowWell");
+  expect(mocks.board?.movable?.color).toBe("black");
+  // The rating buttons carry the next interval after their label.
+  const good = [...document.querySelectorAll<HTMLButtonElement>("button")].find((node) =>
+    node.textContent?.startsWith("Board.Practice.Good"),
+  )!;
+  await act(async () => good.click());
+  expect(mocks.notebookRecordLessonReview).toHaveBeenCalledWith(
+    expect.objectContaining({ entryId: "lesson-1", reps: 1 }),
+    { kind: "nothing" },
+  );
+  expect(document.querySelector("[data-lesson-training-caught-up]")).not.toBeNull();
+});
+
+test("leaving lesson training ends its session; coming back loads again", async () => {
+  mocks.notebookLessonTrainingItems.mockResolvedValue({
+    items: [{ entry: lessonEntry, review: null }],
+    groups: [],
+  });
+  const atoms = await renderSource("lessons");
+  await vi.waitFor(() => expect(lessonSessions.get("puzzles-test")?.phase).toBe("thinking"));
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('input[value="offline"]')!.click(),
+  );
+  expect(atoms.get(tabsAtom)[0].puzzleSource).toBe("offline");
+  await vi.waitFor(() => expect(lessonSessions.get("puzzles-test")).toBeUndefined());
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('input[value="lessons"]')!.click(),
+  );
+  await vi.waitFor(() => expect(lessonSessions.get("puzzles-test")?.phase).toBe("thinking"));
+  expect(mocks.notebookLessonTrainingItems).toHaveBeenCalledTimes(2);
+});
+
+async function fireKey(key: string, code: string) {
+  await act(async () => {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key, code, bubbles: true }));
+    document.body.dispatchEvent(new KeyboardEvent("keyup", { key, code, bubbles: true }));
+  });
+}
+function buttonStartingWith(label: string) {
+  return [...document.querySelectorAll<HTMLButtonElement>("button")].find((node) =>
+    node.textContent?.startsWith(label),
+  );
+}
+async function renderLessons(items: { entry: NotebookEntry; review: null }[]) {
+  mocks.notebookLessonTrainingItems.mockResolvedValue({ items, groups: [] });
+  const atoms = await renderSource("lessons");
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-lesson-training-card]")).not.toBeNull(),
+  );
+  await vi.waitFor(() => expect(lessonSessions.get("puzzles-test")?.phase).not.toBe("loading"));
+  return atoms;
+}
+
+test("after Reveal a different move is marked, the board is free and the line can be stepped", async () => {
+  await renderLessons([{ entry: lessonEntry, review: null }]);
+  await act(async () => mocks.board!.movable!.events!.after!("d7", "d5", { premove: false }));
+  await act(async () => buttonStartingWith("LessonTraining.Reveal")!.click());
+  expect(document.querySelector('[data-lesson-training-same="false"]')).not.toBeNull();
+  // The engine card runs on the revealed line instead of waiting.
+  expect(document.body.textContent).not.toContain("LessonTraining.EngineWaiting");
+  expect(document.querySelector('[data-testid="engines-panel"]')).not.toBeNull();
+  const tree = () => lessonSessions.get("puzzles-test")!.treeStore!.getState();
+  expect(tree().root.children.map((child) => child.san)).toEqual(["c5", "d5"]);
+  // The board is free again: a further move enters the revealed tree.
+  expect(mocks.board?.movable?.color).toBe("black");
+  await act(async () => mocks.board!.movable!.events!.after!("e7", "e5", { premove: false }));
+  expect(tree().position).toEqual([2]);
+  const step = (label: string) =>
+    document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+  await act(async () => step("Training.FirstPosition").click());
+  expect(tree().position).toEqual([]);
+  await act(async () => step("Training.LastPosition").click());
+  expect(tree().position).toEqual([0, 0]);
+  // From inside the player's own line, "Last" goes to that line's end, not the main line's.
+  await act(async () => tree().goToMove([1]));
+  await act(async () => mocks.board!.movable!.events!.after!("g1", "f3", { premove: false }));
+  await act(async () => tree().goToMove([1]));
+  await act(async () => step("Training.LastPosition").click());
+  expect(tree().position).toEqual([1, 0]);
+});
+
+test("releasing a left lesson session keeps it when the tab came back meanwhile", async () => {
+  lessonSessions.subscribe("puzzles-test", () => {});
+  expect(lessonSessions.get("puzzles-test")).toBeDefined();
+  // The tab went back to the lessons before the release answered: the session is its own.
+  await act(async () => leaveLessonTraining("puzzles-test", () => false));
+  await vi.waitFor(() => expect(lessonSessions.get("puzzles-test")).toBeDefined());
+  await act(async () => leaveLessonTraining("puzzles-test", () => true));
+  await vi.waitFor(() => expect(lessonSessions.get("puzzles-test")).toBeUndefined());
+});
+
+test("a lesson without a line reveals at once and keeps the board still", async () => {
+  await renderLessons([{ entry: { ...lessonEntry, lineSan: [] }, review: null }]);
+  expect(document.querySelector("[data-lesson-training-thinking]")?.textContent).toBe(
+    "LessonTraining.ThinkPlan",
+  );
+  expect(mocks.board?.movable?.color).toBeUndefined();
+  expect(buttonStartingWith("LessonTraining.Reveal")!.disabled).toBe(false);
+  await fireKey("Enter", "Enter");
+  expect(lessonSessions.get("puzzles-test")?.phase).toBe("revealed");
+  expect(document.querySelector("[data-lesson-training-same]")).toBeNull();
+});
+
+test("the number keys rate, and the rating waits while one is saving", async () => {
+  let release!: (value: unknown) => void;
+  mocks.notebookRecordLessonReview.mockImplementation(
+    () => new Promise((resolve) => (release = resolve)),
+  );
+  await renderLessons([{ entry: lessonEntry, review: null }]);
+  await act(async () => mocks.board!.movable!.events!.after!("c7", "c5", { premove: false }));
+  await fireKey("Enter", "Enter");
+  // A key that types another character still names its grade (AZERTY "1" types "&").
+  await fireKey("&", "Digit1");
+  expect(mocks.notebookRecordLessonReview).toHaveBeenCalledTimes(1);
+  expect(mocks.notebookRecordLessonReview.mock.calls[0][0]).toMatchObject({ reps: 1 });
+  expect(buttonStartingWith("Board.Practice.Good")!.disabled).toBe(true);
+  await fireKey("3", "Digit3");
+  expect(mocks.notebookRecordLessonReview).toHaveBeenCalledTimes(1);
+  // While saving, the source switch waits too.
+  expect(document.querySelector<HTMLInputElement>('input[value="offline"]')!.disabled).toBe(true);
+  await act(async () => release({ ...lessonReviewStored }));
+  expect(document.querySelector<HTMLInputElement>('input[value="offline"]')!.disabled).toBe(false);
+});
+
+test("lesson training shows its failures, the empty and caught-up states, and a deleted lesson", async () => {
+  mocks.notebookLessonTrainingItems.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+  mocks.notebookLessonTrainingItems.mockResolvedValue({ items: [], groups: [] });
+  await renderSource("lessons");
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-lesson-training-load-error]")?.textContent).toContain(
+      "Coach.Notebook.Error.Damaged",
+    ),
+  );
+  await clickTraining("Training.Retry");
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-lesson-training-empty]")).not.toBeNull(),
+  );
+  await act(async () => root.unmount());
+  lessonSessions.remove("puzzles-test");
+  root = createRoot(host);
+  mocks.notebookRecordLessonReview.mockRejectedValueOnce(new NotebookCommandError("writeFailed"));
+  mocks.notebookRecordLessonReview.mockRejectedValueOnce(new NotebookCommandError("notFound"));
+  await renderLessons([
+    { entry: lessonEntry, review: null },
+    { entry: { ...lessonEntry, id: "lesson-2", createdAt: 2000 }, review: null },
+  ]);
+  await act(async () => mocks.board!.movable!.events!.after!("c7", "c5", { premove: false }));
+  await fireKey("Enter", "Enter");
+  await fireKey("3", "Digit3");
+  expect(document.querySelector("[data-lesson-training-save-error]")?.textContent).toContain(
+    "Coach.Notebook.Error.WriteFailed",
+  );
+  await fireKey("3", "Digit3");
+  expect(document.body.textContent).toContain("LessonTraining.LessonGone");
+  expect(lessonSessions.get("puzzles-test")?.queue).toEqual(["lesson-2"]);
+});
+
+test("caught up offers training anyway", async () => {
+  mocks.notebookLessonTrainingItems.mockResolvedValue({
+    items: [{ entry: lessonEntry, review: { ...lessonReviewStored } }],
+    groups: [],
+  });
+  await renderSource("lessons");
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-lesson-training-caught-up]")).not.toBeNull(),
+  );
+  await clickTraining("LessonTraining.TrainAnyway");
+  expect(lessonSessions.get("puzzles-test")?.phase).toBe("thinking");
+});
+
+test("switching from ChessRiddle to the lessons ends the ChessRiddle run", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.notebookLessonTrainingItems.mockResolvedValue({ items: [], groups: [] });
+  await renderSource("chessriddle");
+  const leave = vi.spyOn(sessions, "leave");
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('input[value="lessons"]')!.click(),
+  );
+  expect(leave).toHaveBeenCalledWith("puzzles-test");
+});
 
 test("ChessRiddle is usable after offline restore fails, and switching keeps both sessions", async () => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
@@ -439,7 +699,7 @@ test("the rendered source control disables during submission and enables after s
   const inputs = () => [
     ...document.querySelectorAll<HTMLInputElement>('[aria-label="Puzzle.Source.Label"] input'),
   ];
-  expect(inputs()).toHaveLength(2);
+  expect(inputs()).toHaveLength(3);
   expect(inputs().every((node) => node.disabled)).toBe(true);
   await act(async () =>
     pending.resolve({
@@ -506,7 +766,7 @@ test("failed availability renders its typed error, Retry and a working offline e
   const atoms = await renderSource("chessriddle");
   expect(document.body.textContent).toContain("Training.Error.Server");
   expect(document.body.textContent).toContain("Training.Retry");
-  expect(document.querySelector('[aria-label="Puzzle.Source.Label"]')).toBeNull();
+  expect(document.querySelector('input[value="chessriddle"]')).toBeNull();
   await clickTraining("Puzzle.Source.UseOffline");
   expect(atoms.get(tabsAtom)[0].puzzleSource).toBe("offline");
   expect(document.querySelector("[data-training-panel]")).toBeNull();
@@ -516,12 +776,12 @@ test("failed availability renders its typed error, Retry and a working offline e
 test("an offline tab retries failed availability when its view mounts again", async () => {
   mocks.chessriddleTrainingAvailable.mockRejectedValueOnce("server");
   const atoms = await renderSource("offline");
-  expect(document.querySelector('[aria-label="Puzzle.Source.Label"]')).toBeNull();
+  expect(document.querySelector('input[value="chessriddle"]')).toBeNull();
   expect(document.body.textContent).not.toContain("Training.Error.Server");
   await act(async () => root.render(null));
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
   await renderPuzzles({ atoms });
-  expect(document.querySelector('[aria-label="Puzzle.Source.Label"]')).not.toBeNull();
+  expect(document.querySelector('input[value="chessriddle"]')).not.toBeNull();
   expect(mocks.chessriddleTrainingAvailable).toHaveBeenCalledTimes(2);
   expect(mocks.chessriddleTrainingNext).not.toHaveBeenCalled();
 });
@@ -3451,6 +3711,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   sessions.remove("puzzles-test");
+  lessonSessions.remove("puzzles-test");
   sessions.remove("training-one");
   sessions.remove("training-two");
   closeTreeStore("puzzles-test");

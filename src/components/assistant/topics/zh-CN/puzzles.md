@@ -2,12 +2,12 @@
 id: puzzles
 title: 谜题与战术训练
 summary: 使用 ChessRiddle 在线训练或离线谜题数据库解答战术题。
-source: 25b687a377ecd247
+source: a30d64e262162498
 ---
 
 要开始解题，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.Puzzle.Title}}。
 
-当 ChessRiddle 训练可用时，您可以使用谜题面板顶部的来源选择器在 {{label:Puzzle.Source.ChessRiddle}} 和 {{label:Puzzle.Source.Offline}} 之间切换（或点击 {{label:Puzzle.Source.UseOffline}} 直接进入离线谜题）。
+当 ChessRiddle 训练可用时，您可以使用谜题面板顶部的来源选择器在 {{label:Puzzle.Source.ChessRiddle}} 和 {{label:Puzzle.Source.Offline}} 之间切换（或点击 {{label:Puzzle.Source.UseOffline}} 直接进入离线谜题）。 选择器还提供 {{label:Puzzle.Source.Lessons}}，即使 ChessRiddle 训练不可用也会显示。
 
 **{{label:Puzzle.Source.ChessRiddle}}** 需要已连接的 ChessRiddle 账户（您可以直接在谜题面板中或在 [[page:accounts]] 中连接）：
 - 在模式菜单中选择 {{label:Training.Tactics}}、{{label:Training.Positional}}、{{label:Training.Mixed}} 或 {{label:Training.Mistakes}}。局面题恰好走一步棋即可解答。
@@ -21,3 +21,10 @@ source: 25b687a377ecd247
 - 点击 {{label:SideBar.Settings}}（齿轮图标）设置 {{label:Puzzle.RatingRange}}、按 {{label:Puzzle.Theme}} 筛选，以及切换 {{label:Puzzle.Progressive}}、{{label:Puzzle.HideRating}}、{{label:Puzzle.JumpToNextPuzzleImmediately}} 和 {{label:Puzzle.TrackPuzzleTime}}。
 - {{label:Training.ReplyLabel}}（{{label:Training.Reply.Instant}}、{{label:Training.Reply.Normal}}或{{label:Training.Reply.Slow}}）决定你走棋后 Studio 等多久再走出对手的应着。它与残局标签页中的设置相同。
 - 使用 {{label:Puzzle.DeleteDatabase}} 移除所选的谜题数据库。
+
+**{{label:Puzzle.Source.Lessons}}** 会像卡片一样训练你笔记本中带有局面的课程：
+- 棋盘只显示局面和轮到哪方走；课程标题在你揭晓之前保持隐藏。
+- 先想清楚局面，再走一步。之后棋盘会锁定，直到你点击 {{label:LessonTraining.Reveal}}。没有着法序列的课程会直接进入 {{label:LessonTraining.Reveal}}。
+- 揭晓后，你会看到标题、你的笔记和保存的着法序列（你自己的着法作为变着），以及你的着法是否就是课程中的着法。棋盘恢复自由，引擎开始分析。
+- 用 {{label:Board.Practice.Again}}、{{label:Board.Practice.Hard}}、{{label:Board.Practice.Good}} 或 {{label:Board.Practice.Easy}} 给自己评分，或按 1 到 4。掌握的课程出现得更少；评为 {{label:Board.Practice.Again}} 的课程会在同一轮稍后再次出现。
+- 在顶部选择 {{label:LessonTraining.AllGroups}} 或你的某个课程分组。

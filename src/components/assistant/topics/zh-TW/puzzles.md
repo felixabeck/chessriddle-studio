@@ -2,12 +2,12 @@
 id: puzzles
 title: 戰術謎題與訓練
 summary: 透過 ChessRiddle 線上訓練或離線謎題資料庫進行戰術練習。
-source: 25b687a377ecd247
+source: a30d64e262162498
 ---
 
 若要開始解題，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.Puzzle.Title}}。
 
-當 ChessRiddle 訓練可用時，您可以使用謎題面板頂端的來源選擇器在 {{label:Puzzle.Source.ChessRiddle}} 與 {{label:Puzzle.Source.Offline}} 之間切換（或點擊 {{label:Puzzle.Source.UseOffline}} 直接前往離線謎題）。
+當 ChessRiddle 訓練可用時，您可以使用謎題面板頂端的來源選擇器在 {{label:Puzzle.Source.ChessRiddle}} 與 {{label:Puzzle.Source.Offline}} 之間切換（或點擊 {{label:Puzzle.Source.UseOffline}} 直接前往離線謎題）。 選擇器還提供 {{label:Puzzle.Source.Lessons}}，即使 ChessRiddle 訓練無法使用也會顯示。
 
 **{{label:Puzzle.Source.ChessRiddle}}** 需要已連線的 ChessRiddle 帳戶（您可以直接從謎題面板或在 [[page:accounts]] 上連線）：
 - 在模式選單中選擇 {{label:Training.Tactics}}、{{label:Training.Positional}}、{{label:Training.Mixed}} 或 {{label:Training.Mistakes}}。局面題恰好走一步棋即可解答。
@@ -21,3 +21,10 @@ source: 25b687a377ecd247
 - 點擊 {{label:SideBar.Settings}}（齒輪圖示）設定 {{label:Puzzle.RatingRange}}、依 {{label:Puzzle.Theme}} 篩選，並切換 {{label:Puzzle.Progressive}}、{{label:Puzzle.HideRating}}、{{label:Puzzle.JumpToNextPuzzleImmediately}} 與 {{label:Puzzle.TrackPuzzleTime}}。
 - {{label:Training.ReplyLabel}}（{{label:Training.Reply.Instant}}、{{label:Training.Reply.Normal}}或{{label:Training.Reply.Slow}}）決定你走棋後 Studio 等多久再走出對手的應著。它與殘局分頁中的設定相同。
 - 使用 {{label:Puzzle.DeleteDatabase}} 移除所選的謎題資料庫。
+
+**{{label:Puzzle.Source.Lessons}}** 會像卡片一樣訓練你筆記本中帶有局面的課程：
+- 棋盤只顯示局面和輪到哪方走；課程標題在你揭曉之前保持隱藏。
+- 先想清楚局面，再走一步。之後棋盤會鎖定，直到你點擊 {{label:LessonTraining.Reveal}}。沒有著法序列的課程會直接進入 {{label:LessonTraining.Reveal}}。
+- 揭曉後，你會看到標題、你的筆記和儲存的著法序列（你自己的著法作為變著），以及你的著法是否就是課程中的著法。棋盤恢復自由，引擎開始分析。
+- 用 {{label:Board.Practice.Again}}、{{label:Board.Practice.Hard}}、{{label:Board.Practice.Good}} 或 {{label:Board.Practice.Easy}} 給自己評分，或按 1 到 4。掌握的課程出現得更少；評為 {{label:Board.Practice.Again}} 的課程會在同一輪稍後再次出現。
+- 在頂部選擇 {{label:LessonTraining.AllGroups}} 或你的某個課程分組。

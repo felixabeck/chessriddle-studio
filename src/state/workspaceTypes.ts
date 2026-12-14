@@ -151,12 +151,25 @@ export const tabBookSchema = z
 
 export type TabBook = z.infer<typeof tabBookSchema>;
 
+/**
+ * The notebook's bound on a group name in characters (code points, as the native store and
+ * `NOTEBOOK_MAX_GROUP_CHARS` count them), so a group the notebook accepts is never refused here.
+ */
+const MAX_LESSON_GROUP_CHARS = 64;
+
 const currentTabSchema = z.object({
     name: z.string(),
     value: z.string(),
     treeKey: z.string().uuid().optional(),
     type: z.enum(["new", "play", "analysis", "puzzles", "endgames"]),
-    puzzleSource: z.enum(["chessriddle", "offline"]).optional().catch(undefined),
+    puzzleSource: z.enum(["chessriddle", "offline", "lessons"]).optional().catch(undefined),
+    /** Lesson training's group; absent or `null` = all groups. */
+    lessonGroup: z
+        .string()
+        .refine((group) => group.length > 0 && [...group].length <= MAX_LESSON_GROUP_CHARS)
+        .nullable()
+        .optional()
+        .catch(undefined),
     gameOrigin: gameOriginSchema,
     explorer: tabExplorerSchema.optional(),
     book: tabBookSchema.optional(),
