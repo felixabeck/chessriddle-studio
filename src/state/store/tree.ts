@@ -48,6 +48,7 @@ import {
 } from "@/utils/gameReview";
 import { playMoveSound } from "@/utils/moveSound";
 import {
+    isValidFolderMark,
     isValidPositionName,
     normalizePositionName,
     replacePgnCommentText,
@@ -259,6 +260,12 @@ export interface TreeStoreState extends TreeState {
      * bundle). One undo step; in Read a command, saved at once.
      */
     setPositionOrder: (paths: number[][]) => void;
+    /**
+     * Sets or removes the folder mark of each move in `changes` (`folder` a folder mark, or
+     * `undefined` to remove the node's own mark): all or nothing, so one empty or unresolved path
+     * or one invalid mark changes nothing. One undo step; in Read a command, saved at once.
+     */
+    setFolderMarks: (changes: readonly FolderMarkChange[]) => void;
     /** Replays remaining moves from the scoresheet after a stop or a mid-game correction. One undo step. */
     continueScoresheet: () => void;
 
@@ -351,6 +358,9 @@ export interface TreeStoreState extends TreeState {
 }
 
 export type EditMode = "read" | "edit";
+
+/** One move's folder mark for `setFolderMarks`: a folder mark, or `undefined` to remove its own. */
+export type FolderMarkChange = { path: number[]; folder: string | undefined };
 
 /** A move call refused in Read: `moves` replayed from `position` add it; `missing` is the first one not held. */
 export type ReadRefusal = {
@@ -860,6 +870,7 @@ type TreeMarkupActions = Pick<
     | "clearScoresheetLayout"
     | "setPositionName"
     | "setPositionOrder"
+    | "setFolderMarks"
 >;
 
 /**
@@ -1673,6 +1684,33 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     if (changed) state.dirty = true;
                 }),
             ),
+
+        setFolderMarks: (changes) =>
+            set(
+                produce((state) => {
+                    if (!Array.isArray(changes) || changes.length === 0) return;
+                    const targets: [TreeNode, string | undefined][] = [];
+                    for (const change of changes) {
+                        const { path, folder } = change ?? {};
+                        if (
+                            !Array.isArray(path) ||
+                            path.length === 0 ||
+                            getResolvedPathLength(state.root, path) !== path.length ||
+                            (folder !== undefined && !isValidFolderMark(folder))
+                        )
+                            return;
+                        targets.push([getNodeAtPath(state.root, path), folder]);
+                    }
+                    let changed = false;
+                    for (const [node, folder] of targets) {
+                        if (node.folder === folder) continue;
+                        if (folder === undefined) delete node.folder;
+                        else node.folder = folder;
+                        changed = true;
+                    }
+                    if (changed) state.dirty = true;
+                }),
+            ),
     };
 }
 
@@ -1711,6 +1749,7 @@ const UNDOABLE_EDITS = [
     "clearShapes",
     "setPositionName",
     "setPositionOrder",
+    "setFolderMarks",
 ] as const;
 
 /**
@@ -1840,6 +1879,7 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
     deleteMovesAfter: "command",
     setPositionName: "command",
     setPositionOrder: "command",
+    setFolderMarks: "command",
     makeMove: "move",
     makeMoves: "move",
     copyPgn: "view",

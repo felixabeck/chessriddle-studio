@@ -873,6 +873,23 @@ describe("mergeIntoRepertoire (O2)", () => {
         expect(rankedE4.children[0].positionOrder).toBe(2);
         expect(rankedE4.children[0].children[0].positionOrder).toBe(3);
 
+        // The first folder mark wins; a source marks only a move without one.
+        const foldered = buildGame(["e4", "e5"]);
+        foldered.root.children[0].folder = "Smith";
+        const otherFolders = buildGame(["e4", "e5"]);
+        otherFolders.root.children[0].folder = "Jones";
+        otherFolders.root.children[0].children[0].folder = "";
+        const folderResult = mergeIntoRepertoire(foldered, [otherFolders]);
+        if (!folderResult.ok) throw new Error(folderResult.message);
+        expect(folderResult.changed).toBe(true);
+        expect(folderResult.tree.root.children[0].folder).toBe("Smith");
+        expect(folderResult.tree.root.children[0].children[0].folder).toBe("");
+        const newMove = buildGame(["d4"]);
+        newMove.root.children[0].folder = "Jones";
+        const added = mergeIntoRepertoire(buildGame(["e4"]), [newMove]);
+        if (!added.ok) throw new Error(added.message);
+        expect(added.tree.root.children[1].folder).toBe("Jones");
+
         // A merge that only adds a name still counts as a change.
         const nameOnly = buildGame(["e4", "e5"]);
         nameOnly.root.children[0].children[0].positionName = "Open";

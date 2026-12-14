@@ -71,6 +71,7 @@ type MergedFields = {
     diagram: boolean;
     positionName: string | undefined;
     positionOrder: number | undefined;
+    folder: string | undefined;
     coachComment: string | undefined;
 };
 
@@ -85,6 +86,7 @@ function mergedFields(node: TreeNode): MergedFields {
         diagram: node.diagram === true,
         positionName: node.positionName,
         positionOrder: node.positionName === undefined ? undefined : node.positionOrder,
+        folder: node.folder,
         coachComment: node.coachComment,
     };
 }
@@ -129,6 +131,10 @@ function writeField(to: TreeNode, from: TreeNode, field: keyof MergedFields): vo
                 if (from.positionOrder === undefined) delete to.positionOrder;
                 else to.positionOrder = from.positionOrder;
             }
+            return;
+        case "folder":
+            if (from.folder === undefined) delete to.folder;
+            else to.folder = from.folder;
             return;
         case "coachComment":
             if (from.coachComment === undefined) delete to.coachComment;

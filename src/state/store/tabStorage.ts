@@ -8,6 +8,7 @@ import {
     extractDiagramMarker,
     isValidCoachComment,
     isValidPositionName,
+    isValidFolderMark,
     isValidPositionOrder,
     splitPgnComment,
 } from "@/utils/pgnComment";
@@ -359,6 +360,8 @@ function createPersistedTreeSchema() {
         positionName: z.string().refine(isValidPositionName).optional().catch(undefined),
         // Likewise an invalid rank reads as absent.
         positionOrder: z.number().refine(isValidPositionOrder).optional().catch(undefined),
+        // A folder mark is a folder name or the Main mark ""; "Main" in any case reads as absent.
+        folder: z.string().refine(isValidFolderMark).optional().catch(undefined),
         // Like the name, an invalid Coach comment or line mark reads as absent; root and first
         // children drop them in `validatePersistedTree`.
         coachComment: z.string().refine(isValidCoachComment).optional().catch(undefined),
@@ -484,9 +487,9 @@ function migrateLegacyNode(
         return migrated;
     };
 
-    // Node marks are modeled on moves only; a node that holds a valid name, rank or Coach comment
-    // keeps it, and any further `crname` or `crcoach` stays in its commands (a further rank is
-    // dropped). A line mark is lifted only
+    // Node marks are modeled on moves only; a node that holds a valid name, rank, folder or Coach
+    // comment keeps it, and any further `crname` or `crcoach` stays in its commands (a further rank
+    // or readable folder is dropped). A line mark is lifted only
     // on a variation's first move.
     const nodeMarkOptions = (
         migrated: Record<string, unknown>,
@@ -496,6 +499,7 @@ function migrateLegacyNode(
         modelNodeMarks: !isRoot,
         named: isValidPositionName(migrated.positionName),
         ordered: isValidPositionOrder(migrated.positionOrder),
+        foldered: isValidFolderMark(migrated.folder),
         coached: isValidCoachComment(migrated.coachComment),
         variationStart,
     });
@@ -525,10 +529,11 @@ function migrateLegacyNode(
                 node.comment,
                 nodeMarkOptions(migrated, isRoot, variationStart),
             );
-            const { text, commands, shapes, diagram, positionName, positionOrder } = split;
+            const { text, commands, shapes, diagram, positionName, positionOrder, folder } = split;
             migrated.comment = text;
             if (positionName !== undefined) migrated.positionName = positionName;
             if (positionOrder !== undefined) migrated.positionOrder = positionOrder;
+            if (folder !== undefined) migrated.folder = folder;
             liftCoachMarks(migrated, split);
             if (commands.length > 0) migrated.commands = commands;
             if (diagram) migrated.diagram = true;
@@ -545,17 +550,19 @@ function migrateLegacyNode(
                 nextCommands,
                 nodeMarkOptions(migrated, isRoot, variationStart),
             );
-            // A retired or redundant mark is dropped from the stored commands, a name, rank or
-            // Coach mark lifted out.
+            // A retired or redundant mark is dropped from the stored commands, a name, rank,
+            // folder or Coach mark lifted out.
             if (
                 split.droppedMarks ||
                 split.positionName !== undefined ||
                 split.positionOrder !== undefined ||
+                split.folder !== undefined ||
                 split.coachComment !== undefined ||
                 split.coachLine
             ) {
                 if (split.positionName !== undefined) migrated.positionName = split.positionName;
                 if (split.positionOrder !== undefined) migrated.positionOrder = split.positionOrder;
+                if (split.folder !== undefined) migrated.folder = split.folder;
                 liftCoachMarks(migrated, split);
                 migrated.commands = split.commands;
             }
@@ -705,6 +712,7 @@ function validatePersistedTree(
             // Node marks never belong to the root: a stored one reads as absent.
             delete node.positionName;
             delete node.positionOrder;
+            delete node.folder;
             delete node.coachComment;
             delete node.coachLine;
             validatedRoot = node;

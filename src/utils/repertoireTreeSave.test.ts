@@ -262,6 +262,50 @@ describe("planTreeSave", () => {
         expect(at(first, "e4", "c5").startingComment).toBe("Sicilian");
     });
 
+    test("a moved folder mark is written into every game holding the move; others stay as they were", async () => {
+        const texts = [
+            W("1. e4 {[%crfolder Smith]} e5"),
+            W("1. e4 e5 2. Nf3 {[%crfolder Jones]}"),
+            W("1. d4 d5"),
+        ];
+        const document = await documentOf(texts);
+        // The first game's mark is the merged move's folder.
+        expect(at(document.tree!.root, "e4").folder).toBe("Smith");
+        const tree = edited(document);
+        at(tree.root, "e4", "e5").folder = "Brown";
+        delete at(tree.root, "e4", "e5", "Nf3").folder;
+        // The Main mark is a mark of its own and is written too.
+        at(tree.root, "e4").folder = "";
+        const plan = await planTreeSave(document, tree);
+        if (plan.status !== "plan") throw new Error(plan.reason);
+        expect(plan.replace.map((entry) => entry.index)).toEqual([0, 1]);
+        const rebuilt = await documentOf(apply(texts, plan));
+        expect(compareRepertoireTrees(rebuilt.tree!.root, tree.root)).toBe("equal");
+        const [first, second] = await Promise.all(
+            plan.replace.map(async (entry) => (await parsePGNWithLossReport(entry.pgn)).tree.root),
+        );
+        expect(at(first, "e4", "e5").folder).toBe("Brown");
+        expect(at(second, "e4", "e5").folder).toBe("Brown");
+        expect(at(second, "e4", "e5", "Nf3").folder).toBeUndefined();
+        expect(at(first, "e4").folder).toBe("");
+        expect(at(second, "e4").folder).toBe("");
+        expect(plan.replace[0].pgn).toContain("[%crfolder]");
+        expect(plan.replace[0].pgn).not.toContain("Smith");
+    });
+
+    test("an unchanged folder mark keeps each game's own text", async () => {
+        const texts = [W("1. e4 {[%crfolder Smith]} e5"), W("1. e4 e5 2. Nf3")];
+        const document = await documentOf(texts);
+        const tree = edited(document);
+        play(at(tree.root, "e4", "e5", "Nf3"), "Nc6");
+        const plan = await planTreeSave(document, tree);
+        if (plan.status !== "plan") throw new Error(plan.reason);
+        // Only the game holding Nf3 takes the new move, and it never gains the first game's mark.
+        expect(plan.replace.map((entry) => entry.index)).toEqual([1]);
+        const written = (await parsePGNWithLossReport(plan.replace[0].pgn)).tree.root;
+        expect(at(written, "e4").folder).toBeUndefined();
+    });
+
     test("a game holding one move twice is edited through both copies and keeps its Start", async () => {
         const texts = [W("1. e4 (1. e4 e5) c5", '\n[Start "[1,0]"]')];
         const document = await documentOf(texts);

@@ -2,11 +2,14 @@ import { describe, expect, test } from "vitest";
 import coachCommentCases from "./coach/coachCommentCases.json";
 import {
     decodeCoachComment,
+    decodeFolderName,
     decodePositionName,
     encodeCoachComment,
     encodePositionName,
     extractDiagramMarker,
     isValidCoachComment,
+    isValidFolderMark,
+    isValidFolderName,
     isValidPositionName,
     normalizeCoachComment,
     nodeMarkCommands,
@@ -14,6 +17,7 @@ import {
     replacePgnCommentText,
     splitPgnComment,
 } from "./pgnComment";
+import { MAIN_FOLDER } from "./treeReducer";
 
 test.each([
     ["[#]", ""],
@@ -323,5 +327,71 @@ describe("position order marks", () => {
         expect(nodeMarkCommands({ positionName: "Open", positionOrder: 0 })).toEqual([
             "[%crname Open]",
         ]);
+    });
+});
+
+describe("folder marks", () => {
+    const marks = { modelNodeMarks: true };
+
+    test("a readable folder mark is lifted; a bare one is the Main mark", () => {
+        expect(splitPgnComment("[%crfolder Smith%20prep] Text", marks)).toMatchObject({
+            folder: "Smith prep",
+            commands: "",
+            text: "Text",
+        });
+        expect(splitPgnComment("[%evp 0,1] [%crfolder]", marks)).toMatchObject({
+            folder: MAIN_FOLDER,
+            commands: "[%evp 0,1]",
+        });
+    });
+
+    test("an unreadable mark is ignored and kept verbatim; on the root nothing is lifted", () => {
+        for (const mark of [
+            "[%crfolder Main]",
+            "[%crfolder mAIN]",
+            "[%crfolder two words]",
+            "[%crfolder %ZZ]",
+            "[%crfolder\tSmith]",
+            `[%crfolder ${"x".repeat(81)}]`,
+        ]) {
+            const split = splitPgnComment(mark, marks);
+            expect(split.folder).toBeUndefined();
+            expect(split.commands).toBe(mark);
+            expect(split.droppedMarks).toBe(false);
+        }
+        const root = splitPgnComment("[%crfolder Smith]");
+        expect(root.folder).toBeUndefined();
+        expect(root.commands).toBe("[%crfolder Smith]");
+    });
+
+    test("a repeated readable mark is dropped, never kept to become the folder later", () => {
+        const twice = splitPgnComment("[%crfolder A] [%crfolder B] [%crfolder]", marks);
+        expect(twice).toMatchObject({ folder: "A", commands: "", droppedMarks: true });
+        const held = splitPgnComment("[%crfolder B]", { ...marks, foldered: true });
+        expect(held).toMatchObject({ commands: "", droppedMarks: true });
+        expect(held.folder).toBeUndefined();
+    });
+
+    test("folder names and marks: 1 to 80 characters, normalised, never Main", () => {
+        expect(isValidFolderName("Smith")).toBe(true);
+        expect(isValidFolderName("x".repeat(80))).toBe(true);
+        for (const invalid of ["", "Main", "main", " Smith", "a  b", "x".repeat(81), 3]) {
+            expect(isValidFolderName(invalid)).toBe(false);
+        }
+        expect(isValidFolderMark(MAIN_FOLDER)).toBe(true);
+        expect(isValidFolderMark("MAIN")).toBe(false);
+        expect(decodeFolderName("Smith%5D")).toBe("Smith]");
+        expect(decodeFolderName("Main")).toBeUndefined();
+        expect(decodeFolderName("Smith%5d")).toBeUndefined();
+    });
+
+    test("the folder is written after the name and rank, and reads back byte for byte", () => {
+        expect(
+            nodeMarkCommands({ positionName: "Open", positionOrder: 2, folder: "Smith [prep]" }),
+        ).toEqual(["[%crname Open]", "[%crorder 2]", "[%crfolder Smith%20%5Bprep%5D]"]);
+        expect(nodeMarkCommands({ folder: MAIN_FOLDER })).toEqual(["[%crfolder]"]);
+        expect(nodeMarkCommands({ folder: "Main" })).toEqual([]);
+        const written = nodeMarkCommands({ folder: "Smith [prep]" }).join(" ");
+        expect(splitPgnComment(written, marks).folder).toBe("Smith [prep]");
     });
 });

@@ -309,6 +309,7 @@ function copyAnnotationsToNewNode(target: TreeNode, source: TreeNode): void {
         target.positionName = source.positionName;
         if (source.positionOrder !== undefined) target.positionOrder = source.positionOrder;
     }
+    if (source.folder !== undefined) target.folder = source.folder;
     if (source.coachComment !== undefined) {
         target.coachComment = source.coachComment;
     }
@@ -324,6 +325,7 @@ function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): b
         source.score === null &&
         !source.diagram &&
         source.positionName === undefined &&
+        source.folder === undefined &&
         source.coachComment === undefined
     ) {
         return false;
@@ -389,6 +391,12 @@ function mergeAnnotationsOntoExistingNode(target: TreeNode, source: TreeNode): b
         target.positionName = source.positionName;
         if (source.positionOrder !== undefined) target.positionOrder = source.positionOrder;
         else delete target.positionOrder;
+        changed = true;
+    }
+
+    // Likewise an existing folder mark wins: the first game's mark is the node's folder.
+    if (target.folder === undefined && source.folder !== undefined) {
+        target.folder = source.folder;
         changed = true;
     }
 

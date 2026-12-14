@@ -101,6 +101,8 @@ export type RepertoireLine = {
     /** The leaf's path: the line's identity (first-move subtrees are disjoint). */
     key: string;
     leafPath: number[];
+    /** The leaf's node (a line's own folder and card positions are read along its path). */
+    leaf: TreeNode;
     first: RepertoireMove;
     /** Moves from the first move to the leaf, both included. */
     moves: number;
@@ -141,6 +143,7 @@ export function linesFrom(
                 lines.push({
                     key: frame.path.join("."),
                     leafPath: frame.path,
+                    leaf: node,
                     first,
                     moves: frame.path.length - first.path.length + 1,
                     name: frame.name,

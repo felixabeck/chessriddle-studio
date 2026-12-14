@@ -2615,3 +2615,33 @@ test("position ranks round-trip beside their names; unnamed and second ranks are
     });
     expect(withoutCoach).toContain("[%crname English] [%crorder 3]");
 });
+
+test("folder marks round-trip; a repeated one is dropped and an unreadable one kept verbatim", async () => {
+    mockCommentLexer();
+    const parsed = await parsePGN(
+        "1. e4 {[%crfolder Smith]} {[%crfolder Jones] [%crfolder Main]} e5 {[%crfolder]} (1... c5 {[%crname Sicilian] [%crfolder Jones]}) *",
+    );
+    const e4 = parsed.root.children[0];
+    const [e5, c5] = e4.children;
+    expect(e4.folder).toBe("Smith");
+    // A second readable mark of the move is dropped; "Main" is no folder name and stays verbatim.
+    expect(e4.commands).toBe("[%crfolder Main]");
+    expect(e5.folder).toBe("");
+    expect(c5).toMatchObject({ positionName: "Sicilian", folder: "Jones" });
+    expect(parsed.root.folder).toBeUndefined();
+
+    const saved = getPGN(parsed.root, { ...ALL_MARKUPS, headers: parsed.headers });
+    expect(saved).toContain("{[%crfolder Smith] [%crfolder Main] }");
+    expect(saved).toContain("{[%crfolder] }");
+    expect(saved).toContain("{[%crname Sicilian] [%crfolder Jones] }");
+    const reparsed = await parsePGN(saved);
+    expect(reparsed.root).toEqual(parsed.root);
+
+    // A save without the Coach's marks still carries the folder.
+    const withoutCoach = getPGN(parsed.root, {
+        ...ALL_MARKUPS,
+        headers: parsed.headers,
+        coachMarks: "omit",
+    });
+    expect(withoutCoach).toContain("[%crname Sicilian] [%crfolder Jones]");
+});

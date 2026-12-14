@@ -71,6 +71,14 @@ export const POSITION_ORDER_COMMAND = "crorder";
 /** Highest rank `[%crorder …]` holds; a larger number is not a rank and is kept verbatim. */
 export const MAX_POSITION_ORDER = 999_999;
 /**
+ * Studio comment command putting the lines through a move into a folder of the repertoire's Folders
+ * view: `[%crfolder <encoded name>]`, or a bare `[%crfolder]` for the Main folder. A mark covers
+ * every line through its move unless a deeper mark says otherwise.
+ */
+export const FOLDER_COMMAND = "crfolder";
+/** The folder mark of the Main folder (a bare `[%crfolder]`); lines without any mark are in Main too. */
+export const MAIN_FOLDER = "";
+/**
  * Retired Studio mark that kept an own reply beside the main one in training (`[%crkeep]`, never
  * released). Practice accepts every own reply now, so a bare one on a move is read and dropped.
  */
@@ -147,6 +155,12 @@ export interface TreeNode {
      * others follow in tree order. Persisted as `[%crorder …]` beside the name, and only with it.
      */
     positionOrder?: number;
+    /**
+     * Folder of the lines through this move (never on the root), until a deeper move names
+     * another: a folder name (`isValidFolderName`) or `MAIN_FOLDER`. Persisted as `[%crfolder …]`
+     * in PGN and in tab storage.
+     */
+    folder?: string;
     /**
      * The Coach's comment on this move (never on the root), apart from the player's `comment`:
      * normalised text of at most `MAX_COACH_COMMENT_BYTES` UTF-8 bytes. Persisted as

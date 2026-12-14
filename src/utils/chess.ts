@@ -139,14 +139,18 @@ export function getMoveText(
             content += makePgnDrawings(tree.shapes);
         }
 
-        // The node's name, rank and Coach marks lead its verbatim commands, so a further `crname`
+        // The node's name, rank, folder and Coach marks lead its verbatim commands, so a further `crname`
         // or `crcoach` kept there is read back as the further one again.
         const coachMarks = opt.coachMarks ?? "stored";
         const nodeMarks = opt.comments
             ? nodeMarkCommands(
                   coachMarks === "stored"
                       ? tree
-                      : { positionName: tree.positionName, positionOrder: tree.positionOrder },
+                      : {
+                            positionName: tree.positionName,
+                            positionOrder: tree.positionOrder,
+                            folder: tree.folder,
+                        },
                   { variationStart: opt.variationStart },
               )
             : [];
@@ -677,6 +681,7 @@ function innerParsePGN(
                 modelNodeMarks: isMove,
                 named: node.positionName !== undefined,
                 ordered: node.positionOrder !== undefined,
+                foldered: node.folder !== undefined,
                 coached: node.coachComment !== undefined,
                 // A variation's parse root stands for the move before it: its moves open the line.
                 variationStart: isVariation && isMove && prevNode === tree.root,
@@ -719,6 +724,7 @@ function innerParsePGN(
             if (comment.diagram) node.diagram = true;
             if (comment.positionName !== undefined) node.positionName = comment.positionName;
             if (comment.positionOrder !== undefined) node.positionOrder = comment.positionOrder;
+            if (comment.folder !== undefined) node.folder = comment.folder;
             if (comment.coachComment !== undefined) node.coachComment = comment.coachComment;
             if (comment.coachLine) node.coachLine = true;
 

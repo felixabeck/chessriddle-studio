@@ -100,6 +100,7 @@
           "src/utils/repertoire.ts",
           "src/utils/repertoireCombine.ts",
           "src/utils/repertoireCounts.ts",
+          "src/utils/repertoireFolders.ts",
           "src/utils/repertoireImport.ts",
           "src/utils/repertoireLines.ts",
           "src/utils/repertoireTreeSave.ts",

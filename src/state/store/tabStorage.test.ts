@@ -4112,3 +4112,53 @@ test("hydrates a legacy comment's name and rank, and drops a rank without a name
     expect(read.root.children[1].positionOrder).toBeUndefined();
     expect(read.root.children[1].commands ?? "").toBe("");
 });
+
+test("tab storage keeps a folder mark and the Main mark, and reads Main or an invalid name as absent", () => {
+    const tree = treeWithPaths({});
+    tree.root.children[0].folder = "Smith";
+    tree.root.children[1].folder = "";
+    storage.seed("folder-valid", tree);
+    const read = storage.read("folder-valid")?.state as ReturnType<typeof defaultTree>;
+    expect(read.root.children.map((child) => child.folder)).toEqual(["Smith", ""]);
+    // Through a flush and a reload as well.
+    persistTree("folder-persisted", tree);
+    const reloaded = storage.read("folder-persisted")?.state as ReturnType<typeof defaultTree>;
+    expect(reloaded.root.children.map((child) => child.folder)).toEqual(["Smith", ""]);
+
+    for (const invalid of ["Main", "main", "a  b", "x".repeat(81), 3, null]) {
+        const malformed = treeWithPaths({});
+        (malformed.root.children[0] as unknown as Record<string, unknown>).folder = invalid;
+        const tabId = `folder-bad-${JSON.stringify(invalid)}`;
+        persistTree(tabId, malformed);
+        const hydrated = storage.read(tabId)?.state as ReturnType<typeof defaultTree>;
+        expect(hydrated.root.children[0].folder).toBeUndefined();
+    }
+
+    const rooted = treeWithPaths({});
+    rooted.root.folder = "Smith";
+    persistTree("folder-root", rooted);
+    const hydrated = storage.read("folder-root")?.state as ReturnType<typeof defaultTree>;
+    expect(hydrated.root.folder).toBeUndefined();
+});
+
+test("migrating stored commands lifts a folder mark, keeps the Main mark and drops a repeated one", () => {
+    const legacy = treeWithPaths({}) as unknown as {
+        root: { children: Record<string, unknown>[] };
+    };
+    legacy.root.children[0].commands = "[%evp 0,1] [%crfolder] [%crfolder Smith]";
+    // A stored Main mark is held: a further readable mark in the commands is redundant.
+    legacy.root.children[1].folder = "";
+    legacy.root.children[1].commands = "[%crfolder Jones]";
+    const migrated = migrateTreeForStorage(legacy) as ReturnType<typeof defaultTree>;
+    expect(migrated.root.children[0]).toMatchObject({ folder: "", commands: "[%evp 0,1]" });
+    expect(migrated.root.children[1]).toMatchObject({ folder: "", commands: "" });
+
+    // A tab stored before commands were kept apart holds the mark in its comment.
+    const older = treeWithPaths({}) as unknown as {
+        root: { children: Record<string, unknown>[] };
+    };
+    older.root.children[0].comment = "[%crfolder Smith%20prep] Sharp line";
+    delete older.root.children[0].commands;
+    const lifted = migrateTreeForStorage(older) as ReturnType<typeof defaultTree>;
+    expect(lifted.root.children[0]).toMatchObject({ folder: "Smith prep", comment: "Sharp line" });
+});

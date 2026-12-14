@@ -3,9 +3,11 @@ import { extractPgnDrawings, PGN_COMMENT_COMMAND, type PgnDrawing } from "./draw
 import {
     COACH_COMMENT_COMMAND,
     COACH_LINE_COMMAND,
+    FOLDER_COMMAND,
     GAME_END_COMMAND,
     GAME_END_PROSE,
     KEEP_BOTH_COMMAND,
+    MAIN_FOLDER,
     MAX_COACH_COMMENT_BYTES,
     MAX_POSITION_NAME_LENGTH,
     MAX_POSITION_ORDER,
@@ -51,8 +53,9 @@ export type SplitComment = {
     diagram: boolean;
     /**
      * The comment carried a mark that was lifted and dropped: the retired `[%crreview]` anywhere,
-     * a bare `[%crkeep]` where node marks are modeled, or a redundant well-formed `[%crorder …]`
-     * (a second one, or one on a node without a name). None sets anything.
+     * a bare `[%crkeep]` where node marks are modeled, a redundant well-formed `[%crorder …]`
+     * (a second one, or one on a node without a name), or a redundant readable `[%crfolder …]`.
+     * None sets anything.
      */
     droppedMarks: boolean;
     /**
@@ -67,6 +70,12 @@ export type SplitComment = {
      * `commands`.
      */
     positionOrder?: number;
+    /**
+     * The first readable `[%crfolder …]` of the comment (a folder name, or `MAIN_FOLDER` for a bare
+     * one), only when node marks are modeled and the node holds no folder yet. Every other readable
+     * one is dropped (`droppedMarks`); an unreadable one stays verbatim in `commands`.
+     */
+    folder?: string;
     /** The first decodable `[%crcoach …]`, only when node marks are modeled and none is held. */
     coachComment?: string;
     /** A bare `[%crcoachline]`, only when node marks are modeled on a variation's first move. */
@@ -77,15 +86,17 @@ export type SplitCommentOptions = {
     /** Lift `[%gameend …]` into `gameEnds` (a move, never the root). */
     modelGameEnd?: boolean;
     /**
-     * Lift `[%crname …]`, `[%crorder …]` beside a name and `[%crcoach …]`, a bare `[%crcoachline]`
+     * Lift `[%crname …]`, `[%crorder …]` beside a name, `[%crfolder …]` and `[%crcoach …]`, a bare `[%crcoachline]`
      * on a variation's first move, and drop a bare `[%crkeep]` and redundant ranks (a move, never
-     * the root).
+     * the root); a redundant readable `[%crfolder …]` is dropped as well.
      */
     modelNodeMarks?: boolean;
     /** The node already holds a name: no `crname` is lifted, every one stays in `commands`. */
     named?: boolean;
     /** The node already holds a rank: no `crorder` is lifted; well-formed ones are dropped. */
     ordered?: boolean;
+    /** The node already holds a folder: no `crfolder` is lifted; readable ones are dropped. */
+    foldered?: boolean;
     /** The node already holds a Coach comment: no `crcoach` is lifted. */
     coached?: boolean;
     /** The node opens a variation: a bare `crcoachline` is lifted (elsewhere it stays verbatim). */
@@ -160,6 +171,37 @@ export function decodePositionOrder(body: string): number | undefined {
 }
 
 /**
+ * A folder name as stored: a valid position name (normalised, 1 to `MAX_POSITION_NAME_LENGTH`
+ * characters) that is not "Main" in any letter case, the name the Folders view gives the lines
+ * without a folder.
+ */
+export function isValidFolderName(name: unknown): name is string {
+    return isValidPositionName(name) && name.toLowerCase() !== "main";
+}
+
+/** A stored folder mark: a folder name, or `MAIN_FOLDER` (a bare `[%crfolder]`). */
+export function isValidFolderMark(mark: unknown): mark is string {
+    return mark === MAIN_FOLDER || isValidFolderName(mark);
+}
+
+/**
+ * The folder name a `crfolder` command body holds (the text after its separating space; a bare
+ * command is the Main mark and has none): `undefined` unless it is the encoding of a valid folder
+ * name, so a body that reads is always written back byte for byte.
+ */
+export function decodeFolderName(body: string): string | undefined {
+    const name = decodePositionName(body);
+    return isValidFolderName(name) ? name : undefined;
+}
+
+/** The PGN command of a valid folder mark. */
+function folderMarkCommand(mark: string): string {
+    return mark === MAIN_FOLDER
+        ? `[%${FOLDER_COMMAND}]`
+        : `[%${FOLDER_COMMAND} ${encodePositionName(mark)}]`;
+}
+
+/**
  * A Coach comment as stored, as `normalize_coach_comment` in `game_comment_edit.rs` makes it: line
  * breaks become LF, each line is trimmed and its runs of spaces collapse, blank lines at either
  * end go. `undefined` when nothing is left or it is longer than `MAX_COACH_COMMENT_BYTES`.
@@ -214,12 +256,15 @@ export function isValidCoachComment(text: unknown): text is string {
 
 /**
  * The node marks a node writes into its comment, in writing order: its name and its rank beside
- * it, the Coach's comment, and the Coach line mark when `variationStart`. They lead the node's verbatim commands, so a
+ * it, its folder, the Coach's comment, and the Coach line mark when `variationStart`. They lead the node's verbatim commands, so a
  * second `crname` or `crcoach` kept there is read back as the second one again. An invalid name
  * or Coach comment is not written.
  */
 export function nodeMarkCommands(
-    node: Pick<TreeNode, "positionName" | "positionOrder" | "coachComment" | "coachLine">,
+    node: Pick<
+        TreeNode,
+        "positionName" | "positionOrder" | "folder" | "coachComment" | "coachLine"
+    >,
     { variationStart = false }: { variationStart?: boolean } = {},
 ): string[] {
     const marks: string[] = [];
@@ -230,6 +275,7 @@ export function nodeMarkCommands(
             marks.push(`[%${POSITION_ORDER_COMMAND} ${node.positionOrder}]`);
         }
     }
+    if (isValidFolderMark(node.folder)) marks.push(folderMarkCommand(node.folder));
     if (isValidCoachComment(node.coachComment)) {
         marks.push(`[%${COACH_COMMENT_COMMAND} ${encodeCoachComment(node.coachComment)}]`);
     }
@@ -252,7 +298,8 @@ function isWellFormedModeled(command: string): boolean {
  *
  * `modelNodeMarks` lifts a decodable `[%crname …]` (unless the node is already `named`), the
  * first well-formed `[%crorder …]` when the node is or becomes named (unless already `ordered`;
- * other well-formed ranks are dropped), a decodable `[%crcoach …]` (unless already `coached`), a bare `[%crcoachline]` where the node is
+ * other well-formed ranks are dropped), the first readable `[%crfolder …]` (unless already
+ * `foldered`; other readable ones are dropped), a decodable `[%crcoach …]` (unless already `coached`), a bare `[%crcoachline]` where the node is
  * a `variationStart`, and drops a bare `[%crkeep]`; without it (the root, or a reader that does
  * not know the node), all of them stay verbatim in `commands`. The retired `[%crreview]` is always dropped. Dropped marks set nothing
  * (`droppedMarks` only tells a migration that the commands changed).
@@ -264,6 +311,7 @@ export function splitPgnComment(
         modelNodeMarks = false,
         named = false,
         ordered = false,
+        foldered = false,
         coached = false,
         variationStart = false,
     }: SplitCommentOptions = {},
@@ -274,6 +322,7 @@ export function splitPgnComment(
     let droppedMarks = false;
     let positionName: string | undefined;
     let positionOrder: number | undefined;
+    let folder: string | undefined;
     // The comment's first well-formed rank; it counts once the pass shows the node is named.
     let pendingOrder: number | undefined;
     let coachComment: string | undefined;
@@ -311,6 +360,21 @@ export function splitPgnComment(
                 // The first one ranks a named node; any other well-formed rank is redundant and
                 // dropped, so a kept copy can never become the rank of a name given later.
                 if (!ordered && pendingOrder === undefined) pendingOrder = decoded;
+                else droppedMarks = true;
+                return " ";
+            }
+        }
+        if (modelNodeMarks && name === FOLDER_COMMAND) {
+            const decoded =
+                body === undefined
+                    ? MAIN_FOLDER
+                    : body.startsWith(" ")
+                      ? decodeFolderName(body.slice(1))
+                      : undefined;
+            if (decoded !== undefined) {
+                // The first one is the node's folder; any other readable one is redundant and
+                // dropped, so a kept copy can never become the folder once the first is changed.
+                if (!foldered && folder === undefined) folder = decoded;
                 else droppedMarks = true;
                 return " ";
             }
@@ -353,6 +417,7 @@ export function splitPgnComment(
         droppedMarks,
         ...(positionName !== undefined ? { positionName } : {}),
         ...(positionOrder !== undefined ? { positionOrder } : {}),
+        ...(folder !== undefined ? { folder } : {}),
         ...(coachComment !== undefined ? { coachComment } : {}),
         ...(coachLine ? { coachLine: true as const } : {}),
     };

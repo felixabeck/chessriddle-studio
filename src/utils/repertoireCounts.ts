@@ -154,6 +154,18 @@ export function placePracticeCards(
     return placed;
 }
 
+/** The card status of each in-scope card of `positions`, by board state. */
+export function cardStatuses(
+    positions: readonly Position[],
+    now: Date = new Date(),
+): Map<string, CardStatus> {
+    const statuses = new Map<string, CardStatus>();
+    for (const position of inScopeCards(positions)) {
+        statuses.set(getBoardState(position.fen), getCardStatus(position.card, now));
+    }
+    return statuses;
+}
+
 /**
  * Lines, cards and card states for every node of `root`, each card counted once at its owning
  * node (`placed`, from `placePracticeCards` for the same tree): one post-order pass to sum.
@@ -163,10 +175,7 @@ export function countRepertoireParts(
     placed: ReadonlyMap<TreeNode, string>,
     { positions, now = new Date() }: PartCountInput,
 ): Map<TreeNode, PartCount> {
-    const statusByBoardState = new Map<string, CardStatus>();
-    for (const position of inScopeCards(positions)) {
-        statusByBoardState.set(getBoardState(position.fen), getCardStatus(position.card, now));
-    }
+    const statusByBoardState = cardStatuses(positions, now);
     const counts = new Map<TreeNode, PartCount>();
     forEachPostOrder(root, (node) => {
         const boardState = placed.get(node);

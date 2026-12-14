@@ -155,6 +155,50 @@ describe("Read mode", () => {
         expect(store.getState().deleteMoves([[0, 0, 1]])).toBe(1);
     });
 
+    test("setFolderMarks is a command in Read: one undo step, all or nothing", () => {
+        const store = readRepertoire();
+        const steps = store.getState().history.past.length;
+        const folders = () => [
+            store.getState().getNode([0])?.folder,
+            store.getState().getNode([1])?.folder,
+        ];
+        const refused = (changes: Parameters<TreeStoreState["setFolderMarks"]>[0]) => {
+            store.getState().setFolderMarks(changes);
+            expect(folders()).toEqual([undefined, undefined]);
+            expect(store.getState().dirty).toBe(false);
+            expect(store.getState().history.past).toHaveLength(steps);
+        };
+        // A stale or empty path, or an invalid mark, refuses the whole change.
+        refused([
+            { path: [0], folder: "Smith" },
+            { path: [5, 0], folder: "Smith" },
+        ]);
+        refused([
+            { path: [0], folder: "Smith" },
+            { path: [], folder: "Smith" },
+        ]);
+        refused([{ path: [0], folder: "Main" }]);
+        refused([{ path: [0], folder: "a  b" }]);
+        refused([]);
+
+        store.getState().setFolderMarks([
+            { path: [0], folder: "Smith" },
+            { path: [1], folder: "" },
+        ]);
+        expect(folders()).toEqual(["Smith", ""]);
+        expect(store.getState().dirty).toBe(true);
+        expect(store.getState().history.past).toHaveLength(steps + 1);
+        // Setting the same marks again changes nothing.
+        store.getState().setFolderMarks([{ path: [0], folder: "Smith" }]);
+        expect(store.getState().history.past).toHaveLength(steps + 1);
+        store.getState().setFolderMarks([{ path: [1], folder: undefined }]);
+        expect(folders()).toEqual(["Smith", undefined]);
+        store.getState().undo();
+        expect(folders()).toEqual(["Smith", ""]);
+        store.getState().undo();
+        expect(folders()).toEqual([undefined, undefined]);
+    });
+
     test("an edit made in Edit is neither undone nor redone in Read, a command made before it is", () => {
         const store = readRepertoire();
         store.getState().deleteMove([1]);
