@@ -5,7 +5,7 @@ import { act, useContext, type ComponentProps } from "react";
 import type { Config } from "@lichess-org/chessground/config";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type {
   ErrorCategory,
   NotebookEntry,
@@ -425,6 +425,12 @@ const lessonEntry: NotebookEntry = {
   originLabel: null,
   originWhite: null,
 };
+
+// The lesson view is a lazy chunk. Its first import (slow under coverage instrumentation)
+// happens here, so no test's waitFor has to outlast it.
+beforeAll(async () => {
+  await import("./LessonTraining");
+}, 60_000);
 
 test("lesson training hides the title, takes one move, reveals and rates without a verdict", async () => {
   mocks.notebookLessonTrainingItems.mockResolvedValue({
