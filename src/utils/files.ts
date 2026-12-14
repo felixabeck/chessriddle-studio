@@ -66,10 +66,15 @@ export function usePlatform() {
     return { os: r.data, ...r };
 }
 
-/** A recognised ChessBase selection ends the pick and opens the shared migration guide. */
-export async function pickPgnWorkspace() {
+/**
+ * Runs a native file pick. A ChessBase file the pick refuses opens the ChessBase guide, and a
+ * cancelled pick is `null`.
+ */
+async function pickWithChessBaseGuide(
+    pick: () => Promise<FileWorkspaceDescriptor>,
+): Promise<FileWorkspaceDescriptor | null> {
     try {
-        return await tauri.issuePgnWorkspace();
+        return await pick();
     } catch (error) {
         if (normalizeError(error).chessBaseDatabase) {
             getDefaultStore().set(chessBaseGuideAtom, "selected");
@@ -78,6 +83,19 @@ export async function pickPgnWorkspace() {
         if (errorUnlessCancelled(error) === null) return null;
         throw error;
     }
+}
+
+/** Picks a PGN file to open. A ChessBase file opens the guide, which says how to import it. */
+export async function pickPgnWorkspace() {
+    return pickWithChessBaseGuide(() => tauri.issuePgnWorkspace());
+}
+
+/**
+ * Picks a PGN file or a ChessBase database or archive to import into a new database. Only a
+ * ChessBase format that cannot be imported (.cbone, .cbf) opens the guide.
+ */
+export async function pickImportWorkspace() {
+    return pickWithChessBaseGuide(() => tauri.issueImportWorkspace());
 }
 
 export async function pickPgnFile(

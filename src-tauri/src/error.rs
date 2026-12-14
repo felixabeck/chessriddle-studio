@@ -302,6 +302,9 @@ pub struct ErrorPayload {
     pub chess_base_database: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
+    pub chess_base_import: Option<ChessBaseImportFailure>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
     pub progress_generation: Option<crate::progress::ProgressGeneration>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
@@ -309,6 +312,44 @@ pub struct ErrorPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub pgn_batch: Option<PgnBatchRefusal>,
+}
+
+/// Why a ChessBase database or archive could not be imported. The renderer shows one translated
+/// sentence per kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ChessBaseImportFailure {
+    /// The files are not a ChessBase database or archive this version can read.
+    Unreadable,
+    /// A file the database needs (for example its moves or players) is missing.
+    MissingFile,
+    /// A password-protected `.cbz` archive was imported without a password.
+    PasswordRequired,
+    /// The password does not open the `.cbz` archive.
+    WrongPassword,
+    /// The archive holds no ChessBase database.
+    NoDatabase,
+    /// The archive holds more than one database.
+    SeveralDatabases,
+    /// One file in the archive is larger than an import can unpack.
+    MemberTooLarge,
+    /// The database has games, but none of them could be read.
+    NoGames,
+}
+
+impl ChessBaseImportFailure {
+    pub(crate) fn message(self) -> &'static str {
+        match self {
+            Self::Unreadable => "The ChessBase database could not be read",
+            Self::MissingFile => "A file of the ChessBase database is missing",
+            Self::PasswordRequired => "The ChessBase archive needs its password",
+            Self::WrongPassword => "The password does not open the ChessBase archive",
+            Self::NoDatabase => "The ChessBase archive holds no database",
+            Self::SeveralDatabases => "The ChessBase archive holds more than one database",
+            Self::MemberTooLarge => "A file in the ChessBase archive is too large to import",
+            Self::NoGames => "None of the games in the ChessBase database could be read",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Type)]
@@ -478,6 +519,11 @@ pub enum Error {
 
     #[error("Export the ChessBase database as PGN first")]
     ChessBaseDatabase,
+
+    /// A ChessBase import could not run. The message is fixed per kind: the reader's own
+    /// diagnostics name host paths and stay in the native log.
+    #[error("{}", .0.message())]
+    ChessBaseImport(ChessBaseImportFailure),
 
     #[error("Invalid input: {kind}")]
     NativeSelection {
@@ -772,6 +818,7 @@ impl Error {
             Self::SystemTime(_)
             | Self::InvalidInput(_)
             | Self::ChessBaseDatabase
+            | Self::ChessBaseImport(_)
             | Self::NativeSelection { .. }
             | Self::InvalidColor(_) => ErrorCategory::InvalidInput,
             Self::StaleGame => ErrorCategory::StaleGame,
@@ -1351,6 +1398,10 @@ impl Error {
             database_disk_full: self.is_database_disk_full().then_some(true),
             chess_base_database: matches!(self.unlabelled(), Self::ChessBaseDatabase)
                 .then_some(true),
+            chess_base_import: match self.unlabelled() {
+                Self::ChessBaseImport(failure) => Some(*failure),
+                _ => None,
+            },
             progress_generation: None,
             folder_switch,
             pgn_batch: self.pgn_batch_refusal(),

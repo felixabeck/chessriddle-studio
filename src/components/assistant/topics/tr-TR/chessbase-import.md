@@ -1,17 +1,20 @@
 ---
 id: chessbase-import
 title: ChessBase'ten veritabanı içe aktarma
-summary: Bir ChessBase veritabanını PGN olarak dışa aktarın ve Studio veritabanına dönüştürün.
-source: d7f599a811a0afb0
+summary: Bir ChessBase veritabanını veya arşivini doğrudan bir Studio veritabanına aktarın.
+source: 24626f0204c1664a
 ---
 
-ChessRiddle Studio, ChessBase `.cbh` veya `.cbv` dosyalarını doğrudan okumaz. Bunun yerine önce ChessBase veritabanınızı PGN olarak dışa aktarın ve ardından PGN dosyasını bir Studio veritabanına dönüştürün.
+ChessRiddle Studio, ChessBase veritabanlarını (`.cbh`, `.2cbh`) ve ChessBase arşivlerini (`.cbv`, `.cbz`) doğrudan içe aktarır. Varyantlar, her dildeki yorumlar, semboller, renkli oklar ve kareler, motor değerlendirmeleri ve süre notları aktarılır.
 
-Bir dosya seçicide ChessBase dosyası seçerseniz Studio otomatik olarak {{label:ChessBaseGuide.Title}} penceresini açar. Bu pencereyi [[page:library]] sayfasındaki {{label:Library.AddDatabase}} içindeki rehber bağlantısından da açabilirsiniz.
+ChessBase'ten içe aktarmak için:
+1. [[page:library]] sayfasını açın, {{label:Library.AddDatabase}} düğmesine tıklayın ve {{label:Common.Local}} sekmesine geçin.
+2. Veritabanının `.cbh` ya da `.2cbh` dosyasını veya bir `.cbv` ya da `.cbz` arşivini seçin. Dosyayı pencereye de bırakabilirsiniz.
+3. Veritabanına bir {{label:Common.Name}} verin. Bir `.cbz` arşivi için {{label:Databases.Add.ArchivePassword}} alanını da doldurun.
+4. {{label:Databases.Add.Convert}} düğmesine tıklayın.
 
-ChessBase'ten içe aktarmak için şu adımları izleyin:
-1. Veritabanını ChessBase'te açın ve dışa aktarmak istediğiniz oyunları seçin.
-2. Seçilen oyunları ChessBase'te `.pgn` dosyası olarak dışa aktarın veya kaydedin.
-3. Studio'da [[page:library]] sayfasını açın, {{label:Library.AddDatabase}} düğmesine tıklayın, {{label:Common.Local}} sekmesine geçin, dışa aktarılan `.pgn` dosyasını seçin, bir {{label:Common.Name}} verin ve {{label:Databases.Add.Convert}} düğmesine tıklayın.
+Studio veritabanının geçici bir kopyasını okur ve ChessBase dosyalarınızı asla değiştirmez. Mega Database gibi büyük bir veritabanı zaman alır ve bu kopya için boş disk alanı gerektirir.
 
-Dönüştürme tamamlandığında veritabanı [[page:library]] içinde görünür; burada oyunlarını, oyuncularını ve turnuvalarını inceleyebilir veya {{label:Databases.Settings.ReferenceDatabase}} olarak ayarlayabilirsiniz.
+Studio `.cbone` ve `.cbf` veritabanlarını içe aktaramaz. Bunları ChessBase'de `.cbh` veritabanı olarak kaydedin ya da PGN olarak dışa aktarın ve o dosyayı içe aktarın. Bunlardan birini seçerseniz Studio {{label:ChessBaseGuide.Title}} penceresini açar.
+
+İçe aktarılan veritabanı [[page:library]] sayfasında görünür; burada oyunlarını, oyuncularını ve turnuvalarını inceleyebilir ya da onu {{label:Databases.Settings.ReferenceDatabase}} olarak ayarlayabilirsiniz. Oyunlarınızı başka yerde kullanmak için veritabanını PGN olarak dışa aktarın.

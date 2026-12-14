@@ -19,7 +19,7 @@ type ConvertProgress = {
   imported_games: number;
   elapsed_ms: number;
   source_file_name: string | null;
-  phase?: "searchIndex" | null;
+  phase?: "searchIndex" | "preparing" | null;
 };
 
 const target: DatabaseHandle = { id: { id: "import-db" }, kind: "database" };
@@ -134,6 +134,26 @@ test("keeps the search index phase through the final frame, which carries none",
     phase: null,
   });
   expect(read("data-phase")).toBe("searchIndex");
+});
+
+test("the preparing phase ends at the first frame without a phase", async () => {
+  await emit({
+    id: ownedId,
+    imported_games: 0,
+    elapsed_ms: 100,
+    source_file_name: "Repertoire.cbh",
+    phase: "preparing",
+  });
+  expect(read("data-phase")).toBe("preparing");
+  await emit({
+    id: ownedId,
+    imported_games: 0,
+    elapsed_ms: 900,
+    source_file_name: "Repertoire.cbh",
+    phase: null,
+  });
+  expect(read("data-phase")).toBe("none");
+  expect(read("data-source")).toBe("Repertoire.cbh");
 });
 
 test("never overwrites the conversion target the route owns", async () => {

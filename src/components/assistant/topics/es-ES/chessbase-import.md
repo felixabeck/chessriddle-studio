@@ -1,17 +1,20 @@
 ---
 id: chessbase-import
-title: Importar bases de datos desde ChessBase
-summary: Exporta una base de datos de ChessBase a PGN y conviértela en una base de datos de Studio.
-source: d7f599a811a0afb0
+title: Importar bases de datos de ChessBase
+summary: Importa una base de datos o un archivo comprimido de ChessBase directamente en una base de datos de Studio.
+source: 24626f0204c1664a
 ---
 
-ChessRiddle Studio no lee directamente los archivos `.cbh` o `.cbv` de ChessBase. En su lugar, exporta primero tu base de datos de ChessBase a PGN y luego convierte el archivo PGN en una base de datos de Studio.
-
-Si seleccionas un archivo de ChessBase en un selector de archivos, Studio abre automáticamente el diálogo {{label:ChessBaseGuide.Title}}. También puedes abrirlo desde el enlace de guía dentro de {{label:Library.AddDatabase}} en [[page:library]].
+ChessRiddle Studio importa directamente bases de datos de ChessBase (`.cbh`, `.2cbh`) y archivos comprimidos de ChessBase (`.cbv`, `.cbz`). Se importan las variantes, los comentarios en todos los idiomas, los símbolos, las flechas y casillas de colores, las evaluaciones del motor y las anotaciones de tiempo.
 
 Sigue estos pasos para importar desde ChessBase:
-1. Abre la base de datos en ChessBase y selecciona las partidas que quieras exportar.
-2. Exporta o guarda las partidas seleccionadas como un archivo `.pgn` en ChessBase.
-3. En Studio, abre [[page:library]], haz clic en {{label:Library.AddDatabase}}, cambia a la pestaña {{label:Common.Local}}, elige el archivo `.pgn` exportado, asigna un {{label:Common.Name}} y haz clic en {{label:Databases.Add.Convert}}.
+1. Abre [[page:library]], haz clic en {{label:Library.AddDatabase}} y cambia a la pestaña {{label:Common.Local}}.
+2. Elige el archivo `.cbh` o `.2cbh` de la base de datos, o un archivo comprimido `.cbv` o `.cbz`. También puedes soltar el archivo en la ventana.
+3. Ponle un {{label:Common.Name}} a la base de datos. Para un archivo `.cbz`, introduce también la {{label:Databases.Add.ArchivePassword}}.
+4. Haz clic en {{label:Databases.Add.Convert}}.
 
-Una vez convertida, la base de datos aparece en [[page:library]], donde puedes explorar sus partidas, jugadores y torneos o establecerla como tu {{label:Databases.Settings.ReferenceDatabase}}.
+Studio lee una copia temporal de la base de datos y nunca modifica tus archivos de ChessBase. Una base de datos grande como la Mega Database tarda un rato y necesita espacio libre en disco para esa copia.
+
+Studio no puede importar bases de datos `.cbone` ni `.cbf`. Guárdalas en ChessBase como base de datos `.cbh`, o expórtalas como PGN, e importa ese archivo. Si eliges una de ellas, Studio abre el diálogo {{label:ChessBaseGuide.Title}}.
+
+La base de datos importada aparece en [[page:library]], donde puedes explorar sus partidas, jugadores y torneos o establecerla como tu {{label:Databases.Settings.ReferenceDatabase}}. Para llevar tus partidas a otro sitio, exporta la base de datos como PGN.

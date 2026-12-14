@@ -1419,7 +1419,7 @@ const DATABASE_WRITE_COMMANDS = [
     { name: "insertDbGame", index: 0, arity: 2 },
     { name: "deleteDatabase", index: 0, arity: 1 },
     { name: "editDbInfo", index: 0, arity: 3 },
-    { name: "convertPgn", index: 2, arity: 6 },
+    { name: "convertPgn", index: 2, arity: 7 },
     { name: "mergeDatabases", index: 1, arity: 4 },
     { name: "restoreCollectionArchive", index: 1, arity: 2 },
     { name: "migrateLinkedCollection", index: 2, arity: 7 },
@@ -1809,11 +1809,11 @@ describe("tauri command facade", () => {
         expect(mocks.cancelConversion).toHaveBeenCalledWith("exact-ticket");
     });
 
-    test("convertPgn forwards all six generated arguments including nullable ticket", async () => {
+    test("convertPgn forwards all seven generated arguments including nullable ticket and password", async () => {
         const { tauri } = await import("./tauri");
         const database = { id: { id: "db" }, kind: "database" } as const;
         mocks.convertPgn.mockResolvedValue({ status: "ok", data: null });
-        await tauri.convertPgn("operation", [], database, "Title", null, "exact-ticket");
+        await tauri.convertPgn("operation", [], database, "Title", null, "exact-ticket", "secret");
         expect(mocks.convertPgn).toHaveBeenCalledWith(
             "operation",
             [],
@@ -1821,13 +1821,15 @@ describe("tauri command facade", () => {
             "Title",
             null,
             "exact-ticket",
+            "secret",
         );
-        await tauri.convertPgn("account", [], database, "Account", null, null);
+        await tauri.convertPgn("account", [], database, "Account", null, null, null);
         expect(mocks.convertPgn).toHaveBeenLastCalledWith(
             "account",
             [],
             database,
             "Account",
+            null,
             null,
             null,
         );

@@ -10,25 +10,34 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import ChessBaseGuide from "./ChessBaseGuide";
 import { ChessBaseGuideLink } from "./ChessBaseGuideLink";
-import { chessBaseGuideAtom } from "./chessBaseGuideState";
+import { chessBaseGuideAtom, pendingChessBaseImportAtom } from "./chessBaseGuideState";
+import type { ChessBaseSelected } from "@/bindings";
 
-const native = vi.hoisted(() => ({ subscribe: vi.fn(), unlisten: vi.fn() }));
+const native = vi.hoisted(() => ({
+  subscribe: vi.fn(),
+  unlisten: vi.fn(),
+  navigate: vi.fn(),
+  notify: vi.fn(),
+}));
 vi.mock("@/platform/tauri", () => ({
   tauriSubscriptions: { chessBaseSelected: native.subscribe },
 }));
-vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: vi.fn() }));
+vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: native.notify }));
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => native.navigate }));
 
 let root: Root;
 let host: HTMLDivElement;
 let store: ReturnType<typeof createStore>;
-let onDrop: () => void;
+let onDrop: (event: { payload: ChessBaseSelected }) => void;
 
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   installMatchMediaStub();
   installResizeObserverStub();
   native.unlisten.mockClear();
-  native.subscribe.mockReset().mockImplementation((callback: () => void) => {
+  native.navigate.mockClear();
+  native.notify.mockClear();
+  native.subscribe.mockReset().mockImplementation((callback: typeof onDrop) => {
     onDrop = callback;
     return Promise.resolve(native.unlisten);
   });
@@ -64,14 +73,14 @@ test("link opens the complete guide without the selected-file line", async () =>
   expect(modal?.textContent).toContain(en.translation["ChessBaseGuide.Intro"]);
   expect(modal?.textContent).not.toContain(en.translation["ChessBaseGuide.Selected"]);
   expect(modal?.querySelectorAll("ol > li")).toHaveLength(3);
-  expect(modal?.querySelectorAll("ul > li")).toHaveLength(3);
+  expect(modal?.querySelectorAll("ul > li")).toHaveLength(4);
   expect(modal?.textContent).toContain(en.translation["Library.AddDatabase"]);
   expect(modal?.textContent).toContain(en.translation["Common.Local"]);
 });
 
 test("the root-owned event listener opens selected mode and unsubscribes", async () => {
   expect(native.subscribe).toHaveBeenCalledOnce();
-  await act(async () => onDrop());
+  await act(async () => onDrop({ payload: { kind: "unsupported" } }));
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
     en.translation["ChessBaseGuide.Selected"],
   );
@@ -82,8 +91,31 @@ test("the root-owned event listener opens selected mode and unsubscribes", async
   // Replace the mounted owner so afterEach can still unmount the root normally.
   await act(async () => root.render(null));
   expect(native.unlisten).toHaveBeenCalledOnce();
-  await act(async () => onDrop());
+  await act(async () => onDrop({ payload: { kind: "unsupported" } }));
   expect(store.get(chessBaseGuideAtom)).toBe("closed");
+});
+
+test("a granted drop hands its file to the Library's import instead of the guide", async () => {
+  const file = {
+    handle: { id: { id: "dropped" }, kind: "fileWorkspace" as const },
+    displayName: "Repertoire.cbh",
+    availability: "available" as const,
+  };
+  await act(async () => onDrop({ payload: { kind: "import", file, skipped: 0 } }));
+  expect(store.get(pendingChessBaseImportAtom)).toEqual(file);
+  expect(native.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/library" });
+  expect(store.get(chessBaseGuideAtom)).toBe("closed");
+  expect(native.notify).not.toHaveBeenCalled();
+});
+
+test("a drop that could not be granted notifies instead of opening the guide", async () => {
+  await act(async () => onDrop({ payload: { kind: "failed" } }));
+  expect(native.notify).toHaveBeenCalledOnce();
+  expect(String(native.notify.mock.calls[0]?.[1])).toContain(
+    en.translation["ChessBaseGuide.DropFailed"],
+  );
+  expect(store.get(chessBaseGuideAtom)).toBe("closed");
+  expect(store.get(pendingChessBaseImportAtom)).toBeNull();
 });
 
 const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
@@ -101,6 +133,8 @@ const keys = [
   "Tip1",
   "Tip2",
   "Tip3",
+  "Tip4",
+  "DropFailed",
 ];
 
 test("all sixteen catalogues translate the guide with fallback disabled", async () => {
@@ -114,9 +148,10 @@ test("all sixteen catalogues translate the guide with fallback disabled", async 
       expect(i18n.t(literal).trim()).not.toBe("");
     }
     for (const [key, names] of [
-      ["Selected", ["ChessBase", "ChessRiddle Studio"]],
-      ["Intro", ["PGN", "ChessBase", "ChessRiddle Studio"]],
-      ["Tip2", ["Mega Database", "PGN"]],
+      ["Selected", ["ChessBase", ".cbh", ".cbz"]],
+      ["Intro", ["ChessBase", "ChessRiddle Studio", ".cbh", ".2cbh", ".cbv", ".cbz"]],
+      ["Tip2", ["Mega Database"]],
+      ["Tip4", [".cbone", ".cbf", ".cbh", "PGN"]],
     ] as const) {
       for (const name of names) expect(i18n.t(`ChessBaseGuide.${key}`)).toContain(name);
     }

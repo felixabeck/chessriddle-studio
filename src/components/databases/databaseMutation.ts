@@ -276,7 +276,7 @@ export function addGamesToDatabase(args: {
         pgnSource: args.pgnSource,
         convertPgn: async (progressId, files, destination, ticket) => {
             await refreshAfterDatabaseWrite(
-                () => tauri.convertPgn(progressId, files, destination, "", null, ticket),
+                () => tauri.convertPgn(progressId, files, destination, "", null, ticket, null),
                 refresh,
                 args.setRefreshFailed,
                 args.errorTitle,

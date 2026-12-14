@@ -1553,18 +1553,16 @@ pub(super) mod tests {
         let window = webview.as_ref().window();
 
         let photo_drops: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-        let cb_drops = Arc::new(Mutex::new(0usize));
+        let (cb_sender, cb_drops) = std::sync::mpsc::channel();
         let p_obs = photo_drops.clone();
-        let c_obs = cb_drops.clone();
         let photo_listener = ScoresheetPhotosDropped::listen(&window, move |event| {
             if let Ok(mut list) = p_obs.lock() {
                 list.push(event.payload.drop);
             }
         });
-        let cb_listener = ChessBaseSelected::listen(&window, move |_| {
-            if let Ok(mut count) = c_obs.lock() {
-                *count += 1;
-            }
+        // The ChessBase handler grants off the event loop, so its event arrives later.
+        let cb_listener = ChessBaseSelected::listen(&window, move |event| {
+            let _ = cb_sender.send(event.payload);
         });
         let (pgn_sender, pgn_events) = std::sync::mpsc::channel();
         let pgn_listener = PgnFileDrag::listen(&window, move |event| {
@@ -1581,7 +1579,6 @@ pub(super) mod tests {
         handle_chessbase_drop(&window, &drop_event(vec![img.clone()]))?;
         let emitted = photo_drops.lock().unwrap().clone();
         assert_eq!(emitted.len(), 1);
-        assert_eq!(*cb_drops.lock().unwrap(), 0);
         let app_state = app.state::<crate::AppState>();
         let slot = app_state
             .coach
@@ -1597,7 +1594,12 @@ pub(super) mod tests {
         handle_drop(&window, &mixed)?;
         handle_pgn_drop(&window, &mixed)?;
         assert_eq!(photo_drops.lock().unwrap().len(), 2);
-        assert_eq!(*cb_drops.lock().unwrap(), 1);
+        // The ChessBase file does not exist, so its grant fails; an image alone sent nothing.
+        assert!(matches!(
+            cb_drops.recv_timeout(std::time::Duration::from_secs(10))?,
+            ChessBaseSelected::Failed
+        ));
+        assert!(cb_drops.try_recv().is_err());
         let dropping = pgn_events.recv_timeout(std::time::Duration::from_secs(10))?;
         let PgnFileDrag::Dropping { drop: id, .. } = dropping else {
             panic!("expected a PGN dropping event, got {dropping:?}");

@@ -44,14 +44,12 @@ fn pause_image_issuance_after_lease() {
     }
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn issue_pgn_workspace(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-) -> Result<crate::infra::path_authority::FileWorkspaceDescriptor, Error> {
+/// The native file picker shared by opening a PGN file and importing one: it lists PGN and every
+/// ChessBase extension, so a ChessBase file is recognised rather than hidden. What happens to a
+/// ChessBase file is the caller's decision.
+async fn pick_pgn_or_chessbase(app: tauri::AppHandle) -> Result<PathBuf, Error> {
     use tauri_plugin_dialog::DialogExt;
-    let path = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let extensions = chessbase::picker_extensions();
         let filters: Vec<&str> = extensions.iter().map(String::as_str).collect();
         app.dialog()
@@ -63,7 +61,17 @@ pub async fn issue_pgn_workspace(
             .map_err(|error| Error::native_selection("invalid native file selection", error))
     })
     .await
-    .map_err(map_picker_join)??;
+    .map_err(map_picker_join)?
+}
+
+/// Picks a PGN file to open. A ChessBase file is refused (the renderer shows how to import it).
+#[tauri::command]
+#[specta::specta]
+pub async fn issue_pgn_workspace(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<crate::infra::path_authority::FileWorkspaceDescriptor, Error> {
+    let path = pick_pgn_or_chessbase(app).await?;
     let authority = state.pgn_path_authority.clone();
     crate::infra::operations::run_accepted_blocking(
         &state.operations,
@@ -73,11 +81,41 @@ pub async fn issue_pgn_workspace(
     .await
 }
 
+/// Picks a PGN file or a ChessBase database or archive to import into a new database. A ChessBase
+/// format Studio cannot read is refused like in `issue_pgn_workspace`.
+#[tauri::command]
+#[specta::specta]
+pub async fn issue_import_workspace(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<crate::infra::path_authority::FileWorkspaceDescriptor, Error> {
+    let path = pick_pgn_or_chessbase(app).await?;
+    let authority = state.pgn_path_authority.clone();
+    crate::infra::operations::run_accepted_blocking(
+        &state.operations,
+        "issue_import_workspace",
+        move || issue_import_workspace_blocking(&authority, path),
+    )
+    .await
+}
+
+/// Grants an importable ChessBase file for an import, and a PGN file exactly as
+/// `issue_pgn_workspace_blocking` does.
+pub(crate) fn issue_import_workspace_blocking(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    path: PathBuf,
+) -> Result<crate::infra::path_authority::FileWorkspaceDescriptor, Error> {
+    if chessbase::is_chessbase_file(&path) {
+        return chessbase::grant_import_source(authority, path);
+    }
+    issue_pgn_workspace_blocking(authority, path)
+}
+
 pub(crate) fn issue_pgn_workspace_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     path: PathBuf,
 ) -> Result<crate::infra::path_authority::FileWorkspaceDescriptor, Error> {
-    if chessbase::is_database(&path) {
+    if chessbase::is_chessbase_file(&path) {
         return Err(Error::ChessBaseDatabase);
     }
     let display_name = path
@@ -671,6 +709,11 @@ fn sweep_database_atomic_orphans_blocking(
     }
     if removed > 0 {
         log::debug!("database atomic orphan sweep removed {removed} orphaned temporary file(s)");
+    }
+    let staging =
+        chessbase::sweep_leftovers(&root_dir, MAX_DATABASE_ATOMIC_SWEEP_ENTRIES, cancellation);
+    if staging > 0 {
+        log::debug!("database orphan sweep removed {staging} ChessBase staging folder(s)");
     }
 }
 

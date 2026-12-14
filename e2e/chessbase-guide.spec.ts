@@ -1,10 +1,11 @@
 import { assertButtonGlyphsUnclipped, test, expect, filesWorkspaceCommands } from "./fixtures";
+import type { Page } from "@playwright/test";
 
 test.beforeEach(async ({ mockScenario }) => {
     await mockScenario({
         commands: filesWorkspaceCommands([[]], {
             verify_signed_bytes: { result: null },
-            issue_pgn_workspace: {
+            issue_import_workspace: {
                 error: {
                     tag: "backend-error",
                     category: "invalid-input",
@@ -38,11 +39,11 @@ test("empty Library opens the migration guide with reachable content", async ({
     await title.scrollIntoViewIfNeeded();
     await expect(title).toBeInViewport();
     await expect(
-        modal.getByText("This file is a ChessBase database.", { exact: false }),
+        modal.getByText("Studio cannot import this ChessBase file directly.", { exact: false }),
     ).toHaveCount(0);
     await assertNoHorizontalOverflow();
     await expect(modal).toHaveScreenshot("guide-top.png");
-    const lastTip = modal.getByText("Comments, variations, symbols", { exact: false });
+    const lastTip = modal.getByText("For a .cbone or .cbf database", { exact: false });
     await lastTip.scrollIntoViewIfNeeded();
     await expect(lastTip).toBeInViewport();
     await assertNoHorizontalOverflow();
@@ -54,7 +55,7 @@ test("empty Library opens the migration guide with reachable content", async ({
     await expect(modal).toHaveCount(0);
 });
 
-test("picker rejection and native drop open selected-file guidance", async ({
+test("an unreadable pick and an unreadable drop open selected-file guidance", async ({
     page,
     emitTauriEvent,
 }) => {
@@ -65,21 +66,16 @@ test("picker rejection and native drop open selected-file guidance", async ({
     await add.getByRole("button", { name: "Coming from ChessBase?", exact: true }).click();
     let guide = page.getByRole("dialog", { name: "Coming from ChessBase?" });
     await expect(guide).toBeVisible();
-    await expect(
-        guide.getByText("This file is a ChessBase database.", { exact: false }),
-    ).toHaveCount(0);
+    const selected = "Studio cannot import this ChessBase file directly.";
+    await expect(guide.getByText(selected, { exact: false })).toHaveCount(0);
     await guide.getByRole("button", { name: "Close dialog" }).click();
-    await add.getByRole("button", { name: "PGN file", exact: true }).click();
+    await add.getByRole("button", { name: "PGN or ChessBase file", exact: true }).click();
     guide = page.getByRole("dialog", { name: "Coming from ChessBase?" });
-    await expect(
-        guide.getByText("This file is a ChessBase database.", { exact: false }),
-    ).toBeVisible();
+    await expect(guide.getByText(selected, { exact: false })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await guide.getByRole("button", { name: "Close dialog" }).click();
-    await emitTauriEvent({ event: "chess-base-selected", payload: {} });
-    await expect(
-        guide.getByText("This file is a ChessBase database.", { exact: false }),
-    ).toBeVisible();
+    await emitTauriEvent({ event: "chess-base-selected", payload: { kind: "unsupported" } });
+    await expect(guide.getByText(selected, { exact: false })).toBeVisible();
     expect(
         await page.evaluate(() =>
             window.__E2E_TAURI__
@@ -87,4 +83,74 @@ test("picker rejection and native drop open selected-file guidance", async ({
                 .filter(({ command }) => ["count_pgn_games", "convert_pgn"].includes(command)),
         ),
     ).toEqual([]);
+});
+
+/** Waits until the app listens for dropped ChessBase files; an event sent before is lost. */
+async function waitForChessBaseListener(page: Page) {
+    await expect
+        .poll(async () =>
+            page.evaluate(() =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .some(
+                        (entry) =>
+                            entry.command === "plugin:event|listen" &&
+                            (entry.args as { event?: string } | undefined)?.event ===
+                                "chess-base-selected",
+                    ),
+            ),
+        )
+        .toBe(true);
+}
+
+test("a dropped ChessBase archive opens the import on Local with its password", async ({
+    page,
+    emitTauriEvent,
+}) => {
+    await page.goto("/");
+    await waitForChessBaseListener(page);
+    await emitTauriEvent({
+        event: "chess-base-selected",
+        payload: {
+            kind: "import",
+            file: {
+                handle: { id: { id: "dropped-archive" }, kind: "fileWorkspace" },
+                displayName: "Weiß_Königsgambit.cbz",
+                availability: "available",
+            },
+            skipped: 0,
+        },
+    });
+    await expect(page).toHaveURL(/\/library/);
+    const add = page.getByRole("dialog", { name: "Add Database" });
+    await expect(add).toBeVisible();
+    await expect(add.getByRole("tab", { name: "Local", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await expect(add.getByRole("textbox", { name: "Name" })).toHaveValue("Weiß Königsgambit");
+    await expect(add.getByText("Weiß_Königsgambit.cbz")).toBeVisible();
+    const password = add.getByLabel("Archive password");
+    await expect(password).toBeVisible();
+    await add.getByRole("button", { name: "Convert", exact: true }).click();
+    await expect(add.getByText("Enter the archive’s password")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Coming from ChessBase?" })).toHaveCount(0);
+    expect(
+        await page.evaluate(() =>
+            window.__E2E_TAURI__.invocations().filter(({ command }) => command === "convert_pgn"),
+        ),
+    ).toEqual([]);
+});
+
+test("a dropped file that cannot be granted shows an error, not the guide", async ({
+    page,
+    emitTauriEvent,
+}) => {
+    await page.goto("/library");
+    await waitForChessBaseListener(page);
+    await emitTauriEvent({ event: "chess-base-selected", payload: { kind: "failed" } });
+    await expect(
+        page.getByText("The dropped ChessBase file could not be opened.", { exact: false }),
+    ).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Coming from ChessBase?" })).toHaveCount(0);
 });

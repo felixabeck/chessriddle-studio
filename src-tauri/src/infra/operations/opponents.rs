@@ -461,7 +461,7 @@ fn import_staged_blocking<R: tauri::Runtime>(
                 account.username,
                 account.provider.label()
             )),
-            file,
+            reader: Box::new(file),
         });
         indexes.push(index);
     }

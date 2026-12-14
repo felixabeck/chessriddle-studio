@@ -1,17 +1,20 @@
 ---
 id: chessbase-import
 title: 從 ChessBase 匯入資料庫
-summary: 將 ChessBase 資料庫匯出為 PGN，並轉換為 Studio 資料庫。
-source: d7f599a811a0afb0
+summary: 將 ChessBase 資料庫或壓縮檔直接匯入為 Studio 資料庫。
+source: 24626f0204c1664a
 ---
 
-ChessRiddle Studio 不會直接讀取 ChessBase 的 `.cbh` 或 `.cbv` 檔案。請先將您的 ChessBase 資料庫匯出為 PGN，再將該 PGN 檔案轉換為 Studio 資料庫。
+ChessRiddle Studio 可直接匯入 ChessBase 資料庫（`.cbh`、`.2cbh`）和 ChessBase 壓縮檔（`.cbv`、`.cbz`）。變著、各語言的註解、符號、彩色箭頭和格子、引擎評估以及時間註記都會匯入。
 
-若您在檔案選取器中選取了 ChessBase 檔案，Studio 會自動開啟 {{label:ChessBaseGuide.Title}} 對話方塊。您也可以從 [[page:library]] 上 {{label:Library.AddDatabase}} 內的指南連結開啟它。
+依下列步驟從 ChessBase 匯入：
+1. 開啟 [[page:library]]，點擊 {{label:Library.AddDatabase}}，切換到 {{label:Common.Local}} 分頁。
+2. 選擇資料庫的 `.cbh` 或 `.2cbh` 檔案，或 `.cbv`、`.cbz` 壓縮檔。也可以把檔案拖到視窗上。
+3. 為資料庫填寫 {{label:Common.Name}}。若是 `.cbz` 壓縮檔，還需輸入 {{label:Databases.Add.ArchivePassword}}。
+4. 點擊 {{label:Databases.Add.Convert}}。
 
-請依下列步驟從 ChessBase 匯入：
-1. 在 ChessBase 中開啟資料庫，並選取要匯出的對局。
-2. 在 ChessBase 中將選取的對局匯出或儲存為 `.pgn` 檔案。
-3. 在 Studio 中開啟 [[page:library]]，點擊 {{label:Library.AddDatabase}}，切換至 {{label:Common.Local}} 分頁，選取匯出的 `.pgn` 檔案，輸入 {{label:Common.Name}}，然後點擊 {{label:Databases.Add.Convert}}。
+Studio 讀取資料庫的暫存副本，絕不會修改你的 ChessBase 檔案。Mega Database 這類大型資料庫需要一段時間，並需要可用磁碟空間存放該副本。
 
-轉換完成後，資料庫會顯示在 [[page:library]] 中，您可以在此探索其中的對局、棋手與賽事，或將其設為 {{label:Databases.Settings.ReferenceDatabase}}。
+Studio 無法匯入 `.cbone` 或 `.cbf` 資料庫。請在 ChessBase 中將其另存為 `.cbh` 資料庫，或匯出為 PGN，然後匯入該檔案。如果選擇了這類檔案，Studio 會開啟 {{label:ChessBaseGuide.Title}} 對話框。
+
+匯入的資料庫會出現在 [[page:library]] 中，你可以在那裡瀏覽其中的對局、棋手和賽事，或將其設為你的 {{label:Databases.Settings.ReferenceDatabase}}。要在別處使用你的對局，請將資料庫匯出為 PGN。

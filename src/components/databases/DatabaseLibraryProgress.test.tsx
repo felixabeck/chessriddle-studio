@@ -115,6 +115,15 @@ test("while the search index is built the row says so, runs its bar and offers n
   expect(bars[0]?.getAttribute("aria-valuenow")).toBe("100");
 });
 
+test("while a ChessBase file is staged the row says so instead of a game count", async () => {
+  await render([entry({ totalGames: 0, sourceFileName: "Mega.cbh", phase: "preparing" })]);
+  const text = host.textContent ?? "";
+  expect(text).toContain("Databases.Add.Convert: Mega.cbh");
+  expect(text).toContain("Databases.Add.PreparingChessBase");
+  expect(text).not.toContain("GameCountSuffix");
+  expect(text).not.toContain("Databases.SearchIndex.Building");
+});
+
 test("nothing is rendered while no conversion runs", async () => {
   await render([]);
   expect(host.querySelector(".mantine-Stack-root")).toBeNull();

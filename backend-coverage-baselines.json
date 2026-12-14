@@ -21,6 +21,7 @@
         "source": "backend",
         "paths": [
           "src-tauri/src/chessbase.rs",
+          "src-tauri/src/chessbase/**",
           "src-tauri/src/error.rs",
           "src-tauri/src/infra/**",
           "src-tauri/src/keyed_leaf_store.rs",

@@ -779,9 +779,24 @@ async reconcileEngineAttachments(action: EngineAttachmentAction) : Promise<Resul
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Picks a PGN file to open. A ChessBase file is refused (the renderer shows how to import it).
+ */
 async issuePgnWorkspace() : Promise<Result<FileWorkspaceDescriptor, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("issue_pgn_workspace") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Picks a PGN file or a ChessBase database or archive to import into a new database. A ChessBase
+ * format Studio cannot read is refused like in `issue_pgn_workspace`.
+ */
+async issueImportWorkspace() : Promise<Result<FileWorkspaceDescriptor, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("issue_import_workspace") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1613,9 +1628,9 @@ async mergePlayers(file: DatabaseHandle, player1: number, player2: number) : Pro
     else return { status: "error", error: e  as any };
 }
 },
-async convertPgn(progressId: string, files: FileWorkspaceHandle[], database: DatabaseHandle, title: string, description: string | null, ticket: string | null) : Promise<Result<null, ErrorPayload>> {
+async convertPgn(progressId: string, files: FileWorkspaceHandle[], database: DatabaseHandle, title: string, description: string | null, ticket: string | null, archivePassword: string | null) : Promise<Result<null, ErrorPayload>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("convert_pgn", { progressId, files, database, title, description, ticket }) };
+    return { status: "ok", data: await TAURI_INVOKE("convert_pgn", { progressId, files, database, title, description, ticket, archivePassword }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3432,7 +3447,60 @@ export type CalendarRange = { events: CalendarEvent[]; occurrences: CalendarOccu
  */
 truncated: boolean }
 export type CalendarRangeQuery = { startDate: string; endDate: string }
-export type ChessBaseSelected = Record<string, never>
+/**
+ * Why a ChessBase database or archive could not be imported. The renderer shows one translated
+ * sentence per kind.
+ */
+export type ChessBaseImportFailure = 
+/**
+ * The files are not a ChessBase database or archive this version can read.
+ */
+"unreadable" | 
+/**
+ * A file the database needs (for example its moves or players) is missing.
+ */
+"missingFile" | 
+/**
+ * A password-protected `.cbz` archive was imported without a password.
+ */
+"passwordRequired" | 
+/**
+ * The password does not open the `.cbz` archive.
+ */
+"wrongPassword" | 
+/**
+ * The archive holds no ChessBase database.
+ */
+"noDatabase" | 
+/**
+ * The archive holds more than one database.
+ */
+"severalDatabases" | 
+/**
+ * One file in the archive is larger than an import can unpack.
+ */
+"memberTooLarge" | 
+/**
+ * The database has games, but none of them could be read.
+ */
+"noGames"
+/**
+ * Sent to the main window when ChessBase files are dropped on it.
+ */
+export type ChessBaseSelected = 
+/**
+ * The first importable file of the drop, granted for an import; `skipped` counts the
+ * drop's other importable ChessBase files, which are not granted.
+ */
+{ kind: "import"; file: FileWorkspaceDescriptor; skipped: number } | 
+/**
+ * The drop holds only ChessBase formats Studio cannot read (`.cbone`, `.cbf`).
+ */
+{ kind: "unsupported" } | 
+/**
+ * The importable file could not be granted (it vanished, it is a folder, the app is closing).
+ */
+{ kind: "failed" }
 export type ChessComGameType = "live" | "daily"
 /**
  * This handle has no conversion into a Lichess handle at the provider boundary.
@@ -4012,7 +4080,7 @@ export type EngineTerminalEntry = { type: "infoString"; value: string } | { type
  */
 export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: EngineExitStatus | null; reason: string | null; entries: EngineTerminalEntry[] }
 export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "not-indexed"
-export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
+export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; chessBaseImport?: ChessBaseImportFailure | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
 export type Event = { id: number; name: string | null; start_date: string | null; end_date: string | null; site: string | null; player_count: number; game_count: number; avg_elo: number | null; 
 /**
@@ -6044,7 +6112,7 @@ export type VersionSource = { kind: "file"; file: FileWorkspaceHandle } | { kind
  * A file that no longer exists, named by the bucket id Settings listed.
  */
 { kind: "removed"; bucket: string }
-export type WorkPhase = "searchIndex"
+export type WorkPhase = "searchIndex" | "preparing"
 export type WorkspaceChoice<D> = { status: "activated"; descriptor: D } | { status: "pending"; grant: FolderSwitchGrant; displayName: string; itemCount: number }
 export type WorkspaceEntry = { handle: FileWorkspaceHandle; kind: WorkspaceEntryKind; name: string; children: WorkspaceEntry[]; metadata: WorkspaceMetadata | null; readError: ErrorCategory | null; gameCount: number | null; lastModified: bigint }
 export type WorkspaceEntryKind = "file" | "directory"

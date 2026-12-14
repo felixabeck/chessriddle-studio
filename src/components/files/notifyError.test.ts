@@ -280,6 +280,29 @@ test("inline failures keep the fallback for ordinary errors and unmapped root la
     expect(notifications.show).not.toHaveBeenCalled();
 });
 
+test("a ChessBase import failure shows its own sentence, each kind a different one", () => {
+    const kinds = [
+        ["unreadable", "ChessBaseImport.Unreadable"],
+        ["missingFile", "ChessBaseImport.MissingFile"],
+        ["passwordRequired", "ChessBaseImport.PasswordRequired"],
+        ["wrongPassword", "ChessBaseImport.WrongPassword"],
+        ["noDatabase", "ChessBaseImport.NoDatabase"],
+        ["severalDatabases", "ChessBaseImport.SeveralDatabases"],
+        ["memberTooLarge", "ChessBaseImport.MemberTooLarge"],
+        ["noGames", "ChessBaseImport.NoGames"],
+    ] as const;
+    for (const [chessBaseImport, key] of kinds) {
+        const payload = {
+            tag: "backend-error",
+            category: "invalid-input",
+            message: "The ChessBase database could not be read.",
+            chessBaseImport,
+        };
+        expect(inlineFailureMessage(payload, "database", "Translated fallback")).toBe(key);
+    }
+    expect(notifications.show).not.toHaveBeenCalled();
+});
+
 test("keeps the pinned Cancellation display silent", () => {
     notifyUnlessCancelled("Common.Error", new Error("Cancellation"));
     expect(notifications.show).not.toHaveBeenCalled();

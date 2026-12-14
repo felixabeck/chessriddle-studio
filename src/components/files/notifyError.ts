@@ -1,11 +1,33 @@
 import { notifications } from "@mantine/notifications";
 import i18n from "@/i18n";
-import type { RemoteHttpRejection } from "@/bindings";
+import type { ChessBaseImportFailure, RemoteHttpRejection } from "@/bindings";
 import { type AppError, errorUnlessCancelled, isErrorReported } from "@/platform/errors";
 import { rootFailureMessage, type RootFailureDomain } from "./listingFailure";
 import { workspaceErrorMessage } from "./workspaceError";
 import { remoteHttpGuidance } from "./remoteHttpGuidance";
 import { folderSwitchFailureMessage } from "@/components/settings/folderSwitch";
+
+/** The translated sentence for a ChessBase import that could not run. */
+export function chessBaseImportMessage(failure: ChessBaseImportFailure): string {
+    switch (failure) {
+        case "unreadable":
+            return i18n.t("ChessBaseImport.Unreadable");
+        case "missingFile":
+            return i18n.t("ChessBaseImport.MissingFile");
+        case "passwordRequired":
+            return i18n.t("ChessBaseImport.PasswordRequired");
+        case "wrongPassword":
+            return i18n.t("ChessBaseImport.WrongPassword");
+        case "noDatabase":
+            return i18n.t("ChessBaseImport.NoDatabase");
+        case "severalDatabases":
+            return i18n.t("ChessBaseImport.SeveralDatabases");
+        case "memberTooLarge":
+            return i18n.t("ChessBaseImport.MemberTooLarge");
+        case "noGames":
+            return i18n.t("ChessBaseImport.NoGames");
+    }
+}
 
 export function failureMessage(
     visible: AppError,
@@ -26,7 +48,9 @@ export function failureMessage(
               ? i18n.t("Common.NameAlreadyUsed")
               : visible.databaseDiskFull === true
                 ? i18n.t("Common.DiskFull")
-                : rootMessage;
+                : visible.chessBaseImport
+                  ? chessBaseImportMessage(visible.chessBaseImport)
+                  : rootMessage;
     const remoteRejection =
         visible.rootFailure == null && visible.backendCategory !== "operation-and-cleanup"
             ? visible.remoteHttpRejection

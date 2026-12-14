@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
   getDatabaseWorkspace: vi.fn(),
   createWorkspaceDatabase: vi.fn(),
   listWorkspaceDatabases: vi.fn(),
-  issuePgnWorkspace: vi.fn(),
+  issueImportWorkspace: vi.fn(),
   getDatabases: vi.fn(),
   pickPgnFile: vi.fn(),
   editDbInfo: vi.fn(),
@@ -65,7 +65,7 @@ vi.mock("@/platform/tauri", async () => {
       getDatabaseWorkspace: mocks.getDatabaseWorkspace,
       createWorkspaceDatabase: mocks.createWorkspaceDatabase,
       listWorkspaceDatabases: mocks.listWorkspaceDatabases,
-      issuePgnWorkspace: mocks.issuePgnWorkspace,
+      issueImportWorkspace: mocks.issueImportWorkspace,
       editDbInfo: mocks.editDbInfo,
       issueDownloadDestination: mocks.issueDownloadDestination,
       deleteEmptyGames: mocks.deleteEmptyGames,
@@ -529,7 +529,7 @@ beforeEach(() => {
     entries: [{ handle: accountHandle, filename: "Felix_chesscom.db3", availability: "available" }],
     unread: [],
   });
-  mocks.issuePgnWorkspace.mockResolvedValue({ handle: localPgn, displayName: "imported.pgn" });
+  mocks.issueImportWorkspace.mockResolvedValue({ handle: localPgn, displayName: "imported.pgn" });
   mocks.pickPgnFile.mockResolvedValue({ handle: addGamesPgn, name: "more.pgn" });
   mocks.editDbInfo.mockResolvedValue(undefined);
   mocks.issueDownloadDestination.mockResolvedValue({ id: "dest" });
@@ -758,7 +758,7 @@ test.each(["delete", "refresh", "both"])(
     await renderRoute();
     await startAddDatabase();
     const cancel = host.querySelector<HTMLButtonElement>(
-      'button[aria-label="Common.Cancel: PGN"]',
+      'button[aria-label="Common.Cancel: imported.pgn"]',
     )!;
     await act(async () => cancel.click());
     const unfinished = {
@@ -921,7 +921,7 @@ test.each(
       account: false,
       target: handleA,
       title: "Local target",
-      source: "PGN",
+      source: "imported.pgn",
       startup: [startAddDatabase, selectExistingDatabase],
     },
     {
@@ -946,7 +946,7 @@ test.each(
       account: false,
       target: handleA,
       title: "Local target",
-      source: "PGN",
+      source: "imported.pgn",
       startup: [startAddDatabase, selectExistingDatabase],
       outcome: "success",
       language: "de-DE",
@@ -977,6 +977,7 @@ test.each(
       "",
       null,
       expect.stringMatching(/^conversion-ticket:/),
+      null,
     );
     expect(conversionState().map((entry) => entry.targetDatabase)).toEqual([target, handleB]);
     expect(conversionRows()).toEqual([

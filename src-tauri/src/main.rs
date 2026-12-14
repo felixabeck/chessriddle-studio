@@ -139,7 +139,7 @@ use crate::workspace_commands::{
     database_download_destination, download_destination_is_known, get_database_folder_status,
     get_database_workspace, get_engine_folder_status, get_engine_workspace,
     issue_database_workspace, issue_download_destination, issue_engine_binary, issue_engine_image,
-    issue_engine_resource, issue_engine_workspace, issue_opening_book,
+    issue_engine_resource, issue_engine_workspace, issue_import_workspace, issue_opening_book,
     issue_pgn_export_destination, issue_pgn_workspace, list_workspace_databases,
     open_database_workspace, open_engine_workspace, read_engine_image, restore_database_workspace,
     restore_engine_workspace, save_board_snapshot, save_engine_logs,
@@ -1934,6 +1934,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             reconcile_startup_path_owners,
             reconcile_engine_attachments,
             issue_pgn_workspace,
+            issue_import_workspace,
             issue_pgn_export_destination,
             save_board_snapshot,
             save_engine_logs,
@@ -5500,6 +5501,10 @@ mod blocking_offload_scans {
                 "issue_pgn_workspace_blocking",
             ),
             (
+                "async fn issue_import_workspace(",
+                "issue_import_workspace_blocking",
+            ),
+            (
                 "async fn issue_pgn_export_destination(",
                 "issue_pgn_export_destination_blocking",
             ),
@@ -5731,7 +5736,12 @@ mod blocking_offload_scans {
             (
                 workspace_commands,
                 "async fn issue_pgn_workspace(",
-                "blocking_pick_file",
+                "pick_pgn_or_chessbase(",
+            ),
+            (
+                workspace_commands,
+                "async fn issue_import_workspace(",
+                "pick_pgn_or_chessbase(",
             ),
             (
                 workspace_commands,
@@ -5796,6 +5806,14 @@ mod blocking_offload_scans {
                 "{signature} must run {picker} before accepted admission: {body}"
             );
         }
+        let shared_picker = body_at_indent(workspace_commands, "async fn pick_pgn_or_chessbase(");
+        let spawn_at = shared_picker.find("spawn_blocking").unwrap_or_else(|| {
+            panic!("the shared PGN picker must leave the runtime: {shared_picker}")
+        });
+        let picker_at = shared_picker
+            .find("blocking_pick_file")
+            .unwrap_or_else(|| panic!("the shared PGN picker must pick a file: {shared_picker}"));
+        assert!(spawn_at < picker_at, "{shared_picker}");
     }
 
     #[test]
@@ -5853,15 +5871,22 @@ mod blocking_offload_scans {
             "convert_pgn",
             "merge_databases",
         ] {
-            let blocking = body_at_indent(db, &blocking_fn_signature(db, name));
+            // The user's import also reads ChessBase sources; `convert_pgn_blocking` stays the
+            // internal PGN path of the catalog, account and opponent imports.
+            let worker = if name == "convert_pgn" {
+                "convert_import"
+            } else {
+                name
+            };
+            let blocking = body_at_indent(db, &blocking_fn_signature(db, worker));
             assert!(
                 !blocking.trim().is_empty(),
-                "{name}_blocking must exist: {blocking}"
+                "{worker}_blocking must exist: {blocking}"
             );
             assert_body_offloads(
                 command_dispatch_body(db, name),
                 &format!("pub async fn {name}("),
-                &format!("{name}_blocking"),
+                &format!("{worker}_blocking"),
             );
         }
         let search_blocking =
@@ -5900,6 +5925,11 @@ mod blocking_offload_scans {
             convert.contains("convert_sources_blocking("),
             "convert_pgn_blocking must run the shared conversion core: {convert}"
         );
+        let import = body_at_indent(db, &blocking_fn_signature(db, "convert_import"));
+        assert!(
+            import.contains("convert_sources_blocking("),
+            "convert_import_blocking must run the shared conversion core: {import}"
+        );
         let convert_core = body_at_indent(db, &blocking_fn_signature(db, "convert_sources"));
         assert!(
             convert_core.contains("write_into_database("),
@@ -5932,7 +5962,7 @@ mod blocking_offload_scans {
             convert_dispatch.contains("description,")
                 && convert_dispatch.contains("progress_id,")
                 && convert_dispatch.find("description,") < convert_dispatch.find("progress_id,"),
-            "convert_pgn must forward progress_id into convert_pgn_blocking: {convert_wrapper}"
+            "convert_pgn must forward progress_id into convert_import_blocking: {convert_wrapper}"
         );
         let merge_wrapper = command_dispatch_body(db, "merge_databases");
         let merge_dispatch = gateway_closure(merge_wrapper, "merge_databases");
@@ -7862,6 +7892,10 @@ mod blocking_offload_scans {
             (
                 "issue_pgn_workspace",
                 "PGN file picker; PGN is non-migrating (MANDATE 5)",
+            ),
+            (
+                "issue_import_workspace",
+                "PGN or ChessBase import picker; a ChessBase file gets a bounded ReadChessBase dialog grant, never persisted",
             ),
             (
                 "issue_pgn_export_destination",

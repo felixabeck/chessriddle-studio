@@ -4,6 +4,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### Databases
+
+- Import ChessBase databases directly: in the Library, "Import or download database" → Local takes a ChessBase database (`.cbh`, `.2cbh`) or a ChessBase archive (`.cbv`, `.cbz`, which asks for its password) as well as a PGN file, and so does dropping the file on the window. Variations, comments in every language, symbols, coloured arrows and squares, engine evaluations, time annotations and medals come along. Studio reads a temporary copy and never changes the ChessBase files. `.cbone` and `.cbf` databases still need to be saved as `.cbh` or exported as PGN in ChessBase first; the "Coming from ChessBase?" guide explains how.
+
 ### Repertoires
 
 - In Read, the notation shows only the comment of the current move. An earlier move of the line that has a comment shows a small comment sign instead: point at it to read the comment, or click it to go to that move. "Only the current move's comment" in the notation's View menu turns this off and shows every comment of the line again.

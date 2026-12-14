@@ -12,6 +12,27 @@ impl PathAuthority {
         .map(|id| id.map(DatabaseRootHandle::new))
     }
 
+    /// The active database root opened for mutation, with the verified path of that same
+    /// directory: where a ChessBase import creates its private staging folder. The reader takes a
+    /// path, so the path is carried beside the descriptor that created the folder. `None` when no
+    /// database root is set.
+    pub(crate) fn database_root_for_staging(
+        &mut self,
+    ) -> Result<Option<(fs::File, PathBuf)>, Error> {
+        let Some(root) = self.active_database_root()? else {
+            return Ok(None);
+        };
+        let mut resolved = self.resolve(root.path_ref(), PathOperation::DatabaseMutate, &[])?;
+        let path = resolved
+            .target()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| Error::Conflict("database root path is unavailable".into()))?;
+        let directory = resolved
+            .take_directory()
+            .ok_or_else(|| Error::InvalidInput("database root is not a directory".into()))?;
+        Ok(Some((directory, path)))
+    }
+
     pub(crate) fn active_puzzle_root(&mut self) -> Result<Option<PuzzleRootDescriptor>, Error> {
         if self.has_unresolved_journal(FolderSwitchKind::Puzzle) {
             return Err(Self::interrupted_move_root_error());

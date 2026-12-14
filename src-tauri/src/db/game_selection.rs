@@ -102,7 +102,7 @@ pub(crate) fn copy_games_to_database_blocking<R: tauri::Runtime>(
         // Unnamed: the progress entry keeps the renderer's translated "Selected games".
         vec![ImportSource::Staged {
             name: None,
-            file: staged,
+            reader: Box::new(staged),
         }],
         target,
         None,

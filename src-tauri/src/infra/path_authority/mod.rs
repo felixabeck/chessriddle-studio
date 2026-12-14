@@ -262,7 +262,7 @@ compile_error!("ChessRiddle Studio supports Linux, macOS and Windows");
 
 mod resolved;
 pub use resolved::ResolvedPath;
-pub(crate) use resolved::{PgnSnapshot, PgnSnapshotIdentity};
+pub(crate) use resolved::{ChessBaseSourceFiles, PgnSnapshot, PgnSnapshotIdentity};
 mod verified;
 pub(crate) use crate::infra::fs::RegularFileMetadata;
 pub(crate) use verified::VerifiedFile;
@@ -1975,6 +1975,9 @@ pub enum PathOperation {
     DocumentRead,
     /// Reads a chess book (PDF) the player opened beside the board.
     PdfBookRead,
+    /// Reads one ChessBase database (its picked file and that file's same-stem siblings, opened
+    /// no-follow through the retained parent) or archive for an import: a bounded dialog grant.
+    ReadChessBase,
     DownloadFile,
     DownloadArchive,
     EngineInstall,
@@ -2003,6 +2006,7 @@ fn is_database_file_operation(op: PathOperation) -> bool {
         | PathOperation::ImageRead
         | PathOperation::DocumentRead
         | PathOperation::PdfBookRead
+        | PathOperation::ReadChessBase
         | PathOperation::DownloadFile
         | PathOperation::DownloadArchive
         | PathOperation::EngineInstall
@@ -4543,6 +4547,7 @@ fn allows_missing_leaf(op: PathOperation) -> bool {
         | PathOperation::ImageRead
         | PathOperation::DocumentRead
         | PathOperation::PdfBookRead
+        | PathOperation::ReadChessBase
         | PathOperation::EngineInstall
         | PathOperation::EndgameTableInstall
         | PathOperation::SnapshotWrite
@@ -4818,6 +4823,25 @@ impl PathAuthority {
             .expect("test dialog grant");
         self.promote_dialog(&grant, PathClass::PersistentFile, display_name, operations)
             .expect("test grant promotion")
+    }
+    /// Registers `path` as the active database root with every database operation.
+    #[cfg(test)]
+    pub(crate) fn install_database_root_for_test(&mut self, path: &Path) -> DatabaseRootHandle {
+        let root = self
+            .migrate_legacy_os_path(
+                path.as_os_str().to_os_string(),
+                "Databases",
+                PathClass::PersistentCustomRoot,
+                vec![
+                    PathOperation::DatabaseRead,
+                    PathOperation::DatabaseMutate,
+                    PathOperation::DatabaseCreate,
+                    PathOperation::DatabaseExport,
+                ],
+            )
+            .expect("test database root");
+        self.active_database_root = Some(root.id.clone());
+        DatabaseRootHandle::new(root.id)
     }
     #[cfg(test)]
     pub(crate) fn parent_identity_for_test(&self, id: &PathRef) -> Option<(u64, u64)> {
@@ -5667,6 +5691,23 @@ impl PathAuthority {
             .stored
             .display_name
             .clone())
+    }
+
+    /// The display name of `id` when it is a live `ReadChessBase` grant, otherwise `None`. An
+    /// import tells a ChessBase source from a PGN file by its grant, never by a name the renderer
+    /// sent; a ChessBase grant is only ever a dialog grant, so this does not consume a use.
+    pub(crate) fn chessbase_grant_name(&mut self, id: &PathRef) -> Option<String> {
+        self.evict_dialogs();
+        self.dialogs
+            .get(&id.id)
+            .filter(|grant| {
+                grant
+                    .entry
+                    .stored
+                    .operations
+                    .contains(&PathOperation::ReadChessBase)
+            })
+            .map(|grant| grant.entry.stored.display_name.clone())
     }
 
     /// Copies the authority markers needed to classify a download before a single-use dialog

@@ -1,16 +1,19 @@
 ---
 id: chessbase-import
 title: Importing databases from ChessBase
-summary: Export a ChessBase database to PGN and convert it into a Studio database.
+summary: Import a ChessBase database or archive straight into a Studio database.
 ---
 
-ChessRiddle Studio does not read ChessBase `.cbh` or `.cbv` files directly. Instead, export your ChessBase database to PGN first and then convert the PGN file into a Studio database.
-
-If you select a ChessBase file in a file picker, Studio opens the {{label:ChessBaseGuide.Title}} dialog automatically. You can also open it from the guide link inside {{label:Library.AddDatabase}} on [[page:library]].
+ChessRiddle Studio imports ChessBase databases (`.cbh`, `.2cbh`) and ChessBase archives (`.cbv`, `.cbz`) directly. Variations, comments in every language, symbols, colored arrows and squares, engine evaluations and time annotations come along.
 
 Follow these steps to import from ChessBase:
-1. Open the database in ChessBase and select the games you want to export.
-2. Export or save the selected games as a `.pgn` file in ChessBase.
-3. In Studio, open [[page:library]], click {{label:Library.AddDatabase}}, switch to the {{label:Common.Local}} tab, pick the exported `.pgn` file, give it a {{label:Common.Name}}, and click {{label:Databases.Add.Convert}}.
+1. Open [[page:library]], click {{label:Library.AddDatabase}} and switch to the {{label:Common.Local}} tab.
+2. Pick the database's `.cbh` or `.2cbh` file, or a `.cbv` or `.cbz` archive. You can also drop the file on the window.
+3. Give the database a {{label:Common.Name}}. For a `.cbz` archive, also enter the {{label:Databases.Add.ArchivePassword}}.
+4. Click {{label:Databases.Add.Convert}}.
 
-Once converted, the database appears in [[page:library]] where you can explore its games, players, and tournaments or set it as your {{label:Databases.Settings.ReferenceDatabase}}.
+Studio reads a temporary copy of the database and never changes your ChessBase files. A large database such as the Mega Database takes a while and needs free disk space for that copy.
+
+Studio cannot import `.cbone` or `.cbf` databases. Save them as a `.cbh` database in ChessBase, or export them as PGN, and import that file. If you pick one of them, Studio opens the {{label:ChessBaseGuide.Title}} dialog.
+
+The imported database appears in [[page:library]], where you can explore its games, players and tournaments or set it as your {{label:Databases.Settings.ReferenceDatabase}}. To take your games elsewhere, export the database as PGN.

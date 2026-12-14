@@ -13,6 +13,7 @@ pub async fn convert_pgn(
     title: String,
     description: Option<String>,
     ticket: Option<String>,
+    archive_password: Option<String>,
     window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), Error> {
@@ -24,6 +25,7 @@ pub async fn convert_pgn(
         title,
         description,
         ticket.as_deref(),
+        archive_password,
         window.label(),
         &state,
     )
@@ -39,6 +41,7 @@ pub(super) async fn convert_pgn_command_core<R: tauri::Runtime>(
     title: String,
     description: Option<String>,
     ticket: Option<&str>,
+    archive_password: Option<String>,
     owner: &str,
     state: &AppState,
 ) -> Result<(), Error> {
@@ -61,17 +64,17 @@ pub(super) async fn convert_pgn_command_core<R: tauri::Runtime>(
     crate::infra::operations::run_native_operation(operation, "convert_pgn", async move {
         BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
-                convert_pgn_blocking(
+                convert_import_blocking(
                     &authority,
                     &repository,
                     &search_cache,
                     files,
                     database,
-                    None,
                     app,
                     title,
                     description,
                     progress_id,
+                    archive_password,
                     token,
                 )
             })
@@ -556,16 +559,92 @@ pub(crate) fn convert_pgn_blocking<R: tauri::Runtime>(
     .map(|_| ())
 }
 
+/// `convert_pgn`'s import: PGN files and ChessBase sources picked or dropped by the user. Each
+/// ChessBase source is copied or unpacked into a private staging folder first, outside the
+/// database's write lock, and then read as PGN like any staged source; PGN files are read as
+/// before. A ChessBase reader's typed failure replaces the generic I/O error the import loop
+/// reports for it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    repository: &DatabaseRepository,
+    search_cache: &Arc<SearchCache>,
+    files: Vec<FileWorkspaceHandle>,
+    database: DatabaseHandle,
+    app: tauri::AppHandle<R>,
+    title: String,
+    description: Option<String>,
+    progress_id: String,
+    archive_password: Option<String>,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    let failure = crate::chessbase::FailureSlot::default();
+    let start = Instant::now();
+    let mut sources = Vec::with_capacity(files.len());
+    for handle in files {
+        let opened = crate::chessbase::open_import(
+            authority,
+            &handle,
+            archive_password.as_deref(),
+            failure.clone(),
+            |name| emit_preparing(&app, &progress_id, start, name),
+            cancellation,
+        )?;
+        sources.push(match opened {
+            Some(opened) => ImportSource::Staged {
+                name: Some(opened.name),
+                reader: Box::new(opened.reader),
+            },
+            None => ImportSource::Workspace(handle),
+        });
+    }
+    drop(archive_password);
+    convert_sources_blocking(
+        authority,
+        repository,
+        search_cache,
+        sources,
+        database,
+        None,
+        app,
+        title,
+        description,
+        progress_id,
+        cancellation,
+        |_| Ok(()),
+    )
+    .map(|_| ())
+    .map_err(|error| crate::chessbase::take_failure(&failure).unwrap_or(error))
+}
+
+/// The frame of a conversion that is still preparing a ChessBase source; the import's first game
+/// frame, which carries no phase, ends it.
+fn emit_preparing<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    progress_id: &str,
+    start: Instant,
+    name: &str,
+) {
+    let _ = ConvertProgress {
+        id: progress_id.to_owned(),
+        imported_games: 0,
+        elapsed_ms: start.elapsed().as_millis() as u32,
+        source_file_name: Some(name.to_owned()),
+        phase: Some(crate::progress::WorkPhase::Preparing),
+    }
+    .emit(app);
+}
+
 /// Where an import reads one PGN from.
 pub(crate) enum ImportSource {
     /// A workspace file, resolved and opened through the path authority.
     Workspace(FileWorkspaceHandle),
-    /// An open file the caller owns, read from its current position as plain PGN. `name` labels
-    /// it in progress and diagnostics; without one, the progress entry keeps the label the
-    /// renderer gave it.
+    /// A stream the caller owns, read from its current position as plain PGN: an open file, or a
+    /// ChessBase database read as PGN. `name` labels it in progress and diagnostics; without one,
+    /// the progress entry keeps the label the renderer gave it.
     Staged {
         name: Option<String>,
-        file: std::fs::File,
+        reader: Box<dyn std::io::Read + Send>,
     },
 }
 
@@ -817,9 +896,9 @@ pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
                             })??;
                             decompressing_reader(context.display_name.as_deref(), file)?
                         }
-                        ImportSource::Staged { name, file } => {
+                        ImportSource::Staged { name, reader } => {
                             context.display_name = name;
-                            Box::new(file)
+                            reader
                         }
                     };
                     let current_file_name = context.display_name.clone();
@@ -1107,6 +1186,7 @@ mod migration_gate_tests {
                 "Test".into(),
                 None,
                 Some(&t1),
+                None,
                 "main",
                 &s1,
             )
@@ -1127,6 +1207,7 @@ mod migration_gate_tests {
                 "Test".into(),
                 None,
                 Some(&t2),
+                None,
                 "main",
                 &s2,
             )

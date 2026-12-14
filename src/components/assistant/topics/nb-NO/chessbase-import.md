@@ -1,17 +1,20 @@
 ---
 id: chessbase-import
 title: Importere databaser fra ChessBase
-summary: Eksporter en ChessBase-database til PGN og konverter den til en Studio-database.
-source: d7f599a811a0afb0
+summary: Importer en ChessBase-database eller et ChessBase-arkiv direkte til en Studio-database.
+source: 24626f0204c1664a
 ---
 
-ChessRiddle Studio leser ikke ChessBase-`.cbh`- eller `.cbv`-filer direkte. Eksporter i stedet ChessBase-databasen til PGN først, og konverter deretter PGN-filen til en Studio-database.
+ChessRiddle Studio importerer ChessBase-databaser (`.cbh`, `.2cbh`) og ChessBase-arkiver (`.cbv`, `.cbz`) direkte. Varianter, kommentarer på alle språk, symboler, fargede piler og felt, motorvurderinger og tidsangivelser blir med.
 
-Hvis du velger en ChessBase-fil i en filvelger, åpner Studio dialogen {{label:ChessBaseGuide.Title}} automatisk. Du kan også åpne den fra veiledningslenken inne i {{label:Library.AddDatabase}} på [[page:library]].
+Slik importerer du fra ChessBase:
+1. Åpne [[page:library]], klikk på {{label:Library.AddDatabase}} og bytt til fanen {{label:Common.Local}}.
+2. Velg databasens `.cbh`- eller `.2cbh`-fil, eller et `.cbv`- eller `.cbz`-arkiv. Du kan også slippe filen på vinduet.
+3. Gi databasen et {{label:Common.Name}}. For et `.cbz`-arkiv skriver du også inn {{label:Databases.Add.ArchivePassword}}.
+4. Klikk på {{label:Databases.Add.Convert}}.
 
-Følg disse trinnene for å importere fra ChessBase:
-1. Åpne databasen i ChessBase og velg partiene du vil eksportere.
-2. Eksporter eller lagre de valgte partiene som en `.pgn`-fil i ChessBase.
-3. I Studio åpner du [[page:library]], klikker {{label:Library.AddDatabase}}, bytter til fanen {{label:Common.Local}}, velger den eksporterte `.pgn`-filen, gir den et {{label:Common.Name}} og klikker {{label:Databases.Add.Convert}}.
+Studio leser en midlertidig kopi av databasen og endrer aldri ChessBase-filene dine. En stor database som Mega Database tar tid og trenger ledig diskplass til kopien.
 
-Når den er konvertert, vises databasen i [[page:library]], der du kan utforske partier, spillere og turneringer eller angi den som din {{label:Databases.Settings.ReferenceDatabase}}.
+Studio kan ikke importere `.cbone`- eller `.cbf`-databaser. Lagre dem som en `.cbh`-database i ChessBase, eller eksporter dem som PGN, og importer den filen. Hvis du velger en av dem, åpner Studio dialogen {{label:ChessBaseGuide.Title}}.
+
+Den importerte databasen vises i [[page:library]], der du kan utforske partier, spillere og turneringer eller angi den som {{label:Databases.Settings.ReferenceDatabase}}. For å bruke partiene andre steder eksporterer du databasen som PGN.

@@ -437,6 +437,29 @@ describe("normalizeError", () => {
         },
     );
 
+    test.each([
+        "unreadable",
+        "missingFile",
+        "passwordRequired",
+        "wrongPassword",
+        "noDatabase",
+        "severalDatabases",
+        "memberTooLarge",
+        "noGames",
+    ] as const)("carries the ChessBase import failure %s from the payload", (chessBaseImport) => {
+        const payload = {
+            tag: "backend-error",
+            category: "invalid-input",
+            message: "The ChessBase database could not be read.",
+            chessBaseImport,
+        };
+        expect(normalizeError(payload)).toMatchObject({ chessBaseImport });
+        expect(new TauriCommandError(payload).details.chessBaseImport).toBe(chessBaseImport);
+        expect(normalizeError({ ...payload, chessBaseImport: undefined })).not.toHaveProperty(
+            "chessBaseImport",
+        );
+    });
+
     test("leaves rootFailure absent when unset", () => {
         const payload = { tag: "backend-error", category: "io", message: "I/O failure" };
         for (const error of [payload, new TauriCommandError(payload), new Error("failed")]) {

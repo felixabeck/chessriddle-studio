@@ -1051,6 +1051,7 @@ test("a file dropped on a database is added as Add games would, without the pick
     "",
     null,
     "ticket",
+    null,
   );
 });
 

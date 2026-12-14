@@ -29,7 +29,7 @@ const mocks = await vi.hoisted(async () => {
     convertPgn: vi.fn(),
     deleteDatabase: vi.fn(),
     logError: vi.fn(),
-    issuePgnWorkspace: vi.fn(),
+    issueImportWorkspace: vi.fn(),
     databaseDownloadDestination: vi.fn(),
     downloadFile: vi.fn(),
     withDownloadTicket: vi.fn((run: (ticket: string) => Promise<unknown>) =>
@@ -93,7 +93,7 @@ vi.mock("../common/AppModal", () => ({
 }));
 vi.mock("../common/FileInput", () => ({
   default: ({ onClick, filename }: { onClick: () => void; filename: string | null }) => (
-    <button type="button" onClick={onClick}>
+    <button type="button" data-file-input onClick={onClick}>
       {filename || "pick-pgn"}
     </button>
   ),
@@ -145,6 +145,24 @@ vi.mock("@mantine/core", () => ({
       <input {...props} />
     </label>
   ),
+  PasswordInput: ({
+    label,
+    description: _description,
+    withAsterisk: _withAsterisk,
+    error,
+    ...props
+  }: {
+    label?: string;
+    description?: string;
+    withAsterisk?: boolean;
+    error?: React.ReactNode;
+  } & React.InputHTMLAttributes<HTMLInputElement>) => (
+    <label data-password>
+      {label}
+      <input type="password" {...props} />
+      {error ? <span data-error>{error}</span> : null}
+    </label>
+  ),
 }));
 vi.mock("lucide-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("lucide-react")>()),
@@ -187,7 +205,7 @@ test("the local guide link opens link mode and ChessBase selection cancels witho
   );
   await act(async () => link?.click());
   expect(store.get(chessBaseGuideAtom)).toBe("link");
-  mocks.issuePgnWorkspace.mockRejectedValueOnce(
+  mocks.issueImportWorkspace.mockRejectedValueOnce(
     new TauriCommandError({
       tag: "backend-error",
       category: "invalid-input",
@@ -326,6 +344,7 @@ test.each([
       handle,
       "Imported",
       "notes",
+      null,
       null,
     );
   },
@@ -482,7 +501,7 @@ test.each(["convert", "download"] as const)(
     if (surface === "download") mocks.defaultDatabases = [manifestDb];
     const { setOpened } = await renderAddDatabase();
     if (surface === "convert") {
-      mocks.issuePgnWorkspace.mockResolvedValue({
+      mocks.issueImportWorkspace.mockResolvedValue({
         handle: { id: { id: "pgn" }, kind: "fileWorkspace" },
         displayName: "games.pgn",
       });
@@ -627,11 +646,11 @@ test("keeps the PGN picker silent on Cancellation and notifies a real failure", 
     button.textContent?.includes("pick-pgn"),
   )!;
 
-  mocks.issuePgnWorkspace.mockRejectedValueOnce(new Error("Cancellation"));
+  mocks.issueImportWorkspace.mockRejectedValueOnce(new Error("Cancellation"));
   await act(async () => pick.click());
   expect(mocks.notify).not.toHaveBeenCalled();
 
-  mocks.issuePgnWorkspace.mockRejectedValueOnce(new Error("permission denied"));
+  mocks.issueImportWorkspace.mockRejectedValueOnce(new Error("permission denied"));
   await act(async () => pick.click());
   expect(mocks.notify).toHaveBeenCalledWith({
     color: "danger",
@@ -642,7 +661,7 @@ test("keeps the PGN picker silent on Cancellation and notifies a real failure", 
 
 test("commits a selected PGN workspace into the form", async () => {
   await renderAddDatabase();
-  mocks.issuePgnWorkspace.mockResolvedValue({
+  mocks.issueImportWorkspace.mockResolvedValue({
     handle: { id: { id: "pgn" }, kind: "fileWorkspace" },
     displayName: "games.pgn",
   });
@@ -656,7 +675,7 @@ test("commits a selected PGN workspace into the form", async () => {
 
 test("closes the modal at submit and still reports a local conversion that fails", async () => {
   const { setOpened } = await renderAddDatabase();
-  mocks.issuePgnWorkspace.mockResolvedValue({
+  mocks.issueImportWorkspace.mockResolvedValue({
     handle: { id: { id: "pgn" }, kind: "fileWorkspace" },
     displayName: "games.pgn",
   });
@@ -712,7 +731,7 @@ const importHandle = { id: { id: "import-db" }, kind: "database" } as const;
 const importSource = { id: { id: "pgn" }, kind: "fileWorkspace" } as const;
 
 function setupLocalImport() {
-  mocks.issuePgnWorkspace.mockResolvedValue({ handle: importSource, displayName: "games.pgn" });
+  mocks.issueImportWorkspace.mockResolvedValue({ handle: importSource, displayName: "games.pgn" });
   mocks.getDatabaseWorkspace.mockResolvedValue({
     root: { id: { id: "root" }, kind: "databaseRoot" },
     displayName: "Databases",
@@ -803,6 +822,7 @@ test.each(["plain", "external", "windows"])(
       "Games",
       null,
       "owned-ticket",
+      null,
     );
     expect(created).toHaveBeenCalledExactlyOnceWith(importHandle);
     expect(mocks.rebuildLinkedCollection).not.toHaveBeenCalled();
@@ -995,6 +1015,7 @@ test("cancellation deletes the created database and rethrows the same error", as
     [importSource],
     importHandle,
     "Games",
+    null,
     null,
     null,
   );
@@ -1274,4 +1295,120 @@ describe("an installed copy of an older catalog release", () => {
     expect(mocks.downloadFile).not.toHaveBeenCalled();
     expect(host.textContent).not.toContain("Databases.Add.UpdateMessage");
   });
+});
+
+function inputLabelled(label: string): HTMLInputElement {
+  const found = [...host.querySelectorAll("label")].find((element) =>
+    element.textContent?.startsWith(label),
+  );
+  return found!.querySelector("input")!;
+}
+
+async function typeInto(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function pickFile(displayName: string) {
+  mocks.issueImportWorkspace.mockResolvedValue({ handle: importSource, displayName });
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-file-input]")!.click());
+}
+
+async function submit() {
+  await act(async () =>
+    host
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+}
+
+test.each([
+  ["Weiß_Königsgambit.cbh", "Weiß Königsgambit"],
+  ["mega-2024.2CBH", "Mega 2024"],
+  ["backup.cbv", "Backup"],
+  ["games.pgn.zst", "Games"],
+])("a picked %s suggests the title %s", async (filename, title) => {
+  await renderAddDatabase();
+  await pickFile(filename);
+  expect(inputLabelled("Common.Name").value).toBe(title);
+  expect(host.querySelector("[data-password]")).toBeNull();
+});
+
+test("a .cbz archive needs its password, which reaches the import", async () => {
+  setupLocalImport();
+  const { setOpened } = await renderAddDatabase();
+  await pickFile("Locked.cbz");
+  expect(host.querySelector("[data-password]")).not.toBeNull();
+  mocks.convertPgn.mockClear();
+  await submit();
+  expect(host.querySelector("[data-error]")?.textContent).toBe(
+    "Databases.Add.ArchivePasswordRequired",
+  );
+  expect(setOpened).not.toHaveBeenCalledWith(false);
+  expect(mocks.convertPgn).not.toHaveBeenCalled();
+
+  mocks.convertPgn.mockResolvedValueOnce(undefined);
+  await typeInto(inputLabelled("Databases.Add.ArchivePassword"), "secret");
+  await submit();
+  expect(setOpened).toHaveBeenCalledWith(false);
+  expect(mocks.convertPgn).toHaveBeenCalledExactlyOnceWith(
+    expect.any(String),
+    [importSource],
+    importHandle,
+    "Locked",
+    "",
+    expect.any(String),
+    "secret",
+  );
+});
+
+test("a PGN import sends no password even after a .cbz was picked", async () => {
+  setupLocalImport();
+  await renderAddDatabase();
+  await pickFile("Locked.cbz");
+  await typeInto(inputLabelled("Databases.Add.ArchivePassword"), "secret");
+  await pickFile("games.pgn");
+  expect(host.querySelector("[data-password]")).toBeNull();
+  mocks.convertPgn.mockClear();
+  mocks.convertPgn.mockResolvedValueOnce(undefined);
+  await submit();
+  expect(mocks.convertPgn).toHaveBeenCalledOnce();
+  expect(mocks.convertPgn.mock.calls[0]?.[6]).toBeNull();
+});
+
+test("a dropped ChessBase file opens the dialog on Local, filled in", async () => {
+  const { pendingChessBaseImportAtom } = await import("@/components/library/chessBaseGuideState");
+  const setOpened = vi.fn<(opened: boolean) => void>();
+  await renderAddDatabase([], { setOpened });
+  await act(async () => {
+    getDefaultStore().set(pendingChessBaseImportAtom, {
+      handle: importSource,
+      displayName: "Weiß_Königsgambit.cbz",
+      availability: "available",
+    });
+  });
+  expect(setOpened).toHaveBeenCalledWith(true);
+  expect(getDefaultStore().get(pendingChessBaseImportAtom)).toBeNull();
+  expect(inputLabelled("Common.Name").value).toBe("Weiß Königsgambit");
+  expect(host.textContent).toContain("Weiß_Königsgambit.cbz");
+  expect(host.querySelector("[data-password]")).not.toBeNull();
+});
+
+test("a second dropped file replaces the first one's title instead of leaving it empty", async () => {
+  const { pendingChessBaseImportAtom } = await import("@/components/library/chessBaseGuideState");
+  await renderAddDatabase([], { setOpened: vi.fn<(opened: boolean) => void>() });
+  for (const displayName of ["First.cbh", "Second.cbv"]) {
+    await act(async () => {
+      getDefaultStore().set(pendingChessBaseImportAtom, {
+        handle: importSource,
+        displayName,
+        availability: "available",
+      });
+    });
+  }
+  expect(inputLabelled("Common.Name").value).toBe("Second");
+  expect(host.textContent).toContain("Second.cbv");
 });

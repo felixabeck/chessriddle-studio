@@ -106,6 +106,8 @@ function ConversionProgressRows({ entries }: { entries: DatabaseConversionEntry[
         const expectedGames = entry.build?.expectedGames ?? 0;
         // The games are committed; the conversion now builds the database's search index.
         const indexing = entry.phase === "searchIndex";
+        // A ChessBase database is being copied or unpacked before its games are read.
+        const preparing = entry.phase === "preparing";
         return (
           <Fragment key={entry.id}>
             <Group
@@ -130,6 +132,10 @@ function ConversionProgressRows({ entries }: { entries: DatabaseConversionEntry[
                   {t("Databases.SearchIndex.Building", {
                     defaultValue: "Preparing the search index…",
                   })}
+                </Text>
+              ) : preparing ? (
+                <Text size="xs" c="dimmed" className="wrap-anywhere">
+                  {t("Databases.Add.PreparingChessBase")}
                 </Text>
               ) : (
                 entry.totalGames > 0 && (

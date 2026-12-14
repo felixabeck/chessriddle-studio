@@ -1,18 +1,22 @@
 import { tauri, TauriCommandError } from "@/platform/tauri";
-import { pickPgnWorkspace } from "@/utils/files";
+import { pickImportWorkspace } from "@/utils/files";
 import { ChessBaseGuideLink } from "../library/ChessBaseGuideLink";
+import { pendingChessBaseImportAtom } from "../library/chessBaseGuideState";
 import i18n from "@/i18n";
 import {
   Alert,
   Button,
   Center,
   Loader,
+  PasswordInput,
   ScrollArea,
   SimpleGrid,
   Tabs,
   TextInput,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
+import { useAtom } from "jotai";
+import { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle, FileWorkspaceHandle } from "@/bindings";
@@ -37,11 +41,23 @@ import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { buildIntoNewDatabase, useLibraryConversion } from "./newDatabase";
 import ReferenceDatabaseCard from "./ReferenceDatabaseCard";
 
+/** The extension a picked import file's name loses when it becomes the database's title. */
+const IMPORT_EXTENSION = /\.(pgn(\.(zst|bz2))?|cbh|2cbh|cbv|cbz)$/i;
+
+/** A password-protected ChessBase archive, which needs its password to be imported. */
+const PROTECTED_ARCHIVE = /\.cbz$/i;
+
+/** The title a picked or dropped file suggests: its name without the import extension. */
+function importTitle(filename: string): string {
+  return capitalize(filename.replaceAll(/[_-]/g, " ").replace(IMPORT_EXTENSION, ""));
+}
+
 interface AddDatabaseFormValues {
   title: string;
   description: string;
   files: FileWorkspaceHandle[];
   filename: string;
+  password: string;
 }
 
 export async function convertLocalDatabase(
@@ -52,6 +68,7 @@ export async function convertLocalDatabase(
   onCreated: (handle: DatabaseHandle) => void,
   operation?: Pick<DatabaseConversionOperation, "ticket" | "throwIfCancelled">,
   onSecondaryFailure?: (cause: unknown) => void,
+  archivePassword: string | null = null,
 ): Promise<DatabaseHandle> {
   if (paths.length === 1 && (await tauri.linkedCollectionsSupported())) {
     const collection = (await tauri.listLinkedCollections(null)).find(
@@ -89,6 +106,7 @@ export async function convertLocalDatabase(
         title,
         description ?? null,
         operation?.ticket ?? null,
+        archivePassword,
       ),
     operation,
     onSecondaryFailure,
@@ -119,18 +137,27 @@ function AddDatabase({
 
   const { defaultDatabases, error, isLoading } = useDefaultDatabases(opened);
 
-  async function convertDB(paths: FileWorkspaceHandle[], title: string, description?: string) {
+  async function convertDB(
+    paths: FileWorkspaceHandle[],
+    title: string,
+    filename: string,
+    password: string | null,
+    description?: string,
+  ) {
     if (paths.length === 0) return;
-    await runConversion({ title, sourceFileName: "PGN" }, (operation, onSecondaryFailure) =>
-      convertLocalDatabase(
-        operation.id,
-        paths,
-        title,
-        description,
-        operation.setTarget,
-        operation,
-        onSecondaryFailure,
-      ),
+    await runConversion(
+      { title, sourceFileName: filename || "PGN" },
+      (operation, onSecondaryFailure) =>
+        convertLocalDatabase(
+          operation.id,
+          paths,
+          title,
+          description,
+          operation.setTarget,
+          operation,
+          onSecondaryFailure,
+          password,
+        ),
     );
   }
 
@@ -140,6 +167,7 @@ function AddDatabase({
       description: "",
       files: [],
       filename: "",
+      password: "",
     },
 
     validate: {
@@ -148,8 +176,36 @@ function AddDatabase({
       // an actual filename collision.
       title: (value) => (!value ? t("Common.RequireName") : undefined),
       files: (value) => (value.length === 0 ? t("Common.RequirePath") : undefined),
+      password: (value, values) =>
+        PROTECTED_ARCHIVE.test(values.filename) && !value
+          ? t("Databases.Add.ArchivePasswordRequired")
+          : undefined,
     },
   });
+  const [tab, setTab] = useState<string | null>("web");
+
+  /** Puts a picked or dropped file into the form, its name suggesting the title. */
+  function chooseFile(handle: FileWorkspaceHandle, filename: string) {
+    form.setFieldValue("files", [handle]);
+    form.setFieldValue("filename", filename);
+    form.setFieldValue("password", "");
+    // `getValues` reads the form as it is now: after a `reset` in the same tick, `form.values`
+    // still holds the previous render's title.
+    if (filename && !form.getValues().title) form.setFieldValue("title", importTitle(filename));
+  }
+
+  // A ChessBase file dropped on the window opens this dialog on Local, filled in.
+  const [pendingImport, setPendingImport] = useAtom(pendingChessBaseImportAtom);
+  useEffect(() => {
+    if (!pendingImport) return;
+    setPendingImport(null);
+    form.reset();
+    chooseFile(pendingImport.handle, pendingImport.displayName);
+    setTab("local");
+    setOpened(true);
+    // `form` and `chooseFile` change every render; the drop is the only trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingImport]);
 
   return (
     <AppModal
@@ -158,7 +214,7 @@ function AddDatabase({
       title={t("Databases.Add.Title")}
       size="80%"
     >
-      <Tabs defaultValue="web">
+      <Tabs value={tab} onChange={setTab}>
         <Tabs.List>
           <Tabs.Tab value="web">{t("Databases.Add.Web")}</Tabs.Tab>
           <Tabs.Tab value="local">{t("Common.Local")}</Tabs.Tab>
@@ -248,7 +304,13 @@ function AddDatabase({
                 async () => {
                   // The Library row shows the running import (game count, rate,
                   // Cancel); the dialog would only hide it until the import ends.
-                  const conversion = convertDB(values.files, values.title, values.description);
+                  const conversion = convertDB(
+                    values.files,
+                    values.title,
+                    values.filename,
+                    PROTECTED_ARCHIVE.test(values.filename) ? values.password : null,
+                    values.description,
+                  );
                   setOpened(false);
                   await conversion;
                 },
@@ -261,32 +323,28 @@ function AddDatabase({
             <TextInput label={t("Common.Description")} {...form.getInputProps("description")} />
 
             <FileInput
-              label={t("Common.PGNFile")}
-              description={t("Databases.Add.ClickToSelectPGN")}
+              label={t("Databases.Add.ImportFile")}
+              description={t("Databases.Add.ClickToSelectImport")}
               onClick={() => {
                 void runUnlessCancelled(t("Common.Error"), async () => {
-                  const selected = await pickPgnWorkspace();
+                  const selected = await pickImportWorkspace();
                   if (!selected) return;
-                  form.setFieldValue("files", [selected.handle]);
-                  const firstFilename = selected.displayName;
-                  if (firstFilename) {
-                    form.setFieldValue("filename", firstFilename);
-                    if (!form.values.title) {
-                      form.setFieldValue(
-                        "title",
-                        capitalize(
-                          firstFilename
-                            .replaceAll(/[_-]/g, " ")
-                            .replace(/\.pgn(\.(zst|bz2))?$/i, ""),
-                        ),
-                      );
-                    }
-                  }
+                  chooseFile(selected.handle, selected.displayName);
                 });
               }}
               filename={form.values.filename ?? null}
               error={form.errors.files}
             />
+            {PROTECTED_ARCHIVE.test(form.values.filename) && (
+              <PasswordInput
+                mt="xs"
+                label={t("Databases.Add.ArchivePassword")}
+                description={t("Databases.Add.ArchivePasswordDescription")}
+                withAsterisk
+                autoComplete="off"
+                {...form.getInputProps("password")}
+              />
+            )}
             <ChessBaseGuideLink />
 
             <Button fullWidth mt="xl" type="submit" disabled={disableLocalConversion}>
