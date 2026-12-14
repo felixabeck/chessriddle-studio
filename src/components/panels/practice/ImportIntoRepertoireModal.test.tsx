@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   document: null as unknown,
   scanBlockingTabs: vi.fn(),
   tab: undefined as unknown,
+  // The repertoire byte bound a test runs against; null keeps the real one (f-20261214-04).
+  bytesBound: null as number | null,
 }));
 
 vi.mock("react-i18next", () => ({
@@ -30,6 +32,18 @@ vi.mock("@mantine/notifications", () => ({
 }));
 vi.mock("@/state/tabScope", () => ({ useOwnerTab: () => [mocks.tab, vi.fn()] }));
 vi.mock("@/state/quitGate", () => ({ scanBlockingTabs: mocks.scanBlockingTabs }));
+vi.mock("@/state/repertoireIndex", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/state/repertoireIndex")>();
+  return {
+    ...actual,
+    REPERTOIRE_BOUNDS: {
+      ...actual.REPERTOIRE_BOUNDS,
+      get bytes() {
+        return mocks.bytesBound ?? actual.REPERTOIRE_BOUNDS.bytes;
+      },
+    },
+  };
+});
 vi.mock("@/state/repertoireDocument", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/state/repertoireDocument")>()),
   acquireRepertoireDocument: () => ({
@@ -135,6 +149,7 @@ const tokens = (...sans: string[]) => sans.map((value) => ({ type: "San" as cons
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.tab = treeTab;
+  mocks.bytesBound = null;
   mocks.scanBlockingTabs.mockReturnValue([]);
   mocks.applyFileBatch.mockResolvedValue({ revision: "r2", stamps: [] });
   mocks.document = fileOf([game(["e4"], "white"), game(["d4"], "white"), game(["c4"], "white")]);
@@ -365,7 +380,10 @@ test("a game that would lose content is left out and named, not imported", async
 });
 
 test("the read stops once the source holds more than a repertoire may hold", async () => {
-  const comment = "x".repeat(17 * 1024 * 1024);
+  // A small bound keeps the work in milliseconds: each game fits, the two together do not. The
+  // real 32 MiB bound made this test build 34 MiB of comments and time out under coverage.
+  mocks.bytesBound = 2_000;
+  const comment = "x".repeat(1_500);
   mocks.lexPgnGames.mockResolvedValueOnce({
     status: "games",
     games: [

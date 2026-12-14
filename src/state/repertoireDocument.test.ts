@@ -11,6 +11,8 @@ const file = vi.hoisted(() => ({
     /** Revisions the next `fileRevision` calls return, before falling back to `revision`. */
     revisions: [] as string[],
     countOverride: null as number | null,
+    /** The repertoire byte bound a test runs against; null keeps the real one (f-20261214-04). */
+    bytesBound: null as number | null,
 }));
 const native = vi.hoisted(() => ({
     lexPgn: vi.fn(),
@@ -29,6 +31,19 @@ vi.mock("@/platform/tauri", async (importOriginal) => {
             fileRevision: native.fileRevision,
             countPgnGames: native.countPgnGames,
             readGames: native.readGames,
+        },
+    };
+});
+
+vi.mock("@/state/repertoireIndex", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/state/repertoireIndex")>();
+    return {
+        ...actual,
+        REPERTOIRE_BOUNDS: {
+            ...actual.REPERTOIRE_BOUNDS,
+            get bytes() {
+                return file.bytesBound ?? actual.REPERTOIRE_BOUNDS.bytes;
+            },
         },
     };
 });
@@ -89,6 +104,7 @@ async function read(): Promise<Extract<RepertoireDocument, { status: "ready" }>>
 }
 
 beforeEach(() => {
+    file.bytesBound = null;
     file.revision = "r1";
     file.games = [];
     file.revisions = [];
@@ -271,8 +287,11 @@ describe("reading at one revision within the bounds", () => {
         expect(native.readGames).not.toHaveBeenCalled();
     });
 
-    test("game text of 32 MB plus one byte stops the read", async () => {
-        file.games = ["*", `{${"x".repeat(32 * 1024 * 1024 - 4)}} *`];
+    test("game text one byte over the bound stops the read", async () => {
+        // A small bound keeps the work in milliseconds; the real 32 MiB bound made this test build
+        // a 32 MiB string (f-20261214-04). "*" and "{…} *" are 1 + (bound - 4) + 4 bytes.
+        file.bytesBound = 2_000;
+        file.games = ["*", `{${"x".repeat(2_000 - 4)}} *`];
         const document = await read();
         expect(document.noTree).toEqual({ reason: "bound", bound: "bytes" });
         expect(document.games).toHaveLength(1);
