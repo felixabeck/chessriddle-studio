@@ -34169,7 +34169,7 @@ Fixed in e07d327e0 (test(puzzles): load the lazy lesson view before its tests wa
 
 ### Test run 49349208097 on 8fcbdd39f: frontend red, the import modal's size-bound test timed out
 
-* **ID:** f-20261214-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261214-04 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** abd58293-5dd3-428d-a8b0-abb283f5c826
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-14, the CI wait after pushing 26095c378..8fcbdd39f (sheet row 74, Read shows only the current move's comment)
@@ -34183,3 +34183,6 @@ Fixed in e07d327e0 (test(puzzles): load the lazy lesson view before its tests wa
 * **Proof:** the test stays red when the modal's bound check is removed, passes with it, and runs in milliseconds; the next Test run's `frontend` job is green.
 * **Correction (2026-12-14):** the earlier green run named as "49316..." under Failure scenario is Test run 49323928924 on `26095c378`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"ccca20de38a1e21bb6ad3c2e455de911d473348be0381264b57dfc6c741e1090","input_sha256":"84d311d621eec447de80c0cbd2e7832d99aa0c7cd530f61f0c2c4d3af321b563","kind":"mutation-receipt","operation":"2c43eef466a5405fe3f0e833ba389cfcedd5a8dc63928c5d54be2c12fa2578ae","options":{"section":null},"request_id_sha256":null,"results":["f-20261214-04"],"target":"f-20261214-04","v":1} -->
+
+Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte bound). `ImportIntoRepertoireModal.test.tsx` and, found by the agy root-cause lens, `repertoireDocument.test.ts` mock `REPERTOIRE_BOUNDS.bytes` through a getter (reset to the real bound before each test) and cross a 2,000-byte bound instead of building 34 MiB and 32 MiB strings. Each test fails when its bound check is removed and passes with it (15/15 and 42/42); agy correctness, root-cause and tests APPROVED. Proof pending: the next Test run's `frontend` job.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e9ca75d046bcea6ea46c3f367ae8d91832cd56415051560a71e1284d1812a674","header_sha256":"d562b2aee4bdc904a5e44b87f41b346a7df8de956029fcb37d2029f9bb087ad1","header_status":"handled","input_sha256":"fd6599cb7124f02db04fb0f90ba92d4f7ef4f67949e2590daad2c3f0a44a6d8f","kind":"mutation-receipt","operation":"f3846430ce2fd76fa6348bc9ade8728abe2f7b49faa7d738c68bc16a713ec28d","options":{"section":null},"request_id_sha256":null,"results":["f-20261214-04"],"target":"f-20261214-04","v":1} -->
