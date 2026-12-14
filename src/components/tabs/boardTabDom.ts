@@ -37,13 +37,20 @@ export function pageTabOf(pathname: string): PageTab | null {
  * Where closing a shown page or database tab goes: the last board, Library or Coach location.
  * Page and database tab paths are never recorded, so a closed tab never targets itself.
  */
-export type ReturnTarget = { to: "/" } | { to: "/library" } | { to: "/coach" };
+export type ReturnTarget = { to: "/" } | StartTarget;
+
+/** A starting point, Library or Coach, that closing the last board tab can return to. */
+export type StartTarget = { to: "/library" } | { to: "/coach" };
+
+/** The Library or Coach a path belongs to, or null for any other path. */
+export function startTargetFromPath(pathname: string): StartTarget | null {
+    if (isLibraryFamilyPath(pathname)) return { to: "/library" };
+    if (isCoachPath(pathname)) return { to: "/coach" };
+    return null;
+}
 
 export function returnTargetFromPath(pathname: string): ReturnTarget {
-    const path = normalizeAppPath(pathname);
-    if (isLibraryFamilyPath(path)) return { to: "/library" };
-    if (path === "/coach" || path.startsWith("/coach/")) return { to: "/coach" };
-    return { to: "/" };
+    return startTargetFromPath(pathname) ?? { to: "/" };
 }
 
 export function boardTabId(tabId: string): string {

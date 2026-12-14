@@ -51,6 +51,8 @@ import {
   databaseTabIdFromPath,
   pageTabOf,
   returnTargetFromPath,
+  type StartTarget,
+  startTargetFromPath,
   type ReturnTarget,
 } from "./boardTabDom";
 import {
@@ -135,6 +137,9 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const href = useRouterState({ select: (state) => state.location.href });
   const returnTargetRef = useRef<ReturnTarget>({ to: "/" });
+  // The Library or Coach last shown in this run: where closing the last board tab returns when no
+  // database tab stands in for it. Boards never overwrite it.
+  const startTargetRef = useRef<StartTarget>({ to: "/library" });
   // Where each open page tab was last shown (e.g. the selected engine), for this run only.
   const pageTabHrefRef = useRef<Partial<Record<PageTab, string>>>({});
   const [storedPageTabs, setPageTabs] = useAtom(pageTabsAtom);
@@ -186,6 +191,8 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
     if (isBoardsPath(pathname) || isLibraryFamilyPath(pathname) || isCoachPath(pathname)) {
       returnTargetRef.current = returnTargetFromPath(pathname);
     }
+    const start = startTargetFromPath(pathname);
+    if (start) startTargetRef.current = start;
   }, [pathname]);
 
   // The database tab last shown, and the one a just-closed board tab's game came from: where
@@ -278,10 +285,11 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
 
   // Closing the last board tab leaves none open. The board view has nothing to show then, so the
   // database tab its game came from stands in for it, else the database tab last shown, else the
-  // Library; a new tab opens only on request. The store is read instead of this
-  // render's `tabs`: any writer that changes the tabs at a lower priority than the urgent
-  // navigation to "/" lets that render see the tab still missing, and it must not be sent back
-  // to the Library. Tab admission itself publishes urgently (`stageAndCommitTab`).
+  // Library or Coach last shown (the Library before either was); a new tab opens only on
+  // request. The store is read instead of this render's `tabs`: any writer that changes the tabs
+  // at a lower priority than the urgent navigation to "/" lets that render see the tab still
+  // missing, and it must not be sent away from the board view. Tab admission itself publishes
+  // urgently (`stageAndCommitTab`).
   const workspaceStore = useStore();
   const noBoardTabs = tabs.length === 0;
   useEffect(() => {
@@ -293,7 +301,9 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
       ...[...shownDatabaseTabsRef.current].reverse(),
     ].find((id) => id !== null && open.some((record) => record.id === id));
     void navigate(
-      target ? { ...databaseTabTarget(target), replace: true } : { to: "/library", replace: true },
+      target
+        ? { ...databaseTabTarget(target), replace: true }
+        : { ...startTargetRef.current, replace: true },
     );
   }, [navigate, noBoardTabs, pathname, workspaceStore]);
 

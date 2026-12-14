@@ -306,6 +306,7 @@ async function renderRow({
     "/engines",
     "/settings",
     "/guide",
+    "/coach",
   ];
   const routes = routePaths.map((path) =>
     createRoute({ getParentRoute: () => rootRoute, path, component: () => null }),
@@ -1183,6 +1184,35 @@ test("closing the last board tab falls back to the latest shown open database ta
     await act(async () => close?.click());
   }
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/database-tabs/${TAB_B}`));
+});
+
+test("closing the last board tab returns to the database tab last shown, even after Coach", async () => {
+  seedDatabaseTabs(TAB_A);
+  const router = await renderRow({ path: "/coach" });
+  for (const to of [`/database-tabs/${TAB_A}`, "/coach", "/"]) {
+    await act(async () => {
+      await router.navigate({ to });
+    });
+  }
+  for (const name of ["Current", "Next"]) {
+    const close = host!.querySelector<HTMLButtonElement>(`[aria-label="Tab.CloseNamed:${name}"]`);
+    await act(async () => close?.click());
+  }
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/database-tabs/${TAB_A}`));
+});
+
+test("closing the last board tab without a database tab returns to Coach when it came last", async () => {
+  const router = await renderRow({ path: "/library" });
+  for (const to of ["/coach", "/settings", "/"]) {
+    await act(async () => {
+      await router.navigate({ to });
+    });
+  }
+  for (const name of ["Current", "Next"]) {
+    const close = host!.querySelector<HTMLButtonElement>(`[aria-label="Tab.CloseNamed:${name}"]`);
+    await act(async () => close?.click());
+  }
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/coach"));
 });
 
 test("closing the last board returns to the database tab its game came from, even after another was shown", async () => {

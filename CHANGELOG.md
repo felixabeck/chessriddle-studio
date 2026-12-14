@@ -57,6 +57,10 @@ This release lets the personal Coach write for you, with every change listed and
 
 - The Endgames tab shows the moves with the same notation bar as a game against the engine, follows your notation settings, and plays move sounds for your moves and Studio's replies.
 
+### Tabs
+
+- Closing the last board tab returns to where you came from: Coach when you opened the tab from the Coach, the Library when you came from the Library. A game opened from a database tab still returns to that database tab first, and the Library stays the place to go before you have shown either.
+
 ### Fixed
 
 - A game against the engine keeps running when you switch to another tab and back, and a move you drop on the board no longer jumps back and replays.

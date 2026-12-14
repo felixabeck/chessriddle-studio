@@ -9,6 +9,7 @@ import {
     isLibraryFamilyPath,
     preventMiddleMouseAutoscroll,
     returnTargetFromPath,
+    startTargetFromPath,
     pageTabOf,
 } from "./boardTabDom";
 
@@ -51,6 +52,18 @@ test("the return target is the last boards, coach, or library-family location", 
     expect(isCoachPath("/coachX")).toBe(false);
     expect(pageTabOf("/coach")).toBeNull();
     expect(returnTargetFromPath("/databases/database-A")).toEqual({ to: "/library" });
+});
+
+test("the start target is the Library family or Coach, and nothing else", () => {
+    expect(startTargetFromPath("/library")).toEqual({ to: "/library" });
+    expect(startTargetFromPath("/databases")).toEqual({ to: "/library" });
+    expect(startTargetFromPath("/databases/database-A")).toEqual({ to: "/library" });
+    expect(startTargetFromPath("/coach")).toEqual({ to: "/coach" });
+    expect(startTargetFromPath("/coach/conversation-1/")).toEqual({ to: "/coach" });
+    expect(startTargetFromPath("/")).toBeNull();
+    expect(startTargetFromPath("/settings")).toBeNull();
+    expect(startTargetFromPath("/database-tabs/tab-1")).toBeNull();
+    expect(startTargetFromPath("/coachX")).toBeNull();
 });
 
 test("a database tab path names its tab and is neither a page nor the Library", () => {

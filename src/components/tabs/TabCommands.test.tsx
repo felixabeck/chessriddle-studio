@@ -983,6 +983,38 @@ test("closing a page tab opened from /coach returns to /coach", async () => {
   expect(fixtures.navigate).toHaveBeenLastCalledWith({ to: "/coach" });
 });
 
+test.each([
+  ["Coach", ["/coach"], "/coach"],
+  ["a Coach conversation", ["/coach/conversation-1"], "/coach"],
+  ["the Library", ["/coach", "/library"], "/library"],
+  ["Coach after the Library", ["/library", "/coach"], "/coach"],
+  ["Coach past a page tab shown after it", ["/coach", "/settings"], "/coach"],
+  ["the Library from a database list", ["/coach", "/databases/database-A"], "/library"],
+  ["the Library when only boards and pages were shown", ["/settings"], "/library"],
+] as const)(
+  "closing the last board tab returns to %s, the last shown",
+  async (_name, visited, expected) => {
+    fixtures.reactiveRouter = true;
+    fixtures.pathname = visited[0];
+    store.set(tabsAtom, [fixtures.tabs[0]!]);
+    await renderOwner();
+    for (const path of [...visited.slice(1), "/"]) {
+      await act(async () => {
+        fixtures.pathname = path;
+        for (const listener of fixtures.routeListeners) listener();
+      });
+    }
+    fixtures.navigate.mockClear();
+
+    await act(async () => {
+      await latest!.closeTab("current");
+    });
+
+    expect(store.get(tabsAtom)).toEqual([]);
+    expect(fixtures.navigate).toHaveBeenCalledExactlyOnceWith({ to: expected, replace: true });
+  },
+);
+
 // --- Paste PGN or FEN -------------------------------------------------------------------------
 
 function pastedGame(gameCount = 1) {
