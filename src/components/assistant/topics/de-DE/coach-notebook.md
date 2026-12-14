@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: dein Notizbuch
 summary: Eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen mit Fehlerzählung direkt in Studio führen, mit täglichen Sicherungen und Markdown-Export.
-source: c446f07450b0f941
+source: b9e9cc8b65565b74
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) und wechsle zu [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), um eigene Schachprinzipien, Stellungslektionen, Lernnotizen und Partienotizen an einem Ort zu sammeln. Das Notizbuch startet leer, bleibt auf diesem Computer und funktioniert ohne KI-Verbindung.
@@ -15,6 +15,7 @@ Das Notizbuch hat vier Tabs mit Zählern:
 
 Klicke auf {{label:Coach.Notebook.Action.New}}, um ein Prinzip, eine Lektion oder eine Notiz anzulegen, oder auf {{label:Coach.Notebook.Action.Edit}} auf einer Karte, um sie zu ändern:
 - Vergib optional eine Gruppe, um Karten unter Gruppenüberschriften zu ordnen; Einträge ohne Gruppe stehen zuerst. Vorhandene Gruppen werden als Vorschläge angeboten.
+- In einer Lektion machst du die Züge für {{label:Coach.Notebook.Dialog.LineLabel}} auf dem Brett neben der Stellung oder tippst sie in das Feld. {{label:Coach.Notebook.Dialog.TakeBack}} nimmt den letzten Zug zurück.
 - Schreibe Notizen als einfachen Text mit leichter Formatierung: Absätze, `-`- und `1.`-Listen, `**fett**`, `*kursiv*` sowie Inline-Code in Backticks.
 - Nutze das Suchfeld, um nach Titel, Notizen, Gruppe oder Quelle zu filtern.
 - Mit {{label:Coach.Notebook.Action.Archive}} blendest du ältere Einträge aus; schalte {{label:Coach.Notebook.ShowArchived}} ein, um sie wiederzusehen, und hole sie mit {{label:Coach.Notebook.Action.Restore}} zurück. {{label:Coach.Notebook.Action.Delete}} fragt einmal nach und löscht endgültig.

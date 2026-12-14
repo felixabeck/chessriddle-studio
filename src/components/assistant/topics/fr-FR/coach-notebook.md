@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: c446f07450b0f941
+source: b9e9cc8b65565b74
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
@@ -15,6 +15,7 @@ Le carnet comporte quatre onglets avec compteurs :
 
 Cliquez sur {{label:Coach.Notebook.Action.New}} pour créer un principe, une leçon ou une note, ou sur {{label:Coach.Notebook.Action.Edit}} sur une carte pour la modifier :
 - Ajoutez un libellé de groupe facultatif pour classer les cartes sous des titres de groupe, les entrées sans groupe apparaissant en premier. Les groupes existants sont proposés en suggestion.
+- Dans une leçon, jouez les coups de {{label:Coach.Notebook.Dialog.LineLabel}} sur l’échiquier à côté de la position, ou saisissez-les dans le champ. {{label:Coach.Notebook.Dialog.TakeBack}} retire le dernier coup.
 - Rédigez vos notes en texte brut avec une mise en forme légère : paragraphes, listes `-` et `1.`, `**gras**`, `*italique*` et code en ligne entre accents graves.
 - Utilisez le champ de recherche pour filtrer par titre, notes, groupe ou source.
 - Utilisez {{label:Coach.Notebook.Action.Archive}} pour masquer les entrées inactives, activez {{label:Coach.Notebook.ShowArchived}} pour les afficher et cliquez sur {{label:Coach.Notebook.Action.Restore}} pour les rétablir. {{label:Coach.Notebook.Action.Delete}} demande confirmation une fois et supprime définitivement.

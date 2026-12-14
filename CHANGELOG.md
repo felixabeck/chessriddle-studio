@@ -4,6 +4,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### Coach
+
+- Play a lesson's line on the board in the lesson dialog: every legal move is added to Line, and "Take back" removes the last one. The board is bigger than before, and a lesson's picture beside it is shown at the same size.
+- Every board that takes moves shows a hand cursor over it, so you can see that its pieces move before you try.
+
 ### Repertoires
 
 - Every repertoire now opens as one tree: all its games of the repertoire's colour are merged, in one tab per file. Edits are saved back into the games: a new move goes into the last game that holds the position before it, a removed move leaves every game that held it, and a changed comment is written into every game that holds the move. Games the edit does not touch stay exactly as they were. Before, only a file combined into a single tree showed a tree.

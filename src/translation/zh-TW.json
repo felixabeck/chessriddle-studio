@@ -1053,7 +1053,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "最多可將五條原則設為重點，維持三條左右效果最佳。",
     "Coach.Notebook.Dialog.InFocusLabel": "設為重點",
     "Coach.Notebook.Dialog.KindLabel": "條目類型",
-    "Coach.Notebook.Dialog.LineHint": "從此局面出發的可選代數記譜（SAN）著法。",
+    "Coach.Notebook.Dialog.LineHint": "在棋盤上走出著法，或用代數記譜（SAN）輸入。",
     "Coach.Notebook.Dialog.LineLabel": "變例",
     "Coach.Notebook.Dialog.LinePlaceholder": "可選後續著法（例如 1. e4 e5 2. Nf3）",
     "Coach.Notebook.Dialog.PositionLabel": "局面（FEN）",

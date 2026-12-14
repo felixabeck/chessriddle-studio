@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: c446f07450b0f941
+source: b9e9cc8b65565b74
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
@@ -15,6 +15,7 @@ Notatnik ma cztery karty z licznikami:
 
 Kliknij {{label:Coach.Notebook.Action.New}}, aby dodać zasadę, lekcję lub notatkę, albo {{label:Coach.Notebook.Action.Edit}} na karcie, aby ją zmienić:
 - Dodaj opcjonalną nazwę grupy, aby uporządkować karty pod nagłówkami grup (wpisy bez grupy są wyświetlane najpierw). Istniejące nazwy grup pojawiają się jako podpowiedzi.
+- W lekcji zagraj posunięcia pola {{label:Coach.Notebook.Dialog.LineLabel}} na szachownicy obok pozycji albo wpisz je w polu. {{label:Coach.Notebook.Dialog.TakeBack}} cofa ostatnie posunięcie.
 - Pisz notatki zwykłym tekstem z lekkim formatowaniem: akapity, listy `-` i `1.`, `**pogrubienie**`, `*kursywa*` oraz kod w linii w grawisach.
 - Użyj pola wyszukiwania, aby filtrować po tytule, notatkach, grupie lub źródle.
 - Użyj {{label:Coach.Notebook.Action.Archive}}, aby ukryć nieaktywne wpisy, włącz {{label:Coach.Notebook.ShowArchived}}, aby znów je zobaczyć, i kliknij {{label:Coach.Notebook.Action.Restore}}, aby je przywrócić. {{label:Coach.Notebook.Action.Delete}} pyta raz i usuwa na stałe.

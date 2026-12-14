@@ -28,6 +28,14 @@ cg-board {
   background-size: cover;
 }
 
+/* A board whose pieces can move shows the hand, so they read as movable before the first try.
+   `data-can-move` is set by our Chessground wrapper; `manipulable` alone stays on a board that has
+   stopped taking moves. The cursor sits on the board because pieces and most squares let the
+   pointer through to it. */
+.cg-wrap.manipulable[data-can-move] cg-board {
+  cursor: pointer;
+}
+
 cg-board square {
   position: absolute;
   top: 0;
@@ -63,11 +71,9 @@ cg-board square.last-move {
   z-index: 2;
   will-change: transform;
   pointer-events: none;
-  cursor: grab;
 }
 
 cg-board piece.dragging {
-  cursor: grabbing;
   /* !important to override z-index from 3D piece inline style */
   z-index: 11 !important;
 }

@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Treinador: o seu caderno
 summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição, notas de estudo e notas de partida com contagem de erros no Studio, com cópias de segurança diárias e exportação em Markdown.
-source: c446f07450b0f941
+source: b9e9cc8b65565b74
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição, notas de estudo e notas de partida. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA.
@@ -15,6 +15,7 @@ O caderno tem quatro separadores com contadores:
 
 Clique em {{label:Coach.Notebook.Action.New}} para criar um princípio, lição ou nota, ou em {{label:Coach.Notebook.Action.Edit}} num cartão para a alterar:
 - Adicione um rótulo de grupo opcional para organizar os cartões sob títulos de grupo, com as entradas sem grupo primeiro. Os grupos existentes surgem como sugestões.
+- Numa lição, jogue os lances de {{label:Coach.Notebook.Dialog.LineLabel}} no tabuleiro ao lado da posição ou escreva-os no campo. {{label:Coach.Notebook.Dialog.TakeBack}} retira o último lance.
 - Escreva notas em texto simples com marcação ligeira: parágrafos, listas `-` e `1.`, `**negrito**`, `*itálico*` e código em linha entre acentos graves.
 - Use a caixa de pesquisa para filtrar por título, notas, grupo ou fonte.
 - Use {{label:Coach.Notebook.Action.Archive}} para ocultar entradas inativas, ative {{label:Coach.Notebook.ShowArchived}} para as voltar a ver e clique em {{label:Coach.Notebook.Action.Restore}} para as recuperar. {{label:Coach.Notebook.Action.Delete}} pede confirmação uma vez e apaga de forma permanente.

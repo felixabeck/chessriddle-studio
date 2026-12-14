@@ -1159,7 +1159,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "Mantenha até cinco princípios em foco. Cerca de três resulta melhor.",
     "Coach.Notebook.Dialog.InFocusLabel": "Em foco",
     "Coach.Notebook.Dialog.KindLabel": "Tipo de entrada",
-    "Coach.Notebook.Dialog.LineHint": "Lances opcionais em notação algébrica (SAN) a partir da posição.",
+    "Coach.Notebook.Dialog.LineHint": "Jogue os lances no tabuleiro ou escreva-os em notação algébrica (SAN).",
     "Coach.Notebook.Dialog.LineLabel": "Linha",
     "Coach.Notebook.Dialog.LinePlaceholder": "Continuação opcional (ex. 1. e4 e5 2. Nf3)",
     "Coach.Notebook.Dialog.PositionLabel": "Posição (FEN)",

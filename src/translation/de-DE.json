@@ -1106,7 +1106,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "Höchstens fünf Prinzipien im Fokus. Etwa drei bewähren sich am besten.",
     "Coach.Notebook.Dialog.InFocusLabel": "Im Fokus",
     "Coach.Notebook.Dialog.KindLabel": "Eintragsart",
-    "Coach.Notebook.Dialog.LineHint": "Optionale Züge in algebraischer Notation (SAN) ab der Stellung.",
+    "Coach.Notebook.Dialog.LineHint": "Mache die Züge auf dem Brett oder tippe sie in algebraischer Notation (SAN) ein.",
     "Coach.Notebook.Dialog.LineLabel": "Variante",
     "Coach.Notebook.Dialog.LinePlaceholder": "Optionale Fortsetzung (z. B. 1. e4 e5 2. Nf3)",
     "Coach.Notebook.Dialog.PositionLabel": "Stellung (FEN)",

@@ -101,6 +101,21 @@ test("the read-only MiniBoard owns its width, takes no pointer events and draws 
   expect(sized.hasAttribute("data-width")).toBe(false);
   expect(sized.style.width).toBe("288px");
   expect(sized.style.pointerEvents).toBe("none");
+
+  await act(async () =>
+    root.render(
+      <MiniBoard
+        fen="8/8/8/8/8/8/8/K6k w - - 0 1"
+        orientation="white"
+        turnColor="white"
+        scaledSize={268}
+      />,
+    ),
+  );
+  // A scaled size goes through Mantine's `w` like MINI_BOARD_SIZE, so it follows the text size.
+  const scaled = host.querySelector<HTMLElement>("[data-mini-board]")!;
+  expect(scaled.getAttribute("data-width")).toBe("268");
+  expect(scaled.style.width).toBe("");
   await act(async () => root.unmount());
 });
 

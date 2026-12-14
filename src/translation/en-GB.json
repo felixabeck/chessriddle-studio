@@ -1106,7 +1106,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "Keep up to five principles in focus. Around three works best.",
     "Coach.Notebook.Dialog.InFocusLabel": "In focus",
     "Coach.Notebook.Dialog.KindLabel": "Entry kind",
-    "Coach.Notebook.Dialog.LineHint": "Optional moves in algebraic notation (SAN) from the position.",
+    "Coach.Notebook.Dialog.LineHint": "Play the moves on the board, or type them in algebraic notation (SAN).",
     "Coach.Notebook.Dialog.LineLabel": "Line",
     "Coach.Notebook.Dialog.LinePlaceholder": "Optional continuation (e.g. 1. e4 e5 2. Nf3)",
     "Coach.Notebook.Dialog.PositionLabel": "Position (FEN)",

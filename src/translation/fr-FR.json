@@ -1159,7 +1159,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "Gardez jusqu’à cinq principes en priorité. Environ trois fonctionnent le mieux.",
     "Coach.Notebook.Dialog.InFocusLabel": "En priorité",
     "Coach.Notebook.Dialog.KindLabel": "Type d’entrée",
-    "Coach.Notebook.Dialog.LineHint": "Coups facultatifs en notation algébrique (SAN) depuis la position.",
+    "Coach.Notebook.Dialog.LineHint": "Jouez les coups sur l’échiquier ou saisissez-les en notation algébrique (SAN).",
     "Coach.Notebook.Dialog.LineLabel": "Ligne",
     "Coach.Notebook.Dialog.LinePlaceholder": "Suite facultative (ex. 1. e4 e5 2. Nf3)",
     "Coach.Notebook.Dialog.PositionLabel": "Position FEN",

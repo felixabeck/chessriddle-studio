@@ -1053,7 +1053,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "집중 원칙은 최대 다섯 개까지 둘 수 있으며, 세 개 정도가 가장 효과적입니다.",
     "Coach.Notebook.Dialog.InFocusLabel": "집중",
     "Coach.Notebook.Dialog.KindLabel": "항목 유형",
-    "Coach.Notebook.Dialog.LineHint": "포지션에서 이어지는 대수 기보(SAN) 수순(선택 사항).",
+    "Coach.Notebook.Dialog.LineHint": "보드에서 수를 두거나 대수 기보(SAN)로 입력하세요.",
     "Coach.Notebook.Dialog.LineLabel": "라인",
     "Coach.Notebook.Dialog.LinePlaceholder": "선택적 수순 (예: 1. e4 e5 2. Nf3)",
     "Coach.Notebook.Dialog.PositionLabel": "포지션 (FEN)",

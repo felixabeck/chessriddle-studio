@@ -21,6 +21,13 @@ import { positionFromFen } from "@/utils/chessops";
 import classes from "./CoachPage.module.css";
 import { SideToMoveControl } from "./SideToMoveControl";
 
+/**
+ * Edge length of the lesson dialog's board, in pixels at the default text size: big enough to
+ * play the Line on it, and small enough that the board and the lesson's picture, framed the same
+ * size, sit side by side in the dialog.
+ */
+export const LESSON_DIALOG_BOARD_SIZE = 268;
+
 export type LessonLineRecording = {
   lineText: string;
   onLineTextChange: (text: string) => void;
@@ -46,6 +53,7 @@ export function LessonBoardPreview({
   sideChoice,
   setUp,
   recording,
+  boardSize,
   testIdPrefix,
 }: {
   /** The position field's text. */
@@ -62,6 +70,8 @@ export function LessonBoardPreview({
   setUp?: { onOpen: () => void; disabled: boolean };
   /** Dialog-only: play moves on the board into the Line field. */
   recording?: LessonLineRecording;
+  /** The board's edge (see `MiniBoard`'s `scaledSize`); the small-board size by default. */
+  boardSize?: number;
   /** `<prefix>-board-preview`, `<prefix>-side-to-move`, `<prefix>-flip-board`,
    * `<prefix>-set-up` and `<prefix>-take-back` for tests. */
   testIdPrefix: string;
@@ -159,6 +169,7 @@ export function LessonBoardPreview({
             )}
             <MiniBoard
               fen={currentFen ?? validation.fen}
+              scaledSize={boardSize}
               orientation={orientation}
               turnColor={currentPosition.turn}
               check={currentPosition.isCheck()}
@@ -176,7 +187,7 @@ export function LessonBoardPreview({
           </Box>
         </div>
       )}
-      <Stack gap="xs" align="flex-start">
+      <Stack gap="xs" align="flex-start" className={classes.notebookDialogPreviewControls}>
         <SideToMoveControl
           fen={fen}
           onChange={onFenChange}

@@ -9,8 +9,9 @@
 
 .thumb img {
   display: block;
-  max-width: 11rem;
-  max-height: 11rem;
+  /* The lesson dialog sets the edge to its board's size. */
+  max-width: var(--picture-thumb-edge, 11rem);
+  max-height: var(--picture-thumb-edge, 11rem);
   object-fit: contain;
 }
 

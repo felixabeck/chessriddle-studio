@@ -25,6 +25,7 @@ export function MiniBoard({
   turnColor,
   shapes,
   size,
+  scaledSize,
   movable,
 }: {
   fen: string;
@@ -39,6 +40,11 @@ export function MiniBoard({
    * MINI_BOARD_SIZE and, like other Mantine sizes, scales with the text size.
    */
   size?: number;
+  /**
+   * Edge length in pixels at the default text size, scaling with the text size like the default
+   * MINI_BOARD_SIZE does. Ignored when `size` is given.
+   */
+  scaledSize?: number;
   /** When set, the board accepts legal moves from `dests`. Omitted everywhere except recording. */
   movable?: MiniBoardMovable;
 }) {
@@ -47,7 +53,7 @@ export function MiniBoard({
     // Mantine converts every `w`, px strings included, to rem; a fixed size goes through style.
     <Box
       data-mini-board
-      w={size === undefined ? MINI_BOARD_SIZE : undefined}
+      w={size === undefined ? (scaledSize ?? MINI_BOARD_SIZE) : undefined}
       style={{
         position: "relative",
         pointerEvents: interactive ? undefined : "none",

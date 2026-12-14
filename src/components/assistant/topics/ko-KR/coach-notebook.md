@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 코치: 내 노트북
 summary: 일일 백업과 Markdown 내보내기를 지원하며 나만의 체스 원칙, 포지션 레슨, 학습 메모, 실수 집계가 포함된 대국 노트를 Studio에 정리합니다.
-source: c446f07450b0f941
+source: b9e9cc8b65565b74
 ---
 
 [[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})으로 전환하면 나만의 체스 원칙, 포지션 레슨, 학습 메모, 대국 노트를 한곳에 보관할 수 있습니다. 노트북은 빈 상태로 시작하며 이 컴퓨터에만 저장되고 AI 연결 없이도 동작합니다.
@@ -15,6 +15,7 @@ source: c446f07450b0f941
 
 새 원칙, 레슨, 메모를 만들려면 {{label:Coach.Notebook.Action.New}}를, 카드를 수정하려면 카드의 {{label:Coach.Notebook.Action.Edit}}를 클릭하세요:
 - 선택 사항으로 그룹 이름을 지정하면 그룹 제목 아래에 카드가 정리되며, 그룹이 없는 항목이 먼저 표시됩니다. 기존 그룹 이름은 추천 목록으로 나타납니다.
+- 레슨에서는 포지션 옆 보드에서 {{label:Coach.Notebook.Dialog.LineLabel}}의 수를 두거나 입력란에 입력하세요. {{label:Coach.Notebook.Dialog.TakeBack}}는 마지막 수를 되돌립니다.
 - 메모는 가벼운 서식이 포함된 일반 텍스트로 작성합니다: 문단, `-` 및 `1.` 목록, `**굵게**`, `*기울임꼴*`, 역따옴표로 감싼 인라인 코드.
 - 검색 상자로 제목, 메모, 그룹, 출처를 필터링하세요.
 - 더 이상 활성화할 필요가 없는 항목은 {{label:Coach.Notebook.Action.Archive}}로 숨기고, 다시 보려면 {{label:Coach.Notebook.ShowArchived}}를 켠 뒤 {{label:Coach.Notebook.Action.Restore}}로 되돌립니다. {{label:Coach.Notebook.Action.Delete}}는 한 번 확인한 뒤 영구 삭제합니다.

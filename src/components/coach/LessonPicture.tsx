@@ -1,8 +1,16 @@
-import { Button, Group, Loader, Stack, Text } from "@mantine/core";
+import { Button, Group, Loader, rem, Stack, Text } from "@mantine/core";
 import type { Color } from "chessops";
+import cx from "clsx";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { Clipboard, ImagePlus, Undo2, X } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { BoardOrientation, CoachError, ScoresheetPhoto } from "@/bindings";
 import { AiModelButton, aiSelectionHint } from "@/components/panels/coach/AiModelSelection";
@@ -21,6 +29,7 @@ import {
 import { requestSettingsNavigation } from "@/state/settingsNavigation";
 import { isPictureShortcut } from "@/utils/textField";
 import classes from "./CoachPage.module.css";
+import { LESSON_DIALOG_BOARD_SIZE } from "./LessonBoardPreview";
 import { PictureThumbnail } from "./PictureThumbnail";
 import { usePositionReadUnsettled } from "./positionReads";
 import { usePictureRead } from "./usePictureRead";
@@ -242,7 +251,15 @@ export function LessonPicture({
         </Text>
       )}
 
-      <div className={classes.notebookDialogPreviewRow}>
+      {/* The picture is framed the board's size. Beside it, the board's controls move below both,
+          because board, controls and picture do not fit side by side in the dialog. */}
+      <div
+        className={cx(
+          classes.notebookDialogPreviewRow,
+          (dataUrl || picture.status === "loading") && classes.notebookPictureRowWithPicture,
+        )}
+        style={{ "--picture-thumb-edge": rem(LESSON_DIALOG_BOARD_SIZE) } as CSSProperties}
+      >
         {board}
         {dataUrl && (
           <PictureThumbnail

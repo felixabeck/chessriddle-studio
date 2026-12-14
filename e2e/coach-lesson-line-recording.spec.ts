@@ -25,6 +25,19 @@ test("lesson dialog records a line from a Black-to-move position and Take back r
     await expect(preview.locator(".cg-wrap.manipulable")).toBeVisible();
 
     const board = preview.locator("cg-board");
+    // A board that takes moves shows the hand, so the recording can be found before trying it.
+    expect(await board.evaluate((element) => getComputedStyle(element).cursor)).toBe("pointer");
+    // The hand follows the wrapper's data-can-move, not Chessground's `manipulable` alone, which
+    // stays on a board that has stopped taking moves.
+    expect(
+        await board.evaluate((element) => {
+            const wrap = element.closest(".cg-wrap.manipulable")!;
+            wrap.removeAttribute("data-can-move");
+            const cursor = getComputedStyle(element).cursor;
+            wrap.setAttribute("data-can-move", "true");
+            return cursor;
+        }),
+    ).not.toBe("pointer");
     await playBoardMove(page, board, "e7", "e5");
     await expect(dialog.getByTestId("notebook-dialog-line")).toHaveValue("1... e5");
     await expect(preview.locator("square.last-move:visible")).toHaveCount(2);

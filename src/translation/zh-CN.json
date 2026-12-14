@@ -1053,7 +1053,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "最多可将五条原则设为重点，保持三条左右效果最好。",
     "Coach.Notebook.Dialog.InFocusLabel": "设为重点",
     "Coach.Notebook.Dialog.KindLabel": "条目类型",
-    "Coach.Notebook.Dialog.LineHint": "从该局面出发的可选代数记谱（SAN）着法。",
+    "Coach.Notebook.Dialog.LineHint": "在棋盘上走出着法，或用代数记谱（SAN）输入。",
     "Coach.Notebook.Dialog.LineLabel": "变例",
     "Coach.Notebook.Dialog.LinePlaceholder": "可选后续着法（例如 1. e4 e5 2. Nf3）",
     "Coach.Notebook.Dialog.PositionLabel": "局面（FEN）",

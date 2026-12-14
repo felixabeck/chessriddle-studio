@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Entrenador: tu cuaderno
 summary: Guarda tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida con recuento de errores en Studio, con copias de seguridad diarias y exportación a Markdown.
-source: c446f07450b0f941
+source: b9e9cc8b65565b74
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) y cambia a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir en un solo lugar tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida. El cuaderno empieza vacío, permanece en este ordenador y funciona sin conexión de IA.
@@ -15,6 +15,7 @@ El cuaderno tiene cuatro pestañas con contadores:
 
 Pulsa {{label:Coach.Notebook.Action.New}} para crear un principio, una lección o una nota, o {{label:Coach.Notebook.Action.Edit}} en una tarjeta para modificarla:
 - Añade un grupo opcional para organizar las tarjetas bajo encabezados de grupo, con las entradas sin grupo primero. Los grupos existentes aparecen como sugerencias.
+- En una lección, juega las jugadas de {{label:Coach.Notebook.Dialog.LineLabel}} en el tablero junto a la posición o escríbelas en el campo. {{label:Coach.Notebook.Dialog.TakeBack}} quita la última jugada.
 - Escribe las notas en texto plano con formato ligero: párrafos, listas con `-` y `1.`, `**negrita**`, `*cursiva*` y código en línea entre comillas invertidas.
 - Usa el cuadro de búsqueda para filtrar por título, notas, grupo o fuente.
 - Usa {{label:Coach.Notebook.Action.Archive}} para ocultar entradas inactivas, activa {{label:Coach.Notebook.ShowArchived}} para volver a verlas y pulsa {{label:Coach.Notebook.Action.Restore}} para recuperarlas. {{label:Coach.Notebook.Action.Delete}} pide confirmación una vez y borra de forma permanente.

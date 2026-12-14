@@ -318,9 +318,21 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
   const lastMoveColor = useAtomValue(lastMoveHighlightColorAtom);
   const lastMoveOpacity = useAtomValue(lastMoveHighlightOpacityAtom);
 
+  // A piece can be moved on a board that is not view-only, names a side that moves, and lets that
+  // side move: freely (editing), to legal destinations, or as a premove. A finished game, a game
+  // between engines, a paused puzzle or a board taking no variations keeps the board mounted but
+  // fails one of these.
+  const canMove =
+    props.viewOnly !== true &&
+    props.movable?.color !== undefined &&
+    (props.movable.free === true ||
+      (props.movable.dests?.size ?? 0) > 0 ||
+      props.premovable?.enabled === true);
+
   return (
     <>
       <Box
+        data-can-move={canMove || undefined}
         style={{
           aspectRatio: 1,
           width: "100%",

@@ -5065,8 +5065,10 @@ test("Coach Notebook lesson dialog reads a position from a pasted picture", asyn
     assertNoHorizontalOverflow,
 }, testInfo) => {
     test.skip(
-        !["coach-page", "coach-page-dark", "coach-page-320"].includes(testInfo.project.name),
-        "The picture reading is pinned wide in light and dark, and at 320 px",
+        !["coach-page", "coach-page-dark", "coach-page-320", "coach-page-scaled"].includes(
+            testInfo.project.name,
+        ),
+        "The picture reading is pinned wide in light and dark, at 320 px and at 200% text size",
     );
     await page.addInitScript(() => {
         localStorage.setItem(
@@ -5151,6 +5153,48 @@ test("Coach Notebook lesson dialog reads a position from a pasted picture", asyn
             element.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 12;
     });
     await waitForTransitionsSettled(page);
+    // The board and the picture are framed the same size side by side, the board's controls below
+    // both; at 320px the dialog is too narrow for two, and the picture wraps under the board.
+    if (testInfo.project.name !== "coach-page-320") {
+        const boardBox = await dialog.getByTestId("notebook-dialog-board-preview").boundingBox();
+        const pictureBox = await dialog
+            .getByTestId("notebook-dialog-picture-thumbnail")
+            .boundingBox();
+        const controlsBox = await dialog.getByTestId("notebook-dialog-flip-board").boundingBox();
+        if (!boardBox || !pictureBox || !controlsBox)
+            throw new Error("the picture row is not laid out");
+        expect(Math.abs(pictureBox.y - boardBox.y)).toBeLessThan(1);
+        expect(Math.abs(pictureBox.width - boardBox.width)).toBeLessThan(1);
+        expect(pictureBox.x).toBeGreaterThan(boardBox.x + boardBox.width);
+        expect(controlsBox.y).toBeGreaterThanOrEqual(boardBox.y + boardBox.height);
+        // The board's edge follows the text size: 268 px at 100%, twice that at 200%.
+        const edge = await dialog
+            .getByTestId("notebook-dialog-board-preview")
+            .locator("[data-mini-board]")
+            .evaluate(
+                (element) =>
+                    element.getBoundingClientRect().width /
+                    (parseFloat(getComputedStyle(document.documentElement).fontSize) / 16),
+            );
+        expect(Math.abs(edge - 268)).toBeLessThan(1);
+        // A picture that is not square still fills the board's square, its height too.
+        const thumbnail = dialog.getByTestId("notebook-dialog-picture-thumbnail");
+        const square = await thumbnail.locator("img").getAttribute("src");
+        await thumbnail.locator("img").evaluate((image: HTMLImageElement) => {
+            const canvas = document.createElement("canvas");
+            canvas.width = 200;
+            canvas.height = 100;
+            image.src = canvas.toDataURL("image/png");
+            return image.decode();
+        });
+        const wideBox = await thumbnail.boundingBox();
+        if (!wideBox) throw new Error("the wide picture is not laid out");
+        expect(Math.abs(wideBox.height - boardBox.height)).toBeLessThan(1);
+        await thumbnail.locator("img").evaluate((image: HTMLImageElement, src) => {
+            image.src = src!;
+            return image.decode();
+        }, square);
+    }
     await expect(modal).toHaveScreenshot("notebook-lesson-picture-read.png", {
         stylePath: scrollbarFreeScreenshot,
     });

@@ -1212,7 +1212,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "У фокусі може бути до п’яти принципів. Найкраще працюють близько трьох.",
     "Coach.Notebook.Dialog.InFocusLabel": "У фокусі",
     "Coach.Notebook.Dialog.KindLabel": "Тип запису",
-    "Coach.Notebook.Dialog.LineHint": "Необов’язкові ходи в алгебраїчній нотації (SAN) з позиції.",
+    "Coach.Notebook.Dialog.LineHint": "Зробіть ходи на дошці або введіть їх в алгебраїчній нотації (SAN).",
     "Coach.Notebook.Dialog.LineLabel": "Варіант",
     "Coach.Notebook.Dialog.LinePlaceholder": "Необов’язкове продовження (напр., 1. e4 e5 2. Nf3)",
     "Coach.Notebook.Dialog.PositionLabel": "Позиція (FEN)",

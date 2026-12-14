@@ -379,10 +379,31 @@
 /* A lesson's stored picture while it loads: in the lesson dialog, and on the card where the
    board would stand while the lesson has no position. */
 .notebookPicturePlaceholder {
-  width: 11rem;
-  height: 11rem;
+  width: var(--picture-thumb-edge, 11rem);
+  height: var(--picture-thumb-edge, 11rem);
   border-radius: var(--mantine-radius-md);
   background: var(--cf-surface-inset);
+}
+
+/* With a picture, the board's own row dissolves into the picture row, so board and picture sit
+   side by side and the controls wrap into a row of their own below them. */
+.notebookPictureRowWithPicture > .notebookDialogPreviewRow {
+  display: contents;
+}
+
+/* The picture fills a square of the board's size, small pictures too, so the two compare square
+   by square. */
+.notebookPictureRowWithPicture img {
+  width: var(--picture-thumb-edge);
+  height: var(--picture-thumb-edge);
+}
+
+.notebookPictureRowWithPicture .notebookDialogPreviewControls {
+  order: 1;
+  flex: 1 0 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
 }
 
 .notebookDialogPreviewBoard {

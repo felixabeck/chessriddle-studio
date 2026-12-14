@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教練：你的筆記本
 summary: 在 Studio 中整理你自己的西洋棋原則、局面課程、學習筆記與附帶失誤統計的對局筆記，提供每日自動備份與 Markdown 匯出。
-source: c446f07450b0f941
+source: b9e9cc8b65565b74
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
@@ -15,6 +15,7 @@ source: c446f07450b0f941
 
 點擊 {{label:Coach.Notebook.Action.New}} 新增原則、課程或筆記，或點擊卡片上的 {{label:Coach.Notebook.Action.Edit}} 進行修改：
 - 指定可選的分組標籤即可依分組標題整理卡片，未分組條目排在最前。現有分組會自動顯示為建議。
+- 在課程中，可以在局面旁的棋盤上走出{{label:Coach.Notebook.Dialog.LineLabel}}的著法，或在輸入框中輸入。{{label:Coach.Notebook.Dialog.TakeBack}}會撤回最後一步。
 - 筆記採用帶輕量格式的純文字：段落、`-` 與 `1.` 清單、`**粗體**`、`*斜體*`，以及用反引號包裹的行內程式碼。
 - 使用搜尋框依標題、筆記、分組或來源篩選條目。
 - 使用 {{label:Coach.Notebook.Action.Archive}} 隱藏不再使用的條目，開啟 {{label:Coach.Notebook.ShowArchived}} 可再次查看，並點擊 {{label:Coach.Notebook.Action.Restore}} 還原。{{label:Coach.Notebook.Action.Delete}} 會確認一次後永久刪除。

@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: il tuo taccuino
 summary: Conserva i tuoi principi scacchistici, le lezioni con posizione, gli appunti di studio e le note di partita con il conteggio degli errori in Studio, con backup giornalieri ed esportazione in Markdown.
-source: c446f07450b0f941
+source: b9e9cc8b65565b74
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) per tenere in un solo posto i tuoi principi scacchistici, le lezioni su posizione, gli appunti di studio e le note di partita. Il taccuino parte vuoto, resta su questo computer e funziona senza alcuna connessione AI.
@@ -15,6 +15,7 @@ Il taccuino ha quattro schede con contatori:
 
 Fai clic su {{label:Coach.Notebook.Action.New}} per creare un principio, una lezione o un appunto, oppure su {{label:Coach.Notebook.Action.Edit}} su una scheda per modificarla:
 - Aggiungi un'etichetta di gruppo facoltativa per organizzare le schede sotto intestazioni di gruppo, con le voci senza gruppo per prime. I gruppi esistenti vengono proposti come suggerimenti.
+- In una lezione, gioca le mosse di {{label:Coach.Notebook.Dialog.LineLabel}} sulla scacchiera accanto alla posizione o scrivile nel campo. {{label:Coach.Notebook.Dialog.TakeBack}} toglie l’ultima mossa.
 - Scrivi le note in testo semplice con formattazione leggera: paragrafi, elenchi `-` e `1.`, `**grassetto**`, `*corsivo*` e codice in linea tra apici inversi.
 - Usa il campo di ricerca per filtrare per titolo, note, gruppo o fonte.
 - Usa {{label:Coach.Notebook.Action.Archive}} per nascondere le voci non più attive, attiva {{label:Coach.Notebook.ShowArchived}} per rivederle e fai clic su {{label:Coach.Notebook.Action.Restore}} per ripristinarle. {{label:Coach.Notebook.Action.Delete}} chiede conferma una sola volta ed elimina definitivamente.

@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: c446f07450b0f941
+source: b9e9cc8b65565b74
 ---
 
 Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
@@ -15,6 +15,7 @@ Defterde sayaçlı dört sekme vardır:
 
 Yeni ilke, ders veya not eklemek için {{label:Coach.Notebook.Action.New}} düğmesine ya da düzenlemek için karttaki {{label:Coach.Notebook.Action.Edit}} düğmesine tıklayın:
 - Kartları grup başlıkları altında toplamak için isteğe bağlı bir grup etiketi girin; grupsuz kayıtlar önce gelir. Mevcut grup adları öneri olarak sunulur.
+- Bir derste {{label:Coach.Notebook.Dialog.LineLabel}} hamlelerini konumun yanındaki tahtada oynayın veya alana yazın. {{label:Coach.Notebook.Dialog.TakeBack}} son hamleyi kaldırır.
 - Notları hafif biçimlendirmeli düz metin olarak yazın: paragraflar, `-` ve `1.` listeleri, `**kalın**`, `*italik*` ve ters tırnak içinde satır içi kod.
 - Başlık, notlar, grup veya kaynağa göre süzmek için arama kutusunu kullanın.
 - Eski kayıtları gizlemek için {{label:Coach.Notebook.Action.Archive}} kullanın, tekrar görmek için {{label:Coach.Notebook.ShowArchived}} seçeneğini açın ve geri almak için {{label:Coach.Notebook.Action.Restore}} düğmesine tıklayın. {{label:Coach.Notebook.Action.Delete}} bir kez onay ister ve kalıcı olarak siler.

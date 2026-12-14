@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教练：你的笔记本
 summary: 在 Studio 中记录你自己的国际象棋原则、局面课程、学习笔记和带有错误统计的对局笔记，支持每日自动备份与 Markdown 导出。
-source: c446f07450b0f941
+source: b9e9cc8b65565b74
 ---
 
 打开 [[page:coach]] ({{label:SideBar.Coach}}) 并切换到 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可集中记录你自己的国际象棋原则、局面课程、学习笔记和对局笔记。笔记本初始为空，所有内容都保留在这台电脑上，无需 AI 连接即可使用。
@@ -15,6 +15,7 @@ source: c446f07450b0f941
 
 点击 {{label:Coach.Notebook.Action.New}} 创建原则、课程或笔记，或点击卡片上的 {{label:Coach.Notebook.Action.Edit}} 修改条目：
 - 添加可选的分组名称即可按分组标题整理卡片，未分组条目排在最前。已有分组会自动作为建议显示。
+- 在课程中，可以在局面旁的棋盘上走出{{label:Coach.Notebook.Dialog.LineLabel}}的着法，或在输入框中输入。{{label:Coach.Notebook.Dialog.TakeBack}}会撤回最后一步。
 - 笔记使用带轻量格式的纯文本：段落、`-` 与 `1.` 列表、`**粗体**`、`*斜体*` 以及用反引号包裹的行内代码。
 - 使用搜索框按标题、笔记、分组或来源筛选条目。
 - 使用 {{label:Coach.Notebook.Action.Archive}} 隐藏不再活跃的条目，打开 {{label:Coach.Notebook.ShowArchived}} 可重新查看它们，点击 {{label:Coach.Notebook.Action.Restore}} 可恢复。{{label:Coach.Notebook.Action.Delete}} 会确认一次并永久删除。

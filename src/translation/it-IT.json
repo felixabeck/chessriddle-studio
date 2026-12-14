@@ -1159,7 +1159,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "Tieni in evidenza fino a cinque principi. Circa tre è l’ideale.",
     "Coach.Notebook.Dialog.InFocusLabel": "In evidenza",
     "Coach.Notebook.Dialog.KindLabel": "Tipo di voce",
-    "Coach.Notebook.Dialog.LineHint": "Mosse facoltative in notazione algebrica (SAN) dalla posizione.",
+    "Coach.Notebook.Dialog.LineHint": "Gioca le mosse sulla scacchiera o scrivile in notazione algebrica (SAN).",
     "Coach.Notebook.Dialog.LineLabel": "Linea",
     "Coach.Notebook.Dialog.LinePlaceholder": "Continuazione facoltativa (es. 1. e4 e5 2. Nf3)",
     "Coach.Notebook.Dialog.PositionLabel": "Posizione (FEN)",

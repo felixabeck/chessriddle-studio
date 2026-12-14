@@ -187,6 +187,50 @@ test("constructs Chessground once, updates it, and destroys it on unmount", asyn
   expect(api.destroy).toHaveBeenCalledTimes(1);
 });
 
+const E2_DESTS = new Map([["e2" as const, ["e4" as const]]]);
+
+test.each<[Config, boolean]>([
+  [{ movable: { color: "white", dests: E2_DESTS } }, true],
+  [{ movable: { color: "both", free: true } }, true],
+  [{ movable: { color: "white" }, premovable: { enabled: true } }, true],
+  // Board.tsx keeps the side but gives no destinations on a finished game or with no variations.
+  [{ movable: { color: "white" }, premovable: { enabled: false } }, false],
+  [{ movable: { color: "white", dests: new Map() } }, false],
+  [{ movable: { color: undefined, dests: E2_DESTS } }, false],
+  [{}, false],
+  [{ viewOnly: true, movable: { color: "white", dests: E2_DESTS } }, false],
+])("marks the board data-can-move only while a piece can move (%o)", async (config, canMove) => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  mountedRoots.add(root);
+  await act(async () => {
+    root.render(
+      <MantineProvider>
+        <Chessground fen="start" {...config} />
+      </MantineProvider>,
+    );
+  });
+  expect(createChessground.mock.calls[0][0].hasAttribute("data-can-move")).toBe(canMove);
+});
+
+test("drops data-can-move when the board stops taking moves", async () => {
+  const root = createRoot(document.createElement("div"));
+  mountedRoots.add(root);
+  const render = (config: Config) =>
+    act(async () => {
+      root.render(
+        <MantineProvider>
+          <Chessground fen="start" {...config} />
+        </MantineProvider>,
+      );
+    });
+  await render({ movable: { color: "white", dests: E2_DESTS } });
+  const element = createChessground.mock.calls[0][0];
+  expect(element.hasAttribute("data-can-move")).toBe(true);
+  await render({ movable: { color: "white" }, premovable: { enabled: false } });
+  expect(element.hasAttribute("data-can-move")).toBe(false);
+});
+
 test("defers saved shapes until the observed board has positive bounds", async () => {
   const host = document.createElement("div");
   const root = createRoot(host);

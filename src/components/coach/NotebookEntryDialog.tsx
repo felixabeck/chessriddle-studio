@@ -39,7 +39,7 @@ import {
   validateLessonPosition,
 } from "@/utils/coach/notebook";
 import { boardPresetFen } from "@/components/boards/freeBoardEdits";
-import { LessonBoardPreview } from "./LessonBoardPreview";
+import { LESSON_DIALOG_BOARD_SIZE, LessonBoardPreview } from "./LessonBoardPreview";
 import { LessonPicture, type LessonPictureView } from "./LessonPicture";
 import { LessonPositionSetup } from "./LessonPositionSetup";
 import { NotebookKindDescription, notebookKindDescriptionId } from "./NotebookKindDescription";
@@ -421,6 +421,7 @@ export function NotebookEntryDialog({
         onLineValidity: handleLineValidity,
         disabled: submitting,
       }}
+      boardSize={LESSON_DIALOG_BOARD_SIZE}
       testIdPrefix="notebook-dialog"
     />
   );

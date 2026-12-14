@@ -1106,7 +1106,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "En fazla beş ilkeyi odakta tutabilirsiniz. Yaklaşık üç ilke en iyi sonucu verir.",
     "Coach.Notebook.Dialog.InFocusLabel": "Odakta",
     "Coach.Notebook.Dialog.KindLabel": "Kayıt türü",
-    "Coach.Notebook.Dialog.LineHint": "Konumdan itibaren cebirsel notasyonda (SAN) isteğe bağlı hamleler.",
+    "Coach.Notebook.Dialog.LineHint": "Hamleleri tahtada oynayın veya cebirsel notasyonda (SAN) yazın.",
     "Coach.Notebook.Dialog.LineLabel": "Varyant",
     "Coach.Notebook.Dialog.LinePlaceholder": "İsteğe bağlı devam yolu (örn. 1. e4 e5 2. Nf3)",
     "Coach.Notebook.Dialog.PositionLabel": "Konum (FEN)",

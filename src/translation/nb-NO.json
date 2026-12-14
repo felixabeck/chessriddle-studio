@@ -1106,7 +1106,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "Ha opptil fem prinsipper i fokus. Rundt tre fungerer best.",
     "Coach.Notebook.Dialog.InFocusLabel": "I fokus",
     "Coach.Notebook.Dialog.KindLabel": "Innleggstype",
-    "Coach.Notebook.Dialog.LineHint": "Valgfrie trekk i algebraisk notasjon (SAN) fra stillingen.",
+    "Coach.Notebook.Dialog.LineHint": "Spill trekkene på brettet, eller skriv dem i algebraisk notasjon (SAN).",
     "Coach.Notebook.Dialog.LineLabel": "Variant",
     "Coach.Notebook.Dialog.LinePlaceholder": "Valgfri fortsettelse (f.eks. 1. e4 e5 2. Nf3)",
     "Coach.Notebook.Dialog.PositionLabel": "Stilling (FEN)",

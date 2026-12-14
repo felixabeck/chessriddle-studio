@@ -50,6 +50,16 @@ for (const tableView of [false, true]) {
         const board = diagram.locator("[data-mini-board]");
         await expect(board.locator("cg-board")).toBeVisible();
         expect((await board.boundingBox())!.width).toBe(200);
+        // A view-only board sets no cursor of its own: with its holder's cursor set to the arrow,
+        // the board shows the arrow too, not the hand of a board that takes moves.
+        expect(
+            await board.evaluate((element) => {
+                element.style.cursor = "default";
+                const cursor = getComputedStyle(element.querySelector("cg-board")!).cursor;
+                element.style.cursor = "";
+                return cursor;
+            }),
+        ).toBe("default");
         // The marker itself is never shown as text.
         await expect(notation).not.toContainText("[#]");
         await expect(diagram).toContainText("The knight attacks e5.");

@@ -1212,7 +1212,7 @@
     "Coach.Notebook.Dialog.InFocusHint": "Możesz mieć maksymalnie pięć zasad w priorytecie. Najlepiej sprawdzają się około trzy.",
     "Coach.Notebook.Dialog.InFocusLabel": "W priorytecie",
     "Coach.Notebook.Dialog.KindLabel": "Rodzaj wpisu",
-    "Coach.Notebook.Dialog.LineHint": "Opcjonalne posunięcia w notacji algebraicznej (SAN) z tej pozycji.",
+    "Coach.Notebook.Dialog.LineHint": "Zagraj posunięcia na szachownicy albo wpisz je w notacji algebraicznej (SAN).",
     "Coach.Notebook.Dialog.LineLabel": "Wariant",
     "Coach.Notebook.Dialog.LinePlaceholder": "Opcjonalna kontynuacja (np. 1. e4 e5 2. Nf3)",
     "Coach.Notebook.Dialog.PositionLabel": "Pozycja (FEN)",

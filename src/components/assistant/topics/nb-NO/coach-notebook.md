@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: c446f07450b0f941
+source: b9e9cc8b65565b74
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
@@ -15,6 +15,7 @@ Notatboken har fire faner med tellere:
 
 Klikk {{label:Coach.Notebook.Action.New}} for å opprette et prinsipp, en leksjon eller et notat, eller {{label:Coach.Notebook.Action.Edit}} på et kort for å endre det:
 - Legg til en valgfri gruppe for å ordne kort under gruppeoverskrifter, med ugrupperte innlegg først. Eksisterende grupper foreslås automatisk.
+- I en leksjon spiller du trekkene i {{label:Coach.Notebook.Dialog.LineLabel}} på brettet ved siden av stillingen, eller skriver dem i feltet. {{label:Coach.Notebook.Dialog.TakeBack}} fjerner det siste trekket.
 - Skriv notater som ren tekst med enkel formatering: avsnitt, `-`- og `1.`-lister, `**fet**`, `*kursiv*` og innebygd kode i grave-aksenter.
 - Bruk søkefeltet for å filtrere på tittel, notater, gruppe eller kilde.
 - Bruk {{label:Coach.Notebook.Action.Archive}} for å skjule eldre innlegg, slå på {{label:Coach.Notebook.ShowArchived}} for å vise dem igjen, og klikk {{label:Coach.Notebook.Action.Restore}} for å hente dem tilbake. {{label:Coach.Notebook.Action.Delete}} spør én gang og sletter permanent.

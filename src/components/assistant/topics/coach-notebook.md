@@ -14,6 +14,7 @@ The notebook has four tabs with counts:
 
 Click {{label:Coach.Notebook.Action.New}} to create a principle, lesson, or note, or {{label:Coach.Notebook.Action.Edit}} on a card to change it:
 - Add an optional group label to organize cards under group headings, with ungrouped entries first. Existing group labels appear as suggestions.
+- In a lesson, play the moves of {{label:Coach.Notebook.Dialog.LineLabel}} on the board beside the position, or type them in the field. {{label:Coach.Notebook.Dialog.TakeBack}} removes the last move.
 - Write notes in plain text with light markup: paragraphs, `-` and `1.` lists, `**bold**`, `*italic*`, and inline code in backticks.
 - Use the search box to filter by title, notes, group, or source.
 - Use {{label:Coach.Notebook.Action.Archive}} to hide entries you no longer need active, turn on {{label:Coach.Notebook.ShowArchived}} to see them, and click {{label:Coach.Notebook.Action.Restore}} to bring them back. {{label:Coach.Notebook.Action.Delete}} asks once and deletes permanently.
