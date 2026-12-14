@@ -317,7 +317,7 @@ export function RepertoireLinesList({
                 }}
                 data-lines-move
               >
-                {t("Board.Repertoire.Folders.Move", { count: selected.size })}
+                {t("Board.Repertoire.Folders.Move")}
               </Button>
               <Button
                 size="xs"

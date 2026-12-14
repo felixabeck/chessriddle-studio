@@ -554,7 +554,7 @@
     "Board.Repertoire.Folders.Due_other": "{{count}} 個待複習",
     "Board.Repertoire.Folders.Learned_other": "{{count}} 個已學會",
     "Board.Repertoire.Folders.Main": "主資料夾",
-    "Board.Repertoire.Folders.Move_other": "移到資料夾 ({{count}})",
+    "Board.Repertoire.Folders.Move": "移到資料夾",
     "Board.Repertoire.Folders.MoveHere": "移動",
     "Board.Repertoire.Folders.MoveTitle_other": "將 {{count}} 個變化移到資料夾",
     "Board.Repertoire.Folders.MoveTo": "移到：",

@@ -13606,6 +13606,8 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
 // in a new analysis board, a delete of three selected lines and its one undo (move count and the
 // listed lines), the several-replies list, and that confirming an entry hides it (also after a page
 // reload), leaves the PGN file byte for byte as it was and leaves the practice deck file as it was.
+// In the tree tab "Lines from here" opens the Folders view (f-20261212-06); RL6 moves two lines
+// into a new folder on the scale tree: one write, the mark in the file, the folder counted.
 // Transpositions are covered by the unit and e2e tests; the generated tree is not built for them.
 const REPERTOIRE_LISTS_NAME = "verify-repertoire-lists";
 const REPERTOIRE_LISTS_FILE_ID = "verify-repertoire-lists-00000000-0000-4000-8000-000000000001";
@@ -13717,15 +13719,32 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
   const timings = { moves: count, lines: leaves };
   const rl = flowAssertion("repertoire-lists", screenshotDirectory, session);
   const state = () => session.execute(LISTS_STATE_SCRIPT);
-  const clickSelector = async (label, selector) => {
-    const point = await reachableStableCoordinates(
-      session,
-      label,
-      `document.querySelector(${JSON.stringify(selector)})`,
-      [],
-      { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
-    );
+  /** Clicks the element `expression` finds, once it is reachable and still. */
+  const clickQuery = async (label, expression) => {
+    const point = await reachableStableCoordinates(session, label, expression, [], {
+      timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS,
+    });
     await clickAt(session, point.x, point.y);
+  };
+  const clickSelector = (label, selector) =>
+    clickQuery(label, `document.querySelector(${JSON.stringify(selector)})`);
+  /** The `index`-th line row shown (folder heads are no line rows). */
+  const clickLine = (label, index) =>
+    clickQuery(
+      label,
+      `document.querySelectorAll('[data-line-row]')[${index}]?.querySelector('[data-line-moves]')`,
+    );
+  /** In the tree tab the view switch, not a back button, goes from Folders back to the table. */
+  const backToTree = async () => {
+    await clickQuery(
+      "the view switch's Tree",
+      `[...document.querySelectorAll('[data-repertoire-view] label')].find((label) => label.textContent.trim() === 'Tree')`,
+    );
+    await waitFor("the repertoire's table", () =>
+      session.execute(
+        "return !!document.querySelector('[data-repertoire-table] [data-in-repertoire]')",
+      ),
+    );
   };
   const totalMoves = () => session.execute(scaleTotalMovesScript);
   /** A Read command's save is done: the notation's Edit control is enabled again. */
@@ -13815,7 +13834,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
       "RL3 Lines from here three plies deep matches the table there, and a line opens in a new analysis board",
       async () => {
         if (!rootList) throw new Error("RL2 did not pass");
-        await clickSelector("the list's back button", "[data-repertoire-list-back]");
+        await backToTree();
         for (let ply = 1; ply <= 3; ply += 1) {
           const before = await session.execute(tableRows);
           await clickSelector(
@@ -13837,7 +13856,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
         // Enter on a clicked row opens its line in a new analysis board, selected.
         const tabsBefore = await session.execute(workspaceTabs);
         const repertoireTab = tabsBefore.find((tab) => tab.selected);
-        await clickSelector("line 1", '[data-line-row][data-index="0"] [data-line-moves]');
+        await clickLine("line 1", 0);
         await pressKeys(session, [
           { type: "keyDown", value: WEBDRIVER_KEY.enter },
           { type: "keyUp", value: WEBDRIVER_KEY.enter },
@@ -13868,12 +13887,9 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
           [],
         );
         await clickAt(session, back.x, back.y);
-        // The tab comes back on its table, at the position the list was opened for.
-        await waitFor("the repertoire's table again", () =>
-          session.execute(
-            "return !!document.querySelector('[data-repertoire-table] [data-in-repertoire]')",
-          ),
-        );
+        // The tab comes back on its Folders view, at the position the list was opened for.
+        await waitFor("the repertoire's Folders view again", async () => (await state()).lines);
+        await backToTree();
       },
     );
     await rl(
@@ -13893,10 +13909,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
         });
         const textsBefore = await rowTexts();
         for (let index = 0; index < REPERTOIRE_LISTS_DELETED; index += 1) {
-          await clickSelector(
-            `line ${index + 1}`,
-            `[data-line-row][data-index="${index}"] [data-line-moves]`,
-          );
+          await clickLine(`line ${index + 1}`, index);
         }
         await waitFor(`${REPERTOIRE_LISTS_DELETED} selected lines`, () =>
           session.execute(
@@ -13925,7 +13938,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
         await waitFor("the dialog closed", () =>
           session.execute("return !document.querySelector('[role=\"dialog\"]')"),
         );
-        await clickSelector("the list's back button", "[data-repertoire-list-back]");
+        await backToTree();
         const movesAfter = await waitFor("the stats line after the delete", totalMoves);
         timings.delete = {
           lines: REPERTOIRE_LISTS_DELETED,
@@ -13961,7 +13974,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
             `after the undo the list reads ${JSON.stringify(textsAfter.slice(0, 4))}, before ${JSON.stringify(textsBefore.slice(0, 4))}`,
           );
         }
-        await clickSelector("the list's back button", "[data-repertoire-list-back]");
+        await backToTree();
       },
     );
     await rl(
@@ -14077,6 +14090,86 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
           async () => (await state()).confirmedSwitch && (await firstShown()) !== firstEntryPath,
           { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
         );
+        await clickSelector("the list's back button", "[data-repertoire-list-back]");
+      },
+    );
+    await rl(
+      `RL6 Folders: two lines move into a new folder in one write on ${count} moves in ${gameTexts.length} games, and the folder counts them`,
+      async () => {
+        if (!opened) throw new Error("RL1 the repertoire did not open");
+        const folderLines = (folder) =>
+          session.execute(
+            `const head = [...document.querySelectorAll('[data-folder-header]')].find((element) => element.dataset.folderHeader === ${JSON.stringify(folder)}); return head ? head.querySelector('[data-folder-lines]')?.textContent ?? null : null;`,
+          );
+        const fileBefore = await readFile(repertoirePath, "utf8");
+        // "Lines from here" opens the tree tab's Folders view: every line in Main.
+        const shown = await checkLinesList("in Folders");
+        if ((await folderLines("")) !== `${shown.count} lines`)
+          throw new Error(`Main shows ${await folderLines("")}, the list ${shown.count} lines`);
+        const textsBefore = await session.execute(
+          "return [...document.querySelectorAll('[data-line-row]')].slice(0, 2).map((row) => row.innerText)",
+        );
+        await clickLine("line 1", 0);
+        await clickLine("line 2", 1);
+        await clickSelector("the Move to folder button", "[data-lines-move]");
+        await clickSelector("the new folder's name", "[data-folder-name]");
+        await pressKeys(
+          session,
+          [..."RL6 prep"].flatMap((character) => [
+            { type: "keyDown", value: character },
+            { type: "keyUp", value: character },
+          ]),
+        );
+        const moved = Date.now();
+        await clickSelector("the dialog's Move button", "[data-folder-create]");
+        // Main, listed first, counts the two lines out.
+        await waitFor(
+          "Main without the two lines",
+          async () => (await folderLines("")) === `${shown.count - 2} lines`,
+          { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS, everyMs: 20 },
+        );
+        const shownMs = Date.now() - moved;
+        await waitFor("the move saved", readCommandSettled, {
+          timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS,
+        });
+        const fileAfter = await waitFor("the folder mark in the file", async () => {
+          const text = await readFile(repertoirePath, "utf8");
+          return text.includes("[%crfolder RL6%20prep]") ? text : false;
+        });
+        // Main holds a thousand lines; closed, the new folder comes into view below it.
+        await clickSelector("Main's arrow", '[data-folder-header=""] [data-folder-toggle]');
+        await waitFor(
+          "the folder RL6 prep",
+          async () => (await folderLines("RL6 prep")) === "2 lines",
+          {
+            timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS,
+          },
+        );
+        const marks = fileAfter.split("[%crfolder").length - 1;
+        // The moved lines are the two chosen ones.
+        const movedTexts = await session.execute(
+          `const head = [...document.querySelectorAll('[data-folder-header]')].find((element) => element.dataset.folderHeader === 'RL6 prep'); const rows = []; for (let next = head?.nextElementSibling; next && next.hasAttribute('data-line-row'); next = next.nextElementSibling) rows.push(next.innerText); return rows;`,
+        );
+        timings.folders = {
+          shownMs,
+          marks,
+          bytesBefore: fileBefore.length,
+          bytesAfter: fileAfter.length,
+        };
+        if (fileBefore.includes("[%crfolder"))
+          throw new Error("the generated repertoire already held a folder mark");
+        // One mark on the highest move all of whose lines were chosen, or one per chosen line when
+        // its move has lines that were not chosen; never more. Main's count above shows no other
+        // line moved. Writing a changed mark into several games is a unit test of the tree save.
+        if (marks < 1 || marks > 2) throw new Error(`the file holds ${marks} folder marks`);
+        if (JSON.stringify([...movedTexts].sort()) !== JSON.stringify([...textsBefore].sort()))
+          throw new Error(
+            `the folder holds ${JSON.stringify(movedTexts)}, chosen ${JSON.stringify(textsBefore)}`,
+          );
+        if (shownMs > REPERTOIRE_LISTS_SHOW_MS)
+          throw new Error(`the folder took ${shownMs} ms to show its lines`);
+        await writeFlowScreenshot("repertoire-lists", screenshotDirectory, "folders.png", session);
+        await backToTree();
       },
     );
   } finally {

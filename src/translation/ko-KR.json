@@ -554,7 +554,7 @@
     "Board.Repertoire.Folders.Due_other": "복습 {{count}}개",
     "Board.Repertoire.Folders.Learned_other": "학습 완료 {{count}}개",
     "Board.Repertoire.Folders.Main": "기본",
-    "Board.Repertoire.Folders.Move_other": "폴더로 이동 ({{count}})",
+    "Board.Repertoire.Folders.Move": "폴더로 이동",
     "Board.Repertoire.Folders.MoveHere": "이동",
     "Board.Repertoire.Folders.MoveTitle_other": "변화 {{count}}개를 폴더로 이동",
     "Board.Repertoire.Folders.MoveTo": "이동할 위치:",

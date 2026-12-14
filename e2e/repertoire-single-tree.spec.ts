@@ -90,6 +90,34 @@ async function seedSettings(page: Page) {
     });
 }
 
+/**
+ * Releases the held tree save: from now on the mock serves the written game under `revision`,
+ * lexed as `writtenTokens`. Returns the file's new commands.
+ */
+async function releaseTreeWrite(
+    page: Page,
+    written: string,
+    stamp: string,
+    revision: string,
+    writtenTokens: Token[],
+) {
+    const game = { pgn: written, stamp, revision, present: true };
+    const writtenFile = treeCommands({
+        read_games: { pgnGames: [game] },
+        read_game: { pgnGames: [game] },
+        file_revision: { result: revision },
+        lex_pgn: { result: writtenTokens },
+    });
+    await page.evaluate(
+        ({ commands, held }) => {
+            window.__E2E_TAURI__.configure({ commands });
+            window.__E2E_TAURI__.release(held);
+        },
+        { commands: writtenFile, held: "apply_pgn_batch" },
+    );
+    return writtenFile;
+}
+
 /** Opens the Library on the tree file's card. */
 async function openTreeCard(page: Page) {
     await page.goto("/library");
@@ -409,20 +437,7 @@ test("repertoire-single-tree: named positions are dragged into an order that the
                 ? { ...token, value: "[%crname Sicilian] [%crorder 1]" }
                 : token,
     );
-    const game = { pgn: written, stamp, revision: ordered, present: true };
-    const writtenFile = treeCommands({
-        read_games: { pgnGames: [game] },
-        read_game: { pgnGames: [game] },
-        file_revision: { result: ordered },
-        lex_pgn: { result: writtenTokens },
-    });
-    await page.evaluate(
-        ({ commands, held }) => {
-            window.__E2E_TAURI__.configure({ commands });
-            window.__E2E_TAURI__.release(held);
-        },
-        { commands: writtenFile, held: "apply_pgn_batch" },
-    );
+    const writtenFile = await releaseTreeWrite(page, written, stamp, ordered, writtenTokens);
     await expect(page.locator('#bottomRight [data-repertoire-mode="read"]')).toBeVisible();
     await expect(page.getByText("Not saved, the change was taken back")).toHaveCount(0);
     await expect.poll(() => listed(section)).toEqual(after);
@@ -441,6 +456,99 @@ test("repertoire-single-tree: named positions are dragged into an order that the
     await expect.poll(() => listed(card)).toEqual(after);
     await expect(card.locator("[data-named-position-grip]")).toHaveCount(0);
     expect(await writes(page)).toHaveLength(0);
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("repertoire-single-tree: two lines become a folder in Folders, saved at once, and its Train asks only their positions", async ({
+    page,
+    mockScenario,
+}) => {
+    const foldered = `${REVISION}-foldered`;
+    const stamp = "f".repeat(64);
+    // The write is held until the mock holds the written file, so the tab's freshness check never
+    // sees the old file under the new revision.
+    await mockScenario({
+        commands: treeCommands({
+            apply_pgn_batch: { hold: true, result: { revision: foldered, stamps: [stamp] } },
+        }),
+    });
+    await seedSettings(page);
+    await openTreeCard(page);
+    // The tree opens at the named position 1... e5 ("Open game"), in Read.
+    await page.locator('[data-named-position="Open game"]').getByRole("button").click();
+    await expect(page).toHaveURL("/");
+    expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({ kind: "repertoireTree" });
+    await expect(page.locator('#bottomRight [data-repertoire-mode="read"]')).toBeVisible();
+    const practiceTab = page
+        .locator("#topRight")
+        .getByRole("tab", { name: "Practice", exact: true });
+    const repertoireTab = page
+        .locator("#topRight")
+        .getByRole("tab", { name: "Repertoire", exact: true });
+    // The Practice panel loads the file's deck, which the folders' figures read. Opening at the
+    // named position focused its part; without it the whole repertoire holds three cards (after
+    // 1... e5, 2... Nc6 and 1... c5).
+    await practiceTab.click();
+    await page
+        .locator("[data-practice-part]")
+        .getByRole("button", { name: "Show whole repertoire", exact: true })
+        .click();
+    await expect(page.locator("[data-practice-part]")).toHaveCount(0);
+    await expect(
+        page
+            .getByRole("button", { name: /Practice Full Repertoire/ })
+            .locator(".mantine-Badge-root"),
+    ).toHaveText("3");
+    await repertoireTab.click();
+
+    // Folders lists the two lines below 1... e5, both in Main.
+    await page.locator("[data-repertoire-view]").getByText("Folders", { exact: true }).click();
+    const list = page.locator("[data-repertoire-lines]");
+    const folder = (name: string) => list.locator(`[data-folder-header="${name}"]`);
+    await expect(list.locator("[data-line-row]")).toHaveCount(2);
+    await expect(list.locator("[data-folder-header]")).toHaveCount(1);
+    await expect(folder("").locator("[data-folder-lines]")).toHaveText("2 lines");
+    await expect(folder("").locator("[data-folder-learned]")).toHaveText("0 learned");
+
+    // Both lines go into a new folder: one command, saved at once in Read.
+    await folder("").locator("[data-folder-select]").check();
+    await list.locator("[data-lines-move]").click();
+    const dialog = page.locator("[data-folder-dialog]");
+    await dialog.locator("[data-folder-name]").fill("Smith");
+    await dialog.locator("[data-folder-create]").click();
+    await expect.poll(async () => (await writes(page)).length).toBe(1);
+    const written = ((await writes(page))[0].args as { batch: { replace: { pgn: string }[] } })
+        .batch.replace[0].pgn;
+    // The mark stands on 2. Nf3, the highest move all of whose lines were chosen.
+    expect(written).toContain("2. Nf3 {[%crfolder Smith] }");
+    expect(written.match(/crfolder/g)).toHaveLength(1);
+
+    // From now on the file holds what was written.
+    const writtenTokens = [...tokens];
+    writtenTokens.splice(15, 0, { type: "Comment", value: "[%crfolder Smith]" });
+    await releaseTreeWrite(page, written, stamp, foldered, writtenTokens);
+    await expect(page.getByText("Not saved, the change was taken back")).toHaveCount(0);
+    await expect(folder("Smith").locator("[data-folder-lines]")).toHaveText("2 lines");
+    await expect(folder("")).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await list.screenshot({ path: test.info().outputPath("folders-view.png") });
+
+    // From the start, Main holds the Sicilian (1... c5 2. Nf3 d6) and Smith the two lines.
+    await page.getByRole("button", { name: "Go to start", exact: true }).click();
+    await expect(list.locator("[data-line-row]")).toHaveCount(3);
+    await expect(folder("").locator("[data-folder-lines]")).toHaveText("1 line");
+    await expect(folder("Smith").locator("[data-folder-lines]")).toHaveText("2 lines");
+    // Train on Smith asks its two positions (after 1... e5 and after 2... Nc6), not the
+    // Sicilian's after 1... c5: from here the whole tree, and Main with it, would add a third.
+    await folder("Smith").locator("[data-folder-train]").click();
+    await expect(practiceTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("2 left", { exact: false })).toBeVisible();
+    await expect(page.getByText("New move: 2. Nf3", { exact: false })).toBeVisible();
+    await playBoardMove(page, page.locator("cg-board").first(), "g1", "f3");
+    // The second card is the folder's other position, after 2... Nc6.
+    await expect(page.getByText(/New move: 3\. B(b5|c4)/)).toBeVisible();
+    expect(await writes(page)).toHaveLength(1);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 

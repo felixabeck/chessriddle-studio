@@ -554,7 +554,7 @@
     "Board.Repertoire.Folders.Due_other": "{{count}} 个待复习",
     "Board.Repertoire.Folders.Learned_other": "{{count}} 个已学会",
     "Board.Repertoire.Folders.Main": "主文件夹",
-    "Board.Repertoire.Folders.Move_other": "移到文件夹 ({{count}})",
+    "Board.Repertoire.Folders.Move": "移到文件夹",
     "Board.Repertoire.Folders.MoveHere": "移动",
     "Board.Repertoire.Folders.MoveTitle_other": "将 {{count}} 个变化移到文件夹",
     "Board.Repertoire.Folders.MoveTo": "移到：",
