@@ -2933,6 +2933,42 @@ test("Train on a folder hands Practice the folder's cards for this tree; the dec
   });
   practiceStartRequestFamily.remove("tab");
 
+  // Every card practised and not due yet: the deck's states say there is nothing to train (an
+  // empty status map would count both cards as new).
+  const practised = { ...createEmptyCard(), reps: 1, due: new Date(Date.now() + 86_400_000) };
+  await act(async () =>
+    atoms.set(deckAtomFamily({ file: "", deck: "file" }), {
+      positions: deck.map((position) => ({ ...position, card: practised })),
+      revision: 1,
+      generation: 0,
+      unappliedReviews: 0,
+      orphansAcknowledged: true,
+      status: "ready",
+    }),
+  );
+  await act(async () => tree.getState().goToMove([]));
+  await flush();
+  const mainTrain = () =>
+    host.querySelector<HTMLButtonElement>('[data-folder-header=""] [data-folder-train]');
+  await vi.waitFor(() => expect(mainTrain()?.disabled).toBe(true));
+  expect(mainTrain()?.parentElement?.title).toBe("Board.Repertoire.Folders.TrainNothingDue");
+  // The card after 1... e5 falls due a minute ago: read at now, Main has it to train.
+  const overdue = { ...createEmptyCard(), reps: 1, due: new Date(Date.now() - 60_000) };
+  await act(async () =>
+    atoms.set(deckAtomFamily({ file: "", deck: "file" }), {
+      positions: deck.map((position) => ({
+        ...position,
+        card: getBoardState(position.fen) === afterE5 ? overdue : practised,
+      })),
+      revision: 2,
+      generation: 0,
+      unappliedReviews: 0,
+      orphansAcknowledged: true,
+      status: "ready",
+    }),
+  );
+  await vi.waitFor(() => expect(mainTrain()?.disabled).toBe(false));
+
   // While a command made in Read is being saved, the list offers no Move or Delete.
   await act(async () => host.querySelector<HTMLElement>("[data-line-row]")!.click());
   expect(host.querySelector<HTMLButtonElement>("[data-lines-move]")?.disabled).toBe(false);
