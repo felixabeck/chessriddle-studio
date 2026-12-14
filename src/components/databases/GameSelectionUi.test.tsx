@@ -21,7 +21,9 @@ const mocks = vi.hoisted(() => ({
   show: vi.fn(),
   notify: vi.fn(),
   sort: { sort: "date", direction: "desc" } as { sort: string; direction: string },
+  addGames: vi.fn(),
 }));
+vi.mock("./useAddGamesToDatabase", () => ({ useAddGamesToDatabase: () => mocks.addGames }));
 vi.mock("@/hooks/useDatabaseList", () => ({
   useDatabaseList: () => ({ data: mocks.list, error: mocks.listError }),
   publishDatabaseList: mocks.publish,
@@ -201,4 +203,29 @@ test("a renumber whose Library re-read fails is still a success and closes the c
     "database",
   );
   expect(document.querySelector('[role="alert"]')).toBeNull();
+});
+
+test("the database menu starts with the ways to add games, then Renumber", async () => {
+  const database = success("db", "Club") as unknown as SuccessDatabaseInfo;
+  render(<DatabaseMenu database={database} store={createMemoryDatabaseViewStore("menu-view")} />);
+  await act(async () => host.querySelector("button")!.click());
+  // The Coach is not confirmed here, so the photo entry stays hidden.
+  expect(
+    [...document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent?.split("(")[0]),
+  ).toEqual(["Databases.NewGame", "Databases.AddGame.FromFile", "Databases.Renumber.Action"]);
+  const fromFile = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][1];
+  await act(async () => fromFile.click());
+  expect(mocks.addGames).toHaveBeenCalledWith(database);
+});
+
+test("a linked collection's menu offers New game but no file import", async () => {
+  const database = {
+    ...success("db", "Club"),
+    collection: { id: "c" },
+  } as unknown as SuccessDatabaseInfo;
+  render(<DatabaseMenu database={database} store={createMemoryDatabaseViewStore("menu-view")} />);
+  await act(async () => host.querySelector("button")!.click());
+  expect(
+    [...document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent?.split("(")[0]),
+  ).toEqual(["Databases.NewGame", "Databases.Renumber.Action"]);
 });

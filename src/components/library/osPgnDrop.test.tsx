@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createStore, Provider } from "jotai";
 import { createRoot, type Root } from "react-dom/client";
+import useSWR, { SWRConfig } from "swr";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { FileWorkspaceDescriptor, PgnFileDrag } from "@/bindings";
 import { databaseConversionRefreshFailedAtom, databaseConversionStateAtom } from "@/state/atoms";
@@ -361,6 +362,33 @@ test("a drop onto an eligible database adds all files in one conversion", async 
   expect(store.get(databaseConversionStateAtom)).toEqual([]);
   expect(mocks.openFile).not.toHaveBeenCalled();
   expect(mocks.navigate).not.toHaveBeenCalled();
+});
+
+test("an open view of the database reads its games again after the dropped files are in", async () => {
+  await unmount();
+  const fetchGames = vi.fn(async () => ["rows"]);
+  function GamesReader() {
+    useSWR(["games", target("first").database, { page: 1 }], fetchGames);
+    return null;
+  }
+  root = createRoot(document.createElement("div"));
+  await act(async () =>
+    root!.render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <Provider store={store}>
+          <Router />
+          <GamesReader />
+        </Provider>
+      </SWRConfig>,
+    ),
+  );
+  await vi.waitFor(() => expect(fetchGames).toHaveBeenCalledTimes(1));
+  let finish!: () => void;
+  mocks.convertPgn.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+  await emit(...dropOn(points.first, [descriptor("a")]));
+
+  await act(async () => finish());
+  await vi.waitFor(() => expect(fetchGames).toHaveBeenCalledTimes(2));
 });
 
 test("the list is published although the Library unmounted during the import", async () => {

@@ -238,26 +238,46 @@ export async function runAddGamesToDatabase(args: {
 }
 
 /**
- * Add games, as the Library and a drop from the operating system run it: the conversion has its
- * progress entry and Cancel, the list is reloaded afterwards, and every failure is notified
- * here, so the returned promise does not reject.
+ * Add games, as the Library, an open database and a drop from the operating system run it: the
+ * conversion has its progress entry and Cancel, the database list and then the database's game,
+ * player and tournament lists are reloaded afterwards (so a view of it that is open shows the new
+ * games), and every failure is notified here, so the returned promise does not reject.
  */
 export function addGamesToDatabase(args: {
     database: Pick<SuccessDatabaseInfo, "file" | "title">;
     pgnSource: Parameters<typeof runAddGamesToDatabase>[0]["pgnSource"];
     /** Reloads the database list after the import. */
     refresh: () => Promise<unknown>;
+    /** The SWR cache whose game, player and tournament lists of the database are reloaded. */
+    cache: Cache;
+    mutate: ScopedMutator;
+    /** Reported when those lists cannot be reloaded; the import's own outcome is unaffected. */
+    viewRefreshFailedTitle: string;
     setConversionState: Parameters<typeof runDatabaseConversion>[0];
     setRefreshFailed: (failed: boolean) => void;
     errorTitle: string;
 }): Promise<void> {
     const dest = args.database.file;
+    // The game lists are reloaded even when the list reload fails, whose failure stays the
+    // import's refresh failure.
+    const refresh = async () => {
+        try {
+            await args.refresh();
+        } finally {
+            await refreshDatabaseGameQueriesOrNotify({
+                file: dest,
+                cache: args.cache,
+                mutate: args.mutate,
+                refreshFailedTitle: args.viewRefreshFailedTitle,
+            });
+        }
+    };
     return runAddGamesToDatabase({
         pgnSource: args.pgnSource,
         convertPgn: async (progressId, files, destination, ticket) => {
             await refreshAfterDatabaseWrite(
                 () => tauri.convertPgn(progressId, files, destination, "", null, ticket),
-                args.refresh,
+                refresh,
                 args.setRefreshFailed,
                 args.errorTitle,
             );

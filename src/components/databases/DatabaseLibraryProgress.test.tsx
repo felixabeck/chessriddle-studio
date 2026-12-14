@@ -4,7 +4,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { DatabaseConversionEntry } from "@/state/atoms";
-import { DatabaseLibraryProgress } from "./DatabaseLibraryStatus";
+import { createStore, Provider } from "jotai";
+import { databaseConversionStateAtom } from "@/state/atoms";
+import { DatabaseConversionProgress, DatabaseLibraryProgress } from "./DatabaseLibraryStatus";
 import type { DatabaseLibrary } from "./useDatabaseLibrary";
 
 vi.mock("react-i18next", () => ({
@@ -116,5 +118,34 @@ test("while the search index is built the row says so, runs its bar and offers n
 test("nothing is rendered while no conversion runs", async () => {
   await render([]);
   expect(host.querySelector(".mantine-Stack-root")).toBeNull();
+  expect(host.querySelector('[role="group"]')).toBeNull();
+});
+
+test("an open database shows only the imports into itself, with their Cancel", async () => {
+  const shown = { id: { id: "db-1" }, kind: "database" } as const;
+  const other = { id: { id: "db-2" }, kind: "database" } as const;
+  const cancel = vi.fn(async () => undefined);
+  const store = createStore();
+  store.set(databaseConversionStateAtom, [
+    entry({ id: "conversion:mine", targetDatabase: shown, sourceFileName: "mine.pgn", cancel }),
+    entry({ id: "conversion:other", targetDatabase: other, sourceFileName: "other.pgn" }),
+  ]);
+  await act(async () => {
+    root.render(
+      <Provider store={store}>
+        <MantineProvider>
+          <DatabaseConversionProgress database={shown} />
+        </MantineProvider>
+      </Provider>,
+    );
+  });
+  const text = host.textContent ?? "";
+  expect(text).toContain("mine.pgn");
+  expect(text).not.toContain("other.pgn");
+  await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
+  expect(cancel).toHaveBeenCalledTimes(1);
+
+  store.set(databaseConversionStateAtom, []);
+  await act(async () => undefined);
   expect(host.querySelector('[role="group"]')).toBeNull();
 });

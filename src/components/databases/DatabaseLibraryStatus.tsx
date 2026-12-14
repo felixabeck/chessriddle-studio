@@ -3,7 +3,10 @@ import { Button, Divider, Group, Loader, Progress, Stack, Text } from "@mantine/
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { formatDecimal, formatNumber } from "@/utils/format";
-import { databaseHandleKey } from "@/utils/db";
+import { useAtomValue } from "jotai";
+import type { DatabaseHandle } from "@/bindings";
+import { databaseConversionStateAtom, type DatabaseConversionEntry } from "@/state/atoms";
+import { databaseHandleKey, sameDatabaseHandle } from "@/utils/db";
 import type { DatabaseLibrary } from "./useDatabaseLibrary";
 
 export function DatabaseLibraryStatus({ library }: { library: DatabaseLibrary }) {
@@ -54,7 +57,7 @@ export function DatabaseLibraryStatus({ library }: { library: DatabaseLibrary })
 }
 
 export function DatabaseLibraryProgress({ library }: { library: DatabaseLibrary }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
 
   if (!library.importRefreshFailed && library.conversionState.length === 0) return null;
   return (
@@ -64,7 +67,33 @@ export function DatabaseLibraryProgress({ library }: { library: DatabaseLibrary 
           {t("Databases.LoadRetry", { defaultValue: "Retry" })}
         </Button>
       )}
-      {library.conversionState.map((entry) => {
+      <ConversionProgressRows entries={library.conversionState} />
+    </Stack>
+  );
+}
+
+/**
+ * The running imports into one database, shown in that database's open view: the same rows, with
+ * progress and Cancel, as the Library shows for them.
+ */
+export function DatabaseConversionProgress({ database }: { database: DatabaseHandle }) {
+  const entries = useAtomValue(databaseConversionStateAtom).filter((entry) =>
+    sameDatabaseHandle(entry.targetDatabase, database),
+  );
+  if (entries.length === 0) return null;
+  return (
+    <Stack gap={0} miw={0} style={{ flexShrink: 0 }}>
+      <ConversionProgressRows entries={entries} />
+    </Stack>
+  );
+}
+
+/** One row per running conversion: what it converts, its game count and rate, and Cancel. */
+function ConversionProgressRows({ entries }: { entries: DatabaseConversionEntry[] }) {
+  const { t, i18n } = useTranslation();
+  return (
+    <>
+      {entries.map((entry) => {
         // A build names the database it builds; a PGN conversion names its source file.
         const name = entry.build
           ? (entry.targetDatabaseTitle ?? entry.id)
@@ -144,6 +173,6 @@ export function DatabaseLibraryProgress({ library }: { library: DatabaseLibrary 
           </Fragment>
         );
       })}
-    </Stack>
+    </>
   );
 }

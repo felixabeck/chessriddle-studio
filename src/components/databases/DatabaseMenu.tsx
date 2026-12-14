@@ -19,6 +19,7 @@ import {
 } from "@/state/store/database";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { refreshDatabaseGameQueriesOrNotify } from "./databaseMutation";
+import { useDatabaseAddGameActions } from "./DatabaseAddGameButton";
 import { applyGameRenumbering, trackedDatabaseGames } from "./gameSelectionActions";
 
 /** The column title of each game list sort, as the Games tab names it. */
@@ -65,6 +66,7 @@ export function DatabaseMenu({
   const jotaiStore = useJotaiStore();
   const { cache, mutate } = useSWRConfig();
   const [confirming, setConfirming] = useState(false);
+  const addGameActions = useDatabaseAddGameActions(database);
   const options = useDatabaseViewStore(store, (state) => state.games.query.options);
   const sort: GameSort = options?.sort ?? "id";
   const direction: SortDirection = sort === "newest" ? "desc" : (options?.direction ?? "asc");
@@ -113,6 +115,12 @@ export function DatabaseMenu({
           </IconAction>
         </Menu.Target>
         <Menu.Dropdown>
+          {addGameActions.map((action) => (
+            <Menu.Item key={action.key} leftSection={action.icon} onClick={action.run}>
+              {action.label}
+            </Menu.Item>
+          ))}
+          <Menu.Divider />
           <Menu.Item
             leftSection={<ListOrdered size="0.875rem" />}
             onClick={() => setConfirming(true)}

@@ -17,6 +17,8 @@ import {
   useDatabaseViewStore,
 } from "@/state/store/database";
 import { databaseTabsAtom } from "@/state/pageTabs";
+import { DatabaseAddGameButton } from "./DatabaseAddGameButton";
+import { DatabaseConversionProgress } from "./DatabaseLibraryStatus";
 import { DatabaseMenu } from "./DatabaseMenu";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import TournamentTable from "./TournamentTable";
@@ -225,7 +227,7 @@ function DatabaseTabView({
       <DatabaseLayoutContext.Provider value={geometry}>
         <DatabaseViewStateContext.Provider value={store}>
           <Stack ref={ref} className={classes.viewStack}>
-            <Group align="center" style={{ flexShrink: 0 }}>
+            <Group align="center" style={{ flexShrink: 0 }} data-database-header>
               <IconAction
                 label={t("Common.Back")}
                 variant="default"
@@ -236,14 +238,21 @@ function DatabaseTabView({
               <Title miw={0} className="wrap-anywhere" style={{ flex: 1 }}>
                 {databaseForRoute.title}
               </Title>
+              <DatabaseAddGameButton database={databaseForRoute} />
               <DatabaseMenu database={databaseForRoute} store={store} />
             </Group>
+            <DatabaseConversionProgress database={databaseForRoute.file} />
             <Tabs
               value={mode}
               onChange={(value) =>
                 setActiveTab((value ?? "games") as DatabaseViewStore["activeTab"])
               }
               className={classes.tabs}
+              // A label wraps instead of running past a narrow view at large text sizes.
+              styles={{
+                tab: { minWidth: 0, maxWidth: "100%" },
+                tabLabel: { whiteSpace: "normal", overflowWrap: "anywhere" },
+              }}
             >
               <Tabs.List style={{ flexShrink: 0 }}>
                 <Tabs.Tab leftSection={<GameIcon size="1rem" />} value="games">

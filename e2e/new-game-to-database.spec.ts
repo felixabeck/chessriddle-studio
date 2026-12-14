@@ -242,6 +242,147 @@ test("Autosave on a database game shows Saving then Saved in the board bar witho
     await expect(topBar).toHaveScreenshot("board-bar-autosave-saved.png");
 });
 
+test("an open database starts a new game for itself from its header, and lists the other ways to add games", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    await page.addInitScript(() => localStorage.setItem("auto-save", "false"));
+    await mockScenario({
+        commands: filesWorkspaceCommands([[]], {
+            ...gameOpeningCommands,
+            insert_db_game: { result: { id: 501, stamp: "a".repeat(64) } },
+        }),
+    });
+    await page.goto("/library");
+    await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
+    await page.getByRole("button", { name: "Open database", exact: true }).click();
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
+    const databaseUrl = page.url();
+
+    const header = page.locator("[data-database-header]");
+    const newGame = header.getByRole("button", { name: "New game", exact: true });
+    const more = header.getByRole("button", { name: "More ways to add games", exact: true });
+    await expect(newGame).toBeVisible();
+    await assertNothingClipped(header);
+    await assertAccessible();
+    await waitForFontsSettled(page);
+    await expect(header).toHaveScreenshot("database-header-new-game.png");
+
+    await more.click();
+    const menu = page.getByRole("menu");
+    // The Coach is unavailable in this scenario, so the photo entry is hidden.
+    await expect(menu.getByRole("menuitem")).toHaveText(["Add games from file…"]);
+    // Off the arrow, so its hover tooltip does not race the screenshot.
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await expect(page).toHaveScreenshot("database-header-add-games-menu.png");
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+
+    await newGame.click();
+    await expect(page).toHaveURL("/");
+    expect((await activeWorkspaceTab(page))?.gameOrigin).toEqual({
+        kind: "databaseDraft",
+        database: { id: { id: gameOpeningFixture.databaseId }, kind: "database" },
+    });
+
+    // Saved, the game is in the database, and the database's list reads it again on return.
+    await playBoardMove(page, page.locator("cg-board").first(), "e2", "e4");
+    await page.getByRole("button", { name: /^Save PGN/ }).click();
+    const naming = page.getByRole("dialog", { name: "Save game", exact: true });
+    await naming.getByRole("textbox", { name: "White", exact: true }).fill("Carlsen");
+    await naming.getByRole("textbox", { name: "Black", exact: true }).fill("Nakamura");
+    await naming.getByRole("button", { name: "Save", exact: true }).click();
+    await expect
+        .poll(async () => (await activeWorkspaceTab(page))?.gameOrigin)
+        .toMatchObject({ kind: "database", gameId: 501 });
+    const listReads = () =>
+        page.evaluate(
+            () =>
+                window.__E2E_TAURI__.invocations().filter((item) => item.command === "get_games")
+                    .length,
+        );
+    const readsBefore = await listReads();
+    await page
+        .getByRole("banner")
+        .getByRole("link", { name: gameOpeningFixture.databaseTitle, exact: true })
+        .click();
+    await expect(page).toHaveURL(databaseUrl);
+    await expect(page.locator("[data-database-header]")).toBeVisible();
+    await expect.poll(listReads).toBeGreaterThan(readsBefore);
+});
+
+test("an open database's header keeps New game and its arrow whole at 320px with 200% text", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("font-size", "200"));
+    await mockScenario({ commands: filesWorkspaceCommands([[]], gameOpeningCommands) });
+    await page.goto("/library");
+    await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
+    await page.getByRole("button", { name: "Open database", exact: true }).click();
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
+    const header = page.locator("[data-database-header]");
+    await expect(header.getByRole("button", { name: "New game", exact: true })).toBeVisible();
+    await expect(
+        header.getByRole("button", { name: "More ways to add games", exact: true }),
+    ).toBeVisible();
+    await assertNothingClipped(header);
+    // The Games, Players and Tournaments tabs below it fit the same narrow view.
+    await assertNothingClipped(page.locator('[data-database-view] [role="tablist"]'));
+    await assertNoHorizontalOverflow();
+    await waitForFontsSettled(page);
+    await expect(header).toHaveScreenshot("database-header-new-game-320-200.png");
+});
+
+test("games added from a file in an open database show their progress there, and the list reloads after", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({
+        commands: filesWorkspaceCommands([[]], {
+            ...gameOpeningCommands,
+            issue_pgn_workspace: {
+                result: {
+                    handle: { id: { id: "club-pgn" }, kind: "fileWorkspace" },
+                    displayName: "club.pgn",
+                    availability: "available",
+                },
+            },
+            count_pgn_games: { result: 3 },
+            convert_pgn: { delay: 3_000, result: null },
+        }),
+    });
+    await page.goto("/library");
+    await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
+    await page.getByRole("button", { name: "Open database", exact: true }).click();
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
+    const listReads = () =>
+        page.evaluate(
+            () =>
+                window.__E2E_TAURI__.invocations().filter((item) => item.command === "get_games")
+                    .length,
+        );
+    await expect.poll(listReads).toBeGreaterThan(0);
+
+    await page
+        .locator("[data-database-header]")
+        .getByRole("button", { name: "More ways to add games", exact: true })
+        .click();
+    await page.getByRole("menuitem", { name: "Add games from file…", exact: true }).click();
+    const row = page.locator("[data-database-view]").getByRole("group", { name: /^Convert: club/ });
+    await expect(row).toBeVisible();
+    await expect(row.getByRole("button", { name: /^Cancel: club/ })).toBeVisible();
+    const readsDuring = await listReads();
+
+    await expect(row).toHaveCount(0, { timeout: 10_000 });
+    await expect.poll(listReads).toBeGreaterThan(readsDuring);
+    await expect(page).toHaveURL(DATABASE_TAB_URL);
+});
+
 async function openNewGameInfo(
     page: Page,
     mockScenario: (scenario: MockScenario) => Promise<void>,

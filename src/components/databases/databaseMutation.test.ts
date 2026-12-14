@@ -6,6 +6,7 @@ import { TauriCommandError } from "@/platform/tauri";
 import { runUnlessCancelled } from "@/components/files/notifyError";
 import { type Arguments, type ScopedMutator, type State, unstable_serialize } from "swr";
 import {
+    addGamesToDatabase,
     deleteDatabaseAndInvalidate,
     invalidateDeletedDatabase,
     runAddGamesToDatabase,
@@ -19,6 +20,7 @@ import {
 const notify = vi.hoisted(() => vi.fn());
 const logError = vi.hoisted(() => vi.fn());
 const writeDbGameHeaders = vi.hoisted(() => vi.fn());
+const convertPgn = vi.hoisted(() => vi.fn());
 vi.mock("@mantine/notifications", () => ({ notifications: { show: notify } }));
 vi.mock("@/platform/native", () => ({ error: logError }));
 vi.mock("@/platform/tauri", async (original) => {
@@ -28,7 +30,10 @@ vi.mock("@/platform/tauri", async (original) => {
         tauri: {
             ...mod.tauri,
             writeDbGameHeaders,
+            convertPgn,
         },
+        withConversionTicket: <T>(continuation: (ticket: string) => Promise<T>) =>
+            continuation("ticket"),
     };
 });
 vi.mock("@/i18n", async (original) => ({
@@ -537,6 +542,158 @@ describe("Add Games picker", () => {
         resolveConversion();
         await pending;
         expect(store.get(databaseConversionStateAtom)).toBe(previous);
+    });
+});
+
+describe("addGamesToDatabase", () => {
+    const dest = database("add-games");
+    const games = ["games", dest, { page: 1 }] as const;
+
+    async function addGames(view: { fails?: Error; listFails?: Error } = {}) {
+        const order: string[] = [];
+        const cache = new Map<string, State>();
+        const mutate = vi.fn(
+            async (
+                key: Arguments | ((key: Arguments) => boolean),
+                _data?: unknown,
+                options?: { revalidate: boolean },
+            ) => {
+                if (typeof key === "function") {
+                    key(games as unknown as Arguments);
+                    return [];
+                }
+                if (options?.revalidate === false) return undefined;
+                order.push("games");
+                cache.set(unstable_serialize(key), { data: "rows", error: view.fails });
+                return "rows";
+            },
+        );
+        const setRefreshFailed = vi.fn();
+        const store = createStore();
+        await addGamesToDatabase({
+            database: { file: dest, title: "Club" },
+            pgnSource: async () => ({
+                handle: { id: { id: "pgn-in" }, kind: "fileWorkspace" },
+                name: "games.pgn",
+            }),
+            refresh: async () => {
+                order.push("list");
+                if (view.listFails) throw view.listFails;
+            },
+            cache,
+            mutate: mutate as unknown as ScopedMutator,
+            viewRefreshFailedTitle: "view refresh failed",
+            setConversionState: (update) => store.set(databaseConversionStateAtom, update),
+            setRefreshFailed,
+            errorTitle: "error",
+        });
+        return { order, setRefreshFailed, store };
+    }
+
+    beforeEach(() => {
+        notify.mockClear();
+        convertPgn.mockReset().mockResolvedValue({ status: "ok", data: null });
+    });
+
+    it("reloads the database list and then the database's open game lists", async () => {
+        const { order, setRefreshFailed, store } = await addGames();
+        expect(convertPgn).toHaveBeenCalledTimes(1);
+        expect(order).toEqual(["list", "games"]);
+        expect(setRefreshFailed).toHaveBeenLastCalledWith(false);
+        expect(notify).not.toHaveBeenCalled();
+        expect(store.get(databaseConversionStateAtom)).toEqual([]);
+    });
+
+    it("reports a failed game list reload on its own, without failing the import", async () => {
+        const { order, setRefreshFailed } = await addGames({ fails: new Error("games refused") });
+        expect(order).toEqual(["list", "games"]);
+        expect(setRefreshFailed).toHaveBeenLastCalledWith(false);
+        expect(notify).toHaveBeenCalledTimes(1);
+        expect(notify).toHaveBeenCalledWith(
+            expect.objectContaining({ title: "view refresh failed" }),
+        );
+    });
+});
+
+describe("addGamesToDatabase failures", () => {
+    it("still reloads the game lists when the database list cannot be reloaded", async () => {
+        convertPgn.mockReset().mockResolvedValue({ status: "ok", data: null });
+        notify.mockClear();
+        logError.mockReset().mockResolvedValue(undefined);
+        const cache = new Map<string, State>();
+        const reloaded: string[] = [];
+        const mutate = vi.fn(
+            async (
+                key: Arguments | ((key: Arguments) => boolean),
+                _data?: unknown,
+                options?: { revalidate: boolean },
+            ) => {
+                if (typeof key === "function") {
+                    key(["games", database("add-games"), {}] as unknown as Arguments);
+                    return [];
+                }
+                if (options?.revalidate !== false) reloaded.push(String((key as unknown[])[0]));
+                return "rows";
+            },
+        );
+        const setRefreshFailed = vi.fn();
+        await addGamesToDatabase({
+            database: { file: database("add-games"), title: "Club" },
+            pgnSource: async () => ({
+                handle: { id: { id: "pgn-in" }, kind: "fileWorkspace" },
+                name: "games.pgn",
+            }),
+            refresh: async () => {
+                throw new Error("listing refused");
+            },
+            cache,
+            mutate: mutate as unknown as ScopedMutator,
+            viewRefreshFailedTitle: "view refresh failed",
+            setConversionState: () => undefined,
+            setRefreshFailed,
+            errorTitle: "error",
+        });
+        expect(reloaded).toEqual(["games"]);
+        expect(setRefreshFailed).toHaveBeenLastCalledWith(true);
+    });
+
+    it("reloads the game lists after a failed import too, under the neutral view message", async () => {
+        convertPgn.mockReset().mockRejectedValue(new Error("convert failed"));
+        notify.mockClear();
+        const cache = new Map<string, State>();
+        const fetchError = new Error("games refused");
+        const mutate = vi.fn(
+            async (
+                key: Arguments | ((key: Arguments) => boolean),
+                _data?: unknown,
+                options?: { revalidate: boolean },
+            ) => {
+                if (typeof key === "function") {
+                    key(["games", database("add-games"), {}] as unknown as Arguments);
+                    return [];
+                }
+                if (options?.revalidate === false) return undefined;
+                cache.set(unstable_serialize(key), { data: undefined, error: fetchError });
+                return undefined;
+            },
+        );
+        await addGamesToDatabase({
+            database: { file: database("add-games"), title: "Club" },
+            pgnSource: async () => ({
+                handle: { id: { id: "pgn-in" }, kind: "fileWorkspace" },
+                name: "games.pgn",
+            }),
+            refresh: async () => undefined,
+            cache,
+            mutate: mutate as unknown as ScopedMutator,
+            viewRefreshFailedTitle: "view refresh failed",
+            setConversionState: () => undefined,
+            setRefreshFailed: () => undefined,
+            errorTitle: "error",
+        });
+        const titles = notify.mock.calls.map(([call]) => (call as { title: string }).title);
+        expect(titles).toContain("view refresh failed");
+        expect(titles).toContain("error");
     });
 });
 

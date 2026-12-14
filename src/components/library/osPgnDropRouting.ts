@@ -1,7 +1,7 @@
 import { notifications } from "@mantine/notifications";
 import type { TFunction } from "i18next";
 import type { createStore } from "jotai";
-import type { ScopedMutator } from "swr";
+import type { Cache, ScopedMutator } from "swr";
 import type { FileWorkspaceDescriptor, PgnFileDrag } from "@/bindings";
 import { addGamesToDatabase } from "@/components/databases/databaseMutation";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -17,6 +17,7 @@ import type { DatabaseDropHit } from "./dropTargets";
 export type OsPgnDropContext = {
     t: TFunction;
     store: ReturnType<typeof createStore>;
+    cache: Cache;
     mutate: ScopedMutator;
     setTabs: SetTabs;
     showBoard: () => void | Promise<unknown>;
@@ -50,7 +51,7 @@ function importIntoDatabase(
     target: DatabaseDropHit,
     context: OsPgnDropContext,
 ) {
-    const { t, store, mutate } = context;
+    const { t, store, cache, mutate } = context;
     return addGamesToDatabase({
         database: { file: target.database, title: target.title },
         pgnSource: async () => ({
@@ -60,6 +61,9 @@ function importIntoDatabase(
         }),
         // The user may have left the Library, or never opened it.
         refresh: () => publishDatabaseList(mutate),
+        cache,
+        mutate,
+        viewRefreshFailedTitle: t("Databases.AddGames.RefreshFailed"),
         setConversionState: (update) => store.set(databaseConversionStateAtom, update),
         setRefreshFailed: (failed) => store.set(databaseConversionRefreshFailedAtom, failed),
         errorTitle: t("Common.Error"),

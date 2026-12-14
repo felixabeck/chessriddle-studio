@@ -112,6 +112,16 @@ vi.mock("@/components/common/IconAction", () => ({
 }));
 vi.mock("./GameTable", () => ({ default: () => <div>games table</div> }));
 vi.mock("./DatabaseMenu", () => ({ DatabaseMenu: () => null }));
+vi.mock("./DatabaseAddGameButton", () => ({
+  DatabaseAddGameButton: ({ database }: { database: SuccessDatabaseInfo }) => (
+    <span data-add-game={database.filename} />
+  ),
+}));
+vi.mock("./DatabaseLibraryStatus", () => ({
+  DatabaseConversionProgress: ({ database }: { database: { id: { id: string } } }) => (
+    <span data-conversions={database.id.id} />
+  ),
+}));
 vi.mock("./PlayerTable", () => ({ default: () => <div>players table</div> }));
 vi.mock("./TournamentTable", () => ({ default: () => <div>tournaments table</div> }));
 vi.mock("@/state/store/database", async () => {
@@ -285,6 +295,18 @@ test("the Back action is one control, not a button nested in a link", async () =
   expect(back!.closest("a")).toBeNull();
   await act(async () => back!.click());
   expect(mocks.navigate).toHaveBeenCalledWith({ to: "/library" });
+});
+
+test("the header adds games to, and shows the imports into, the database it displays", async () => {
+  mocks.database = selectedDatabase;
+  mocks.getDatabases.mockResolvedValue({ databases: [selectedDatabase], unread: [] });
+  await render(true, false);
+  expect(container.querySelector("[data-add-game]")?.getAttribute("data-add-game")).toBe(
+    "selected.db3",
+  );
+  expect(container.querySelector("[data-conversions]")?.getAttribute("data-conversions")).toBe(
+    "db-1",
+  );
 });
 
 test.each(["synchronizing", "unavailable", "missing"] as const)(

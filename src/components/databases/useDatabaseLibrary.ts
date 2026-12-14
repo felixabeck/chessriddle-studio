@@ -2,7 +2,7 @@ import { tauri } from "@/platform/tauri";
 import { listingFailure } from "@/components/files/listingFailure";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtom, useSetAtom, useStore } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { databaseRootKeyAtom } from "@/state/atoms";
 import {
     useCallback,
@@ -27,9 +27,7 @@ import {
     referenceDbAtom,
 } from "@/state/atoms";
 import { databaseHandleKey, sameDatabaseHandle, type SuccessDatabaseInfo } from "@/utils/db";
-import { pickPgnFile } from "@/utils/files";
 import {
-    addGamesToDatabase,
     deleteDatabaseAndInvalidate,
     invalidateDeletedDatabase,
     runPgnExport,
@@ -40,6 +38,7 @@ import { capabilityKey } from "@/utils/pathCapabilities";
 import { runFolderSwitch } from "@/components/settings/folderSwitch";
 import { standaloneDatabases } from "@/components/library/libraryData";
 import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
+import { useAddGamesToDatabase } from "./useAddGamesToDatabase";
 
 export function useDatabaseLibrary(
     selected: string | null,
@@ -86,7 +85,7 @@ export function useDatabaseLibrary(
     const [open, setOpen] = useState(false);
     const [referenceDatabase, setReferenceDatabase] = useAtom(referenceDbAtom);
     const store = useStore();
-    const [conversionState, setConversionState] = useAtom(databaseConversionStateAtom);
+    const conversionState = useAtomValue(databaseConversionStateAtom);
     const [importRefreshFailed, setImportRefreshFailed] = useAtom(
         databaseConversionRefreshFailedAtom,
     );
@@ -140,19 +139,9 @@ export function useDatabaseLibrary(
     }
     const navigate = useNavigate();
 
-    function addGames(
-        database: Pick<SuccessDatabaseInfo, "file" | "title">,
-        pgnSource: Parameters<typeof addGamesToDatabase>[0]["pgnSource"] = pickPgnFile,
-    ) {
-        void addGamesToDatabase({
-            database,
-            pgnSource,
-            refresh: () => refreshDatabaseList(databaseOwner!, mutateCache),
-            setConversionState,
-            setRefreshFailed: setImportRefreshFailed,
-            errorTitle: t("Common.Error"),
-        });
-    }
+    const addGames = useAddGamesToDatabase((mutator) =>
+        refreshDatabaseList(databaseOwner!, mutator),
+    );
 
     function exportPgn(database: SuccessDatabaseInfo) {
         void runPgnExport({

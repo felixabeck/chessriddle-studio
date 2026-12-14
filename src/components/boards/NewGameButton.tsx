@@ -27,6 +27,32 @@ async function draftTreeFor(origin: NewGameDraftOrigin): Promise<TreeState | und
 
 export type NewGameDraftOrigin = Extract<GameOrigin, { kind: "databaseDraft" | "fileDraft" }>;
 
+/**
+ * Starts a new game that saves into `origin`: opens an analysis tab named "New game" on the
+ * board, or reports why it could not. The Library, a linked collection and an open database start
+ * new games through this one route.
+ */
+export function useStartNewGame() {
+  const { t } = useTranslation();
+  const setTabs = useSetAtom(tabsAtom);
+  const navigate = useNavigate();
+  return (origin: NewGameDraftOrigin) =>
+    void runTabCreation({
+      create: async () =>
+        createTab({
+          tab: {
+            name: t("Databases.NewGame", { defaultValue: "New game" }),
+            type: "analysis",
+          },
+          gameOrigin: origin,
+          initialTree: await draftTreeFor(origin),
+          setTabs,
+        }),
+      onSuccess: () => navigate({ to: "/" }),
+      onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
+    });
+}
+
 export default function NewGameButton({
   origin,
   explanation,
@@ -39,8 +65,7 @@ export default function NewGameButton({
   fullWidth?: boolean;
 }) {
   const { t } = useTranslation();
-  const setTabs = useSetAtom(tabsAtom);
-  const navigate = useNavigate();
+  const startNewGame = useStartNewGame();
   const unavailable = disabled || !origin;
   return (
     <ExplainedAction explanation={explanation} disabled={unavailable}>
@@ -52,23 +77,7 @@ export default function NewGameButton({
         // full width (see src/styles/global.css .wrap-button); wrappingButton alone does not.
         className={fullWidth ? "wrap-button" : undefined}
         leftSection={<Plus size="1rem" />}
-        onClick={() =>
-          origin &&
-          void runTabCreation({
-            create: async () =>
-              createTab({
-                tab: {
-                  name: t("Databases.NewGame", { defaultValue: "New game" }),
-                  type: "analysis",
-                },
-                gameOrigin: origin,
-                initialTree: await draftTreeFor(origin),
-                setTabs,
-              }),
-            onSuccess: () => navigate({ to: "/" }),
-            onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
-          })
-        }
+        onClick={() => origin && startNewGame(origin)}
       >
         {t("Databases.NewGame", { defaultValue: "New game" })}
       </Button>

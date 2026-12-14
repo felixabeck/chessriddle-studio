@@ -110,7 +110,7 @@ export function useOsPgnDrop() {
     const { t } = useTranslation();
     const navigate = useNavigate();
     const store = useStore();
-    const { mutate } = useSWRConfig();
+    const { cache, mutate } = useSWRConfig();
     const setTabs = useSetAtom(tabsAtom);
     const [router] = useState(createOsPgnDropRouter);
 
@@ -122,6 +122,7 @@ export function useOsPgnDrop() {
             router.handle(payload, {
                 t,
                 store,
+                cache,
                 mutate,
                 setTabs,
                 showBoard: () => navigate({ to: "/" }),
