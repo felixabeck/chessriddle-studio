@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, oyunlarını tek bir ağaç, liste veya klasörler halinde görme, varyant içe aktarma ve ekleme, konumları adlandırma ve bir bölüm üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: bc5f101d56f9f4ae
+source: 2dc2013ca65f584c
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvar oyunlar içerir, örneğin her açılış veya bölüm için bir oyun. Bir repertuvar dosyasını açmak tüm oyunlarını tek bir ağaçta birleştirilmiş olarak gösterir (aşağıya bakın). Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.

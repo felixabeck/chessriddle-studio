@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertorios de aperturas
 summary: Crea un repertorio, consulta sus partidas como un solo árbol, como una lista o en carpetas, importa y añade líneas, pon nombre a posiciones y trabaja una parte, amplía la cobertura frente a una base de datos de referencia, practica con repetición espaciada, mantén varias respuestas propias en una misma posición y sigue variantes abiertas y transposiciones. Las listas muestran las líneas bajo una posición y las posiciones con varias jugadas tuyas.
-source: bc5f101d56f9f4ae
+source: 2dc2013ca65f584c
 ---
 
 Los repertorios son archivos PGN de tipo Repertorio que añaden las pestañas {{label:Board.Tabs.Repertoire}} y {{label:Board.Tabs.Practice}} al tablero de análisis. Un repertorio guarda partidas, por ejemplo una por apertura o capítulo. Al abrir un archivo de repertorio, todas sus partidas se muestran combinadas en un solo árbol (ver más abajo). El tablero de un repertorio se abre en {{label:Board.Tabs.Repertoire}}.

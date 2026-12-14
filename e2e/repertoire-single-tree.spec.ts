@@ -313,11 +313,11 @@ test("repertoire-single-tree: Read shows the line, plays a move it does not hold
     page,
     mockScenario,
 }) => {
+    const added = `${REVISION}-added`;
+    const stamp = "e".repeat(64);
     await mockScenario({
         commands: treeCommands({
-            apply_pgn_batch: {
-                result: { revision: `${REVISION}-added`, stamps: ["e".repeat(64)] },
-            },
+            apply_pgn_batch: { hold: true, result: { revision: added, stamps: [stamp] } },
         }),
     });
     await seedSettings(page);
@@ -381,9 +381,24 @@ test("repertoire-single-tree: Read shows the line, plays a move it does not hold
     const batch = (save.args as { batch: { replace: { n: number; pgn: string }[] } }).batch;
     expect(batch.replace.map(({ n }) => n)).toEqual([0]);
     const written = batch.replace[0].pgn;
-    expect(written).toMatch(/3\. Bb5 .*Nf6/s);
+    // 3... Nf6 stands beside 3... a6 at the end of the game.
+    expect(written).toMatch(/3\. Bb5 .*a6 .*\(3\.\.\. Nf6\s*\)/s);
     // The game keeps its tag, and saving adds nothing else to its headers.
     expect(written).toContain('[RepertoireLayout "tree"]');
+
+    // From now on the file holds what was written: the tab reads it back with 3... Nf6.
+    const outcome = tokens.length - 1;
+    const writtenTokens: Token[] = [
+        ...tokens.slice(0, outcome),
+        { type: "ParenOpen" },
+        { type: "San", value: "Nf6" },
+        { type: "ParenClose" },
+        tokens[outcome],
+    ];
+    await releaseTreeWrite(page, written, stamp, added, writtenTokens);
+    // The save ends: the Edit button, disabled while a Read command saves, is enabled again.
+    await expect(notation.locator('[data-repertoire-mode="read"]')).toBeEnabled();
+    await expect(page.getByText("Not saved, the change was taken back")).toHaveCount(0);
     await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
     await expect(notation.locator("[data-trial-move]")).toHaveCount(0);
     await expect(notation.getByRole("button", { name: "Nf6", exact: true })).toHaveCount(1);
@@ -395,11 +410,11 @@ test("repertoire-single-tree: moves beside the repertoire that reach a known pos
     page,
     mockScenario,
 }) => {
+    const added = `${REVISION}-added`;
+    const stamp = "e".repeat(64);
     await mockScenario({
         commands: treeCommands({
-            apply_pgn_batch: {
-                result: { revision: `${REVISION}-added`, stamps: ["e".repeat(64)] },
-            },
+            apply_pgn_batch: { hold: true, result: { revision: added, stamps: [stamp] } },
         }),
     });
     await seedSettings(page);
@@ -434,10 +449,31 @@ test("repertoire-single-tree: moves beside the repertoire that reach a known pos
 
     await notice.getByRole("button", { name: "Add transposition", exact: true }).click();
     await expect.poll(async () => (await writes(page)).length).toBe(1);
-    const batch = ((await writes(page))[0].args as { batch: { replace: { pgn: string }[] } }).batch;
-    expect(batch.replace[0].pgn).toMatch(/1\. e4 .*\(1\.\.\. d6\s+2\. Nf3 c5\)/s);
+    const written = ((await writes(page))[0].args as { batch: { replace: { pgn: string }[] } })
+        .batch.replace[0].pgn;
+    expect(written).toMatch(/1\. e4 .*\(1\.\.\. d6\s+2\. Nf3 c5\s*\)/s);
+
+    // From now on the file holds what was written: 1... d6 2. Nf3 c5 after the Sicilian line.
+    const sicilianEnd = tokens.findIndex((token) => token.type === "ParenClose") + 1;
+    const writtenTokens: Token[] = [
+        ...tokens.slice(0, sicilianEnd),
+        { type: "ParenOpen" },
+        { type: "San", value: "d6" },
+        { type: "San", value: "Nf3" },
+        { type: "San", value: "c5" },
+        { type: "ParenClose" },
+        ...tokens.slice(sicilianEnd),
+    ];
+    await releaseTreeWrite(page, written, stamp, added, writtenTokens);
+    // The save ends: the Edit button, disabled while a Read command saves, is enabled again.
+    await expect(notation.locator('[data-repertoire-mode="read"]')).toBeEnabled();
+    await expect(page.getByText("Not saved, the change was taken back")).toHaveCount(0);
     await expect(notation.locator('[data-repertoire-mode="read"]')).toBeVisible();
     await expect(page.locator("[data-read-moves]")).toHaveCount(0);
+    // The cursor stays on the position the moves reached.
+    for (const san of ["e4", "c5", "Nf3", "d6"]) {
+        await expect(notation.getByRole("button", { name: san, exact: true })).toHaveCount(1);
+    }
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
