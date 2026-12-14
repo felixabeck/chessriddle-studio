@@ -31371,6 +31371,9 @@ Handled in 754088e97. Each tablebase move card is now a native `<button type="bu
 * **CI run:** 48084970856
 <!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"84f78a15c1366ca85f4fd5005a422b6b0e10481d2fb38c1f5fb842b9607a2ff6","input_sha256":"b1e821efb4541921d22bab83be14c8f6154b8db59a25a9d560382a6757565f9f","kind":"mutation-receipt","operation":"a267860211b06601a57012ff273608369255f022431756842478e5312bebb936","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-03"],"target":"f-20261201-03","v":1} -->
 
+**2026-12-15 (build session ce0a80ab, ChessBase import): another stall, cleared by the single rerun.** In Test run 49406056568 on 07e993a04 (a ledger-only commit after the code push e3b9f6e84, whose run 49405663830 was green in all 10 jobs), `rust-platform (macos-26-intel, x86_64-apple-darwin)` hung in "Clippy all Rust targets" from 22:17 UTC until the 45-minute cancel at 23:12. `gh run rerun 49406056568 --failed` made the whole run green (10/10). Same pattern as f-20261210-15: hosted Intel runner, no code change involved.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"2136a93f9cb998fd3978569b40160b08a6d7e68b738653e71b32b308f035c2ba","input_sha256":"3f9c9c8ef5af970fffd2e39111acbc9a90596972caf72f7020c9581c8f193e37","kind":"mutation-receipt","operation":"583b98d9da65e7165d090d88ab06ea56883aecf924c2d87761901650f28c4977","options":{"section":null},"request_id_sha256":null,"results":["f-20261201-03"],"target":"f-20261201-03","v":1} -->
+
 ### tabs.test.ts: one timed-out test under load fails ten later tests in the file
 
 * **ID:** f-20261201-04 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
