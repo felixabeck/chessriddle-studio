@@ -34149,7 +34149,7 @@ Fixed in b1154284e (fix(play): keep the time control's selection pill across a h
 
 ### Test run 49275868394 on db1d7039d: frontend red after the lesson training push
 
-* **ID:** f-20261214-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261214-03 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** c63b57ed-718f-4fbc-b677-2691c614c35f
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-14, the CI wait after pushing 4dcfa2050..db1d7039d (lesson training)
@@ -34159,3 +34159,6 @@ Fixed in b1154284e (fix(play): keep the time control's selection pill across a h
 * **Where:** `src/components/puzzles/Puzzles.test.tsx` (the lesson training tests).
 * **Failure scenario:** `frontend`: "lesson training hides the title, takes one move, reveals and rates without a verdict" (1032 ms) and "leaving lesson training ends its session; coming back loads again" (1011 ms) time out in `vi.waitFor`. The lesson view is a lazy chunk; its first import under coverage instrumentation takes longer than waitFor's 1000 ms default, so whichever lesson tests run first fail, the later ones find the module cached.
 * **Fix:** import the lazy lesson module once before the tests, so no test's wait includes its first transform.
+
+Fixed in e07d327e0 (test(puzzles): load the lazy lesson view before its tests wait). A file-level beforeAll in `Puzzles.test.tsx` imports `./LessonTraining` once (60 s hook timeout), so the first transform of the lazy chunk under coverage instrumentation no longer falls inside a test's 1000 ms `vi.waitFor`. Lenses review-root-cause, review-tests and review-correctness (agy) approved. Proof: Test run 49286116612 on `e07d327e0`: `frontend` green.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d0f8ebb9bff835815f2ba491ed6c6578fdc39419659c0817d3f0a0a85cbfba42","header_sha256":"45b46e4cbd2f0d85f7644954326befa9f68c3a13562b3132aa13aa2294c98c0e","header_status":"handled","input_sha256":"6eb6414d43f05988fcce7115ca44f70dccdef149907b102d0b7a60148460617c","kind":"mutation-receipt","operation":"4db842017e07cf0dac4057d81cdbfc09c508b102e6a00b27ebf1ab82191fcba7","options":{"section":null},"request_id_sha256":null,"results":["f-20261214-03"],"target":"f-20261214-03","v":1} -->
