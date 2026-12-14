@@ -34122,3 +34122,20 @@ Handled by drain b9ec891e (build, full auto), package A of the three-views plan 
 * **2026-12-14 — closed at pickup: the finding no longer holds.** It describes the state after aa7b43a04 (phase 1 of f-20261212-07), when `delete_game` had lost its renderer caller. Commit 13f5aafb8 ("delete one game through the collection-aware single delete") restored that caller on purpose: `deleteFileGames` in `src/utils/fileGameWrite.ts` (:319-321) sends a one-game delete through `tauri.deleteGame`, and several games through `applyFileBatch`. The batch refuses linked Game/Tournament collection sources (`refuse_positional_collection_write`), so a one-game delete from such a file needs `delete_game`, which is pinned to the collection generation on a linked source. `native_repair_save_delete_and_bulk_refuse_superseded_source_binding` covers that guard. The allowlist is already `[]` and `pnpm ipc:consumers:check` exits 0 on HEAD 247f4d9a6.
 * A drain session (5306064d) tried the planned removal. `pnpm checks:pre-review` failed on `tsgo` (`deleteGame` missing at `fileGameWrite.ts:321`), and review-correctness returned REVISE for the same reason. The diff was reverted with nothing committed. Retiring the command first needs a batch route that supports linked sources. No defect has been observed that would justify that.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"f4f49400b3f721080c11ca9dfd748f87b32e2b041391a45ac97fe5fbd8828555","header_sha256":"229ece0e866bf4b4d34c46c7c9c6a29760e846532a1dede34f8bebb837bc91ca","header_status":"handled","input_sha256":"7869b7f22ff100362a0bc752ecac0815dfba36641433b65dc035930be6f6a4c2","kind":"mutation-receipt","operation":"7ead26316b12aa7e6b8b44f17fe158f645243e90e56446243ea2bd2f352c1967","options":{"section":null},"request_id_sha256":null,"results":["f-20261214-01"],"target":"f-20261214-01","v":1} -->
+
+---
+
+## 2026-12-14 — filed through the inbox spool
+
+### Test run 49223259459 on 338525f20: frontend and e2e (1/3) red after the New Game form push
+
+* **ID:** f-20261214-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 8eb62b06-b8b1-4a4e-a2d3-07da36f6d72f
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-14, the CI wait after pushing 6190fa3f0..338525f20 (New Game form: engine strength, same-clock option, Advanced settings)
+* **CI run:** 49223259459
+* **Repair owner:** 8eb62b06-b8b1-4a4e-a2d3-07da36f6d72f on tuxedo-atlas, 2026-12-14T06:28:13Z
+* **First red:** Test run 49223259459 on `338525f20`; `ci:remote:check --owner 6190fa3f0..338525f20` attributes both jobs to this push.
+* **Where:** `src/translation/de-DE.test.ts` (the Spiel/Position glossary test) and `e2e/game-interruption.spec.ts` (the new strength screenshot).
+* **Failure scenario:** `frontend`: the glossary test flags the new key `Board.Opponent.Strength` = "Spielstärke", a legitimate compound its allow-list did not list; the pre-commit related tests did not select this catalogue test. `e2e (1/3)`: `opponent-engine-strength.png` differs by 250 pixels, all of them the bottom edge of the "Per move" segment indicator, one pixel lower in CI: the Strength row moved the control after the indicator was measured, and the shot was taken before Mantine re-placed it.
+* **Fix:** add the key to the glossary test's allow-list; before the shot, wait until every segment indicator in the form sits on its chosen segment, then for transitions to settle.
