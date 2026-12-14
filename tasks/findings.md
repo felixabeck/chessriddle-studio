@@ -34186,3 +34186,21 @@ Fixed in e07d327e0 (test(puzzles): load the lazy lesson view before its tests wa
 
 Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte bound). `ImportIntoRepertoireModal.test.tsx` and, found by the agy root-cause lens, `repertoireDocument.test.ts` mock `REPERTOIRE_BOUNDS.bytes` through a getter (reset to the real bound before each test) and cross a 2,000-byte bound instead of building 34 MiB and 32 MiB strings. Each test fails when its bound check is removed and passes with it (15/15 and 42/42); agy correctness, root-cause and tests APPROVED. Proof pending: the next Test run's `frontend` job.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"e9ca75d046bcea6ea46c3f367ae8d91832cd56415051560a71e1284d1812a674","header_sha256":"d562b2aee4bdc904a5e44b87f41b346a7df8de956029fcb37d2029f9bb087ad1","header_status":"handled","input_sha256":"fd6599cb7124f02db04fb0f90ba92d4f7ef4f67949e2590daad2c3f0a44a6d8f","kind":"mutation-receipt","operation":"f3846430ce2fd76fa6348bc9ade8728abe2f7b49faa7d738c68bc16a713ec28d","options":{"section":null},"request_id_sha256":null,"results":["f-20261214-04"],"target":"f-20261214-04","v":1} -->
+
+---
+
+## 2026-12-14 — filed through the inbox spool
+
+### Test run 49373636940 red on row 75 (ef128ead2): Guide translations keep the old source hash; the Add this line e2e races the mocked file reload
+
+* **ID:** f-20261214-05 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 4ecef8d7-6e4b-4f4d-b490-1dd4cd7940c7
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-14, CI wait after pushing ef128ead2 (sheet row 75)
+* **CI run:** 49373636940
+* **Repair owner:** 4ecef8d7-6e4b-4f4d-b490-1dd4cd7940c7 on tuxedo-atlas, 2026-12-14T20:00:40Z
+* **First red:** Test run 49373636940 on `ef128ead2` (jobs `frontend` and `e2e (3/3)`); the previous push cf7ce4ad7 was green on both.
+* **Where:** `src/components/assistant/topics/*/repertoires.md` (front-matter `source`), `e2e/repertoire-single-tree.spec.ts:389`.
+* **Failure scenario:** `frontend`: `topics.test.ts` "every required non-English locale translates every English topic with matching refs and source hash" lists 14 locales whose `source` is still bc5f101d56f9f4ae while the rewritten English topic hashes to 2dc2013ca65f584c. `e2e (3/3)`: "Read shows the line, plays a move it does not hold beside it, and Add this line keeps it (row 75)" finds no Nf6 button after the save (35.5 s run).
+* **Defect:** The row-75 commit rewrote the Read paragraph in all 15 languages but left each translation's recorded source hash. The e2e asserts the notation after the save while the scenario's `read_games` still serves the original PGN, so a file reload in between (CI timing) shows the tree without Nf6; the written PGN asserted just before already proves the save.
+* **Proof:** `topics.test.ts` green with the new hash; the e2e passes with the post-save assertions limited to what the mock can show (written PGN, Read, no trial moves, no notice); the next Test run green.
