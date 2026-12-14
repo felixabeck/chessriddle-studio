@@ -2,27 +2,38 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.11.0
+
+This release opens a repertoire as one tree that you can read, edit and sort into folders, while its games stay as they are. The personal Coach gives feedback on your practice sessions, writes lessons and keeps procedures, and an engine you play against can be set to a rating.
 
 ### Coach
 
 - Play a lesson's line on the board in the lesson dialog: every legal move is added to Line, and "Take back" removes the last one. The board is bigger than before, and a lesson's picture beside it is shown at the same size.
-- Every board that takes moves shows a hand cursor over it, so you can see that its pieces move before you try.
+- After a Practice session, a timed run or ChessRiddle Training, "Feedback from the Coach" sends the session to the personal Coach: its positions, answers, retries, hints, shown solutions and response times. With "Always ask the Coach after a session" it starts on its own when a Practice session or a timed run finishes. The Coach keeps your newest 200 sessions and can read them when you ask about your training.
+- The Coach can write and change lessons, with their position, line and the game they come from. A lesson's card links to that game and opens it at the lesson's position; when the game or the position is no longer there, the card says "Game not found" or "Position not in this game".
+- Procedures: on the Coach page's Profile, under the Coach's notes, keep your own procedures, each with a "When to use" line. The Coach sees their list with every question and reads a procedure when it fits.
+- The Coach can make a material from anything said in the conversation or from text it writes. A material's attached text file opens from its card and can be edited there.
+- "Open game" on a game note opens the stored game from your Library or database, with its comments. Only when that game is gone, or cannot be told apart from another, does it open the moves alone.
+- The mistake tally ranks the kinds of mistake by their total. Click a kind to list only the games with that mistake, and click a game to bring its note into view. Game notes start closed: open them one by one or with "Expand all".
+- An edit you save in the Coach page no longer replaces a change the Coach or another window made while you were editing. Your text stays in the field with a note that the item changed, and saving again replaces it.
+- The Coach can make up to 20 changes in one answer, up from 6. Every change is still listed and can be undone.
+- Coach answers link to the database games they name, and a click opens the game.
+- The Coach notice asks you once more, because it now names your procedures and your practice sessions.
 
 ### Repertoires
 
-- Every repertoire now opens as one tree: all its games of the repertoire's colour are merged, in one tab per file. Edits are saved back into the games: a new move goes into the last game that holds the position before it, a removed move leaves every game that held it, and a changed comment is written into every game that holds the move. Games the edit does not touch stay exactly as they were. Before, only a file combined into a single tree showed a tree.
-- The Repertoire tab switches between Tree and Games. Games lists the file's games to open, reorder or start a section, and names the games that are not part of the tree and why: another colour, another start position, or a game that cannot be read.
+- Every repertoire now opens as one tree: all its games of the repertoire's colour are merged, in one tab per file. A repertoire with more than 2,000 games or 32 MB, or with games that start from different positions, shows its games instead. Edits are saved back into the games: a new move goes into the last game that holds the position before it, a removed move leaves every game that held it, and a changed comment is written into every game that holds the move. Games the edit does not touch stay exactly as they were. Before, only a file combined into a single tree showed a tree.
+- The Repertoire tab switches between Tree and Games. Games lists the file's games to open, reorder or start a section, and names the games that are not part of the tree and why: another colour, another start position, or a game that cannot be read or kept.
 - Select several games in Games (tick them, Ctrl-click, Shift-click for a range) and remove them in one step after a confirmation that names how many go.
-- "Import PGN" in the Repertoire tab adds every game of the PGN as a game of its own, in one step: a game that cannot be read is left out and named, and nothing is written when the repertoire would grow beyond its limits. Added games of the other colour or from another start position stay in the file and are listed under Games.
+- "Import PGN" in the Repertoire tab adds every game of the PGN as a game of its own, in one step: a game that cannot be read, or would lose moves or comments, is left out and named, and nothing is written when the repertoire would grow beyond its limits. Added games of the other colour or from another start position stay in the file and are listed under Games.
 - "Add lines to a repertoire…" adds the board as a new game of the repertoire you pick, in the repertoire's colour, instead of merging it into one of its games.
 - A save into the games is refused, and the tree keeps your change, while another tab holds unsaved changes to a game it touches (the message names that tab) or when it would change the order of moves that come from different games.
-- Every repertoire takes new games, "New game" and "Save to file", also a file that was kept as one tree.
+- Every repertoire takes new games with "New game" and saves them to its file, also a file that was kept as one tree.
 - "Show in repertoire" from the Coach, an opponent preparation line and a named position on a repertoire's card in the Library open the tree when it holds the position for the repertoire's colour, otherwise the game that holds it. A repertoire's card lists the named positions of its tree above its games. Due rows on Home and timed runs train each card in the tree when it is part of it.
 - "Combine into one repertoire" now makes a repertoire of games: the ticked files' games of the chosen colour, in file order, the first game of each file starting a section named after it. Nothing is named and no comment is moved. A repertoire created from a PGN keeps the PGN's games; a game that cannot be read or would lose content is left out and named.
 - A repertoire's tree now opens in Read: you can look through it without changing it. Moves you play on the board or click in a table follow the repertoire's own moves, and a move it does not hold is not added. A notice names that move and offers "Add this move", which switches to Edit and adds it.
 - In Read the notation shows only the moves from the start to the current move, with the comments of the game the current move comes from: the first game in the file that holds it. A move that game does not hold shows the tree's comment, which collects those of all games. The right arrow follows the move played most often in the reference database, once the Repertoire tab shows its figures.
-- Deleting moves or lines, importing a PGN, adding lines from another board and naming a position still work in Read and are saved at once. If such a save fails, the change is taken back and the reason is shown.
+- Deleting moves or lines, importing a PGN, naming a position and moving lines to a folder still work in Read and are saved at once. Lines added from another board also reach an open tree. If such a save fails, the change is taken back and the reason is shown.
 - Drawing, annotating, promoting and every other edit need Edit: click "Edit" above the notation, or right-click a move and choose "Edit lines from here". "Done" saves and returns to Read.
 - Put your named positions in your own order: in the Repertoire tab, drag a name by its grip among the names at its level, or use Space and the arrow keys on the grip. The names below it move with it. The order is saved in the file at once, also in Read, and the repertoire's card in the Library shows it too. Names you have not placed follow in tree order.
 - A repertoire's tree has a third view, Folders: the lines below the board position, grouped by folder, with how many lines each folder holds, how many are learned and how many are due. Select lines and move them into a folder you name, for example one per opponent you prepare for, or back to Main; "Train" practises the due and new positions of a folder's lines. The folder is kept in the file as a mark on a move, so a line added later joins the folder of the line it branches from, also in Read.
@@ -35,8 +46,26 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - CPU threads and hash size moved under "Advanced settings", closed until you open it. The hash slider now shows its size without hovering.
 - "Same time control" is now "Same clock for both sides", with a line that says what it does. It is shown only when it changes something; while an engine thinks a fixed time per move, it is hidden.
 - Before a game from the starting position, the empty move list makes room for the game settings. It appears once the game starts.
-- The name and engine fields have labels, and an engine's per-move limit reads "Thinking time".
+- The name and engine fields have labels, and an engine's per-move limit reads "Thinking time", also in the Game Report's engine settings.
 
+### Boards and notation
+
+- The preview board shown when you hover over an engine or Coach line is larger and framed, and it stays inside the window.
+- Every board that takes moves shows a hand cursor over it, so you can see that its pieces move before you try.
+- Moves in a side line now have the main line's text colour, so you can tell them from the comments around them.
+
+### Tabs
+
+- Closing the last board tab returns to the Library or the Coach, whichever you showed last in this session, and to the Library before you have shown either. A game opened from a database tab still returns to that database tab first.
+
+### Fixed
+
+- The current move stays in view in the notation after a key that moves nothing or when the notation changes height.
+- An opponent move that leads into a position your repertoire reaches by another move order now counts as covered: coverage, gaps and the Repertoire table no longer report it missing, and clicking it goes to that position without adding a move.
+- A game held by a connected account and by a database of your own games counts once in the Coach's figures and weekly review facts.
+- The Coach names due days and the dates in the notebook export by your local day.
+- The section switch on the Coach page stays in place when you change sections, and the Coach model button and the notebook import buttons no longer clip their labels.
+- The search index notice says that the index is rebuilt after updates and database changes.
 
 ## 1.10.0
 
@@ -70,10 +99,6 @@ This release lets the personal Coach write for you, with every change listed and
 ### Endgames
 
 - The Endgames tab shows the moves with the same notation bar as a game against the engine, follows your notation settings, and plays move sounds for your moves and Studio's replies.
-
-### Tabs
-
-- Closing the last board tab returns to where you came from: Coach when you opened the tab from the Coach, the Library when you came from the Library. A game opened from a database tab still returns to that database tab first, and the Library stays the place to go before you have shown either.
 
 ### Fixed
 
