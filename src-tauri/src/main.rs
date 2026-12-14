@@ -2150,6 +2150,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_set_entry_archived,
             coach::notebook::notebook_set_principle_focus,
             coach::notebook::notebook_delete_entry,
+            coach::notebook::notebook_lesson_training_items,
+            coach::notebook::notebook_record_lesson_review,
             coach::notebook::notebook_export_markdown,
             coach::notebook::notebook_damaged_status,
             coach::notebook::notebook_restore_backup,
@@ -7259,6 +7261,14 @@ mod blocking_offload_scans {
             (
                 "notebook_delete_entry",
                 "deletes a notebook entry in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_lesson_training_items",
+                "lists trainable lessons and their schedules in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "notebook_record_lesson_review",
+                "stores a lesson's training schedule in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_export_markdown",

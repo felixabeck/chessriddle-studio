@@ -50,7 +50,8 @@ function schedulerFor(retention: number, enableFuzz: boolean): FSRS {
     return created;
 }
 
-function repeatCard(card: Card, weight: unknown, options?: ScheduleOptions) {
+/** The four possible next schedules of `card`, by grade (the practice scheduler, fuzz on). */
+export function repeatCard(card: Card, weight: unknown, options?: ScheduleOptions) {
     return schedulerFor(retentionForWeight(weight), options?.enableFuzz ?? true).repeat(
         card,
         options?.now ?? new Date(),

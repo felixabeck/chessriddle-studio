@@ -2615,6 +2615,22 @@ async notebookDeleteEntry(id: string) : Promise<Result<null, NotebookError>> {
     else return { status: "error", error: e  as any };
 }
 },
+async notebookLessonTrainingItems() : Promise<Result<LessonTrainingItems, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_lesson_training_items") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async notebookRecordLessonReview(input: RecordLessonReviewInput, base: EditBase) : Promise<Result<LessonReview, NotebookError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("notebook_record_lesson_review", { input, base }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async notebookExportMarkdown() : Promise<Result<null, NotebookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("notebook_export_markdown") };
@@ -4335,6 +4351,27 @@ export type KnownPair = { a: number; title: string;
  */
 reason: string }
 export type LatestRatingData = { time_control: string; date: string; time: string | null; game_id: number; player_elo: number }
+/**
+ * A lesson's schedule as lesson training rated it last (schema 16). Times are epoch
+ * milliseconds, like every other notebook time.
+ */
+export type LessonReview = { due: number; stability: number; difficulty: number; elapsedDays: number; scheduledDays: number; reps: number; lapses: number; state: LessonReviewState; lastReview: number | null; 
+/**
+ * When this schedule was stored; the [`EditBase`] of the next rating.
+ */
+updatedAt: number }
+/**
+ * The spaced-repetition state of a lesson's schedule (ts-fsrs `State`).
+ */
+export type LessonReviewState = "new" | "learning" | "review" | "relearning"
+/**
+ * One trainable lesson and its schedule (`None` until it was first rated).
+ */
+export type LessonTrainingItem = { entry: NotebookEntry; review: LessonReview | null }
+/**
+ * Every lesson lesson training can show, with the groups they belong to.
+ */
+export type LessonTrainingItems = { items: LessonTrainingItem[]; groups: string[] }
 export type LexPgnGamesOutcome = { status: "games"; games: LexedPgnGame[] } | { status: "tooManyGames"; count: number }
 export type LexedPgnGame = { status: "ok"; tokens: Token[] } | { status: "failed"; message: string }
 /**
@@ -5402,6 +5439,10 @@ export type QueryOptions<SortT> = { skipCount: boolean; page?: number | null; pa
 export type QueryResponse<T> = { data: T; count: number | null }
 export type RecentGame = { date: string; game_id: number }
 export type ReconcileSourceResult = { pending: PendingGame[]; counts: ReviewCacheCounts }
+/**
+ * A schedule the renderer computed for one lesson.
+ */
+export type RecordLessonReviewInput = { entryId: string; due: number; stability: number; difficulty: number; elapsedDays: number; scheduledDays: number; reps: number; lapses: number; state: LessonReviewState; lastReview: number | null }
 /**
  * What a box on a page held.
  */

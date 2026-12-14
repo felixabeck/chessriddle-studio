@@ -81,6 +81,8 @@ const mocks = vi.hoisted(() => ({
     notebookSetEntryArchived: vi.fn(),
     notebookSetPrincipleFocus: vi.fn(),
     notebookDeleteEntry: vi.fn(),
+    notebookLessonTrainingItems: vi.fn(),
+    notebookRecordLessonReview: vi.fn(),
     notebookExportMarkdown: vi.fn(),
     notebookDamagedStatus: vi.fn(),
     notebookRestoreBackup: vi.fn(),
@@ -584,6 +586,8 @@ test.each([
     "notebookSetEntryArchived",
     "notebookSetPrincipleFocus",
     "notebookDeleteEntry",
+    "notebookLessonTrainingItems",
+    "notebookRecordLessonReview",
     "notebookExportMarkdown",
     "notebookDamagedStatus",
     "notebookRestoreBackup",
@@ -707,6 +711,24 @@ test.each([
                 return tauri.notebookSetPrincipleFocus("entry-1", true);
             case "notebookDeleteEntry":
                 return tauri.notebookDeleteEntry("entry-1");
+            case "notebookLessonTrainingItems":
+                return tauri.notebookLessonTrainingItems();
+            case "notebookRecordLessonReview":
+                return tauri.notebookRecordLessonReview(
+                    {
+                        entryId: "entry-1",
+                        due: 1_700_086_400_000,
+                        stability: 3.2,
+                        difficulty: 5.1,
+                        elapsedDays: 0,
+                        scheduledDays: 1,
+                        reps: 1,
+                        lapses: 0,
+                        state: "review",
+                        lastReview: 1_700_000_000_000,
+                    },
+                    { kind: "nothing" },
+                );
             case "notebookExportMarkdown":
                 return tauri.notebookExportMarkdown();
             case "notebookDamagedStatus":
@@ -1234,6 +1256,8 @@ vi.mock("@/bindings/generated", () => ({
         notebookSetEntryArchived: mocks.notebookSetEntryArchived,
         notebookSetPrincipleFocus: mocks.notebookSetPrincipleFocus,
         notebookDeleteEntry: mocks.notebookDeleteEntry,
+        notebookLessonTrainingItems: mocks.notebookLessonTrainingItems,
+        notebookRecordLessonReview: mocks.notebookRecordLessonReview,
         notebookExportMarkdown: mocks.notebookExportMarkdown,
         notebookDamagedStatus: mocks.notebookDamagedStatus,
         notebookRestoreBackup: mocks.notebookRestoreBackup,

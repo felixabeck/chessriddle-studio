@@ -93,7 +93,8 @@ const SCHEMA_VERSION_V11: i32 = 11;
 const SCHEMA_VERSION_V12: i32 = 12;
 const SCHEMA_VERSION_V13: i32 = 13;
 const SCHEMA_VERSION_V14: i32 = 14;
-const SCHEMA_VERSION: i32 = 15;
+const SCHEMA_VERSION_V15: i32 = 15;
+const SCHEMA_VERSION: i32 = 16;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -154,23 +155,42 @@ const NOTEBOOK_V7_REQUIRED_TABLES: &[&str] = &[
 ];
 /// Schema 9 adds columns and rebuilds a table under the same name, so version 8 requires the
 /// same tables.
-const NOTEBOOK_V8_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+const NOTEBOOK_V8_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
 /// Schema 10 adds columns and rebuilds a table under the same name, so version 9 requires the
 /// same tables.
-const NOTEBOOK_V9_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+const NOTEBOOK_V9_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
 /// Schema 11 rebuilds a table under the same name, so version 10 requires the same tables.
-const NOTEBOOK_V10_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+const NOTEBOOK_V10_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
 /// Schema 12 adds columns and rebuilds a table under the same name, so version 11 requires the
 /// same tables.
-const NOTEBOOK_V11_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+const NOTEBOOK_V11_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
 /// Schema 13 adds nullable origin columns on GameNotes, so version 12 requires the same tables.
-const NOTEBOOK_V12_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+const NOTEBOOK_V12_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
 /// Schema 14 rebuilds Entries and CoachChanges under the same names, so version 13 requires the
 /// same tables.
-const NOTEBOOK_V13_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+const NOTEBOOK_V13_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
 /// Schema 15 rebuilds Entries and CoachChanges under the same names, so version 14 requires the
 /// same tables.
-const NOTEBOOK_V14_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
+const NOTEBOOK_V14_REQUIRED_TABLES: &[&str] = NOTEBOOK_V15_REQUIRED_TABLES;
+/// Schema 16 adds `LessonReviews`, so version 15 requires the tables before it.
+const NOTEBOOK_V15_REQUIRED_TABLES: &[&str] = &[
+    "Entries",
+    "NotebookMeta",
+    "MistakeCategories",
+    "GameNotes",
+    "GameNoteTakeaways",
+    "GameNotePrincipleMarks",
+    "TrainingPlan",
+    "TrainingAreas",
+    "TrainingReviewQuestions",
+    "TrainingMaterials",
+    "TrainingSessionNotes",
+    "TrainingReviews",
+    "CoachChanges",
+    "PlayerProfile",
+    "TrainingTasks",
+    "CalendarEvents",
+];
 const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -188,6 +208,7 @@ const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "PlayerProfile",
     "TrainingTasks",
     "CalendarEvents",
+    "LessonReviews",
 ];
 const MIGRATION_V2_BACKUP_NAME: &str = "notebook-before-v2.db3";
 const MIGRATION_V2_TMP_NAME: &str = "notebook-before-v2.tmp";
@@ -217,6 +238,8 @@ const MIGRATION_V14_BACKUP_NAME: &str = "notebook-before-v14.db3";
 const MIGRATION_V14_TMP_NAME: &str = "notebook-before-v14.tmp";
 const MIGRATION_V15_BACKUP_NAME: &str = "notebook-before-v15.db3";
 const MIGRATION_V15_TMP_NAME: &str = "notebook-before-v15.tmp";
+const MIGRATION_V16_BACKUP_NAME: &str = "notebook-before-v16.db3";
+const MIGRATION_V16_TMP_NAME: &str = "notebook-before-v16.tmp";
 /// Maximum store changes of entries, profile fields and materials the Coach may make in a single
 /// turn (C2); game notes have their own cap.
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 20;
@@ -412,6 +435,93 @@ impl fmt::Display for NotebookError {
 }
 
 impl std::error::Error for NotebookError {}
+
+/// The spaced-repetition state of a lesson's schedule (ts-fsrs `State`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum LessonReviewState {
+    New,
+    Learning,
+    Review,
+    Relearning,
+}
+
+impl LessonReviewState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Learning => "learning",
+            Self::Review => "review",
+            Self::Relearning => "relearning",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "new" => Some(Self::New),
+            "learning" => Some(Self::Learning),
+            "review" => Some(Self::Review),
+            "relearning" => Some(Self::Relearning),
+            _ => None,
+        }
+    }
+}
+
+/// A lesson's schedule as lesson training rated it last (schema 16). Times are epoch
+/// milliseconds, like every other notebook time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LessonReview {
+    pub(crate) due: f64,
+    pub(crate) stability: f64,
+    pub(crate) difficulty: f64,
+    pub(crate) elapsed_days: u32,
+    pub(crate) scheduled_days: u32,
+    pub(crate) reps: u32,
+    pub(crate) lapses: u32,
+    pub(crate) state: LessonReviewState,
+    pub(crate) last_review: Option<f64>,
+    /// When this schedule was stored; the [`EditBase`] of the next rating.
+    pub(crate) updated_at: f64,
+}
+
+/// A schedule the renderer computed for one lesson.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RecordLessonReviewInput {
+    pub(crate) entry_id: String,
+    pub(crate) due: f64,
+    pub(crate) stability: f64,
+    pub(crate) difficulty: f64,
+    pub(crate) elapsed_days: u32,
+    pub(crate) scheduled_days: u32,
+    pub(crate) reps: u32,
+    pub(crate) lapses: u32,
+    pub(crate) state: LessonReviewState,
+    pub(crate) last_review: Option<f64>,
+}
+
+/// One trainable lesson and its schedule (`None` until it was first rated).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LessonTrainingItem {
+    pub(crate) entry: NotebookEntry,
+    pub(crate) review: Option<LessonReview>,
+}
+
+/// Every lesson lesson training can show, with the groups they belong to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LessonTrainingItems {
+    pub(crate) items: Vec<LessonTrainingItem>,
+    pub(crate) groups: Vec<String>,
+}
+
+/// The largest time a schedule may carry: year 9999 in epoch milliseconds.
+const MAX_LESSON_REVIEW_TIME_MS: f64 = 253_402_300_799_999.0;
+/// Upper bound for FSRS stability (days) and difficulty (1..10 in ts-fsrs, bounded loosely).
+const MAX_LESSON_REVIEW_STABILITY: f64 = 1_000_000.0;
+const MAX_LESSON_REVIEW_DIFFICULTY: f64 = 100.0;
 
 /// What a player's editor loaded before it saves (f-20261211-05). A player's save replaces the
 /// whole item, so without this a write the Coach, an import or another window made after the load
@@ -2450,13 +2560,113 @@ impl NotebookStore {
 
             maybe_run_daily_backup(open, today, cancel);
 
-            let affected = open
-                .connection
-                .execute("DELETE FROM Entries WHERE Id = ?1", params![&id])?;
-            if affected == 0 {
+            let tx = open.connection.unchecked_transaction()?;
+            if !delete_entry_row(&tx, &id)? {
                 return Err(StoreOpError::Domain(NotebookError::NotFound));
             }
+            tx.commit()?;
             Ok(())
+        })
+        .await
+    }
+
+    /// Every non-archived lesson with a position, with its schedule, and their groups (lesson
+    /// training). Bounded by [`MAX_ENTRIES`].
+    pub(crate) async fn lesson_training_items(
+        self: &Arc<Self>,
+    ) -> Result<LessonTrainingItems, NotebookError> {
+        self.run_db(
+            "lesson_training_items",
+            move |open, _max_entries, cancel| {
+                let conn = &open.connection;
+                let mut items = Vec::new();
+                let sql = format!(
+                    "SELECT {ENTRY_SELECT_COLUMNS} FROM Entries \
+                 WHERE Kind = 'lesson' AND Archived = 0 AND PositionFen IS NOT NULL \
+                 ORDER BY CreatedAt ASC, Id ASC"
+                );
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map([], row_to_entry)?;
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    let entry = row?;
+                    let review = fetch_lesson_review(conn, &entry.id)?;
+                    items.push(LessonTrainingItem { entry, review });
+                }
+                let mut groups: Vec<String> = items
+                    .iter()
+                    .filter_map(|item| item.entry.group.clone())
+                    .collect();
+                groups.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then(a.cmp(b)));
+                groups.dedup();
+                Ok(LessonTrainingItems { items, groups })
+            },
+        )
+        .await
+    }
+
+    /// Stores the schedule lesson training computed for a lesson. `base` is the schedule it was
+    /// computed from ([`EditBase::Nothing`] for a lesson never rated), so two windows rating the
+    /// same lesson cannot overwrite each other silently.
+    pub(crate) async fn record_lesson_review(
+        self: &Arc<Self>,
+        input: RecordLessonReviewInput,
+        base: EditBase,
+    ) -> Result<LessonReview, NotebookError> {
+        validate_id(&input.entry_id)?;
+        validate_lesson_review(&input)?;
+        let now = self.now_ms();
+        let today = self.local_now().date();
+
+        self.run_db("record_lesson_review", move |open, _max_entries, cancel| {
+            let entry = fetch_entry_by_id(&open.connection, &input.entry_id)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            if entry.kind != NotebookEntryKind::Lesson {
+                return Err(StoreOpError::Domain(NotebookError::NotFound));
+            }
+            let stored = fetch_lesson_review(&open.connection, &input.entry_id)?;
+            ensure_edit_base(base, stored.as_ref().map(|review| review.updated_at))?;
+
+            maybe_run_daily_backup(open, today, cancel);
+
+            // A rating in the same millisecond as the stored one still moves `UpdatedAt`, so
+            // the next rating's base names exactly this write.
+            let updated_at = match stored {
+                Some(ref review) if review.updated_at >= now as f64 => review.updated_at + 1.0,
+                _ => now as f64,
+            };
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute(
+                "INSERT INTO LessonReviews ( \
+                    EntryId, Due, Stability, Difficulty, ElapsedDays, ScheduledDays, Reps, \
+                    Lapses, State, LastReview, UpdatedAt \
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
+                 ON CONFLICT(EntryId) DO UPDATE SET \
+                    Due = excluded.Due, Stability = excluded.Stability, \
+                    Difficulty = excluded.Difficulty, ElapsedDays = excluded.ElapsedDays, \
+                    ScheduledDays = excluded.ScheduledDays, Reps = excluded.Reps, \
+                    Lapses = excluded.Lapses, State = excluded.State, \
+                    LastReview = excluded.LastReview, UpdatedAt = excluded.UpdatedAt",
+                params![
+                    &input.entry_id,
+                    input.due,
+                    input.stability,
+                    input.difficulty,
+                    input.elapsed_days,
+                    input.scheduled_days,
+                    input.reps,
+                    input.lapses,
+                    input.state.as_str(),
+                    input.last_review,
+                    updated_at,
+                ],
+            )?;
+            let saved = fetch_lesson_review(&tx, &input.entry_id)?
+                .ok_or(StoreOpError::Domain(NotebookError::Storage))?;
+            tx.commit()?;
+            Ok(saved)
         })
         .await
     }
@@ -6893,6 +7103,24 @@ const V15_ADDITIONS_SQL: &str = "\
     CREATE INDEX CoachChangesByEntry \
         ON CoachChanges(EntryId, Seq DESC);";
 
+/// Schema 16: each lesson's spaced-repetition schedule for lesson training. No foreign key to
+/// `Entries`, because migrations rebuild `Entries` under the same name; `delete_entry_row` removes
+/// an entry's schedule together with the entry.
+const V16_ADDITIONS_SQL: &str = "\
+    CREATE TABLE LessonReviews ( \
+        EntryId TEXT PRIMARY KEY NOT NULL, \
+        Due REAL NOT NULL CHECK (Due >= 0), \
+        Stability REAL NOT NULL CHECK (Stability >= 0), \
+        Difficulty REAL NOT NULL CHECK (Difficulty >= 0), \
+        ElapsedDays INTEGER NOT NULL CHECK (ElapsedDays >= 0), \
+        ScheduledDays INTEGER NOT NULL CHECK (ScheduledDays >= 0), \
+        Reps INTEGER NOT NULL CHECK (Reps >= 0), \
+        Lapses INTEGER NOT NULL CHECK (Lapses >= 0), \
+        State TEXT NOT NULL CHECK (State IN ('new', 'learning', 'review', 'relearning')), \
+        LastReview REAL CHECK (LastReview IS NULL OR LastReview >= 0), \
+        UpdatedAt REAL NOT NULL \
+    );";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -6914,6 +7142,7 @@ fn notebook_schema_sql() -> String {
          {V13_ADDITIONS_SQL} \
          {V14_ADDITIONS_SQL} \
          {V15_ADDITIONS_SQL} \
+         {V16_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
@@ -7071,6 +7300,33 @@ fn notebook_v13_schema_sql() -> String {
          {V12_ADDITIONS_SQL} \
          {V13_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION_V13}; \
+         COMMIT;"
+    )
+}
+
+#[cfg(test)]
+fn notebook_v15_schema_sql() -> String {
+    format!(
+        "PRAGMA journal_mode=DELETE; \
+         PRAGMA synchronous=NORMAL; \
+         PRAGMA temp_store=FILE; \
+         BEGIN IMMEDIATE; \
+         {V1_ENTRIES_SCHEMA_SQL} \
+         {V2_ADDITIONS_SQL} \
+         {V3_ADDITIONS_SQL} \
+         {V4_ADDITIONS_SQL} \
+         {V5_ADDITIONS_SQL} \
+         {V6_ADDITIONS_SQL} \
+         {V7_ADDITIONS_SQL} \
+         {V8_ADDITIONS_SQL} \
+         {V9_ADDITIONS_SQL} \
+         {V10_ADDITIONS_SQL} \
+         {V11_ADDITIONS_SQL} \
+         {V12_ADDITIONS_SQL} \
+         {V13_ADDITIONS_SQL} \
+         {V14_ADDITIONS_SQL} \
+         {V15_ADDITIONS_SQL} \
+         PRAGMA user_version = {SCHEMA_VERSION_V15}; \
          COMMIT;"
     )
 }
@@ -7308,11 +7564,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V14,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V15,
         from_required_tables: NOTEBOOK_V14_REQUIRED_TABLES,
         additions_sql: V15_ADDITIONS_SQL,
         backup_name: MIGRATION_V15_BACKUP_NAME,
         tmp_name: MIGRATION_V15_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V15,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V15_REQUIRED_TABLES,
+        additions_sql: V16_ADDITIONS_SQL,
+        backup_name: MIGRATION_V16_BACKUP_NAME,
+        tmp_name: MIGRATION_V16_TMP_NAME,
     },
 ];
 
@@ -7631,7 +7895,7 @@ fn open_notebook_store(
                     | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6
                     | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9
                     | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11 | SCHEMA_VERSION_V12
-                    | SCHEMA_VERSION_V13 | SCHEMA_VERSION_V14),
+                    | SCHEMA_VERSION_V13 | SCHEMA_VERSION_V14 | SCHEMA_VERSION_V15),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -9579,10 +9843,7 @@ fn undo_coach_entry(
     }
     match record.action {
         CoachChangeAction::Written => {
-            conn.execute(
-                "DELETE FROM Entries WHERE Id = ?1",
-                params![&record.entry_id],
-            )?;
+            delete_entry_row(conn, &record.entry_id)?;
         }
         CoachChangeAction::Changed => {
             let (Some(prev_title), Some(prev_body)) = (
@@ -10062,6 +10323,65 @@ fn ensure_focus_capacity(tx: &Connection) -> Result<(), StoreOpError<NotebookErr
         return Err(StoreOpError::Domain(NotebookError::FocusLimit));
     }
     Ok(())
+}
+
+/// Deletes an entry together with its lesson schedule; every deletion of an `Entries` row goes
+/// through here (schema 16 has no foreign key, see [`V16_ADDITIONS_SQL`]). Returns whether the
+/// entry existed. Callers run it inside their transaction.
+fn delete_entry_row(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    conn.execute("DELETE FROM LessonReviews WHERE EntryId = ?1", params![id])?;
+    Ok(conn.execute("DELETE FROM Entries WHERE Id = ?1", params![id])? > 0)
+}
+
+fn fetch_lesson_review(
+    conn: &Connection,
+    entry_id: &str,
+) -> rusqlite::Result<Option<LessonReview>> {
+    conn.query_row(
+        "SELECT Due, Stability, Difficulty, ElapsedDays, ScheduledDays, Reps, Lapses, State, \
+                LastReview, UpdatedAt \
+         FROM LessonReviews WHERE EntryId = ?1",
+        params![entry_id],
+        |row| {
+            let state: String = row.get(7)?;
+            let state = LessonReviewState::parse(&state).ok_or_else(|| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    7,
+                    rusqlite::types::Type::Text,
+                    format!("unknown lesson review state {state:?}").into(),
+                )
+            })?;
+            Ok(LessonReview {
+                due: row.get(0)?,
+                stability: row.get(1)?,
+                difficulty: row.get(2)?,
+                elapsed_days: row.get(3)?,
+                scheduled_days: row.get(4)?,
+                reps: row.get(5)?,
+                lapses: row.get(6)?,
+                state,
+                last_review: row.get(8)?,
+                updated_at: row.get(9)?,
+            })
+        },
+    )
+    .optional()
+}
+
+fn validate_lesson_review(input: &RecordLessonReviewInput) -> Result<(), NotebookError> {
+    let time_ok =
+        |value: f64| value.is_finite() && (0.0..=MAX_LESSON_REVIEW_TIME_MS).contains(&value);
+    let valid = time_ok(input.due)
+        && input.last_review.is_none_or(time_ok)
+        && input.stability.is_finite()
+        && (0.0..=MAX_LESSON_REVIEW_STABILITY).contains(&input.stability)
+        && input.difficulty.is_finite()
+        && (0.0..=MAX_LESSON_REVIEW_DIFFICULTY).contains(&input.difficulty);
+    if valid {
+        Ok(())
+    } else {
+        Err(NotebookError::InvalidInput)
+    }
 }
 
 fn fetch_entry_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<NotebookEntry>> {
@@ -11461,6 +11781,24 @@ pub(crate) async fn notebook_delete_entry(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), NotebookError> {
     state.notebook.delete_entry(id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_lesson_training_items(
+    state: tauri::State<'_, AppState>,
+) -> Result<LessonTrainingItems, NotebookError> {
+    state.notebook.lesson_training_items().await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn notebook_record_lesson_review(
+    input: RecordLessonReviewInput,
+    base: EditBase,
+    state: tauri::State<'_, AppState>,
+) -> Result<LessonReview, NotebookError> {
+    state.notebook.record_lesson_review(input, base).await
 }
 
 #[tauri::command]
@@ -23632,6 +23970,333 @@ mod tests {
             .join(BACKUPS_DIR_NAME)
             .join(MIGRATION_V15_BACKUP_NAME);
         assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V14);
+    }
+
+    fn review_input(entry_id: &str, reps: u32) -> RecordLessonReviewInput {
+        RecordLessonReviewInput {
+            entry_id: entry_id.into(),
+            due: 1_700_086_400_000.0,
+            stability: 3.2,
+            difficulty: 5.1,
+            elapsed_days: 0,
+            scheduled_days: 1,
+            reps,
+            lapses: 0,
+            state: LessonReviewState::Review,
+            last_review: Some(1_700_000_000_000.0),
+        }
+    }
+
+    fn lesson_review_rows(dir: &tempfile::TempDir) -> i64 {
+        let conn = Connection::open(dir.path().join("coach").join(NOTEBOOK_FILE_NAME)).unwrap();
+        conn.query_row("SELECT COUNT(*) FROM LessonReviews", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn lesson_training_items_list_only_active_lessons_with_a_position() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let mut grouped = lesson_input("Grouped");
+        grouped.group = Some("Endgames".into());
+        let grouped = store.create_entry(grouped).await.unwrap();
+        let plain = store.create_entry(lesson_input("Plain")).await.unwrap();
+        let mut same_group = lesson_input("Same group");
+        same_group.group = Some("Endgames".into());
+        let same_group = store.create_entry(same_group).await.unwrap();
+        let mut capitalised = lesson_input("Capitalised");
+        capitalised.group = Some("attack".into());
+        let capitalised = store.create_entry(capitalised).await.unwrap();
+        let mut no_position = lesson_input("No position");
+        no_position.position_fen = None;
+        no_position.line_san = Vec::new();
+        no_position.orientation = None;
+        no_position.group = Some("Unplayable".into());
+        store.create_entry(no_position).await.unwrap();
+        let mut archived = lesson_input("Archived");
+        archived.group = Some("Archived group".into());
+        let archived = store.create_entry(archived).await.unwrap();
+        store
+            .set_entry_archived(archived.id.clone(), true)
+            .await
+            .unwrap();
+        store
+            .create_entry(principle_input("Principle"))
+            .await
+            .unwrap();
+
+        let listed = store.lesson_training_items().await.unwrap();
+        let ids: Vec<&str> = listed
+            .items
+            .iter()
+            .map(|item| item.entry.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                grouped.id.as_str(),
+                plain.id.as_str(),
+                same_group.id.as_str(),
+                capitalised.id.as_str()
+            ]
+        );
+        assert!(listed.items.iter().all(|item| item.review.is_none()));
+        // Sorted case-insensitively, each once; archived and position-less lessons add none.
+        assert_eq!(
+            listed.groups,
+            vec!["attack".to_string(), "Endgames".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn record_lesson_review_stores_and_guards_the_schedule() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let lesson = store.create_entry(lesson_input("Lesson")).await.unwrap();
+
+        let first = store
+            .record_lesson_review(review_input(&lesson.id, 1), EditBase::Nothing)
+            .await
+            .unwrap();
+        assert_eq!(first.reps, 1);
+        assert_eq!(first.state, LessonReviewState::Review);
+        assert_eq!(first.last_review, Some(1_700_000_000_000.0));
+
+        // A second window that also started from "never rated" is refused.
+        assert_eq!(
+            store
+                .record_lesson_review(review_input(&lesson.id, 1), EditBase::Nothing)
+                .await,
+            Err(NotebookError::Conflict)
+        );
+        let second = store
+            .record_lesson_review(
+                review_input(&lesson.id, 2),
+                EditBase::Loaded {
+                    updated_at: first.updated_at,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(second.reps, 2);
+        // Same clock millisecond: the stored time still moves, so the old base is stale now.
+        assert!(second.updated_at > first.updated_at);
+        assert_eq!(
+            store
+                .record_lesson_review(
+                    review_input(&lesson.id, 3),
+                    EditBase::Loaded {
+                        updated_at: first.updated_at,
+                    },
+                )
+                .await,
+            Err(NotebookError::Conflict)
+        );
+
+        let listed = store.lesson_training_items().await.unwrap();
+        assert_eq!(listed.items[0].review.as_ref(), Some(&second));
+    }
+
+    #[tokio::test]
+    async fn record_lesson_review_round_trips_every_state_and_a_missing_last_review() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let lesson = store.create_entry(lesson_input("Lesson")).await.unwrap();
+        let mut base = EditBase::Nothing;
+        for state in [
+            LessonReviewState::New,
+            LessonReviewState::Learning,
+            LessonReviewState::Review,
+            LessonReviewState::Relearning,
+        ] {
+            let stored = store
+                .record_lesson_review(
+                    RecordLessonReviewInput {
+                        state,
+                        last_review: None,
+                        ..review_input(&lesson.id, 1)
+                    },
+                    base,
+                )
+                .await
+                .unwrap();
+            assert_eq!(stored.state, state);
+            assert_eq!(stored.last_review, None);
+            let listed = store.lesson_training_items().await.unwrap();
+            assert_eq!(listed.items[0].review.as_ref(), Some(&stored));
+            base = EditBase::Loaded {
+                updated_at: stored.updated_at,
+            };
+        }
+    }
+
+    #[tokio::test]
+    async fn record_lesson_review_refuses_other_kinds_missing_entries_and_bad_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let lesson = store.create_entry(lesson_input("Lesson")).await.unwrap();
+        let principle = store
+            .create_entry(principle_input("Principle"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            store
+                .record_lesson_review(review_input(&principle.id, 1), EditBase::Nothing)
+                .await,
+            Err(NotebookError::NotFound)
+        );
+        assert_eq!(
+            store
+                .record_lesson_review(review_input("missing-id", 1), EditBase::Nothing)
+                .await,
+            Err(NotebookError::NotFound)
+        );
+        for bad in [
+            RecordLessonReviewInput {
+                due: f64::NAN,
+                ..review_input(&lesson.id, 1)
+            },
+            RecordLessonReviewInput {
+                stability: -1.0,
+                ..review_input(&lesson.id, 1)
+            },
+            RecordLessonReviewInput {
+                difficulty: f64::INFINITY,
+                ..review_input(&lesson.id, 1)
+            },
+            RecordLessonReviewInput {
+                last_review: Some(MAX_LESSON_REVIEW_TIME_MS + 1.0),
+                ..review_input(&lesson.id, 1)
+            },
+        ] {
+            assert_eq!(
+                store.record_lesson_review(bad, EditBase::Nothing).await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
+        assert_eq!(lesson_review_rows(&dir), 0);
+    }
+
+    #[tokio::test]
+    async fn deleting_a_lesson_deletes_its_schedule() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let lesson = store.create_entry(lesson_input("Lesson")).await.unwrap();
+        let kept = store.create_entry(lesson_input("Kept")).await.unwrap();
+        for id in [&lesson.id, &kept.id] {
+            store
+                .record_lesson_review(review_input(id, 1), EditBase::Nothing)
+                .await
+                .unwrap();
+        }
+        store.delete_entry(lesson.id.clone()).await.unwrap();
+        assert_eq!(lesson_review_rows(&dir), 1);
+        let listed = store.lesson_training_items().await.unwrap();
+        assert_eq!(listed.items.len(), 1);
+        assert!(listed.items[0].review.is_some());
+    }
+
+    #[tokio::test]
+    async fn undoing_a_coach_written_lesson_deletes_its_schedule() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let lesson = store
+            .coach_write_entry(CoachWriteEntryInput {
+                turn_id: "turn-lesson-review".into(),
+                kind: NotebookEntryKind::Lesson,
+                title: "Coach lesson".into(),
+                body: String::new(),
+                lesson: CoachLessonFields {
+                    position_fen: Some(
+                        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1".into(),
+                    ),
+                    line_san: vec!["c5".into()],
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        store
+            .record_lesson_review(review_input(&lesson.id, 1), EditBase::Nothing)
+            .await
+            .unwrap();
+        let change_id: String = {
+            let conn = Connection::open(dir.path().join("coach").join(NOTEBOOK_FILE_NAME)).unwrap();
+            conn.query_row(
+                "SELECT Id FROM CoachChanges WHERE EntryId = ?1",
+                params![&lesson.id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        store.undo_coach_change(change_id).await.unwrap();
+        assert_eq!(store.get_entry(lesson.id.clone()).await.unwrap(), None);
+        assert_eq!(lesson_review_rows(&dir), 0);
+    }
+
+    #[tokio::test]
+    async fn migrates_a_v15_notebook_adding_lesson_reviews() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v15_schema_sql()).unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let lesson = store.create_entry(lesson_input("Lesson")).await.unwrap();
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        store
+            .record_lesson_review(review_input(&lesson.id, 1), EditBase::Nothing)
+            .await
+            .unwrap();
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V16_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V15);
+    }
+
+    #[tokio::test]
+    async fn migrates_a_v14_notebook_through_to_lesson_reviews() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v14_schema_sql()).unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        assert!(store
+            .lesson_training_items()
+            .await
+            .unwrap()
+            .items
+            .is_empty());
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        assert_eq!(lesson_review_rows(&dir), 0);
+    }
+
+    #[tokio::test]
+    async fn a_failed_v16_migration_leaves_the_notebook_at_v15() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v15_schema_sql()).unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
+        assert_eq!(
+            store.lesson_training_items().await,
+            Err(NotebookError::Unavailable)
+        );
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V15);
     }
 
     #[tokio::test]
