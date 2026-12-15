@@ -118,6 +118,7 @@
     "Board.Analysis.NextAnnotationByBlack": "Перейти к следующему ходу чёрных «{{annotation}}» (всего {{total}})",
     "Board.Analysis.NextAnnotationByWhite": "Перейти к следующему ходу белых «{{annotation}}» (всего {{total}})",
     "Board.Analysis.NoAnalysisAvailable": "Анализ недоступен",
+    "Board.Analysis.NoLichessCloudEval": "У Lichess нет облачной оценки этой позиции.",
     "Board.Analysis.NotAnalysed": "Не проанализировано",
     "Board.Analysis.NotInChessDB": "Этой позиции пока нет в ChessDB.",
     "Board.Analysis.Opening": "Дебют",

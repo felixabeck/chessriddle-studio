@@ -118,6 +118,7 @@
     "Board.Analysis.NextAnnotationByBlack": "Go to Black's next {{annotation}} ({{total}} total)",
     "Board.Analysis.NextAnnotationByWhite": "Go to White's next {{annotation}} ({{total}} total)",
     "Board.Analysis.NoAnalysisAvailable": "No analysis available",
+    "Board.Analysis.NoLichessCloudEval": "Lichess has no cloud evaluation for this position.",
     "Board.Analysis.NotAnalysed": "Not analysed",
     "Board.Analysis.NotInChessDB": "This position is not in ChessDB yet.",
     "Board.Analysis.Opening": "Opening",

@@ -118,6 +118,7 @@
     "Board.Analysis.NextAnnotationByBlack": "Siyahın sonraki “{{annotation}}” hamlesine git (toplam {{total}})",
     "Board.Analysis.NextAnnotationByWhite": "Beyazın sonraki “{{annotation}}” hamlesine git (toplam {{total}})",
     "Board.Analysis.NoAnalysisAvailable": "Analiz yok",
+    "Board.Analysis.NoLichessCloudEval": "Lichess'te bu konum için bulut değerlendirmesi yok.",
     "Board.Analysis.NotAnalysed": "Analiz edilmedi",
     "Board.Analysis.NotInChessDB": "Bu konum henüz ChessDB'de yok.",
     "Board.Analysis.Opening": "Açılış",

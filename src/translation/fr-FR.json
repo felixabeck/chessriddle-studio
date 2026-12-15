@@ -118,6 +118,7 @@
     "Board.Analysis.NextAnnotationByBlack": "Aller au prochain coup « {{annotation}} » des Noirs ({{total}} au total)",
     "Board.Analysis.NextAnnotationByWhite": "Aller au prochain coup « {{annotation}} » des Blancs ({{total}} au total)",
     "Board.Analysis.NoAnalysisAvailable": "Aucune analyse disponible",
+    "Board.Analysis.NoLichessCloudEval": "Lichess n’a pas d’évaluation cloud pour cette position.",
     "Board.Analysis.NotAnalysed": "Non analysé",
     "Board.Analysis.NotInChessDB": "Cette position n’est pas encore dans ChessDB.",
     "Board.Analysis.Opening": "Ouverture",

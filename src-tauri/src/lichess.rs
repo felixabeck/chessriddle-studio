@@ -496,16 +496,49 @@ async fn authenticated_body(
     json_object(&body)
 }
 
+/// How a public request reads HTTP 404.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PublicNotFound {
+    /// 404 is a failure like any other non-2xx status.
+    Rejected,
+    /// 404 is Lichess's normal "nothing stored for this input" answer and becomes JSON `null`.
+    /// The cloud-eval endpoint answers every position outside its cloud this way.
+    Absent,
+}
+
+fn public_not_found(request: &PublicLichessRequest) -> PublicNotFound {
+    match request {
+        PublicLichessRequest::CloudEval { .. } => PublicNotFound::Absent,
+        PublicLichessRequest::Account { .. }
+        | PublicLichessRequest::Game { .. }
+        | PublicLichessRequest::Tablebase { .. }
+        | PublicLichessRequest::Fide { .. }
+        | PublicLichessRequest::FideRatings { .. } => PublicNotFound::Rejected,
+    }
+}
+
 async fn public_json(
     client: &reqwest::Client,
     url: Url,
     require_json: bool,
+    not_found: PublicNotFound,
 ) -> Result<String, Error> {
     let response = client
         .get(url)
         .send()
         .await
         .map_err(|_| Error::InvalidInput("Lichess request failed".into()))?;
+    public_body(response, require_json, not_found).await
+}
+
+async fn public_body(
+    response: reqwest::Response,
+    require_json: bool,
+    not_found: PublicNotFound,
+) -> Result<String, Error> {
+    if not_found == PublicNotFound::Absent && response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok("null".into());
+    }
     if !response.status().is_success() {
         return Err(Error::InvalidInput("Lichess request was rejected".into()));
     }
@@ -542,8 +575,9 @@ pub async fn get_public_lichess_json(
     request: PublicLichessRequest,
     state: tauri::State<'_, AppState>,
 ) -> Result<String, Error> {
+    let not_found = public_not_found(&request);
     let (url, require_json) = public_lichess_url(request)?;
-    public_json(&state.json_http_client, url, require_json).await
+    public_json(&state.json_http_client, url, require_json, not_found).await
 }
 
 /// Longest FIDE player ID accepted for the rating history (IDs have at most 10 digits today).
@@ -773,6 +807,75 @@ mod tests {
             result,
             Err(Error::InvalidInput(message)) if message == "Lichess returned invalid JSON"
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_cloud_eval_request_reads_not_found_as_absent() {
+        assert_eq!(
+            public_not_found(&PublicLichessRequest::CloudEval {
+                fen: "8/8/8/8/8/8/8/K6k w - - 0 1".into(),
+                multi_pv: 1,
+            }),
+            PublicNotFound::Absent
+        );
+        for request in [
+            PublicLichessRequest::Account {
+                username: "user".into(),
+            },
+            PublicLichessRequest::Game {
+                game_id: "abcdefgh".into(),
+            },
+            PublicLichessRequest::Tablebase {
+                fen: "8/8/8/8/8/8/8/K6k w - - 0 1".into(),
+            },
+            PublicLichessRequest::Fide {
+                query: "Carlsen".into(),
+            },
+            PublicLichessRequest::FideRatings {
+                player_id: "1503014".into(),
+            },
+        ] {
+            assert_eq!(public_not_found(&request), PublicNotFound::Rejected);
+        }
+    }
+
+    #[tokio::test]
+    async fn public_body_reads_not_found_as_absent_only_when_asked(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let not_found = || -> Result<reqwest::Response, Box<dyn std::error::Error>> {
+            Ok(reqwest::Response::from(
+                tauri::http::Response::builder()
+                    .status(404)
+                    .body(r#"{"error":"No cloud evaluation available for that position"}"#)?,
+            ))
+        };
+        assert_eq!(
+            public_body(not_found()?, true, PublicNotFound::Absent).await?,
+            "null"
+        );
+        assert!(matches!(
+            public_body(not_found()?, true, PublicNotFound::Rejected).await,
+            Err(Error::InvalidInput(message)) if message == "Lichess request was rejected"
+        ));
+        for status in [429, 500, 503] {
+            let response = reqwest::Response::from(
+                tauri::http::Response::builder().status(status).body("{}")?,
+            );
+            assert!(matches!(
+                public_body(response, true, PublicNotFound::Absent).await,
+                Err(Error::InvalidInput(message)) if message == "Lichess request was rejected"
+            ));
+        }
+        let found = reqwest::Response::from(
+            tauri::http::Response::builder()
+                .status(200)
+                .body(r#"{"pvs":[]}"#)?,
+        );
+        assert_eq!(
+            public_body(found, true, PublicNotFound::Absent).await?,
+            r#"{"pvs":[]}"#
+        );
         Ok(())
     }
 

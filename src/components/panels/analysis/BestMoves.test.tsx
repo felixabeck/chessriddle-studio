@@ -836,6 +836,25 @@ test("regression coverage: Lichess no-lines terminal keeps the generic empty-sta
   expect(h.host.querySelector(".mantine-Skeleton-root")).toBeNull();
 });
 
+test("a Lichess position without a cloud evaluation shows its own empty-state line", async () => {
+  const engine: Engine = {
+    type: "lichess",
+    id: displayEngine.id,
+    name: "Lichess",
+    url: "",
+    loaded: true,
+  };
+  await act(async () =>
+    h.store.set(engineTerminalFamily({ tab: "display-tab", engine: engine.id }), {
+      ...terminal([], engine),
+      type: "no-cloud-eval",
+    }),
+  );
+  await h.render(panel([], INITIAL_FEN, 0, engine));
+  expect(h.host.querySelector("tbody")?.textContent).toBe("Board.Analysis.NoLichessCloudEval");
+  expect(h.host.querySelector(".mantine-Skeleton-root")).toBeNull();
+});
+
 test.each([
   { type: "local", opensEnginePage: true },
   { type: "chessdb", opensEnginePage: false },

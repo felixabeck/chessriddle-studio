@@ -118,6 +118,7 @@
     "Board.Analysis.NextAnnotationByBlack": "Przejdź do następnego ruchu „{{annotation}}” czarnych (łącznie {{total}})",
     "Board.Analysis.NextAnnotationByWhite": "Przejdź do następnego ruchu „{{annotation}}” białych (łącznie {{total}})",
     "Board.Analysis.NoAnalysisAvailable": "Brak dostępnej analizy",
+    "Board.Analysis.NoLichessCloudEval": "Lichess nie ma oceny w chmurze dla tej pozycji.",
     "Board.Analysis.NotAnalysed": "Nie przeanalizowane",
     "Board.Analysis.NotInChessDB": "Tej pozycji nie ma jeszcze w ChessDB.",
     "Board.Analysis.Opening": "Debiut",

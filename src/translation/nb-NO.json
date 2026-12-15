@@ -118,6 +118,7 @@
     "Board.Analysis.NextAnnotationByBlack": "Gå til svarts neste «{{annotation}}» ({{total}} totalt)",
     "Board.Analysis.NextAnnotationByWhite": "Gå til hvits neste «{{annotation}}» ({{total}} totalt)",
     "Board.Analysis.NoAnalysisAvailable": "Ingen analyse tilgjengelig",
+    "Board.Analysis.NoLichessCloudEval": "Lichess har ingen skyevaluering for denne stillingen.",
     "Board.Analysis.NotAnalysed": "Ikke analysert",
     "Board.Analysis.NotInChessDB": "Denne stillingen finnes ikke i ChessDB ennå.",
     "Board.Analysis.Opening": "Åpning",

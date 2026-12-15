@@ -49,6 +49,18 @@ const publication: ArtifactPublication = {
 };
 
 describe("getBestMoves", () => {
+    test("a position without a cloud evaluation is a quiet outcome, not an error, and is not cached", async () => {
+        // The native command maps Lichess's 404 "No cloud evaluation available" to JSON null.
+        const fen = "r1b2rk1/pp1nqppp/2pbpn2/3p4/2PP4/2N1PN2/PPQ2PPP/R1B1KB1R w KQ - 3 9";
+        mocks.getPublicLichessJson.mockReset().mockResolvedValue("null");
+        const lookup = () =>
+            getBestMoves("tab", { t: "Infinite" }, { fen, moves: [], extraOptions: [] });
+
+        await expect(lookup()).resolves.toEqual({ type: "no-cloud-eval" });
+        await expect(lookup()).resolves.toEqual({ type: "no-cloud-eval" });
+        expect(mocks.getPublicLichessJson).toHaveBeenCalledTimes(2);
+    });
+
     test("cloud PVs truncate at illegal or unparsable moves with aligned UCI and SAN", async () => {
         mocks.getPublicLichessJson.mockReset().mockResolvedValue(
             JSON.stringify({

@@ -274,7 +274,7 @@ export async function getBestMoves(
   _tab: string,
   _goMode: GoMode,
   options: EngineOptions,
-): Promise<[number, BestMoves[]] | null> {
+): Promise<LichessCloudOutcome> {
   const [pos] = positionFromFen(options.fen);
   if (!pos) {
     return null;
@@ -290,6 +290,7 @@ export async function getBestMoves(
     makeFen(pos.toSetup()),
     engineMultiPv(options.extraOptions),
   );
+  if (data === null) return { type: "no-cloud-eval" };
   return [
     100,
     data.pvs
@@ -314,6 +315,9 @@ export async function getBestMoves(
   ];
 }
 
+/** Lines, the quiet "Lichess has no cloud evaluation here" answer, or null for an unusable request. */
+export type LichessCloudOutcome = [number, BestMoves[]] | { type: "no-cloud-eval" } | null;
+
 const cache = new Map<string, LichessCloudData>();
 
 type LichessCloudData = {
@@ -333,12 +337,15 @@ type LichessMate = {
   moves: string;
 };
 
-async function getCloudEvaluation(fen: string, multipv: number): Promise<LichessCloudData> {
+/** The cloud evaluation of `fen`, or null when Lichess has none (the native call maps 404 to JSON null). */
+async function getCloudEvaluation(fen: string, multipv: number): Promise<LichessCloudData | null> {
   if (cache.has(`${fen}-${multipv}`)) {
     return cache.get(`${fen}-${multipv}`)!;
   }
   const result = await tauri.getPublicLichessJson({ kind: "cloud_eval", fen, multi_pv: multipv });
-  const data = JSON.parse(result) as LichessCloudData;
+  const data = JSON.parse(result) as LichessCloudData | null;
+  // A missing evaluation is not cached: Lichess may add one while the app runs.
+  if (data === null) return null;
   cache.set(`${fen}-${multipv}`, data);
   return data;
 }

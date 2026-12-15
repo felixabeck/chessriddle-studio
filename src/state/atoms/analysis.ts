@@ -33,6 +33,7 @@ export type AnalysisTerminal = {
 } & (
     | { type: "completed-without-lines" }
     | { type: "not-in-database" }
+    | { type: "no-cloud-eval" }
     | {
           type: "failed";
           snapshot?: EngineTerminalSnapshot;

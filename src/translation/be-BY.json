@@ -118,6 +118,7 @@
     "Board.Analysis.NextAnnotationByBlack": "Перайсці да наступнага ходу чорных «{{annotation}}» (усяго {{total}})",
     "Board.Analysis.NextAnnotationByWhite": "Перайсці да наступнага ходу белых «{{annotation}}» (усяго {{total}})",
     "Board.Analysis.NoAnalysisAvailable": "Аналіз недаступны",
+    "Board.Analysis.NoLichessCloudEval": "У Lichess няма воблачнай ацэнкі гэтай пазіцыі.",
     "Board.Analysis.NotAnalysed": "Не прааналізавана",
     "Board.Analysis.NotInChessDB": "Гэтай пазіцыі пакуль няма ў ChessDB.",
     "Board.Analysis.Opening": "Дэбют",

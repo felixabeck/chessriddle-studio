@@ -118,6 +118,7 @@
     "Board.Analysis.NextAnnotationByBlack": "흑의 다음 '{{annotation}}' 수로 이동 (총 {{total}}개)",
     "Board.Analysis.NextAnnotationByWhite": "백의 다음 '{{annotation}}' 수로 이동 (총 {{total}}개)",
     "Board.Analysis.NoAnalysisAvailable": "사용 가능한 분석 없음",
+    "Board.Analysis.NoLichessCloudEval": "Lichess에 이 포지션의 클라우드 평가가 없습니다.",
     "Board.Analysis.NotAnalysed": "분석되지 않음",
     "Board.Analysis.NotInChessDB": "이 포지션은 아직 ChessDB에 없습니다.",
     "Board.Analysis.Opening": "오프닝",

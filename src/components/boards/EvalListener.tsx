@@ -29,6 +29,7 @@ import {
   enginesAtom,
   tabEngineSettingsFamily,
   tabsAtom,
+  type AnalysisTerminal,
 } from "@/state/atoms";
 import { shownLine } from "@/state/store/shownTree";
 import { getBestMoves as chessdbGetBestMoves } from "@/utils/chessdb/api";
@@ -392,7 +393,7 @@ function EngineListener({
       retry,
     });
     const finishWithoutLines = (
-      type: "completed-without-lines" | "not-in-database" = "completed-without-lines",
+      type: Exclude<AnalysisTerminal["type"], "failed"> = "completed-without-lines",
     ) => {
       if (searchedKey !== null && isCurrentAttempt(attempt) && !attempt.hasLines) {
         setTerminal({ ...terminalIdentity(searchedKey), type });

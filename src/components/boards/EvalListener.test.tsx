@@ -440,6 +440,31 @@ test("an empty Lichess result completes with the generic no-analysis display", a
   expect(display?.loading).toBe(false);
 });
 
+test("a Lichess position without a cloud evaluation ends quietly with its own display", async () => {
+  const remote = { ...chessdbEngine, type: "lichess" as const };
+  fixtures.lichessGetBestMoves.mockResolvedValueOnce({ type: "no-cloud-eval" });
+  store.set(enginesAtom, [remote] as any);
+  let display: ReturnType<typeof useDisplayedEngineLines> | undefined;
+  function Display() {
+    display = useDisplayedEngineLines(remote, fixtures.fen, fixtures.moves);
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <WorkspaceTabScope tabId="tab-1">
+        <EvalListener />
+        <Display />
+      </WorkspaceTabScope>,
+    ),
+  );
+  expect(display?.terminal?.type).toBe("no-cloud-eval");
+  expect(display?.failure).toBeNull();
+  expect(display?.lines).toEqual([]);
+  expect(fixtures.notifyUnlessCancelled).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTime(5000));
+  expect(display?.loading).toBe(false);
+});
+
 test.each(["absent", "failed"])(
   "a stale remote %s outcome cannot mark a newer search",
   async (outcome) => {

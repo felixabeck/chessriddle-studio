@@ -437,7 +437,9 @@ function BestMovesComponent({
                     <Text ta="center" my="xs">
                       {terminal?.type === "not-in-database"
                         ? t("Board.Analysis.NotInChessDB")
-                        : t("Board.Analysis.NoAnalysisAvailable")}
+                        : terminal?.type === "no-cloud-eval"
+                          ? t("Board.Analysis.NoLichessCloudEval")
+                          : t("Board.Analysis.NoAnalysisAvailable")}
                     </Text>
                   </Table.Td>
                 </Table.Tr>
