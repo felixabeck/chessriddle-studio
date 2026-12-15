@@ -1,5 +1,6 @@
 //! Game, player and tournament listing commands and their query types.
 
+use super::game_comments;
 use super::game_patterns::{self, GamePattern, GamePatternPreset};
 use super::*;
 
@@ -91,12 +92,16 @@ pub(super) fn like_contains_pattern(normalized: &str) -> String {
 pub(super) const MAX_PLAYER_NAME_TOKENS: usize = 16;
 pub(super) const MAX_PLAYER_NAME_TOKEN_CHARS: usize = 128;
 
-pub(super) fn player_name_patterns(query: &str) -> Result<Vec<String>, Error> {
-    let mut patterns = Vec::new();
-    for token in query
+/// The words of a name search, which match in any order.
+fn name_words(query: &str) -> impl Iterator<Item = &str> {
+    query
         .split(|character: char| character.is_whitespace() || character == ',')
         .filter(|token| !token.is_empty())
-    {
+}
+
+pub(super) fn player_name_patterns(query: &str) -> Result<Vec<String>, Error> {
+    let mut patterns = Vec::new();
+    for token in name_words(query) {
         if patterns.len() == MAX_PLAYER_NAME_TOKENS {
             return Err(Error::InvalidInput(format!(
                 "player name query must contain at most {MAX_PLAYER_NAME_TOKENS} tokens"
@@ -178,6 +183,14 @@ pub struct GameListQuery {
     #[serde(default)]
     #[specta(optional)]
     pub eco_to: Option<String>,
+    /// Words the game's annotator must contain, in any order and case.
+    #[serde(default)]
+    #[specta(optional)]
+    pub annotator: Option<String>,
+    /// A phrase one comment of the game must contain, in any case.
+    #[serde(default)]
+    #[specta(optional)]
+    pub comment: Option<String>,
 }
 
 impl From<GameListQuery> for GameQuery {
@@ -198,6 +211,8 @@ impl From<GameListQuery> for GameQuery {
             custom_pattern: query.custom_pattern,
             eco_from: query.eco_from,
             eco_to: query.eco_to,
+            annotator: query.annotator,
+            comment: query.comment,
             ..Self::default()
         }
     }
@@ -243,6 +258,12 @@ pub struct GameQuery {
     pub eco_from: Option<String>,
     #[specta(optional)]
     pub eco_to: Option<String>,
+    /// Game list only: words the annotator must contain.
+    #[specta(optional)]
+    pub annotator: Option<String>,
+    /// Game list only: a phrase one comment must contain.
+    #[specta(optional)]
+    pub comment: Option<String>,
     /// Position search only: the time classes a game must count as (`db::time_class`); at
     /// least one. `None` applies no filter.
     #[specta(optional)]
@@ -1246,14 +1267,20 @@ enum GameListResult {
     Ids(Vec<i32>),
 }
 
-/// The pattern and ECO filters of a game list, checked: the preset mask, the custom pattern as
-/// the JSON the SQL function reads, and the ECO bounds.
-struct PatternFilters {
+/// The filters of a game list on the games' content, checked: the preset mask, the custom pattern
+/// as the JSON the SQL function reads, the ECO bounds, the annotator's LIKE patterns and the
+/// comment needle.
+struct ContentFilters {
     preset_mask: Option<i64>,
     custom_spec: Option<String>,
     eco_from: Option<String>,
     eco_to: Option<String>,
+    annotator: Vec<String>,
+    comment: Option<String>,
 }
+
+/// The renderer's `MAX_VIEW_TEXT`, so a filter it can store is one this list accepts.
+const MAX_TEXT_FILTER_CHARS: usize = 200;
 
 fn is_eco_code(code: &str) -> bool {
     let bytes = code.as_bytes();
@@ -1263,7 +1290,7 @@ fn is_eco_code(code: &str) -> bool {
         && bytes[2].is_ascii_digit()
 }
 
-fn pattern_filters(query: &GameQuery) -> Result<PatternFilters, Error> {
+fn content_filters(query: &GameQuery) -> Result<ContentFilters, Error> {
     let preset_mask = match &query.patterns {
         None => None,
         Some(presets) => {
@@ -1295,11 +1322,28 @@ fn pattern_filters(query: &GameQuery) -> Result<PatternFilters, Error> {
             ));
         }
     }
-    Ok(PatternFilters {
+    for text in [&query.annotator, &query.comment].into_iter().flatten() {
+        if text.chars().nth(MAX_TEXT_FILTER_CHARS).is_some() {
+            return Err(Error::InvalidInput(format!(
+                "a text filter must contain at most {MAX_TEXT_FILTER_CHARS} characters"
+            )));
+        }
+    }
+    Ok(ContentFilters {
         preset_mask,
         custom_spec,
         eco_from: query.eco_from.clone(),
         eco_to: query.eco_to.clone(),
+        annotator: query
+            .annotator
+            .iter()
+            .flat_map(|text| name_words(text))
+            .map(|word| like_contains_pattern(&name_identity::normalize_name(word)))
+            .collect(),
+        comment: query
+            .comment
+            .as_deref()
+            .and_then(game_comments::comment_needle),
     })
 }
 
@@ -1319,7 +1363,7 @@ fn game_list(
         GameListOutput::Page | GameListOutput::Ids => None,
     };
     let all_ids = matches!(output, GameListOutput::Ids);
-    let pattern_filters = pattern_filters(&query)?;
+    let content_filters = content_filters(&query)?;
     db.transaction::<_, Error, _>(|db| {
         let query_options = query.options.clone().unwrap_or_default();
         let name_patterns = query
@@ -1426,8 +1470,8 @@ fn game_list(
                     None => {}
                 }
                 for (bound, comparison) in [
-                    (&pattern_filters.eco_from, ">="),
-                    (&pattern_filters.eco_to, "<="),
+                    (&content_filters.eco_from, ">="),
+                    (&content_filters.eco_to, "<="),
                 ] {
                     if let Some(bound) = bound {
                         filtered = filtered.filter(
@@ -1439,13 +1483,33 @@ fn game_list(
                         );
                     }
                 }
-                // The replaying conditions come last, after every cheap one.
-                if let Some(mask) = pattern_filters.preset_mask {
+                // The index holds only the games that name an annotator.
+                if !content_filters.annotator.is_empty() {
+                    filtered = filtered.filter(games::annotator.is_not_null());
+                }
+                for pattern in &content_filters.annotator {
+                    filtered = filtered.filter(
+                        name_identity::normalized_name(games::annotator)
+                            .like(pattern.clone())
+                            .escape('\\'),
+                    );
+                }
+                // The conditions that read the moves come last, after every cheap one.
+                if let Some(needle) = &content_filters.comment {
+                    filtered = filtered.filter(
+                        diesel::dsl::sql::<diesel::sql_types::Bool>(
+                            "game_has_comment(Games.Moves, ",
+                        )
+                        .bind::<Text, _>(needle.clone())
+                        .sql(")"),
+                    );
+                }
+                if let Some(mask) = content_filters.preset_mask {
                     filtered = filtered.filter(diesel::dsl::sql::<diesel::sql_types::Bool>(
                         &game_patterns::presets_condition(mask),
                     ));
                 }
-                if let Some(spec) = &pattern_filters.custom_spec {
+                if let Some(spec) = &content_filters.custom_spec {
                     filtered = filtered.filter(
                         diesel::dsl::sql::<diesel::sql_types::Bool>(
                             "game_matches_pattern(Games.FEN, Games.Moves, ",
@@ -1825,6 +1889,11 @@ pub(super) fn game_row_stamp_with_photos(game: &Game, scoresheet_photos: Option<
     if game.orientation.is_some() {
         text!(game.orientation);
     }
+    // Preserve the exact earlier stamp for rows without an annotator.
+    if game.annotator.is_some() {
+        hash.update(b"annotator");
+        text!(game.annotator);
+    }
     // Preserve the exact pre-scoresheet-photos stamp for rows without a photo reference.
     if let Some(photos) = scoresheet_photos {
         hash.update(b"scoresheet_photos");
@@ -1881,6 +1950,7 @@ fn normalize_games(
                     .as_deref()
                     .and_then(BoardOrientation::from_pgn),
                 scoresheet_photos: valid_photos,
+                annotator: game.annotator,
                 stamp: Some(stamp),
                 linked: None,
                 id: game.id,

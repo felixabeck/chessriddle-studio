@@ -4,6 +4,7 @@ use super::*;
 
 pub(super) struct PgnGame {
     orientation: Option<String>,
+    annotator: Option<String>,
     scoresheet_photos: Option<String>,
     event: Option<String>,
     site: Option<String>,
@@ -97,6 +98,9 @@ impl PgnGame {
         if let Some(fen) = self.fen.as_deref() {
             writeln!(writer, "[SetUp \"1\"]")?;
             write_decoded_pgn_tag(writer, "FEN", fen)?;
+        }
+        if let Some(annotator) = self.annotator.as_deref() {
+            write_decoded_pgn_tag(writer, "Annotator", annotator)?;
         }
         if let Some(orientation) = self.orientation.as_deref() {
             write_decoded_pgn_tag(writer, "Orientation", orientation)?;
@@ -498,6 +502,7 @@ where
         })?;
         PgnGame {
             orientation: game.orientation,
+            annotator: game.annotator,
             scoresheet_photos,
             event: event
                 .name

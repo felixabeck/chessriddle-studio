@@ -4182,7 +4182,15 @@ customPattern?: GamePattern | null;
 /**
  * Inclusive ECO range bounds, each a code such as "B20".
  */
-ecoFrom?: string | null; ecoTo?: string | null }
+ecoFrom?: string | null; ecoTo?: string | null; 
+/**
+ * Words the game's annotator must contain, in any order and case.
+ */
+annotator?: string | null; 
+/**
+ * A phrase one comment of the game must contain, in any case.
+ */
+comment?: string | null }
 export type GameMove = { uci: string; san: string; fenAfter: string; 
 /**
  * The mover's remaining clock after this move, including the increment.
@@ -4746,7 +4754,7 @@ export type NativeDatabaseSelected =
  * The importable file could not be granted (it vanished, it is a folder, the app is closing).
  */
 { kind: "failed" }
-export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos?: string | null; stamp?: string | null; linked?: LinkedGameLocator | null; id: number; fen: string; event: string; event_id: number; site: string; site_id: number; date?: string | null; time?: string | null; round?: string | null; white: string; white_id: number; white_elo?: number | null; black: string; black_id: number; black_elo?: number | null; result: Outcome; time_control?: string | null; eco?: string | null; ply_count?: number | null; moves: string }
+export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos?: string | null; annotator?: string | null; stamp?: string | null; linked?: LinkedGameLocator | null; id: number; fen: string; event: string; event_id: number; site: string; site_id: number; date?: string | null; time?: string | null; round?: string | null; white: string; white_id: number; white_elo?: number | null; black: string; black_id: number; black_elo?: number | null; result: Outcome; time_control?: string | null; eco?: string | null; ply_count?: number | null; moves: string }
 /**
  * Recovery options inspected when the notebook store is in the `Damaged` state (N5).
  */

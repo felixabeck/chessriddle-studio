@@ -44,6 +44,7 @@ fn write_db_game_headers_updates_only_header_columns_and_preserves_body_and_phot
 [SetUp \"1\"]\n\
 [FEN \"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1\"]\n\
 [Orientation \"black\"]\n\
+[Annotator \"Kasparov, Garry\"]\n\
 \n\
 1... e5 2. Nf3 Nc6 1-0\n";
     let inserted = insert_db_game_from_reader(
@@ -143,6 +144,7 @@ fn write_db_game_headers_updates_only_header_columns_and_preserves_body_and_phot
     assert_eq!(after_row.moves, before_row.moves);
     assert_eq!(after_row.pawn_home, before_row.pawn_home);
     assert_eq!(after_row.orientation, before_row.orientation);
+    assert_eq!(after_row.annotator.as_deref(), Some("Kasparov, Garry"));
     assert_eq!(after_photos.as_deref(), Some(photo_tag));
 }
 

@@ -644,6 +644,7 @@ mod tests {
     fn stored(fen: &str, moves: &str) -> NormalizedGame {
         NormalizedGame {
             orientation: None,
+            annotator: None,
             scoresheet_photos: None,
             stamp: None,
             linked: None,

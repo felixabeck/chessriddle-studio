@@ -3695,6 +3695,7 @@ mod tests {
         let alias = alias_of(&list, 0);
         let mut stored = crate::db::NormalizedGame {
             orientation: None,
+            annotator: None,
             scoresheet_photos: None,
             stamp: None,
             linked: None,
@@ -3968,6 +3969,7 @@ mod tests {
         let plain = alias_of(&list, 1);
         let stored = crate::db::NormalizedGame {
             orientation: None,
+            annotator: None,
             scoresheet_photos: None,
             stamp: None,
             linked: None,

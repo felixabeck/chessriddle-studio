@@ -43,6 +43,7 @@ fn call(name: &str, arguments: Value) -> ToolCall {
 fn game(id: i32) -> NormalizedGame {
     NormalizedGame {
         orientation: None,
+        annotator: None,
         scoresheet_photos: None,
         stamp: None,
         linked: None,

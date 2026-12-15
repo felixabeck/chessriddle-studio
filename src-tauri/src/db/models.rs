@@ -65,6 +65,8 @@ pub struct Game {
     /// The game's stored pattern value (`db::game_patterns`); derived data, never sent.
     #[serde(skip)]
     pub patterns: Option<i64>,
+    /// The PGN `Annotator` tag, decoded; `None` when the game names nobody.
+    pub annotator: Option<String>,
 }
 
 #[derive(Insertable, Debug)]
@@ -89,6 +91,7 @@ pub struct NewGame<'a> {
     pub moves: &'a [u8],
     pub pawn_home: i32,
     pub orientation: Option<&'a str>,
+    pub annotator: Option<&'a str>,
 }
 
 #[derive(Default, Debug, Queryable, Serialize, Deserialize, Identifiable, Clone)]
@@ -179,6 +182,9 @@ pub struct NormalizedGame {
     #[specta(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scoresheet_photos: Option<String>,
+    #[specta(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub annotator: Option<String>,
     #[specta(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stamp: Option<String>,

@@ -4923,6 +4923,58 @@ mod native_tests {
     }
 
     #[test]
+    fn an_index_upgraded_from_2_6_0_reads_the_annotators_of_its_file() {
+        let fixture = Fixture::new();
+        fixture.create(
+            "games",
+            &game(Some("123"), "e4 e5", "first")
+                .replace("[Result", "[Annotator \"Nunn, John\"]\n[Result"),
+            WorkspaceFileType::Game,
+        );
+        let collection = fixture.list().pop().unwrap();
+        let id = Uuid::parse_str(&collection.id).unwrap();
+        let record = fixture
+            .service
+            .record(id, &CancellationToken::new())
+            .unwrap();
+        let target = fixture.service.target(&record).unwrap();
+        let annotators = || {
+            games::table
+                .select(games::annotator)
+                .load::<Option<String>>(
+                    &mut *fixture
+                        .service
+                        .repository
+                        .connection(&target, None)
+                        .unwrap(),
+                )
+                .unwrap()
+        };
+        assert_eq!(annotators(), [Some("Nunn, John".to_owned())]);
+        // The index as version 2.6.0 left it: current for its file, without the tag.
+        fixture
+            .service
+            .repository
+            .connection(&target, None)
+            .unwrap()
+            .batch_execute(
+                "DROP INDEX games_annotator_idx;
+                 ALTER TABLE Games DROP COLUMN Annotator;
+                 UPDATE Info SET Value='2.6.0' WHERE Name='Version';",
+            )
+            .unwrap();
+        fixture
+            .service
+            .refresh(
+                &fixture.state.pgn_path_authority,
+                id,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        assert_eq!(annotators(), [Some("Nunn, John".to_owned())]);
+    }
+
+    #[test]
     fn rebuild_revalidation_rollback_cancellation_and_recovery() {
         let fixture = Fixture::new();
         fixture.create(

@@ -16,7 +16,8 @@
 //! `[%clk]` and `[%eval]` on every move) are removed from the stored comments
 //! (`strip_catalog_commands`); other comment text stays.
 
-use super::encoding::{COMMENT_MARKER, NAG_MARKER};
+use super::encoding::{read_comment, skip_nag, COMMENT_MARKER, NAG_MARKER};
+use super::game_comments::comment_without_commands;
 use super::*;
 use tauri::Manager;
 
@@ -39,66 +40,26 @@ fn env_lines(name: &str) -> Vec<String> {
         .collect()
 }
 
-/// `comment` without its `[%…]` commands (clock, eval, arrows), whitespace collapsed; `None` when
-/// nothing else remains.
-fn comment_without_commands(comment: &str) -> Option<String> {
-    let mut text = String::with_capacity(comment.len());
-    let mut rest = comment;
-    while let Some(start) = rest.find("[%") {
-        text.push_str(&rest[..start]);
-        match rest[start..].find(']') {
-            Some(end) => rest = &rest[start + end + 1..],
-            None => {
-                // An unterminated command is not a command; keep it as text.
-                text.push_str(&rest[start..]);
-                rest = "";
-            }
-        }
-    }
-    text.push_str(rest);
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!text.is_empty()).then_some(text)
-}
-
 /// Rewrites a stored move stream with every comment passed through `comment_without_commands`;
 /// moves, NAGs and variations stay byte for byte.
 fn strip_moves_commands(moves: &[u8]) -> Result<Vec<u8>, Error> {
-    let invalid = || Error::InvalidInput("a stored move stream ends inside a marker".into());
     let mut output = Vec::with_capacity(moves.len());
-    let mut index = 0;
-    while index < moves.len() {
-        match moves[index] {
+    let mut cursor = 0;
+    while cursor < moves.len() {
+        let start = cursor;
+        cursor += 1;
+        match moves[start] {
             COMMENT_MARKER => {
-                // One comment may span several chunks; a full chunk continues into the next.
-                let mut comment = Vec::new();
-                loop {
-                    let header = moves.get(index + 1..index + 3).ok_or_else(invalid)?;
-                    let length = usize::from(u16::from_le_bytes([header[0], header[1]]));
-                    let payload = moves
-                        .get(index + 3..index + 3 + length)
-                        .ok_or_else(invalid)?;
-                    comment.extend_from_slice(payload);
-                    index += 3 + length;
-                    if length != usize::from(u16::MAX) || moves.get(index) != Some(&COMMENT_MARKER)
-                    {
-                        break;
-                    }
-                }
+                let comment = read_comment(moves, &mut cursor)?;
                 if let Some(text) = comment_without_commands(&String::from_utf8_lossy(&comment)) {
                     encode_comment(&text, &mut output);
                 }
             }
             NAG_MARKER => {
-                let header = moves.get(index + 1..index + 3).ok_or_else(invalid)?;
-                let length = usize::from(u16::from_le_bytes([header[0], header[1]]));
-                let end = index + 3 + length;
-                output.extend_from_slice(moves.get(index..end).ok_or_else(invalid)?);
-                index = end;
+                skip_nag(moves, &mut cursor)?;
+                output.extend_from_slice(&moves[start..cursor]);
             }
-            byte => {
-                output.push(byte);
-                index += 1;
-            }
+            byte => output.push(byte),
         }
     }
     Ok(output)

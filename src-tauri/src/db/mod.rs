@@ -49,6 +49,7 @@ mod migrations;
 mod models;
 pub(crate) use models::BoardOrientation;
 pub(crate) use models::{Outcome, Player};
+mod game_comments;
 mod name_identity;
 mod ops;
 mod pgn_date;
@@ -259,6 +260,7 @@ impl diesel::r2d2::CustomizeConnection<SqliteConnection, diesel::r2d2::Error>
         (|| {
             name_identity::register(conn)?;
             game_patterns::register_sql_functions(conn)?;
+            game_comments::register(conn)?;
             conn.batch_execute(&format!(
                 "PRAGMA busy_timeout = {CONNECTION_BUSY_TIMEOUT_MS};\
                  PRAGMA foreign_keys = ON;\
@@ -552,7 +554,14 @@ pub struct TempGame {
     pub position: Chess,
     pub material_count: MaterialColor,
     pub orientation: Option<String>,
+    pub annotator: Option<String>,
     pub scoresheet_photos: Option<String>,
+}
+
+/// The annotator an `Annotator` tag names; `None` for an empty tag or a PGN unknown marker.
+fn annotator_name(value: &str) -> Option<String> {
+    let name = value.trim();
+    (!matches!(name, "" | "?" | "-")).then(|| name.to_owned())
 }
 
 fn resolve_game_index_ids(
@@ -633,6 +642,7 @@ impl TempGame {
             moves: self.moves.as_slice(),
             pawn_home: pawn_home as i32,
             orientation: self.orientation.as_deref(),
+            annotator: self.annotator.as_deref(),
         };
 
         let game_id = create_game(db, new_game)?.id;
@@ -963,6 +973,8 @@ impl Visitor for Importer {
             let decoded = value.decode();
             let value = decode_pgn_text(&decoded);
             self.game.orientation = BoardOrientation::from_pgn(&value).map(|_| value.into_owned());
+        } else if key == b"Annotator" {
+            self.game.annotator = annotator_name(&decode_pgn_text(&value.decode()));
         } else if key == crate::coach::scoresheet_photo_store::SCORESHEET_PHOTOS_TAG.as_bytes() {
             let decoded = value.decode();
             let value = decode_pgn_text(&decoded);
@@ -1555,6 +1567,8 @@ mod game_cas_tests;
 mod game_pattern_query_tests;
 #[cfg(test)]
 mod game_pattern_storage_tests;
+#[cfg(test)]
+mod game_text_filter_tests;
 #[cfg(test)]
 mod merge_tests;
 #[cfg(test)]
@@ -2732,6 +2746,7 @@ fn write_parsed_db_game(
                     games::moves.eq(temp_game.moves.clone()),
                     games::pawn_home.eq(pawn_home),
                     games::orientation.eq(temp_game.orientation.clone()),
+                    games::annotator.eq(temp_game.annotator.clone()),
                 ))
                 .execute(db)?;
 
@@ -4962,6 +4977,7 @@ mod tests {
                 moves: &[],
                 pawn_home: 0,
                 orientation: None,
+                annotator: None,
             },
         )
         .unwrap();
@@ -5039,6 +5055,7 @@ mod tests {
                     moves: &[],
                     pawn_home: 0,
                     orientation: None,
+                    annotator: None,
                 },
             )
             .unwrap()
@@ -5305,6 +5322,7 @@ mod tests {
                 moves: &[],
                 pawn_home: 0,
                 orientation: None,
+                annotator: None,
             },
         )
         .unwrap()
@@ -5637,6 +5655,7 @@ mod tests {
                 moves: &[],
                 pawn_home: 0,
                 orientation: None,
+                annotator: None,
             },
         ) {
             Err(diesel::result::Error::DatabaseError(_, _)) => {}
@@ -7819,6 +7838,7 @@ mod tests {
                         moves: &moves,
                         pawn_home: 0xffff,
                         orientation: None,
+                        annotator: None,
                     })
                     .execute(db)?;
             }
@@ -7867,6 +7887,7 @@ mod tests {
                         moves: &moves,
                         pawn_home: 0xffff,
                         orientation: None,
+                        annotator: None,
                     })
                     .execute(db)?;
             }
@@ -7923,6 +7944,7 @@ mod tests {
                 moves: vec![],
                 pawn_home: 0,
                 orientation: None,
+                annotator: None,
                 patterns: None,
             },
             Player {
@@ -9720,7 +9742,7 @@ mod tests {
             .connection(&test_target(&database), None)
             .unwrap();
         let indexes: Vec<IndexInfo> = sql_query(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'games_%_idx' AND name NOT IN ('games_event_idx', 'games_patterns_idx')",
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'games_%_idx' AND name NOT IN ('games_event_idx', 'games_patterns_idx', 'games_annotator_idx')",
         )
         .load(&mut *db)
         .unwrap();
@@ -9759,7 +9781,7 @@ mod tests {
             .unwrap();
         assert_eq!(games::table.count().get_result::<i64>(&mut *db).unwrap(), 1);
         let indexes: Vec<IndexInfo> = sql_query(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'games_%_idx' AND name NOT IN ('games_event_idx', 'games_patterns_idx')",
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'games_%_idx' AND name NOT IN ('games_event_idx', 'games_patterns_idx', 'games_annotator_idx')",
         )
         .load(&mut *db)
         .unwrap();
@@ -11393,6 +11415,7 @@ mod tests {
                 moves: &fixture.moves,
                 pawn_home: 0,
                 orientation: None,
+                annotator: None,
             },
         )
         .unwrap()

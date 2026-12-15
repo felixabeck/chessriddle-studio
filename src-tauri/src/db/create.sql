@@ -51,6 +51,7 @@ CREATE TABLE Games (
     PawnHome INTEGER NOT NULL DEFAULT 0,
     Orientation TEXT CHECK(Orientation IN ('white', 'black') OR Orientation IS NULL),
     Patterns INTEGER,
+    Annotator TEXT,
     FOREIGN KEY(EventID) REFERENCES Events(ID),
     FOREIGN KEY(SiteID) REFERENCES Sites(ID),
     FOREIGN KEY(WhiteID) REFERENCES Players(ID),
@@ -136,3 +137,6 @@ BEGIN
     INSERT OR IGNORE INTO PatternDirty (GameID) VALUES (NEW.ID);
     UPDATE Games SET Patterns = NULL WHERE ID = NEW.ID;
 END;
+
+-- Game annotators
+CREATE INDEX games_annotator_idx ON Games(Annotator) WHERE Annotator IS NOT NULL;

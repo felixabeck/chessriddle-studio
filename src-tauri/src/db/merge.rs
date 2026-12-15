@@ -568,6 +568,7 @@ impl Merge {
                 moves: &game.moves,
                 pawn_home: game.pawn_home,
                 orientation: game.orientation.as_deref(),
+                annotator: game.annotator.as_deref(),
             },
         )?;
         Ok(())

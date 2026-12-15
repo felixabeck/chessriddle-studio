@@ -944,3 +944,18 @@ fn a_failed_index_build_after_the_merge_keeps_the_merged_database() {
     assert_eq!(target_game_count(&case), 1);
     assert!(!sidecar(&case.target_path).exists());
 }
+
+#[test]
+fn a_merged_game_keeps_its_annotator() {
+    let case = case(
+        "[White \"A\"]\n[Black \"B\"]\n[Annotator \"Base\"]\n\n1. e4 e5 *\n",
+        "[White \"C\"]\n[Black \"D\"]\n[Annotator \"Source\"]\n\n1. d4 d5 *\n",
+    );
+    merge(&case);
+    let mut annotators = games::table
+        .select(games::annotator)
+        .load::<Option<String>>(&mut *target_db(&case))
+        .unwrap();
+    annotators.sort();
+    assert_eq!(annotators, [Some("Base".into()), Some("Source".into())]);
+}

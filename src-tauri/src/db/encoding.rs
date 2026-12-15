@@ -405,14 +405,14 @@ pub(crate) fn parse_raw_game(
 }
 
 /// Reads one chunked annotation payload (comment or NAG) whose marker was just consumed.
-/// `chunked` joins `u16::MAX`-long chunks continued by another marker of the same kind.
+/// `chunked` joins `u16::MAX`-long chunks continued by another marker of the same kind. `check`
+/// runs around every chunk copy; its error ends the read.
 fn read_annotation_payload(
     moves_bytes: &[u8],
     cursor: &mut usize,
     marker: u8,
     chunked: bool,
-    cancellation: &CancellationToken,
-    checkpoint: &mut dyn FnMut(),
+    check: &mut dyn FnMut() -> Result<(), Error>,
 ) -> Result<Vec<u8>, Error> {
     let (truncated_length, truncated_payload) = if marker == COMMENT_MARKER {
         (
@@ -434,16 +434,26 @@ fn read_annotation_payload(
         }
         // The combined payload is bounded by the in-memory moves blob: every chunk copies only
         // bytes from moves_bytes. Check around each chunk allocation.
-        cancellation_check(cancellation, checkpoint)?;
+        check()?;
         payload.extend_from_slice(&moves_bytes[*cursor..*cursor + len]);
         *cursor += len;
-        cancellation_check(cancellation, checkpoint)?;
+        check()?;
         if !chunked || len != u16::MAX as usize || moves_bytes.get(*cursor) != Some(&marker) {
             break;
         }
         *cursor += 1;
     }
     Ok(payload)
+}
+
+/// Reads the comment whose marker stands at `cursor - 1`, all its chunks joined.
+pub(crate) fn read_comment(moves_bytes: &[u8], cursor: &mut usize) -> Result<Vec<u8>, Error> {
+    read_annotation_payload(moves_bytes, cursor, COMMENT_MARKER, true, &mut || Ok(()))
+}
+
+/// Moves `cursor` past the NAG whose marker stands at `cursor - 1`.
+pub(crate) fn skip_nag(moves_bytes: &[u8], cursor: &mut usize) -> Result<(), Error> {
+    read_annotation_payload(moves_bytes, cursor, NAG_MARKER, false, &mut || Ok(())).map(|_| ())
 }
 
 fn parse_raw_game_cancellable_with_checkpoint(
@@ -499,8 +509,7 @@ fn parse_raw_game_cancellable_with_checkpoint(
                     &mut cursor,
                     COMMENT_MARKER,
                     true,
-                    cancellation,
-                    checkpoint,
+                    &mut || cancellation_check(cancellation, checkpoint),
                 )?;
                 if let Some(frame) = stack.last_mut() {
                     frame.nodes.push(RawGameNode::Comment(payload));
@@ -512,8 +521,7 @@ fn parse_raw_game_cancellable_with_checkpoint(
                     &mut cursor,
                     NAG_MARKER,
                     false,
-                    cancellation,
-                    checkpoint,
+                    &mut || cancellation_check(cancellation, checkpoint),
                 )?;
                 if let Some(frame) = stack.last_mut() {
                     frame.nodes.push(RawGameNode::Nag(payload));

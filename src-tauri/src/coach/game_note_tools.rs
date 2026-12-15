@@ -955,6 +955,7 @@ pub(crate) mod tests {
     fn stored_game(id: i32, moves: &str) -> NormalizedGame {
         NormalizedGame {
             orientation: None,
+            annotator: None,
             scoresheet_photos: None,
             stamp: None,
             linked: None,

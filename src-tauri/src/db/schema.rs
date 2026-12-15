@@ -87,6 +87,8 @@ diesel::table! {
         orientation -> Nullable<Text>,
         #[sql_name = "Patterns"]
         patterns -> Nullable<BigInt>,
+        #[sql_name = "Annotator"]
+        annotator -> Nullable<Text>,
     }
 }
 
