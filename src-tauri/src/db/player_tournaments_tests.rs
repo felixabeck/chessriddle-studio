@@ -7,6 +7,11 @@ fn generic_online_pools_are_not_tournaments() {
         "Casual Correspondence game",
         "Rated Chess960 game",
         "  Rated Rapid game  ",
+        "rated blitz game",
+        "casual correspondence game",
+        "rated chess960 game",
+        "casual classical GAME",
+        "RATED Blitz Game",
         "Live Chess",
         "Live Chess - Chess960",
         "Daily Chess",
@@ -23,6 +28,14 @@ fn generic_online_pools_are_not_tournaments() {
         "Live Chess Championship",
         "Club Championship",
         "Rated Blitz games",
+        "rated blitz tournament https://lichess.org/tournament/abc",
+        "rated blitz swiss https://lichess.org/swiss/abc",
+        "rated game",
+        "rated blitz games",
+        "unrated blitz game",
+        "rated  game",
+        // The suffix test must not slice inside a multi-byte character.
+        "Rated Zürich",
     ] {
         assert!(!is_generic_online_event(name), "{name}");
     }

@@ -42,13 +42,14 @@ pub struct PlayerTournament {
 /// An online site's pool of unrelated games that share a name but are no tournament: Lichess
 /// "Rated Blitz game" / "Casual Correspondence game", Chess.com "Live Chess" (with or without a
 /// variant suffix), "Daily Chess" and "Let's Play!". Lichess arenas and swisses ("Rated Blitz
-/// tournament https://…") and Chess.com tournaments keep their own names.
+/// tournament https://…") and Chess.com tournaments keep their own names. Lichess pool names are
+/// matched without regard to case: older exports capitalise them, current ones ("rated blitz
+/// game") do not.
 pub(super) fn is_generic_online_event(name: &str) -> bool {
     let name = name.trim();
     let lichess_pool = name.split_once(' ').is_some_and(|(mode, rest)| {
-        (mode == "Rated" || mode == "Casual")
-            && rest
-                .strip_suffix(" game")
+        (mode.eq_ignore_ascii_case("rated") || mode.eq_ignore_ascii_case("casual"))
+            && strip_suffix_ignore_ascii_case(rest, " game")
                 .is_some_and(|speed| !speed.trim().is_empty())
     });
     lichess_pool
@@ -56,6 +57,12 @@ pub(super) fn is_generic_online_event(name: &str) -> bool {
         || name.starts_with("Live Chess - ")
         || name == "Daily Chess"
         || name == "Let's Play!"
+}
+
+fn strip_suffix_ignore_ascii_case<'a>(text: &'a str, suffix: &str) -> Option<&'a str> {
+    let split = text.len().checked_sub(suffix.len())?;
+    let (head, tail) = (text.get(..split)?, text.get(split..)?);
+    tail.eq_ignore_ascii_case(suffix).then_some(head)
 }
 
 #[tauri::command]
