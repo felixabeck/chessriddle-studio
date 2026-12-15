@@ -1,7 +1,7 @@
 import { test, expect, databaseLayoutCommands, gameOpeningFixture, releaseHeld } from "./fixtures";
 
-// Pattern filters of a database's game list (issue #10): presets from the menu, the custom
-// pattern editor and the ECO range, each sent to the native list query.
+// Content filters of a database's game list (issue #10): presets from the menu, the custom
+// pattern editor, the ECO range, comment text and annotator, each sent to the native list query.
 
 type Invocation = { command: string; args: Record<string, unknown> };
 
@@ -140,4 +140,38 @@ test("the ECO range sends complete codes in order", async ({ page, mockScenario 
         )
         .toBe(true);
     await expect(games.getByRole("textbox", { name: "ECO from", exact: true })).toHaveValue("B20");
+});
+
+test("the comment and annotator filters reach the list and mark the hidden options", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await mockScenario({ commands: databaseLayoutCommands });
+    await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+    const games = page.getByRole("tabpanel", { name: "Games", exact: true });
+    await games.getByRole("button", { name: "More options", exact: true }).click();
+    const comment = games.getByRole("textbox", { name: "Comment contains", exact: true });
+    await comment.fill("minority attack");
+    await comment.press("Enter");
+    const annotator = games.getByRole("textbox", { name: "Annotator", exact: true });
+    await annotator.fill("Nunn");
+    await annotator.blur();
+    await expect
+        .poll(async () =>
+            (await gamesQueries(page)).some(
+                (query) => query.comment === "minority attack" && query.annotator === "Nunn",
+            ),
+        )
+        .toBe(true);
+    await assertNoHorizontalOverflow();
+    await page.mouse.move(0, 0);
+    await expect(games.locator('[data-database-pane="table"] > :first-child')).toHaveScreenshot(
+        "comment-annotator-filters.png",
+    );
+    await games.getByRole("button", { name: "More options", exact: true }).click();
+    await expect(comment).toBeHidden();
+    await expect(
+        games.getByRole("button", { name: "More options (filters set)", exact: true }),
+    ).toBeVisible();
 });

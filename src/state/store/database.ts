@@ -353,12 +353,14 @@ const defaultGamesState: DatabaseViewStore["games"] = {
     },
 };
 
-/** Whether a filter of the collapsible More-options section (event, Elo, result, dates, ECO) is set. */
+/** Whether a filter of the collapsible More-options section (event, Elo, result, dates, ECO, comment, annotator) is set. */
 export function hasMoreOptionsGamesFilter(query: GameListQuery): boolean {
     return (
         query.tournamentId != null ||
         Boolean(query.ecoFrom) ||
         Boolean(query.ecoTo) ||
+        Boolean(query.comment) ||
+        Boolean(query.annotator) ||
         normalizeRange(query.range1) !== undefined ||
         normalizeRange(query.range2) !== undefined ||
         Boolean(query.outcome) ||
@@ -434,7 +436,9 @@ const defaultTournamentState: DatabaseViewStore["tournaments"] = {
 
 /**
  * Longest free text a stored view keeps (a search name, a date, a result, a label name). Bounds
- * each database tab's stored view so `MAX_DATABASE_TABS` views stay a few tens of KB.
+ * each database tab's stored view so `MAX_DATABASE_TABS` views stay a few tens of KB. The native
+ * game list refuses a longer comment or annotator filter (`MAX_TEXT_FILTER_CHARS` in
+ * db/queries.rs).
  */
 export const MAX_VIEW_TEXT = 200;
 const viewTextSchema = z.string().max(MAX_VIEW_TEXT);
@@ -461,7 +465,14 @@ function clampFields<Q extends object>(query: Q, fields: readonly (keyof Q)[]): 
 }
 
 function clampGamesQuery(query: GameListQuery): GameListQuery {
-    return clampFields(query, ["playerName", "startDate", "endDate", "outcome"]);
+    return clampFields(query, [
+        "playerName",
+        "startDate",
+        "endDate",
+        "outcome",
+        "comment",
+        "annotator",
+    ]);
 }
 
 // Match Rust's i32 DTOs and pagination_limit_offset in db/mod.rs. Filter ranges
@@ -535,9 +546,9 @@ const persistedGamesSchema: z.ZodType<DatabaseViewStore["games"], z.ZodTypeDef, 
                 range2: queryRangeSchema,
                 sides: z.enum(["BlackWhite", "WhiteBlack", "Any"]),
                 outcome: viewTextSchema.nullish(),
-                // Each pattern field degrades on its own: an unknown preset (one an update
-                // removed) is dropped, an invalid pattern or ECO code is cleared, and the rest of
-                // the stored view stays.
+                // Each content filter degrades on its own: an unknown preset (one an update
+                // removed) is dropped, an invalid pattern, ECO code or text is cleared, and the
+                // rest of the stored view stays.
                 patterns: z.preprocess(
                     (value) =>
                         Array.isArray(value)
@@ -548,6 +559,8 @@ const persistedGamesSchema: z.ZodType<DatabaseViewStore["games"], z.ZodTypeDef, 
                 customPattern: gamePatternSchema.nullish().catch(undefined),
                 ecoFrom: ecoCodeSchema.nullish().catch(undefined),
                 ecoTo: ecoCodeSchema.nullish().catch(undefined),
+                comment: viewTextSchema.nullish().catch(undefined),
+                annotator: viewTextSchema.nullish().catch(undefined),
             }),
         ),
     },

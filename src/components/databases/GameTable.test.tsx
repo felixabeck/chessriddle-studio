@@ -23,6 +23,7 @@ import { databaseGameOpenedKey } from "@/state/lastOpened";
 import {
   gamesRevealStore,
   createDatabaseViewStore,
+  MAX_VIEW_TEXT,
   hydratePersistedView,
 } from "@/state/store/database";
 import { tabStorage } from "@/state/store/tabStorage";
@@ -418,6 +419,64 @@ test("the pattern preparation shows its progress, Cancel and a failure", async (
   await render();
   expect(bar()).toBeNull();
   expect(host.textContent).toContain("Databases.Patterns.IndexFailed");
+});
+
+test("comment and annotator filters commit trimmed text on Enter or blur and clear on no text", async () => {
+  await render();
+  const field = (label: string) =>
+    [...host.querySelectorAll("label")].find((entry) => entry.textContent === label)!
+      .control as HTMLInputElement;
+  const type = (input: HTMLInputElement, text: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const query = () => viewStore.getState().games.query;
+  const comment = field("Databases.Game.CommentContains");
+  const annotator = field("Databases.Game.Annotator");
+  expect(comment.maxLength).toBe(MAX_VIEW_TEXT);
+
+  await type(comment, "  minority attack ");
+  expect(query().comment).toBeUndefined();
+  await act(async () =>
+    comment.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  expect(query().comment).toBe("minority attack");
+  expect(comment.value).toBe("minority attack");
+
+  // Leaving a field whose text did not change keeps the query, the selection and the page.
+  const committed = query();
+  await act(async () => comment.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  await type(annotator, "  ");
+  await act(async () => annotator.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  expect(query()).toBe(committed);
+
+  await type(annotator, "Nunn, John");
+  await act(async () => annotator.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  expect(query()).toMatchObject({ annotator: "Nunn, John", comment: "minority attack" });
+
+  // Only separators name nobody, but a comma can be searched in a comment.
+  await type(annotator, " , ");
+  await act(async () => annotator.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  expect(query().annotator).toBeUndefined();
+  expect(annotator.value).toBe("");
+  await type(comment, ",");
+  await act(async () => comment.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  expect(query().comment).toBe(",");
+  await type(comment, " ");
+  await act(async () => comment.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+  expect(query().comment).toBeUndefined();
+});
+
+test("an empty list explains a missing annotator only while filtering by annotator", async () => {
+  mocks.queryData = false;
+  viewStore.getState().setGamesQuery({ ...viewStore.getState().games.query, comment: "plan" });
+  await render();
+  expect(host.querySelector("tbody")?.textContent).toBe("Databases.Game.NoGamesFound");
+  await act(async () =>
+    viewStore.getState().setGamesQuery({ ...viewStore.getState().games.query, annotator: "Nunn" }),
+  );
+  expect(host.querySelector("tbody")?.textContent).toBe("Databases.Game.NoAnnotatorGames");
 });
 
 test("stored patterns re-read the list only while it is still reading", async () => {

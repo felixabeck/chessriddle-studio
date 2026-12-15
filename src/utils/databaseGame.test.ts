@@ -807,6 +807,8 @@ test("databaseGameListSnapshot keeps a pattern- and ECO-filtered list for next a
             customPattern,
             ecoFrom: "B20",
             ecoTo: "C99",
+            comment: "minority attack",
+            annotator: "Nunn",
         },
         listMode: "paged",
         records: [{ id: 3 }, { id: 9 }],
@@ -818,6 +820,8 @@ test("databaseGameListSnapshot keeps a pattern- and ECO-filtered list for next a
         customPattern,
         ecoFrom: "B20",
         ecoTo: "C99",
+        comment: "minority attack",
+        annotator: "Nunn",
     });
     expect(snapshot?.position).toBe(1);
 });

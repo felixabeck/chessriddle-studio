@@ -2,7 +2,7 @@
 id: databases
 title: 資料庫、開局探索器、局面搜尋、棋手與賽事
 summary: 新增或下載棋局資料庫、選取參考資料庫、在探索器中搜尋局面，以及瀏覽對局、棋手與賽事。
-source: 28277bd7c4e444d3
+source: d7cd215ed3f7ee37
 ---
 
 資料庫與您的 PGN 檔案一同位在 [[page:library]] ({{label:SideBar.Library}}) 中，並儲存於 [[setting:databases-directory]]。
@@ -20,7 +20,7 @@ source: 28277bd7c4e444d3
 
 在資料庫表格檢視中，可在 {{label:Common.Games}}、{{label:Databases.Card.Players}} 與 {{label:Databases.Settings.Events}} 之間切換：
 - 搜尋與排序對局、預覽對局（預覽可用眼睛按鈕隱藏著法，[[setting:hide-preview-moves]]），或在分析棋盤上開啟。 點擊{{label:Common.MoreOptions}}可使用更多篩選條件，其中包括{{label:Databases.Game.Event}}（定期舉辦的賽事每一屆都標有年份）；這些條件收起時，按鈕上的圓點表示其中有條件已設定。{{label:Databases.Game.SearchByPosition}}會開啟一個棋盤，其{{label:Board.Tabs.Database}}面板顯示本資料庫中與你在棋盤上擺出或下到的局面相符的對局。
-- {{label:Databases.Patterns.Menu}}（搜尋旁的形狀按鈕）依兵形結構、殘局、對局事件或王車易位尋找對局，例如孤后兵、異色象殘局或悶殺。選擇多個篩選時，必須全部符合，並同時符合其他搜尋條件。{{label:Databases.Patterns.Custom}}會開啟編輯器：你可以放置兵、規定某些格子上沒有兵、選擇雙方的棋子，並設定這些條件須保持多少步。在你已有的資料庫中首次使用內建篩選時，會在背景一次性準備其中的對局；之後新增的對局立即可用。在{{label:Common.MoreOptions}}中，{{label:Databases.Patterns.EcoFrom}}和{{label:Databases.Patterns.EcoTo}}可將清單限定在一個 ECO 代碼範圍內。
+- {{label:Databases.Patterns.Menu}}（搜尋旁的形狀按鈕）依兵形結構、殘局、對局事件或王車易位尋找對局，例如孤后兵、異色象殘局或悶殺。選擇多個篩選時，必須全部符合，並同時符合其他搜尋條件。{{label:Databases.Patterns.Custom}}會開啟編輯器：你可以放置兵、規定某些格子上沒有兵、選擇雙方的棋子，並設定這些條件須保持多少步。在你已有的資料庫中首次使用內建篩選時，會在背景一次性準備其中的對局；之後新增的對局立即可用。在{{label:Common.MoreOptions}}中，{{label:Databases.Patterns.EcoFrom}}和{{label:Databases.Patterns.EcoTo}}可將清單限定在一個 ECO 代碼範圍內。{{label:Databases.Game.CommentContains}}尋找某則註解包含所輸入文字的對局，{{label:Databases.Game.Annotator}}尋找某位註解者的對局。以 1.11 或更早版本匯入的對局沒有儲存註解者；請重新匯入後再依註解者尋找。
 - 選取多盤對局：Ctrl/Cmd 點按可加入或移除一盤對局，Shift 點按可選取其間的列，Ctrl/Cmd+A 選取搜尋的全部結果，Escape 清除選取。清單上方的工具列提供{{label:Databases.Selection.Export}}和{{label:Databases.Selection.Copy}}；也可以把所選對局拖到右側開啟的面板中的某個資料庫上。對局依清單顯示的順序寫入。
 - ⋯ 選單（{{label:Databases.Menu.Label}}）中的{{label:Databases.Renumber.Action}}會依{{label:Common.Games}}目前的排序，為資料庫中的所有對局編號 1 到 N。搜尋篩選不適用。對於連結的集合，PGN 檔案會依此順序重寫；如果開啟了版本紀錄，會先將先前的狀態儲存為一個版本。
 - 在 {{label:Databases.Card.Players}} 中選取一位棋手，可檢視 {{label:Home.Personal.Overview}}、{{label:Home.Personal.Ratings}} 與 {{label:Home.Personal.Openings}}（互動式開局樹），以及透過 {{label:Databases.FIDE.Info}} 查看國際棋總（FIDE）資訊。在 {{label:Home.Personal.Openings}} 分頁中使用 {{label:Databases.OpeningTree.Prepare}} 會帶入所選變化、棋色與 {{label:Databases.OpeningTree.Since}} 期間。

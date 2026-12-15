@@ -440,6 +440,23 @@ describe("database tab view panel hydration", () => {
         expect(games.query.options).toEqual(validGames.query.options);
     });
 
+    it("keeps the comment and annotator filters, and clears only one that does not fit", async () => {
+        const query = { ...validGames.query, comment: "minority attack", annotator: "Nunn" };
+        const kept = await hydrate({ games: { ...validGames, query } });
+        expect(kept.getState().games).toEqual({ ...validGames, query });
+        for (const field of ["comment", "annotator"] as const) {
+            for (const stored of ["x".repeat(201), 7]) {
+                const degraded = await hydrate({
+                    games: { ...validGames, query: { ...query, [field]: stored } },
+                });
+                expect(degraded.getState().games).toEqual({
+                    ...validGames,
+                    query: { ...query, [field]: undefined },
+                });
+            }
+        }
+    });
+
     it("deduplicates stored presets and drops an ECO range that ends before it starts", async () => {
         const store = await hydrate({
             games: {
@@ -945,10 +962,23 @@ describe("database result-set state", () => {
         [{ endDate: "2024.12.31" }, true],
         [{ ecoFrom: "B20" }, true],
         [{ ecoTo: "C99" }, true],
+        [{ comment: "minority attack" }, true],
+        [{ annotator: "Nunn" }, true],
         // Pattern filters show as chips, not behind More options.
         [{ patterns: ["whiteIqp" as const] }, false],
     ])("hidden-filter detection for %o is %s", (query, expected) => {
         expect(hasMoreOptionsGamesFilter({ ...query })).toBe(expected);
+    });
+
+    it("cuts a comment or annotator filter to what the stored view and the native list take", () => {
+        viewStore.getState().setGamesQuery({
+            ...viewStore.getState().games.query,
+            comment: "x".repeat(300),
+            annotator: "y".repeat(300),
+        });
+        const { comment, annotator } = viewStore.getState().games.query;
+        expect(comment).toBe("x".repeat(200));
+        expect(annotator).toBe("y".repeat(200));
     });
 
     it("clears a games selection when the query is replaced", () => {

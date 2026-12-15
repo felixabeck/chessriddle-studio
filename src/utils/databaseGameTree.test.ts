@@ -5,6 +5,7 @@ import {
     databaseGameToTree,
     seedDatabaseOrientation,
 } from "./databaseGameTree";
+import { headersToPGN } from "./chess";
 import { defaultTree } from "./treeReducer";
 
 const native = vi.hoisted(() => ({ lexPgn: vi.fn(), inferGameOrientation: vi.fn(), log: vi.fn() }));
@@ -144,6 +145,33 @@ test("reopening a database game carries a valid ScoresheetPhotos reference into 
     const tree = await databaseGameToTree(row);
     expect(tree.headers.other).toEqual({ ScoresheetPhotos: photos });
     expect("scoresheet_photos" in tree.headers).toBe(false);
+});
+
+test("the annotator becomes a tag that saving writes back, beside the photos", () => {
+    const row: NormalizedGame = {
+        id: 14,
+        annotator: 'Nunn "J" \\ John',
+        fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        event: "Club",
+        event_id: 1,
+        site: "Berlin",
+        site_id: 1,
+        white: "Alice",
+        white_id: 1,
+        black: "Bob",
+        black_id: 2,
+        result: "*",
+        moves: "*",
+    };
+    const headers = databaseGameHeaders(row);
+    expect(headers.other).toEqual({ Annotator: row.annotator });
+    expect("annotator" in headers).toBe(false);
+    expect(headersToPGN(headers)).toContain(String.raw`[Annotator "Nunn \"J\" \\ John"]`);
+    const photos = "a".repeat(64);
+    expect(databaseGameHeaders({ ...row, scoresheet_photos: photos }).other).toEqual({
+        Annotator: row.annotator,
+        ScoresheetPhotos: photos,
+    });
 });
 
 test.each([undefined, null, "", "not-a-hash", "A".repeat(64), `${"a".repeat(64)},`])(

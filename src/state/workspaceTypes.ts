@@ -77,6 +77,8 @@ export const databaseGameListSchema = z
                 customPattern: gamePatternSchema.nullish(),
                 ecoFrom: ecoCodeSchema.nullish(),
                 ecoTo: ecoCodeSchema.nullish(),
+                comment: listTextSchema,
+                annotator: listTextSchema,
             })
             .strict()
             .refine((query) => ecoRangeInOrder(query.ecoFrom, query.ecoTo)),

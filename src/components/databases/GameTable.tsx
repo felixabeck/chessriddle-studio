@@ -65,6 +65,7 @@ import { usePositionSearchBoard } from "./usePositionSearchBoard";
 import { GamePatternChips, GamePatternMenu } from "./GamePatternMenu";
 import { GamePatternEditor } from "./GamePatternEditor";
 import { useGamePatternIndex } from "./useGamePatternIndex";
+import { TextFilterInput } from "./TextFilterInput";
 import { ecoBounds } from "@/state/gamePatterns";
 
 const gameSortByAccessor = {
@@ -266,7 +267,9 @@ function GameTable() {
     setSelectedId: setSelectedGameId,
     sortAccessor: (sort) => gameSortAccessors[sort ?? "id"] ?? "id",
     sortOf: (accessor) => (isGameSortAccessor(accessor) ? gameSortByAccessor[accessor] : undefined),
-    emptyText: t("Databases.Game.NoGamesFound"),
+    emptyText: query.annotator
+      ? t("Databases.Game.NoAnnotatorGames")
+      : t("Databases.Game.NoGamesFound"),
     activate: gameOpen.activate,
     multiSelect: selection,
   });
@@ -397,6 +400,20 @@ function GameTable() {
                   setValue={(value) => setQuery({ ...query, tournamentId: value })}
                   file={file}
                 />
+                <Group grow>
+                  <TextFilterInput
+                    label={t("Databases.Game.CommentContains")}
+                    value={query.comment}
+                    onCommit={(comment) => setQuery({ ...query, comment })}
+                  />
+                  <TextFilterInput
+                    label={t("Databases.Game.Annotator")}
+                    value={query.annotator}
+                    onCommit={(annotator) => setQuery({ ...query, annotator })}
+                    // The native filter splits the name at spaces and commas.
+                    isFilter={(text) => /[^\s,]/.test(text)}
+                  />
+                </Group>
                 <Group>
                   <TextInput
                     label={t("Databases.Patterns.EcoFrom")}

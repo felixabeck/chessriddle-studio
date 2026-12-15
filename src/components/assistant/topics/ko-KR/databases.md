@@ -2,7 +2,7 @@
 id: databases
 title: 데이터베이스, 탐색기, 포지션 검색, 선수 및 토너먼트
 summary: 기보 데이터베이스 추가 또는 다운로드, 참조 데이터베이스 지정, 탐색기에서 포지션 검색, 대국·선수·토너먼트 탐색하기.
-source: 28277bd7c4e444d3
+source: d7cd215ed3f7ee37
 ---
 
 데이터베이스는 PGN 파일과 함께 [[page:library]] ({{label:SideBar.Library}})에 표시되며 [[setting:databases-directory]]에 저장됩니다.
@@ -20,7 +20,7 @@ source: 28277bd7c4e444d3
 
 데이터베이스 표 보기에서는 {{label:Common.Games}}, {{label:Databases.Card.Players}}, {{label:Databases.Settings.Events}} 사이를 전환할 수 있습니다:
 - 대국을 검색 및 정렬하고, 미리 보거나(미리보기는 눈 버튼으로 수를 숨길 수 있습니다, [[setting:hide-preview-moves]]) 분석 보드에서 엽니다. {{label:Common.MoreOptions}}를 누르면 {{label:Databases.Game.Event}} 등 다른 필터가 나옵니다(반복 개최되는 대회는 회차마다 연도와 함께 표시됩니다). 필터가 접혀 있을 때 버튼의 점은 그중 하나가 설정되어 있음을 뜻합니다. {{label:Databases.Game.SearchByPosition}}는 보드를 열고, 그 보드의 {{label:Board.Tabs.Database}} 패널은 거기서 배치하거나 둔 포지션에 대한 이 데이터베이스의 게임을 보여 줍니다.
-- {{label:Databases.Patterns.Menu}}(검색 옆의 도형 버튼)는 폰 구조, 엔드게임, 대국 이벤트 또는 캐슬링으로 대국을 찾습니다. 예를 들면 고립된 퀸 폰, 다른 색 비숍 엔드게임, 스모더드 메이트입니다. 여러 필터를 고르면 다른 검색 항목과 함께 모두 일치해야 합니다. {{label:Databases.Patterns.Custom}}은 편집기를 열어 폰을 놓고, 칸에 폰이 없어야 함을 지정하고, 양쪽의 기물을 고르고, 이 모든 것이 몇 수 동안 유지되어야 하는지 정할 수 있게 합니다. 이미 가지고 있던 데이터베이스에서 처음으로 기본 제공 필터를 쓰면 대국을 백그라운드에서 한 번 준비하며, 나중에 추가한 대국은 바로 준비됩니다. {{label:Common.MoreOptions}}에서 {{label:Databases.Patterns.EcoFrom}}과 {{label:Databases.Patterns.EcoTo}}은 목록을 ECO 코드 범위로 제한합니다.
+- {{label:Databases.Patterns.Menu}}(검색 옆의 도형 버튼)는 폰 구조, 엔드게임, 대국 이벤트 또는 캐슬링으로 대국을 찾습니다. 예를 들면 고립된 퀸 폰, 다른 색 비숍 엔드게임, 스모더드 메이트입니다. 여러 필터를 고르면 다른 검색 항목과 함께 모두 일치해야 합니다. {{label:Databases.Patterns.Custom}}은 편집기를 열어 폰을 놓고, 칸에 폰이 없어야 함을 지정하고, 양쪽의 기물을 고르고, 이 모든 것이 몇 수 동안 유지되어야 하는지 정할 수 있게 합니다. 이미 가지고 있던 데이터베이스에서 처음으로 기본 제공 필터를 쓰면 대국을 백그라운드에서 한 번 준비하며, 나중에 추가한 대국은 바로 준비됩니다. {{label:Common.MoreOptions}}에서 {{label:Databases.Patterns.EcoFrom}}과 {{label:Databases.Patterns.EcoTo}}은 목록을 ECO 코드 범위로 제한합니다. {{label:Databases.Game.CommentContains}} 필드는 한 주석에 입력한 텍스트가 들어 있는 대국을, {{label:Databases.Game.Annotator}} 필드는 해당 주석자의 대국을 찾습니다. 버전 1.11 이하에서 가져온 대국에는 주석자가 저장되어 있지 않으므로, 주석자로 찾으려면 다시 가져오세요.
 - 여러 게임 선택: Ctrl/Cmd-클릭으로 게임을 추가하거나 빼고, Shift-클릭으로 그 사이의 행을 선택하며, Ctrl/Cmd+A로 검색 결과 전체를 선택하고, Escape로 선택을 해제합니다. 목록 위의 막대에서 {{label:Databases.Selection.Export}}와 {{label:Databases.Selection.Copy}}를 사용할 수 있고, 오른쪽에 열리는 패널의 데이터베이스로 선택을 끌어다 놓을 수도 있습니다. 게임은 목록에 보이는 순서대로 기록됩니다.
 - ⋯ 메뉴({{label:Databases.Menu.Label}})의 {{label:Databases.Renumber.Action}}는 데이터베이스의 모든 게임에 {{label:Common.Games}}의 현재 정렬 순서대로 1부터 N까지 번호를 매깁니다. 검색 필터는 적용되지 않습니다. 연결된 컬렉션은 PGN 파일이 그 순서로 다시 기록되며, 버전 기록이 켜져 있으면 이전 상태가 먼저 버전으로 저장됩니다.
 - {{label:Databases.Card.Players}}에서 선수를 선택하면 {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}}, {{label:Home.Personal.Openings}}(대화형 오프닝 트리)와 {{label:Databases.FIDE.Info}}를 통한 FIDE 정보를 볼 수 있습니다. {{label:Home.Personal.Openings}} 탭에서 {{label:Databases.OpeningTree.Prepare}}을(를) 사용하면 선택한 수순, 색상, {{label:Databases.OpeningTree.Since}} 기간을 그대로 이어서 엽니다.
