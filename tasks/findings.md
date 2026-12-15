@@ -34301,3 +34301,21 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
   2. Leave them. Not recommended: each is the only pointer from its site to the contract it relies on.
 * **Proof:** after the edit `rg -n 'shutdown_backend`|run_game_loop|fetch_path' src-tauri/src` is empty, and `rg -n 'infra/path_authority\.rs' src` is empty. Comment-only change, no test needed beyond `cargo check`.
 * **Found by:** Grok Bot (Studio Code), 2026-12-15, a scripted scan of comment identifiers against code. Not run beyond `rg`.
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### The Lichess Cloud engine answers every position without a cloud evaluation with an error and a toast, not "no analysis"
+
+* **ID:** f-20261215-05 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Spotted outside diff:** yes (full-scope review, Felix t110u, reading the old Lichess adapter `src/utils/lichess/api.tsx` at local master `cbb4c11f8`)
+* **Where:** `src-tauri/src/lichess.rs` `public_json` (`if !response.status().is_success() { return Err(Error::InvalidInput("Lichess request was rejected")) }`, about line 509), reached by `tauri.getPublicLichessJson({ kind: "cloud_eval" })` in `getCloudEvaluation` (`src/utils/lichess/api.tsx:336-344`) and `getBestMoves` (`:273`); consumed by `EvalListener.tsx` (`failAttempt`, `:402-416`, and the `.catch(failAttempt)` at `:497`).
+* **Defect:** Lichess's cloud-eval endpoint answers a position it has no evaluation for with HTTP 404 and `{"error":"No cloud evaluation available for that position"}`. That is the normal answer outside opening theory and endgame tables. `public_json` turns every non-2xx status into an error, so the renderer never sees "no evaluation": `getBestMoves` rejects, `failAttempt` sets a `failed` terminal state and `notifyUnlessCancelled(t("Common.Error"), error)` raises a toast. The ChessDB engine has the intended behaviour for the same case: `chessdb/api.ts:124` returns `{ type: "not-in-database" }`, `EvalListener` ends the attempt quietly and `BestMoves.tsx:438` shows "Board.Analysis.NotInChessDB" or "Board.Analysis.NoAnalysisAvailable". The Lichess adapter has no such outcome. An earlier closure (f-20261106-04) set the unchecked cloud-eval *cast* aside as an engine-Promise concern; this is the missing-evaluation path, which it did not cover.
+* **Failure scenario:** a player adds the Lichess Cloud engine, opens a game and steps through its middlegame. Every position that is not in Lichess's cloud (for example `r1b2rk1/pp1nqppp/2pbpn2/3p4/2PP4/2N1PN2/PPQ2PPP/R1B1KB1R w KQ - 3 9`, which Lichess answers with 404) shows the engine panel in its failed state and a red "Error" toast with "Lichess request was rejected", once per move stepped. The panel never says that there is simply no cloud evaluation, and a retry cannot help.
+* **Options:**
+  1. **Recommended:** let the native `cloud_eval` request treat 404 as "no evaluation" (a typed result or an empty body the adapter recognises), have `getBestMoves` return the same kind of outcome as ChessDB (`{ type: "not-in-database" }` or a new `"no-cloud-eval"`), and show a plain "No Lichess cloud evaluation for this position" line without a toast. Keep other statuses (429, 5xx, network) as errors.
+  2. Keep the error and only silence the toast for this case. Weaker: the panel still reads as a failure.
+* **Proof:** probed on the live API (2026-12-15, plain GET from the box, nothing sent from the app): `/api/cloud-eval?fen=r1b2rk1/pp1nqppp/2pbpn2/3p4/2PP4/2N1PN2/PPQ2PPP/R1B1KB1R w KQ - 3 9&multiPv=1` returns 404 with the body above; `.../2r3k1/5ppp/p3p3/1p2P3/3b4/P4N2/1P3PPP/2R3K1 w - - 0 30` also 404; a king-and-pawn position returns 200. Reading `public_json` shows the 404 becomes `Error::InvalidInput`. A fix is proven by `src/utils/lichess/api.test.ts` (its `getBestMoves` cases already mock `getPublicLichessJson`) with a mocked "not found" outcome expecting the no-evaluation result instead of a rejection, plus a native test of `public_json`/the cloud request for a 404 body.
+* **Found by:** Grok Bot (Studio Code), 2026-12-15, reading `lichess/api.tsx`, `lichess.rs` and `EvalListener.tsx`. The endpoint behaviour was observed with `curl`; the app was not run.
