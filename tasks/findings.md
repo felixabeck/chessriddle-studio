@@ -34229,3 +34229,21 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
 
 * **Drain pickup (2026-12-15):** Re-checked against the live measurements above. A fresh instance does not reproduce the defect, whether driven by WebDriver keys, ydotool keys, long streams, instant answers or 40 sends in a row. Felix's long-running instance did reproduce it, and so did nothing that a drain session can recreate. The code is not shown to be at fault, and no mechanism has been found. A speculative change such as the rejected blur+focus diff would mirror a remedy without a cause, so no code change is made. The finding is blocked until Felix sees the frozen or missing caret again. **Re-check:** in that same instance, before any restart, record the uptime, the open tabs, the running engines and the number of Coach turns, then run the caret-sampling probe described above to narrow down which accumulated state stops the blink.
 <!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"2f1bb9262358f1fcf382584adbd519c47ea429c6be9066ebbe8f1cff0ee9558c","header_sha256":"05bb9e877bf4a1d55085462104b8e1f2b22190f4dfbf9c64edd4b3c69f254b45","header_status":"open","input_sha256":"9b68ffacd4420e9c74516dc6127bc773dd2713126b86a8c84855657ba5425aea","kind":"mutation-receipt","operation":"4795ae4c6ec8522a0aecd3c4d1678cc8f1acbe2a86681b11ef57478d3c87fc9d","options":{"headers":{"Blocked":"human-caret-recurrence-observed"},"section":null},"request_id_sha256":null,"results":["f-20261214-06"],"target":"f-20261214-06","v":1} -->
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### The Coach page keeps one "today" for as long as it stays open, so after midnight the offers, the calendar and new notes still use yesterday
+
+* **ID:** f-20261215-01 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (full-scope review of the Coach code, Felix t110u, at local master `4619a042e`)
+* **Where:** `src/components/coach/CoachPage.tsx:92` `const today = useMemo(() => todayProp ?? localTodayCalendarDate(), [todayProp]);` and the same line in `src/components/coach/TrainingSection.tsx:63`. With no `todayProp` (the app) the memo's only dependency never changes, so the date is read once when the page mounts. Nothing on the page re-reads it (no timer, no `visibilitychange`/focus listener in `src/components/coach` or `src/utils/coach`).
+* **Defect:** low. `CoachPage` feeds that date to `lastEndedWeek(today, 1)` / `lastEndedMonth(today)` in `loadReviewOffers` (`:224-244`, which decides whether the weekly and monthly review offers appear) and passes it to `TrainingSection` → `TrainingCalendarView` (`day = selected ?? today`, the month shown, the "today" highlight and the "Today" button in `TrainingDayCard.tsx:152`) and to `TrainingSessionNoteDialog` (`today`, the default date of a new session note). A desktop app is routinely left open on a page overnight.
+* **Failure scenario:** the player leaves the Coach on its Training section on Sunday evening. On Monday morning the calendar still shows Sunday as today, "Add session note" defaults to Sunday's date, and the offer for the week that ended last night does not appear until the page is left and opened again (the offer bar and `TrainingSection` both use the stale date).
+* **Options:**
+  1. **Recommended:** make `today` state that re-reads `localTodayCalendarDate()` when the window regains focus or becomes visible and at the next local midnight (one small hook shared by `CoachPage` and `TrainingSection`), keeping the injectable `today` prop for tests and e2e.
+  2. Leave it and say so in the comment on the prop. Not recommended: the effect is a wrong default date on a log the Coach reads back.
+* **Proof:** a `CoachPage` test with fake timers: mount with no `today` prop at 2026-12-14 23:59 local, advance past midnight (or fire a `visibilitychange`), and expect the calendar's "today" test id on 2026-12-15 and `notebookTrainingReviewOfferFacts` called again with the new week bounds. Red on the memo, green with the hook.
+* **Found by:** Grok Bot (Studio Code), 2026-12-15, reading `CoachPage.tsx`. Not run.
