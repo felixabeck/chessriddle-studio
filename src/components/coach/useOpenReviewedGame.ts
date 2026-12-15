@@ -98,10 +98,7 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
             setOpeningKey(pendingKey);
             const resolveDatabase: ResolveDatabase =
                 resolveRef.current ??
-                ((sourceId) =>
-                    resolveSourceDatabase(sourceId, {
-                        ...(controller.signal ? { signal: controller.signal } : {}),
-                    }));
+                ((sourceId) => resolveSourceDatabase(sourceId, { signal: controller.signal }));
             try {
                 await task({
                     resolveDatabase,
