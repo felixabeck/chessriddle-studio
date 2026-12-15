@@ -15,7 +15,8 @@ const ELO_STEP = 10;
 
 /**
  * Full strength or a target rating for an engine opponent, through the standard UCI strength
- * options. Shows nothing for an engine that does not advertise them.
+ * options. An engine that always plays at a rating shows only the rating, one without a rating
+ * option shows nothing.
  */
 export function EngineStrengthInput({
   engine,
@@ -46,18 +47,20 @@ export function EngineStrengthInput({
   return (
     <>
       <Divider variant="dashed" label={t("Board.Opponent.Strength")} />
-      <SegmentedControl
-        aria-label={t("Board.Opponent.Strength")}
-        data={[
-          { value: "full", label: t("Board.Opponent.FullStrength") },
-          { value: "limited", label: t("Board.Opponent.LimitedStrength") },
-        ]}
-        value={strength.limited ? "limited" : "full"}
-        onChange={(value) => {
-          setChosenElo(null);
-          write((current) => ({ ...current, limited: value === "limited" }));
-        }}
-      />
+      {range.limitName !== null && (
+        <SegmentedControl
+          aria-label={t("Board.Opponent.Strength")}
+          data={[
+            { value: "full", label: t("Board.Opponent.FullStrength") },
+            { value: "limited", label: t("Board.Opponent.LimitedStrength") },
+          ]}
+          value={strength.limited ? "limited" : "full"}
+          onChange={(value) => {
+            setChosenElo(null);
+            write((current) => ({ ...current, limited: value === "limited" }));
+          }}
+        />
+      )}
       {strength.limited && (
         <Group wrap="nowrap">
           <Slider

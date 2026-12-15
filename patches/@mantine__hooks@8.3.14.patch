@@ -1,0 +1,86 @@
+diff --git a/cjs/use-move/use-move.cjs b/cjs/use-move/use-move.cjs
+index 547aa02fa2e7baf989d66bcbfb2a690bb1ac1dad..af1c5df704fa924cefae3534b154bbea9645a4a3 100644
+--- a/cjs/use-move/use-move.cjs
++++ b/cjs/use-move/use-move.cjs
+@@ -14,6 +14,7 @@ function useMove(onChange, handlers, dir = "ltr") {
+   const mounted = React.useRef(false);
+   const isSliding = React.useRef(false);
+   const frame = React.useRef(0);
++  const pendingMove = React.useRef(null);
+   const [active, setActive] = React.useState(false);
+   const cleanupRef = React.useRef(null);
+   React.useEffect(() => {
+@@ -30,7 +31,8 @@ function useMove(onChange, handlers, dir = "ltr") {
+       }
+       const onScrub = ({ x, y }) => {
+         cancelAnimationFrame(frame.current);
+-        frame.current = requestAnimationFrame(() => {
++        pendingMove.current = () => {
++          pendingMove.current = null;
+           if (mounted.current && node) {
+             node.style.userSelect = "none";
+             const rect = node.getBoundingClientRect();
+@@ -42,7 +44,8 @@ function useMove(onChange, handlers, dir = "ltr") {
+               });
+             }
+           }
+-        });
++        };
++        frame.current = requestAnimationFrame(() => pendingMove.current?.());
+       };
+       const bindEvents = () => {
+         document.addEventListener("mousemove", onMouseMove);
+@@ -69,6 +72,10 @@ function useMove(onChange, handlers, dir = "ltr") {
+           isSliding.current = false;
+           setActive(false);
+           unbindEvents();
++          // A click shorter than a frame ends before its move was applied: apply it first, or the
++          // end is reported with the value from before the click.
++          cancelAnimationFrame(frame.current);
++          pendingMove.current?.();
+           setTimeout(() => {
+             typeof handlers?.onScrubEnd === "function" && handlers.onScrubEnd();
+           }, 0);
+diff --git a/esm/use-move/use-move.mjs b/esm/use-move/use-move.mjs
+index fed7c2ba903310a2141ba53724787fca21ec0e0a..b686f545a91948c9d2ef761e90097af9af70d260 100644
+--- a/esm/use-move/use-move.mjs
++++ b/esm/use-move/use-move.mjs
+@@ -12,6 +12,7 @@ function useMove(onChange, handlers, dir = "ltr") {
+   const mounted = useRef(false);
+   const isSliding = useRef(false);
+   const frame = useRef(0);
++  const pendingMove = useRef(null);
+   const [active, setActive] = useState(false);
+   const cleanupRef = useRef(null);
+   useEffect(() => {
+@@ -28,7 +29,8 @@ function useMove(onChange, handlers, dir = "ltr") {
+       }
+       const onScrub = ({ x, y }) => {
+         cancelAnimationFrame(frame.current);
+-        frame.current = requestAnimationFrame(() => {
++        pendingMove.current = () => {
++          pendingMove.current = null;
+           if (mounted.current && node) {
+             node.style.userSelect = "none";
+             const rect = node.getBoundingClientRect();
+@@ -40,7 +42,8 @@ function useMove(onChange, handlers, dir = "ltr") {
+               });
+             }
+           }
+-        });
++        };
++        frame.current = requestAnimationFrame(() => pendingMove.current?.());
+       };
+       const bindEvents = () => {
+         document.addEventListener("mousemove", onMouseMove);
+@@ -67,6 +70,10 @@ function useMove(onChange, handlers, dir = "ltr") {
+           isSliding.current = false;
+           setActive(false);
+           unbindEvents();
++          // A click shorter than a frame ends before its move was applied: apply it first, or the
++          // end is reported with the value from before the click.
++          cancelAnimationFrame(frame.current);
++          pendingMove.current?.();
+           setTimeout(() => {
+             typeof handlers?.onScrubEnd === "function" && handlers.onScrubEnd();
+           }, 0);

@@ -5,7 +5,8 @@ const ELO = "uci_elo";
 
 /** The UCI strength options an engine advertises, with the names it spells them in. */
 export interface EngineStrengthRange {
-    limitName: string;
+    /** Null for an engine that always plays at a rating, such as Maia. */
+    limitName: string | null;
     /** Whether the engine limits its strength when no value is stored. */
     limitDefault: boolean;
     eloName: string;
@@ -31,9 +32,9 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * The engine's strength range when it advertises both standard UCI strength options
- * (`UCI_LimitStrength` and a bounded `UCI_Elo`); null otherwise, so an engine without them shows
- * no strength control.
+ * The engine's strength range when it advertises a bounded `UCI_Elo`, the standard UCI rating
+ * option; null otherwise, so an engine without it shows no strength control. With
+ * `UCI_LimitStrength` beside it the engine can also play at full strength.
  */
 export function engineStrengthRange(config: EngineConfig | undefined): EngineStrengthRange | null {
     if (!config) return null;
@@ -44,13 +45,13 @@ export function engineStrengthRange(config: EngineConfig | undefined): EngineStr
         if (option.type === "check" && name === LIMIT_STRENGTH) limit = option;
         if (option.type === "spin" && name === ELO) elo = option;
     }
-    if (limit === null || elo === null) return null;
+    if (elo === null) return null;
     const min = toFiniteNumber(elo.value.min);
     const max = toFiniteNumber(elo.value.max);
     if (min === null || max === null || min >= max) return null;
     return {
-        limitName: limit.value.name,
-        limitDefault: limit.value.default === true,
+        limitName: limit?.value.name ?? null,
+        limitDefault: limit === null || limit.value.default === true,
         eloName: elo.value.name,
         min,
         max,
@@ -70,7 +71,7 @@ export function readEngineStrength(
     range: EngineStrengthRange,
 ): EngineStrength {
     const elo = Number.parseInt(storedValue(settings, range.eloName) ?? "", 10);
-    const limit = storedValue(settings, range.limitName);
+    const limit = range.limitName === null ? undefined : storedValue(settings, range.limitName);
     return {
         // The Engines page stores nothing for a value equal to the engine's default.
         limited: limit === undefined ? range.limitDefault : limit.toLowerCase() === "true",
@@ -78,16 +79,20 @@ export function readEngineStrength(
     };
 }
 
-/** `settings` with both strength options set to `strength`, every other option kept as it was. */
+/** `settings` with the engine's strength options set to `strength`, every other option kept as it was. */
 export function withEngineStrength(
     settings: readonly EngineOption[],
     range: EngineStrengthRange,
     strength: EngineStrength,
 ): EngineOption[] {
-    const replaced = new Set([range.limitName.toLowerCase(), range.eloName.toLowerCase()]);
+    const replaced = new Set([range.limitName?.toLowerCase(), range.eloName.toLowerCase()]);
+    const limit: EngineOption[] =
+        range.limitName === null
+            ? []
+            : [{ type: "string", name: range.limitName, value: String(strength.limited) }];
     return [
         ...settings.filter((setting) => !replaced.has(setting.name.toLowerCase())),
-        { type: "string", name: range.limitName, value: strength.limited ? "true" : "false" },
+        ...limit,
         {
             type: "string",
             name: range.eloName,

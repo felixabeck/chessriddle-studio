@@ -37,12 +37,20 @@ describe("engineStrengthRange", () => {
         expect(range).toMatchObject({ limitName: "uci_limitstrength", eloName: "uci_elo" });
     });
 
-    test("is null without a config, without either option, or without usable bounds", () => {
+    test("an engine that only advertises a rating always plays at it", () => {
+        expect(engineStrengthRange(config([stockfishStrength[0], stockfishStrength[2]]))).toEqual({
+            limitName: null,
+            limitDefault: true,
+            eloName: "UCI_Elo",
+            min: 1320,
+            max: 3190,
+            default: 1320,
+        });
+    });
+
+    test("is null without a config, without a rating option, or without usable bounds", () => {
         expect(engineStrengthRange(undefined)).toBeNull();
         expect(engineStrengthRange(config(stockfishStrength.slice(0, 2)))).toBeNull();
-        expect(
-            engineStrengthRange(config([stockfishStrength[0], stockfishStrength[2]])),
-        ).toBeNull();
         expect(
             engineStrengthRange(
                 config([
@@ -169,6 +177,14 @@ describe("reading and writing the strength", () => {
             { type: "string", name: "UCI_LimitStrength", value: "false" },
             { type: "string", name: "UCI_Elo", value: "1800" },
         ]);
+    });
+
+    test("an engine without a strength limit reads and writes only its rating", () => {
+        const rated = engineStrengthRange(config([stockfishStrength[2]]))!;
+        expect(readEngineStrength(others, rated)).toEqual({ limited: true, elo: 1320 });
+        const next = withEngineStrength(others, rated, { limited: true, elo: 1700 });
+        expect(next).toEqual([...others, { type: "string", name: "UCI_Elo", value: "1700" }]);
+        expect(readEngineStrength(next, rated)).toEqual({ limited: true, elo: 1700 });
     });
 
     test("a rating outside the range is written inside it", () => {

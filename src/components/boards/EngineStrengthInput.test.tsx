@@ -167,6 +167,50 @@ test("an engine that limits its strength by default shows Limited until told oth
   ]);
 });
 
+test("an engine that always plays at a rating shows only the slider", async () => {
+  engineConfig.data = {
+    name: "Maia",
+    options: [{ type: "spin", value: { name: "UCI_Elo", default: 1500n, min: 600n, max: 2600n } }],
+  };
+  const { lastWrite } = await render([{ type: "string", name: "MultiPV", value: "1" }]);
+  expect(host.querySelector("input[type='radio']")).toBeNull();
+  expect(host.textContent).toContain("Board.Opponent.StrengthElo:1500");
+  await act(async () => {
+    host
+      .querySelector("[role='slider']")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  });
+  expect(lastWrite()).toEqual([
+    { type: "string", name: "MultiPV", value: "1" },
+    { type: "string", name: "UCI_Elo", value: "1510" },
+  ]);
+});
+
+// Regression for the Mantine patch (patches/@mantine__hooks@8.3.14.patch): a tap on a touchpad
+// presses and releases within one frame.
+test("a click shorter than a frame writes the rating it shows", async () => {
+  const { lastWrite } = await render([
+    { type: "string", name: "UCI_LimitStrength", value: "true" },
+    { type: "string", name: "UCI_Elo", value: "1500" },
+  ]);
+  const track = host.querySelector<HTMLElement>("[role='slider']")!.parentElement!.parentElement!;
+  vi.spyOn(track.parentElement!, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 100, 10),
+  );
+  vi.spyOn(track, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 10));
+  await act(async () => {
+    track.dispatchEvent(new MouseEvent("mousedown", { clientX: 50, clientY: 5, bubbles: true }));
+    document.dispatchEvent(new MouseEvent("mouseup", { clientX: 50, clientY: 5, bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  // The middle of 1320 to 3190, in steps of 10.
+  expect(host.textContent).toContain("Board.Opponent.StrengthElo:2260");
+  expect(lastWrite()).toEqual([
+    { type: "string", name: "UCI_LimitStrength", value: "true" },
+    { type: "string", name: "UCI_Elo", value: "2260" },
+  ]);
+});
+
 test("an update applies to the settings current when it lands, not to the rendered ones", async () => {
   const { lastWrite } = await render([{ type: "string", name: "Threads", value: "1" }]);
   await act(async () => option("Board.Opponent.LimitedStrength").click());

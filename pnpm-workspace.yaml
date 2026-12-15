@@ -12,4 +12,5 @@ onlyBuiltDependencies:
   - protobufjs
 patchedDependencies:
   "@lichess-org/chessground@10.1.1": patches/@lichess-org__chessground@10.1.1.patch
+  "@mantine/hooks@8.3.14": patches/@mantine__hooks@8.3.14.patch
   react-mosaic-component@6.1.1: patches/react-mosaic-component@6.1.1.patch
