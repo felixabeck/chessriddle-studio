@@ -1752,6 +1752,7 @@
     "Databases.Add.ImportFile": "PGN 또는 ChessBase 파일",
     "Databases.Add.OlderReleaseInstalled": "이전 릴리스가 설치되어 있습니다.",
     "Databases.Add.PreparingChessBase": "ChessBase 데이터베이스를 읽는 중…",
+    "Databases.Add.SkippedGames_other": "{{count}}개의 대국을 읽을 수 없어 가져오지 않았습니다.",
     "Databases.Add.Title": "데이터베이스 추가",
     "Databases.Add.UpdateMessage": "Studio는 먼저 설치된 사본을 추가한 게임까지 포함해 삭제한 다음 새 릴리스를 다운로드합니다({{size}}).",
     "Databases.Add.UpdateTitle": "{{title}}을(를) 업데이트할까요?",

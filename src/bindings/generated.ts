@@ -1628,7 +1628,7 @@ async mergePlayers(file: DatabaseHandle, player1: number, player2: number) : Pro
     else return { status: "error", error: e  as any };
 }
 },
-async convertPgn(progressId: string, files: FileWorkspaceHandle[], database: DatabaseHandle, title: string, description: string | null, ticket: string | null, archivePassword: string | null) : Promise<Result<null, ErrorPayload>> {
+async convertPgn(progressId: string, files: FileWorkspaceHandle[], database: DatabaseHandle, title: string, description: string | null, ticket: string | null, archivePassword: string | null) : Promise<Result<ConvertSummary, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("convert_pgn", { progressId, files, database, title, description, ticket, archivePassword }) };
 } catch (e) {
@@ -3867,6 +3867,14 @@ account: string | null; status: ConnectionStatus }
  * rather than a percentage.
  */
 export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: number; source_file_name: string | null; phase: WorkPhase | null }
+/**
+ * What a finished `convert_pgn` reports beyond the games the new database holds.
+ */
+export type ConvertSummary = { 
+/**
+ * Games of a ChessBase source that could not be read and were left out.
+ */
+skipped_games: number }
 /**
  * Where "Restore as copy" creates the new file.
  */

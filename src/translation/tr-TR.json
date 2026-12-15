@@ -1822,6 +1822,8 @@
     "Databases.Add.ImportFile": "PGN veya ChessBase dosyası",
     "Databases.Add.OlderReleaseInstalled": "Daha eski bir sürüm yüklü.",
     "Databases.Add.PreparingChessBase": "ChessBase veritabanı okunuyor…",
+    "Databases.Add.SkippedGames_one": "{{count}} oyun okunamadı ve içe aktarılmadı.",
+    "Databases.Add.SkippedGames_other": "{{count}} oyun okunamadı ve içe aktarılmadı.",
     "Databases.Add.Title": "Veritabanı Ekle",
     "Databases.Add.UpdateMessage": "Studio önce yüklü kopyayı, ona eklediğiniz oyunlar dahil siler, ardından yeni sürümü indirir ({{size}}).",
     "Databases.Add.UpdateTitle": "{{title}} güncellensin mi?",

@@ -15,6 +15,7 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
+import { notifications } from "@mantine/notifications";
 import { useAtom } from "jotai";
 import { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
@@ -95,11 +96,12 @@ export async function convertLocalDatabase(
       return current.database;
     }
   }
-  return buildIntoNewDatabase(
+  let skippedGames = 0;
+  const database = await buildIntoNewDatabase(
     `${crypto.randomUUID()}.db3`,
     onCreated,
-    (dbPath) =>
-      tauri.convertPgn(
+    async (dbPath) => {
+      const summary = await tauri.convertPgn(
         progressId,
         paths,
         dbPath,
@@ -107,10 +109,21 @@ export async function convertLocalDatabase(
         description ?? null,
         operation?.ticket ?? null,
         archivePassword,
-      ),
+      );
+      skippedGames = summary.skipped_games;
+    },
     operation,
     onSecondaryFailure,
   );
+  // Games of a ChessBase database that could not be read are left out; the Library shows only
+  // the games kept, so say how many are missing.
+  if (skippedGames > 0) {
+    notifications.show({
+      color: "warning",
+      message: i18n.t("Databases.Add.SkippedGames", { count: skippedGames }),
+    });
+  }
+  return database;
 }
 
 function AddDatabase({

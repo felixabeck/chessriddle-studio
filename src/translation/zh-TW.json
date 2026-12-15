@@ -1752,6 +1752,7 @@
     "Databases.Add.ImportFile": "PGN 或 ChessBase 檔案",
     "Databases.Add.OlderReleaseInstalled": "已安裝較舊的版本。",
     "Databases.Add.PreparingChessBase": "正在讀取 ChessBase 資料庫…",
+    "Databases.Add.SkippedGames_other": "有 {{count}} 盤對局無法讀取，未匯入。",
     "Databases.Add.Title": "新增資料庫",
     "Databases.Add.UpdateMessage": "Studio 會先刪除已安裝的副本（包括你加入其中的對局），然後下載新版本（{{size}}）。",
     "Databases.Add.UpdateTitle": "更新 {{title}}？",

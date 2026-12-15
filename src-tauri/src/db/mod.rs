@@ -7464,21 +7464,20 @@ mod tests {
     ) -> Result<(), Error> {
         let state = app.state::<AppState>();
         match case {
-            DatabaseCommandCase::ConvertPgn => {
-                convert_pgn_command_core(
-                    "matrix-convert".into(),
-                    vec![inputs.pgn.unwrap()],
-                    handle,
-                    app.clone(),
-                    "Imported".into(),
-                    None,
-                    None,
-                    None,
-                    "main",
-                    &state,
-                )
-                .await
-            }
+            DatabaseCommandCase::ConvertPgn => convert_pgn_command_core(
+                "matrix-convert".into(),
+                vec![inputs.pgn.unwrap()],
+                handle,
+                app.clone(),
+                "Imported".into(),
+                None,
+                None,
+                None,
+                "main",
+                &state,
+            )
+            .await
+            .map(|_| ()),
             DatabaseCommandCase::CreateIndexes => create_indexes(handle, state).await,
             DatabaseCommandCase::DeleteIndexes => delete_indexes(handle, state).await,
             DatabaseCommandCase::EditDbInfo => {

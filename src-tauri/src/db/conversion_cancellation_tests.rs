@@ -53,6 +53,7 @@ async fn convert(
         &state,
     )
     .await
+    .map(|_| ())
 }
 
 fn contents(path: &std::path::Path) -> (i64, u64) {

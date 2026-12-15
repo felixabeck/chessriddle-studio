@@ -1822,6 +1822,8 @@
     "Databases.Add.ImportFile": "PGN- oder ChessBase-Datei",
     "Databases.Add.OlderReleaseInstalled": "Eine ältere Ausgabe ist installiert.",
     "Databases.Add.PreparingChessBase": "ChessBase-Datenbank wird gelesen…",
+    "Databases.Add.SkippedGames_one": "{{count}} Partie war nicht lesbar und wurde nicht importiert.",
+    "Databases.Add.SkippedGames_other": "{{count}} Partien waren nicht lesbar und wurden nicht importiert.",
     "Databases.Add.Title": "Datenbank hinzufügen",
     "Databases.Add.UpdateMessage": "Studio löscht zuerst die installierte Kopie, auch Partien, die du ihr hinzugefügt hast, und lädt dann die neue Ausgabe herunter ({{size}}).",
     "Databases.Add.UpdateTitle": "{{title}} aktualisieren?",

@@ -439,8 +439,14 @@ beforeEach(() => {
     const registered = conversionState().find((entry) => entry.id === args[0]);
     const registeredAtCall = registered ? { ...registered } : undefined;
     const mintedAtCall = randomUUIDSpy.mock.results.map((result) => `conversion:${result.value}`);
-    return new Promise<void>((resolve, reject) => {
-      convertCalls.push({ args, registeredAtCall, mintedAtCall, resolve, reject });
+    return new Promise<{ skipped_games: number }>((resolve, reject) => {
+      convertCalls.push({
+        args,
+        registeredAtCall,
+        mintedAtCall,
+        resolve: () => resolve({ skipped_games: 0 }),
+        reject,
+      });
     });
   });
   mocks.convertProgress.mockImplementation(

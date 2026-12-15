@@ -25,7 +25,7 @@ mod fixture;
 #[cfg(test)]
 mod import_tests;
 
-pub(crate) use reader::{ChessBasePgnReader, FailureSlot};
+pub(crate) use reader::{ChessBasePgnReader, ReadReport};
 pub(crate) use staging::{sweep_leftovers, Generation, StagingRoot};
 
 /// Every ChessBase file extension. The PGN pickers list them so a ChessBase file is recognised
@@ -204,7 +204,7 @@ pub(crate) fn open_import(
     authority: &SharedPathAuthority,
     handle: &FileWorkspaceHandle,
     password: Option<&str>,
-    failure: FailureSlot,
+    report: std::sync::Arc<ReadReport>,
     preparing: impl FnOnce(&str),
     cancellation: &tokio_util::sync::CancellationToken,
 ) -> Result<Option<OpenedImport>, Error> {
@@ -232,14 +232,8 @@ pub(crate) fn open_import(
             staging::stage_archive(source, protected, password, &root, cancellation)?
         }
     };
-    let reader = ChessBasePgnReader::open(staged, failure)?;
+    let reader = ChessBasePgnReader::open(staged, report)?;
     Ok(Some(OpenedImport { name, reader }))
-}
-
-/// The typed failure a reader left behind, if any, in place of the generic I/O error the import
-/// loop reported for it.
-pub(crate) fn take_failure(slot: &FailureSlot) -> Option<Error> {
-    slot.lock().ok().and_then(|mut slot| slot.take())
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ pub async fn convert_pgn(
     archive_password: Option<String>,
     window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
-) -> Result<(), Error> {
+) -> Result<ConvertSummary, Error> {
     convert_pgn_command_core(
         progress_id,
         files,
@@ -44,7 +44,7 @@ pub(super) async fn convert_pgn_command_core<R: tauri::Runtime>(
     archive_password: Option<String>,
     owner: &str,
     state: &AppState,
-) -> Result<(), Error> {
+) -> Result<ConvertSummary, Error> {
     crate::wait_for_reserved_migration(
         state,
         crate::infra::path_authority::FolderSwitchKind::Database,
@@ -563,7 +563,7 @@ pub(crate) fn convert_pgn_blocking<R: tauri::Runtime>(
 /// ChessBase source is copied or unpacked into a private staging folder first, outside the
 /// database's write lock, and then read as PGN like any staged source; PGN files are read as
 /// before. A ChessBase reader's typed failure replaces the generic I/O error the import loop
-/// reports for it.
+/// reports for it, and the games the readers left out come back in the summary.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
     authority: &crate::infra::path_authority::SharedPathAuthority,
@@ -577,8 +577,8 @@ pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
     progress_id: String,
     archive_password: Option<String>,
     cancellation: &CancellationToken,
-) -> Result<(), Error> {
-    let failure = crate::chessbase::FailureSlot::default();
+) -> Result<ConvertSummary, Error> {
+    let report = Arc::new(crate::chessbase::ReadReport::default());
     let start = Instant::now();
     let mut sources = Vec::with_capacity(files.len());
     for handle in files {
@@ -586,7 +586,7 @@ pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
             authority,
             &handle,
             archive_password.as_deref(),
-            failure.clone(),
+            Arc::clone(&report),
             |name| emit_preparing(&app, &progress_id, start, name),
             cancellation,
         )?;
@@ -613,8 +613,10 @@ pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
         cancellation,
         |_| Ok(()),
     )
-    .map(|_| ())
-    .map_err(|error| crate::chessbase::take_failure(&failure).unwrap_or(error))
+    .map_err(|error| report.take_failure().unwrap_or(error))?;
+    Ok(ConvertSummary {
+        skipped_games: u32::try_from(report.skipped_games()).unwrap_or(u32::MAX),
+    })
 }
 
 /// The frame of a conversion that is still preparing a ChessBase source; the import's first game
@@ -1125,6 +1127,13 @@ pub struct ConvertProgress {
     pub phase: Option<crate::progress::WorkPhase>,
 }
 
+/// What a finished `convert_pgn` reports beyond the games the new database holds.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq, Type)]
+pub struct ConvertSummary {
+    /// Games of a ChessBase source that could not be read and were left out.
+    pub skipped_games: u32,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Type, tauri_specta::Event)]
 pub struct DatabaseContentFailure {
     pub filename: String,
@@ -1249,7 +1258,7 @@ mod migration_gate_tests {
             .expect("releasing Database gate must wake parked convert_pgn_command_core")
             .unwrap();
         match claim_res {
-            Ok(()) => {}
+            Ok(_) => {}
             Err(Error::Conflict(msg)) if msg.contains("reservation") => {
                 panic!("parked conversion ticket expired past shortened TTL: {msg}");
             }

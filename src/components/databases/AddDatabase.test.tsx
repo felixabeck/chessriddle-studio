@@ -1,6 +1,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
+import i18n from "@/i18n";
 import { chessBaseGuideAtom } from "@/components/library/chessBaseGuideState";
 import { databaseConversionStateAtom, databaseConversionRefreshFailedAtom } from "@/state/atoms";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -331,7 +332,7 @@ test.each([
       ],
       unread: [],
     });
-    mocks.convertPgn.mockResolvedValue(undefined);
+    mocks.convertPgn.mockResolvedValue({ skipped_games: 0 });
     const onCreated = vi.fn();
 
     await expect(
@@ -776,6 +777,27 @@ test.each(["ready", "unavailable", "missing-cache"])(
   },
 );
 
+test("a finished import says how many games could not be read, and nothing when none were", async () => {
+  setupLocalImport();
+  const i18nSpy = vi.spyOn(i18n, "t");
+  mocks.convertPgn.mockResolvedValueOnce({ skipped_games: 3 });
+  await expect(
+    convertLocalDatabase("import", [importSource], "Games", undefined, vi.fn()),
+  ).resolves.toBeDefined();
+  // The test i18n has no catalogue, so the message is its key; the count reaches it.
+  expect(mocks.notify).toHaveBeenCalledExactlyOnceWith({
+    color: "warning",
+    message: "Databases.Add.SkippedGames",
+  });
+  expect(i18nSpy).toHaveBeenCalledWith("Databases.Add.SkippedGames", { count: 3 });
+
+  mocks.notify.mockClear();
+  mocks.convertPgn.mockResolvedValueOnce({ skipped_games: 0 });
+  await convertLocalDatabase("import", [importSource], "Games", undefined, vi.fn());
+  expect(mocks.notify).not.toHaveBeenCalled();
+  i18nSpy.mockRestore();
+});
+
 test("an unavailable linked import preserves the typed refresh failure and never creates a standalone copy", async () => {
   setupLocalImport();
   mocks.linkedCollectionsSupported.mockResolvedValue(true);
@@ -807,7 +829,7 @@ test.each(["plain", "external", "windows"])(
         ? [{ ...linkedImport, file: { ...importSource, id: { id: "library-source" } } }]
         : [],
     );
-    mocks.convertPgn.mockResolvedValueOnce(undefined);
+    mocks.convertPgn.mockResolvedValueOnce({ skipped_games: 0 });
     const created = vi.fn();
     await expect(
       convertLocalDatabase("import", [importSource], "Games", undefined, created, {
@@ -879,7 +901,7 @@ test("a refresh that remains unavailable returns typed recovery without publishi
 
 test("a committed import closes its mounted modal after reloadDatabases fails and cannot resubmit the original form", async () => {
   setupLocalImport();
-  mocks.convertPgn.mockResolvedValueOnce(undefined);
+  mocks.convertPgn.mockResolvedValueOnce({ skipped_games: 0 });
   const failure = new Error("reload denied at /private/import.db3");
   const reloadDatabases = vi.fn().mockRejectedValueOnce(failure);
   const setOpened = vi.fn();
@@ -1074,8 +1096,8 @@ test("a successful new-target conversion wins a pending cancellation and keeps i
   setupLocalImport();
   let committed!: () => void;
   mocks.convertPgn.mockReturnValueOnce(
-    new Promise<void>((resolve) => {
-      committed = resolve;
+    new Promise<{ skipped_games: number }>((resolve) => {
+      committed = () => resolve({ skipped_games: 0 });
     }),
   );
   const { setOpened } = await renderAddDatabase();
@@ -1126,7 +1148,7 @@ test.each([false, true])(
   "successful conversion surfaces refresh failure=%s without deleting the database",
   async (refreshFails) => {
     setupLocalImport();
-    mocks.convertPgn.mockResolvedValueOnce(undefined);
+    mocks.convertPgn.mockResolvedValueOnce({ skipped_games: 0 });
     const reloadDatabases = vi.fn().mockResolvedValue(undefined);
     if (refreshFails) reloadDatabases.mockRejectedValueOnce(new Error("success refresh failed"));
     const { setOpened } = await renderAddDatabase([], { reloadDatabases });
@@ -1350,7 +1372,7 @@ test("a .cbz archive needs its password, which reaches the import", async () => 
   expect(setOpened).not.toHaveBeenCalledWith(false);
   expect(mocks.convertPgn).not.toHaveBeenCalled();
 
-  mocks.convertPgn.mockResolvedValueOnce(undefined);
+  mocks.convertPgn.mockResolvedValueOnce({ skipped_games: 0 });
   await typeInto(inputLabelled("Databases.Add.ArchivePassword"), "secret");
   await submit();
   expect(setOpened).toHaveBeenCalledWith(false);
@@ -1373,7 +1395,7 @@ test("a PGN import sends no password even after a .cbz was picked", async () => 
   await pickFile("games.pgn");
   expect(host.querySelector("[data-password]")).toBeNull();
   mocks.convertPgn.mockClear();
-  mocks.convertPgn.mockResolvedValueOnce(undefined);
+  mocks.convertPgn.mockResolvedValueOnce({ skipped_games: 0 });
   await submit();
   expect(mocks.convertPgn).toHaveBeenCalledOnce();
   expect(mocks.convertPgn.mock.calls[0]?.[6]).toBeNull();

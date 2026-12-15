@@ -1822,6 +1822,8 @@
     "Databases.Add.ImportFile": "PGN or ChessBase file",
     "Databases.Add.OlderReleaseInstalled": "An older release is installed.",
     "Databases.Add.PreparingChessBase": "Reading the ChessBase database…",
+    "Databases.Add.SkippedGames_one": "{{count}} game could not be read and was not imported.",
+    "Databases.Add.SkippedGames_other": "{{count}} games could not be read and were not imported.",
     "Databases.Add.Title": "Add Database",
     "Databases.Add.UpdateMessage": "Studio first deletes the installed copy, including any games you added to it, and then downloads the new release ({{size}}).",
     "Databases.Add.UpdateTitle": "Update {{title}}?",

@@ -182,7 +182,7 @@ impl Case {
         &self,
         handle: FileWorkspaceHandle,
         password: Option<&str>,
-    ) -> Result<(), Error> {
+    ) -> Result<crate::db::ConvertSummary, Error> {
         let state = self.app.state::<AppState>();
         crate::db::convert_import_blocking(
             &state.pgn_path_authority,
@@ -280,13 +280,18 @@ impl Case {
 fn a_classic_database_imports_its_games_names_and_annotations() {
     let case = Case::new();
     let headers = sample().write(&case.sources, "Repertoire", str::to_owned);
-    case.import(case.grant(&headers), None).expect("import");
+    let summary = case.import(case.grant(&headers), None).expect("import");
 
     let games = case.games();
     assert_eq!(
         games.len(),
         2,
         "games 1 and 6 import; texts, deleted and refused games do not"
+    );
+    assert_eq!(
+        summary.skipped_games, 2,
+        "the import reports games 4 and 5, which could not be read; deleted records and texts are \
+         not games that were lost"
     );
     let (white, black, event, time_control, movetext) = &games[0];
     assert_eq!(white, "Carlsen, Magnus");
@@ -333,6 +338,22 @@ fn a_classic_database_imports_its_games_names_and_annotations() {
         case.staging_folders().is_empty(),
         "the staging folder is removed"
     );
+}
+
+#[test]
+fn the_import_reports_exactly_the_games_it_could_not_read() {
+    // `sample()` holds two kept and two refused games; dropping one refused game makes the counts
+    // differ, and dropping both is a clean import that reports nothing.
+    for (drop_refused, kept, skipped) in [(1, 2, 1), (2, 2, 0)] {
+        let case = Case::new();
+        let mut database = sample();
+        // Records 4 (line feed) and 5 (moves past the end) are the refused ones.
+        database.records.drain(3..3 + drop_refused);
+        let headers = database.write(&case.sources, "Repertoire", str::to_owned);
+        let summary = case.import(case.grant(&headers), None).expect("import");
+        assert_eq!(case.game_count(), kept);
+        assert_eq!(summary.skipped_games, skipped, "dropped {drop_refused}");
+    }
 }
 
 #[test]
@@ -489,8 +510,12 @@ fn an_archive_imports_its_database_and_stages_no_media() {
     drop(staged);
     assert!(case.staging_folders().is_empty());
 
-    case.import(case.grant(&path), None).expect("import");
+    let summary = case.import(case.grant(&path), None).expect("import");
     assert_eq!(case.game_count(), 2);
+    assert_eq!(
+        summary.skipped_games, 2,
+        "an archive reports its unreadable games too"
+    );
 }
 
 #[test]
@@ -637,7 +662,9 @@ fn a_protected_archive_needs_its_password() {
                 matches!(result, Err(Error::ChessBaseImport(found)) if found == failure),
                 "{password:?}: {result:?}"
             ),
-            None => result.expect("import with the right password"),
+            None => {
+                result.expect("import with the right password");
+            }
         }
         assert!(case.staging_folders().is_empty());
     }

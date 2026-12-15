@@ -1822,6 +1822,8 @@
     "Databases.Add.ImportFile": "PGN- eller ChessBase-fil",
     "Databases.Add.OlderReleaseInstalled": "En eldre utgave er installert.",
     "Databases.Add.PreparingChessBase": "Leser ChessBase-databasen…",
+    "Databases.Add.SkippedGames_one": "{{count}} parti kunne ikke leses og ble ikke importert.",
+    "Databases.Add.SkippedGames_other": "{{count}} partier kunne ikke leses og ble ikke importert.",
     "Databases.Add.Title": "Legg til database",
     "Databases.Add.UpdateMessage": "Studio sletter først den installerte kopien, også partier du har lagt til i den, og laster deretter ned den nye utgaven ({{size}}).",
     "Databases.Add.UpdateTitle": "Oppdatere {{title}}?",

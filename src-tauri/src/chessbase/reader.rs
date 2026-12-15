@@ -4,6 +4,7 @@
 //! so one damaged record can fail only itself: it cannot split a game in two, merge two games, or
 //! stop the import with a parse error.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cbvault::bridge::{Database, GameBuf, ReadMode};
@@ -16,9 +17,27 @@ use crate::error::{ChessBaseImportFailure, Error};
 /// How many failed game ids the summary log names.
 const LOGGED_FAILED_IDS: usize = 10;
 
-/// Where the reader leaves the typed error that ended it. The import loop sees only an I/O error
-/// from `read`, so the caller takes the real one from here.
-pub(crate) type FailureSlot = Arc<Mutex<Option<Error>>>;
+/// What the readers of one import leave for its caller, who sees only the PGN they produce: the
+/// typed error that ended one (the import loop gets only an I/O error from `read`), and how many
+/// games they left out because those could not be read.
+#[derive(Default)]
+pub(crate) struct ReadReport {
+    failure: Mutex<Option<Error>>,
+    skipped: AtomicU64,
+}
+
+impl ReadReport {
+    /// The typed failure a reader left behind, if any, in place of the generic I/O error the import
+    /// loop reported for it.
+    pub(crate) fn take_failure(&self) -> Option<Error> {
+        self.failure.lock().ok().and_then(|mut slot| slot.take())
+    }
+
+    /// Games the readers left out of a finished import because they could not be read.
+    pub(crate) fn skipped_games(&self) -> u64 {
+        self.skipped.load(Ordering::Relaxed)
+    }
+}
 
 /// A staged database as a stream of PGN games, in record order.
 pub(crate) struct ChessBasePgnReader {
@@ -36,12 +55,12 @@ pub(crate) struct ChessBasePgnReader {
     emitted: u64,
     failed: u64,
     failed_ids: Vec<u32>,
-    failure: FailureSlot,
+    report: Arc<ReadReport>,
 }
 
 impl ChessBasePgnReader {
     /// Opens the staged set without file mappings.
-    pub(crate) fn open(staged: StagedDatabase, failure: FailureSlot) -> Result<Self, Error> {
+    pub(crate) fn open(staged: StagedDatabase, report: Arc<ReadReport>) -> Result<Self, Error> {
         let database = Database::open_with_mode(staged.headers(), ReadMode::Positioned)
             .map_err(reading_failure)?;
         let records = database.records();
@@ -57,7 +76,7 @@ impl ChessBasePgnReader {
             emitted: 0,
             failed: 0,
             failed_ids: Vec::new(),
-            failure,
+            report,
         })
     }
 
@@ -119,13 +138,16 @@ impl ChessBasePgnReader {
         if self.emitted == 0 && self.failed > 0 {
             return Err(Error::ChessBaseImport(ChessBaseImportFailure::NoGames));
         }
+        self.report
+            .skipped
+            .fetch_add(self.failed, Ordering::Relaxed);
         Ok(())
     }
 
     fn fail(&mut self, error: Error) -> std::io::Error {
         self.finished = true;
         let message = error.to_string();
-        if let Ok(mut slot) = self.failure.lock() {
+        if let Ok(mut slot) = self.report.failure.lock() {
             *slot = Some(error);
         }
         std::io::Error::other(message)
