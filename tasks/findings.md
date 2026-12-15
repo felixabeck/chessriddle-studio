@@ -34452,7 +34452,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### `e2e (3/3)` red: the Notebook lesson dialog captures show the page behind the dialog's rounded corners
 
-* **ID:** f-20261215-12 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261215-12 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **CI run:** 49582866932
 * **Repair owner:** fce8fcfe-125c-4f82-b965-7e9eb4117c79 on tuxedo-atlas, 2026-12-15T17:30:06+01:00
@@ -34461,3 +34461,5 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Failure scenario:** Test run 49582866932 (aa3d188af) failed the first capture and run 49582928145 (a41380b45) the second, 2 pixels each, while each run passed the other one. Any push can turn red this way.
 * **Proof:** in the traces of the first test the page behind was scrolled to 173 px in the failing run and to 545 px in the passing run, the dialog itself to 383 px in both. The differing pixels lie at the dialog's corners, where the "Show archived" switch shows through, apart from invisible one-step colour differences. The repair makes the capture independent of the page behind and is proven by capturing the dialog at two different page offsets.
 * **Found by:** the Claude Code session that pushed the explorer ± column, from the red `e2e (3/3)` jobs of its own push, 2026-12-15.
+* **Handled:** 2026-12-15, Claude Code, commit `ef860706a`. The overlay behind the Notebook entry dialog and the dialogs opened from it turns opaque for element captures (`e2e/dialog-screenshot.css`), both picture tests wait for the 200% text size before clicking New entry, and `lesson-line-recorded` captures the dialog itself. Proof: the dialog captured with the page behind at 0, 173 and 545 px differs in 62 to 227 pixels without the stylesheet and in none with it (coach-page-scaled, coach-page-320); the affected tests passed with `--repeat-each=5` in the container (55 passed). Two agy rounds, the second APPROVED by correctness, root-cause and tests. Other dialog captures were left alone, because none has been observed to fail this way. The next Test run's `e2e (3/3)` settles it.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"7e7060da0b18114f00f8fd1329ac00e73a22cf6b0a8bd2b25564a01c0ed3a88d","header_sha256":"5b005c4115ea8bbd3076cd65841f269ccfbd5d83a890934532e2fed7c7c643f3","header_status":"handled","input_sha256":"f1e29f16d05e951b86aef907a282f23cb04607cea34d808b4a408b94259f8be8","kind":"mutation-receipt","operation":"9b68751c3d1e8b4f5a7c185b71975af00b11a449f9edcc0e6704d4ca0ce04bef","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-12"],"target":"f-20261215-12","v":1} -->
