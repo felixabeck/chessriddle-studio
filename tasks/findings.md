@@ -34476,7 +34476,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### Toggle items in the board and notation menus announce no checked state: Mantine replaces their `menuitemcheckbox` role with `menuitem`
 
-* **ID:** f-20261215-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261215-11 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (extended game search, issue #10, build/extended-game-search-20261215; the new pattern menu used the same pattern and its e2e accessibility snapshot showed the items as plain `menuitem`)
 * **Where:** `src/components/boards/BoardControls.tsx:386` (Edit position toggle) and `src/components/common/GameNotation.tsx:1477` and the six items after it, each `<Menu.Item role="menuitemcheckbox" aria-checked={…}>`. Mantine 8.3.14 `Menu/MenuItem/MenuItem.mjs` spreads `...others` (line 68) and then writes `role: "menuitem"` (line 73), so the passed role is overwritten.
@@ -34487,6 +34487,11 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
   2. Plain menu items with the state in the label. Loses the checkbox semantics.
 * **Proof:** the e2e accessibility snapshot of the open pattern menu before its fix listed `menuitem "White IQP"` although the source passed `role="menuitemcheckbox"`; reading the Mantine source confirms the order. A fix is proven by a role assertion in each menu's unit or e2e test.
 * **Found by:** Claude Code (Opus 5.5), 2026-12-15, while building the database pattern filters.
+* **Handled:** 2026-12-15, commit "fix(a11y): toggle items in the board and notation menus announce their state". `src/components/common/MenuCheckboxItem.tsx` is the one menu checkbox item; the board menu, the notation View menu (seven items) and the database pattern menu use it, and `asCheckboxItem` is gone.
+* **Rejected alternative:** setting the role on the DOM node after mounting (the entry's option 1 mechanism). Mantine's `renderRoot` prop renders the same button with the role last, so React owns the attribute.
+* **Proof:** with the role removed from the component, 5 tests across the four touched unit test files fail; with it all pass. The e2e specs of these menus look the items up as `menuitemcheckbox` and pass in the container. The `verify:app --endgame-tab-switch` selector for "Table view" was updated and not run.
+* **Also fixed:** `custom-pattern-editor.png` in `e2e/database-patterns.spec.ts` failed in 1 of 10 repeats because the dialog's scroll position varied; it is reset before the screenshot (40 of 40 repeats pass, snapshot unchanged).
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"942901ab168bd02bbcac8dbda365f6c035370448bc44a6cffc3c49f7f86e6885","header_sha256":"e78edd51d22287934af39af5eade7621bd611a3efa5f25f4966b37a98808227a","header_status":"handled","input_sha256":"a194735262a2ccd193c7286d53982ca6608774cb6646dd836784fe84e6fa1b48","kind":"mutation-receipt","operation":"24a0678e171ab11a766f9a12741cd165574c3f73ffdac069a42d85d42adb027e","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-11"],"target":"f-20261215-11","v":1} -->
 
 ---
 
