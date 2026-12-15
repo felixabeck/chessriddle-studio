@@ -34674,3 +34674,20 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Proof:** e2e in `e2e/coach-board.spec.ts`, also in `coach-board-webkit`: after a long answer the button is visible at the end, a click puts the last question at the top of the transcript and hides the button, Latest leads back; with a short answer it is absent; clicked while an answer is streaming, later text does not move the reader.
 * **Found by:** Felix, 2026-12-15; filed by Claude Code (Fable 5.2)
 * **Impact class:** ux
+
+---
+
+## 2026-12-16 — filed through the inbox spool
+
+### Remote CI repair: Test
+* **ID:** f-20261216-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 6575d462-0496-41f4-abc7-7224e0e46e12
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `e2e (2/3)`.
+* **Defect:** failed jobs: `e2e (2/3)` (first red run 49650128262 on `c0523a234992db44e9fe7b8170a72f69391da500`).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/49650128262
+* **Proof:** `gh run view 49650128262 --log-failed`
+* **CI run:** 49650128262
+* **Repair owner:** a31457a7-c90d-4196-b8c2-8a9fc87e0547 on tuxedo-atlas, 2026-12-15T23:23:25Z
