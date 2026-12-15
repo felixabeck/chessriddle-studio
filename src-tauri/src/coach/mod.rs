@@ -2744,7 +2744,7 @@ mod tests {
             Err(CoachError::InvalidInput)
         );
         // A read reservation, a ticket of another tab, and a ticket that was never reserved are
-        // refused as `coach_turn` refuses them, with no engine started and both slots free.
+        // refused, with no engine started and both slots free.
         let read = state.operations.prepare_read("main").unwrap();
         assert_eq!(
             start(read, personal_board_input(handle.clone(), "tab")).await,

@@ -4511,6 +4511,13 @@ test("Personal Coach: the newest saved conversation is open after a start, and a
                     summary(earlier, earlierTitle, 26),
                 ],
             },
+            personal_turn: {
+                result: {
+                    type: "completed",
+                    text: "Move 23.",
+                    segments: [{ type: "text", text: "Move 23." }],
+                },
+            },
             coach_conversation_read: {
                 results: [
                     body(newest, "What should I train this week?", "Two endgame sessions."),
@@ -4528,6 +4535,9 @@ test("Personal Coach: the newest saved conversation is open after a start, and a
     const list = page.getByTestId("saved-conversations");
     await expect(list.getByTestId("saved-conversation")).toHaveCount(2);
     await expect(list.getByTestId("saved-conversation").first()).toContainText("Open now");
+    await expect(
+        list.getByRole("button", { name: "Open “What should I train this week?”" }),
+    ).toBeFocused();
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
@@ -4542,14 +4552,32 @@ test("Personal Coach: the newest saved conversation is open after a start, and a
     await expect(panel).toContainText("After the minority attack on move 19.");
     await expect(panel).not.toContainText("Two endgame sessions.");
     await expect(list).toHaveCount(0);
-    // Reading and resuming never write.
-    const saves = await page.evaluate(
-        () =>
-            window.__E2E_TAURI__
-                .invocations()
-                .filter(({ command }) => command === "coach_conversation_save").length,
-    );
-    expect(saves).toBe(0);
+    // Reading and resuming never write; a further question goes out with the resumed history and
+    // then saves the resumed conversation.
+    const calls = (name: string) =>
+        page.evaluate(
+            (wanted) =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .filter(({ command }) => command === wanted)
+                    .map(({ args }) => JSON.stringify(args)),
+            name,
+        );
+    expect(await calls("coach_conversation_save")).toEqual([]);
+    await panel.getByRole("textbox").fill("Which move exactly?");
+    await panel.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(panel).toContainText("Move 23.");
+    const [turn] = await calls("personal_turn");
+    expect(turn).toContain("Which move exactly?");
+    expect(turn).toContain("After the minority attack on move 19.");
+    expect(turn).not.toContain("Two endgame sessions.");
+    // Saved with the answer, and once more when the answer's turn id is known; never another one.
+    await expect.poll(async () => (await calls("coach_conversation_save")).length).toBe(2);
+    const saves = await calls("coach_conversation_save");
+    for (const saved of saves) {
+        expect(saved).toContain(earlier);
+        expect(saved).toContain("Move 23.");
+    }
 });
 
 test("Personal Coach scripted turn shows plan proposal card and opens Training plan editor with left-out areas", async ({

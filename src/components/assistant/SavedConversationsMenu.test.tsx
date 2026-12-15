@@ -129,16 +129,23 @@ function storeWithCurrent() {
   return store;
 }
 
-test("lists the saved conversations, the current one marked and not resumable", async () => {
+test("lists the saved conversations, the current one marked; choosing it only closes the list", async () => {
   mocks.list.mockResolvedValue([summary(CURRENT, "Now"), summary(EARLIER, "Before")]);
   await mount(storeWithCurrent());
   await click(openButton());
   await vi.waitFor(() => expect(rows()).toHaveLength(2));
   const [current, earlier] = rows();
   expect(current.hasAttribute("data-current")).toBe(true);
-  expect(current.querySelector("button[aria-current]")?.hasAttribute("disabled")).toBe(true);
   expect(earlier.hasAttribute("data-current")).toBe(false);
   expect(earlier.textContent).toContain("Before");
+  // The first focus goes to the conversation, not to its Delete button.
+  const open = current.querySelector<HTMLButtonElement>("button[aria-current]")!;
+  expect(open.disabled).toBe(false);
+  await click(open);
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-testid="saved-conversations"]')).toBeNull(),
+  );
+  expect(mocks.read).not.toHaveBeenCalled();
 });
 
 test("choosing an earlier conversation resumes it and closes the list", async () => {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SavedConversationSummary } from "@/bindings";
 import { SavedConversationCommandError } from "@/platform/coach";
 import { error, warn } from "@/platform/native";
+import type { PersonalAnswerMessage, PersonalConversation } from "./personalCoach";
 
 const mocks = vi.hoisted(() => ({
     list: vi.fn(),
@@ -60,6 +61,7 @@ type Conversation = ReturnType<typeof newPersonalConversation>;
 type Store = ReturnType<typeof createStore>;
 
 const ID = "3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e";
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const OTHER = "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d";
 
 function conversation(id = ID, extra: Partial<Conversation> = {}): Conversation {
@@ -154,6 +156,75 @@ describe("the stored projection", () => {
         expect(title("\u001b[31mWhy\u0000 this?")).toBe("[31mWhy this?");
         const cut = title(`${"x".repeat(MAX_TITLE_CHARS - 2)}😀 and more`);
         expect(cut).toBe(`${"x".repeat(MAX_TITLE_CHARS - 2)}…`);
+    });
+
+    test("every part an answer can have is stored and read back unchanged", () => {
+        // `Required` makes a field added to the message type fail here until it is stored.
+        const answer: Required<Omit<PersonalAnswerMessage, "changes" | "error" | "model">> = {
+            id: "a1",
+            role: "assistant",
+            text: "Better was [[23...Qb6]].",
+            state: "completed",
+            turnId: "turn-1",
+            planProposal: {
+                goal: "Reach 2000",
+                note: "Endgames first",
+                areas: [
+                    { name: "Endgames", weeklyTargetMinutes: 90 },
+                    { name: "Openings", weeklyTargetMinutes: null },
+                ],
+                weeklyQuestions: ["What went well?"],
+                monthlyQuestions: [],
+            },
+            segments: [
+                { type: "text", text: "Better was " },
+                { type: "line", san: ["Qb6", "Rb1"], uci: ["d8b6", "a1b1"] },
+                {
+                    type: "game",
+                    game: {
+                        sourceId: "database:mine.db3",
+                        contentId: "0123456789ab",
+                        rowNumberHint: 7,
+                        players: "Petrov - Beck",
+                        dateKey: null,
+                    },
+                },
+                { type: "gameMove", halfMoves: 45, san: "Qb6", fen: START_FEN },
+            ],
+            board: { failedLines: 1, fen: START_FEN, path: [0, 0, 1] },
+            tasksProposal: {
+                reason: "Before the tournament",
+                tasks: [
+                    {
+                        date: "2026-12-16",
+                        title: "Rook endings",
+                        minutes: 30,
+                        areaId: null,
+                        areaName: null,
+                        materialId: "m1",
+                        materialTitle: "Silman",
+                    },
+                ],
+                added: { count: 1, firstDay: "2026-12-16" },
+            },
+        };
+        const full: PersonalConversation = {
+            id: ID,
+            messages: [
+                { id: "q1", role: "user", text: "What about move 23?" },
+                answer,
+                {
+                    id: "a2",
+                    role: "assistant",
+                    text: "Half an ans",
+                    state: "failed",
+                    error: "network",
+                    model: "gpt-test",
+                },
+                { id: "a3", role: "assistant", text: "", state: "cancelled", planProposal: null },
+            ],
+        };
+        expect(readStoredConversation(storedBody(full) as string)).toEqual(full);
     });
 
     test("an empty conversation has no body and no title", () => {
@@ -337,6 +408,18 @@ describe("resuming", () => {
         slow.resolve(storedBody(conversation(OTHER)) as string);
         await resuming;
         expect(atoms.get(personalConversationAtom)).toBe(started);
+    });
+
+    test("choosing the open conversation drops an earlier resume that still reads", async () => {
+        atoms.set(personalConversationAtom, conversation());
+        const slow = deferred<string>();
+        mocks.read.mockReturnValueOnce(slow.promise);
+        const resuming = resumeSavedConversation(atoms, OTHER);
+        await resumeSavedConversation(atoms, ID);
+        slow.resolve(storedBody(conversation(OTHER)) as string);
+        await resuming;
+        expect(atoms.get(personalConversationAtom).id).toBe(ID);
+        expect(mocks.read).toHaveBeenCalledOnce();
     });
 
     test("changes that finish loading while the read runs do not drop the resume", async () => {

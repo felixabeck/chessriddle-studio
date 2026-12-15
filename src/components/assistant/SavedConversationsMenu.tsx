@@ -57,7 +57,8 @@ function Row({
     >
       <UnstyledButton
         className={classes.open}
-        disabled={current || unreadable}
+        // The open one stays enabled, so the first focus is not its Delete button.
+        disabled={unreadable}
         onClick={onResume}
         aria-label={t("Coach.Conversations.Open", { title: conversation.title })}
         aria-current={current || undefined}

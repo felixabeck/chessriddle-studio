@@ -386,6 +386,8 @@ export async function resumeSavedConversation(atoms: Atoms, id: string): Promise
     const mine = ++generation;
     const before = atoms.get(personalConversationAtom).id;
     atoms.set(savedConversationResumeErrorAtom, null);
+    // Choosing the open conversation stays on it; an earlier resume still reading is dropped.
+    if (id === before) return;
     const read = await readConversation(id);
     // Another resume or New conversation since: this read changes nothing.
     if (mine !== generation || atoms.get(personalConversationAtom).id !== before) return;
