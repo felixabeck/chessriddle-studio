@@ -606,7 +606,16 @@ describe("EditGameDataModal", () => {
     await act(async () =>
       reloadDeferred.resolve({
         kind: "found",
-        game: { ...baseGame, stamp: "stamp-v2", event: "Other Edit" },
+        // The other writer changed the Event the player also edited, and the Result, Elo and
+        // Site the player left alone.
+        game: {
+          ...baseGame,
+          stamp: "stamp-v2",
+          event: "Other Edit",
+          result: "0-1",
+          white_elo: 2150,
+          site: "Hamburg",
+        },
       }),
     );
 
@@ -614,6 +623,9 @@ describe("EditGameDataModal", () => {
       "This game was changed elsewhere. Your entries are kept; the current data was reloaded.",
     );
     expect(eventInput().value).toBe("My Draft Event");
+    expect(resultInput().value).toBe("0-1");
+    expect(whiteEloInput().value).toBe("2150");
+    expect(siteInput().value).toBe("Hamburg");
     expect(dialogButton("Save").disabled).toBe(false);
 
     mocks.writeDbGameHeaders.mockResolvedValueOnce("stamp-v3");
@@ -621,7 +633,13 @@ describe("EditGameDataModal", () => {
     expect(mocks.writeDbGameHeaders).toHaveBeenLastCalledWith(
       file,
       42,
-      expect.objectContaining({ event: "My Draft Event" }),
+      expect.objectContaining({
+        event: "My Draft Event",
+        result: "0-1",
+        white_elo: 2150,
+        site: "Hamburg",
+        white: "Alice",
+      }),
       "stamp-v2",
     );
     expect(onClose).toHaveBeenCalledOnce();

@@ -46,6 +46,28 @@ function toHeaderUpdate(headers: GameHeaders): DbGameHeadersUpdate {
   };
 }
 
+/**
+ * Takes the freshly reloaded values for every field the player left as it was loaded and keeps
+ * the player's value only where they changed it. Without this a second Save would write the old
+ * loaded values back over another writer's change to a field the player never touched.
+ */
+function rebaseDraft(draft: GameHeaders, previous: GameHeaders, fresh: GameHeaders): GameHeaders {
+  const edited = toHeaderUpdate(draft);
+  const loaded = toHeaderUpdate(previous);
+  const rebased: GameHeaders = { ...fresh };
+  if (edited.white !== loaded.white) rebased.white = draft.white;
+  if (edited.black !== loaded.black) rebased.black = draft.black;
+  if (edited.white_elo !== loaded.white_elo) rebased.white_elo = draft.white_elo;
+  if (edited.black_elo !== loaded.black_elo) rebased.black_elo = draft.black_elo;
+  if (edited.event !== loaded.event) rebased.event = draft.event;
+  if (edited.site !== loaded.site) rebased.site = draft.site;
+  if (edited.round !== loaded.round) rebased.round = draft.round;
+  if (edited.date !== loaded.date) rebased.date = draft.date;
+  if (edited.result !== loaded.result) rebased.result = draft.result;
+  if (edited.time_control !== loaded.time_control) rebased.time_control = draft.time_control;
+  return rebased;
+}
+
 function headersEqual(a: DbGameHeadersUpdate, b: DbGameHeadersUpdate): boolean {
   return (
     a.white === b.white &&
@@ -77,6 +99,9 @@ export function EditGameDataModal({
   const [phase, setPhase] = useState<ModalPhase>("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [initialHeaders, setInitialHeaders] = useState<GameHeaders | null>(null);
+  // Mirrors `initialHeaders` so a stale reload can rebase the draft against the values the
+  // draft was loaded from.
+  const initialHeadersRef = useRef<GameHeaders | null>(null);
   const [draft, setDraft] = useState<GameHeaders | null>(null);
   const [loadedStamp, setLoadedStamp] = useState("");
   const [saving, setSaving] = useState(false);
@@ -117,6 +142,7 @@ export function EditGameDataModal({
     setPhase("loading");
     setLoadError(null);
     setInitialHeaders(null);
+    initialHeadersRef.current = null;
     setDraft(null);
     setLoadedStamp("");
     setStaleReloadState("idle");
@@ -154,12 +180,17 @@ export function EditGameDataModal({
             return;
           }
           const decoded = databaseGameHeaders(result.game);
+          const previous = initialHeadersRef.current;
           setLoadedStamp(result.game.stamp ?? "");
           setInitialHeaders(decoded);
+          initialHeadersRef.current = decoded;
           if (mode === "initial") {
             setDraft(decoded);
             setPhase("ready");
           } else {
+            setDraft((current) =>
+              current && previous ? rebaseDraft(current, previous, decoded) : decoded,
+            );
             setStaleReloadState("idle");
             setStaleReloaded(true);
           }
