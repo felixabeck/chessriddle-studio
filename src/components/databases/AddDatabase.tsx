@@ -118,9 +118,10 @@ export async function convertLocalDatabase(
   // Games of a ChessBase database that could not be read are left out; the Library shows only
   // the games kept, so say how many are missing.
   if (skippedGames > 0) {
+    const t = i18n.t.bind(i18n);
     notifications.show({
       color: "warning",
-      message: i18n.t("Databases.Add.SkippedGames", { count: skippedGames }),
+      message: t("Databases.Add.SkippedGames", { count: skippedGames }),
     });
   }
   return database;
