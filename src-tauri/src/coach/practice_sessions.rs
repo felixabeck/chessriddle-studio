@@ -37,8 +37,8 @@ use super::{
     personal::PersonalActivity,
     personal_tools::{bound_tool_result_with_tail, coded_error_result, MAX_TOOL_RESULT_BYTES},
     sqlite_store::{
-        map_store_run, open_or_recreate_store, CoachSqliteStore, OpenOutcome, StoreDomainError,
-        StoreFileSpec, StoreOpError,
+        map_store_run, open_or_recreate_store, valid_renderer_time, CoachSqliteStore, OpenOutcome,
+        StoreDomainError, StoreFileSpec, StoreOpError,
     },
 };
 use crate::{db::bound_sqlite::BoundConnection, error::Error, infra::path_authority::AppDataDir};
@@ -299,13 +299,6 @@ fn valid_fen(fen: &str) -> bool {
     fen.len() <= MAX_FEN_BYTES && shakmaty::fen::Fen::from_ascii(fen.as_bytes()).is_ok()
 }
 
-/// A millisecond time stamp the renderer sent: finite, after 2000 and before 2200.
-fn valid_time(at: f64) -> Option<i64> {
-    const EARLIEST: f64 = 946_684_800_000.0;
-    const LATEST: f64 = 7_258_118_400_000.0;
-    (at.is_finite() && (EARLIEST..LATEST).contains(&at)).then_some(at as i64)
-}
-
 fn validate_start(start: &PracticeSessionStart) -> Result<(), CoachError> {
     if !is_valid_session_id(&start.id) || !plain_text(&start.subject, MAX_SUBJECT_BYTES) {
         return Err(CoachError::InvalidInput);
@@ -320,7 +313,7 @@ fn validate_attempt(attempt: &PracticeAttemptInput) -> Result<i64, CoachError> {
             && verdict.incorrect_move.as_deref().is_none_or(valid_san)
             && verdict.correct_move.as_deref().is_none_or(valid_san)
     });
-    let at = valid_time(attempt.at);
+    let at = valid_renderer_time(attempt.at);
     if !plain_text(&attempt.exercise, MAX_EXERCISE_BYTES)
         || !valid_fen(&attempt.fen)
         || !attempt.expected.as_deref().is_none_or(valid_san)

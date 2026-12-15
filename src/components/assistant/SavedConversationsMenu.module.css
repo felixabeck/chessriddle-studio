@@ -1,0 +1,36 @@
+.list {
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.row {
+  border-radius: var(--cf-radius-lg);
+}
+
+.row + .row {
+  margin-top: 4px;
+}
+
+/* The open conversation takes the selected-option treatment of Combobox.module.css. */
+.row[data-current] {
+  background: color-mix(in srgb, var(--cf-primary) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cf-primary) 20%, transparent);
+}
+
+.open {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem;
+  border-radius: var(--cf-radius-lg);
+  color: var(--cf-foreground);
+}
+
+@media (hover: hover) {
+  .row:not([data-current]) .open:not(:disabled):hover {
+    background: var(--cf-primary-hover);
+  }
+}
+
+.title {
+  min-width: 0;
+}

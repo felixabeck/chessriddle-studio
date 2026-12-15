@@ -21,7 +21,12 @@ import type {
 import { recordDatabaseWrite } from "./databaseWrites";
 import { normalizeError } from "./errors";
 import { ChessRiddleCommandError, LibrarySyncCommandError } from "./chessriddle";
-import { CoachCommandError, NotebookCommandError, ReviewCacheCommandError } from "./coach";
+import {
+    CoachCommandError,
+    NotebookCommandError,
+    ReviewCacheCommandError,
+    SavedConversationCommandError,
+} from "./coach";
 import { error as logError, getCurrentWindow } from "./native";
 import { capabilityKey } from "@/utils/pathCapabilities";
 
@@ -97,6 +102,10 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["reviewCacheReportInvalid", ReviewCacheCommandError],
     ["reviewCacheQueryReviewedWindow", ReviewCacheCommandError],
     ["reviewCacheLookupByAnalysisKey", ReviewCacheCommandError],
+    ["coachConversationsList", SavedConversationCommandError],
+    ["coachConversationRead", SavedConversationCommandError],
+    ["coachConversationSave", SavedConversationCommandError],
+    ["coachConversationDelete", SavedConversationCommandError],
     ["notebookListEntries", NotebookCommandError],
     ["notebookCreateEntry", NotebookCommandError],
     ["notebookImportCheck", NotebookCommandError],

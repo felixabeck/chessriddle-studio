@@ -56,6 +56,7 @@ pub(crate) mod practice_sessions;
 pub(crate) mod prompt;
 pub(crate) mod responses;
 pub(crate) mod review_cache;
+pub(crate) mod saved_conversations;
 pub(crate) mod scoresheet;
 pub(crate) mod scoresheet_pdf;
 pub(crate) mod scoresheet_photo;
@@ -96,6 +97,7 @@ pub(crate) use self::personal::{
 pub(crate) use self::picture_position::{PositionReadInput, PositionReading, MAX_POSITION_READS};
 pub(crate) use self::practice_sessions::PracticeSessionStore;
 pub(crate) use self::review_cache::ReviewCache;
+pub(crate) use self::saved_conversations::SavedConversationStore;
 pub(crate) use self::scoresheet::{ScoresheetGame, ScoresheetReadInput, MAX_SCORESHEET_READS};
 pub(crate) use self::scoresheet_photo::{
     clear_window_dropped_photos, handle_drop as handle_scoresheet_drop, DroppedPhotoSlots,

@@ -161,9 +161,9 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
     await page.getByRole("button", { name: /^Analysis Board$/ }).click();
     await page.getByRole("tab", { name: "Coach", exact: true }).click();
 
-    // Nothing was chosen: the connection starts at Gemini 4 Hydrogen, Medium.
+    // Nothing was chosen: the connection starts at Gemini 4 Hydrogen, High.
     const modelButton = page.getByRole("button", { name: /^AI model: / });
-    await expect(modelButton).toHaveText("models/gemini-4-hydrogen · Medium");
+    await expect(modelButton).toHaveText("models/gemini-4-hydrogen · High");
     await expect(page.getByText("Choose a model to ask a question.")).toHaveCount(0);
 
     await modelButton.click();
@@ -197,13 +197,9 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
         clip: await popoverWithList(page),
     });
 
-    // High's G is the cap-height the nested overflow span used to shave; pick it after
-    // the popover snapshots so those stay on the recommended Medium default. The Model
-    // listbox from "Show all" still covers Effort until it is closed.
+    // High's G is the cap-height the nested overflow span used to shave.
     await page.getByRole("textbox", { name: "Model" }).press("Escape");
     await expect(page.getByRole("listbox")).toHaveCount(0);
-    await page.getByRole("textbox", { name: "Effort" }).click();
-    await page.getByRole("option", { name: "High" }).click();
     await page.keyboard.press("Escape");
     await expect(modelButton).toHaveText("models/gemini-4-hydrogen · High");
     await assertButtonGlyphsUnclipped(modelButton);
@@ -212,7 +208,7 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
         let node: HTMLElement | null = button;
         while (node) {
             if (getComputedStyle(node).containerType === "inline-size") {
-                node.style.width = "12rem";
+                node.style.width = "16rem";
                 break;
             }
             node = node.parentElement;

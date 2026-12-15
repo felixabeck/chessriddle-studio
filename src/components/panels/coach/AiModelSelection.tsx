@@ -566,7 +566,8 @@ export function AiModelButton({
 }
 
 /**
- * The composer's model button and "New conversation". The button names the model that answers
+ * The composer's model button, "New conversation" and, where given, the saved conversations. The
+ * button names the model that answers
  * (its accessible name adds the connection); it opens the selectors, with the ChatGPT plan notice
  * when that connection is used.
  */
@@ -575,11 +576,14 @@ export function AiModelControls({
   errors,
   newConversationDisabled,
   onNewConversation,
+  conversations,
 }: {
   state: AiModelSelectionState;
   errors: Record<CoachError, string>;
   newConversationDisabled: boolean;
   onNewConversation: () => void;
+  /** The list of saved conversations beside "New conversation", where a panel keeps them. */
+  conversations?: ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -595,6 +599,7 @@ export function AiModelControls({
       >
         <MessageSquarePlus size="1rem" />
       </IconAction>
+      {conversations}
     </>
   );
 }

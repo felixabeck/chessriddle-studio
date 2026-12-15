@@ -1,4 +1,9 @@
-import type { CoachError, NotebookError, ReviewCacheError } from "@/bindings";
+import type {
+    CoachError,
+    NotebookError,
+    ReviewCacheError,
+    SavedConversationError,
+} from "@/bindings";
 
 interface ClosedCommandError<Code extends string> extends Error {
     readonly code: Code;
@@ -116,6 +121,27 @@ export const ReviewCacheCommandError = reviewCacheBoundary.CommandError;
 export type ReviewCacheCommandError = ClosedCommandError<ReviewCacheError>;
 /** The code of any failure of a review cache command, including one that never reached the native side. */
 export const reviewCacheErrorCode = reviewCacheBoundary.errorCode;
+
+const savedConversationErrors: Record<SavedConversationError, true> = {
+    unavailable: true,
+    invalidInput: true,
+    tooLarge: true,
+    notFound: true,
+    storage: true,
+    cancelled: true,
+};
+
+const savedConversationBoundary = createClosedCommandError(
+    "SavedConversationCommandError",
+    savedConversationErrors,
+    "storage",
+);
+
+/** Only the saved conversations' closed native error vocabulary crosses this boundary. */
+export const SavedConversationCommandError = savedConversationBoundary.CommandError;
+export type SavedConversationCommandError = ClosedCommandError<SavedConversationError>;
+/** The code of any failure of a saved-conversation command, a refused call included. */
+export const savedConversationErrorCode = savedConversationBoundary.errorCode;
 
 const notebookErrors: Record<NotebookError, true> = {
     unavailable: true,

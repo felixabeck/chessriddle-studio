@@ -648,6 +648,50 @@ async coachPracticeSessionEnd(id: string) : Promise<Result<boolean, CoachError>>
 }
 },
 /**
+ * The saved conversations, the most recently changed first.
+ */
+async coachConversationsList() : Promise<Result<SavedConversationSummary[], SavedConversationError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_conversations_list") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The stored body of conversation `id`, the JSON text the renderer saved.
+ */
+async coachConversationRead(id: string) : Promise<Result<string, SavedConversationError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_conversation_read", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Saves a conversation under its id, replacing what was saved under it before.
+ */
+async coachConversationSave(summary: SavedConversationSummary, body: string) : Promise<Result<null, SavedConversationError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_conversation_save", { summary, body }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Deletes a saved conversation; `false` when none has that id.
+ */
+async coachConversationDelete(id: string) : Promise<Result<boolean, SavedConversationError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_conversation_delete", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Reads one part of a notes import with the chosen connection and answers the model's
  * proposals for it (Coach 5a, I3).
  */
@@ -5727,6 +5771,35 @@ sourceId?: string | null; contentId?: string | null; rowNumberHint?: number | nu
 export type SaveGameNoteTakeawayInput = { movesBefore: number | null; positionFen: string | null; moveSan: string | null; moveLabel: string | null; categoryId: string | null; text: string }
 export type SaveTrainingAreaInput = { id: string | null; name: string; weeklyTargetMinutes: number | null }
 export type SaveTrainingPlanInput = { goal: string; note: string; firstWeekday: number; areas: SaveTrainingAreaInput[]; weeklyQuestions: string[]; monthlyQuestions: string[] }
+/**
+ * Closed, path-free error vocabulary of the saved-conversation commands.
+ */
+export type SavedConversationError = 
+/**
+ * No app-data lock, a newer schema, or the store closed for the run.
+ */
+"unavailable" | 
+/**
+ * An argument failed validation.
+ */
+"invalidInput" | 
+/**
+ * A body larger than [`MAX_BODY_BYTES`].
+ */
+"tooLarge" | 
+/**
+ * No conversation has that id.
+ */
+"notFound" | 
+/**
+ * A statement failed (details logged natively only).
+ */
+"storage" | "cancelled"
+/**
+ * One saved conversation without its messages, as the list shows it. Times are milliseconds
+ * since the epoch (`f64` over IPC, so the renderer gets a plain number).
+ */
+export type SavedConversationSummary = { id: string; title: string; createdAt: number; updatedAt: number; messages: number }
 export type Score = { value: ScoreValue; 
 /**
  * The probability of each result (win, draw, loss).

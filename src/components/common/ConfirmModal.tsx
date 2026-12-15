@@ -75,11 +75,17 @@ function ConfirmModal({
     }
   }
 
+  // The next thing this dialog asks about must not open with this one's error.
+  function close() {
+    setError("");
+    onClose();
+  }
+
   return (
     <AppModal
       withCloseButton={false}
       opened={opened}
-      onClose={onClose}
+      onClose={close}
       title={title}
       pending={pending}
     >
@@ -95,7 +101,7 @@ function ConfirmModal({
         </div>
 
         <Group justify="right">
-          <Button variant="default" disabled={pending} onClick={() => onClose()}>
+          <Button variant="default" disabled={pending} onClick={close}>
             {t("Common.Cancel")}
           </Button>
           <Button color="danger" loading={pending} onClick={confirm}>

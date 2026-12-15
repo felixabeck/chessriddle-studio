@@ -62,6 +62,8 @@ import {
   useCoachLineInsert,
 } from "@/components/panels/coach/CoachSegments";
 import { useFormatSan } from "@/hooks/useFormatSan";
+import { savedConversationSaveErrorAtom } from "@/state/savedConversations";
+import { SavedConversationsMenu } from "./SavedConversationsMenu";
 import { usePersonalCoachErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { coachRouteSearch } from "@/routes/coach";
 import {
@@ -550,6 +552,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const [accepted, setAccepted] = useAtom(personalCoachNoticeAcceptedAtom);
   const isNoticeChanged = useAtomValue(isPersonalCoachNoticeChangedAtom);
   const [noticeOpen, setNoticeOpen] = useState(false);
+  const saveError = useAtomValue(savedConversationSaveErrorAtom);
 
   // A plan or an assessment needs the model's full reasoning (step 19, D); an explicit choice wins.
   const modelSelection = useAiModelSelection({ defaultEffort: PERSONAL_COACH_DEFAULT_EFFORT });
@@ -871,6 +874,18 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                   {t("PersonalCoach.Intro.Changed.Body", { provider: chosen.connection.label })}
                 </Text>
               )}
+            {saveError && (
+              <Text
+                size="xs"
+                c="danger"
+                px="sm"
+                pt={4}
+                role="status"
+                data-testid="personal-coach-save-failed"
+              >
+                {t("PersonalCoach.SaveFailed")}
+              </Text>
+            )}
             {waitRefusal && (
               <Text
                 size="xs"
@@ -911,6 +926,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                   errors={errors}
                   newConversationDisabled={messages.length === 0 && !running}
                   onNewConversation={() => startNewPersonalConversation(atoms)}
+                  conversations={<SavedConversationsMenu />}
                 />
               }
             />

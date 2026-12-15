@@ -12,6 +12,7 @@ import {
     createCloseRequestedHandler,
     isQuitGateInProgress,
     quitWithoutSaving,
+    registerCoachConversationDrain,
     registerQuitCloseListener,
     resetQuitGateForTests,
     runQuitGate,
@@ -1020,4 +1021,51 @@ test("an unfinished drain before the scan is logged and the unconfirmed tab stil
         tabs: [{ value: id, name: id, uninspectable: false }],
     });
     expect(gate.destroyWindow).not.toHaveBeenCalled();
+});
+
+test("the quit waits for the registered work before it destroys the window", async () => {
+    const order: string[] = [];
+    let finish!: () => void;
+    registerCoachConversationDrain(
+        () =>
+            new Promise<void>((resolve) => {
+                finish = () => {
+                    order.push("saved");
+                    resolve();
+                };
+            }),
+    );
+    const gate = host({
+        destroyWindow: vi.fn(async () => {
+            order.push("destroyed");
+        }),
+    });
+    const quitting = runQuitGate(gate);
+    await Promise.resolve();
+    expect(gate.destroyWindow).not.toHaveBeenCalled();
+    finish();
+    await quitting;
+    expect(order).toEqual(["saved", "destroyed"]);
+});
+
+test("a registered wait that fails is logged and the window still closes", async () => {
+    registerCoachConversationDrain(async () => {
+        throw new Error("store gone");
+    });
+    const gate = host();
+    await runQuitGate(gate);
+    expect(gate.warn).toHaveBeenCalledWith(
+        "Quit gate: waiting for the saved Coach conversations failed: store gone",
+    );
+    expect(gate.destroyWindow).toHaveBeenCalledOnce();
+});
+
+test("an unregistered wait is no longer run at quit", async () => {
+    const work = vi.fn(async () => undefined);
+    const unregister = registerCoachConversationDrain(work);
+    unregister();
+    const gate = host();
+    await runQuitGate(gate);
+    expect(work).not.toHaveBeenCalled();
+    expect(gate.destroyWindow).toHaveBeenCalledOnce();
 });

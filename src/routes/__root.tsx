@@ -48,6 +48,7 @@ import { useShellDockMode } from "@/state/dockMode";
 import { AssistantPanelHost } from "@/components/assistant/AssistantPanelHost";
 import { AssistantTurnListener } from "@/components/assistant/AssistantTurnListener";
 import { PersonalCoachTurnListener } from "@/components/assistant/PersonalCoachTurnListener";
+import { SavedConversationsHost } from "@/components/assistant/SavedConversationsHost";
 import {
   cancelQuitGate,
   quitWithoutSaving,
@@ -585,6 +586,7 @@ function RootShell() {
       >
         {coachEnabled && <AssistantTurnListener />}
         {coachEnabled && <PersonalCoachTurnListener />}
+        {coachEnabled && <SavedConversationsHost />}
         <BackgroundReviewHost jotaiStore={jotaiStore} />
         <AboutModal opened={aboutOpened} setOpened={setAboutOpened} />
         <ChessBaseGuide />

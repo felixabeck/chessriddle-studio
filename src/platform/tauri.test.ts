@@ -69,6 +69,10 @@ const mocks = vi.hoisted(() => ({
     reviewCacheReportInvalid: vi.fn(),
     reviewCacheQueryReviewedWindow: vi.fn(),
     reviewCacheLookupByAnalysisKey: vi.fn(),
+    coachConversationsList: vi.fn(),
+    coachConversationRead: vi.fn(),
+    coachConversationSave: vi.fn(),
+    coachConversationDelete: vi.fn(),
     notebookListEntries: vi.fn(),
     notebookCreateEntry: vi.fn(),
     notebookImportCheck: vi.fn(),
@@ -572,6 +576,57 @@ test.each([
         message: "storage",
     });
 });
+
+test.each([
+    "coachConversationsList",
+    "coachConversationRead",
+    "coachConversationSave",
+    "coachConversationDelete",
+] as const)(
+    "%s surfaces only the saved conversations' closed error vocabulary",
+    async (command) => {
+        const id = "0b7c2f8e-4a1d-4c3e-9f00-1a2b3c4d5e6f";
+        const invoke = () => {
+            switch (command) {
+                case "coachConversationsList":
+                    return tauri.coachConversationsList();
+                case "coachConversationRead":
+                    return tauri.coachConversationRead(id);
+                case "coachConversationSave":
+                    return tauri.coachConversationSave(
+                        { id, title: "Q", createdAt: 1, updatedAt: 1, messages: 2 },
+                        "{}",
+                    );
+                case "coachConversationDelete":
+                    return tauri.coachConversationDelete(id);
+            }
+        };
+        mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
+        await expect(invoke()).resolves.toBe("reply");
+        for (const code of [
+            "unavailable",
+            "invalidInput",
+            "tooLarge",
+            "notFound",
+            "storage",
+            "cancelled",
+        ]) {
+            mocks[command].mockResolvedValue({ status: "error", error: code });
+            await expect(invoke()).rejects.toMatchObject({
+                name: "SavedConversationCommandError",
+                code,
+            });
+        }
+        mocks[command].mockRejectedValue(
+            new Error("raw sqlite failure /tmp/coach/conversations.db3"),
+        );
+        await expect(invoke()).rejects.toMatchObject({
+            name: "SavedConversationCommandError",
+            code: "storage",
+            message: "storage",
+        });
+    },
+);
 
 test.each([
     "notebookListEntries",
@@ -1240,6 +1295,10 @@ vi.mock("@/bindings/generated", () => ({
         reviewCacheReportInvalid: mocks.reviewCacheReportInvalid,
         reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
         reviewCacheLookupByAnalysisKey: mocks.reviewCacheLookupByAnalysisKey,
+        coachConversationsList: mocks.coachConversationsList,
+        coachConversationRead: mocks.coachConversationRead,
+        coachConversationSave: mocks.coachConversationSave,
+        coachConversationDelete: mocks.coachConversationDelete,
         notebookListEntries: mocks.notebookListEntries,
         notebookCreateEntry: mocks.notebookCreateEntry,
         notebookImportCheck: mocks.notebookImportCheck,

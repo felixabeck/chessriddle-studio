@@ -85,11 +85,26 @@ let proceeding = false;
 let saving = false;
 let activeHost: QuitGateHost | null = null;
 
+/** Work that finishes before the window is destroyed: the saved Coach conversations' queue. */
+let coachConversationDrain: (() => Promise<void>) | null = null;
+
+/**
+ * Registers the work the quit waits for before it destroys the window; returns the unregister. The
+ * wait fails open: an error is logged and the window still closes.
+ */
+export function registerCoachConversationDrain(work: () => Promise<void>): () => void {
+    coachConversationDrain = work;
+    return () => {
+        if (coachConversationDrain === work) coachConversationDrain = null;
+    };
+}
+
 export function isQuitGateInProgress(): boolean {
     return inProgress;
 }
 
 export function resetQuitGateForTests(): void {
+    coachConversationDrain = null;
     inProgress = false;
     proceeding = false;
     saving = false;
@@ -210,6 +225,18 @@ function releaseLatch(): void {
 async function proceedQuit(host: QuitGateHost): Promise<void> {
     proceeding = true;
     activeHost = null;
+    const work = coachConversationDrain;
+    if (work) {
+        try {
+            await work();
+        } catch (error) {
+            host.warn(
+                `Quit gate: waiting for the saved Coach conversations failed: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+        }
+    }
     try {
         await host.destroyWindow();
         releaseLatch();

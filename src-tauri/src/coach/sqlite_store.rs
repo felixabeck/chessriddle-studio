@@ -489,6 +489,13 @@ where
     }
 }
 
+/// A millisecond time stamp the renderer sent: finite, after 2000 and before 2200.
+pub(crate) fn valid_renderer_time(at: f64) -> Option<i64> {
+    const EARLIEST: f64 = 946_684_800_000.0;
+    const LATEST: f64 = 7_258_118_400_000.0;
+    (at.is_finite() && (EARLIEST..LATEST).contains(&at)).then_some(at as i64)
+}
+
 /// Ensures the SQLite cancellation hook is installed and opens the private app-owned `coach` root.
 pub(crate) fn open_coach_dir(app_data: &AppDataDir) -> Result<AuthorizedDir, String> {
     sqlite_cancellation::install()

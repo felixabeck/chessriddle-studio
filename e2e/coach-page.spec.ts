@@ -3236,7 +3236,7 @@ function personalCoachMockCommands(options: { withModel?: boolean } = {}) {
     };
 }
 
-test("Personal Coach introduction card is shown when Coach is available and personal coach is off", async ({
+test("Coach introduction card is shown while no connection accepted the notice, beside Ask the Coach", async ({
     page,
     mockScenario,
     assertAccessible,
@@ -3260,7 +3260,7 @@ test("Personal Coach introduction card is shown when Coach is available and pers
     }
 
     await expect(page.getByTestId("coach-intro-card")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Ask the Coach", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Ask the Coach", exact: true })).toBeVisible();
 
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
@@ -4451,6 +4451,105 @@ test("Personal Coach start card's Not now leaves the line and the small setup bu
     const dock = page.getByTestId("assistant-panel");
     await expect(dock.getByTestId("personal-coach-setup-button")).toBeVisible();
     await expect(page.getByTestId("personal-coach-setup-card")).toHaveCount(0);
+});
+
+test("Personal Coach: the newest saved conversation is open after a start, and an earlier one is resumed from the list", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (
+        testInfo.project.name !== "coach-page" &&
+        testInfo.project.name !== "coach-page-dark" &&
+        testInfo.project.name !== "coach-page-320"
+    ) {
+        return;
+    }
+    const newest = "3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e";
+    const earlier = "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d";
+    const body = (id: string, question: string, answer: string) =>
+        JSON.stringify({
+            version: 1,
+            id,
+            messages: [
+                { id: "q1", role: "user", text: question },
+                {
+                    id: "a1",
+                    role: "assistant",
+                    text: answer,
+                    state: "completed",
+                    segments: [{ type: "text", text: answer }],
+                    turnId: "turn-1",
+                },
+            ],
+        });
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    const summary = (id: string, title: string, hours: number) => ({
+        id,
+        title,
+        createdAt: now - hours * 3_600_000,
+        updatedAt: now - hours * 3_600_000,
+        messages: 2,
+    });
+    const earlierTitle =
+        "Where did I lose the thread in my game against Petrov in the Carlsbad structure?";
+    await page.clock.setFixedTime(new Date(now));
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted-v17", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            coach_conversations_list: {
+                result: [
+                    summary(newest, "What should I train this week?", 2),
+                    summary(earlier, earlierTitle, 26),
+                ],
+            },
+            coach_conversation_read: {
+                results: [
+                    body(newest, "What should I train this week?", "Two endgame sessions."),
+                    body(earlier, earlierTitle, "After the minority attack on move 19."),
+                ],
+            },
+        },
+    });
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    const panel = page.getByTestId("assistant-panel");
+    await expect(panel).toContainText("Two endgame sessions.");
+
+    await panel.getByRole("button", { name: "Earlier conversations", exact: true }).click();
+    const list = page.getByTestId("saved-conversations");
+    await expect(list.getByTestId("saved-conversation")).toHaveCount(2);
+    await expect(list.getByTestId("saved-conversation").first()).toContainText("Open now");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    // The list is 20rem wide, not as wide as its longest title.
+    expect((await list.boundingBox())!.width).toBeLessThanOrEqual(320);
+    await expect(page).toHaveScreenshot("coach-saved-conversations.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    await list.getByRole("button", { name: `Open “${earlierTitle}”` }).click();
+    await expect(panel).toContainText("After the minority attack on move 19.");
+    await expect(panel).not.toContainText("Two endgame sessions.");
+    await expect(list).toHaveCount(0);
+    // Reading and resuming never write.
+    const saves = await page.evaluate(
+        () =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter(({ command }) => command === "coach_conversation_save").length,
+    );
+    expect(saves).toBe(0);
 });
 
 test("Personal Coach scripted turn shows plan proposal card and opens Training plan editor with left-out areas", async ({

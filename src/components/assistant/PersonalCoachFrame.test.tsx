@@ -127,6 +127,7 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+import { savedConversationSaveErrorAtom } from "@/state/savedConversations";
 import { CoachIntroCard } from "@/components/coach/CoachIntroCard";
 import { AssistantPanelHost } from "./AssistantPanelHost";
 import PersonalCoachPanel from "./PersonalCoachPanel";
@@ -480,6 +481,34 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     );
     expect(mocks.personalTurn).not.toHaveBeenCalled();
     localStorage.removeItem("personal-coach-notice-accepted-v4");
+  });
+});
+
+describe("PersonalCoachPanel saved conversations", () => {
+  test("a failed save shows one line until a save succeeds", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    expect(el.querySelector('[data-testid="personal-coach-save-failed"]')).toBeNull();
+    await act(async () => store.set(savedConversationSaveErrorAtom, "storage"));
+    expect(el.querySelector('[data-testid="personal-coach-save-failed"]')?.textContent).toBe(
+      translations["PersonalCoach.SaveFailed"],
+    );
+    await act(async () => store.set(savedConversationSaveErrorAtom, null));
+    expect(el.querySelector('[data-testid="personal-coach-save-failed"]')).toBeNull();
+  });
+
+  test("the list of earlier conversations sits beside New conversation", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    await vi.waitFor(() =>
+      expect(
+        el.querySelector(`button[aria-label="${translations["Coach.Conversations"]}"]`),
+      ).not.toBeNull(),
+    );
   });
 });
 
