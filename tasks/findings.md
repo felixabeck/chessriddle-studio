@@ -34247,3 +34247,21 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
   2. Leave it and say so in the comment on the prop. Not recommended: the effect is a wrong default date on a log the Coach reads back.
 * **Proof:** a `CoachPage` test with fake timers: mount with no `today` prop at 2026-12-14 23:59 local, advance past midnight (or fire a `visibilitychange`), and expect the calendar's "today" test id on 2026-12-15 and `notebookTrainingReviewOfferFacts` called again with the new week bounds. Red on the memo, green with the hook.
 * **Found by:** Grok Bot (Studio Code), 2026-12-15, reading `CoachPage.tsx`. Not run.
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### `useOpenReviewedGame` guards `controller.signal` for being unset; an `AbortController`'s signal always is set
+
+* **ID:** f-20261215-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Spotted outside diff:** yes (full-scope review of the Coach code, Felix t110u, at local master `4619a042e`)
+* **Where:** `src/components/coach/useOpenReviewedGame.ts:99-104` in `withOpenDeps`: `resolveSourceDatabase(sourceId, { ...(controller.signal ? { signal: controller.signal } : {}) })`, where `controller` was created two lines above by `new AbortController()`.
+* **Defect:** code quality, low. `AbortController.signal` is always an `AbortSignal`, so the conditional spread always takes the first branch. The shape reads as if the signal could be missing, which suggests an optional-signal contract the code does not have (`task` itself gets `signal: controller.signal` unconditionally at `:112`).
+* **Failure scenario:** none at runtime. A reader (or an AI fixing the hook) takes the guard as a sign that the signal may be absent and adds a no-signal path or test for a case that cannot happen, or copies the pattern into the other opener hooks.
+* **Options:**
+  1. **Recommended:** pass `{ signal: controller.signal }`.
+  2. Leave it. No behaviour change either way.
+* **Proof:** after the change `rg -n 'controller.signal \?' src/components/coach/useOpenReviewedGame.ts` is empty, and `pnpm vitest run src/components/coach/useOpenReviewedGame.test.tsx` passes unchanged.
+* **Found by:** Grok Bot (Studio Code), 2026-12-15, reading `useOpenReviewedGame.ts`. Not run.
