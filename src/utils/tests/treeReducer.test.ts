@@ -23,9 +23,12 @@ import {
     isOneMoveSideLine,
     annotatedLineToTree,
     lineToTree,
+    longestBoardStatePath,
+    MAX_POSITION_NAME_LENGTH,
     nextInNotationOrder,
     normalizeTreeHalfMoves,
     pathAcrossTrees,
+    POSITION_NAME_INPUT_MAX_UNITS,
     practiceCardNodes,
     rootHalfMoves,
     treeIterator,
@@ -1216,5 +1219,47 @@ describe("several own replies", () => {
         expect(
             nextInNotationOrder(root, [], (parent, index) => isOneMoveSideLine(parent, index)),
         ).toEqual([1]);
+    });
+});
+
+test("a name field takes the longest name even when every character needs two UTF-16 units", () => {
+    expect("\u{1D538}".repeat(MAX_POSITION_NAME_LENGTH)).toHaveLength(
+        POSITION_NAME_INPUT_MAX_UNITS,
+    );
+});
+
+describe("longestBoardStatePath", () => {
+    // Four positions a line passes through, told apart by the white king's file.
+    const fens = ["K7", "1K6", "2K5", "3K4"].map((rank) => `7k/8/8/8/8/8/8/${rank} w - - 0 1`);
+    const states = fens.map(getBoardState);
+    /** A move reaching position `index`, with `children` below it. */
+    const reaching = (index: number, ...children: TreeNode[]): TreeNode => {
+        const node = child(fens[index], index + 1);
+        node.children.push(...children);
+        return node;
+    };
+    const rootWith = (...children: TreeNode[]): TreeNode => {
+        const { root } = defaultTree();
+        root.children.push(...children);
+        return root;
+    };
+
+    test("a move recorded twice is followed into the copy that goes further", () => {
+        const deep = () => reaching(0, reaching(3), reaching(1, reaching(2)));
+        const shallow = () => reaching(0, reaching(1));
+        expect(longestBoardStatePath(rootWith(shallow(), deep()), states)).toEqual([1, 1, 0]);
+        expect(longestBoardStatePath(rootWith(deep(), shallow()), states)).toEqual([0, 1, 0]);
+    });
+
+    test("of two equally long paths the first one is taken", () => {
+        const root = rootWith(reaching(0, reaching(1)), reaching(0, reaching(1)));
+        expect(longestBoardStatePath(root, states)).toEqual([0, 0]);
+    });
+
+    test("the path ends with the last state and is empty when the first is not reached", () => {
+        const root = rootWith(reaching(0, reaching(1, reaching(2))));
+        expect(longestBoardStatePath(root, states.slice(0, 2))).toEqual([0, 0]);
+        expect(longestBoardStatePath(root, states.slice(1))).toEqual([]);
+        expect(longestBoardStatePath(root, [])).toEqual([]);
     });
 });

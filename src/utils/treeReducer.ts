@@ -812,17 +812,14 @@ export function getBoardState(fen: string): string {
 export function longestBoardStatePath(root: TreeNode, states: readonly string[]): number[] {
     let best: number[] = [];
     const path: number[] = [];
-    const search = (node: TreeNode): boolean => {
+    const search = (node: TreeNode): void => {
         if (path.length > best.length) best = [...path];
-        if (path.length === states.length) return true;
         for (const [index, child] of node.children.entries()) {
             if (getBoardState(child.fen) !== states[path.length]) continue;
             path.push(index);
-            const complete = search(child);
+            search(child);
             path.pop();
-            if (complete) return true;
         }
-        return false;
     };
     search(root);
     return best;
@@ -899,21 +896,11 @@ export function deriveScoresheetRemaining(
 ): ScoresheetRemaining | null {
     if (!stopped || stopped.tokens.length === 0) return null;
     const { ply, tokens, clocks } = stopped;
-    let nextPly: number;
-    let remaining: string[];
-    let remainingClocks: (number | null)[] | undefined;
-
-    if (mainLineLength < ply) {
-        nextPly = ply;
-        remaining = tokens;
-        remainingClocks = clocks;
-    } else {
-        const offset = mainLineLength - ply;
-        if (offset >= tokens.length) return null;
-        nextPly = mainLineLength;
-        remaining = tokens.slice(offset);
-        remainingClocks = clocks?.slice(offset);
-    }
+    const offset = Math.max(0, mainLineLength - ply);
+    if (offset >= tokens.length) return null;
+    const nextPly = ply + offset;
+    const remaining = tokens.slice(offset);
+    const remainingClocks = clocks?.slice(offset);
 
     const halfMoves = initialHalfMoves + nextPly + 1;
     const color: "white" | "black" = halfMoves % 2 === 1 ? "white" : "black";
