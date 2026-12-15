@@ -251,9 +251,9 @@ test("the View menu toggles diagrams and hands the comment back to the move", as
   )!;
   await act(async () => viewButton.click());
   const toggleItem = () =>
-    [
-      ...document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]'),
-    ].find((el) => el.textContent?.includes("Notation.ShowDiagrams"));
+    [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((el) =>
+      el.textContent?.includes("Notation.ShowDiagrams"),
+    );
   await vi.waitFor(() => expect(toggleItem()).toBeDefined());
   expect(toggleItem()!.getAttribute("aria-checked")).toBe("true");
   await act(async () => toggleItem()!.click());

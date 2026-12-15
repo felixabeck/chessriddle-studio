@@ -213,6 +213,7 @@
           "src/components/common/IconAction.tsx",
           "src/components/common/InlineInput.tsx",
           "src/components/common/LocalImage.tsx",
+          "src/components/common/MenuCheckboxItem.tsx",
           "src/components/common/PanelErrorBoundary.tsx",
           "src/components/common/ProgressButton.tsx",
           "src/components/common/SwitchRow.tsx",

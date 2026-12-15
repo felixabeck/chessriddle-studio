@@ -271,7 +271,7 @@ test("recorded clock times show after their moves in the notation until switched
     });
 
     const viewOptions = notation.getByRole("button", { name: "View options", exact: true });
-    const clockItem = page.getByRole("menuitem", { name: "Show clock times", exact: true });
+    const clockItem = page.getByRole("menuitemcheckbox", { name: "Show clock times", exact: true });
     await viewOptions.click();
     await expect(clockItem).toHaveAttribute("aria-checked", "true");
     await clockItem.click();

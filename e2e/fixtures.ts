@@ -963,9 +963,12 @@ export async function chooseApplicationMenuItem(page: Page, name: string | RegEx
 
 export async function chooseBoardMoreAction(page: Page, name: string | RegExp) {
     const more = page.getByRole("button", { name: "More actions", exact: true });
-    const item = page
-        .getByRole("menu")
-        .getByRole("menuitem", { name, exact: typeof name === "string" });
+    const menu = page.getByRole("menu");
+    const options = { name, exact: typeof name === "string" };
+    // Edit Position is a toggle; the other actions are plain items.
+    const item = menu
+        .getByRole("menuitem", options)
+        .or(menu.getByRole("menuitemcheckbox", options));
     // A board-bar remount can close the menu before the click lands, so the click is retried. On a
     // slow page a click can also land and still time out (f-20261202-09): the page records the
     // click it received, so a retry never repeats an action that already happened.
@@ -977,7 +980,10 @@ export async function chooseBoardMoreAction(page: Page, name: string | RegExp) {
         document.addEventListener(
             "click",
             (event) => {
-                if (event.target instanceof Element && event.target.closest('[role="menuitem"]')) {
+                if (
+                    event.target instanceof Element &&
+                    event.target.closest('[role="menuitem"], [role="menuitemcheckbox"]')
+                ) {
                     state.__e2eMenuItemClicked = true;
                 }
             },
@@ -1002,7 +1008,7 @@ export async function toggleNotationViewOption(page: Page, name: string | RegExp
     await page.getByRole("button", { name: "View options", exact: true }).click();
     const menu = page.getByRole("menu");
     await expect(menu).toBeVisible();
-    await menu.getByRole("menuitem", { name, exact: typeof name === "string" }).click();
+    await menu.getByRole("menuitemcheckbox", { name, exact: typeof name === "string" }).click();
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
 }

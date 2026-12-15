@@ -52,7 +52,7 @@ test("Show evaluations hides the evaluation numbers in the notation, keeps comme
     await expect(evaluation("+0.5")).toBeVisible();
 
     const viewOptions = notation.getByRole("button", { name: "View options", exact: true });
-    const item = page.getByRole("menuitem", { name: "Show evaluations", exact: true });
+    const item = page.getByRole("menuitemcheckbox", { name: "Show evaluations", exact: true });
     await viewOptions.click();
     await expect(item).toHaveAttribute("aria-checked", "true");
     await item.click();
@@ -71,7 +71,7 @@ test("Show evaluations hides the evaluation numbers in the notation, keeps comme
     });
 
     // Switching comments off and on again does not bring the numbers back.
-    const commentsItem = page.getByRole("menuitem", { name: "Show comments", exact: true });
+    const commentsItem = page.getByRole("menuitemcheckbox", { name: "Show comments", exact: true });
     await viewOptions.click();
     await commentsItem.click();
     await expect(commentsItem).toHaveAttribute("aria-checked", "false");

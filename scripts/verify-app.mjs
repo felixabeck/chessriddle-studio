@@ -17289,7 +17289,7 @@ async function verifyEndgameTabSwitch(profileDirectory, screenshotDirectory) {
           const item = await reachableStableCoordinates(
             session,
             "the Table view item",
-            `[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find(node => node.textContent.trim() === 'Table view')`,
+            `[...document.querySelectorAll('[role="menu"] [role="menuitemcheckbox"]')].find(node => node.textContent.trim() === 'Table view')`,
           );
           await clickAt(session, item.x, item.y);
           await session.call("POST", "/actions", {

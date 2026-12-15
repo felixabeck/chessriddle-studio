@@ -36,6 +36,7 @@ import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { shownTree } from "@/state/store/shownTree";
 import IconAction from "@/components/common/IconAction";
+import { MenuCheckboxItem } from "@/components/common/MenuCheckboxItem";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { keyMapAtom } from "@/state/keybinds";
 import { useAnalysisTabLayoutKind } from "@/state/boardLayoutKind";
@@ -382,9 +383,8 @@ function BoardControls({
             {t("Board.Action.TakeSnapshot")}
           </Menu.Item>
           {canEdit && (
-            <Menu.Item
-              role="menuitemcheckbox"
-              aria-checked={editingMode}
+            <MenuCheckboxItem
+              checked={editingMode}
               leftSection={editingMode ? <PencilOff size="0.875rem" /> : <Pencil size="0.875rem" />}
               rightSection={
                 <Group gap={6} wrap="nowrap">
@@ -399,7 +399,7 @@ function BoardControls({
               onClick={() => toggleEditingMode()}
             >
               {t("Board.Action.EditPosition")}
-            </Menu.Item>
+            </MenuCheckboxItem>
           )}
           {showLayouts && onApplyLayout && onSaveLayoutAs && onManageLayouts && (
             <>

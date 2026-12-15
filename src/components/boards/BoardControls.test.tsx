@@ -254,6 +254,12 @@ describe("BoardControls", () => {
       expect.stringContaining("Board.Action.TakeSnapshot"),
       expect.stringContaining("Board.Action.EditPosition"),
     ]);
+    // Only the toggle is a checkbox item, and it reports its state.
+    expect(
+      menuItems()
+        .filter((item) => item.getAttribute("role") === "menuitemcheckbox")
+        .map((item) => [item.textContent, item.getAttribute("aria-checked")]),
+    ).toEqual([[expect.stringContaining("Board.Action.EditPosition"), "false"]]);
   });
 
   test("Print… sits after Save a copy on analysis boards, with its shortcut, and opens Print", async () => {

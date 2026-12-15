@@ -83,7 +83,7 @@ test("the menu lists presets by category and toggles them", async () => {
     "Databases.Patterns.Category.Castling",
   ]);
   const carlsbad = items().find((item) => item.textContent?.includes("Preset.Carlsbad"))!;
-  // A preset is a checkbox item, though Mantine writes "menuitem".
+  // A preset is a checkbox item; the custom entry is a plain one.
   expect(carlsbad.getAttribute("role")).toBe("menuitemcheckbox");
   expect(carlsbad.getAttribute("aria-checked")).toBe("true");
   const iqp = items().find((item) => item.textContent?.includes("Preset.WhiteIqp"))!;

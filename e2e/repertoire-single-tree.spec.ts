@@ -536,8 +536,7 @@ test("repertoire-single-tree: Read shows only the current move's comment until t
     });
 
     // The View menu shows every comment of the line, and turns the rule back on.
-    // Mantine renders every View-menu entry as a menuitem.
-    const viewItem = page.getByRole("menuitem", {
+    const viewItem = page.getByRole("menuitemcheckbox", {
         name: "Only the current move's comment",
         exact: true,
     });

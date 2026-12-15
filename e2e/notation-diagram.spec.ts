@@ -85,7 +85,7 @@ for (const tableView of [false, true]) {
 
         // The header View menu hides the diagram and hands the comment back to the move flow.
         await page.getByRole("button", { name: "View options", exact: true }).click();
-        const showDiagrams = page.getByRole("menuitem", {
+        const showDiagrams = page.getByRole("menuitemcheckbox", {
             name: "Show diagrams",
             exact: true,
         });

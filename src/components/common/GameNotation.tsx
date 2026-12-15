@@ -113,6 +113,7 @@ import {
   type NotationRow,
   type NotationRows,
 } from "./notationRows";
+import { MenuCheckboxItem } from "./MenuCheckboxItem";
 import styles from "./GameNotation.module.css";
 import MoveCell from "./MoveCell";
 import { inlineMoveNumber } from "@/utils/format";
@@ -1473,28 +1474,25 @@ function NotationHeader({
                 </IconAction>
               </Menu.Target>
               <Menu.Dropdown>
-                <Menu.Item
-                  role="menuitemcheckbox"
-                  aria-checked={tableView}
+                <MenuCheckboxItem
+                  checked={tableView}
                   leftSection={<TableProperties size="0.875rem" />}
                   rightSection={tableView ? <Check size="0.875rem" /> : null}
                   onClick={() => setTableView((value) => !value)}
                 >
                   {t("Notation.TableView")}
-                </Menu.Item>
-                <Menu.Item
-                  role="menuitemcheckbox"
-                  aria-checked={showComments}
+                </MenuCheckboxItem>
+                <MenuCheckboxItem
+                  checked={showComments}
                   leftSection={<MessageSquare size="0.875rem" />}
                   rightSection={showComments ? <Check size="0.875rem" /> : null}
                   onClick={() => setShowComments((value) => !value)}
                 >
                   {t("Notation.ShowComments")}
-                </Menu.Item>
+                </MenuCheckboxItem>
                 {readLine && (
-                  <Menu.Item
-                    role="menuitemcheckbox"
-                    aria-checked={readCurrentCommentOnly}
+                  <MenuCheckboxItem
+                    checked={readCurrentCommentOnly}
                     disabled={!showComments}
                     data-notation-current-comment-only
                     leftSection={<MessageSquareText size="0.875rem" />}
@@ -1502,44 +1500,40 @@ function NotationHeader({
                     onClick={() => setReadCurrentCommentOnly((value) => !value)}
                   >
                     {t("Notation.CurrentCommentOnly")}
-                  </Menu.Item>
+                  </MenuCheckboxItem>
                 )}
-                <Menu.Item
-                  role="menuitemcheckbox"
-                  aria-checked={showClockTimes}
+                <MenuCheckboxItem
+                  checked={showClockTimes}
                   leftSection={<Timer size="0.875rem" />}
                   rightSection={showClockTimes ? <Check size="0.875rem" /> : null}
                   onClick={() => setShowClockTimes((value) => !value)}
                 >
                   {t("Notation.ShowClockTimes")}
-                </Menu.Item>
-                <Menu.Item
-                  role="menuitemcheckbox"
-                  aria-checked={showEvaluations}
+                </MenuCheckboxItem>
+                <MenuCheckboxItem
+                  checked={showEvaluations}
                   leftSection={<Gauge size="0.875rem" />}
                   rightSection={showEvaluations ? <Check size="0.875rem" /> : null}
                   onClick={() => setShowEvaluations((value) => !value)}
                 >
                   {t("Notation.ShowEvaluations")}
-                </Menu.Item>
-                <Menu.Item
-                  role="menuitemcheckbox"
-                  aria-checked={showDiagrams}
+                </MenuCheckboxItem>
+                <MenuCheckboxItem
+                  checked={showDiagrams}
                   leftSection={<Grid2x2 size="0.875rem" />}
                   rightSection={showDiagrams ? <Check size="0.875rem" /> : null}
                   onClick={() => setShowDiagrams((value) => !value)}
                 >
                   {t("Notation.ShowDiagrams")}
-                </Menu.Item>
-                <Menu.Item
-                  role="menuitemcheckbox"
-                  aria-checked={showVariations}
+                </MenuCheckboxItem>
+                <MenuCheckboxItem
+                  checked={showVariations}
                   leftSection={<Split size="0.875rem" />}
                   rightSection={showVariations ? <Check size="0.875rem" /> : null}
                   onClick={() => setShowVariations((value) => !value)}
                 >
                   {t("Notation.ShowVariations")}
-                </Menu.Item>
+                </MenuCheckboxItem>
               </Menu.Dropdown>
             </Menu>
             {headerActions}

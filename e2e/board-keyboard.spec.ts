@@ -1405,11 +1405,11 @@ test("board-keyboard: analysis board puts actions in top bar, removes left colum
     await notation.getByRole("button", { name: "View options", exact: true }).click();
     const viewMenu = page.getByRole("menu");
     await expect(viewMenu).toBeVisible();
-    const showComments = viewMenu.getByRole("menuitem", {
+    const showComments = viewMenu.getByRole("menuitemcheckbox", {
         name: "Show comments",
         exact: true,
     });
-    const showVariations = viewMenu.getByRole("menuitem", {
+    const showVariations = viewMenu.getByRole("menuitemcheckbox", {
         name: "Show variations",
         exact: true,
     });
@@ -1464,7 +1464,7 @@ test("board-keyboard: game screen top bar actions and Edit position only while s
     await moreButton.click();
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem", { name: /^Take Snapshot/ })).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: /^Edit Position/ })).toBeVisible();
+    await expect(menu.getByRole("menuitemcheckbox", { name: /^Edit Position/ })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
 
@@ -1478,7 +1478,7 @@ test("board-keyboard: game screen top bar actions and Edit position only while s
 
     await moreButton.click();
     await expect(menu.getByRole("menuitem", { name: /^Take Snapshot/ })).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: /^Edit Position/ })).toHaveCount(0);
+    await expect(menu.getByRole("menuitemcheckbox", { name: /^Edit Position/ })).toHaveCount(0);
 });
 
 async function assertNarrowTopBar(page: Page, playerName: string, expectedActionCount: number) {

@@ -4,6 +4,7 @@ import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { GamePatternPreset, GamePatternPresetInfo } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
+import { MenuCheckboxItem } from "@/components/common/MenuCheckboxItem";
 import { tauri } from "@/platform/tauri";
 import { categoryLabel, GAME_PATTERN_CATEGORIES, presetLabel } from "@/state/gamePatterns";
 
@@ -45,15 +46,6 @@ export function useGamePatternPresets(attempt: unknown): {
  * is removed with it, so it stays reachable and named.
  */
 const REACHABLE_REMOVE = { tabIndex: 0, "aria-hidden": false } as const;
-
-/**
- * Mantine's Menu.Item writes `role="menuitem"` after its props, so a `role` prop is lost and
- * `aria-checked` would sit on an item that cannot be checked. React leaves the attribute alone
- * after mounting (the rendered prop never changes), so setting it once holds.
- */
-function asCheckboxItem(node: HTMLButtonElement | null) {
-  node?.setAttribute("role", "menuitemcheckbox");
-}
 
 /** Forgets the cached catalogue; tests only. */
 export function resetGamePatternPresetsForTests() {
@@ -118,17 +110,16 @@ export function GamePatternMenu({
                 {inCategory.map((preset) => {
                   const on = active.includes(preset.id);
                   return (
-                    <Menu.Item
+                    <MenuCheckboxItem
                       key={preset.id}
-                      ref={asCheckboxItem}
-                      aria-checked={on}
+                      checked={on}
                       leftSection={
                         <Check size="1rem" style={{ visibility: on ? "visible" : "hidden" }} />
                       }
                       onClick={() => onToggle(preset.id)}
                     >
                       {presetLabel(t, preset.id)}
-                    </Menu.Item>
+                    </MenuCheckboxItem>
                   );
                 })}
               </Fragment>

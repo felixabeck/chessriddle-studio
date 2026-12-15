@@ -440,15 +440,14 @@ vi.mock("@mantine/core", async (importOriginal) => {
         notationSettings.realMenu ? (
           <actual.Menu.Item {...props} />
         ) : (
-          <button
-            type="button"
-            role={props.role ?? "menuitem"}
-            aria-checked={props["aria-checked"]}
-            disabled={props.disabled}
-            onClick={props.onClick}
-          >
-            {props.children}
-          </button>
+          (props.renderRoot ?? ((root: any) => <button {...root} />))({
+            type: "button",
+            role: "menuitem",
+            "aria-checked": props["aria-checked"],
+            disabled: props.disabled,
+            onClick: props.onClick,
+            children: props.children,
+          })
         ),
     },
   );
@@ -3824,11 +3823,14 @@ describe("notation header frame and View menu", () => {
       await act(async () => viewTrigger.click());
 
       const findItem = (label: string) =>
-        [
-          ...document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]'),
-        ].find((el) => el.textContent?.includes(label));
+        [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((el) =>
+          el.textContent?.includes(label),
+        );
 
       await vi.waitFor(() => expect(findItem("Notation.ShowComments")).toBeDefined());
+      // Every entry is a toggle, so none is a plain menu item without a checked state.
+      expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(0);
+      expect(document.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(6);
       expect(findItem("Notation.TableView")!.getAttribute("aria-checked")).toBe("false");
       expect(findItem("Notation.ShowComments")!.getAttribute("aria-checked")).toBe("false");
       expect(findItem("Notation.ShowVariations")!.getAttribute("aria-checked")).toBe("true");
