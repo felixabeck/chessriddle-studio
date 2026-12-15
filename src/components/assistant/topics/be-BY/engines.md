@@ -2,13 +2,13 @@
 id: engines
 title: Шахматныя рухавікі і панэль аналізу
 summary: Усталяванне і даданне лакальных і хмарных рухавікоў, налада параметраў UCI і жывы аналіз на дошцы.
-source: f40b5fdf8e5c15a0
+source: 7385c580abd2b8a2
 ---
 
 Кіруйце сваімі шахматнымі рухавікамі на старонцы [[page:engines]] ({{label:SideBar.Engines}}).
 
 Каб дадаць рухавік, націсніце {{label:Common.AddNew}} на старонцы [[page:engines]], каб адкрыць {{label:Engines.Add.Title}}:
-- {{label:Common.Download}}: усталяваць папярэдне наладжаны рухавік (напрыклад, Stockfish) з каталога з дапамогай {{label:Common.Install}}.
+- {{label:Common.Download}}: усталяваць папярэдне наладжаны рухавік (напрыклад, Stockfish) з каталога з дапамогай {{label:Common.Install}}. Maia гуляе як чалавек з абраным вамі рэйтынгам. Leela Chess Zero прапануецца для Windows і патрабуе відэакарту NVIDIA.
 - {{label:Engines.Add.Cloud}}: дадаць анлайн-рухавікі аналізу (ChessDB або Lichess Cloud) праз {{label:Common.Add}}.
 - {{label:Common.Local}}: зарэгістраваць выканальны файл UCI-рухавіка, які ўжо ёсць на вашым камп’ютары.
 

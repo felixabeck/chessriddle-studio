@@ -20,6 +20,13 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Import ChessBase databases directly: in the Library, "Import or download database" → Local takes a ChessBase database (`.cbh`, `.2cbh`) or a ChessBase archive (`.cbv`, `.cbz`, which asks for its password) as well as a PGN file, and so does dropping the file on the window. Variations, comments in every language, symbols, coloured arrows and squares, engine evaluations, time annotations and medals come along. Studio reads a temporary copy and never changes the ChessBase files. `.cbone` and `.cbf` databases still need to be saved as `.cbh` or exported as PGN in ChessBase first; the "Coming from ChessBase?" guide explains how.
 - Import SCID databases directly: "Import or download database" → Local, or dropping the file on the window, also takes the `.si4` or `.si5` file of a database from Scid or Scid vs. PC, with its game and name files beside it. Variations, comments, symbols, coloured arrows and squares, and set-up positions come along, and names from older Scid versions keep their accents. Studio reads a temporary copy and never changes the SCID files.
 
+### Engines
+
+- Play against Maia, an opponent that moves like a human. Install it under Engines → Add engine → Download, pick it as your opponent and set a rating from 600 to 2600 with the slider. Maia has learned from games on Lichess how players of that rating move, mistakes included, so the rating is a Lichess rating. It does not calculate ahead, so at the top of the range it is weaker than a person with that rating. It works offline and needs no graphics card. Maia 3 is by the University of Toronto's CSSLab.
+- The cards under Add engine say what an engine is for or needs: Leela Chess Zero needs an NVIDIA graphics card, and the two cloud engines give instant evaluations for known positions, mostly openings.
+- The engines' pictures on the Add engine cards are large enough to recognise.
+- A quick click or touchpad tap on a slider keeps the value it shows. Before, an engine's rating could read 1100 while the engine played at the old one; the sliders for hash size, volume and puzzle rating had the same fault.
+
 ### Games from a photo
 
 - Scoresheets where you only write the time when it changes: "Blank time = same as the move before" in the Photo panel gives a move without a time the time of that player's move before. It then counts as a written time on the board, in Game Review and for the Coach. Studio remembers the switch for the next sheet; it is off at first. Nothing is copied after a player's last written time, across extra time added at a time control, or for a player who wrote the time for fewer than half of the moves.

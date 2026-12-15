@@ -280,6 +280,8 @@ export const defaultEngineManifestSchema = z
             "windows",
         ]),
         bmi2: z.boolean(),
+        // What a player should know before installing it; the card shows a translated sentence.
+        note: z.enum(["humanLike", "needsNvidia"]).optional(),
     })
     .passthrough();
 
@@ -291,6 +293,7 @@ export type DefaultEngine = Omit<LocalEngine, "handle" | "filename"> & {
     imageUrl?: string;
     os: z.infer<typeof defaultEngineManifestSchema>["os"];
     bmi2: boolean;
+    note?: z.infer<typeof defaultEngineManifestSchema>["note"];
 };
 
 const remoteEngineSchema = z.object({

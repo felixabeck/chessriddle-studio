@@ -7,7 +7,7 @@ summary: Install or add local and cloud engines, configure UCI options, and use 
 Manage your chess engines on [[page:engines]] ({{label:SideBar.Engines}}).
 
 To add an engine, click {{label:Common.AddNew}} on [[page:engines]] to open {{label:Engines.Add.Title}}:
-- {{label:Common.Download}}: install a preconfigured engine (such as Stockfish) from the catalog with {{label:Common.Install}}.
+- {{label:Common.Download}}: install a preconfigured engine (such as Stockfish) from the catalog with {{label:Common.Install}}. Maia plays like a human of the rating you choose. Leela Chess Zero, offered on Windows, needs an NVIDIA graphics card.
 - {{label:Engines.Add.Cloud}}: add online analysis engines (ChessDB or Lichess Cloud) with {{label:Common.Add}}.
 - {{label:Common.Local}}: register a UCI engine binary already on your computer.
 

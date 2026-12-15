@@ -2,13 +2,13 @@
 id: engines
 title: 西洋棋引擎與分析面板
 summary: 安裝或新增本機與雲端引擎、設定 UCI 選項，並在棋盤上使用即時分析。
-source: f40b5fdf8e5c15a0
+source: 7385c580abd2b8a2
 ---
 
 在 [[page:engines]] ({{label:SideBar.Engines}}) 管理您的西洋棋引擎。
 
 若要新增引擎，請在 [[page:engines]] 上點擊 {{label:Common.AddNew}} 開啟 {{label:Engines.Add.Title}}：
-- {{label:Common.Download}}：使用 {{label:Common.Install}} 從目錄安裝預先設定的引擎（例如 Stockfish）。
+- {{label:Common.Download}}：使用 {{label:Common.Install}} 從目錄安裝預先設定的引擎（例如 Stockfish）。Maia 會像你所選等級分的真人一樣下棋。Leela Chess Zero 僅提供 Windows 版，需要 NVIDIA 顯示卡。
 - {{label:Engines.Add.Cloud}}：使用 {{label:Common.Add}} 新增線上分析引擎（ChessDB 或 Lichess Cloud）。
 - {{label:Common.Local}}：登錄電腦上已有的 UCI 引擎執行檔。
 

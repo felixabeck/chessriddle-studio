@@ -2,13 +2,13 @@
 id: engines
 title: Silniki szachowe i panel analizy
 summary: Instaluj lub dodawaj silniki lokalne i w chmurze, konfiguruj opcje UCI oraz korzystaj z analizy na żywo na szachownicy.
-source: f40b5fdf8e5c15a0
+source: 7385c580abd2b8a2
 ---
 
 Zarządzaj swoimi silnikami szachowymi w [[page:engines]] ({{label:SideBar.Engines}}).
 
 Aby dodać silnik, kliknij {{label:Common.AddNew}} w [[page:engines]], aby otworzyć {{label:Engines.Add.Title}}:
-- {{label:Common.Download}}: zainstaluj wstępnie skonfigurowany silnik (np. Stockfish) z katalogu za pomocą {{label:Common.Install}}.
+- {{label:Common.Download}}: zainstaluj wstępnie skonfigurowany silnik (np. Stockfish) z katalogu za pomocą {{label:Common.Install}}. Maia gra jak człowiek o wybranym przez ciebie rankingu. Leela Chess Zero, dostępna dla Windows, wymaga karty graficznej NVIDIA.
 - {{label:Engines.Add.Cloud}}: dodaj internetowe silniki analizy (ChessDB lub Lichess Cloud) za pomocą {{label:Common.Add}}.
 - {{label:Common.Local}}: zarejestruj plik wykonywalny silnika UCI znajdujący się już na Twoim komputerze.
 

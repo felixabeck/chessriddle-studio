@@ -1,7 +1,7 @@
 # Refreshing a catalog database (Lumbra's Gigabase, Lichess broadcasts, TCEC, Ajedrez Data, Lichess puzzles)
 
 Every catalog download comes from our own GitHub data release or from the author's official
-release (Stockfish, RubiChess and Leela on GitHub), never from the En Croissant server (Felix,
+release (Stockfish, RubiChess and Leela on GitHub; Maia is our own build), never from the En Croissant server (Felix,
 2026-12-02; a test in `src/utils/db.test.ts` refuses an `encroissant.org` link).
 
 `bash scripts/refresh-catalog-database.sh <lumbra|lichess|tcec|ajcorr> <YYYY-MM> <work dir>` runs every
@@ -224,3 +224,31 @@ bytes, sha256 `ffb6404e5836d3d650b2cd69e379af6564632da80bac45bceb97da4f1a619c16`
 6. **Test**: `catalog_minisign_production_verifies_committed_table_set_catalog`,
    `e2e/endgame-training.spec.ts` and `pnpm verify:app --endgame-table-set` (it downloads the
    hosted file). Keep the data release as long as a released app version points to it.
+
+## Maia engine
+
+The "Maia" entries in `src/catalogs/engines.json` are our own build of the Maia 3 (5M) network,
+`engines/maia3` (AGPL-3.0, see its README). Publish a new version when the engine changes:
+
+1. Raise `version` in `engines/maia3/Cargo.toml`, push, and start the `Maia engine` workflow by
+   hand (`gh workflow run maia-engine.yml -R felixabeck/chessriddle-studio`). It converts the
+   weights from the pinned upstream checkpoint, tests on Linux, Windows and macOS, and uploads one
+   archive per system. Only a run started by hand has the `apple-silicon` job, which runs the macOS
+   file on an arm64 runner. When GitHub assigns none, rerun that job until it has passed once; do
+   not release the app before that.
+2. **Download** the archives and the weights of that run:
+   `gh run download <run id> -R felixabeck/chessriddle-studio -D "$D"`, and run
+   `engines/maia3/smoke.sh` on the Linux executable.
+3. **Host** them as a data release, never an app release:
+   `gh release create engine-maia3-<version> <3 archives> maia3-5m.weights -R felixabeck/chessriddle-studio --prerelease --latest=false --target <commit> --title "Engine: Maia 3 (for ChessRiddle Studio)" --notes-file <notes>`.
+   `--target` is the commit the workflow built, so the release's source archive is the source the
+   AGPL asks for. The notes credit the authors and the paper, name the licence, that commit, the
+   checkpoint and every sha256. Then check as for a database that the latest release is still the
+   app release and that the hosted bytes have the expected sha256.
+4. **Catalog entries**: one per system and `bmi2` value, `path` `maia3/maia3` (`maia3/maia3.exe` on
+   Windows), no `elo`, `"note": "humanLike"`. Sign each entry and `engines.json` as in step 8 of
+   "Lumbra's Gigabase".
+5. **Test**: `pnpm vitest run src/utils src/components/engines`, the Rust test
+   `catalog_minisign_production_verifies_committed_engine_catalog`, and `pnpm
+   verify:catalog-engines`. After the push the `Catalog engines` workflow installs and starts the
+   entries on every system.

@@ -285,6 +285,44 @@ test.each([false, true])("catalog recovery keeps label wrapping when busy is %s"
   expect(button.disabled).toBe(busy);
 });
 
+test.each([
+  { note: undefined, elo: 3440, shown: ["3440 ELO"], hidden: "Engines.Catalog.Note" },
+  {
+    note: "needsNvidia",
+    elo: 3440,
+    shown: ["Engines.Catalog.Note.NeedsNvidia", "3440 ELO"],
+    hidden: "HumanLike",
+  },
+  { note: "humanLike", elo: undefined, shown: ["Engines.Catalog.Note.HumanLike"], hidden: "ELO" },
+] as const)(
+  "a catalog card shows its note and only a known rating: $note",
+  async ({ note, elo, shown, hidden }) => {
+    await act(async () =>
+      root.render(
+        <CatalogEngineCard
+          engine={{ ...mocks.defaultEngines[0], os: "linux", bmi2: false, note, elo }}
+          layout="add"
+          progressId="note"
+          initInstalled={false}
+          labels={{ completed: "Installed", action: "Install", inProgress: "Downloading" }}
+          onClick={() => undefined}
+          inProgress={false}
+          setInProgress={() => undefined}
+        />,
+      ),
+    );
+    for (const text of shown) expect(host.textContent).toContain(text);
+    expect(host.textContent).not.toContain(hidden);
+  },
+);
+
+test("each cloud engine says what it is good for and none is added by itself", async () => {
+  await act(async () => root.render(<AddEngine opened setOpened={() => undefined} />));
+  expect(host.textContent).toContain("https://chessdb.cnEngines.Add.Cloud.ChessDB.Note");
+  expect(host.textContent).toContain("https://lichess.orgEngines.Add.Cloud.Lichess.Note");
+  expect(mocks.saveEngines).not.toHaveBeenCalled();
+});
+
 test("wires installed state and progress id from the download URL", async () => {
   mocks.engines = [
     {

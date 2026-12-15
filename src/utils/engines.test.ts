@@ -68,6 +68,18 @@ function parseManifestPortrait(field: "image" | "imageUrl", value: string) {
     });
 }
 
+describe("default engine manifest notes", () => {
+    it("accepts only the notes the card can show", () => {
+        const parse = (entry: object) =>
+            defaultEngineManifestSchema.safeParse({ ...manifestEntry, path: "maia", ...entry })
+                .success;
+        expect(parse({})).toBe(true);
+        expect(parse({ note: "humanLike" })).toBe(true);
+        expect(parse({ note: "needsNvidia" })).toBe(true);
+        expect(parse({ note: "somethingElse" })).toBe(false);
+    });
+});
+
 describe("default engine manifest paths", () => {
     it("accepts single- and multi-component engine paths", () => {
         const accepted = ["stockfish", "stockfish-17/stockfish-ubuntu-x86-64-bmi2"];

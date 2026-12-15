@@ -121,6 +121,7 @@ function AddEngine({
                 type: "chessdb",
                 url: "https://chessdb.cn",
               }}
+              note={t("Engines.Add.Cloud.ChessDB.Note")}
             />
             <CloudCard
               engine={{
@@ -129,6 +130,7 @@ function AddEngine({
                 type: "lichess",
                 url: "https://lichess.org",
               }}
+              note={t("Engines.Add.Cloud.Lichess.Note")}
             />
           </SimpleGrid>
         </Tabs.Panel>
@@ -157,7 +159,7 @@ function AddEngine({
   );
 }
 
-function CloudCard({ engine }: { engine: RemoteEngine }) {
+function CloudCard({ engine, note }: { engine: RemoteEngine; note: string }) {
   const { t } = useTranslation();
 
   const [engines, setEngines] = useAtom(enginesAtom);
@@ -182,6 +184,9 @@ function CloudCard({ engine }: { engine: RemoteEngine }) {
           </Text>
           <Text size="xs" c="dimmed" mb="xs">
             {engine.url}
+          </Text>
+          <Text size="xs" mb="xs">
+            {note}
           </Text>
           <Button
             disabled={pending || (engines ?? []).find((e) => e.type === engine.type) !== undefined}

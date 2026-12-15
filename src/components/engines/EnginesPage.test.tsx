@@ -1111,8 +1111,12 @@ test("target Elo stays available if the engine has no strength limit option", as
   atomEngines = [makeEngine("engine-no-strength-limit")];
   mocks.getEngineConfig.mockResolvedValue(strengthConfig(false, false));
   await renderSettings();
-  await expandExpert();
+  // It is in force all the time, so it shows without opening the expert settings.
   expect(optionInput("Target Elo")?.value).toBe("1500");
+  expect(host.textContent).toContain("The rating the engine plays at.");
+  expect(host.textContent).not.toContain("while the limit is on");
+  // Only UCI_Chess960 is left for experts.
+  expect(host.textContent).toContain("Expert settings (1)");
   expect(setAtomEngines).not.toHaveBeenCalled();
 });
 

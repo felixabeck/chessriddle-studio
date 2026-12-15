@@ -2,13 +2,13 @@
 id: engines
 title: 체스 엔진과 분석 패널
 summary: 로컬 및 클라우드 엔진 설치·추가, UCI 옵션 구성, 보드에서 실시간 분석 사용하기.
-source: f40b5fdf8e5c15a0
+source: 7385c580abd2b8a2
 ---
 
 [[page:engines]] ({{label:SideBar.Engines}}) 페이지에서 체스 엔진을 관리하세요.
 
 엔진을 추가하려면 [[page:engines]]에서 {{label:Common.AddNew}}을(를) 클릭해 {{label:Engines.Add.Title}}을(를) 여세요:
-- {{label:Common.Download}}: 카탈로그에서 사전 구성된 엔진(예: Stockfish)을 {{label:Common.Install}} 버튼으로 설치합니다.
+- {{label:Common.Download}}: 카탈로그에서 사전 구성된 엔진(예: Stockfish)을 {{label:Common.Install}} 버튼으로 설치합니다. Maia는 선택한 레이팅의 사람처럼 둡니다. Windows용으로 제공되는 Leela Chess Zero에는 NVIDIA 그래픽 카드가 필요합니다.
 - {{label:Engines.Add.Cloud}}: 온라인 분석 엔진(ChessDB 또는 Lichess Cloud)을 {{label:Common.Add}} 버튼으로 추가합니다.
 - {{label:Common.Local}}: 컴퓨터에 이미 있는 UCI 엔진 실행 파일을 등록합니다.
 

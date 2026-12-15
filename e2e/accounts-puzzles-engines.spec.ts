@@ -260,7 +260,7 @@ for (const kind of ["add", "upgrade"] as const) {
                             textTop: text.getBoundingClientRect().top,
                         };
                     },
-                    kind === "add" ? 1.75 : 4,
+                    kind === "add" ? 3.25 : 4,
                 );
                 expect
                     .soft(

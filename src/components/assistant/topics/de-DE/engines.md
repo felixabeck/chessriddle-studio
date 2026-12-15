@@ -2,13 +2,13 @@
 id: engines
 title: Schach-Engines und das Analysepanel
 summary: Lokale und Cloud-Engines installieren oder hinzufügen, UCI-Optionen konfigurieren und Live-Analyse auf dem Brett nutzen.
-source: f40b5fdf8e5c15a0
+source: 7385c580abd2b8a2
 ---
 
 Verwalte deine Schach-Engines auf [[page:engines]] ({{label:SideBar.Engines}}).
 
 Um eine Engine hinzuzufügen, klicke auf [[page:engines]] auf {{label:Common.AddNew}}, um {{label:Engines.Add.Title}} zu öffnen:
-- {{label:Common.Download}}: Eine vorkonfigurierte Engine (wie Stockfish) mit {{label:Common.Install}} aus dem Katalog installieren.
+- {{label:Common.Download}}: Eine vorkonfigurierte Engine (wie Stockfish) mit {{label:Common.Install}} aus dem Katalog installieren. Maia spielt wie ein Mensch mit der Wertungszahl, die du wählst. Leela Chess Zero gibt es hier für Windows, es benötigt eine NVIDIA-Grafikkarte.
 - {{label:Engines.Add.Cloud}}: Online-Analyse-Engines (ChessDB oder Lichess Cloud) mit {{label:Common.Add}} hinzufügen.
 - {{label:Common.Local}}: Eine bereits auf deinem Computer vorhandene UCI-Engine-Datei einbinden.
 

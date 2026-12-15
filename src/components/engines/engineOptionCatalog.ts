@@ -6,7 +6,12 @@ export type EngineOptionPresentation = {
     description?: string;
 };
 
-export function getEngineOptionPresentation(name: string, t: TFunction): EngineOptionPresentation {
+/** `alwaysRated`: the engine has no strength limit to switch off, so its rating is always in force. */
+export function getEngineOptionPresentation(
+    name: string,
+    t: TFunction,
+    alwaysRated = false,
+): EngineOptionPresentation {
     switch (name.toLowerCase()) {
         case "threads":
             return {
@@ -81,6 +86,13 @@ export function getEngineOptionPresentation(name: string, t: TFunction): EngineO
                 description: t("Engines.Options.UCI_LimitStrength.Description"),
             };
         case "uci_elo":
+            if (alwaysRated) {
+                return {
+                    tier: "essential",
+                    label: t("Engines.Options.UCI_Elo.Label"),
+                    description: t("Engines.Options.UCI_Elo.AlwaysDescription"),
+                };
+            }
             return {
                 tier: "expert",
                 label: t("Engines.Options.UCI_Elo.Label"),
@@ -121,6 +133,12 @@ export function getEngineOptionPresentation(name: string, t: TFunction): EngineO
                 tier: "expert",
                 label: t("Engines.Options.DebugLogFile.Label"),
                 description: t("Engines.Options.DebugLogFile.Description"),
+            };
+        case "temperature":
+            return {
+                tier: "expert",
+                label: t("Engines.Options.Temperature.Label"),
+                description: t("Engines.Options.Temperature.Description"),
             };
         default:
             return { tier: "essential", label: name };

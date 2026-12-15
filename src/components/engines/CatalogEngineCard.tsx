@@ -1,4 +1,5 @@
 import { Box, Button, Group, Image, Paper, Text } from "@mantine/core";
+import type { TFunction } from "i18next";
 import { Gauge, HardDriveDownload } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,6 +22,17 @@ type Props = Omit<
   recovery?: { busy: boolean; retry: () => void };
 };
 
+function catalogNote(note: DefaultEngine["note"], t: TFunction): string | null {
+  switch (note) {
+    case "humanLike":
+      return t("Engines.Catalog.Note.HumanLike");
+    case "needsNvidia":
+      return t("Engines.Catalog.Note.NeedsNvidia");
+    case undefined:
+      return null;
+  }
+}
+
 export default function CatalogEngineCard({
   engine,
   progressId,
@@ -30,12 +42,13 @@ export default function CatalogEngineCard({
 }: Props) {
   const { t } = useTranslation();
   const adding = layout === "add";
+  const note = catalogNote(engine.note, t);
 
   return (
     <Paper withBorder radius="md" p={0}>
       <Group wrap="wrap" gap={0}>
         {engine.imageUrl && (
-          <Box w={adding ? "1.75rem" : "4rem"} px="xs" style={{ flexShrink: 0 }}>
+          <Box w={adding ? "3.25rem" : "4rem"} px="xs" style={{ flexShrink: 0 }}>
             <Image src={engine.imageUrl} alt={engine.name} fit="contain" />
           </Box>
         )}
@@ -50,10 +63,17 @@ export default function CatalogEngineCard({
           <Text fw="bold" size="sm" mb="xs">
             {engine.name} {engine.version}
           </Text>
-          <Group wrap="nowrap" gap="xs" fz={adding ? "xs" : undefined}>
-            <Gauge size="1rem" />
-            <Text size="xs">{`${engine.elo} ELO`}</Text>
-          </Group>
+          {note && (
+            <Text size="xs" mb="xs">
+              {note}
+            </Text>
+          )}
+          {engine.elo != null && (
+            <Group wrap="nowrap" gap="xs" fz={adding ? "xs" : undefined}>
+              <Gauge size="1rem" />
+              <Text size="xs">{`${engine.elo} ELO`}</Text>
+            </Group>
+          )}
           <Group wrap="nowrap" gap="xs" mb="xs" fz={adding ? "xs" : undefined}>
             <HardDriveDownload size="1rem" />
             <Text size="xs">{formatBytes(engine.downloadSize ?? 0)}</Text>

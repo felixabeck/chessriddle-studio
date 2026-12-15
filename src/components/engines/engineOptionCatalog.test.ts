@@ -136,6 +136,13 @@ const expected = [
         "Debug-Logdatei",
         "Schreibt die gesamte Kommunikation mit der Engine in eine Datei. Nur zur Fehlersuche nötig.",
     ],
+    [
+        "Temperature",
+        "Move variety",
+        "How much the engine's moves vary from game to game. At 0 it always plays its first choice.",
+        "Zugvielfalt",
+        "Wie stark die Züge der Engine von Partie zu Partie wechseln. Bei 0 spielt sie immer ihre erste Wahl.",
+    ],
 ] as const;
 
 for (const locale of ["en-US", "de-DE"] as const) {
@@ -162,6 +169,23 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 }
             },
         );
+        test("the rating of an engine without a strength limit is an essential option", async () => {
+            const { default: catalogue } = await import(`../../translation/${locale}.json`);
+            const translator = i18n.createInstance();
+            await translator.init({
+                lng: locale,
+                fallbackLng: false,
+                resources: { [locale]: catalogue },
+            });
+            expect(getEngineOptionPresentation("UCI_Elo", translator.t, true)).toEqual({
+                tier: "essential",
+                label: locale === "en-US" ? "Target Elo" : "Ziel-Elo",
+                description:
+                    locale === "en-US"
+                        ? "The rating the engine plays at."
+                        : "Die Wertungszahl, mit der die Engine spielt.",
+            });
+        });
         test("unknown options keep their name and stay essential", async () => {
             const translator = i18n.createInstance();
             await translator.init({ lng: locale, fallbackLng: false });

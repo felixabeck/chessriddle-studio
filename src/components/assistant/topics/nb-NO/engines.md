@@ -2,13 +2,13 @@
 id: engines
 title: Sjakkcomputere og analysepanelet
 summary: Installer eller legg til lokale motorer og skymotorer, konfigurer UCI-valg og bruk sanntidsanalyse på brettet.
-source: f40b5fdf8e5c15a0
+source: 7385c580abd2b8a2
 ---
 
 Administrer sjakkmotorene dine på [[page:engines]] ({{label:SideBar.Engines}}).
 
 For å legge til en motor klikker du {{label:Common.AddNew}} på [[page:engines]] for å åpne {{label:Engines.Add.Title}}:
-- {{label:Common.Download}}: installer en forhåndskonfigurert motor (som Stockfish) fra katalogen med {{label:Common.Install}}.
+- {{label:Common.Download}}: installer en forhåndskonfigurert motor (som Stockfish) fra katalogen med {{label:Common.Install}}. Maia spiller som et menneske med ratingen du velger. Leela Chess Zero, som tilbys for Windows, krever et NVIDIA-skjermkort.
 - {{label:Engines.Add.Cloud}}: legg til nettbaserte analysemotorer (ChessDB eller Lichess Cloud) med {{label:Common.Add}}.
 - {{label:Common.Local}}: registrer en UCI-motorfil som allerede ligger på datamaskinen din.
 

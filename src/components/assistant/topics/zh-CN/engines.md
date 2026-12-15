@@ -2,13 +2,13 @@
 id: engines
 title: 国际象棋引擎与分析面板
 summary: 安装或添加本地与云端引擎、配置 UCI 选项，并在棋盘上使用实时分析。
-source: f40b5fdf8e5c15a0
+source: 7385c580abd2b8a2
 ---
 
 在 [[page:engines]] ({{label:SideBar.Engines}}) 页面管理您的国际象棋引擎。
 
 要添加引擎，请在 [[page:engines]] 上点击 {{label:Common.AddNew}} 打开 {{label:Engines.Add.Title}}：
-- {{label:Common.Download}}：使用 {{label:Common.Install}} 从目录安装预配置的引擎（例如 Stockfish）。
+- {{label:Common.Download}}：使用 {{label:Common.Install}} 从目录安装预配置的引擎（例如 Stockfish）。Maia 会像你所选等级分的真人一样下棋。Leela Chess Zero 仅提供 Windows 版，需要 NVIDIA 显卡。
 - {{label:Engines.Add.Cloud}}：使用 {{label:Common.Add}} 添加在线分析引擎（ChessDB 或 Lichess Cloud）。
 - {{label:Common.Local}}：注册电脑上已有的 UCI 引擎可执行文件。
 

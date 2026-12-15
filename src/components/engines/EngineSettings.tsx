@@ -203,6 +203,7 @@ export default function EngineSettings({
   const limitStrength = completeOptions.find(
     (option) => option.value.name.toLowerCase() === "uci_limitstrength",
   );
+  const alwaysRated = !limitStrength;
   const visibleOptions = completeOptions.filter(
     (option) =>
       option.value.name.toLowerCase() !== "uci_elo" ||
@@ -211,7 +212,7 @@ export default function EngineSettings({
       limitStrength.value.value === "true",
   );
   const expertCount = visibleOptions.filter(
-    (option) => getEngineOptionPresentation(option.value.name, t).tier === "expert",
+    (option) => getEngineOptionPresentation(option.value.name, t, alwaysRated).tier === "expert",
   ).length;
 
   function renderDescription(name: string, label: string, description?: string) {
@@ -235,7 +236,11 @@ export default function EngineSettings({
   }
 
   function renderOption(option: (typeof completeOptions)[number]) {
-    const { label, description } = getEngineOptionPresentation(option.value.name, t);
+    const { label, description } = getEngineOptionPresentation(
+      option.value.name,
+      t,
+      !limitStrength,
+    );
     const fieldId = `${optionsId}-${encodeURIComponent(option.value.name)}`;
     const note = renderDescription(option.value.name, label, description);
     return match(option)
@@ -378,7 +383,7 @@ export default function EngineSettings({
 
   function renderOptions(tier: "essential" | "expert") {
     const tierOptions = visibleOptions.filter(
-      (option) => getEngineOptionPresentation(option.value.name, t).tier === tier,
+      (option) => getEngineOptionPresentation(option.value.name, t, alwaysRated).tier === tier,
     );
     const targetElo = limitStrength
       ? visibleOptions.find((option) => option.value.name.toLowerCase() === "uci_elo")
@@ -398,7 +403,11 @@ export default function EngineSettings({
           {tierOptions
             .filter((option) => option.type === "check")
             .map((o) => {
-              const { label, description } = getEngineOptionPresentation(o.value.name, t);
+              const { label, description } = getEngineOptionPresentation(
+                o.value.name,
+                t,
+                !limitStrength,
+              );
               return (
                 <Fragment key={o.value.name}>
                   <Checkbox

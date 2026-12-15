@@ -2,13 +2,13 @@
 id: engines
 title: Motori scacchistici e pannello di analisi
 summary: Installa o aggiungi motori locali e cloud, configura le opzioni UCI e usa l’analisi in tempo reale sulla scacchiera.
-source: f40b5fdf8e5c15a0
+source: 7385c580abd2b8a2
 ---
 
 Gestisci i tuoi motori scacchistici su [[page:engines]] ({{label:SideBar.Engines}}).
 
 Per aggiungere un motore, fai clic su {{label:Common.AddNew}} su [[page:engines]] per aprire {{label:Engines.Add.Title}}:
-- {{label:Common.Download}}: installa un motore preconfigurato (come Stockfish) dal catalogo con {{label:Common.Install}}.
+- {{label:Common.Download}}: installa un motore preconfigurato (come Stockfish) dal catalogo con {{label:Common.Install}}. Maia gioca come una persona del punteggio che scegli. Leela Chess Zero, disponibile per Windows, richiede una scheda grafica NVIDIA.
 - {{label:Engines.Add.Cloud}}: aggiungi motori di analisi online (ChessDB o Lichess Cloud) con {{label:Common.Add}}.
 - {{label:Common.Local}}: registra un file eseguibile UCI già presente sul tuo computer.
 

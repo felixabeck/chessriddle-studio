@@ -2,13 +2,13 @@
 id: engines
 title: Шахові рушії та панель аналізу
 summary: Встановлення й додавання локальних та хмарних рушіїв, налаштування параметрів UCI і живий аналіз на дошці.
-source: f40b5fdf8e5c15a0
+source: 7385c580abd2b8a2
 ---
 
 Керуйте своїми шаховими рушіями на сторінці [[page:engines]] ({{label:SideBar.Engines}}).
 
 Щоб додати рушій, натисніть {{label:Common.AddNew}} на сторінці [[page:engines]], щоб відкрити {{label:Engines.Add.Title}}:
-- {{label:Common.Download}}: установити попередньо налаштований рушій (наприклад, Stockfish) із каталогу за допомогою {{label:Common.Install}}.
+- {{label:Common.Download}}: установити попередньо налаштований рушій (наприклад, Stockfish) із каталогу за допомогою {{label:Common.Install}}. Maia грає як людина з обраним вами рейтингом. Leela Chess Zero пропонується для Windows і потребує відеокарти NVIDIA.
 - {{label:Engines.Add.Cloud}}: додати онлайн-рушії аналізу (ChessDB або Lichess Cloud) через {{label:Common.Add}}.
 - {{label:Common.Local}}: зареєструвати виконуваний файл UCI-рушія, що вже є на вашому комп’ютері.
 
