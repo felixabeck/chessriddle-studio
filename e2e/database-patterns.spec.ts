@@ -99,6 +99,10 @@ test("the custom pattern editor sends pawns and duration as a pattern", async ({
     await expect(dialog.getByRole("radio", { name: "No pawn", exact: true })).toBeChecked();
     await dialog.getByRole("button", { name: "c4: any", exact: true }).click();
     await dialog.getByRole("textbox", { name: "Holds for at least (moves)" }).fill("5");
+    // The dialog is taller than the window, and how far the clicks above scrolled it varies.
+    await dialog.evaluate((content) => {
+        content.scrollTop = 0;
+    });
     await expect(dialog).toHaveScreenshot("custom-pattern-editor.png");
     await dialog.getByRole("button", { name: "Apply", exact: true }).click();
     await expect
