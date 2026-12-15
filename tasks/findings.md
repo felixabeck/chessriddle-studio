@@ -34481,3 +34481,23 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
   2. Plain menu items with the state in the label. Loses the checkbox semantics.
 * **Proof:** the e2e accessibility snapshot of the open pattern menu before its fix listed `menuitem "White IQP"` although the source passed `role="menuitemcheckbox"`; reading the Mantine source confirms the order. A fix is proven by a role assertion in each menu's unit or e2e test.
 * **Found by:** Claude Code (Opus 5.5), 2026-12-15, while building the database pattern filters.
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### The Coach lesson-picture dialog screenshots differ by 2 pixels in `coach-page-scaled`, a different one on each of two consecutive Test runs
+
+* **ID:** f-20261215-13 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** b8162d4b-a508-46cc-b091-c16b375777e2
+* **Impact class:** tooling
+* **Spotted outside diff:** yes (`pnpm ci:remote:check` around the f-20261215-05 push, drain session b8162d4b-a508-46cc-b091-c16b375777e2)
+* **CI run:** 49582928145
+* **First red:** Test run 49582866932 on `aa3d188af` (2026-12-15), job `e2e (3/3)` 152678806665; the last success was run 49558906910 on `ec939fba5`.
+* **Where:** `e2e/coach-page.spec.ts:5061` ("Coach Notebook lesson dialog reads a position from a pasted picture", `notebook-lesson-picture-read.png`) and `e2e/coach-page.spec.ts:5217` ("Coach Notebook lesson keeps a pasted picture without an AI connection…", `notebook-lesson-picture-no-connection.png`, assertion at `:5268`), project `coach-page-scaled`.
+* **Defect:** the dialog screenshot is not reproducible to the pixel at 200% font scale. Run 49582866932 failed only the first test and run 49582928145 (job 152679034849, head `a41380b45`) failed only the second, each with "2 pixels (ratio 0.01 of all image pixels) are different" and 331 other tests passing.
+* **Failure scenario:** any push can turn `e2e (3/3)` red although it changes nothing in the Coach, which then refuses later pushes and blocks the local installation of that commit.
+* **Not the cause, as far as read:** `aa3d188af` differs from `ec939fba5` in `src` only in the explorer, opponent and translation files and the generated bindings; it changes no Coach or dialog file. The rendered position of the two pixels was not inspected: the `*-diff.png` is in artifact `frontend-browser-audit-3` (16902900009) of run 49582928145.
+* **Hypothesis, not verified:** both tests set `content.scrollTop` from `getBoundingClientRect()` differences before the screenshot (`:5260-5266` in the second), so a fractional scroll offset may land on a different subpixel.
+* **Proof:** the diff images name the moving pixels; after the fix both tests pass repeatedly (`--repeat-each`) in the container for `coach-page-scaled` without a raised pixel tolerance, and `e2e (3/3)` is green.
+* **Found by:** Claude Code, 2026-12-15, from the two job logs.
