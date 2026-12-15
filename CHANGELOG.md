@@ -4,6 +4,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### Coach
+
+- There is one Coach now. The Coach tab on an analysis board and "Ask the Coach" show the same Coach with the same conversation, and it reads the game you have open. The separate position-only Coach and the switch for the personal Coach are gone: the Coach is available with every AI connection and shows once per connection what it sends, before your first question.
+- Conversations with the Coach are kept on your computer. After a restart the last one is open again, and "Earlier conversations" beside "New conversation" lists the newest 200 to continue or delete. An earlier conversation you continue answers about the game that is open now.
+
 ### Databases
 
 - The explorer's move table shows more at one look for a local database: a "±" column compares how a move scored with what the players' ratings predicted, for the side to move, and its tooltip breaks the figure down by average rating (below 1600, 1600–1999, 2000–2399, 2400 and above). Under 20 rated games the figure is greyed. A small line before each move shows how its share of the games in the position changed over the last years. When you compare sources, open the settings gear: the ± button beside the first local database's time-control buttons adds a ± column per source.
