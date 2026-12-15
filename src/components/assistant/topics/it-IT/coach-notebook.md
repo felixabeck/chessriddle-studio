@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach: il tuo taccuino
 summary: Conserva i tuoi principi scacchistici, le lezioni con posizione, gli appunti di studio e le note di partita con il conteggio degli errori in Studio, con backup giornalieri ed esportazione in Markdown.
-source: aa97727ebd708a3f
+source: a7d835a9227462ef
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) e passa a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) per tenere in un solo posto i tuoi principi scacchistici, le lezioni su posizione, gli appunti di studio e le note di partita. Il taccuino parte vuoto, resta su questo computer e funziona senza alcuna connessione AI.
@@ -30,7 +30,7 @@ Una lezione può conservare un’immagine della sua posizione, per esempio uno s
 
 Con una connessione IA puoi portare nel taccuino gli appunti che tieni altrove, come un documento di allenamento:
 - Apri il menu {{label:Coach.Notebook.Menu.Label}} e scegli {{label:Coach.Notebook.Menu.Import}}. Scegli un documento Word (.docx), un file di testo (.txt) o un file Markdown (.md), oppure incolla del testo. I file PDF non si possono importare. Un’immagine in un documento Word diventa `[picture 1]`, `[picture 2]` e così via nel testo e non viene inviata con esso; durante l’importazione Studio conserva fino a 200 immagini di un documento come piccole copie.
-- La finestra mostra la dimensione del testo e in quante parti viene letto. Non viene inviato nulla prima che tu faccia clic sul pulsante che nomina la tua connessione; poi il testo va a quel fornitore parte per parte. Il Coach personale deve essere attivo per quella connessione.
+- La finestra mostra la dimensione del testo e in quante parti viene letto. Non viene inviato nulla prima che tu faccia clic sul pulsante che nomina la tua connessione; poi il testo va a quel fornitore parte per parte. Se quella connessione non ha ancora accettato l'avviso del Coach, la finestra propone prima {{label:PersonalCoach.ShowNotice}}.
 - Il modello ordina i tuoi appunti in principi, lezioni e appunti con le tue parole, e propone un piano di allenamento quando gli appunti descrivono come ti alleni. Non aggiunge consigli propri. Una proposta che parla di una scacchiera raffigurata mostra quell’immagine; fai clic per vederla più grande.
 - Poi Studio segna le proposte già presenti nel tuo taccuino e le copie successive di una proposta che compare due volte nel testo; queste partono disattivate e la prima copia resta attiva, a meno che non sia già nel taccuino. Il modello segna anche le proposte che dicono la stessa cosa o si contraddicono, con il suo motivo. Fai clic su {{label:Coach.Import.SkipCompare}} per aprire l’esame senza i segni del modello.
 - Nell’esame, attiva o disattiva ogni proposta e fai clic su {{label:Coach.Import.Review.Edit}} per cambiarne titolo, note, gruppo o tipo. Esamina un piano proposto con {{label:PersonalCoach.Proposal.Review}} e guarda sotto {{label:Coach.Import.Review.NotImported}} cosa è stato escluso.
@@ -46,7 +46,7 @@ Scrivi una nota di partita da una scacchiera di analisi senza modificare la part
 - Una nota di partita appartiene alle mosse della partita, non a un file o a una voce del database. Due partite con le stesse mosse condividono la stessa nota. Se in seguito modifichi le mosse di una partita, la partita modificata inizia senza nota e la nota precedente resta in {{label:Coach.Notebook.Tab.GameNotes}}.
 
 Con una connessione IA, le partite che hai commentato tu stesso possono diventare note di partita senza riscriverle:
-- Nella scheda {{label:Coach.Notebook.Tab.GameNotes}}, fai clic su {{label:Coach.GameImport.Entry}} e scegli una fonte delle tue partite da {{label:Coach.Section.MyGames}}. Il Coach personale deve essere attivo per la connessione.
+- Nella scheda {{label:Coach.Notebook.Tab.GameNotes}}, fai clic su {{label:Coach.GameImport.Entry}} e scegli una fonte delle tue partite da {{label:Coach.Section.MyGames}}. Se la connessione non ha ancora accettato l'avviso del Coach, la finestra propone prima {{label:PersonalCoach.ShowNotice}}.
 - Studio esamina le 2.000 partite più recenti di quella fonte su questo computer. Legge una partita solo se è tua e contiene almeno 40 caratteri dei tuoi commenti. Una partita che ha già una nota di partita viene esclusa; di due partite con le stesse mosse si legge solo la più recente. Se la partita intera è troppo lunga da inviare, parte la sua linea principale con tutti i suoi commenti ma senza le varianti; una partita la cui linea principale è troppo lunga con i suoi commenti viene esclusa invece di essere inviata senza. La finestra mostra quante partite sono state esaminate e perché alcune sono state escluse.
 - Non viene inviato nulla prima che tu faccia clic sul pulsante che nomina la tua connessione. Poi ogni partita va a quel fornitore con le sue mosse, le intestazioni e i tuoi commenti, una partita alla volta, al massimo 200 partite per ciclo. Fai clic su {{label:Coach.GameImport.Stop}} per fermarti; le partite lette fin lì restano nella revisione.
 - Il modello usa solo ciò che hai scritto nei tuoi commenti. Scrive una conclusione e degli insegnamenti con le tue parole e non aggiunge valutazioni o consigli propri. Un insegnamento riceve uno dei tuoi tipi di errore solo quando il tuo commento lo rende chiaro. Le partite vecchie non ricevono valutazioni dei principi.

@@ -171,7 +171,7 @@ function CoachIntroCardBody({ cardState }: { cardState: IntroCardState }) {
               />
             )}
             <Button disabled={!cardConnection} onClick={() => setNoticeOpen(true)}>
-              {changed ? t("PersonalCoach.Intro.Changed.Review") : t("PersonalCoach.TurnOn")}
+              {changed ? t("PersonalCoach.Intro.Changed.Review") : t("PersonalCoach.ShowNotice")}
             </Button>
           </Group>
         </AiConnectionGate>
@@ -197,7 +197,7 @@ function CoachIntroCardBody({ cardState }: { cardState: IntroCardState }) {
 
 /**
  * Introduction card shown at the top of the Coach page while the Coach is available and the
- * personal coach is not turned on for the chosen connection (C6): the first-time form until it is
+ * chosen connection has not accepted the Coach's notice (C6): the first-time form until it is
  * put away, or, for a connection whose acceptance a new notice text dropped, the "changed" form
  * until that is put away for the current text (step 8b). Never reads the keyring or fetches models
  * while no form can show.

@@ -11,7 +11,7 @@ import {
 import {
     assistantDockModeAtom,
     assistantPanelOpenAtom,
-    personalCoachOnAtom,
+    assistantAvailableAtom,
 } from "@/state/coachAvailability";
 import { requestSettingsNavigation } from "@/state/settingsNavigation";
 
@@ -70,7 +70,7 @@ export function buildAssistantTargets(
             id: "page:personal-coach",
             label: t("PersonalCoach.Intro.Title"),
             open: (actions) => {
-                if (actions.store.get(personalCoachOnAtom)) {
+                if (actions.store.get(assistantAvailableAtom)) {
                     actions.store.set(assistantDockModeAtom, "coach");
                     actions.store.set(assistantPanelOpenAtom, true);
                 }

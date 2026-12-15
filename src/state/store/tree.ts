@@ -16,7 +16,6 @@ import {
     TREE_STORAGE_VERSION,
     type TabTreeStorageStatus,
 } from "./tabStorage";
-import { boundCoachSession, coachSessionSchema, type CoachSession } from "@/state/coachSession";
 import { boundPuzzleSession } from "@/state/puzzleSession";
 import { reportPersistError } from "@/state/persistError";
 import type { ReportMarksMode } from "@/state/reportSettings";
@@ -125,15 +124,6 @@ export interface TreeStoreState extends TreeState {
     capturePuzzleSessionOwner: () => () => boolean;
     /** Builds from the latest live frame and publishes only after durable admission. */
     transitionPuzzleSession: (update: (draft: Draft<TreeState>) => void) => SessionTransitionResult;
-    /**
-     * True while the store still holds the document and the Coach conversation it held when the
-     * check was captured: another game, a reset and a new conversation each end it.
-     */
-    captureCoachSessionOwner: () => () => boolean;
-    /** Replaces the Coach conversation, bounded, with the same durable admission. */
-    transitionCoachSession: (
-        update: (session: CoachSession | undefined) => CoachSession | undefined,
-    ) => SessionTransitionResult;
     currentNode: () => TreeNode;
     getNode: (path: number[]) => TreeNode | null;
 
@@ -512,8 +502,6 @@ export function sameMainLine(current: TreeNode, next: TreeNode): boolean {
 function treeReplacementState(tree: CompleteTreeState) {
     return {
         puzzleSession: undefined,
-        // Another game starts another conversation, unless the tree brings its own back.
-        coachSession: undefined,
         // Another game ends any scoresheet review, unless the tree brings its own back.
         scoresheetReview: undefined,
         ...tree,
@@ -2416,25 +2404,6 @@ export const createTreeStore = (
                     draft.puzzleSession = boundPuzzleSession(draft.puzzleSession);
             }),
 
-        captureCoachSessionOwner: () => {
-            const key = persistenceKey();
-            const document = get().documentId;
-            const conversation = get().coachSession?.id;
-            return () =>
-                isCurrent() &&
-                persistenceKey() === key &&
-                get().documentId === document &&
-                get().coachSession?.id === conversation;
-        },
-
-        transitionCoachSession: (update) =>
-            admitSessionTransition(get, (draft) => {
-                const next = update(draft.coachSession);
-                // Strict here: reading drops a conversation that does not match the schema, so a
-                // write that would not be read back is refused instead of silently lost.
-                draft.coachSession = next && coachSessionSchema.parse(boundCoachSession(next));
-            }),
-
         practicePath: null,
         setPracticePath: (path) => set({ practicePath: path }),
 
@@ -2456,7 +2425,6 @@ export const createTreeStore = (
             set((state) => ({
                 ...treeReplacementState(tree),
                 documentId: state.documentId,
-                coachSession: state.coachSession,
                 scoresheetReview: state.scoresheetReview,
                 puzzleSession: state.puzzleSession,
                 report: state.report,

@@ -22,7 +22,7 @@ import type { GameAnalysis } from "@/bindings";
 
 const mocks = vi.hoisted(() => ({
   explainRequestAtom: null as unknown,
-  personalCoachOnAtom: null as unknown,
+  assistantAvailableAtom: null as unknown,
   t: vi.fn((key: string, _options?: Record<string, unknown>) => key),
   language: "en-US",
   activeTabAtom: Symbol("activeTabAtom"),
@@ -183,10 +183,10 @@ vi.mock("@/state/repertoireIndex", () => ({
 }));
 vi.mock("@/state/coachAvailability", async (importOriginal) => {
   const { atom } = await import("jotai");
-  mocks.personalCoachOnAtom = atom(false);
+  mocks.assistantAvailableAtom = atom(false);
   return {
     ...(await importOriginal<object>()),
-    personalCoachOnAtom: mocks.personalCoachOnAtom,
+    assistantAvailableAtom: mocks.assistantAvailableAtom,
   };
 });
 vi.mock("@/state/stripTab", () => ({
@@ -1492,7 +1492,7 @@ test("O10: ReportProvenance renders without throwing when a persisted summary ha
 describe("Debrief with the Coach (step 4, K3)", () => {
   type Writable = Parameters<ReturnType<typeof getDefaultStore>["set"]>[0];
   const setPersonalCoachOn = (on: boolean) =>
-    getDefaultStore().set(mocks.personalCoachOnAtom as Writable, on as never);
+    getDefaultStore().set(mocks.assistantAvailableAtom as Writable, on as never);
 
   afterEach(() => {
     setPersonalCoachOn(false);

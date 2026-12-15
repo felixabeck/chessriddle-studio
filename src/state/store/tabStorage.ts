@@ -2,7 +2,6 @@ import { warnSafely } from "@/platform/errors";
 import { ANNOTATION_INFO, BASIC_ANNOTATIONS, MAX_NAG } from "@/utils/annotation";
 import { MAX_CLOCK_SECONDS } from "@/utils/clock";
 import { reportPersistError } from "@/state/persistError";
-import { coachSessionSchema, readStoredCoachSession } from "@/state/coachSession";
 import { puzzleSessionSchema } from "@/state/puzzleSession";
 import {
     extractDiagramMarker,
@@ -389,7 +388,6 @@ function createPersistedTreeSchema() {
             }),
             practicePath: pathSchema.nullable().optional(),
             puzzleSession: puzzleSessionSchema.optional(),
-            coachSession: coachSessionSchema.optional(),
             scoresheetReview: scoresheetReviewSchema.optional(),
         }),
     };
@@ -666,9 +664,6 @@ export function migrateTreeForStorage(value: unknown): unknown {
         appendAttempted:
             typeof value.appendAttempted === "boolean" ? value.appendAttempted : hasAppendAttempted,
         report: migrateReport(value.report),
-        // A conversation that cannot be read is dropped here, before validation, so it can
-        // never make the game it belongs to unreadable.
-        coachSession: readStoredCoachSession(value.coachSession),
         scoresheetReview: readStoredScoresheetReview(value.scoresheetReview),
     };
 }

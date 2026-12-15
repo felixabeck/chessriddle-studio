@@ -1,6 +1,12 @@
-import { List, Stack, Text, Title } from "@mantine/core";
+import { Button, List, Stack, Text, Title } from "@mantine/core";
+import { useAtom } from "jotai";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AiNoticeModal } from "@/components/panels/coach/AiNoticeModal";
+import {
+  personalCoachNoticeAcceptedAtom,
+  withPersonalCoachNoticeAccepted,
+} from "@/state/personalCoach";
 
 /** One section of the notice: a small heading and its list. */
 function NoticeSection({ id, title, items }: { id: string; title: string; items: string[] }) {
@@ -19,7 +25,7 @@ function NoticeSection({ id, title, items }: { id: string; title: string; items:
 }
 
 /**
- * First-use disclosure dialog for turning on the personal coach for a connection (C1).
+ * First-use disclosure dialog of the Coach for a connection (C1), asked before its first question.
  * Names every kind of data sent to the provider, in sections by when it is sent, and states that
  * the Coach writes undoable notes. Each heading and item has a key of its own, so the
  * completeness check makes every catalogue carry all of them.
@@ -98,5 +104,37 @@ export function PersonalCoachNoticeModal({
       onCancel={onCancel}
       onAccept={onAccept}
     />
+  );
+}
+
+/**
+ * "Show the notice" for a connection that has not accepted it yet: opens the notice and, on
+ * accepting, stores the acceptance for that connection. Used where the Coach is asked something
+ * without the panel's composer (the imports).
+ */
+export function PersonalCoachNoticeButton({
+  connection,
+}: {
+  connection: { handle: string; label: string };
+}) {
+  const { t } = useTranslation();
+  const [accepted, setAccepted] = useAtom(personalCoachNoticeAcceptedAtom);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="default" size="xs" onClick={() => setOpen(true)}>
+        {t("PersonalCoach.ShowNotice")}
+      </Button>
+      {open && (
+        <PersonalCoachNoticeModal
+          provider={connection.label}
+          onCancel={() => setOpen(false)}
+          onAccept={() => {
+            setAccepted(withPersonalCoachNoticeAccepted(accepted, connection.handle));
+            setOpen(false);
+          }}
+        />
+      )}
+    </>
   );
 }

@@ -2,7 +2,15 @@ import { Button, Group, Stack, Text } from "@mantine/core";
 import { Pencil, X } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
-import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { INITIAL_FEN } from "chessops/fen";
 import type {
@@ -52,7 +60,7 @@ import {
   useCoachGameMoves,
   coachCheckingText,
   useCoachLineInsert,
-} from "@/components/panels/coach/CoachTranscript";
+} from "@/components/panels/coach/CoachSegments";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { usePersonalCoachErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { coachRouteSearch } from "@/routes/coach";
@@ -643,9 +651,13 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const {
     connectionAccepted,
     ready,
+    needsNotice,
     send: sendMessageText,
     wait: waitWithQuestion,
   } = usePersonalCoachSend(modelSelection, board);
+  // The connection a question was sent for before it accepted the notice: the question goes out
+  // once that connection accepted it, and is dropped (kept in the composer) for any other outcome.
+  const [sendAfterNotice, setSendAfterNotice] = useState<string | null>(null);
 
   // A waiting question given back to the composer brings its pictures; one panel takes them. A
   // layout effect, so it runs before the attachments' own give-back of a failed question.
@@ -685,8 +697,8 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     running: Boolean(running),
   });
   const start = useStartProcedure({ blocker, connection });
-  // Today's board Coach waits for the same lists before it takes a Review panel request; at the
-  // board the engine list must have loaded too, so a loading list never reads as "no engine".
+  // A Review panel request waits for the connection and model lists; at the board the engine list
+  // must have loaded too, so a loading list never reads as "no engine".
   const requestsSettled =
     (!board || board.engine !== undefined) &&
     connectionsState.status !== "loading" &&
@@ -700,6 +712,11 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const canWait = running !== null && (!running.stopping || running.orphaned);
 
   const submit = () => {
+    if (needsNotice && !running && !start.starting && question !== "" && chosen.connection) {
+      setSendAfterNotice(chosen.connection.handle);
+      setNoticeOpen(true);
+      return;
+    }
     if (!ready || start.starting || question === "") return;
     if (running && !canWait) return;
     const pictures = attachments.pictures;
@@ -717,6 +734,27 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     attachments.clear();
     sendMessageText(question, pictures.length > 0 ? { pictures } : undefined);
   };
+
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  const chosenHandle = chosen.connection?.handle ?? null;
+  // A notice open for one connection closes when another is chosen.
+  useEffect(() => {
+    setNoticeOpen(false);
+  }, [chosenHandle]);
+  useEffect(() => {
+    if (sendAfterNotice === null) return;
+    // Another connection, or none, is chosen now: the question is not sent for it.
+    if (chosenHandle !== sendAfterNotice) {
+      setSendAfterNotice(null);
+      setNoticeOpen(false);
+      return;
+    }
+    if (!connectionAccepted) return;
+    setSendAfterNotice(null);
+    // Accepted, but something else is missing now (a model, the engine): nothing is sent later.
+    if (ready) submitRef.current();
+  }, [chosenHandle, connectionAccepted, ready, sendAfterNotice]);
 
   const canOfferSetup = setupCheck.status === "needsSetup" && ready && !running;
   const startSetup = () => sendMessageText(t("PersonalCoach.Setup.FirstMessage"));
@@ -764,14 +802,14 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     >
       <div className={coachClasses.panel} data-testid="personal-coach-body">
         {board && board.engine === null ? (
-          // At the board the Coach needs an engine, as the board's own Coach does (D12).
+          // At the board the Coach needs an engine (D12).
           <Stack className={coachClasses.empty} align="flex-start" gap="sm">
             <Text>{t("Coach.NoEngine")}</Text>
             <Button variant="default" onClick={openEngines}>
               {t("Coach.OpenEngines")}
             </Button>
           </Stack>
-        ) : connectionAccepted ? (
+        ) : (
           <>
             <AiTranscriptFrame
               isEmpty={messages.length === 0 && !shownTurn && !waiting}
@@ -808,6 +846,31 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                 {start.notice ?? t("PersonalCoach.Start.Preparing")}
               </Text>
             )}
+            {start.notice && blocker === "noticeNotAccepted" && (
+              <Group px="sm" pt={4}>
+                <Button
+                  size="xs"
+                  variant="default"
+                  onClick={() => setNoticeOpen(true)}
+                  data-testid="personal-coach-start-notice"
+                >
+                  {t("PersonalCoach.ShowNotice")}
+                </Button>
+              </Group>
+            )}
+            {chosen.connection &&
+              !connectionAccepted &&
+              isNoticeChanged(chosen.connection.handle) && (
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  px="sm"
+                  pt={4}
+                  data-testid="personal-coach-notice-changed"
+                >
+                  {t("PersonalCoach.Intro.Changed.Body", { provider: chosen.connection.label })}
+                </Text>
+              )}
             {waitRefusal && (
               <Text
                 size="xs"
@@ -829,7 +892,12 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
               onStop={() => stopPersonalCoachTurn(atoms)}
               running={Boolean(running)}
               stopping={running?.stopping ?? false}
-              canSend={ready && !start.starting && question !== "" && (!running || canWait)}
+              canSend={
+                (ready || (needsNotice && !running)) &&
+                !start.starting &&
+                question !== "" &&
+                (!running || canWait)
+              }
               sendWhileRunning
               onRecall={editWaiting}
               placeholder={t("PersonalCoach.Ask")}
@@ -846,49 +914,6 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                 />
               }
             />
-          </>
-        ) : (
-          <>
-            <div className={coachClasses.transcript}>
-              <Stack gap="sm" p="md" data-testid="personal-coach-gate">
-                {chosen.connection && isNoticeChanged(chosen.connection.handle) ? (
-                  // Step 8b: on before a new notice text, so it says what happened.
-                  <>
-                    <Text size="sm">
-                      {t("PersonalCoach.Intro.Changed.Body", {
-                        provider: chosen.connection.label,
-                      })}
-                    </Text>
-                    <div>
-                      <Button onClick={() => setNoticeOpen(true)}>
-                        {t("PersonalCoach.Intro.Changed.Review")}
-                      </Button>
-                    </div>
-                  </>
-                ) : chosen.connection ? (
-                  <>
-                    <Text size="sm">{t("PersonalCoach.Intro.Body")}</Text>
-                    <div>
-                      <Button onClick={() => setNoticeOpen(true)}>
-                        {t("PersonalCoach.TurnOn")}
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <Text size="sm" c="dimmed">
-                    {missingChoice ?? t("Coach.ChooseConnection")}
-                  </Text>
-                )}
-              </Stack>
-            </div>
-            <div className={coachClasses.composer}>
-              <AiModelControls
-                state={modelSelection}
-                errors={errors}
-                newConversationDisabled={messages.length === 0 && !running}
-                onNewConversation={() => startNewPersonalConversation(atoms)}
-              />
-            </div>
           </>
         )}
         {board && (
@@ -915,7 +940,10 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
         {noticeOpen && chosen.connection && (
           <PersonalCoachNoticeModal
             provider={chosen.connection.label}
-            onCancel={() => setNoticeOpen(false)}
+            onCancel={() => {
+              setNoticeOpen(false);
+              setSendAfterNotice(null);
+            }}
             onAccept={() => {
               if (!chosen.connection) return;
               setAccepted(withPersonalCoachNoticeAccepted(accepted, chosen.connection.handle));

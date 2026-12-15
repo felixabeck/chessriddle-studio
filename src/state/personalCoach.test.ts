@@ -56,8 +56,6 @@ const {
     personalRunningTurnAtom,
     personalSetupCheckAtom,
     personalWaitingQuestionAtom,
-    withPersonalCoachNoticeAccepted,
-    withoutPersonalCoachNoticeAccepted,
 } = await import("./personalCoach");
 const {
     activePersonalTurnCount,
@@ -84,7 +82,7 @@ const {
 const {
     coachConnectionHandlesAtom,
     coachEnabledAtom,
-    personalCoachOnAtom,
+    assistantAvailableAtom,
     refreshAssistantAvailabilityAtom,
 } = await import("./coachAvailability");
 const { PERSONAL_COACH_INTRO_DISMISSED_KEY, personalCoachIntroDismissedAtom } =
@@ -137,29 +135,19 @@ beforeEach(() => {
 });
 
 describe("personalCoach availability & persistence", () => {
-    test("personalCoachOnAtom is derived from acceptance intersection with existing handles", async () => {
+    test("the Coach is usable with any existing connection; acceptance is asked per connection later", async () => {
         const store = createStore();
         store.sub(coachEnabledAtom, () => {});
         await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
 
         await store.set(refreshAssistantAvailabilityAtom);
         expect(store.get(coachConnectionHandlesAtom)).toEqual(["conn-1"]);
-        expect(store.get(personalCoachOnAtom)).toBe(false);
+        // No notice accepted yet: the Coach is usable all the same.
+        expect(store.get(assistantAvailableAtom)).toBe(true);
 
-        // Accept conn-1 -> personal coach is on.
-        store.set(personalCoachNoticeAcceptedAtom, withPersonalCoachNoticeAccepted([], "conn-1"));
-        expect(store.get(personalCoachOnAtom)).toBe(true);
-
-        // conn-1 removed, conn-2 exists (not accepted) -> personal coach is OFF even though
-        // conn-1 remains in acceptance list (C1, S1).
-        mocks.coachConnectionHandles.mockResolvedValueOnce(["conn-2"]);
+        mocks.coachConnectionHandles.mockResolvedValueOnce([]);
         await store.set(refreshAssistantAvailabilityAtom);
-        expect(store.get(personalCoachOnAtom)).toBe(false);
-
-        // Removing acceptance clears it cleanly.
-        expect(withoutPersonalCoachNoticeAccepted(["conn-1", "conn-2"], "conn-1")).toEqual([
-            "conn-2",
-        ]);
+        expect(store.get(assistantAvailableAtom)).toBe(false);
     });
 
     test("personalCoachIntroDismissedAtom validates storage and treats absent/invalid as false", () => {

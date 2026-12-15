@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingArea, TrainingReview } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
 import { AiChatIcon } from "@/components/common/iconCatalog";
-import { personalCoachOnAtom } from "@/state/coachAvailability";
+import { assistantAvailableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import { notebookErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
@@ -180,7 +180,7 @@ export function TrainingReviewsView({
   // "Discuss with the Coach" on the newest written review of each kind only (step 4, K5): the
   // list is ordered newest first, as the Coach's `reviews` tool reads the newest of a kind.
   const atoms = useStore();
-  const personalCoachOn = useAtomValue(personalCoachOnAtom);
+  const coachUsable = useAtomValue(assistantAvailableAtom);
   const newestIds = new Set(
     (["week", "month"] as const)
       .map((kind) => reviews.find((review) => review.periodKind === kind)?.id)
@@ -320,7 +320,7 @@ export function TrainingReviewsView({
                     </div>
 
                     <div className={classes.notebookCardActions}>
-                      {personalCoachOn && newestIds.has(review.id) && (
+                      {coachUsable && newestIds.has(review.id) && (
                         <Button
                           size="xs"
                           variant="default"

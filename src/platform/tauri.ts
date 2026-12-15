@@ -58,7 +58,6 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachSaveApiConnection", CoachCommandError],
     ["coachRemoveConnection", CoachCommandError],
     ["coachModels", CoachCommandError],
-    ["coachTurn", CoachCommandError],
     ["assistantTurn", CoachCommandError],
     ["personalTurn", CoachCommandError],
     ["personalToolAnswer", CoachCommandError],
@@ -771,8 +770,6 @@ export const tauriSubscriptions = {
         (callback) => events.clockUpdateEvent.listen(callback),
         normalizeClockUpdateEvent,
     ),
-    coachTurn: (callback: Parameters<typeof events.coachTurnEvent.listen>[0]) =>
-        events.coachTurnEvent.listen(callback),
     assistantTurn: (callback: Parameters<typeof events.assistantTurnEvent.listen>[0]) =>
         events.assistantTurnEvent.listen(callback),
     personalTurn: (callback: Parameters<typeof events.personalTurnEvent.listen>[0]) =>

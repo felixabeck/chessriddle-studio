@@ -1893,7 +1893,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_save_api_connection,
             coach::coach_remove_connection,
             coach::coach_models,
-            coach::coach_turn,
             coach::assistant_turn,
             coach::personal_turn,
             coach::personal_tool_answer::<tauri::Wry>,
@@ -2224,7 +2223,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ClockUpdateEvent,
             GameOverEvent,
             infra::game_link::GameLinkPending,
-            coach::CoachTurnEvent,
             coach::AssistantTurnEvent,
             coach::PersonalTurnEvent,
             coach::personal_bridge::PersonalToolRequest,
@@ -6876,16 +6874,6 @@ mod blocking_offload_scans {
         );
         assert_gate_precedes_claims("fs.rs::download_file_runtime", download_file_rt);
 
-        let coach_src = read_rel("coach/mod.rs");
-        let coach_start_turn = body_at_indent(&coach_src, "async fn start_turn<");
-        assert!(
-            coach_start_turn.contains("wait_for_reserved_migration(")
-                && coach_start_turn.contains("FolderSwitchKind::Database")
-                && coach_start_turn.contains("ReservationKind::Analysis"),
-            "coach::start_turn must wait on FolderSwitchKind::Database via wait_for_reserved_migration"
-        );
-        assert_gate_precedes_claims("coach/mod.rs::start_turn", coach_start_turn);
-
         let accounts_src = read_rel("infra/operations/accounts.rs");
         let accounts_core = body_at_indent(
             &accounts_src,
@@ -6979,7 +6967,6 @@ mod blocking_offload_scans {
                 "install_engine_workflow_runtime(",
             ),
             ("download_file", "download_file_runtime("),
-            ("coach_turn", "start_turn("),
             ("import_account_games", "import_account_games_runtime("),
             ("import_opponent_games", "import_opponent_games_runtime("),
             (
@@ -7070,7 +7057,7 @@ mod blocking_offload_scans {
                 "disconnect_chessriddle",
                 "clears ChessRiddle token from native credential store only",
             ),
-            // coach/mod.rs (`coach_turn` is gated above via `start_turn`)
+            // coach/mod.rs
             (
                 "coach_available",
                 "reads Coach availability flag in memory only",

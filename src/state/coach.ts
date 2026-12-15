@@ -108,14 +108,6 @@ const MAX_EFFORT_CHARS = 32;
 const MAX_ENGINE_ID_CHARS = 128;
 
 /**
- * The connections for which the user accepted the first-use notice (what is sent to whom). Kept
- * per connection handle, newest last; without an entry no turn is started for that connection.
- */
-export const coachNoticeAcceptedAtom = createNoticeAcceptedAtom("coach-notice-accepted", {
-    getOnInit: true,
-});
-
-/**
  * The connections for which the user accepted the notice before a picture is sent (a board
  * picture in the lesson dialog; plan 5c's document pictures). Per connection handle, newest last.
  */
@@ -159,8 +151,6 @@ export const coachPlanNoticeSeenAtom = atomWithStorage<boolean>(
     false,
     createZodStorage(z.boolean(), localStorage),
 );
-
-export const withCoachNoticeAccepted = withNoticeAccepted;
 
 /** `null` effort means "provider default": no effort level is sent. */
 const selectionSchema = z.object({

@@ -22,7 +22,6 @@ import {
 } from "./aiTurnController";
 import type { InsightsFilters } from "@/utils/coach/insights";
 import { formatMoveNumber } from "@/utils/format";
-import { type CoachAnswerMessage, MAX_COACH_SEGMENTS } from "./coachSession";
 import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } from "./utils";
 
 /**
@@ -78,8 +77,8 @@ export const PERSONAL_COACH_NOTICE_ACCEPTED_KEY: string =
     PERSONAL_COACH_NOTICE_KEYS[PERSONAL_COACH_NOTICE_VERSION - 1];
 
 /**
- * The connections for which the user has turned on the personal coach (accepted its C1 notice).
- * Stored separately from the board Coach's and the Assistant's notice acceptances.
+ * The connections that accepted the Coach's notice (C1), asked before a connection's first
+ * question. Stored separately from the Assistant's notice acceptances.
  */
 export const personalCoachNoticeAcceptedAtom = createNoticeAcceptedAtom(
     PERSONAL_COACH_NOTICE_ACCEPTED_KEY,
@@ -87,13 +86,6 @@ export const personalCoachNoticeAcceptedAtom = createNoticeAcceptedAtom(
 );
 
 export const withPersonalCoachNoticeAccepted = withNoticeAccepted;
-
-export function withoutPersonalCoachNoticeAccepted(
-    accepted: readonly string[],
-    connection: string,
-): string[] {
-    return accepted.filter((handle) => handle !== connection);
-}
 
 /** One stored notice list, read without writing: `null` when absent, unreadable or invalid. */
 function readNoticeListWithoutRepair(key: string): string[] | null {
@@ -134,58 +126,17 @@ const personalCoachEarlierNoticeAcceptedAtom = atom<readonly string[] | null>(()
 );
 
 /**
- * Storage key of the connections turned off by hand under the current notice text (step 8b). It
- * names the current version, so a new notice text starts with an empty list.
- */
-export const PERSONAL_COACH_NOTICE_TURNED_OFF_KEY = `personal-coach-notice-turned-off-v${PERSONAL_COACH_NOTICE_VERSION}`;
-
-/**
- * The connections turned off by hand under the current notice text, bounded like the acceptances.
- * A connection can only be turned off while it is accepted under the current key, so once it is
- * here the earlier keys no longer say it "had it on".
- */
-const personalCoachNoticeTurnedOffAtom = createNoticeAcceptedAtom(
-    PERSONAL_COACH_NOTICE_TURNED_OFF_KEY,
-    { getOnInit: true },
-);
-
-/** Records a connection in the turned-off list: the same bounded append as an acceptance. */
-const withPersonalCoachNoticeTurnedOff = withNoticeAccepted;
-
-/**
- * Turns the personal coach off for one connection: removes it from the current acceptances and
- * records that it was turned off under the current notice text. The only place that removes an
- * acceptance (the settings row's switch).
- */
-export const turnOffPersonalCoachAtom = atom(null, (get, set, connection: string) => {
-    set(
-        personalCoachNoticeAcceptedAtom,
-        withoutPersonalCoachNoticeAccepted(get(personalCoachNoticeAcceptedAtom), connection),
-    );
-    set(
-        personalCoachNoticeTurnedOffAtom,
-        withPersonalCoachNoticeTurnedOff(get(personalCoachNoticeTurnedOffAtom), connection),
-    );
-});
-
-/**
- * Whether the personal coach was on for a connection under the newest earlier notice text this
- * profile has a record of, is not on under the current text, and was not turned off under it
- * (step 8b): what changed is then the notice, not the player's choice.
+ * Whether a connection had accepted the newest earlier notice text this profile has a record of
+ * and has not accepted the current text (step 8b): what changed is then the notice.
  */
 function isPersonalCoachNoticeChanged(
     connection: string,
-    state: {
-        earlier: readonly string[] | null;
-        accepted: readonly string[];
-        turnedOff: readonly string[];
-    },
+    state: { earlier: readonly string[] | null; accepted: readonly string[] },
 ): boolean {
     return (
         state.earlier !== null &&
         state.earlier.includes(connection) &&
-        !state.accepted.includes(connection) &&
-        !state.turnedOff.includes(connection)
+        !state.accepted.includes(connection)
     );
 }
 
@@ -194,7 +145,6 @@ export const isPersonalCoachNoticeChangedAtom = atom((get) => {
     const state = {
         earlier: get(personalCoachEarlierNoticeAcceptedAtom),
         accepted: get(personalCoachNoticeAcceptedAtom),
-        turnedOff: get(personalCoachNoticeTurnedOffAtom),
     };
     return (connection: string) => isPersonalCoachNoticeChanged(connection, state);
 });
@@ -211,10 +161,17 @@ export type PersonalAnswerChangesState =
 
 /**
  * What an answer of a turn with a board part keeps besides its text and segments (step 4, K1):
- * the fields a board answer has (`coachSession.ts`): the number of lines that could not be
- * verified, and the position the question was asked about with its path then.
+ * the number of lines the model wrote that are not legal (shown as plain text), and the position
+ * the question was asked about (its FEN) with its path in the tree then.
  */
-export type PersonalBoardAnswerFields = Pick<CoachAnswerMessage, "failedLines" | "fen" | "path">;
+export type PersonalBoardAnswerFields = {
+    failedLines?: number;
+    fen: string;
+    path: number[];
+};
+
+/** The most segments an answer keeps; one with more keeps its words only. */
+export const MAX_PERSONAL_SEGMENTS = 400;
 
 export type PersonalAnswerMessage = {
     id: string;
@@ -452,13 +409,12 @@ function segmentWords(segment: PersonalSegment): string {
 }
 
 /**
- * An answer within the stored board answer's segment bound: one with more segments keeps its
- * words as one text and loses its lines, game links and move buttons, as `boundCoachSession` fits
- * a board answer.
+ * An answer within the segment bound: one with more segments keeps its words as one text and
+ * loses its lines, game links and move buttons.
  */
 function fittedMessage(message: PersonalMessage): PersonalMessage {
     if (message.role !== "assistant" || !message.segments) return message;
-    if (message.segments.length <= MAX_COACH_SEGMENTS) return message;
+    if (message.segments.length <= MAX_PERSONAL_SEGMENTS) return message;
     const words = message.segments.map(segmentWords).join("");
     return { ...message, segments: [{ type: "text", text: words }] };
 }

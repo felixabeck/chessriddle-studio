@@ -26,7 +26,7 @@ import {
   reportSettingsAtom,
   reviewFocusFamily,
 } from "@/state/atoms";
-import { assistantAvailableAtom, personalCoachOnAtom } from "@/state/coachAvailability";
+import { assistantAvailableAtom } from "@/state/coachAvailability";
 import { matchUserSide } from "@/state/ownGamesIdentity";
 import { selectStripTab } from "@/state/stripTab";
 import type { BasicAnnotation, MomentAnnotation } from "@/utils/annotation";
@@ -77,9 +77,8 @@ function ReportPanel() {
   const [currentTab] = useOwnerTab();
   const ownerTabId = useOwnerTabId();
   const atomStore = useAtomStore();
+  // The debrief belongs to the Coach: offered once an AI connection exists (D13).
   const assistantAvailable = useAtomValue(assistantAvailableAtom);
-  // The debrief belongs to the one Coach: offered only once the personal coach is on (D13).
-  const personalCoachOn = useAtomValue(personalCoachOnAtom);
   const ownNames = useAtomValue(effectiveOwnNamesAtom);
 
   const store = useContext(TreeStateContext)!;
@@ -539,7 +538,7 @@ function ReportPanel() {
             <div className={classes.headerBar}>
               <ReportProvenance summary={summary} />
               <Group gap="xs" wrap="wrap" justify="flex-end" style={{ flexShrink: 0 }}>
-                {personalCoachOn && judgements.summaryCurrent && (
+                {assistantAvailable && judgements.summaryCurrent && (
                   <Button
                     variant="default"
                     size="xs"

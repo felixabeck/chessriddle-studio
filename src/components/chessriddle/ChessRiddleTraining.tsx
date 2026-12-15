@@ -18,7 +18,7 @@ import {
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
 import { tabsAtom } from "@/state/atoms";
-import { personalCoachOnAtom } from "@/state/coachAvailability";
+import { assistantAvailableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import { keyMapAtom } from "@/state/keybinds";
 import { tauri } from "@/platform/tauri";
@@ -79,7 +79,7 @@ export default function ChessRiddleTraining({
   const [websitePending, setWebsitePending] = useState(false);
   const setTabs = useSetAtom(tabsAtom);
   const atoms = useAtomStore();
-  const personalCoachOn = useAtomValue(personalCoachOnAtom);
+  const coachUsable = useAtomValue(assistantAvailableAtom);
   const keys = useAtomValue(keyMapAtom);
   const { puzzle, phase, verdict, treeStore, atStart, hint } = state;
   const tree = useTrainingTree(treeStore);
@@ -350,7 +350,7 @@ export default function ChessRiddleTraining({
                     : undefined
                 }
               />
-              {personalCoachOn && (
+              {coachUsable && (
                 <Button
                   variant="light"
                   size="xs"

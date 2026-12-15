@@ -3,7 +3,6 @@ import type { Move } from "chessops";
 import { INITIAL_FEN, makeCastlingFen, makeFen, parseFen } from "chessops/fen";
 import { parseSan } from "chessops/san";
 import type { NoveltyOutcome, Outcome, ScoresheetLayoutBlock, Score } from "@/bindings";
-import type { CoachSession } from "@/state/coachSession";
 import type { BoundedGoMode } from "@/utils/engines";
 import type { ReviewFact, ReviewJudgementEntry } from "@/utils/gameReview";
 import type { PuzzleSession } from "@/state/puzzleSession";
@@ -42,8 +41,6 @@ export interface TreeState {
     storeAttempts?: string[];
     report: ReportState;
     puzzleSession?: PuzzleSession;
-    /** The tab's Coach conversation. Not part of the game: never saved into a PGN. */
-    coachSession?: CoachSession;
     /** Review state of a game imported from a scoresheet photo. Never saved into a PGN. */
     scoresheetReview?: ScoresheetReview;
 }

@@ -113,8 +113,7 @@ vi.mock("@/platform/tauri", () => ({
 const { NoteImportDialog } = await import("./NoteImportDialog");
 const { noteImportOpenAtom } = await import("@/state/noteImport");
 const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
-const { assistantDockModeAtom, assistantPanelOpenAtom, coachConnectionHandlesAtom } =
-  await import("@/state/coachAvailability");
+const { coachConnectionHandlesAtom } = await import("@/state/coachAvailability");
 const { MAX_IMPORT_TEXT_BYTES, splitIntoParts } = await import("@/utils/coach/importParts");
 const {
   coachNotebookRevisionAtom,
@@ -224,19 +223,22 @@ describe("the import dialog's states (I1)", () => {
     expect(query("note-import-source")).toBeNull();
   });
 
-  test("with the personal coach off for the chosen connection it links to the Coach", async () => {
+  test("with a chosen connection that has not accepted the notice it offers the notice, and accepting opens the dialog", async () => {
     store.set(personalCoachNoticeAcceptedAtom, ["conn-2"]);
     await show();
     const off = query("note-import-coach-off");
     expect(off?.textContent).toContain('Coach.Import.CoachOff:{"provider":"OpenAI"}');
     expect(query("note-import-source")).toBeNull();
-    const open = Array.from(off!.querySelectorAll("button")).find(
-      (button) => button.textContent === "Coach.Import.OpenCoach",
+    const showNotice = Array.from(off!.querySelectorAll("button")).find(
+      (button) => button.textContent === "PersonalCoach.ShowNotice",
     )!;
-    await act(async () => open.click());
-    expect(store.get(noteImportOpenAtom)).toBe(false);
-    expect(store.get(assistantDockModeAtom)).toBe("coach");
-    expect(store.get(assistantPanelOpenAtom)).toBe(true);
+    await act(async () => showNotice.click());
+    const accept = Array.from(document.querySelectorAll('[role="dialog"] button')).find(
+      (button) => button.textContent === "PersonalCoach.Notice.Accept",
+    ) as HTMLButtonElement;
+    await act(async () => accept.click());
+    expect(store.get(personalCoachNoticeAcceptedAtom)).toContain("conn-1");
+    expect(query("note-import-source")).not.toBeNull();
   });
 
   test("ready, it offers a file and pasted text, and shows nothing to send yet", async () => {
@@ -1833,7 +1835,7 @@ describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", (
   );
 
   test(
-    "when the personal Coach is no longer on for the connection, the end view shows the gate's text instead",
+    "when the connection no longer has the accepted notice, the end view shows the gate's text and the notice instead",
     async () => {
       await readUntilTheBound();
       await click("note-import-save");
@@ -1841,7 +1843,7 @@ describe("reading the rest of a long text after the 600 bound (step 8, R1.3)", (
       await act(async () => store.set(personalCoachNoticeAcceptedAtom, []));
       expect(query("note-import-continue")).toBeNull();
       expect(query("note-import-end-gate")?.textContent).toBe(
-        'Coach.Import.CoachOff:{"provider":"OpenAI"}',
+        'Coach.Import.CoachOff:{"provider":"OpenAI"}PersonalCoach.ShowNotice',
       );
       // A removed connection shows the text for no connection.
       await act(async () => store.set(coachConnectionHandlesAtom, []));

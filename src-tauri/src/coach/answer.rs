@@ -2,9 +2,9 @@
 //!
 //! The system prompt asks for every concrete line in double square brackets, in SAN, from the
 //! turn position. Each bracket is resolved by the chess library; a line that is not legal is
-//! never shown as a line. In a personal turn a game mark (`[[game:<id>]]`) and a move mark
-//! (`[[move:19...hxg5]]`) are no lines: they stay in the prose exactly as written, for the personal
-//! Coach to resolve ([`GameMarks::Kept`]).
+//! never shown as a line. A game mark (`[[game:<id>]]`) and a move mark (`[[move:19...hxg5]]`)
+//! are no lines: they stay in the prose exactly as written, for the Coach to resolve, and neither
+//! count toward [`MAX_ANSWER_LINES`] nor fail.
 
 use serde::Serialize;
 use specta::Type;
@@ -20,18 +20,6 @@ pub(crate) const MAX_ANSWER_LINES: usize = 40;
 
 /// What a game mark's inside starts with: `[[game:<id>]]` (step 9).
 pub(crate) const GAME_MARK_PREFIX: &str = "game:";
-
-/// Whether a bracket whose inside starts with [`GAME_MARK_PREFIX`] or [`MOVE_MARK_PREFIX`] is a line
-/// to check.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum GameMarks {
-    /// The board Coach's own turn: every bracket is a line, as before step 9.
-    AreLines,
-    /// A personal turn with a board part: a game mark or a move mark is never a line and stays in
-    /// the prose as written, brackets included; it neither counts toward [`MAX_ANSWER_LINES`] nor
-    /// fails.
-    Kept,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -63,17 +51,14 @@ pub(crate) struct Answer {
 impl Answer {
     /// Reads `text` against the turn position. A failed line stays in the answer as prose without
     /// its brackets, so nothing the model wrote is lost and nothing unchecked is offered as a move.
-    pub(crate) fn parse(text: &str, turn: &TurnPosition, game_marks: GameMarks) -> Self {
+    pub(crate) fn parse(text: &str, turn: &TurnPosition) -> Self {
         let mut failed = Vec::new();
         let mut lines = 0;
         let segments = brackets::split_segments(
             text,
             |text| Segment::Text { text },
             |written| {
-                if game_marks == GameMarks::Kept
-                    && (written.starts_with(GAME_MARK_PREFIX)
-                        || written.starts_with(MOVE_MARK_PREFIX))
-                {
+                if written.starts_with(GAME_MARK_PREFIX) || written.starts_with(MOVE_MARK_PREFIX) {
                     return Bracket::AsWritten;
                 }
                 let tokens = move_tokens(written);
@@ -128,7 +113,6 @@ mod tests {
         let answer = Answer::parse(
             "Develop with [[2. Nf3 Nc6 3. Bb5]] or play [[Bc4]].\nBoth are fine.",
             &turn(),
-            GameMarks::AreLines,
         );
         assert_eq!(
             answer.segments,
@@ -145,11 +129,7 @@ mod tests {
 
     #[test]
     fn an_illegal_line_becomes_prose_without_brackets_and_is_reported() {
-        let answer = Answer::parse(
-            "Try [[Nf3 Nc6 Ke3]] and [[d4]].",
-            &turn(),
-            GameMarks::AreLines,
-        );
+        let answer = Answer::parse("Try [[Nf3 Nc6 Ke3]] and [[d4]].", &turn());
         assert_eq!(
             answer.segments,
             [
@@ -166,29 +146,23 @@ mod tests {
     #[test]
     fn text_without_lines_and_unbalanced_brackets_stay_prose() {
         assert_eq!(
-            Answer::parse("Just a plan.", &turn(), GameMarks::AreLines).segments,
+            Answer::parse("Just a plan.", &turn()).segments,
             [text("Just a plan.")]
         );
         assert_eq!(
-            Answer::parse("Open [[Nf3 and never closed", &turn(), GameMarks::AreLines).segments,
+            Answer::parse("Open [[Nf3 and never closed", &turn()).segments,
             [text("Open [[Nf3 and never closed")]
         );
         assert_eq!(
-            Answer::parse("Empty [[ ]] and [[1.]] here", &turn(), GameMarks::AreLines).segments,
+            Answer::parse("Empty [[ ]] and [[1.]] here", &turn()).segments,
             [text("Empty   and 1. here")]
         );
-        assert!(Answer::parse("", &turn(), GameMarks::AreLines)
-            .segments
-            .is_empty());
+        assert!(Answer::parse("", &turn()).segments.is_empty());
     }
 
     #[test]
     fn markup_inside_a_bracket_never_becomes_a_line() {
-        let answer = Answer::parse(
-            "[[<img src=x onerror=alert(1)>]]",
-            &turn(),
-            GameMarks::AreLines,
-        );
+        let answer = Answer::parse("[[<img src=x onerror=alert(1)>]]", &turn());
         assert_eq!(answer.segments, [text("<img src=x onerror=alert(1)>")]);
         assert_eq!(answer.failed.len(), 1);
     }
@@ -196,7 +170,7 @@ mod tests {
     #[test]
     fn lines_beyond_the_bound_stay_prose() {
         let many = "[[Nf3]] ".repeat(MAX_ANSWER_LINES + 2);
-        let answer = Answer::parse(&many, &turn(), GameMarks::AreLines);
+        let answer = Answer::parse(&many, &turn());
         let lines = answer
             .segments
             .iter()
@@ -210,9 +184,9 @@ mod tests {
     }
 
     #[test]
-    fn a_game_mark_is_a_line_to_check_only_when_game_marks_are_lines() {
+    fn a_game_mark_is_kept_as_written_and_is_no_line() {
         let written = "You lost to Elena [[game:0123456789ab]], so play [[Nf3]].";
-        let kept = Answer::parse(written, &turn(), GameMarks::Kept);
+        let kept = Answer::parse(written, &turn());
         assert_eq!(
             kept.segments,
             [
@@ -222,21 +196,12 @@ mod tests {
             ]
         );
         assert!(kept.failed.is_empty());
-
-        // The board Coach's own turn treats it as before: a failed line without brackets.
-        let as_lines = Answer::parse(written, &turn(), GameMarks::AreLines);
-        assert_eq!(as_lines.failed.len(), 1);
-        assert_eq!(as_lines.failed[0].written, "game:0123456789ab");
-        assert_eq!(
-            as_lines.segments[0],
-            text("You lost to Elena game:0123456789ab, so play ")
-        );
     }
 
     #[test]
-    fn a_move_mark_is_kept_as_written_only_in_a_personal_turn() {
+    fn a_move_mark_is_kept_as_written() {
         let written = "Your [[move:19...hxg5]] was the turning point; now play [[Nf3]].";
-        let kept = Answer::parse(written, &turn(), GameMarks::Kept);
+        let kept = Answer::parse(written, &turn());
         assert_eq!(
             kept.segments,
             [
@@ -246,10 +211,6 @@ mod tests {
             ]
         );
         assert!(kept.failed.is_empty());
-
-        let as_lines = Answer::parse(written, &turn(), GameMarks::AreLines);
-        assert_eq!(as_lines.failed.len(), 1);
-        assert_eq!(as_lines.failed[0].written, "move:19...hxg5");
     }
 
     #[test]
@@ -259,7 +220,7 @@ mod tests {
             "[[game:0123456789ab]] ".repeat(MAX_ANSWER_LINES + 2),
             "[[Nf3]] ".repeat(MAX_ANSWER_LINES)
         );
-        let answer = Answer::parse(&many, &turn(), GameMarks::Kept);
+        let answer = Answer::parse(&many, &turn());
         let lines = answer
             .segments
             .iter()

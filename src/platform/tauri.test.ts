@@ -30,7 +30,6 @@ const mocks = vi.hoisted(() => ({
     coachSaveApiConnection: vi.fn(),
     coachRemoveConnection: vi.fn(),
     coachModels: vi.fn(),
-    coachTurn: vi.fn(),
     assistantTurn: vi.fn(),
     coachSignInChatgpt: vi.fn(),
     coachBeginGrokSignIn: vi.fn(),
@@ -345,7 +344,6 @@ test.each([
     "coachSaveApiConnection",
     "coachRemoveConnection",
     "coachModels",
-    "coachTurn",
     "assistantTurn",
     "personalTurn",
     "personalToolAnswer",
@@ -394,8 +392,6 @@ test.each([
                 return tauri.coachRemoveConnection("handle");
             case "coachModels":
                 return tauri.coachModels("handle");
-            case "coachTurn":
-                return tauri.coachTurn("ticket", "tab", {} as never);
             case "assistantTurn":
                 return tauri.assistantTurn("turn-id", "ticket", {} as never);
             case "personalTurn":
@@ -1203,7 +1199,6 @@ vi.mock("@/bindings/generated", () => ({
         coachSaveApiConnection: mocks.coachSaveApiConnection,
         coachRemoveConnection: mocks.coachRemoveConnection,
         coachModels: mocks.coachModels,
-        coachTurn: mocks.coachTurn,
         assistantTurn: mocks.assistantTurn,
         personalTurn: mocks.personalTurn,
         personalToolAnswer: mocks.personalToolAnswer,
@@ -1378,7 +1373,6 @@ vi.mock("@/bindings/generated", () => ({
             "nativeDatabaseSelected",
             "completionChanged",
             "bestMovesPayload",
-            "coachTurnEvent",
             "assistantTurnEvent",
             "personalTurnEvent",
             "personalToolRequest",
@@ -1514,7 +1508,6 @@ describe("tauri command facade", () => {
         ["nativeDatabaseSelected", "nativeDatabaseSelected"],
         ["completionChanged", "completionChanged"],
         ["bestMoves", "bestMovesPayload"],
-        ["coachTurn", "coachTurnEvent"],
         ["assistantTurn", "assistantTurnEvent"],
         ["personalTurn", "personalTurnEvent"],
         ["personalToolRequest", "personalToolRequest"],

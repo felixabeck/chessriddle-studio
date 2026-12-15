@@ -25,7 +25,7 @@ vi.mock("@tanstack/react-router", () => ({
 
 vi.mock("@/state/coachAvailability", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/state/coachAvailability")>()),
-  personalCoachOnAtom: personalCoachOnTestAtom,
+  assistantAvailableAtom: personalCoachOnTestAtom,
 }));
 
 const { TrainingPlanSetupCard } = await import("./TrainingPlanSetupCard");

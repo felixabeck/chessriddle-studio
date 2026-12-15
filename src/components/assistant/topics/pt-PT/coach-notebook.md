@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Treinador: o seu caderno
 summary: Guarde os seus princípios de xadrez, lições ligadas a uma posição, notas de estudo e notas de partida com contagem de erros no Studio, com cópias de segurança diárias e exportação em Markdown.
-source: aa97727ebd708a3f
+source: a7d835a9227462ef
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) e mude para [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir num só lugar os seus princípios de xadrez, lições com posição, notas de estudo e notas de partida. O caderno começa vazio, permanece neste computador e funciona sem ligação de IA.
@@ -30,7 +30,7 @@ Uma lição pode guardar uma imagem da sua posição, como uma captura de ecrã 
 
 Com uma ligação de IA, pode trazer para o caderno as notas que guarda noutro sítio, como um documento de treino:
 - Abra o menu {{label:Coach.Notebook.Menu.Label}} e escolha {{label:Coach.Notebook.Menu.Import}}. Escolha um documento Word (.docx), um ficheiro de texto (.txt) ou um ficheiro Markdown (.md), ou cole texto. Os ficheiros PDF não podem ser importados. Uma imagem num documento Word passa a ser `[picture 1]`, `[picture 2]` e assim por diante no texto e não é enviada com ele; durante a importação, o Studio guarda até 200 imagens de um documento como pequenas cópias.
-- A caixa de diálogo mostra o tamanho do texto e em quantas partes é lido. Nada é enviado antes de clicar no botão que nomeia a sua ligação; depois, o texto vai para esse fornecedor parte a parte. O Coach pessoal tem de estar ativado para essa ligação.
+- A caixa de diálogo mostra o tamanho do texto e em quantas partes é lido. Nada é enviado antes de clicar no botão que nomeia a sua ligação; depois, o texto vai para esse fornecedor parte a parte. Se essa ligação ainda não aceitou o aviso do Coach, a caixa de diálogo oferece primeiro {{label:PersonalCoach.ShowNotice}}.
 - O modelo organiza as suas notas em princípios, lições e notas com as suas próprias palavras, e propõe um plano de treino quando as notas descrevem como treina. Não acrescenta conselhos seus. Uma proposta que fala de um tabuleiro numa imagem mostra essa imagem; clique nela para a ver maior.
 - Depois, o Studio marca as propostas que já estão no seu caderno e as cópias posteriores de uma proposta que aparece duas vezes no texto; estas começam desligadas, e a primeira cópia fica ligada, a menos que já esteja no seu caderno. O modelo marca também as propostas que dizem o mesmo ou se contradizem, com o seu motivo. Clique em {{label:Coach.Import.SkipCompare}} para abrir a revisão sem as marcas do modelo.
 - Na revisão, ligue ou desligue cada proposta e clique em {{label:Coach.Import.Review.Edit}} para mudar o título, as notas, o grupo ou o tipo. Reveja um plano proposto com {{label:PersonalCoach.Proposal.Review}} e veja em {{label:Coach.Import.Review.NotImported}} o que ficou de fora.
@@ -46,7 +46,7 @@ Escreva uma nota de partida a partir de um tabuleiro de análise sem alterar a p
 - Uma nota de partida pertence aos lances da partida, não a um ficheiro ou registo de base de dados. Duas partidas com os mesmos lances partilham a mesma nota. Se alterar os lances da partida mais tarde, a partida alterada começa sem nota e a nota antiga permanece em {{label:Coach.Notebook.Tab.GameNotes}}.
 
 Com uma ligação de IA, as partidas que comentou pessoalmente podem tornar-se notas de partida sem as escrever de novo:
-- No separador {{label:Coach.Notebook.Tab.GameNotes}}, clique em {{label:Coach.GameImport.Entry}} e escolha uma fonte das suas partidas em {{label:Coach.Section.MyGames}}. O Coach pessoal tem de estar ligado para a ligação.
+- No separador {{label:Coach.Notebook.Tab.GameNotes}}, clique em {{label:Coach.GameImport.Entry}} e escolha uma fonte das suas partidas em {{label:Coach.Section.MyGames}}. Se a ligação ainda não aceitou o aviso do Coach, a caixa de diálogo oferece primeiro {{label:PersonalCoach.ShowNotice}}.
 - O Studio percorre as 2000 partidas mais recentes dessa fonte neste computador. Só lê uma partida quando é sua e contém pelo menos 40 caracteres dos seus próprios comentários. Uma partida que já tem nota de partida fica de fora; de duas partidas com os mesmos lances, só a mais recente é lida. Quando a partida inteira é demasiado longa para enviar, segue a sua linha principal com todos os comentários dela, mas sem as variantes; uma partida cuja linha principal é demasiado longa com os comentários fica de fora, em vez de ser enviada sem eles. A caixa de diálogo mostra quantas partidas foram percorridas e porque ficaram partidas de fora.
 - Nada é enviado antes de clicar no botão que indica a sua ligação. Depois, cada partida vai para esse fornecedor com os seus lances, cabeçalhos e os seus comentários, uma partida de cada vez, no máximo 200 partidas por ronda. Clique em {{label:Coach.GameImport.Stop}} para parar; as partidas lidas até aí ficam na revisão.
 - O modelo usa apenas o que escreveu nos seus comentários. Escreve uma conclusão e lições pelas suas próprias palavras e não acrescenta avaliação nem conselho próprios. Uma lição só recebe um dos seus tipos de erro quando o seu comentário o deixa claro. As partidas antigas não recebem avaliações de princípios.

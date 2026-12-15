@@ -21,7 +21,7 @@ use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    answer::{Answer, GameMarks, Segment},
+    answer::{Answer, Segment},
     backend::{Message, ModelBackend, ToolCall, ToolNamespace, ToolSpec},
     conversation::{
         self, Block, ConversationStore, EvidenceKey, EvidenceState, Exchange, Transcript,
@@ -774,8 +774,8 @@ fn validate_page_text(page_text: Option<String>) -> Result<Option<String>, Coach
     Ok(Some(text))
 }
 
-/// Checks a board part with the bounds of the board's own turn (`TurnInput::into_parts`) and the
-/// part's own: the review packet within 8 KiB and an analysis key of 64 hex digits.
+/// Checks a board part: the position, the game, the engine and the repertoire within their bounds,
+/// and the part's own: the review packet within 8 KiB and an analysis key of 64 hex digits.
 fn validate_board(
     board: PersonalBoardInput,
 ) -> Result<(PersonalBoardRequest, PersonalBoardClaim), CoachError> {
@@ -1798,21 +1798,19 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             };
             (text, shown, None)
         }
-        Some(position) => {
-            match turn::finish(&rounds, position, messages, text, GameMarks::Kept, sink).await {
-                TurnOutcome::Completed(answer) => (
-                    answer_text(&answer.segments),
-                    answer
-                        .segments
-                        .iter()
-                        .cloned()
-                        .map(PersonalSegment::from)
-                        .collect(),
-                    Some(PersonalBoardAnswer::from(&answer)),
-                ),
-                TurnOutcome::Failed { error, text } => return TurnOutcome::Failed { error, text },
-            }
-        }
+        Some(position) => match turn::finish(&rounds, position, messages, text, sink).await {
+            TurnOutcome::Completed(answer) => (
+                answer_text(&answer.segments),
+                answer
+                    .segments
+                    .iter()
+                    .cloned()
+                    .map(PersonalSegment::from)
+                    .collect(),
+                Some(PersonalBoardAnswer::from(&answer)),
+            ),
+            TurnOutcome::Failed { error, text } => return TurnOutcome::Failed { error, text },
+        },
     };
     // The moves of the board's game become buttons where its main line confirms them; the text
     // keeps the marks.

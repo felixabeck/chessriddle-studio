@@ -2,18 +2,18 @@
 id: coach-training
 title: 코치: 나만의 훈련
 summary: Studio 안에서 나만의 훈련 계획, 학습 자료, 분 단위 세션 기록, 주간·월간 회고를 모두 로컬에 저장해 내 규칙대로 관리하세요.
-source: 6277b365602d769f
+source: d8bb0c568d2195ec
 ---
 
 [[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-training]] ({{label:Coach.Section.Training}})으로 전환하면 훈련 계획, 학습 자료, 세션 기록, 회고를 한곳에서 관리할 수 있습니다. 여기의 모든 기능은 AI 연결 없이 작동하며, 강제되는 항목이 없고, 코치와 계획을 세우지 않는 한 어떤 내용도 이 컴퓨터 밖으로 나가지 않습니다.
 
 아직 계획이 없으면 {{label:Coach.Section.Training}}에서 계획을 어떻게 세울지 묻습니다.
-- {{label:Coach.Training.Setup.PlanWithCoach}}: 개인 코치가 켜져 있을 때 표시됩니다. 사이드 패널에서 코치를 열고 훈련 계획을 함께 세워 달라고 요청합니다. 현재 대화에 이미 메시지가 있으면 코치가 먼저 묻습니다: {{label:PersonalCoach.Start.Question.New}}, {{label:PersonalCoach.Start.Question.Continue}} 또는 {{label:PersonalCoach.Start.Question.NotNow}}. 계획을 제안하기 전에 코치는 아직 모르는 경우 일주일에 쓸 수 있는 시간과 이루고 싶은 목표를 묻습니다. 코치가 제안한 계획은 계획 편집기에서 직접 저장할 때만 저장됩니다.
+- {{label:Coach.Training.Setup.PlanWithCoach}}: AI 연결이 있을 때 표시됩니다. 사이드 패널에서 코치를 열고 훈련 계획을 함께 세워 달라고 요청합니다. 현재 대화에 이미 메시지가 있으면 코치가 먼저 묻습니다: {{label:PersonalCoach.Start.Question.New}}, {{label:PersonalCoach.Start.Question.Continue}} 또는 {{label:PersonalCoach.Start.Question.NotNow}}. 계획을 제안하기 전에 코치는 아직 모르는 경우 일주일에 쓸 수 있는 시간과 이루고 싶은 목표를 묻습니다. 코치가 제안한 계획은 계획 편집기에서 직접 저장할 때만 저장됩니다.
 - {{label:Coach.Training.Setup.StartFromTemplate}}: 주당 훈련 시간(1~40시간)을 입력하고 {{label:Coach.Training.Setup.UseTemplate}}을 선택합니다. 간단한 템플릿은 시간을 네 영역(자신의 대국 두기와 분석, 전술과 수읽기, 오프닝, 엔드게임과 전략)에 3:3:2:2로 나누고, 주간 질문 세 개와 월간 질문 세 개를 넣습니다. 템플릿은 사용자에 대해 아무것도 모릅니다. 저장하기 전에 무엇이든 바꾸세요.
 - {{label:Coach.Training.Setup.HavePlan}}: 빈 계획 편집기를 열어 자신만의 구조를 처음부터 입력할 수 있습니다.
 - {{label:Coach.Training.Setup.NotNow}}: 지금은 설정을 건너뛰고 선택을 기억합니다. {{label:Coach.Training.Tab.Plan}}의 {{label:Coach.Training.Plan.StartPlan}}으로 언제든 같은 질문으로 돌아갈 수 있습니다.
 
-개인 코치가 없으면 선택지 아래의 한 줄이 {{label:Coach.Training.Setup.OpenAiSettings}}으로 안내하며, 그곳에서 코치를 연결할 수 있습니다.
+AI 연결이 없으면 선택지 아래의 한 줄이 {{label:Coach.Training.Setup.OpenAiSettings}}으로 안내하며, 그곳에서 코치를 연결할 수 있습니다.
 
 이 섹션에는 네 가지 보기와 상단의 {{label:Coach.Training.Action.LogSession}} 버튼이 있습니다:
 - {{label:Coach.Training.Tab.Week}}: 이번 주(계획에 설정된 시작 요일 기준, 기본값 월요일), 이전·다음 주로 이동하는 화살표, 각 영역의 선택적 주간 목표 옆에 표시되는 기록된 분 막대, 영역 없는 분, 합계와 세션 수, 그리고 최신순 세션 노트를 보여 줍니다. 레이팅, 승패 결과, 연속 기록은 표시되지 않습니다.
@@ -21,7 +21,7 @@ source: 6277b365602d769f
 - {{label:Coach.Training.Tab.Materials}}: 책, 강좌, 퍼즐 모음 등 자료를 선택적 종류, 영역, 위치, 메모와 함께 정리합니다. 웹 주소는 클릭하면 브라우저에서 열리고, 책장 위치 같은 메모는 일반 텍스트로 표시됩니다. {{label:Coach.Training.Materials.Finish}}로 완료 표시를 하고, {{label:Coach.Training.Materials.ShowFinished}}를 켜서 완료된 항목을 보며, {{label:Coach.Training.Materials.Reopen}}으로 다시 열 수 있습니다.
 - {{label:Coach.Training.Tab.Reviews}}: 제안된 회고와 저장된 주간·월간 회고를 최신순으로 보여 줍니다.
 
-자료에는 파일을 하나 첨부할 수 있습니다. 개인 Coach가 켜져 있으면 자료의 {{label:Coach.Training.Materials.File.Attach}}으로 Word 문서(.docx), 텍스트 또는 Markdown 파일(.txt, .md), PDF 또는 PGN 파일을 선택할 수 있습니다. Studio는 파일을 한 번 읽고 그 텍스트를 부분으로 나누어 이 컴퓨터에 보관합니다. 파일 자체는 원래 위치에 그대로 있으며, Studio는 파일 이름만 보관하고 위치는 보관하지 않습니다. PDF에는 실제 텍스트가 있어야 합니다. 스캔한 페이지와 그림은 읽을 수 없고 다이어그램은 제외됩니다. 파일을 첨부할 때는 아무것도 전송되지 않습니다. 질문에 필요하면 개인 Coach가 파일의 부분을 살펴보고 검색하여 필요한 부분을 읽으며, 그 부분만 파일 이름과 함께 AI 제공업체로 전송됩니다. {{label:Coach.Training.Materials.File.Replace}}은 다른 파일을 대신 읽고, {{label:Coach.Training.Materials.File.Remove}}은 보관된 텍스트를 삭제합니다. 보관된 텍스트는 내보내기와 노트북 백업에 포함되지 않으며, 내보내기에는 파일 이름이 표시됩니다.
+자료에는 파일을 하나 첨부할 수 있습니다. AI 연결이 있으면 자료의 {{label:Coach.Training.Materials.File.Attach}}으로 Word 문서(.docx), 텍스트 또는 Markdown 파일(.txt, .md), PDF 또는 PGN 파일을 선택할 수 있습니다. Studio는 파일을 한 번 읽고 그 텍스트를 부분으로 나누어 이 컴퓨터에 보관합니다. 파일 자체는 원래 위치에 그대로 있으며, Studio는 파일 이름만 보관하고 위치는 보관하지 않습니다. PDF에는 실제 텍스트가 있어야 합니다. 스캔한 페이지와 그림은 읽을 수 없고 다이어그램은 제외됩니다. 파일을 첨부할 때는 아무것도 전송되지 않습니다. 질문에 필요하면 개인 Coach가 파일의 부분을 살펴보고 검색하여 필요한 부분을 읽으며, 그 부분만 파일 이름과 함께 AI 제공업체로 전송됩니다. {{label:Coach.Training.Materials.File.Replace}}은 다른 파일을 대신 읽고, {{label:Coach.Training.Materials.File.Remove}}은 보관된 텍스트를 삭제합니다. 보관된 텍스트는 내보내기와 노트북 백업에 포함되지 않으며, 내보내기에는 파일 이름이 표시됩니다.
 
 {{label:Coach.Section.Training}} 어디서나 {{label:Coach.Training.Action.LogSession}}을 클릭하면 Studio 안에서 했든, 책이나 실제 체스판에서 했든 세션을 분 단위로 직접 기록할 수 있습니다. 날짜(기본값 오늘), 분, 선택적 영역, 선택적 미완료 자료, 메모를 입력하고 나중에 수정하거나 삭제하세요.
 

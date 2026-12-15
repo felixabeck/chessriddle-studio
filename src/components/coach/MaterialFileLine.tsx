@@ -18,13 +18,13 @@ import { tauri } from "@/platform/tauri";
 export function MaterialFileLine({
   material,
   file,
-  personalCoachOn,
+  coachUsable,
   filesUnavailable,
   onChanged,
 }: {
   material: TrainingMaterial;
   file: MaterialFileInfo | undefined;
-  personalCoachOn: boolean;
+  coachUsable: boolean;
   filesUnavailable: boolean;
   onChanged: () => void;
 }) {
@@ -121,7 +121,7 @@ export function MaterialFileLine({
   }
 
   if (!file) {
-    if (!personalCoachOn || filesUnavailable) return null;
+    if (!coachUsable || filesUnavailable) return null;
     return (
       <Group gap="xs">
         <Button
@@ -164,7 +164,7 @@ export function MaterialFileLine({
           >
             {t("Coach.Training.Materials.File.Open")}
           </Button>
-          {personalCoachOn && (
+          {coachUsable && (
             <Button
               size="compact-xs"
               variant="subtle"

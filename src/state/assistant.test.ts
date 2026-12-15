@@ -37,7 +37,9 @@ const {
     refreshAssistantAvailabilityAtom,
     withAssistantNoticeAccepted,
 } = await import("./assistant");
-const { coachConnectionsAtom, coachEnabledAtom, coachNoticeAcceptedAtom } = await import("./coach");
+const { coachConnectionsAtom, coachEnabledAtom } = await import("./coach");
+const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
+    await import("./personalCoach");
 
 beforeEach(() => {
     vi.resetAllMocks();
@@ -79,10 +81,10 @@ test("visibility asks coachConnectionHandles only when Coach is available, fails
 });
 
 test("Assistant notice acceptance is separate from Coach and treats corrupt or oversized storage as not accepted", () => {
-    localStorage.setItem("coach-notice-accepted", JSON.stringify(["conn-1"]));
+    localStorage.setItem(PERSONAL_COACH_NOTICE_ACCEPTED_KEY, JSON.stringify(["conn-1"]));
     const store1 = createStore();
-    store1.sub(coachNoticeAcceptedAtom, () => {});
-    expect(store1.get(coachNoticeAcceptedAtom)).toEqual(["conn-1"]);
+    store1.sub(personalCoachNoticeAcceptedAtom, () => {});
+    expect(store1.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]);
     expect(store1.get(assistantNoticeAcceptedAtom)).toEqual([]);
 
     // An acceptance of the notice before it named the pictures is not read: asked once more.

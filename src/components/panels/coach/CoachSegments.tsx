@@ -1,18 +1,14 @@
 import { Text } from "@mantine/core";
 import type { TFunction } from "i18next";
-import { memo, type ReactNode, useCallback, useContext, useMemo } from "react";
+import { type ReactNode, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
 import type { PersonalGameLink, PersonalSegment } from "@/bindings";
-import { TreeStateContext } from "@/components/common/TreeStateContext";
-import { useCoachErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
-import type { CoachAnswerMessage, CoachMessage, CoachRunningTurn } from "@/state/coachSession";
 import type { TreeStore } from "@/state/store/tree";
 import { formatMoveNumber, formatNumberedMove, numberMoves } from "@/utils/format";
 import type { TreeNode } from "@/utils/treeReducer";
 import { getBoardState, locateBoardState, rootHalfMoves } from "@/utils/treeReducer";
-import { AiAnswerStatus, AiRunningTurnView } from "./AiTranscriptFrame";
 import { CoachLine } from "./CoachLine";
 import { CoachText, segmentStructure } from "./CoachText";
 import classes from "./CoachPanel.module.css";
@@ -46,10 +42,9 @@ function CoachGameMoveLabel({ move, onGoTo }: { move: CoachGameMove; onGoTo?: ()
 /**
  * An answer's prose and checked lines. Each line previews. Beside a game a line is offered for
  * insertion where `onInsert` is given and shown with an unavailable button otherwise; `standalone`
- * (no game around) shows no button. Shared by the board's Coach and the personal Coach (step 4),
- * whose answers also link to the player's games (step 9): `renderGame` shows such a link, and
- * without it a link shows nothing. A move of the board's game is a button where `moveTarget` gives
- * it a target, and text otherwise. The board's Coach passes its own segments, which have neither.
+ * (no game around) shows no button. An answer links to the player's games (step 9): `renderGame`
+ * shows such a link. A move of the board's game is a button where `moveTarget` gives it a target,
+ * and text otherwise.
  */
 export function CoachSegments({
   segments,
@@ -68,7 +63,7 @@ export function CoachSegments({
   standalone?: boolean;
   /** Inserts a line; absent when its starting position is no longer in the game. */
   onInsert?: (san: string[]) => void;
-  renderGame?: (game: PersonalGameLink, key: number) => ReactNode;
+  renderGame: (game: PersonalGameLink, key: number) => ReactNode;
   /**
    * The click handler that takes the board to a move of its game; `undefined` when the game does
    * not hold the move. A lookup, called while rendering.
@@ -99,7 +94,7 @@ export function CoachSegments({
               />
             );
           case "game":
-            return renderGame?.(segment.game, index) ?? null;
+            return renderGame(segment.game, index);
           case "gameMove":
             return <CoachGameMoveLabel key={index} move={segment} onGoTo={moveTarget?.(segment)} />;
         }
@@ -222,84 +217,4 @@ export function coachCheckingText(
   }
   if (line) return t("Coach.CheckingLine", { line });
   return before ? t("Coach.CheckingBeforeMove", { move: before }) : t("Coach.CheckingPosition");
-}
-
-const Answer = memo(function Answer({
-  message,
-  newest,
-}: {
-  message: CoachAnswerMessage;
-  newest: boolean;
-}) {
-  const errors = useCoachErrorMessages();
-  const store = useContext(TreeStateContext)!;
-  const { orientation, insert } = useCoachLineInsert(store, message.fen, message.path);
-  return (
-    <div data-testid="coach-answer">
-      {message.segments.length > 0 && (
-        <CoachSegments
-          segments={message.segments}
-          fen={message.fen}
-          orientation={orientation}
-          onInsert={insert}
-        />
-      )}
-      <AiAnswerStatus
-        state={message.state}
-        error={message.error}
-        errorText={message.error ? errors[message.error] : undefined}
-        failedModel={message.model}
-        newest={newest}
-      />
-      {message.failedLines !== undefined && <CoachFailedLinesNote />}
-    </div>
-  );
-});
-
-function Running({ turn }: { turn: CoachRunningTurn }) {
-  const { t } = useTranslation();
-  const formatSan = useFormatSan();
-  const checking = turn.checking;
-  const activity = turn.stopping
-    ? t("Coach.Stopping")
-    : !checking
-      ? t("Coach.Thinking")
-      : coachCheckingText(t, formatSan, checking);
-  return (
-    <AiRunningTurnView
-      structured
-      question={turn.question}
-      text={turn.text}
-      activity={activity}
-      testId="coach-running"
-    />
-  );
-}
-
-/** The conversation of the tab: each question with its answer, then the turn that runs now. */
-export function CoachTranscript({
-  messages,
-  running,
-}: {
-  messages: readonly CoachMessage[];
-  running: CoachRunningTurn | null;
-}) {
-  return (
-    <>
-      {messages.map((message, index) =>
-        message.role === "user" ? (
-          <div key={message.id} className={classes.question} data-testid="coach-question">
-            {message.text}
-          </div>
-        ) : (
-          <Answer
-            key={message.id}
-            message={message}
-            newest={index === messages.length - 1 && !running}
-          />
-        ),
-      )}
-      {running && !running.orphaned && <Running turn={running} />}
-    </>
-  );
 }

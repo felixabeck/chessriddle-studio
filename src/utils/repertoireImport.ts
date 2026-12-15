@@ -449,9 +449,6 @@ function cloneTreeState(target: TreeState): TreeState {
         ...(target.puzzleSession !== undefined
             ? { puzzleSession: structuredClone(target.puzzleSession) }
             : {}),
-        ...(target.coachSession !== undefined
-            ? { coachSession: structuredClone(target.coachSession) }
-            : {}),
         ...(target.scoresheetReview !== undefined
             ? { scoresheetReview: structuredClone(target.scoresheetReview) }
             : {}),

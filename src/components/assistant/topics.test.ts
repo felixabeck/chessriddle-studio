@@ -511,8 +511,19 @@ describe("help topics", () => {
         expect(aiConnections).toContain(
             "the titles and beginnings of the principles, lessons and notes already in your notebook, to find doubles",
         );
-        // Step 8, R4: the settings row turns the Coach on (through the notice) and off.
-        expect(aiConnections).toContain("turning a switch on shows the notice first");
+        // One Coach: notice at first question, ShowNotice on the intro card, removal stops it.
+        expect(aiConnections).toContain(
+            "The first question you send with an AI connection opens the Coach notice; click {{label:PersonalCoach.Notice.Accept}} to send the question (nothing is sent before).",
+        );
+        expect(aiConnections).toContain(
+            "You can also open the notice beforehand with {{label:PersonalCoach.ShowNotice}} on the introduction card at [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}})",
+        );
+        expect(aiConnections).toContain(
+            "To stop the Coach for a connection, remove the connection under [[settings-category:coach]] ({{label:Settings.AI}}).",
+        );
+        expect(aiConnections).toContain(
+            "When a new notice text changes what is sent, the Coach asks once more before your next question; the introduction card and the Coach panel say so.",
+        );
         // Step 10, U7: the start card, skippable questions, the plan offer and the way back.
         expect(aiConnections).toContain(
             "a card offers to let the Coach get to know you: {{label:PersonalCoach.Setup.Start}} begins a few short questions about your goal, your time and how you train, any of which you can skip, and the Coach can then suggest a training plan. {{label:PersonalCoach.Setup.NotNow}} puts the card away, and {{label:PersonalCoach.Setup.Button}} starts the questions later.",

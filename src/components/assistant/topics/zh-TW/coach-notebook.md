@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教練：你的筆記本
 summary: 在 Studio 中整理你自己的西洋棋原則、局面課程、學習筆記與附帶失誤統計的對局筆記，提供每日自動備份與 Markdown 匯出。
-source: aa97727ebd708a3f
+source: a7d835a9227462ef
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
@@ -30,7 +30,7 @@ source: aa97727ebd708a3f
 
 有了 AI 連線，你可以把在別處記下的筆記（例如訓練文件）匯入筆記本：
 - 開啟 {{label:Coach.Notebook.Menu.Label}} 選單並選擇 {{label:Coach.Notebook.Menu.Import}}。選擇 Word 文件（.docx）、文字檔（.txt）或 Markdown 檔（.md），或貼上文字。PDF 檔無法匯入。Word 文件中的圖片在文字中會變成 `[picture 1]`、`[picture 2]` 等，不會隨文字傳送；匯入期間，Studio 會把一份文件中最多 200 張圖片保存為小型副本。
-- 對話框會顯示文字大小以及分成幾部分讀取。在你點擊寫有連線名稱的按鈕之前，什麼都不會傳送；點擊後，文字會分部分傳送給該服務商。必須為該連線開啟個人 Coach。
+- 對話框會顯示文字大小以及分成幾部分讀取。在你點擊寫有連線名稱的按鈕之前，什麼都不會傳送；點擊後，文字會分部分傳送給該服務商。如果該連線尚未同意教練說明，對話框會先提供 {{label:PersonalCoach.ShowNotice}}。
 - 模型會用你自己的原話把筆記整理成原則、課程和筆記；如果筆記描述了你的訓練方式，它還會提出訓練計畫。它不會加入自己的建議。講到圖片中棋盤的提議會顯示那張圖片；點擊即可放大檢視。
 - 接著，Studio 會標記筆記本中已有的建議，以及在文字中出現兩次的建議的後續副本；這些建議一開始是關閉的，第一份若尚未在筆記本中則保持開啟。模型也會標記內容相同或互相矛盾的建議，並附上理由。點擊 {{label:Coach.Import.SkipCompare}} 可在沒有模型標記的情況下開啟檢視。
 - 在檢視中，逐一開啟或關閉建議，點擊 {{label:Coach.Import.Review.Edit}} 可修改標題、筆記、分組或類型。用 {{label:PersonalCoach.Proposal.Review}} 檢視建議的計畫，並在 {{label:Coach.Import.Review.NotImported}} 中查看被略去的內容。
@@ -46,7 +46,7 @@ source: aa97727ebd708a3f
 - 對局筆記屬於對局的著法，而不屬於特定檔案或資料庫位置。著法完全相同的兩盤對局會共用同一份筆記。若之後修改對局著法，修改後的對局會以無筆記狀態開始，原本的筆記仍保留在 {{label:Coach.Notebook.Tab.GameNotes}} 中。
 
 有了 AI 連線，你自己評註過的對局無需重寫即可成為對局筆記：
-- 在 {{label:Coach.Notebook.Tab.GameNotes}} 分頁中，點選 {{label:Coach.GameImport.Entry}}，然後從 {{label:Coach.Section.MyGames}} 中選擇一個對局來源。該連線必須開啟個人 Coach。
+- 在 {{label:Coach.Notebook.Tab.GameNotes}} 分頁中，點選 {{label:Coach.GameImport.Entry}}，然後從 {{label:Coach.Section.MyGames}} 中選擇一個對局來源。如果該連線尚未同意教練說明，對話框會先提供 {{label:PersonalCoach.ShowNotice}}。
 - Studio 會查看這台電腦上該來源最新的 2000 局對局。只有屬於你、且包含至少 40 個字元你自己評註的對局才會被讀取。已有對局筆記的對局會被略過；著法相同的兩局只讀取較新的一局。整局過長時，只傳送主線及其上的全部評註，不帶變著；主線連同評註仍然過長的對局會被略過，而不會去掉評註傳送。對話框會顯示查看了多少局以及略過對局的原因。
 - 在你點選寫有連線名稱的按鈕之前，不會傳送任何內容。之後，每一局會連同著法、棋譜標頭和你的評註一次一局地傳送給該提供者，每次最多 200 局。點選 {{label:Coach.GameImport.Stop}} 可停止；已讀取的對局會留在審閱中。
 - 模型只使用你在評註中寫下的內容。它用你自己的話寫出結論和要點，不加入自己的評估或建議。只有當你的評註明確指出時，要點才會歸入你的某個失誤類型。舊對局不會得到原則評價。

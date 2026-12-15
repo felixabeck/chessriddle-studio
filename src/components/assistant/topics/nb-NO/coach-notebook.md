@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: aa97727ebd708a3f
+source: a7d835a9227462ef
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
@@ -30,7 +30,7 @@ En leksjon kan beholde et bilde av stillingen sin, for eksempel et skjermbilde f
 
 Med en KI-tilkobling kan du hente notater du fører andre steder, for eksempel et treningsdokument, inn i notatboken:
 - Åpne menyen {{label:Coach.Notebook.Menu.Label}} og velg {{label:Coach.Notebook.Menu.Import}}. Velg et Word-dokument (.docx), en tekstfil (.txt) eller en Markdown-fil (.md), eller lim inn tekst. PDF-filer kan ikke importeres. Et bilde i et Word-dokument blir `[picture 1]`, `[picture 2]` og så videre i teksten og sendes ikke med den; Studio beholder opptil 200 bilder fra et dokument som små kopier mens du importerer.
-- Dialogen viser størrelsen på teksten og hvor mange deler den leses i. Ingenting sendes før du klikker på knappen som nevner tilkoblingen din; da går teksten del for del til denne leverandøren. Den personlige Coachen må være slått på for tilkoblingen.
+- Dialogen viser størrelsen på teksten og hvor mange deler den leses i. Ingenting sendes før du klikker på knappen som nevner tilkoblingen din; da går teksten del for del til denne leverandøren. Hvis denne tilkoblingen ennå ikke har godtatt merknaden til Coach, tilbyr dialogen først {{label:PersonalCoach.ShowNotice}}.
 - Modellen ordner notatene dine i prinsipper, leksjoner og notater med dine egne ord, og foreslår en treningsplan når notatene beskriver hvordan du trener. Den legger ikke til egne råd. Et forslag som handler om et avbildet brett, viser det bildet; klikk på det for å se det større.
 - Deretter merker Studio forslag som allerede står i notatboken, og de senere kopiene av et forslag som står to ganger i teksten; disse er slått av fra start, og den første kopien forblir slått på, med mindre den allerede står i notatboken. Modellen merker også forslag som sier det samme eller motsier hverandre, med sin begrunnelse. Klikk på {{label:Coach.Import.SkipCompare}} for å åpne gjennomgangen uten modellens merker.
 - I gjennomgangen slår du hvert forslag av eller på, og klikker på {{label:Coach.Import.Review.Edit}} for å endre tittel, notater, gruppe eller type. Se gjennom en foreslått plan med {{label:PersonalCoach.Proposal.Review}}, og se under {{label:Coach.Import.Review.NotImported}} hva som ble utelatt.
@@ -46,7 +46,7 @@ Skriv et partinotat fra et analysebrett uten å endre partiet:
 - Et partinotat hører til partiets trekk, ikke til en fil eller en databaseplass. To partier med samme trekk deler ett notat. Endrer du trekkene i et parti senere, starter det endrede partiet uten notat og det gamle notatet blir liggende under {{label:Coach.Notebook.Tab.GameNotes}}.
 
 Med en KI-tilkobling kan partier du har kommentert selv, bli partinotater uten at du skriver dem på nytt:
-- I fanen {{label:Coach.Notebook.Tab.GameNotes}} klikker du på {{label:Coach.GameImport.Entry}} og velger en kilde for partiene dine fra {{label:Coach.Section.MyGames}}. Den personlige coachen må være slått på for tilkoblingen.
+- I fanen {{label:Coach.Notebook.Tab.GameNotes}} klikker du på {{label:Coach.GameImport.Entry}} og velger en kilde for partiene dine fra {{label:Coach.Section.MyGames}}. Hvis tilkoblingen ennå ikke har godtatt merknaden til Coach, tilbyr dialogen først {{label:PersonalCoach.ShowNotice}}.
 - Studio går gjennom de nyeste 2000 partiene i den kilden på denne datamaskinen. Et parti leses bare når det er ditt og har minst 40 tegn med dine egne kommentarer. Et parti som allerede har et partinotat, utelates; av to partier med de samme trekkene leses bare det nyeste. Er hele partiet for langt til å sendes, går hovedvarianten med hver kommentar i den, men uten sidevariantene; et parti der hovedvarianten er for lang med kommentarene, utelates i stedet for å sendes uten dem. Dialogen viser hvor mange partier som ble gjennomgått og hvorfor partier ble utelatt.
 - Ingenting sendes før du klikker på knappen som navngir tilkoblingen din. Deretter går hvert parti til den leverandøren med trekk, hoder og kommentarene dine, ett parti om gangen, høyst 200 partier per runde. Klikk på {{label:Coach.GameImport.Stop}} for å stoppe; partiene som er lest så langt, blir værende i gjennomgangen.
 - Modellen bruker bare det du skrev i kommentarene dine. Den skriver en konklusjon og lærdommer med dine egne ord og legger ikke til egen vurdering eller egne råd. En lærdom får en av feiltypene dine bare når kommentaren din gjør det tydelig. Gamle partier får ingen prinsippvurderinger.

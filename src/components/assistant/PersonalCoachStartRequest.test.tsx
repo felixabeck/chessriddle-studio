@@ -415,6 +415,22 @@ describe("the Coach page's start request in the dock (step 4, K5)", () => {
     expect(mocks.personalTurn).not.toHaveBeenCalled();
   });
 
+  test("a request for a connection without the accepted notice offers the notice and sends nothing", async () => {
+    const store = await readyStore();
+    store.set(personalCoachNoticeAcceptedAtom, []);
+    store.set(personalStartRequestAtom, patternRequest());
+    const el = await mount(dock(), store);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid="personal-coach-start-status"]')?.textContent).toBe(
+        translations["PersonalCoach.Start.NoticeNotAccepted"],
+      ),
+    );
+    await click(button("personal-coach-start-notice"));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    expect(mocks.reviewCacheQueryReviewedWindow).not.toHaveBeenCalled();
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+  });
+
   test("talking a review through sends its first message with the work and the ordinary digest", async () => {
     const store = await readyStore();
     store.set(personalStartRequestAtom, {

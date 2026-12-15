@@ -60,7 +60,7 @@ describe("startBlocker (step 4, K3 and K5)", () => {
             startBlocker({ ...all, selection: selection({ model: false, modelsFailed: true }) }),
         ).toBe("modelsFailed");
         expect(startBlocker({ ...all, selection: selection({ model: false }) })).toBe(
-            "notTurnedOn",
+            "noticeNotAccepted",
         );
         expect(
             startBlocker({

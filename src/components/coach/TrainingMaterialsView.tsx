@@ -28,7 +28,7 @@ import { ExternalLink } from "@/components/common/ExternalLink";
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
-import { personalCoachOnAtom } from "@/state/coachAvailability";
+import { assistantAvailableAtom } from "@/state/coachAvailability";
 import { readNotebookRows } from "@/utils/coach/notebook";
 import { parseExternalMaterialLocation, TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
 import classes from "./CoachPage.module.css";
@@ -188,9 +188,9 @@ export function TrainingMaterialsView({
     }
     return map;
   }, [currentQueryKey, loadedPage]);
-  const personalCoachOn = useAtomValue(personalCoachOnAtom);
+  const coachUsable = useAtomValue(assistantAvailableAtom);
   const showFileHelper =
-    materials.length > 0 && !filesUnavailable && (personalCoachOn || fileByMaterial.size > 0);
+    materials.length > 0 && !filesUnavailable && (coachUsable || fileByMaterial.size > 0);
   const reloadList = useCallback(() => setLocalReload((n) => n + 1), []);
 
   const areaNameById = useMemo(() => {
@@ -426,7 +426,7 @@ export function TrainingMaterialsView({
                   <MaterialFileLine
                     material={material}
                     file={fileByMaterial.get(material.id)}
-                    personalCoachOn={personalCoachOn}
+                    coachUsable={coachUsable}
                     filesUnavailable={filesUnavailable}
                     onChanged={reloadList}
                   />

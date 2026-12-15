@@ -30,7 +30,6 @@ import {
   assistantPanelOpenAtom,
   coachConnectionHandlesAtom,
   coachEnabledAtom,
-  personalCoachOnAtom,
 } from "@/state/coachAvailability";
 import {
   PERSONAL_COACH_NOTICE_VERSION,
@@ -129,7 +128,6 @@ vi.mock("react-i18next", () => ({
 }));
 
 import { CoachIntroCard } from "@/components/coach/CoachIntroCard";
-import { PersonalCoachSettingsRow } from "@/components/settings/coach/PersonalCoachSettingsRow";
 import { AssistantPanelHost } from "./AssistantPanelHost";
 import PersonalCoachPanel from "./PersonalCoachPanel";
 
@@ -187,6 +185,13 @@ async function click(element: Element | null) {
   });
 }
 
+function typeDraft(el: HTMLElement, value: string) {
+  const field = el.querySelector("textarea") as HTMLTextAreaElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  setter.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   if (!HTMLElement.prototype.scrollTo) {
@@ -230,26 +235,28 @@ afterEach(async () => {
 });
 
 describe("PersonalCoachPanel states & notice (C1, C6)", () => {
-  test("shows three sentences and Turn on button before acceptance, no composer, and full C1 notice modal", async () => {
+  test("shows the conversation and composer before acceptance; a question asks the full C1 notice first and goes out once accepted", async () => {
+    mocks.personalTurn.mockResolvedValue({
+      type: "completed",
+      text: "Hello",
+      segments: [{ type: "text", text: "Hello" }],
+    });
     const store = createStore();
     await store.set(coachConnectionsAtom);
     store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
 
     const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
 
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-gate"]')).not.toBeNull(),
-    );
-    // No composer before acceptance.
-    expect(el.querySelector("textarea")).toBeNull();
+    // No gate: the composer is there before acceptance.
+    await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
+    expect(el.querySelector('[data-testid="personal-coach-gate"]')).toBeNull();
 
-    // Open notice modal.
-    const turnOnBtn = Array.from(el.querySelectorAll("button")).find((b) =>
-      /turn on the personal coach/i.test(b.textContent ?? ""),
-    );
-    await click(turnOnBtn ?? null);
+    await act(async () => typeDraft(el, "What should I train?"));
+    await click(el.querySelector('button[aria-label="Send"]'));
 
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    // Nothing is sent before the notice is accepted.
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
     const dialog = document.querySelector('[role="dialog"]')!;
     const noticeText = dialog.textContent ?? "";
     expect(noticeText).toContain("OpenAI");
@@ -265,14 +272,92 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     // Step 8: the notice is set in sections, each with a heading.
     expect(dialog.querySelectorAll("h3")).toHaveLength(4);
 
-    // Accept -> composer appears.
-    const acceptBtn = Array.from(dialog.querySelectorAll("button")).find((b) =>
-      /^turn on$/i.test((b.textContent ?? "").trim()),
+    const acceptBtn = Array.from(dialog.querySelectorAll("button")).find(
+      (b) => (b.textContent ?? "").trim() === translations["PersonalCoach.Notice.Accept"],
     );
     await click(acceptBtn ?? null);
 
-    await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
     expect(store.get(personalCoachNoticeAcceptedAtom)).toContain("conn-1");
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+    const sentInput = mocks.personalTurn.mock.calls[0][2] as { question: string };
+    expect(sentInput.question).toBe("What should I train?");
+  });
+
+  test("cancelling the notice sends nothing and keeps the question in the composer", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
+
+    await act(async () => typeDraft(el, "Keep me"));
+    await click(el.querySelector('button[aria-label="Send"]'));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    const cancel = Array.from(document.querySelectorAll('[role="dialog"] button')).find(
+      (b) => (b.textContent ?? "").trim() === translations["Common.Cancel"],
+    );
+    await click(cancel ?? null);
+
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+    expect(store.get(personalCoachNoticeAcceptedAtom)).not.toContain("conn-1");
+    expect(el.querySelector("textarea")?.value).toBe("Keep me");
+    // A later acceptance from elsewhere does not send the cancelled question.
+    await act(async () => store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]));
+    await act(async () => {});
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+    expect(el.querySelector("textarea")?.value).toBe("Keep me");
+  });
+
+  test("a notice accepted while the model is missing sends nothing then or later", async () => {
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
+    await act(async () => typeDraft(el, "Not now"));
+    await click(el.querySelector('button[aria-label="Send"]'));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+
+    // The model goes while the notice is open; the notice is accepted all the same.
+    await act(async () => {
+      store.set(coachSelectionAtom, { connection: "conn-1", model: null, effort: null });
+    });
+    const acceptBtn = Array.from(document.querySelectorAll('[role="dialog"] button')).find(
+      (b) => (b.textContent ?? "").trim() === translations["PersonalCoach.Notice.Accept"],
+    );
+    await click(acceptBtn ?? null);
+    expect(store.get(personalCoachNoticeAcceptedAtom)).toContain("conn-1");
+
+    // The model comes back: the question is not sent on its own.
+    await act(async () => {
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    });
+    await act(async () => {});
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+    expect(el.querySelector("textarea")?.value).toBe("Not now");
+  });
+
+  test("a question waiting for the notice is not sent for another connection chosen meanwhile", async () => {
+    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-2"]);
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
+    await act(async () => typeDraft(el, "For OpenAI only"));
+    await click(el.querySelector('button[aria-label="Send"]'));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+
+    // The accepted conn-2 is chosen while the notice for conn-1 is open: nothing is sent.
+    await act(async () => {
+      store.set(coachSelectionAtom, { connection: "conn-2", model: "gpt-test", effort: null });
+    });
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    await act(async () => {});
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+    expect(el.querySelector("textarea")?.value).toBe("For OpenAI only");
   });
 
   test("shows running turn with lookingUp activity line, saved draft, and own error texts", async () => {
@@ -380,22 +465,20 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
 
     const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
 
+    // Step 8b: -v4 is the newest earlier key this profile has, so the panel says what changed.
     await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-gate"]')).not.toBeNull(),
+      expect(el.querySelector('[data-testid="personal-coach-notice-changed"]')).not.toBeNull(),
     );
-    expect(el.querySelector("textarea")).toBeNull();
-    // Step 8b: -v4 is the newest earlier key this profile has, so the gate says what changed.
-    expect(el.querySelector('[data-testid="personal-coach-gate"]')?.textContent).toContain(
-      "You had the personal Coach on for OpenAI.",
+    expect(el.querySelector('[data-testid="personal-coach-notice-changed"]')?.textContent).toBe(
+      translations["PersonalCoach.Intro.Changed.Body"].replace("{{provider}}", "OpenAI"),
     );
-    const reviewBtn = Array.from(el.querySelectorAll("button")).find((b) =>
-      /see what it sends now/i.test(b.textContent ?? ""),
-    );
-    await click(reviewBtn ?? null);
+    await act(async () => typeDraft(el, "Hello again"));
+    await click(el.querySelector('button[aria-label="Send"]'));
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       "Import notes: the text of your notes, part by part",
     );
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
     localStorage.removeItem("personal-coach-notice-accepted-v4");
   });
 });
@@ -416,14 +499,14 @@ describe("CoachIntroCard (C6)", () => {
     );
 
     const turnOnBtn = Array.from(el.querySelectorAll("button")).find((b) =>
-      /turn on the personal coach/i.test(b.textContent ?? ""),
+      /show the notice/i.test(b.textContent ?? ""),
     );
     await click(turnOnBtn ?? null);
 
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
     const dialog = document.querySelector('[role="dialog"]')!;
     const acceptBtn = Array.from(dialog.querySelectorAll("button")).find((b) =>
-      /^turn on$/i.test((b.textContent ?? "").trim()),
+      /^accept$/i.test((b.textContent ?? "").trim()),
     );
     await click(acceptBtn ?? null);
 
@@ -471,14 +554,14 @@ describe("CoachIntroCard (C6)", () => {
     expect(connectionSelect).not.toBeNull();
 
     const turnOnBtn = Array.from(el.querySelectorAll("button")).find((b) =>
-      /turn on the personal coach/i.test(b.textContent ?? ""),
+      /show the notice/i.test(b.textContent ?? ""),
     );
     expect(turnOnBtn).toBeDefined();
     expect(turnOnBtn?.disabled).toBe(true);
   });
 });
 
-describe("CoachIntroCard and settings row after a notice change (step 8b)", () => {
+describe("CoachIntroCard after a notice change (step 8b)", () => {
   const V8_KEY = "personal-coach-notice-accepted-v8";
   const CHANGED_DISMISSED_KEY = "personal-coach-changed-card-dismissed";
 
@@ -514,12 +597,12 @@ describe("CoachIntroCard and settings row after a notice change (step 8b)", () =
     await vi.waitFor(() => expect(card(el)).not.toBeNull());
     expect(card(el)!.dataset.form).toBe("changed");
     expect(card(el)!.textContent).toContain("What your personal Coach sends has changed");
-    expect(card(el)!.textContent).toContain("You had the personal Coach on for OpenAI.");
+    expect(card(el)!.textContent).toContain("You had accepted the Coach's notice for OpenAI.");
     expect(card(el)!.textContent).not.toContain("Your personal Coach knows");
 
     await click(button(el, /^see what it sends now$/i));
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
-    await click(button(document.querySelector('[role="dialog"]')!, /^turn on$/i));
+    await click(button(document.querySelector('[role="dialog"]')!, /^accept$/i));
     await vi.waitFor(() => expect(card(el)).toBeNull());
     expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]);
     expect(store.get(assistantDockModeAtom)).toBe("coach");
@@ -577,7 +660,7 @@ describe("CoachIntroCard and settings row after a notice change (step 8b)", () =
     // Choosing the changed connection brings its own form.
     store.set(coachSelectionAtom, { connection: "conn-2", model: null, effort: null });
     await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("changed"));
-    expect(card(el)!.textContent).toContain("You had the personal Coach on for ChatGPT.");
+    expect(card(el)!.textContent).toContain("You had accepted the Coach's notice for ChatGPT.");
   });
 
   test("with two connections and none chosen, the card speaks for the changed one and accepting chooses it", async () => {
@@ -588,11 +671,11 @@ describe("CoachIntroCard and settings row after a notice change (step 8b)", () =
     store.set(coachSelectionAtom, { connection: null, model: null, effort: null });
     const el = await mount(<CoachIntroCard />, store);
     await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("changed"));
-    expect(card(el)!.textContent).toContain("You had the personal Coach on for ChatGPT.");
+    expect(card(el)!.textContent).toContain("You had accepted the Coach's notice for ChatGPT.");
 
     await click(button(el, /^see what it sends now$/i));
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
-    await click(button(document.querySelector('[role="dialog"]')!, /^turn on$/i));
+    await click(button(document.querySelector('[role="dialog"]')!, /^accept$/i));
     await vi.waitFor(() => expect(card(el)).toBeNull());
     expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-2"]);
     expect(store.get(coachSelectionAtom).connection).toBe("conn-2");
@@ -660,179 +743,6 @@ describe("CoachIntroCard and settings row after a notice change (step 8b)", () =
     await click(button(el, /^dismiss$/i));
     await vi.waitFor(() => expect(card(el)).toBeNull());
   });
-
-  test("the dock's own gate says what changed for a connection that was on before", async () => {
-    localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
-    const store = createStore();
-    await store.set(coachConnectionsAtom);
-    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
-    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-gate"]')).not.toBeNull(),
-    );
-    const gate = el.querySelector('[data-testid="personal-coach-gate"]')!;
-    expect(gate.textContent).toContain("You had the personal Coach on for OpenAI.");
-    expect(gate.textContent).not.toContain("Your personal Coach knows");
-    await click(button(gate, /^see what it sends now$/i));
-    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
-    await click(button(document.querySelector('[role="dialog"]')!, /^turn on$/i));
-    await vi.waitFor(() => expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]));
-  });
-
-  test("the settings row says so for a changed connection, independent of the card, until it is turned on and off again", async () => {
-    localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
-    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
-    mocks.coachConnectionHandles.mockResolvedValue(["conn-1", "conn-2"]);
-    const store = createStore();
-    store.set(coachConnectionHandlesAtom, ["conn-1", "conn-2"]);
-    store.set(personalCoachChangedCardDismissedAtom, PERSONAL_COACH_NOTICE_VERSION);
-    const el = await mount(<PersonalCoachSettingsRow />, store);
-    const line =
-      "What it sends has changed since you turned it on. Turn it on again to read the new list.";
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-settings-list"]')).not.toBeNull(),
-    );
-    const rows = () =>
-      Array.from(el.querySelectorAll('[data-testid="personal-coach-settings-list"] > *'));
-    expect(rows()[0].textContent).toContain(line);
-    expect(rows()[1].textContent).not.toContain(line);
-
-    // Turned on through the notice: the line goes.
-    await click(el.querySelector('input[aria-label="OpenAI"]'));
-    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
-    await click(button(document.querySelector('[role="dialog"]')!, /^turn on$/i));
-    await vi.waitFor(() => expect(rows()[0].textContent).not.toContain(line));
-
-    // Turned off by hand under the current text: it does not come back.
-    await click(el.querySelector('input[aria-label="OpenAI"]'));
-    expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual([]);
-    expect(rows()[0].textContent).not.toContain(line);
-    expect(localStorage.getItem(V8_KEY)).toBe(JSON.stringify(["conn-1"]));
-  });
-
-  test("Show the introduction brings the changed form back", async () => {
-    localStorage.setItem(V8_KEY, JSON.stringify(["conn-1"]));
-    const store = createStore();
-    store.set(coachConnectionHandlesAtom, ["conn-1"]);
-    store.set(personalCoachIntroDismissedAtom, true);
-    store.set(personalCoachChangedCardDismissedAtom, PERSONAL_COACH_NOTICE_VERSION);
-    const el = await mount(<PersonalCoachSettingsRow />, store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).not.toBeNull(),
-    );
-    await click(button(el, /^show the introduction$/i));
-    expect(store.get(personalCoachIntroDismissedAtom)).toBe(false);
-    expect(store.get(personalCoachChangedCardDismissedAtom)).toBeNull();
-
-    store.sub(coachEnabledAtom, () => {});
-    await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
-    await rerender(<CoachIntroCard />, store);
-    await vi.waitFor(() => expect(card(el)?.dataset.form).toBe("changed"));
-  });
-});
-
-describe("PersonalCoachSettingsRow (C1; step 8, R4)", () => {
-  /** The switch of the connection named `label` in the row. */
-  function switchOf(el: HTMLElement, label: string): HTMLInputElement {
-    const input = el.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
-    if (!input) throw new Error(`no switch for ${label}`);
-    return input;
-  }
-
-  function dialogButton(name: RegExp): HTMLButtonElement | null {
-    const dialog = document.querySelector('[role="dialog"]');
-    return (
-      Array.from(dialog?.querySelectorAll("button") ?? []).find((b) =>
-        name.test((b.textContent ?? "").trim()),
-      ) ?? null
-    );
-  }
-
-  test("lists every connection, turns one off at once without touching the notebook, and offers Show the introduction", async () => {
-    const store = createStore();
-    store.set(coachConnectionHandlesAtom, ["conn-1", "conn-2"]);
-    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
-    await store.set(coachConnectionsAtom);
-    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
-    store.set(personalCoachIntroDismissedAtom, true);
-
-    const el = await mount(<PersonalCoachSettingsRow />, store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-settings-list"]')).not.toBeNull(),
-    );
-    expect(switchOf(el, "OpenAI").checked).toBe(true);
-    expect(switchOf(el, "ChatGPT").checked).toBe(false);
-    // While a connection is on, the introduction's button is not offered.
-    expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).toBeNull();
-
-    await click(switchOf(el, "OpenAI"));
-    expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual([]);
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-
-    // No connection is on: the text and the button stay reachable below the list.
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).not.toBeNull(),
-    );
-    expect(el.querySelector('[data-testid="personal-coach-settings-list"]')).not.toBeNull();
-    const showIntroBtn = Array.from(el.querySelectorAll("button")).find((b) =>
-      /show the introduction/i.test(b.textContent ?? ""),
-    );
-    await click(showIntroBtn ?? null);
-    expect(store.get(personalCoachIntroDismissedAtom)).toBe(false);
-    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/coach", search: { section: "games" } });
-  });
-
-  test("turning a connection on opens its notice: cancelling leaves it off, accepting turns it on", async () => {
-    const store = createStore();
-    store.set(coachConnectionHandlesAtom, ["conn-1", "conn-2"]);
-    mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
-    await store.set(coachConnectionsAtom);
-    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
-
-    const el = await mount(<PersonalCoachSettingsRow />, store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-settings-list"]')).not.toBeNull(),
-    );
-
-    await click(switchOf(el, "ChatGPT"));
-    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      "When the personal Coach is on for ChatGPT, your questions to it send the following to ChatGPT.",
-    );
-    // Nothing is turned on while the notice is open.
-    expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]);
-    expect(switchOf(el, "ChatGPT").checked).toBe(false);
-
-    await click(dialogButton(/^cancel$/i));
-    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
-    expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1"]);
-    expect(switchOf(el, "ChatGPT").checked).toBe(false);
-
-    await click(switchOf(el, "ChatGPT"));
-    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
-    await click(dialogButton(/^turn on$/i));
-    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
-    expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-1", "conn-2"]);
-    expect(switchOf(el, "ChatGPT").checked).toBe(true);
-  });
-
-  test("without any connection it shows only the text and Show the introduction", async () => {
-    const store = createStore();
-    store.set(coachConnectionHandlesAtom, []);
-    mocks.coachConnections.mockResolvedValue([]);
-    await store.set(coachConnectionsAtom);
-
-    const el = await mount(<PersonalCoachSettingsRow />, store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).not.toBeNull(),
-    );
-    expect(el.querySelector('[data-testid="personal-coach-settings-list"]')).toBeNull();
-    expect(
-      Array.from(el.querySelectorAll("button")).some((b) =>
-        /show the introduction/i.test(b.textContent ?? ""),
-      ),
-    ).toBe(true);
-  });
 });
 
 describe("AssistantPanelHost mode switch (C6)", () => {
@@ -895,41 +805,28 @@ describe("AssistantPanelHost mode switch (C6)", () => {
 });
 
 describe("Gating, switching, error states, and shell wiring (C1, C6, C10)", () => {
-  test("PersonalCoachPanel switches between accepted and unaccepted connections and shows two-connections-none-chosen hint", async () => {
+  test("PersonalCoachPanel keeps its composer across connections; only an unaccepted one asks the notice on send", async () => {
     const store = createStore();
     mocks.coachConnections.mockResolvedValue([CONN_1, CONN_2]);
     await store.set(coachConnectionsAtom);
-    // Two connections, none chosen -> shared hint, no Turn on button, no composer.
+    // Two connections, none chosen -> the shared hint says to choose one.
     store.set(coachSelectionAtom, { connection: null, model: null, effort: null });
     store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
 
     const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-gate"]')).not.toBeNull(),
-    );
-    expect(el.querySelector("textarea")).toBeNull();
-    expect(el.textContent).toMatch(/choose a connection/i);
+    await vi.waitFor(() => expect(el.textContent).toMatch(/choose a connection/i));
+    expect(el.querySelector('[data-testid="personal-coach-gate"]')).toBeNull();
 
-    // Choose accepted conn-1 -> composer appears.
+    // Switch to unaccepted conn-2 -> the composer stays; Send asks the notice and sends nothing.
     await act(async () => {
-      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      store.set(coachSelectionAtom, { connection: "conn-2", model: "gpt-test", effort: null });
     });
     await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
-
-    // Switch to unaccepted conn-2 -> composer disappears, gate returns.
-    await act(async () => {
-      store.set(coachSelectionAtom, selectCoachConnection("conn-2"));
-    });
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-gate"]')).not.toBeNull(),
-    );
-    expect(el.querySelector("textarea")).toBeNull();
-
-    // Switch back to accepted conn-1 -> composer returns.
-    await act(async () => {
-      store.set(coachSelectionAtom, selectCoachConnection("conn-1"));
-    });
-    await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
+    await act(async () => typeDraft(el, "Hi"));
+    await click(el.querySelector('button[aria-label="Send"]'));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("ChatGPT");
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
   });
 
   test("PersonalCoachPanel shows invalidInput personal error text and supports New conversation during a running turn", async () => {
@@ -1021,41 +918,7 @@ describe("Gating, switching, error states, and shell wiring (C1, C6, C10)", () =
     });
   });
 
-  test("PersonalCoachSettingsRow shows loading, failed with retry, and stale-handle empty state", async () => {
-    const store = createStore();
-    store.set(coachConnectionHandlesAtom, ["conn-1"]);
-    // 1. Loading state: never shows "not turned on".
-    const pending = new Promise<ConnectionSummary[]>(() => {});
-    mocks.coachConnections.mockReturnValueOnce(pending);
-    const el = await mount(<PersonalCoachSettingsRow />, store);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-settings-loading"]')).not.toBeNull(),
-    );
-    expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).toBeNull();
-
-    // 2. Failed state -> error alert + Retry button, never "not turned on".
-    const failStore = createStore();
-    failStore.set(coachConnectionHandlesAtom, ["conn-2"]);
-    mocks.coachConnections.mockRejectedValueOnce(new Error("storage"));
-    await rerender(<PersonalCoachSettingsRow />, failStore);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-settings-error"]')).not.toBeNull(),
-    );
-    expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).toBeNull();
-    mocks.coachConnections.mockResolvedValueOnce([CONN_2]);
-    const retryBtn = Array.from(el.querySelectorAll("button")).find((b) =>
-      /retry/i.test(b.textContent ?? ""),
-    );
-    await click(retryBtn ?? null);
-
-    // 3. Stale accepted handle (conn-1 removed, conn-2 unaccepted) -> empty state with Show intro.
-    failStore.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
-    await vi.waitFor(() =>
-      expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).not.toBeNull(),
-    );
-  });
-
-  test("startup before coach_connection_handles settles hides intro card, header buttons, and Settings empty state with zero keyring reads", async () => {
+  test("startup before coach_connection_handles settles hides the intro card and header buttons with zero keyring reads", async () => {
     const store = createStore();
     store.sub(coachEnabledAtom, () => {});
     await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
@@ -1065,18 +928,12 @@ describe("Gating, switching, error states, and shell wiring (C1, C6, C10)", () =
     // Before handles settle (null), availability atoms are false.
     expect(store.get(coachConnectionHandlesAtom)).toBeNull();
     expect(store.get(assistantAvailableAtom)).toBe(false);
-    expect(store.get(personalCoachOnAtom)).toBe(false);
 
     // CoachIntroCard renders nothing and performs zero keyring/model calls.
     const el = await mount(<CoachIntroCard />, store);
     expect(el.querySelector('[data-testid="coach-intro-card"]')).toBeNull();
     expect(mocks.coachConnections).not.toHaveBeenCalled();
     expect(mocks.coachModels).not.toHaveBeenCalled();
-
-    // PersonalCoachSettingsRow renders loading, never the "none on" sentence.
-    await rerender(<PersonalCoachSettingsRow />, store);
-    expect(el.querySelector('[data-testid="personal-coach-settings-loading"]')).not.toBeNull();
-    expect(el.querySelector('[data-testid="personal-coach-settings-empty"]')).toBeNull();
   });
 });
 
@@ -2082,13 +1939,6 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
 });
 
 describe("PersonalCoachPanel: a question that waits for the running answer (2026-12-10)", () => {
-  function typeDraft(el: HTMLElement, value: string) {
-    const field = el.querySelector("textarea") as HTMLTextAreaElement;
-    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-    setter.call(field, value);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-
   async function press(el: HTMLElement, key: string) {
     const field = el.querySelector("textarea") as HTMLTextAreaElement;
     await act(async () => {

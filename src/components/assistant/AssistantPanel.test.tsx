@@ -74,7 +74,8 @@ const {
 } = await import("@/state/assistant");
 const { applyAssistantTurnEvent, resetAssistantTurnForTests } =
   await import("@/state/assistantTurns");
-const { coachNoticeAcceptedAtom, coachSelectionAtom } = await import("@/state/coach");
+const { coachSelectionAtom } = await import("@/state/coach");
+const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
 const { default: AssistantPanel, sanitizeInstalledEngines } = await import("./AssistantPanel");
 const { AssistantPanelHost } = await import("./AssistantPanelHost");
 
@@ -191,7 +192,7 @@ async function ask(text: string) {
 }
 
 test("first question shows the Assistant notice even if Coach notice was accepted, and sends only after acceptance", async () => {
-  atoms.set(coachNoticeAcceptedAtom, ["conn-1"]);
+  atoms.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
   mocks.assistantTurn.mockResolvedValue({
     type: "completed",
     segments: [{ type: "text", text: "Hello" }],

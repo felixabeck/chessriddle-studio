@@ -6,7 +6,7 @@ import {
     type AssistantDockMode,
     assistantDockModeAtom,
     assistantPanelOpenAtom,
-    personalCoachOnAtom,
+    assistantAvailableAtom,
 } from "./coachAvailability";
 import { type PersonalStartRequestInput, personalStartRequestAtom } from "./personalCoach";
 import { selectStripTab } from "./stripTab";
@@ -16,7 +16,7 @@ type Atoms = ReturnType<typeof createStore>;
 export type DockFrameInput = {
     assistantOpened: boolean;
     dockMode: AssistantDockMode;
-    personalCoachOn: boolean;
+    coachUsable: boolean;
     onAnalysisTab: boolean;
 };
 
@@ -34,13 +34,13 @@ export type DockFrameState = {
  * the dock visible without the mode switch.
  */
 export function deriveDockFrameState(input: DockFrameInput): DockFrameState {
-    const { assistantOpened, dockMode, personalCoachOn, onAnalysisTab } = input;
+    const { assistantOpened, dockMode, coachUsable, onAnalysisTab } = input;
     return {
         dockVisible: assistantOpened && !(onAnalysisTab && dockMode === "coach"),
-        showModeSwitch: personalCoachOn && !onAnalysisTab,
+        showModeSwitch: coachUsable && !onAnalysisTab,
         assistantButtonOpened: assistantOpened && dockMode === "assistant",
         personalCoachButtonOpened: assistantOpened && dockMode === "coach" && !onAnalysisTab,
-        showPersonalCoachButton: personalCoachOn,
+        showPersonalCoachButton: coachUsable,
     };
 }
 
@@ -107,11 +107,10 @@ export function togglePersonalCoachDock(
 }
 
 /**
- * Falls back to Assistant mode when the personal coach is turned off for every existing
- * connection (C1, C6).
+ * Falls back to Assistant mode when no AI connection is left (C1, C6).
  */
-export function fallbackDockModeIfPersonalCoachOff(store: Atoms): void {
-    if (!store.get(personalCoachOnAtom) && store.get(assistantDockModeAtom) === "coach") {
+export function fallbackDockModeIfCoachUnavailable(store: Atoms): void {
+    if (!store.get(assistantAvailableAtom) && store.get(assistantDockModeAtom) === "coach") {
         store.set(assistantDockModeAtom, "assistant");
     }
 }
@@ -130,20 +129,20 @@ export type ShellDockMode = {
 /**
  * Shell-level wiring for the shared Assistant / Personal Coach dock (C6, C10):
  * - derives whether the user is on a board tab of type `"analysis"` (boards path AND analysis tab),
- * - falls back from Coach mode to Assistant mode when the last accepted connection goes,
+ * - falls back from Coach mode to Assistant mode when the last connection goes,
  * - binds `openAssistant` (Help → Assistant), the header toggles, and close.
  */
 export function useShellDockMode(pathname: string): ShellDockMode {
     const store = useStore();
     const [assistantOpened, setAssistantOpened] = useAtom(assistantPanelOpenAtom);
     const [dockMode, setDockMode] = useAtom(assistantDockModeAtom);
-    const personalCoachOn = useAtomValue(personalCoachOnAtom);
+    const coachUsable = useAtomValue(assistantAvailableAtom);
     const currentTab = useAtomValue(currentTabAtom);
     const onAnalysisTab = isBoardsPath(pathname) && currentTab?.type === "analysis";
 
     useEffect(() => {
-        fallbackDockModeIfPersonalCoachOff(store);
-    }, [personalCoachOn, dockMode, store]);
+        fallbackDockModeIfCoachUnavailable(store);
+    }, [coachUsable, dockMode, store]);
 
     const openAssistant = useCallback(() => openAssistantDock(store), [store]);
     const toggleAssistant = useCallback(() => toggleAssistantDock(store), [store]);
@@ -159,7 +158,7 @@ export function useShellDockMode(pathname: string): ShellDockMode {
     const dockFrame = deriveDockFrameState({
         assistantOpened,
         dockMode,
-        personalCoachOn,
+        coachUsable,
         onAnalysisTab,
     });
 

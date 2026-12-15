@@ -8,11 +8,11 @@ import {
     assistantPanelOpenAtom,
     coachConnectionHandlesAtom,
     coachEnabledAtom,
-    personalCoachOnAtom,
+    assistantAvailableAtom,
 } from "./coachAvailability";
 import {
     deriveDockFrameState,
-    fallbackDockModeIfPersonalCoachOff,
+    fallbackDockModeIfCoachUnavailable,
     openAssistantDock,
     type ShellDockMode,
     toggleAssistantDock,
@@ -49,7 +49,7 @@ async function makeReadyStore() {
     await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
     store.set(coachConnectionHandlesAtom, ["conn-1"]);
     store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
-    expect(store.get(personalCoachOnAtom)).toBe(true);
+    expect(store.get(assistantAvailableAtom)).toBe(true);
     return store;
 }
 
@@ -114,7 +114,7 @@ describe("dockMode (C6, C10)", () => {
             deriveDockFrameState({
                 assistantOpened: store.get(assistantPanelOpenAtom),
                 dockMode: store.get(assistantDockModeAtom),
-                personalCoachOn: store.get(personalCoachOnAtom),
+                coachUsable: store.get(assistantAvailableAtom),
                 onAnalysisTab: true,
             }).dockVisible,
         ).toBe(false);
@@ -125,7 +125,7 @@ describe("dockMode (C6, C10)", () => {
             deriveDockFrameState({
                 assistantOpened: store.get(assistantPanelOpenAtom),
                 dockMode: store.get(assistantDockModeAtom),
-                personalCoachOn: store.get(personalCoachOnAtom),
+                coachUsable: store.get(assistantAvailableAtom),
                 onAnalysisTab: true,
             }),
         ).toMatchObject({
@@ -149,12 +149,12 @@ describe("dockMode (C6, C10)", () => {
     });
 
     test("deriveDockFrameState hides dock in Coach mode and mode switch on an analysis tab, and hides Coach button when off", () => {
-        // Off analysis tab, Coach mode, personal coach on.
+        // Off analysis tab, Coach mode, Coach usable.
         expect(
             deriveDockFrameState({
                 assistantOpened: true,
                 dockMode: "coach",
-                personalCoachOn: true,
+                coachUsable: true,
                 onAnalysisTab: false,
             }),
         ).toEqual({
@@ -170,7 +170,7 @@ describe("dockMode (C6, C10)", () => {
             deriveDockFrameState({
                 assistantOpened: true,
                 dockMode: "coach",
-                personalCoachOn: true,
+                coachUsable: true,
                 onAnalysisTab: true,
             }),
         ).toEqual({
@@ -186,7 +186,7 @@ describe("dockMode (C6, C10)", () => {
             deriveDockFrameState({
                 assistantOpened: true,
                 dockMode: "assistant",
-                personalCoachOn: true,
+                coachUsable: true,
                 onAnalysisTab: true,
             }),
         ).toEqual({
@@ -197,12 +197,12 @@ describe("dockMode (C6, C10)", () => {
             showPersonalCoachButton: true,
         });
 
-        // Personal coach off: no Coach header button, no mode switch.
+        // No connection: no Coach header button, no mode switch.
         expect(
             deriveDockFrameState({
                 assistantOpened: true,
                 dockMode: "assistant",
-                personalCoachOn: false,
+                coachUsable: false,
                 onAnalysisTab: false,
             }),
         ).toEqual({
@@ -214,19 +214,24 @@ describe("dockMode (C6, C10)", () => {
         });
     });
 
-    test("fallbackDockModeIfPersonalCoachOff resets Coach mode to Assistant when the last accepted connection is removed or turned off", async () => {
+    test("fallbackDockModeIfCoachUnavailable resets Coach mode to Assistant when the last connection is removed", async () => {
         const store = await makeReadyStore();
         store.set(assistantPanelOpenAtom, true);
         store.set(assistantDockModeAtom, "coach");
 
         // Still on: Coach mode is preserved.
-        fallbackDockModeIfPersonalCoachOff(store);
+        fallbackDockModeIfCoachUnavailable(store);
         expect(store.get(assistantDockModeAtom)).toBe("coach");
 
-        // Accepted connection removed while another unaccepted one remains -> personalCoachOn becomes false.
+        // An unaccepted connection keeps the Coach usable: its notice is asked at the first question.
         store.set(coachConnectionHandlesAtom, ["conn-2"]);
-        expect(store.get(personalCoachOnAtom)).toBe(false);
-        fallbackDockModeIfPersonalCoachOff(store);
+        fallbackDockModeIfCoachUnavailable(store);
+        expect(store.get(assistantDockModeAtom)).toBe("coach");
+
+        // The last connection removed -> coachUsable becomes false.
+        store.set(coachConnectionHandlesAtom, []);
+        expect(store.get(assistantAvailableAtom)).toBe(false);
+        fallbackDockModeIfCoachUnavailable(store);
         expect(store.get(assistantDockModeAtom)).toBe("assistant");
         expect(store.get(assistantPanelOpenAtom)).toBe(true);
     });
@@ -296,7 +301,7 @@ describe("useShellDockMode (rendered shell wiring, C6, C10)", () => {
         };
     }
 
-    test("falls back from Coach mode to Assistant mode when the last accepted connection goes", async () => {
+    test("falls back from Coach mode to Assistant mode when the last connection goes", async () => {
         const store = await makeReadyStore();
         store.set(assistantPanelOpenAtom, true);
         store.set(assistantDockModeAtom, "coach");
@@ -310,9 +315,9 @@ describe("useShellDockMode (rendered shell wiring, C6, C10)", () => {
         expect(latest.dockFrame.dockVisible).toBe(true);
         expect(latest.dockFrame.showModeSwitch).toBe(true);
 
-        // Remove the last accepted connection while an unaccepted connection remains.
+        // Remove the last connection.
         await act(async () => {
-            store.set(coachConnectionHandlesAtom, ["conn-2"]);
+            store.set(coachConnectionHandlesAtom, []);
         });
 
         await vi.waitFor(() => expect(store.get(assistantDockModeAtom)).toBe("assistant"));

@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Entrenador: tu cuaderno
 summary: Guarda tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida con recuento de errores en Studio, con copias de seguridad diarias y exportación a Markdown.
-source: aa97727ebd708a3f
+source: a7d835a9227462ef
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) y cambia a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir en un solo lugar tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida. El cuaderno empieza vacío, permanece en este ordenador y funciona sin conexión de IA.
@@ -30,7 +30,7 @@ Una lección puede guardar una imagen de su posición, como una captura de un li
 
 Con una conexión de IA puedes traer al cuaderno las notas que guardas en otro sitio, como un documento de entrenamiento:
 - Abre el menú {{label:Coach.Notebook.Menu.Label}} y elige {{label:Coach.Notebook.Menu.Import}}. Elige un documento de Word (.docx), un archivo de texto (.txt) o un archivo Markdown (.md), o pega texto. Los archivos PDF no se pueden importar. Una imagen de un documento de Word se convierte en `[picture 1]`, `[picture 2]`, etc. en el texto y no se envía con él; Studio guarda hasta 200 imágenes de un documento como copias pequeñas mientras importas.
-- El diálogo muestra el tamaño del texto y en cuántas partes se lee. No se envía nada antes de que hagas clic en el botón que nombra tu conexión; entonces el texto va a ese proveedor parte por parte. El Coach personal debe estar activado para esa conexión.
+- El diálogo muestra el tamaño del texto y en cuántas partes se lee. No se envía nada antes de que hagas clic en el botón que nombra tu conexión; entonces el texto va a ese proveedor parte por parte. Si esa conexión aún no ha aceptado el aviso del Coach, el diálogo ofrece primero {{label:PersonalCoach.ShowNotice}}.
 - El modelo ordena tus notas en principios, lecciones y notas con tus propias palabras, y propone un plan de entrenamiento cuando las notas describen cómo entrenas. No añade consejos propios. Una propuesta que habla de un tablero dibujado muestra esa imagen; haz clic en ella para verla más grande.
 - Después, Studio marca las propuestas que ya están en tu cuaderno y las copias posteriores de una propuesta que aparece dos veces en el texto; estas empiezan desactivadas y la primera copia sigue activada, salvo que ya esté en tu cuaderno. El modelo también marca las propuestas que dicen lo mismo o se contradicen, con su motivo. Haz clic en {{label:Coach.Import.SkipCompare}} para abrir la revisión sin las marcas del modelo.
 - En la revisión, activa o desactiva cada propuesta y haz clic en {{label:Coach.Import.Review.Edit}} para cambiar su título, notas, grupo o tipo. Revisa un plan propuesto con {{label:PersonalCoach.Proposal.Review}} y consulta en {{label:Coach.Import.Review.NotImported}} lo que se dejó fuera.
@@ -46,7 +46,7 @@ Escribe una nota de partida desde un tablero de análisis sin modificar la parti
 - Una nota de partida pertenece a las jugadas de la partida, no a un archivo ni a una entrada de base de datos. Dos partidas con las mismas jugadas comparten una sola nota. Si cambias las jugadas de una partida más adelante, la partida modificada empieza sin nota y la nota anterior permanece en {{label:Coach.Notebook.Tab.GameNotes}}.
 
 Con una conexión de IA, las partidas que has comentado tú mismo pueden convertirse en notas de partida sin volver a escribirlas:
-- En la pestaña {{label:Coach.Notebook.Tab.GameNotes}}, haz clic en {{label:Coach.GameImport.Entry}} y elige una fuente de tus partidas de {{label:Coach.Section.MyGames}}. El Coach personal debe estar activado para la conexión.
+- En la pestaña {{label:Coach.Notebook.Tab.GameNotes}}, haz clic en {{label:Coach.GameImport.Entry}} y elige una fuente de tus partidas de {{label:Coach.Section.MyGames}}. Si la conexión aún no ha aceptado el aviso del Coach, el diálogo ofrece primero {{label:PersonalCoach.ShowNotice}}.
 - Studio revisa las 2000 partidas más recientes de esa fuente en este ordenador. Solo lee una partida cuando es tuya y contiene al menos 40 caracteres de tus propios comentarios. Una partida que ya tiene nota de partida se deja fuera; de dos partidas con las mismas jugadas, solo se lee la más reciente. Si la partida entera es demasiado larga para enviarla, va su línea principal con todos sus comentarios pero sin las variantes; una partida cuya línea principal es demasiado larga con sus comentarios se deja fuera en lugar de enviarse sin ellos. El diálogo muestra cuántas partidas se revisaron y por qué se dejaron partidas fuera.
 - No se envía nada antes de que hagas clic en el botón que nombra tu conexión. Después, cada partida va a ese proveedor con sus jugadas, sus encabezados y tus comentarios, una partida cada vez, como máximo 200 partidas por ronda. Haz clic en {{label:Coach.GameImport.Stop}} para detenerla; las partidas leídas hasta entonces quedan en la revisión.
 - El modelo usa solo lo que escribiste en tus comentarios. Escribe una conclusión y aprendizajes con tus propias palabras y no añade ninguna valoración ni consejo propio. Un aprendizaje recibe uno de tus tipos de error solo cuando tu comentario lo deja claro. Las partidas antiguas no reciben valoraciones de principios.

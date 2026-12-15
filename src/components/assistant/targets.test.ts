@@ -20,7 +20,6 @@ import {
     coachConnectionHandlesAtom,
     coachEnabledAtom,
 } from "@/state/coachAvailability";
-import { personalCoachNoticeAcceptedAtom } from "@/state/personalCoach";
 import { settingsNavigationRequestAtom } from "@/state/settingsNavigation";
 import {
     assistantLinkTargets,
@@ -165,13 +164,12 @@ describe("assistant target registry", () => {
         expect(settingsPayload.every((s) => targets.has(s.targetId))).toBe(true);
     });
 
-    test("page:personal-coach navigates to /coach via real router and opens Coach dock only when personal coach is on", async () => {
+    test("page:personal-coach navigates to /coach via real router and opens the Coach dock only while a connection exists", async () => {
         targetActionMocks.coachAvailable.mockResolvedValue(true);
         const store = createStore();
         store.sub(coachEnabledAtom, () => {});
         await vi.waitFor(() => expect(store.get(coachEnabledAtom)).toBe(true));
-        store.set(coachConnectionHandlesAtom, ["conn-1"]);
-        store.set(personalCoachNoticeAcceptedAtom, []);
+        store.set(coachConnectionHandlesAtom, []);
         store.set(assistantPanelOpenAtom, false);
         store.set(assistantDockModeAtom, "assistant");
 
@@ -209,7 +207,7 @@ describe("assistant target registry", () => {
                 );
             });
 
-            // When personal coach is off, navigates to /coach without opening the dock.
+            // Without a connection, navigates to /coach without opening the dock.
             await act(async () => {
                 await personalCoach.open(captured!);
             });
@@ -217,11 +215,12 @@ describe("assistant target registry", () => {
             expect(store.get(assistantPanelOpenAtom)).toBe(false);
             expect(store.get(assistantDockModeAtom)).toBe("assistant");
 
-            // Navigate back to /guide, turn personal coach on, and open the target again.
+            // Navigate back to /guide, add a connection, and open the target again: no notice
+            // acceptance is needed to open the dock.
             await act(async () => {
                 await router.navigate({ to: "/guide" });
             });
-            store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+            store.set(coachConnectionHandlesAtom, ["conn-1"]);
             await act(async () => {
                 await personalCoach.open(captured!);
             });

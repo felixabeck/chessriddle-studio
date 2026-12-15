@@ -197,12 +197,6 @@ describe("the board part of a personal turn (step 4, K1)", () => {
     test("is built with the board turn's own assembly and sent under the tab's analysis reservation", async () => {
         const atoms = acceptedStore();
         const { tab, tree } = openTab();
-        tree.getState().transitionCoachSession(() => ({
-            version: 1,
-            id: "stored",
-            messages: [{ id: "q", role: "user", text: "An earlier board question" }],
-        }));
-        const storedSession = tree.getState().coachSession;
         mocks.personalTurn.mockResolvedValue(completedBoard);
         await sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
 
@@ -257,8 +251,6 @@ describe("the board part of a personal turn (step 4, K1)", () => {
                 path: state.position,
             },
         });
-        // The tab's own stored Coach conversation is neither shown nor changed by the turn.
-        expect(tree.getState().coachSession).toEqual(storedSession);
         // A later turn's history carries the answer's lines in double brackets.
         expect(personalHistory(atoms.get(personalConversationAtom))).toEqual([
             { role: "user", text: "What now?" },

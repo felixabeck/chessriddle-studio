@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: aa97727ebd708a3f
+source: a7d835a9227462ef
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
@@ -30,7 +30,7 @@ Lekcja może zachować obraz swojej pozycji, na przykład zrzut ekranu z książ
 
 Dzięki połączeniu z AI możesz przenieść do notatnika notatki prowadzone gdzie indziej, na przykład dokument treningowy:
 - Otwórz menu {{label:Coach.Notebook.Menu.Label}} i wybierz {{label:Coach.Notebook.Menu.Import}}. Wybierz dokument Word (.docx), plik tekstowy (.txt) lub plik Markdown (.md) albo wklej tekst. Plików PDF nie można importować. Obraz w dokumencie Word staje się w tekście znacznikiem `[picture 1]`, `[picture 2]` itd. i nie jest wysyłany razem z tekstem; podczas importu Studio przechowuje do 200 obrazów z dokumentu jako małe kopie.
-- Okno pokazuje rozmiar tekstu i to, w ilu częściach zostanie przeczytany. Nic nie jest wysyłane, zanim nie klikniesz przycisku z nazwą swojego połączenia; wtedy tekst trafia do tego dostawcy część po części. Osobisty Coach musi być włączony dla tego połączenia.
+- Okno pokazuje rozmiar tekstu i to, w ilu częściach zostanie przeczytany. Nic nie jest wysyłane, zanim nie klikniesz przycisku z nazwą swojego połączenia; wtedy tekst trafia do tego dostawcy część po części. Jeśli to połączenie nie zaakceptowało jeszcze informacji Trenera, okno najpierw oferuje {{label:PersonalCoach.ShowNotice}}.
 - Model porządkuje twoje notatki na zasady, lekcje i notatki twoimi własnymi słowami i proponuje plan treningowy, gdy notatki opisują, jak trenujesz. Nie dodaje własnych rad. Propozycja, która mówi o szachownicy z obrazu, pokazuje ten obraz; kliknij go, aby go powiększyć.
 - Następnie Studio oznacza propozycje, które już są w twoim notatniku, oraz późniejsze kopie propozycji, która w tekście występuje dwa razy; są one na początku wyłączone, a pierwsza kopia pozostaje włączona, chyba że już jest w notatniku. Model oznacza też propozycje, które mówią to samo lub sobie przeczą, podając powód. Kliknij {{label:Coach.Import.SkipCompare}}, aby otworzyć przegląd bez oznaczeń modelu.
 - W przeglądzie włącz lub wyłącz każdą propozycję i kliknij {{label:Coach.Import.Review.Edit}}, aby zmienić jej tytuł, notatki, grupę lub rodzaj. Przejrzyj proponowany plan przyciskiem {{label:PersonalCoach.Proposal.Review}}, a w sekcji {{label:Coach.Import.Review.NotImported}} zobacz, co pominięto.
@@ -46,7 +46,7 @@ Zapisuj notatkę z partii na szachownicy analizy bez zmieniania samej partii:
 - Notatka z partii jest przypisana do posunięć partii, a nie do pliku czy miejsca w bazie danych. Dwie partie o tych samych posunięciach dzielą jedną notatkę. Jeśli później zmienisz posunięcia partii, zmieniona partia zaczyna bez notatki, a stara notatka zostaje na karcie {{label:Coach.Notebook.Tab.GameNotes}}.
 
 Z połączeniem AI partie, które sam skomentowałeś, mogą stać się notatkami do partii bez ponownego pisania:
-- Na karcie {{label:Coach.Notebook.Tab.GameNotes}} kliknij {{label:Coach.GameImport.Entry}} i wybierz źródło swoich partii z {{label:Coach.Section.MyGames}}. Osobisty Coach musi być włączony dla tego połączenia.
+- Na karcie {{label:Coach.Notebook.Tab.GameNotes}} kliknij {{label:Coach.GameImport.Entry}} i wybierz źródło swoich partii z {{label:Coach.Section.MyGames}}. Jeśli połączenie nie zaakceptowało jeszcze informacji Trenera, okno najpierw oferuje {{label:PersonalCoach.ShowNotice}}.
 - Studio przegląda 2000 najnowszych partii z tego źródła na tym komputerze. Czyta partię tylko wtedy, gdy jest twoja i zawiera co najmniej 40 znaków twoich własnych komentarzy. Partia, która ma już notatkę, jest pomijana; z dwóch partii z tymi samymi ruchami czytana jest tylko nowsza. Gdy cała partia jest zbyt długa do wysłania, idzie jej linia główna z każdym komentarzem w niej, ale bez wariantów; partia, której linia główna jest zbyt długa z komentarzami, jest pomijana, zamiast zostać wysłana bez nich. Okno pokazuje, ile partii przejrzano i dlaczego pominięto partie.
 - Nic nie jest wysyłane, zanim klikniesz przycisk z nazwą swojego połączenia. Potem każda partia trafia do tego dostawcy z ruchami, nagłówkami i twoimi komentarzami, jedna partia naraz, najwyżej 200 partii w jednym przebiegu. Kliknij {{label:Coach.GameImport.Stop}}, aby zatrzymać; partie przeczytane do tej pory zostają w przeglądzie.
 - Model używa tylko tego, co napisałeś w komentarzach. Pisze wniosek i lekcje twoimi słowami i nie dodaje własnej oceny ani rady. Lekcja dostaje jeden z twoich rodzajów błędów tylko wtedy, gdy twój komentarz jasno go wskazuje. Stare partie nie dostają ocen zasad.

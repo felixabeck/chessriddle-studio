@@ -98,7 +98,7 @@ describe("MaterialFileLine", () => {
 
   function render(props: {
     file?: MaterialFileInfo;
-    personalCoachOn?: boolean;
+    coachUsable?: boolean;
     filesUnavailable?: boolean;
   }) {
     act(() => {
@@ -107,7 +107,7 @@ describe("MaterialFileLine", () => {
           <MaterialFileLine
             material={material}
             file={props.file}
-            personalCoachOn={props.personalCoachOn ?? true}
+            coachUsable={props.coachUsable ?? true}
             filesUnavailable={props.filesUnavailable ?? false}
             onChanged={onChanged}
           />
@@ -140,18 +140,18 @@ describe("MaterialFileLine", () => {
   }
 
   test("offers the attach action only while the personal Coach is on", () => {
-    render({ personalCoachOn: true });
+    render({ coachUsable: true });
     expect(byTestId("training-material-file-attach")?.textContent).toContain(
       "Coach.Training.Materials.File.Attach",
     );
-    render({ personalCoachOn: false });
+    render({ coachUsable: false });
     expect(byTestId("training-material-file-attach")).toBeNull();
-    render({ personalCoachOn: true, filesUnavailable: true });
+    render({ coachUsable: true, filesUnavailable: true });
     expect(byTestId("training-material-file-attach")).toBeNull();
   });
 
   test("shows the file with its parts, Replace while on, and Remove also when off", () => {
-    render({ file: file(), personalCoachOn: true });
+    render({ file: file(), coachUsable: true });
     expect(byTestId("training-material-file-summary")?.textContent).toBe(
       'Coach.Training.Materials.File.Summary:{"name":"endgames.pdf","count":42}',
     );
@@ -160,7 +160,7 @@ describe("MaterialFileLine", () => {
     expect(byTestId("training-material-file-cut")).toBeNull();
     expect(byTestId("training-material-file-unreadable")).toBeNull();
 
-    render({ file: file(), personalCoachOn: false });
+    render({ file: file(), coachUsable: false });
     expect(byTestId("training-material-file-summary")).not.toBeNull();
     expect(byTestId("training-material-file-replace")).toBeNull();
     expect(byTestId("training-material-file-remove")).not.toBeNull();
@@ -287,11 +287,11 @@ describe("MaterialFileLine", () => {
   });
 
   test("Open is offered whether the personal Coach is on or off", () => {
-    render({ file: file(), personalCoachOn: true });
+    render({ file: file(), coachUsable: true });
     expect(byTestId("training-material-file-open")?.textContent).toContain(
       "Coach.Training.Materials.File.Open",
     );
-    render({ file: file(), personalCoachOn: false });
+    render({ file: file(), coachUsable: false });
     expect(byTestId("training-material-file-open")).not.toBeNull();
   });
 

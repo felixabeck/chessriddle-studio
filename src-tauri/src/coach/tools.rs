@@ -36,19 +36,6 @@ fn line_parameter() -> Value {
     })
 }
 
-/// The tools of a turn. The statistics tool is declared only when the turn has a reference
-/// database that answers.
-pub(crate) fn specs(with_statistics: bool) -> Vec<ToolSpec> {
-    board_specs(with_statistics, false)
-}
-
-/// The tools of a personal turn with a board part: both may start from a move of the game with
-/// `at` (step 11b, T1). `at` is declared on every such turn, also when the board has no game
-/// moves, so the tools a conversation sends do not change with the board.
-pub(crate) fn specs_with_game_moves(with_statistics: bool) -> Vec<ToolSpec> {
-    board_specs(with_statistics, true)
-}
-
 fn at_parameter() -> Value {
     json!({
         "type": "object",
@@ -64,11 +51,13 @@ fn at_parameter() -> Value {
     })
 }
 
-fn board_specs(with_statistics: bool, with_at: bool) -> Vec<ToolSpec> {
+/// The tools of a turn with a board part: both may start from a move of the game with `at`
+/// (step 11b, T1). The statistics tool is declared only when the turn has a reference database
+/// that answers. `at` is declared on every such turn, also when the board has no game
+/// moves, so the tools a conversation sends do not change with the board.
+pub(crate) fn specs_with_game_moves(with_statistics: bool) -> Vec<ToolSpec> {
     let parameters = |mut properties: serde_json::Map<String, Value>| {
-        if with_at {
-            properties.insert("at".to_owned(), at_parameter());
-        }
+        properties.insert("at".to_owned(), at_parameter());
         json!({ "type": "object", "properties": properties })
     };
     let mut analyse = serde_json::Map::new();
@@ -128,9 +117,9 @@ struct ToolArguments {
     line: Option<LineArgument>,
     #[serde(default)]
     lines: Option<i64>,
-    /// A position of the game to start from (personal board turns only; step 11b, T1). Read as
-    /// any value so that a malformed one is the model's error, not an unreadable call, and so
-    /// that the board Coach keeps ignoring it.
+    /// A position of the game to start from (step 11b, T1). Read as any value so that a malformed
+    /// one is the model's error, not an unreadable call, and so that a turn without game moves
+    /// ignores it.
     #[serde(default)]
     at: Option<Value>,
 }
@@ -226,9 +215,8 @@ pub(crate) fn terminal_result(terminal: Terminal) -> Value {
 }
 
 /// Runs one tool call and returns the result document for the model. `on_activity` is told the
-/// line before the engine or the database starts on it. `game` is the board's main line on a
-/// personal board turn, where a call may start from a move of it with `at`; the board Coach passes
-/// `None` and ignores `at`. `statistics` is the turn's reference database, if it has one that
+/// line before the engine or the database starts on it. `game` is the board's main line, where a
+/// call may start from a move of it with `at`; without one (`None`) `at` is ignored. `statistics` is the turn's reference database, if it has one that
 /// answers. `Err` ends the turn (engine failure, cancellation).
 pub(crate) async fn execute(
     call: &ToolCall,
@@ -500,7 +488,7 @@ pub(crate) mod tests {
     #[test]
     fn the_statistics_tool_is_declared_only_with_a_database() {
         let names = |with_statistics| -> Vec<&str> {
-            specs(with_statistics)
+            specs_with_game_moves(with_statistics)
                 .iter()
                 .map(|spec| spec.name)
                 .collect()
@@ -956,24 +944,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn the_board_coach_offers_no_at_and_ignores_one_it_is_sent() {
-        // Its specs are unchanged: no `at` on either tool.
-        for spec in specs(true) {
-            assert!(spec.parameters["properties"].get("at").is_none());
-        }
-        // The personal board specs are the board's with `at` added, nothing else changed.
-        for (plain, with_at) in specs(true).iter().zip(specs_with_game_moves(true)) {
-            let mut without_at = with_at.parameters.clone();
-            without_at["properties"]
-                .as_object_mut()
-                .unwrap()
-                .remove("at");
-            assert_eq!(plain.parameters, without_at);
-            assert_eq!(
-                (plain.name, plain.description),
-                (with_at.name, with_at.description)
-            );
-        }
+    async fn without_a_main_line_at_is_ignored() {
         // Without a main line `at` is ignored: the same result as the call without it.
         let mut analyst = ScriptedAnalyst::default();
         let (plain, _) = run(&mut analyst, r#"{"line":"Nf3"}"#).await;

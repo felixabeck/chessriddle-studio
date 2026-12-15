@@ -26,7 +26,7 @@ import { resetPersonalTurnForTests } from "@/state/personalCoachTurns";
 import enUS from "@/translation/en-US.json";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
-import { locateGameMove } from "@/components/panels/coach/CoachTranscript";
+import { locateGameMove } from "@/components/panels/coach/CoachSegments";
 
 const mocks = vi.hoisted(() => ({
   coachAvailable: vi.fn(),
@@ -287,6 +287,18 @@ function boardAnswer(path: number[]) {
 }
 
 describe("the one Coach in a board panel (step 4, K1)", () => {
+  test("without any AI connection the board's panel says how to connect one", async () => {
+    mocks.coachConnections.mockResolvedValue([]);
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    const { tab, tree } = boardTab();
+    const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+    await vi.waitFor(() =>
+      expect(el.textContent).toContain(translations["PersonalCoach.NoConnection"]),
+    );
+    expect(el.querySelector("textarea")).toBeNull();
+  });
+
   test("without an engine it says so, offers the engines page and no composer", async () => {
     const store = await readyStore();
     const { tab, tree } = boardTab();

@@ -5,7 +5,7 @@ import { AlertCircle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError } from "@/bindings";
-import { personalCoachOnAtom } from "@/state/coachAvailability";
+import { assistantAvailableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import { personalRunningTurnAtom } from "@/state/personalCoach";
 import {
@@ -62,7 +62,7 @@ export function TrainingPlanSetupCard({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const personalCoachOn = useAtomValue(personalCoachOnAtom);
+  const coachUsable = useAtomValue(assistantAvailableAtom);
   const [step, setStep] = useState<"choice" | "hours">("choice");
   const [hoursText, setHoursText] = useState("5");
   const [hoursError, setHoursError] = useState<string | null>(null);
@@ -125,9 +125,9 @@ export function TrainingPlanSetupCard({
             </Stack>
 
             <Group gap="sm" wrap="wrap">
-              {personalCoachOn && <PlanWithCoachButton disabled={dismissing} />}
+              {coachUsable && <PlanWithCoachButton disabled={dismissing} />}
               <Button
-                variant={personalCoachOn ? "default" : "filled"}
+                variant={coachUsable ? "default" : "filled"}
                 disabled={dismissing}
                 onClick={() => {
                   setHoursError(null);
@@ -163,7 +163,7 @@ export function TrainingPlanSetupCard({
               )}
             </Group>
 
-            {!personalCoachOn && (
+            {!coachUsable && (
               <Text size="sm" c="dimmed" data-testid="training-setup-coach-hint">
                 {t("Coach.Training.Setup.CoachHint")}{" "}
                 <Anchor

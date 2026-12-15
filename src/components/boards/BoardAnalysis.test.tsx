@@ -459,7 +459,7 @@ vi.mock("../panels/analysis/BestMoves", () => ({
   ),
 }));
 vi.mock("../panels/annotation/AnnotationPanel", () => ({ default: () => null }));
-vi.mock("../panels/coach/CoachPanel", () => ({
+vi.mock("../panels/coach/BoardCoachPanel", () => ({
   default: () => <div data-testid="coach-panel" />,
 }));
 vi.mock("../panels/scoresheet/ScoresheetPhotoPanel", () => ({

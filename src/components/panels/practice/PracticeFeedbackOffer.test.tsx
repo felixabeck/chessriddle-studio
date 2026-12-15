@@ -13,7 +13,7 @@ const coachOn = vi.hoisted(() => ({ atom: null as unknown }));
 vi.mock("@/state/coachAvailability", async (importOriginal) => {
   const { atom } = await import("jotai");
   coachOn.atom = atom(false);
-  return { ...(await importOriginal<object>()), personalCoachOnAtom: coachOn.atom };
+  return { ...(await importOriginal<object>()), assistantAvailableAtom: coachOn.atom };
 });
 const feedback = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/utils/coach/practiceFeedback", () => ({
@@ -44,9 +44,9 @@ afterEach(async () => {
   host.remove();
 });
 
-async function mount(personalCoachOn: boolean) {
+async function mount(coachUsable: boolean) {
   const atoms = createStore();
-  atoms.set(coachOn.atom as PrimitiveAtom<boolean>, personalCoachOn);
+  atoms.set(coachOn.atom as PrimitiveAtom<boolean>, coachUsable);
   const tree = createTreeStore();
   await act(async () =>
     root.render(

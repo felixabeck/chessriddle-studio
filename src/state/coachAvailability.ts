@@ -2,7 +2,6 @@ import { atom } from "jotai";
 import { loadable } from "jotai/utils";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
-import { personalCoachNoticeAcceptedAtom } from "./personalCoach";
 
 /**
  * Whether this build has the Coach. Read once per document: the native switch cannot change while
@@ -60,22 +59,13 @@ export const refreshAssistantAvailabilityAtom = atom(null, async (get, set) => {
     }
 });
 
-/** `true` only when the Coach is available and at least one connection has been confirmed. */
+/**
+ * `true` only when the Coach is available and at least one connection has been confirmed: the
+ * Coach and the Assistant can be used. A connection still asks its notice before its first question.
+ */
 export const assistantAvailableAtom = atom(
     (get) => get(coachEnabledAtom) && (get(coachConnectionHandlesAtom)?.length ?? 0) > 0,
 );
-
-/**
- * `true` only when the Coach is available and the personal coach notice has been accepted for
- * at least one connection that still exists in the credential registry (C1, D16).
- */
-export const personalCoachOnAtom = atom((get) => {
-    if (!get(coachEnabledAtom)) return false;
-    const handles = get(coachConnectionHandlesAtom);
-    if (!handles || handles.length === 0) return false;
-    const accepted = get(personalCoachNoticeAcceptedAtom);
-    return handles.some((handle) => accepted.includes(handle));
-});
 
 /** Which mode the shared right dock displays in this window (in memory only, never stored). */
 export type AssistantDockMode = "assistant" | "coach";

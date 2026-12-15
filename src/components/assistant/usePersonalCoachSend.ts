@@ -40,6 +40,8 @@ export type PersonalCoachSend = {
      * also waits until no turn is running.
      */
     ready: boolean;
+    /** As `ready`, except that the chosen connection has not accepted the notice yet. */
+    needsNotice: boolean;
     /** A personal Coach turn is running in this window. */
     running: boolean;
     /**
@@ -115,9 +117,11 @@ export function usePersonalCoachSend(
     const connectionAccepted = Boolean(
         chosen.connection && accepted.includes(chosen.connection.handle),
     );
-    const ready = Boolean(
-        chosen.connection && chosen.model && connectionAccepted && (!board || board.engine),
-    );
+    const chosenComplete = Boolean(chosen.connection && chosen.model && (!board || board.engine));
+    const ready = chosenComplete && connectionAccepted;
+    // Everything is chosen, but this connection has not accepted the notice yet: a question asks
+    // for it first and nothing is sent before it is accepted.
+    const needsNotice = chosenComplete && !connectionAccepted;
     const connection = chosen.connection?.handle ?? null;
     const model = chosen.model?.id ?? null;
     const { effort } = chosen;
@@ -174,5 +178,5 @@ export function usePersonalCoachSend(
         [atoms, board, requestOf],
     );
 
-    return { connectionAccepted, ready, running, send, wait };
+    return { connectionAccepted, ready, needsNotice, running, send, wait };
 }

@@ -137,7 +137,6 @@ vi.mock("@/components/tabs/QuitConfirmModal", () => ({ default: () => null }));
 vi.mock("@/components/tabs/PhotoGameDialog", () => ({
   default: () => <div data-testid="photo-game-dialog" />,
 }));
-vi.mock("@/components/panels/coach/CoachTurnListener", () => ({ CoachTurnListener: () => null }));
 vi.mock("@/components/assistant/AssistantTurnListener", () => ({
   AssistantTurnListener: () => null,
 }));

@@ -28,13 +28,13 @@ import {
 
 /**
  * Why a piece of work cannot start now (step 4, K3 and K5), in the order the body names them: no
- * connection chosen, the models could not be loaded, the personal coach is not turned on for the
- * chosen connection, no model, no engine (at the board), a running answer.
+ * connection chosen, the models could not be loaded, the chosen connection has not accepted the
+ * Coach's notice, no model, no engine (at the board), a running answer.
  */
 export type StartBlocker =
   | "noConnection"
   | "modelsFailed"
-  | "notTurnedOn"
+  | "noticeNotAccepted"
   | "noModel"
   | "noEngine"
   | "running";
@@ -55,7 +55,7 @@ export function startBlocker({
   if (modelsState.connection === connection && modelsState.status === "failed") {
     return "modelsFailed";
   }
-  if (!connectionAccepted) return "notTurnedOn";
+  if (!connectionAccepted) return "noticeNotAccepted";
   if (!chosen.model) return "noModel";
   if (board && !board.engine) return "noEngine";
   if (running) return "running";
@@ -68,8 +68,8 @@ export function startBlockerText(t: ReturnType<typeof useTranslation>["t"], bloc
       return t("PersonalCoach.Start.NoConnection");
     case "modelsFailed":
       return t("PersonalCoach.Start.ModelsFailed");
-    case "notTurnedOn":
-      return t("PersonalCoach.Start.NotTurnedOn");
+    case "noticeNotAccepted":
+      return t("PersonalCoach.Start.NoticeNotAccepted");
     case "noModel":
       return t("PersonalCoach.Start.NoModel");
     case "noEngine":

@@ -1,5 +1,5 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
-import { useAtomValue, useSetAtom, useStore } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachError } from "@/bindings";
@@ -12,15 +12,15 @@ import {
 } from "@/components/panels/coach/AiModelSelection";
 import { AiSelectionHint } from "@/components/panels/coach/AiSelectionHint";
 import { useTabCommands } from "@/components/tabs/TabCommands";
-import { assistantDockModeAtom, assistantPanelOpenAtom } from "@/state/coachAvailability";
+import { PersonalCoachNoticeButton } from "./PersonalCoachNoticeModal";
 import { personalCoachNoticeAcceptedAtom } from "@/state/personalCoach";
 import { requestSettingsNavigation } from "@/state/settingsNavigation";
 
 /**
  * The states of a Coach dialog that sends something to a provider (Coach 5a, 5b): no connection
- * (with the way to Settings), a connection to choose, and the personal Coach off for the chosen
- * connection (with the way to the Coach). Only when the personal Coach is on for the chosen
- * connection are the children shown, with the provider's name; nothing is sent before that.
+ * (with the way to Settings), a connection to choose, and a chosen connection that has not
+ * accepted the Coach's notice yet (with the notice). Only once the chosen connection accepted it
+ * are the children shown, with the provider's name; nothing is sent before that.
  */
 export function CoachCallGate({
   errors,
@@ -44,23 +44,14 @@ export function CoachCallGate({
   const modelSelection = useAiModelSelection();
   const { connectionsState, connections, reloadConnections, chosen } = modelSelection;
   const accepted = useAtomValue(personalCoachNoticeAcceptedAtom);
-  const setDockMode = useSetAtom(assistantDockModeAtom);
-  const setDockOpen = useSetAtom(assistantPanelOpenAtom);
 
   const openAiSettings = () => {
     onClose();
     requestSettingsNavigation({ kind: "category", category: "coach" }, store);
     void showPageTab("settings");
   };
-  const openCoach = () => {
-    onClose();
-    setDockMode("coach");
-    setDockOpen(true);
-  };
 
-  const personalCoachOff = Boolean(
-    chosen.connection && !accepted.includes(chosen.connection.handle),
-  );
+  const noticeNeeded = Boolean(chosen.connection && !accepted.includes(chosen.connection.handle));
 
   return (
     <AiConnectionGate
@@ -79,13 +70,11 @@ export function CoachCallGate({
             onRetry={modelSelection.retryModels}
           />
         </Stack>
-      ) : personalCoachOff ? (
+      ) : noticeNeeded ? (
         <Stack gap="sm" align="flex-start" data-testid={`${testIdPrefix}-coach-off`}>
           <Text size="sm">{coachOffText(chosen.connection.label)}</Text>
           <Group gap="xs">
-            <Button variant="default" onClick={openCoach}>
-              {t("Coach.Import.OpenCoach")}
-            </Button>
+            <PersonalCoachNoticeButton connection={chosen.connection} />
             {connections.length > 1 && (
               <AiModelButton state={modelSelection} errors={errors} position="top-start" />
             )}

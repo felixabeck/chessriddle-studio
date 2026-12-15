@@ -1133,7 +1133,7 @@ mod tests {
                 spec.name
             );
         }
-        let board_turn: Vec<&str> = crate::coach::tools::specs(true)
+        let board_turn: Vec<&str> = crate::coach::tools::specs_with_game_moves(true)
             .iter()
             .map(|t| t.name)
             .collect();

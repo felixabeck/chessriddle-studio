@@ -16,10 +16,10 @@ import { useOwnerTabId } from "@/state/tabScope";
 const loadPersonalCoachPanel = () => import("@/components/assistant/PersonalCoachPanel");
 
 /**
- * The one Coach in the board's Coach panel for a player who has turned the personal coach on
- * (step 4, K1): the body of the personal Coach with the window's one conversation, given what the
- * board shows. The engine and the reference database are found as the board's own Coach finds
- * them, and the repertoire files are indexed while the panel is open.
+ * The board layout's Coach panel, in the strip and as its own area alike (step 4, K1): the body of
+ * the Coach with the window's one conversation, given what the board shows. The engine is the
+ * Coach's engine choice, the reference database the one the explorer uses, and the repertoire
+ * files are indexed while the panel is open. With no AI connection the body shows the way to one.
  */
 export default function BoardCoachPanel() {
   const { t } = useTranslation();

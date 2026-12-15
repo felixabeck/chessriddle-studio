@@ -2,18 +2,18 @@
 id: coach-training
 title: 教練：你的訓練
 summary: 在 Studio 中依自己的規則管理本機訓練計畫、學習教材、以分鐘記錄的訓練筆記以及每週或每月回顧，所有內容皆留在本機電腦。
-source: 6277b365602d769f
+source: d8bb0c568d2195ec
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-training]] ({{label:Coach.Section.Training}})，即可在同一個地方管理你的訓練計畫、教材、訓練筆記與回顧。這裡的所有功能都無需 AI 連線，沒有任何強制項目，除非你與教練一起制定計畫，否則不會有任何資料離開這台電腦。
 
 尚無計畫時，{{label:Coach.Section.Training}} 會詢問你想如何制定計畫：
-- {{label:Coach.Training.Setup.PlanWithCoach}}：個人教練開啟時顯示。在側邊面板中開啟教練，並請它幫你制定訓練計畫。如果目前的對話已有訊息，教練會先詢問：{{label:PersonalCoach.Start.Question.New}}、{{label:PersonalCoach.Start.Question.Continue}} 或 {{label:PersonalCoach.Start.Question.NotNow}}。在提出計畫之前，如果教練還不知道，它會先問你每週有多少時間以及想達成什麼目標。教練提出的計畫只有在你於計畫編輯器中儲存後才會儲存。
+- {{label:Coach.Training.Setup.PlanWithCoach}}：存在 AI 連線時顯示。在側邊面板中開啟教練，並請它幫你制定訓練計畫。如果目前的對話已有訊息，教練會先詢問：{{label:PersonalCoach.Start.Question.New}}、{{label:PersonalCoach.Start.Question.Continue}} 或 {{label:PersonalCoach.Start.Question.NotNow}}。在提出計畫之前，如果教練還不知道，它會先問你每週有多少時間以及想達成什麼目標。教練提出的計畫只有在你於計畫編輯器中儲存後才會儲存。
 - {{label:Coach.Training.Setup.StartFromTemplate}}：輸入每週想訓練的時數（1 到 40），然後選擇 {{label:Coach.Training.Setup.UseTemplate}}。簡單範本依 3:3:2:2 把時間分到四個領域（下自己的對局並分析、戰術與計算、開局、殘局與戰略），並附三個每週問題與三個每月問題。它對你一無所知；儲存前可任意修改。
 - {{label:Coach.Training.Setup.HavePlan}}：開啟空白計畫編輯器，讓你從零輸入自己的結構。
 - {{label:Coach.Training.Setup.NotNow}}：暫時略過設定並記住你的選擇；之後隨時可透過 {{label:Coach.Training.Tab.Plan}} 下的 {{label:Coach.Training.Plan.StartPlan}} 回到同一問題。
 
-沒有個人教練時，選項下方的一行會引導你前往 {{label:Coach.Training.Setup.OpenAiSettings}}，在那裡可以連接教練。
+沒有 AI 連線時，選項下方的一行會引導你前往 {{label:Coach.Training.Setup.OpenAiSettings}}，在那裡可以連接教練。
 
 此區有四個檢視分頁，頂部並設有 {{label:Coach.Training.Action.LogSession}} 按鈕：
 - {{label:Coach.Training.Tab.Week}}：顯示本週（依計畫設定的每週起始日計算，預設為週一）、切換至前後週次的箭頭、各領域已記錄分鐘數與選填每週目標的長條圖、未指定領域的分鐘數、總計與訓練次數，以及由新到舊排列的本週訓練筆記。這裡不會顯示等級分、勝負結果或連續天數。
@@ -21,7 +21,7 @@ source: 6277b365602d769f
 - {{label:Coach.Training.Tab.Materials}}：列出書籍、課程、題庫或其他教材，可選填類型、領域、位置與備註。網址點擊後會在瀏覽器中開啟；書架位置等其他地點則以純文字顯示。使用 {{label:Coach.Training.Materials.Finish}} 將教材標記為已完成，開啟 {{label:Coach.Training.Materials.ShowFinished}} 查看已完成項目，點擊 {{label:Coach.Training.Materials.Reopen}} 可重新開啟。
 - {{label:Coach.Training.Tab.Reviews}}：顯示目前提供的回顧以及由新到舊排列的已儲存每週與每月回顧。
 
-每份資料可以附加一個檔案。開啟個人 Coach 後，在資料上點選 {{label:Coach.Training.Materials.File.Attach}} 即可選擇 Word 文件（.docx）、文字或 Markdown 檔案（.txt、.md）、PDF 或 PGN 檔案。Studio 只讀取一次檔案，並把其中的文字分成若干部分保存在這台電腦上；檔案本身留在原處，Studio 只保存檔名，從不保存它的位置。PDF 需要包含真正的文字：掃描頁面和圖片無法讀取，棋圖會被略過。附加檔案時不會傳送任何內容。當某個問題需要時，個人 Coach 會查看檔案的各部分、在其中搜尋並讀取所需部分；只有這些部分會連同檔名一起傳送給你的 AI 供應商。{{label:Coach.Training.Materials.File.Replace}} 會讀取另一個檔案來取代它，{{label:Coach.Training.Materials.File.Remove}} 會刪除保存的文字。保存的文字不包含在匯出和筆記本備份中；匯出中會寫明檔名。
+每份資料可以附加一個檔案。存在 AI 連線時，在資料上點選 {{label:Coach.Training.Materials.File.Attach}} 即可選擇 Word 文件（.docx）、文字或 Markdown 檔案（.txt、.md）、PDF 或 PGN 檔案。Studio 只讀取一次檔案，並把其中的文字分成若干部分保存在這台電腦上；檔案本身留在原處，Studio 只保存檔名，從不保存它的位置。PDF 需要包含真正的文字：掃描頁面和圖片無法讀取，棋圖會被略過。附加檔案時不會傳送任何內容。當某個問題需要時，個人 Coach 會查看檔案的各部分、在其中搜尋並讀取所需部分；只有這些部分會連同檔名一起傳送給你的 AI 供應商。{{label:Coach.Training.Materials.File.Replace}} 會讀取另一個檔案來取代它，{{label:Coach.Training.Materials.File.Remove}} 會刪除保存的文字。保存的文字不包含在匯出和筆記本備份中；匯出中會寫明檔名。
 
 在 {{label:Coach.Section.Training}} 的任何地方點擊 {{label:Coach.Training.Action.LogSession}}，即可手動以分鐘記錄一次訓練——無論是在 Studio 內、讀書還是在實體棋盤上完成。選擇日期（預設為今天）、分鐘數、選填領域、選填未完成教材與筆記，之後也能隨時編輯或刪除。
 

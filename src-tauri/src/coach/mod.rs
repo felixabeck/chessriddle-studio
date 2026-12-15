@@ -75,14 +75,9 @@ pub(crate) mod turn_usage;
 use std::{
     collections::HashSet,
     sync::{atomic::AtomicBool, Arc, Mutex, PoisonError},
-    time::Duration,
 };
 
-use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
-use specta::Type;
 use tauri_plugin_opener::OpenerExt;
-use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use self::assistant::{AssistantTurnEvent, AssistantTurnInput, AssistantTurnUpdate};
@@ -111,7 +106,6 @@ pub(crate) use self::scoresheet_photo_sweep::ScoresheetPhotoSweep;
 use self::{
     accounts::{Accounts, ConnectionBearer, HeldSignIn, SignInProvider},
     address::Address,
-    answer::{Answer, Segment},
     assistant::AssistantTurnParts,
     attempts::{SignInAttempts, SignInKind},
     backend::{Message, ModelBackend},
@@ -122,26 +116,19 @@ use self::{
         Secret,
     },
     conversation::ConversationStore,
-    driver::{DrivenTurn, TurnOutcome, UpdateEmitter, PERSONAL_TURN_DEADLINE, TURN_DEADLINE},
+    driver::{PERSONAL_TURN_DEADLINE, TURN_DEADLINE},
     engine::{Analyst, EngineAnalyst},
     error::CoachError,
     grok::{Grok, GrokCode, PendingSignIn},
     http::HttpClients,
-    lines::TurnPosition,
-    model_loop::ProgressSink,
     models::{ModelList, MAX_MODEL_LIST_BYTES},
     responses::{PlanProvider, Responses},
     stats::{DatabaseStatistics, Statistics},
-    tools::{ToolActivity, ToolSource},
-    turn::TurnRequest,
 };
 use crate::{
     credentials::{CoachConnectionHandle, CoachCredentials},
-    engine::{EngineKey, EngineOption},
-    infra::{
-        blocking::BLOCKING_GATEWAY,
-        path_authority::{AppDataDir, DatabaseHandle, EngineHandle},
-    },
+    engine::EngineKey,
+    infra::{blocking::BLOCKING_GATEWAY, path_authority::AppDataDir},
 };
 
 /// Turns that may run at the same time, over all windows and tabs.
@@ -276,67 +263,6 @@ impl<K: Eq + std::hash::Hash, const MAX: usize> Drop for TurnSlot<K, MAX> {
     }
 }
 
-#[derive(Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) enum HistoryRole {
-    User,
-    Coach,
-}
-
-#[derive(Deserialize, Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct HistoryMessage {
-    pub role: HistoryRole,
-    pub text: String,
-}
-
-/// One user message with everything the turn needs. All of it is renderer input and is bounded
-/// here before anything is started.
-#[derive(Deserialize, Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct TurnInput {
-    pub connection: CoachConnectionHandle,
-    pub model: String,
-    /// Absent sends no effort level: the provider's default applies.
-    #[specta(optional)]
-    pub effort: Option<String>,
-    /// The FEN of the game's root.
-    pub start_fen: String,
-    /// The UCI moves from the root to the position on the board.
-    pub moves: Vec<String>,
-    /// Earlier user and coach texts, oldest first.
-    pub history: Vec<HistoryMessage>,
-    pub message: String,
-    /// The game as PGN.
-    pub game: String,
-    pub engine: EngineHandle,
-    pub engine_id: String,
-    pub uci_options: Vec<EngineOption>,
-    /// The reference database for opening statistics, if the user chose one.
-    #[specta(optional)]
-    pub reference_db: Option<DatabaseHandle>,
-    /// What the user's repertoire files play from the position, as text.
-    #[specta(optional)]
-    pub repertoire: Option<String>,
-    /// The repertoire files were only partly read.
-    pub repertoire_partial: bool,
-}
-
-struct TurnEngine {
-    handle: EngineHandle,
-    id: String,
-    uci_options: Vec<EngineOption>,
-}
-
-/// A turn's input, bounded and taken apart.
-struct TurnParts {
-    connection: CoachConnectionHandle,
-    position: TurnPosition,
-    request: TurnRequest,
-    engine: TurnEngine,
-    reference_db: Option<DatabaseHandle>,
-}
-
 /// Whether `text` is a short plain value: not empty, at most `max_chars` characters, and without
 /// control characters. The one check for every label, id and name that crosses into the Coach.
 pub(crate) fn plain(text: &str, max_chars: usize) -> bool {
@@ -358,20 +284,6 @@ pub(crate) trait HistoryEntry {
     fn is_user(&self) -> bool;
     fn text_len(&self) -> usize;
     fn into_text(self) -> String;
-}
-
-impl HistoryEntry for HistoryMessage {
-    fn is_user(&self) -> bool {
-        matches!(self.role, HistoryRole::User)
-    }
-
-    fn text_len(&self) -> usize {
-        self.text.len()
-    }
-
-    fn into_text(self) -> String {
-        self.text
-    }
 }
 
 const PICTURE_NOTE_ONE: &str = "\n\n(The player attached 1 picture to this question.)";
@@ -485,199 +397,6 @@ pub(crate) fn bounded_history<M: HistoryEntry>(history: Vec<M>) -> Vec<Message> 
     }
     kept.reverse();
     kept
-}
-
-impl TurnInput {
-    fn into_parts(self) -> Result<TurnParts, CoachError> {
-        let question = self.message.trim();
-        if question.is_empty()
-            || question.chars().count() > MAX_QUESTION_CHARS
-            || !plain(&self.model, MAX_MODEL_CHARS)
-            || !effort_is_plain(self.effort.as_deref())
-            || self.game.len() > MAX_GAME_BYTES
-            || self.moves.len() > MAX_TURN_PLIES
-            || self
-                .repertoire
-                .as_ref()
-                .is_some_and(|text| text.len() > MAX_REPERTOIRE_BYTES)
-        {
-            return Err(CoachError::InvalidInput);
-        }
-        let position = TurnPosition::new(&self.start_fen, &self.moves)?;
-        let request = TurnRequest {
-            model: self.model,
-            effort: self.effort,
-            history: bounded_history(self.history),
-            question: question.to_owned(),
-            game: self.game,
-            repertoire: self.repertoire.filter(|text| !text.trim().is_empty()),
-            repertoire_partial: self.repertoire_partial,
-        };
-        let engine = TurnEngine {
-            handle: self.engine,
-            id: self.engine_id,
-            uci_options: self.uci_options,
-        };
-        Ok(TurnParts {
-            connection: self.connection,
-            position,
-            request,
-            engine,
-            reference_db: self.reference_db,
-        })
-    }
-}
-
-/// What a running turn tells the renderer. Every turn ends with exactly one of `Completed`,
-/// `Cancelled` and `Failed`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub(crate) enum TurnUpdate {
-    Text {
-        delta: String,
-    },
-    /// The text streamed so far is superseded by what follows.
-    Reset,
-    /// The engine is checking this line, or the reference database is asked about it (SAN from
-    /// the turn position; empty for the position).
-    Tool {
-        source: ToolSource,
-        line: Vec<String>,
-    },
-    #[serde(rename_all = "camelCase")]
-    Completed {
-        segments: Vec<Segment>,
-        /// Lines the model wrote that are not legal; they are in `segments` as plain text.
-        failed_lines: u32,
-    },
-    Cancelled {
-        text: String,
-    },
-    Failed {
-        error: CoachError,
-        text: String,
-    },
-}
-
-/// Broadcast to every window; the receiver keeps only the turn it is waiting for.
-#[derive(Clone, Debug, Serialize, Type, Event)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct CoachTurnEvent {
-    pub tab: String,
-    /// The turn's id: the ticket of its analysis operation.
-    pub turn: String,
-    pub update: TurnUpdate,
-}
-
-struct CoachUpdateEmitter<'a, R: tauri::Runtime> {
-    app: &'a tauri::AppHandle<R>,
-    tab: &'a str,
-    turn: &'a str,
-}
-
-impl<R: tauri::Runtime> UpdateEmitter for CoachUpdateEmitter<'_, R> {
-    type Tool = ToolActivity;
-    type Answer = Answer;
-    type Update = TurnUpdate;
-
-    fn text(&self, delta: String) -> TurnUpdate {
-        TurnUpdate::Text { delta }
-    }
-
-    fn reset(&self) -> TurnUpdate {
-        TurnUpdate::Reset
-    }
-
-    fn tool(&self, activity: ToolActivity) -> TurnUpdate {
-        TurnUpdate::Tool {
-            source: activity.source,
-            line: activity.line,
-        }
-    }
-
-    fn completed(&self, answer: Answer) -> TurnUpdate {
-        TurnUpdate::Completed {
-            failed_lines: u32::try_from(answer.failed.len()).unwrap_or(u32::MAX),
-            segments: answer.segments,
-        }
-    }
-
-    fn cancelled(&self, text: String) -> TurnUpdate {
-        TurnUpdate::Cancelled { text }
-    }
-
-    fn failed(&self, error: CoachError, text: String) -> TurnUpdate {
-        TurnUpdate::Failed { error, text }
-    }
-
-    fn emit(&self, update: TurnUpdate) {
-        let event = CoachTurnEvent {
-            tab: self.tab.to_owned(),
-            turn: self.turn.to_owned(),
-            update,
-        };
-        if let Err(error) = event.emit(self.app) {
-            log::warn!("coach: turn event was not delivered: {error}");
-        }
-    }
-}
-
-struct CoachTurn<'a, 'b> {
-    backend: &'a dyn ModelBackend,
-    analyst: &'a mut dyn Analyst,
-    statistics: Option<&'a mut (dyn Statistics + 'b)>,
-    position: &'a TurnPosition,
-    request: &'a TurnRequest,
-    cancellation: &'a CancellationToken,
-}
-
-#[async_trait]
-impl DrivenTurn<ToolActivity, Answer> for CoachTurn<'_, '_> {
-    async fn run(self, sink: &mut dyn ProgressSink<ToolActivity>) -> TurnOutcome<Answer> {
-        turn::run_turn(
-            self.backend,
-            self.analyst,
-            self.statistics,
-            self.position,
-            self.request,
-            sink,
-            self.cancellation,
-        )
-        .await
-    }
-}
-
-/// Runs an admitted turn to its end and reports it: progress while it runs, then exactly one
-/// terminal event. The terminal update is also returned, for the command's own reply.
-// Keeps `start_turn` and the turn tests free of driver wiring by packing the Coach's separately
-// owned pieces into `CoachUpdateEmitter` and `CoachTurn` and handing them to `driver::drive`.
-#[allow(clippy::too_many_arguments)]
-async fn drive_turn<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    tab: &str,
-    turn_id: &str,
-    backend: &dyn ModelBackend,
-    analyst: &mut dyn Analyst,
-    statistics: Option<&mut (dyn Statistics + '_)>,
-    position: &TurnPosition,
-    request: &TurnRequest,
-    cancellation: &CancellationToken,
-    deadline: Duration,
-) -> TurnUpdate {
-    let emitter = CoachUpdateEmitter {
-        app,
-        tab,
-        turn: turn_id,
-    };
-    let turn = CoachTurn {
-        backend,
-        analyst,
-        statistics,
-        position,
-        request,
-        cancellation,
-    };
-    driver::drive(&emitter, turn, cancellation, deadline).await
 }
 
 impl Coach {
@@ -1390,113 +1109,6 @@ pub(crate) async fn coach_models(
     coach(&state)?.models(handle).await
 }
 
-/// Runs one Coach turn. The turn is an analysis operation: `id` is the ticket the renderer
-/// reserved with `prepare_analysis` for this tab, its engine runs under the analysis key of that
-/// ticket, and `cancel_analysis`, closing the tab, a reload and quitting all end it. The command
-/// returns when the turn is over, with the same terminal update the turn's last event carried: the
-/// renderer takes whichever arrives first and ignores the other. An `Err` means the turn never
-/// started, and no event follows.
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn coach_turn(
-    id: String,
-    tab: String,
-    turn: TurnInput,
-    state: tauri::State<'_, crate::AppState>,
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-) -> Result<TurnUpdate, CoachError> {
-    start_turn(id, tab, turn, state.inner(), app, window.label()).await
-}
-
-async fn start_turn<R: tauri::Runtime>(
-    id: String,
-    tab: String,
-    turn: TurnInput,
-    state: &crate::AppState,
-    app: tauri::AppHandle<R>,
-    window: &str,
-) -> Result<TurnUpdate, CoachError> {
-    let coach = coach(state)?;
-    if !plain(&tab, MAX_TAB_CHARS) {
-        return Err(CoachError::InvalidInput);
-    }
-    let TurnParts {
-        connection,
-        position,
-        request,
-        engine,
-        reference_db,
-    } = turn.into_parts()?;
-    let slot = coach.turns.take(window, &tab)?;
-    let backend = coach.backend(connection).await?;
-    let key =
-        EngineKey::new("analysis".into(), id.clone()).map_err(|_| CoachError::InvalidInput)?;
-    if reference_db.is_some() {
-        crate::wait_for_reserved_migration(
-            state,
-            crate::infra::path_authority::FolderSwitchKind::Database,
-            Some(&id),
-            window,
-            crate::infra::operations::ReservationKind::Analysis { tab: &tab },
-        )
-        .await
-        .map_err(|error| match error {
-            crate::error::Error::Cancellation => CoachError::Cancelled,
-            crate::error::Error::Conflict(_) => CoachError::Busy,
-            _ => CoachError::ProviderFailure,
-        })?;
-    }
-    let operation = state
-        .operations
-        .claim_analysis(&id, window, &tab, &format!("coach_turn {id}"))
-        .map_err(|_| CoachError::InvalidInput)?;
-    let cancellation = operation.token();
-    let state = state.clone();
-    let workflow = async move {
-        let _slot = slot;
-        let mut analyst = EngineAnalyst::new(
-            state.clone(),
-            key,
-            engine.handle,
-            engine.id,
-            engine.uci_options,
-            cancellation.clone(),
-            position.start_fen().to_owned(),
-        );
-        // The lookups report their progress under an id of the turn, which no view listens to.
-        let mut statistics = reference_db.map(|database| {
-            DatabaseStatistics::new(
-                state.clone(),
-                app.clone(),
-                format!("coach:{id}"),
-                database,
-                cancellation.clone(),
-            )
-        });
-        let end = drive_turn(
-            &app,
-            &tab,
-            &id,
-            backend.as_ref(),
-            &mut analyst,
-            statistics
-                .as_mut()
-                .map(|statistics| statistics as &mut dyn Statistics),
-            &position,
-            &request,
-            &cancellation,
-            TURN_DEADLINE,
-        )
-        .await;
-        analyst.finish().await;
-        Ok(end)
-    };
-    crate::infra::operations::run_native_operation(operation, "coach_turn", workflow)
-        .await
-        .map_err(|_| CoachError::ProviderFailure)
-}
-
 /// Runs one Assistant turn under a window-owned native read reservation. `id` is the renderer's
 /// turn id carried on every `AssistantTurnEvent`; `ticket` is the read reservation reserved with
 /// `prepare_native_read`. One Assistant turn may run per window, separate from the Coach's turn
@@ -1763,13 +1375,16 @@ async fn start_personal_turn<R: tauri::Runtime>(
 mod tests {
     use super::*;
     use crate::credentials::MemoryCredentialStore;
+    use crate::infra::path_authority::{DatabaseHandle, EngineHandle};
     use axum::{
         http::{header::AUTHORIZATION, HeaderMap, StatusCode},
         routing::get,
         Router,
     };
     use std::sync::Mutex;
+    use std::time::Duration;
     use tauri::Manager;
+    use tauri_specta::Event;
 
     /// The command answers only its own window's waiting call, by turn and call (step 18, G).
     #[tokio::test]
@@ -2209,7 +1824,7 @@ mod tests {
                     effort: None,
                     system,
                     messages: &[Message::User("Plan?".into())],
-                    tools: &tools::specs(false),
+                    tools: &tools::specs_with_game_moves(false),
                     namespace: backend::CHESS_TOOL_NAMESPACE,
                     cache_key: Some(key),
                 },
@@ -2334,7 +1949,7 @@ mod tests {
                     effort: None,
                     system: "",
                     messages: &[Message::User("Plan?".into())],
-                    tools: &tools::specs(false),
+                    tools: &tools::specs_with_game_moves(false),
                     namespace: backend::CHESS_TOOL_NAMESPACE,
                     cache_key: None,
                 },
@@ -2454,7 +2069,7 @@ mod tests {
                     effort: None,
                     system: "",
                     messages: &[Message::User("Plan?".into())],
-                    tools: &tools::specs(false),
+                    tools: &tools::specs_with_game_moves(false),
                     namespace: backend::CHESS_TOOL_NAMESPACE,
                     cache_key: None,
                 },
@@ -2836,68 +2451,8 @@ mod tests {
 
     const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-    fn turn_input(connection: CoachConnectionHandle) -> TurnInput {
-        TurnInput {
-            connection,
-            model: "test-model".into(),
-            effort: None,
-            start_fen: START.into(),
-            moves: vec!["e2e4".into()],
-            history: Vec::new(),
-            message: "  What is the plan?  ".into(),
-            game: "1. e4 *".into(),
-            engine: EngineHandle {
-                id: crate::infra::path_authority::PathRef {
-                    id: "missing-engine".into(),
-                },
-                kind: crate::infra::path_authority::EngineHandleKind::Engine,
-            },
-            engine_id: "missing-engine".into(),
-            uci_options: Vec::new(),
-            reference_db: None,
-            repertoire: None,
-            repertoire_partial: false,
-        }
-    }
-
     fn some_handle() -> CoachConnectionHandle {
         CoachConnectionHandle(uuid::Uuid::new_v4().to_string())
-    }
-
-    /// A mock app with the turn event mounted and every event of a turn collected.
-    fn turn_app() -> (
-        tauri::App<tauri::test::MockRuntime>,
-        Arc<Mutex<Vec<serde_json::Value>>>,
-    ) {
-        use tauri::Listener;
-        let app = tauri::test::mock_app();
-        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
-            .events(tauri_specta::collect_events!(CoachTurnEvent))
-            .mount_events(&app);
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let sink = events.clone();
-        app.listen_any(CoachTurnEvent::NAME, move |event| {
-            let event = serde_json::from_str(event.payload()).expect("the event is JSON");
-            sink.lock().unwrap().push(event);
-        });
-        (app, events)
-    }
-
-    /// The updates as the renderer receives them.
-    fn updates(events: &Mutex<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
-        events
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|event| event["update"].clone())
-            .collect()
-    }
-
-    fn wire(updates: &[TurnUpdate]) -> Vec<serde_json::Value> {
-        updates
-            .iter()
-            .map(|update| serde_json::to_value(update).unwrap())
-            .collect()
     }
 
     #[test]
@@ -2919,60 +2474,19 @@ mod tests {
     }
 
     #[test]
-    fn turn_input_is_bounded_before_anything_starts() {
-        let parts = turn_input(some_handle()).into_parts().unwrap();
-        assert_eq!(parts.request.question, "What is the plan?");
-        assert_eq!(parts.position.moves(), ["e2e4"]);
-        assert_eq!(parts.engine.id, "missing-engine");
-        assert!(parts.reference_db.is_none());
-        assert_eq!(parts.request.repertoire, None);
-
-        let refuse = |change: fn(&mut TurnInput)| {
-            let mut input = turn_input(some_handle());
-            change(&mut input);
-            assert_eq!(input.into_parts().err(), Some(CoachError::InvalidInput));
-        };
-        refuse(|input| input.message = "   ".into());
-        refuse(|input| input.message = "x".repeat(MAX_QUESTION_CHARS + 1));
-        refuse(|input| input.model = String::new());
-        refuse(|input| input.model = "m\n".into());
-        refuse(|input| input.model = "m".repeat(MAX_MODEL_CHARS + 1));
-        refuse(|input| input.effort = Some(String::new()));
-        refuse(|input| input.effort = Some("high\"}".into()));
-        refuse(|input| input.effort = Some("e".repeat(MAX_EFFORT_CHARS + 1)));
-        refuse(|input| input.game = "g".repeat(MAX_GAME_BYTES + 1));
-        refuse(|input| input.moves = vec!["e2e4".into(); MAX_TURN_PLIES + 1]);
-        refuse(|input| input.moves = vec!["e2e5".into()]);
-        refuse(|input| input.start_fen = "not a fen".into());
-        refuse(|input| input.repertoire = Some("r".repeat(MAX_REPERTOIRE_BYTES + 1)));
-
-        let mut input = turn_input(some_handle());
-        input.effort = Some("x-high_2".into());
-        assert_eq!(
-            input.into_parts().unwrap().request.effort.as_deref(),
-            Some("x-high_2")
-        );
-
-        // The repertoire is passed on with its partial flag; blank text is none at all.
-        let mut input = turn_input(some_handle());
-        input.repertoire = Some("r".repeat(MAX_REPERTOIRE_BYTES));
-        input.repertoire_partial = true;
-        let request = input.into_parts().unwrap().request;
-        assert_eq!(
-            request.repertoire.map(|text| text.len()),
-            Some(MAX_REPERTOIRE_BYTES)
-        );
-        assert!(request.repertoire_partial);
-        let mut input = turn_input(some_handle());
-        input.repertoire = Some(" \n".into());
-        assert_eq!(input.into_parts().unwrap().request.repertoire, None);
-    }
-
-    #[test]
     fn history_keeps_the_newest_messages_that_fit() {
-        let message = |role, text: String| HistoryMessage { role, text };
+        let message = |role, text: String| assistant::AssistantHistoryMessage {
+            role,
+            text,
+            pictures: None,
+        };
         let many: Vec<_> = (0..MAX_HISTORY_MESSAGES + 5)
-            .map(|index| message(HistoryRole::User, format!("question {index}")))
+            .map(|index| {
+                message(
+                    assistant::AssistantHistoryRole::User,
+                    format!("question {index}"),
+                )
+            })
             .collect();
         let kept = bounded_history(many);
         assert_eq!(kept.len(), MAX_HISTORY_MESSAGES);
@@ -2987,9 +2501,9 @@ mod tests {
 
         let big = "x".repeat(MAX_HISTORY_BYTES / 2);
         let kept = bounded_history(vec![
-            message(HistoryRole::User, big.clone()),
-            message(HistoryRole::Coach, big.clone()),
-            message(HistoryRole::User, "newest".into()),
+            message(assistant::AssistantHistoryRole::User, big.clone()),
+            message(assistant::AssistantHistoryRole::Assistant, big.clone()),
+            message(assistant::AssistantHistoryRole::User, "newest".into()),
         ]);
         assert_eq!(kept.len(), 2, "the oldest message no longer fits");
         assert!(matches!(&kept[0], Message::Assistant { text, .. } if *text == big));
@@ -2999,301 +2513,12 @@ mod tests {
         let question = "ü".repeat(32_000);
         let answer = "a".repeat(16 * 1024);
         let kept = bounded_history(vec![
-            message(HistoryRole::User, question.clone()),
-            message(HistoryRole::Coach, answer.clone()),
-            message(HistoryRole::User, question.clone()),
-            message(HistoryRole::Coach, answer.clone()),
+            message(assistant::AssistantHistoryRole::User, question.clone()),
+            message(assistant::AssistantHistoryRole::Assistant, answer.clone()),
+            message(assistant::AssistantHistoryRole::User, question.clone()),
+            message(assistant::AssistantHistoryRole::Assistant, answer.clone()),
         ]);
         assert_eq!(kept.len(), 4);
-    }
-
-    #[tokio::test]
-    async fn a_turn_reports_its_progress_and_exactly_one_terminal_event() {
-        use crate::coach::{tools::tests::ScriptedAnalyst, turn::tests as doubles};
-        let (app, events) = turn_app();
-        let backend = doubles::ScriptedBackend::new(vec![
-            doubles::calls("Checking.", &[r#"{"line":"Nf6"}"#]),
-            doubles::text("Play [[Nf6]]."),
-        ]);
-        let position = TurnPosition::new(START, &["e2e4".to_owned()]).unwrap();
-        drive_turn(
-            app.handle(),
-            "tab-1",
-            "turn-1",
-            &backend,
-            &mut ScriptedAnalyst::default(),
-            None,
-            &position,
-            &doubles::request(),
-            &CancellationToken::new(),
-            TURN_DEADLINE,
-        )
-        .await;
-        let seen = events.lock().unwrap().clone();
-        assert!(seen
-            .iter()
-            .all(|event| event["tab"] == "tab-1" && event["turn"] == "turn-1"));
-        assert_eq!(
-            updates(&events),
-            wire(&[
-                // Pending text is passed on before the tool activity and before the end.
-                TurnUpdate::Text {
-                    delta: "Checking.".into()
-                },
-                TurnUpdate::Tool {
-                    source: ToolSource::Engine,
-                    line: vec!["Nf6".into()]
-                },
-                TurnUpdate::Reset,
-                TurnUpdate::Text {
-                    delta: "Play [[Nf6]].".into()
-                },
-                TurnUpdate::Completed {
-                    segments: vec![
-                        Segment::Text {
-                            text: "Play ".into()
-                        },
-                        Segment::Line {
-                            san: vec!["Nf6".into()],
-                            uci: vec!["g8f6".into()]
-                        },
-                        Segment::Text { text: ".".into() },
-                    ],
-                    failed_lines: 0,
-                },
-            ])
-        );
-        // The wire names are the renderer's contract.
-        assert_eq!(seen[1]["update"]["type"], "tool");
-        assert_eq!(seen[1]["update"]["source"], "engine");
-        assert_eq!(seen[4]["update"]["type"], "completed");
-        assert_eq!(seen[4]["update"]["failedLines"], 0);
-        assert_eq!(seen[4]["update"]["segments"][1]["type"], "line");
-    }
-
-    #[tokio::test]
-    async fn cancelled_and_failed_turns_end_with_their_own_terminal_event() {
-        use crate::coach::{
-            backend::RoundFailure, tools::tests::ScriptedAnalyst, turn::tests as doubles,
-        };
-        let position = TurnPosition::new(START, &[]).unwrap();
-        for (failure, expected) in [
-            (
-                CoachError::Cancelled,
-                TurnUpdate::Cancelled {
-                    text: "Half".into(),
-                },
-            ),
-            (
-                CoachError::RateLimited,
-                TurnUpdate::Failed {
-                    error: CoachError::RateLimited,
-                    text: "Half".into(),
-                },
-            ),
-        ] {
-            let (app, events) = turn_app();
-            let backend = doubles::ScriptedBackend::new(vec![Err(RoundFailure {
-                error: failure,
-                text: "Half".into(),
-            })]);
-            drive_turn(
-                app.handle(),
-                "tab",
-                "turn",
-                &backend,
-                &mut ScriptedAnalyst::default(),
-                None,
-                &position,
-                &doubles::request(),
-                &CancellationToken::new(),
-                TURN_DEADLINE,
-            )
-            .await;
-            assert_eq!(updates(&events), wire(&[expected]));
-        }
-    }
-
-    /// A model that streams a little and then never finishes.
-    struct StalledBackend;
-
-    #[async_trait::async_trait]
-    impl ModelBackend for StalledBackend {
-        async fn round(
-            &self,
-            _request: backend::RoundRequest<'_>,
-            on_text: &mut backend::TextSink<'_>,
-            _cancellation: &CancellationToken,
-        ) -> Result<backend::Round, backend::RoundFailure> {
-            on_text("So far");
-            std::future::pending().await
-        }
-    }
-
-    #[tokio::test]
-    async fn a_turn_past_its_deadline_fails_with_the_text_so_far_and_cancels_its_token() {
-        use crate::coach::{tools::tests::ScriptedAnalyst, turn::tests as doubles};
-        let (app, events) = turn_app();
-        let cancellation = CancellationToken::new();
-        let position = TurnPosition::new(START, &[]).unwrap();
-        drive_turn(
-            app.handle(),
-            "tab",
-            "turn",
-            &StalledBackend,
-            &mut ScriptedAnalyst::default(),
-            None,
-            &position,
-            &doubles::request(),
-            &cancellation,
-            Duration::from_millis(40),
-        )
-        .await;
-        assert_eq!(
-            updates(&events),
-            wire(&[
-                TurnUpdate::Text {
-                    delta: "So far".into()
-                },
-                TurnUpdate::Failed {
-                    error: CoachError::LimitExceeded,
-                    text: "So far".into()
-                },
-            ])
-        );
-        assert!(cancellation.is_cancelled());
-    }
-
-    #[tokio::test]
-    async fn a_turn_is_refused_before_it_starts_and_leaves_no_trace() {
-        let (app, events) = turn_app();
-        // Off, or not initialized: nothing is looked at.
-        for coach in [None, Some(test_coach(false))] {
-            let state = crate::AppState::default();
-            let _directory = coach.map(|(coach, directory)| {
-                assert!(state.coach.set(coach).is_ok());
-                directory
-            });
-            assert_eq!(
-                start_turn(
-                    "ticket".into(),
-                    "tab".into(),
-                    turn_input(some_handle()),
-                    &state,
-                    app.handle().clone(),
-                    "main",
-                )
-                .await,
-                Err(CoachError::Unavailable)
-            );
-        }
-
-        let (coach, _directory) = test_coach(true);
-        let connection = local_connection(&coach, "http://127.0.0.1:9/v1", None).await;
-        let state = crate::AppState::default();
-        assert!(state.coach.set(coach).is_ok());
-        let start = |ticket: &str, tab: &str, input: TurnInput| {
-            start_turn(
-                ticket.to_owned(),
-                tab.to_owned(),
-                input,
-                &state,
-                app.handle().clone(),
-                "main",
-            )
-        };
-        assert_eq!(
-            start("ticket", "", turn_input(connection.clone())).await,
-            Err(CoachError::InvalidInput)
-        );
-        let mut empty = turn_input(connection.clone());
-        empty.message = String::new();
-        assert_eq!(
-            start("ticket", "tab", empty).await,
-            Err(CoachError::InvalidInput)
-        );
-        assert_eq!(
-            start("ticket", "tab", turn_input(some_handle())).await,
-            Err(CoachError::NotFound)
-        );
-        // A ticket that was never reserved for this tab starts nothing.
-        assert_eq!(
-            start("ticket", "tab", turn_input(connection.clone())).await,
-            Err(CoachError::InvalidInput)
-        );
-        let ticket = state
-            .operations
-            .prepare_analysis("main", "other-tab")
-            .unwrap();
-        assert_eq!(
-            start(&ticket, "tab", turn_input(connection.clone())).await,
-            Err(CoachError::InvalidInput)
-        );
-        // Every refusal gave its place back, and none of them reported a turn.
-        let held = state
-            .coach
-            .get()
-            .unwrap()
-            .turns
-            .take("main", "tab")
-            .unwrap();
-        let ticket = state.operations.prepare_analysis("main", "tab").unwrap();
-        assert_eq!(
-            start(&ticket, "tab", turn_input(connection)).await,
-            Err(CoachError::Busy)
-        );
-        drop(held);
-        assert!(events.lock().unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_started_turn_without_a_working_engine_fails_through_its_event_and_frees_everything()
-    {
-        let (app, events) = turn_app();
-        let (coach, _directory) = test_coach(true);
-        let connection = local_connection(&coach, "http://127.0.0.1:9/v1", None).await;
-        let state = crate::AppState::default();
-        assert!(state.coach.set(coach).is_ok());
-        let ticket = state.operations.prepare_analysis("main", "tab").unwrap();
-
-        let started = start_turn(
-            ticket.clone(),
-            "tab".into(),
-            turn_input(connection),
-            &state,
-            app.handle().clone(),
-            "main",
-        )
-        .await;
-        // The turn started, so the command answers with the end its last event also carried.
-        let failed = TurnUpdate::Failed {
-            error: CoachError::EngineFailed,
-            text: String::new(),
-        };
-        assert_eq!(started, Ok(failed.clone()));
-        let seen = events.lock().unwrap().clone();
-        assert_eq!(seen.len(), 1);
-        assert_eq!(seen[0]["tab"], "tab");
-        assert_eq!(seen[0]["turn"], ticket.as_str());
-        assert_eq!(updates(&events), wire(&[failed]));
-        // The place, the operation and the engine key are free again.
-        assert!(state
-            .coach
-            .get()
-            .unwrap()
-            .turns
-            .0
-            .lock()
-            .unwrap()
-            .is_empty());
-        assert!(state
-            .operations
-            .claim_analysis(&ticket, "main", "tab", "again")
-            .is_err());
-        assert!(state
-            .engine_supervisor
-            .get_exact(&EngineKey::new("analysis".into(), ticket).unwrap())
-            .is_none());
     }
 
     #[tokio::test]
@@ -3787,8 +3012,8 @@ mod tests {
             .is_ok());
     }
 
-    /// Step 19, D: the personal turn runs under its own, longer deadline; the board's and the
-    /// Assistant's keep `TURN_DEADLINE`. Pinned on the function bodies, as a time-paused turn
+    /// Step 19, D: the personal turn runs under its own, longer deadline; the Assistant's keeps
+    /// `TURN_DEADLINE`. Pinned on the function bodies, as a time-paused turn
     /// cannot tell the two deadlines apart without a provider that stays open past the stream's
     /// silence timeout.
     #[test]
@@ -3808,11 +3033,9 @@ mod tests {
         let personal = body("start_personal_turn");
         assert!(personal.contains("PERSONAL_TURN_DEADLINE,"));
         assert!(!personal.contains(" TURN_DEADLINE,"));
-        for other in ["start_turn", "start_assistant_turn"] {
-            let other = body(other);
-            assert!(other.contains(" TURN_DEADLINE,"));
-            assert!(!other.contains("PERSONAL_TURN_DEADLINE"));
-        }
+        let assistant = body("start_assistant_turn");
+        assert!(assistant.contains(" TURN_DEADLINE,"));
+        assert!(!assistant.contains("PERSONAL_TURN_DEADLINE"));
         assert_eq!(PERSONAL_TURN_DEADLINE, Duration::from_secs(600));
         assert_eq!(TURN_DEADLINE, Duration::from_secs(300));
     }
@@ -4648,114 +3871,6 @@ mod tests {
         assert!(slots_empty());
     }
 
-    #[tokio::test]
-    async fn coach_start_turn_waits_on_database_migration_and_maps_cancel_to_cancelled() {
-        use crate::infra::path_authority::{
-            DatabaseHandle, FolderSwitchKind, LegacyMigrationCandidate, PathRef,
-        };
-        use std::collections::HashSet;
-        use std::path::PathBuf;
-        use std::time::Duration;
-
-        let app = tauri::test::mock_app();
-        let (coach, _directory) = test_coach(true);
-        let connection = local_connection(&coach, "http://127.0.0.1:9/v1", None).await;
-        let state = crate::AppState::default();
-        assert!(state.coach.set(coach).is_ok());
-
-        let mut gates = state
-            .folder_switch
-            .raise_migration_gates(vec![LegacyMigrationCandidate {
-                kind: FolderSwitchKind::Database,
-                source_root: PathRef {
-                    id: "coach-db-mig".into(),
-                },
-                source_identity: (77, 88),
-                source_path: PathBuf::from("/tmp/coach-db-mig"),
-                engine_descendants: HashSet::new(),
-            }]);
-        let (_, gate) = gates.pop().unwrap();
-
-        let make_ref_turn = || {
-            let mut input = turn_input(connection.clone());
-            input.reference_db = Some(DatabaseHandle::new(PathRef {
-                id: "ref-db-1".into(),
-            }));
-            input
-        };
-
-        // 1. A coach turn with `reference_db` parks on the Database migration gate; cancelling
-        // its analysis ticket wakes it with `CoachError::Cancelled` (not `ProviderFailure`).
-        let cancel_ticket = state.operations.prepare_analysis("main", "tab-c").unwrap();
-        let state_cancel = state.clone();
-        let app_cancel = app.handle().clone();
-        let ticket_for_task = cancel_ticket.clone();
-        let turn_input_cancel = make_ref_turn();
-        let cancel_task = tokio::spawn(async move {
-            start_turn(
-                ticket_for_task,
-                "tab-c".into(),
-                turn_input_cancel,
-                &state_cancel,
-                app_cancel,
-                "main",
-            )
-            .await
-        });
-
-        tokio::time::sleep(Duration::from_millis(35)).await;
-        assert!(
-            !cancel_task.is_finished(),
-            "coach start_turn with reference_db must park while Database migration gate is raised"
-        );
-
-        state
-            .operations
-            .cancel_analysis(&cancel_ticket, "main")
-            .unwrap();
-        let cancelled_res = tokio::time::timeout(Duration::from_secs(2), cancel_task)
-            .await
-            .expect("cancelling analysis ticket must wake parked coach start_turn")
-            .unwrap();
-        assert_eq!(cancelled_res, Err(CoachError::Cancelled));
-
-        // 2. A second turn parks on the gate and proceeds past it once the gate releases.
-        let proceed_ticket = state.operations.prepare_analysis("main", "tab-p").unwrap();
-        let state_proceed = state.clone();
-        let app_proceed = app.handle().clone();
-        let turn_input_proceed = make_ref_turn();
-        let proceed_task = tokio::spawn(async move {
-            start_turn(
-                proceed_ticket,
-                "tab-p".into(),
-                turn_input_proceed,
-                &state_proceed,
-                app_proceed,
-                "main",
-            )
-            .await
-        });
-
-        tokio::time::sleep(Duration::from_millis(35)).await;
-        assert!(
-            !proceed_task.is_finished(),
-            "second coach start_turn must stay parked while Database gate is raised"
-        );
-
-        gate.release();
-        let proceed_res = tokio::time::timeout(Duration::from_secs(5), proceed_task)
-            .await
-            .expect("releasing Database gate must wake parked coach start_turn")
-            .unwrap();
-        assert_ne!(
-            proceed_res,
-            Err(CoachError::Cancelled),
-            "after gate release, coach start_turn must proceed past the gate (not cancel)"
-        );
-    }
-
-    /// The shared call outside a conversation frees the window's slot on every way it ends, for
-    /// the scoresheet read's pool and the notes import's pool alike.
     #[tokio::test]
     async fn a_model_call_frees_its_slot_after_success_failure_and_cancel() {
         model_call_frees_its_slot(|coach| &coach.scoresheet_reads, 1).await;

@@ -141,20 +141,14 @@ export interface CoachExplainRequest {
     clickedAt: number;
     question: string;
     /**
-     * What the request asks for (step 4, K3): an explanation of a moment (the default, also for
-     * today's board Coach), the debrief of the reviewed game, or feedback on a stored practice
-     * session (f-20261212-03); only the one Coach takes the last two.
+     * What the request asks for (step 4, K3): an explanation of a moment (the default), the
+     * debrief of the reviewed game, or feedback on a stored practice session (f-20261212-03).
      */
     kind?: "explain" | "debrief" | "practiceFeedback";
     /** For a debrief: the analysis key of the moves the review was made for. */
     analysisKey?: string;
     /** For practice feedback: the stored session it is about. */
     practiceSession?: string;
-}
-
-/** The request kinds only the one (personal) Coach takes; the board's own Coach drops them. */
-export function isOneCoachRequest(request: CoachExplainRequest): boolean {
-    return request.kind === "debrief" || request.kind === "practiceFeedback";
 }
 
 export const coachExplainRequestFamily = tabAtomFamily((_tab: string) =>
@@ -210,11 +204,6 @@ export interface GameNoteOpenRequest {
 
 export const gameNoteRequestFamily = tabAtomFamily((_tab: string) =>
     atom<GameNoteOpenRequest | null>(null),
-);
-
-/** The Coach turn that runs in a tab now; driven by `src/state/coachTurns.ts`. */
-export const coachTurnFamily = tabAtomFamily((_tab: string) =>
-    atom<import("../coachSession").CoachRunningTurn | null>(null),
 );
 
 export const pgnOptionsFamily = tabAtomFamily((_tab: string) =>

@@ -338,22 +338,6 @@ async coachModels(handle: CoachConnectionHandle) : Promise<Result<ModelList, Coa
 }
 },
 /**
- * Runs one Coach turn. The turn is an analysis operation: `id` is the ticket the renderer
- * reserved with `prepare_analysis` for this tab, its engine runs under the analysis key of that
- * ticket, and `cancel_analysis`, closing the tab, a reload and quitting all end it. The command
- * returns when the turn is over, with the same terminal update the turn's last event carried: the
- * renderer takes whichever arrives first and ignores the other. An `Err` means the turn never
- * started, and no event follows.
- */
-async coachTurn(id: string, tab: string, turn: TurnInput) : Promise<Result<TurnUpdate, CoachError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("coach_turn", { id, tab, turn }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Runs one Assistant turn under a window-owned native read reservation. `id` is the renderer's
  * turn id carried on every `AssistantTurnEvent`; `ticket` is the read reservation reserved with
  * `prepare_native_read`. One Assistant turn may run per window, separate from the Coach's turn
@@ -3139,7 +3123,6 @@ assistantTurnEvent: AssistantTurnEvent,
 bestMovesPayload: BestMovesPayload,
 clockUpdateEvent: ClockUpdateEvent,
 coachGameChanged: CoachGameChanged,
-coachTurnEvent: CoachTurnEvent,
 completionChanged: CompletionChanged,
 convertProgress: ConvertProgress,
 databaseContentFailure: DatabaseContentFailure,
@@ -3159,7 +3142,6 @@ assistantTurnEvent: "assistant-turn-event",
 bestMovesPayload: "best-moves-payload",
 clockUpdateEvent: "clock-update-event",
 coachGameChanged: "coach-game-changed",
-coachTurnEvent: "coach-turn-event",
 completionChanged: "completion-changed",
 convertProgress: "convert-progress",
 databaseContentFailure: "database-content-failure",
@@ -3738,14 +3720,6 @@ export type CoachError =
  * position.
  */
 export type CoachGameChanged = { database: DatabaseHandle | null; gameId: number | null; file: FileWorkspaceHandle | null; gameNumber: number | null }
-/**
- * Broadcast to every window; the receiver keeps only the turn it is waiting for.
- */
-export type CoachTurnEvent = { tab: string; 
-/**
- * The turn's id: the ticket of its analysis operation.
- */
-turn: string; update: TurnUpdate }
 /**
  * What the renderer's "Undo all" learns (area 1).
  */
@@ -4329,8 +4303,6 @@ export type GrokCode = { userCode: string;
  * The provider's page where the code is entered.
  */
 verificationUrl: string; expiresInSeconds: number }
-export type HistoryMessage = { role: HistoryRole; text: string }
-export type HistoryRole = "user" | "coach"
 /**
  * One proposal asked about: its title and body as the review holds them.
  */
@@ -5809,11 +5781,6 @@ export type ScoresheetPhotosDropped = { drop: string; position: PgnFileDragPosit
 export type ScoresheetReadInput = { connection: CoachConnectionHandle; model: string; effort?: string | null; photos: string[] }
 export type ScoresheetStop = { ply: number; tokens: string[]; clocks?: (number | null)[] | null }
 export type SeenGameInput = { contentId: string; rowNumber: number; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform }
-export type Segment = { type: "text"; text: string } | 
-/**
- * A line that is legal from the turn position, in the library's SAN with its engine moves.
- */
-{ type: "line"; san: string[]; uci: string[] }
 /**
  * The games a user selected in a game list: every result of its search but some, or a list.
  */
@@ -5862,10 +5829,6 @@ export type TaskDeleteScope =
 export type TaskRepeat = { weekdays: number[]; until: string }
 export type TimeControl = { initialTime: bigint; increment: bigint }
 export type Token = { type: "ParenOpen" } | { type: "ParenClose" } | { type: "Comment"; value: string } | { type: "Unparsed"; value: string } | { type: "San"; value: string } | { type: "Header"; value: { tag: string; value: string } } | { type: "Nag"; value: string } | { type: "Outcome"; value: string }
-/**
- * Where a tool looks a line up.
- */
-export type ToolSource = "engine" | "database"
 export type TournamentQuery = { options: QueryOptions<TournamentSort>; name: string | null; 
 /**
  * Restricts the result to this one event, e.g. to show the label of a stored filter.
@@ -6069,57 +6032,6 @@ export type TrainingTreeNode = { move: string; children: TrainingTreeNode[] }
 export type TrainingVerdict = { isCorrect: boolean; tooShort: boolean; ratingChange: number; playerRating: number | null; puzzleRating: number; rated: boolean; ratingPending: boolean; feedback: TrainingFeedback; correctVariation: string[]; incorrectMove: string | null; correctMove: string | null; incorrectMovePath: number[] | null }
 export type TrashCursor = { seconds: bigint; item: string }
 export type TrashItemId = string
-/**
- * One user message with everything the turn needs. All of it is renderer input and is bounded
- * here before anything is started.
- */
-export type TurnInput = { connection: CoachConnectionHandle; model: string; 
-/**
- * Absent sends no effort level: the provider's default applies.
- */
-effort?: string | null; 
-/**
- * The FEN of the game's root.
- */
-startFen: string; 
-/**
- * The UCI moves from the root to the position on the board.
- */
-moves: string[]; 
-/**
- * Earlier user and coach texts, oldest first.
- */
-history: HistoryMessage[]; message: string; 
-/**
- * The game as PGN.
- */
-game: string; engine: EngineHandle; engineId: string; uciOptions: EngineOption[]; 
-/**
- * The reference database for opening statistics, if the user chose one.
- */
-referenceDb?: DatabaseHandle | null; 
-/**
- * What the user's repertoire files play from the position, as text.
- */
-repertoire?: string | null; 
-/**
- * The repertoire files were only partly read.
- */
-repertoirePartial: boolean }
-/**
- * What a running turn tells the renderer. Every turn ends with exactly one of `Completed`,
- * `Cancelled` and `Failed`.
- */
-export type TurnUpdate = { type: "text"; delta: string } | 
-/**
- * The text streamed so far is superseded by what follows.
- */
-{ type: "reset" } | 
-/**
- * The engine is checking this line, or the reference database is asked about it (SAN from
- * the turn position; empty for the position).
- */
-{ type: "tool"; source: ToolSource; line: string[] } | { type: "completed"; segments: Segment[]; failedLines: number } | { type: "cancelled"; text: string } | { type: "failed"; error: CoachError; text: string }
 /**
  * Represents a UCI option definition.
  */

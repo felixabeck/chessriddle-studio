@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: aa97727ebd708a3f
+source: a7d835a9227462ef
 ---
 
 Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
@@ -30,7 +30,7 @@ Bir ders, konumunun bir resmini saklayabilir; örneğin bir kitaptan veya çevri
 
 Bir yapay zekâ bağlantısıyla, başka bir yerde tuttuğunuz notları, örneğin bir antrenman belgesini, deftere aktarabilirsiniz:
 - {{label:Coach.Notebook.Menu.Label}} menüsünü açın ve {{label:Coach.Notebook.Menu.Import}} seçeneğini seçin. Bir Word belgesi (.docx), bir metin dosyası (.txt) ya da bir Markdown dosyası (.md) seçin veya metin yapıştırın. PDF dosyaları içe aktarılamaz. Bir Word belgesindeki resim metinde `[picture 1]`, `[picture 2]` vb. olur ve metinle birlikte gönderilmez; içe aktarma sırasında Studio bir belgenin en çok 200 resmini küçük kopyalar olarak tutar.
-- İletişim kutusu metnin boyutunu ve kaç bölümde okunacağını gösterir. Bağlantınızın adını taşıyan düğmeye tıklamadan hiçbir şey gönderilmez; tıkladığınızda metin bölüm bölüm o sağlayıcıya gider. Kişisel Coach bu bağlantı için açık olmalıdır.
+- İletişim kutusu metnin boyutunu ve kaç bölümde okunacağını gösterir. Bağlantınızın adını taşıyan düğmeye tıklamadan hiçbir şey gönderilmez; tıkladığınızda metin bölüm bölüm o sağlayıcıya gider. Bu bağlantı henüz Antrenör bildirimini kabul etmediyse iletişim kutusu önce {{label:PersonalCoach.ShowNotice}} seçeneğini sunar.
 - Model notlarınızı kendi sözlerinizle ilkelere, derslere ve notlara ayırır, notlar nasıl antrenman yaptığınızı anlatıyorsa bir antrenman planı önerir. Kendi tavsiyesini eklemez. Resimdeki bir tahtadan söz eden öneri o resmi gösterir; büyük görmek için resme tıklayın.
 - Ardından Studio, defterinizde zaten bulunan önerileri ve metinde iki kez geçen bir önerinin sonraki kopyalarını işaretler; bunlar kapalı başlar, ilk kopya, defterinizde zaten yoksa açık kalır. Model ayrıca aynı şeyi söyleyen ya da birbiriyle çelişen önerileri gerekçesiyle işaretler. İncelemeyi modelin işaretleri olmadan açmak için {{label:Coach.Import.SkipCompare}} düğmesine tıklayın.
 - İncelemede her öneriyi açın ya da kapatın, başlığını, notlarını, grubunu veya türünü değiştirmek için {{label:Coach.Import.Review.Edit}} düğmesine tıklayın. Önerilen bir planı {{label:PersonalCoach.Proposal.Review}} ile inceleyin, dışarıda kalanları {{label:Coach.Import.Review.NotImported}} altında görün.
@@ -46,7 +46,7 @@ Oyunu değiştirmeden analiz tahtasından oyun notu yazın:
 - Bir oyun notu dosyaya veya veritabanı kaydına değil, oyunun hamlelerine bağlıdır. Aynı hamlelere sahip iki oyun tek bir notu paylaşır. Bir oyunun hamlelerini sonradan değiştirirseniz değişen oyun notsuz başlar ve eski not {{label:Coach.Notebook.Tab.GameNotes}} sekmesinde kalır.
 
 Bir yapay zekâ bağlantısıyla, kendi yorumladığınız oyunlar yeniden yazmanıza gerek kalmadan oyun notlarına dönüşebilir:
-- {{label:Coach.Notebook.Tab.GameNotes}} sekmesinde {{label:Coach.GameImport.Entry}} öğesine tıklayın ve {{label:Coach.Section.MyGames}} içinden oyunlarınızın bir kaynağını seçin. Kişisel Coach bu bağlantı için açık olmalıdır.
+- {{label:Coach.Notebook.Tab.GameNotes}} sekmesinde {{label:Coach.GameImport.Entry}} öğesine tıklayın ve {{label:Coach.Section.MyGames}} içinden oyunlarınızın bir kaynağını seçin. Bağlantı henüz Antrenör bildirimini kabul etmediyse iletişim kutusu önce {{label:PersonalCoach.ShowNotice}} seçeneğini sunar.
 - Studio bu bilgisayardaki o kaynağın en yeni 2.000 oyununa bakar. Bir oyunu yalnızca sizin oyununuzsa ve kendi yorumlarınızdan en az 40 karakter içeriyorsa okur. Zaten oyun notu olan bir oyun dışarıda bırakılır; aynı hamlelere sahip iki oyundan yalnızca daha yeni olanı okunur. Oyunun tamamı gönderilemeyecek kadar uzunsa, ana varyantı üzerindeki tüm yorumlarla ama yan varyantlar olmadan gider; ana varyantı yorumlarıyla birlikte çok uzun olan bir oyun, yorumsuz gönderilmek yerine dışarıda bırakılır. İletişim kutusu kaç oyuna bakıldığını ve oyunların neden dışarıda bırakıldığını gösterir.
 - Bağlantınızın adını taşıyan düğmeye tıklamadan önce hiçbir şey gönderilmez. Sonra her oyun hamleleri, başlıkları ve yorumlarınızla birlikte o sağlayıcıya gider, her seferinde bir oyun, bir turda en fazla 200 oyun. Durdurmak için {{label:Coach.GameImport.Stop}} öğesine tıklayın; o ana kadar okunan oyunlar incelemede kalır.
 - Model yalnızca yorumlarınızda yazdıklarınızı kullanır. Kendi sözlerinizle bir sonuç ve çıkarımlar yazar, kendinden değerlendirme veya tavsiye eklemez. Bir çıkarım, hata türlerinizden birini yalnızca yorumunuz bunu açıkça belirttiğinde alır. Eski oyunlar ilke değerlendirmesi almaz.

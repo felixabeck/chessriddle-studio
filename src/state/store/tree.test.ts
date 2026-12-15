@@ -24,7 +24,6 @@ import {
     type TreeNode,
 } from "@/utils/treeReducer";
 import { siblingGroupPaths } from "@/utils/namedPositionNesting";
-import { newCoachSession } from "@/state/coachSession";
 import {
     clearAllScoresheetPhotosForTests,
     getUnsavedScoresheetPhotos,
@@ -2954,7 +2953,7 @@ test("scoresheet review marks travel with undo, clear is not undoable, and no ma
 
     // Route 2: direct session-change write (admitSessionTransition -> prepareTreeForStorage -> seed)
     // must also store NO unsure marks.
-    const result = store.getState().transitionCoachSession(() => newCoachSession());
+    const result = store.getState().transitionPuzzleSession(() => {});
     expect(result.success).toBe(true);
     const afterSession = deserializeStorageValue(sessionStorage.getItem(id)!) as {
         state: ReturnType<typeof defaultTree>;

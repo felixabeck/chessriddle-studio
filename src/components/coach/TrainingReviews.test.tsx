@@ -47,7 +47,7 @@ const coachOn = vi.hoisted(() => ({ atom: null as unknown }));
 vi.mock("@/state/coachAvailability", async (importOriginal) => {
   const { atom } = await import("jotai");
   coachOn.atom = atom(false);
-  return { ...(await importOriginal<object>()), personalCoachOnAtom: coachOn.atom };
+  return { ...(await importOriginal<object>()), assistantAvailableAtom: coachOn.atom };
 });
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notificationsShow },

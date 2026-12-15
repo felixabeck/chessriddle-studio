@@ -350,29 +350,4 @@ describe("personal coach after a notice change (step 8b)", () => {
         expect(await changedFor("conn-1")).toBe(false);
         expect(earlierKeysSnapshot()).toEqual(before);
     });
-
-    test("turned off under the current key: not changed, also for an acceptance made before the record existed", async () => {
-        // Accepted under the current key before a turned-off record was kept for it.
-        localStorage.setItem(V16_KEY, JSON.stringify(["conn-1", "conn-2"]));
-        localStorage.setItem(NEW_KEY, JSON.stringify(["conn-1", "conn-2"]));
-        const before = earlierKeysSnapshot();
-        const {
-            personalCoachNoticeAcceptedAtom,
-            isPersonalCoachNoticeChangedAtom,
-            turnOffPersonalCoachAtom,
-            PERSONAL_COACH_NOTICE_TURNED_OFF_KEY,
-        } = await loadPersonalCoachAfterRestart();
-        expect(PERSONAL_COACH_NOTICE_TURNED_OFF_KEY).toBe("personal-coach-notice-turned-off-v17");
-        const store = createStore();
-        store.set(turnOffPersonalCoachAtom, "conn-1");
-        expect(store.get(personalCoachNoticeAcceptedAtom)).toEqual(["conn-2"]);
-        expect(store.get(isPersonalCoachNoticeChangedAtom)("conn-1")).toBe(false);
-        expect(JSON.parse(localStorage.getItem(NEW_KEY)!)).toEqual(["conn-2"]);
-        expect(JSON.parse(localStorage.getItem(PERSONAL_COACH_NOTICE_TURNED_OFF_KEY)!)).toEqual([
-            "conn-1",
-        ]);
-        // After a restart too.
-        expect(await changedFor("conn-1")).toBe(false);
-        expect(earlierKeysSnapshot()).toEqual(before);
-    });
 });

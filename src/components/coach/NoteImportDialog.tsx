@@ -51,6 +51,7 @@ import {
   startReadAll,
 } from "@/state/noteImport";
 import { personalCoachNoticeAcceptedAtom } from "@/state/personalCoach";
+import { PersonalCoachNoticeButton } from "./PersonalCoachNoticeModal";
 import type { ImportPart } from "@/utils/coach/importParts";
 import { CoachCallGate, DiscardQuestion } from "./CoachCallGate";
 import { DocumentSourceStep, type ImportTarget } from "./DocumentSourceStep";
@@ -707,11 +708,18 @@ function EndStep({
         {t("Coach.Import.End.Remaining", { count: remaining })}
       </Text>
       {!on && target && (
-        <Text size="sm" c="dimmed" data-testid="note-import-end-gate">
-          {connected
-            ? t("Coach.Import.CoachOff", { provider: target.provider })
-            : t("Coach.Import.NoConnection")}
-        </Text>
+        <Group gap="xs" data-testid="note-import-end-gate">
+          <Text size="sm" c="dimmed">
+            {connected
+              ? t("Coach.Import.CoachOff", { provider: target.provider })
+              : t("Coach.Import.NoConnection")}
+          </Text>
+          {connected && (
+            <PersonalCoachNoticeButton
+              connection={{ handle: target.connection, label: target.provider }}
+            />
+          )}
+        </Group>
       )}
       <Group gap="xs" justify="flex-end" wrap="wrap">
         <Button variant="default" onClick={onClose} data-testid="note-import-end-close">

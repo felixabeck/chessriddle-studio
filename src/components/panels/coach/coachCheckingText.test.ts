@@ -9,7 +9,7 @@ vi.mock("@/platform/native", () => ({
 }));
 vi.mock("@/platform/tauri", () => ({ tauri: {} }));
 
-const { coachCheckingText, MAX_SHOWN_CHECKED_PLIES } = await import("./CoachTranscript");
+const { coachCheckingText, MAX_SHOWN_CHECKED_PLIES } = await import("./CoachSegments");
 
 const translations = enUS.translation;
 // The English catalogue with its {{placeholders}} filled, as i18next renders it.

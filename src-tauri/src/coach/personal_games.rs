@@ -1512,7 +1512,7 @@ mod tests {
 
     #[test]
     fn only_personal_turns_offer_the_games_tools_and_their_namespaces_name_the_games() {
-        let board_turn: Vec<&str> = crate::coach::tools::specs(true)
+        let board_turn: Vec<&str> = crate::coach::tools::specs_with_game_moves(true)
             .iter()
             .map(|t| t.name)
             .collect();

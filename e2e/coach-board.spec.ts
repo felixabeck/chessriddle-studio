@@ -670,3 +670,34 @@ test("a question sent while the Coach answers waits, comes back with ↑ to edit
     await releaseHeld(page, "personal_turn");
     await expect(dock.getByTestId("personal-coach-answer")).toHaveCount(2);
 });
+
+// A Windows user's window of about 800×630 left the Coach panel shorter than its transcript
+// and composer together. The panel scrolled, stayed at the composer, and her question with the
+// provider's refusal sat above it unseen (2026-12-05). At 200 % text the transcript's own minimum
+// height is taller than the panel, so showing the transcript's lower edge is not enough.
+for (const { name, width, height, fontScale } of [
+    { name: "a short window", width: 800, height: 630, fontScale: 100 },
+    { name: "a panel shorter than the transcript", width: 1440, height: 900, fontScale: 200 },
+]) {
+    test(`in ${name} the board's Coach scrolls its newest message into view`, async ({
+        page,
+        mockScenario,
+    }) => {
+        await page.setViewportSize({ width, height });
+        await page.addInitScript((scale) => {
+            localStorage.setItem("font-size", JSON.stringify(scale));
+        }, fontScale);
+        await prepareCoach(page);
+        const refused: PersonalTurnUpdate = { type: "failed", error: "rateLimited", text: "" };
+        await mockScenario({ commands: { ...commands(), personal_turn: { result: refused } } });
+        await page.goto("/");
+        const body = await openBoardCoach(page, []);
+        await askCoach(body, "When did I make a mistake?");
+
+        const refusal = body
+            .getByRole("alert")
+            .filter({ hasText: "The service is limiting requests." });
+        await expect(body.getByText("When did I make a mistake?")).toBeInViewport({ ratio: 1 });
+        await expect(refusal).toBeInViewport({ ratio: 1 });
+    });
+}
