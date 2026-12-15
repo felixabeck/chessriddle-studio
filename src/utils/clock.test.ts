@@ -660,7 +660,8 @@ describe("parseTimeControl and resolveTimeControl", () => {
         "*1800",
         "0",
         "0+0",
-        "86401",
+        "31536001",
+        "123456789",
         "5400+86401",
         "",
         "9".repeat(400),
@@ -676,6 +677,8 @@ describe("parseTimeControl and resolveTimeControl", () => {
             { moves: 40, seconds: 5_400_000, increment: 30_000 },
             { seconds: 1_800_000, increment: 30_000 },
         ]);
+        expect(parseTimeControl("1/1209600")).toEqual([{ moves: 1, seconds: 1_209_600_000 }]);
+        expect(parseTimeControl("31536000")).toEqual([{ seconds: 31_536_000_000 }]);
     });
 
     test("resolveTimeControl falls back to the shared tag when the side tag is unparseable", () => {

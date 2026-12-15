@@ -50,8 +50,13 @@ const EVENT_NAME_WORDS: [(ReviewTimeClass, &[&str]); 3] = [
 ];
 
 const MAX_TIME_CONTROL_MOVES: u64 = 500;
-const MAX_TIME_CONTROL_SECONDS: u64 = 86_400;
-/// Digits a `TimeControl` number may have, as in `src/utils/clock.ts`.
+/// A period's base time may run to a year (Chess.com daily games are `1/<seconds per move>`, up to
+/// `1/1209600`); an increment to a day. Both as in `src/utils/clock.ts`.
+const MAX_TIME_CONTROL_PERIOD_SECONDS: u64 = 31_536_000;
+const MAX_TIME_CONTROL_INCREMENT_SECONDS: u64 = 86_400;
+/// Digits a `TimeControl` number may have, as in `src/utils/clock.ts`: eight for a period's base
+/// time, six for the moves and the increment.
+const MAX_TIME_CONTROL_SECONDS_DIGITS: usize = 8;
 const MAX_TIME_CONTROL_DIGITS: usize = 6;
 
 /// One period of a `TimeControl` tag: `[moves/]seconds[+increment]`.
@@ -60,10 +65,8 @@ struct Period {
     increment: u64,
 }
 
-fn parse_number(text: &str) -> Option<u64> {
-    if text.is_empty()
-        || text.len() > MAX_TIME_CONTROL_DIGITS
-        || !text.bytes().all(|byte| byte.is_ascii_digit())
+fn parse_number(text: &str, max_digits: usize) -> Option<u64> {
+    if text.is_empty() || text.len() > max_digits || !text.bytes().all(|byte| byte.is_ascii_digit())
     {
         return None;
     }
@@ -72,18 +75,21 @@ fn parse_number(text: &str) -> Option<u64> {
 
 fn parse_period(field: &str) -> Option<Period> {
     let (moves, rest) = match field.split_once('/') {
-        Some((moves, rest)) => (Some(parse_number(moves)?), rest),
+        Some((moves, rest)) => (Some(parse_number(moves, MAX_TIME_CONTROL_DIGITS)?), rest),
         None => (None, field),
     };
     if moves.is_some_and(|moves| !(1..=MAX_TIME_CONTROL_MOVES).contains(&moves)) {
         return None;
     }
     let (seconds, increment) = match rest.split_once('+') {
-        Some((seconds, increment)) => (parse_number(seconds)?, Some(parse_number(increment)?)),
-        None => (parse_number(rest)?, None),
+        Some((seconds, increment)) => (
+            parse_number(seconds, MAX_TIME_CONTROL_SECONDS_DIGITS)?,
+            Some(parse_number(increment, MAX_TIME_CONTROL_DIGITS)?),
+        ),
+        None => (parse_number(rest, MAX_TIME_CONTROL_SECONDS_DIGITS)?, None),
     };
-    if seconds > MAX_TIME_CONTROL_SECONDS
-        || increment.is_some_and(|increment| increment > MAX_TIME_CONTROL_SECONDS)
+    if seconds > MAX_TIME_CONTROL_PERIOD_SECONDS
+        || increment.is_some_and(|increment| increment > MAX_TIME_CONTROL_INCREMENT_SECONDS)
         || (seconds < 1 && increment.unwrap_or(0) < 1)
     {
         return None;
@@ -148,7 +154,7 @@ mod tests {
     /// The cases of `classifyReviewTimeControl` in `src/utils/timeControl.test.ts`, in its order.
     #[test]
     fn time_control_tags_classify_like_the_coach() {
-        let cases: [(&str, Option<ReviewTimeClass>); 44] = [
+        let cases: [(&str, Option<ReviewTimeClass>); 52] = [
             ("179", Some(Bullet)),
             ("180", Some(Blitz)),
             ("479", Some(Blitz)),
@@ -173,6 +179,10 @@ mod tests {
             ("40/600", Some(Rapid)),
             ("40/5400+30", Some(Classical)),
             ("1/86400", Some(Classical)),
+            ("1/172800", Some(Classical)),
+            ("1/259200", Some(Classical)),
+            ("1/604800", Some(Classical)),
+            ("1/1209600", Some(Classical)),
             ("40/100:79", Some(Bullet)),
             ("40/100:80", Some(Blitz)),
             ("40/300:300+5", Some(Rapid)),
@@ -187,6 +197,8 @@ mod tests {
             ("abc", None),
             ("300+", None),
             ("40/300:bad", None),
+            ("1/31536001", None),
+            ("1800+86401", None),
             // Beyond the shared list: FIDE's classical control and surrounding blanks.
             ("40/7200:3600", Some(Classical)),
             ("40/5400+30:1800+30", Some(Classical)),
@@ -194,6 +206,8 @@ mod tests {
             ("60", Some(Bullet)),
             ("600+5", Some(Rapid)),
             ("300", Some(Blitz)),
+            ("31536000", Some(Classical)),
+            ("1209600+30", Some(Classical)),
         ];
         for (tag, expected) in cases {
             assert_eq!(classify_time_control(tag), expected, "{tag:?}");
@@ -210,10 +224,12 @@ mod tests {
             "abc",
             "300+",
             "+5",
-            "1234567",
+            "123456789",
+            "1234567/60",
+            "300+1234567",
             "501/7200",
             "0/7200",
-            "86401",
+            "31536001",
             "300+86401",
             "40/",
             "300:",

@@ -36,9 +36,15 @@ type ClockInfo = {
 
 const CLOCK_LEADING_PART_PATTERN = /^\d{1,6}$/;
 const CLOCK_TWO_DIGIT_SEXAGESIMAL_PATTERN = /^[0-5]\d$/;
-const TIME_CONTROL_FIELD_PATTERN = /^(?:(\d{1,6})\/)?(\d{1,6})(?:\+(\d{1,6}))?$/;
+const TIME_CONTROL_FIELD_PATTERN = /^(?:(\d{1,6})\/)?(\d{1,8})(?:\+(\d{1,6}))?$/;
 const MAX_TIME_CONTROL_MOVES = 500;
-const MAX_TIME_CONTROL_SECONDS = 86_400;
+/**
+ * A period's base time may run to a year: Chess.com writes its daily games as `1/<seconds per
+ * move>`, up to `1/1209600` (14 days), and correspondence controls run longer still.
+ */
+const MAX_TIME_CONTROL_PERIOD_SECONDS = 31_536_000;
+/** An increment above a day is not a clock any site writes. */
+const MAX_TIME_CONTROL_INCREMENT_SECONDS = 86_400;
 
 /**
  * Parses a typed clock input into seconds, in the format the board clock shows: a plain number is
@@ -100,7 +106,11 @@ export function parseTimeControl(timeControl: string): TimeControl | null {
         }
 
         const seconds = Number(matched[2]);
-        if (!Number.isInteger(seconds) || seconds < 0 || seconds > MAX_TIME_CONTROL_SECONDS) {
+        if (
+            !Number.isInteger(seconds) ||
+            seconds < 0 ||
+            seconds > MAX_TIME_CONTROL_PERIOD_SECONDS
+        ) {
             return null;
         }
 
@@ -110,7 +120,7 @@ export function parseTimeControl(timeControl: string): TimeControl | null {
             if (
                 !Number.isInteger(increment) ||
                 increment < 0 ||
-                increment > MAX_TIME_CONTROL_SECONDS
+                increment > MAX_TIME_CONTROL_INCREMENT_SECONDS
             ) {
                 return null;
             }

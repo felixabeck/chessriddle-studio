@@ -45,6 +45,11 @@ describe("classifyReviewTimeControl", () => {
         ["40/600", "rapid"],
         ["40/5400+30", "classical"],
         ["1/86400", "classical"],
+        // Chess.com daily games of two or more days per move
+        ["1/172800", "classical"],
+        ["1/259200", "classical"],
+        ["1/604800", "classical"],
+        ["1/1209600", "classical"],
         // Multiple periods: sum of all base seconds + 40 * increment of FIRST period only
         ["40/100:79", "bullet"], // 179s
         ["40/100:80", "blitz"], // 180s
@@ -63,6 +68,8 @@ describe("classifyReviewTimeControl", () => {
         ["abc", null],
         ["300+", null],
         ["40/300:bad", null],
+        ["1/31536001", null],
+        ["1800+86401", null],
     ] as const)("classifies %j as %j", (raw, expected) => {
         expect(classifyReviewTimeControl(raw)).toBe(expected);
     });
