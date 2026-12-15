@@ -2,14 +2,14 @@
   background-color: var(--cf-surface-inset);
 }
 
-.shortcut {
+.wrappingButton {
   height: auto;
   min-height: var(--button-height, 2.25rem);
   max-width: 100%;
 }
 
-.shortcut :global(.mantine-Button-inner),
-.shortcut :global(.mantine-Button-label) {
+.wrappingButton :global(.mantine-Button-inner),
+.wrappingButton :global(.mantine-Button-label) {
   height: auto;
   overflow: visible;
   white-space: normal;

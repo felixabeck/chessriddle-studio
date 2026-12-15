@@ -4,7 +4,15 @@ vi.mock("@/components/files/notifyError", () => ({ notifyListenerError: vi.fn() 
 import { notifyListenerError } from "@/components/files/notifyError";
 import { createKeybindStorage } from "./keybinds";
 import { createStore } from "jotai";
-import { firedByNativeMenu, hasCommandModifier, keybindLabel, keyMapAtom } from "./keybinds";
+import {
+    firedByNativeMenu,
+    hasCommandModifier,
+    keybindLabel,
+    keyMapAtom,
+    platformShortcut,
+    shortcutConflicts,
+    swapShortcuts,
+} from "./keybinds";
 import type { TFunction } from "i18next";
 
 const defaults = {
@@ -246,4 +254,82 @@ test("EDIT_GAME_DATA default is f2, collision-free, and hydrated into older keym
     sessionStorage.setItem("keybinds", JSON.stringify(older));
     const storage = createKeybindStorage(current, sessionStorage);
     expect(storage.getItem("keybinds", current).EDIT_GAME_DATA).toEqual(EDIT_GAME_DATA);
+});
+
+test("no two shipped defaults share a shortcut", () => {
+    localStorage.removeItem("keybinds");
+    const map = createStore().get(keyMapAtom);
+    const clashing = Object.entries(map).filter(
+        ([action, { keys }]) => shortcutConflicts(map, action, keys).length > 0,
+    );
+    expect(clashing).toEqual([]);
+});
+
+test.each([
+    ["shift+ctrl+z", "ctrl+shift+z"],
+    ["left", "arrowleft"],
+    ["CTRL+Z", "control+z"],
+    ["meta+z", "ctrl+z"],
+    ["mod+z", "ctrl+z"],
+    ["1", "digit1"],
+    ["1", "numpad1"],
+    ["k", "keyk"],
+])("%s and %s are the same shortcut", (recorded, stored) => {
+    const map = { A: { name: "A", keys: "f9" }, B: { name: "B", keys: stored } };
+    expect(shortcutConflicts(map, "A", recorded)).toEqual(["B"]);
+    expect(shortcutConflicts(map, "B", recorded)).toEqual([]);
+});
+
+test.each([
+    ["z", "ctrl+z"],
+    ["shift+z", "ctrl+shift+z"],
+    ["", "z"],
+])("%j and %j are different shortcuts", (recorded, stored) => {
+    const map = { A: { name: "A", keys: "f9" }, B: { name: "B", keys: stored } };
+    expect(shortcutConflicts(map, "A", recorded)).toEqual([]);
+});
+
+test("a swap exchanges the two shortcuts and leaves the keymap it was given alone", () => {
+    const map = {
+        A: { name: "A", keys: "a" },
+        B: { name: "B", keys: "b" },
+        C: { name: "C", keys: "c" },
+    };
+    expect(swapShortcuts(map, "A", "b")).toEqual({
+        A: { name: "A", keys: "b" },
+        B: { name: "B", keys: "a" },
+        C: { name: "C", keys: "c" },
+    });
+    expect(map.A.keys).toBe("a");
+});
+
+test.each([
+    ["the keys are free", { A: "a", B: "b", C: "c" }, "x"],
+    ["two actions already hold the keys", { A: "a", B: "b", C: "b" }, "b"],
+    ["the previous keys are the clashing ones", { A: "b", B: "b", C: "c" }, "b"],
+    ["a third action holds the previous keys", { A: "a", B: "b", C: "a" }, "b"],
+])("no swap when %s", (_, keys, recorded) => {
+    const map = Object.fromEntries(
+        Object.entries(keys).map(([action, value]) => [action, { name: action, keys: value }]),
+    );
+    expect(swapShortcuts(map, "A", recorded)).toBeNull();
+});
+
+test("Ctrl and Super recorded together are kept as one ctrl", () => {
+    expect(platformShortcut("ctrl+meta+j")).toBe("ctrl+j");
+    expect(platformShortcut("shift+meta+j")).toBe("shift+ctrl+j");
+});
+
+test("a clash saved by an earlier build is loaded unchanged and reported for both actions", () => {
+    const saved = {
+        OPEN: { name: "Open", keys: "ctrl+o" },
+        CLOSE: { name: "Close", keys: "ctrl+o" },
+    };
+    const bytes = JSON.stringify(saved);
+    sessionStorage.setItem("keybinds", bytes);
+    const loaded = createKeybindStorage(defaults, sessionStorage).getItem("keybinds", defaults);
+    expect(loaded).toEqual(saved);
+    expect(sessionStorage.getItem("keybinds")).toBe(bytes);
+    expect(shortcutConflicts(loaded, "OPEN", "ctrl+o")).toEqual(["CLOSE"]);
+    expect(shortcutConflicts(loaded, "CLOSE", "ctrl+o")).toEqual(["OPEN"]);
 });

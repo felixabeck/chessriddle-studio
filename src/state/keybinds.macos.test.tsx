@@ -10,6 +10,7 @@ import {
   firedByNativeMenu,
   keyMapAtom,
   nativeMenuAccelerator,
+  shortcutConflicts,
 } from "./keybinds";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -102,4 +103,15 @@ test("Apply layout 1/2/3 defaults use meta+alt on macOS", () => {
   expect(map.APPLY_LAYOUT_1.keys).toBe("meta+alt+1");
   expect(map.APPLY_LAYOUT_2.keys).toBe("meta+alt+2");
   expect(map.APPLY_LAYOUT_3.keys).toBe("meta+alt+3");
+});
+
+test("on macOS Command and Control are different shortcuts, whatever Command is called", () => {
+  const map = {
+    COMMAND: { name: "Command", keys: "meta+z" },
+    CONTROL: { name: "Control", keys: "ctrl+z" },
+    OTHER: { name: "Other", keys: "f9" },
+  };
+  expect(shortcutConflicts(map, "OTHER", "cmd+z")).toEqual(["COMMAND"]);
+  expect(shortcutConflicts(map, "OTHER", "mod+z")).toEqual(["COMMAND"]);
+  expect(shortcutConflicts(map, "OTHER", "control+z")).toEqual(["CONTROL"]);
 });

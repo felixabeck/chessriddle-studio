@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { Provider, createStore } from "jotai";
+import { Provider, createStore, useAtomValue } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
@@ -144,4 +144,114 @@ test("unmounting while recording releases the keyboard", async () => {
   });
   document.body.dispatchEvent(event);
   expect(event.defaultPrevented).toBe(false);
+});
+
+/** Renders the rows for both arrow shortcuts from the live store and records for "Next move". */
+async function recordForNextMove(press: { key: string; code: string }) {
+  localStorage.removeItem("keybinds");
+  const i18n = await catalogueI18n("en-US");
+  const store = createStore();
+  function Rows() {
+    const keyMap = useAtomValue(keyMapAtom);
+    return ["NEXT_MOVE", "PREVIOUS_MOVE"].map((action) => (
+      <div key={action} data-action={action}>
+        <KeybindInput action={action} keybind={keyMap[action]} />
+      </div>
+    ));
+  }
+  await act(async () => {
+    root.render(
+      <I18nextProvider i18n={i18n}>
+        <MantineProvider>
+          <Provider store={store}>
+            <Rows />
+          </Provider>
+        </MantineProvider>
+      </I18nextProvider>,
+    );
+  });
+  const row = host.querySelector<HTMLElement>('[data-action="NEXT_MOVE"]')!;
+  await act(async () => row.querySelector("button")!.click());
+  await act(async () => {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { ...press, bubbles: true }));
+  });
+  const button = (name: string) =>
+    [...row.querySelectorAll("button")].find(
+      (candidate) => (candidate.getAttribute("aria-label") ?? candidate.textContent) === name,
+    );
+  return { store, row, button };
+}
+
+test("a shortcut another action holds is named, cannot be saved, and can be swapped", async () => {
+  const { store, row, button } = await recordForNextMove({ key: "ArrowLeft", code: "ArrowLeft" });
+
+  expect(row.querySelector('[role="status"]')?.textContent).toBe("Already used by: Previous move");
+  expect(button("Save")?.disabled).toBe(true);
+  expect(store.get(keyMapAtom).NEXT_MOVE.keys).toBe("arrowright");
+
+  await act(async () => button("Swap shortcuts")!.click());
+
+  expect(store.get(keyMapAtom).NEXT_MOVE.keys).toBe("left");
+  expect(store.get(keyMapAtom).PREVIOUS_MOVE.keys).toBe("arrowright");
+  expect(button("Cancel")).toBeUndefined();
+  expect(host.textContent).not.toContain("Already used by");
+});
+
+test("a free shortcut is saved without a note or a swap", async () => {
+  const { store, row, button } = await recordForNextMove({ key: "j", code: "KeyJ" });
+
+  expect(row.querySelector('[role="status"]')?.textContent).toBe("");
+  expect(button("Swap shortcuts")).toBeUndefined();
+  await act(async () => button("Save")!.click());
+
+  expect(store.get(keyMapAtom).NEXT_MOVE.keys).toBe("j");
+  expect(store.get(keyMapAtom).PREVIOUS_MOVE.keys).toBe("arrowleft");
+});
+
+test("a taken shortcut offers no swap when the swap would leave a clash", async () => {
+  const { store, row, button } = await recordForNextMove({ key: "ArrowLeft", code: "ArrowLeft" });
+  await act(async () => {
+    store.set(keyMapAtom, (keyMap) => ({
+      ...keyMap,
+      NEXT_BRANCH: { ...keyMap.NEXT_BRANCH, keys: "arrowright" },
+    }));
+  });
+
+  expect(row.querySelector('[role="status"]')?.textContent).toBe("Already used by: Previous move");
+  expect(button("Save")?.disabled).toBe(true);
+  expect(button("Swap shortcuts")).toBeUndefined();
+});
+
+test("the Super key is kept as ctrl outside macOS, as it is shown", async () => {
+  const { store, row, button } = await recordForNextMove({ key: "Meta", code: "MetaLeft" });
+  await act(async () => {
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "j", code: "KeyJ", bubbles: true }),
+    );
+  });
+  expect([...row.querySelectorAll("kbd")].map((keycap) => keycap.textContent)).toEqual([
+    "ctrl",
+    "j",
+  ]);
+  await act(async () => button("Save")!.click());
+
+  expect(store.get(keyMapAtom).NEXT_MOVE.keys).toBe("ctrl+j");
+});
+
+test("a clash already in the keymap is shown on both rows", async () => {
+  const { store, button } = await recordForNextMove({ key: "j", code: "KeyJ" });
+  await act(async () => button("Cancel")!.click());
+  await act(async () => {
+    store.set(keyMapAtom, (keyMap) => ({
+      ...keyMap,
+      NEXT_MOVE: { ...keyMap.NEXT_MOVE, keys: "left" },
+    }));
+  });
+
+  expect(host.querySelector('[data-action="NEXT_MOVE"]')?.textContent).toContain(
+    "Already used by: Previous move",
+  );
+  expect(host.querySelector('[data-action="PREVIOUS_MOVE"]')?.textContent).toContain(
+    "Already used by: Next move",
+  );
 });

@@ -115,6 +115,42 @@ test("settings-responsive: keybinds list the six drawing colours and their right
     await capture("settings-keybinds-drawing");
 });
 
+for (const layout of ["narrow", "wide"] as const) {
+    test(`settings-responsive: a shortcut in use is named and can be swapped (${layout})`, async ({
+        page,
+        assertAccessible,
+        assertNoHorizontalOverflow,
+        capture,
+    }) => {
+        if (layout === "wide") {
+            await page.addInitScript(() => {
+                localStorage.setItem("font-size", JSON.stringify(100));
+            });
+            await page.setViewportSize({ width: 1280, height: 1000 });
+        }
+        await page.goto("/settings");
+        await page.getByRole("tab", { name: /shortcuts/i }).click();
+        const nextMove = page.getByRole("button", { name: "Next move", exact: true });
+        const previousMove = page.getByRole("button", { name: "Previous move", exact: true });
+        await nextMove.click();
+        await page.keyboard.press("ArrowLeft");
+
+        const note = page.getByText("Already used by: Previous move");
+        await expect(note).toBeVisible();
+        await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+        await note.scrollIntoViewIfNeeded();
+        await assertNoHorizontalOverflow();
+        await assertPageNotClipped(page);
+        await assertAccessible();
+        await capture(`settings-shortcut-in-use-${layout}`);
+
+        await page.getByRole("button", { name: "Swap shortcuts" }).click();
+        await expect(nextMove).toHaveText("←");
+        await expect(previousMove).toHaveText("→");
+        await expect(note).toHaveCount(0);
+    });
+}
+
 test("settings-responsive: uses the fixed accent and retains scheme selection", async ({
     page,
 }) => {

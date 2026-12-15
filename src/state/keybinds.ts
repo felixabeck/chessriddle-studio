@@ -382,6 +382,51 @@ export function keybindLabel(t: TFunction, action: string, keybind: Keybind): st
         : keybind.name;
 }
 
+/** A recorded binding as it is kept: "meta" (Super outside macOS) becomes the platform modifier, once. */
+export function platformShortcut(keys: string): string {
+    return [...new Set(replaceKeyToken(keys, "meta", meta).split("+"))].join("+");
+}
+
+/** The order- and spelling-independent form under which react-hotkeys-hook matches a binding. */
+function normalizedShortcut(keys: string): string {
+    const tokens = keys
+        .toLowerCase()
+        .split("+")
+        .map((key) => {
+            if (key === "control") return "ctrl";
+            // See `platformShortcut`.
+            if (key === "meta" || key === "cmd" || key === "mod") return meta;
+            // The recorder stores "left" where the defaults say "arrowleft".
+            return key.replace(/key|digit|numpad|arrow/, "");
+        });
+    return [...new Set(tokens)].sort().join("+");
+}
+
+/** The other actions that already answer to `keys`. */
+export function shortcutConflicts(keyMap: KeyMap, action: string, keys: string): string[] {
+    const wanted = normalizedShortcut(keys);
+    return Object.keys(keyMap).filter(
+        (other) => other !== action && normalizedShortcut(keyMap[other].keys) === wanted,
+    );
+}
+
+/**
+ * The keymap in which `action` takes `keys` from the one action holding them, which gets the
+ * previous keys of `action` in return. `null` when that would leave either of them in a clash.
+ */
+export function swapShortcuts(keyMap: KeyMap, action: string, keys: string): KeyMap | null {
+    const holders = shortcutConflicts(keyMap, action, keys);
+    if (holders.length !== 1) return null;
+    const [holder] = holders;
+    const previousKeys = keyMap[action].keys;
+    const swapped = {
+        ...keyMap,
+        [action]: { ...keyMap[action], keys },
+        [holder]: { ...keyMap[holder], keys: previousKeys },
+    };
+    return shortcutConflicts(swapped, holder, previousKeys).length === 0 ? swapped : null;
+}
+
 export const keyMapAtom = atomWithStorage(
     "keybinds",
     keys,
@@ -443,7 +488,7 @@ export function createKeybindStorage(
             const normalized = Object.fromEntries(
                 Object.entries(repair(value)).map(([id, binding]) => [
                     id,
-                    { ...binding, keys: replaceKeyToken(binding.keys, "meta", meta) },
+                    { ...binding, keys: platformShortcut(binding.keys) },
                 ]),
             );
             try {
