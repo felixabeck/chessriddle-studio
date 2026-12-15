@@ -34317,7 +34317,7 @@ Handled 2026-12-15 (drain): `withOpenDeps` now passes `{ signal: controller.sign
 
 ### The Lichess Cloud engine answers every position without a cloud evaluation with an error and a toast, not "no analysis"
 
-* **ID:** f-20261215-05 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261215-05 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Spotted outside diff:** yes (full-scope review, Felix t110u, reading the old Lichess adapter `src/utils/lichess/api.tsx` at local master `cbb4c11f8`)
 * **Where:** `src-tauri/src/lichess.rs` `public_json` (`if !response.status().is_success() { return Err(Error::InvalidInput("Lichess request was rejected")) }`, about line 509), reached by `tauri.getPublicLichessJson({ kind: "cloud_eval" })` in `getCloudEvaluation` (`src/utils/lichess/api.tsx:336-344`) and `getBestMoves` (`:273`); consumed by `EvalListener.tsx` (`failAttempt`, `:402-416`, and the `.catch(failAttempt)` at `:497`).
@@ -34328,6 +34328,13 @@ Handled 2026-12-15 (drain): `withOpenDeps` now passes `{ signal: controller.sign
   2. Keep the error and only silence the toast for this case. Weaker: the panel still reads as a failure.
 * **Proof:** probed on the live API (2026-12-15, plain GET from the box, nothing sent from the app): `/api/cloud-eval?fen=r1b2rk1/pp1nqppp/2pbpn2/3p4/2PP4/2N1PN2/PPQ2PPP/R1B1KB1R w KQ - 3 9&multiPv=1` returns 404 with the body above; `.../2r3k1/5ppp/p3p3/1p2P3/3b4/P4N2/1P3PPP/2R3K1 w - - 0 30` also 404; a king-and-pawn position returns 200. Reading `public_json` shows the 404 becomes `Error::InvalidInput`. A fix is proven by `src/utils/lichess/api.test.ts` (its `getBestMoves` cases already mock `getPublicLichessJson`) with a mocked "not found" outcome expecting the no-evaluation result instead of a rejection, plus a native test of `public_json`/the cloud request for a 404 body.
 * **Found by:** Grok Bot (Studio Code), 2026-12-15, reading `lichess/api.tsx`, `lichess.rs` and `EvalListener.tsx`. The endpoint behaviour was observed with `curl`; the app was not run.
+
+Fixed in 13b6a9918 as option 1 (recommended). Native: `get_public_lichess_json` maps the request to `PublicNotFound` through `public_not_found` (exhaustive match, only `CloudEval` is `Absent`); `public_body` returns JSON `null` for 404 on that request, every other request and every other non-2xx status (429, 5xx) or network failure stays an error. Renderer: `getCloudEvaluation` returns null without caching it (Lichess may add an evaluation later), `getBestMoves` returns `{ type: "no-cloud-eval" }`, `EvalListener` ends the attempt quietly through `finishWithoutLines` (no failed state, no toast), `BestMoves` shows `Board.Analysis.NoLichessCloudEval` ("Lichess has no cloud evaluation for this position.", 16 locales).
+
+Proof: `cargo test lichess::` under agent-gate 41 passed incl. `public_body_reads_not_found_as_absent_only_when_asked` and `only_the_cloud_eval_request_reads_not_found_as_absent`; vitest api/EvalListener/analysis 468 passed incl. new cases in `api.test.ts`, `EvalListener.test.tsx` (no toast, terminal `no-cloud-eval`) and `BestMoves.test.tsx`; tsgo, oxlint, i18n completeness clean. Live probe 2026-12-15: middlegame FEN → 404 with the body above, after 1.e4 → 200. Lenses (agy): correctness, root-cause, engine-protocol, error-handling, minimalism, persisted-state, code-quality approved; tests REVISE (missing panel and request-mapping tests) adopted, round 2 approved. No real-app run: the line reuses the existing empty-state cell, only the string differs.
+
+Rejected: option 2 (silence the toast only) — the panel would still read as a failure.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"49d65de1ecc7564cd816760fb706f221af55bda643efd410b1c104e9c32b1ad1","header_sha256":"98aaa6fbd74e2fe519921ba679f95b85a772157e435b3222c3142e16a503ecb8","header_status":"handled","input_sha256":"04076ae10cd88302657f15f5a1570b0f4dca7e699e5ebacf7a6107a741a99f82","kind":"mutation-receipt","operation":"32611755a05d2162b83900aecd399f9e110e842d2d4f130e26180485c63207b5","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-05"],"target":"f-20261215-05","v":1} -->
 
 ---
 
