@@ -1,0 +1,20 @@
+/* The preview pane: a grey desk the sheets lie on, scrolled when the pages run long. */
+.pane {
+  flex: 1;
+  min-width: 0;
+  height: min(70vh, 720px);
+  overflow-y: auto;
+  padding: var(--mantine-spacing-md);
+  border-radius: var(--mantine-radius-default);
+  background: var(--cf-surface-inset);
+}
+
+.frame {
+  position: relative;
+  margin: 0 auto;
+  overflow: hidden;
+}
+
+.pages {
+  transform-origin: 0 0;
+}

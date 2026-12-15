@@ -46,20 +46,17 @@ vi.mock("@/components/common/Comment", () => {
     ),
   };
 });
-vi.mock("@/chessground/Chessground", () => ({
-  Chessground: (props: { fen: string; orientation: string; lastMove?: string[] }) => (
-    <div
-      data-chessground
-      data-fen={props.fen}
-      data-orientation={props.orientation}
-      data-last-move={props.lastMove?.join("")}
-    />
-  ),
-}));
-
-import { PrintDocument, PrintDocumentHost, type PrintSnapshot } from "./PrintDocument";
+import { PRINT_LAYOUT_DEFAULT } from "@/state/printLayout";
+import {
+  PagedPrintDocument,
+  PrintDocumentHost,
+  measureFlow,
+  type PrintSnapshot,
+} from "./PrintDocument";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+// jsdom lays nothing out and has no line boxes: the flow measures as empty unless a test says not.
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 installMatchMediaStub();
 installResizeObserverStub();
 
@@ -80,7 +77,20 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
 });
+
+/** Lets the measured flow report `height` pixels, so the game runs over several columns and pages. */
+function measureFlowAs(height: number) {
+  const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.hasAttribute("data-print-measure") ? height : offsetHeight.get!.call(this);
+    },
+  );
+}
+
+const pages = () => [...host.querySelectorAll<HTMLElement>("[data-print-page]")];
 
 function play(...sans: string[]) {
   for (const san of sans) tree.getState().makeMove({ payload: san });
@@ -109,27 +119,40 @@ function snapshot(overrides: Partial<PrintSnapshot> = {}): PrintSnapshot {
     orientation: "white",
     moveHighlight: true,
     includeEvaluations: false,
+    layout: PRINT_LAYOUT_DEFAULT,
     ...overrides,
   };
 }
 
-async function render(snap: PrintSnapshot) {
+async function render(snap: PrintSnapshot, onPaginated?: (pageCount: number) => void) {
   await act(async () =>
     root.render(
       <MantineProvider env="test">
         <Provider store={jotai}>
-          <PrintDocument snapshot={snap} />
+          <PagedPrintDocument snapshot={snap} onPaginated={onPaginated} />
         </Provider>
       </MantineProvider>,
     ),
   );
 }
 
+/**
+ * The first printed page. jsdom lays nothing out, so the whole flow fits its first column; the
+ * measuring copy outside the pages is never counted.
+ */
+function printed(): HTMLElement {
+  const page = host.querySelector<HTMLElement>("[data-print-page]");
+  if (!page) throw new Error("no printed page");
+  return page;
+}
+
 const moves = () =>
-  [...host.querySelectorAll<HTMLElement>("[data-print-move]")].map((move) => move.textContent);
+  [...printed().querySelectorAll<HTMLElement>("[data-print-move]")].map((move) => move.textContent);
 const comments = () =>
-  [...host.querySelectorAll<HTMLElement>("[data-comment]")].map((comment) => comment.textContent);
-const diagrams = () => [...host.querySelectorAll<HTMLElement>("[data-print-diagram]")];
+  [...printed().querySelectorAll<HTMLElement>("[data-comment]")].map(
+    (comment) => comment.textContent,
+  );
+const diagrams = () => [...printed().querySelectorAll<HTMLElement>("[data-print-diagram]")];
 
 /** A copy of the tree the test may annotate directly; the store's tree is frozen. */
 function editableRoot(): TreeNode {
@@ -138,7 +161,7 @@ function editableRoot(): TreeNode {
 
 test("the header names the players, rating when known, the event details, result and ECO", async () => {
   await render(snapshot());
-  const header = host.querySelector("[data-print-header]")!;
+  const header = printed().querySelector("[data-print-header]")!;
   expect(header.querySelector("h1")?.textContent).toBe("Anna (1850) – Ben");
   const details = [...header.querySelectorAll("p")].map((line) => line.textContent);
   // "?" fields are left out, as the notation leaves them out.
@@ -151,7 +174,7 @@ test("unknown event details and ECO are left out entirely", async () => {
       headers: { ...HEADERS, event: "?", site: "", round: "?", date: null, eco: "?" },
     }),
   );
-  const details = [...host.querySelectorAll("[data-print-header] p")].map(
+  const details = [...printed().querySelectorAll("[data-print-header] p")].map(
     (line) => line.textContent,
   );
   expect(details).toEqual(["1-0"]);
@@ -159,7 +182,7 @@ test("unknown event details and ECO are left out entirely", async () => {
 
 test("a game without a result prints only its ECO, and no line when the ECO is unknown too", async () => {
   const headerLines = () =>
-    [...host.querySelectorAll("[data-print-header] p")].map((line) => line.textContent);
+    [...printed().querySelectorAll("[data-print-header] p")].map((line) => line.textContent);
   const opening: GameHeaders = {
     ...HEADERS,
     event: "?",
@@ -187,7 +210,7 @@ test("a comment before the first move and a variation's opening comment print in
   await render(snapshot());
 
   expect(comments()).toEqual(["Before the game", "Also possible"]);
-  const opening = host.querySelectorAll("[data-comment]")[1];
+  const opening = printed().querySelectorAll("[data-comment]")[1];
   // The opening comment sits in the variation, directly before its first move.
   expect(opening.nextElementSibling?.textContent).toBe("1...c5");
 });
@@ -203,11 +226,10 @@ test("the Coach's comments print after the player's, at a move and under a diagr
   e4.children[0].coachComment = "Under the board.";
   await render(snapshot({ root: annotated }));
 
-  const printed = [...host.querySelectorAll<HTMLElement>("[data-comment]")].map((comment) => [
-    comment.textContent,
-    comment.dataset.coach ?? null,
-  ]);
-  expect(printed).toEqual([
+  const printedComments = [...printed().querySelectorAll<HTMLElement>("[data-comment]")].map(
+    (comment) => [comment.textContent, comment.dataset.coach ?? null],
+  );
+  expect(printedComments).toEqual([
     ["Mine.", null],
     ["The Coach's.", ""],
     ["Under the board.", ""],
@@ -223,9 +245,10 @@ test("a diagram follows the tab's orientation and highlight setting, indented in
   await render(snapshot({ orientation: "black", moveHighlight: false }));
 
   expect(diagrams()).toHaveLength(1);
-  const board = diagrams()[0].querySelector<HTMLElement>("[data-chessground]")!;
-  expect(board.dataset.orientation).toBe("black");
-  expect(board.dataset.lastMove).toBeUndefined();
+  // From Black's side White's a1 rook stands in the top right corner.
+  const rook = [...diagrams()[0].querySelectorAll<HTMLElement>("[data-print-piece='white rook']")];
+  expect(rook.map((piece) => [piece.style.left, piece.style.top])).toContainEqual(["87.5%", "0%"]);
+  expect(diagrams()[0].querySelector("[data-print-last-move]")).toBeNull();
   expect(diagrams()[0].style.getPropertyValue("--print-depth")).toBe("1");
 });
 
@@ -233,7 +256,7 @@ test("the game end line carries the termination and notes analysis after the gam
   play("e4", "e5", "Nf3");
   tree.getState().setGameEnd([0, 0]);
   await render(snapshot({ headers: { ...HEADERS, other: { Termination: "Time forfeit" } } }));
-  const end = host.querySelector("[data-notation-game-end]")?.textContent;
+  const end = printed().querySelector("[data-notation-game-end]")?.textContent;
   expect(end).toContain("1-0");
   expect(end).toContain("Time forfeit");
   expect(end).toContain("Notation.AnalysisAfterGame");
@@ -245,7 +268,7 @@ test("a game end on an unfinished game prints no stray result token", async () =
   await render(
     snapshot({ headers: { ...HEADERS, result: "*", other: { Termination: "Time forfeit" } } }),
   );
-  const end = host.querySelector("[data-notation-game-end]")?.textContent;
+  const end = printed().querySelector("[data-notation-game-end]")?.textContent;
   expect(end).not.toContain("*");
   expect(end).toContain("Time forfeit");
   expect(end).not.toMatch(/^ ·/);
@@ -253,7 +276,7 @@ test("a game end on an unfinished game prints no stray result token", async () =
 
 test("an unknown player prints the side's name instead of a question mark", async () => {
   await render(snapshot({ headers: { ...HEADERS, white: "?", white_elo: null } }));
-  expect(host.querySelector("h1")?.textContent).toBe("Common.WHITE – Ben");
+  expect(printed().querySelector("h1")?.textContent).toBe("Common.WHITE – Ben");
 });
 
 test("every variation and comment prints, numbered like the notation, in the app's piece letters", async () => {
@@ -266,7 +289,7 @@ test("every variation and comment prints, numbered like the notation, in the app
   // German piece letters (S = Springer); the variation's first Black-to-White move is numbered.
   expect(moves()).toEqual(["1.e4", "e5", "2.Sf3", "2.Sc3"]);
   expect(comments()).toEqual(["The main idea"]);
-  const variation = host.querySelectorAll("[data-print-move]")[3].parentElement!;
+  const variation = printed().querySelectorAll("[data-print-move]")[3].parentElement!;
   expect(variation.style.getPropertyValue("--print-depth")).toBe("1");
 });
 
@@ -278,9 +301,16 @@ test("a diagram prints only at a marked move, never at an unmarked final positio
   await render(snapshot());
 
   expect(diagrams()).toHaveLength(1);
-  const board = diagrams()[0].querySelector<HTMLElement>("[data-chessground]")!;
-  expect(board.dataset.fen).toBe(tree.getState().root.children[0].fen);
-  expect(board.dataset.lastMove).toBe("e2e4");
+  // The position after 1.e4, with the move highlighted on e2 and e4.
+  const board = diagrams()[0];
+  const pawnsOnFourthRank = [
+    ...board.querySelectorAll<HTMLElement>("[data-print-piece='white pawn']"),
+  ].filter((pawn) => pawn.style.top === "50%");
+  expect(pawnsOnFourthRank.map((pawn) => pawn.style.left)).toEqual(["50%"]);
+  const highlighted = [...board.querySelectorAll<HTMLElement>("[data-print-last-move]")].map(
+    (square) => `${square.style.left} ${square.style.top}`,
+  );
+  expect(highlighted).toEqual(["50% 75%", "50% 50%"]);
   // The comment is printed once, under the board.
   expect(diagrams()[0].querySelector("[data-comment]")?.textContent).toBe("Diagram note");
   expect(comments()).toEqual(["Diagram note"]);
@@ -293,10 +323,12 @@ test("evaluations print only when asked, and only the game's saved evaluations",
   annotated.children[0].children[0].engineScore = { value: { type: "cp", value: 20 }, wdl: null };
 
   await render(snapshot({ root: annotated }));
-  expect(host.querySelectorAll("[data-print-score]")).toHaveLength(0);
+  expect(printed().querySelectorAll("[data-print-score]")).toHaveLength(0);
 
   await render(snapshot({ root: annotated, includeEvaluations: true }));
-  const scores = [...host.querySelectorAll("[data-print-score]")].map((score) => score.textContent);
+  const scores = [...printed().querySelectorAll("[data-print-score]")].map(
+    (score) => score.textContent,
+  );
   // The live engine's view-only score on e5 is not part of the game.
   expect(scores).toEqual(["+0.5"]);
 });
@@ -319,15 +351,15 @@ test("a game from a Black-to-move position numbers its first move as Black's", a
 test("the result prints at the end, from the game end or from the header", async () => {
   play("e4", "e5");
   await render(snapshot());
-  expect(host.querySelector("[data-notation-result]")?.textContent).toContain("1-0");
+  expect(printed().querySelector("[data-notation-result]")?.textContent).toContain("1-0");
 
   await render(snapshot({ headers: { ...HEADERS, result: "*" } }));
-  expect(host.querySelector("[data-notation-result]")).toBeNull();
+  expect(printed().querySelector("[data-notation-result]")).toBeNull();
 
   tree.getState().setGameEnd([0, 0]);
   await render(snapshot());
-  expect(host.querySelector("[data-notation-game-end]")?.textContent).toContain("1-0");
-  expect(host.querySelector("[data-notation-result]")).toBeNull();
+  expect(printed().querySelector("[data-notation-game-end]")?.textContent).toContain("1-0");
+  expect(printed().querySelector("[data-notation-result]")).toBeNull();
 });
 
 test("the host lives in the body, hidden from assistive technology and inert", async () => {
@@ -345,7 +377,7 @@ test("the host lives in the body, hidden from assistive technology and inert", a
   if (!printHost) throw new Error("no print host in the body");
   expect(printHost.getAttribute("aria-hidden")).toBe("true");
   expect(printHost.hasAttribute("inert")).toBe(true);
-  expect(printHost.querySelector("[data-print-move]")?.textContent).toBe("1.e4");
+  expect(printHost.querySelector("[data-print-page] [data-print-move]")?.textContent).toBe("1.e4");
 });
 
 const sideToMove = (diagram: HTMLElement) =>
@@ -386,4 +418,176 @@ test("the side to move comes from the FEN, also from a Black-to-move start and a
   await render(snapshot({ root: fragment }));
   expect(diagrams()).toHaveLength(1);
   expect(sideToMove(diagrams()[0])).toBe("Fen.BlackToMove");
+});
+
+test("main line only: variations off leave out every variation, their comments with them", async () => {
+  play("e4", "e5");
+  tree.getState().goToMove([0]);
+  tree.getState().makeMove({ payload: "c5" });
+  tree.getState().setComment("The Sicilian.");
+  await render(snapshot({ layout: { ...PRINT_LAYOUT_DEFAULT, variations: false } }));
+  expect(moves()).toEqual(["1.e4", "e5"]);
+  expect(comments()).not.toContain("The Sicilian.");
+});
+
+test("diagrams off print no board, but the marked move's comment still prints", async () => {
+  play("e4");
+  tree.getState().setComment("Central.");
+  tree.getState().toggleDiagram();
+  await render(snapshot({ layout: { ...PRINT_LAYOUT_DEFAULT, diagrams: false } }));
+  expect(diagrams()).toHaveLength(0);
+  expect(comments()).toContain("Central.");
+});
+
+test("text and board sizes set the document's own variables", async () => {
+  play("e4");
+  await render(
+    snapshot({ layout: { ...PRINT_LAYOUT_DEFAULT, textSize: "large", boardSize: "small" } }),
+  );
+  const document = host.querySelector<HTMLElement>("[data-print-page]")!.parentElement!
+    .parentElement as HTMLElement;
+  const styled = document.closest<HTMLElement>("[style*='--print-font-size']")!;
+  expect(styled.style.getPropertyValue("--print-font-size")).toBe("11.5pt");
+  expect(styled.style.getPropertyValue("--print-board")).toBe("38mm");
+});
+
+test("a long game runs over pages of two columns, numbered, with the players from page 2", async () => {
+  play("e4", "e5");
+  measureFlowAs(5000);
+  await render(snapshot());
+  const printedPages = pages();
+  expect(printedPages.length).toBeGreaterThan(1);
+  for (const page of printedPages.slice(0, -1)) {
+    expect(page.querySelectorAll("[data-print-column]")).toHaveLength(2);
+  }
+  const footers = printedPages.map(
+    (page) => page.querySelector<HTMLElement>("[data-print-footer]")!.textContent,
+  );
+  expect(footers[0]).toBe(`1 / ${printedPages.length}`);
+  expect(footers[1]).toBe(`Anna – Ben2 / ${printedPages.length}`);
+  // The game header prints once, on the first page.
+  expect(host.querySelectorAll("[data-print-page] [data-print-header]")).toHaveLength(1);
+  // Each column shows the next slice of the same flow.
+  const offsets = [...host.querySelectorAll<HTMLElement>("[data-print-column] > div")].map(
+    (copy) => copy.style.marginTop,
+  );
+  expect(offsets[0]).toBe("0px");
+  expect(new Set(offsets).size).toBe(offsets.length);
+});
+
+test("one column needs more pages than two, and page numbers off print no footer", async () => {
+  play("e4", "e5");
+  measureFlowAs(5000);
+  await render(snapshot());
+  const twoColumns = pages().length;
+  await render(snapshot({ layout: { ...PRINT_LAYOUT_DEFAULT, columns: 1, pageNumbers: false } }));
+  expect(pages().length).toBeGreaterThan(twoColumns);
+  expect(host.querySelector("[data-print-footer]")).toBeNull();
+  expect(pages()[0].querySelectorAll("[data-print-column]")).toHaveLength(1);
+});
+
+test("the paper diagram draws the move highlight, a check, an arrow and a ringed square", async () => {
+  play("e4", "e5", "Qh5", "Nc6", "Qxf7");
+  tree.getState().toggleDiagram();
+  const annotated = editableRoot();
+  let node = annotated;
+  while (node.children.length > 0) node = node.children[0];
+  node.shapes = [
+    { orig: "f7", dest: "e8", brush: "red" },
+    { orig: "e8", dest: "e8", brush: "yellow" },
+    { orig: "d1" },
+  ];
+  await render(snapshot({ root: annotated }));
+  const [diagram] = diagrams();
+  expect(diagram.querySelectorAll("[data-print-last-move]")).toHaveLength(2);
+  expect(diagram.querySelector("[data-print-check]")).not.toBeNull();
+  expect(diagram.querySelectorAll("[data-print-arrow]")).toHaveLength(1);
+  // A ringed square from PGN `%csl` (`dest` equal to `orig`); a shape without a brush draws nothing.
+  expect(diagram.querySelectorAll("circle")).toHaveLength(1);
+  expect(diagram.querySelectorAll("[data-print-piece]")).toHaveLength(31);
+});
+
+/** Pretends the document's web fonts are still loading until the returned promise settles. */
+function fontsLoading() {
+  let settle!: { resolve: () => void; reject: (error: Error) => void };
+  const ready = new Promise<void>((resolve, reject) => {
+    settle = { resolve, reject };
+  });
+  const fonts = { status: "loading", ready };
+  Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
+  return {
+    resolve: async () => {
+      fonts.status = "loaded";
+      await act(async () => settle.resolve());
+    },
+    reject: async () => {
+      await act(async () => settle.reject(new Error("font failed")));
+    },
+  };
+}
+
+test("pages laid out before the fonts arrive are reported only once the fonts have loaded", async () => {
+  const fonts = fontsLoading();
+  try {
+    play("e4");
+    const onPaginated = vi.fn();
+    await render(snapshot(), onPaginated);
+    expect(pages()).toHaveLength(1);
+    expect(onPaginated).not.toHaveBeenCalled();
+    await fonts.resolve();
+    expect(onPaginated).toHaveBeenCalledWith(1);
+  } finally {
+    Reflect.deleteProperty(document, "fonts");
+  }
+});
+
+test("a font that fails to load still lets the pages be reported, measured with what is there", async () => {
+  const fonts = fontsLoading();
+  try {
+    play("e4");
+    const onPaginated = vi.fn();
+    await render(snapshot(), onPaginated);
+    await fonts.reject();
+    expect(onPaginated).toHaveBeenCalledWith(1);
+  } finally {
+    Reflect.deleteProperty(document, "fonts");
+  }
+});
+
+test("measuring undoes a scaling transform around the flow and keeps a diagram whole", () => {
+  const flow = document.createElement("div");
+  flow.append("1.e4");
+  const diagram = document.createElement("figure");
+  diagram.setAttribute("data-print-atomic", "");
+  diagram.append("Black to move");
+  flow.append(diagram);
+  host.append(flow);
+  // The preview scales the flow by one half: rectangles are half the laid-out size.
+  vi.spyOn(flow, "offsetHeight", "get").mockReturnValue(400);
+  vi.spyOn(flow, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 50, 200));
+  vi.spyOn(diagram, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 150, 50, 50));
+  vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([
+    new DOMRect(0, 110, 50, 10),
+  ] as unknown as DOMRectList);
+
+  // The diagram's own caption text is not measured as a line: the figure counts as one block.
+  expect(measureFlow(flow)).toEqual({
+    height: 400,
+    spans: [
+      { top: 20, bottom: 40 },
+      { top: 100, bottom: 200 },
+    ],
+  });
+});
+
+test("a study fragment without a king still draws its pieces, and every PGN colour draws", async () => {
+  const fragment = editableRoot();
+  fragment.fen = "4k3/8/8/8/8/8/8/8 b - - 0 1";
+  fragment.children = [];
+  fragment.diagram = true;
+  fragment.shapes = [{ orig: "e8", dest: "e1", brush: "orange" }];
+  await render(snapshot({ root: fragment }));
+  const [diagram] = diagrams();
+  expect(diagram.querySelectorAll("[data-print-piece]")).toHaveLength(1);
+  expect(diagram.querySelector("[data-print-arrow] line")?.getAttribute("stroke")).toBe("#ff6600");
 });

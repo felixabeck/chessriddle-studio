@@ -3,18 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { tauri } from "@/platform/tauri";
-import { moveHighlightAtom, printIncludeEvaluationsAtom } from "@/state/atoms";
+import { moveHighlightAtom, printIncludeEvaluationsAtom, printLayoutAtom } from "@/state/atoms";
 import type { TreeStore } from "@/state/store/tree";
 import type { TreeNode } from "@/utils/treeReducer";
-import type {
-  PrintDocumentHost as PrintDocumentHostComponent,
-  PrintSnapshot,
-} from "./PrintDocument";
+import { PrintDocumentHost, type PrintSnapshot } from "./PrintDocument";
 import PrintGameModal from "./PrintGameModal";
 import { logPrintFailure, notifyPrintFailure, PrintErrorBoundary } from "./printFailure";
 
-/** Testable seam for the print document's chunk, loaded only when the user prints. */
-export const printDocumentLoader = { load: () => import("./PrintDocument") };
+/** How long a print waits for its pages to be laid out before it fails instead of hanging. */
+export const PAGINATION_TIMEOUT_MS = 10_000;
 
 /**
  * Whether any move of the tree carries the game's own saved evaluation. The root position's own
@@ -34,7 +31,6 @@ type PrintJob = {
   id: number;
   store: TreeStore;
   snapshot: PrintSnapshot;
-  Host: typeof PrintDocumentHostComponent;
 };
 
 export type PrintGameProps = {
@@ -53,8 +49,22 @@ export default function PrintGame({ store, session, onClose }: PrintGameProps) {
   const { t } = useTranslation();
   const moveHighlight = useAtomValue(moveHighlightAtom);
   const [includeEvaluations, setIncludeEvaluations] = useAtom(printIncludeEvaluationsAtom);
+  const [layout, setLayout] = useAtom(printLayoutAtom);
   const root = useStore(store, (state) => state.root);
+  const headers = useStore(store, (state) => state.headers);
   const hasEvaluations = useMemo(() => hasSavedEvaluation(root), [root]);
+  // The preview shows the game as it is now, with the dialog's current options.
+  const preview = useMemo<PrintSnapshot>(
+    () => ({
+      root,
+      headers,
+      orientation: headers.orientation ?? "white",
+      moveHighlight,
+      includeEvaluations: includeEvaluations && hasEvaluations,
+      layout,
+    }),
+    [root, headers, moveHighlight, includeEvaluations, hasEvaluations, layout],
+  );
   const [job, setJob] = useState<PrintJob | null>(null);
   const [printing, setPrinting] = useState(false);
   // Synchronous twins of `printing` and the job identity: a double click or a late frame or
@@ -62,12 +72,16 @@ export default function PrintGame({ store, session, onClose }: PrintGameProps) {
   const printingRef = useRef(false);
   const jobIdRef = useRef(0);
   const framesRef = useRef<number[]>([]);
+  // The job whose platform dialog was asked for: a later re-pagination never opens a second one.
+  const dialogJobRef = useRef(0);
+  const watchdogRef = useRef<number | undefined>(undefined);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   /** Invalidates the job in flight: its frames never fire and its settlement does nothing. */
   const cancelPending = useCallback(() => {
     jobIdRef.current++;
+    window.clearTimeout(watchdogRef.current);
     for (const frame of framesRef.current) cancelAnimationFrame(frame);
     framesRef.current = [];
     printingRef.current = false;
@@ -89,7 +103,7 @@ export default function PrintGame({ store, session, onClose }: PrintGameProps) {
     notifyPrintFailure(t);
   }, [cancelPending, t]);
 
-  /** Opens the platform print dialog once the mounted document has committed and painted. */
+  /** Opens the platform print dialog once the mounted document is paginated and painted. */
   const openPlatformDialog = useCallback(
     (id: number) => {
       // Two frames: the document has committed and painted before the platform reads the page.
@@ -123,29 +137,37 @@ export default function PrintGame({ store, session, onClose }: PrintGameProps) {
     printingRef.current = true;
     setPrinting(true);
     const id = ++jobIdRef.current;
-    // The snapshot is taken now: edits while the document's chunk loads do not change the print.
-    const { root: printedRoot, headers } = store.getState();
+    // The snapshot is taken now: an edit while the platform dialog is open does not change the print.
+    const { root: printedRoot, headers: printedHeaders } = store.getState();
     const snapshot: PrintSnapshot = {
       root: printedRoot,
-      headers,
+      headers: printedHeaders,
       // The diagrams face the way the notation's diagrams do.
-      orientation: headers.orientation ?? "white",
+      orientation: printedHeaders.orientation ?? "white",
       moveHighlight,
       includeEvaluations: includeEvaluations && hasSavedEvaluation(printedRoot),
+      layout,
     };
-    printDocumentLoader.load().then(
-      ({ PrintDocumentHost }) => {
-        if (jobIdRef.current !== id) return;
-        setJob({ id, store, snapshot, Host: PrintDocumentHost });
-        openPlatformDialog(id);
-      },
-      (error: unknown) => {
-        if (jobIdRef.current !== id) return;
-        logPrintFailure("Print document failed to load", error);
-        failPrint();
-      },
-    );
-  }, [store, moveHighlight, includeEvaluations, failPrint, openPlatformDialog]);
+    setJob({ id, store, snapshot });
+    // A print whose pages never get laid out fails, so the pending dialog is never locked.
+    window.clearTimeout(watchdogRef.current);
+    watchdogRef.current = window.setTimeout(() => {
+      if (jobIdRef.current !== id || dialogJobRef.current === id) return;
+      logPrintFailure("Print pages were not laid out", new Error("pagination timed out"));
+      failPrint();
+    }, PAGINATION_TIMEOUT_MS);
+  }, [store, moveHighlight, includeEvaluations, layout, failPrint]);
+
+  /** The job's pages are laid out: the platform dialog may open, once per job. */
+  const jobPaginated = useCallback(
+    (id: number) => {
+      if (jobIdRef.current !== id || !printingRef.current || dialogJobRef.current === id) return;
+      dialogJobRef.current = id;
+      window.clearTimeout(watchdogRef.current);
+      openPlatformDialog(id);
+    },
+    [openPlatformDialog],
+  );
 
   const documentFailed = useCallback(
     (error: Error) => {
@@ -167,13 +189,19 @@ export default function PrintGame({ store, session, onClose }: PrintGameProps) {
           includeEvaluations={includeEvaluations}
           hasEvaluations={hasEvaluations}
           onIncludeEvaluationsChange={setIncludeEvaluations}
+          layout={layout}
+          onLayoutChange={setLayout}
+          preview={preview}
           onPrint={print}
           onClose={onClose}
         />
       )}
       {shownJob && (
         <PrintErrorBoundary key={shownJob.id} onError={documentFailed}>
-          <shownJob.Host snapshot={shownJob.snapshot} />
+          <PrintDocumentHost
+            snapshot={shownJob.snapshot}
+            onPaginated={() => jobPaginated(shownJob.id)}
+          />
         </PrintErrorBoundary>
       )}
     </>

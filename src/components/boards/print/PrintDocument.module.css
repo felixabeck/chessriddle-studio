@@ -1,12 +1,11 @@
 /*
- * On screen the print document is laid out but kept out of view: Chessground measures its diagram
- * boards, so the host is never `display: none`.
+ * On screen the print document is laid out but kept out of view: its flow is measured to cut it
+ * into pages, so the host is never `display: none`.
  */
 .host {
   position: fixed;
   top: 0;
   left: -10000px;
-  width: 180mm;
   pointer-events: none;
 }
 
@@ -21,10 +20,111 @@
   /* A Coach comment prints in a dark blue-grey ink (its italics carry it in black and white). */
   --cf-coach-comment: #2f4b78;
   color: var(--print-text);
-  background: #fff;
   font-family: var(--mantine-font-family);
-  font-size: 11pt;
-  line-height: 1.5;
+  font-size: var(--print-font-size, 10pt);
+  line-height: 1.45;
+}
+
+/* The flow is laid out once here, out of view, to be measured; it is never printed. */
+.measure {
+  position: absolute;
+  top: 0;
+  left: -10000px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.measureColumn {
+  width: var(--print-column-width);
+}
+
+/* `flow-root` keeps the header's bottom margin inside, as the page's flex item does. */
+.measurePage {
+  display: flow-root;
+  width: var(--print-page-width);
+}
+
+/* One column's copy of the flow: `flow-root` keeps the first row's margin inside the slice. */
+.flow {
+  display: flow-root;
+  width: var(--print-column-width);
+}
+
+/* A page box fits inside both A4 and Letter at the 15 mm margin (printPages.ts). */
+.page {
+  display: flex;
+  flex-direction: column;
+  width: var(--print-page-width);
+  height: var(--print-page-height);
+  overflow: hidden;
+  background: #fff;
+}
+
+/* Each page's own wrapper carries the page break, so only the last page has none after it. */
+.pageSlot {
+  break-after: page;
+}
+
+.pageSlot:last-child {
+  break-after: auto;
+}
+
+.pageHeader {
+  flex: none;
+  margin-bottom: var(--print-header-gap);
+}
+
+.columns {
+  flex: 1;
+  display: flex;
+  gap: var(--print-column-gap);
+  min-height: 0;
+}
+
+.column {
+  position: relative;
+  flex: none;
+  width: var(--print-column-width);
+  overflow: hidden;
+}
+
+/* The rule between two columns sits in the middle of the gap. */
+.column + .column::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--print-column-gap) / -2);
+  border-left: 1px solid #bbb;
+}
+
+.column + .column {
+  overflow: visible;
+  clip-path: inset(0 0 0 calc(var(--print-column-gap) / -2));
+}
+
+.footer {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  height: var(--print-footer-height);
+  margin-top: auto;
+  font-size: 8pt;
+  color: var(--print-muted);
+}
+
+/* The preview draws each page on a sheet of paper with its margin. */
+.sheet {
+  width: fit-content;
+  padding: var(--print-page-margin);
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 30%);
+}
+
+/* The space between two sheets in the preview. */
+.sheet + .sheet {
+  margin-top: 8mm;
 }
 
 .header {
@@ -34,7 +134,7 @@
 
 .title {
   margin: 0 0 1mm;
-  font-size: 16pt;
+  font-size: 1.5em;
   font-weight: 600;
 }
 
@@ -48,7 +148,7 @@
 }
 
 .variation {
-  font-size: 10pt;
+  font-size: 0.9em;
   color: var(--print-muted);
 }
 
@@ -87,7 +187,9 @@
   break-inside: avoid;
 }
 
+/* The diagram's edge follows the board size, never wider than its column. */
 .board {
+  width: min(var(--print-board, 48mm), 100%);
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
@@ -99,20 +201,47 @@
 
 /*
  * Paper diagrams use the neutral grey board whatever the on-screen theme, so light and dark
- * squares stay apart on a black-and-white printer. Chessground sets the theme's image and texture
- * as custom properties inline on its wrapper, so the background is replaced here as a whole: one
- * layer, no texture blend. `.board` exists only in the print document, which is laid out before
- * the dialog opens, so the image is loaded before printing. The outline keeps the light edge
- * squares from melting into the page.
+ * squares stay apart on a black-and-white printer (d-20261202-71). The board is static markup in
+ * percent (PrintDiagramBoard.tsx); the outline keeps the light edge squares from melting into the
+ * page.
  */
-.board :global(cg-board) {
+.paperBoard {
+  position: relative;
+  aspect-ratio: 1;
   background-image: url("/board/gray.svg");
   background-size: cover;
-  background-blend-mode: normal;
-  border-radius: 0;
   outline: 1px solid var(--print-muted);
-  /* Inside the board box, so a diagram at the left margin keeps its left edge on the page. */
   outline-offset: -1px;
+}
+
+.square,
+.piece {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+}
+
+.piece {
+  background-size: cover;
+  z-index: 2;
+}
+
+.check {
+  background: radial-gradient(
+    ellipse at center,
+    rgb(255 0 0 / 100%) 0%,
+    rgb(231 0 0 / 100%) 25%,
+    rgb(169 0 0 / 0%) 89%,
+    rgb(158 0 0 / 0%) 100%
+  );
+}
+
+.shapes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
 }
 
 .caption {
@@ -121,7 +250,7 @@
 
 .sideToMove {
   display: block;
-  font-size: 9pt;
+  font-size: 0.85em;
   color: var(--print-muted);
 }
 
@@ -157,5 +286,10 @@
     position: static;
     left: auto;
     width: auto;
+  }
+
+  /* On paper only the page boxes print, never the copy laid out for measuring. */
+  .measure {
+    display: none;
   }
 }

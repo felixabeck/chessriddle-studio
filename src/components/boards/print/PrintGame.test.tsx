@@ -13,6 +13,10 @@ import { installResizeObserverStub } from "@/tests/resizeObserver";
 const mocks = vi.hoisted(() => ({
   printWebview: vi.fn<() => Promise<null>>(),
   throwOnRender: false,
+  /** When set, the printed document never reports its pages as laid out. */
+  holdPagination: false,
+  /** The last mounted document's report, so a test can report its pages again. */
+  paginate: undefined as undefined | (() => void),
 }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -22,21 +26,38 @@ vi.mock("@/platform/errors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/platform/errors")>()),
   logFailureSafely: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("./PrintDocument", () => ({
-  PrintDocumentHost: ({ snapshot }: { snapshot: import("./PrintDocument").PrintSnapshot }) => {
-    if (mocks.throwOnRender) throw new Error("render failed");
-    return createPortal(
-      <div
-        data-print-document
-        data-replies={snapshot.root.children[0]?.children.length ?? 0}
-        data-evaluations={String(snapshot.includeEvaluations)}
-      />,
-      document.body,
-    );
-  },
-}));
+vi.mock("./PrintDocument", async () => {
+  const { useEffect } = await import("react");
+  return {
+    PrintDocumentHost: ({
+      snapshot,
+      onPaginated,
+    }: {
+      snapshot: import("./PrintDocument").PrintSnapshot;
+      onPaginated?: (pageCount: number) => void;
+    }) => {
+      if (mocks.throwOnRender) throw new Error("render failed");
+      mocks.paginate = () => onPaginated?.(1);
+      useEffect(() => {
+        if (!mocks.holdPagination) onPaginated?.(1);
+      }, [onPaginated]);
+      return createPortal(
+        <div
+          data-print-document
+          data-replies={snapshot.root.children[0]?.children.length ?? 0}
+          data-evaluations={String(snapshot.includeEvaluations)}
+          data-layout={JSON.stringify(snapshot.layout)}
+        />,
+        document.body,
+      );
+    },
+    PagedPrintDocument: ({ snapshot }: { snapshot: import("./PrintDocument").PrintSnapshot }) => (
+      <div data-preview data-layout={JSON.stringify(snapshot.layout)} />
+    ),
+  };
+});
 
-import PrintGame, { printDocumentLoader } from "./PrintGame";
+import PrintGame, { PAGINATION_TIMEOUT_MS } from "./PrintGame";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -48,7 +69,6 @@ let tree: TreeStore;
 let jotai: ReturnType<typeof createStore>;
 let frames: Map<number, FrameRequestCallback>;
 let nextFrame: number;
-const realDocumentLoad = printDocumentLoader.load;
 
 beforeEach(() => {
   host = document.createElement("div");
@@ -67,15 +87,18 @@ beforeEach(() => {
   vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
   mocks.printWebview.mockReset().mockResolvedValue(null);
   mocks.throwOnRender = false;
+  mocks.holdPagination = false;
+  mocks.paginate = undefined;
   vi.mocked(notifications.show).mockClear();
   localStorage.removeItem("print-include-evaluations");
+  localStorage.removeItem("print-layout");
 });
 
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
-  printDocumentLoader.load = realDocumentLoad;
+  vi.useRealTimers();
 });
 
 /** Runs every queued animation frame, including frames queued by those frames. */
@@ -122,7 +145,17 @@ const button = (label: string) =>
   [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(
     (element) => element.textContent === label,
   );
-const checkbox = () => document.body.querySelector<HTMLInputElement>('input[type="checkbox"]');
+/**
+ * The control labelled `label`: Mantine ties each switch and checkbox to its label by id. A
+ * control with a hint carries the hint in the same label, after the label's own text.
+ */
+function control(label: string): HTMLInputElement | null {
+  const element = [...document.body.querySelectorAll<HTMLLabelElement>("label[for]")].find(
+    (candidate) => candidate.textContent?.startsWith(label),
+  );
+  return element ? (document.getElementById(element.htmlFor) as HTMLInputElement | null) : null;
+}
+const checkbox = () => control("Print.IncludeEvaluations");
 
 async function clickPrint() {
   await act(async () => button("Print.Print")!.click());
@@ -251,25 +284,6 @@ test("a render failure of the document cancels the print, closes the dialog and 
   expect(mocks.printWebview).toHaveBeenCalledOnce();
 });
 
-test("a print document chunk that fails to load notifies and leaves the dialog open for a retry", async () => {
-  const onClose = vi.fn();
-  await render({ session: 1, onClose });
-  printDocumentLoader.load = () => Promise.reject(new Error("chunk failed"));
-  await clickPrint();
-  await flushFrames();
-  expect(mocks.printWebview).not.toHaveBeenCalled();
-  expect(notifications.show).toHaveBeenCalledWith(
-    expect.objectContaining({ message: "Print.Error.DialogFailed" }),
-  );
-  expect(printHosts()).toHaveLength(0);
-  expect(onClose).not.toHaveBeenCalled();
-
-  printDocumentLoader.load = realDocumentLoad;
-  await clickPrint();
-  await flushFrames();
-  expect(mocks.printWebview).toHaveBeenCalledOnce();
-});
-
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -311,28 +325,104 @@ test("a platform dialog that resolves after the board unmounted closes nothing",
   expect(onClose).not.toHaveBeenCalled();
 });
 
-test("a print document that loads after a store swap is never mounted or printed", async () => {
-  const pending = deferred<typeof import("./PrintDocument")>();
-  printDocumentLoader.load = () => pending.promise;
+const layoutOf = (element: Element | null | undefined) =>
+  JSON.parse(element?.getAttribute("data-layout") ?? "null");
+const segment = (group: string, value: string) =>
+  document.body.querySelector<HTMLInputElement>(`[aria-label="${group}"] input[value="${value}"]`);
+
+test("every option reaches the preview and the print, and is remembered", async () => {
   await render({ session: 1 });
+  const preview = () => layoutOf(document.body.querySelector("[data-preview]"));
+  expect(preview()).toEqual({
+    columns: 2,
+    variations: true,
+    diagrams: true,
+    boardSize: "medium",
+    textSize: "medium",
+    pageNumbers: true,
+  });
+  await act(async () => control("Print.Variations")!.click());
+  await act(async () => control("Print.PageNumbers")!.click());
+  await act(async () => segment("Print.Columns", "1")!.click());
+  await act(async () => segment("Print.TextSize", "large")!.click());
+  await act(async () => segment("Print.BoardSize", "small")!.click());
+  const chosen = {
+    columns: 1,
+    variations: false,
+    diagrams: true,
+    boardSize: "small",
+    textSize: "large",
+    pageNumbers: false,
+  };
+  expect(preview()).toEqual(chosen);
+  expect(JSON.parse(localStorage.getItem("print-layout")!)).toEqual(chosen);
+
+  // Without diagrams the board size has nothing to size.
+  expect(segment("Print.BoardSize", "large")!.disabled).toBe(false);
+  await act(async () => control("Print.Diagrams")!.click());
+  expect(segment("Print.BoardSize", "large")!.disabled).toBe(true);
+
   await clickPrint();
-  const other = createTreeStore();
-  await render({ session: 1, store: other });
-  printDocumentLoader.load = realDocumentLoad;
-  await act(async () => pending.resolve(await realDocumentLoad()));
-  await flushFrames();
-  expect(printHosts()).toHaveLength(0);
-  expect(mocks.printWebview).not.toHaveBeenCalled();
+  expect(layoutOf(printHosts()[0])).toEqual({ ...chosen, diagrams: false });
 });
 
-test("a print document load that fails after a store swap shows no failure for the new store", async () => {
-  const pending = deferred<typeof import("./PrintDocument")>();
-  printDocumentLoader.load = () => pending.promise;
+test("the platform dialog waits for the pages, and opens once even when they are laid out again", async () => {
+  mocks.holdPagination = true;
   await render({ session: 1 });
   await clickPrint();
-  const other = createTreeStore();
-  await render({ session: 1, store: other });
-  await act(async () => pending.reject(new Error("chunk failed")));
+  await flushFrames();
+  expect(mocks.printWebview).not.toHaveBeenCalled();
+
+  await act(async () => mocks.paginate!());
+  await flushFrames();
+  expect(mocks.printWebview).toHaveBeenCalledOnce();
+  // A later report (the fonts arrived) never opens a second platform dialog.
+  await act(async () => mocks.paginate!());
+  await flushFrames();
+  expect(mocks.printWebview).toHaveBeenCalledOnce();
+});
+
+test("a swapped store before the pages are laid out opens nothing", async () => {
+  mocks.holdPagination = true;
+  await render({ session: 1 });
+  await clickPrint();
+  const report = mocks.paginate!;
+  await render({ session: 1, store: createTreeStore() });
+  await act(async () => report());
+  await flushFrames();
+  expect(mocks.printWebview).not.toHaveBeenCalled();
+  expect(printHosts()).toHaveLength(0);
+});
+
+test("an unmount before the pages are laid out opens nothing and fails nothing later", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  mocks.holdPagination = true;
+  await render({ session: 1 });
+  await clickPrint();
+  const report = mocks.paginate!;
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await act(async () => report());
+  await flushFrames();
+  await act(async () => vi.advanceTimersByTime(PAGINATION_TIMEOUT_MS));
+  expect(mocks.printWebview).not.toHaveBeenCalled();
   expect(notifications.show).not.toHaveBeenCalled();
+  expect(printHosts()).toHaveLength(0);
+});
+
+test("pages that are never laid out fail the print and leave the dialog usable", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  mocks.holdPagination = true;
+  const onClose = vi.fn();
+  await render({ session: 1, onClose });
+  await clickPrint();
+  expect(button("Print.Print")?.disabled).toBe(true);
+  await act(async () => vi.advanceTimersByTime(PAGINATION_TIMEOUT_MS));
+  expect(notifications.show).toHaveBeenCalledWith(
+    expect.objectContaining({ message: "Print.Error.DialogFailed" }),
+  );
+  expect(printHosts()).toHaveLength(0);
+  expect(onClose).not.toHaveBeenCalled();
   expect(button("Print.Print")?.disabled).toBe(false);
+  expect(mocks.printWebview).not.toHaveBeenCalled();
 });

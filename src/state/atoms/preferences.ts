@@ -33,6 +33,7 @@ import {
 import { documentPreferences } from "./rendererState";
 import { RESTORE_OPEN_TABS_KEY } from "../restoreOpenTabs";
 import { confirmedRepliesSchema } from "../repertoireConfirmations";
+import { PRINT_LAYOUT_DEFAULT, printLayoutSchema, type PrintLayout } from "../printLayout";
 
 export const tableViewAtom = atomWithStorage<boolean>(
     "table-view",
@@ -90,10 +91,19 @@ export const confirmedRepliesAtom = documentPreferences.atomWithStorage<string[]
 );
 
 /** Whether a printed game shows its saved engine evaluations (Print dialog); off unless ticked. */
-export const printIncludeEvaluationsAtom = atomWithStorage<boolean>(
+export const printIncludeEvaluationsAtom = documentPreferences.atomWithStorage<boolean>(
     "print-include-evaluations",
     false,
+    // Read when the document initializes, like the layout, so the first preview is already right.
     createPreferenceStorage(false),
+);
+
+/** The printed game's layout (Print dialog options), remembered between prints. */
+export const printLayoutAtom = documentPreferences.atomWithStorage<PrintLayout>(
+    "print-layout",
+    PRINT_LAYOUT_DEFAULT,
+    // Read when the document initializes, so the first preview already uses the stored layout.
+    createZodStorage(printLayoutSchema, localStorage),
 );
 
 /**
