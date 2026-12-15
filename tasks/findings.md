@@ -34236,7 +34236,7 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
 
 ### The Coach page keeps one "today" for as long as it stays open, so after midnight the offers, the calendar and new notes still use yesterday
 
-* **ID:** f-20261215-01 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261215-01 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (full-scope review of the Coach code, Felix t110u, at local master `4619a042e`)
 * **Where:** `src/components/coach/CoachPage.tsx:92` `const today = useMemo(() => todayProp ?? localTodayCalendarDate(), [todayProp]);` and the same line in `src/components/coach/TrainingSection.tsx:63`. With no `todayProp` (the app) the memo's only dependency never changes, so the date is read once when the page mounts. Nothing on the page re-reads it (no timer, no `visibilitychange`/focus listener in `src/components/coach` or `src/utils/coach`).
@@ -34247,6 +34247,9 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
   2. Leave it and say so in the comment on the prop. Not recommended: the effect is a wrong default date on a log the Coach reads back.
 * **Proof:** a `CoachPage` test with fake timers: mount with no `today` prop at 2026-12-14 23:59 local, advance past midnight (or fire a `visibilitychange`), and expect the calendar's "today" test id on 2026-12-15 and `notebookTrainingReviewOfferFacts` called again with the new week bounds. Red on the memo, green with the hook.
 * **Found by:** Grok Bot (Studio Code), 2026-12-15, reading `CoachPage.tsx`. Not run.
+* **Handled 2026-12-15** (drain, commit 289154a71): option 1 as recommended. New hook `src/components/coach/useLocalToday.ts` re-reads `localTodayCalendarDate()` at each local midnight (timer re-armed, 1 s past midnight) and on window `focus` / `visibilitychange` to visible; `CoachPage` and `TrainingSection` use it, the injectable `today` prop still pins the date. Review rounds found three follow-ons of a live date, all fixed in the same commit: `TrainingSessionNoteDialog` no longer resets an open draft when `today` changes (reads it through a ref on open); the Training calendar's week/month offset atoms now record the `today` they count from (`coachTrainingOffsetsTodayAtom`) and `reanchorTrainingCalendar` keeps a selected or browsed period on screen across a date change (also after an overnight remount), with `selectDay` recording its anchor so "Show in calendar" is not shifted twice; the insights effect depends on `today` so its window moves. `weeksBetween`/`monthsBetween` moved to `src/utils/coach/calendar.ts`.
+* **Proof:** `CoachPage` fake-timer test (Sunday 23:59 → past midnight asks offer facts for the week 2026-12-07..13), `useLocalToday` tests (midnight, visibility/focus, pinned, cleanup), dialog-draft and re-anchor tests in `TrainingSection.test.tsx`, `reanchorTrainingCalendar` unit tests; each red with its fix reverted. `vitest run src/components/coach src/utils/coach` 1090/1090, `checks:pre-review` green.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"25050af413f7830f97b8ada978022eabf8d860f6a91968869e27e56ae4f04850","header_sha256":"6f33e989495178771325234aadb1abee9d8a286215f094f9b03bb6b1af8cf19f","header_status":"handled","input_sha256":"ebfe1b4b90be852daf3591d5049a750211f8b0a5ba5df98e43c16a56badcadcc","kind":"mutation-receipt","operation":"2499bb55ea15a84be779ec19f45e7cbfcc1ed6b737518d1b7cb87aaf5b7be123","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-01"],"target":"f-20261215-01","v":1} -->
 
 ---
 
