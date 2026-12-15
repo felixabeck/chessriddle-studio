@@ -34387,6 +34387,9 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Not built:** `repair` does not change stored clashes, because either choice would drop a binding the player set. Fixed keys that are not in the shortcut list (such as 1-4 for rating a practice card) are not compared.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"6fabfa1e995a35e6dfcb77adab038c3cfac327ce2fa14ccb574def6cb3ab86cd","header_sha256":"cb938f223abb6d15da2df90890d49324103dd7d75ac84268bfd4a70df2e5a402","header_status":"handled","input_sha256":"7a2bb2e27f7d7e607c9158003a2b21c6d6fcaa808e97f2f33c088d6b4f15b918","kind":"mutation-receipt","operation":"5ea213adbaa7e9b69263ebecc204afc8d6fe749e3d6330ca1ee5cab36f28017f","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-07"],"target":"f-20261215-07","v":1} -->
 
+* **Commit reference:** the hash named above changed when the branch was rebased. The commit on master is the one titled "fix(settings): refuse a shortcut another action already uses".
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"43eebaa0229b3177c033ffcacc0e882abbefec9663e6a2b7449a1c83d25a9efd","input_sha256":"c525114f832d508fa66c800a9687da3606e9d118db28086abf0be8ae0445c61e","kind":"mutation-receipt","operation":"17628070372d436efd02546d39afded55fdf13c91503c738937975df862a1e3c","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-07"],"target":"f-20261215-07","v":1} -->
+
 ---
 
 ## 2026-12-15 — filed through the inbox spool
