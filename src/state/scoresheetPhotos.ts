@@ -501,6 +501,16 @@ export const scoresheetTimeControlPickAtom = atomWithStorage<string>(
     ),
 );
 
+/**
+ * Whether a sheet's blank times are the time above, as last switched in the Photo panel; used for
+ * the next sheet. Off by default: most players write the time only every few moves.
+ */
+export const scoresheetCopyBlankTimesAtom = atomWithStorage<boolean>(
+    "scoresheet-copy-blank-times",
+    false,
+    createZodStorage(z.boolean(), localStorage),
+);
+
 type IntakeTranslator = (key: string, options?: Record<string, unknown>) => string;
 
 /** Formats skipped/unreadable counts from a photo intake batch, or `null` when every photo succeeded. */

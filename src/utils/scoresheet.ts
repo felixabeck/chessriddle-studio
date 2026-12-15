@@ -1,10 +1,16 @@
 import { INITIAL_FEN, makeFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
+import { produce } from "immer";
 import type { Outcome, ScoresheetGame, ScoresheetMove } from "@/bindings";
 import { headersToPGN, makeClk, parsePGN } from "@/utils/chess";
-import { squareRank } from "chessops";
+import { COLORS, squareRank } from "chessops";
 import { positionFromFen } from "@/utils/chessops";
-import { parseTimeControl } from "@/utils/clock";
+import {
+    clockMoveNumber,
+    earnsPeriodBonus,
+    parseTimeControl,
+    resolveTimeControl,
+} from "@/utils/clock";
 import {
     ENGLISH_PIECE_LETTERS,
     formatSanForDisplay,
@@ -23,6 +29,8 @@ import {
     type ScoresheetReview,
     type ScoresheetReviewLayout,
     type ScoresheetReviewStop,
+    treeIterator,
+    treeIteratorMainLine,
     type TreeNode,
     type TreeState,
 } from "@/utils/treeReducer";
@@ -167,6 +175,8 @@ export async function buildScoresheetTree(
         photoIds?: readonly string[];
         /** Used only when the sheet has no usable time control of its own. */
         fallbackTimeControl?: string;
+        /** Whether a move without a written time takes its side's time above. */
+        copyBlankTimes?: boolean;
     },
 ): Promise<TreeState> {
     const pgn = scoresheetGameToPgn(game, options?.fallbackTimeControl);
@@ -218,9 +228,86 @@ export async function buildScoresheetTree(
               }
             : {}),
         ...(layout ? { layout } : {}),
+        ...(options?.copyBlankTimes ? { copyBlankTimes: true as const } : {}),
     };
+    tree.root = copyBlankClocks(tree.root, tree.headers, options?.copyBlankTimes === true);
     tree.dirty = true;
     return tree;
+}
+
+/**
+ * A side whose written times cover less than this share of its moves, from its first written one
+ * to the end of the game, notes the time only now and then: its blanks are not copies.
+ */
+const MIN_WRITTEN_CLOCK_FRACTION = 0.5;
+
+/** The clock written for a move, never one copied from the time above. */
+function writtenClock(node: TreeNode): number | undefined {
+    return node.clockCopied ? undefined : node.clock;
+}
+
+/**
+ * The clocks blank main-line moves take from their side's time above: only between two written
+ * times of that side (the player may have stopped writing after the last one), and not from a
+ * move that completes a time-control period on, since time was added there.
+ */
+function blankClockCopies(root: TreeNode, headers: GameHeaders): Map<TreeNode, number> {
+    const copies = new Map<TreeNode, number>();
+    for (const color of COLORS) {
+        const timeControl = resolveTimeControl(headers, color);
+        const moves: TreeNode[] = [];
+        for (const { position, node } of treeIteratorMainLine(root)) {
+            const mover = node.halfMoves % 2 === 1 ? "white" : "black";
+            if (position.length > 0 && mover === color) moves.push(node);
+        }
+        const isWritten = (node: TreeNode) => writtenClock(node) !== undefined;
+        const first = moves.findIndex(isWritten);
+        if (first === -1) continue;
+        const last = moves.findLastIndex(isWritten);
+        const written = moves.filter(isWritten).length;
+        if (written < (moves.length - first) * MIN_WRITTEN_CLOCK_FRACTION) continue;
+
+        let above: number | undefined;
+        for (const node of moves.slice(first, last)) {
+            const clock = writtenClock(node);
+            if (clock !== undefined) above = clock;
+            else if (earnsPeriodBonus(timeControl, clockMoveNumber(node.halfMoves)))
+                above = undefined;
+            else if (above !== undefined) copies.set(node, above);
+        }
+    }
+    return copies;
+}
+
+/**
+ * Brings the copied clocks of a scoresheet game in line with its written times: with `enabled`
+ * every blank move of `blankClockCopies` carries its side's time above (marked `clockCopied`),
+ * and any other copied clock is removed. Written times never change. Returns `root` itself when
+ * it already agrees.
+ */
+export function copyBlankClocks(root: TreeNode, headers: GameHeaders, enabled: boolean): TreeNode {
+    const copies = enabled ? blankClockCopies(root, headers) : new Map<TreeNode, number>();
+    const changes: { position: number[]; clock: number | undefined }[] = [];
+    for (const { position, node } of treeIterator(root)) {
+        const clock = copies.get(node);
+        const current = node.clockCopied ? node.clock : undefined;
+        if (clock !== current || (clock === undefined && node.clockCopied)) {
+            changes.push({ position, clock });
+        }
+    }
+    if (changes.length === 0) return root;
+    return produce(root, (draft) => {
+        for (const { position, clock } of changes) {
+            const node = getNodeAtPath(draft, position);
+            if (clock === undefined) {
+                delete node.clock;
+                delete node.clockCopied;
+            } else {
+                node.clock = clock;
+                node.clockCopied = true;
+            }
+        }
+    });
 }
 
 type ScoresheetContinuationPlan =
@@ -299,11 +386,12 @@ export function planScoresheetContinuation(
     const moves: ScoresheetMove[] = [];
     let cur = replacedNode.children[0];
     while (cur && cur.san !== null) {
-        moves.push(
-            cur.clock !== undefined
-                ? { san: cur.san, unsure: cur.unsure === true, clock: cur.clock }
-                : { san: cur.san, unsure: cur.unsure === true },
-        );
+        const clock = writtenClock(cur);
+        moves.push({
+            san: cur.san,
+            unsure: cur.unsure === true,
+            ...(clock !== undefined ? { clock } : {}),
+        });
         cur = cur.children[0];
     }
     const oldMainLineMoveCount = moves.length;

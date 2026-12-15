@@ -18,6 +18,7 @@ import {
     TabStorageRepository,
     TREE_STORAGE_VERSION,
     TreeStorageLimitError,
+    readStoredScoresheetReview,
 } from "./tabStorage";
 
 const native = vi.hoisted(() => ({ warn: vi.fn().mockResolvedValue(undefined) }));
@@ -3573,6 +3574,27 @@ test("scoresheetReview and unsure marks round-trip through tab storage when a re
     expect(readClocks.scoresheetReview).toEqual({
         stopped: { ply: 2, tokens: ["Nf3", "Nc6", "Bb5", "a6"], clocks: [null, 5160, 0, 36_000] },
     });
+});
+
+test("copied clocks round-trip with the review's switch, and lose their mark without a review or a clock", () => {
+    const tree = treeWithPaths({});
+    tree.scoresheetReview = { copyBlankTimes: true };
+    tree.root.children[0].clock = 5400;
+    tree.root.children[0].clockCopied = true;
+    tree.root.children[0].children[0].clockCopied = true;
+    storage.seed("copied-clocks", tree);
+    const read = storage.read("copied-clocks")?.state as ReturnType<typeof defaultTree>;
+    expect(read.scoresheetReview).toEqual({ copyBlankTimes: true });
+    expect(read.root.children[0]).toMatchObject({ clock: 5400, clockCopied: true });
+    expect(Object.hasOwn(read.root.children[0].children[0], "clockCopied")).toBe(false);
+
+    storage.seed("copied-clocks-ended", { ...tree, scoresheetReview: undefined });
+    const ended = storage.read("copied-clocks-ended")?.state as ReturnType<typeof defaultTree>;
+    expect(ended.root.children[0].clock).toBe(5400);
+    expect(Object.hasOwn(ended.root.children[0], "clockCopied")).toBe(false);
+
+    // A malformed switch is dropped alone.
+    expect(readStoredScoresheetReview({ copyBlankTimes: "yes" })).toStrictEqual({});
 });
 
 test("a scoresheet review layout round-trips, and a malformed one is dropped alone while the review and tree survive", () => {

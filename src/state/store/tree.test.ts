@@ -1,7 +1,8 @@
+import { getPGN } from "@/utils/chess";
 import { parseUci } from "chessops";
 import { INITIAL_FEN, makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
-import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import { describe, afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { Outcome } from "@/bindings";
 import i18n from "@/i18n";
 import enUSCatalogue from "@/translation/en-US.json";
@@ -18,7 +19,7 @@ import {
     getEffectiveGameEnd,
     getEffectiveTermination,
     MAX_GAME_END_TERMINATION_LENGTH,
-    stripUnsureMarks,
+    stripScoresheetReviewMarks,
     treeIterator,
     treeIteratorMainLine,
     type TreeNode,
@@ -2825,7 +2826,7 @@ test("deriveScoresheetRemaining covers L < ply, L = ply, L > ply and exhausted t
     });
 });
 
-test("stripUnsureMarks copies every node without its mark and leaves the source tree unchanged", () => {
+test("stripScoresheetReviewMarks copies every node without its mark and leaves the source tree unchanged", () => {
     const root = defaultTree().root;
     const e4 = addMove(root, "e2e4");
     const d4 = addMove(root, "d2d4");
@@ -2836,12 +2837,16 @@ test("stripUnsureMarks copies every node without its mark and leaves the source 
     addMove(d4, "d7d5");
     e4.unsure = true;
     nf3.unsure = true;
+    // Marked as copied only: the mark goes, the clock stays.
+    e5.clock = 5400;
+    e5.clockCopied = true;
     const before = structuredClone(root);
     const expected = structuredClone(root);
+    delete expected.children[0].children[0].clockCopied;
     delete expected.children[0].unsure;
     delete expected.children[0].children[1].children[0].unsure;
 
-    const stripped = stripUnsureMarks(root);
+    const stripped = stripScoresheetReviewMarks(root);
 
     expect(stripped).toStrictEqual(expected);
     expect(root).toStrictEqual(before);
@@ -2899,6 +2904,16 @@ test("clearScoresheetLayout drops only the review's layout, records no undo step
     expect(store.getState().scoresheetReview).toBeUndefined();
 });
 
+test("stripScoresheetReviewMarks drops a copied mark on its own, without any unsure move", () => {
+    const root = defaultTree().root;
+    const e4 = addMove(root, "e2e4");
+    e4.clock = 5400;
+    e4.clockCopied = true;
+    const [stripped] = stripScoresheetReviewMarks(root).children;
+    expect(stripped.clock).toBe(5400);
+    expect(Object.hasOwn(stripped, "clockCopied")).toBe(false);
+});
+
 test("scoresheet review marks travel with undo, clear is not undoable, and no mark is stored without a review on either write route", () => {
     const id = crypto.randomUUID();
     persistedIds.push(id);
@@ -2914,7 +2929,7 @@ test("scoresheet review marks travel with undo, clear is not undoable, and no ma
 
     expect(getMainLineUnsurePaths(initial.root)).toEqual([[0], [0, 0]]);
     const cleanRoot = defaultTree().root;
-    expect(stripUnsureMarks(cleanRoot)).toBe(cleanRoot);
+    expect(stripScoresheetReviewMarks(cleanRoot)).toBe(cleanRoot);
 
     const store = createTreeStore(id, initial);
 
@@ -3856,4 +3871,199 @@ test("a name nested through a transposition is ranked among the siblings it is l
     expect(root.children[1].children[0].children[0].children[0].children[0].positionOrder).toBe(1);
     expect(root.children[0].children[0].children[0].children[0].positionOrder).toBe(2);
     expect(root.children[0].positionOrder).toBeUndefined();
+});
+
+describe("blank scoresheet times copied from the time above", () => {
+    const MOVES = ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"];
+
+    /** White writes 90:00 on move 1 and 88:00 on move 3; move 2 is blank. */
+    function copyingStore(options: { enabled: boolean } = { enabled: true }) {
+        const tree = defaultTree();
+        let node = tree.root;
+        for (const uci of MOVES) node = addMove(node, uci);
+        getNodeAtPath(tree.root, [0]).clock = 5400;
+        node.clock = 5280;
+        tree.scoresheetReview = {};
+        const store = createTreeStore(undefined, tree);
+        if (options.enabled) store.getState().setScoresheetCopyBlankTimes(true);
+        return store;
+    }
+    const blank = [0, 0, 0];
+    const clockAt = (store: ReturnType<typeof copyingStore>, path: number[]) => {
+        const { clock, clockCopied } = getNodeAtPath(store.getState().root, path);
+        return { clock, copied: clockCopied === true };
+    };
+
+    test("the switch copies and removes the times, marks the game changed, and is no undo step", () => {
+        const store = copyingStore({ enabled: false });
+        expect(store.getState().dirty).toBe(false);
+        store.getState().setScoresheetCopyBlankTimes(true);
+        expect(clockAt(store, blank)).toEqual({ clock: 5400, copied: true });
+        expect(store.getState().dirty).toBe(true);
+        expect(store.getState().history.past).toHaveLength(0);
+
+        store.getState().setScoresheetCopyBlankTimes(false);
+        expect(clockAt(store, blank)).toEqual({ clock: undefined, copied: false });
+        expect(store.getState().scoresheetReview).toEqual({});
+
+        store.setState({ scoresheetReview: undefined });
+        store.getState().setScoresheetCopyBlankTimes(true);
+        expect(store.getState().scoresheetReview).toBeUndefined();
+    });
+
+    test("a corrected time reaches the copies below it in the same undo step, and undo and redo settle them", () => {
+        const store = copyingStore();
+        store.getState().goToMove([0]);
+        store.getState().setClock(5460);
+        expect(clockAt(store, blank)).toEqual({ clock: 5460, copied: true });
+        expect(store.getState().history.past).toHaveLength(1);
+
+        store.getState().undo();
+        expect(clockAt(store, blank)).toEqual({ clock: 5400, copied: true });
+
+        // Switched off meanwhile: redo brings back the correction, not the copy.
+        store.getState().setScoresheetCopyBlankTimes(false);
+        store.getState().redo();
+        expect(clockAt(store, [0])).toEqual({ clock: 5460, copied: false });
+        expect(clockAt(store, blank)).toEqual({ clock: undefined, copied: false });
+    });
+
+    test("a time typed over a copied one counts as written; clearing a copied one changes nothing", () => {
+        const store = copyingStore();
+        store.getState().goToMove(blank);
+        const before = store.getState().root;
+        store.getState().setClock(undefined);
+        expect(store.getState().root).toBe(before);
+        expect(store.getState().history.past).toHaveLength(0);
+
+        store.getState().setClock(5340);
+        expect(clockAt(store, blank)).toEqual({ clock: 5340, copied: false });
+        store.getState().setScoresheetCopyBlankTimes(false);
+        expect(clockAt(store, blank)).toEqual({ clock: 5340, copied: false });
+    });
+
+    test("the copied time itself, entered by hand, counts as written", () => {
+        const store = copyingStore();
+        store.getState().goToMove(blank);
+        store.getState().setClock(5400);
+        expect(clockAt(store, blank)).toEqual({ clock: 5400, copied: false });
+        expect(store.getState().history.past).toHaveLength(1);
+        // Entered again it changes nothing.
+        store.getState().setClock(5400);
+        expect(store.getState().history.past).toHaveLength(1);
+        store.getState().setScoresheetCopyBlankTimes(false);
+        expect(clockAt(store, blank)).toEqual({ clock: 5400, copied: false });
+    });
+
+    test.each(["promoteVariation", "promoteToMainline"] as const)(
+        "%s takes the copied time off the old line and works the new main line out again",
+        (promote) => {
+            const store = copyingStore();
+            // 2. Nc3 beside 2. Nf3 (copied time), with a written time on its 3. Bb5.
+            store.getState().goToMove([0, 0]);
+            for (const payload of ["Nc3", "Nc6", "Bb5"]) store.getState().makeMove({ payload });
+            store.getState().setClock(5280);
+            store.getState()[promote]([0, 0, 1]);
+
+            expect(getNodeAtPath(store.getState().root, blank).san).toBe("Nc3");
+            expect(clockAt(store, blank)).toEqual({ clock: 5400, copied: true });
+            expect(getNodeAtPath(store.getState().root, [0, 0, 1]).san).toBe("Nf3");
+            expect(clockAt(store, [0, 0, 1])).toEqual({ clock: undefined, copied: false });
+            // The old line's written time stays.
+            expect(clockAt(store, [0, 0, 1, 0, 0])).toEqual({ clock: 5280, copied: false });
+        },
+    );
+
+    test("a copied time is still a copied one after the tab is reloaded from storage", () => {
+        const id = crypto.randomUUID();
+        persistedIds.push(id);
+        const { root, headers } = copyingStore({ enabled: false }).getState();
+        const store = createTreeStore(id, {
+            ...defaultTree(),
+            root,
+            headers,
+            scoresheetReview: {},
+        });
+        store.getState().setScoresheetCopyBlankTimes(true);
+        tabStorage.flush();
+        closeTreeStore(id);
+
+        const reloaded = createTreeStore(id);
+        expect(reloaded).not.toBe(store);
+        expect(reloaded.getState().scoresheetReview).toEqual({ copyBlankTimes: true });
+        expect(clockAt(reloaded, blank)).toEqual({ clock: 5400, copied: true });
+        reloaded.getState().setScoresheetCopyBlankTimes(false);
+        expect(clockAt(reloaded, blank)).toEqual({ clock: undefined, copied: false });
+        expect(clockAt(reloaded, [0])).toEqual({ clock: 5400, copied: false });
+    });
+
+    test("a time control that adds time on the blank move takes the copy away", () => {
+        const store = copyingStore();
+        const { headers, setHeaders } = store.getState();
+        setHeaders({ ...headers, time_control: "2/5400+30:1800+30" });
+        expect(clockAt(store, blank)).toEqual({ clock: undefined, copied: false });
+        store.getState().undo();
+        expect(clockAt(store, blank)).toEqual({ clock: 5400, copied: true });
+    });
+
+    test("deleting the next written time ends the copying", () => {
+        const store = copyingStore();
+        store.getState().deleteMove([0, 0, 0, 0, 0]);
+        expect(clockAt(store, blank)).toEqual({ clock: undefined, copied: false });
+    });
+
+    test("replacing a misread move never turns a copied time into a written one", () => {
+        const store = copyingStore();
+        // 2. Nf3 (copied time) was really 2. Nc3: the old line is replayed after it.
+        store.getState().goToMove([0, 0]);
+        store.getState().makeMove({ payload: "Nc3" });
+        store.getState().continueScoresheet();
+        expect(getNodeAtPath(store.getState().root, blank).san).toBe("Nc3");
+        expect(clockAt(store, blank)).toEqual({ clock: 5400, copied: true });
+
+        // 1. e4 (written) was really 1. e3: the blank move after it is replayed as blank.
+        const first = copyingStore();
+        first.getState().goToMove([]);
+        first.getState().makeMove({ payload: "e3" });
+        first.getState().continueScoresheet();
+        expect(getNodeAtPath(first.getState().root, [0]).san).toBe("e3");
+        first.getState().setScoresheetCopyBlankTimes(false);
+        expect(clockAt(first, blank)).toEqual({ clock: undefined, copied: false });
+    });
+
+    test("a stored reload of the same game keeps the copied and unsure marks on the main line", () => {
+        const store = copyingStore();
+        const marked = structuredClone(store.getState().root);
+        getNodeAtPath(marked, [0, 0]).unsure = true;
+        store.setState({ root: marked });
+        const stored = defaultTree();
+        stored.root = structuredClone(stripScoresheetReviewMarks(marked));
+        getNodeAtPath(stored.root, [0]).comment = "Coach";
+
+        store.getState().installStoredGame(stored);
+        expect(getNodeAtPath(store.getState().root, [0]).comment).toBe("Coach");
+        expect(clockAt(store, blank)).toEqual({ clock: 5400, copied: true });
+        expect(getNodeAtPath(store.getState().root, [0, 0]).unsure).toBe(true);
+
+        // A time changed in the stored game is a written one.
+        const changed = defaultTree();
+        changed.root = structuredClone(stored.root);
+        getNodeAtPath(changed.root, blank).clock = 5000;
+        store.getState().installStoredGame(changed);
+        expect(clockAt(store, blank)).toEqual({ clock: 5000, copied: false });
+    });
+
+    test("the saved PGN holds an ordinary clock for a copied time", () => {
+        const store = copyingStore();
+        const { root, headers } = store.getState();
+        const pgn = getPGN(root, {
+            headers,
+            glyphs: true,
+            comments: true,
+            variations: true,
+            extraMarkups: true,
+        });
+        expect(pgn.match(/%clk 1:30:00/g)).toHaveLength(2);
+        expect(pgn).not.toContain("clockCopied");
+    });
 });

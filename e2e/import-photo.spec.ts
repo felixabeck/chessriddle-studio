@@ -117,6 +117,72 @@ test("a time control picked in the Photo panel starts the board clocks and is re
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
+test("the blank-time switch gives a move without a time the time above and is remembered", async ({
+    page,
+    mockScenario,
+}) => {
+    // White wrote a time on moves 1 and 3 and left move 2 blank; Black wrote none.
+    const headers = stubScoresheetPgnTokens.filter((token) => token.type === "Header");
+    await mockScenario({
+        commands: {
+            ...scoresheetPhotoCommands(),
+            scoresheet_read: {
+                result: {
+                    ...stubScoresheetGame,
+                    moves: [
+                        { san: "e4", unsure: false, clock: 5400 },
+                        { san: "e5", unsure: false },
+                        { san: "Nf3", unsure: false },
+                        { san: "Nc6", unsure: false },
+                        { san: "Bb5", unsure: false, clock: 5280 },
+                    ],
+                },
+            },
+            lex_pgn: {
+                result: [
+                    ...headers,
+                    { type: "San", value: "e4" },
+                    { type: "Comment", value: "[%clk 1:30:00]" },
+                    { type: "San", value: "e5" },
+                    { type: "San", value: "Nf3" },
+                    { type: "San", value: "Nc6" },
+                    { type: "San", value: "Bb5" },
+                    { type: "Comment", value: "[%clk 1:28:00]" },
+                    { type: "Outcome", value: "1-0" },
+                ],
+            },
+        },
+    });
+    await page.goto("/");
+    await importFromPhoto(page);
+
+    const toggle = page.getByRole("switch", { name: "Blank time = same as the move before" });
+    const recorded = page.getByLabel(/^Clock time: /);
+    await expect(toggle).not.toBeChecked();
+    await expect(recorded).toHaveText(["1:30:00", "1:28:00"]);
+
+    await toggle.click({ force: true });
+    await expect(toggle).toBeChecked();
+    await expect(recorded).toHaveText(["1:30:00", "1:30:00", "1:28:00"]);
+
+    // The copied time is a recorded one on the board too, not an estimate.
+    await page.locator("#bottomRight").getByRole("button", { name: "♘f3", exact: true }).click();
+    const whiteClock = page.locator('[data-board-bar] [class*="whiteClock"]');
+    await expect(whiteClock).toHaveText("1:30:00");
+    await expect(whiteClock).not.toHaveAttribute("data-estimated", /.*/);
+
+    await page.mouse.move(0, 0);
+    await waitForTransitionsSettled(page);
+    await expect(page).toHaveScreenshot("import-photo-copied-times.png");
+    expect(await page.evaluate(() => localStorage.getItem("scoresheet-copy-blank-times"))).toBe(
+        "true",
+    );
+
+    await toggle.click({ force: true });
+    await expect(recorded).toHaveText(["1:30:00", "1:28:00"]);
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
 test("Photo panel overlays work in full-size mode without covering scrollbars", async ({
     page,
     mockScenario,

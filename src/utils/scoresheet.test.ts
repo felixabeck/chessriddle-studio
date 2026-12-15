@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { parseUci } from "chessops";
 import { INITIAL_FEN, makeFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
 import type { ScoresheetGame } from "@/bindings";
@@ -6,6 +7,7 @@ import { headersToPGN } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import {
     buildScoresheetTree,
+    copyBlankClocks,
     findScoresheetCell,
     findScoresheetStuckMove,
     formatScoresheetPhotosTag,
@@ -866,5 +868,195 @@ describe("fixing a stuck sheet move", () => {
         expect(findScoresheetStuckMove(line(["e4"]), { stopped })).toBeNull();
         expect(findScoresheetStuckMove(atStop, {})).toBeNull();
         expect(findScoresheetStuckMove(atStop, undefined)).toBeNull();
+    });
+});
+
+describe("blank times copied from the time above", () => {
+    /** A main line whose moves carry `clocks` in game order; `null` is a move without a time. */
+    function clockedTree(clocks: (number | null)[], timeControl?: string): TreeState {
+        const tree = makeParsedTree(
+            clocks.map((_, index) => `m${index}`),
+            "*",
+        );
+        tree.headers.time_control = timeControl;
+        let node = tree.root;
+        for (const clock of clocks) {
+            node = node.children[0];
+            if (clock !== null) node.clock = clock;
+        }
+        return tree;
+    }
+
+    function mainLine(root: TreeNode): TreeNode[] {
+        const nodes: TreeNode[] = [];
+        for (let node = root.children[0]; node; node = node.children[0]) nodes.push(node);
+        return nodes;
+    }
+
+    /** White's clocks in move order, a copied one as a string. */
+    const whiteClocks = (root: TreeNode) =>
+        mainLine(root)
+            .filter((node) => node.halfMoves % 2 === 1)
+            .map((node) => (node.clockCopied ? `copy ${node.clock}` : node.clock));
+
+    /** White's clocks `clocks` with Black's moves untimed between them. */
+    const whiteOnly = (clocks: (number | null)[], timeControl?: string) =>
+        clockedTree(
+            clocks.flatMap((clock) => [clock, null]),
+            timeControl,
+        );
+
+    test("fills only the gaps between a side's own written times", () => {
+        const { root, headers } = whiteOnly([null, 5400, null, 5340, null, null, 5280, null]);
+        const filled = copyBlankClocks(root, headers, true);
+        // 3 of 7 moves from the first written time on: under half, so nothing is copied.
+        expect(filled).toBe(root);
+
+        const dense = whiteOnly([null, 5400, null, 5340, null, 5280, 5220, null]);
+        const copied = copyBlankClocks(dense.root, dense.headers, true);
+        expect(whiteClocks(copied)).toEqual([
+            undefined,
+            5400,
+            "copy 5400",
+            5340,
+            "copy 5340",
+            5280,
+            5220,
+            undefined,
+        ]);
+        const black = mainLine(copied).filter((node) => node.halfMoves % 2 === 0);
+        expect(black.every((node) => node.clock === undefined)).toBe(true);
+        // The tree it was given is untouched.
+        expect(whiteClocks(dense.root)[2]).toBeUndefined();
+    });
+
+    test("exactly half of the moves written is enough", () => {
+        const { root, headers } = whiteOnly([5400, null, 5340, null]);
+        expect(whiteClocks(copyBlankClocks(root, headers, true))).toEqual([
+            5400,
+            "copy 5400",
+            5340,
+            undefined,
+        ]);
+    });
+
+    test("blank opening moves before the first written time do not count against the side", () => {
+        // 2 of 3 moves from the first written time on, but only 2 of 6 in the whole game.
+        const { root, headers } = whiteOnly([null, null, null, 5400, null, 5340]);
+        expect(whiteClocks(copyBlankClocks(root, headers, true))).toEqual([
+            undefined,
+            undefined,
+            undefined,
+            5400,
+            "copy 5400",
+            5340,
+        ]);
+    });
+
+    test("the sides are judged apart", () => {
+        // White writes every time but one, Black two of five.
+        const { root, headers } = clockedTree([
+            5400,
+            5400,
+            null,
+            null,
+            5340,
+            null,
+            5280,
+            5000,
+            5220,
+            null,
+        ]);
+        const copied = copyBlankClocks(root, headers, true);
+        expect(whiteClocks(copied)).toEqual([5400, "copy 5400", 5340, 5280, 5220]);
+        expect(
+            mainLine(copied)
+                .filter((node) => node.halfMoves % 2 === 0)
+                .map((node) => node.clock),
+        ).toEqual([5400, undefined, undefined, 5000, undefined]);
+    });
+
+    test("copies nothing from the move that earns the next period's time on", () => {
+        const clocks = [600, null, 300, null, null, 2000, 1900, 1800];
+        // Two-period control with the bonus on White's move 4.
+        const { root, headers } = whiteOnly(clocks, "4/900+30:1800+30");
+        expect(whiteClocks(copyBlankClocks(root, headers, true))).toEqual([
+            600,
+            "copy 600",
+            300,
+            undefined,
+            undefined,
+            2000,
+            1900,
+            1800,
+        ]);
+        const single = whiteOnly(clocks, "900+30");
+        expect(whiteClocks(copyBlankClocks(single.root, single.headers, true)).slice(3, 5)).toEqual(
+            ["copy 300", "copy 300"],
+        );
+    });
+
+    test("follows a corrected time, keeps an unchanged tree, and is removed again when off", () => {
+        const { root, headers } = whiteOnly([5400, null, 5340]);
+        const copied = copyBlankClocks(root, headers, true);
+        expect(copyBlankClocks(copied, headers, true)).toBe(copied);
+
+        const corrected = structuredClone(copied);
+        corrected.children[0].clock = 5460;
+        expect(whiteClocks(copyBlankClocks(corrected, headers, true))).toEqual([
+            5460,
+            "copy 5460",
+            5340,
+        ]);
+
+        const off = copyBlankClocks(copied, headers, false);
+        expect(off).toEqual(root);
+        expect(copyBlankClocks(off, headers, false)).toBe(off);
+    });
+
+    test("a copied clock in a variation is removed, a written one stays", () => {
+        const { root, headers } = whiteOnly([5400, null, 5340]);
+        const side = createNode({ fen: root.fen, move: parseUci("e2e4")!, san: "x", halfMoves: 1 });
+        side.clock = 5000;
+        side.clockCopied = true;
+        const written = createNode({
+            fen: root.fen,
+            move: parseUci("d2d4")!,
+            san: "y",
+            halfMoves: 1,
+        });
+        written.clock = 4000;
+        root.children.push(side, written);
+        const settled = copyBlankClocks(root, headers, true);
+        expect(settled.children[1].clock).toBeUndefined();
+        expect(settled.children[1].clockCopied).toBeUndefined();
+        expect(settled.children[2].clock).toBe(4000);
+    });
+
+    test("an imported sheet opens with its blank times copied only when asked", async () => {
+        const game = sampleGame({
+            moves: [
+                { san: "e4", unsure: false, clock: 5400 },
+                { san: "e5", unsure: false },
+                { san: "Nf3", unsure: false },
+                { san: "Nc6", unsure: false },
+                { san: "Bb5", unsure: false, clock: 5340 },
+            ],
+        });
+        const parsed = () => whiteOnly([5400, null, 5340].slice(0, 3));
+        const trimmed = () => {
+            const tree = parsed();
+            mainLine(tree.root)[4].children = [];
+            return tree;
+        };
+        mocks.parsePGN.mockResolvedValueOnce(trimmed());
+        const on = await buildScoresheetTree(game, { copyBlankTimes: true });
+        expect(whiteClocks(on.root)).toEqual([5400, "copy 5400", 5340]);
+        expect(on.scoresheetReview?.copyBlankTimes).toBe(true);
+
+        mocks.parsePGN.mockResolvedValueOnce(trimmed());
+        const off = await buildScoresheetTree(game, { copyBlankTimes: false });
+        expect(whiteClocks(off.root)).toEqual([5400, undefined, 5340]);
+        expect(off.scoresheetReview).toEqual({});
     });
 });

@@ -12,6 +12,7 @@ import {
   getCachedScoresheetPhoto,
   getUnsavedScoresheetPhotos,
   MAX_CACHED_SCORESHEET_PHOTOS,
+  scoresheetCopyBlankTimesAtom,
   scoresheetTimeControlPickAtom,
   setUnsavedScoresheetPhotos,
 } from "@/state/scoresheetPhotos";
@@ -117,6 +118,13 @@ vi.mock("@mantine/core", () => ({
   ),
   Group: ({ children, ...props }: any) => <div {...props}>{children}</div>,
   Text: ({ children, ...props }: any) => <div {...props}>{children}</div>,
+  Switch: ({ label, size: _size, ...props }: any) => (
+    <label>
+      <input type="checkbox" role="switch" {...props} />
+      {label}
+    </label>
+  ),
+  Tooltip: ({ children }: any) => children,
   TextInput: ({ size: _size, ...props }: any) => <input {...props} />,
 }));
 
@@ -1251,11 +1259,37 @@ test("choosing None while reviewing remembers no time control", async () => {
   expect(getDefaultStore().get(scoresheetTimeControlPickAtom)).toBe("");
 });
 
-test("without an active review the panel shows no time control", async () => {
+test("the blank-time switch shows the game's own setting, copies the times, and is remembered", async () => {
+  getDefaultStore().set(scoresheetCopyBlankTimesAtom, true);
+  const store = buildReviewStore("tab-1", { moves: ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"] });
+  store.getState().goToMove([0]);
+  store.getState().setClock(5400);
+  store.getState().goToMove([0, 0, 0, 0, 0]);
+  store.getState().setClock(5280);
+  await renderPanel(store, "tab-1");
+
+  const input = () => host.querySelector<HTMLInputElement>("[data-scoresheet-copy-blank-times]")!;
+  const blankClock = () => getNodeAtPath(store.getState().root, [0, 0, 0]).clock;
+  // The remembered choice is for the next sheet; this game was opened without it.
+  expect(input().checked).toBe(false);
+
+  await act(async () => input().click());
+  expect(input().checked).toBe(true);
+  expect(blankClock()).toBe(5400);
+  expect(getDefaultStore().get(scoresheetCopyBlankTimesAtom)).toBe(true);
+
+  await act(async () => input().click());
+  expect(input().checked).toBe(false);
+  expect(blankClock()).toBeUndefined();
+  expect(getDefaultStore().get(scoresheetCopyBlankTimesAtom)).toBe(false);
+});
+
+test("without an active review the panel shows no time control or blank-time switch", async () => {
   createdTabs.push("tab-2");
   const store = createTreeStore("tab-2", { ...defaultTree(), dirty: false });
   await renderPanel(store, "tab-2");
   expect(host.querySelector("[data-scoresheet-time-control]")).toBeNull();
+  expect(host.querySelector("[data-scoresheet-copy-blank-times]")).toBeNull();
 });
 
 function playersStore(tabId: string, headers: Record<string, unknown>) {

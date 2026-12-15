@@ -234,6 +234,41 @@ test("clock field is disabled at the root, saves on Enter/Tab/Shift+Tab, removes
   expect(input.disabled).toBe(false);
 });
 
+test("emptying the field shows the time above again while a scoresheet review copies blank times", async () => {
+  tree = createTreeStore();
+  await act(async () => {
+    for (const payload of ["e4", "e5", "Nf3", "Nc6", "Bb5"]) tree.getState().makeMove({ payload });
+    tree.getState().setClock(5280);
+    tree.getState().goToMove([0]);
+    tree.getState().setClock(5400);
+    tree.setState({ scoresheetReview: {} });
+    tree.getState().setScoresheetCopyBlankTimes(true);
+    tree.getState().goToMove([0, 0, 0]);
+  });
+  await renderPanel(true);
+  const input = clockInput();
+  expect(input.value).toBe("1:30:00");
+
+  const emptyField = async () => {
+    await act(async () => input.focus());
+    await setDraft(input, "");
+    await act(async () => input.blur());
+  };
+  // Emptying a copied time keeps it.
+  await emptyField();
+  expect(input.value).toBe("1:30:00");
+  expect(tree.getState().currentNode().clock).toBe(5400);
+
+  // Emptying a time written over it brings the copied one back.
+  await act(async () => input.focus());
+  await setDraft(input, "85");
+  await act(async () => input.blur());
+  expect(tree.getState().currentNode().clock).toBe(5100);
+  await emptyField();
+  expect(input.value).toBe("1:30:00");
+  expect(tree.getState().currentNode().clock).toBe(5400);
+});
+
 test("Enter on a non-last move saves and advances to the next half-move with text selected", async () => {
   tree = createTreeStore();
   await act(async () => {

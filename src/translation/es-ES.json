@@ -3549,6 +3549,8 @@
     "Scoresheet.AllMovesChecked": "Todas las jugadas revisadas",
     "Scoresheet.ContinueHint": "Reproduce las jugadas siguientes de la planilla tras tu corrección.",
     "Scoresheet.ContinueWithSheet": "Continuar con el resto de la planilla",
+    "Scoresheet.CopyBlankTimes": "Tiempo en blanco = igual que en la jugada anterior",
+    "Scoresheet.CopyBlankTimesHint": "Para planillas en las que solo anotas el tiempo cuando cambia.",
     "Scoresheet.CouldNotPlay": "No se pudo jugar «{{token}}»",
     "Scoresheet.Error.Busy": "Ya se está leyendo otra foto de planilla. Espera un momento e inténtalo de nuevo.",
     "Scoresheet.Error.InvalidInput": "No se pudieron enviar las fotos seleccionadas. Añade entre una y cuatro fotos e inténtalo de nuevo.",

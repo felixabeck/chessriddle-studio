@@ -3420,6 +3420,8 @@
     "Scoresheet.AllMovesChecked": "Tüm hamleler kontrol edildi",
     "Scoresheet.ContinueHint": "Düzeltmenizden sonra kağıttaki sonraki hamleleri oynatır.",
     "Scoresheet.ContinueWithSheet": "Kağıdın geri kalanıyla devam et",
+    "Scoresheet.CopyBlankTimes": "Boş süre = önceki hamledekiyle aynı",
+    "Scoresheet.CopyBlankTimesHint": "Süreyi yalnızca değiştiğinde yazdığınız kağıtlar için.",
     "Scoresheet.CouldNotPlay": "\"{{token}}\" oynanamadı",
     "Scoresheet.Error.Busy": "Başka bir notasyon kağıdı fotoğrafı zaten okunuyor. Biraz bekleyip tekrar deneyin.",
     "Scoresheet.Error.InvalidInput": "Seçilen fotoğraflar gönderilemedi. Bir ila dört fotoğraf ekleyip tekrar deneyin.",

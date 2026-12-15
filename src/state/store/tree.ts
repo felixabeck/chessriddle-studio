@@ -56,6 +56,7 @@ import {
     isPlainScoresheetLine,
     findScoresheetStuckMove,
     planScoresheetContinuation,
+    copyBlankClocks,
     replayScoresheetMoves,
     settleScoresheetUserMove,
 } from "@/utils/scoresheet";
@@ -70,7 +71,8 @@ import {
     getMainlineEndNode,
     getNodeAtPath,
     type ListNode,
-    stripUnsureMarks,
+    stripScoresheetReviewMarks,
+    withScoresheetReviewMarks,
     type TreeNode,
     type TreeState,
     treeIteratorMainLine,
@@ -244,6 +246,11 @@ export interface TreeStoreState extends TreeState {
     setEngineScore: (score: Score) => void;
 
     clearShapes: () => void;
+    /**
+     * Turns "a blank time is the time above" on or off for the game under scoresheet review. Not
+     * undoable. The copied clocks follow in `withCopiedClocks`.
+     */
+    setScoresheetCopyBlankTimes: (enabled: boolean) => void;
     /** Clears the scoresheet unsure mark on the current node. Not undoable, leaves `dirty` unchanged. */
     clearUnsureMark: () => void;
     /** Drops the scoresheet review's photo layout only. Not undoable, leaves `dirty` unchanged. */
@@ -910,6 +917,7 @@ type TreeMarkupActions = Pick<
     | "setReportOperationId"
     | "clearShapes"
     | "clearUnsureMark"
+    | "setScoresheetCopyBlankTimes"
     | "clearScoresheetLayout"
     | "setPositionName"
     | "setPositionOrder"
@@ -1472,7 +1480,12 @@ function treeMutationActions(
                     const oldLinePath = [...plan.parentPath, 1];
                     const oldLineNode = getNodeAtPath(state.root, oldLinePath);
 
-                    if (userNode.clock === undefined && oldLineNode.clock !== undefined) {
+                    // A copied clock stays with neither: it is worked out again for the new line.
+                    if (
+                        userNode.clock === undefined &&
+                        oldLineNode.clock !== undefined &&
+                        !oldLineNode.clockCopied
+                    ) {
                         userNode.clock = oldLineNode.clock;
                         delete oldLineNode.clock;
                     }
@@ -1567,8 +1580,12 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                     }
                     const normalized = seconds === 0 ? 0 : seconds;
                     const node = getNodeAtPath(state.root, state.position);
-                    if (node.clock === normalized) return;
+                    // The time already shown, entered over a copied one, is a written time.
+                    if (node.clock === normalized && !node.clockCopied) return;
+                    // A blank time stays the time above while the review copies it.
+                    if (normalized === undefined && node.clockCopied) return;
                     state.dirty = true;
+                    delete node.clockCopied;
                     if (normalized === undefined) delete node.clock;
                     else node.clock = normalized;
                 }),
@@ -1780,6 +1797,15 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                 }),
             ),
 
+        setScoresheetCopyBlankTimes: (enabled) =>
+            set(
+                produce((state) => {
+                    if (!state.scoresheetReview) return;
+                    if (enabled) state.scoresheetReview.copyBlankTimes = true;
+                    else delete state.scoresheetReview.copyBlankTimes;
+                }),
+            ),
+
         clearScoresheetLayout: () =>
             set(
                 produce((state) => {
@@ -1923,6 +1949,7 @@ const NOT_UNDOABLE = [
     "setReportInProgress",
     "setReportOperationId",
     "clearUnsureMark",
+    "setScoresheetCopyBlankTimes",
     "clearScoresheetLayout",
 ] as const;
 
@@ -1955,6 +1982,29 @@ function editMergeKey(
 }
 
 /**
+ * `update` with the copied clocks of a scoresheet review settled for the document it results in.
+ * They derive from the written times, the time control and the review's switch, so every edit and
+ * every undo or redo step passes here instead of each keeping them right on its own.
+ */
+function withCopiedClocks<Update extends Partial<TreeStoreState>>(
+    state: TreeStoreState,
+    update: Update,
+): Update | (Update & Pick<TreeStoreState, "root" | "dirty">) {
+    const next = { ...state, ...update };
+    const { root, headers, scoresheetReview } = next;
+    if (
+        scoresheetReview === undefined ||
+        (root === state.root &&
+            headers === state.headers &&
+            scoresheetReview === state.scoresheetReview)
+    ) {
+        return update;
+    }
+    const settled = copyBlankClocks(root, headers, scoresheetReview.copyBlankTimes === true);
+    return settled === root ? update : { ...update, root: settled, dirty: true };
+}
+
+/**
  * Builds the mutation and markup actions on a setter that records the replaced document in the
  * same state write, so an edit notifies subscribers and queues persistence once. Only a call to an
  * action in `UNDOABLE_EDITS` records, with the action's name; the `NOT_UNDOABLE` actions write
@@ -1973,7 +2023,10 @@ function recordingEditActions(
     const recordingSet = ((partial: Parameters<TreeSet>[0], replace?: boolean) =>
         set(
             (state) => {
-                const update = typeof partial === "function" ? partial(state) : partial;
+                const update = withCopiedClocks(
+                    state,
+                    typeof partial === "function" ? partial(state) : partial,
+                );
                 if (active === null) return update;
                 const next = { ...state, ...update };
                 if (!documentChanged(state, next)) return update;
@@ -2084,6 +2137,7 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
     applyStoredReview: "edit",
     clearShapes: "edit",
     clearUnsureMark: "edit",
+    setScoresheetCopyBlankTimes: "edit",
     clearScoresheetLayout: "edit",
 };
 
@@ -2273,7 +2327,7 @@ function applyHistoryStep(
         return {};
     const step = stepHistory(state.history, state, direction);
     if (!step) return {};
-    return {
+    return withCopiedClocks(state, {
         root: step.restore.root,
         headers: withLiveOrientation(step.restore.headers, state.headers),
         position: step.restore.position,
@@ -2282,7 +2336,7 @@ function applyHistoryStep(
         report: { ...state.report, summary: step.restore.reportSummary },
         dirty: true,
         history: step.history,
-    };
+    });
 }
 
 /**
@@ -2424,6 +2478,9 @@ export const createTreeStore = (
             }
             set((state) => ({
                 ...treeReplacementState(tree),
+                root: state.scoresheetReview
+                    ? withScoresheetReviewMarks(tree.root, state.root)
+                    : tree.root,
                 documentId: state.documentId,
                 scoresheetReview: state.scoresheetReview,
                 puzzleSession: state.puzzleSession,
@@ -2513,7 +2570,9 @@ export const createTreeStore = (
                 readCommandSave: _readCommandSave,
                 ...state
             }) =>
-                state.scoresheetReview ? state : { ...state, root: stripUnsureMarks(state.root) },
+                state.scoresheetReview
+                    ? state
+                    : { ...state, root: stripScoresheetReviewMarks(state.root) },
             // A rehydrated tree replaces the shown one, so its Read or Edit mode is decided again
             // from the stored tree: kept, the change would count as a Read command and be saved.
             merge: (persisted, current) => ({

@@ -192,6 +192,7 @@ const scoresheetLayoutSchema = z
 const scoresheetReviewSchema = z
     .object({
         layout: scoresheetLayoutSchema.optional().catch(undefined),
+        copyBlankTimes: z.literal(true).optional().catch(undefined),
         stopped: z
             .object({
                 ply: z.number().int().nonnegative(),
@@ -207,8 +208,12 @@ const scoresheetReviewSchema = z
             )
             .optional(),
     })
-    // A malformed layout is dropped on its own, leaving no `layout` key behind.
-    .transform(({ layout, ...review }) => (layout === undefined ? review : { ...review, layout }));
+    // A malformed layout or switch is dropped on its own, leaving no key behind.
+    .transform(({ layout, copyBlankTimes, ...review }) => ({
+        ...review,
+        ...(layout === undefined ? {} : { layout }),
+        ...(copyBlankTimes === undefined ? {} : { copyBlankTimes }),
+    }));
 
 /**
  * A stored scoresheet review as it is read back. Anything that does not match the schema is
@@ -353,6 +358,7 @@ function createPersistedTreeSchema() {
         // Absent in tabs stored before 2026-11-29: no override, as before.
         reportMarkOverridden: z.literal(true).optional().catch(undefined),
         unsure: z.literal(true).optional().catch(undefined),
+        clockCopied: z.literal(true).optional().catch(undefined),
         // A missing, malformed or over-long name reads as absent; on the root it is dropped in
         // `validatePersistedTree`. The retired `reviewMark` and `keepBoth` fields of earlier
         // builds are not in the schema, so a stored one is stripped on read.
@@ -682,7 +688,7 @@ type ParseTreeResult = { value: ValidatedStoredTree } | { limit: TreeStorageLimi
 function validatePersistedTree(
     root: unknown,
     treeNodeObjectSchema: PersistedTreeSchemas["treeNodeObjectSchema"],
-    stripUnsure: boolean,
+    stripReviewMarks: boolean,
 ): PersistedTreeNode | null {
     type Frame = {
         input: unknown;
@@ -698,7 +704,10 @@ function validatePersistedTree(
             ...parsed.data,
             children: [],
         };
-        if (stripUnsure || node.unsure !== true) delete node.unsure;
+        if (stripReviewMarks || node.unsure !== true) delete node.unsure;
+        if (stripReviewMarks || node.clockCopied !== true || node.clock === undefined) {
+            delete node.clockCopied;
+        }
         if (frame.parent) {
             // Only a variation's first move carries a Coach line mark.
             if (frame.parent.children.length === 0) delete node.coachLine;

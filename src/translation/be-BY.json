@@ -3678,6 +3678,8 @@
     "Scoresheet.AllMovesChecked": "Усе хады правераны",
     "Scoresheet.ContinueHint": "Працягнуць наступныя хады з бланка пасля вашага выпраўлення.",
     "Scoresheet.ContinueWithSheet": "Працягнуць з астатняй часткай бланка",
+    "Scoresheet.CopyBlankTimes": "Пусты час = як у папярэднім ходзе",
+    "Scoresheet.CopyBlankTimesHint": "Для бланкаў, дзе вы запісваеце час, толькі калі ён змяняецца.",
     "Scoresheet.CouldNotPlay": "Не ўдалося згуляць «{{token}}»",
     "Scoresheet.Error.Busy": "Іншае фота бланка ўжо чытаецца. Пачакайце крыху і паспрабуйце зноў.",
     "Scoresheet.Error.InvalidInput": "Не ўдалося адправіць выбраныя фота. Дадайце ад аднаго да чатырох фота і паспрабуйце зноў.",

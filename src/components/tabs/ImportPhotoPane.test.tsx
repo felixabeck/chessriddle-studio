@@ -627,6 +627,26 @@ test("a reading uses the time control remembered from the Photo panel, loaded fr
   );
 });
 
+test.each([
+  ["on", "true", true],
+  ["off by default", null, false],
+])("a reading passes the remembered blank-time switch: %s", async (_name, stored, expected) => {
+  if (stored !== null) localStorage.setItem("scoresheet-copy-blank-times", stored);
+  const openImportedGame = vi.fn(() => ({ kind: "committed" as const, id: "blank-tab-1" }));
+  await renderPane({ hasConnection: true, openImportedGame, noticeAccepted: [CONNECTION.handle] });
+
+  await addOnePhoto();
+  mocks.scoresheetRead.mockResolvedValueOnce(SAMPLE_GAME);
+  await act(async () => {
+    buttonByText("Scoresheet.Read.Button").click();
+  });
+
+  expect(mocks.buildScoresheetTree).toHaveBeenCalledWith(
+    SAMPLE_GAME,
+    expect.objectContaining({ copyBlankTimes: expected }),
+  );
+});
+
 test("without a remembered pick a reading passes no time control", async () => {
   const openImportedGame = vi.fn(() => ({ kind: "committed" as const, id: "no-pick-tab-1" }));
   await renderPane({ hasConnection: true, openImportedGame, noticeAccepted: [CONNECTION.handle] });

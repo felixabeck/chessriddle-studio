@@ -126,7 +126,9 @@ function ClockInput() {
     }
     if (parsed.kind === "empty") {
       if (currentNode.clock !== undefined) setClock(undefined);
-      setDraft("");
+      // A scoresheet review that copies blank times fills the move again with the time above.
+      const { clock } = getNodeAtPath(store.getState().root, position);
+      setDraft(clock === undefined ? "" : formatClockInput(clock));
       setError(false);
       return true;
     }

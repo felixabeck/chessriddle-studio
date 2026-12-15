@@ -149,6 +149,24 @@
   border-radius: var(--cf-radius-sm);
 }
 
+/* The switch shares the time control's row, so it takes no height from the photo; it wraps below
+   only in a narrow panel. */
+.timeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+}
+
+.timeControl {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.copyBlankTimes {
+  padding-block-end: 7px;
+}
+
 .players {
   display: flex;
   flex-direction: column;

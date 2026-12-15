@@ -214,6 +214,7 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
     first.engineScore = { value: { type: "cp", value: 99 }, wdl: null };
     first.reportMark = 2;
     first.unsure = true;
+    first.clockCopied = true;
     const main = createNode({
         fen: "after-main",
         move: parseUci("a1a2")!,
@@ -271,6 +272,8 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
     expect(move.engineScore).toBeUndefined();
     expect(move.reportMark).toBeUndefined();
     expect(move.unsure).toBeUndefined();
+    expect(move.clock).toBe(61);
+    expect(move.clockCopied).toBeUndefined();
     expect(move.children).toHaveLength(1);
     const [end] = move.children;
     // On one line every move is a first child: the Coach's comment stays, its line mark goes.

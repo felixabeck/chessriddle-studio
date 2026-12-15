@@ -1,3 +1,4 @@
+import { produce } from "immer";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import type { Move } from "chessops";
 import { INITIAL_FEN, makeCastlingFen, makeFen, parseFen } from "chessops/fen";
@@ -29,6 +30,8 @@ export interface ScoresheetReviewLayout {
 export interface ScoresheetReview {
     stopped?: ScoresheetReviewStop;
     layout?: ScoresheetReviewLayout;
+    /** A move without a written time takes its side's time above (`copyBlankClocks`). */
+    copyBlankTimes?: true;
 }
 
 export interface TreeState {
@@ -146,6 +149,12 @@ export interface TreeNode {
      * never written to PGN, and only active while `scoresheetReview` is present.
      */
     unsure?: true;
+    /**
+     * `clock` was not written on the scoresheet but copied from the side's time above
+     * (`copyBlankClocks` in `src/utils/scoresheet.ts`). Session and tab storage only, and only
+     * during a scoresheet review: the PGN holds an ordinary clock.
+     */
+    clockCopied?: true;
     /**
      * Name of this position (never on the root): normalised plain text, at most
      * `MAX_POSITION_NAME_LENGTH` characters. Persisted as `[%crname …]` in PGN and in tab storage.
@@ -634,6 +643,7 @@ function persistedNodeFields(node: TreeNode): Omit<TreeNode, "children"> {
         reportMark: _reportMark,
         reportMarkOverridden: _reportMarkOverridden,
         unsure: _unsure,
+        clockCopied: _clockCopied,
         ...kept
     } = node;
     return {
@@ -927,21 +937,40 @@ export function getMainLineUnsurePaths(root: TreeNode): number[][] {
 }
 
 /**
- * Returns `root` unchanged when no node carries `unsure`; otherwise returns an iterative shallow
- * copy of the tree with `unsure` removed from every node.
+ * `root`, a stored version of the game under scoresheet review, with the review marks of `from`,
+ * the version the tab showed: the PGN holds none. They follow the shared main line, and a clock
+ * counts as copied only while it is still the copied one.
  */
-export function stripUnsureMarks(root: TreeNode): TreeNode {
-    let hasUnsure = false;
+export function withScoresheetReviewMarks(root: TreeNode, from: TreeNode): TreeNode {
+    return produce(root, (draft) => {
+        let target = draft.children[0];
+        let source = from.children[0];
+        while (target && source && target.san === source.san) {
+            if (source.unsure) target.unsure = true;
+            if (source.clockCopied && target.clock === source.clock) target.clockCopied = true;
+            target = target.children[0];
+            source = source.children[0];
+        }
+    });
+}
+
+/**
+ * Returns `root` unchanged when no node carries a scoresheet review mark (`unsure`,
+ * `clockCopied`); otherwise returns an iterative shallow copy of the tree without them. A copied
+ * clock itself stays.
+ */
+export function stripScoresheetReviewMarks(root: TreeNode): TreeNode {
+    let hasMark = false;
     for (const { node } of treeIterator(root)) {
-        if (node.unsure !== undefined) {
-            hasUnsure = true;
+        if (node.unsure !== undefined || node.clockCopied !== undefined) {
+            hasMark = true;
             break;
         }
     }
-    if (!hasUnsure) return root;
+    if (!hasMark) return root;
 
     const cloneNode = (node: TreeNode): TreeNode => {
-        const { unsure: _unsure, ...rest } = node;
+        const { unsure: _unsure, clockCopied: _clockCopied, ...rest } = node;
         return { ...rest, children: [] };
     };
 

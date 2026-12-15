@@ -3549,6 +3549,8 @@
     "Scoresheet.AllMovesChecked": "Todos os lances verificados",
     "Scoresheet.ContinueHint": "Reproduz os lances seguintes da folha após a tua correção.",
     "Scoresheet.ContinueWithSheet": "Continuar com o resto da folha",
+    "Scoresheet.CopyBlankTimes": "Tempo em branco = igual ao do lance anterior",
+    "Scoresheet.CopyBlankTimesHint": "Para folhas em que só escreve o tempo quando ele muda.",
     "Scoresheet.CouldNotPlay": "Não foi possível jogar «{{token}}»",
     "Scoresheet.Error.Busy": "Já está a ser lida outra foto de folha de jogo. Aguarde um momento e tente novamente.",
     "Scoresheet.Error.InvalidInput": "Não foi possível enviar as fotos selecionadas. Adicione entre uma e quatro fotos e tente novamente.",

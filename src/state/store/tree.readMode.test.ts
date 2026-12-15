@@ -93,6 +93,7 @@ const EDIT_CALLS: Record<string, (state: TreeStoreState) => unknown> = {
     applyStoredReview: (state) => state.applyStoredReview({} as never, {} as never),
     clearShapes: (state) => state.clearShapes(),
     clearUnsureMark: (state) => state.clearUnsureMark(),
+    setScoresheetCopyBlankTimes: (state) => state.setScoresheetCopyBlankTimes(true),
     clearScoresheetLayout: (state) => state.clearScoresheetLayout(),
 };
 
@@ -123,6 +124,7 @@ describe("Read mode", () => {
             "applyReport",
             "applyStoredReview",
             "clearUnsureMark",
+            "setScoresheetCopyBlankTimes",
             "clearScoresheetLayout",
         ]);
 

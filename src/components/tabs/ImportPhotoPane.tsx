@@ -32,6 +32,7 @@ import {
   formatScoresheetIntakeCounts,
   formatScoresheetIntakeError,
   scoresheetNoticeAcceptedAtom,
+  scoresheetCopyBlankTimesAtom,
   scoresheetTimeControlPickAtom,
   setUnsavedScoresheetPhotos,
 } from "@/state/scoresheetPhotos";
@@ -81,6 +82,7 @@ function ImportPhotoPane({
   const [noticeAccepted, setNoticeAccepted] = useAtom(scoresheetNoticeAcceptedAtom);
   // Subscribed, not read once from the store: a subscription loads the stored pick after a restart.
   const timeControlPick = useAtomValue(scoresheetTimeControlPickAtom);
+  const copyBlankTimes = useAtomValue(scoresheetCopyBlankTimesAtom);
   const tabs = useAtomValue(tabsAtom);
 
   const [photos, setPhotos] = useState<string[]>([]);
@@ -302,6 +304,7 @@ function ImportPhotoPane({
           signal: controller.signal,
           photoIds: storedIds ?? undefined,
           fallbackTimeControl: timeControlPick || undefined,
+          copyBlankTimes,
         });
       } catch (cause) {
         if (!isActiveSubmit()) return;
@@ -366,6 +369,7 @@ function ImportPhotoPane({
     store,
     t,
     timeControlPick,
+    copyBlankTimes,
   ]);
 
   const handleReadClick = useCallback(() => {

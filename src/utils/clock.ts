@@ -341,23 +341,37 @@ export function instantMovesClock(tc: TimeControl, fromMove: number, toMove: num
     return seconds;
 }
 
+/** What a side's clock gains on its move `moveNumber`, in seconds; nothing without a control. */
+function clockGainParts(
+    tc: TimeControl | null,
+    moveNumber: number,
+): { increment: number; periodBonus: number } {
+    let cumulativeMoves = 0;
+    for (let i = 0; tc !== null && i < tc.length; i++) {
+        const period = tc[i];
+        const increment = (period.increment ?? 0) / 1000;
+        if (period.moves === undefined || i === tc.length - 1) return { increment, periodBonus: 0 };
+        cumulativeMoves += period.moves;
+        if (moveNumber <= cumulativeMoves) {
+            const completesPeriod = moveNumber === cumulativeMoves;
+            return { increment, periodBonus: completesPeriod ? tc[i + 1].seconds / 1000 : 0 };
+        }
+    }
+    return { increment: 0, periodBonus: 0 };
+}
+
 /**
  * Seconds a side's clock gains on its move `moveNumber`: the period's increment, plus the next
  * period's time on the move that completes a period. Without a control nothing is gained.
  */
 export function clockGainOnMove(tc: TimeControl | null, moveNumber: number): number {
-    if (tc === null) return 0;
-    let cumulativeMoves = 0;
-    for (let i = 0; i < tc.length; i++) {
-        const period = tc[i];
-        const increment = (period.increment ?? 0) / 1000;
-        if (period.moves === undefined || i === tc.length - 1) return increment;
-        cumulativeMoves += period.moves;
-        if (moveNumber <= cumulativeMoves) {
-            return increment + (moveNumber === cumulativeMoves ? tc[i + 1].seconds / 1000 : 0);
-        }
-    }
-    return 0;
+    const { increment, periodBonus } = clockGainParts(tc, moveNumber);
+    return increment + periodBonus;
+}
+
+/** Whether a side's move `moveNumber` completes a period, so the next period's time is added on it. */
+export function earnsPeriodBonus(tc: TimeControl | null, moveNumber: number): boolean {
+    return clockGainParts(tc, moveNumber).periodBonus > 0;
 }
 
 /**

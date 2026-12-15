@@ -1,4 +1,4 @@
-import { Button, Group, Text, TextInput } from "@mantine/core";
+import { Button, Group, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { COLORS, type Color } from "chessops";
 import {
   Check,
@@ -35,6 +35,7 @@ import {
   clearUnsavedScoresheetPhotos,
   formatScoresheetIntakeCounts,
   formatScoresheetIntakeError,
+  scoresheetCopyBlankTimesAtom,
   scoresheetTimeControlPickAtom,
   setUnsavedScoresheetPhotos,
   useResolvedScoresheetPhotos,
@@ -234,6 +235,8 @@ function ScoresheetPhotoPanel() {
     },
     [setHeaders, setTimeControlPick],
   );
+  const setCopyBlankTimes = useStore(store, (s) => s.setScoresheetCopyBlankTimes);
+  const rememberCopyBlankTimes = useSetAtom(scoresheetCopyBlankTimesAtom);
   // Choosing a side's FIDE player writes the FIDE spelling of the name, and the FIDE rating at the
   // game's date only into an empty Elo: a rating already there (0, "Unrated", included) is kept.
   // The write starts from the store's current headers, not this render's.
@@ -664,13 +667,35 @@ function ScoresheetPhotoPanel() {
             )}
           </Group>
 
-          <div data-scoresheet-time-control>
-            <TimeControlField
-              documentId={documentId}
-              setHeaders={setReviewedTimeControl}
-              headers={headers}
-              readOnly={false}
-            />
+          <div className={classes.timeRow}>
+            <div className={classes.timeControl} data-scoresheet-time-control>
+              <TimeControlField
+                documentId={documentId}
+                setHeaders={setReviewedTimeControl}
+                headers={headers}
+                readOnly={false}
+              />
+            </div>
+            <Tooltip
+              label={t("Scoresheet.CopyBlankTimesHint")}
+              multiline
+              maw="16rem"
+              events={{ hover: true, focus: true, touch: false }}
+            >
+              <div className={classes.copyBlankTimes}>
+                <Switch
+                  size="xs"
+                  checked={review.copyBlankTimes === true}
+                  onChange={(event) => {
+                    const enabled = event.currentTarget.checked;
+                    setCopyBlankTimes(enabled);
+                    rememberCopyBlankTimes(enabled);
+                  }}
+                  label={t("Scoresheet.CopyBlankTimes")}
+                  data-scoresheet-copy-blank-times
+                />
+              </div>
+            </Tooltip>
           </div>
 
           <div className={classes.players} data-scoresheet-players>
