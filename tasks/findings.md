@@ -34525,3 +34525,18 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Found by:** Claude Code (Opus 5.5), 2026-12-15, while checking the remote before the f-20261215-07 push.
 * **Handled 2026-12-15 (drain 03456e05-b347-428a-ac9e-95e357462480):** fixed in `0c0e51502`. Three survivors get tests in `src/utils/tests/treeReducer.test.ts`: a move recorded twice is followed into the copy that goes further, the first of two equally long paths wins, and the name field takes the longest name of two-unit characters. The other five could not change a result, so their code is removed: the early exits of `longestBoardStatePath` (only a strictly longer path replaces the best one, and nothing matches past the last state) and the separate `L < ply` case of `deriveScoresheetRemaining`, which gave the same answer at `L === ply`. Each remaining mutation applied by hand turns a test red. agy correctness, root-cause, tests and chess-semantics: APPROVED. The next scheduled run's tree-path job settles it.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"04a2b33f0fb2e5e23999196d7770114e42a8dc4bef8582bdd153f60744870867","header_sha256":"8914d9a8771fc91f9001c37502e27df2bf0a4228fd6857d3fc91c39a47ac650f","header_status":"handled","input_sha256":"3ce26fb6d9439f644acd7b637235bc427198947c2542671ef86dd09dabb36c73","kind":"mutation-receipt","operation":"65375660f40353c6709770f2a7b124e1b6b25ec08ae23abc1f8b41c403076428","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-14"],"target":"f-20261215-14","v":1} -->
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### `pnpm ci:remote:check` steps over a whole Mutation run when one of its jobs was cancelled and hides another job's red
+
+* **ID:** f-20261215-15 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 03456e05-b347-428a-ac9e-95e357462480
+* **Impact class:** tooling
+* **Where:** `scripts/check-remote-ci.mjs` (choice of the `Mutation` run whose frontend jobs are judged), `scripts/check-remote-ci-tests.mjs` (cases around lines 1353-1503), and the description in `.claude/skills/push/SKILL.md` §4.
+* **Defect:** the check picks one Mutation run for all frontend jobs and skips a run in which any of them was cancelled. Push policy §8 judges each job by its own newest completed result.
+* **Failure scenario:** observed 2026-12-15. Run 49350341583 (2026-12-14) ended with `frontend-mutation (tree-path)` failure, `(annotate-comment)` and `(game-practice)` success and `(workspace-storage)` cancelled. The check reported run 49132299524 of the day before instead. Its reds were already repaired by a handled finding, so a push following the check would have gone out over an unowned red, and it also listed `annotate-comment` as red although its newest result was green.
+* **Proof:** a case in `scripts/check-remote-ci-tests.mjs` with the job results above expects `tree-path` red from the newer run, `annotate-comment` not listed and `workspace-storage` judged by the older run.
+* **Found by:** Claude Code (Opus 5.5), 2026-12-15, before the f-20261215-07 push (see f-20261215-14).
