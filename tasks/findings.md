@@ -34551,3 +34551,29 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Failure scenario:** observed 2026-12-15. Run 49350341583 (2026-12-14) ended with `frontend-mutation (tree-path)` failure, `(annotate-comment)` and `(game-practice)` success and `(workspace-storage)` cancelled. The check reported run 49132299524 of the day before instead. Its reds were already repaired by a handled finding, so a push following the check would have gone out over an unowned red, and it also listed `annotate-comment` as red although its newest result was green.
 * **Proof:** a case in `scripts/check-remote-ci-tests.mjs` with the job results above expects `tree-path` red from the newer run, `annotate-comment` not listed and `workspace-storage` judged by the older run.
 * **Found by:** Claude Code (Opus 5.5), 2026-12-15, before the f-20261215-07 push (see f-20261215-14).
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### The Coach transcript moves a reader who scrolled up: when an answer is rebuilt, when it is finished, and when the player leaves the tab and comes back
+
+* **ID:** f-20261215-16 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Where:** `src/components/panels/coach/AiTranscriptFrame.tsx` (`atEnd`, `follow`, `onScroll`, `AiRunningTurnView`), `src/components/assistant/PersonalCoachPanel.tsx` (`Running`, `Answer`), `src/components/assistant/personalCoachMarks.ts` (`withoutCoachMarks`), `src/state/personalCoachTurns.ts` (`applyRunningEvent`, case `reset`), `src-tauri/src/coach/turn.rs` (`finish`), `src-tauri/src/coach/model_loop.rs` (`run`)
+* **Defect:** Reported by Felix on 2026-12-15: while he reads and scrolls slowly, the view suddenly jumps up to something he had read before; the answer is first shown with raw `[[Rc1 Bd7 h4]]` brackets and later changes to clickable moves; and after scrolling up, switching the tab and coming back, the chat is always at the bottom. Four mechanisms, read in the code:
+  1. **Finish swap.** The streamed text shows line brackets as written (`withoutCoachMarks` handles only game and move marks). At the end `Running` unmounts and `Answer` mounts with line chips, which are taller than the raw text. Nothing holds a reader who is away from the end in place.
+  2. **Repair round.** When one bracketed line is not legal, `turn::finish` calls `sink.reset()` and asks for the whole answer again. The renderer sets the running text to `""`, so the transcript collapses and the browser clamps `scrollTop`. That clamp fires a scroll event, `onScroll` reads it as the reader having reached the end, following is switched on again, and the rewritten text drags the reader along.
+  3. **Tool rounds.** `model_loop::run` also resets before every later round, so text the model wrote before a tool call vanishes in the same way.
+  4. **Remount.** `atEnd` starts as `true` and no position is kept, so a transcript that is shown again after a tab switch goes to its end.
+* **Failure scenario:** ask a question at the board, scroll up into the answer while it is being written, and wait for a repair round or the end: the text being read moves away. Or scroll up, switch the tab and come back: the transcript is at its end.
+* **Measured:** 2026-12-15, in a throwaway page that copies the frame's follow logic (not the real component), Playwright WebKit 26.5 and Chromium 151. Finish swap: `scrollTop` stays at 2613 in WebKit while the paragraph at the top edge changes from 20 to 19. Clear and rewrite: `scrollTop` 2613 → 228, `atEnd` turns `true`, then 3179 (dragged to the end). Both engines behave alike.
+* **Design (decided):**
+  - While the answer streams, show a closed line bracket in the finished answer's own form, and hide an unclosed `[[` tail as the game and move marks already do, so the finish changes as little as possible.
+  - A repair round does not clear what is shown. The first answer stays with a status line, and the repaired answer replaces it once, at the end. Text from before a tool call does not make the transcript shrink under the reader either.
+  - A reader away from the end keeps the text they are reading at the same place on the screen, whatever changes above or below it. Anchor to a message or block and an offset, not to a pixel `scrollTop`.
+  - Only the reader's own scrolling, the Latest button or sending a question turns following on. A clamp caused by shrinking content does not.
+  - The reading position is kept per conversation in window memory, as message and offset, and restored when the transcript mounts again. A reader who was at the end comes back to the end, and a conversation opened for the first time still starts at the end.
+* **Keep:** Felix's decisions of 2026-12-09 for this transcript: a sent question shows at once, a reader at the end follows, a reader who scrolled up is never moved, the Latest button leads back. The frame is shared with the Assistant.
+* **Proof:** new cases in `e2e/coach-board.spec.ts`, also in the `coach-board-webkit` project: (a) scrolled into a running answer with lines, the finish leaves the paragraph being read at the same offset (a few px tolerance); (b) the same across a `reset` followed by new text, and following stays off; (c) scrolled up, away to another tab and back, the same paragraph is in view; (d) no `[[` is visible while streaming. Each is red before the fix. A Rust test shows that a repair round no longer clears the shown text.
+* **Found by:** Felix, 2026-12-15; mechanisms traced by Claude Code (Fable 5.2)
+* **Impact class:** behaviour
