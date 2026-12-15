@@ -2276,6 +2276,25 @@ async getGames(file: DatabaseHandle, query: GameListQuery, ticket: string | null
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Stores the patterns of every game of `file` that has no current value, in batches, with
+ * progress under the renderer's `progress_id`. Cancellable through `ticket`; committed batches
+ * stay (they are valid), the rest stays pending.
+ */
+async indexGamePatterns(progressId: string, file: DatabaseHandle, ticket: string | null) : Promise<Result<PatternIndexOutcome, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("index_game_patterns", { progressId, file, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The presets the game list offers, in bit order.
+ */
+async listGamePatterns() : Promise<GamePatternPresetInfo[]> {
+    return await TAURI_INVOKE("list_game_patterns");
+},
 async getDbGame(file: DatabaseHandle, gameId: number, linked: LinkedGameIdentity | null, ticket: string | null) : Promise<Result<DbGameLookup, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_db_game", { file, gameId, linked, ticket }) };
@@ -3302,6 +3321,10 @@ export type AuthenticationStatus = { state: "pending" } | { state: "succeeded"; 
 export type BestMoves = { nodes: bigint; depth: number; score: Score; uciMoves: string[]; sanMoves: string[]; multipv: number; nps: bigint }
 export type BestMovesPayload = { bestLines: BestMoves[]; engine: string; tab: string; fen: string; moves: string[]; progress: number; generation: string }
 /**
+ * How the two sides' bishops relate; holds only when each side has exactly one bishop.
+ */
+export type BishopRelation = "oppositeColoured" | "sameColoured"
+/**
  * The header of the board's game for a note the Coach writes with game `board`; the game itself
  * is the board part's start position and main line.
  */
@@ -3825,6 +3848,10 @@ skipped_games: number }
  * Where "Restore as copy" creates the new file.
  */
 export type CopyDestination = { kind: "file"; workspace: FileWorkspaceHandle; parent: FileWorkspaceHandle; name: string; metadata: WorkspaceMetadata } | { kind: "database"; root: DatabaseRootHandle; target: DatabaseCreateTarget; filename: string; title: string }
+/**
+ * An inclusive range of piece counts.
+ */
+export type CountRange = { min: number; max: number }
 export type CreateNotebookEntryInput = { kind: NotebookEntryKind; title: string; body: string; group: string | null; source: string | null; inFocus: boolean; positionFen: string | null; orientation: BoardOrientation | null; lineSan: string[]; 
 /**
  * A lesson's board picture (a photo store id); `None` for every other kind. Required on the
@@ -4125,7 +4152,19 @@ export type GameLinkPending = Record<string, never>
 /**
  * List filters for `get_games`. Unknown keys are rejected.
  */
-export type GameListQuery = { options?: QueryOptions<GameSort> | null; player1?: number | null; player2?: number | null; playerName?: string | null; tournamentId?: number | null; startDate?: string | null; endDate?: string | null; range1?: [number, number] | null; range2?: [number, number] | null; sides?: Sides | null; outcome?: string | null }
+export type GameListQuery = { options?: QueryOptions<GameSort> | null; player1?: number | null; player2?: number | null; playerName?: string | null; tournamentId?: number | null; startDate?: string | null; endDate?: string | null; range1?: [number, number] | null; range2?: [number, number] | null; sides?: Sides | null; outcome?: string | null; 
+/**
+ * Pattern presets the game must all carry (`db::game_patterns`).
+ */
+patterns?: GamePatternPreset[] | null; 
+/**
+ * A pattern of pawns and material the game must hold.
+ */
+customPattern?: GamePattern | null; 
+/**
+ * Inclusive ECO range bounds, each a code such as "B20".
+ */
+ecoFrom?: string | null; ecoTo?: string | null }
 export type GameMove = { uci: string; san: string; fenAfter: string; 
 /**
  * The mover's remaining clock after this move, including the increment.
@@ -4199,6 +4238,36 @@ export type GameOmission = "tooLarge"
  */
 export type GameOrder = { sort: GameSort; direction: SortDirection }
 export type GameOverEvent = { gameId: string; session: bigint; revision: bigint; result: GameResult; moves: GameMove[] }
+/**
+ * A pattern of pawns and material that must hold on enough consecutive mainline positions.
+ * 
+ * It holds for a game when some run of consecutive positions (the start position included) on
+ * which all its conditions hold is at least `min_plies` long, or that run ends at the game's
+ * final position.
+ */
+export type GamePattern = { whitePawns?: PawnConstraint; blackPawns?: PawnConstraint; white?: SideMaterial; black?: SideMaterial; bishops?: BishopRelation | null; 
+/**
+ * At least one pawn (either colour) on files a–c and one on files f–h.
+ */
+pawnsOnBothWings?: boolean; minPlies: number }
+/**
+ * The menu group a preset is listed in.
+ */
+export type GamePatternCategory = "pawnStructure" | "endgame" | "gameEvent" | "castling"
+/**
+ * The preset filters of the game list. The order is the stored bit order: append only, and
+ * bump [`PATTERN_CATALOGUE_VERSION`] whenever an entry's meaning or position changes.
+ */
+export type GamePatternPreset = "whiteIqp" | "blackIqp" | "iqpVsIqp" | "whiteIqpBreakVsE6" | "whiteIqpBreakVsC6" | "blackIqpBreakVsE3" | "blackIqpBreakVsC3" | "carlsbad" | "reversedCarlsbad" | "whiteMaroczyBind" | "blackMaroczyBind" | "whiteHangingPawns" | "blackHangingPawns" | "whiteIsolatedPawnCouple" | "blackIsolatedPawnCouple" | "pawnEnding" | "rookEnding" | "rookEndingBothWings" | "queenEnding" | "oppositeColouredBishops" | "sameColouredBishops" | "rookVsMinorPiece" | "knightVsBishop" | "checkmate" | "stalemate" | "promotion" | "underpromotion" | "smotheredMate" | "backRankMate" | "oppositeSideCastling" | "sameSideCastling" | "whiteNeverCastled" | "blackNeverCastled"
+/**
+ * One preset as the renderer lists it.
+ */
+export type GamePatternPresetInfo = { id: GamePatternPreset; category: GamePatternCategory; 
+/**
+ * The custom pattern this preset is, when it is exactly one; such a preset can be loaded
+ * into the custom pattern editor.
+ */
+pattern?: GamePattern | null }
 export type GameResult = { type: "whiteWins"; reason: GameEndReason } | { type: "blackWins"; reason: GameEndReason } | { type: "draw"; reason: DrawReason } | { type: "interrupted"; reason: GameInterruptionReason; snapshot?: EngineTerminalSnapshot | null }
 /**
  * A selection in a game list: the list's search (its page fields are ignored) and the games.
@@ -4792,6 +4861,40 @@ export type PathOwnerFamily = "engines" | "downloadDestination" | "fileWorkspace
  * Opaque renderer-safe identifier. It deliberately has no path parsing API.
  */
 export type PathRef = { id: string }
+export type PatternIndexOutcome = { indexed: number; status: PatternIndexStatus }
+/**
+ * What a pattern backfill did.
+ */
+export type PatternIndexStatus = 
+/**
+ * Every game without a current value was stored.
+ */
+"done" | 
+/**
+ * Every game already had a current value; no progress was started.
+ */
+"nothing" | 
+/**
+ * The database can be read but not written (a read-only file, a read-only grant, a
+ * linked collection); the game list computes the patterns on the fly instead.
+ */
+"notWritable" | 
+/**
+ * Another backfill of this database is running in this process.
+ */
+"alreadyRunning"
+/**
+ * Squares that may hold no pawn of one colour, or that must hold one.
+ */
+export type PawnConstraint = { 
+/**
+ * Square names ("e4") on which a pawn of this colour stands.
+ */
+required?: string[]; 
+/**
+ * Square names on which no pawn of this colour stands.
+ */
+forbidden?: string[] }
 /**
  * Opaque chess book (PDF) open in a board tab. It reads the book and nothing else.
  */
@@ -5727,6 +5830,10 @@ export type SheetUserResult = "win" | "draw" | "loss" |
  * Any other result token.
  */
 "unknown"
+/**
+ * One side's material; an absent count means any number.
+ */
+export type SideMaterial = { queens?: CountRange | null; rooks?: CountRange | null; bishops?: CountRange | null; knights?: CountRange | null; pawns?: CountRange | null }
 export type Sides = "BlackWhite" | "WhiteBlack" | "Any"
 export type SiteStatsData = { site: string; player: string; daily: DailyStatsData[]; openings: OpeningStatsData[]; colors: ColorStatsData[]; latest: LatestRatingData[] }
 export type SkipTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string }

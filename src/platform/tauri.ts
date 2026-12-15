@@ -413,6 +413,7 @@ const DATABASE_WRITE_ARGUMENTS: ReadonlyMap<PropertyKey, number> = new Map([
     ["migrateLinkedCollection", 2],
     ["restoreDatabaseVersion", 0],
     ["copyGamesToDatabase", 3],
+    ["indexGamePatterns", 1],
     ["renumberGames", 0],
 ]);
 

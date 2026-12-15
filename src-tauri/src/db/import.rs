@@ -513,6 +513,7 @@ pub(crate) fn import_download_into_scratch(
             if !check_index_exists(db)? {
                 create_required_indexes(db)?;
             }
+            super::game_patterns::fill_dirty_game_patterns(db, cancellation)?;
             refresh_derived_database_data(db)
         })?;
         super::sync_export::export_connection_pgn_bounded(db, max_games, max_bytes, cancellation)
@@ -740,6 +741,7 @@ pub(crate) fn write_into_database<R: tauri::Runtime, T>(
                 if created && !check_index_exists(db)? {
                     create_required_indexes(db)?;
                 }
+                super::game_patterns::fill_dirty_game_patterns(db, cancellation)?;
                 refresh_derived_database_data(db)?;
                 #[cfg(test)]
                 CONVERSION_BEFORE_REVISION.run(&progress.id);

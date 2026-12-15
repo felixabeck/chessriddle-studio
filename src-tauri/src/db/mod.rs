@@ -69,6 +69,7 @@ pub(crate) use search::imported_search_tests::imported_search_database;
 #[cfg(test)]
 pub(crate) use search::open_valid_preferred;
 pub(crate) use search::{is_position_in_db_cancellable, ExcludedGame};
+pub(crate) mod game_patterns;
 mod search_index;
 pub(crate) mod version_restore;
 pub(crate) use search_index::{
@@ -257,6 +258,7 @@ impl diesel::r2d2::CustomizeConnection<SqliteConnection, diesel::r2d2::Error>
     fn on_acquire(&self, conn: &mut SqliteConnection) -> Result<(), diesel::r2d2::Error> {
         (|| {
             name_identity::register(conn)?;
+            game_patterns::register_sql_functions(conn)?;
             conn.batch_execute(&format!(
                 "PRAGMA busy_timeout = {CONNECTION_BUSY_TIMEOUT_MS};\
                  PRAGMA foreign_keys = ON;\
@@ -475,7 +477,9 @@ fn with_versioned_mutation(
         let outcome = connection.transaction::<_, Error, _>(|db| {
             let result = bump_revision_in_transaction(db, target.path(), cancellation, |db| {
                 migrations::check_current_database(db)?;
-                operation(db)
+                operation(db)?;
+                // The games this mutation inserted or whose moves it changed.
+                game_patterns::fill_dirty_game_patterns(db, cancellation)
             });
             cancelled = matches!(result, Err(Error::Cancellation));
             result
@@ -1547,6 +1551,10 @@ pub(crate) mod catalog_conversion;
 mod conversion_cancellation_tests;
 #[cfg(test)]
 mod game_cas_tests;
+#[cfg(test)]
+mod game_pattern_query_tests;
+#[cfg(test)]
+mod game_pattern_storage_tests;
 #[cfg(test)]
 mod merge_tests;
 #[cfg(test)]
@@ -7915,6 +7923,7 @@ mod tests {
                 moves: vec![],
                 pawn_home: 0,
                 orientation: None,
+                patterns: None,
             },
             Player {
                 id: 1,
@@ -9711,7 +9720,7 @@ mod tests {
             .connection(&test_target(&database), None)
             .unwrap();
         let indexes: Vec<IndexInfo> = sql_query(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'games_%_idx' AND name != 'games_event_idx'",
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'games_%_idx' AND name NOT IN ('games_event_idx', 'games_patterns_idx')",
         )
         .load(&mut *db)
         .unwrap();
@@ -9750,7 +9759,7 @@ mod tests {
             .unwrap();
         assert_eq!(games::table.count().get_result::<i64>(&mut *db).unwrap(), 1);
         let indexes: Vec<IndexInfo> = sql_query(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'games_%_idx' AND name != 'games_event_idx'",
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'games_%_idx' AND name NOT IN ('games_event_idx', 'games_patterns_idx')",
         )
         .load(&mut *db)
         .unwrap();

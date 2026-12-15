@@ -643,3 +643,55 @@ fn a_mutation_cancelled_during_a_write_reports_the_cancellation() {
     assert!(matches!(result, Err(Error::Cancellation)), "{result:?}");
     assert_eq!(case.games(), before);
 }
+
+#[test]
+fn renumber_keeps_pattern_values_and_dirty_entries_with_their_games() {
+    let case = Case::new(3);
+    // Game 3 holds a marker value; game 1 waits for its pattern fill.
+    let marker = crate::db::game_patterns::encode_stored_value(1);
+    case.with_db(|db| {
+        sql_query("UPDATE Games SET Patterns = ? WHERE ID = 3")
+            .bind::<diesel::sql_types::BigInt, _>(marker)
+            .execute(db)
+            .unwrap();
+        db.batch_execute(
+            "UPDATE Games SET Patterns = NULL WHERE ID = 1;
+             INSERT INTO PatternDirty (GameID) VALUES (1);",
+        )
+        .unwrap();
+    });
+    // Dates run backwards, so a date sort reverses the numbers: 1 <-> 3.
+    case.renumber(GameSort::Date, SortDirection::Asc, vec![])
+        .unwrap();
+    assert_eq!(case.games()[0], (1, "White 0002".to_owned()));
+    case.with_db(|db| {
+        #[derive(QueryableByName)]
+        struct Row {
+            #[diesel(sql_type = diesel::sql_types::Integer)]
+            id: i32,
+            #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::BigInt>)]
+            patterns: Option<i64>,
+        }
+        let rows: Vec<Row> =
+            sql_query("SELECT ID AS id, Patterns AS patterns FROM Games ORDER BY ID")
+                .load(db)
+                .unwrap();
+        // The marker followed its game; the dirty game was filled under its new number, so the
+        // marker was not overwritten through a stale dirty entry.
+        assert_eq!(rows[0].patterns, Some(marker));
+        assert_eq!(rows[2].id, 3);
+        assert!(crate::db::game_patterns::current_stored_presets(rows[2].patterns).is_some());
+        assert_ne!(rows[2].patterns, Some(marker));
+        let dirty: i64 = sql_query("SELECT COUNT(*) AS count FROM PatternDirty")
+            .get_result::<CountOnly>(db)
+            .unwrap()
+            .count;
+        assert_eq!(dirty, 0);
+    });
+}
+
+#[derive(QueryableByName)]
+struct CountOnly {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    count: i64,
+}

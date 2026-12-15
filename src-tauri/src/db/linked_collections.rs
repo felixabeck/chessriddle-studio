@@ -27,6 +27,10 @@ pub(crate) mod batch;
 mod legacy;
 use batch::digest_file;
 
+/// Why a linked collection's index database or retired copy refuses a mutation.
+pub(crate) const INDEX_DATABASE_REFUSAL: &str =
+    "database is an index or a retired independent copy";
+
 const REGISTRY: &str = "registry.json";
 const MAX_RECORDS: usize = 4096;
 const MAX_REGISTRY_BYTES: usize = 4 * 1024 * 1024;
@@ -2804,6 +2808,7 @@ impl CollectionService {
                         sql_query("INSERT INTO Info(Name,Value) VALUES(?,?) ON CONFLICT(Name) DO UPDATE SET Value=excluded.Value").bind::<Text,_>(name).bind::<Text,_>(value).execute(db)?;
                     }
                     db.batch_execute("DELETE FROM Players WHERE ID != 0 AND NOT EXISTS(SELECT 1 FROM Games WHERE WhiteID=Players.ID OR BlackID=Players.ID); DELETE FROM Events WHERE ID != 0 AND NOT EXISTS(SELECT 1 FROM Games WHERE EventID=Events.ID); DELETE FROM Sites WHERE ID != 0 AND NOT EXISTS(SELECT 1 FROM Games WHERE SiteID=Sites.ID);")?;
+                    super::game_patterns::fill_dirty_game_patterns(db, cancellation)?;
                     refresh_derived_database_data(db)?; create_required_indexes(db)?;
                     cancellation_check(cancellation)?;
                     Ok((generation.clone(), omitted))
@@ -2867,9 +2872,7 @@ impl CollectionService {
                             WorkspaceFileType::Game | WorkspaceFileType::Tournament
                         ))
         }) {
-            return Err(Error::Conflict(
-                "database is an index or a retired independent copy".into(),
-            ));
+            return Err(Error::Conflict(INDEX_DATABASE_REFUSAL.into()));
         }
         Ok(())
     }
@@ -2940,9 +2943,7 @@ impl CollectionService {
                         || record.database.as_ref() != Some(file))
             })
         {
-            return Err(Error::Conflict(
-                "database is an index or a retired independent copy".into(),
-            ));
+            return Err(Error::Conflict(INDEX_DATABASE_REFUSAL.into()));
         }
         Ok(())
     }

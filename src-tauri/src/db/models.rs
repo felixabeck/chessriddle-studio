@@ -62,6 +62,9 @@ pub struct Game {
     pub moves: Vec<u8>,
     pub pawn_home: i32,
     pub orientation: Option<String>,
+    /// The game's stored pattern value (`db::game_patterns`); derived data, never sent.
+    #[serde(skip)]
+    pub patterns: Option<i64>,
 }
 
 #[derive(Insertable, Debug)]

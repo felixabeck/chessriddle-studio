@@ -109,7 +109,9 @@ fn strip_moves_commands(moves: &[u8]) -> Result<Vec<u8>, Error> {
 const STRIP_BATCH: i64 = 10_000;
 
 /// Removes the `[%…]` commands from every stored comment, in one transaction, reading the games
-/// in id order a batch at a time. Returns the number of games changed.
+/// in id order a batch at a time. Returns the number of games changed. Rewriting `Moves` marks a
+/// game's pattern value stale; the same transaction stores it again, so the shipped catalog keeps
+/// every value.
 pub(crate) fn strip_catalog_commands(db: &mut SqliteConnection) -> Result<usize, Error> {
     db.transaction::<_, Error, _>(|db| {
         let mut changed = 0;
@@ -122,6 +124,10 @@ pub(crate) fn strip_catalog_commands(db: &mut SqliteConnection) -> Result<usize,
                 .select((games::id, games::moves))
                 .load::<(i32, Vec<u8>)>(db)?;
             let Some((last, _)) = batch.last() else {
+                super::game_patterns::fill_dirty_game_patterns(
+                    db,
+                    &tokio_util::sync::CancellationToken::new(),
+                )?;
                 return Ok(changed);
             };
             after = *last;
@@ -384,6 +390,18 @@ mod selection_tests {
             decode_game_to_movetext(&after, Fen::default()).unwrap(),
             "1. e4 e5 {Solid} 2. Nf3! (2. Nc3) 2... Nc6"
         );
+        // The rewrite marked the game's pattern value stale; the strip stores it again.
+        let dirty: i64 = diesel::select(diesel::dsl::sql::<diesel::sql_types::BigInt>(
+            "(SELECT COUNT(*) FROM PatternDirty)",
+        ))
+        .get_result(db)
+        .unwrap();
+        assert_eq!(dirty, 0);
+        assert!(games::table
+            .select(games::patterns)
+            .first::<Option<i64>>(db)
+            .unwrap()
+            .is_some());
         assert_eq!(
             strip_catalog_commands(db).unwrap(),
             0,

@@ -277,7 +277,7 @@ pub(super) fn renumber_in_transaction(
 }
 
 /// The tables whose rows belong to one game, by its number.
-const GAME_CHILD_TABLES: [&str; 2] = ["ScoresheetPhotos", "AccountProviderGames"];
+const GAME_CHILD_TABLES: [&str; 3] = ["ScoresheetPhotos", "AccountProviderGames", "PatternDirty"];
 
 /// The statements that give every game its number from `temp.RenumberMap`: the Games table is
 /// rebuilt with its rows written in the new order and its indexes and triggers created again.

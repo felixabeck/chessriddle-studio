@@ -50,6 +50,7 @@ CREATE TABLE Games (
     Moves BLOB,
     PawnHome INTEGER NOT NULL DEFAULT 0,
     Orientation TEXT CHECK(Orientation IN ('white', 'black') OR Orientation IS NULL),
+    Patterns INTEGER,
     FOREIGN KEY(EventID) REFERENCES Events(ID),
     FOREIGN KEY(SiteID) REFERENCES Sites(ID),
     FOREIGN KEY(WhiteID) REFERENCES Players(ID),
@@ -121,4 +122,17 @@ AFTER UPDATE OF EventID, SiteID, Date, WhiteID, BlackID, WhiteElo, BlackElo ON G
 BEGIN
     INSERT OR IGNORE INTO EventSummaryDirty SELECT OLD.EventID WHERE OLD.EventID != 0;
     INSERT OR IGNORE INTO EventSummaryDirty SELECT NEW.EventID WHERE NEW.EventID != 0;
+END;
+
+-- Game patterns
+CREATE TABLE PatternDirty (GameID INTEGER PRIMARY KEY);
+CREATE INDEX games_patterns_idx ON Games(Patterns);
+CREATE TRIGGER game_pattern_insert AFTER INSERT ON Games
+BEGIN
+    INSERT OR IGNORE INTO PatternDirty (GameID) VALUES (NEW.ID);
+END;
+CREATE TRIGGER game_pattern_update AFTER UPDATE OF Moves, FEN ON Games
+BEGIN
+    INSERT OR IGNORE INTO PatternDirty (GameID) VALUES (NEW.ID);
+    UPDATE Games SET Patterns = NULL WHERE ID = NEW.ID;
 END;

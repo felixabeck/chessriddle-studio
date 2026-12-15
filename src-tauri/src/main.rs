@@ -2109,6 +2109,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fill_player_elos,
             get_db_info::<tauri::Wry>,
             get_games,
+            db::game_patterns::index_game_patterns,
+            db::game_patterns::list_game_patterns,
             get_db_game,
             get_game_position,
             get_adjacent_game,

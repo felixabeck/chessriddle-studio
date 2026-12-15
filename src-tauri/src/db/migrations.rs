@@ -6,7 +6,8 @@ use diesel::{
     sql_types::{BigInt, Integer, Nullable, Text},
 };
 
-pub(super) const CURRENT_DATABASE_VERSION: &str = "2.5.0";
+pub(super) const CURRENT_DATABASE_VERSION: &str = "2.6.0";
+pub(super) const PRE_PATTERN_DATABASE_VERSION: &str = "2.5.0";
 pub(super) const PRE_GAP_EDITION_DATABASE_VERSION: &str = "2.4.0";
 pub(super) const PRE_EVENT_EDITION_DATABASE_VERSION: &str = "2.3.0";
 pub(super) const PRE_EVENT_SUMMARY_DATABASE_VERSION: &str = "2.2.0";
@@ -281,6 +282,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
             Ok(false)
         }
         SchemaVersion::Legacy => migrate_legacy_database(conn).map(|()| true),
+        SchemaVersion::BeforePatterns => upgrade_to_game_patterns(conn),
         SchemaVersion::BeforeGapEditions => upgrade_events(
             conn,
             true,
@@ -318,7 +320,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
         SchemaVersion::BeforeOrientation => upgrade_to_event_editions(
             conn,
             |conn| {
-                validate_games_schema_version(conn, false)?;
+                validate_games_schema_version(conn, false, false)?;
                 validate_reference_schema_version(conn, false, false, EventIdentity::Name)
             },
             |conn| {
@@ -336,6 +338,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
 enum SchemaVersion {
     Current,
     Legacy,
+    BeforePatterns,
     BeforeGapEditions,
     BeforeEventEditions,
     BeforeEventSummaries,
@@ -355,15 +358,32 @@ fn schema_version(conn: &mut SqliteConnection) -> Result<SchemaVersion, Error> {
             "Database schema has no Version marker; refusing partial database".into(),
         )
     })?;
+    // Current: the Games table with Patterns; 2.1.0 to 2.5.0: the same table without it.
     let canonical = games_schema_is_canonical(conn)?;
+    let canonical_before_patterns = if canonical {
+        false
+    } else {
+        validate_games_schema_version(conn, true, false).is_ok()
+    };
 
     match (version.as_str(), canonical) {
         (CURRENT_DATABASE_VERSION, true) => Ok(SchemaVersion::Current),
         (LEGACY_DATABASE_VERSION, _) => Ok(SchemaVersion::Legacy),
-        (PRE_GAP_EDITION_DATABASE_VERSION, true) => Ok(SchemaVersion::BeforeGapEditions),
-        (PRE_EVENT_EDITION_DATABASE_VERSION, true) => Ok(SchemaVersion::BeforeEventEditions),
-        (PRE_EVENT_SUMMARY_DATABASE_VERSION, true) => Ok(SchemaVersion::BeforeEventSummaries),
-        (PRE_GAME_COUNT_DATABASE_VERSION, true) => Ok(SchemaVersion::BeforeGameCounts),
+        (PRE_PATTERN_DATABASE_VERSION, false) if canonical_before_patterns => {
+            Ok(SchemaVersion::BeforePatterns)
+        }
+        (PRE_GAP_EDITION_DATABASE_VERSION, false) if canonical_before_patterns => {
+            Ok(SchemaVersion::BeforeGapEditions)
+        }
+        (PRE_EVENT_EDITION_DATABASE_VERSION, false) if canonical_before_patterns => {
+            Ok(SchemaVersion::BeforeEventEditions)
+        }
+        (PRE_EVENT_SUMMARY_DATABASE_VERSION, false) if canonical_before_patterns => {
+            Ok(SchemaVersion::BeforeEventSummaries)
+        }
+        (PRE_GAME_COUNT_DATABASE_VERSION, false) if canonical_before_patterns => {
+            Ok(SchemaVersion::BeforeGameCounts)
+        }
         (PRE_ORIENTATION_DATABASE_VERSION, _) => Ok(SchemaVersion::BeforeOrientation),
         (CURRENT_DATABASE_VERSION, false) => Err(Error::InvalidInput(
             "Database Version does not match its Games schema".into(),
@@ -402,6 +422,7 @@ fn upgrade_events(
         validate_sentinel_records_and_triggers_version(conn, year_triggers)?;
         migrate_prerequisites(conn)?;
         migrate_editions(conn)?;
+        migrate_game_patterns(conn)?;
         repair_later_added_required_indexes(conn)?;
         insert_info(conn, "Version", CURRENT_DATABASE_VERSION)?;
         // Commit on the schema contract only. get_db_info finds no
@@ -443,6 +464,7 @@ fn migrate_legacy_database(conn: &mut SqliteConnection) -> Result<(), Error> {
                 Moves BLOB,
                 PawnHome INTEGER NOT NULL DEFAULT 0,
                 Orientation TEXT CHECK(Orientation IN ('white', 'black') OR Orientation IS NULL),
+                Patterns INTEGER,
                 FOREIGN KEY(EventID) REFERENCES Events(ID),
                 FOREIGN KEY(SiteID) REFERENCES Sites(ID),
                 FOREIGN KEY(WhiteID) REFERENCES Players(ID),
@@ -474,6 +496,7 @@ fn migrate_legacy_database(conn: &mut SqliteConnection) -> Result<(), Error> {
         migrate_player_game_counts(conn)?;
         migrate_event_summaries(conn)?;
         migrate_event_editions(conn)?;
+        conn.batch_execute(game_patterns_sql()?)?;
         if restore_required_indexes {
             conn.batch_execute(super::INDEXES_SQL)?;
         }
@@ -502,8 +525,50 @@ fn player_game_counts_sql() -> Result<&'static str, Error> {
 fn event_summaries_sql() -> Result<&'static str, Error> {
     CREATE_TABLES_SQL
         .split_once("-- Event summaries\n")
-        .map(|(_, sql)| sql)
+        .and_then(|(_, sql)| sql.split_once("-- Game patterns\n").map(|(sql, _)| sql))
         .ok_or_else(|| Error::InvalidInput("Missing event summary schema".into()))
+}
+
+/// The dirty table, the `Patterns` index and the triggers of the stored game patterns
+/// (`db::game_patterns`).
+fn game_patterns_sql() -> Result<&'static str, Error> {
+    CREATE_TABLES_SQL
+        .split_once("-- Game patterns\n")
+        .map(|(_, sql)| sql)
+        .ok_or_else(|| Error::InvalidInput("Missing game pattern schema".into()))
+}
+
+/// Adds the stored game patterns to a 2.1.0+ Games table. Every game starts without a value,
+/// so the upgrade costs no game replay; the pattern backfill fills them later.
+fn migrate_game_patterns(conn: &mut SqliteConnection) -> Result<(), Error> {
+    conn.batch_execute("ALTER TABLE Games ADD COLUMN Patterns INTEGER;")?;
+    conn.batch_execute(game_patterns_sql()?)?;
+    Ok(())
+}
+
+fn validate_game_pattern_schema(conn: &mut SqliteConnection) -> Result<(), Error> {
+    validate_canonical_objects(
+        conn,
+        "SELECT name, sql FROM sqlite_master WHERE name = 'PatternDirty'
+        OR name = 'games_patterns_idx' OR name LIKE 'game_pattern_%'",
+        "Game pattern table, index or triggers are not canonical",
+    )
+}
+
+/// 2.5.0 to the current schema in one transaction: only the stored game patterns are new.
+fn upgrade_to_game_patterns(conn: &mut SqliteConnection) -> Result<bool, Error> {
+    conn.transaction::<_, Error, _>(|conn| {
+        validate_games_schema_version(conn, true, false)?;
+        validate_reference_schema(conn)?;
+        validate_sentinel_records_and_triggers(conn)?;
+        validate_player_game_count_schema(conn)?;
+        validate_event_summary_schema(conn)?;
+        migrate_game_patterns(conn)?;
+        repair_later_added_required_indexes(conn)?;
+        insert_info(conn, "Version", CURRENT_DATABASE_VERSION)?;
+        validate_schema(conn)?;
+        Ok(false)
+    })
 }
 
 fn migrate_event_summaries(conn: &mut SqliteConnection) -> Result<(), Error> {
@@ -725,6 +790,7 @@ fn validate_schema(conn: &mut SqliteConnection) -> Result<(), Error> {
     validate_sentinel_records_and_triggers(conn)?;
     validate_player_game_count_schema(conn)?;
     validate_event_summary_schema(conn)?;
+    validate_game_pattern_schema(conn)?;
     Ok(())
 }
 
@@ -757,12 +823,13 @@ pub(super) fn validate_content(conn: &mut SqliteConnection) -> Result<(), Error>
 }
 
 fn validate_games_schema(conn: &mut SqliteConnection) -> Result<(), Error> {
-    validate_games_schema_version(conn, true)
+    validate_games_schema_version(conn, true, true)
 }
 
 fn validate_games_schema_version(
     conn: &mut SqliteConnection,
     with_orientation: bool,
+    with_patterns: bool,
 ) -> Result<(), Error> {
     let columns: Vec<DetailedColumnInfo> = sql_query(
         "SELECT cid, name, type AS column_type, \"notnull\" AS is_not_null,
@@ -793,6 +860,9 @@ fn validate_games_schema_version(
     ];
     if with_orientation {
         expected.push(("Orientation", "TEXT", false, None, 0));
+    }
+    if with_patterns {
+        expected.push(("Patterns", "INTEGER", false, None, 0));
     }
     if columns.len() != expected.len()
         || columns
@@ -1163,10 +1233,21 @@ fn validate_sentinel_records_and_triggers_version(
 const CURRENT_EVENT_IDENTITY_SQL: &str = "    Year INTEGER NOT NULL DEFAULT 0\n);\n\nCREATE INDEX events_name_year_idx ON Events(Name, Year);\n";
 
 /// The 2.4.0 schema: calendar-year editions under UNIQUE(Name, Year).
+/// The 2.5.0 schema: no stored game patterns.
+#[cfg(test)]
+pub(super) fn pre_pattern_schema() -> String {
+    let (before, _) = CREATE_TABLES_SQL
+        .split_once("\n-- Game patterns\n")
+        .expect("game pattern section");
+    let schema = format!("{before}\n").replace("    Patterns INTEGER,\n", "");
+    assert!(!schema.contains("Patterns"));
+    schema
+}
+
 #[cfg(test)]
 pub(super) fn pre_gap_edition_schema() -> String {
     assert!(CREATE_TABLES_SQL.contains(CURRENT_EVENT_IDENTITY_SQL));
-    CREATE_TABLES_SQL.replace(
+    pre_pattern_schema().replace(
         CURRENT_EVENT_IDENTITY_SQL,
         "    Year INTEGER NOT NULL DEFAULT 0,\n    UNIQUE(Name, Year)\n);\n",
     )
@@ -1175,7 +1256,7 @@ pub(super) fn pre_gap_edition_schema() -> String {
 #[cfg(test)]
 pub(super) fn pre_event_edition_schema() -> String {
     assert!(CREATE_TABLES_SQL.contains(CURRENT_EVENT_IDENTITY_SQL));
-    CREATE_TABLES_SQL
+    pre_pattern_schema()
         .replace(
             "    Name TEXT,\n    StartDate TEXT,",
             "    Name TEXT UNIQUE,\n    StartDate TEXT,",
@@ -1615,9 +1696,8 @@ mod tests {
     #[test]
     fn caller_transaction_refuses_an_old_schema_without_migrating_it() {
         let mut conn = connection();
-        prepare_database(&mut conn, "title", "description").unwrap();
-        conn.batch_execute("UPDATE Info SET Value='2.1.0' WHERE Name='Version';")
-            .unwrap();
+        conn.batch_execute(&pre_pattern_schema()).unwrap();
+        insert_info(&mut conn, "Version", PRE_PATTERN_DATABASE_VERSION).unwrap();
         let result = conn.transaction::<_, Error, _>(|conn| {
             prepare_database_with_validation(conn, "unused", "unused")
         });
@@ -1628,7 +1708,7 @@ mod tests {
         assert!(error.is_database_busy());
         assert_eq!(
             info_value(&mut conn, "Version").unwrap().as_deref(),
-            Some("2.1.0")
+            Some(PRE_PATTERN_DATABASE_VERSION)
         );
     }
 
@@ -1955,7 +2035,7 @@ mod tests {
             info_value(&mut conn, "Version").unwrap().as_deref(),
             Some(PRE_ORIENTATION_DATABASE_VERSION)
         );
-        validate_games_schema_version(&mut conn, false).unwrap();
+        validate_games_schema_version(&mut conn, false, false).unwrap();
     }
 
     #[test]
@@ -2294,7 +2374,8 @@ mod tests {
             );
             let index_count = sql_query(
                 "SELECT COUNT(*) AS count FROM sqlite_master \
-                 WHERE type = 'index' AND name LIKE 'games_%_idx' AND name != 'games_event_idx'",
+                 WHERE type = 'index' AND name LIKE 'games_%_idx' AND name != 'games_event_idx' \
+                 AND name != 'games_patterns_idx'",
             )
             .get_result::<CountRow>(&mut conn)
             .unwrap()

@@ -635,6 +635,20 @@ impl Error {
         }
     }
 
+    /// SQLite refusing a write to a read-only file or directory (`SQLITE_READONLY`).
+    pub(crate) fn is_database_read_only(&self) -> bool {
+        match self.unlabelled() {
+            Self::Diesel(error) => {
+                matches!(error.as_ref(), diesel::result::Error::DatabaseError(_, information)
+                    if information.message().starts_with("attempt to write a readonly database"))
+            }
+            Self::R2d2(error) => error
+                .to_string()
+                .contains("attempt to write a readonly database"),
+            _ => false,
+        }
+    }
+
     pub(crate) fn is_database_busy(&self) -> bool {
         match self.unlabelled() {
             Self::Diesel(error) => {

@@ -1,5 +1,6 @@
 //! Game, player and tournament listing commands and their query types.
 
+use super::game_patterns::{self, GamePattern, GamePatternPreset};
 use super::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, Type)]
@@ -162,6 +163,21 @@ pub struct GameListQuery {
     pub sides: Option<Sides>,
     #[specta(optional)]
     pub outcome: Option<String>,
+    /// Pattern presets the game must all carry (`db::game_patterns`).
+    #[serde(default)]
+    #[specta(optional)]
+    pub patterns: Option<Vec<GamePatternPreset>>,
+    /// A pattern of pawns and material the game must hold.
+    #[serde(default)]
+    #[specta(optional)]
+    pub custom_pattern: Option<GamePattern>,
+    /// Inclusive ECO range bounds, each a code such as "B20".
+    #[serde(default)]
+    #[specta(optional)]
+    pub eco_from: Option<String>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub eco_to: Option<String>,
 }
 
 impl From<GameListQuery> for GameQuery {
@@ -178,6 +194,10 @@ impl From<GameListQuery> for GameQuery {
             range2: query.range2,
             sides: query.sides,
             outcome: query.outcome,
+            patterns: query.patterns,
+            custom_pattern: query.custom_pattern,
+            eco_from: query.eco_from,
+            eco_to: query.eco_to,
             ..Self::default()
         }
     }
@@ -212,6 +232,17 @@ pub struct GameQuery {
     pub position: Option<PositionQueryJs>,
     #[specta(optional)]
     pub wanted_result: Option<String>,
+    /// Game list only: presets the game must all carry.
+    #[specta(optional)]
+    pub patterns: Option<Vec<GamePatternPreset>>,
+    /// Game list only: a pattern the game must hold.
+    #[specta(optional)]
+    pub custom_pattern: Option<GamePattern>,
+    /// Game list only: inclusive ECO range bounds.
+    #[specta(optional)]
+    pub eco_from: Option<String>,
+    #[specta(optional)]
+    pub eco_to: Option<String>,
     /// Position search only: the time classes a game must count as (`db::time_class`); at
     /// least one. `None` applies no filter.
     #[specta(optional)]
@@ -1215,6 +1246,63 @@ enum GameListResult {
     Ids(Vec<i32>),
 }
 
+/// The pattern and ECO filters of a game list, checked: the preset mask, the custom pattern as
+/// the JSON the SQL function reads, and the ECO bounds.
+struct PatternFilters {
+    preset_mask: Option<i64>,
+    custom_spec: Option<String>,
+    eco_from: Option<String>,
+    eco_to: Option<String>,
+}
+
+fn is_eco_code(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    bytes.len() == 3
+        && (b'A'..=b'E').contains(&bytes[0])
+        && bytes[1].is_ascii_digit()
+        && bytes[2].is_ascii_digit()
+}
+
+fn pattern_filters(query: &GameQuery) -> Result<PatternFilters, Error> {
+    let preset_mask = match &query.patterns {
+        None => None,
+        Some(presets) => {
+            if presets.len() > GamePatternPreset::ALL.len() {
+                return Err(Error::InvalidInput("too many pattern presets".into()));
+            }
+            let mask = game_patterns::preset_mask(presets);
+            (mask != 0).then_some(mask)
+        }
+    };
+    let custom_spec = match &query.custom_pattern {
+        None => None,
+        Some(pattern) => {
+            pattern.compile()?;
+            Some(serde_json::to_string(pattern).map_err(|error| {
+                Error::InvalidInput(format!("game pattern cannot be encoded: {error}"))
+            })?)
+        }
+    };
+    for bound in [&query.eco_from, &query.eco_to].into_iter().flatten() {
+        if !is_eco_code(bound) {
+            return Err(Error::InvalidInput(format!("{bound:?} is not an ECO code")));
+        }
+    }
+    if let (Some(from), Some(to)) = (&query.eco_from, &query.eco_to) {
+        if from > to {
+            return Err(Error::InvalidInput(
+                "the ECO range ends before it starts".into(),
+            ));
+        }
+    }
+    Ok(PatternFilters {
+        preset_mask,
+        custom_spec,
+        eco_from: query.eco_from.clone(),
+        eco_to: query.eco_to.clone(),
+    })
+}
+
 /// The one definition of the game list's filters, joins and order, read as a page, walked for
 /// one game's place, or read whole as the ordered game IDs (a selection, a renumber).
 fn game_list(
@@ -1231,6 +1319,7 @@ fn game_list(
         GameListOutput::Page | GameListOutput::Ids => None,
     };
     let all_ids = matches!(output, GameListOutput::Ids);
+    let pattern_filters = pattern_filters(&query)?;
     db.transaction::<_, Error, _>(|db| {
         let query_options = query.options.clone().unwrap_or_default();
         let name_patterns = query
@@ -1335,6 +1424,35 @@ fn game_list(
                         }
                     }
                     None => {}
+                }
+                for (bound, comparison) in [
+                    (&pattern_filters.eco_from, ">="),
+                    (&pattern_filters.eco_to, "<="),
+                ] {
+                    if let Some(bound) = bound {
+                        filtered = filtered.filter(
+                            diesel::dsl::sql::<diesel::sql_types::Bool>(&format!(
+                                "(Games.ECO GLOB '[A-E][0-9][0-9]*' AND substr(Games.ECO, 1, 3) {comparison} "
+                            ))
+                            .bind::<Text, _>(bound.clone())
+                            .sql(")"),
+                        );
+                    }
+                }
+                // The replaying conditions come last, after every cheap one.
+                if let Some(mask) = pattern_filters.preset_mask {
+                    filtered = filtered.filter(diesel::dsl::sql::<diesel::sql_types::Bool>(
+                        &game_patterns::presets_condition(mask),
+                    ));
+                }
+                if let Some(spec) = &pattern_filters.custom_spec {
+                    filtered = filtered.filter(
+                        diesel::dsl::sql::<diesel::sql_types::Bool>(
+                            "game_matches_pattern(Games.FEN, Games.Moves, ",
+                        )
+                        .bind::<Text, _>(spec.clone())
+                        .sql(")"),
+                    );
                 }
                 filtered
             }};

@@ -849,6 +849,44 @@ mod native_tests {
         }
     }
 
+    #[test]
+    fn a_linked_rebuild_stores_the_pattern_value_of_every_game() {
+        let fixture = Fixture::new();
+        let body = format!(
+            "{}{}",
+            game(None, "e4 e5", "first"),
+            game(None, "d4 d5", "second")
+        );
+        fixture.create("patterns", &body, WorkspaceFileType::Game);
+        let collection = fixture.list().pop().unwrap();
+        let target = resolve_database(
+            &fixture.state.pgn_path_authority,
+            collection.database.as_ref().unwrap(),
+            PathOperation::DatabaseRead,
+        )
+        .unwrap();
+        let mut db = fixture
+            .state
+            .database_repository
+            .connection(&target, None)
+            .unwrap();
+        let count = |db: &mut SqliteConnection, sql: &str| -> i64 {
+            diesel::select(diesel::dsl::sql::<diesel::sql_types::BigInt>(sql))
+                .get_result(db)
+                .unwrap()
+        };
+        // The index database cannot be backfilled later, so its rebuild stores every value.
+        assert_eq!(count(&mut db, "(SELECT COUNT(*) FROM Games)"), 2);
+        assert_eq!(
+            count(
+                &mut db,
+                "(SELECT COUNT(*) FROM Games WHERE Patterns IS NULL)"
+            ),
+            0
+        );
+        assert_eq!(count(&mut db, "(SELECT COUNT(*) FROM PatternDirty)"), 0);
+    }
+
     fn recent_identity(game: &NormalizedGame) -> LinkedGameIdentity {
         LinkedGameIdentity {
             locator: game.linked.clone().unwrap(),
