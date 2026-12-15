@@ -34283,3 +34283,21 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
   2. Keep the log only and say in the ChessBase guide (`ChessBaseGuide.Tip3`) that unreadable games are left out. Weaker: the player still cannot tell whether it happened to them.
 * **Proof:** a native test that stages the fixture database with one refused record (the import tests already build such sets in `src-tauri/src/chessbase/fixture.rs` / `import_tests.rs`) and asserts the import result or the final progress frame reports 1 skipped game. Red today: nothing carries the count.
 * **Found by:** Grok Bot (Studio Code), 2026-12-15, reading `reader.rs`, `import.rs` and the progress type. Not run.
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### Four code comments point at a function or file that no longer exists under that name
+
+* **ID:** f-20261215-04 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Spotted outside diff:** yes (full-scope review, Felix t110u; found by a scripted check of backticked identifiers and paths in comments against the code at local master `4619a042e`)
+* **Where:** `src-tauri/src/game.rs:2273` ("there the caller is `shutdown_backend`"), `src-tauri/src/game.rs:7688` ("Stands in for `run_game_loop`"), `src-tauri/src/puzzle.rs:377` ("`fetch_path` is backend-only and never crosses IPC"), `src/utils/engines.ts:251` ("the containment boundary (`src-tauri/src/infra/path_authority.rs`)").
+* **Defect:** wrong comments, low. `rg` finds no `shutdown_backend` or `run_game_loop` item in `src-tauri/src` and no `fetch_path` anywhere but the comment. The shutdown caller that propagates retirement failures is `GameManager::shutdown_all` (`game.rs:2210`), reached through `shutdown_backend_with_attachments` (`main.rs:1597`). The loop the test stands in for is `game_loop` (`game.rs:3308`), started by `run_published_loop` (`game.rs:3258`). The puzzle line guards `resolved_for_load.puzzle_database_file()` (`infra/path_authority/resolved.rs:706`), so the `fetch_path` it names is not a name a reader can find. `infra/path_authority.rs` is now the directory `infra/path_authority/` (`mod.rs`, `resolved.rs`, `catalog_install.rs`, ...), so the path in `engines.ts` does not open.
+* **Failure scenario:** someone changing engine shutdown follows the `game.rs:2273` comment to find the caller that depends on `retirement.finish()` failures being propagated, searches for `shutdown_backend`, finds nothing, and either concludes the contract is dead or misses `shutdown_all`'s join of those failures. A reader of `engines.ts` who goes to `path_authority.rs` for the boundary the schema "mirrors" gets a missing file.
+* **Options:**
+  1. **Recommended:** rename the four references in the comments: `shutdown_all`, `game_loop`, the name of the descriptor accessor `puzzle_database_file`, and `src-tauri/src/infra/path_authority/`.
+  2. Leave them. Not recommended: each is the only pointer from its site to the contract it relies on.
+* **Proof:** after the edit `rg -n 'shutdown_backend`|run_game_loop|fetch_path' src-tauri/src` is empty, and `rg -n 'infra/path_authority\.rs' src` is empty. Comment-only change, no test needed beyond `cargo check`.
+* **Found by:** Grok Bot (Studio Code), 2026-12-15, a scripted scan of comment identifiers against code. Not run beyond `rg`.
