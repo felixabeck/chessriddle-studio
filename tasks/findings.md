@@ -34621,3 +34621,34 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Proof:** unit tests for the block: increment, a second period with added time, a missing reading, an estimated opening, different controls per side, no clocks. A test that the board input of an unreviewed game with clocks carries the block, red today, and one that a sheet near its limit stays within it.
 * **Found by:** Felix, 2026-12-15 (from his Coach sessions); traced by Claude Code (Fable 5.2)
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### Coach answers: lines can only start from the position on the board, and moves of the game have no preview board
+
+* **ID:** f-20261215-19 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** build · **Blocked:** none
+* **Where:** `src-tauri/src/coach/answer.rs` (`Answer::parse`), `src-tauri/src/coach/lines.rs` (`GameLine::position_at`, `TurnPosition::resolve`), `src-tauri/src/coach/personal_game_links.rs` (`PersonalSegment`), `src-tauri/src/coach/personal.rs` (`answer_text`), `src-tauri/src/coach/prompt.rs` (`PERSONAL_BOARD_RULES`, `PERSONAL_DEBRIEF_RULES`, `repair_request`), `src/components/panels/coach/CoachSegments.tsx`, `src/components/panels/coach/CoachLine.tsx`, `src/state/savedConversations.ts` (`segmentSchema`), `src/state/personalCoach.ts` (`segmentWords`)
+* **Defect:** Felix discusses whole games with the Coach and wants every concrete move in an answer to be interactive. Today every `[[...]]` line is resolved from the position shown when the question was sent, and the instructions say "Do not bracket moves that do not start from that position". So a line from move 25 asked at move 1 is written as plain text, or repeats all the moves before it, or fails and costs a repair round that rewrites the whole answer. A move of the game (`[[move:23...Rd8]]`) is a button that goes to the move, but hovering shows no board.
+* **Failure scenario:** open a game at move 1 and ask for an analysis of the whole game: short lines from moves 11, 18 and 25 cannot be previewed. Hover a named game move: nothing appears.
+* **What already works, do not rebuild:** each answer stores the FEN its lines start from, so old answers keep previewing correctly after the board moves on, and since `aeb7486ab` also after closing Studio and resuming the conversation. A game-move segment carries its own FEN. `analyse` already starts from any game position through `at`. Hovering never touches the game, and the preview board stays inside the window.
+* **Open question:** which notation names a line's starting position so that it is unambiguous, the model writes it reliably, and old answers keep their meaning?
+* **Recommended answer, for the plan to test:**
+  - `[[at:25... Qxd4 Rxd4 Bxf4]]`: the position of the game's main line in which Black is to move at move 25, before the game's move there. This is the meaning `at` has in `analyse` and is resolved by the same `GameLine::position_at`. `25.` means White to move.
+  - `[[at:25... Qxd4 Rxd4 | Bxf4 Nxf4]]`: the moves before `|` are played first and checked, and the line shown starts after them. This reaches positions inside a variation without a FEN written by the model, which is easy to get wrong.
+  - `[[Nf3 Nc6]]` stays the line from the position on the board, and `[[move:23...Rd8]]` stays the game's own move.
+  - Do not read a start out of plain move numbers: `move_tokens` drops them today, so old and new answers would differ, and inside a variation the number fits two positions.
+* **Design (decided):**
+  - The native side resolves the start and puts its FEN, half-move count and path on the line segment. The renderer never works out a position from prose. A start or line that does not resolve is shown as text, never as a board.
+  - Game moves get the same preview board as lines, from the segment's own FEN, with the last move and check marked, also in the side panel where no game is open. A click still goes to the move.
+  - The insert button of a line uses the line's own start and is unavailable when that position is no longer in the game.
+  - Extract one preview for both kinds of move instead of writing a second one. Keyboard focus opens it too.
+  - Instructions: every concrete move is written in one of the marks, one example per mark, no long lead-ins, plain text only where no position is known. The debrief rules and the repair request follow.
+  - Review the limits of 40 lines and 40 game moves per answer (`MAX_ANSWER_LINES`, `MAX_ANSWER_GAME_MOVES`) for a whole-game answer. Beyond them moves silently become text.
+* **Traps:** `segmentSchema` strips fields it does not know, so a resumed line would lose its start and be shown from the wrong position; `answer_text` writes a line back as bare SAN, so the model's history would lose the start; `segmentWords` has the same gap. The streaming view (see the transcript finding filed the same day) must hide or show the new mark as well.
+* **Not part of this:** taking the main board to a line's position on a click. Today a click pins the preview and only the insert button changes the game. Felix has been asked about this (2026-12-15); leave clicks on lines as they are until he answers. Moves of other games stay text, which Felix left out on 2026-12-07.
+* **Order:** after the transcript and the current-position findings filed the same day, because it changes the same answer view and the same instructions.
+* **Proof:** Rust tests for each mark: start before and after the board's position, the lead-in, a custom start FEN, an illegal line, a start past the game's end, and the history text keeping the start. Component tests: several starts in one answer, castling, promotion, en passant and mate, both orientations, a stored answer of today's format, and a resumed new one. e2e: board at move 1, one answer with lines from moves 11, 18 and 25, all previewed, the board and the game unchanged. Then a real connection with "Analyse my whole game", counting moves left as plain text and repair rounds.
+* **Found by:** Felix, 2026-12-15 (from his Coach sessions); traced by Claude Code (Fable 5.2)
+* **Impact class:** ux
