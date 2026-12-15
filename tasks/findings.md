@@ -34652,3 +34652,23 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Proof:** Rust tests for each mark: start before and after the board's position, the lead-in, a custom start FEN, an illegal line, a start past the game's end, and the history text keeping the start. Component tests: several starts in one answer, castling, promotion, en passant and mate, both orientations, a stored answer of today's format, and a resumed new one. e2e: board at move 1, one answer with lines from moves 11, 18 and 25, all previewed, the board and the game unchanged. Then a real connection with "Analyse my whole game", counting moves left as plain text and repair rounds.
 * **Found by:** Felix, 2026-12-15 (from his Coach sessions); traced by Claude Code (Fable 5.2)
 * **Impact class:** ux
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### The Coach transcript has no way back to the start of a long answer
+
+* **ID:** f-20261215-20 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Where:** `src/components/panels/coach/AiTranscriptFrame.tsx` (the `toEndDock` with the Latest button), `src/components/panels/coach/CoachPanel.module.css`, `src/components/panels/coach/ChatPictures.tsx` (`ChatQuestion`)
+* **Defect:** Felix, 2026-12-15: "when I have a very long answer from the coach. This happens very often and then I want to go back to my last message to read the answer from the coach from the start. And currently I have to scroll up and then look for the one line where I wrote something, which is very annoying." The only button leads to the end.
+* **Failure scenario:** ask for an analysis of a whole game, wait at the end of the transcript for the answer, then try to read it from its start: the question has to be found by scrolling.
+* **Design (decided):**
+  - A second button in the dock of the Latest button, with an up arrow and a label such as "My question". It puts the question of the answer in view at the top of the transcript, so the answer reads from its start. At the end of the transcript that is the player's last message; further up it is the question of the answer being read there.
+  - Shown only while that question is out of view above, so a short answer shows no button. It also works while the answer is still being written; following is then off, as for any reader who scrolled up.
+  - Both buttons can be visible together and must not cover each other or wrap badly in a narrow panel or at 200 % text. Keyboard reachable, with a translated label in every language.
+  - The frame is shared, so the Assistant gets it too.
+* **Order:** after f-20261215-16, which changes how the same frame follows and keeps its position.
+* **Proof:** e2e in `e2e/coach-board.spec.ts`, also in `coach-board-webkit`: after a long answer the button is visible at the end, a click puts the last question at the top of the transcript and hides the button, Latest leads back; with a short answer it is absent; clicked while an answer is streaming, later text does not move the reader.
+* **Found by:** Felix, 2026-12-15; filed by Claude Code (Fable 5.2)
+* **Impact class:** ux
