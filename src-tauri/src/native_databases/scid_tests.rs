@@ -180,17 +180,23 @@ fn entry_v4(index: &mut [u8], game: usize) -> &mut [u8] {
 }
 
 #[test]
-fn a_deleted_game_is_left_out() {
-    let folder = tempfile::tempdir().expect("folder");
-    let index = copy_set(folder.path(), "games", 4, "Deleted", |extension, bytes| {
-        if extension == "si4" {
-            // Flags are bytes 7..9 of the entry, big-endian; 0x08 marks a deleted game.
-            entry_v4(bytes, 2)[8] |= 0x08;
-        }
-    });
-    let text = read_in_place(&index, 4).expect("read");
-    assert_eq!(text.matches("[Event ").count(), 3, "{text}");
-    assert!(!text.contains("Club"), "{text}");
+fn deleted_games_are_left_out_without_being_reported_as_unreadable() {
+    for (name, deleted) in [("One", vec![2]), ("All", vec![0, 1, 2, 3])] {
+        let case = Case::new();
+        let index = copy_set(&case.sources, "games", 4, name, |extension, bytes| {
+            if extension == "si4" {
+                for game in &deleted {
+                    // Flags are bytes 7..9 of the entry, big-endian; 0x08 marks a deleted game.
+                    entry_v4(bytes, *game)[8] |= 0x08;
+                }
+            }
+        });
+        let summary = case.import(case.grant(&index), None).expect("import");
+        assert_eq!(summary.skipped_games, 0, "{name}");
+        let games = case.games();
+        assert_eq!(games.len(), 4 - deleted.len(), "{name}");
+        assert!(games.iter().all(|game| !game.2.contains("Club")), "{name}");
+    }
 }
 
 #[test]
