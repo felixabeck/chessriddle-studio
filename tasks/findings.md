@@ -34577,3 +34577,24 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Proof:** new cases in `e2e/coach-board.spec.ts`, also in the `coach-board-webkit` project: (a) scrolled into a running answer with lines, the finish leaves the paragraph being read at the same offset (a few px tolerance); (b) the same across a `reset` followed by new text, and following stays off; (c) scrolled up, away to another tab and back, the same paragraph is in view; (d) no `[[` is visible while streaming. Each is red before the fix. A Rust test shows that a repair round no longer clears the shown text.
 * **Found by:** Felix, 2026-12-15; mechanisms traced by Claude Code (Fable 5.2)
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### At the board the Coach analyses the current position before every question about a new position, also when the question is about something else
+
+* **ID:** f-20261215-17 · **Status:** open · **Area:** engine-uci · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Where:** `src-tauri/src/coach/turn.rs` (`gather_evidence`, `BASELINE_SEARCH_MILLIS`), `src-tauri/src/coach/personal.rs` (its call in the turn body, `EvidenceState`), `src-tauri/src/coach/prompt.rs` (`PERSONAL_BOARD_RULES`, `board_position_context`)
+* **Defect:** Felix, 2026-12-15: "It seems like always when I ask a question the coach starts by analyzing the current position. This is not what I want because sometimes I just have a general conversation about the takeaways from this game". It is Studio, not the model, that does this: every turn with a board part runs a 2 second, 3 line engine search and the reference database look-up before the model sees the question. Only an unchanged evidence key skips it. The result is then put in front of the model, and the board rules say "Answer the question about the board", which pulls the answer towards the position.
+* **Failure scenario:** open a finished game, step to any move and ask "What are my takeaways from this game?": the activity line shows the position being checked, and the model gets an engine analysis of a position nobody asked about.
+* **Design (decided):**
+  - No engine search and no database look-up before the first model round. The context keeps the position (FEN, side to move, move number), the game, the game note, the review and the repertoire lines.
+  - The model fetches evidence itself with the existing tools: `analyse` and `opening_stats` with an empty `line` mean the position on the board, and `at` reaches every position of the game. Their descriptions say so.
+  - The board rules say: first decide what the question is about. The current position is the subject only when the question refers to it. For the whole game, takeaways, training or anything else, answer that and do not analyse the position.
+  - The rule that a concrete claim or evaluation must come from the context or a tool result stays in full. A question about the position must still lead to an `analyse` call before a move is recommended.
+  - Remove what only served the baseline (`Baseline`, `Evidence`, `EvidenceState`, the evidence key) as far as nothing else uses it. Keep a database that does not answer from being asked again in the same turn, and keep a finished game (mate, stalemate) named in the context.
+* **Supersedes:** the 2 s baseline in `d-20261122-19` ("fixed short searches (2 s baseline, 1.5 s per tool call)"). Record the new decision with this finding.
+* **Proof:** Rust tests in `coach::personal`: a board turn whose scripted model answers without a tool call makes zero engine and zero database calls; one that calls `analyse` with an empty line gets the board position's analysis. The first fails today. Then check with a real connection: "What are my takeaways from this game?" shows no position check, "What should I play here?" does.
+* **Found by:** Felix, 2026-12-15; traced by Claude Code (Fable 5.2)
+* **Impact class:** behaviour
