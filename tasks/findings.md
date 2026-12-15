@@ -34504,3 +34504,22 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Hypothesis, not verified:** both tests set `content.scrollTop` from `getBoundingClientRect()` differences before the screenshot (`:5260-5266` in the second), so a fractional scroll offset may land on a different subpixel.
 * **Proof:** the diff images name the moving pixels; after the fix both tests pass repeatedly (`--repeat-each`) in the container for `coach-page-scaled` without a raised pixel tolerance, and `e2e (3/3)` is green.
 * **Found by:** Claude Code, 2026-12-15, from the two job logs.
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### Scheduled Mutation run 49350341583: tree-path red with eight survivors in treeReducer.ts
+
+* **ID:** f-20261215-14 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 03456e05-b347-428a-ac9e-95e357462480
+* **Impact class:** tooling
+* **CI run:** 49350341583
+* **Repair owner:** 03456e05-b347-428a-ac9e-95e357462480 on tuxedo-atlas, 2026-12-15T17:51:42Z
+* **First red:** this streak's older red, run 49132299524 on `8b0939343` (2026-12-13), was repaired by f-20261213-01 in `2a2f81f03`. That commit is an ancestor of this run's head `8fcbdd39f` (2026-12-14), and none of its survivors recur, so these eight are new.
+* **Where:** `src/utils/treeReducer.ts` at `8fcbdd39f`: the search for a line's longest shared path (819:13 twice, 820:13, 820:51, 826:17, 826:34), `deriveScoresheetRemaining` (909:9 `<` to `<=`) and `POSITION_NAME_INPUT_MAX_UNITS` (92:46 `* 2` to `/ 2`).
+* **Failure scenario:** `frontend-mutation (tree-path)` ends at 98.61 under its threshold of 100, so the daily sweep is red, and the red refuses every code push.
+* **Defect:** no test tells the first longest path from a later or shorter one or sees the search stop at a complete path, none pins the case where the main line is exactly as long as the sheet's ply, and none pins the name input's limit.
+* **Not listed by the check:** `pnpm ci:remote:check` names run 49132299524 for this job. In run 49350341583 the `workspace-storage` job was cancelled, and the check steps over the whole run, so it hid this red.
+* **Proof:** each surviving mutation applied by hand turns a test red; the next scheduled run's tree-path job is green.
+* **Found by:** Claude Code (Opus 5.5), 2026-12-15, while checking the remote before the f-20261215-07 push.
