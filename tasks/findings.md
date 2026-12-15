@@ -34265,3 +34265,21 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
   2. Leave it. No behaviour change either way.
 * **Proof:** after the change `rg -n 'controller.signal \?' src/components/coach/useOpenReviewedGame.ts` is empty, and `pnpm vitest run src/components/coach/useOpenReviewedGame.test.tsx` passes unchanged.
 * **Found by:** Grok Bot (Studio Code), 2026-12-15, reading `useOpenReviewedGame.ts`. Not run.
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### A ChessBase import drops games it cannot read and tells the player only the games it kept
+
+* **ID:** f-20261215-03 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** ux
+* **Spotted outside diff:** yes (full-scope review, Felix t110u, reading the native ChessBase import of `e3b9f6e84` at local master `4619a042e`)
+* **Where:** `src-tauri/src/chessbase/reader.rs:64-70` `skip` and `:109-123` `finish` (the skipped count is only `log::warn!`ed and, if no game was emitted at all, becomes `NoGames`); `src-tauri/src/db/import.rs` `convert_import_blocking` (the closure `|_| Ok(())` hands nothing back from the reader); `ConvertProgress` (`src/bindings/generated.ts:3869`: `id, imported_games, elapsed_ms, source_file_name, phase`, no skipped field); renderer `src/hooks/useConversionProgress.ts:39`. Decision `d-20261214-13` says "a game that fails is skipped and counted"; the count never leaves the log.
+* **Defect:** each record `cbvault` cannot read (`header_ref` / `game_pgn_with_options` errors that are not Io/MissingFile) and each rendered game that `frame_game` refuses (`reader.rs:180-245`: a `\r`, nested or unbalanced `{}`, a blank or `[`/`%` line outside a comment, a malformed tag line) is skipped. The import then finishes like a complete one: the only number the player sees is the games kept. The decision records that Mega Database 2024 has 7 such failures in 10,549,138 records, so skips are expected, and a player's own small database can lose a game the same way.
+* **Failure scenario:** a coach imports their own 400-game `.cbh` repertoire; 3 records are refused by the framing check. The new Library database shows 397 games, ChessBase shows 400, and nothing in the app says that 3 were not imported or why (the log line is on the native side only). They look for the missing games in the Library, or assume the importer lost them, or never notice that a game they prepared with is absent.
+* **Options:**
+  1. **Recommended:** carry the skipped count from the reader (it already counts `failed`) to the end of the import and show it once, e.g. in the finished notification or the last `ConvertProgress` frame ("397 games imported, 3 could not be read"), with a translation key; keep the ids in the log only.
+  2. Keep the log only and say in the ChessBase guide (`ChessBaseGuide.Tip3`) that unreadable games are left out. Weaker: the player still cannot tell whether it happened to them.
+* **Proof:** a native test that stages the fixture database with one refused record (the import tests already build such sets in `src-tauri/src/chessbase/fixture.rs` / `import_tests.rs`) and asserts the import result or the final progress frame reports 1 skipped game. Red today: nothing carries the count.
+* **Found by:** Grok Bot (Studio Code), 2026-12-15, reading `reader.rs`, `import.rs` and the progress type. Not run.
