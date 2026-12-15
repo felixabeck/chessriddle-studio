@@ -61,6 +61,19 @@ export function daysBetween(start: CalendarDate, end: CalendarDate): number {
     return Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86_400_000);
 }
 
+/** Whole weeks from `from` to `to`, for two dates that start a week. */
+export function weeksBetween(from: CalendarDate, to: CalendarDate): number {
+    return Math.round(daysBetween(from, to) / 7);
+}
+
+/** Calendar months from the month of `from` to the month of `to`. */
+export function monthsBetween(from: CalendarDate, to: CalendarDate): number {
+    return (
+        (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 +
+        (Number(to.slice(5, 7)) - Number(from.slice(5, 7)))
+    );
+}
+
 /** `HH:MM` from `00:00` to `23:59` as minutes after midnight, or `null`. */
 export function parseCalendarTime(raw: string): number | null {
     const match = /^(\d{2}):(\d{2})$/.exec(raw);

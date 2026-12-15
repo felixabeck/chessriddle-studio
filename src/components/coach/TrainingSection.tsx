@@ -1,7 +1,7 @@
 import { Button, Group, Stack, Tabs, Text } from "@mantine/core";
 import { useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import { Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError, TrainingPlan, TrainingReview, TrainingSessionNote } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
@@ -10,7 +10,7 @@ import { tauri } from "@/platform/tauri";
 import type { CoachTrainingView } from "@/routes/coach";
 import { mapProposalToEditorSuggestion, type PlanEditorSuggestion } from "@/utils/coach/training";
 import type { TrainingReviewOffer, TrainingReviewOffers } from "@/utils/coach/trainingReview";
-import { type CalendarDate, localTodayCalendarDate } from "@/utils/coach/week";
+import type { CalendarDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import {
   coachNotebookRevisionAtom,
@@ -20,6 +20,7 @@ import {
   type NotebookStoreFatalState,
   type PlanProposalReviewRequest,
   planProposalReviewRequestAtom,
+  reanchorTrainingCalendar,
 } from "./coachPageState";
 import { NotebookStoreFatalCard } from "./NotebookStoreFatalCard";
 import { TrainingMaterialsView } from "./TrainingMaterialsView";
@@ -30,6 +31,7 @@ import { IDLE_SKIPPING_OFFERS, type SkippingOfferState } from "./TrainingReviewO
 import { TrainingReviewsView } from "./TrainingReviewsView";
 import { TrainingCalendarView } from "./TrainingCalendarView";
 import { TrainingSessionNoteDialog } from "./TrainingSessionNoteDialog";
+import { useLocalToday } from "./useLocalToday";
 
 const EMPTY_OFFERS: TrainingReviewOffers = { weekly: null, monthly: null };
 
@@ -60,7 +62,7 @@ export function TrainingSection({
 }) {
   const { t } = useTranslation();
   const atoms = useAtomStore();
-  const today = useMemo(() => todayProp ?? localTodayCalendarDate(), [todayProp]);
+  const today = useLocalToday(todayProp);
 
   const [storeFatal, setStoreFatal] = useState<NotebookStoreFatalState | null>(null);
   const [plan, setPlan] = useState<TrainingPlan | null>(null);
@@ -68,6 +70,14 @@ export function TrainingSection({
   const [planLoading, setPlanLoading] = useState(true);
   const [planError, setPlanError] = useState<NotebookError | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+
+  // A date change under an open page keeps the calendar on the period it showed. Waits for the
+  // plan, whose first weekday decides where a week starts.
+  const firstWeekday = plan?.firstWeekday ?? 1;
+  useEffect(() => {
+    if (planLoading) return;
+    reanchorTrainingCalendar(atoms, today, firstWeekday);
+  }, [atoms, today, planLoading, firstWeekday]);
   const [sessionsReloadNonce, setSessionsReloadNonce] = useState(0);
   // Tasks added from a Coach answer while the calendar shows (step 20, D).
   const notebookRevision = useAtomValue(coachNotebookRevisionAtom);

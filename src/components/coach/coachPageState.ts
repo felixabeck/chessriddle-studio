@@ -13,6 +13,14 @@ import {
     DEFAULT_INSIGHTS_FILTERS,
     type InsightsFilters,
 } from "@/utils/coach/insights";
+import { monthsBetween, weeksBetween } from "@/utils/coach/calendar";
+import {
+    type CalendarDate as IsoCalendarDate,
+    monthOfDate,
+    shiftMonth,
+    shiftWeek,
+    weekOfDate,
+} from "@/utils/coach/week";
 import { formatMistakeKind, type MistakeKind } from "@/utils/gameReview";
 import type { ReviewTimeClass } from "@/utils/timeControl";
 import type { NotebookContextItem } from "./coachPageContext";
@@ -121,6 +129,12 @@ export const coachTrainingMonthOffsetAtom = atom<number>(0);
 export const coachTrainingSelectedDayAtom = atom<string | null>(null);
 
 /**
+ * The `today` the week and month offsets above count from; `null` until the Training section
+ * first shows. Session-only.
+ */
+export const coachTrainingOffsetsTodayAtom = atom<string | null>(null);
+
+/**
  * A day the Training calendar shows once it is open and knows the plan's first weekday (step 20,
  * "Show in calendar" on a tasks proposal). The calendar takes it once; a newer request replaces it.
  */
@@ -175,6 +189,39 @@ function clearPlanProposalDropTimer(): void {
 }
 
 type AtomsStore = Pick<ReturnType<typeof createStore>, "get" | "set">;
+
+/**
+ * Moves the Training calendar's offsets to a new `today` (f-20261215-01): a week or month the
+ * player was looking at, or the period of a selected day, stays on screen when the date changes
+ * under an open page. Offsets of 0 with no selected day follow today, as they do on a fresh page.
+ */
+export function reanchorTrainingCalendar(
+    atoms: AtomsStore,
+    today: IsoCalendarDate,
+    firstWeekday: number,
+): void {
+    const anchor = atoms.get(coachTrainingOffsetsTodayAtom);
+    if (anchor === today) return;
+    atoms.set(coachTrainingOffsetsTodayAtom, today);
+    if (anchor === null) return;
+
+    const selected = atoms.get(coachTrainingSelectedDayAtom);
+    const weekOffset = atoms.get(coachTrainingWeekOffsetAtom);
+    const monthOffset = atoms.get(coachTrainingMonthOffsetAtom);
+    if (selected !== null || weekOffset !== 0) {
+        const shownWeekStart = shiftWeek(weekOfDate(anchor, firstWeekday), weekOffset).startDate;
+        atoms.set(
+            coachTrainingWeekOffsetAtom,
+            weeksBetween(weekOfDate(today, firstWeekday).startDate, shownWeekStart),
+        );
+    }
+    if (selected !== null || monthOffset !== 0) {
+        const shownMonthStart = shiftMonth(monthOfDate(anchor), monthOffset).startDate;
+        atoms.set(coachTrainingMonthOffsetAtom, monthsBetween(today, shownMonthStart));
+    }
+    // `null` is how the calendar names today.
+    if (selected === today) atoms.set(coachTrainingSelectedDayAtom, null);
+}
 
 /**
  * "Review this plan" for a proposed plan, wherever it was proposed (the personal Coach's answer, a

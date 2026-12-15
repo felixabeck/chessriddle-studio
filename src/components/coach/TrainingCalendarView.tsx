@@ -14,12 +14,13 @@ import type {
 import { IconAction } from "@/components/common/IconAction";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
-import { daysBetween } from "@/utils/coach/calendar";
+import { monthsBetween, weeksBetween } from "@/utils/coach/calendar";
 import { type CalendarDate, monthOfDate, shiftMonth, weekOfDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
 import {
   coachTrainingCalendarDayRequestAtom,
   coachTrainingMonthOffsetAtom,
+  coachTrainingOffsetsTodayAtom,
   coachTrainingPeriodKindAtom,
   coachTrainingSelectedDayAtom,
   coachTrainingSnapshotAtom,
@@ -34,17 +35,6 @@ import { TrainingMonthGrid, TrainingWeekDays } from "./TrainingPeriodDays";
 import { type TaskDialogTarget, TrainingTaskDialog } from "./TrainingTaskDialog";
 import { TrainingThisWeekView } from "./TrainingThisWeekView";
 import { formatTrainingErrorMessage } from "./trainingErrors";
-
-function monthsBetween(from: CalendarDate, to: CalendarDate): number {
-  return (
-    (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 +
-    (Number(to.slice(5, 7)) - Number(from.slice(5, 7)))
-  );
-}
-
-function weeksBetween(from: CalendarDate, to: CalendarDate): number {
-  return Math.round(daysBetween(from, to) / 7);
-}
 
 /**
  * Training's Calendar view (step 20, rows 43, 44, 46): one day on top with its dates and tasks,
@@ -81,6 +71,7 @@ export function TrainingCalendarView({
   const [periodKind, setPeriodKind] = useAtom(coachTrainingPeriodKindAtom);
   const setWeekOffset = useSetAtom(coachTrainingWeekOffsetAtom);
   const [monthOffset, setMonthOffset] = useAtom(coachTrainingMonthOffsetAtom);
+  const setOffsetsToday = useSetAtom(coachTrainingOffsetsTodayAtom);
   const setTrainingSnapshot = useSetAtom(coachTrainingSnapshotAtom);
   const day = selected ?? today;
 
@@ -105,8 +96,10 @@ export function TrainingCalendarView({
         ),
       );
       setMonthOffset(monthsBetween(today, next));
+      // These offsets count from this `today`; a later re-anchor must not shift them again.
+      setOffsetsToday(today);
     },
-    [firstWeekday, setMonthOffset, setSelected, setWeekOffset, today],
+    [firstWeekday, setMonthOffset, setOffsetsToday, setSelected, setWeekOffset, today],
   );
 
   // "Show in calendar" from a tasks proposal: taken once the plan's first weekday is known.

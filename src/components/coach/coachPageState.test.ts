@@ -102,3 +102,87 @@ describe("Open on a Coach change of the training side (area 3)", () => {
         expect(store.get(state.coachNotebookRevisionAtom)).toBe(0);
     });
 });
+
+describe("reanchorTrainingCalendar (f-20261215-01)", () => {
+    async function setup(
+        anchor: string | null,
+        view: { selected?: string | null; weekOffset?: number; monthOffset?: number },
+    ) {
+        const { createStore } = await import("jotai");
+        const state = await import("./coachPageState");
+        const store = createStore();
+        store.set(state.coachTrainingOffsetsTodayAtom, anchor);
+        store.set(state.coachTrainingSelectedDayAtom, view.selected ?? null);
+        store.set(state.coachTrainingWeekOffsetAtom, view.weekOffset ?? 0);
+        store.set(state.coachTrainingMonthOffsetAtom, view.monthOffset ?? 0);
+        const read = () => ({
+            anchor: store.get(state.coachTrainingOffsetsTodayAtom),
+            selected: store.get(state.coachTrainingSelectedDayAtom),
+            weekOffset: store.get(state.coachTrainingWeekOffsetAtom),
+            monthOffset: store.get(state.coachTrainingMonthOffsetAtom),
+        });
+        return { store, state, read };
+    }
+
+    test("the first call only records the anchor", async () => {
+        const { store, state, read } = await setup(null, { weekOffset: -1 });
+        state.reanchorTrainingCalendar(store, "2026-12-14", 1);
+        expect(read()).toEqual({
+            anchor: "2026-12-14",
+            selected: null,
+            weekOffset: -1,
+            monthOffset: 0,
+        });
+    });
+
+    test("a view on today keeps following today", async () => {
+        const { store, state, read } = await setup("2026-12-13", {});
+        state.reanchorTrainingCalendar(store, "2026-12-14", 1);
+        expect(read()).toEqual({
+            anchor: "2026-12-14",
+            selected: null,
+            weekOffset: 0,
+            monthOffset: 0,
+        });
+    });
+
+    test("a selected day keeps its week and month on screen", async () => {
+        const { store, state, read } = await setup("2026-12-13", { selected: "2026-12-10" });
+        state.reanchorTrainingCalendar(store, "2026-12-14", 1);
+        expect(read()).toEqual({
+            anchor: "2026-12-14",
+            selected: "2026-12-10",
+            weekOffset: -1,
+            monthOffset: 0,
+        });
+    });
+
+    test("a browsed week or month stays the same dates", async () => {
+        const { store, state, read } = await setup("2026-11-30", {
+            weekOffset: -1,
+            monthOffset: -1,
+        });
+        // Monday 2026-11-30 -> Monday 2026-12-07: a week and a month boundary later.
+        state.reanchorTrainingCalendar(store, "2026-12-07", 1);
+        expect(read()).toEqual({
+            anchor: "2026-12-07",
+            selected: null,
+            weekOffset: -2,
+            monthOffset: -2,
+        });
+    });
+
+    test("a selected day that has become today is named today again", async () => {
+        const { store, state, read } = await setup("2026-12-13", {
+            selected: "2026-12-14",
+            weekOffset: 1,
+        });
+        state.reanchorTrainingCalendar(store, "2026-12-14", 1);
+        expect(read()).toEqual({
+            anchor: "2026-12-14",
+            selected: null,
+            weekOffset: 0,
+            monthOffset: 0,
+        });
+    });
+});

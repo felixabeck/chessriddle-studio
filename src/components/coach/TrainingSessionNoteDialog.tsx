@@ -84,6 +84,10 @@ export function TrainingSessionNoteDialog({
 
   const openedRef = useRef(opened);
   openedRef.current = opened;
+  // The date only seeds a new note when the dialog opens; a midnight change of `today` while the
+  // dialog is open must not reset the draft.
+  const todayRef = useRef(today);
+  todayRef.current = today;
   useEffect(() => {
     return () => {
       openedRef.current = false;
@@ -109,7 +113,7 @@ export function TrainingSessionNoteDialog({
       setMaterialId(note.materialId ?? null);
       setText(note.text);
     } else {
-      setDate(today);
+      setDate(todayRef.current);
       setMinutesText("");
       setAreaId(null);
       setMaterialId(null);
@@ -120,7 +124,7 @@ export function TrainingSessionNoteDialog({
     setLoadedUpdatedAt(mode === "edit" && note ? note.updatedAt : null);
     setReplaceChange(false);
     setSubmitting(false);
-  }, [opened, mode, note, today]);
+  }, [opened, mode, note]);
 
   const handleSubmit = async () => {
     if (!optionsLoaded || loadingOptions || loadError !== null) {

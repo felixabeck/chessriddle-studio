@@ -38,12 +38,7 @@ import {
   type TrainingReviewOffer,
   type TrainingReviewOffers,
 } from "@/utils/coach/trainingReview";
-import {
-  type CalendarDate,
-  lastEndedMonth,
-  lastEndedWeek,
-  localTodayCalendarDate,
-} from "@/utils/coach/week";
+import { type CalendarDate, lastEndedMonth, lastEndedWeek } from "@/utils/coach/week";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import classes from "./CoachPage.module.css";
 import { formatCoachPageContext } from "./coachPageContext";
@@ -79,6 +74,7 @@ import {
 } from "./TrainingReviewOfferList";
 import { ProfileSection } from "./ProfileSection";
 import { TrainingSection } from "./TrainingSection";
+import { useLocalToday } from "./useLocalToday";
 import { useOpenReviewedGame } from "./useOpenReviewedGame";
 import { YourGamesCard } from "./YourGamesCard";
 import { OwnGamesStartCard } from "./OwnGamesStartCard";
@@ -89,7 +85,7 @@ const RECENT_GAMES_HALF_COUNT = 25; // Count(25) -> up to 50 newest reviewed gam
 export default function CoachPage({ today: todayProp }: { today?: CalendarDate } = {}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const today = useMemo(() => todayProp ?? localTodayCalendarDate(), [todayProp]);
+  const today = useLocalToday(todayProp);
   const { section: urlSection, kind: urlKind, view: urlView } = Route.useSearch();
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const notebookRevision = useAtomValue(coachNotebookRevisionAtom);
@@ -361,6 +357,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   useEffect(() => {
     let cancelled = false;
     setInsightsSnapshot((prev) => ({ ...prev, loading: true, error: null }));
+    // `today` is a dependency so a page left open past midnight moves its window with the date.
     const now = new Date();
     const query = buildInsightsWindowQuery(filters, now, REVIEW_RULES_VERSION);
 
@@ -391,7 +388,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     return () => {
       cancelled = true;
     };
-  }, [filters, reviewState.reviewedCount, insightsNonce, setInsightsSnapshot]);
+  }, [filters, reviewState.reviewedCount, insightsNonce, setInsightsSnapshot, today]);
 
   // Reviewed games list query (newest 50)
   const [recentGames, setRecentGames] = useState<ReviewedGameListItem[]>([]);

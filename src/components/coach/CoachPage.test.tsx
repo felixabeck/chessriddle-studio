@@ -1925,6 +1925,36 @@ describe("CoachPage states (O9)", () => {
     expect(host.querySelector('[data-testid="training-reviews-offers"]')).not.toBeNull();
   });
 
+  test("a page left open past midnight asks for the offers of the week that has just ended (f-20261215-01)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      // Sunday evening: the last ended week is the one before.
+      vi.setSystemTime(new Date(2026, 11, 13, 23, 59, 0));
+      const store = createTestStore();
+      await renderCoach(store);
+      expect(mocks.notebookTrainingReviewOfferFacts).toHaveBeenLastCalledWith({
+        weekStartDate: "2026-11-30",
+        weekEndDate: "2026-12-06",
+        monthStartDate: "2026-11-01",
+        monthEndDate: "2026-11-30",
+      });
+
+      await act(async () => {
+        vi.advanceTimersByTime(2 * 60_000);
+      });
+      await act(async () => {});
+
+      expect(mocks.notebookTrainingReviewOfferFacts).toHaveBeenLastCalledWith({
+        weekStartDate: "2026-12-07",
+        weekEndDate: "2026-12-13",
+        monthStartDate: "2026-11-01",
+        monthEndDate: "2026-11-30",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("clicking top offer bar 'Review last week' opens dialog, and saving closes it, reloads Reviews list and refreshes offers (item 6b)", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: null, setupDismissed: true });
     mocks.notebookTrainingReviewOfferFacts

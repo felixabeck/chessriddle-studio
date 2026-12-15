@@ -35,6 +35,7 @@ import {
   coachNotebookRevisionAtom,
   coachTrainingCalendarDayRequestAtom,
   coachTrainingMonthOffsetAtom,
+  coachTrainingOffsetsTodayAtom,
   coachTrainingSelectedDayAtom,
   coachTrainingShowFinishedMaterialsAtom,
   coachTrainingViewAtom,
@@ -336,6 +337,90 @@ describe("TrainingSection", () => {
     return store;
   }
 
+  test("a date change under the open calendar keeps a selected day's week on screen (f-20261215-01)", async () => {
+    const store = createStore();
+    store.set(coachTrainingViewAtom, "week");
+    const renderAt = async (today: string) => {
+      await act(async () => {
+        root.render(
+          <MantineProvider env="test">
+            <Provider store={store}>
+              <TrainingHarness today={today} />
+            </Provider>
+          </MantineProvider>,
+        );
+      });
+    };
+
+    await renderAt("2026-11-29");
+    await act(async () => {});
+    expect(store.get(coachTrainingOffsetsTodayAtom)).toBe("2026-11-29");
+    await act(async () => {
+      store.set(coachTrainingSelectedDayAtom, "2026-11-26");
+    });
+    expect(store.get(coachTrainingWeekOffsetAtom)).toBe(0);
+
+    // Sunday -> Monday: the selected Thursday is now in last week.
+    await renderAt("2026-11-30");
+    await act(async () => {});
+    expect(store.get(coachTrainingOffsetsTodayAtom)).toBe("2026-11-30");
+    expect(store.get(coachTrainingWeekOffsetAtom)).toBe(-1);
+    expect(store.get(coachTrainingMonthOffsetAtom)).toBe(0);
+    expect(store.get(coachTrainingSelectedDayAtom)).toBe("2026-11-26");
+  });
+
+  test("a date change while the session dialog is open keeps the draft; the next open takes the new date (f-20261215-01)", async () => {
+    const store = createStore();
+    store.set(coachTrainingViewAtom, "week");
+    const renderAt = async (today: string) => {
+      await act(async () => {
+        root.render(
+          <MantineProvider env="test">
+            <Provider store={store}>
+              <TrainingHarness today={today} />
+            </Provider>
+          </MantineProvider>,
+        );
+      });
+    };
+    const dateInput = () =>
+      document.querySelector('[data-testid="training-session-date-input"]') as HTMLInputElement;
+    const textInput = () =>
+      document.querySelector('[data-testid="training-session-text-input"]') as HTMLTextAreaElement;
+
+    await renderAt("2026-11-29");
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-log-session-button"]') as HTMLButtonElement
+      ).click();
+    });
+    await act(async () => {
+      setInputValue(textInput(), "Late-night endgame study");
+    });
+
+    // Midnight passes with the dialog open.
+    await renderAt("2026-11-30");
+    expect(textInput().value).toBe("Late-night endgame study");
+    expect(dateInput().value).toBe("2026-11-29");
+
+    await act(async () => {
+      Array.from(
+        document.querySelectorAll<HTMLButtonElement>(
+          '[data-testid="training-session-dialog"] button',
+        ),
+      )
+        .find((b) => b.textContent === "Common.Cancel")!
+        .click();
+    });
+    await act(async () => {
+      (
+        container.querySelector('[data-testid="training-log-session-button"]') as HTMLButtonElement
+      ).click();
+    });
+    expect(dateInput().value).toBe("2026-11-30");
+    expect(textInput().value).toBe("");
+  });
+
   test("setup offers three answers; Not now dismisses and Start a plan reopens setup; failed Not now keeps question", async () => {
     mocks.notebookDismissTrainingSetup.mockRejectedValueOnce(new NotebookCommandError("storage"));
     await renderTraining();
@@ -462,6 +547,33 @@ describe("TrainingSection", () => {
       resolvePlan({ plan: makePlan({ firstWeekday: 7 }), setupDismissed: false }),
     );
     await vi.waitFor(() => expect(store.get(coachTrainingCalendarDayRequestAtom)).toBeNull());
+    expect(store.get(coachTrainingSelectedDayAtom)).toBe("2026-12-05");
+    expect(store.get(coachTrainingWeekOffsetAtom)).toBe(0);
+    expect(store.get(coachTrainingMonthOffsetAtom)).toBe(1);
+  });
+
+  test("a day shown on a section last opened yesterday is not shifted a second time (f-20261215-01)", async () => {
+    const store = createStore();
+    store.set(coachTrainingViewAtom, "week");
+    // The section was last shown the day before; its offsets still count from then.
+    store.set(coachTrainingOffsetsTodayAtom, "2026-11-28");
+    store.set(coachTrainingCalendarDayRequestAtom, "2026-12-05");
+    mocks.notebookGetTrainingPlan.mockResolvedValueOnce({
+      plan: makePlan({ firstWeekday: 7 }),
+      setupDismissed: false,
+    });
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <Provider store={store}>
+            <TrainingHarness key={++mountKey} />
+          </Provider>
+        </MantineProvider>,
+      );
+    });
+    await vi.waitFor(() => expect(store.get(coachTrainingCalendarDayRequestAtom)).toBeNull());
+    await act(async () => {});
+    expect(store.get(coachTrainingOffsetsTodayAtom)).toBe("2026-11-29");
     expect(store.get(coachTrainingSelectedDayAtom)).toBe("2026-12-05");
     expect(store.get(coachTrainingWeekOffsetAtom)).toBe(0);
     expect(store.get(coachTrainingMonthOffsetAtom)).toBe(1);
