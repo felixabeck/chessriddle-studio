@@ -34404,3 +34404,20 @@ Check of the limit's origin (Studio Code, 2026-12-15). The 86,400 s bound arrive
   2. Normalise the Event at import. Larger, changes stored data, and old databases would still carry the old names.
 * **Proof:** live probe, plain GET with a descriptive User-Agent (the endpoint answers 404 to the bare `curl` agent), nothing sent from the app: `https://lichess.org/api/games/user/thibault?max=40` returns Event tags `rated blitz game` (25) and `rated rapid game` (15); `...?max=3&perfType=classical,correspondence` returns `rated correspondence game`, `casual classical game` and `casual correspondence game`. Reading `is_generic_online_event` shows the capital-only comparison. A fix is proven by the extended test above, run with the repo's `cargo test` for `player_tournaments_tests`.
 * **Found by:** Grok Bot (Studio Code), 2026-12-15, reading `player_tournaments.rs` and comparing it with the live export. The app and the Rust test were not run.
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### `e2e (2/3)` red: the Find player test clicks its W button while the popover is still moving under CI load
+
+* **ID:** f-20261215-10 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** f99b3134-068c-4cf5-90a1-da154af08dcf
+* **Impact class:** behaviour
+* **CI run:** 49477777173
+* **Repair owner:** f99b3134-068c-4cf5-90a1-da154af08dcf on tuxedo-atlas, 2026-12-15T07:30:00+01:00
+* **Where:** `e2e/database-files.spec.ts:999` "database-files: player tabs are added with Find player and switched with one click at narrow", line 1070-1071: `find.getByRole("button", { name: "Add Giri, Anish as White" }).click()` then `expect(tabs.locator("[data-player-tab]")).toHaveCount(2)` (received 1).
+* **Defect:** the push of 1113a9a76 (Coach-only diff, f-20261215-01) turned `e2e (2/3)` red; the five previous master `Test` runs were green and nothing in the pushed range touches the Explorer or this spec. The Playwright trace shows both "Add Giri, Anish as White" clicks retrying for 1-2.5 s while other elements intercepted the pointer (the Database tab label above the panel, the result row's name, `<html>`), so the Find player dropdown was still being placed as its search results arrived. On the second add the final click focused the button (the error context shows it `[active]` in a still-open popover) but no click handler ran, so no tab was added. Locally in the container the same test passes 20/20 with no intercept retries (~350 ms per click), so the race appears only under CI load.
+* **Failure scenario:** a CI runner under load renders the search results, Playwright's stability check passes, the floating dropdown repositions before the mouse events, and the click lands off the button; the job goes red on an unrelated push.
+* **Proof:** the test waits until the Find player dropdown keeps one box for several frames (and transitions have finished) before clicking W/B; container run with `--repeat-each=10` green on both surfaces; next `Test` run's `e2e (2/3)` green.
+* **Found by:** drain session f99b3134-068c-4cf5-90a1-da154af08dcf (Claude Code), from the red `e2e (2/3)` job of its own push 1113a9a76.
