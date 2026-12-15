@@ -31,6 +31,12 @@ const ESCAPE_FOCUS_RETURN_DELAY_MS = 15;
 
 const MANTINE_POPOVER_DROPDOWN_SELECTOR = ".mantine-Popover-dropdown";
 
+/**
+ * The width of a popover that holds a small form (a search and its results): 22rem, but never
+ * wider than the window, so a narrow window at a large text size keeps every control reachable.
+ */
+export const FORM_POPOVER_WIDTH = "min(22rem, calc(100vw - 16px))";
+
 type AppPopoverProps = Omit<PopoverProps, "trapFocus" | "closeOnEscape">;
 
 interface AppPopoverContextValue {

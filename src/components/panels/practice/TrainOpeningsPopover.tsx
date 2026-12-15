@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { libraryFileMetadata, type LibraryRow } from "@/components/library/libraryData";
 import { deckCountable, dueTotalLabel } from "@/components/library/useLibraryDueCounts";
-import AppPopover from "@/components/common/AppPopover";
+import AppPopover, { FORM_POPOVER_WIDTH } from "@/components/common/AppPopover";
 import {
   deckAtomFamily,
   practiceNewPerSessionAtom,
@@ -218,7 +218,7 @@ export default function TrainOpeningsPopover({
       onChange={setOpen}
       position="bottom-start"
       shadow="md"
-      width="22rem"
+      width={FORM_POPOVER_WIDTH}
     >
       <AppPopover.Target>
         {isValidElement(trigger)

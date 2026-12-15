@@ -3,7 +3,7 @@ import { Search } from "lucide-react";
 import { type ReactElement, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle, Player } from "@/bindings";
-import AppPopover from "@/components/common/AppPopover";
+import AppPopover, { FORM_POPOVER_WIDTH } from "@/components/common/AppPopover";
 import { playerSource } from "@/components/databases/PlayerSearchInput";
 import { useDatabaseNameSearch } from "@/components/databases/useDatabaseNameSearch";
 import { databaseHandleFromKey, databaseHandleKey, type ManagedDatabaseInfo } from "@/utils/db";
@@ -135,7 +135,7 @@ function FindPlayerPopover({
       }}
       position="bottom-start"
       shadow="md"
-      width="22rem"
+      width={FORM_POPOVER_WIDTH}
       withinPortal
     >
       <AppPopover.Target>{target}</AppPopover.Target>

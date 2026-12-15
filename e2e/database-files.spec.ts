@@ -36,6 +36,22 @@ import {
 import { serializeStorageValue } from "../src/state/store/debouncedStorage";
 import type { Locator, Page } from "@playwright/test";
 
+/**
+ * Types a name into Find player and clicks one of its W/B buttons, which first has to lie inside
+ * the window: at a narrow width and large text the popover once ran past the window's edge, and
+ * the click missed its off-screen button (CI run 49477777173).
+ */
+async function addFoundPlayer(page: Page, find: Locator, name: string, button: string) {
+    await find.getByRole("textbox", { name: "Player name", exact: true }).fill(name);
+    const add = find.getByRole("button", { name: button, exact: true });
+    await expect(add).toBeVisible();
+    const viewport = page.viewportSize()!;
+    const box = (await add.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    await add.click();
+}
+
 async function openingHeaderOverlaps(tree: Locator): Promise<string[]> {
     return tree.evaluate((element) => {
         const overlaps: string[] = [];
@@ -1041,8 +1057,7 @@ for (const surface of [
         await page.getByRole("menuitem", { name: "Find player…", exact: true }).click();
         const find = page.locator("[data-find-player]");
         await expect(find).toBeVisible();
-        await find.getByRole("textbox", { name: "Player name", exact: true }).fill("Giri");
-        await find.getByRole("button", { name: "Add Giri, Anish as White", exact: true }).click();
+        await addFoundPlayer(page, find, "Giri", "Add Giri, Anish as White");
         await expect(find).toHaveCount(0);
 
         const tabs = page.getByRole("group", { name: "Players", exact: true });
@@ -1066,8 +1081,7 @@ for (const surface of [
 
         // A second tab of the same player as White; the games list follows the selected tab.
         await tabs.getByRole("button", { name: "Add a player", exact: true }).click();
-        await find.getByRole("textbox", { name: "Player name", exact: true }).fill("Giri");
-        await find.getByRole("button", { name: "Add Giri, Anish as White", exact: true }).click();
+        await addFoundPlayer(page, find, "Giri", "Add Giri, Anish as White");
         await expect(tabs.locator("[data-player-tab]")).toHaveCount(2);
         await expect(
             tabs.getByRole("button", { name: "Giri, Anish (W)", exact: true }),
