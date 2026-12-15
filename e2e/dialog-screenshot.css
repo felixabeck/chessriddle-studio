@@ -1,0 +1,9 @@
+/*
+ * Screenshot-only stylesheet for element captures of a dialog. The dialog's rounded corners show
+ * what lies behind it, and how far that page is scrolled depends on when the test's click landed,
+ * so the overlay turns opaque for the capture.
+ */
+.mantine-Modal-overlay {
+  background: black !important;
+  opacity: 1 !important;
+}

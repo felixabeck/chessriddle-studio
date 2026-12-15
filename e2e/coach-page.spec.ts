@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import {
     assertButtonGlyphsUnclipped,
     databaseCommands,
+    dialogScreenshot,
     expect,
     gameContentId,
     type MockScenario,
@@ -5090,6 +5091,9 @@ test("Coach Notebook lesson dialog reads a position from a pasted picture", asyn
         },
     });
     await page.goto("/coach?section=notebook&kind=lesson");
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect(page.locator("html")).toHaveCSS("font-size", "32px");
+    }
     await page.getByTestId("notebook-new-button").click();
     const dialog = page.getByTestId("notebook-entry-dialog");
     await expect(dialog).toBeVisible();
@@ -5124,7 +5128,9 @@ test("Coach Notebook lesson dialog reads a position from a pasted picture", asyn
         await page.mouse.move(10, 10);
         await waitForTransitionsSettled(page);
         await assertAccessible();
-        await expect(notice).toHaveScreenshot("notebook-lesson-picture-notice.png");
+        await expect(notice).toHaveScreenshot("notebook-lesson-picture-notice.png", {
+            stylePath: dialogScreenshot,
+        });
     }
     await notice.getByRole("button", { name: "Send picture", exact: true }).click();
     await expect(notice).toHaveCount(0);
@@ -5196,7 +5202,7 @@ test("Coach Notebook lesson dialog reads a position from a pasted picture", asyn
         }, square);
     }
     await expect(modal).toHaveScreenshot("notebook-lesson-picture-read.png", {
-        stylePath: scrollbarFreeScreenshot,
+        stylePath: [scrollbarFreeScreenshot, dialogScreenshot],
     });
 
     // Side to move rewrites the field; Remove picture drops the picture and keeps the position.
@@ -5234,6 +5240,9 @@ test("Coach Notebook lesson keeps a pasted picture without an AI connection, and
         },
     });
     await page.goto("/coach?section=notebook&kind=lesson");
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect(page.locator("html")).toHaveCSS("font-size", "32px");
+    }
     await page.getByTestId("notebook-new-button").click();
     const dialog = page.getByTestId("notebook-entry-dialog");
     await expect(dialog).toBeVisible();
@@ -5266,7 +5275,7 @@ test("Coach Notebook lesson keeps a pasted picture without an AI connection, and
     });
     await waitForTransitionsSettled(page);
     await expect(modal).toHaveScreenshot("notebook-lesson-picture-no-connection.png", {
-        stylePath: scrollbarFreeScreenshot,
+        stylePath: [scrollbarFreeScreenshot, dialogScreenshot],
     });
 
     // Set up position starts from the starting position with Black to move, beside the picture.
@@ -5305,7 +5314,7 @@ test("Coach Notebook lesson keeps a pasted picture without an AI connection, and
     await assertAccessible();
     const setUpModal = page.getByRole("dialog", { name: "Set up position", exact: true });
     await expect(setUpModal).toHaveScreenshot("notebook-lesson-setup.png", {
-        stylePath: scrollbarFreeScreenshot,
+        stylePath: [scrollbarFreeScreenshot, dialogScreenshot],
     });
     await setUp.getByTestId("notebook-setup-apply").click();
     await expect(setUp).toHaveCount(0);

@@ -1,4 +1,5 @@
 import {
+    dialogScreenshot,
     expect,
     playBoardMove,
     scrollbarFreeScreenshot,
@@ -45,8 +46,10 @@ test("lesson dialog records a line from a Black-to-move position and Take back r
     await page.mouse.move(0, 0);
     await waitForFontsSettled(page);
     await waitForTransitionsSettled(page);
-    await expect(dialog).toHaveScreenshot("lesson-line-recorded.png", {
-        stylePath: scrollbarFreeScreenshot,
+    // The whole dialog, not its content, which runs on below the window and shows the page there.
+    const modal = page.getByRole("dialog", { name: "New notebook entry", exact: true });
+    await expect(modal).toHaveScreenshot("lesson-line-recorded.png", {
+        stylePath: [scrollbarFreeScreenshot, dialogScreenshot],
     });
 
     await dialog.getByTestId("notebook-dialog-take-back").click();

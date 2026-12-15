@@ -321,6 +321,9 @@ export const scrollbarFreeScreenshot = fileURLToPath(
     new URL("./scrollbar-free-screenshot.css", import.meta.url),
 );
 
+/** For an element capture of a dialog: the page behind it never shows at its rounded corners. */
+export const dialogScreenshot = fileURLToPath(new URL("./dialog-screenshot.css", import.meta.url));
+
 export async function wheelBoardStackTo(page: Page, target: Locator) {
     // The board tab can mount after the caller's last wait; act only on its settled layout.
     await expect
