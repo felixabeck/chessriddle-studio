@@ -1578,6 +1578,66 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
 
     const defaultCommands: Record<string, Response> = {
         close_splashscreen: { result: null },
+        // The game list's pattern presets, a few per category (`db::game_patterns`).
+        list_game_patterns: {
+            result: [
+                {
+                    id: "whiteIqp",
+                    category: "pawnStructure",
+                    pattern: {
+                        whitePawns: {
+                            required: ["d4"],
+                            forbidden: ["c2", "c3", "c4", "c5", "c6", "c7", "e2", "e3", "e4"],
+                        },
+                        blackPawns: { required: [], forbidden: ["c7", "c6", "d7", "d6"] },
+                        white: {},
+                        black: {},
+                        pawnsOnBothWings: false,
+                        minPlies: 10,
+                    },
+                },
+                { id: "whiteIqpBreakVsE6", category: "pawnStructure" },
+                {
+                    id: "carlsbad",
+                    category: "pawnStructure",
+                    pattern: {
+                        whitePawns: { required: ["d4", "e3"], forbidden: ["c2", "c3"] },
+                        blackPawns: { required: ["c6", "d5"], forbidden: ["e7", "e6"] },
+                        white: {},
+                        black: {},
+                        pawnsOnBothWings: false,
+                        minPlies: 10,
+                    },
+                },
+                {
+                    id: "rookEnding",
+                    category: "endgame",
+                    pattern: {
+                        whitePawns: { required: [], forbidden: [] },
+                        blackPawns: { required: [], forbidden: [] },
+                        white: {
+                            queens: { min: 0, max: 0 },
+                            rooks: { min: 1, max: 1 },
+                            bishops: { min: 0, max: 0 },
+                            knights: { min: 0, max: 0 },
+                        },
+                        black: {
+                            queens: { min: 0, max: 0 },
+                            rooks: { min: 1, max: 1 },
+                            bishops: { min: 0, max: 0 },
+                            knights: { min: 0, max: 0 },
+                        },
+                        pawnsOnBothWings: false,
+                        minPlies: 6,
+                    },
+                },
+                { id: "knightVsBishop", category: "endgame" },
+                { id: "checkmate", category: "gameEvent" },
+                { id: "smotheredMate", category: "gameEvent" },
+                { id: "oppositeSideCastling", category: "castling" },
+            ],
+        },
+        index_game_patterns: { result: { indexed: 0, status: "nothing" } },
         review_cache_reconcile_source: {
             result: { pending: [], counts: { reviewed: 0, failed: 0 } },
         },

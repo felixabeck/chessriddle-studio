@@ -983,3 +983,34 @@ test("recordsMode reflects the debounced mode that the currently held records be
   expect(latest.recordsMode).toBe("paged");
   expect(latest.records).toHaveLength(25);
 });
+
+test("reload aborts a first read in flight and shows the new read's answer", async () => {
+  const signals: AbortSignal[] = [];
+  let calls = 0;
+  const fetchPage = vi.fn(
+    async (
+      _file: DatabaseHandle,
+      _query: TestQuery,
+      { signal }: { signal: AbortSignal },
+    ): Promise<QueryResponse<Row[]>> => {
+      signals.push(signal);
+      calls += 1;
+      if (calls === 1) {
+        return await new Promise((_resolve, reject) =>
+          signal.addEventListener("abort", () =>
+            reject(new DOMException("Cancellation", "AbortError")),
+          ),
+        );
+      }
+      return { data: makeRows(1, 3), count: 3 };
+    },
+  );
+  await mount({ fetchPage, mode: "paged" });
+  expect(latest.isLoading).toBe(true);
+  await act(async () => latest.reload());
+  expect(signals[0]!.aborted).toBe(true);
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+  expect(latest.records).toHaveLength(3);
+  expect(latest.count).toBe(3);
+  expect(latest.error).toBeUndefined();
+});

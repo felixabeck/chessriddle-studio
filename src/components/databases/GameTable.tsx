@@ -1,4 +1,17 @@
-import { Box, Collapse, Flex, Group, Indicator, InputWrapper, Select, Stack } from "@mantine/core";
+import {
+  Box,
+  Button,
+  Collapse,
+  Flex,
+  Group,
+  Indicator,
+  InputWrapper,
+  Progress,
+  Select,
+  Stack,
+  Text,
+  TextInput,
+} from "@mantine/core";
 import { DateInput } from "@mantine/dates";
 import { Bookmark, EllipsisVertical, ScanSearch } from "lucide-react";
 import dayjs from "dayjs";
@@ -49,6 +62,10 @@ import { useGamesReveal, useLastOpenedMark } from "./useGamesReveal";
 import { GameSelectionBar } from "./GameSelectionBar";
 import selectionClasses from "./GameSelection.module.css";
 import { usePositionSearchBoard } from "./usePositionSearchBoard";
+import { GamePatternChips, GamePatternMenu } from "./GamePatternMenu";
+import { GamePatternEditor } from "./GamePatternEditor";
+import { useGamePatternIndex } from "./useGamePatternIndex";
+import { ecoBounds } from "@/state/gamePatterns";
 
 const gameSortByAccessor = {
   id: "id",
@@ -123,6 +140,33 @@ function GameTable() {
   );
 
   const lastOpenedGameId = useLastOpenedMark(tabId, file);
+
+  const activePresets = query.patterns ?? [];
+  const [patternEditorOpen, setPatternEditorOpen] = useState(false);
+  const patternIndex = useGamePatternIndex({
+    file,
+    presetsActive: activePresets.length > 0,
+    // A first filtered read of a large database computes every game's value and can take minutes;
+    // once the values are stored, the same read answers at once.
+    onStored: () => {
+      if (list.isLoading || list.isValidating) list.reload();
+    },
+  });
+  // ECO bounds are typed as drafts and enter the query only as complete codes.
+  const [ecoFromDraft, setEcoFromDraft] = useState(query.ecoFrom ?? "");
+  const [ecoToDraft, setEcoToDraft] = useState(query.ecoTo ?? "");
+  useEffect(() => {
+    setEcoFromDraft(query.ecoFrom ?? "");
+    setEcoToDraft(query.ecoTo ?? "");
+  }, [query.ecoFrom, query.ecoTo]);
+  const commitEco = () => {
+    const bounds = ecoBounds(ecoFromDraft, ecoToDraft);
+    setEcoFromDraft(bounds.ecoFrom ?? "");
+    setEcoToDraft(bounds.ecoTo ?? "");
+    if (bounds.ecoFrom !== query.ecoFrom || bounds.ecoTo !== query.ecoTo) {
+      setQuery({ ...query, ecoFrom: bounds.ecoFrom, ecoTo: bounds.ecoTo });
+    }
+  };
 
   const selection = useGameSelection({
     tabId,
@@ -275,6 +319,45 @@ function GameTable() {
                 file={file}
               />
             </Group>
+            <GamePatternChips
+              active={activePresets}
+              customActive={query.customPattern != null}
+              onRemove={(preset) =>
+                setQuery({
+                  ...query,
+                  patterns: activePresets.filter((entry) => entry !== preset),
+                })
+              }
+              onRemoveCustom={() => setQuery({ ...query, customPattern: undefined })}
+            />
+            {patternIndex.state.kind === "running" && (
+              <Group gap="xs" mt="xs" wrap="nowrap" aria-live="polite">
+                <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>
+                  {t("Databases.Patterns.Indexing")}
+                </Text>
+                <Progress
+                  size="sm"
+                  style={{ flex: 1 }}
+                  // Full and animated until the run reports its first figure.
+                  value={patternIndex.state.progress || 100}
+                  animated={!patternIndex.state.progress}
+                  aria-label={t("Databases.Patterns.Indexing")}
+                />
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  loading={patternIndex.state.cancelPending}
+                  onClick={patternIndex.cancel}
+                >
+                  {t("Common.Cancel")}
+                </Button>
+              </Group>
+            )}
+            {patternIndex.state.kind === "failed" && (
+              <Text size="xs" c="danger" mt="xs">
+                {t("Databases.Patterns.IndexFailed")}
+              </Text>
+            )}
             <Collapse in={openedSettings} mx={10}>
               <Stack mt="md">
                 <Group grow>
@@ -315,6 +398,30 @@ function GameTable() {
                   file={file}
                 />
                 <Group>
+                  <TextInput
+                    label={t("Databases.Patterns.EcoFrom")}
+                    maxLength={3}
+                    w="7rem"
+                    value={ecoFromDraft}
+                    onChange={(event) => setEcoFromDraft(event.currentTarget.value)}
+                    onBlur={commitEco}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") commitEco();
+                    }}
+                  />
+                  <TextInput
+                    label={t("Databases.Patterns.EcoTo")}
+                    maxLength={3}
+                    w="7rem"
+                    value={ecoToDraft}
+                    onChange={(event) => setEcoToDraft(event.currentTarget.value)}
+                    onBlur={commitEco}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") commitEco();
+                    }}
+                  />
+                </Group>
+                <Group>
                   <DateInput
                     label={t("Common.From")}
                     placeholder={t("Common.StartDate")}
@@ -346,6 +453,26 @@ function GameTable() {
             </Collapse>
           </Box>
           <Group gap={4} wrap="nowrap" align="flex-start" style={{ flexGrow: 0 }}>
+            <GamePatternMenu
+              active={activePresets}
+              customActive={query.customPattern != null}
+              onToggle={(preset) =>
+                setQuery({
+                  ...query,
+                  patterns: activePresets.includes(preset)
+                    ? activePresets.filter((entry) => entry !== preset)
+                    : [...activePresets, preset],
+                })
+              }
+              onCustom={() => setPatternEditorOpen(true)}
+            />
+            <GamePatternEditor
+              opened={patternEditorOpen}
+              value={query.customPattern}
+              onApply={(pattern) => setQuery({ ...query, customPattern: pattern })}
+              onClear={() => setQuery({ ...query, customPattern: undefined })}
+              onClose={() => setPatternEditorOpen(false)}
+            />
             <IconAction
               label={t("Databases.Game.SearchByPosition")}
               pending={positionSearch.pending}

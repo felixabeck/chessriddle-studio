@@ -55,6 +55,7 @@ function Probe(props: {
       scrollViewportRef: props.scrollViewportRef ?? { current: null },
       loadMore: onLoadMore,
       retry: onRetry,
+      reload: vi.fn(),
     },
     isActive: props.isActive,
     query: props.query ?? query,

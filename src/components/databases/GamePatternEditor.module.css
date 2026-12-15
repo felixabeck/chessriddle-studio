@@ -1,0 +1,77 @@
+.brushes {
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(8, 2.5rem);
+  grid-template-rows: repeat(8, 2.5rem);
+  align-self: flex-start;
+  border: 1px solid var(--cf-border-strong);
+  border-radius: var(--mantine-radius-xs);
+  overflow: hidden;
+}
+
+.square {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* A fixed light/dark board, the same in every theme, so the painted pawns always read. */
+  background: #f0d9b5;
+  color: #000;
+}
+
+.square[data-dark] {
+  background: #b58863;
+}
+
+.square:hover {
+  box-shadow: inset 0 0 0 2px var(--cf-primary);
+}
+
+.square:focus-visible {
+  outline: 2px solid var(--cf-ring);
+  outline-offset: -2px;
+}
+
+.pawn {
+  font-size: 1.75rem;
+  line-height: 1;
+}
+
+.cross {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.cross[data-colour="white"] {
+  color: #fff;
+  text-shadow: 0 0 2px #000;
+}
+
+.cross[data-colour="black"] {
+  color: #000;
+}
+
+.cross[data-colour="both"] {
+  color: var(--cf-destructive);
+}
+
+.material th,
+.material td {
+  padding-inline: 4px;
+}
+
+.glyphHeader {
+  font-size: 1.25rem;
+  font-weight: 400;
+  text-align: center;
+}

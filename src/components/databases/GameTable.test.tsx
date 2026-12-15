@@ -32,6 +32,7 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { dragRangeSlider, rangeSliderThumbs } from "@/tests/rangeSliderDrag";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import GameTable from "./GameTable";
+import type { GamePatternIndexState } from "./useGamePatternIndex";
 import { resolveDatabaseRoute } from "./databaseRoute";
 import { resetViewStore } from "@/tests/databaseTabs";
 
@@ -61,6 +62,11 @@ const mocks = vi.hoisted(() => ({
   queryError: undefined as Error | AppError | undefined,
   queryData: true,
   queryLoading: false,
+  queryValidating: false,
+  listMutate: vi.fn(),
+  patternStored: undefined as (() => void) | undefined,
+  patternState: { kind: "idle" } as GamePatternIndexState,
+  cancelPatterns: vi.fn(),
   table: undefined as
     | {
         records: NormalizedGame[];
@@ -119,8 +125,15 @@ vi.mock("swr", async (original) => ({
       : undefined,
     error: mocks.queryError,
     isLoading: mocks.queryLoading,
-    mutate: vi.fn(),
+    isValidating: mocks.queryValidating,
+    mutate: mocks.listMutate,
   }),
+}));
+vi.mock("./useGamePatternIndex", () => ({
+  useGamePatternIndex: ({ onStored }: { onStored: () => void }) => {
+    mocks.patternStored = onStored;
+    return { state: mocks.patternState, cancel: mocks.cancelPatterns };
+  },
 }));
 vi.mock("./PlayerSearchInput", () => ({
   PlayerSearchInput: ({ label }: { label: string }) => <input placeholder={label} />,
@@ -233,6 +246,8 @@ beforeEach(() => {
   mocks.queryError = undefined;
   mocks.queryData = true;
   mocks.queryLoading = false;
+  mocks.queryValidating = false;
+  mocks.patternState = { kind: "idle" };
   mocks.deletedGameId = undefined;
   mocks.getGamePosition.mockReset().mockResolvedValue(null);
   mocks.deleteDbGame.mockReset().mockImplementation(async (_file, id: number) => {
@@ -382,6 +397,46 @@ test.each([
     expect(host.textContent).not.toContain(message);
   },
 );
+
+test("the pattern preparation shows its progress, Cancel and a failure", async () => {
+  const bar = () => host.querySelector('[role="progressbar"]');
+  mocks.patternState = { kind: "running", progress: null, cancelPending: false };
+  await render();
+  // Full and animated until the first figure, then the figure.
+  expect(bar()?.getAttribute("aria-valuenow")).toBe("100");
+  expect(bar()?.hasAttribute("data-animated")).toBe(true);
+  mocks.patternState = { kind: "running", progress: 40, cancelPending: false };
+  await render();
+  expect(bar()?.getAttribute("aria-valuenow")).toBe("40");
+  expect(bar()?.hasAttribute("data-animated")).toBe(false);
+  const cancel = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Common.Cancel",
+  )!;
+  await act(async () => cancel.click());
+  expect(mocks.cancelPatterns).toHaveBeenCalledTimes(1);
+  mocks.patternState = { kind: "failed" };
+  await render();
+  expect(bar()).toBeNull();
+  expect(host.textContent).toContain("Databases.Patterns.IndexFailed");
+});
+
+test("stored patterns re-read the list only while it is still reading", async () => {
+  await render();
+  mocks.listMutate.mockClear();
+  await act(async () => mocks.patternStored!());
+  // The shown rows already are what the stored values would give.
+  expect(mocks.listMutate).not.toHaveBeenCalled();
+  mocks.queryLoading = true;
+  await render();
+  await act(async () => mocks.patternStored!());
+  expect(mocks.listMutate).toHaveBeenCalledTimes(1);
+  // Also while rows of an earlier answer are shown during a re-read.
+  mocks.queryLoading = false;
+  mocks.queryValidating = true;
+  await render();
+  await act(async () => mocks.patternStored!());
+  expect(mocks.listMutate).toHaveBeenCalledTimes(2);
+});
 
 test("cancellation with cached rows keeps rendering the rows and count while real errors clear them", async () => {
   mocks.queryError = new DOMException("Cancellation", "AbortError");

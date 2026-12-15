@@ -1,3 +1,4 @@
+import { databaseGameListSchema } from "@/state/workspaceTypes";
 import { INITIAL_FEN } from "chessops/fen";
 import { initializeI18n } from "@/i18n";
 import { createStore } from "jotai";
@@ -786,4 +787,55 @@ test("databaseGameListSnapshot opens without a list when the query exceeds the s
             gameId: 1,
         }),
     ).toBeUndefined();
+});
+
+test("databaseGameListSnapshot keeps a pattern- and ECO-filtered list for next and previous", () => {
+    const customPattern = {
+        whitePawns: { required: ["d4"], forbidden: ["c2"] },
+        blackPawns: { required: [], forbidden: [] },
+        white: {},
+        black: {},
+        bishops: null,
+        pawnsOnBothWings: false,
+        minPlies: 10,
+    };
+    const snapshot = databaseGameListSnapshot({
+        query: {
+            options: { skipCount: false, page: 1, pageSize: 25, sort: "id", direction: "asc" },
+            sides: "WhiteBlack",
+            patterns: ["whiteIqp", "checkmate"],
+            customPattern,
+            ecoFrom: "B20",
+            ecoTo: "C99",
+        },
+        listMode: "paged",
+        records: [{ id: 3 }, { id: 9 }],
+        count: 2,
+        gameId: 9,
+    });
+    expect(snapshot?.query).toMatchObject({
+        patterns: ["whiteIqp", "checkmate"],
+        customPattern,
+        ecoFrom: "B20",
+        ecoTo: "C99",
+    });
+    expect(snapshot?.position).toBe(1);
+});
+
+test("a list snapshot whose ECO range ends before it starts is refused", () => {
+    const snapshot = databaseGameListSnapshot({
+        query: {
+            options: { skipCount: false, page: 1, pageSize: 25, sort: "id", direction: "asc" },
+            sides: "WhiteBlack",
+            ecoFrom: "B20",
+            ecoTo: "C99",
+        },
+        listMode: "paged",
+        records: [{ id: 3 }],
+        count: 1,
+        gameId: 3,
+    })!;
+    expect(databaseGameListSchema.safeParse(snapshot).success).toBe(true);
+    const inverted = { ...snapshot, query: { ...snapshot.query, ecoFrom: "C99", ecoTo: "B20" } };
+    expect(databaseGameListSchema.safeParse(inverted).success).toBe(false);
 });

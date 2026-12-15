@@ -2,7 +2,7 @@
 id: databases
 title: Bazy danych, eksplorator, wyszukiwanie pozycji, gracze i turnieje
 summary: Dodawaj lub pobieraj bazy partii, wybieraj bazę odniesienia, wyszukuj pozycje w eksploratorze i przeglądaj partie, graczy oraz turnieje.
-source: 0dfe152d5b03f947
+source: 28277bd7c4e444d3
 ---
 
 Bazy danych znajdują się w [[page:library]] ({{label:SideBar.Library}}) obok plików PGN i są przechowywane w [[setting:databases-directory]].
@@ -20,6 +20,7 @@ Wybierz bazę danych w [[page:library]], aby nią zarządzać:
 
 W widoku tabeli bazy danych przełączaj się między {{label:Common.Games}}, {{label:Databases.Card.Players}} i {{label:Databases.Settings.Events}}:
 - Wyszukuj i sortuj partie, podejrzyj partię (podgląd może ukryć ruchy przyciskiem oka, [[setting:hide-preview-moves]]) lub otwórz ją na tablicy analizy. Kliknij {{label:Common.MoreOptions}}, aby zobaczyć więcej filtrów, w tym {{label:Databases.Game.Event}} (każda edycja cyklicznego turnieju jest pokazana z rokiem); gdy są zwinięte, kropka na przycisku oznacza, że któryś z nich jest ustawiony. {{label:Databases.Game.SearchByPosition}} otwiera szachownicę, której panel {{label:Board.Tabs.Database}} pokazuje partie z tej bazy dla pozycji ustawionej lub rozegranej na niej.
+- {{label:Databases.Patterns.Menu}} (przycisk z kształtami obok wyszukiwania) znajduje partie według struktury pionów, końcówki, zdarzenia w partii lub roszady, na przykład izolowany pion hetmański, końcówkę z różnopolowymi gońcami albo mata zduszonego. Wszystkie wybrane filtry muszą pasować, razem z pozostałymi polami wyszukiwania. {{label:Databases.Patterns.Custom}} otwiera edytor, w którym stawiasz piony, wykluczasz piony z pól, wybierasz figury każdej strony i ustalasz, przez ile ruchów wszystko to ma trwać. Pierwszy gotowy filtr w bazie, którą już miałeś, jednorazowo przygotowuje jej partie w tle; partie dodane później są gotowe od razu. W {{label:Common.MoreOptions}} pola {{label:Databases.Patterns.EcoFrom}} i {{label:Databases.Patterns.EcoTo}} ograniczają listę do zakresu kodów ECO.
 - Zaznaczanie wielu partii: Ctrl/Cmd-kliknięcie dodaje lub usuwa partię, Shift-kliknięcie zaznacza wiersze pomiędzy, Ctrl/Cmd+A zaznacza wszystkie wyniki wyszukiwania, a Escape czyści zaznaczenie. Pasek nad listą oferuje {{label:Databases.Selection.Export}} i {{label:Databases.Selection.Copy}}; zaznaczenie można też przeciągnąć na bazę w panelu, który otwiera się po prawej. Partie są zapisywane w kolejności listy.
 - {{label:Databases.Renumber.Action}} w menu ⋯ ({{label:Databases.Menu.Label}}) nadaje wszystkim partiom bazy numery od 1 do N w bieżącym sortowaniu {{label:Common.Games}}. Filtry wyszukiwania nie mają zastosowania. W przypadku powiązanej kolekcji plik PGN zostaje zapisany na nowo w tej kolejności; przy włączonej historii wersji poprzedni stan jest najpierw zapisywany jako wersja.
 - W {{label:Databases.Card.Players}} wybierz gracza, aby zobaczyć {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} i {{label:Home.Personal.Openings}} (interaktywne drzewo debiutowe), a także informacje FIDE poprzez {{label:Databases.FIDE.Info}}. Przycisk {{label:Databases.OpeningTree.Prepare}} w {{label:Home.Personal.Openings}} przenosi wybrany wariant, kolor oraz okres {{label:Databases.OpeningTree.Since}}.

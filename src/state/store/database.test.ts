@@ -396,6 +396,80 @@ const validTournaments = {
 };
 
 describe("database tab view panel hydration", () => {
+    it("keeps the pattern filters of a stored games view", async () => {
+        const customPattern = {
+            whitePawns: { required: ["d4"], forbidden: ["c2", "e2"] },
+            blackPawns: { required: [], forbidden: [] },
+            white: {},
+            black: { rooks: { min: 1, max: 1 } },
+            bishops: null,
+            pawnsOnBothWings: false,
+            minPlies: 10,
+        };
+        const query = {
+            ...validGames.query,
+            patterns: ["whiteIqp", "checkmate"],
+            customPattern,
+            ecoFrom: "B20",
+            ecoTo: "C99",
+        };
+        const store = await hydrate({ games: { ...validGames, query } });
+        expect(store.getState().games).toEqual({ ...validGames, query });
+    });
+
+    it("degrades each invalid pattern field alone and keeps the rest of the view", async () => {
+        const store = await hydrate({
+            games: {
+                ...validGames,
+                query: {
+                    ...validGames.query,
+                    // A preset an update removed is dropped; the known one stays.
+                    patterns: ["noSuchPreset", "checkmate"],
+                    customPattern: { minPlies: 0 },
+                    ecoFrom: "B2",
+                    ecoTo: "C99",
+                },
+            },
+        });
+        const games = store.getState().games;
+        expect(games.query.patterns).toEqual(["checkmate"]);
+        expect(games.query.customPattern).toBeUndefined();
+        expect(games.query.ecoFrom).toBeUndefined();
+        expect(games.query.ecoTo).toBe("C99");
+        expect(games.query.playerName).toBe(validGames.query.playerName);
+        expect(games.query.options).toEqual(validGames.query.options);
+    });
+
+    it("deduplicates stored presets and drops an ECO range that ends before it starts", async () => {
+        const store = await hydrate({
+            games: {
+                ...validGames,
+                query: {
+                    ...validGames.query,
+                    patterns: Array.from({ length: 40 }, () => "whiteIqp"),
+                    ecoFrom: "C50",
+                    ecoTo: "B20",
+                },
+            },
+        });
+        const games = store.getState().games;
+        expect(games.query.patterns).toEqual(["whiteIqp"]);
+        expect(games.query.ecoFrom).toBeUndefined();
+        expect(games.query.ecoTo).toBeUndefined();
+        expect(games.query.playerName).toBe(validGames.query.playerName);
+    });
+
+    it("keeps a valid ECO bound when its partner is corrupt", async () => {
+        const store = await hydrate({
+            games: {
+                ...validGames,
+                query: { ...validGames.query, ecoFrom: "invalid", ecoTo: "C50" },
+            },
+        });
+        expect(store.getState().games.query.ecoFrom).toBeUndefined();
+        expect(store.getState().games.query.ecoTo).toBe("C50");
+    });
+
     it("migrates legacy game query filters and the plies sort", async () => {
         const { playerName, tournamentId, startDate, endDate, ...query } = validGames.query;
         const store = await hydrate({
@@ -869,6 +943,10 @@ describe("database result-set state", () => {
         [{ range2: [1000, 3000] as [number, number] }, true],
         [{ outcome: "1/2-1/2" }, true],
         [{ endDate: "2024.12.31" }, true],
+        [{ ecoFrom: "B20" }, true],
+        [{ ecoTo: "C99" }, true],
+        // Pattern filters show as chips, not behind More options.
+        [{ patterns: ["whiteIqp" as const] }, false],
     ])("hidden-filter detection for %o is %s", (query, expected) => {
         expect(hasMoreOptionsGamesFilter({ ...query })).toBe(expected);
     });

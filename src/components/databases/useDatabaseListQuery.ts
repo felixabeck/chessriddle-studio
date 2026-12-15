@@ -79,6 +79,8 @@ export type DatabaseListQueryResult<R> = {
     boundReachedWithMore: boolean;
     loadMore: () => void;
     retry: () => void;
+    /** Reads the first page or chunk again now; a read in flight is aborted. */
+    reload: () => void;
     scrollViewportRef: RefObject<HTMLDivElement | null>;
 };
 
@@ -390,6 +392,16 @@ export function useDatabaseListQuery<R extends { id: number }, Q extends QueryWi
         }
     }, [firstFailure, moreFailure, mutate, loadMoreInternal]);
 
+    const firstChunkOwnerRef = useRef(firstChunkOwner);
+    firstChunkOwnerRef.current = firstChunkOwner;
+    // A plain revalidation would join the read in flight, so that one is aborted first.
+    const reload = useCallback(() => {
+        void (async () => {
+            await firstChunkOwnerRef.current?.supersede();
+            await mutate();
+        })();
+    }, [mutate]);
+
     const autoFillRef = useRef({
         canLoad: false,
         loadMore,
@@ -426,6 +438,7 @@ export function useDatabaseListQuery<R extends { id: number }, Q extends QueryWi
         boundReachedWithMore,
         loadMore,
         retry,
+        reload,
         scrollViewportRef,
     };
 }

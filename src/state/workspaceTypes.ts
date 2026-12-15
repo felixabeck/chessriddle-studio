@@ -11,6 +11,12 @@ import {
     readPlayersComparison,
 } from "@/utils/pathCapabilities";
 import type { LocalOptions } from "@/utils/db";
+import {
+    ecoCodeSchema,
+    ecoRangeInOrder,
+    gamePatternPresetsSchema,
+    gamePatternSchema,
+} from "@/state/gamePatterns";
 import { playersComparisonOf } from "./explorerPlayers";
 import {
     explorerFiltersObject,
@@ -67,8 +73,13 @@ export const databaseGameListSchema = z
                 range2: listRangeSchema,
                 sides: z.enum(["BlackWhite", "WhiteBlack", "Any"]).nullish(),
                 outcome: listTextSchema,
+                patterns: gamePatternPresetsSchema.nullish(),
+                customPattern: gamePatternSchema.nullish(),
+                ecoFrom: ecoCodeSchema.nullish(),
+                ecoTo: ecoCodeSchema.nullish(),
             })
-            .strict(),
+            .strict()
+            .refine((query) => ecoRangeInOrder(query.ecoFrom, query.ecoTo)),
         position: listPositionSchema.optional(),
         count: listPositionSchema.optional(),
     })

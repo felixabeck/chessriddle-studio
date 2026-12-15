@@ -2,7 +2,7 @@
 id: databases
 title: Databaser, utforsker, stillingssøk, spillere og turneringer
 summary: Legg til eller last ned partidatabaser, velg en referansedatabase, søk etter stillinger i utforskeren og bla gjennom partier, spillere og turneringer.
-source: 0dfe152d5b03f947
+source: 28277bd7c4e444d3
 ---
 
 Databaser ligger i [[page:library]] ({{label:SideBar.Library}}) sammen med PGN-filene dine, og lagres i [[setting:databases-directory]].
@@ -20,6 +20,7 @@ Velg en database i [[page:library]] for å administrere den:
 
 Inne i tabellvisningen av databasen bytter du mellom {{label:Common.Games}}, {{label:Databases.Card.Players}} og {{label:Databases.Settings.Events}}:
 - Søk og sorter partier, forhåndsvis et parti (forhåndsvisningen kan skjule trekkene med øyeknappen, [[setting:hide-preview-moves]]) eller åpne det på analysebrettet. Klikk {{label:Common.MoreOptions}} for flere filtre, blant dem {{label:Databases.Game.Event}} (hver utgave av en turnering som går igjen, står med årstallet sitt); når de er skjult, viser en prikk på knappen at ett av dem er satt. {{label:Databases.Game.SearchByPosition}} åpner et brett der panelet {{label:Board.Tabs.Database}} viser partiene i denne databasen for stillingen du stiller opp eller spiller der.
+- {{label:Databases.Patterns.Menu}} (knappen med former ved siden av søket) finner partier etter bondestruktur, sluttspill, hendelse i partiet eller rokade, for eksempel en isolert dronningbonde, et sluttspill med løpere av ulik farge eller en kvelningsmatt. Flere filtre må alle stemme, sammen med de andre søkefeltene. {{label:Databases.Patterns.Custom}} åpner et redigeringsvindu der du plasserer bønder, utelukker bønder fra felt, velger brikkene til hver side og bestemmer hvor mange trekk alt skal vare. Det første ferdige filteret i en database du allerede hadde, gjør partiene i den klare én gang i bakgrunnen; partier du legger til senere, er klare med en gang. Under {{label:Common.MoreOptions}} begrenser {{label:Databases.Patterns.EcoFrom}} og {{label:Databases.Patterns.EcoTo}} listen til et område av ECO-koder.
 - Velg flere partier: Ctrl/Cmd-klikk legger til eller fjerner et parti, Shift-klikk velger radene imellom, Ctrl/Cmd+A velger alle resultatene i søket, og Escape fjerner utvalget. Linjen over listen tilbyr {{label:Databases.Selection.Export}} og {{label:Databases.Selection.Copy}}; du kan også dra utvalget til en database i panelet som åpnes til høyre. Partiene skrives i listens rekkefølge.
 - {{label:Databases.Renumber.Action}} i ⋯-menyen ({{label:Databases.Menu.Label}}) gir alle partiene i databasen numrene 1 til N i den gjeldende sorteringen av {{label:Common.Games}}. Søkefiltre gjelder ikke. For en koblet samling skrives PGN-filen på nytt i den rekkefølgen; med versjonshistorikk slått på lagres den forrige tilstanden først som en versjon.
 - Under {{label:Databases.Card.Players}} velger du en spiller for å se {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} og {{label:Home.Personal.Openings}} (et interaktivt åpningstre), pluss FIDE-info via {{label:Databases.FIDE.Info}}. Bruk {{label:Databases.OpeningTree.Prepare}} på {{label:Home.Personal.Openings}} for å ta med valgt linje, farge og {{label:Databases.OpeningTree.Since}}-periode.

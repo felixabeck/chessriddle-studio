@@ -24,6 +24,13 @@ import {
 import { type CommitMode, commitPageTabsAtom, databaseTabsAtom } from "@/state/pageTabs";
 import { ELO_FILTER_MAX, normalizeRange, type SuccessDatabaseInfo } from "@/utils/db";
 import { capabilityKey } from "@/utils/pathCapabilities";
+import {
+    ecoCodeSchema,
+    ecoRangeInOrder,
+    gamePatternPresetsSchema,
+    gamePatternSchema,
+    isGamePatternPreset,
+} from "@/state/gamePatterns";
 
 export type ListDisplayMode = "paged" | "all";
 export type RecordsPerPageChoice = number | "all";
@@ -346,10 +353,12 @@ const defaultGamesState: DatabaseViewStore["games"] = {
     },
 };
 
-/** Whether a filter of the collapsible More-options section (event, Elo, result, dates) is set. */
+/** Whether a filter of the collapsible More-options section (event, Elo, result, dates, ECO) is set. */
 export function hasMoreOptionsGamesFilter(query: GameListQuery): boolean {
     return (
         query.tournamentId != null ||
+        Boolean(query.ecoFrom) ||
+        Boolean(query.ecoTo) ||
         normalizeRange(query.range1) !== undefined ||
         normalizeRange(query.range2) !== undefined ||
         Boolean(query.outcome) ||
@@ -497,6 +506,11 @@ function migrateGamesQuery(value: unknown): unknown {
         if (options.sort === "ply_count") options.sort = "plyCount";
         query.options = options;
     }
+    // The native search refuses an ECO range that ends before it starts; drop such a pair.
+    if (!ecoRangeInOrder(query.ecoFrom, query.ecoTo)) {
+        delete query.ecoFrom;
+        delete query.ecoTo;
+    }
     return query;
 }
 
@@ -521,6 +535,19 @@ const persistedGamesSchema: z.ZodType<DatabaseViewStore["games"], z.ZodTypeDef, 
                 range2: queryRangeSchema,
                 sides: z.enum(["BlackWhite", "WhiteBlack", "Any"]),
                 outcome: viewTextSchema.nullish(),
+                // Each pattern field degrades on its own: an unknown preset (one an update
+                // removed) is dropped, an invalid pattern or ECO code is cleared, and the rest of
+                // the stored view stays.
+                patterns: z.preprocess(
+                    (value) =>
+                        Array.isArray(value)
+                            ? [...new Set(value.filter(isGamePatternPreset))]
+                            : undefined,
+                    gamePatternPresetsSchema.optional().catch(undefined),
+                ),
+                customPattern: gamePatternSchema.nullish().catch(undefined),
+                ecoFrom: ecoCodeSchema.nullish().catch(undefined),
+                ecoTo: ecoCodeSchema.nullish().catch(undefined),
             }),
         ),
     },

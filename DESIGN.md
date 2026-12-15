@@ -248,6 +248,7 @@ and meaning. Entries marked closest by meaning have no exact reference slot.
 | Cloud engine | `Cloud` | Closest by meaning |
 | External FIDE profile | `ExternalLink` | `web/src/components/puzzle/SourceGameLink.tsx:17` |
 | Advanced filters and log filter | `EllipsisVertical`, `ListFilter` | Closest by meaning |
+| Pattern filters of the game list (structures, endgames, game events, castling) | `Shapes` | Closest by meaning |
 | Empty engine logs | `Terminal` | Closest by meaning |
 | Repertoire start and Anarchy category | `Flag` | Closest by meaning |
 | Automatic, dark, dim and light theme | `Monitor`, `Moon`, `SunDim`, `Sun` | Closest by meaning |
