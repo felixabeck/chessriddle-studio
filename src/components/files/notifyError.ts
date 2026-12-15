@@ -1,31 +1,31 @@
 import { notifications } from "@mantine/notifications";
 import i18n from "@/i18n";
-import type { ChessBaseImportFailure, RemoteHttpRejection } from "@/bindings";
+import type { DatabaseImportFailure, RemoteHttpRejection } from "@/bindings";
 import { type AppError, errorUnlessCancelled, isErrorReported } from "@/platform/errors";
 import { rootFailureMessage, type RootFailureDomain } from "./listingFailure";
 import { workspaceErrorMessage } from "./workspaceError";
 import { remoteHttpGuidance } from "./remoteHttpGuidance";
 import { folderSwitchFailureMessage } from "@/components/settings/folderSwitch";
 
-/** The translated sentence for a ChessBase import that could not run. */
-export function chessBaseImportMessage(failure: ChessBaseImportFailure): string {
+/** The translated sentence for a database import that could not run. */
+export function databaseImportMessage(failure: DatabaseImportFailure): string {
     switch (failure) {
         case "unreadable":
-            return i18n.t("ChessBaseImport.Unreadable");
+            return i18n.t("DatabaseImport.Unreadable");
         case "missingFile":
-            return i18n.t("ChessBaseImport.MissingFile");
+            return i18n.t("DatabaseImport.MissingFile");
         case "passwordRequired":
-            return i18n.t("ChessBaseImport.PasswordRequired");
+            return i18n.t("DatabaseImport.PasswordRequired");
         case "wrongPassword":
-            return i18n.t("ChessBaseImport.WrongPassword");
+            return i18n.t("DatabaseImport.WrongPassword");
         case "noDatabase":
-            return i18n.t("ChessBaseImport.NoDatabase");
+            return i18n.t("DatabaseImport.NoDatabase");
         case "severalDatabases":
-            return i18n.t("ChessBaseImport.SeveralDatabases");
+            return i18n.t("DatabaseImport.SeveralDatabases");
         case "memberTooLarge":
-            return i18n.t("ChessBaseImport.MemberTooLarge");
+            return i18n.t("DatabaseImport.MemberTooLarge");
         case "noGames":
-            return i18n.t("ChessBaseImport.NoGames");
+            return i18n.t("DatabaseImport.NoGames");
     }
 }
 
@@ -48,8 +48,8 @@ export function failureMessage(
               ? i18n.t("Common.NameAlreadyUsed")
               : visible.databaseDiskFull === true
                 ? i18n.t("Common.DiskFull")
-                : visible.chessBaseImport
-                  ? chessBaseImportMessage(visible.chessBaseImport)
+                : visible.databaseImport
+                  ? databaseImportMessage(visible.databaseImport)
                   : rootMessage;
     const remoteRejection =
         visible.rootFailure == null && visible.backendCategory !== "operation-and-cleanup"

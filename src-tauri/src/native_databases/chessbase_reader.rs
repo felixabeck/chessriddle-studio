@@ -1,46 +1,19 @@
-//! Reads a staged ChessBase database as PGN text for the import pipeline.
+//! Reads a staged ChessBase database as PGN games for the import pipeline.
 //!
-//! Every record is rendered by `cbvault` and then re-framed here before it reaches the PGN parser,
-//! so one damaged record can fail only itself: it cannot split a game in two, merge two games, or
-//! stop the import with a parse error.
-
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+//! Every record is rendered by `cbvault` and then re-framed here ([`frame_game`]) before it reaches
+//! the PGN parser, so one damaged record can fail only itself: it cannot split a game in two, merge
+//! two games, or stop the import with a parse error.
 
 use cbvault::bridge::{Database, GameBuf, ReadMode};
 use cbvault::pgn::PgnOptions;
 use cbvault_format::game::RecordKind;
 
+use super::pgn_stream::{GameRecords, NextRecord};
 use super::staging::{reading_failure, StagedDatabase};
-use crate::error::{ChessBaseImportFailure, Error};
+use crate::error::Error;
 
-/// How many failed game ids the summary log names.
-const LOGGED_FAILED_IDS: usize = 10;
-
-/// What the readers of one import leave for its caller, who sees only the PGN they produce: the
-/// typed error that ended one (the import loop gets only an I/O error from `read`), and how many
-/// games they left out because those could not be read.
-#[derive(Default)]
-pub(crate) struct ReadReport {
-    failure: Mutex<Option<Error>>,
-    skipped: AtomicU64,
-}
-
-impl ReadReport {
-    /// The typed failure a reader left behind, if any, in place of the generic I/O error the import
-    /// loop reported for it.
-    pub(crate) fn take_failure(&self) -> Option<Error> {
-        self.failure.lock().ok().and_then(|mut slot| slot.take())
-    }
-
-    /// Games the readers left out of a finished import because they could not be read.
-    pub(crate) fn skipped_games(&self) -> u64 {
-        self.skipped.load(Ordering::Relaxed)
-    }
-}
-
-/// A staged database as a stream of PGN games, in record order.
-pub(crate) struct ChessBasePgnReader {
+/// A staged ChessBase database as a sequence of framed games, in record order.
+pub(crate) struct ChessBaseGames {
     // Declaration order is drop order: the database's files close before the staging folder that
     // holds them is removed (Windows cannot remove an open file).
     database: Database,
@@ -49,18 +22,11 @@ pub(crate) struct ChessBasePgnReader {
     next: u32,
     records: u32,
     game: GameBuf,
-    pending: Vec<u8>,
-    at: usize,
-    finished: bool,
-    emitted: u64,
-    failed: u64,
-    failed_ids: Vec<u32>,
-    report: Arc<ReadReport>,
 }
 
-impl ChessBasePgnReader {
+impl ChessBaseGames {
     /// Opens the staged set without file mappings.
-    pub(crate) fn open(staged: StagedDatabase, report: Arc<ReadReport>) -> Result<Self, Error> {
+    pub(crate) fn open(staged: StagedDatabase) -> Result<Self, Error> {
         let database = Database::open_with_mode(staged.headers(), ReadMode::Positioned)
             .map_err(reading_failure)?;
         let records = database.records();
@@ -70,113 +36,50 @@ impl ChessBasePgnReader {
             next: 1,
             records,
             game: GameBuf::new(),
-            pending: Vec::new(),
-            at: 0,
-            finished: false,
-            emitted: 0,
-            failed: 0,
-            failed_ids: Vec::new(),
-            report,
         })
     }
+}
 
-    fn skip(&mut self, id: u32, why: &dyn std::fmt::Display) {
-        self.failed += 1;
-        if self.failed_ids.len() < LOGGED_FAILED_IDS {
-            self.failed_ids.push(id);
-            log::debug!("ChessBase import skipped game {id}: {why}");
-        }
-    }
-
-    /// Renders the next game into `pending`. `Ok(false)` at the end of the database.
-    fn fill(&mut self) -> Result<bool, Error> {
-        while self.next <= self.records {
+impl GameRecords for ChessBaseGames {
+    fn next_record(&mut self) -> Result<NextRecord, Error> {
+        if self.next <= self.records {
             let id = self.next;
             self.next += 1;
             let header = match self.database.header_ref(id) {
                 Ok(header) => header,
                 Err(error) if is_fatal(&error) => return Err(reading_failure(error)),
-                Err(error) => {
-                    self.skip(id, &error);
-                    continue;
-                }
+                Err(error) => return Ok(skipped(id, &error)),
             };
             if header.is_deleted()
                 || !matches!(header.kind(), RecordKind::Game | RecordKind::Analysis)
             {
-                continue;
+                return Ok(NextRecord::Passed);
             }
             let options = PgnOptions { gui_tags: true };
-            match self
+            return match self
                 .database
                 .game_pgn_with_options(id, &mut self.game, true, options)
             {
                 Ok(rendered) => {
-                    if frame_game(&rendered, &mut self.pending) {
-                        self.emitted += 1;
-                        return Ok(true);
+                    let mut framed = Vec::with_capacity(rendered.len() + 2);
+                    if frame_game(&rendered, &mut framed) {
+                        Ok(NextRecord::Framed(framed))
+                    } else {
+                        Ok(skipped(id, &"its PGN framing was refused"))
                     }
-                    self.skip(id, &"its PGN framing was refused");
                 }
-                Err(error) if is_fatal(&error) => return Err(reading_failure(error)),
-                Err(error) => self.skip(id, &error),
-            }
+                Err(error) if is_fatal(&error) => Err(reading_failure(error)),
+                Err(error) => Ok(skipped(id, &error)),
+            };
         }
-        Ok(false)
-    }
-
-    fn finish(&mut self) -> Result<(), Error> {
-        self.finished = true;
-        if self.failed > 0 {
-            log::warn!(
-                "ChessBase import skipped {} of {} games that could not be read (first ids {:?})",
-                self.failed,
-                self.failed + self.emitted,
-                self.failed_ids
-            );
-        }
-        if self.emitted == 0 && self.failed > 0 {
-            return Err(Error::ChessBaseImport(ChessBaseImportFailure::NoGames));
-        }
-        self.report
-            .skipped
-            .fetch_add(self.failed, Ordering::Relaxed);
-        Ok(())
-    }
-
-    fn fail(&mut self, error: Error) -> std::io::Error {
-        self.finished = true;
-        let message = error.to_string();
-        if let Ok(mut slot) = self.report.failure.lock() {
-            *slot = Some(error);
-        }
-        std::io::Error::other(message)
+        Ok(NextRecord::End)
     }
 }
 
-impl std::io::Read for ChessBasePgnReader {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        if self.at == self.pending.len() {
-            if self.finished {
-                return Ok(0);
-            }
-            self.pending.clear();
-            self.at = 0;
-            match self.fill() {
-                Ok(true) => {}
-                Ok(false) => {
-                    return match self.finish() {
-                        Ok(()) => Ok(0),
-                        Err(error) => Err(self.fail(error)),
-                    }
-                }
-                Err(error) => return Err(self.fail(error)),
-            }
-        }
-        let count = buffer.len().min(self.pending.len() - self.at);
-        buffer[..count].copy_from_slice(&self.pending[self.at..self.at + count]);
-        self.at += count;
-        Ok(count)
+fn skipped(id: u32, why: &dyn std::fmt::Display) -> NextRecord {
+    NextRecord::Skipped {
+        id: u64::from(id),
+        why: why.to_string(),
     }
 }
 
@@ -277,11 +180,7 @@ fn push_tag(line: &str, out: &mut Vec<u8>) -> bool {
     let Some((name, raw)) = inner.split_once(" \"") else {
         return false;
     };
-    if name.is_empty()
-        || !name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    {
+    if !super::pgn_stream::is_pgn_tag_name(name) {
         return false;
     }
     out.push(b'[');

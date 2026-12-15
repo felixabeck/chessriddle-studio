@@ -2,14 +2,14 @@
 id: databases
 title: Database, esploratore, ricerca di posizione, giocatori e tornei
 summary: Aggiungi o scarica database di partite, scegli un database di riferimento, cerca posizioni nell’esploratore e sfoglia partite, giocatori e tornei.
-source: 16b180979b57ac84
+source: 0dfe152d5b03f947
 ---
 
 I database si trovano in [[page:library]] ({{label:SideBar.Library}}) insieme ai tuoi file PGN e sono archiviati in [[setting:databases-directory]].
 
 Per aggiungere un database, apri [[page:library]] e fai clic su {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: scarica database selezionati dal catalogo.
-- {{label:Common.Local}}: scegli un file PGN locale (inclusi `.pgn.zst` o `.pgn.bz2`), inserisci un {{label:Common.Name}} e una {{label:Common.Description}} facoltativa, quindi fai clic su {{label:Databases.Add.Convert}}.
+- {{label:Common.Local}}: scegli un file PGN locale (inclusi `.pgn.zst` o `.pgn.bz2`), un database o un archivio ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) o un database SCID (`.si4`, `.si5`), inserisci un {{label:Common.Name}} e una {{label:Common.Description}} facoltativa, quindi fai clic su {{label:Databases.Add.Convert}}.
 
 Seleziona un database in [[page:library]] per gestirlo:
 - Seleziona {{label:Databases.Settings.ReferenceDatabase}} per renderlo il database di riferimento predefinito per l’esploratore, la creazione del repertorio, le novità del report della partita e il Coach.

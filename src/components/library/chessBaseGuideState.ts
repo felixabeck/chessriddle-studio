@@ -5,7 +5,7 @@ import type { FileWorkspaceDescriptor } from "@/bindings";
 export const chessBaseGuideAtom = atom<"closed" | "link" | "selected">("closed");
 
 /**
- * A ChessBase file dropped on the window and granted for an import, until the Library's import
- * dialog takes it. Not persisted: the grant behind it lives only in this session.
+ * A database file (ChessBase or SCID) dropped on the window and granted for an import, until the
+ * Library's import dialog takes it. Not persisted: the grant behind it lives only in this session.
  */
-export const pendingChessBaseImportAtom = atom<FileWorkspaceDescriptor | null>(null);
+export const pendingDatabaseImportAtom = atom<FileWorkspaceDescriptor | null>(null);

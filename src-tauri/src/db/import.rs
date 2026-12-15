@@ -559,10 +559,10 @@ pub(crate) fn convert_pgn_blocking<R: tauri::Runtime>(
     .map(|_| ())
 }
 
-/// `convert_pgn`'s import: PGN files and ChessBase sources picked or dropped by the user. Each
-/// ChessBase source is copied or unpacked into a private staging folder first, outside the
+/// `convert_pgn`'s import: PGN files and native databases (ChessBase, SCID) picked or dropped by
+/// the user. Each database is copied or unpacked into a private staging folder first, outside the
 /// database's write lock, and then read as PGN like any staged source; PGN files are read as
-/// before. A ChessBase reader's typed failure replaces the generic I/O error the import loop
+/// before. A database reader's typed failure replaces the generic I/O error the import loop
 /// reports for it, and the games the readers left out come back in the summary.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
@@ -578,11 +578,11 @@ pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
     archive_password: Option<String>,
     cancellation: &CancellationToken,
 ) -> Result<ConvertSummary, Error> {
-    let report = Arc::new(crate::chessbase::ReadReport::default());
+    let report = Arc::new(crate::native_databases::ReadReport::default());
     let start = Instant::now();
     let mut sources = Vec::with_capacity(files.len());
     for handle in files {
-        let opened = crate::chessbase::open_import(
+        let opened = crate::native_databases::open_import(
             authority,
             &handle,
             archive_password.as_deref(),
@@ -593,7 +593,7 @@ pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
         sources.push(match opened {
             Some(opened) => ImportSource::Staged {
                 name: Some(opened.name),
-                reader: Box::new(opened.reader),
+                reader: opened.reader,
             },
             None => ImportSource::Workspace(handle),
         });
@@ -619,7 +619,7 @@ pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
     })
 }
 
-/// The frame of a conversion that is still preparing a ChessBase source; the import's first game
+/// The frame of a conversion that is still preparing a native database; the import's first game
 /// frame, which carries no phase, ends it.
 fn emit_preparing<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
@@ -642,7 +642,7 @@ pub(crate) enum ImportSource {
     /// A workspace file, resolved and opened through the path authority.
     Workspace(FileWorkspaceHandle),
     /// A stream the caller owns, read from its current position as plain PGN: an open file, or a
-    /// ChessBase database read as PGN. `name` labels it in progress and diagnostics; without one,
+    /// native database read as PGN. `name` labels it in progress and diagnostics; without one,
     /// the progress entry keeps the label the renderer gave it.
     Staged {
         name: Option<String>,
@@ -1130,7 +1130,7 @@ pub struct ConvertProgress {
 /// What a finished `convert_pgn` reports beyond the games the new database holds.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq, Type)]
 pub struct ConvertSummary {
-    /// Games of a ChessBase source that could not be read and were left out.
+    /// Games of a ChessBase or SCID source that could not be read and were left out.
     pub skipped_games: u32,
 }
 

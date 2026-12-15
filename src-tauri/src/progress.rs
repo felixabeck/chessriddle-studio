@@ -106,7 +106,7 @@ pub enum WorkPhase {
     // Building a database's search index: a search waits for it before it scans, a conversion
     // builds it after its games are committed.
     SearchIndex,
-    // Copying or unpacking a ChessBase database into a private staging folder before its games are
+    // Copying or unpacking a native database into a private staging folder before its games are
     // read. Ends at the next frame without a phase.
     Preparing,
 }

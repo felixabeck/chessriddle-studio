@@ -1,9 +1,10 @@
-//! ChessBase databases and archives: recognising them in pickers and drops, granting them for an
-//! import, and opening them as PGN for the import pipeline.
+//! Native databases of other chess programs — ChessBase databases and archives, SCID databases:
+//! recognising them in pickers and drops, granting them for an import, and opening them as PGN for
+//! the import pipeline.
 //!
-//! An import never hands a user path to the reader: [`staging`] copies the picked database (or
-//! unpacks the picked archive) into a private folder in the database root, and [`reader`] reads
-//! only that copy.
+//! An import never hands a user path to a reader: [`staging`] copies the picked database (or
+//! unpacks the picked archive) into a private folder in the database root, and the format's reader
+//! ([`chessbase_reader`], [`scid_reader`]) reads only that copy, through [`pgn_stream`].
 
 use std::path::{Path, PathBuf};
 
@@ -17,52 +18,69 @@ use crate::infra::path_authority::{
     SharedPathAuthority,
 };
 
-mod reader;
+mod chessbase_reader;
+mod pgn_stream;
+mod scid_reader;
 mod staging;
 
 #[cfg(test)]
 mod fixture;
 #[cfg(test)]
 mod import_tests;
+#[cfg(test)]
+mod scid_tests;
 
-pub(crate) use reader::{ChessBasePgnReader, ReadReport};
-pub(crate) use staging::{sweep_leftovers, Generation, StagingRoot};
+pub(crate) use pgn_stream::ReadReport;
+pub(crate) use staging::{sweep_leftovers, DatabaseSet, StagingRoot};
 
-/// Every ChessBase file extension. The PGN pickers list them so a ChessBase file is recognised
-/// rather than hidden; only [`import_kind`]'s subset can be imported.
-const EXTENSIONS: [&str; 6] = ["cbh", "2cbh", "cbone", "cbv", "cbz", "cbf"];
+/// Every ChessBase file extension. The pickers list them so a ChessBase file is recognised rather
+/// than hidden; only [`import_kind`]'s subset can be imported.
+const CHESSBASE_EXTENSIONS: [&str; 6] = ["cbh", "2cbh", "cbone", "cbv", "cbz", "cbf"];
 
-/// How long a picked or dropped ChessBase file stays granted for its import.
+/// The SCID index files, which stand for their database in the import picker and in drops.
+const SCID_EXTENSIONS: [&str; 2] = ["si4", "si5"];
+
+/// How long a picked or dropped database file stays granted for its import.
 const IMPORT_GRANT_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 /// Resolutions one grant allows: the import resolves it once; the rest cover a retry.
 const IMPORT_GRANT_USES: u32 = 4;
 
-/// What an importable ChessBase file is.
+/// What an importable database file is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ImportKind {
-    /// A database: its headers file.
-    Database(Generation),
+    /// A database: its headers or index file.
+    Database(DatabaseSet),
     /// A `.cbv` archive, or a password-protected `.cbz` archive.
     Archive { protected: bool },
 }
 
-/// Any ChessBase database or archive, importable or not.
-pub(crate) fn is_chessbase_file(path: &Path) -> bool {
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {
-            EXTENSIONS
+            extensions
                 .iter()
                 .any(|known| extension.eq_ignore_ascii_case(known))
         })
 }
 
-/// The ChessBase files an import can read; `None` for everything else, `.cbone` and `.cbf`
+/// Any ChessBase database or archive, importable or not.
+pub(crate) fn is_chessbase_file(path: &Path) -> bool {
+    has_extension(path, &CHESSBASE_EXTENSIONS)
+}
+
+/// Any native database file the import recognises: a ChessBase file (importable or not) or a SCID
+/// index file.
+pub(crate) fn is_native_database_file(path: &Path) -> bool {
+    is_chessbase_file(path) || has_extension(path, &SCID_EXTENSIONS)
+}
+
+/// The database files an import can read; `None` for everything else, `.cbone` and `.cbf`
 /// included.
 pub(crate) fn import_kind(path: &Path) -> Option<ImportKind> {
     let extension = path.extension()?.to_str()?;
-    if let Some(generation) = Generation::of_extension(extension) {
-        return Some(ImportKind::Database(generation));
+    if let Some(set) = DatabaseSet::of_extension(extension) {
+        return Some(ImportKind::Database(set));
     }
     if extension.eq_ignore_ascii_case("cbv") {
         Some(ImportKind::Archive { protected: false })
@@ -73,19 +91,29 @@ pub(crate) fn import_kind(path: &Path) -> Option<ImportKind> {
     }
 }
 
-pub(crate) fn picker_extensions() -> Vec<String> {
+/// `pgn` followed by each of `extensions` in lower and upper case (GTK filters are case-sensitive).
+fn pgn_and<'a>(extensions: impl Iterator<Item = &'a str>) -> Vec<String> {
     std::iter::once("pgn".to_owned())
         .chain(
-            EXTENSIONS
-                .iter()
-                .flat_map(|extension| [extension.to_string(), extension.to_ascii_uppercase()]),
+            extensions.flat_map(|extension| [extension.to_owned(), extension.to_ascii_uppercase()]),
         )
         .collect()
 }
 
-/// Grants one ChessBase database or archive the user picked or dropped for an import: a bounded
-/// dialog grant for `ReadChessBase` only, never persisted. A format Studio cannot read is refused
-/// with `Error::ChessBaseDatabase`, before any file access.
+/// The Open PGN picker's extensions: PGN and every ChessBase extension, so a ChessBase file is
+/// recognised there and its refusal opens the ChessBase guide.
+pub(crate) fn pgn_picker_extensions() -> Vec<String> {
+    pgn_and(CHESSBASE_EXTENSIONS.into_iter())
+}
+
+/// The import picker's extensions: PGN, every ChessBase extension and the SCID index files.
+pub(crate) fn import_picker_extensions() -> Vec<String> {
+    pgn_and(CHESSBASE_EXTENSIONS.into_iter().chain(SCID_EXTENSIONS))
+}
+
+/// Grants one database file the user picked or dropped for an import: a bounded dialog grant for
+/// `ReadDatabaseSet` only, never persisted. A format Studio cannot read is refused with
+/// `Error::ChessBaseDatabase`, before any file access.
 pub(crate) fn grant_import_source(
     authority: &SharedPathAuthority,
     path: PathBuf,
@@ -96,13 +124,13 @@ pub(crate) fn grant_import_source(
     let display_name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "ChessBase".into());
+        .unwrap_or_else(|| "Database".into());
     authority.with_mut(|authority| {
         let grant = authority.grant_dialog(
             &path,
             display_name.clone(),
             PathClass::BoundedDialogGrant,
-            PathOperation::ReadChessBase,
+            PathOperation::ReadDatabaseSet,
             IMPORT_GRANT_TTL,
             IMPORT_GRANT_USES,
         )?;
@@ -114,12 +142,12 @@ pub(crate) fn grant_import_source(
     })?
 }
 
-/// Sent to the main window when ChessBase files are dropped on it.
+/// Sent to the main window when native database files are dropped on it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, specta::Type, Event)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum ChessBaseSelected {
+pub(crate) enum NativeDatabaseSelected {
     /// The first importable file of the drop, granted for an import; `skipped` counts the
-    /// drop's other importable ChessBase files, which are not granted.
+    /// drop's other importable database files, which are not granted.
     Import {
         file: FileWorkspaceDescriptor,
         skipped: u32,
@@ -143,7 +171,7 @@ pub(crate) fn handle_drop<R: tauri::Runtime>(
     let tauri::DragDropEvent::Drop { paths, .. } = event else {
         return Ok(());
     };
-    if !paths.iter().any(|path| is_chessbase_file(path)) {
+    if !paths.iter().any(|path| is_native_database_file(path)) {
         return Ok(());
     }
     let mut importable = paths
@@ -151,7 +179,7 @@ pub(crate) fn handle_drop<R: tauri::Runtime>(
         .filter(|path| import_kind(path).is_some())
         .cloned();
     let Some(first) = importable.next() else {
-        return ChessBaseSelected::Unsupported.emit_to(window, window.label());
+        return NativeDatabaseSelected::Unsupported.emit_to(window, window.label());
     };
     let skipped = saturating_u32(importable.count());
     let grant_state = window
@@ -164,7 +192,7 @@ pub(crate) fn handle_drop<R: tauri::Runtime>(
             Some((operations, authority)) => {
                 crate::infra::operations::run_accepted_blocking(
                     &operations,
-                    "grant_dropped_chessbase_file",
+                    "grant_dropped_database_file",
                     move || grant_import_source(&authority, first),
                 )
                 .await
@@ -172,32 +200,32 @@ pub(crate) fn handle_drop<R: tauri::Runtime>(
             None => Err(Error::Conflict("application state is unavailable".into())),
         };
         let event = match granted {
-            Ok(file) => ChessBaseSelected::Import { file, skipped },
+            Ok(file) => NativeDatabaseSelected::Import { file, skipped },
             Err(error) => {
                 log::warn!(
-                    "could not grant a dropped ChessBase file: {}",
+                    "could not grant a dropped database file: {}",
                     error.diagnostic()
                 );
-                ChessBaseSelected::Failed
+                NativeDatabaseSelected::Failed
             }
         };
         if let Err(error) = event.emit_to(&window, window.label()) {
-            log::warn!("could not emit ChessBase selection: {error}");
+            log::warn!("could not emit the dropped database selection: {error}");
         }
     });
     Ok(())
 }
 
-/// A ChessBase source opened for the import pipeline.
+/// A native database opened for the import pipeline.
 pub(crate) struct OpenedImport {
     /// The picked file's name, for progress and diagnostics.
     pub(crate) name: String,
-    pub(crate) reader: ChessBasePgnReader,
+    pub(crate) reader: Box<dyn std::io::Read + Send>,
 }
 
-/// Opens the ChessBase source behind `handle` for an import: copies or unpacks it into a private
-/// staging folder in the database root and opens that copy as PGN. `Ok(None)` when `handle` is not
-/// a ChessBase grant (a PGN file). `preparing` is called once the source is known to be ChessBase,
+/// Opens the database behind `handle` for an import: copies or unpacks it into a private staging
+/// folder in the database root and opens that copy as a PGN stream. `Ok(None)` when `handle` is not
+/// a database grant (a PGN file). `preparing` is called once the source is known to be a database,
 /// before the copy starts. A `.cbz` needs `password`; it is used for this archive only and never
 /// logged.
 pub(crate) fn open_import(
@@ -209,30 +237,50 @@ pub(crate) fn open_import(
     cancellation: &tokio_util::sync::CancellationToken,
 ) -> Result<Option<OpenedImport>, Error> {
     let Some(name) =
-        authority.with_mut(|authority| authority.chessbase_grant_name(handle.path_ref()))?
+        authority.with_mut(|authority| authority.database_set_grant_name(handle.path_ref()))?
     else {
         return Ok(None);
     };
     let kind = import_kind(Path::new(&name)).ok_or(Error::ChessBaseDatabase)?;
     let (source, root) = authority.with_mut(|authority| -> Result<_, Error> {
         let source = authority
-            .resolve(handle.path_ref(), PathOperation::ReadChessBase, &[])?
-            .into_chessbase_source()?;
+            .resolve(handle.path_ref(), PathOperation::ReadDatabaseSet, &[])?
+            .into_database_set_source()?;
         let (directory, path) = authority.database_root_for_staging()?.ok_or_else(|| {
             Error::InvalidInput("no database folder is set for the import".into())
         })?;
         Ok((source, StagingRoot { directory, path }))
     })??;
     preparing(&name);
-    let staged = match kind {
-        ImportKind::Database(generation) => {
-            staging::stage_database(source, generation, &root, cancellation)?
+    let reader: Box<dyn std::io::Read + Send> = match kind {
+        ImportKind::Database(set) => {
+            let staged = staging::stage_database(source, set, &root, cancellation)?;
+            if set.is_scid() {
+                let games = scid_reader::ScidGames::open(staged, set)?;
+                Box::new(pgn_stream::PgnStream::new(
+                    games,
+                    report,
+                    cancellation.clone(),
+                ))
+            } else {
+                let games = chessbase_reader::ChessBaseGames::open(staged)?;
+                Box::new(pgn_stream::PgnStream::new(
+                    games,
+                    report,
+                    cancellation.clone(),
+                ))
+            }
         }
         ImportKind::Archive { protected } => {
-            staging::stage_archive(source, protected, password, &root, cancellation)?
+            let staged = staging::stage_archive(source, protected, password, &root, cancellation)?;
+            let games = chessbase_reader::ChessBaseGames::open(staged)?;
+            Box::new(pgn_stream::PgnStream::new(
+                games,
+                report,
+                cancellation.clone(),
+            ))
         }
     };
-    let reader = ChessBasePgnReader::open(staged, report)?;
     Ok(Some(OpenedImport { name, reader }))
 }
 
@@ -244,10 +292,22 @@ mod tests {
 
     #[test]
     fn chessbase_classifier_and_filter_list() {
-        let filters = picker_extensions();
+        let filters = pgn_picker_extensions();
         assert_eq!(filters.len(), 13);
         assert_eq!(filters[0], "pgn");
-        for extension in EXTENSIONS {
+        let import_filters = import_picker_extensions();
+        assert_eq!(import_filters.len(), 17);
+        assert_eq!(import_filters[0], "pgn");
+        for extension in SCID_EXTENSIONS {
+            assert!(import_filters.contains(&extension.to_owned()));
+            assert!(import_filters.contains(&extension.to_ascii_uppercase()));
+            assert!(!filters.contains(&extension.to_owned()));
+            assert!(is_native_database_file(Path::new(&format!(
+                "games.{extension}"
+            ))));
+            assert!(!is_chessbase_file(Path::new(&format!("games.{extension}"))));
+        }
+        for extension in CHESSBASE_EXTENSIONS {
             for case in [
                 extension.to_owned(),
                 extension.to_ascii_uppercase(),
@@ -267,18 +327,39 @@ mod tests {
             }
             assert!(filters.contains(&extension.to_owned()));
             assert!(filters.contains(&extension.to_ascii_uppercase()));
+            assert!(import_filters.contains(&extension.to_owned()));
         }
-        for file in ["games.pgn", "games", "games.cbh.pgn"] {
+        for file in [
+            "games.pgn",
+            "games",
+            "games.cbh.pgn",
+            "games.sg4",
+            "games.sn5",
+        ] {
             assert!(!is_chessbase_file(Path::new(file)));
+            assert!(!is_native_database_file(Path::new(file)));
         }
     }
 
     #[test]
     fn importable_formats() {
         for (name, kind) in [
-            ("games.cbh", Some(ImportKind::Database(Generation::Classic))),
-            ("games.CBH", Some(ImportKind::Database(Generation::Classic))),
-            ("games.2CbH", Some(ImportKind::Database(Generation::TwoCbh))),
+            (
+                "games.cbh",
+                Some(ImportKind::Database(DatabaseSet::ChessBaseClassic)),
+            ),
+            (
+                "games.CBH",
+                Some(ImportKind::Database(DatabaseSet::ChessBaseClassic)),
+            ),
+            (
+                "games.2CbH",
+                Some(ImportKind::Database(DatabaseSet::ChessBaseTwo)),
+            ),
+            ("games.si4", Some(ImportKind::Database(DatabaseSet::Scid4))),
+            ("GAMES.SI5", Some(ImportKind::Database(DatabaseSet::Scid5))),
+            ("games.sg4", None),
+            ("games.sn5", None),
             ("games.cbv", Some(ImportKind::Archive { protected: false })),
             ("games.CBZ", Some(ImportKind::Archive { protected: true })),
             ("games.cbone", None),
@@ -294,7 +375,7 @@ mod tests {
         _directory: tempfile::TempDir,
         _app: tauri::App<tauri::test::MockRuntime>,
         window: tauri::Window<tauri::test::MockRuntime>,
-        events: std::sync::mpsc::Receiver<ChessBaseSelected>,
+        events: std::sync::mpsc::Receiver<NativeDatabaseSelected>,
         path: PathBuf,
     }
 
@@ -303,7 +384,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let app = tauri::test::mock_app();
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
-            .events(tauri_specta::collect_events!(ChessBaseSelected))
+            .events(tauri_specta::collect_events!(NativeDatabaseSelected))
             .mount_events(&app);
         if with_state {
             let authority = SharedPathAuthority::installed(PathAuthority::open(
@@ -318,7 +399,7 @@ mod tests {
         let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build()?;
         let window = webview.as_ref().window();
         let (sender, events) = std::sync::mpsc::channel();
-        ChessBaseSelected::listen_any(&app, move |event| {
+        NativeDatabaseSelected::listen_any(&app, move |event| {
             let _ = sender.send(event.payload);
         });
         let path = directory.path().join("Repertoire.cbh");
@@ -355,9 +436,26 @@ mod tests {
             ]),
         )?;
         match harness.events.recv_timeout(EVENT_WAIT)? {
-            ChessBaseSelected::Import { file, skipped } => {
+            NativeDatabaseSelected::Import { file, skipped } => {
                 assert_eq!(file.display_name, "Repertoire.cbh");
                 assert_eq!(skipped, 1);
+            }
+            other => panic!("expected Import, got {other:?}"),
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_dropped_scid_database_is_granted_for_an_import() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let harness = drop_harness(true)?;
+        let index = harness.path.with_file_name("Club.si5");
+        std::fs::write(&index, b"index")?;
+        handle_drop(&harness.window, &dropped(vec![index]))?;
+        match harness.events.recv_timeout(EVENT_WAIT)? {
+            NativeDatabaseSelected::Import { file, skipped } => {
+                assert_eq!(file.display_name, "Club.si5");
+                assert_eq!(skipped, 0);
             }
             other => panic!("expected Import, got {other:?}"),
         }
@@ -373,7 +471,7 @@ mod tests {
         )?;
         assert!(matches!(
             harness.events.recv_timeout(EVENT_WAIT)?,
-            ChessBaseSelected::Unsupported
+            NativeDatabaseSelected::Unsupported
         ));
         Ok(())
     }
@@ -387,7 +485,7 @@ mod tests {
         )?;
         assert!(matches!(
             without_state.events.recv_timeout(EVENT_WAIT)?,
-            ChessBaseSelected::Failed
+            NativeDatabaseSelected::Failed
         ));
         let missing = drop_harness(true)?;
         handle_drop(
@@ -396,7 +494,7 @@ mod tests {
         )?;
         assert!(matches!(
             missing.events.recv_timeout(EVENT_WAIT)?,
-            ChessBaseSelected::Failed
+            NativeDatabaseSelected::Failed
         ));
         Ok(())
     }

@@ -8,7 +8,7 @@ Databases live in [[page:library]] ({{label:SideBar.Library}}) alongside your PG
 
 To add a database, open [[page:library]] and click {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: download curated game databases from the catalog.
-- {{label:Common.Local}}: pick a local PGN file (including `.pgn.zst` or `.pgn.bz2`), enter a {{label:Common.Name}} and optional {{label:Common.Description}}, and click {{label:Databases.Add.Convert}}.
+- {{label:Common.Local}}: pick a local PGN file (including `.pgn.zst` or `.pgn.bz2`), a ChessBase database or archive (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) or a SCID database (`.si4`, `.si5`), enter a {{label:Common.Name}} and optional {{label:Common.Description}}, and click {{label:Databases.Add.Convert}}.
 
 Select a database in [[page:library]] to manage it:
 - Check {{label:Databases.Settings.ReferenceDatabase}} to make it the default reference database for the explorer, repertoire builder, game report novelties, and the Coach.

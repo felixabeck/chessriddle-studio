@@ -2757,7 +2757,7 @@ struct ValidatedGameHeaders {
     time_control: Option<String>,
 }
 
-fn escape_pgn_tag_value(value: &str) -> Cow<'_, str> {
+pub(crate) fn escape_pgn_tag_value(value: &str) -> Cow<'_, str> {
     if !value.contains(['\\', '"']) {
         return Cow::Borrowed(value);
     }

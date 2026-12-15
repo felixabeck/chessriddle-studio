@@ -91,8 +91,8 @@ export async function pickPgnWorkspace() {
 }
 
 /**
- * Picks a PGN file or a ChessBase database or archive to import into a new database. Only a
- * ChessBase format that cannot be imported (.cbone, .cbf) opens the guide.
+ * Picks a PGN file, a ChessBase database or archive, or a SCID database to import into a new
+ * database. Only a ChessBase format that cannot be imported (.cbone, .cbf) opens the guide.
  */
 export async function pickImportWorkspace() {
     return pickWithChessBaseGuide(() => tauri.issueImportWorkspace());

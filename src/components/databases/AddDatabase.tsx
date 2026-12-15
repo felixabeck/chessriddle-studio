@@ -1,7 +1,7 @@
 import { tauri, TauriCommandError } from "@/platform/tauri";
 import { pickImportWorkspace } from "@/utils/files";
 import { ChessBaseGuideLink } from "../library/ChessBaseGuideLink";
-import { pendingChessBaseImportAtom } from "../library/chessBaseGuideState";
+import { pendingDatabaseImportAtom } from "../library/chessBaseGuideState";
 import i18n from "@/i18n";
 import {
   Alert,
@@ -43,7 +43,7 @@ import { buildIntoNewDatabase, useLibraryConversion } from "./newDatabase";
 import ReferenceDatabaseCard from "./ReferenceDatabaseCard";
 
 /** The extension a picked import file's name loses when it becomes the database's title. */
-const IMPORT_EXTENSION = /\.(pgn(\.(zst|bz2))?|cbh|2cbh|cbv|cbz)$/i;
+const IMPORT_EXTENSION = /\.(pgn(\.(zst|bz2))?|cbh|2cbh|cbv|cbz|si4|si5)$/i;
 
 /** A password-protected ChessBase archive, which needs its password to be imported. */
 const PROTECTED_ARCHIVE = /\.cbz$/i;
@@ -208,8 +208,8 @@ function AddDatabase({
     if (filename && !form.getValues().title) form.setFieldValue("title", importTitle(filename));
   }
 
-  // A ChessBase file dropped on the window opens this dialog on Local, filled in.
-  const [pendingImport, setPendingImport] = useAtom(pendingChessBaseImportAtom);
+  // A database file (ChessBase or SCID) dropped on the window opens this dialog on Local, filled in.
+  const [pendingImport, setPendingImport] = useAtom(pendingDatabaseImportAtom);
   useEffect(() => {
     if (!pendingImport) return;
     setPendingImport(null);

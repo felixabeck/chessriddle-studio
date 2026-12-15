@@ -262,7 +262,7 @@ compile_error!("ChessRiddle Studio supports Linux, macOS and Windows");
 
 mod resolved;
 pub use resolved::ResolvedPath;
-pub(crate) use resolved::{ChessBaseSourceFiles, PgnSnapshot, PgnSnapshotIdentity};
+pub(crate) use resolved::{DatabaseSetSource, PgnSnapshot, PgnSnapshotIdentity};
 mod verified;
 pub(crate) use crate::infra::fs::RegularFileMetadata;
 pub(crate) use verified::VerifiedFile;
@@ -1975,9 +1975,10 @@ pub enum PathOperation {
     DocumentRead,
     /// Reads a chess book (PDF) the player opened beside the board.
     PdfBookRead,
-    /// Reads one ChessBase database (its picked file and that file's same-stem siblings, opened
-    /// no-follow through the retained parent) or archive for an import: a bounded dialog grant.
-    ReadChessBase,
+    /// Reads one ChessBase or SCID database (its picked file and that file's same-stem siblings,
+    /// opened no-follow through the retained parent) or ChessBase archive for an import: a bounded
+    /// dialog grant.
+    ReadDatabaseSet,
     DownloadFile,
     DownloadArchive,
     EngineInstall,
@@ -2006,7 +2007,7 @@ fn is_database_file_operation(op: PathOperation) -> bool {
         | PathOperation::ImageRead
         | PathOperation::DocumentRead
         | PathOperation::PdfBookRead
-        | PathOperation::ReadChessBase
+        | PathOperation::ReadDatabaseSet
         | PathOperation::DownloadFile
         | PathOperation::DownloadArchive
         | PathOperation::EngineInstall
@@ -4547,7 +4548,7 @@ fn allows_missing_leaf(op: PathOperation) -> bool {
         | PathOperation::ImageRead
         | PathOperation::DocumentRead
         | PathOperation::PdfBookRead
-        | PathOperation::ReadChessBase
+        | PathOperation::ReadDatabaseSet
         | PathOperation::EngineInstall
         | PathOperation::EndgameTableInstall
         | PathOperation::SnapshotWrite
@@ -5693,10 +5694,10 @@ impl PathAuthority {
             .clone())
     }
 
-    /// The display name of `id` when it is a live `ReadChessBase` grant, otherwise `None`. An
-    /// import tells a ChessBase source from a PGN file by its grant, never by a name the renderer
-    /// sent; a ChessBase grant is only ever a dialog grant, so this does not consume a use.
-    pub(crate) fn chessbase_grant_name(&mut self, id: &PathRef) -> Option<String> {
+    /// The display name of `id` when it is a live `ReadDatabaseSet` grant, otherwise `None`. An
+    /// import tells a database source from a PGN file by its grant, never by a name the renderer
+    /// sent; a database grant is only ever a dialog grant, so this does not consume a use.
+    pub(crate) fn database_set_grant_name(&mut self, id: &PathRef) -> Option<String> {
         self.evict_dialogs();
         self.dialogs
             .get(&id.id)
@@ -5705,7 +5706,7 @@ impl PathAuthority {
                     .entry
                     .stored
                     .operations
-                    .contains(&PathOperation::ReadChessBase)
+                    .contains(&PathOperation::ReadDatabaseSet)
             })
             .map(|grant| grant.entry.stored.display_name.clone())
     }

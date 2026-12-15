@@ -1352,6 +1352,8 @@ test.each([
   ["mega-2024.2CBH", "Mega 2024"],
   ["backup.cbv", "Backup"],
   ["games.pgn.zst", "Games"],
+  ["club_games.si4", "Club games"],
+  ["LumbrasGigaBase.SI5", "LumbrasGigaBase"],
 ])("a picked %s suggests the title %s", async (filename, title) => {
   await renderAddDatabase();
   await pickFile(filename);
@@ -1402,29 +1404,29 @@ test("a PGN import sends no password even after a .cbz was picked", async () => 
 });
 
 test("a dropped ChessBase file opens the dialog on Local, filled in", async () => {
-  const { pendingChessBaseImportAtom } = await import("@/components/library/chessBaseGuideState");
+  const { pendingDatabaseImportAtom } = await import("@/components/library/chessBaseGuideState");
   const setOpened = vi.fn<(opened: boolean) => void>();
   await renderAddDatabase([], { setOpened });
   await act(async () => {
-    getDefaultStore().set(pendingChessBaseImportAtom, {
+    getDefaultStore().set(pendingDatabaseImportAtom, {
       handle: importSource,
       displayName: "Weiß_Königsgambit.cbz",
       availability: "available",
     });
   });
   expect(setOpened).toHaveBeenCalledWith(true);
-  expect(getDefaultStore().get(pendingChessBaseImportAtom)).toBeNull();
+  expect(getDefaultStore().get(pendingDatabaseImportAtom)).toBeNull();
   expect(inputLabelled("Common.Name").value).toBe("Weiß Königsgambit");
   expect(host.textContent).toContain("Weiß_Königsgambit.cbz");
   expect(host.querySelector("[data-password]")).not.toBeNull();
 });
 
 test("a second dropped file replaces the first one's title instead of leaving it empty", async () => {
-  const { pendingChessBaseImportAtom } = await import("@/components/library/chessBaseGuideState");
+  const { pendingDatabaseImportAtom } = await import("@/components/library/chessBaseGuideState");
   await renderAddDatabase([], { setOpened: vi.fn<(opened: boolean) => void>() });
   for (const displayName of ["First.cbh", "Second.cbv"]) {
     await act(async () => {
-      getDefaultStore().set(pendingChessBaseImportAtom, {
+      getDefaultStore().set(pendingDatabaseImportAtom, {
         handle: importSource,
         displayName,
         availability: "available",

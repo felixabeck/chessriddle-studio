@@ -33,10 +33,12 @@ ctor = "0.2.7"
 errno = "0.3.14"
 bzip2 = "0.4.3"
 zstd = "0.13"
-# ChessBase import (.cbh, .2cbh, .cbv, .cbz). Exact pins: the crates are pre-1.0 and are only ever
-# given app-owned staged copies (src-tauri/src/chessbase/), so an upgrade is a deliberate change.
+# ChessBase (.cbh, .2cbh, .cbv, .cbz) and SCID (.si4, .si5) import. Exact pins: the crates are
+# pre-1.0 and are only ever given app-owned staged copies (src-tauri/src/native_databases/), so an
+# upgrade is a deliberate change. scid_parse is vendored with patches (vendor/scid_parse).
 cbvault = "=0.6.0"
 cbvault-format = "=0.6.0"
+scid_parse = "=0.1.0"
 diesel = { version = "2.0.2", features = [
     "sqlite",
     "returning_clauses_for_sqlite_3_35",
@@ -135,6 +137,7 @@ windows-sys = { version = "=0.61.2", features = ["Win32_UI_WindowsAndMessaging"]
 [patch.crates-io]
 pgn-reader = { path = "vendor/pgn-reader" }
 tempfile = { path = "vendor/tempfile" }
+scid_parse = { path = "vendor/scid_parse" }
 
 [patch."https://github.com/franciscoBSalgueiro/vampirc-uci"]
 vampirc-uci = { path = "vendor/vampirc-uci" }

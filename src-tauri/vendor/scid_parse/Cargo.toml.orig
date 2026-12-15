@@ -1,0 +1,15 @@
+[package]
+name = "scid_parse"
+description = "Extract chess games from SCID databases"
+documentation = "https://crates.io/scid_parse/"
+repository = "https://github.com/arnsholt/scid_parse"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+
+[dependencies]
+memmap2 = "0.9"
+shakmaty = "0.27"
+
+[dev-dependencies]
+pretty_assertions = "1.4"

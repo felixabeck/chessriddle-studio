@@ -2,14 +2,14 @@
 id: databases
 title: Veritabanları, gezgin, konum arama, oyuncular ve turnuvalar
 summary: Oyun veritabanları ekleme veya indirme, referans veritabanı seçme, gezginde konum arama ve oyunları, oyuncuları ve turnuvaları inceleme.
-source: 16b180979b57ac84
+source: 0dfe152d5b03f947
 ---
 
 Veritabanları PGN dosyalarınızla birlikte [[page:library]] ({{label:SideBar.Library}}) içinde yer alır ve [[setting:databases-directory]] konumunda saklanır.
 
 Bir veritabanı eklemek için [[page:library]] sayfasını açın ve {{label:Library.AddDatabase}} düğmesine tıklayın:
 - {{label:Databases.Add.Web}}: katalogdan seçilmiş oyun veritabanlarını indirin.
-- {{label:Common.Local}}: yerel bir PGN dosyası seçin (`.pgn.zst` veya `.pgn.bz2` dahil), bir {{label:Common.Name}} ve isteğe bağlı {{label:Common.Description}} girin ve {{label:Databases.Add.Convert}} düğmesine tıklayın.
+- {{label:Common.Local}}: yerel bir PGN dosyası (`.pgn.zst` veya `.pgn.bz2` dahil), bir ChessBase veritabanı veya arşivi (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) ya da bir SCID veritabanı (`.si4`, `.si5`) seçin, bir {{label:Common.Name}} ve isteğe bağlı {{label:Common.Description}} girin ve {{label:Databases.Add.Convert}} düğmesine tıklayın.
 
 Yönetmek için [[page:library]] içinde bir veritabanı seçin:
 - Gezgin, repertuvar oluşturucu, oyun raporu yenilikleri ve Coach için varsayılan referans veritabanı yapmak amacıyla {{label:Databases.Settings.ReferenceDatabase}} kutusunu işaretleyin.

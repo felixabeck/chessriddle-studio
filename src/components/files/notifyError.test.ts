@@ -282,21 +282,21 @@ test("inline failures keep the fallback for ordinary errors and unmapped root la
 
 test("a ChessBase import failure shows its own sentence, each kind a different one", () => {
     const kinds = [
-        ["unreadable", "ChessBaseImport.Unreadable"],
-        ["missingFile", "ChessBaseImport.MissingFile"],
-        ["passwordRequired", "ChessBaseImport.PasswordRequired"],
-        ["wrongPassword", "ChessBaseImport.WrongPassword"],
-        ["noDatabase", "ChessBaseImport.NoDatabase"],
-        ["severalDatabases", "ChessBaseImport.SeveralDatabases"],
-        ["memberTooLarge", "ChessBaseImport.MemberTooLarge"],
-        ["noGames", "ChessBaseImport.NoGames"],
+        ["unreadable", "DatabaseImport.Unreadable"],
+        ["missingFile", "DatabaseImport.MissingFile"],
+        ["passwordRequired", "DatabaseImport.PasswordRequired"],
+        ["wrongPassword", "DatabaseImport.WrongPassword"],
+        ["noDatabase", "DatabaseImport.NoDatabase"],
+        ["severalDatabases", "DatabaseImport.SeveralDatabases"],
+        ["memberTooLarge", "DatabaseImport.MemberTooLarge"],
+        ["noGames", "DatabaseImport.NoGames"],
     ] as const;
-    for (const [chessBaseImport, key] of kinds) {
+    for (const [databaseImport, key] of kinds) {
         const payload = {
             tag: "backend-error",
             category: "invalid-input",
             message: "The ChessBase database could not be read.",
-            chessBaseImport,
+            databaseImport,
         };
         expect(inlineFailureMessage(payload, "database", "Translated fallback")).toBe(key);
     }

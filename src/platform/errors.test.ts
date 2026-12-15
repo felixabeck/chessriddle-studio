@@ -446,17 +446,17 @@ describe("normalizeError", () => {
         "severalDatabases",
         "memberTooLarge",
         "noGames",
-    ] as const)("carries the ChessBase import failure %s from the payload", (chessBaseImport) => {
+    ] as const)("carries the ChessBase import failure %s from the payload", (databaseImport) => {
         const payload = {
             tag: "backend-error",
             category: "invalid-input",
             message: "The ChessBase database could not be read.",
-            chessBaseImport,
+            databaseImport,
         };
-        expect(normalizeError(payload)).toMatchObject({ chessBaseImport });
-        expect(new TauriCommandError(payload).details.chessBaseImport).toBe(chessBaseImport);
-        expect(normalizeError({ ...payload, chessBaseImport: undefined })).not.toHaveProperty(
-            "chessBaseImport",
+        expect(normalizeError(payload)).toMatchObject({ databaseImport });
+        expect(new TauriCommandError(payload).details.databaseImport).toBe(databaseImport);
+        expect(normalizeError({ ...payload, databaseImport: undefined })).not.toHaveProperty(
+            "databaseImport",
         );
     });
 

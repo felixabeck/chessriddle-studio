@@ -5,6 +5,7 @@ test.beforeEach(async ({ mockScenario }) => {
     await mockScenario({
         commands: filesWorkspaceCommands([[]], {
             verify_signed_bytes: { result: null },
+            get_progress: { result: null },
             issue_import_workspace: {
                 error: {
                     tag: "backend-error",
@@ -55,6 +56,22 @@ test("empty Library opens the migration guide with reachable content", async ({
     await expect(modal).toHaveCount(0);
 });
 
+test("the Local import names every format it reads, SCID included", async ({
+    page,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Import or download database", exact: true }).click();
+    const add = page.getByRole("dialog");
+    await add.getByRole("tab", { name: "Local", exact: true }).click();
+    const file = add.getByRole("button", { name: "PGN, ChessBase or SCID file", exact: true });
+    await expect(file).toBeVisible();
+    await expect(add.getByText("or a SCID database (.si4, .si5)", { exact: false })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await assertNoHorizontalOverflow();
+    await expect(add).toHaveScreenshot("import-local-formats.png");
+});
+
 test("an unreadable pick and an unreadable drop open selected-file guidance", async ({
     page,
     emitTauriEvent,
@@ -69,12 +86,12 @@ test("an unreadable pick and an unreadable drop open selected-file guidance", as
     const selected = "Studio cannot import this ChessBase file directly.";
     await expect(guide.getByText(selected, { exact: false })).toHaveCount(0);
     await guide.getByRole("button", { name: "Close dialog" }).click();
-    await add.getByRole("button", { name: "PGN or ChessBase file", exact: true }).click();
+    await add.getByRole("button", { name: "PGN, ChessBase or SCID file", exact: true }).click();
     guide = page.getByRole("dialog", { name: "Coming from ChessBase?" });
     await expect(guide.getByText(selected, { exact: false })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await guide.getByRole("button", { name: "Close dialog" }).click();
-    await emitTauriEvent({ event: "chess-base-selected", payload: { kind: "unsupported" } });
+    await emitTauriEvent({ event: "native-database-selected", payload: { kind: "unsupported" } });
     await expect(guide.getByText(selected, { exact: false })).toBeVisible();
     expect(
         await page.evaluate(() =>
@@ -85,7 +102,7 @@ test("an unreadable pick and an unreadable drop open selected-file guidance", as
     ).toEqual([]);
 });
 
-/** Waits until the app listens for dropped ChessBase files; an event sent before is lost. */
+/** Waits until the app listens for dropped database files; an event sent before is lost. */
 async function waitForChessBaseListener(page: Page) {
     await expect
         .poll(async () =>
@@ -96,7 +113,7 @@ async function waitForChessBaseListener(page: Page) {
                         (entry) =>
                             entry.command === "plugin:event|listen" &&
                             (entry.args as { event?: string } | undefined)?.event ===
-                                "chess-base-selected",
+                                "native-database-selected",
                     ),
             ),
         )
@@ -110,7 +127,7 @@ test("a dropped ChessBase archive opens the import on Local with its password", 
     await page.goto("/");
     await waitForChessBaseListener(page);
     await emitTauriEvent({
-        event: "chess-base-selected",
+        event: "native-database-selected",
         payload: {
             kind: "import",
             file: {
@@ -148,9 +165,9 @@ test("a dropped file that cannot be granted shows an error, not the guide", asyn
 }) => {
     await page.goto("/library");
     await waitForChessBaseListener(page);
-    await emitTauriEvent({ event: "chess-base-selected", payload: { kind: "failed" } });
+    await emitTauriEvent({ event: "native-database-selected", payload: { kind: "failed" } });
     await expect(
-        page.getByText("The dropped ChessBase file could not be opened.", { exact: false }),
+        page.getByText("The dropped database file could not be opened.", { exact: false }),
     ).toBeVisible();
     await expect(page.getByRole("dialog", { name: "Coming from ChessBase?" })).toHaveCount(0);
 });

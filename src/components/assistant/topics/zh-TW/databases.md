@@ -2,14 +2,14 @@
 id: databases
 title: 資料庫、開局探索器、局面搜尋、棋手與賽事
 summary: 新增或下載棋局資料庫、選取參考資料庫、在探索器中搜尋局面，以及瀏覽對局、棋手與賽事。
-source: 16b180979b57ac84
+source: 0dfe152d5b03f947
 ---
 
 資料庫與您的 PGN 檔案一同位在 [[page:library]] ({{label:SideBar.Library}}) 中，並儲存於 [[setting:databases-directory]]。
 
 若要新增資料庫，請開啟 [[page:library]] 並點擊 {{label:Library.AddDatabase}}：
 - {{label:Databases.Add.Web}}：從目錄下載精選棋局資料庫。
-- {{label:Common.Local}}：選取本機 PGN 檔案（包括 `.pgn.zst` 或 `.pgn.bz2`），輸入 {{label:Common.Name}} 與選填的 {{label:Common.Description}}，然後點擊 {{label:Databases.Add.Convert}}。
+- {{label:Common.Local}}：選取本機 PGN 檔案（包括 `.pgn.zst` 或 `.pgn.bz2`）、ChessBase 資料庫或壓縮檔（`.cbh`、`.2cbh`、`.cbv`、`.cbz`）或 SCID 資料庫（`.si4`、`.si5`），輸入 {{label:Common.Name}} 與選填的 {{label:Common.Description}}，然後點擊 {{label:Databases.Add.Convert}}。
 
 在 [[page:library]] 中選取資料庫以進行管理：
 - 勾選 {{label:Databases.Settings.ReferenceDatabase}}，將其設為探索器、開局庫建立器、對局報告新著與 Coach 的預設參考資料庫。

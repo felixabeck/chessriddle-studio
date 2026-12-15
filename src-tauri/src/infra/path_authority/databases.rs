@@ -13,7 +13,7 @@ impl PathAuthority {
     }
 
     /// The active database root opened for mutation, with the verified path of that same
-    /// directory: where a ChessBase import creates its private staging folder. The reader takes a
+    /// directory: where a database import creates its private staging folder. The reader takes a
     /// path, so the path is carried beside the descriptor that created the folder. `None` when no
     /// database root is set.
     pub(crate) fn database_root_for_staging(

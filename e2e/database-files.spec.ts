@@ -3613,7 +3613,7 @@ test("database-files: a new local import closes the add dialog and shows its liv
     await page.getByRole("button", { name: "Import or download database", exact: true }).click();
     const add = page.getByRole("dialog");
     await add.getByRole("tab", { name: "Local", exact: true }).click();
-    await add.getByRole("button", { name: "PGN or ChessBase file", exact: true }).click();
+    await add.getByRole("button", { name: "PGN, ChessBase or SCID file", exact: true }).click();
     await add.getByRole("button", { name: "Convert", exact: true }).click();
     // The import runs for minutes; the dialog must not cover its progress row meanwhile.
     await expect(add).toHaveCount(0);

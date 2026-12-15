@@ -2759,7 +2759,7 @@ fn source_for(file: &str) -> &'static str {
         }
         "infra/fs.rs" => include_str!("../fs.rs"),
         "fs.rs" => include_str!("../../fs.rs"),
-        "chessbase.rs" => include_str!("../../chessbase.rs"),
+        "native_databases.rs" => include_str!("../../native_databases.rs"),
         "chesscom.rs" => include_str!("../../chesscom.rs"),
         "credentials.rs" => include_str!("../../credentials.rs"),
         "main.rs" => include_str!("../../main.rs"),
@@ -2797,7 +2797,7 @@ fn module_source(file: &str) -> &'static str {
 fn module_declarations(file: &str) -> &'static [(&'static str, &'static str)] {
     match file {
         "fs.rs" => &[("main.rs", "mod fs;")],
-        "chessbase.rs" => &[("main.rs", "mod chessbase;")],
+        "native_databases.rs" => &[("main.rs", "mod native_databases;")],
         "chesscom.rs" => &[("main.rs", "mod chesscom;")],
         "oauth.rs" => &[("main.rs", "mod oauth;")],
         "puzzle.rs" => &[("main.rs", "mod puzzle;")],
@@ -3283,7 +3283,7 @@ fn out_of_line_test_modules_are_classified_and_production_files_are_not() {
         "infra/platform_support.rs",
         "main.rs",
         "workspace_commands.rs",
-        "chessbase.rs",
+        "native_databases.rs",
     ] {
         assert!(
             !test_only.contains(&root.join(production_file)),

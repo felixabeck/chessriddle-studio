@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use super::fixture::{self, annotation, code, Classic, Record};
 use super::staging::{self, StagingRoot};
 use crate::db::ConvertProgress;
-use crate::error::{ChessBaseImportFailure, Error};
+use crate::error::{DatabaseImportFailure, Error};
 use crate::infra::path_authority::{
     DatabaseHandle, FileWorkspaceHandle, PathAuthority, PathOperation,
 };
@@ -174,7 +174,7 @@ impl Case {
     pub(super) fn grant(&self, path: &Path) -> FileWorkspaceHandle {
         let state = self.app.state::<AppState>();
         super::grant_import_source(&state.pgn_path_authority, path.to_path_buf())
-            .expect("grant ChessBase source")
+            .expect("grant database source")
             .handle
     }
 
@@ -199,18 +199,18 @@ impl Case {
         )
     }
 
-    fn connection(&self) -> rusqlite::Connection {
+    pub(super) fn connection(&self) -> rusqlite::Connection {
         rusqlite::Connection::open(&self.target_path).expect("open imported database")
     }
 
-    fn game_count(&self) -> i64 {
+    pub(super) fn game_count(&self) -> i64 {
         self.connection()
             .query_row("SELECT COUNT(*) FROM Games", [], |row| row.get(0))
             .expect("count games")
     }
 
     /// The first 200 games' white player, black player, event, time control and movetext.
-    fn games(&self) -> Vec<(String, String, String, Option<String>, String)> {
+    pub(super) fn games(&self) -> Vec<(String, String, String, Option<String>, String)> {
         let connection = self.connection();
         let mut statement = connection
             .prepare(
@@ -245,7 +245,7 @@ impl Case {
         .collect()
     }
 
-    fn staging_folders(&self) -> Vec<String> {
+    pub(super) fn staging_folders(&self) -> Vec<String> {
         std::fs::read_dir(&self.root)
             .expect("list database root")
             .filter_map(|entry| entry.ok())
@@ -396,7 +396,7 @@ fn a_missing_mandatory_file_is_the_typed_error() {
     assert!(
         matches!(
             result,
-            Err(Error::ChessBaseImport(ChessBaseImportFailure::MissingFile))
+            Err(Error::DatabaseImport(DatabaseImportFailure::MissingFile))
         ),
         "{result:?}"
     );
@@ -413,7 +413,7 @@ fn a_folder_in_place_of_a_member_is_refused() {
     assert!(
         matches!(
             result,
-            Err(Error::ChessBaseImport(ChessBaseImportFailure::Unreadable))
+            Err(Error::DatabaseImport(DatabaseImportFailure::Unreadable))
         ),
         "{result:?}"
     );
@@ -445,7 +445,7 @@ fn a_symlinked_or_fifo_member_is_refused() {
         assert!(
             matches!(
                 result,
-                Err(Error::ChessBaseImport(ChessBaseImportFailure::Unreadable))
+                Err(Error::DatabaseImport(DatabaseImportFailure::Unreadable))
             ),
             "{replace}: {result:?}"
         );
@@ -462,7 +462,7 @@ fn a_set_whose_games_all_fail_is_the_typed_error() {
     assert!(
         matches!(
             result,
-            Err(Error::ChessBaseImport(ChessBaseImportFailure::NoGames))
+            Err(Error::DatabaseImport(DatabaseImportFailure::NoGames))
         ),
         "{result:?}"
     );
@@ -474,6 +474,8 @@ fn an_archive_imports_its_database_and_stages_no_media() {
     let case = Case::new();
     let mut members = fixture::members(&sample(), "Archive");
     members.push(("Archive.bmp\\0.bmp".into(), b"picture".to_vec()));
+    // A SCID index beside the set is no second database of a ChessBase archive.
+    members.push(("Other.si4".into(), b"index".to_vec()));
     let path = case.sources.join("Archive.cbv");
     std::fs::write(&path, fixture::archive(&members)).expect("archive");
 
@@ -483,8 +485,8 @@ fn an_archive_imports_its_database_and_stages_no_media() {
         .pgn_path_authority
         .with_mut(|authority| {
             authority
-                .resolve(handle.path_ref(), PathOperation::ReadChessBase, &[])?
-                .into_chessbase_source()
+                .resolve(handle.path_ref(), PathOperation::ReadDatabaseSet, &[])?
+                .into_database_set_source()
         })
         .expect("authority")
         .expect("resolve");
@@ -532,7 +534,7 @@ fn an_archive_with_an_escaping_member_name_is_refused_whole() {
     assert!(
         matches!(
             error,
-            Error::ChessBaseImport(ChessBaseImportFailure::Unreadable)
+            Error::DatabaseImport(DatabaseImportFailure::Unreadable)
         ),
         "{error:?}"
     );
@@ -548,12 +550,12 @@ fn an_archive_with_an_escaping_member_name_is_refused_whole() {
 #[test]
 fn archive_members_that_break_the_set_are_typed_errors() {
     let case = Case::new();
-    let expect_failure = |name: &str, archive: Vec<u8>, failure: ChessBaseImportFailure| {
+    let expect_failure = |name: &str, archive: Vec<u8>, failure: DatabaseImportFailure| {
         let path = case.sources.join(name);
         std::fs::write(&path, archive).expect("archive");
         let result = case.import(case.grant(&path), None);
         assert!(
-            matches!(&result, Err(Error::ChessBaseImport(found)) if *found == failure),
+            matches!(&result, Err(Error::DatabaseImport(found)) if *found == failure),
             "{name}: {result:?}"
         );
     };
@@ -563,7 +565,7 @@ fn archive_members_that_break_the_set_are_typed_errors() {
     expect_failure(
         "Missing.cbv",
         fixture::archive(&missing),
-        ChessBaseImportFailure::MissingFile,
+        DatabaseImportFailure::MissingFile,
     );
 
     let mut twice = fixture::members(&sample(), "Archive");
@@ -577,7 +579,7 @@ fn archive_members_that_break_the_set_are_typed_errors() {
     expect_failure(
         "Twice.cbv",
         fixture::archive(&twice),
-        ChessBaseImportFailure::Unreadable,
+        DatabaseImportFailure::Unreadable,
     );
 
     let members = fixture::members(&sample(), "Archive");
@@ -590,7 +592,7 @@ fn archive_members_that_break_the_set_are_typed_errors() {
     expect_failure(
         "Oversized.cbv",
         oversized,
-        ChessBaseImportFailure::MemberTooLarge,
+        DatabaseImportFailure::MemberTooLarge,
     );
     assert!(case.staging_folders().is_empty());
 }
@@ -624,8 +626,8 @@ fn a_cancelled_staging_leaves_no_folder() {
         .pgn_path_authority
         .with_mut(|authority| {
             authority
-                .resolve(handle.path_ref(), PathOperation::ReadChessBase, &[])?
-                .into_chessbase_source()
+                .resolve(handle.path_ref(), PathOperation::ReadDatabaseSet, &[])?
+                .into_database_set_source()
         })
         .expect("authority")
         .expect("resolve");
@@ -633,7 +635,7 @@ fn a_cancelled_staging_leaves_no_folder() {
     cancelled.cancel();
     let result = staging::stage_database(
         source,
-        staging::Generation::Classic,
+        staging::DatabaseSet::ChessBaseClassic,
         &case.staging_root(),
         &cancelled,
     );
@@ -652,14 +654,14 @@ fn a_protected_archive_needs_its_password() {
     let path = case.sources.join("Locked.cbz");
     std::fs::write(&path, fixture::protected_archive(&members, "secret")).expect("archive");
     for (password, expected) in [
-        (None, Some(ChessBaseImportFailure::PasswordRequired)),
-        (Some("wrong"), Some(ChessBaseImportFailure::WrongPassword)),
+        (None, Some(DatabaseImportFailure::PasswordRequired)),
+        (Some("wrong"), Some(DatabaseImportFailure::WrongPassword)),
         (Some("secret"), None),
     ] {
         let result = case.import(case.grant(&path), password);
         match expected {
             Some(failure) => assert!(
-                matches!(result, Err(Error::ChessBaseImport(found)) if found == failure),
+                matches!(result, Err(Error::DatabaseImport(found)) if found == failure),
                 "{password:?}: {result:?}"
             ),
             None => {
@@ -679,14 +681,14 @@ fn an_archive_without_exactly_one_database_is_refused() {
     let mut two = fixture::members(&database, "One");
     two.extend(fixture::members(&database, "Two"));
     for (name, members, expected) in [
-        ("none.cbv", none, ChessBaseImportFailure::NoDatabase),
-        ("two.cbv", two, ChessBaseImportFailure::SeveralDatabases),
+        ("none.cbv", none, DatabaseImportFailure::NoDatabase),
+        ("two.cbv", two, DatabaseImportFailure::SeveralDatabases),
     ] {
         let path = case.sources.join(name);
         std::fs::write(&path, fixture::archive(&members)).expect("archive");
         let result = case.import(case.grant(&path), None);
         assert!(
-            matches!(result, Err(Error::ChessBaseImport(found)) if found == expected),
+            matches!(result, Err(Error::DatabaseImport(found)) if found == expected),
             "{name}: {result:?}"
         );
     }
@@ -727,6 +729,10 @@ fn the_root_sweep_removes_leftovers_and_keeps_live_folders() {
     ));
     std::fs::create_dir(&leftover).expect("leftover");
     std::fs::write(leftover.join("db.cbh"), b"old").expect("leftover member");
+    let former = case
+        .root
+        .join(format!(".chessbase-import-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&former).expect("former leftover");
     let unrelated = case.root.join(".chessbase-import-notes");
     std::fs::create_dir(&unrelated).expect("unrelated");
 
@@ -737,14 +743,14 @@ fn the_root_sweep_removes_leftovers_and_keeps_live_folders() {
         .pgn_path_authority
         .with_mut(|authority| {
             authority
-                .resolve(handle.path_ref(), PathOperation::ReadChessBase, &[])?
-                .into_chessbase_source()
+                .resolve(handle.path_ref(), PathOperation::ReadDatabaseSet, &[])?
+                .into_database_set_source()
         })
         .expect("authority")
         .expect("resolve");
     let live = staging::stage_database(
         source,
-        staging::Generation::Classic,
+        staging::DatabaseSet::ChessBaseClassic,
         &case.staging_root(),
         &CancellationToken::new(),
     )
@@ -754,9 +760,13 @@ fn the_root_sweep_removes_leftovers_and_keeps_live_folders() {
     let root = case.staging_root();
     assert_eq!(
         staging::sweep_leftovers(&root.directory, 64, &CancellationToken::new()),
-        1
+        2
     );
     assert!(!leftover.exists(), "a crashed import's folder is removed");
+    assert!(
+        !former.exists(),
+        "a folder under the prefix before SCID import is removed too"
+    );
     assert!(
         case.root.join(live.folder_leaf()).exists(),
         "a running import's folder stays"
@@ -784,17 +794,17 @@ fn a_pgn_grant_and_a_chessbase_grant_do_not_stand_in_for_each_other() {
         .pgn_path_authority
         .with_mut(|authority| {
             assert!(authority
-                .resolve(pgn_handle.path_ref(), PathOperation::ReadChessBase, &[])
+                .resolve(pgn_handle.path_ref(), PathOperation::ReadDatabaseSet, &[])
                 .is_err());
             assert!(authority
                 .resolve(chessbase.path_ref(), PathOperation::ReadPgn, &[])
                 .is_err());
             assert!(authority
-                .chessbase_grant_name(pgn_handle.path_ref())
+                .database_set_grant_name(pgn_handle.path_ref())
                 .is_none());
             assert_eq!(
                 authority
-                    .chessbase_grant_name(chessbase.path_ref())
+                    .database_set_grant_name(chessbase.path_ref())
                     .as_deref(),
                 Some("Repertoire.cbh")
             );
@@ -813,6 +823,24 @@ fn the_import_picker_grants_readable_formats_and_refuses_the_rest() {
     )
     .expect("grant");
     assert_eq!(granted.display_name, "Repertoire.cbh");
+    for name in ["Club.si4", "Club.SI5"] {
+        let path = case.sources.join(name);
+        std::fs::write(&path, b"index").expect("SCID index");
+        let granted = crate::workspace_commands::issue_import_workspace_blocking(
+            &state.pgn_path_authority,
+            path,
+        )
+        .expect("a SCID index is granted for an import");
+        assert_eq!(
+            state
+                .pgn_path_authority
+                .with_mut(|authority| authority.database_set_grant_name(granted.handle.path_ref()))
+                .expect("authority")
+                .as_deref(),
+            Some(name),
+            "a database set grant, not a PGN grant"
+        );
+    }
     for name in ["games.cbone", "games.CBF"] {
         let path = case.sources.join(name);
         std::fs::write(&path, b"x").expect("file");
@@ -831,7 +859,7 @@ fn the_import_picker_grants_readable_formats_and_refuses_the_rest() {
             .expect("a PGN file is granted as before");
     assert!(state
         .pgn_path_authority
-        .with_mut(|authority| authority.chessbase_grant_name(granted.handle.path_ref()))
+        .with_mut(|authority| authority.database_set_grant_name(granted.handle.path_ref()))
         .expect("authority")
         .is_none());
 }
@@ -839,29 +867,29 @@ fn the_import_picker_grants_readable_formats_and_refuses_the_rest() {
 #[test]
 fn every_failure_reaches_the_renderer_as_its_marker_and_a_fixed_message() {
     for failure in [
-        ChessBaseImportFailure::Unreadable,
-        ChessBaseImportFailure::MissingFile,
-        ChessBaseImportFailure::PasswordRequired,
-        ChessBaseImportFailure::WrongPassword,
-        ChessBaseImportFailure::NoDatabase,
-        ChessBaseImportFailure::SeveralDatabases,
-        ChessBaseImportFailure::MemberTooLarge,
-        ChessBaseImportFailure::NoGames,
+        DatabaseImportFailure::Unreadable,
+        DatabaseImportFailure::MissingFile,
+        DatabaseImportFailure::PasswordRequired,
+        DatabaseImportFailure::WrongPassword,
+        DatabaseImportFailure::NoDatabase,
+        DatabaseImportFailure::SeveralDatabases,
+        DatabaseImportFailure::MemberTooLarge,
+        DatabaseImportFailure::NoGames,
     ] {
-        let payload = Error::ChessBaseImport(failure).renderer_payload();
-        assert_eq!(payload.chess_base_import, Some(failure));
+        let payload = Error::DatabaseImport(failure).renderer_payload();
+        assert_eq!(payload.database_import, Some(failure));
         assert_eq!(payload.message, failure.message());
         assert!(
             !payload.message.contains(['/', '\\']),
             "{}",
             payload.message
         );
-        let shared = Error::Shared(Arc::new(Error::ChessBaseImport(failure))).renderer_payload();
-        assert_eq!(shared.chess_base_import, Some(failure));
+        let shared = Error::Shared(Arc::new(Error::DatabaseImport(failure))).renderer_payload();
+        assert_eq!(shared.database_import, Some(failure));
     }
     assert!(Error::ChessBaseDatabase
         .renderer_payload()
-        .chess_base_import
+        .database_import
         .is_none());
 }
 

@@ -527,7 +527,7 @@ where
     )
 }
 
-/// Handles native window `DragDrop` events next to `chessbase::handle_drop`.
+/// Handles native window `DragDrop` events next to `native_databases::handle_drop`.
 /// Grants up to 4 photo or PDF paths at drop time, stores only the grants in the window's slot,
 /// and emits `ScoresheetPhotosDropped` to that window.
 pub(crate) fn handle_drop<R: tauri::Runtime>(
@@ -1516,9 +1516,9 @@ pub(super) mod tests {
     fn handle_drop_emits_typed_event_with_slot_id_and_coexists_with_chessbase(
     ) -> Result<(), Box<dyn std::error::Error>> {
         use crate::{
-            chessbase::{handle_drop as handle_chessbase_drop, ChessBaseSelected},
             coach::Coach,
             credentials::{CoachCredentials, MemoryCredentialStore},
+            native_databases::{handle_drop as handle_chessbase_drop, NativeDatabaseSelected},
             pgn_drop::{handle_drop as handle_pgn_drop, PgnFileDrag},
         };
         use std::sync::Arc;
@@ -1537,7 +1537,7 @@ pub(super) mod tests {
         let app = tauri::test::mock_app();
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(tauri_specta::collect_events!(
-                ChessBaseSelected,
+                NativeDatabaseSelected,
                 ScoresheetPhotosDropped,
                 PgnFileDrag
             ))
@@ -1561,7 +1561,7 @@ pub(super) mod tests {
             }
         });
         // The ChessBase handler grants off the event loop, so its event arrives later.
-        let cb_listener = ChessBaseSelected::listen(&window, move |event| {
+        let cb_listener = NativeDatabaseSelected::listen(&window, move |event| {
             let _ = cb_sender.send(event.payload);
         });
         let (pgn_sender, pgn_events) = std::sync::mpsc::channel();
@@ -1597,7 +1597,7 @@ pub(super) mod tests {
         // The ChessBase file does not exist, so its grant fails; an image alone sent nothing.
         assert!(matches!(
             cb_drops.recv_timeout(std::time::Duration::from_secs(10))?,
-            ChessBaseSelected::Failed
+            NativeDatabaseSelected::Failed
         ));
         assert!(cb_drops.try_recv().is_err());
         let dropping = pgn_events.recv_timeout(std::time::Duration::from_secs(10))?;

@@ -78,6 +78,12 @@ describe("R5 config, test-only scope, and physical source surface", () => {
       ["../tempfile", "vendor/other-tempfile"],
     ],
     [
+      "scid_parse",
+      'path = "vendor/scid_parse"',
+      "[patch.crates-io]",
+      ["../scid_parse", "vendor/other-scid"],
+    ],
+    [
       "vampirc-uci",
       'path = "vendor/vampirc-uci"',
       '[patch."https://github.com/franciscoBSalgueiro/vampirc-uci"]',

@@ -10,8 +10,8 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import ChessBaseGuide from "./ChessBaseGuide";
 import { ChessBaseGuideLink } from "./ChessBaseGuideLink";
-import { chessBaseGuideAtom, pendingChessBaseImportAtom } from "./chessBaseGuideState";
-import type { ChessBaseSelected } from "@/bindings";
+import { chessBaseGuideAtom, pendingDatabaseImportAtom } from "./chessBaseGuideState";
+import type { NativeDatabaseSelected } from "@/bindings";
 
 const native = vi.hoisted(() => ({
   subscribe: vi.fn(),
@@ -20,7 +20,7 @@ const native = vi.hoisted(() => ({
   notify: vi.fn(),
 }));
 vi.mock("@/platform/tauri", () => ({
-  tauriSubscriptions: { chessBaseSelected: native.subscribe },
+  tauriSubscriptions: { nativeDatabaseSelected: native.subscribe },
 }));
 vi.mock("@/components/files/notifyError", () => ({ notifyUnlessCancelled: native.notify }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => native.navigate }));
@@ -28,7 +28,7 @@ vi.mock("@tanstack/react-router", () => ({ useNavigate: () => native.navigate })
 let root: Root;
 let host: HTMLDivElement;
 let store: ReturnType<typeof createStore>;
-let onDrop: (event: { payload: ChessBaseSelected }) => void;
+let onDrop: (event: { payload: NativeDatabaseSelected }) => void;
 
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -102,7 +102,7 @@ test("a granted drop hands its file to the Library's import instead of the guide
     availability: "available" as const,
   };
   await act(async () => onDrop({ payload: { kind: "import", file, skipped: 0 } }));
-  expect(store.get(pendingChessBaseImportAtom)).toEqual(file);
+  expect(store.get(pendingDatabaseImportAtom)).toEqual(file);
   expect(native.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/library" });
   expect(store.get(chessBaseGuideAtom)).toBe("closed");
   expect(native.notify).not.toHaveBeenCalled();
@@ -112,10 +112,10 @@ test("a drop that could not be granted notifies instead of opening the guide", a
   await act(async () => onDrop({ payload: { kind: "failed" } }));
   expect(native.notify).toHaveBeenCalledOnce();
   expect(String(native.notify.mock.calls[0]?.[1])).toContain(
-    en.translation["ChessBaseGuide.DropFailed"],
+    en.translation["DatabaseImport.DropFailed"],
   );
   expect(store.get(chessBaseGuideAtom)).toBe("closed");
-  expect(store.get(pendingChessBaseImportAtom)).toBeNull();
+  expect(store.get(pendingDatabaseImportAtom)).toBeNull();
 });
 
 const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
@@ -134,7 +134,6 @@ const keys = [
   "Tip2",
   "Tip3",
   "Tip4",
-  "DropFailed",
 ];
 
 test("all sixteen catalogues translate the guide with fallback disabled", async () => {
@@ -147,6 +146,9 @@ test("all sixteen catalogues translate the guide with fallback disabled", async 
       expect(i18n.exists(literal)).toBe(true);
       expect(i18n.t(literal).trim()).not.toBe("");
     }
+    // The drop failure the guide reports is shared by ChessBase and SCID drops.
+    expect(i18n.exists("DatabaseImport.DropFailed")).toBe(true);
+    expect(i18n.t("DatabaseImport.DropFailed").trim()).not.toBe("");
     for (const [key, names] of [
       ["Selected", ["ChessBase", ".cbh", ".cbz"]],
       ["Intro", ["ChessBase", "ChessRiddle Studio", ".cbh", ".2cbh", ".cbv", ".cbz"]],

@@ -2,14 +2,14 @@
 id: databases
 title: Bases de datos, explorador, búsqueda de posición, jugadores y torneos
 summary: Añade o descarga bases de datos de partidas, elige una base de referencia, busca posiciones en el explorador y consulta partidas, jugadores y torneos.
-source: 16b180979b57ac84
+source: 0dfe152d5b03f947
 ---
 
 Las bases de datos viven en [[page:library]] ({{label:SideBar.Library}}) junto a tus archivos PGN y se guardan en [[setting:databases-directory]].
 
 Para añadir una base de datos, abre [[page:library]] y haz clic en {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: descarga bases de datos seleccionadas del catálogo.
-- {{label:Common.Local}}: elige un archivo PGN local (incluidos `.pgn.zst` o `.pgn.bz2`), introduce un {{label:Common.Name}} y una {{label:Common.Description}} opcional, y haz clic en {{label:Databases.Add.Convert}}.
+- {{label:Common.Local}}: elige un archivo PGN local (incluidos `.pgn.zst` o `.pgn.bz2`), una base de datos o un archivo comprimido de ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) o una base de datos de SCID (`.si4`, `.si5`), introduce un {{label:Common.Name}} y una {{label:Common.Description}} opcional, y haz clic en {{label:Databases.Add.Convert}}.
 
 Selecciona una base de datos en [[page:library]] para gestionarla:
 - Marca {{label:Databases.Settings.ReferenceDatabase}} para convertirla en la base de referencia predeterminada para el explorador, el creador de repertorios, las novedades del informe de partida y el Coach.

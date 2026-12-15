@@ -119,7 +119,7 @@ test("while a ChessBase file is staged the row says so instead of a game count",
   await render([entry({ totalGames: 0, sourceFileName: "Mega.cbh", phase: "preparing" })]);
   const text = host.textContent ?? "";
   expect(text).toContain("Databases.Add.Convert: Mega.cbh");
-  expect(text).toContain("Databases.Add.PreparingChessBase");
+  expect(text).toContain("Databases.Add.PreparingDatabase");
   expect(text).not.toContain("GameCountSuffix");
   expect(text).not.toContain("Databases.SearchIndex.Building");
 });

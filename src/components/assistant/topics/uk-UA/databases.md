@@ -2,14 +2,14 @@
 id: databases
 title: Бази даних, оглядач, пошук позицій, гравці та турніри
 summary: Додавання або завантаження баз партій, вибір довідкової бази, пошук позицій в оглядачі та перегляд партій, гравців і турнірів.
-source: 16b180979b57ac84
+source: 0dfe152d5b03f947
 ---
 
 Бази даних містяться в [[page:library]] ({{label:SideBar.Library}}) поряд із вашими файлами PGN і зберігаються в [[setting:databases-directory]].
 
 Щоб додати базу даних, відкрийте [[page:library]] та натисніть {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: завантажити підготовлені бази партій із каталогу.
-- {{label:Common.Local}}: вибрати локальний файл PGN (зокрема `.pgn.zst` або `.pgn.bz2`), ввести {{label:Common.Name}}, за бажанням додати {{label:Common.Description}} та натиснути {{label:Databases.Add.Convert}}.
+- {{label:Common.Local}}: вибрати локальний файл PGN (зокрема `.pgn.zst` або `.pgn.bz2`), базу чи архів ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) або базу SCID (`.si4`, `.si5`), ввести {{label:Common.Name}}, за бажанням додати {{label:Common.Description}} та натиснути {{label:Databases.Add.Convert}}.
 
 Виберіть базу даних у [[page:library]], щоб керувати нею:
 - Позначте {{label:Databases.Settings.ReferenceDatabase}}, щоб зробити її типовою довідковою базою для оглядача, конструктора репертуару, новинок у звіті про партію та Coach.

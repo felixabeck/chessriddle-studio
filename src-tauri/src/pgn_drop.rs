@@ -1,8 +1,8 @@
 //! Operating-system drag and drop of PGN files on the main window.
 //!
 //! Paths stay native: a drop grants them off the GUI event loop and sends the renderer only the
-//! resulting file workspace descriptors. ChessBase and photo files in the same drop belong to
-//! `chessbase::handle_drop` and `coach::handle_scoresheet_drop`.
+//! resulting file workspace descriptors. Database (ChessBase, SCID) and photo files in the same drop
+//! belong to `native_databases::handle_drop` and `coach::handle_scoresheet_drop`.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -95,7 +95,7 @@ pub(crate) fn drag_css_position(
     css_position(*position, scale_factor, DIVIDE_BY_SCALE_FACTOR)
 }
 
-/// Handles native window `DragDrop` events next to `chessbase::handle_drop`.
+/// Handles native window `DragDrop` events next to `native_databases::handle_drop`.
 pub(crate) fn handle_drop<R: tauri::Runtime>(
     window: &tauri::Window<R>,
     event: &tauri::DragDropEvent,
@@ -264,7 +264,7 @@ mod tests {
             tauri_specta::Builder::<MockRuntime>::new()
                 .events(tauri_specta::collect_events!(
                     PgnFileDrag,
-                    crate::chessbase::ChessBaseSelected
+                    crate::native_databases::NativeDatabaseSelected
                 ))
                 .mount_events(&app);
             if with_state {
@@ -552,12 +552,12 @@ mod tests {
     fn chessbase_files_stay_with_the_chessbase_handler() -> Result<(), Box<dyn std::error::Error>> {
         let harness = Harness::new("main", true)?;
         let (sender, selected) = mpsc::channel();
-        crate::chessbase::ChessBaseSelected::listen(&harness.window, move |_| {
+        crate::native_databases::NativeDatabaseSelected::listen(&harness.window, move |_| {
             let _ = sender.send(());
         });
 
         let alone = drop_of(vec![harness.directory.path().join("games.CBH")]);
-        crate::chessbase::handle_drop(&harness.window, &alone)?;
+        crate::native_databases::handle_drop(&harness.window, &alone)?;
         harness.handle(alone)?;
         selected.recv_timeout(EVENT_WAIT)?;
         assert!(matches!(harness.next()?, PgnFileDrag::Leave));
@@ -566,7 +566,7 @@ mod tests {
             harness.directory.path().join("games.cbh"),
             harness.pgn("games.pgn")?,
         ]);
-        crate::chessbase::handle_drop(&harness.window, &mixed)?;
+        crate::native_databases::handle_drop(&harness.window, &mixed)?;
         harness.handle(mixed)?;
         selected.recv_timeout(EVENT_WAIT)?;
         let (files, skipped, failed) = dropped(harness.next_drop()?)?;

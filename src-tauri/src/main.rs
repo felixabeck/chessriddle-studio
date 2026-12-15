@@ -7,7 +7,6 @@
 mod book;
 mod cancellable_read;
 mod chess;
-mod chessbase;
 mod chesscom;
 mod chessriddle;
 mod chessriddle_training;
@@ -22,6 +21,7 @@ mod feedback;
 mod file_workspace;
 mod game;
 mod infra;
+mod native_databases;
 
 mod fs;
 mod keyed_leaf_store;
@@ -2212,7 +2212,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::calendar::notebook_add_proposed_tasks
         ))
         .events(tauri_specta::collect_events!(
-            chessbase::ChessBaseSelected,
+            native_databases::NativeDatabaseSelected,
             BestMovesPayload,
             ConvertProgress,
             DatabaseContentFailure,
@@ -2263,8 +2263,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = tauri::Builder::default()
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::DragDrop(event) = event {
-                if let Err(error) = chessbase::handle_drop(window, event) {
-                    log::warn!("could not emit ChessBase selection: {error}");
+                if let Err(error) = native_databases::handle_drop(window, event) {
+                    log::warn!("could not emit the dropped database selection: {error}");
                 }
                 if let Err(error) = coach::handle_scoresheet_drop(window, event) {
                     log::warn!("could not emit scoresheet photo drop: {error}");
@@ -3700,7 +3700,7 @@ mod tests {
                 "workspace_commands.rs",
                 include_str!("workspace_commands.rs"),
             ),
-            ("chessbase.rs", include_str!("chessbase.rs")),
+            ("native_databases.rs", include_str!("native_databases.rs")),
             ("puzzle.rs", include_str!("puzzle.rs")),
             ("file_workspace.rs", include_str!("file_workspace.rs")),
         ] {
@@ -5737,12 +5737,12 @@ mod blocking_offload_scans {
             (
                 workspace_commands,
                 "async fn issue_pgn_workspace(",
-                "pick_pgn_or_chessbase(",
+                "pick_pgn_or_database(",
             ),
             (
                 workspace_commands,
                 "async fn issue_import_workspace(",
-                "pick_pgn_or_chessbase(",
+                "pick_pgn_or_database(",
             ),
             (
                 workspace_commands,
@@ -5807,7 +5807,7 @@ mod blocking_offload_scans {
                 "{signature} must run {picker} before accepted admission: {body}"
             );
         }
-        let shared_picker = body_at_indent(workspace_commands, "async fn pick_pgn_or_chessbase(");
+        let shared_picker = body_at_indent(workspace_commands, "async fn pick_pgn_or_database(");
         let spawn_at = shared_picker.find("spawn_blocking").unwrap_or_else(|| {
             panic!("the shared PGN picker must leave the runtime: {shared_picker}")
         });
@@ -5872,7 +5872,7 @@ mod blocking_offload_scans {
             "convert_pgn",
             "merge_databases",
         ] {
-            // The user's import also reads ChessBase sources; `convert_pgn_blocking` stays the
+            // The user's import also reads native databases; `convert_pgn_blocking` stays the
             // internal PGN path of the catalog, account and opponent imports.
             let worker = if name == "convert_pgn" {
                 "convert_import"
@@ -7896,7 +7896,7 @@ mod blocking_offload_scans {
             ),
             (
                 "issue_import_workspace",
-                "PGN or ChessBase import picker; a ChessBase file gets a bounded ReadChessBase dialog grant, never persisted",
+                "PGN, ChessBase or SCID import picker; a database file gets a bounded ReadDatabaseSet dialog grant, never persisted",
             ),
             (
                 "issue_pgn_export_destination",

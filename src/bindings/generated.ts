@@ -791,8 +791,8 @@ async issuePgnWorkspace() : Promise<Result<FileWorkspaceDescriptor, ErrorPayload
 }
 },
 /**
- * Picks a PGN file or a ChessBase database or archive to import into a new database. A ChessBase
- * format Studio cannot read is refused like in `issue_pgn_workspace`.
+ * Picks a PGN file, a ChessBase database or archive, or a SCID database to import into a new
+ * database. A ChessBase format Studio cannot read is refused like in `issue_pgn_workspace`.
  */
 async issueImportWorkspace() : Promise<Result<FileWorkspaceDescriptor, ErrorPayload>> {
     try {
@@ -3118,7 +3118,6 @@ async notebookAddProposedTasks(tasks: AddProposedTaskInput[]) : Promise<Result<T
 export const events = __makeEvents__<{
 assistantTurnEvent: AssistantTurnEvent,
 bestMovesPayload: BestMovesPayload,
-chessBaseSelected: ChessBaseSelected,
 clockUpdateEvent: ClockUpdateEvent,
 coachGameChanged: CoachGameChanged,
 coachTurnEvent: CoachTurnEvent,
@@ -3129,6 +3128,7 @@ gameLinkPending: GameLinkPending,
 gameMoveEvent: GameMoveEvent,
 gameOverEvent: GameOverEvent,
 librarySyncChanged: LibrarySyncChanged,
+nativeDatabaseSelected: NativeDatabaseSelected,
 personalToolCancel: PersonalToolCancel,
 personalToolRequest: PersonalToolRequest,
 personalTurnEvent: PersonalTurnEvent,
@@ -3138,7 +3138,6 @@ scoresheetPhotosDropped: ScoresheetPhotosDropped
 }>({
 assistantTurnEvent: "assistant-turn-event",
 bestMovesPayload: "best-moves-payload",
-chessBaseSelected: "chess-base-selected",
 clockUpdateEvent: "clock-update-event",
 coachGameChanged: "coach-game-changed",
 coachTurnEvent: "coach-turn-event",
@@ -3149,6 +3148,7 @@ gameLinkPending: "game-link-pending",
 gameMoveEvent: "game-move-event",
 gameOverEvent: "game-over-event",
 librarySyncChanged: "library-sync-changed",
+nativeDatabaseSelected: "native-database-selected",
 personalToolCancel: "personal-tool-cancel",
 personalToolRequest: "personal-tool-request",
 personalTurnEvent: "personal-turn-event",
@@ -3447,60 +3447,6 @@ export type CalendarRange = { events: CalendarEvent[]; occurrences: CalendarOccu
  */
 truncated: boolean }
 export type CalendarRangeQuery = { startDate: string; endDate: string }
-/**
- * Why a ChessBase database or archive could not be imported. The renderer shows one translated
- * sentence per kind.
- */
-export type ChessBaseImportFailure = 
-/**
- * The files are not a ChessBase database or archive this version can read.
- */
-"unreadable" | 
-/**
- * A file the database needs (for example its moves or players) is missing.
- */
-"missingFile" | 
-/**
- * A password-protected `.cbz` archive was imported without a password.
- */
-"passwordRequired" | 
-/**
- * The password does not open the `.cbz` archive.
- */
-"wrongPassword" | 
-/**
- * The archive holds no ChessBase database.
- */
-"noDatabase" | 
-/**
- * The archive holds more than one database.
- */
-"severalDatabases" | 
-/**
- * One file in the archive is larger than an import can unpack.
- */
-"memberTooLarge" | 
-/**
- * The database has games, but none of them could be read.
- */
-"noGames"
-/**
- * Sent to the main window when ChessBase files are dropped on it.
- */
-export type ChessBaseSelected = 
-/**
- * The first importable file of the drop, granted for an import; `skipped` counts the
- * drop's other importable ChessBase files, which are not granted.
- */
-{ kind: "import"; file: FileWorkspaceDescriptor; skipped: number } | 
-/**
- * The drop holds only ChessBase formats Studio cannot read (`.cbone`, `.cbf`).
- */
-{ kind: "unsupported" } | 
-/**
- * The importable file could not be granted (it vanished, it is a folder, the app is closing).
- */
-{ kind: "failed" }
 export type ChessComGameType = "live" | "daily"
 /**
  * This handle has no conversion into a Lichess handle at the provider boundary.
@@ -3872,7 +3818,7 @@ export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: 
  */
 export type ConvertSummary = { 
 /**
- * Games of a ChessBase source that could not be read and were left out.
+ * Games of a ChessBase or SCID source that could not be read and were left out.
  */
 skipped_games: number }
 /**
@@ -3931,6 +3877,43 @@ export type DatabaseFolderHandleKind = "databaseFolder"
  */
 export type DatabaseHandle = { id: PathRef; kind: DatabaseHandleKind }
 export type DatabaseHandleKind = "database"
+/**
+ * Why a native database (ChessBase or SCID) or a ChessBase archive could not be imported. The
+ * renderer shows one translated sentence per kind.
+ */
+export type DatabaseImportFailure = 
+/**
+ * The files are not a database or archive this version can read.
+ */
+"unreadable" | 
+/**
+ * A file the database needs (for example its moves or players) is missing.
+ */
+"missingFile" | 
+/**
+ * A password-protected `.cbz` archive was imported without a password.
+ */
+"passwordRequired" | 
+/**
+ * The password does not open the `.cbz` archive.
+ */
+"wrongPassword" | 
+/**
+ * The archive holds no ChessBase database.
+ */
+"noDatabase" | 
+/**
+ * The archive holds more than one database.
+ */
+"severalDatabases" | 
+/**
+ * One file in the archive is larger than an import can unpack.
+ */
+"memberTooLarge" | 
+/**
+ * The database has games, but none of them could be read.
+ */
+"noGames"
 export type DatabaseInfo = { title: string; description: string; player_count: number; event_count: number; game_count: number; storage_size: string; filename: string; indexed: boolean; catalog_release?: string | null; catalog_sources?: Partial<{ [key in string]: string }> | null }
 export type DatabaseInfoResult = ({ status: "ready" } & DatabaseInfo) | { status: "upgrading"; filename: string; title: string | null } | { status: "busy"; filename: string } | { status: "upgrade-failed"; filename: string; message: string; reason: DatabaseUpgradeFailureReason }
 /**
@@ -4088,7 +4071,7 @@ export type EngineTerminalEntry = { type: "infoString"; value: string } | { type
  */
 export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: EngineExitStatus | null; reason: string | null; entries: EngineTerminalEntry[] }
 export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "not-indexed"
-export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; chessBaseImport?: ChessBaseImportFailure | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
+export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
 export type Event = { id: number; name: string | null; start_date: string | null; end_date: string | null; site: string | null; player_count: number; game_count: number; avg_elo: number | null; 
 /**
@@ -4661,6 +4644,23 @@ truncated: boolean }
  * One move played from a position (`*` for games that end there) with its results.
  */
 export type MoveCounts = { move: string; white: number; draw: number; black: number }
+/**
+ * Sent to the main window when native database files are dropped on it.
+ */
+export type NativeDatabaseSelected = 
+/**
+ * The first importable file of the drop, granted for an import; `skipped` counts the
+ * drop's other importable database files, which are not granted.
+ */
+{ kind: "import"; file: FileWorkspaceDescriptor; skipped: number } | 
+/**
+ * The drop holds only ChessBase formats Studio cannot read (`.cbone`, `.cbf`).
+ */
+{ kind: "unsupported" } | 
+/**
+ * The importable file could not be granted (it vanished, it is a folder, the app is closing).
+ */
+{ kind: "failed" }
 export type NormalizedGame = { orientation?: BoardOrientation; scoresheet_photos?: string | null; stamp?: string | null; linked?: LinkedGameLocator | null; id: number; fen: string; event: string; event_id: number; site: string; site_id: number; date?: string | null; time?: string | null; round?: string | null; white: string; white_id: number; white_elo?: number | null; black: string; black_id: number; black_elo?: number | null; result: Outcome; time_control?: string | null; eco?: string | null; ply_count?: number | null; moves: string }
 /**
  * Recovery options inspected when the notebook store is in the `Damaged` state (N5).

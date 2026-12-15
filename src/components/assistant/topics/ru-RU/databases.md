@@ -2,14 +2,14 @@
 id: databases
 title: Базы данных, обозреватель, поиск позиций, игроки и турниры
 summary: Добавление и загрузка баз партий, выбор справочной базы, поиск позиций в обозревателе, а также просмотр партий, игроков и турниров.
-source: 16b180979b57ac84
+source: 0dfe152d5b03f947
 ---
 
 Базы данных находятся в [[page:library]] ({{label:SideBar.Library}}) рядом с вашими PGN-файлами и хранятся в каталоге [[setting:databases-directory]].
 
 Чтобы добавить базу данных, откройте [[page:library]] и нажмите {{label:Library.AddDatabase}}:
 - {{label:Databases.Add.Web}}: загрузить готовые базы партий из каталога.
-- {{label:Common.Local}}: выбрать локальный PGN-файл (включая `.pgn.zst` или `.pgn.bz2`), указать {{label:Common.Name}}, при желании добавить {{label:Common.Description}} и нажать {{label:Databases.Add.Convert}}.
+- {{label:Common.Local}}: выбрать локальный PGN-файл (включая `.pgn.zst` или `.pgn.bz2`), базу или архив ChessBase (`.cbh`, `.2cbh`, `.cbv`, `.cbz`) либо базу SCID (`.si4`, `.si5`), указать {{label:Common.Name}}, при желании добавить {{label:Common.Description}} и нажать {{label:Databases.Add.Convert}}.
 
 Выберите базу данных в [[page:library]], чтобы управлять ею:
 - Отметьте {{label:Databases.Settings.ReferenceDatabase}}, чтобы сделать её справочной базой по умолчанию для обозревателя, конструктора репертуара, новинок в отчёте по партии и Coach.

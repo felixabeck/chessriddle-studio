@@ -6,15 +6,20 @@ import AppModal from "@/components/common/AppModal";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { tauriSubscriptions } from "@/platform/tauri";
 import { useTauriListener } from "@/platform/useTauriListener";
-import { chessBaseGuideAtom, pendingChessBaseImportAtom } from "./chessBaseGuideState";
+import { chessBaseGuideAtom, pendingDatabaseImportAtom } from "./chessBaseGuideState";
 
+/**
+ * The "Coming from ChessBase?" guide. It also listens for database files dropped on the window
+ * (ChessBase and SCID): an importable one opens the Library's import dialog with the file filled in,
+ * and a ChessBase format Studio cannot read opens this guide.
+ */
 export default function ChessBaseGuide() {
   const { t } = useTranslation();
   const [mode, setMode] = useAtom(chessBaseGuideAtom);
-  const setPendingImport = useSetAtom(pendingChessBaseImportAtom);
+  const setPendingImport = useSetAtom(pendingDatabaseImportAtom);
   const navigate = useNavigate();
   useTauriListener(
-    tauriSubscriptions.chessBaseSelected,
+    tauriSubscriptions.nativeDatabaseSelected,
     ({ payload }) => {
       switch (payload.kind) {
         case "import":
@@ -26,7 +31,7 @@ export default function ChessBaseGuide() {
           setMode("selected");
           return;
         case "failed":
-          notifyUnlessCancelled(t("Common.Error"), new Error(t("ChessBaseGuide.DropFailed")));
+          notifyUnlessCancelled(t("Common.Error"), new Error(t("DatabaseImport.DropFailed")));
           return;
       }
     },

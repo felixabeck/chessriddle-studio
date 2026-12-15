@@ -1375,7 +1375,7 @@ vi.mock("@/bindings/generated", () => ({
             "gameOverEvent",
             "progressEvent",
             "databaseContentFailure",
-            "chessBaseSelected",
+            "nativeDatabaseSelected",
             "completionChanged",
             "bestMovesPayload",
             "coachTurnEvent",
@@ -1511,7 +1511,7 @@ describe("tauri command facade", () => {
     // A new entry of `tauriSubscriptions` must be listed here or among the specially tested
     // ones below, so no subscription lands untested (f-20261129-07).
     const PASSTHROUGH_SUBSCRIPTIONS = [
-        ["chessBaseSelected", "chessBaseSelected"],
+        ["nativeDatabaseSelected", "nativeDatabaseSelected"],
         ["completionChanged", "completionChanged"],
         ["bestMoves", "bestMovesPayload"],
         ["coachTurn", "coachTurnEvent"],

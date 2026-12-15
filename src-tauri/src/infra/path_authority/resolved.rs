@@ -113,8 +113,8 @@ fn open_windows_path_chain(
     Ok(chain)
 }
 
-/// The picked file of a `ReadChessBase` resolution with its retained parent and leaf.
-pub(crate) struct ChessBaseSourceFiles {
+/// The picked file of a `ReadDatabaseSet` resolution with its retained parent and leaf.
+pub(crate) struct DatabaseSetSource {
     pub(crate) file: OwnedFile,
     pub(crate) parent: fs::File,
     pub(crate) leaf: OsString,
@@ -306,18 +306,18 @@ impl ResolvedPath {
             .ok_or_else(|| Error::InvalidInput("resolved capability names a directory".into()))
     }
 
-    /// Transfers a `ReadChessBase` resolution: the picked file, opened and identity-checked, its
-    /// retained parent and leaf. A ChessBase database is a set of same-stem files, so the import
+    /// Transfers a `ReadDatabaseSet` resolution: the picked file, opened and identity-checked, its
+    /// retained parent and leaf. A ChessBase or SCID database is a set of same-stem files, so the import
     /// opens the siblings through this parent with `open_regular_at` (no-follow, regular files
     /// only); no other operation gets the parent.
-    pub(crate) fn into_chessbase_source(mut self) -> Result<ChessBaseSourceFiles, Error> {
-        if self.operation != PathOperation::ReadChessBase {
+    pub(crate) fn into_database_set_source(mut self) -> Result<DatabaseSetSource, Error> {
+        if self.operation != PathOperation::ReadDatabaseSet {
             return Err(Error::InvalidInput(
-                "resolved capability is not a ChessBase source".into(),
+                "resolved capability is not a database set source".into(),
             ));
         }
-        let invalid = || Error::InvalidInput("resolved ChessBase source is not a file".into());
-        Ok(ChessBaseSourceFiles {
+        let invalid = || Error::InvalidInput("resolved database set source is not a file".into());
+        Ok(DatabaseSetSource {
             file: self.file.take().ok_or_else(invalid)?,
             parent: self.parent.take().ok_or_else(invalid)?,
             leaf: self.leaf.take().ok_or_else(invalid)?,

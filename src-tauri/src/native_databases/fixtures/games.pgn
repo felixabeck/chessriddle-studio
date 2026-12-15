@@ -1,0 +1,47 @@
+[Event "Bundesliga"]
+[Site "Köln"]
+[Date "2024.03.09"]
+[Round "1.2"]
+[White "Hübner, Robert"]
+[Black "Müller, Jörg"]
+[Result "1-0"]
+[WhiteElo "2600"]
+[BlackElo "2400"]
+[ECO "C65"]
+[Annotator "Back\\slash \"quoted\""]
+
+{Opening note} 1. e4 {Königsbauer} e5 2. Nf3 Nc6 3. Bb5 $1 (3. Bc4 Bc5 (3... Nf6) 4. c3) 3... Nf6 4. O-O Nxe4 5. d4 Nd6 6. Bxc6 dxc6 7. dxe5 Nf5 8. Qxd8+ Kxd8 {[%cal Ge1d1] Berlin {open brace} 9. Nc3 (9. -- Ke8) 9... Ke8 1-0
+
+[Event "Study"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "?"]
+[White "A"]
+[Black "B"]
+[Result "*"]
+[SetUp "1"]
+[FEN "4k3/P7/8/8/8/8/8/4K2R w K - 0 1"]
+
+1. a8=N Kd7 2. O-O Kc6 *
+
+[Event "Club \"Open\" C:\\Cup"]
+[Site "Online"]
+[Date "2025.01.01"]
+[Round "-"]
+[White "C"]
+[Black "D"]
+[Result "1/2-1/2"]
+
+1. d4 d5 1/2-1/2
+
+[Event "Black to move"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "?"]
+[White "E"]
+[Black "F"]
+[Result "0-1"]
+[SetUp "1"]
+[FEN "r3k3/8/8/8/8/8/8/4K3 b q - 0 40"]
+
+40... O-O-O {long castle} 41. Ke2 Rd2+ 42. Ke3 (42. Ke1 Rd1+) 42... Kb7 0-1
