@@ -8033,6 +8033,11 @@ mod blocking_offload_scans {
                 "cancel_download_for_progress",
                 "cancels a download by progress id; must never block on migration",
             ),
+            // db/game_patterns.rs
+            (
+                "list_game_patterns",
+                "returns the compiled-in pattern catalogue; reads no database or file",
+            ),
         ];
 
         let mut used_allowlist: std::collections::HashSet<&str> = std::collections::HashSet::new();
