@@ -34257,7 +34257,7 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
 
 ### `useOpenReviewedGame` guards `controller.signal` for being unset; an `AbortController`'s signal always is set
 
-* **ID:** f-20261215-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261215-02 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** ux
 * **Spotted outside diff:** yes (full-scope review of the Coach code, Felix t110u, at local master `4619a042e`)
 * **Where:** `src/components/coach/useOpenReviewedGame.ts:99-104` in `withOpenDeps`: `resolveSourceDatabase(sourceId, { ...(controller.signal ? { signal: controller.signal } : {}) })`, where `controller` was created two lines above by `new AbortController()`.
@@ -34268,6 +34268,9 @@ Fixed in 96bfe2ce7 (test(repertoire): size-bound tests run against a small byte 
   2. Leave it. No behaviour change either way.
 * **Proof:** after the change `rg -n 'controller.signal \?' src/components/coach/useOpenReviewedGame.ts` is empty, and `pnpm vitest run src/components/coach/useOpenReviewedGame.test.tsx` passes unchanged.
 * **Found by:** Grok Bot (Studio Code), 2026-12-15, reading `useOpenReviewedGame.ts`. Not run.
+
+Handled 2026-12-15 (drain): `withOpenDeps` now passes `{ signal: controller.signal }` directly (commit d8786ad03). Proof: `rg -n 'controller.signal \?' src/components/coach/useOpenReviewedGame.ts` is empty; `pnpm vitest run src/components/coach/useOpenReviewedGame.test.tsx` 16/16 passed unchanged. review-correctness and review-root-cause approved; the root-cause lens found no other guard on an always-present AbortController signal (remaining `signal ? { signal } : {}` sites guard genuinely optional signals).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"63ba9335d1933aa84457280ba1dad0a9b694fbcb1b7eab45669f3bb67dcf3063","header_sha256":"51af6c325366b1691e5d9bf482017bbf045580544e76f19dfbdf131d04e0b9e7","header_status":"handled","input_sha256":"b499fdda3f9394dc9726f1cc3e9d3261a3ac48abb17ae86694958f5dc172a5f9","kind":"mutation-receipt","operation":"16a65e6a3bc39ee25f4cfb39937c7f178d21e394046458b14e64289937251ecc","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-02"],"target":"f-20261215-02","v":1} -->
 
 ---
 
