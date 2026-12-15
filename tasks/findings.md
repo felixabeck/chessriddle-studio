@@ -34416,7 +34416,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### `e2e (2/3)` red: the Find player test clicks its W button while the popover is still moving under CI load
 
-* **ID:** f-20261215-10 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261215-10 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** f99b3134-068c-4cf5-90a1-da154af08dcf
 * **Impact class:** behaviour
 * **CI run:** 49477777173
@@ -34426,3 +34426,6 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Failure scenario:** a CI runner under load renders the search results, Playwright's stability check passes, the floating dropdown repositions before the mouse events, and the click lands off the button; the job goes red on an unrelated push.
 * **Proof:** the test waits until the Find player dropdown keeps one box for several frames (and transitions have finished) before clicking W/B; container run with `--repeat-each=10` green on both surfaces; next `Test` run's `e2e (2/3)` green.
 * **Found by:** drain session f99b3134-068c-4cf5-90a1-da154af08dcf (Claude Code), from the red `e2e (2/3)` job of its own push 1113a9a76.
+* **Closed 2026-12-15 (drain, Claude Code):** already fixed at the cause by 2b0e17fd6 ("fix(explorer): keep Find player and Train openings inside a narrow window"), which cites the same CI run 49477777173. The popover was a fixed 22rem wide (704 px at 200% text), so at 320 px the W/B buttons lay off-screen and the click had to scroll the page while the popover was placed; `FORM_POPOVER_WIDTH` = `min(22rem, 100vw - 16px)` removes that, and the test asserts the button lies inside the window. Proof: master `Test` runs 49488900649 (2b0e17fd6), 49501069125 and 49513954208 all green, including `e2e (2/3)`.
+* **Rejected alternative:** a test-side wait for the dropdown box to hold still for 5 frames before clicking (passed 20/20 in the container). The root-cause lens rejected it: it patches the symptom of a cause already removed, and the test also passed 20/20 without it, so it carried no failing-before evidence. If the test reds again on a build containing 2b0e17fd6, capture a trace and fix the placement in `FindPlayerPopover`/`AppPopover` rather than adding a wait.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"4bdee4029938ae1a1b814fdc1bb9db41243d19cfb44bcc7cad536ebba42df105","header_sha256":"613b138c87d7ecec65794cacb65b4a18dd65297fc4746850847e7f661987767e","header_status":"handled","input_sha256":"0b7bd3a908330aaba64be9add0cca29d851fa7396d7ed98aee5f661e18723261","kind":"mutation-receipt","operation":"8d49f0411468b24c1ef2d9828e686ca59601fdabeb266614724fb2a172343776","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-10"],"target":"f-20261215-10","v":1} -->
