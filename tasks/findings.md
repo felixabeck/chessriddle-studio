@@ -34336,6 +34336,9 @@ Proof: `cargo test lichess::` under agent-gate 41 passed incl. `public_body_read
 Rejected: option 2 (silence the toast only) — the panel would still read as a failure.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"49d65de1ecc7564cd816760fb706f221af55bda643efd410b1c104e9c32b1ad1","header_sha256":"98aaa6fbd74e2fe519921ba679f95b85a772157e435b3222c3142e16a503ecb8","header_status":"handled","input_sha256":"04076ae10cd88302657f15f5a1570b0f4dca7e699e5ebacf7a6107a741a99f82","kind":"mutation-receipt","operation":"32611755a05d2162b83900aecd399f9e110e842d2d4f130e26180485c63207b5","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-05"],"target":"f-20261215-05","v":1} -->
 
+* **Published hash (2026-12-15):** the fix commit named 13b6a9918 above is 42899f30b after the rebase onto a41380b45 (range-diff identical). The eight lenses were repeated at the sensitive role, because the diff touches `src/utils/lichess/**` and `src/state/**`; all approved.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"5d77b4f15344add7af22e9abe7eceecda82e97f461e5ac5eebecd87713c72923","input_sha256":"0c3151b86725bfe61daf39479add3878878f1ae3ed0c229a4749d50032b0f046","kind":"mutation-receipt","operation":"424be5e41f69f732130511bdf80780e5da537808c77e54a768ef8be2d36bdc01","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-05"],"target":"f-20261215-05","v":1} -->
+
 ---
 
 ## 2026-12-15 — filed through the inbox spool
