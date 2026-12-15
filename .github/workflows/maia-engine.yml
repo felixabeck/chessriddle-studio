@@ -31,12 +31,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # The pinned PyTorch needs a Python it has packages for; the runner's own moves on.
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Convert the published checkpoint
         working-directory: engines/maia3
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet numpy==2.2.6
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
           "$RUNNER_TEMP/venv/bin/python" convert_weights.py weights/maia3-5m.weights
 
       - name: Upload the weights
