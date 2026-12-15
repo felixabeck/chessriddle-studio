@@ -34463,3 +34463,21 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Found by:** the Claude Code session that pushed the explorer ± column, from the red `e2e (3/3)` jobs of its own push, 2026-12-15.
 * **Handled:** 2026-12-15, Claude Code, commit `ef860706a`. The overlay behind the Notebook entry dialog and the dialogs opened from it turns opaque for element captures (`e2e/dialog-screenshot.css`), both picture tests wait for the 200% text size before clicking New entry, and `lesson-line-recorded` captures the dialog itself. Proof: the dialog captured with the page behind at 0, 173 and 545 px differs in 62 to 227 pixels without the stylesheet and in none with it (coach-page-scaled, coach-page-320); the affected tests passed with `--repeat-each=5` in the container (55 passed). Two agy rounds, the second APPROVED by correctness, root-cause and tests. Other dialog captures were left alone, because none has been observed to fail this way. The next Test run's `e2e (3/3)` settles it.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"7e7060da0b18114f00f8fd1329ac00e73a22cf6b0a8bd2b25564a01c0ed3a88d","header_sha256":"5b005c4115ea8bbd3076cd65841f269ccfbd5d83a890934532e2fed7c7c643f3","header_status":"handled","input_sha256":"f1e29f16d05e951b86aef907a282f23cb04607cea34d808b4a408b94259f8be8","kind":"mutation-receipt","operation":"9b68751c3d1e8b4f5a7c185b71975af00b11a449f9edcc0e6704d4ca0ce04bef","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-12"],"target":"f-20261215-12","v":1} -->
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### Toggle items in the board and notation menus announce no checked state: Mantine replaces their `menuitemcheckbox` role with `menuitem`
+
+* **ID:** f-20261215-11 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (extended game search, issue #10, build/extended-game-search-20261215; the new pattern menu used the same pattern and its e2e accessibility snapshot showed the items as plain `menuitem`)
+* **Where:** `src/components/boards/BoardControls.tsx:386` (Edit position toggle) and `src/components/common/GameNotation.tsx:1477` and the six items after it, each `<Menu.Item role="menuitemcheckbox" aria-checked={…}>`. Mantine 8.3.14 `Menu/MenuItem/MenuItem.mjs` spreads `...others` (line 68) and then writes `role: "menuitem"` (line 73), so the passed role is overwritten.
+* **Defect:** the rendered items carry `role="menuitem"` with `aria-checked`. A plain menu item has no checked state, so screen readers do not announce whether the toggle is on, and `aria-checked` on `menuitem` is an `aria-allowed-attr` violation for axe. The visible check icon is the only state signal.
+* **Failure scenario:** a screen-reader user opens the board menu or the notation display menu and hears "Edit position, menu item" whether editing is on or off; an axe pass over an open menu reports `aria-allowed-attr`.
+* **Options:**
+  1. **Recommended:** one shared menu checkbox item in `src/components/common/` that sets the role on its DOM node after mount (React leaves the attribute alone because the rendered prop never changes; `GamePatternMenu.tsx` `asCheckboxItem` shows the mechanism), used by these menus and the pattern menu, with an e2e role assertion.
+  2. Plain menu items with the state in the label. Loses the checkbox semantics.
+* **Proof:** the e2e accessibility snapshot of the open pattern menu before its fix listed `menuitem "White IQP"` although the source passed `role="menuitemcheckbox"`; reading the Mantine source confirms the order. A fix is proven by a role assertion in each menu's unit or e2e test.
+* **Found by:** Claude Code (Opus 5.5), 2026-12-15, while building the database pattern filters.
