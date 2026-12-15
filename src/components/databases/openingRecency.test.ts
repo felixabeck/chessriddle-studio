@@ -1,6 +1,12 @@
 import { expect, test } from "vitest";
 import type { PositionStats, RecentGame } from "@/bindings";
-import { sectionYearTotals, summarizeRecentGames, yearBuckets } from "./openingRecency";
+import {
+    latestGameYear,
+    moveTrend,
+    sectionYearTotals,
+    summarizeRecentGames,
+    yearBuckets,
+} from "./openingRecency";
 
 function statsRow(
     move: string,
@@ -16,6 +22,7 @@ function statsRow(
         last_played: recent[0]?.date ?? null,
         year_counts,
         recent,
+        rating_bands: [],
     };
 }
 
@@ -128,4 +135,71 @@ test("buckets years relative to currentYear and sums section totals including '*
     });
     expect(sectionYearTotals([rowA, terminal], 2026)).toEqual([1, 2, 0, 0, 0, 0, 0, 0, 8]);
     expect(sectionYearTotals([rowA, terminal], 2027)).toEqual([3, 0, 0, 0, 0, 0, 0, 8, 4]);
+});
+
+test("a move's trend is its share of the position's games per year, skipping thin years", () => {
+    const e4 = statsRow(
+        "e4",
+        [],
+        [
+            { year: 2015, count: 9 },
+            { year: 2020, count: 2 },
+            { year: 2022, count: 3 },
+            { year: 2023, count: 1 },
+            { year: 2024, count: 6 },
+        ],
+    );
+    const d4 = statsRow(
+        "d4",
+        [],
+        [
+            { year: 2020, count: 8 },
+            { year: 2022, count: 2 },
+            { year: 2023, count: 2 },
+            { year: 2024, count: 2 },
+        ],
+    );
+    const openings = [e4, d4];
+    expect(latestGameYear(openings)).toBe(2024);
+    const totals = sectionYearTotals(openings, 2024);
+    // 2015 falls in the "older" bucket; 2023 has only 3 games at the position.
+    expect(moveTrend(e4.year_counts, totals, 2024)).toEqual([
+        { year: 2020, share: 0.2 },
+        { year: 2022, share: 0.6 },
+        { year: 2024, share: 0.75 },
+    ]);
+});
+
+test("a thin history draws no trend", () => {
+    const sparse = statsRow(
+        "e4",
+        [],
+        [
+            { year: 2023, count: 6 },
+            { year: 2024, count: 6 },
+        ],
+    );
+    expect(moveTrend(sparse.year_counts, sectionYearTotals([sparse], 2024), 2024)).toBeNull();
+    const rare = statsRow(
+        "a3",
+        [],
+        [
+            { year: 2022, count: 1 },
+            { year: 2023, count: 1 },
+            { year: 2024, count: 1 },
+        ],
+    );
+    const main = statsRow(
+        "e4",
+        [],
+        [
+            { year: 2022, count: 20 },
+            { year: 2023, count: 20 },
+            { year: 2024, count: 20 },
+        ],
+    );
+    const totals = sectionYearTotals([rare, main], 2024);
+    expect(moveTrend(rare.year_counts, totals, 2024)).toBeNull();
+    expect(moveTrend(main.year_counts, totals, 2024)).toHaveLength(3);
+    expect(latestGameYear([statsRow("e4")])).toBeNull();
 });

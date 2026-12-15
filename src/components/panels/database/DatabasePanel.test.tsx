@@ -15,6 +15,7 @@ import {
   DEFAULT_LICHESS_OPTIONS,
   DEFAULT_MASTER_OPTIONS,
   EXPLORER_DIVIDER_HEIGHT_PX,
+  EXPLORER_COMPARISON_PAR_KEY,
   EXPLORER_GAMES_COLLAPSED_KEY,
   EXPLORER_STATS_HEIGHT_KEY,
   explorerGamesCollapsedAtom,
@@ -1264,6 +1265,7 @@ describe("DatabasePanel", () => {
       black,
       unknown: 0,
       last_played: null,
+      rating_bands: [],
       year_counts: [],
       recent: [],
     });
@@ -1403,6 +1405,65 @@ describe("DatabasePanel", () => {
       await act(async () => settingsButton().click());
       expect(localStorage.getItem(HEADER_COLLAPSED_KEY)).toBe("true");
       expect(headerControls()).toHaveLength(0);
+    });
+
+    test("± is the side to move's figure of the searched position", async () => {
+      localStorage.setItem(EXPLORER_COMPARISON_PAR_KEY, "true");
+      await act(async () => treeStore.getState().makeMove({ payload: "e4" }));
+      mocks.getDatabases.mockResolvedValue(databaseList([readable, corrInfo]));
+      mocks.searchPosition.mockImplementation(async (file: DatabaseHandle) =>
+        databaseHandleKey(file) === databaseHandleKey(reference)
+          ? [
+              [
+                {
+                  ...stats("e5", 30, 0, 10),
+                  rating_bands: [
+                    { min_elo: 2000, white: 30, draw: 0, black: 10, white_expected: 20 },
+                  ],
+                },
+              ],
+              [],
+            ]
+          : [[], []],
+      );
+      localStorage.setItem("comparison-database", JSON.stringify(corr));
+      await mountLocal();
+      // Black scored 10 of 40 against 20 expected: −25.0 for the side to move.
+      await vi.waitFor(() =>
+        expect(moveRows()[0]?.slice(0, 4)).toEqual(["e5", "100%40", "75%", "\u221225.0"]),
+      );
+      localStorage.removeItem(EXPLORER_COMPARISON_PAR_KEY);
+    });
+
+    test("the unfolded settings offer a ± column per source, stored app-wide", async () => {
+      localStorage.removeItem(EXPLORER_COMPARISON_PAR_KEY);
+      localStorage.setItem(HEADER_COLLAPSED_KEY, "true");
+      await mountCompared();
+      await vi.waitFor(() => expect(sources()).toHaveLength(2));
+      const parToggle = () =>
+        container.querySelector<HTMLButtonElement>(
+          '[aria-label="Board.Database.StatsTable.ShowPar"], [aria-label="Board.Database.StatsTable.HidePar"]',
+        );
+      const parHeaders = () =>
+        Array.from(regionPanel("stats").querySelectorAll("thead th")).filter(
+          (th) => th.textContent === "±",
+        );
+      // Folded settings offer no toggle; comparing shows no ± by default.
+      expect(parToggle()).toBeNull();
+      expect(parHeaders()).toHaveLength(0);
+
+      await act(async () => settingsButton().click());
+      expect(parToggle()?.getAttribute("aria-pressed")).toBe("false");
+      await act(async () => parToggle()!.click());
+      expect(parToggle()?.getAttribute("aria-label")).toBe("Board.Database.StatsTable.HidePar");
+      expect(parHeaders()).toHaveLength(2);
+      expect(localStorage.getItem(EXPLORER_COMPARISON_PAR_KEY)).toBe("true");
+
+      // Folding the settings hides the toggle and keeps the columns.
+      await act(async () => settingsButton().click());
+      expect(parToggle()).toBeNull();
+      expect(parHeaders()).toHaveLength(2);
+      localStorage.removeItem(EXPLORER_COMPARISON_PAR_KEY);
     });
 
     test.each([
@@ -3291,6 +3352,36 @@ describe("DatabasePanel", () => {
       );
       expect(mocks.getLichessGames).toHaveBeenCalled();
       expect(mocks.getMasterGames).toHaveBeenCalled();
+    });
+
+    test("two Lichess sources offer no ± and show none even when it is stored on", async () => {
+      localStorage.setItem(EXPLORER_COMPARISON_PAR_KEY, "true");
+      localStorage.setItem(HEADER_COLLAPSED_KEY, "false");
+      mocks.getDatabases.mockReturnValue(new Promise(() => undefined));
+      mockOnlineGames();
+      mocks.getMasterGames.mockResolvedValue(mockExplorerData);
+      localStorage.setItem("comparison-database", JSON.stringify("lch_master"));
+      const store = createJotaiStore();
+      store.set(tabsAtom, [validTab]);
+      store.set(activeTabAtom, tabId);
+      store.set(dbTypeFamily(tabId), "lch_all");
+      store.set(sessionsAtom, [validSession]);
+      await renderPanel(store, {
+        provider: () => new Map(),
+        dedupingInterval: 0,
+        shouldRetryOnError: false,
+        revalidateOnFocus: false,
+        revalidateOnReconnect: false,
+      });
+      await vi.waitFor(() => expect(sources()).toHaveLength(2));
+      await vi.waitFor(() => expect(regionPanel("stats").querySelector("table")).not.toBeNull());
+      expect(
+        Array.from(regionPanel("stats").querySelectorAll("thead th"), (th) => th.textContent),
+      ).not.toContain("±");
+      expect(
+        container.querySelector('[aria-label="Board.Database.StatsTable.HidePar"]'),
+      ).toBeNull();
+      localStorage.removeItem(EXPLORER_COMPARISON_PAR_KEY);
     });
 
     test("a failing Lichess column is named and leaves the local column", async () => {

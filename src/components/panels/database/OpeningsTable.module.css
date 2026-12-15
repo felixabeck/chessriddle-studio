@@ -15,3 +15,23 @@
 [data-mantine-color-scheme] .compactCell {
   padding-inline: 4px;
 }
+
+/* A move's popularity line, or an empty slot of its width so the moves stay aligned. */
+.trend {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 18px;
+  height: 12px;
+  color: var(--mantine-color-dimmed);
+}
+
+/* A result section too narrow for its whole label shows none rather than a cut "1…". */
+.resultSection {
+  container-type: inline-size;
+}
+
+@container (max-width: 2.25rem) {
+  .resultSection :global(.mantine-Progress-label) {
+    visibility: hidden;
+  }
+}

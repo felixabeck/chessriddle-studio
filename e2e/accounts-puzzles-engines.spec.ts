@@ -1529,6 +1529,7 @@ for (const corner of [
                                 black: 1,
                                 unknown: 1,
                                 last_played: "2026.11.01",
+                                rating_bands: [],
                                 year_counts: [
                                     { year: 2023, count: 2 },
                                     { year: 2026, count: 7 },
@@ -1547,6 +1548,7 @@ for (const corner of [
                                 black: 2,
                                 unknown: 0,
                                 last_played: "2025.03.02",
+                                rating_bands: [],
                                 year_counts: [{ year: 2025, count: 3 }],
                                 recent: [{ date: "2025.03.02", game_id: 10 }],
                             },

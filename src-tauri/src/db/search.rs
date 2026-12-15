@@ -1042,6 +1042,45 @@ pub struct RecentGame {
     pub game_id: i32,
 }
 
+/// Lowest average rating of each explorer rating band: below 1600, 1600–1999, 2000–2399, 2400 up.
+const RATING_BAND_FLOORS: [i32; 4] = [0, 1600, 2000, 2400];
+/// FIDE's 400-point rule, as `fideExpectedScore` in `src/utils/fideRating.ts`.
+const MAX_COUNTED_RATING_DIFFERENCE: i32 = 400;
+/// The Elo scale: a 400-point difference is a tenfold difference in winning odds.
+const ELO_SCALE: f64 = 400.0;
+
+/// White's expected score of one game, 1 / (1 + 10^(−d/400)) with the rating difference d clamped
+/// to ±400: the rule of `fideExpectedScore` in `src/utils/fideRating.ts`, which the explorer's
+/// figures must agree with.
+fn white_expected_score(white_elo: i32, black_elo: i32) -> f64 {
+    let difference = (white_elo - black_elo).clamp(
+        -MAX_COUNTED_RATING_DIFFERENCE,
+        MAX_COUNTED_RATING_DIFFERENCE,
+    );
+    1.0 / (1.0 + 10f64.powf(-f64::from(difference) / ELO_SCALE))
+}
+
+/// The band of a game by its players' average rating.
+fn rating_band_floor(white_elo: i32, black_elo: i32) -> i32 {
+    let average = (white_elo + black_elo) / 2;
+    RATING_BAND_FLOORS
+        .into_iter()
+        .rfind(|floor| average >= *floor)
+        .unwrap_or(RATING_BAND_FLOORS[0])
+}
+
+/// The games of one rating band in which both players are rated and the result is known.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Type)]
+pub struct RatingBandScore {
+    /// The band's lowest average rating, 0 for the lowest band.
+    pub min_elo: i32,
+    pub white: i32,
+    pub draw: i32,
+    pub black: i32,
+    /// White's expected points over these games from the players' ratings.
+    pub white_expected: f64,
+}
+
 // PGN unknown components sort below known components, as in the SQL sample order.
 fn date_order_components(date: &str) -> impl Iterator<Item = char> + '_ {
     date.chars()
@@ -1083,18 +1122,59 @@ pub struct PositionStats {
     pub last_played: Option<String>,
     pub year_counts: Vec<YearCount>,
     pub recent: Vec<RecentGame>,
+    /// Rated games with a known result by rating band, ascending, empty bands left out.
+    pub rating_bands: Vec<RatingBandScore>,
 }
 
 impl PositionStats {
-    pub(crate) fn recency_heap_bytes(&self) -> usize {
+    /// The heap bytes of the figures besides the move text, which callers count themselves.
+    pub(crate) fn figures_heap_bytes(&self) -> usize {
         self.last_played.as_ref().map_or(0, String::capacity)
             + self.year_counts.capacity() * std::mem::size_of::<YearCount>()
+            + self.rating_bands.capacity() * std::mem::size_of::<RatingBandScore>()
             + self.recent.capacity() * std::mem::size_of::<RecentGame>()
             + self
                 .recent
                 .iter()
                 .map(|game| game.date.capacity())
                 .sum::<usize>()
+    }
+
+    fn record_rating(&mut self, white_elo: i16, black_elo: i16, result: GameResult) {
+        let (white_elo, black_elo) = (i32::from(white_elo), i32::from(black_elo));
+        // The index stores a missing rating as 0.
+        if white_elo <= 0 || black_elo <= 0 {
+            return;
+        }
+        let tally: fn(&mut RatingBandScore) = match result {
+            GameResult::WhiteWin => |band| band.white += 1,
+            GameResult::Draw => |band| band.draw += 1,
+            GameResult::BlackWin => |band| band.black += 1,
+            GameResult::Other | GameResult::None => return,
+        };
+        let min_elo = rating_band_floor(white_elo, black_elo);
+        let index = match self
+            .rating_bands
+            .binary_search_by_key(&min_elo, |band| band.min_elo)
+        {
+            Ok(index) => index,
+            Err(index) => {
+                self.rating_bands.insert(
+                    index,
+                    RatingBandScore {
+                        min_elo,
+                        white: 0,
+                        draw: 0,
+                        black: 0,
+                        white_expected: 0.0,
+                    },
+                );
+                index
+            }
+        };
+        let band = &mut self.rating_bands[index];
+        tally(band);
+        band.white_expected += white_expected_score(white_elo, black_elo);
     }
 
     fn record_date(&mut self, date: Option<&str>, game_id: i32) {
@@ -1152,6 +1232,7 @@ fn record_opening<K: Eq + std::hash::Hash>(
         GameResult::Draw => opening.draw += 1,
         GameResult::Other | GameResult::None => opening.unknown += 1,
     }
+    opening.record_rating(entry.white_elo, entry.black_elo, entry.result);
     opening.record_date(entry.date, entry.id);
 }
 
@@ -5601,6 +5682,7 @@ mod batch_tests {
                 last_played: None,
                 year_counts: vec![],
                 recent: vec![],
+                rating_bands: Vec::new(),
             }]
         };
         state
@@ -8356,6 +8438,7 @@ mod tests {
             last_played: None,
             year_counts: vec![],
             recent: vec![],
+            rating_bands: Vec::new(),
         };
         for (index, date) in [
             None,
@@ -8375,6 +8458,115 @@ mod tests {
         Ok(())
     }
 
+    /// The reference values `fideExpectedScore` is pinned to in `src/utils/fideRating.test.ts`.
+    #[test]
+    fn white_expected_score_follows_the_fide_rule_with_the_400_point_clamp() {
+        for (white, black, expected) in [
+            (2000, 2000, 0.5),
+            (2100, 2000, 0.640_065),
+            (2000, 2200, 0.240_253),
+            (2400, 2000, 0.909_091),
+            (2800, 2000, 0.909_091),
+            (1000, 2600, 0.090_909),
+        ] {
+            let actual = white_expected_score(white, black);
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{white} vs {black}: {actual} != {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn rating_bands_split_at_1600_2000_and_2400_by_the_average_rating() {
+        for (white, black, band) in [
+            (1, 1, 0),
+            (1599, 1600, 0),
+            (1600, 1600, 1600),
+            (1500, 1700, 1600),
+            (1999, 1999, 1600),
+            (2000, 1999, 1600),
+            (2000, 2000, 2000),
+            (2399, 2400, 2000),
+            (2400, 2400, 2400),
+            (i32::from(i16::MAX), i32::from(i16::MAX), 2400),
+        ] {
+            assert_eq!(rating_band_floor(white, black), band, "{white} / {black}");
+        }
+    }
+
+    #[test]
+    fn record_rating_counts_only_rated_games_with_a_known_result() {
+        let mut stats = PositionStats::default();
+        stats.record_rating(2100, 2000, GameResult::WhiteWin);
+        stats.record_rating(2100, 2000, GameResult::Draw);
+        stats.record_rating(1500, 1500, GameResult::BlackWin);
+        stats.record_rating(2500, 2450, GameResult::Draw);
+        // A missing rating (stored as 0), a negative one or an unknown result is left out.
+        stats.record_rating(0, 2000, GameResult::WhiteWin);
+        stats.record_rating(2000, 0, GameResult::WhiteWin);
+        stats.record_rating(-5, 2000, GameResult::WhiteWin);
+        stats.record_rating(2000, 2000, GameResult::None);
+        stats.record_rating(2000, 2000, GameResult::Other);
+
+        let bands: Vec<_> = stats
+            .rating_bands
+            .iter()
+            .map(|band| (band.min_elo, band.white, band.draw, band.black))
+            .collect();
+        assert_eq!(bands, vec![(0, 0, 0, 1), (2000, 1, 1, 0), (2400, 0, 1, 0)]);
+        let expected: Vec<_> = stats
+            .rating_bands
+            .iter()
+            .map(|band| band.white_expected)
+            .collect();
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(close(expected[0], 0.5), "{expected:?}");
+        assert!(
+            close(expected[1], 2.0 * white_expected_score(2100, 2000)),
+            "{expected:?}"
+        );
+        assert!(
+            close(expected[2], white_expected_score(2500, 2450)),
+            "{expected:?}"
+        );
+
+        let without_bands = PositionStats {
+            rating_bands: Vec::new(),
+            ..stats.clone()
+        };
+        assert!(stats.figures_heap_bytes() > without_bands.figures_heap_bytes());
+    }
+
+    #[test]
+    fn the_explorer_search_reports_rated_games_by_band() {
+        // The base game: 2800 v 2700, 1-0.
+        let (_dir, app, handle, _database) = filter_search_database(&[
+            (("Club", Some(1500)), ("Club 2", Some(1500)), "Open"),
+            (("Unrated", Some(1500)), ("Unknown", None), "Open"),
+            (("Expert", Some(2100)), ("Expert 2", Some(1900)), "Open"),
+            (("Strong", Some(3000)), ("Weaker", Some(2000)), "Open"),
+        ]);
+        let result = run_position_search(
+            &app,
+            &handle,
+            exact_position_query(STARTING_FEN),
+            "rating-bands",
+        )
+        .unwrap();
+        let e4 = result.0.iter().find(|row| row.move_ == "e4").unwrap();
+        assert_eq!(e4.white, 5);
+        let bands: Vec<_> = e4
+            .rating_bands
+            .iter()
+            .map(|band| (band.min_elo, band.white, band.draw, band.black))
+            .collect();
+        assert_eq!(bands, vec![(0, 1, 0, 0), (2000, 1, 0, 0), (2400, 2, 0, 0)]);
+        let top = &e4.rating_bands[2];
+        let wanted = white_expected_score(2800, 2700) + white_expected_score(3000, 2000);
+        assert!((top.white_expected - wanted).abs() < 1e-9, "{top:?}");
+    }
+
     #[test]
     fn record_date_canonicalizes_unpadded_recency() {
         let mut stats = PositionStats {
@@ -8386,6 +8578,7 @@ mod tests {
             last_played: None,
             year_counts: Vec::new(),
             recent: Vec::new(),
+            rating_bands: Vec::new(),
         };
         stats.record_date(Some("2026.9.30"), 10);
         assert_eq!(stats.last_played.as_deref(), Some("2026.09.30"));
@@ -8536,7 +8729,7 @@ mod tests {
             .ok_or("missing e4")?;
         let mut without_recent = e4.clone();
         without_recent.recent = Vec::new();
-        assert!(e4.recency_heap_bytes() > without_recent.recency_heap_bytes());
+        assert!(e4.figures_heap_bytes() > without_recent.figures_heap_bytes());
         Ok(())
     }
 

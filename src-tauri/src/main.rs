@@ -183,7 +183,7 @@ fn estimated_search_result_bytes(value: &SearchResult) -> usize {
         .0
         .iter()
         .map(|item| {
-            item.move_.len() + std::mem::size_of::<PositionStats>() + item.recency_heap_bytes()
+            item.move_.len() + std::mem::size_of::<PositionStats>() + item.figures_heap_bytes()
         })
         .sum::<usize>();
     let game_bytes = value
@@ -545,7 +545,7 @@ impl SearchCache {
             + value.capacity() * std::mem::size_of::<PositionStats>()
             + value
                 .iter()
-                .map(|item| item.move_.capacity() + item.recency_heap_bytes())
+                .map(|item| item.move_.capacity() + item.figures_heap_bytes())
                 .sum::<usize>();
         let Ok(mut cache) = self.position_stats.lock() else {
             return;
@@ -3659,6 +3659,7 @@ mod tests {
                 last_played: None,
                 year_counts: vec![],
                 recent: vec![],
+                rating_bands: Vec::new(),
             }],
             vec![],
         );

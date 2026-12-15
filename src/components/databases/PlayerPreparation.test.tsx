@@ -187,6 +187,7 @@ function statRow(move: string, white: number, last_played = "2026.05.10"): Posit
     black: 0,
     unknown: 0,
     last_played,
+    rating_bands: [],
     year_counts: [],
     recent: [],
   };

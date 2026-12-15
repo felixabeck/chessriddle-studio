@@ -41,6 +41,7 @@ function positionStats(move: string): PositionStats[] {
             black: 0,
             unknown: 0,
             last_played: null,
+            rating_bands: [],
             year_counts: [],
             recent: [],
         },

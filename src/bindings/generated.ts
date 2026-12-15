@@ -5268,7 +5268,11 @@ timeClasses?: ReviewTimeClass[] | null; includeUnknownResults?: boolean | null; 
  * Allow-list of verbatim `TimeControl` values; see `GameQuery::time_controls`.
  */
 timeControls?: string[] | null }
-export type PositionStats = { move: string; white: number; draw: number; black: number; unknown: number; last_played: string | null; year_counts: YearCount[]; recent: RecentGame[] }
+export type PositionStats = { move: string; white: number; draw: number; black: number; unknown: number; last_played: string | null; year_counts: YearCount[]; recent: RecentGame[]; 
+/**
+ * Rated games with a known result by rating band, ascending, empty bands left out.
+ */
+rating_bands: RatingBandScore[] }
 /**
  * Optional metadata filter for batch position statistics (`search_positions_stats`).
  */
@@ -5513,6 +5517,18 @@ export type PuzzleRootHandle = { id: PathRef; kind: PuzzleRootHandleKind }
 export type PuzzleRootHandleKind = "puzzleRoot"
 export type QueryOptions<SortT> = { skipCount: boolean; page?: number | null; pageSize?: number | null; sort: SortT; direction: SortDirection }
 export type QueryResponse<T> = { data: T; count: number | null }
+/**
+ * The games of one rating band in which both players are rated and the result is known.
+ */
+export type RatingBandScore = { 
+/**
+ * The band's lowest average rating, 0 for the lowest band.
+ */
+min_elo: number; white: number; draw: number; black: number; 
+/**
+ * White's expected points over these games from the players' ratings.
+ */
+white_expected: number }
 export type RecentGame = { date: string; game_id: number }
 export type ReconcileSourceResult = { pending: PendingGame[]; counts: ReviewCacheCounts }
 /**

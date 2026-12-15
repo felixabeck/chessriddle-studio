@@ -213,6 +213,7 @@ function statRow(move: string, white: number): PositionStats {
     black: 0,
     unknown: 0,
     last_played: "2026.05.10",
+    rating_bands: [],
     year_counts: [],
     recent: [],
   };

@@ -60,6 +60,9 @@ export function summarizeRecentGames(openings: readonly PositionStats[]): Recent
     };
 }
 
+/** A row with yearly counts; an online explorer row has none, which counts as no dated game. */
+type YearCountsRow = { year_counts?: PositionStats["year_counts"] };
+
 /** Maps a row's `year_counts` into 9 buckets: before `firstYear`, then 8 local calendar years up to `currentYear`. */
 export function yearBuckets(
     yearCounts: PositionStats["year_counts"],
@@ -77,15 +80,59 @@ export function yearBuckets(
 
 /** Sums every row's year buckets across the section, including `"*"` games that ended here. */
 export function sectionYearTotals(
-    openings: readonly PositionStats[],
+    openings: readonly YearCountsRow[],
     currentYear: number,
 ): number[] {
     const totals = Array<number>(VISIBLE_YEAR_COUNT + 1).fill(0);
     for (const row of openings) {
-        const { counts } = yearBuckets(row.year_counts, currentYear);
+        const { counts } = yearBuckets(row.year_counts ?? [], currentYear);
         for (let index = 0; index < totals.length; index += 1) {
             totals[index] += counts[index];
         }
     }
     return totals;
+}
+
+/** A year counts for a trend only with this many games at the position. */
+const TREND_MIN_YEAR_GAMES = 5;
+/** A trend needs this many counted years. */
+const TREND_MIN_YEARS = 3;
+/** A move needs this many games in the counted years to show a trend. */
+const TREND_MIN_MOVE_GAMES = 10;
+
+export type TrendPoint = { year: number; share: number };
+
+/** The latest calendar year in which any row has a game, or `null` without a dated game. */
+export function latestGameYear(openings: readonly YearCountsRow[]): number | null {
+    let latest: number | null = null;
+    for (const row of openings) {
+        for (const { year, count } of row.year_counts ?? []) {
+            if (count > 0 && year > 0 && (latest === null || year > latest)) latest = year;
+        }
+    }
+    return latest;
+}
+
+/**
+ * The move's share (0–1) of the position's games in each of the visible years up to `lastYear`
+ * (the "older" bucket left out), skipping years with fewer than `TREND_MIN_YEAR_GAMES` games at the
+ * position. `null` when fewer than `TREND_MIN_YEARS` years remain or the move has fewer than
+ * `TREND_MIN_MOVE_GAMES` games in them, so a thin history draws no line.
+ */
+export function moveTrend(
+    yearCounts: PositionStats["year_counts"],
+    sectionTotals: readonly number[],
+    lastYear: number,
+): TrendPoint[] | null {
+    const { firstYear, counts } = yearBuckets(yearCounts, lastYear);
+    const points: TrendPoint[] = [];
+    let moveGames = 0;
+    for (let index = 1; index < counts.length; index += 1) {
+        const total = sectionTotals[index] ?? 0;
+        if (total < TREND_MIN_YEAR_GAMES) continue;
+        moveGames += counts[index];
+        points.push({ year: firstYear + index - 1, share: counts[index] / total });
+    }
+    if (points.length < TREND_MIN_YEARS || moveGames < TREND_MIN_MOVE_GAMES) return null;
+    return points;
 }

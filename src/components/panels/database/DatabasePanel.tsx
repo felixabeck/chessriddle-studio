@@ -4,7 +4,7 @@ import { Alert, Box, Flex, Group, Menu, SegmentedControl, Select, Text } from "@
 import { useDebouncedValue } from "@mantine/hooks";
 import { Link } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { ChevronDown, Plus, Settings, X } from "lucide-react";
+import { ChevronDown, Diff, Plus, Settings, X } from "lucide-react";
 import {
   type CSSProperties,
   memo,
@@ -32,6 +32,7 @@ import {
   dbTypeFamily,
   DEFAULT_EXPLORER_STATS_HEIGHT_REM,
   EXPLORER_DIVIDER_HEIGHT_PX,
+  explorerComparisonParAtom,
   explorerGamesCollapsedAtom,
   explorerGamesSourceFamily,
   explorerHeaderCollapsedAtom,
@@ -59,6 +60,7 @@ import {
 } from "@/state/atoms";
 import { roundRem } from "@/state/remPreference";
 import { databaseHandleFromKey, databaseHandleKey, type Opening } from "@/utils/db";
+import { turnFromFen } from "@/utils/chessops";
 import {
   type PlayerDatabaseStatus,
   type PlayerEntry,
@@ -471,6 +473,31 @@ function DatabasePanel() {
   const oneGamesColumnAmongSeveralStats = gamesColumns.length === 1 && statsSources !== null;
 
   const openingData: OpeningData | undefined = primaryColumn?.explorer;
+  // Only a local source has rating figures, so ± is offered and shown only beside one. While
+  // sources are compared, the first local source's unfolded controls carry its switch.
+  const [comparisonPar, setComparisonPar] = useAtom(explorerComparisonParAtom);
+  const parToggleColumn = statsSources?.find((column) => column.kind === "local")?.column ?? null;
+  const comparesLocalSource = parToggleColumn !== null;
+  const parToggle = (column: string) =>
+    column === parToggleColumn && (
+      <IconAction
+        label={
+          comparisonPar
+            ? t("Board.Database.StatsTable.HidePar")
+            : t("Board.Database.StatsTable.ShowPar")
+        }
+        variant="subtle"
+        size="sm"
+        pressed={comparisonPar}
+        onClick={() => setComparisonPar(!comparisonPar)}
+      >
+        <Diff size="0.875rem" />
+      </IconAction>
+    );
+  // The side to move where the rows were searched: the local search's position, which trails the
+  // board by the debounce, so a row never takes the next position's side.
+  const statsTurn =
+    turnFromFen(showingLocalSource ? effectiveLocalOptions.fen : debouncedFen) ?? "white";
   const isLoading = primaryColumn?.explorer.loading ?? false;
   const errorMessage: string | undefined = primaryColumn?.explorer.error;
 
@@ -646,12 +673,15 @@ function DatabasePanel() {
       quickFilters={
         // Without a database there is nothing to filter, so the buttons stay away.
         source.database && (
-          <TimeClassToggles
-            value={source.binding.filters.time_classes}
-            onChange={(time_classes) =>
-              source.binding.setFilters((current) => ({ ...current, time_classes }))
-            }
-          />
+          <>
+            <TimeClassToggles
+              value={source.binding.filters.time_classes}
+              onChange={(time_classes) =>
+                source.binding.setFilters((current) => ({ ...current, time_classes }))
+              }
+            />
+            {parToggle(source.key)}
+          </>
         )
       }
     />
@@ -722,6 +752,7 @@ function DatabasePanel() {
               comparisonFilters.setFilters((current) => ({ ...current, time_classes }))
             }
           />
+          {parToggle("comparison")}
         </>
       }
     />
@@ -1256,6 +1287,8 @@ function DatabasePanel() {
                           }))}
                           sort={sort}
                           onSortChange={setSort}
+                          turn={statsTurn}
+                          comparisonPar={comparisonPar && comparesLocalSource}
                         />
                       )}
                     </>
@@ -1264,6 +1297,8 @@ function DatabasePanel() {
                       openings={openingData?.openings || []}
                       total={openingData?.total}
                       loading={isLoading}
+                      turn={statsTurn}
+                      local={primaryColumn?.kind === "local"}
                     />
                   )}
                 </section>

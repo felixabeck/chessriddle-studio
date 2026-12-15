@@ -185,6 +185,7 @@ pub(crate) mod tests {
             last_played: None,
             year_counts: Vec::new(),
             recent: Vec::new(),
+            rating_bands: Vec::new(),
         });
         assert_eq!(
             stats,

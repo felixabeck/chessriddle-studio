@@ -12,13 +12,22 @@ import { tableScrollAreaProps } from "@/components/databases/databaseColumns";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import type { ExplorerColumnId } from "@/state/atoms";
 import type { Opening } from "@/utils/db";
-import { formatNumber } from "@/utils/format";
+import { formatNumber, formatSignedTenths } from "@/utils/format";
+import {
+  latestGameYear,
+  moveTrend,
+  sectionYearTotals,
+} from "@/components/databases/openingRecency";
+import MoveTrend from "./MoveTrend";
 import {
   combineOpenings,
   effectiveOpeningsSort,
+  MIN_PAR_GAMES,
   type OpeningRow,
   type OpeningsSort,
   openingGames,
+  openingPar,
+  type ParBand,
   openingScore,
   openingTotals,
 } from "./openingRows";
@@ -42,6 +51,7 @@ const DEFAULT_SORT: OpeningsSort = { source: "primary", direction: "desc" };
 const totalAccessor = (column: ExplorerColumnId) => `${column}Total`;
 const scoreAccessor = (column: ExplorerColumnId) => `${column}Score`;
 const resultsAccessor = (column: ExplorerColumnId) => `${column}Results`;
+const parAccessor = (column: ExplorerColumnId) => `${column}Par`;
 const columnFromAccessor = (
   accessor: string,
   shown: readonly ExplorerColumnId[],
@@ -63,11 +73,19 @@ const MULTI_TOTAL_COLUMN_WIDTH = 130;
 const SCORE_COLUMN_WIDTH = 76;
 const MULTI_SCORE_COLUMN_WIDTH = 64;
 const COMPACT_SCORE_COLUMN_WIDTH = 56;
+/** ± column widths for one, two and three sources; they fit "−12.6". */
+const PAR_COLUMN_WIDTH = 60;
+const MULTI_PAR_COLUMN_WIDTH = 56;
+const COMPACT_PAR_COLUMN_WIDTH = 48;
+
+/** The ± column's header: a symbol, the same in every language. */
+const PAR_SYMBOL = "±";
 
 /**
- * The explorer's move statistics. One source renders the four plain columns; with `sources`
- * (two or three) the rows are the union of all sources' moves and each source has its own three
- * columns.
+ * The explorer's move statistics. One source renders Move, Total, Score and Results, plus ± and a
+ * popularity line per move when it is a local database (`local`); with `sources` (two or three)
+ * the rows are the union of all sources' moves and each source has its own Total, Score and
+ * Results columns, plus ± with `comparisonPar`.
  */
 function OpeningsTable({
   openings,
@@ -76,6 +94,9 @@ function OpeningsTable({
   sources,
   sort = DEFAULT_SORT,
   onSortChange,
+  turn,
+  local = false,
+  comparisonPar = false,
 }: {
   openings: Opening[];
   /** The primary source's position total when its move rows do not add up to it. */
@@ -84,6 +105,12 @@ function OpeningsTable({
   sources?: readonly OpeningsTableSource[];
   sort?: OpeningsSort;
   onSortChange?: (sort: OpeningsSort) => void;
+  /** The side to move in the position the rows were searched for; ± is that side's. */
+  turn: "white" | "black";
+  /** One source: it is a local database, so ± and the popularity lines are shown. */
+  local?: boolean;
+  /** Several sources: each one shows a ± column. */
+  comparisonPar?: boolean;
 }) {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
@@ -130,6 +157,11 @@ function OpeningsTable({
   const pending = (column: ExplorerColumnId) => !everyLoading && !!sourceByColumn[column]?.loading;
   const unavailable = (column: ExplorerColumnId) => !!sourceByColumn[column]?.unavailable;
   const cellFontSize = threeSources ? "xs" : "sm";
+  const showPar = multiSource ? comparisonPar : local;
+  // Popularity lines: one local source only, its rows all share the position's years.
+  const trendYear = !multiSource && local ? latestGameYear(openings) : null;
+  const trendTotals = trendYear === null ? null : sectionYearTotals(openings, trendYear);
+  const yearsByMove = new Map(openings.map((opening) => [opening.move, opening.year_counts ?? []]));
 
   const totalColumn = (
     column: ExplorerColumnId,
@@ -206,6 +238,86 @@ function OpeningsTable({
       },
     };
   };
+  const bandLabel = ({ minElo, maxElo }: ParBand) =>
+    maxElo === null
+      ? t("Board.Database.StatsTable.ParBandTop", { min: minElo })
+      : minElo === 0
+        ? t("Board.Database.StatsTable.ParBandBottom", { max: maxElo + 1 })
+        : `${minElo}\u2013${maxElo}`;
+  const parColumn = (column: ExplorerColumnId, accessor: string): DataTableColumn<StatsRow> => {
+    const className = cx(threeSources && classes.compactCell) || undefined;
+    return {
+      accessor,
+      title: (
+        <Tooltip label={t("Board.Database.StatsTable.ParHint")} multiline maw="20rem">
+          <span>{PAR_SYMBOL}</span>
+        </Tooltip>
+      ),
+      width: threeSources
+        ? COMPACT_PAR_COLUMN_WIDTH
+        : multiSource
+          ? MULTI_PAR_COLUMN_WIDTH
+          : PAR_COLUMN_WIDTH,
+      textAlign: "right",
+      cellsClassName: className,
+      titleClassName: className,
+      render: (row) => {
+        // A game that ended here chose no move, so it has no ± of its own.
+        if (row.isTotal || row.move === "*" || unavailable(column) || pending(column)) return null;
+        const par = openingPar(row[column], turn);
+        if (!par) return null;
+        const reliable = par.games >= MIN_PAR_GAMES;
+        const color = !reliable
+          ? "dimmed"
+          : Math.round(par.delta * 10) > 0
+            ? "success"
+            : Math.round(par.delta * 10) < 0
+              ? "danger"
+              : undefined;
+        const lines = [
+          t(
+            turn === "white"
+              ? "Board.Database.StatsTable.ParSummaryWhite"
+              : "Board.Database.StatsTable.ParSummaryBlack",
+            {
+              score: par.score.toFixed(1),
+              expected: par.expected.toFixed(1),
+              games: formatNumber(par.games),
+            },
+          ),
+          ...(reliable ? [] : [t("Board.Database.StatsTable.ParFewGames")]),
+          t("Board.Database.StatsTable.ParBands"),
+          ...par.bands.map((band) =>
+            t(
+              band.games >= MIN_PAR_GAMES
+                ? "Board.Database.StatsTable.ParBandLine"
+                : "Board.Database.StatsTable.ParBandLineFew",
+              {
+                band: bandLabel(band),
+                delta: formatSignedTenths(band.delta),
+                games: formatNumber(band.games),
+              },
+            ),
+          ),
+        ];
+        return (
+          <Tooltip
+            label={
+              <div>
+                {lines.map((line) => (
+                  <div key={line}>{line}</div>
+                ))}
+              </div>
+            }
+          >
+            <Text fz={cellFontSize} ta="right" c={color}>
+              {formatSignedTenths(par.delta)}
+            </Text>
+          </Tooltip>
+        );
+      },
+    };
+  };
   const resultsColumn = (column: ExplorerColumnId, accessor: string): DataTableColumn<StatsRow> => {
     const className = cx(threeSources && classes.compactCell) || undefined;
     return {
@@ -224,7 +336,7 @@ function OpeningsTable({
         // Multiple sources narrow each bar below a readable label; their Score column carries
         // the number instead.
         const label = (percent: number) =>
-          !multiSource && percent > 10 ? `${percent.toFixed(1)}%` : "";
+          !multiSource && percent > 10 ? `${percent.toFixed(0)}%` : "";
         return (
           <ResultBar
             size="xl"
@@ -232,13 +344,14 @@ function OpeningsTable({
             segments={[
               {
                 value: whitePercent,
-                className: classes.whiteResultsSection,
+                className: cx(classes.resultSection, classes.whiteResultsSection),
                 label: label(whitePercent),
                 labelColor: "var(--cf-eval-bar-dark)",
                 ariaLabel: t("Board.Analysis.Tablebase.WhiteWins"),
               },
               {
                 value: drawPercent,
+                className: classes.resultSection,
                 color: "var(--cf-chart-4)",
                 label: label(drawPercent),
                 labelColor: "var(--mantine-color-black)",
@@ -246,6 +359,7 @@ function OpeningsTable({
               },
               {
                 value: blackPercent,
+                className: classes.resultSection,
                 color: "var(--cf-eval-bar-dark)",
                 label: label(blackPercent),
                 ariaLabel: t("Board.Analysis.Tablebase.BlackWins"),
@@ -272,10 +386,17 @@ function OpeningsTable({
             {t("Board.Analysis.GameOver")}
           </Text>
         );
-      return (
+      const san = (
         <Text fz={cellFontSize} truncate={threeSources}>
           {formatSan(move)}
         </Text>
+      );
+      if (trendYear === null || !trendTotals) return san;
+      return (
+        <Group gap={6} wrap="nowrap">
+          <MoveTrend points={moveTrend(yearsByMove.get(move) ?? [], trendTotals, trendYear)} />
+          {san}
+        </Group>
       );
     },
   };
@@ -306,6 +427,7 @@ function OpeningsTable({
               ...activeSources.flatMap((source, index) => [
                 totalColumn(source.column, totalAccessor(source.column), index > 0),
                 scoreColumn(source.column, scoreAccessor(source.column)),
+                ...(showPar ? [parColumn(source.column, parAccessor(source.column))] : []),
                 resultsColumn(source.column, resultsAccessor(source.column)),
               ]),
             ]
@@ -313,6 +435,7 @@ function OpeningsTable({
               moveColumn,
               totalColumn("primary", "total", false),
               scoreColumn("primary", "score"),
+              ...(showPar ? [parColumn("primary", "par")] : []),
               resultsColumn("primary", "results"),
             ]
       }

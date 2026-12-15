@@ -6,6 +6,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Databases
 
+- The explorer's move table shows more at one look for a local database: a "±" column compares how a move scored with what the players' ratings predicted, for the side to move, and its tooltip breaks the figure down by average rating (below 1600, 1600–1999, 2000–2399, 2400 and above). Under 20 rated games the figure is greyed. A small line before each move shows how its share of the games in the position changed over the last years. When you compare sources, open the settings gear: the ± button beside the first local database's time-control buttons adds a ± column per source.
 - Import ChessBase databases directly: in the Library, "Import or download database" → Local takes a ChessBase database (`.cbh`, `.2cbh`) or a ChessBase archive (`.cbv`, `.cbz`, which asks for its password) as well as a PGN file, and so does dropping the file on the window. Variations, comments in every language, symbols, coloured arrows and squares, engine evaluations, time annotations and medals come along. Studio reads a temporary copy and never changes the ChessBase files. `.cbone` and `.cbf` databases still need to be saved as `.cbh` or exported as PGN in ChessBase first; the "Coming from ChessBase?" guide explains how.
 
 ### Repertoires

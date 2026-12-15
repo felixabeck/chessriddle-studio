@@ -4,9 +4,10 @@ import { Provider, createStore } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { createTreeStore, type TreeStore } from "@/state/store/tree";
+import { createAppTheme } from "@/styles/theme";
 import { catalogueI18n } from "@/tests/catalogues";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { expectHoverTooltip } from "@/tests/tooltip";
@@ -55,7 +56,7 @@ async function renderTable(rows: Opening[] = openings, total?: Opening, loading 
         <I18nextProvider i18n={locale}>
           <Provider store={jotai}>
             <TreeStateContext.Provider value={treeStore}>
-              <OpeningsTable openings={rows} total={total} loading={loading} />
+              <OpeningsTable openings={rows} total={total} loading={loading} turn="white" />
             </TreeStateContext.Provider>
           </Provider>
         </I18nextProvider>
@@ -194,6 +195,7 @@ async function renderCompared(
               <OpeningsTable
                 openings={openings}
                 loading={false}
+                turn="white"
                 sources={[
                   {
                     column: "primary",
@@ -342,7 +344,8 @@ test("multi-source result bars carry no labels, and one source labels its wider 
   expect(labels(d4.querySelectorAll("td")[6])).toEqual(["", "", ""]);
   await renderTable();
   const resultCell = bodyRows()[0].querySelectorAll("td")[3];
-  expect(labels(resultCell)).toEqual(["50.0%", "25.0%", "25.0%"]);
+  // Whole percents, as in the Score column, so a narrow section keeps its number.
+  expect(labels(resultCell)).toEqual(["50%", "25%", "25%"]);
   expect(
     [...resultCell.querySelectorAll(".mantine-Progress-section")].map((section) =>
       section.getAttribute("aria-label"),
@@ -517,4 +520,163 @@ test("reserves the vertical scrollbar gutter via scrollAreaProps offsetScrollbar
   await renderCompared();
   const viewport = host.querySelector<HTMLElement>(".mantine-ScrollArea-viewport");
   expect(viewport?.getAttribute("data-offset-scrollbars")).toBe("y");
+});
+
+const band = (
+  min_elo: number,
+  white: number,
+  draw: number,
+  black: number,
+  white_expected: number,
+) => ({
+  min_elo,
+  white,
+  draw,
+  black,
+  white_expected,
+});
+const years = (counts: Record<number, number>) =>
+  Object.entries(counts).map(([year, count]) => ({ year: Number(year), count }));
+const ratedOpenings: Opening[] = [
+  {
+    move: "e4",
+    white: 50,
+    draw: 20,
+    black: 30,
+    // White 40/20/20 rated in 2000–2399 against 38 expected; 5 more rated in 2400+.
+    rating_bands: [band(2000, 40, 20, 20, 38), band(2400, 2, 1, 2, 3)],
+    year_counts: years({ 2020: 9, 2022: 20, 2024: 40 }),
+  },
+  {
+    move: "d4",
+    white: 5,
+    draw: 0,
+    black: 5,
+    rating_bands: [band(1600, 5, 0, 5, 5.5)],
+    year_counts: years({ 2020: 9 }),
+  },
+  { move: "*", white: 1, draw: 0, black: 0, rating_bands: [band(2000, 1, 0, 0, 0.5)] },
+];
+
+// The app theme, so the semantic text colours (`success`, `danger`) resolve.
+const appTheme = createAppTheme({ spellCheck: false, fontSize: 100 });
+
+async function renderLocal(
+  rows: Opening[] = ratedOpenings,
+  turn: "white" | "black" = "white",
+  local = true,
+) {
+  await act(async () =>
+    root.render(
+      <MantineProvider env="test" theme={appTheme}>
+        <I18nextProvider i18n={locale}>
+          <Provider store={jotai}>
+            <TreeStateContext.Provider value={treeStore}>
+              <OpeningsTable openings={rows} loading={false} turn={turn} local={local} />
+            </TreeStateContext.Provider>
+          </Provider>
+        </I18nextProvider>
+      </MantineProvider>,
+    ),
+  );
+}
+
+const headerTexts = () => [...host.querySelectorAll("thead th")].map((th) => th.textContent);
+const parCells = () => bodyRows().map((row) => row.querySelectorAll("td")[3].textContent);
+
+test("a local source shows ± after Score; an online one does not", async () => {
+  await renderLocal();
+  expect(headerTexts()).toEqual(["Move", "Total", "Score", "±", "Results"]);
+  await renderLocal(ratedOpenings, "white", false);
+  expect(headerTexts()).toEqual(["Move", "Total", "Score", "Results"]);
+});
+
+test("± is the side to move's score against the rating expectation, empty for * and Total", async () => {
+  // e4 for White: (52.5 − 41) / 85 = +13.5; d4: (5 − 5.5) / 10 = −5.0.
+  await renderLocal();
+  expect(parCells()).toEqual(["+13.5", "−5.0", "", ""]);
+  await renderLocal(ratedOpenings, "black");
+  expect(parCells()).toEqual(["−13.5", "+5.0", "", ""]);
+});
+
+test("± is dimmed below 20 rated games and coloured by its sign above", async () => {
+  const parColour = () =>
+    bodyRows().map((row) => row.querySelectorAll("td")[3].querySelector("p")?.style.color ?? "");
+  await renderLocal();
+  // e4: 85 rated games, ahead for White; d4: 10 rated games.
+  const [e4, d4] = parColour();
+  expect(e4).toContain("success");
+  expect(d4).toContain("dimmed");
+  await renderLocal(ratedOpenings, "black");
+  expect(parColour()[0]).toContain("danger");
+  await renderLocal([
+    { move: "e4", white: 10, draw: 0, black: 10, rating_bands: [band(2000, 10, 0, 10, 10.004)] },
+  ]);
+  expect(parColour()[0]).toBe("");
+});
+
+test("a value that rounds to zero has no sign", async () => {
+  await renderLocal([
+    { move: "e4", white: 10, draw: 0, black: 10, rating_bands: [band(2000, 10, 0, 10, 10.004)] },
+  ]);
+  expect(parCells()[0]).toBe("0.0");
+});
+
+test("the ± tooltip names the side, the expected score and each band", async () => {
+  await renderLocal();
+  const e4 = bodyRows()[0].querySelectorAll("td")[3].querySelector("p")!;
+  await act(async () => {
+    e4.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    e4.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+  });
+  await vi.waitFor(() => {
+    const text = [...document.querySelectorAll('[role="tooltip"]')]
+      .map((node) => node.textContent)
+      .join("|");
+    expect(text).toContain("White scored 61.8%, expected 48.2% (rated games: 85)");
+    expect(text).toContain("By average rating:");
+    expect(text).toContain("2000–2399: +15.0 (games: 80)");
+    expect(text).toContain("2400 and above: −10.0 (games: 5, few)");
+  });
+});
+
+test("a local source draws a popularity line for moves with enough dated games", async () => {
+  await renderLocal();
+  const lines = bodyRows().map((row) => row.querySelector("[data-move-trend]"));
+  // e4 has 69 games over three years; d4 only 9; * and Total have none.
+  expect(lines[0]?.getAttribute("aria-label")).toBe(
+    "Share of the games here: 2020 50% → 2024 100%",
+  );
+  expect(lines.slice(1)).toEqual([null, null, null]);
+});
+
+test("the ± tooltip for Black names the lowest band and warns about few rated games", async () => {
+  await renderLocal(ratedOpenings, "black");
+  const d4 = bodyRows()[1].querySelectorAll("td")[3].querySelector("p")!;
+  await act(async () => {
+    d4.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    d4.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+  });
+  await vi.waitFor(() => {
+    const text = [...document.querySelectorAll('[role="tooltip"]')]
+      .map((node) => node.textContent)
+      .join("|");
+    // d4: Black 5 of 10 against 4.5 expected.
+    expect(text).toContain("Black scored 50.0%, expected 45.0% (rated games: 10)");
+    expect(text).toContain("Few rated games: this figure is not reliable yet.");
+    expect(text).toContain("1600\u20131999: +5.0 (games: 10, few)");
+  });
+  await renderLocal([
+    { move: "a3", white: 1, draw: 0, black: 0, rating_bands: [band(0, 1, 0, 0, 0.5)] },
+  ]);
+  const a3 = bodyRows()[0].querySelectorAll("td")[3].querySelector("p")!;
+  await act(async () => {
+    a3.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    a3.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+  });
+  await vi.waitFor(() =>
+    expect(
+      [...document.querySelectorAll('[role="tooltip"]')].map((node) => node.textContent).join("|"),
+    ).toContain("Below 1600: +50.0 (games: 1, few)"),
+  );
 });

@@ -50,6 +50,19 @@ describe("FIDE expected score", () => {
         expect(fideExpectedScore(1200, 2000)).toBe(fideExpectedScore(1600, 2000));
         expect(fideExpectedScore(2200, 1800)).toBeCloseTo(0.909, 3);
     });
+
+    // The same reference values pin the native explorer's copy of this rule
+    // (`white_expected_score` in `src-tauri/src/db/search.rs`).
+    test.each([
+        [2000, 2000, 0.5],
+        [2100, 2000, 0.640065],
+        [2000, 2200, 0.240253],
+        [2400, 2000, 0.909091],
+        [2800, 2000, 0.909091],
+        [1000, 2600, 0.090909],
+    ])("%i against %i expects %f", (own, opponent, expected) => {
+        expect(fideExpectedScore(own, opponent)).toBeCloseTo(expected, 6);
+    });
 });
 
 function row(overrides: Partial<PlayerTournament>): PlayerTournament {

@@ -2,7 +2,7 @@
 id: databases
 title: Databaser, utforsker, stillingssøk, spillere og turneringer
 summary: Legg til eller last ned partidatabaser, velg en referansedatabase, søk etter stillinger i utforskeren og bla gjennom partier, spillere og turneringer.
-source: d6eb036326eaad88
+source: 16b180979b57ac84
 ---
 
 Databaser ligger i [[page:library]] ({{label:SideBar.Library}}) sammen med PGN-filene dine, og lagres i [[setting:databases-directory]].
@@ -37,6 +37,7 @@ På spillerkortet åpner du fanen {{label:Home.Personal.Preparation}} for å sam
 På analysebrettet åpner du {{label:Board.Tabs.Database}} for å bruke åpningsutforskeren:
 - Velg {{label:Board.Database.LichessAll}} eller {{label:Board.Database.LichessMaster}} i kildemenyen og i {{label:Board.Database.CompareWith}} (nettutforskerne for Lichess krever en innlogget Lichess-konto på [[page:accounts]]).
 - {{label:Board.Database.Stats}} (trekkstatistikk) vises øverst og {{label:Board.Database.Games}} (samsvarende partier) nederst; mens begge områdene vises, kan du dra skillelinjen mellom dem for å fordele høyden. Bruk {{label:Board.Database.HideGames}} eller {{label:Board.Database.ShowGames}} for å skjule eller vise partilisten, og tannhjulet for innstillinger til å åpne eller folde sammen kildekontrollene — begge ligger i panelhodet når panelet er en egen flis, og på slutten av kilderaden når det ligger i fanene. Kolonnen {{label:Board.Area.Notation}} viser trekkene fra stillingen på brettet, med det neste trekket i fet skrift.
+- I trekkstatistikken for en lokal database viser den lille linjen foran et trekk hvordan andelen av partiene her har endret seg de siste årene, og kolonnen ± sammenligner trekkets score med det spillernes ratinger forutsier, for siden som er i trekket (hold pekeren over en verdi for tallene etter gjennomsnittsrating). Når du sammenligner kilder, åpner du tannhjulet for innstillinger og klikker {{label:Board.Database.StatsTable.ShowPar}} for å vise en ±-kolonne per kilde.
 - Klikk {{label:Board.Database.CompareWith}} for å vise to kilder side ved side, eller åpne {{label:Board.Database.Local.Position}} for å bytte mellom {{label:Board.Database.Local.Exact}} og {{label:Board.Database.Local.Partial}} stillingssøk (inkludert {{label:Board.Database.Local.SimilarStructure}} for bondestruktursøk og {{label:Fen.Empty}} for egendefinerte mønstre).
 - For å følge flere spillere samtidig, velg {{label:Board.Database.Players.FindMenu}} under {{label:Board.Database.CompareWith}}, velg en database, skriv et navn og klikk {{label:Board.Database.Players.WhiteShort}} eller {{label:Board.Database.Players.BlackShort}}. Hver spiller får en fane i den andre kolonnen; {{label:Board.Database.Players.Add}} legger til en til, opptil åtte. Knappene under fanene bytter farge og resultat for den valgte spilleren med ett klikk, og {{label:Board.Database.Games}} viser den spillerens partier.
 - Du kan også vise {{label:Board.Tabs.Database}} som et eget område på analysebrettet og bruke {{label:Board.Area.ReturnToTabs}} for å legge den tilbake i fanene.

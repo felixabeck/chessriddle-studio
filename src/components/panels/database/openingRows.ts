@@ -79,3 +79,85 @@ export function combineOpenings(
         return 0;
     });
 }
+
+/** Below this many rated games a ± figure is shown as unreliable. */
+export const MIN_PAR_GAMES = 20;
+
+/**
+ * The lowest average rating of each band the native scan reports (`RATING_BAND_FLOORS` in
+ * `src-tauri/src/db/search.rs`).
+ */
+const RATING_BAND_FLOORS = [0, 1600, 2000, 2400] as const;
+
+export type ParBand = {
+    /** The band's lowest average rating; 0 for the lowest band. */
+    minElo: number;
+    /** The band's highest average rating; `null` for the open top band. */
+    maxElo: number | null;
+    games: number;
+    /** Score minus expected score in percentage points, for the side to move. */
+    delta: number;
+};
+
+export type ParFigures = {
+    /** Rated games with a known result. */
+    games: number;
+    /** The side to move's score and expected score in percent. */
+    score: number;
+    expected: number;
+    /** `score - expected`, in percentage points. */
+    delta: number;
+    bands: ParBand[];
+};
+
+function bandMaxElo(minElo: number): number | null {
+    const next = RATING_BAND_FLOORS.find((floor) => floor > minElo);
+    return next === undefined ? null : next - 1;
+}
+
+/**
+ * How a move scored against the score its players' ratings predicted, for the side to move
+ * (`turn`), over the games in which both players are rated. `null` without such a game, so a
+ * source without rating figures (Lichess) shows nothing.
+ */
+export function openingPar(
+    opening: Opening | undefined,
+    turn: "white" | "black",
+): ParFigures | null {
+    const bands = opening?.rating_bands;
+    if (!bands || bands.length === 0) return null;
+    const forMover = (white: number, draw: number, black: number, whiteExpected: number) => {
+        const games = white + draw + black;
+        const whitePoints = white + draw / 2;
+        const points = turn === "white" ? whitePoints : games - whitePoints;
+        const expected = turn === "white" ? whiteExpected : games - whiteExpected;
+        return { games, points, expected };
+    };
+    let games = 0;
+    let points = 0;
+    let expected = 0;
+    const parBands: ParBand[] = [];
+    for (const band of bands) {
+        const figures = forMover(band.white, band.draw, band.black, band.white_expected);
+        if (figures.games === 0) continue;
+        games += figures.games;
+        points += figures.points;
+        expected += figures.expected;
+        parBands.push({
+            minElo: band.min_elo,
+            maxElo: bandMaxElo(band.min_elo),
+            games: figures.games,
+            delta: ((figures.points - figures.expected) / figures.games) * 100,
+        });
+    }
+    if (games === 0) return null;
+    const score = (points / games) * 100;
+    const expectedScore = (expected / games) * 100;
+    return {
+        games,
+        score,
+        expected: expectedScore,
+        delta: score - expectedScore,
+        bands: parBands,
+    };
+}

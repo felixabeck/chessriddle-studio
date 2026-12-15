@@ -2,7 +2,7 @@
 id: databases
 title: Datenbanken, Explorer, Stellungssuche, Spieler und Turniere
 summary: Partiedatenbanken hinzufügen oder herunterladen, Referenzdatenbank wählen, Stellungen im Explorer suchen sowie Partien, Spieler und Turniere durchsuchen.
-source: d6eb036326eaad88
+source: 16b180979b57ac84
 ---
 
 Datenbanken befinden sich neben deinen PGN-Dateien in [[page:library]] ({{label:SideBar.Library}}) und werden unter [[setting:databases-directory]] gespeichert.
@@ -37,6 +37,7 @@ Wechsle in der Tabellenansicht der Datenbank zwischen {{label:Common.Games}}, {{
 Öffne auf dem Analysebrett {{label:Board.Tabs.Database}}, um den Eröffnungs-Explorer zu nutzen:
 - Wähle {{label:Board.Database.LichessAll}} oder {{label:Board.Database.LichessMaster}} im Quellenmenü und unter {{label:Board.Database.CompareWith}} (die Online-Explorer von Lichess erfordern ein angemeldetes Lichess-Konto unter [[page:accounts]]).
 - {{label:Board.Database.Stats}} (Zugstatistiken) stehen oben und {{label:Board.Database.Games}} (passende Partien) darunter; solange beide Bereiche sichtbar sind, ziehe die Trennlinie dazwischen, um die Höhe aufzuteilen. Nutze {{label:Board.Database.HideGames}} oder {{label:Board.Database.ShowGames}}, um die Partienliste aus- oder einzublenden, und das Zahnrad für die Einstellungen, um die Quellensteuerung ein- oder auszuklappen — beides liegt in der Kopfzeile des Bereichs, wenn das Panel eine eigene Kachel ist, und am Ende der Quellenzeile, wenn es in den Tabs liegt. Die Spalte {{label:Board.Area.Notation}} zeigt die Züge ab der Brettstellung, mit dem nächsten Zug in Fettschrift.
+- In den Zugstatistiken einer lokalen Datenbank zeigt die kleine Linie vor einem Zug, wie sich sein Anteil an den Partien hier in den letzten Jahren verändert hat, und die Spalte ± vergleicht das Ergebnis des Zuges mit der Erwartung aus den Wertungszahlen, für die Seite am Zug (fahre über einen Wert für die Zahlen nach durchschnittlicher Wertungszahl). Wenn du Quellen vergleichst, öffne das Zahnrad und klicke auf {{label:Board.Database.StatsTable.ShowPar}}, um für jede Quelle eine Spalte ± zu zeigen.
 - Klicke auf {{label:Board.Database.CompareWith}}, um zwei Quellen nebeneinander anzuzeigen, oder öffne {{label:Board.Database.Local.Position}}, um zwischen {{label:Board.Database.Local.Exact}} und {{label:Board.Database.Local.Partial}} umzuschalten (einschließlich {{label:Board.Database.Local.SimilarStructure}} für die Bauernstruktursuche und {{label:Fen.Empty}} für eigene Muster).
 - Um mehrere Spieler gleichzeitig zu verfolgen, wähle {{label:Board.Database.Players.FindMenu}} unter {{label:Board.Database.CompareWith}}, wähle eine Datenbank, tippe einen Namen und klicke auf {{label:Board.Database.Players.WhiteShort}} oder {{label:Board.Database.Players.BlackShort}}. Jeder Spieler bekommt einen Tab in der zweiten Spalte; {{label:Board.Database.Players.Add}} fügt einen weiteren hinzu, bis zu acht. Die Knöpfe unter den Tabs wechseln Farbe und Ergebnis des gewählten Spielers mit einem Klick, und {{label:Board.Database.Games}} zeigt die Partien dieses Spielers.
 - Du kannst {{label:Board.Tabs.Database}} auf dem Analysebrett auch als eigenen Bereich anzeigen und mit {{label:Board.Area.ReturnToTabs}} wieder in die Tabs zurücklegen.

@@ -432,6 +432,7 @@ test("OpeningsTable renders German column headers", async () => {
         { move: "d4", white: 8, draw: 4, black: 4 },
       ]}
       loading={false}
+      turn="white"
     />,
   );
   expect(headers()).toEqual(["Zug", "Gesamt", "Weiß %", "Ergebnisse"]);
@@ -445,6 +446,7 @@ test("OpeningsTable renders the German total row label in the last row", async (
         { move: "d4", white: 8, draw: 4, black: 4 },
       ]}
       loading={false}
+      turn="white"
     />,
   );
   const rows = host.querySelectorAll("tbody tr");
@@ -453,6 +455,6 @@ test("OpeningsTable renders the German total row label in the last row", async (
 });
 
 test("OpeningsTable renders the German empty state", async () => {
-  await render(<OpeningsTable openings={[]} loading={false} />);
+  await render(<OpeningsTable openings={[]} loading={false} turn="white" />);
   expect(host.textContent).toContain("Keine Partien gefunden");
 });

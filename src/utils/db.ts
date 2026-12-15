@@ -18,6 +18,7 @@ import type {
     Player,
     PlayerQuery,
     PositionSearchQuery,
+    PositionStats,
     PuzzleDatabaseInfo,
     QueryResponse,
     ReviewTimeClass,
@@ -814,6 +815,10 @@ export interface Opening {
     black: number;
     draw: number;
     unknown?: number;
+    /** Local databases only: games per calendar year. */
+    year_counts?: PositionStats["year_counts"];
+    /** Local databases only: rated games by rating band. */
+    rating_bands?: PositionStats["rating_bands"];
 }
 
 export type LocalOptions = {

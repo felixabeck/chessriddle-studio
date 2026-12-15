@@ -1147,6 +1147,7 @@ test("fetchBatchStatistics forwards the filter and keeps unknown, last_played an
             black: 2,
             unknown: 4,
             last_played: "2026.02.14",
+            rating_bands: [],
             year_counts: [
                 { year: 2025, count: 6 },
                 { year: 2026, count: 4 },
@@ -1160,6 +1161,7 @@ test("fetchBatchStatistics forwards the filter and keeps unknown, last_played an
             black: 0,
             unknown: 1,
             last_played: "2026.01.05",
+            rating_bands: [],
             year_counts: [{ year: 2026, count: 2 }],
             recent: [{ date: "2026.01.05", game_id: 4 }],
         },
@@ -1242,6 +1244,7 @@ test("mergePositionStats merges 8 + 8 recent entries to the 10 newest using comp
         black: 2,
         unknown: 0,
         last_played: "2026.05.01",
+        rating_bands: [],
         year_counts: [{ year: 2026, count: 4 }],
         recent: sourceA,
     };
@@ -1252,6 +1255,7 @@ test("mergePositionStats merges 8 + 8 recent entries to the 10 newest using comp
         black: 4,
         unknown: 0,
         last_played: "2026.05.01",
+        rating_bands: [],
         year_counts: [{ year: 2026, count: 4 }],
         recent: sourceB,
     };
@@ -1442,4 +1446,37 @@ describe("an opponent move into a position held after another move order", () =>
             0, 0, 0, 0,
         ]);
     });
+});
+
+test("mergePositionStats sums rating bands by band and leaves its sources untouched", () => {
+    const band = (min_elo: number, white: number, white_expected: number) => ({
+        min_elo,
+        white,
+        draw: 1,
+        black: 2,
+        white_expected,
+    });
+    const row = (rating_bands: ReturnType<typeof band>[]) => ({
+        move: "e4",
+        white: 1,
+        draw: 1,
+        black: 1,
+        unknown: 0,
+        last_played: null,
+        rating_bands,
+        year_counts: [],
+        recent: [],
+    });
+    const first = row([band(2000, 5, 4.5), band(2400, 1, 1.25)]);
+    const second = row([band(1600, 2, 1.5), band(2000, 3, 2.25)]);
+
+    const [merged] = mergePositionStats([[first], [second]]);
+
+    expect(merged.rating_bands).toEqual([
+        band(1600, 2, 1.5),
+        { min_elo: 2000, white: 8, draw: 2, black: 4, white_expected: 6.75 },
+        band(2400, 1, 1.25),
+    ]);
+    expect(first.rating_bands).toEqual([band(2000, 5, 4.5), band(2400, 1, 1.25)]);
+    expect(second.rating_bands).toEqual([band(1600, 2, 1.5), band(2000, 3, 2.25)]);
 });

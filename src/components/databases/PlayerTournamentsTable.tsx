@@ -14,6 +14,7 @@ import { useDatabaseContentRevision } from "@/state/linkedCollections";
 import { databaseHandleKey, getPlayerTournamentGames } from "@/utils/db";
 import { dateOrderKey } from "@/utils/pgnDate";
 import { type PlayerTournamentSummary, summarizePlayerTournament } from "@/utils/fideRating";
+import { formatSignedTenths } from "@/utils/format";
 import {
   dateColumn,
   displayedRound,
@@ -47,12 +48,6 @@ type SortKey = "date" | "name" | "points" | "elo" | "opponents" | "performance" 
 
 function sourceKey(source: PlayerTournamentSource): string {
   return `${databaseHandleKey(source.file)}|${distinctIds(source.playerIds).join(",")}`;
-}
-
-function formatDifference(difference: number): string {
-  const rounded = Math.round(difference * 10) / 10;
-  if (rounded === 0) return "0.0";
-  return `${rounded > 0 ? "+" : "−"}${Math.abs(rounded).toFixed(1)}`;
 }
 
 function sortValue(record: TournamentRecord, key: SortKey): string | number | null {
@@ -387,7 +382,7 @@ function DifferenceCell({ summary }: { summary: PlayerTournamentSummary }) {
     <Tooltip label={label} withinPortal>
       <Group gap={0} justify="flex-end" wrap="nowrap" aria-label={label}>
         <Text fz="sm" c={color} style={{ fontVariantNumeric: "tabular-nums" }}>
-          {formatDifference(summary.difference)}
+          {formatSignedTenths(summary.difference)}
         </Text>
       </Group>
     </Tooltip>

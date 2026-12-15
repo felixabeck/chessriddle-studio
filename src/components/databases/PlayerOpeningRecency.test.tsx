@@ -22,6 +22,7 @@ const base: PositionStats = {
   draw: 0,
   unknown: 0,
   last_played: "2026.11.08",
+  rating_bands: [],
   year_counts: [],
   recent: [],
 };
@@ -66,6 +67,7 @@ function cell(index: number) {
 test("eight local calendar years, older, future and unusable dates account for every game across New Year", async () => {
   const row: PositionStats = {
     ...base,
+    rating_bands: [],
     year_counts: [
       { year: 2000, count: 1 },
       { year: 2018, count: 2 },
@@ -98,6 +100,7 @@ test("cells are shaded by share of the section's games in that year and expose b
   const row: PositionStats = {
     ...base,
     white: 1,
+    rating_bands: [],
     year_counts: [{ year: 2026, count: 1 }],
   };
   // Section totals: 2019-2025 empty, older bucket has 0, 2025 has 3 (0 of 3 for this row), 2026 has 14.

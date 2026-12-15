@@ -126,6 +126,7 @@ function statRow(
         black: counts.black ?? 0,
         unknown: counts.unknown ?? 0,
         last_played: lastPlayed,
+        rating_bands: [],
         year_counts: yearCounts,
         recent: [],
     };

@@ -211,6 +211,7 @@ test("database-files: player opening recency fits narrow and font-scaled Opening
     const game = gameOpeningFixture.games[0];
     const recency = {
         last_played: "2026.11.01",
+        rating_bands: [],
         year_counts: [
             { year: 2018, count: 1 },
             { year: 2019, count: 1 },
@@ -240,6 +241,7 @@ test("database-files: player opening recency fits narrow and font-scaled Opening
                             black: 0,
                             unknown: 2,
                             last_played: null,
+                            rating_bands: [],
                             year_counts: [],
                             recent: [],
                         },
@@ -250,6 +252,7 @@ test("database-files: player opening recency fits narrow and font-scaled Opening
                             black: 0,
                             unknown: 0,
                             last_played: "2024.??.??",
+                            rating_bands: [],
                             year_counts: [{ year: 2024, count: 1 }],
                             recent: [{ date: "2026.11.07", game_id: 99 }],
                         },
@@ -418,6 +421,7 @@ for (const width of [1920, 1440, 320]) {
                                     black: 1,
                                     unknown: 1,
                                     last_played: null,
+                                    rating_bands: [],
                                     year_counts: [],
                                     recent: [],
                                 },
@@ -433,6 +437,7 @@ for (const width of [1920, 1440, 320]) {
                                     black: 1,
                                     unknown: 1,
                                     last_played: null,
+                                    rating_bands: [],
                                     year_counts: [],
                                     recent: [],
                                 },
@@ -449,6 +454,7 @@ for (const width of [1920, 1440, 320]) {
                                 black: 1,
                                 unknown: 1,
                                 last_played: null,
+                                rating_bands: [],
                                 year_counts: [],
                                 recent: [],
                             },
@@ -626,6 +632,7 @@ test("database-files: the arrow keys step through the player opening tree and it
         black: 1,
         unknown: 0,
         last_played: null,
+        rating_bands: [],
         year_counts: [],
         recent: [],
     });
@@ -814,6 +821,7 @@ test("database-files: unreadable saved reference stays unselected and resumes se
                         draw: 2,
                         unknown: 0,
                         last_played: null,
+                        rating_bands: [],
                         year_counts: [],
                         recent: [],
                     },
@@ -4395,6 +4403,7 @@ async function openBoardOverDatabases(
                 black,
                 unknown: 0,
                 last_played: null,
+                rating_bands: [],
                 year_counts: [],
                 recent: [],
             });
@@ -5221,6 +5230,7 @@ async function openPreparedFirstWhiteCard(
         black,
         unknown: 0,
         last_played: extras.last_played ?? null,
+        rating_bands: [],
         year_counts: extras.year_counts ?? [],
         recent: extras.recent ?? [],
     });
@@ -5600,16 +5610,45 @@ test("database-files: Prepare on board replaces the reference column with Liches
     await assertNoHorizontalOverflow();
 });
 
+/** Rated games by band for the `index`-th explorer move: shrinking, the last ones below 20. */
+function ratedBands(index: number) {
+    if (index >= 10) return [{ min_elo: 2000, white: 3, draw: 4, black: 5, white_expected: 6.2 }];
+    const games = 120 - index * 10;
+    const white = Math.round(games * 0.4);
+    const draw = Math.round(games * 0.3);
+    return [
+        {
+            min_elo: 1600,
+            white: 12,
+            draw: 6,
+            black: 10,
+            white_expected: 14 + (index % 3) - 1,
+        },
+        {
+            min_elo: 2000,
+            white,
+            draw,
+            black: games - white - draw,
+            white_expected: games * (0.5 + ((index % 5) - 2) * 0.02),
+        },
+        { min_elo: 2400, white: 4, draw: 9, black: 3, white_expected: 8.4 },
+    ];
+}
+
 // `MIN_EXPLORER_STATS_HEIGHT_REM` and `MIN_EXPLORER_GAMES_HEIGHT_REM` in
 // `src/state/atoms/explorer.ts`, which reads storage at module load and so is not imported here.
 const EXPLORER_MIN_STATS_REM = 6;
 const EXPLORER_MIN_GAMES_REM = 12;
 
-/** Opens an Analysis Board's Database panel over a twelve-move, two-game explorer answer. */
+/**
+ * Opens an Analysis Board's Database panel over a twelve-move, two-game explorer answer; `rated`
+ * gives the moves rating bands and yearly counts.
+ */
 async function openSplitExplorer(
     page: Page,
     mockScenario: (scenario: MockScenario) => Promise<void>,
     storage: Record<string, string> = {},
+    rated = false,
 ) {
     const mega = { id: { id: gameOpeningFixture.databaseId }, kind: "database" as const };
     const startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -5622,7 +5661,14 @@ async function openSplitExplorer(
             black: 150 - index * 5,
             unknown: 0,
             last_played: null,
-            year_counts: [],
+            rating_bands: rated ? ratedBands(index) : [],
+            year_counts: rated
+                ? [2018, 2019, 2020, 2021, 2022, 2023, 2024].map((year) => ({
+                      year,
+                      // Every fourth move gains ground over the years, the others lose it.
+                      count: index % 4 === 0 ? 10 + (year - 2018) * 6 : 40 - (year - 2018) * 4,
+                  }))
+                : [],
             recent: [],
         }),
     );
@@ -5691,6 +5737,35 @@ async function openSplitExplorer(
 
     return { databasePanel, stats, games, separator };
 }
+
+test("database-files: a local explorer shows ± with its rating bands and a popularity line per move", async ({
+    page,
+    mockScenario,
+}) => {
+    const { stats } = await openSplitExplorer(page, mockScenario, {}, true);
+    const headers = stats.locator("thead th");
+    await expect(headers).toHaveText(["Move", "Total", "Score", "±", "Results"]);
+    const firstRow = stats.locator("tbody tr").first();
+    await expect(firstRow.locator("[data-move-trend]")).toHaveAttribute(
+        "aria-label",
+        /^Share of the games here: 2018 \d+% → 2024 \d+%$/,
+    );
+    // Rows under 20 rated games show a dimmed figure.
+    await expect(stats.locator("tbody tr").nth(10).locator("td").nth(3)).not.toHaveText("");
+    await waitForFontsSettled(page);
+    await page.mouse.move(0, 0);
+    await expect(stats).toHaveScreenshot("explorer-score-vs-par.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    await firstRow.locator("td").nth(3).locator("p").hover();
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toContainText("White scored");
+    await expect(tooltip).toContainText("By average rating:");
+    await expect(tooltip).toContainText("2400 and above");
+    await expect(tooltip).toHaveScreenshot("explorer-score-vs-par-tooltip.png");
+    await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
+});
 
 test("database-files: board explorer split view shows notation, divider resize, short viewport and internal scroll", async ({
     page,

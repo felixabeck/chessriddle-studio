@@ -247,6 +247,15 @@ export const explorerGamesCollapsedAtom = documentPreferences.atomWithStorage<bo
     createZodStorage(z.boolean(), localStorage),
 );
 
+export const EXPLORER_COMPARISON_PAR_KEY = "explorer-comparison-par";
+
+/** Whether the board explorer shows each source's ± column while it compares several sources. */
+export const explorerComparisonParAtom = documentPreferences.atomWithStorage<boolean>(
+    EXPLORER_COMPARISON_PAR_KEY,
+    false,
+    createZodStorage(z.boolean(), localStorage),
+);
+
 export const EXPLORER_STATS_HEIGHT_KEY = "explorer-stats-height";
 export const DEFAULT_EXPLORER_STATS_HEIGHT_REM = 14;
 export const MIN_EXPLORER_STATS_HEIGHT_REM = 6;

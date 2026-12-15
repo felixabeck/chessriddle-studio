@@ -70,6 +70,7 @@ export function stat(
         black,
         unknown: 0,
         last_played,
+        rating_bands: [],
         year_counts: [],
         recent: [],
     };

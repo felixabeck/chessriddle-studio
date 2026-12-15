@@ -2,7 +2,7 @@
 id: databases
 title: Bases de données, explorateur, recherche de position, joueurs et tournois
 summary: Ajoutez ou téléchargez des bases de parties, choisissez une base de référence, recherchez des positions dans l’explorateur et parcourez parties, joueurs et tournois.
-source: d6eb036326eaad88
+source: 16b180979b57ac84
 ---
 
 Les bases de données se trouvent dans [[page:library]] ({{label:SideBar.Library}}) aux côtés de vos fichiers PGN et sont stockées dans [[setting:databases-directory]].
@@ -37,6 +37,7 @@ Sur la fiche d’un joueur, ouvrez l’onglet {{label:Home.Personal.Preparation}
 Sur l’échiquier d’analyse, ouvrez {{label:Board.Tabs.Database}} pour utiliser l’explorateur d’ouvertures :
 - Choisissez {{label:Board.Database.LichessAll}} ou {{label:Board.Database.LichessMaster}} dans le menu des sources et dans {{label:Board.Database.CompareWith}} (les explorateurs en ligne Lichess nécessitent un compte Lichess connecté sur [[page:accounts]]).
 - {{label:Board.Database.Stats}} (statistiques de coups) s’affiche en haut et {{label:Board.Database.Games}} (parties correspondantes) en bas ; tant que les deux zones sont affichées, faites glisser le séparateur entre elles pour partager la hauteur. Utilisez {{label:Board.Database.HideGames}} ou {{label:Board.Database.ShowGames}} pour masquer ou afficher la liste des parties, et la roue dentée des réglages pour ouvrir ou replier les contrôles de sources — les deux se trouvent dans l’en-tête du panneau lorsqu’il forme sa propre tuile et au bout de la ligne des sources lorsqu’il est dans les onglets. La colonne {{label:Board.Area.Notation}} montre les coups à partir de la position sur l’échiquier, avec le coup suivant en gras.
+- Dans les statistiques des coups d’une base locale, la petite ligne devant un coup montre comment sa part des parties ici a évolué ces dernières années, et la colonne ± compare le score du coup à ce que prévoient les classements des joueurs, pour le camp au trait (survolez une valeur pour voir les chiffres par classement moyen). Quand vous comparez des sources, ouvrez l’engrenage des réglages et cliquez sur {{label:Board.Database.StatsTable.ShowPar}} pour afficher une colonne ± par source.
 - Cliquez sur {{label:Board.Database.CompareWith}} afin d’afficher deux sources côte à côte, ou ouvrez {{label:Board.Database.Local.Position}} pour basculer entre la recherche de position {{label:Board.Database.Local.Exact}} et {{label:Board.Database.Local.Partial}} (y compris {{label:Board.Database.Local.SimilarStructure}} pour la recherche par structure de pions et {{label:Fen.Empty}} pour des motifs personnalisés).
 - Pour suivre plusieurs joueurs à la fois, choisissez {{label:Board.Database.Players.FindMenu}} dans {{label:Board.Database.CompareWith}}, choisissez une base, tapez un nom et cliquez sur {{label:Board.Database.Players.WhiteShort}} ou {{label:Board.Database.Players.BlackShort}}. Chaque joueur reçoit un onglet dans la deuxième colonne ; {{label:Board.Database.Players.Add}} en ajoute un autre, jusqu'à huit. Les boutons sous les onglets changent d'un clic la couleur et le résultat du joueur sélectionné, et {{label:Board.Database.Games}} montre les parties de ce joueur.
 - Vous pouvez aussi afficher {{label:Board.Tabs.Database}} dans sa propre zone sur l’échiquier d’analyse et utiliser {{label:Board.Area.ReturnToTabs}} pour le replacer dans les onglets.

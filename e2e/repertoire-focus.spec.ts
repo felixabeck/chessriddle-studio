@@ -541,6 +541,7 @@ test("repertoire-focus: the Repertoire panel's table goes to a move, adds a data
         black: games - Math.round(games * 0.4) - Math.round(games * 0.3),
         unknown: 0,
         last_played: null,
+        rating_bands: [],
         year_counts: [],
         recent: [],
     });

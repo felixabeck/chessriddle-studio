@@ -60,8 +60,8 @@ export function compareRecentGames(a: RecentGame, b: RecentGame): number {
 
 /**
  * Merges `PositionStats` rows across multiple sources by move SAN: counts (`white`, `draw`,
- * `black`, `unknown`) and `year_counts` are summed, the later `last_played` wins, and `recent`
- * keeps the newest `RECENT_GAMES_LIMIT` entries.
+ * `black`, `unknown`), `year_counts` and `rating_bands` are summed, the later `last_played` wins,
+ * and `recent` keeps the newest `RECENT_GAMES_LIMIT` entries.
  */
 export function mergePositionStats(
     lists: Iterable<readonly PositionStats[] | undefined>,
@@ -75,6 +75,7 @@ export function mergePositionStats(
                 moves.set(row.move, {
                     ...row,
                     year_counts: row.year_counts.map((y) => ({ ...y })),
+                    rating_bands: row.rating_bands.map((band) => ({ ...band })),
                     recent: row.recent
                         .map((game) => ({ ...game }))
                         .sort(compareRecentGames)
@@ -95,6 +96,18 @@ export function mergePositionStats(
                 else merged.year_counts.push({ year, count });
             }
             merged.year_counts.sort((a, b) => a.year - b.year);
+            for (const band of row.rating_bands) {
+                const existing = merged.rating_bands.find(
+                    (entry) => entry.min_elo === band.min_elo,
+                );
+                if (existing) {
+                    existing.white += band.white;
+                    existing.draw += band.draw;
+                    existing.black += band.black;
+                    existing.white_expected += band.white_expected;
+                } else merged.rating_bands.push({ ...band });
+            }
+            merged.rating_bands.sort((a, b) => a.min_elo - b.min_elo);
             merged.recent.push(...row.recent.map((game) => ({ ...game })));
             merged.recent.sort(compareRecentGames);
             if (merged.recent.length > RECENT_GAMES_LIMIT) {

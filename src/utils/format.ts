@@ -1,3 +1,10 @@
+/** A signed difference to one decimal with a real minus sign ("+0.8", "−1.1"); zero is "0.0". */
+export function formatSignedTenths(difference: number): string {
+    const rounded = Math.round(difference * 10) / 10;
+    if (rounded === 0) return "0.0";
+    return `${rounded > 0 ? "+" : "\u2212"}${Math.abs(rounded).toFixed(1)}`;
+}
+
 export function formatNumber(value?: number, locale?: string): string {
     if (!value) return "0";
     return new Intl.NumberFormat(locale).format(value);

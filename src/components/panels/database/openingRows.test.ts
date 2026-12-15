@@ -4,6 +4,7 @@ import {
     combineOpenings,
     effectiveOpeningsSort,
     openingGames,
+    openingPar,
     openingScore,
     openingTotals,
 } from "./openingRows";
@@ -153,4 +154,63 @@ test("two further columns keep their own rows and a sort on the second stays whe
             }),
         ),
     ).toEqual(["e4", "Nf3", "d4", "c4"]);
+});
+
+const band = (
+    min_elo: number,
+    white: number,
+    draw: number,
+    black: number,
+    white_expected: number,
+) => ({
+    min_elo,
+    white,
+    draw,
+    black,
+    white_expected,
+});
+
+test("± compares the side to move's score with the rating expectation over rated games", () => {
+    const rated: Opening = {
+        ...opening("e4", 60, 30, 30),
+        rating_bands: [band(1600, 10, 0, 10, 10), band(2400, 40, 20, 10, 38)],
+    };
+    const white = openingPar(rated, "white")!;
+    expect(white.games).toBe(90);
+    // White: 50 wins + 10 draws = 60 points of 90; expected 48 of 90.
+    expect(white.score).toBeCloseTo((60 / 90) * 100);
+    expect(white.expected).toBeCloseTo((48 / 90) * 100);
+    expect(white.delta).toBeCloseTo(((60 - 48) / 90) * 100);
+    expect(white.bands).toEqual([
+        { minElo: 1600, maxElo: 1999, games: 20, delta: 0 },
+        { minElo: 2400, maxElo: null, games: 70, delta: expect.closeTo(((50 - 38) / 70) * 100) },
+    ]);
+
+    const black = openingPar(rated, "black")!;
+    expect(black.score).toBeCloseTo((30 / 90) * 100);
+    expect(black.expected).toBeCloseTo((42 / 90) * 100);
+    expect(black.delta).toBeCloseTo(-white.delta);
+    expect(black.bands[1].delta).toBeCloseTo(-white.bands[1].delta);
+});
+
+test("the lowest band reaches up to 1599 and the bands keep the native order", () => {
+    const rated: Opening = {
+        ...opening("d4", 1),
+        rating_bands: [band(0, 1, 0, 0, 0.5), band(2000, 0, 1, 0, 0.5)],
+    };
+    expect(openingPar(rated, "white")!.bands.map(({ minElo, maxElo }) => [minElo, maxElo])).toEqual(
+        [
+            [0, 1599],
+            [2000, 2399],
+        ],
+    );
+});
+
+test("a move without rated games, or a source without rating figures, has no ±", () => {
+    expect(openingPar(undefined, "white")).toBeNull();
+    expect(openingPar(opening("e4", 5, 1, 1), "white")).toBeNull();
+    expect(openingPar({ ...opening("e4", 5), rating_bands: [] }, "black")).toBeNull();
+    expect(
+        openingPar({ ...opening("e4", 5), rating_bands: [band(2000, 0, 0, 0, 0)] }, "white"),
+    ).toBeNull();
 });
