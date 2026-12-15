@@ -34598,3 +34598,26 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Proof:** Rust tests in `coach::personal`: a board turn whose scripted model answers without a tool call makes zero engine and zero database calls; one that calls `analyse` with an empty line gets the board position's analysis. The first fails today. Then check with a real connection: "What are my takeaways from this game?" shows no position check, "What should I play here?" does.
 * **Found by:** Felix, 2026-12-15; traced by Claude Code (Fable 5.2)
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### The Coach does not get the clock time of each move, only totals for a reviewed game
+
+* **ID:** f-20261215-18 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Where:** `src/utils/coachContext.ts` (`fitGameText`, `extraMarkups: false`), `src/utils/chess.ts` (clocks are written only under `extraMarkups`), `src/utils/coach/reviewPacket.ts` (`timeLine`), `src/state/personalCoachBoard.ts`, `src/utils/coach/gameSheet.ts` (`buildGameSheet`)
+* **Defect:** the tree holds a clock per move and `getMoveTimeUsage` (`src/utils/gameReview.ts`) already derives remaining time, time spent, time trouble and estimated readings. The Coach gets none of it per move. The game text is written without `[%clk]`, and the review packet holds one total line per side, only while the game has a current review. The sheet `read_game` returns is built from the same two parts, so it has the same gap.
+* **Failure scenario:** open a classical game with clock times and ask "Where did I spend too much time?": the Coach sees at most the total, the time left at the end and the number of moves in time trouble, and cannot name a move by its thinking time.
+* **Design (decided):**
+  - One compact text block for the main line, written from `getMoveTimeUsage` by one function that both the board turn and the game sheet use: move number, move, time left, time spent.
+  - Its head names the time control as Studio understands it: base time, increment and added time with the move it comes at, per side when the sides differ. A bonus shows on the move that earned it.
+  - Honest about gaps: a move without a reading says so, an estimated reading is marked as estimated, and an unknown time spent is never shown as 0.
+  - Independent of the review, so an unreviewed game has it too. Nothing is sent for a game without clocks.
+  - Its own byte bound, so comments and variations in the 24 KiB game text are not pushed out, and the native side validates that bound as it does for the other board texts. At the board it is its own context block, resent only when it changed. The sheet must stay within its 12 KiB; shorten the clock block before the game text and say that it was shortened.
+  - A changed sheet text must reach games that were already reviewed: check how stored sheets are renewed, and do not require a new engine analysis for it.
+  - One sentence in the instructions: use these times for questions about time management.
+* **Check first:** the Coach's own report says `read_db_game` already returns the clock readings. This was not verified.
+* **Proof:** unit tests for the block: increment, a second period with added time, a missing reading, an estimated opening, different controls per side, no clocks. A test that the board input of an unreviewed game with clocks carries the block, red today, and one that a sheet near its limit stays within it.
+* **Found by:** Felix, 2026-12-15 (from his Coach sessions); traced by Claude Code (Fable 5.2)
+* **Impact class:** behaviour
