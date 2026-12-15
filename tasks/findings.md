@@ -34445,3 +34445,19 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Closed 2026-12-15 (drain, Claude Code):** already fixed at the cause by 2b0e17fd6 ("fix(explorer): keep Find player and Train openings inside a narrow window"), which cites the same CI run 49477777173. The popover was a fixed 22rem wide (704 px at 200% text), so at 320 px the W/B buttons lay off-screen and the click had to scroll the page while the popover was placed; `FORM_POPOVER_WIDTH` = `min(22rem, 100vw - 16px)` removes that, and the test asserts the button lies inside the window. Proof: master `Test` runs 49488900649 (2b0e17fd6), 49501069125 and 49513954208 all green, including `e2e (2/3)`.
 * **Rejected alternative:** a test-side wait for the dropdown box to hold still for 5 frames before clicking (passed 20/20 in the container). The root-cause lens rejected it: it patches the symptom of a cause already removed, and the test also passed 20/20 without it, so it carried no failing-before evidence. If the test reds again on a build containing 2b0e17fd6, capture a trace and fix the placement in `FindPlayerPopover`/`AppPopover` rather than adding a wait.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"4bdee4029938ae1a1b814fdc1bb9db41243d19cfb44bcc7cad536ebba42df105","header_sha256":"613b138c87d7ecec65794cacb65b4a18dd65297fc4746850847e7f661987767e","header_status":"handled","input_sha256":"0b7bd3a908330aaba64be9add0cca29d851fa7396d7ed98aee5f661e18723261","kind":"mutation-receipt","operation":"8d49f0411468b24c1ef2d9828e686ca59601fdabeb266614724fb2a172343776","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-10"],"target":"f-20261215-10","v":1} -->
+
+---
+
+## 2026-12-15 — filed through the inbox spool
+
+### `e2e (3/3)` red: the Notebook lesson dialog captures show the page behind the dialog's rounded corners
+
+* **ID:** f-20261215-12 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **CI run:** 49582866932
+* **Repair owner:** fce8fcfe-125c-4f82-b965-7e9eb4117c79 on tuxedo-atlas, 2026-12-15T17:30:06+01:00
+* **Where:** `e2e/coach-page.spec.ts` "Coach Notebook lesson dialog reads a position from a pasted picture" (`notebook-lesson-picture-read.png`) and "Coach Notebook lesson keeps a pasted picture without an AI connection, and Set up position puts its position on the board" (`notebook-lesson-picture-no-connection.png`), project coach-page-scaled.
+* **Defect:** both captures are element screenshots of the dialog, whose rounded corners let the dimmed page behind show. The page is scrolled by Playwright while it clicks "New entry", and at 200% text it is still laying out at that moment, so the scroll offset differs between runs. Two pixels of the bottom-left corner then exceed the threshold.
+* **Failure scenario:** Test run 49582866932 (aa3d188af) failed the first capture and run 49582928145 (a41380b45) the second, 2 pixels each, while each run passed the other one. Any push can turn red this way.
+* **Proof:** in the traces of the first test the page behind was scrolled to 173 px in the failing run and to 545 px in the passing run, the dialog itself to 383 px in both. The differing pixels lie at the dialog's corners, where the "Show archived" switch shows through, apart from invisible one-step colour differences. The repair makes the capture independent of the page behind and is proven by capturing the dialog at two different page offsets.
+* **Found by:** the Claude Code session that pushed the explorer ± column, from the red `e2e (3/3)` jobs of its own push, 2026-12-15.
