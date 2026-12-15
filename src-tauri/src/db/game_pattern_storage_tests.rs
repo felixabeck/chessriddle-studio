@@ -172,7 +172,10 @@ fn the_dirty_fill_covers_more_than_one_batch_and_forgets_deleted_games() {
     })
     .unwrap();
     db.batch_execute("DELETE FROM Games WHERE ID = 2").unwrap();
-    fill_dirty_game_patterns(&mut db, &CancellationToken::new()).unwrap();
+    // Inside one transaction, as every writer fills: outside, each of the 2,002 updates waits for
+    // the disk, which timed out on a slow CI runner.
+    db.transaction::<_, Error, _>(|db| fill_dirty_game_patterns(db, &CancellationToken::new()))
+        .unwrap();
     assert!(dirty(&mut db).is_empty());
     let rows = stored(&mut db);
     assert_eq!(rows.len(), usize::try_from(count - 1).unwrap());
