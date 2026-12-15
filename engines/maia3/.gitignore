@@ -1,0 +1,4 @@
+/target/
+/stage/
+/weights/
+__pycache__/

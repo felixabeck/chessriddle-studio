@@ -1,0 +1,152 @@
+# Tests and builds the Maia 3 engine (engines/maia3). The archives it uploads are what a data
+# release publishes; docs/catalog-databases.md has the steps.
+name: Maia engine
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "engines/maia3/**"
+      - "rust-toolchain.toml"
+      - "scripts/setup-rust.sh"
+      - ".github/workflows/maia-engine.yml"
+  pull_request:
+    paths:
+      - "engines/maia3/**"
+      - "rust-toolchain.toml"
+      - "scripts/setup-rust.sh"
+      - ".github/workflows/maia-engine.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  weights:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Convert the published checkpoint
+        working-directory: engines/maia3
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet numpy==2.2.6
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          "$RUNNER_TEMP/venv/bin/python" convert_weights.py weights/maia3-5m.weights
+
+      - name: Upload the weights
+        uses: actions/upload-artifact@v4
+        with:
+          name: maia3-5m-weights
+          path: engines/maia3/weights/maia3-5m.weights
+          if-no-files-found: error
+
+  build:
+    needs: weights
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            targets: x86_64-unknown-linux-musl
+            archive: maia3-5m-linux-x86-64.tar.gz
+          - os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            archive: maia3-5m-windows-x86-64.zip
+          - os: macos-26-intel
+            targets: x86_64-apple-darwin aarch64-apple-darwin
+            archive: maia3-5m-macos-universal.tar.gz
+    env:
+      # No Visual C++ runtime to install on Windows.
+      RUSTFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download the weights
+        uses: actions/download-artifact@v4
+        with:
+          name: maia3-5m-weights
+          path: engines/maia3/weights
+
+      - name: Install Rust toolchain
+        run: bash scripts/setup-rust.sh
+
+      - name: Format, lint and test
+        working-directory: engines/maia3
+        run: |
+          cargo fmt -- --check
+          cargo clippy --release --all-targets --locked -- -D warnings
+          cargo test --release --locked
+
+      - name: Build
+        working-directory: engines/maia3
+        run: |
+          mkdir -p stage/maia3
+          binaries=()
+          for target in ${{ matrix.targets }}; do
+            rustup target add "$target"
+            cargo build --release --locked --target "$target"
+            binaries+=("target/$target/release/maia3")
+          done
+          if [ "$RUNNER_OS" = macOS ]; then
+            lipo -create "${binaries[@]}" -output stage/maia3/maia3
+            lipo stage/maia3/maia3 -verify_arch x86_64 arm64
+            # The linker signs only the arm64 half, and Apple Silicon refuses unsigned code.
+            codesign --force --sign - stage/maia3/maia3
+            codesign --verify --strict --all-architectures stage/maia3/maia3
+          elif [ "$RUNNER_OS" = Windows ]; then
+            cp "${binaries[0]}.exe" stage/maia3/
+          else
+            cp "${binaries[0]}" stage/maia3/
+          fi
+          bash smoke.sh "$(ls stage/maia3/maia3*)"
+          cp LICENSE README.md stage/maia3/
+
+      - name: Pack
+        working-directory: engines/maia3/stage
+        env:
+          # Keeps macOS's tar from adding ._ files.
+          COPYFILE_DISABLE: "1"
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a "../${{ matrix.archive }}" maia3
+          else
+            tar -czf "../${{ matrix.archive }}" maia3
+          fi
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archive }}
+          path: engines/maia3/${{ matrix.archive }}
+          if-no-files-found: error
+
+  # The Intel runner above cannot execute the arm64 half of the macOS file. GitHub often assigns no
+  # arm64 runner on push (d-20261021-19), so this runs only when started by hand for a release.
+  apple-silicon:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download the archive
+        uses: actions/download-artifact@v4
+        with:
+          name: maia3-5m-macos-universal.tar.gz
+
+      - name: Run it
+        run: |
+          [ "$(uname -m)" = arm64 ]
+          tar -xzf maia3-5m-macos-universal.tar.gz
+          bash engines/maia3/smoke.sh maia3/maia3

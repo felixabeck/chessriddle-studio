@@ -1,0 +1,27 @@
+[package]
+name = "maia3"
+version = "1.0.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Maia 3 as a self-contained UCI engine: the human move a player of a given rating would make"
+repository = "https://github.com/felixabeck/chessriddle-studio"
+publish = false
+
+# A package of its own: it is AGPL and never becomes part of Studio's GPL crate.
+[workspace]
+
+[dependencies]
+fastrand = "2.3"
+half = { version = "2.6", default-features = false }
+libm = "0.2"
+matrixmultiply = "0.3"
+shakmaty = "0.27.3"
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
