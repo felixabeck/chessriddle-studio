@@ -5002,7 +5002,7 @@ test("Personal Coach: a long list of conversations is grouped by day, searched, 
     }));
     await page.clock.setFixedTime(new Date(now));
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v17", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v18", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
