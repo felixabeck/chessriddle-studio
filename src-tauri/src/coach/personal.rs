@@ -4139,6 +4139,7 @@ pub(crate) mod tests {
                     }],
                     cut: false,
                     unreadable_pages: 0,
+                    pictures: Vec::new(),
                 },
             )
             .await
@@ -8263,6 +8264,7 @@ pub(crate) mod tests {
                             .collect(),
                         cut: false,
                         unreadable_pages: 0,
+                        pictures: Vec::new(),
                     },
                 )
                 .await
@@ -8594,6 +8596,7 @@ pub(crate) mod tests {
                         ],
                         cut: false,
                         unreadable_pages: 0,
+                        pictures: Vec::new(),
                     },
                 )
                 .await
@@ -10135,6 +10138,7 @@ pub(crate) mod tests {
                     }],
                     cut: false,
                     unreadable_pages: 0,
+                    pictures: Vec::new(),
                 },
             )
             .await

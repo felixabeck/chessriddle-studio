@@ -603,6 +603,7 @@ mod tests {
                     parts,
                     cut: false,
                     unreadable_pages: 0,
+                    pictures: Vec::new(),
                 },
             )
             .await
@@ -1046,6 +1047,7 @@ mod tests {
                     parts: vec![part("Page 1", 0, Some((1, 1)), "text")],
                     cut: true,
                     unreadable_pages: 3,
+                    pictures: Vec::new(),
                 },
             )
             .await

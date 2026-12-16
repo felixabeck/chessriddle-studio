@@ -10,6 +10,10 @@
 //! anywhere when a file is attached, replaced, opened, saved or removed; the personal Coach reads
 //! parts on demand through its own tools.
 //!
+//! A Word document's pictures are kept beside its text, each under the number of its marker
+//! `[picture N]`: the re-encoded JPEG of [`super::document_pictures`], never the original bytes, or
+//! nothing for a drawing that could not be read.
+//!
 //! Open policy (D10): a file of a newer schema is left untouched and answered unavailable; a
 //! damaged file or one of an older version is removed with its side files and created again empty.
 //!
@@ -34,14 +38,17 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use super::{
+    document_pictures::{read_pictures, DocumentPicture},
     document_text::{
         docx_content, pick_and_run, pick_one_file, read_picked_file, text_from_plain, DocumentKind,
         PickedFile,
     },
     error::CoachError,
+    note_import::markers_kept,
     notebook::{NotebookError, NotebookStore, MAX_ID_CHARS, MAX_TRAINING_MATERIALS},
     pdf_text::{read_pdf_text_in_helper, PageStatus, PdfText},
     plain,
+    scoresheet_photo::MAX_OUTPUT_JPEG_BYTES,
     sqlite_store::{
         map_store_run, open_or_recreate_store, CoachSqliteStore, OpenOutcome, StoreDomainError,
         StoreFileSpec, StoreOpError,
@@ -51,7 +58,11 @@ use super::{
 use crate::{
     db::bound_sqlite::BoundConnection,
     error::Error,
-    infra::{blocking::BLOCKING_GATEWAY, path_authority::AppDataDir},
+    infra::{
+        blocking::BLOCKING_GATEWAY,
+        path_authority::AppDataDir,
+        validation::{validate_image_data_url, RasterFormat},
+    },
 };
 
 /// The text of one material, in UTF-8 bytes (a 500-page book is about 1 to 1.5 MiB); a longer text
@@ -65,6 +76,8 @@ pub(crate) const MAX_MATERIAL_PARTS: usize = 2_000;
 pub(crate) const MAX_MATERIAL_GAMES: usize = 2_000;
 /// The text of all attached files together, over `TextBytes`.
 pub(crate) const MAX_MATERIAL_STORE_TEXT_BYTES: u64 = 512 * 1024 * 1024;
+/// The pictures of every attached document together; an attach that would pass it is refused.
+pub(crate) const MAX_MATERIAL_STORE_PICTURE_BYTES: u64 = 512 * 1024 * 1024;
 /// Characters of a part's label.
 pub(crate) const MAX_PART_LABEL_CHARS: usize = 120;
 /// The deepest heading level that starts a part.
@@ -271,11 +284,18 @@ pub(crate) struct MaterialText {
     pub(crate) parts: Vec<MaterialPart>,
     pub(crate) cut: bool,
     pub(crate) unreadable_pages: u32,
+    /// The picture of each marker `[picture N]` (entry `N - 1`): a re-encoded JPEG, or `None` for
+    /// a drawing that could not be read. Empty for every kind but a Word document.
+    pub(crate) pictures: Vec<Option<Vec<u8>>>,
 }
 
 impl MaterialText {
     fn text_bytes(&self) -> usize {
         self.parts.iter().map(|part| part.text.len()).sum()
+    }
+
+    fn picture_bytes(&self) -> usize {
+        self.pictures.iter().flatten().map(Vec::len).sum()
     }
 }
 
@@ -287,7 +307,8 @@ pub(crate) enum MaterialStoreError {
     /// A statement failed.
     Storage,
     Cancelled,
-    /// The attach would pass [`MAX_MATERIAL_STORE_TEXT_BYTES`].
+    /// The attach would pass [`MAX_MATERIAL_STORE_TEXT_BYTES`] or
+    /// [`MAX_MATERIAL_STORE_PICTURE_BYTES`].
     Full,
 }
 
@@ -317,8 +338,17 @@ impl From<MaterialStoreError> for CoachError {
 // Reading a file into parts (F2, F3, F5)
 // ---------------------------------------------------------------------------------------------
 
+/// The JPEG bytes of one document picture, or `None` when it is not readable.
+fn stored_picture(picture: DocumentPicture) -> Option<Vec<u8>> {
+    let DocumentPicture::Readable { data_url } = picture else {
+        return None;
+    };
+    validate_image_data_url(&data_url, &[RasterFormat::Jpeg], MAX_OUTPUT_JPEG_BYTES)
+        .map(|(_, bytes)| bytes)
+}
+
 /// Turns a picked file into parts. Blocking: run it on the blocking gateway. A Word document's
-/// drawings stay as their markers; no picture is decoded (D11).
+/// drawings stay as their markers in the text, with their re-encoded pictures beside it.
 pub(crate) fn read_material_text(
     file: PickedFile,
     cancellation: &CancellationToken,
@@ -331,7 +361,22 @@ pub(crate) fn read_material_text(
         }
         DocumentKind::Docx => {
             let content = docx_content(&file.bytes, cancellation)?;
-            parts_from_text(&content.text, MaterialFileKind::Word)
+            let mut text = parts_from_text(&content.text, MaterialFileKind::Word);
+            if !text.parts.is_empty() {
+                let kept = text
+                    .parts
+                    .iter()
+                    .map(|part| markers_kept(&part.text, content.drawings.len(), text.cut))
+                    .max()
+                    .unwrap_or(0);
+                text.pictures =
+                    read_pictures(&file.bytes, &content.drawings[..kept], cancellation)?
+                        .pictures
+                        .into_iter()
+                        .map(stored_picture)
+                        .collect();
+            }
+            text
         }
         DocumentKind::Pgn => parts_from_pgn(&file.bytes, cancellation)?,
     };
@@ -526,6 +571,7 @@ pub(crate) fn parts_from_text(text: &str, kind: MaterialFileKind) -> MaterialTex
         parts,
         cut: text_cut || parts_cut,
         unreadable_pages: 0,
+        pictures: Vec::new(),
     }
 }
 
@@ -619,6 +665,7 @@ pub(crate) fn parts_from_pgn(
         parts,
         cut,
         unreadable_pages: 0,
+        pictures: Vec::new(),
     })
 }
 
@@ -785,6 +832,7 @@ pub(crate) fn parts_from_pdf(pdf: &PdfText) -> Result<MaterialText, CoachError> 
         parts,
         cut,
         unreadable_pages: u32::try_from(unreadable).unwrap_or(u32::MAX),
+        pictures: Vec::new(),
     })
 }
 
@@ -794,6 +842,20 @@ pub(crate) fn parts_from_pdf(pdf: &PdfText) -> Result<MaterialText, CoachError> 
 
 type OpenFiles = BoundConnection<Connection>;
 
+/// What all attached files together may hold.
+#[derive(Clone, Copy, Debug)]
+struct StoreBounds {
+    text_bytes: u64,
+    picture_bytes: u64,
+}
+
+impl StoreBounds {
+    const STORE: Self = Self {
+        text_bytes: MAX_MATERIAL_STORE_TEXT_BYTES,
+        picture_bytes: MAX_MATERIAL_STORE_PICTURE_BYTES,
+    };
+}
+
 /// Process-wide owner of `coach/material-files.db3`.
 pub(crate) struct MaterialFileStore {
     store: Arc<CoachSqliteStore<OpenFiles>>,
@@ -801,7 +863,7 @@ pub(crate) struct MaterialFileStore {
     attaching: Arc<TurnSlots<String, MAX_TRAINING_MATERIALS>>,
     /// Whether this session's sweep ran.
     swept: AtomicBool,
-    max_store_text_bytes: u64,
+    bounds: StoreBounds,
 }
 
 impl Default for MaterialFileStore {
@@ -812,15 +874,15 @@ impl Default for MaterialFileStore {
 
 impl MaterialFileStore {
     pub(crate) fn new() -> Self {
-        Self::with_store_bound(MAX_MATERIAL_STORE_TEXT_BYTES)
+        Self::with_store_bounds(StoreBounds::STORE)
     }
 
-    fn with_store_bound(max_store_text_bytes: u64) -> Self {
+    fn with_store_bounds(bounds: StoreBounds) -> Self {
         Self {
             store: Arc::new(CoachSqliteStore::new("material files")),
             attaching: Arc::default(),
             swept: AtomicBool::new(false),
-            max_store_text_bytes,
+            bounds,
         }
     }
 
@@ -835,15 +897,12 @@ impl MaterialFileStore {
 
     #[cfg(test)]
     pub(crate) fn for_test(app_data: AppDataDir) -> Arc<Self> {
-        Self::for_test_with_bound(app_data, MAX_MATERIAL_STORE_TEXT_BYTES)
+        Self::for_test_with_bounds(app_data, StoreBounds::STORE)
     }
 
     #[cfg(test)]
-    pub(crate) fn for_test_with_bound(
-        app_data: AppDataDir,
-        max_store_text_bytes: u64,
-    ) -> Arc<Self> {
-        let store = Arc::new(Self::with_store_bound(max_store_text_bytes));
+    fn for_test_with_bounds(app_data: AppDataDir, bounds: StoreBounds) -> Arc<Self> {
+        let store = Arc::new(Self::with_store_bounds(bounds));
         store.store.configure_for_test(app_data, true);
         store
     }
@@ -1046,17 +1105,9 @@ impl MaterialFileStore {
         source_bytes: u64,
         text: MaterialText,
     ) -> Result<MaterialFileInfo, MaterialStoreError> {
-        let max_total = self.max_store_text_bytes;
+        let bounds = self.bounds;
         self.run("store_file", move |open, cancel| {
-            write_file(
-                open,
-                material_id,
-                name,
-                source_bytes,
-                &text,
-                max_total,
-                cancel,
-            )
+            write_file(open, material_id, name, source_bytes, &text, bounds, cancel)
         })
         .await
     }
@@ -1071,7 +1122,7 @@ impl MaterialFileStore {
         name: String,
         text: MaterialText,
     ) -> Result<TextReplacement, MaterialStoreError> {
-        let max_total = self.max_store_text_bytes;
+        let bounds = self.bounds;
         let source_bytes = text.text_bytes() as u64;
         self.run("replace_text_keeping", move |open, cancel| {
             let tx = open.unchecked_transaction()?;
@@ -1085,15 +1136,7 @@ impl MaterialFileStore {
             // One transaction: a failed write keeps neither the new text nor the kept one, and
             // drops no older kept text.
             keep_snapshot(&tx, &key, &material_id, &current)?;
-            write_file_in(
-                &tx,
-                material_id,
-                name,
-                source_bytes,
-                &text,
-                max_total,
-                cancel,
-            )?;
+            write_file_in(&tx, material_id, name, source_bytes, &text, bounds, cancel)?;
             tx.commit()?;
             Ok(TextReplacement::Replaced)
         })
@@ -1127,14 +1170,7 @@ impl MaterialFileStore {
             let kept: KeptMaterialFile = serde_json::from_str(&raw)
                 .map_err(|_| StoreOpError::Domain(MaterialStoreError::Storage))?;
             let current = snapshot_material_file(&tx, &material_id)?;
-            tx.execute(
-                "DELETE FROM MaterialParts WHERE MaterialId = ?1",
-                [&material_id],
-            )?;
-            tx.execute(
-                "DELETE FROM MaterialFiles WHERE MaterialId = ?1",
-                [&material_id],
-            )?;
+            delete_material_rows(&tx, &material_id)?;
             restore_material_file(&tx, &material_id, &kept)?;
             keep_snapshot(&tx, &key, &material_id, &current)?;
             tx.commit()?;
@@ -1176,14 +1212,7 @@ impl MaterialFileStore {
     pub(crate) async fn remove_file(&self, material_id: String) -> Result<(), MaterialStoreError> {
         self.run("remove_file", move |open, _cancel| {
             let tx = open.unchecked_transaction()?;
-            tx.execute(
-                "DELETE FROM MaterialParts WHERE MaterialId = ?1",
-                [&material_id],
-            )?;
-            tx.execute(
-                "DELETE FROM MaterialFiles WHERE MaterialId = ?1",
-                [&material_id],
-            )?;
+            delete_material_rows(&tx, &material_id)?;
             tx.commit()?;
             Ok(())
         })
@@ -1198,7 +1227,8 @@ impl MaterialFileStore {
             {
                 let mut select = tx.prepare(
                     "SELECT MaterialId FROM MaterialFiles \
-                     UNION SELECT DISTINCT MaterialId FROM MaterialParts",
+                     UNION SELECT DISTINCT MaterialId FROM MaterialParts \
+                     UNION SELECT DISTINCT MaterialId FROM MaterialPictures",
                 )?;
                 let rows = select.query_map([], |row| row.get::<_, String>(0))?;
                 for row in rows {
@@ -1210,8 +1240,7 @@ impl MaterialFileStore {
             }
             let mut removed = 0;
             for id in stored.iter().filter(|id| !keep.contains(*id)) {
-                tx.execute("DELETE FROM MaterialParts WHERE MaterialId = ?1", [id])?;
-                tx.execute("DELETE FROM MaterialFiles WHERE MaterialId = ?1", [id])?;
+                delete_material_rows(&tx, id)?;
                 removed += 1;
             }
             tx.commit()?;
@@ -1294,6 +1323,22 @@ impl MaterialFileStore {
         .await
     }
 
+    /// The pictures of one stored file, in marker order.
+    #[cfg(test)]
+    pub(crate) async fn pictures(
+        &self,
+        material_id: String,
+    ) -> Result<Vec<Option<Vec<u8>>>, MaterialStoreError> {
+        self.run("pictures", move |open, _cancel| {
+            let mut select = open.prepare(
+                "SELECT Jpeg FROM MaterialPictures WHERE MaterialId = ?1 ORDER BY Number",
+            )?;
+            let rows = select.query_map([&material_id], |row| row.get(0))?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .await
+    }
+
     /// The parts of one stored file, in order.
     #[cfg(test)]
     pub(crate) async fn parts(
@@ -1313,28 +1358,40 @@ impl MaterialFileStore {
 }
 
 /// One attach or replace as one transaction: the material's earlier rows go, and the file row
-/// and every part are written, or nothing is (a failure or a cancellation rolls back).
+/// every part and every picture are written, or nothing is (a failure or a cancellation rolls back).
 fn write_file(
     connection: &Connection,
     material_id: String,
     name: String,
     source_bytes: u64,
     text: &MaterialText,
-    max_total: u64,
+    bounds: StoreBounds,
     cancel: &CancellationToken,
 ) -> Result<MaterialFileInfo, StoreOpError<MaterialStoreError>> {
     let tx = connection.unchecked_transaction()?;
-    let info = write_file_in(
-        &tx,
-        material_id,
-        name,
-        source_bytes,
-        text,
-        max_total,
-        cancel,
-    )?;
+    let info = write_file_in(&tx, material_id, name, source_bytes, text, bounds, cancel)?;
     tx.commit()?;
     Ok(info)
+}
+
+/// Deletes every row of one material: its file, the parts and the pictures.
+fn delete_material_rows(tx: &Connection, material_id: &str) -> rusqlite::Result<()> {
+    for statement in [
+        "DELETE FROM MaterialPictures WHERE MaterialId = ?1",
+        "DELETE FROM MaterialParts WHERE MaterialId = ?1",
+        "DELETE FROM MaterialFiles WHERE MaterialId = ?1",
+    ] {
+        tx.execute(statement, [material_id])?;
+    }
+    Ok(())
+}
+
+/// Whether `added` bytes fit under `max_total` beside the `others` already stored.
+fn fits_store_bound(others: i64, added: usize, max_total: u64) -> bool {
+    u64::try_from(others)
+        .unwrap_or(u64::MAX)
+        .saturating_add(added as u64)
+        <= max_total
 }
 
 /// Writes a material's file rows inside the caller's transaction.
@@ -1344,30 +1401,26 @@ fn write_file_in(
     name: String,
     source_bytes: u64,
     text: &MaterialText,
-    max_total: u64,
+    bounds: StoreBounds,
     cancel: &CancellationToken,
 ) -> Result<MaterialFileInfo, StoreOpError<MaterialStoreError>> {
     let text_bytes = text.text_bytes() as u64;
-    let others: i64 = tx.query_row(
+    let other_text: i64 = tx.query_row(
         "SELECT COALESCE(SUM(TextBytes), 0) FROM MaterialFiles WHERE MaterialId != ?1",
         [&material_id],
         |row| row.get(0),
     )?;
-    if u64::try_from(others)
-        .unwrap_or(u64::MAX)
-        .saturating_add(text_bytes)
-        > max_total
+    let other_pictures: i64 = tx.query_row(
+        "SELECT COALESCE(SUM(LENGTH(Jpeg)), 0) FROM MaterialPictures WHERE MaterialId != ?1",
+        [&material_id],
+        |row| row.get(0),
+    )?;
+    if !fits_store_bound(other_text, text.text_bytes(), bounds.text_bytes)
+        || !fits_store_bound(other_pictures, text.picture_bytes(), bounds.picture_bytes)
     {
         return Err(StoreOpError::Domain(MaterialStoreError::Full));
     }
-    tx.execute(
-        "DELETE FROM MaterialParts WHERE MaterialId = ?1",
-        [&material_id],
-    )?;
-    tx.execute(
-        "DELETE FROM MaterialFiles WHERE MaterialId = ?1",
-        [&material_id],
-    )?;
+    delete_material_rows(tx, &material_id)?;
     let parts = u32::try_from(text.parts.len()).unwrap_or(u32::MAX);
     tx.execute(
         "INSERT INTO MaterialFiles (MaterialId, Name, Kind, SourceBytes, TextBytes, Parts, \
@@ -1402,6 +1455,15 @@ fn write_file_in(
                 part.page_to,
                 part.text,
             ])?;
+        }
+        let mut insert = tx.prepare(
+            "INSERT INTO MaterialPictures (MaterialId, Number, Jpeg) VALUES (?1, ?2, ?3)",
+        )?;
+        for (index, picture) in text.pictures.iter().enumerate() {
+            if cancel.is_cancelled() {
+                return Err(StoreOpError::Cancelled);
+            }
+            insert.execute(params![material_id, index + 1, picture])?;
         }
     }
     Ok(MaterialFileInfo {
@@ -1473,6 +1535,15 @@ const MATERIAL_UNDO_SQL: &str = "CREATE TABLE IF NOT EXISTS MaterialUndo ( \
     Snapshot TEXT NOT NULL, \
     Bytes INTEGER NOT NULL, \
     KeptAt INTEGER NOT NULL)";
+
+/// The pictures of attached Word documents: `Number` is the marker's, `Jpeg` is `NULL` for a drawing
+/// that could not be read. Created whenever the store opens, without a schema version of its own,
+/// because another version would recreate every older store empty.
+const MATERIAL_PICTURES_SQL: &str = "CREATE TABLE IF NOT EXISTS MaterialPictures ( \
+    MaterialId TEXT NOT NULL, \
+    Number INTEGER NOT NULL, \
+    Jpeg BLOB, \
+    PRIMARY KEY (MaterialId, Number))";
 
 /// What a Coach text replacement came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1677,6 +1748,7 @@ fn open_or_recreate(app_data: &AppDataDir, _cancel: &CancellationToken) -> OpenO
              Text TEXT NOT NULL, \
              PRIMARY KEY (MaterialId, Ord) \
          ); \
+         {MATERIAL_PICTURES_SQL}; \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     );
@@ -1690,7 +1762,11 @@ fn open_or_recreate(app_data: &AppDataDir, _cancel: &CancellationToken) -> OpenO
             required_tables: REQUIRED_TABLES,
             schema_sql: &schema,
         },
-        |_| Ok(()),
+        |connection| {
+            connection
+                .execute_batch(MATERIAL_PICTURES_SQL)
+                .map_err(|error| format!("the pictures table was not created: {error}"))
+        },
     )
 }
 
@@ -2120,6 +2196,7 @@ mod tests {
                     parts: parts_from_text("1. e4 e5", MaterialFileKind::Text).parts,
                     cut: false,
                     unreadable_pages: 0,
+                    pictures: Vec::new(),
                 },
             )
             .await
@@ -2163,6 +2240,18 @@ mod tests {
             .join("\n")
     }
 
+    fn text_bound(text_bytes: u64) -> StoreBounds {
+        StoreBounds {
+            text_bytes,
+            ..UNBOUNDED
+        }
+    }
+
+    const UNBOUNDED: StoreBounds = StoreBounds {
+        text_bytes: u64::MAX,
+        picture_bytes: u64::MAX,
+    };
+
     fn sample(parts: usize) -> MaterialText {
         MaterialText {
             kind: MaterialFileKind::Text,
@@ -2177,6 +2266,7 @@ mod tests {
                 .collect(),
             cut: false,
             unreadable_pages: 0,
+            pictures: Vec::new(),
         }
     }
 
@@ -2451,6 +2541,7 @@ mod tests {
                         parts,
                         cut: false,
                         unreadable_pages: 0,
+                        pictures: Vec::new(),
                     },
                 )
                 .await
@@ -2642,7 +2733,6 @@ mod tests {
                 .as_bytes(),
             )
             .unwrap();
-            // A picture part that a decoder would have to read; the material reader never does.
             zip.start_file("word/media/image1.png", options).unwrap();
             zip.write_all(b"not a picture").unwrap();
             zip.finish().unwrap();
@@ -2651,7 +2741,7 @@ mod tests {
     }
 
     #[test]
-    fn a_word_file_with_drawings_keeps_its_markers_and_decodes_no_picture() {
+    fn a_word_file_keeps_its_markers_and_an_unreadable_drawing_keeps_its_number() {
         let bytes = docx(
             "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>Opening</w:t></w:r></w:p>\
              <w:p><w:r><w:t>Before the board</w:t></w:r></w:p>\
@@ -2668,6 +2758,258 @@ mod tests {
             read.parts[0].text,
             "# Opening\nBefore the board\n[picture 1]\nAfter the board"
         );
+        // The drawing names no relation the archive has: its number stays, without a picture.
+        assert_eq!(read.pictures, vec![None]);
+    }
+
+    fn png(shade: u8) -> Vec<u8> {
+        let image = image::RgbImage::from_pixel(40, 30, image::Rgb([shade, 120, 60]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image)
+            .write_to(&mut out, image::ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    }
+
+    /// Three drawings: two readable pictures around one whose relation is missing.
+    fn docx_with_pictures() -> Vec<u8> {
+        let drawing = |id: &str| {
+            format!(
+                "<w:p><w:r><w:drawing><a:blip xmlns:a=\"a\" r:embed=\"{id}\" xmlns:r=\"r\"/>\
+                 </w:drawing></w:r><w:r><w:t>Caption {id}</w:t></w:r></w:p>"
+            )
+        };
+        let document = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document \
+             xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>\
+             {}{}{}</w:body></w:document>",
+            drawing("r1"),
+            drawing("r2"),
+            drawing("r3")
+        );
+        let relations = "<Relationships>\
+             <Relationship Id=\"r1\" Target=\"media/image1.png\"/>\
+             <Relationship Id=\"r3\" Target=\"media/image3.png\"/></Relationships>";
+        let mut out = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut out);
+            let options = zip::write::SimpleFileOptions::default();
+            for (name, content) in [
+                ("[Content_Types].xml", b"<Types/>".to_vec()),
+                ("word/document.xml", document.into_bytes()),
+                (
+                    "word/_rels/document.xml.rels",
+                    relations.as_bytes().to_vec(),
+                ),
+                ("word/media/image1.png", png(10)),
+                ("word/media/image3.png", png(240)),
+            ] {
+                zip.start_file(name, options).unwrap();
+                zip.write_all(&content).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        out.into_inner()
+    }
+
+    #[tokio::test]
+    async fn the_pictures_of_a_word_file_are_stored_under_their_marker_numbers() {
+        let f = fixture();
+        let id = material(&f.notebook, "Lessons").await;
+        let read = read_material_text(
+            picked(DocumentKind::Docx, docx_with_pictures()),
+            &CancellationToken::new(),
+        )
+        .expect("read");
+        assert!(read.parts[0].text.contains("[picture 3]Caption r3"));
+        f.files
+            .store_file(id.clone(), "lessons.docx".into(), 1, read)
+            .await
+            .unwrap();
+        let pictures = f.files.pictures(id.clone()).await.unwrap();
+        let [Some(first), None, Some(third)] = pictures.as_slice() else {
+            panic!("a picture, a gap and a picture");
+        };
+        let red = |jpeg: &[u8]| {
+            image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg)
+                .unwrap()
+                .into_rgb8()
+                .get_pixel(5, 5)[0]
+        };
+        assert!(red(first) < 60, "marker 1 keeps image 1");
+        assert!(red(third) > 200, "marker 3 keeps image 3");
+
+        // Another file takes the pictures of the earlier one with it.
+        f.files
+            .store_file(id.clone(), "notes.txt".into(), 1, sample(1))
+            .await
+            .unwrap();
+        assert!(f.files.pictures(id).await.unwrap().is_empty());
+    }
+
+    fn with_pictures(pictures: Vec<Option<Vec<u8>>>) -> MaterialText {
+        MaterialText {
+            pictures,
+            ..sample(1)
+        }
+    }
+
+    #[tokio::test]
+    async fn removing_a_file_and_the_sweep_remove_the_pictures() {
+        let f = fixture();
+        let kept = material(&f.notebook, "Kept").await;
+        for id in [kept.as_str(), "gone"] {
+            f.files
+                .store_file(
+                    id.to_owned(),
+                    "a.docx".into(),
+                    1,
+                    with_pictures(vec![Some(vec![1, 2, 3])]),
+                )
+                .await
+                .unwrap();
+        }
+        f.files.sweep(&f.notebook).await.unwrap();
+        assert!(f.files.pictures("gone".into()).await.unwrap().is_empty());
+        assert_eq!(
+            f.files.pictures(kept.clone()).await.unwrap(),
+            vec![Some(vec![1, 2, 3])]
+        );
+        f.files.remove_file(kept.clone()).await.unwrap();
+        assert!(f.files.pictures(kept).await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn drawings_behind_the_text_cut_keep_no_picture() {
+        let line = "x".repeat(1_000);
+        let body = format!("<w:p><w:r><w:t>{line}</w:t></w:r></w:p>")
+            .repeat(MAX_MATERIAL_TEXT_BYTES / 1_000 + 1);
+        let drawing = "<w:p><w:r><w:drawing><a:blip xmlns:a=\"a\" r:embed=\"r1\" \
+             xmlns:r=\"r\"/></w:drawing></w:r></w:p>";
+        let read = read_material_text(
+            picked(
+                DocumentKind::Docx,
+                docx(&format!("{drawing}{body}{drawing}")),
+            ),
+            &CancellationToken::new(),
+        )
+        .expect("read");
+        assert!(read.cut);
+        assert_eq!(read.pictures.len(), 1, "only the drawing before the cut");
+    }
+
+    #[tokio::test]
+    async fn the_sweep_finds_pictures_whose_file_row_is_gone() {
+        let f = fixture();
+        f.files
+            .run("orphan", |open, _cancel| {
+                open.execute(
+                    "INSERT INTO MaterialPictures (MaterialId, Number, Jpeg) VALUES ('gone', 1, X'01')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        f.files.sweep(&f.notebook).await.unwrap();
+        assert!(f.files.pictures("gone".into()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_picture_bound_counts_the_other_files_only_and_a_refusal_keeps_the_earlier_file() {
+        assert_eq!(
+            MaterialFileStore::new().bounds.picture_bytes,
+            MAX_MATERIAL_STORE_PICTURE_BYTES
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let files = MaterialFileStore::for_test_with_bounds(
+            AppDataDir::for_test(dir.path()),
+            StoreBounds {
+                picture_bytes: 10,
+                ..UNBOUNDED
+            },
+        );
+        let store = |id: &str, bytes: usize| {
+            files.store_file(
+                id.into(),
+                "a.docx".into(),
+                1,
+                with_pictures(vec![Some(vec![7; bytes]), None]),
+            )
+        };
+        store("a", 6).await.unwrap();
+        store("b", 4).await.unwrap();
+        // Replacing a's own file does not count its earlier pictures; one byte more is refused.
+        store("a", 5).await.unwrap();
+        assert_eq!(store("a", 7).await, Err(MaterialStoreError::Full));
+        assert_eq!(
+            files.pictures("a".into()).await.unwrap(),
+            vec![Some(vec![7; 5]), None]
+        );
+    }
+
+    #[test]
+    fn a_failed_picture_insert_rolls_back_to_the_earlier_pictures() {
+        let dir = tempfile::tempdir().unwrap();
+        let OpenOutcome::Opened(connection) =
+            open_or_recreate(&AppDataDir::for_test(dir.path()), &CancellationToken::new())
+        else {
+            panic!("store opens");
+        };
+        let write = |pictures| {
+            write_file(
+                &connection,
+                "m".into(),
+                "a.docx".into(),
+                1,
+                &with_pictures(pictures),
+                UNBOUNDED,
+                &CancellationToken::new(),
+            )
+        };
+        write(vec![Some(vec![1])]).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TRIGGER refuse_second BEFORE INSERT ON MaterialPictures WHEN NEW.Number = 2 \
+                 BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            )
+            .unwrap();
+        assert!(matches!(
+            write(vec![Some(vec![2]), Some(vec![3])]),
+            Err(StoreOpError::Sqlite(_))
+        ));
+        let stored: Vec<u8> = connection
+            .query_row("SELECT Jpeg FROM MaterialPictures", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(stored, vec![1]);
+    }
+
+    #[tokio::test]
+    async fn a_store_from_before_the_pictures_keeps_its_files_and_takes_pictures() {
+        let f = fixture();
+        let id = material(&f.notebook, "Old").await;
+        f.files
+            .store_file(id.clone(), "old.docx".into(), 1, sample(2))
+            .await
+            .unwrap();
+        f.files.shutdown().await;
+        Connection::open(store_path(&f.dir))
+            .unwrap()
+            .execute_batch("DROP TABLE MaterialPictures")
+            .unwrap();
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(f.dir.path()));
+        assert_eq!(files.parts(id.clone()).await.unwrap().len(), 2);
+        assert!(files.pictures(id.clone()).await.unwrap().is_empty());
+        files
+            .store_file(
+                id.clone(),
+                "new.docx".into(),
+                1,
+                with_pictures(vec![Some(vec![9])]),
+            )
+            .await
+            .unwrap();
+        assert_eq!(files.pictures(id).await.unwrap(), vec![Some(vec![9])]);
     }
 
     #[test]
@@ -3117,7 +3459,7 @@ mod tests {
             "a.txt".into(),
             1,
             &earlier,
-            u64::MAX,
+            UNBOUNDED,
             &none,
         )
         .unwrap();
@@ -3131,7 +3473,7 @@ mod tests {
                 "b.txt".into(),
                 1,
                 &sample(5),
-                u64::MAX,
+                UNBOUNDED,
                 &cancelled
             ),
             Err(StoreOpError::Cancelled)
@@ -3150,7 +3492,7 @@ mod tests {
                 "c.txt".into(),
                 1,
                 &sample(5),
-                u64::MAX,
+                UNBOUNDED,
                 &none
             ),
             Err(StoreOpError::Sqlite(_))
@@ -3179,7 +3521,10 @@ mod tests {
     #[tokio::test]
     async fn the_total_bound_refuses_an_attach_that_would_pass_it() {
         let dir = tempfile::tempdir().unwrap();
-        let files = MaterialFileStore::for_test_with_bound(AppDataDir::for_test(dir.path()), 60);
+        let files = MaterialFileStore::for_test_with_bounds(
+            AppDataDir::for_test(dir.path()),
+            text_bound(60),
+        );
         let one = sample(1); // 19 bytes of text
         files
             .store_file("a".into(), "a".into(), 1, one.clone())
@@ -3492,7 +3837,10 @@ mod tests {
         drop(guard);
         assert!(attach(&state, &id, Some(path)).await.is_ok());
         // A full store.
-        let small = MaterialFileStore::for_test_with_bound(AppDataDir::for_test(f.dir.path()), 2);
+        let small = MaterialFileStore::for_test_with_bounds(
+            AppDataDir::for_test(f.dir.path()),
+            text_bound(2),
+        );
         let state = crate::AppState {
             material_files: small,
             ..app_state(&f, Some(true)).0

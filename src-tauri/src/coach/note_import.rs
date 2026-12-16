@@ -104,7 +104,7 @@ pub(crate) struct ImportedDocument {
 
 /// How many drawings still have their marker in the text after the cut: all of them when the text
 /// was not cut, else up to the last marker that stayed (markers are numbered in document order).
-fn markers_kept(text: &str, drawings: usize, cut: bool) -> usize {
+pub(crate) fn markers_kept(text: &str, drawings: usize, cut: bool) -> usize {
     if !cut {
         return drawings;
     }
