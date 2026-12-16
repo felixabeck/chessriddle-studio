@@ -369,9 +369,14 @@ export function clockGainOnMove(tc: TimeControl | null, moveNumber: number): num
     return increment + periodBonus;
 }
 
+/** Seconds of the next period a side's clock gains on the move that completes a period, else 0. */
+export function periodBonusOnMove(tc: TimeControl | null, moveNumber: number): number {
+    return clockGainParts(tc, moveNumber).periodBonus;
+}
+
 /** Whether a side's move `moveNumber` completes a period, so the next period's time is added on it. */
 export function earnsPeriodBonus(tc: TimeControl | null, moveNumber: number): boolean {
-    return clockGainParts(tc, moveNumber).periodBonus > 0;
+    return periodBonusOnMove(tc, moveNumber) > 0;
 }
 
 /**

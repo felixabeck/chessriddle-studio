@@ -1032,6 +1032,8 @@ impl<'a> DatabaseTools<'a> {
                     }
                 }
                 let mut value = game_line(&db.alias, &game);
+                // The clock readings in the moves need it to tell the time spent on a move.
+                value["time_control"] = json!(game.time_control);
                 // The Coach reads its own comments as `Coach: <text>`, apart from the player's.
                 value["moves"] = json!(super::game_comment_edit::coach_readable_movetext(
                     &game.moves

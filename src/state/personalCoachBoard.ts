@@ -5,6 +5,7 @@ import type {
     PersonalBoardInput,
 } from "@/bindings";
 import { warnSafely } from "@/platform/errors";
+import { gameClockTimes } from "@/utils/coach/clockTimes";
 import { reviewPacketFromGame } from "@/utils/coach/reviewPacket";
 import { getMainLine } from "@/utils/chess";
 import { cutGameMetaField } from "@/utils/coach/notebook";
@@ -120,6 +121,7 @@ export async function buildPersonalBoardInput(
         return null;
     });
     if (abandoned()) return null;
+    const clockTimes = gameClockTimes(board.root, board.headers);
     const reviewPacket = boardReviewPacket(board);
     // Without a key the native side cannot check the note's game, so none is offered.
     const noteGame = analysisKey ? boardNoteGame(board.headers) : undefined;
@@ -130,6 +132,7 @@ export async function buildPersonalBoardInput(
         // own turn (`boardTurnContext`) does not carry it.
         mainline: boundedMainLine(getMainLine(board.root)),
         ...(analysisKey ? { analysisKey } : {}),
+        ...(clockTimes ? { clockTimes } : {}),
         ...(reviewPacket ? { reviewPacket } : {}),
         debrief: board.debrief,
         ...(noteGame ? { noteGame } : {}),

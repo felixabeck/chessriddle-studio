@@ -10,6 +10,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Conversations with the Coach are kept on your computer. After a restart the last one is open again, and "Earlier conversations" beside "New conversation" lists the newest 200 to continue or delete. An earlier conversation you continue answers about the game that is open now.
 - When you scroll up in the Coach or the Assistant, the text you are reading stays where it is: while the answer is written, when it is finished, and after you switch to another tab and back. Lines show as clickable moves while the Coach is still writing.
 - The Coach at an analysis board no longer analyses the position before every question. Ask about the takeaways of a game or your training and it answers that; ask about the position and it checks it with the engine first.
+- The Coach knows how long you thought about each move. When a game has clock times, ask where you spent too much time: it reads the time left and the time spent per move, at the board and in your reviewed games, whether or not the game on the board has been reviewed.
 - "My question" takes you from a long answer back to your question, so you can read the answer from its start.
 
 ### Board

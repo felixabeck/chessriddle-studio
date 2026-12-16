@@ -644,6 +644,28 @@ describe("the debrief's packet and note game on the send path (step 4, K2; area 
         );
     });
 
+    test("an unreviewed game with clocks sends its clock times, one without sends none", async () => {
+        const atoms = acceptedStore();
+        const { tab, tree } = openTab();
+        mocks.reviewPacketFromGame.mockReturnValue(null);
+        mocks.personalTurn.mockResolvedValue(completedBoard);
+        await sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+        const without = mocks.personalTurn.mock.calls[0][2] as PersonalTurnInput;
+        expect(without.board && "clockTimes" in without.board).toBe(false);
+
+        const root = structuredClone(tree.getState().root);
+        root.children[0].clock = 5000;
+        const headers = { ...tree.getState().headers, time_control: "5400+30" };
+        await sendPersonalCoachMessage(
+            atoms,
+            request({ ...boardSend(tab, tree), root, headers, summary: null }),
+        );
+        const board = (mocks.personalTurn.mock.calls[1][2] as PersonalTurnInput).board;
+        expect(board?.reviewPacket).toBeUndefined();
+        expect(board?.clockTimes).toContain("Time control: 1:30:00 at the start, +0:30 per move.");
+        expect(board?.clockTimes).toContain("1:23:20/7:10");
+    });
+
     test("the board part carries the game for a note the Coach writes with game board (area 1)", async () => {
         const atoms = acceptedStore();
         const { tab, tree } = openTab();

@@ -7,6 +7,7 @@ import { coachGameContext } from "@/utils/coachContext";
 import type { DerivedReport, ReviewJudgementEntry } from "@/utils/gameReview";
 import { compareGameToRepertoire } from "@/utils/gameReviewRepertoire";
 import type { GameHeaders, ReportSummary, TreeNode } from "@/utils/treeReducer";
+import { gameClockTimes, MAX_CLOCK_TIMES_BYTES } from "./clockTimes";
 import { formatDigestGameLine, GAME_LINE_MARKER } from "./gamesDigest";
 import type { ReviewGameFacts } from "./reviewGameFacts";
 import {
@@ -21,11 +22,11 @@ import { reviewPacketFromGame } from "./reviewPacket";
  * fields change: every reviewed game then gets its sheet again on the next pass, from its stored
  * analysis and without the engine.
  */
-export const GAME_SHEET_VERSION = 2;
+export const GAME_SHEET_VERSION = 3;
 
 /** The bound of a sheet's text; the native side refuses a larger one (L1). */
 export const MAX_GAME_SHEET_BYTES = 12 * 1024;
-/** The head: players, date, event, result, time control, side, opening, and both headings. */
+/** The head: players, date, event, result, time control, side, opening, and the headings of the game and the review. */
 export const MAX_SHEET_HEAD_BYTES = 1024;
 /** The game's text with the player's comments and side lines (step 4's `coachGameContext`). */
 export const MAX_SHEET_GAME_TEXT_BYTES = 5.5 * 1024;
@@ -210,8 +211,9 @@ function sheetLine(source: GameSheetSource, opening: string | null): string {
 
 /**
  * Writes one reviewed game's sheet (step 4b L1): the head, the game's text with the player's
- * comments and side lines (step 4's `coachGameContext`, 5.5 KiB) and the review packet (step 4's
- * `reviewPacketFromGame`, 5.5 KiB), and the fields the search and the activity line need. Throws
+ * comments and side lines (step 4's `coachGameContext`, 5.5 KiB), the clock times in the space the
+ * other parts leave (at most 4 KiB, shortened before anything else) and the review packet (step
+ * 4's `reviewPacketFromGame`, 5.5 KiB), and the fields the search and the activity line need. Throws
  * `GameSheetTooLargeError` when the text exceeds 12 KiB.
  */
 export function buildGameSheet(source: GameSheetSource): GameSheetInput {
@@ -244,7 +246,15 @@ export function buildGameSheet(source: GameSheetSource): GameSheetInput {
         coachGameContext(source.root, headers, [], MAX_SHEET_GAME_TEXT_BYTES, "omit") ||
         "The game is too long to include.";
     const packet = sheetReviewPacket(source, headers);
-    const sheet = `${head}${gameHeading}${gameText}${packetHeading}${packet}`;
+    const clockHeading = "\n\nClock times:\n";
+    const others = [head, gameHeading, gameText, packetHeading, packet, clockHeading];
+    const clockTimes = gameClockTimes(
+        source.root,
+        headers,
+        Math.min(MAX_CLOCK_TIMES_BYTES, MAX_GAME_SHEET_BYTES - byteLength(others.join(""))),
+    );
+    const clockPart = clockTimes ? `${clockHeading}${clockTimes}` : "";
+    const sheet = `${head}${gameHeading}${gameText}${clockPart}${packetHeading}${packet}`;
     const bytes = byteLength(sheet);
     if (bytes > MAX_GAME_SHEET_BYTES) throw new GameSheetTooLargeError(bytes);
 

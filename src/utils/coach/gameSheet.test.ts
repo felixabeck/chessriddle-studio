@@ -16,6 +16,7 @@ import { positionFromFen } from "@/utils/chessops";
 import { coachGameContext } from "@/utils/coachContext";
 import type { DerivedReport } from "@/utils/gameReview";
 import { createNode, defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
+import { gameClockTimes } from "./clockTimes";
 import {
     buildGameSheet,
     GAME_SHEET_VERSION,
@@ -51,6 +52,21 @@ vi.mock("@/utils/coachContext", async (importOriginal) => {
             const next = contextMock.next;
             contextMock.next = null;
             return next ?? original.coachGameContext(...args);
+        },
+    };
+});
+
+/** The next review packet instead of the real one (once), for the bound's edges. */
+const packetMock = vi.hoisted(() => ({ next: null as string | null }));
+
+vi.mock("./reviewPacket", async (importOriginal) => {
+    const original = await importOriginal<typeof import("./reviewPacket")>();
+    return {
+        ...original,
+        reviewPacketFromGame: (...args: Parameters<typeof original.reviewPacketFromGame>) => {
+            const next = packetMock.next;
+            packetMock.next = null;
+            return next ?? original.reviewPacketFromGame(...args);
         },
     };
 });
@@ -230,8 +246,10 @@ describe("buildGameSheet (step 4b L1)", () => {
         expect(sheet.userResult).toBe("win");
         expect(sheet.opening).toBe("Sicilian Defense: Najdorf Variation");
         expect(sheet.eco).toBe("B90");
-        // 2: the Coach's comments and line marks are left out of the game text.
-        expect(GAME_SHEET_VERSION).toBe(2);
+        // 2: the Coach's comments and line marks are left out of the game text. 3: clock times.
+        expect(GAME_SHEET_VERSION).toBe(3);
+        // A game without clocks says nothing about them.
+        expect(sheet.text).not.toContain("Clock times");
     });
 
     test("the game text keeps the player's comments and leaves the Coach's out", () => {
@@ -391,6 +409,58 @@ describe("buildGameSheet (step 4b L1)", () => {
         // The head (with its headings) stays within its bound.
         const head = sheet.text.split("\n\nThe game with")[0];
         expect(bytes(head)).toBeLessThan(MAX_SHEET_HEAD_BYTES);
+    });
+
+    /** `MAIN` with a reading of 4:00 minus ten seconds a ply on every move. */
+    function clockedTree(): TreeNode {
+        const root = buildTree(MAIN, { annotate: true });
+        let clock = 240;
+        for (let node = root.children[0]; node; node = node.children[0]) {
+            node.clock = clock;
+            clock -= 10;
+        }
+        return root;
+    }
+
+    test("the clock times stand between the game and the review", () => {
+        const root = clockedTree();
+        const { text } = buildGameSheet(source({ root }));
+        const times = gameClockTimes(root, { time_control: "300+3" })!;
+        expect(times).toContain("1. e4 4:00/1:03 c5 3:50/1:13");
+        expect(text).toContain(`\n\nClock times:\n${times}\n\nWhat the review found:\n`);
+        expect(text.indexOf("Clock times:")).toBeGreaterThan(text.indexOf("[White "));
+    });
+
+    test("a sheet near its limit shortens the clock times and nothing else, and says so", () => {
+        const root = clockedTree();
+        const filler = 1000;
+        contextMock.next = "g".repeat(filler);
+        const whole = buildGameSheet(source({ root })).text;
+        const packet = whole.split("What the review found:")[1];
+        // A game text that takes one byte more than the whole clock times leave.
+        const gameText = "g".repeat(filler + MAX_GAME_SHEET_BYTES - bytes(whole) + 1);
+        contextMock.next = gameText;
+        const some = buildGameSheet(source({ root })).text;
+        expect(bytes(some)).toBeLessThanOrEqual(MAX_GAME_SHEET_BYTES);
+        expect(some).toMatch(/Shortened: \d of 6 move numbers/);
+        expect(some.endsWith(packet)).toBe(true);
+        expect(some).toContain(gameText);
+    });
+
+    test("with every other part at its bound the clock times are one line and the sheet still fits", () => {
+        const long = "Ü".repeat(400);
+        contextMock.next = "g".repeat(MAX_SHEET_GAME_TEXT_BYTES);
+        packetMock.next = "p".repeat(MAX_SHEET_PACKET_BYTES);
+        const { text } = buildGameSheet(
+            source({
+                root: clockedTree(),
+                game: game({ white: long, black: long, event: long, date: long }),
+                openingName: "N".repeat(400),
+            }),
+        );
+        expect(bytes(text)).toBeLessThanOrEqual(MAX_GAME_SHEET_BYTES);
+        expect(text).toContain("Clock times:\nThe clock times were left out to keep this short.");
+        expect(text).toContain("p".repeat(MAX_SHEET_PACKET_BYTES));
     });
 
     test("a text over the bound throws so the reviewer writes the mark", () => {

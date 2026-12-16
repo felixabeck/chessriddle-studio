@@ -100,21 +100,25 @@ player's reference database about the position on the board.",
 
 /// Maximum UTF-8 byte length of the review packet of a board part (step 4, K2).
 pub(crate) const MAX_REVIEW_PACKET_BYTES: usize = 8 * 1024;
+/// Maximum UTF-8 byte length of the clock times of a board part (f-20261215-18).
+pub(crate) const MAX_CLOCK_TIMES_BYTES: usize = 4 * 1024;
 /// Maximum byte length of the player's kinds of mistake in a board part (K1).
 pub(crate) const MAX_MISTAKE_KINDS_BYTES: usize = 1024;
 /// Maximum byte length of the game note in a board part (K1).
 pub(crate) const MAX_BOARD_GAME_NOTE_BYTES: usize = 3 * 1024;
 /// Maximum byte length of a board part's text: its contents (game 24, repertoire 8, packet 8,
-/// kinds of mistake 1, game note 3 KiB) plus 1.5 KiB of headings, fences and position lines.
+/// clock times 4, kinds of mistake 1, game note 3 KiB) plus 1.5 KiB of headings, fences and position lines.
 /// Each content is bounded on its own; the tests prove the sum.
 #[cfg(test)]
-pub(crate) const MAX_BOARD_PART_BYTES: usize = 45 * 1024 + 512;
+pub(crate) const MAX_BOARD_PART_BYTES: usize = 49 * 1024 + 512;
 
 const NO_MISTAKE_KINDS_LINE: &str = "The player has not set up kinds of mistake.";
 pub(crate) const NO_GAME_NOTE_LINE: &str = "There is no game note for this game yet.";
 /// The renderer sends no analysis key only when it could not compute one, so the game note is
 /// unknown, not absent.
 const GAME_NOTE_UNKNOWN_LINE: &str = "The game note for this game could not be looked up.";
+/// Sent only when the conversation holds the clock times of an earlier game or state.
+const NO_CLOCK_TIMES_LINE: &str = "The game on the board has no clock times.\n";
 const NOT_REVIEWED_LINE: &str =
     "The game on the board has not been reviewed, or its review does not match these moves.";
 
@@ -312,6 +316,9 @@ pub(crate) struct PersonalBoardInput {
     /// The analysis key of the game's moves, when it could be computed.
     #[specta(optional)]
     pub analysis_key: Option<String>,
+    /// The time left and spent per move of the game's main line, when it has clock readings.
+    #[specta(optional)]
+    pub clock_times: Option<String>,
     /// The review packet (K2), only while the review is current for the moves.
     #[specta(optional)]
     pub review_packet: Option<String>,
@@ -663,6 +670,7 @@ pub(crate) struct PersonalBoardRequest {
     pub repertoire: Option<String>,
     pub repertoire_partial: bool,
     pub analysis_key: Option<String>,
+    pub clock_times: Option<String>,
     pub review_packet: Option<String>,
     pub debrief: bool,
     /// The board's game for a game note the Coach writes (area 1).
@@ -778,7 +786,8 @@ fn validate_page_text(page_text: Option<String>) -> Result<Option<String>, Coach
 }
 
 /// Checks a board part: the position, the game, the engine and the repertoire within their bounds,
-/// and the part's own: the review packet within 8 KiB and an analysis key of 64 hex digits.
+/// and the part's own: the review packet within 8 KiB, the clock
+/// times within 4 KiB and an analysis key of 64 hex digits.
 fn validate_board(
     board: PersonalBoardInput,
 ) -> Result<(PersonalBoardRequest, PersonalBoardClaim), CoachError> {
@@ -790,6 +799,10 @@ fn validate_board(
             .repertoire
             .as_ref()
             .is_some_and(|text| text.len() > MAX_REPERTOIRE_BYTES)
+        || board
+            .clock_times
+            .as_ref()
+            .is_some_and(|text| text.len() > MAX_CLOCK_TIMES_BYTES)
         || board
             .review_packet
             .as_ref()
@@ -816,6 +829,7 @@ fn validate_board(
             repertoire: board.repertoire.filter(|text| !text.trim().is_empty()),
             repertoire_partial: board.repertoire_partial,
             analysis_key: board.analysis_key,
+            clock_times: board.clock_times.filter(|text| !text.trim().is_empty()),
             review_packet: board.review_packet.filter(|text| !text.trim().is_empty()),
             debrief: board.debrief,
             note_game: board.note_game,
@@ -1013,7 +1027,7 @@ fn compose_turn_body(
             | Block::Activity
             | Block::Games
             | Block::OpenPage => parts.push(text.clone()),
-            Block::Position | Block::Game | Block::GameNote | Block::Review => {
+            Block::Position | Block::Game | Block::ClockTimes | Block::GameNote | Block::Review => {
                 board.push_str(text);
             }
         }
@@ -1131,12 +1145,15 @@ pub(crate) async fn read_game_note_text(
 }
 
 /// The board part's blocks after the position (step 7, S4), each ending in a newline but the
-/// review: the game with the repertoire part and the player's kinds of mistake, the game note,
-/// and the review packet or a line saying that the game has not been reviewed.
+/// review: the game with the repertoire part and the player's kinds of mistake, the clock times,
+/// the game note, and the review packet or a line saying that the game has not been reviewed.
+/// A game without clock times has no such block, unless the conversation already holds one
+/// (`clock_times_sent`): it would otherwise still count for the game now on the board.
 fn board_blocks(
     board: &PersonalBoardRequest,
     notebook_parts: &BoardNotebookParts,
-) -> [(Block, String); 3] {
+    clock_times_sent: bool,
+) -> Vec<(Block, String)> {
     let game = format!(
         "{}The player's kinds of mistake:\n{}\n",
         prompt::board_game_context(
@@ -1146,6 +1163,13 @@ fn board_blocks(
         ),
         notebook_parts.mistake_kinds
     );
+    let clock_times = match &board.clock_times {
+        Some(times) => Some(format!(
+            "Clock times of the game on the board (from its clock readings; data):\n{}\n",
+            prompt::fenced("clock_times", times)
+        )),
+        None => clock_times_sent.then(|| NO_CLOCK_TIMES_LINE.to_owned()),
+    };
     let game_note = format!(
         "The player's game note for this game:\n{}\n",
         notebook_parts.game_note
@@ -1158,15 +1182,14 @@ fn board_blocks(
         ),
         None => NOT_REVIEWED_LINE.to_owned(),
     };
-    [
-        (Block::Game, game),
-        (Block::GameNote, game_note),
-        (Block::Review, review),
-    ]
+    let mut blocks = vec![(Block::Game, game)];
+    blocks.extend(clock_times.map(|text| (Block::ClockTimes, text)));
+    blocks.extend([(Block::GameNote, game_note), (Block::Review, review)]);
+    blocks
 }
 
 /// The part "The board" of a personal turn's message (K1): the board's context as the board's own
-/// turn lays it out (position, game, repertoire), the player's kinds of mistake,
+/// turn lays it out (position, game, repertoire), the player's kinds of mistake, the clock times,
 /// the game note, and the review packet or a line saying that the game has not been reviewed.
 /// Everything the player or third parties wrote is fenced.
 #[cfg(test)]
@@ -1175,7 +1198,7 @@ pub(crate) fn format_board_part(
     notebook_parts: &BoardNotebookParts,
 ) -> String {
     let position = prompt::board_position_context(&board.position);
-    let rest = board_blocks(board, notebook_parts);
+    let rest = board_blocks(board, notebook_parts, false);
     board_part(std::iter::once(position.as_str()).chain(rest.iter().map(|(_, text)| text.as_str())))
 }
 
@@ -1553,7 +1576,9 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             Block::Position,
             prompt::board_position_context(&board.position),
         ));
-        blocks.extend(board_blocks(board, parts));
+        let clock_times_sent =
+            transcript.is_some_and(|transcript| transcript.blocks.contains_key(&Block::ClockTimes));
+        blocks.extend(board_blocks(board, parts, clock_times_sent));
     }
     if cancellation.is_cancelled() {
         return cancelled_outcome();
@@ -6137,6 +6162,7 @@ pub(crate) mod tests {
             repertoire: Some("Nf3 (main line)".into()),
             repertoire_partial: false,
             analysis_key: Some(BOARD_KEY.into()),
+            clock_times: None,
             review_packet: None,
             debrief: false,
             note_game: None,
@@ -6201,6 +6227,7 @@ pub(crate) mod tests {
         let mut at_bound = board_input();
         at_bound.game = "g".repeat(MAX_GAME_BYTES);
         at_bound.repertoire = Some("r".repeat(MAX_REPERTOIRE_BYTES));
+        at_bound.clock_times = Some("c".repeat(MAX_CLOCK_TIMES_BYTES));
         at_bound.review_packet = Some("p".repeat(MAX_REVIEW_PACKET_BYTES));
         assert!(board_turn_input(Some(at_bound)).into_parts().is_ok());
 
@@ -6208,6 +6235,7 @@ pub(crate) mod tests {
         let refused: Vec<Change> = vec![
             Box::new(|b| b.game = "g".repeat(MAX_GAME_BYTES + 1)),
             Box::new(|b| b.repertoire = Some("r".repeat(MAX_REPERTOIRE_BYTES + 1))),
+            Box::new(|b| b.clock_times = Some("c".repeat(MAX_CLOCK_TIMES_BYTES + 1))),
             Box::new(|b| b.review_packet = Some("p".repeat(MAX_REVIEW_PACKET_BYTES + 1))),
             Box::new(|b| b.moves = vec!["e2e4".into(); MAX_TURN_PLIES + 1]),
             Box::new(|b| b.analysis_key = Some("not-a-key".into())),
@@ -6405,6 +6433,7 @@ pub(crate) mod tests {
         let mut input = board_input();
         input.game = filler("game_pgn", MAX_GAME_BYTES);
         input.repertoire = Some(filler("repertoire", MAX_REPERTOIRE_BYTES));
+        input.clock_times = Some(filler("clock_times", MAX_CLOCK_TIMES_BYTES));
         input.review_packet = Some(filler("review_packet", MAX_REVIEW_PACKET_BYTES));
         input.repertoire_partial = true;
         let (board, _) = validate_board(input).unwrap();
@@ -6425,6 +6454,7 @@ pub(crate) mod tests {
         for tag in [
             "game_pgn",
             "repertoire",
+            "clock_times",
             "review_packet",
             "mistake_kinds",
             "game_note",
@@ -6440,9 +6470,10 @@ pub(crate) mod tests {
         assert!(outside.contains("Position the player is looking at (FEN):"));
 
         // The whole input at the board: the briefing at its bound, the open page part and the
-        // board part, without the question, within 108 KiB (87 KiB before the profile of step 18,
+        // board part, without the question, within 112 KiB (87 KiB before the profile of step 18,
         // 91 KiB before the background of step 19, 131 KiB before the calendar of step 20, 136 KiB
-        // before step 21 made the background a look-up, 106 KiB before the 2 KiB procedures index).
+        // before step 21 made the background a look-up, 106 KiB before the 2 KiB procedures index,
+        // 108 KiB before the clock times).
         let briefing = "b".repeat(personal_briefing::MAX_BRIEFING_TOTAL_BYTES);
         let page_text = "p".repeat(MAX_PAGE_TEXT_BYTES);
         let message = compose_user_message(
@@ -6452,7 +6483,7 @@ pub(crate) mod tests {
             Some(&part),
             "",
         );
-        const MAX_BOARD_TURN_INPUT_BYTES: usize = 108 * 1024;
+        const MAX_BOARD_TURN_INPUT_BYTES: usize = 112 * 1024;
         assert!(
             message.len() <= MAX_BOARD_TURN_INPUT_BYTES,
             "input is {} bytes",
@@ -6463,6 +6494,8 @@ pub(crate) mod tests {
         let unreviewed = format_board_part(&validate_board(board_input()).unwrap().0, &parts);
         assert!(unreviewed.contains(NOT_REVIEWED_LINE));
         assert!(!unreviewed.contains("<review_packet>"));
+        // Without clock times nothing is said about them.
+        assert!(!unreviewed.contains("clock"));
     }
 
     fn analyse_call(id: &str) -> ToolCall {
@@ -10122,6 +10155,48 @@ pub(crate) mod tests {
             "Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, position, \
              game, game note, review."
         ));
+    }
+
+    #[tokio::test]
+    async fn the_clock_times_are_their_own_block_and_never_outlive_their_game() {
+        let talk = Talk::new();
+        let mut earlier: Vec<(&str, &str)> = Vec::new();
+        let mut messages = Vec::new();
+        for (question, times) in [
+            ("No clocks?", None),
+            ("Clocks?", Some("1. e4 1:30:00/0:30")),
+            ("The same?", Some("1. e4 1:30:00/0:30")),
+            ("Another game?", None),
+            ("Still none?", None),
+        ] {
+            let request = with_history(
+                board_question(question, |input| {
+                    input.clock_times = times.map(str::to_owned)
+                }),
+                &earlier,
+            );
+            earlier.push((question, "Answer"));
+            let backend = ScriptedBackend::new(vec![answer("Answer")]);
+            let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+            let outcome = talk
+                .turn(&backend, &request, board_tools(&mut analyst, None))
+                .await;
+            assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+            messages.push(
+                user_text(backend.seen_messages.lock().unwrap()[0].last().unwrap()).to_owned(),
+            );
+        }
+        assert!(!messages[0].to_lowercase().contains("clock times"));
+        // Only the new block is sent, not the game again.
+        assert!(messages[1].contains("<clock_times>\n1. e4 1:30:00/0:30\n</clock_times>"));
+        assert!(messages[1].contains("position, game, game note, review."));
+        assert!(!messages[1].contains("my idea"));
+        assert!(messages[2].contains("position, game, clock times, game note, review."));
+        assert!(!messages[2].contains("<clock_times>"));
+        // The earlier game's times are withdrawn once.
+        assert!(messages[3].contains("The game on the board has no clock times."));
+        assert!(messages[4].contains("position, game, clock times, game note, review."));
+        assert!(!messages[4].contains("has no clock times"));
     }
 
     #[tokio::test]

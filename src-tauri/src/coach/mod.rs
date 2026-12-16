@@ -2623,6 +2623,7 @@ mod tests {
                 repertoire: None,
                 repertoire_partial: false,
                 analysis_key: None,
+                clock_times: None,
                 review_packet: None,
                 debrief: false,
                 note_game: None,

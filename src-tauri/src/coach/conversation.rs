@@ -105,6 +105,8 @@ pub(crate) enum Block {
     OpenPage,
     /// The board's game with the repertoire part and the player's kinds of mistake.
     Game,
+    /// The time left and spent per move of the board's game (f-20261215-18).
+    ClockTimes,
     GameNote,
     /// The review packet or the line saying that the game was not reviewed.
     Review,
@@ -123,6 +125,7 @@ impl Block {
             Self::Games => "games",
             Self::OpenPage => "open page",
             Self::Game => "game",
+            Self::ClockTimes => "clock times",
             Self::GameNote => "game note",
             Self::Review => "review",
             Self::Position => "position",

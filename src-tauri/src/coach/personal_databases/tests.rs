@@ -490,7 +490,10 @@ async fn read_db_game_reads_by_reference_and_answers_not_found() {
     let list = listed(vec![entry("a", "Mega")]);
     let alias = alias_of(&list, 0);
     let fake = Arc::new(Fake {
-        game: Some(game(12)),
+        game: Some(NormalizedGame {
+            time_control: Some("5400+30".into()),
+            ..game(12)
+        }),
         ..Fake::default()
     });
     let (result, activities) = run(
@@ -501,6 +504,7 @@ async fn read_db_game_reads_by_reference_and_answers_not_found() {
     .await;
     let result = result.unwrap();
     assert!(result.contains("\"moves\": \"e4 c5 Nf3\""));
+    assert!(result.contains("\"time_control\": \"5400+30\""));
     assert_eq!(activities[0].text.as_deref(), Some("Mega"));
     let (result, _) = run(
         &list,

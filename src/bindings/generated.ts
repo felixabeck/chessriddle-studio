@@ -5018,6 +5018,10 @@ game: string; engine: EngineHandle; engineId: string; uciOptions: EngineOption[]
  */
 analysisKey?: string | null; 
 /**
+ * The time left and spent per move of the game's main line, when it has clock readings.
+ */
+clockTimes?: string | null; 
+/**
  * The review packet (K2), only while the review is current for the moves.
  */
 reviewPacket?: string | null; 
