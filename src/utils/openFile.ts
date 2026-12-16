@@ -12,6 +12,7 @@ import { beginFileOpen, StaleFileGameError } from "@/state/fileStructureChange";
 import { getFileGameName, loadFileGame } from "./files";
 import { fileWorkspaceKey } from "./pathCapabilities";
 import { createTab, type SetTabs } from "./tabs";
+import { locateBoardState } from "./treeReducer";
 
 export async function openFile(
     file: FileMetadata,
@@ -28,6 +29,11 @@ export async function openFile(
         fromPreview?: boolean;
         /** Open the board at this position with the notation focused there (a one-shot target). */
         landing?: FocusLanding;
+        /**
+         * Open the game with the cursor at the first node of this board state (`getBoardState`),
+         * without focusing the notation there; at its start when the game does not hold it.
+         */
+        cursorAt?: string;
     },
 ) {
     // A repertoire file opens as its tree tab; one of its games opens when it is asked for.
@@ -47,6 +53,11 @@ export async function openFile(
         ) {
             throw new StaleFileGameError();
         }
+        const cursor =
+            options?.cursorAt === undefined
+                ? null
+                : locateBoardState(loaded.tree.root, [], options.cursorAt);
+        if (cursor) loaded.tree.position = cursor.position;
         const tabName = options?.tabName ?? getFileGameName(loaded.tree.headers, file);
 
         const id = await createTab({

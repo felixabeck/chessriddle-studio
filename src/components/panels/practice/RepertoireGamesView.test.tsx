@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   deleteGame: vi.fn(),
   setGameSection: vi.fn(),
   notify: vi.fn(),
+  openFile: vi.fn(),
+  attachDrag: vi.fn(),
+  detachDrag: vi.fn(),
   visibleIndices: [0, 1, 2, 3],
 }));
 
@@ -34,6 +37,13 @@ vi.mock("@/platform/tauri", async (importOriginal) => {
     },
   };
 });
+vi.mock("@/components/panels/info/lineDragController", () => ({
+  attachLineDragController: (options: unknown) => {
+    mocks.attachDrag(options);
+    return mocks.detachDrag;
+  },
+}));
+vi.mock("@/utils/openFile", () => ({ openFile: mocks.openFile }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
@@ -59,14 +69,16 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
-import { buildDocument } from "@/state/repertoireDocument";
+import { buildDocument, type RepertoireDocument } from "@/state/repertoireDocument";
 import { createTreeStore, closeTreeStore } from "@/state/store/tree";
 import { tabStorage } from "@/state/store/tabStorage";
-import { tabsAtom } from "@/state/atoms";
+import { repertoirePositionFilterFamily, repertoireViewFamily, tabsAtom } from "@/state/atoms";
+import { WorkspaceTabScope } from "@/state/tabScope";
+import { FileChapterSwitchContext } from "@/components/boards/gameSwitchContext";
 import { getFileFreshness, removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import type { Tab } from "@/state/workspaceTypes";
 import { parsePGNWithLossReport } from "@/utils/chess";
-import { defaultTree } from "@/utils/treeReducer";
+import { defaultTree, getBoardState } from "@/utils/treeReducer";
 import { RepertoireGamesView } from "./RepertoireGamesView";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -133,7 +145,9 @@ async function render() {
     root!.render(
       <Provider store={workspace}>
         <MantineProvider env="test">
-          <RepertoireGamesView file={file} document={document} tabId={TREE_TAB} />
+          <WorkspaceTabScope tabId={TREE_TAB}>
+            <RepertoireGamesView file={file} document={document} tabId={TREE_TAB} />
+          </WorkspaceTabScope>
         </MantineProvider>
       </Provider>,
     ),
@@ -175,7 +189,12 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   host?.remove();
+  host = undefined;
   root = undefined;
+  for (const tab of [TREE_TAB, GAME_TAB]) {
+    repertoireViewFamily.remove(tab);
+    repertoirePositionFilterFamily.remove(tab);
+  }
   removeFileFreshness(TREE_TAB);
   removeFileFreshness(GAME_TAB);
   vi.clearAllMocks();
@@ -215,11 +234,13 @@ test("no row carries a reason when the file has no tree", async () => {
     root!.render(
       <Provider store={workspace}>
         <MantineProvider env="test">
-          <RepertoireGamesView
-            file={{ ...file, numGames: 2 }}
-            document={document}
-            tabId={TREE_TAB}
-          />
+          <WorkspaceTabScope tabId={TREE_TAB}>
+            <RepertoireGamesView
+              file={{ ...file, numGames: 2 }}
+              document={document}
+              tabId={TREE_TAB}
+            />
+          </WorkspaceTabScope>
         </MantineProvider>
       </Provider>,
     ),
@@ -549,7 +570,9 @@ test("a rejected delete keeps the confirmation and its games for another try", a
   await act(async () =>
     root!.render(
       <MantineProvider env="test">
-        <Harness />
+        <WorkspaceTabScope tabId={TREE_TAB}>
+          <Harness />
+        </WorkspaceTabScope>
       </MantineProvider>,
     ),
   );
@@ -574,4 +597,186 @@ test("a rejected delete keeps the confirmation and its games for another try", a
   expect(deleteGames.mock.calls[1][0]).toEqual(deleteGames.mock.calls[0][0]);
   expect(deleteGames.mock.calls[1][0]).toHaveLength(2);
   expect(host.querySelector("[data-games-selection]")).toBeNull();
+});
+
+const switchChapter = vi.fn();
+
+/** The view beside a board that shows `boardFen`, in the tree tab or in the tab of `openGame`. */
+async function renderBeside(
+  boardFen: string,
+  openGame?: number,
+  given?: RepertoireDocument | null,
+) {
+  const document = given === undefined ? await documentOf() : given;
+  if (!host) {
+    host = window.document.createElement("div");
+    window.document.body.append(host);
+    root = createRoot(host);
+  }
+  await act(async () =>
+    root!.render(
+      <Provider store={workspace}>
+        <MantineProvider env="test">
+          <WorkspaceTabScope tabId={TREE_TAB}>
+            <FileChapterSwitchContext.Provider value={switchChapter}>
+              <RepertoireGamesView
+                file={file}
+                document={document}
+                tabId={TREE_TAB}
+                boardFen={boardFen}
+                openGame={openGame}
+              />
+            </FileChapterSwitchContext.Provider>
+          </WorkspaceTabScope>
+        </MantineProvider>
+      </Provider>,
+    ),
+  );
+  await act(async () => {});
+}
+
+const listed = () =>
+  [...host!.querySelectorAll("[data-line-index]")].map((item) =>
+    Number(item.getAttribute("data-line-index")),
+  );
+const positionSwitch = () => host!.querySelector<HTMLInputElement>('input[role="switch"]')!;
+const opener = (index: number) => row(index).querySelector<HTMLElement>('[role="button"]')!;
+
+test("the list is cut to the games with the board's position and follows the board", async () => {
+  await renderBeside(AFTER_E4);
+  expect(listed()).toEqual([0, 1, 2, 3]);
+  await act(async () => positionSwitch().click());
+  // Game 3 only starts from the position; the game over the read limit cannot be judged.
+  expect(listed()).toEqual([0, 2]);
+  expect(row(2).textContent).toContain("Later");
+
+  await renderBeside("rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1");
+  expect(listed()).toEqual([1]);
+  await renderBeside("rnbqkbnr/pppppppp/8/8/8/P7/1PPPPPPP/RNBQKBNR b KQkq - 0 1");
+  expect(listed()).toEqual([]);
+  expect(host!.querySelector("[data-repertoire-games-empty]")).not.toBeNull();
+});
+
+test("a range in the cut list leaves the hidden games out, and another position drops it", async () => {
+  await renderBeside(AFTER_E4);
+  await act(async () => positionSwitch().click());
+  await act(async () => checkbox(0).click());
+  await act(async () => {
+    opener(2).dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+  });
+  const selection = () =>
+    host!.querySelector("[data-games-selection]")?.getAttribute("data-games-selection");
+  expect(selection()).toBe("2");
+  await renderBeside("rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1");
+  expect(selection()).toBeUndefined();
+});
+
+test("a game opened from the cut list opens at the position and keeps the list", async () => {
+  mocks.openFile.mockResolvedValue(GAME_TAB);
+  await renderBeside(AFTER_E4);
+  await act(async () => positionSwitch().click());
+  await act(async () => {
+    opener(2).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  expect(mocks.openFile).toHaveBeenCalledExactlyOnceWith(file, expect.any(Function), {
+    gameNumber: 2,
+    expected: { stamp: "s2", revision: "r1" },
+    cursorAt: getBoardState(AFTER_E4),
+  });
+  expect(workspace.get(repertoireViewFamily(GAME_TAB))).toBe("games");
+  expect(workspace.get(repertoirePositionFilterFamily(GAME_TAB))).toBe(true);
+});
+
+test("in a game's tab a click shows another game there, and the list cannot be changed", async () => {
+  await renderBeside(AFTER_E4, 0);
+  expect(opener(0).getAttribute("aria-current")).toBe("true");
+  expect(host!.querySelector('input[type="checkbox"]:not([role="switch"])')).toBeNull();
+  await act(async () => opener(0).click());
+  expect(switchChapter).not.toHaveBeenCalled();
+  await act(async () => opener(1).click());
+  expect(switchChapter).toHaveBeenLastCalledWith(1, undefined);
+
+  await act(async () => positionSwitch().click());
+  await act(async () => opener(2).click());
+  expect(switchChapter).toHaveBeenLastCalledWith(2, {
+    path: [],
+    boardState: getBoardState(AFTER_E4),
+  });
+  expect(mocks.openFile).not.toHaveBeenCalled();
+});
+
+test("the cut list waits for the document of the revision its rows are read at", async () => {
+  workspace.set(repertoirePositionFilterFamily(TREE_TAB), true);
+  setFileFreshness(TREE_TAB, "verified", { verifiedRevision: "r2" });
+  await renderBeside(AFTER_E4);
+  expect(listed()).toEqual([]);
+  expect(host!.textContent).toContain("Common.LoadingGames");
+  await act(async () => setFileFreshness(TREE_TAB, "verified", { verifiedRevision: "r1" }));
+  expect(listed()).toEqual([0, 2]);
+});
+
+test("the cut list has no headings, no section editor and no reorder; a game's tab has no editor", async () => {
+  mocks.readGames.mockImplementation(async (_handle, start: number, end: number) =>
+    Array.from({ length: end - start + 1 }, (_, offset) => {
+      const game = stamped(start + offset);
+      return start + offset === 0 ? { ...game, pgn: `[Section "Main lines"]\n${game.pgn}` } : game;
+    }),
+  );
+  const headings = () => host!.querySelectorAll('[data-line-part="section"]').length;
+  const editors = () => host!.querySelectorAll('[aria-label^="Files.LineSection"]').length;
+  await renderBeside(AFTER_E4);
+  expect(headings()).toBe(1);
+  expect(editors()).toBeGreaterThan(0);
+  expect(mocks.attachDrag).toHaveBeenCalled();
+  const attached = mocks.attachDrag.mock.calls.length;
+  expect(mocks.detachDrag.mock.calls.length).toBe(attached - 1);
+
+  await act(async () => positionSwitch().click());
+  expect(listed()).toEqual([0, 2]);
+  expect(headings()).toBe(0);
+  expect(editors()).toBe(0);
+  expect(mocks.attachDrag).toHaveBeenCalledTimes(attached);
+  expect(mocks.detachDrag).toHaveBeenCalledTimes(attached);
+
+  // The game's tab shows the headings of the whole list, but changes nothing.
+  await act(async () => positionSwitch().click());
+  mocks.attachDrag.mockClear();
+  await renderBeside(AFTER_E4, 0);
+  expect(headings()).toBe(1);
+  expect(editors()).toBe(0);
+  expect(mocks.attachDrag).not.toHaveBeenCalled();
+});
+
+test("a game opened from the whole list opens at its start and keeps the whole list", async () => {
+  mocks.openFile.mockResolvedValue(GAME_TAB);
+  await renderBeside(AFTER_E4);
+  await act(async () => {
+    opener(1).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  expect(mocks.openFile.mock.lastCall![2]).toMatchObject({ gameNumber: 1, cursorAt: undefined });
+  expect(workspace.get(repertoireViewFamily(GAME_TAB))).toBe("games");
+  expect(workspace.get(repertoirePositionFilterFamily(GAME_TAB))).toBe(false);
+});
+
+test("the switch is missing without a board and for a file not read to its end", async () => {
+  await render();
+  expect(positionSwitch()).toBeNull();
+  workspace.set(repertoirePositionFilterFamily(TREE_TAB), true);
+  await renderBeside(AFTER_E4, undefined, buildDocument("r1", [], "bytes", 4));
+  expect(positionSwitch()).toBeNull();
+  expect(listed()).toEqual([0, 1, 2, 3]);
+});
+
+test("a file that cannot be read says so instead of passing the whole list off as cut", async () => {
+  workspace.set(repertoirePositionFilterFamily(TREE_TAB), true);
+  await renderBeside(AFTER_E4, undefined, {
+    status: "unavailable",
+    error: { category: "unexpected", message: "gone" } as never,
+  });
+  expect(listed()).toEqual([]);
+  expect(host!.querySelector('[role="alert"]')?.textContent).toBe(
+    "Repertoire.Combine.Error.Unreadable",
+  );
+  await act(async () => positionSwitch().click());
+  expect(listed()).toEqual([0, 1, 2, 3]);
 });

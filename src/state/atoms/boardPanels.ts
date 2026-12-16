@@ -19,11 +19,17 @@ export const invisibleFamily = tabAtomFamily((_tab: string) => atom(false));
  */
 export const boardTurnedFamily = tabAtomFamily((_tab: string) => atom(false));
 
-/** The views of a repertoire's tree tab: its tree, its games (O9) or its folders (O10). */
+/**
+ * The views of the Repertoire panel: the tree, the file's games (O9) or, on a tree tab only, its
+ * folders (O10). A tab of one game has the first two.
+ */
 export type RepertoireView = "tree" | "games" | "folders";
 
-/** A tree tab's view of its repertoire (f-20261212-08, O9): kept while the tab lives, not stored. */
+/** A tab's view of its repertoire (f-20261212-08, O9): kept while the tab lives, not stored. */
 export const repertoireViewFamily = tabAtomFamily((_tab: string) => atom<RepertoireView>("tree"));
+
+/** Whether a tab's Games view lists only the games that hold the board's position; not stored. */
+export const repertoirePositionFilterFamily = tabAtomFamily((_tab: string) => atom(false));
 
 export const showCommentsFamily = tabAtomFamily((_tab: string) => atom(true));
 

@@ -1068,3 +1068,56 @@ test("repertoire-single-tree: a tree tab follows its file on disk: unsaved chang
     expect(await writes(page)).toHaveLength(0);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
+
+test("repertoire-single-tree: Games lists the games with the board's position, and a game's tab goes through them", async ({
+    page,
+    mockScenario,
+}) => {
+    await openThreeGameTree(page, mockScenario);
+    const panel = page.locator("#topRight");
+    const notation = page.locator("#bottomRight");
+    const rows = panel.locator("[data-line-index]");
+    const listed = () =>
+        rows.evaluateAll((items) => items.map((item) => item.getAttribute("data-line-index")));
+    await panel.getByRole("tab", { name: "Repertoire", exact: true }).click();
+    await page.locator("[data-repertoire-view]").getByText("Games", { exact: true }).click();
+    await expect(rows).toHaveCount(3);
+
+    // The card opened 1. e4: the games with it are game 1 and the black game outside the tree.
+    await panel.getByRole("switch", { name: "Only games with this position", exact: true }).click();
+    await expect.poll(listed).toEqual(["0", "2"]);
+    // Read shows the moves up to the current one, so the board steps on with the arrow keys.
+    await notation.getByRole("button", { name: "e4", exact: true }).click();
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(listed).toEqual(["0"]);
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(listed).toEqual(["0", "2"]);
+
+    // A game opened from the list opens at the position, with the list beside it.
+    await panel.getByRole("button", { name: /Black answers/ }).dblclick();
+    await expect
+        .poll(async () => (await activeWorkspaceTab(page))?.gameOrigin)
+        .toMatchObject({ kind: "file", gameNumber: 2 });
+    await expect(page.locator("[data-repertoire-view]")).toHaveAttribute(
+        "data-repertoire-view",
+        "games",
+    );
+    await expect(page.locator("[data-repertoire-view] label")).toHaveText(["Tree", "Games"]);
+    await expect.poll(listed).toEqual(["0", "2"]);
+    await expect(panel.locator('[data-line-index="2"] [aria-current="true"]')).toHaveCount(1);
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(panel).toHaveScreenshot("game-tab-games-at-position.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // A click shows the other game in the same tab, still at the position.
+    const tabs = await page.locator("[data-tab-id]").count();
+    await panel.getByRole("button", { name: /King pawn/ }).click();
+    await expect
+        .poll(async () => (await activeWorkspaceTab(page))?.gameOrigin)
+        .toMatchObject({ kind: "file", gameNumber: 0 });
+    expect(await page.locator("[data-tab-id]").count()).toBe(tabs);
+    await expect.poll(listed).toEqual(["0", "2"]);
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});

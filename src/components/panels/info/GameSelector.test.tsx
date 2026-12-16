@@ -2066,3 +2066,37 @@ describe("the list stays within the native read limit", () => {
     root = createRoot(host);
   });
 });
+
+test("a filtered list reads, sizes and reveals its games by their place in the file", async () => {
+  mocks.visibleIndices = [0, 1, 2];
+  mocks.readGames.mockImplementation(async (_path, start: number, end: number) =>
+    Array.from({ length: end - start + 1 }, () => firstGame),
+  );
+  await act(async () =>
+    root.render(
+      <GameSelector
+        games={new Map([[2, { name: "Filtered out", section: "Heading" }]])}
+        setGames={vi.fn()}
+        setPage={vi.fn()}
+        total={100}
+        shown={[20, 60, 61]}
+        path={path}
+        activePage={60}
+        revealActivePage
+      />,
+    ),
+  );
+  expect(
+    [...host.querySelectorAll("[data-line-index]")].map((row) =>
+      row.getAttribute("data-line-index"),
+    ),
+  ).toEqual(["20", "60", "61"]);
+  // One read per run of neighbours, not the whole stretch between them.
+  expect(mocks.readGames.mock.calls.map(([, start, end]) => [start, end])).toEqual([
+    [20, 20],
+    [60, 61],
+  ]);
+  expect(mocks.getOffsetForIndex).toHaveBeenLastCalledWith(1, "auto");
+  // Row 2 is game 61: the heading of game 2 takes no space there.
+  expect(mocks.estimateSize(2)).toBe(30);
+});

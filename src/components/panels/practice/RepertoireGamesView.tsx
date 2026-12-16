@@ -1,8 +1,9 @@
-import { Box, Stack } from "@mantine/core";
+import { Box, Stack, Switch, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { useSetAtom, useStore as useJotaiStore } from "jotai";
+import { useAtom, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFileChapterSwitch } from "@/components/boards/gameSwitchContext";
 import { useGameOpen } from "@/components/common/gameOpen";
 import type { FileMetadata } from "@/components/files/file";
 import { durabilityUncertainMessage } from "@/components/common/ConfirmModal";
@@ -13,13 +14,19 @@ import GameSelector, {
   type DeleteGameSnapshot,
   type GameSelectorRow,
 } from "@/components/panels/info/GameSelector";
-import { tabsAtom } from "@/state/atoms";
+import { repertoirePositionFilterFamily, repertoireViewFamily, tabsAtom } from "@/state/atoms";
 import { setFileFreshness, useFileFreshness } from "@/state/fileFreshness";
 import { markFileTabsFreshness } from "@/state/fileStructureEffects";
-import type { DocumentGame, RepertoireDocument } from "@/state/repertoireDocument";
+import {
+  type DocumentGame,
+  gamesWithPosition,
+  type RepertoireDocument,
+} from "@/state/repertoireDocument";
+import { useTabAtom } from "@/state/tabScope";
 import { deleteFileGames } from "@/utils/fileGameWrite";
 import { openFile } from "@/utils/openFile";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
+import { getBoardState } from "@/utils/treeReducer";
 
 /** The game list keeps room for a few rows however small the panel. */
 const GAME_LIST_MIN_HEIGHT = "10rem";
@@ -38,17 +45,26 @@ function outsideReason(game: DocumentGame, t: ReturnType<typeof useTranslation>[
 /**
  * The Games view of a repertoire (f-20261212-08, O9; f-20261212-07, G1): the file's games as
  * stored, opened in their own tabs, with sections and drag reorder, several selected and deleted in
- * one step, and each game that is not part of the tree marked with the reason.
+ * one step, and each game that is not part of the tree marked with the reason. Beside a board the
+ * list can be cut to the games that hold the board's position. In the tab of one of the games it
+ * is the way through them: a click shows that game in the same tab, and changing the list is left
+ * to the repertoire's own tab.
  */
 export function RepertoireGamesView({
   file,
   document,
   tabId,
+  boardFen,
+  openGame,
 }: {
   file: FileMetadata;
   document: RepertoireDocument | null;
-  /** The tree tab showing the view: its checked revision decides which rows are current. */
+  /** The tab showing the view: its checked revision decides which rows are current. */
   tabId: string;
+  /** The position on the board beside the list; absent for a file that has no tree to show. */
+  boardFen?: string;
+  /** The game the tab holds, when it is a tab of one game. */
+  openGame?: number;
 }) {
   const { t } = useTranslation();
   const workspace = useJotaiStore();
@@ -57,9 +73,29 @@ export function RepertoireGamesView({
   const [page, setPage] = useState(0);
   const [reloadGeneration, setReloadGeneration] = useState(0);
   const { verifiedRevision } = useFileFreshness(tabId);
+  const switchGame = useFileChapterSwitch();
+  const [filterOn, setFilterOn] = useAtom(useTabAtom(repertoirePositionFilterFamily));
+  // A file past the bounds is not read to its end, so nothing can say which games hold a position.
+  const filterable = boardFen !== undefined && (document?.status !== "ready" || document.complete);
+  const filtering = filterOn && filterable;
+  // The document names games by their index at its revision, which must be the one of the rows.
+  const current =
+    document?.status === "ready" &&
+    (verifiedRevision === null || document.revision === verifiedRevision);
+  const shown = filtering && current ? gamesWithPosition(document, boardFen) : undefined;
+  const boardState = filtering ? getBoardState(boardFen) : undefined;
   const gameOpen = useGameOpen(
-    (index: number) =>
-      openFile(file, setTabs, { gameNumber: index, expected: games.get(index)?.identity }),
+    async (index: number) => {
+      const id = await openFile(file, setTabs, {
+        gameNumber: index,
+        expected: games.get(index)?.identity,
+        cursorAt: boardState,
+      });
+      if (!id) return;
+      // The new tab keeps the list the game was opened from.
+      workspace.set(repertoireViewFamily(id), "games");
+      workspace.set(repertoirePositionFilterFamily(id), filtering);
+    },
     (error) => notifyUnlessCancelled(t("Common.Error"), error),
   );
   const onMoveLines: MoveLines = async (movement, revision) => {
@@ -135,38 +171,81 @@ export function RepertoireGamesView({
     }
   };
 
+  /** In a game's tab: shows another game there, at the same position while the list is cut to it. */
+  const showGame = (index: number) => {
+    if (index === openGame) return;
+    void switchGame?.(index, boardState === undefined ? undefined : { path: [], boardState });
+  };
+  const list = {
+    setGames,
+    games,
+    path: file.handle,
+    total: file.numGames,
+    shown,
+    repertoire: true,
+    verifiedRevision: verifiedRevision ?? undefined,
+    rowNote,
+  };
+
   return (
     <Stack gap="xs" h="100%" data-repertoire-games>
-      <Box flex="1 1 0" mih={GAME_LIST_MIN_HEIGHT}>
-        <GameSelector
-          setGames={setGames}
-          games={games}
-          activePage={page}
-          path={file.handle}
-          setPage={setPage}
-          onActivate={(index) => {
-            setPage(index);
-            return gameOpen.activate(index);
-          }}
-          total={file.numGames}
-          repertoire
-          editableSections
-          onMoveLines={onMoveLines}
-          reloadGeneration={reloadGeneration}
-          verifiedRevision={verifiedRevision ?? undefined}
-          deleteGames={deleteGames}
-          selectable
-          rowNote={rowNote}
-          // A section write, or a file found changed, moves it on: the tab is checked again, as
-          // after a reorder.
-          onFileChanged={() =>
-            markFileTabsFreshness(
-              workspace.get(tabsAtom),
-              fileWorkspaceKey(file.handle),
-              "unverified",
-            )
-          }
+      {filterable && (
+        <Switch
+          size="xs"
+          px="sm"
+          pt="xs"
+          label={t("Repertoire.Games.PositionOnly")}
+          checked={filterOn}
+          onChange={(event) => setFilterOn(event.currentTarget.checked)}
         />
+      )}
+      <Box flex="1 1 0" mih={GAME_LIST_MIN_HEIGHT}>
+        {filtering && document?.status === "unavailable" ? (
+          <Text fz="sm" c="danger" px="sm" role="alert">
+            {t("Repertoire.Combine.Error.Unreadable")}
+          </Text>
+        ) : filtering && !shown ? (
+          <Text fz="sm" c="dimmed" px="sm" role="status">
+            {t("Common.LoadingGames")}
+          </Text>
+        ) : shown?.length === 0 ? (
+          <Text fz="sm" c="dimmed" px="sm" role="status" data-repertoire-games-empty>
+            {t("Repertoire.Games.NoneWithPosition")}
+          </Text>
+        ) : openGame !== undefined ? (
+          <GameSelector
+            {...list}
+            activePage={openGame}
+            revealActivePage
+            setPage={showGame}
+            onActivate={showGame}
+          />
+        ) : (
+          <GameSelector
+            {...list}
+            activePage={page}
+            setPage={setPage}
+            onActivate={(index) => {
+              setPage(index);
+              return gameOpen.activate(index);
+            }}
+            // Order and sections belong to the whole list, not to a part of it.
+            editableSections={!shown}
+            onMoveLines={shown ? undefined : onMoveLines}
+            reloadGeneration={reloadGeneration}
+            deleteGames={deleteGames}
+            selectable
+            // A section write, or a file found changed, moves it on: the tab is checked again, as
+            // after a reorder.
+            onFileChanged={() =>
+              markFileTabsFreshness(
+                workspace.get(tabsAtom),
+                fileWorkspaceKey(file.handle),
+                "unverified",
+              )
+            }
+          />
+        )}
       </Box>
     </Stack>
   );

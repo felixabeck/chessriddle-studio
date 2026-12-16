@@ -69,15 +69,21 @@ export function useRepertoireDocument(
 
 /**
  * The document of a board tab's file, asked again after every edit of the tab's tree (`root`) and
- * after every save (the tab's source stamp), when the file on disk may have changed.
+ * after every save (the tab's source stamp), when the file on disk may have changed. A caller that
+ * pairs the document with rows read at the tab's `verifiedRevision` passes it: another tab's save
+ * moves it on while this tab's own tree and stamp stay the same.
  */
 export function useTabRepertoireDocument(
     handle: FileWorkspaceHandle | undefined,
     store: TreeStore,
     root: TreeNode,
+    verifiedRevision?: string | null,
 ): RepertoireDocument | null {
     const sourceStamp = useStore(store, (state) => state.sourceStamp);
-    // A new key when the tree or the saved copy changes, and only then.
-    const refreshKey = useMemo(() => ({ root, sourceStamp }), [root, sourceStamp]);
+    // A new key when the tree, the saved copy or the checked revision changes, and only then.
+    const refreshKey = useMemo(
+        () => ({ root, sourceStamp, verifiedRevision }),
+        [root, sourceStamp, verifiedRevision],
+    );
     return useRepertoireDocument(handle, refreshKey);
 }

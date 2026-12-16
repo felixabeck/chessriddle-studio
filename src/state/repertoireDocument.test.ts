@@ -53,6 +53,7 @@ import {
     buildDocument,
     DOCUMENT_READ_ATTEMPTS,
     documentStamp,
+    gamesWithPosition,
     lineGameComments,
     practiceColorOf,
     prospectiveDocument,
@@ -677,5 +678,38 @@ describe("lineGameComments (f-20261212-07, G4)", () => {
                 statesOf(document, "e4"),
             ),
         ).toBeNull();
+    });
+});
+
+describe("gamesWithPosition", () => {
+    test("finds a position in the main line, a variation, another move order and outside games", async () => {
+        file.games = [
+            game("1. d4 d5 2. c4", { Orientation: "white" }),
+            game("1. c4 (1. d4 Nf6 2. c4) 1... d5 2. d4", { Orientation: "white" }),
+            game("1. d4 d5 2. c4 e6", { Orientation: "black" }),
+            game("1. d4 Nf6 2. Nf3", { Orientation: "white" }),
+        ];
+        const document = await read();
+        expect(document.games.map(({ inTree }) => inTree)).toEqual([true, true, false, true]);
+        const queensGambit = "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2";
+        const indian = "rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 1 2";
+
+        expect(gamesWithPosition(document, queensGambit)).toEqual([0, 1, 2]);
+        expect(gamesWithPosition(document, indian)).toEqual([1, 3]);
+        expect(gamesWithPosition(document, START)).toEqual([0, 1, 2, 3]);
+        // The move counters are not part of the position; the castling rights are.
+        expect(gamesWithPosition(document, queensGambit.replace("0 2", "7 30"))).toBe(
+            gamesWithPosition(document, queensGambit),
+        );
+        expect(gamesWithPosition(document, queensGambit.replace("KQkq", "Qkq"))).toEqual([]);
+        expect(gamesWithPosition(document, FRENCH)).toEqual([]);
+    });
+
+    test("names a game once when it reaches the position twice", async () => {
+        file.games = [game("1. Nf3 Nf6 2. Ng1 Ng8"), game("1. d4 (1. c4 d5 2. d4) 1... d5 2. c4")];
+        const document = await read();
+        expect(gamesWithPosition(document, START)).toEqual([0, 1]);
+        const queensGambit = "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2";
+        expect(gamesWithPosition(document, queensGambit)).toEqual([1]);
     });
 });

@@ -325,6 +325,40 @@ export function prospectiveDocument(
     return buildDocument(document.revision, read, null, read.length, document.bytes);
 }
 
+const gamesByPosition = new WeakMap<
+    readonly DocumentGame[],
+    ReadonlyMap<string, readonly number[]>
+>();
+const NO_GAMES: readonly number[] = [];
+
+/**
+ * The file indices of the games that hold the position of `fen` (`getBoardState`) anywhere, also in
+ * a variation or by another move order, ascending. Games outside the tree count; a game that could
+ * not be read does not. The same document and position give the same array.
+ */
+export function gamesWithPosition(
+    document: Extract<RepertoireDocument, { status: "ready" }>,
+    fen: string,
+): readonly number[] {
+    let index = gamesByPosition.get(document.games);
+    if (!index) {
+        const built = new Map<string, number[]>();
+        for (const game of document.games) {
+            const pending = game.tree ? [game.tree.root] : [];
+            for (let node = pending.pop(); node; node = pending.pop()) {
+                const key = getBoardState(node.fen);
+                const holders = built.get(key);
+                if (!holders) built.set(key, [game.index]);
+                else if (holders[holders.length - 1] !== game.index) holders.push(game.index);
+                for (const child of node.children) pending.push(child);
+            }
+        }
+        index = built;
+        gamesByPosition.set(document.games, index);
+    }
+    return index.get(getBoardState(fen)) ?? NO_GAMES;
+}
+
 /** A move's comment and starting comment as one game of the repertoire has them. */
 export type LineComment = { comment: string; startingComment?: string };
 

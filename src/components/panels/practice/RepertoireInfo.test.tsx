@@ -31,7 +31,11 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { focusTokens } from "@/components/common/notationRows";
 import type { Tab } from "@/utils/tabs";
 import RepertoireInfo from "./RepertoireInfo";
-import { startFileRevisionPoll } from "@/state/fileFreshness";
+import {
+  removeFileFreshness,
+  setFileFreshness,
+  startFileRevisionPoll,
+} from "@/state/fileFreshness";
 import {
   heldReferenceStatistics,
   referenceStatisticsIdentity,
@@ -156,6 +160,20 @@ class ResizeObserverStub {
 Object.defineProperty(window, "ResizeObserver", {
   writable: true,
   value: ResizeObserverStub,
+});
+
+const askedRevisions = vi.hoisted(() => [] as unknown[]);
+vi.mock("./useRepertoireDocument", async (original) => {
+  const actual = await original<typeof import("./useRepertoireDocument")>();
+  return {
+    ...actual,
+    useTabRepertoireDocument: (
+      ...args: Parameters<typeof actual.useTabRepertoireDocument>
+    ): ReturnType<typeof actual.useTabRepertoireDocument> => {
+      askedRevisions.push(args[3]);
+      return actual.useTabRepertoireDocument(...args);
+    },
+  };
 });
 
 vi.mock("./RepertoireGamesView", () => ({
@@ -2941,6 +2959,60 @@ test("a tree tab's Folders view is the lines list: from the view switch or Lines
   expect(host.querySelector("[data-repertoire-lines]")).toBeNull();
   invisibleFamily.remove("tab");
   repertoireViewFamily.remove("tab");
+});
+
+test.each([
+  { origin: "repertoireTree", numGames: 1, views: ["Tree", "Games", "Folders"] },
+  { origin: "file", numGames: 2, views: ["Tree", "Games"] },
+  { origin: "file", numGames: 1, views: [] },
+] as const)("a $origin tab of $numGames game(s) offers the views $views", async (tab) => {
+  const shownFile = {
+    type: "file" as const,
+    handle: { id: { id: "views" }, kind: "fileWorkspace" as const },
+    name: "Views.pgn",
+    numGames: tab.numGames,
+    metadata: { type: "repertoire" as const, tags: [] },
+    lastModified: 1,
+  };
+  await renderRepertoireInfo(
+    defaultTree(),
+    `views-${tab.origin}-${tab.numGames}`,
+    undefined,
+    undefined,
+    tab.origin === "file"
+      ? { kind: "file", file: shownFile, gameNumber: 0 }
+      : { kind: "repertoireTree", file: shownFile },
+  );
+  await flush();
+  expect(
+    [...host.querySelectorAll("[data-repertoire-view] label")].map((label) => label.textContent),
+  ).toEqual(tab.views.map((view) => `Repertoire.View.${view}`));
+});
+
+test("the Games view of a game's tab reads the document at the tab's checked revision", async () => {
+  setFileFreshness("tab", "verified", { verifiedRevision: "r1" });
+  onTestFinished(() => {
+    removeFileFreshness("tab");
+    repertoireViewFamily.remove("tab");
+  });
+  repertoireViewFamily.remove("tab");
+  const atoms = await renderRepertoireInfo(defaultTree(), "games-revision", undefined, undefined, {
+    kind: "file",
+    file: {
+      type: "file",
+      handle: { id: { id: "games-revision" }, kind: "fileWorkspace" },
+      name: "Revision.pgn",
+      numGames: 2,
+      metadata: { type: "repertoire", tags: [] },
+      lastModified: 1,
+    },
+    gameNumber: 0,
+  });
+  await act(async () => atoms.set(repertoireViewFamily("tab"), "games"));
+  await vi.waitFor(() => expect(host.querySelector('[data-testid="games-view"]')).not.toBeNull());
+  expect(askedRevisions.at(-1)).toBe("r1");
+  await act(async () => setFileFreshness("tab", "verified", { verifiedRevision: "r2" }));
+  expect(askedRevisions.at(-1)).toBe("r2");
 });
 
 test("Train on a folder hands Practice the folder's cards for this tree; the deck and a running save reach the list", async () => {

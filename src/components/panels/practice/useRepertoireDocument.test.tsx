@@ -160,3 +160,20 @@ test("a board tab asks again after an edit and after a save, not after a move to
   await renderTab();
   expect(registry.refreshes).toHaveLength(3);
 });
+
+test("a board tab asks again when its checked revision moves on without an edit or a save", async () => {
+  const store: TreeStore = createTreeStore(undefined, defaultTree());
+  const tree = store.getState().root;
+  function TabProbe({ revision }: { revision: string | null }) {
+    seen.push(useTabRepertoireDocument(handle("a"), store, tree, revision));
+    return null;
+  }
+  for (const [revision, asked] of [
+    ["r1", 1],
+    ["r1", 1],
+    ["r2", 2],
+  ] as const) {
+    await act(async () => root.render(<TabProbe revision={revision} />));
+    expect(registry.refreshes).toHaveLength(asked);
+  }
+});

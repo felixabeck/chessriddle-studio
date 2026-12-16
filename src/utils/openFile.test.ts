@@ -123,6 +123,28 @@ describe("openFile tab admission", () => {
         expect(hasFileOpenInFlight(fileWorkspaceKey(file.handle))).toBe(false);
     });
 
+    test("opens with the cursor at the asked position, or at the start when the game lacks it", async () => {
+        const { createNode, defaultTree, getBoardState } = await import("@/utils/treeReducer");
+        const afterE4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+        mocks.parsePGN.mockImplementation(async () => {
+            const tree = defaultTree();
+            const move = (san: string, fen: string) =>
+                createNode({ fen, move: { from: 12, to: 28 }, san, halfMoves: 1 });
+            tree.root.children = [
+                move("d4", "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1"),
+                move("e4", afterE4),
+            ];
+            return tree;
+        });
+        mocks.createTab.mockResolvedValue("tab-id");
+        const opened = () => mocks.createTab.mock.lastCall![0].initialTree.position;
+
+        await openGame(file, setTabs, { cursorAt: getBoardState(afterE4) });
+        expect(opened()).toEqual([1]);
+        await openGame(file, setTabs, { cursorAt: "8/8/8/8/8/8/8/8 w - -" });
+        expect(opened()).toEqual([]);
+    });
+
     test("holds the open lease through the read and tab admission", async () => {
         const read = deferred<StampedGame>();
         const admission = deferred<string>();

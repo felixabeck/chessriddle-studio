@@ -88,7 +88,8 @@ import {
   type PositionStatisticsStatus,
 } from "./usePracticeStatistics";
 import { useDueFigures } from "./useDueFigures";
-import { getTabDestinationFile, getTabStoredFile, isTreeTab } from "@/utils/tabs";
+import { getTabDestinationFile, getTabStoredFile, isFileBackedTab, isTreeTab } from "@/utils/tabs";
+import { useFileFreshness } from "@/state/fileFreshness";
 import type { FileMetadata } from "@/components/files/file";
 import { fileDeckKey } from "@/state/practiceStorage";
 import { practiceColorOf } from "@/state/repertoireDocument";
@@ -112,7 +113,7 @@ function numberedMoveText(
 /** What the panel shows: the table (the default) or one of the lists opened from it. */
 type PanelView = "table" | "lines" | "replies";
 
-// The Games view of a tree tab loads with the file's game list, outside the board route.
+// The Games view loads with the file's game list, outside the board route.
 const RepertoireGamesView = lazy(() =>
   import("./RepertoireGamesView").then((module) => ({ default: module.RepertoireGamesView })),
 );
@@ -135,10 +136,14 @@ type TableRow = PositionMove & {
 function RepertoireInfo() {
   const { t } = useTranslation();
   const [currentTab] = useOwnerTab();
-  const [view, setView] = useAtom(useTabAtom(repertoireViewFamily));
+  const [chosenView, setView] = useAtom(useTabAtom(repertoireViewFamily));
   // A repertoire's tree tab switches between its tree, its games (f-20261212-08, O9) and its
   // folders (f-20261212-06, O10).
-  if (!isTreeTab(currentTab)) return <RepertoireTreeInfo />;
+  // The tab of one of several games keeps the list of them, to go through the games in one tab.
+  const treeTab = isTreeTab(currentTab);
+  const gameTab = isFileBackedTab(currentTab) && currentTab.gameOrigin.file.numGames > 1;
+  if (!treeTab && !gameTab) return <RepertoireTreeInfo />;
+  const view = treeTab || chosenView === "games" ? chosenView : "tree";
   return (
     <Stack h="100%" gap={0}>
       <Group px="sm" pt="sm">
@@ -149,14 +154,18 @@ function RepertoireInfo() {
           data={[
             { value: "tree", label: t("Repertoire.View.Tree") },
             { value: "games", label: t("Repertoire.View.Games") },
-            { value: "folders", label: t("Repertoire.View.Folders") },
+            ...(treeTab ? [{ value: "folders", label: t("Repertoire.View.Folders") }] : []),
           ]}
           data-repertoire-view={view}
         />
       </Group>
       <Box flex="1 1 0" mih={0}>
         {view === "games" ? (
-          <TreeTabGames file={currentTab.gameOrigin.file} tabId={currentTab.value} />
+          <BoardGames
+            file={currentTab.gameOrigin.file}
+            tabId={currentTab.value}
+            openGame={gameTab ? currentTab.gameOrigin.gameNumber : undefined}
+          />
         ) : (
           <RepertoireTreeInfo />
         )}
@@ -169,14 +178,31 @@ function isRepertoireView(value: string): value is RepertoireViewName {
   return value === "tree" || value === "games" || value === "folders";
 }
 
-/** The Games view, with the file's document for the games outside the tree. */
-function TreeTabGames({ file, tabId }: { file: FileMetadata; tabId: string }) {
+/** The Games view beside a board: with the file's document and the position on the board. */
+function BoardGames({
+  file,
+  tabId,
+  openGame,
+}: {
+  file: FileMetadata;
+  tabId: string;
+  openGame?: number;
+}) {
   const store = useContext(TreeStateContext)!;
   const root = useStore(store, (s) => s.root);
-  const document = useTabRepertoireDocument(file.handle, store, root);
+  // In Read a move the repertoire does not hold counts too: the list follows the board shown.
+  const boardFen = useStore(store, (s) => shownNode(s).fen);
+  const { verifiedRevision } = useFileFreshness(tabId);
+  const document = useTabRepertoireDocument(file.handle, store, root, verifiedRevision);
   return (
     <Suspense fallback={null}>
-      <RepertoireGamesView file={file} document={document} tabId={tabId} />
+      <RepertoireGamesView
+        file={file}
+        document={document}
+        tabId={tabId}
+        boardFen={boardFen}
+        openGame={openGame}
+      />
     </Suspense>
   );
 }

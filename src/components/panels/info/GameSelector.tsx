@@ -85,11 +85,23 @@ function sectionSpacePx(section: string | undefined, index: number) {
   return (index === 0 ? 0 : SECTION_GAP_PX) + (section === "" ? 0 : SECTION_HEADING_PX);
 }
 
+/** The runs of consecutive numbers in `ordered` (ascending), each as its first and last number. */
+function contiguousRanges(ordered: readonly number[]): [number, number][] {
+  const ranges: [number, number][] = [];
+  for (const index of ordered) {
+    const last = ranges.at(-1);
+    if (last && last[1] + 1 === index) last[1] = index;
+    else ranges.push([index, index]);
+  }
+  return ranges;
+}
+
 export default function GameSelector({
   games,
   setGames,
   setPage,
   total,
+  shown,
   path,
   activePage,
   deleteGames,
@@ -111,6 +123,11 @@ export default function GameSelector({
   setGames: React.Dispatch<React.SetStateAction<Map<number, GameSelectorRow>>>;
   setPage: (v: number) => void;
   total: number;
+  /**
+   * Only these games are listed (file indices, ascending); all `total` games when absent. A
+   * filtered list has no section headings, because a section's first line may be filtered out.
+   */
+  shown?: readonly number[];
   path: FileWorkspaceHandle;
   activePage: number;
   deleteGames?: DeleteGames;
@@ -144,7 +161,14 @@ export default function GameSelector({
     setSelected((previous) => (previous.size === 0 ? previous : new Set()));
   }, []);
   // A reload, another revision or another file names other games under the same numbers.
-  useEffect(clearSelection, [clearSelection, reloadGeneration, verifiedRevision, path.id.id]);
+  // Another filter hides selected rows, and a hidden game must not be deleted with the others.
+  useEffect(clearSelection, [
+    clearSelection,
+    reloadGeneration,
+    verifiedRevision,
+    path.id.id,
+    shown,
+  ]);
   const currentRow = useCallback(
     (row: GameSelectorRow | undefined) =>
       verifiedRevision === undefined || row?.identity?.revision === verifiedRevision
@@ -284,22 +308,25 @@ export default function GameSelector({
         : undefined,
     });
   }, [canMove, canCopy, hasRows, path.id.id, reloadGeneration, total, t]);
-  const estimateSize = (index: number) =>
-    (ROW_HEIGHT_PX + sectionSpacePx(games.get(index)?.section, index)) * (fontSize / 100);
+  const rowCount = shown ? shown.length : total;
+  // The virtualizer counts list rows; a row's game is named by its index in the file.
+  const gameOfRow = useCallback((row: number) => (shown ? shown[row] : row), [shown]);
+  const estimateSize = (row: number) =>
+    (ROW_HEIGHT_PX + (shown ? 0 : sectionSpacePx(games.get(row)?.section, row))) * (fontSize / 100);
   const rowVirtualizer = useVirtualizer({
-    count: total,
+    count: rowCount,
     estimateSize,
     getScrollElement: () => parentRef.current!,
   });
   const sectionSpaces = new Map(
-    Array.from(games)
+    Array.from(shown ? [] : games)
       .filter(([, game]) => game.section !== undefined)
       .map(([index, game]) => [index, sectionSpacePx(game.section, index)]),
   );
   const sectionLayout = Array.from(sectionSpaces, ([index, space]) => `${index}:${space}`).join();
   const reveal = useRef(revealActivePage);
   if (reloadGeneration > 0) reveal.current = false;
-  const previousLayout = useRef({ sectionSpaces, fontSize, total });
+  const previousLayout = useRef({ sectionSpaces, fontSize, rowCount });
   const currentSizes = useRef({ sectionSpaces, estimateSize });
   currentSizes.current = { sectionSpaces, estimateSize };
   const pendingCorrection = useRef<{ offset: number; sectionLayout: string } | null>(null);
@@ -311,7 +338,7 @@ export default function GameSelector({
       pending &&
       pending.sectionLayout === sectionLayout &&
       previousLayout.current.fontSize === fontSize &&
-      previousLayout.current.total === total &&
+      previousLayout.current.rowCount === rowCount &&
       !reveal.current
     ) {
       rowVirtualizer.scrollToOffset(pending.offset);
@@ -324,9 +351,9 @@ export default function GameSelector({
   useLayoutEffect(() => {
     const { sectionSpaces, estimateSize } = currentSizes.current;
     const previous = previousLayout.current;
-    previousLayout.current = { sectionSpaces, fontSize, total };
+    previousLayout.current = { sectionSpaces, fontSize, rowCount };
     pendingCorrection.current = null;
-    if (previous.fontSize === fontSize && previous.total === total && !reveal.current) {
+    if (previous.fontSize === fontSize && previous.rowCount === rowCount && !reveal.current) {
       const offset = parentRef.current?.scrollTop ?? 0;
       let shift = 0;
       const indices = new Set([...previous.sectionSpaces.keys(), ...sectionSpaces.keys()]);
@@ -338,15 +365,15 @@ export default function GameSelector({
       if (shift !== 0) pendingCorrection.current = { offset: offset + shift, sectionLayout };
     }
     rowVirtualizer.measure();
-  }, [fontSize, rowVirtualizer, sectionLayout, total]);
+  }, [fontSize, rowVirtualizer, sectionLayout, rowCount]);
   const virtualItems = rowVirtualizer.getVirtualItems();
   const totalSize = rowVirtualizer.getTotalSize();
   // React Virtual returns a fresh array on each read.  Effects depend only on
   // this stable primitive range, not on the ephemeral array/getter result.
   const visibleStart = virtualItems[0]?.index ?? -1;
   const visibleEnd = virtualItems.at(-1)?.index ?? -1;
-  const reloadRows = useRef({ games, visibleStart, visibleEnd });
-  reloadRows.current = { games, visibleStart, visibleEnd };
+  const reloadRows = useRef({ games, visibleStart, visibleEnd, gameOfRow, rowCount });
+  reloadRows.current = { games, visibleStart, visibleEnd, gameOfRow, rowCount };
   useEffect(() => {
     if (reloadGeneration === 0) return;
     const controller = new AbortController();
@@ -354,23 +381,20 @@ export default function GameSelector({
     const snapshot = reloadRows.current;
     const indices = new Set(snapshot.games.keys());
     for (
-      let index = Math.max(0, snapshot.visibleStart);
-      index <= Math.min(total - 1, Math.max(0, snapshot.visibleEnd));
-      index += 1
+      let row = Math.max(0, snapshot.visibleStart);
+      row <= Math.min(snapshot.rowCount - 1, Math.max(0, snapshot.visibleEnd));
+      row += 1
     )
-      indices.add(index);
+      indices.add(snapshot.gameOfRow(row));
     const ordered = Array.from(indices)
       .filter((index) => index < total)
       .sort((a, b) => a - b);
     reloading.current = true;
     const reload = async () => {
       const rows = new Map<number, GameSelectorRow>();
-      for (let at = 0; at < ordered.length && !controller.signal.aborted; at += 1) {
-        const start = ordered[at];
-        while (at + 1 < ordered.length && ordered[at + 1] === ordered[at] + 1) at += 1;
-        for (const [index, row] of await loadPage(start, ordered[at], {
-          signal: controller.signal,
-        }))
+      for (const [start, end] of contiguousRanges(ordered)) {
+        if (controller.signal.aborted) break;
+        for (const [index, row] of await loadPage(start, end, { signal: controller.signal }))
           rows.set(index, row);
       }
       return rows;
@@ -389,11 +413,14 @@ export default function GameSelector({
   // Use a single offset write, without scrollToIndex's queued retries, so user scrolling wins.
   useEffect(() => {
     if (!revealActivePage || !reveal.current) return;
-    const offset = rowVirtualizer.getOffsetForIndex(activePage, "auto");
+    const activeRow = shown ? shown.indexOf(activePage) : activePage;
+    if (activeRow < 0) return;
+    const offset = rowVirtualizer.getOffsetForIndex(activeRow, "auto");
     if (offset) rowVirtualizer.scrollToOffset(offset[0]);
   }, [
     revealActivePage,
     activePage,
+    shown,
     sectionLayout,
     fontSize,
     rowVirtualizer,
@@ -411,16 +438,18 @@ export default function GameSelector({
       void loadMoreRows(0, Math.min(INITIAL_LOAD_ROWS - 1, total - 1));
     }
     if (visibleStart >= 0 && visibleEnd >= visibleStart) {
-      let hasUnloadedRow = false;
-      for (let index = visibleStart; index <= visibleEnd; index += 1) {
-        if (!currentRow(games.get(index))) {
-          hasUnloadedRow = true;
-          break;
-        }
+      const visible: number[] = [];
+      for (let row = visibleStart; row <= Math.min(visibleEnd, rowCount - 1); row += 1)
+        visible.push(gameOfRow(row));
+      // A filtered list's neighbours may be far apart in the file: each run is its own read.
+      for (const [start, end] of contiguousRanges(visible)) {
+        const unloaded = visible.some(
+          (index) => index >= start && index <= end && !currentRow(games.get(index)),
+        );
+        if (unloaded) void loadMoreRows(start, end);
       }
-      if (hasUnloadedRow) void loadMoreRows(visibleStart, visibleEnd);
     }
-  }, [games, loadMoreRows, total, visibleStart, visibleEnd, currentRow]);
+  }, [games, loadMoreRows, total, rowCount, gameOfRow, visibleStart, visibleEnd, currentRow]);
 
   const selectRow = selectable
     ? (index: number, range: boolean) => {
@@ -431,6 +460,7 @@ export default function GameSelector({
           if (range && anchor !== null) {
             const [from, to] = anchor < index ? [anchor, index] : [index, anchor];
             for (let at = from; at <= to; at += 1) {
+              if (shown && !shown.includes(at)) continue;
               if (deletableSnapshot(at, currentRow(games.get(at)))) next.add(at);
             }
             return next;
@@ -470,32 +500,37 @@ export default function GameSelector({
           position: "relative",
         }}
       >
-        {rowVirtualizer.getVirtualItems().map((virtualRow) => (
-          <GameRow
-            key={virtualRow.index}
-            index={virtualRow.index}
-            game={currentRow(games.get(virtualRow.index))}
-            repertoire={repertoire}
-            title={virtualRow.index === activePage ? activeTitle : undefined}
-            setPage={setPage}
-            deleteGames={deleteGames}
-            selected={selectable ? selected.has(virtualRow.index) : undefined}
-            onSelect={selectRow}
-            note={rowNote?.(virtualRow.index)}
-            activePage={activePage}
-            onActivate={onActivate}
-            rowHeight={ROW_HEIGHT_PX * (fontSize / 100)}
-            onSectionMenu={editableSections ? setSectionTarget : undefined}
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              width: "100%",
-              height: virtualRow.size,
-              transform: `translateY(${virtualRow.start}px)`,
-            }}
-          />
-        ))}
+        {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+          const index = gameOfRow(virtualRow.index);
+          const game = currentRow(games.get(index));
+          return (
+            <GameRow
+              key={index}
+              index={index}
+              game={game}
+              section={shown ? undefined : game?.section}
+              repertoire={repertoire}
+              title={index === activePage ? activeTitle : undefined}
+              setPage={setPage}
+              deleteGames={deleteGames}
+              selected={selectable ? selected.has(index) : undefined}
+              onSelect={selectRow}
+              note={rowNote?.(index)}
+              activePage={activePage}
+              onActivate={onActivate}
+              rowHeight={ROW_HEIGHT_PX * (fontSize / 100)}
+              onSectionMenu={editableSections ? setSectionTarget : undefined}
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                width: "100%",
+                height: virtualRow.size,
+                transform: `translateY(${virtualRow.start}px)`,
+              }}
+            />
+          );
+        })}
       </Box>
       {sectionTarget && (
         <LineSectionEditor
@@ -586,6 +621,7 @@ function GameRow({
   style,
   index,
   game,
+  section,
   setPage,
   activePage,
   deleteGames,
@@ -601,6 +637,8 @@ function GameRow({
   style?: React.CSSProperties;
   index: number;
   game: GameSelectorRow | undefined;
+  /** The section shown above the row, when the list shows sections. */
+  section: string | undefined;
   setPage: (v: number) => void;
   activePage: number;
   deleteGames?: DeleteGames;
@@ -620,7 +658,6 @@ function GameRow({
   const [deleteSnapshot, setDeleteSnapshot] = useState<DeleteGameSnapshot | null>(null);
   const deletable = deletableSnapshot(index, game);
   const omitted = game?.omission === "tooLarge";
-  const section = game?.section;
   const identity = game?.identity;
   const openSectionEditor =
     onSectionMenu && identity && !game?.omission
@@ -743,6 +780,8 @@ function GameRow({
               c="dimmed"
               truncate
               maw="50%"
+              // Without the delete button nothing else keeps the note off the list's edge.
+              mr={deleteGames ? undefined : "xs"}
               data-outside-game={index}
               data-tooltip={note}
             >
