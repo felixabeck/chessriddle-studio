@@ -34506,7 +34506,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### The Coach lesson-picture dialog screenshots differ by 2 pixels in `coach-page-scaled`, a different one on each of two consecutive Test runs
 
-* **ID:** f-20261215-13 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261215-13 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** b8162d4b-a508-46cc-b091-c16b375777e2
 * **Impact class:** tooling
 * **Spotted outside diff:** yes (`pnpm ci:remote:check` around the f-20261215-05 push, drain session b8162d4b-a508-46cc-b091-c16b375777e2)
@@ -34519,6 +34519,8 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Hypothesis, not verified:** both tests set `content.scrollTop` from `getBoundingClientRect()` differences before the screenshot (`:5260-5266` in the second), so a fractional scroll offset may land on a different subpixel.
 * **Proof:** the diff images name the moving pixels; after the fix both tests pass repeatedly (`--repeat-each`) in the container for `coach-page-scaled` without a raised pixel tolerance, and `e2e (3/3)` is green.
 * **Found by:** Claude Code, 2026-12-15, from the two job logs.
+* **Closed 2026-12-16 (drain, Claude Code):** duplicate of f-20261215-12, already fixed in `ef860706a`, which neither cited run contains. The diff image of run 49582928145 settles the cause: the differing pixels lie at the dialog's rounded bottom corners (y 794 to 809 of 810), where the dimmed page behind shows through, so the `scrollTop` hypothesis above is wrong. `e2e/dialog-screenshot.css` makes the overlay opaque for these captures. Proof: both tests passed with `--repeat-each=10` in the container for `coach-page-scaled` (20 passed, no raised tolerance), and `e2e (3/3)` succeeded in all 37 completed master `Test` runs checked that contain the fix.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"b6555a6f5b27acf9a09701705cd2d7ec80a3b439b39ea686c3e400748043dc48","header_sha256":"ecf5e1764c1e92ddf997a922cb711ca90be1ce60d9bafd5bd62460ceb175d59c","header_status":"handled","input_sha256":"5beac5bbf8c07097091a604570291a6957ed922b272196334ea4b139e9149d05","kind":"mutation-receipt","operation":"afa998f6ff326ea813b047d994798fa1ebd173aac79267e3bf4e9ab2e511a135","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-13"],"target":"f-20261215-13","v":1} -->
 
 ---
 
