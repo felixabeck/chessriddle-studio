@@ -81,6 +81,7 @@ function link(overrides: Partial<PersonalGameLink> = {}): PersonalGameLink {
         rowNumberHint: 7,
         players: formatSheetPlayers("Felix", "Elena"),
         dateKey: "20261201",
+        analysisKey: KEY,
         ...overrides,
     };
 }
@@ -156,6 +157,13 @@ describe("openGameNoteOnBoard", () => {
             sourceId: "database:mine.db3",
             contentId: KEY,
             rowNumberHint: 3,
+            // Finds the game again after its comments were edited.
+            identity: {
+                kind: "players",
+                players: formatSheetPlayers(storedOrigin().white, storedOrigin().black),
+                dateKey: storedOrigin().dateKey,
+                analysisKey: storedOrigin().analysisKey,
+            },
         });
         expect(d.lookupByAnalysisKey).not.toHaveBeenCalled();
         expect(d.createAnalysisTab).not.toHaveBeenCalled();

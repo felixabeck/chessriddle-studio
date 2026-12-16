@@ -221,6 +221,7 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
         rowNumberHint: 3,
         players: "Me – Elena",
         dateKey: "20261120",
+        analysisKey: "b".repeat(64),
     };
     const marked = "You lost to Elena [[game:aaaaaaaaaaaa]] and to Ali [[game:bbbbbbbbbbbb]].";
 

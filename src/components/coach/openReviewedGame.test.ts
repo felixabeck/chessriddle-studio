@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import type {
     CollectionDescriptor,
     DatabaseHandle,
+    GameListQuery,
     NormalizedGame,
     OpenedLinkedGame,
 } from "@/bindings";
@@ -15,7 +16,8 @@ import {
     tabFamily,
     tabsAtom,
 } from "@/state/atoms";
-import { computeGameContentId } from "@/utils/coach/reviewDocuments";
+import type { StoredGameIdentity } from "@/utils/coach/gameIdentity";
+import { computeAnalysisKeyFromRoot, computeGameContentId } from "@/utils/coach/reviewDocuments";
 import type { Tab } from "@/utils/tabs";
 import { tabStorage } from "@/state/store/tabStorage";
 import { closeTreeStore, createTreeStore, getCachedTreeStore } from "@/state/store/tree";
@@ -141,6 +143,186 @@ describe("openReviewedGame", () => {
         expect(openGame).toHaveBeenCalledWith(expect.objectContaining({ game: targetGame }));
         expect(store.get(tabFamily("tab-moved"))).toBe("report");
         expect(navigateToBoard).toHaveBeenCalledOnce();
+    });
+
+    describe("after an edit replaced the content id", () => {
+        const annotated = { moves: "1. e4 { a comment } e5 2. Nf3 Nc6 1-0" };
+        /** The moves `lexPgn` reads are the same for every game unless `other` marks them. */
+        const readMoves = (other: string | null = null) =>
+            native.lexPgn.mockImplementation(async (moves: string) =>
+                moves === other ? GAME_TOKENS.slice(0, 2) : GAME_TOKENS,
+            );
+        const players = async (analysisKey: boolean): Promise<StoredGameIdentity> => ({
+            kind: "players",
+            players: "Felix – Opponent",
+            dateKey: "20261120",
+            analysisKey: analysisKey
+                ? await computeAnalysisKeyFromRoot((await databaseGameToTree(makeGame())).root)
+                : null,
+        });
+        async function open(
+            identity: StoredGameIdentity,
+            rows: NormalizedGame[],
+            hint: NormalizedGame | null = null,
+            listed: OpenReviewedGameDeps["getGames"] = async (_database, query) => ({
+                data: query.options?.page === 1 ? rows : [],
+                count: null,
+            }),
+        ) {
+            const openGame = vi.fn().mockResolvedValue("tab-1");
+            const getGames = vi.fn(listed);
+            const result = await openReviewedGame(
+                {
+                    sourceId: "database:my.db3",
+                    contentId: "f".repeat(64),
+                    rowNumberHint: 5,
+                    identity,
+                },
+                {
+                    resolveDatabase: async () => ({ database: fakeDatabase }),
+                    getDbGame: vi
+                        .fn()
+                        .mockResolvedValue(
+                            hint ? { kind: "found", game: hint } : { kind: "missing" },
+                        ),
+                    getGames,
+                    openGame,
+                    setTabs: vi.fn(),
+                    addRecentFile: vi.fn(),
+                    store: createStore(),
+                    navigateToBoard: vi.fn(),
+                    requestReviewerPass: vi.fn(),
+                    listingPageSize: 10,
+                },
+            );
+            return {
+                status: result.status,
+                id: openGame.mock.calls[0]?.[0].game.id ?? null,
+                walked: getGames.mock.calls.length > 0,
+            };
+        }
+
+        test("the same players, date and main line open the game, at its row or a new one", async () => {
+            readMoves("other moves");
+            const identity = await players(true);
+            const edited = makeGame({ id: 5, ...annotated });
+            expect(await open(identity, [], edited)).toEqual({
+                status: "opened",
+                id: 5,
+                walked: false,
+            });
+            // The row now holds the day's other game against the same opponent.
+            const otherGame = makeGame({ id: 5, moves: "other moves" });
+            const moved = makeGame({ id: 8, ...annotated });
+            expect(await open(identity, [otherGame, moved], otherGame)).toEqual({
+                status: "opened",
+                id: 8,
+                walked: true,
+            });
+        });
+
+        test("changed moves, another day or other players are another game", async () => {
+            readMoves("other moves");
+            const identity = await players(true);
+            for (const other of [
+                { moves: "other moves" },
+                { ...annotated, date: "2026.11.21" },
+                { ...annotated, white: "Felicitas" },
+            ]) {
+                const game = makeGame({ id: 5, ...other });
+                expect(await open(identity, [game], game)).toMatchObject({ status: "changed" });
+            }
+        });
+
+        test("a link saved without the main line opens only the one game it can mean", async () => {
+            readMoves();
+            const identity = await players(false);
+            const edited = makeGame({ id: 5, ...annotated });
+            expect(await open(identity, [edited], edited)).toMatchObject({
+                status: "opened",
+                id: 5,
+            });
+            const second = makeGame({ id: 6, time: "15:00:00" });
+            expect(await open(identity, [edited, second], edited)).toMatchObject({
+                status: "changed",
+            });
+        });
+
+        test("a lesson opens its game by label and position", async () => {
+            readMoves("other moves");
+            const identity: StoredGameIdentity = {
+                kind: "lesson",
+                label: "Felix – Opponent, Casual 2026",
+                positionFen: AFTER_E4_E5,
+            };
+            const edited = makeGame({ id: 5, ...annotated });
+            expect(await open(identity, [edited])).toMatchObject({ status: "opened", id: 5 });
+            // After 2. Nf3 is only in the game with the full moves.
+            const afterNf3 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+            const short = makeGame({ id: 6, moves: "other moves" });
+            expect(
+                await open({ ...identity, positionFen: afterNf3 }, [short, edited]),
+            ).toMatchObject({ status: "opened", id: 5 });
+            expect(await open(identity, [short, edited])).toMatchObject({ status: "changed" });
+            // The position alone is no match: another event's game does not count.
+            const elsewhere = makeGame({ id: 7, event: "Club championship" });
+            expect(await open(identity, [elsewhere])).toMatchObject({ status: "changed" });
+            expect(await open(identity, [elsewhere, edited])).toMatchObject({
+                status: "opened",
+                id: 5,
+            });
+        });
+
+        test("the only fitting game opens only when the whole source was read", async () => {
+            readMoves();
+            const identity = await players(false);
+            const edited = makeGame({ id: 5, ...annotated });
+            const others = Array.from({ length: 9 }, (_, i) =>
+                makeGame({ id: 20 + i, white: "Other" }),
+            );
+            // A listing longer than the walk's bound.
+            const endless = async () => ({ data: [edited, ...others], count: null });
+            const oneFitInEndless = async (_database: unknown, query: GameListQuery) =>
+                query.options?.page === 1
+                    ? endless()
+                    : { data: [...others, others[0]], count: null };
+            expect(await open(identity, [], null, oneFitInEndless)).toMatchObject({
+                status: "changed",
+            });
+            // A row that cannot be read.
+            const brokenRow = async (_database: unknown, query: GameListQuery) => {
+                if (query.options?.pageSize !== 1) throw new Error("unreadable page");
+                if (query.options?.page === 2) throw new Error("unreadable row");
+                return { data: query.options?.page === 1 ? [edited] : [], count: null };
+            };
+            expect(await open(identity, [], null, brokenRow)).toMatchObject({ status: "changed" });
+        });
+
+        test("a game whose moves cannot be read leaves only a certain match", async () => {
+            readMoves();
+            const identity = await players(true);
+            const lesson: StoredGameIdentity = {
+                kind: "lesson",
+                label: "Felix – Opponent, Casual 2026",
+                positionFen: AFTER_E4_E5,
+            };
+            native.lexPgn.mockImplementation(async (moves: string) => {
+                if (moves === "broken") throw new Error("unreadable");
+                return GAME_TOKENS;
+            });
+            const broken = makeGame({ id: 5, moves: "broken" });
+            const edited = makeGame({ id: 8, ...annotated });
+            expect(await open(identity, [broken, edited], broken)).toMatchObject({
+                status: "opened",
+                id: 8,
+            });
+            // It may be the game itself, or the second one of a lesson's label.
+            expect(await open(identity, [broken], broken)).toMatchObject({ status: "failed" });
+            expect(await open(lesson, [broken, edited])).toMatchObject({
+                status: "failed",
+                id: null,
+            });
+        });
     });
 
     test("returns changed, opens nothing, requests a pass and deletes nothing when game is gone", async () => {

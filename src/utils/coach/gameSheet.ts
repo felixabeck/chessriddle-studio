@@ -50,6 +50,13 @@ const MAX_HEAD_TIME_CONTROL_BYTES = 64;
 const MAX_HEAD_OPENING_BYTES = 256;
 const ECO_PATTERN = /^[A-E][0-9]{2}$/;
 
+/**
+ * The headings before the clock times and the review. The native side splits a stored sheet at
+ * them (`StoredBoardReview` in `src-tauri/src/coach/personal.rs`).
+ */
+export const SHEET_CLOCK_HEADING = "\n\nClock times:\n";
+export const SHEET_REVIEW_HEADING = "\n\nWhat the review found:\n";
+
 const encoder = new TextEncoder();
 const byteLength = (text: string) => encoder.encode(text).length;
 
@@ -235,10 +242,9 @@ export function buildGameSheet(source: GameSheetSource): GameSheetInput {
         `Opening: ${opening ? cut(opening, MAX_HEAD_OPENING_BYTES) : "unknown"}`,
     ];
     const gameHeading = "\n\nThe game with the player's own comments and side lines:\n";
-    const packetHeading = "\n\nWhat the review found:\n";
     const head = truncateUtf8CodePoints(
         headLines.join("\n"),
-        MAX_SHEET_HEAD_BYTES - byteLength(gameHeading) - byteLength(packetHeading),
+        MAX_SHEET_HEAD_BYTES - byteLength(gameHeading) - byteLength(SHEET_REVIEW_HEADING),
     );
 
     const gameText =
@@ -246,15 +252,14 @@ export function buildGameSheet(source: GameSheetSource): GameSheetInput {
         coachGameContext(source.root, headers, [], MAX_SHEET_GAME_TEXT_BYTES, "omit") ||
         "The game is too long to include.";
     const packet = sheetReviewPacket(source, headers);
-    const clockHeading = "\n\nClock times:\n";
-    const others = [head, gameHeading, gameText, packetHeading, packet, clockHeading];
+    const others = [head, gameHeading, gameText, SHEET_REVIEW_HEADING, packet, SHEET_CLOCK_HEADING];
     const clockTimes = gameClockTimes(
         source.root,
         headers,
         Math.min(MAX_CLOCK_TIMES_BYTES, MAX_GAME_SHEET_BYTES - byteLength(others.join(""))),
     );
-    const clockPart = clockTimes ? `${clockHeading}${clockTimes}` : "";
-    const sheet = `${head}${gameHeading}${gameText}${clockPart}${packetHeading}${packet}`;
+    const clockPart = clockTimes ? `${SHEET_CLOCK_HEADING}${clockTimes}` : "";
+    const sheet = `${head}${gameHeading}${gameText}${clockPart}${SHEET_REVIEW_HEADING}${packet}`;
     const bytes = byteLength(sheet);
     if (bytes > MAX_GAME_SHEET_BYTES) throw new GameSheetTooLargeError(bytes);
 

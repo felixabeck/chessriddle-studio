@@ -1692,3 +1692,12 @@ finding ids and date.
 - **Consequence:** an opening file stored as "Other" shows the mark once its type is Repertoire.
 - **Decided by the implementing session (not Felix's words):** these hints appear after the pointer has rested for 0.4 seconds, so moving across a list of moves or games shows nothing.
 - **Date:** 2026-12-16.
+
+## 2026-12-16 — The Coach reads the stored review of the open game; game links survive comment edits
+
+- **Question:** The Coach said that an opened game had no review although Studio held one, and a game's identifier changed when Coach comments were saved. Should opening a game connect it to its review, and should links to games survive an edit of the annotations?
+- **Choice (Felix, 2026-12-16, accepting the recommendation):** Both. The Coach at the board gets the stored review of the game by its moves, with the clock times the open copy lacks; date and players tell games with the same moves apart. Nothing is written into the opened game: "Show the review from …" stays the player's click. Links to games recognise the game by players, date and moves once its comments changed, older links included when only one game can be meant.
+- **Felix's words (verbatim, 2026-12-16):** "What do you think about those two feedbacks? Are they worth implementing?" On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Applying the review to the opened game automatically, because it adds evaluations and marks and leaves the game with unsaved changes.
+- **Decided by the implementing session (not Felix's words):** the content identifier itself stays as it is, because the reviewer needs it to notice edits; an old link that could mean several games of one day opens none.
+- **Date:** 2026-12-16.

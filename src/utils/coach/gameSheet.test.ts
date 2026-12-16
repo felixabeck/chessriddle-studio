@@ -2,6 +2,7 @@ import type { Color } from "chessops";
 import { INITIAL_FEN, makeFen } from "chessops/fen";
 import { parseSan } from "chessops/san";
 import { describe, expect, test, vi } from "vitest";
+import personalCoachSource from "../../../src-tauri/src/coach/personal.rs?raw";
 import type { NormalizedGame } from "@/bindings";
 import type {
     IndexedRepertoireChapter,
@@ -19,6 +20,7 @@ import { createNode, defaultTree, getBoardState, type TreeNode } from "@/utils/t
 import { gameClockTimes } from "./clockTimes";
 import {
     buildGameSheet,
+    formatSheetPlayers,
     GAME_SHEET_VERSION,
     GameSheetTooLargeError,
     type GameSheetSource,
@@ -28,6 +30,8 @@ import {
     MAX_SHEET_LINE_BYTES,
     MAX_SHEET_OPENING_CHARS,
     MAX_SHEET_PACKET_BYTES,
+    SHEET_CLOCK_HEADING,
+    SHEET_REVIEW_HEADING,
     MAX_SHEET_PLAYERS_BYTES,
     sheetEco,
     sheetOpeningName,
@@ -483,4 +487,23 @@ describe("buildGameSheet (step 4b L1)", () => {
         expect(sheetOpeningName("   ")).toBeNull();
         expect(sheetOpeningName(null)).toBeNull();
     });
+});
+
+// The same cases as `players_are_cut_as_a_game_sheet_cuts_them` in
+// `src-tauri/src/coach/personal_databases/tests.rs`: links and the board's players come from there.
+test("the players' line cuts each name to 96 bytes between two characters", () => {
+    expect(formatSheetPlayers(" Doe, Jane ", "")).toBe("Doe, Jane – ?");
+    expect(formatSheetPlayers(`${"a".repeat(95)}üx`, "Roe")).toBe(`${"a".repeat(95)} – Roe`);
+    expect(formatSheetPlayers("b".repeat(200), "c".repeat(200))).toBe(
+        `${"b".repeat(96)} – ${"c".repeat(96)}`,
+    );
+});
+
+test("the native side splits a stored sheet at the headings the sheet is written with", () => {
+    expect(personalCoachSource).toContain(
+        `pub(crate) const SHEET_CLOCK_HEADING: &str = ${JSON.stringify(SHEET_CLOCK_HEADING)};`,
+    );
+    expect(personalCoachSource).toContain(
+        `pub(crate) const SHEET_REVIEW_HEADING: &str = ${JSON.stringify(SHEET_REVIEW_HEADING)};`,
+    );
 });

@@ -189,6 +189,7 @@ describe("the stored projection", () => {
                         rowNumberHint: 7,
                         players: "Petrov - Beck",
                         dateKey: null,
+                        analysisKey: "a".repeat(64),
                     },
                 },
                 {
@@ -260,6 +261,30 @@ describe("the stored projection", () => {
             ],
             board: { fen: START_FEN },
         });
+    });
+
+    test("a game link saved before links named the main line is kept without it", () => {
+        const game = {
+            sourceId: "database:mine.db3",
+            contentId: "0123456789ab",
+            rowNumberHint: 7,
+            players: "Petrov – Beck",
+            dateKey: "20261101",
+        };
+        const answer = (link: object) => ({
+            id: "a1",
+            role: "assistant",
+            text: "See [[game:0123456789ab]].",
+            state: "completed",
+            segments: [{ type: "game", game: link }],
+        });
+        const body = storedBody(
+            conversation(ID, { messages: [answer(game)] } as unknown as Partial<Conversation>),
+        ) as string;
+        expect(body).not.toContain("analysisKey");
+        expect(readStoredConversation(body)!.messages[0]).toMatchObject(
+            answer({ ...game, analysisKey: null }),
+        );
     });
 
     test("an empty conversation has no body and no title", () => {

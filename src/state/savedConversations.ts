@@ -52,6 +52,8 @@ const segmentSchema = z.discriminatedUnion("type", [
             rowNumberHint: z.number(),
             players: z.string(),
             dateKey: z.string().nullable(),
+            // Absent in conversations saved before links carried it.
+            analysisKey: z.string().nullable().default(null),
         }),
     }),
     z.object({

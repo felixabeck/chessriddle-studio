@@ -699,19 +699,27 @@ pub(crate) fn lookup_game_link(
             .date
             .as_deref()
             .and_then(super::game_note_game::review_date_key),
+        analysis_key: super::game_note_game::NoteGame::from_stored(&game.fen, &game.moves)
+            .ok()
+            .map(|game| game.analysis_key()),
     })
 }
 
-fn lookup_game_players(white: &str, black: &str) -> String {
+/// Bytes one player's name keeps (`MAX_HEAD_NAME_BYTES` in `src/utils/coach/gameSheet.ts`).
+const MAX_PLAYER_NAME_BYTES: usize = 96;
+
+/// Both players as a game sheet stores them (`formatSheetPlayers`), which a link's and the board's
+/// players are compared with. Two names at their bound stay under that function's bound of both.
+pub(crate) fn lookup_game_players(white: &str, black: &str) -> String {
     format!("{} – {}", display_player(white), display_player(black))
 }
 
-fn display_player(value: &str) -> &str {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        "?"
+fn display_player(value: &str) -> String {
+    let name = super::game_note_proposal::cut_to_bytes(value.trim(), MAX_PLAYER_NAME_BYTES);
+    if name.is_empty() {
+        "?".to_owned()
     } else {
-        trimmed
+        name
     }
 }
 

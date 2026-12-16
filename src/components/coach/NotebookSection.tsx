@@ -653,10 +653,14 @@ export function NotebookSection({
       const origin = wellFormedNoteOrigin(entry);
       if (!origin) return Promise.resolve(null);
       const white = entry.originWhite?.trim() ?? "";
+      const label = entry.originLabel?.trim() ?? "";
       return openResult({
         ...origin,
         ...(entry.positionFen ? { landingFen: entry.positionFen } : {}),
         ...(white && playerNameWithinQueryBounds(white) ? { narrowToPlayer: white } : {}),
+        ...(label
+          ? { identity: { kind: "lesson" as const, label, positionFen: entry.positionFen } }
+          : {}),
       });
     },
     [openResult],

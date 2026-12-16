@@ -197,7 +197,7 @@ fn readable(text: &str) -> bool {
 }
 
 /// `text` cut at `max_bytes` between two characters, trailing white space removed.
-fn cut_to_bytes(text: &str, max_bytes: usize) -> String {
+pub(crate) fn cut_to_bytes(text: &str, max_bytes: usize) -> String {
     if text.len() <= max_bytes {
         return text.to_owned();
     }

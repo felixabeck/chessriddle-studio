@@ -27,6 +27,7 @@ const game: PersonalGameLink = {
   rowNumberHint: 3,
   players: "Felix – Elena",
   dateKey: "20261120",
+  analysisKey: "a".repeat(64),
 };
 
 let root: Root | null = null;

@@ -5123,7 +5123,12 @@ players: string;
 /**
  * `YYYYMMDD` as stored, `00` for an unknown month or day; null when the game has no date.
  */
-dateKey: string | null }
+dateKey: string | null; 
+/**
+ * The game's analysis key (start position and main line), which editing its comments does not
+ * change, unlike `content_id`; null when its moves could not be read.
+ */
+analysisKey: string | null }
 /**
  * A game note a model read out of the player's text for one game; the import stores it after the
  * player's review.

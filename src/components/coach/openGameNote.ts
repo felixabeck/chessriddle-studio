@@ -11,6 +11,7 @@ import type {
 import { safeFailureContext, warnSafely } from "@/platform/errors";
 import { lookupSourceKey, lookupSourceOf } from "@/state/coachLookup";
 import { isReadyListingDatabase } from "@/utils/coach/gameSources";
+import { playersIdentity } from "@/utils/coach/gameIdentity";
 import { formatSheetPlayers } from "@/utils/coach/gameSheet";
 import {
     buildGameNoteAnalysisTree,
@@ -191,8 +192,9 @@ export async function openGameNoteOnBoard(
     const ply = takeawayPly(takeaway);
     const open = deps.openReviewed ?? openReviewedGame;
     const stored = wellFormedNoteOrigin(note);
+    const identity = playersIdentity(note);
     const trySource = (target: ReviewedGameTarget): Promise<OpenReviewedGameResult> =>
-        open(withPly(target, ply), deps);
+        open({ ...withPly(target, ply), identity }, deps);
 
     if (stored) {
         const result = await trySource(stored);

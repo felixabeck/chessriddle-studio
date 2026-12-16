@@ -35,7 +35,9 @@ import { MAX_OWN_NAMES } from "@/state/ownGamesIdentity";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { resolveGameSourceCatalog } from "@/utils/coach/gameSources";
 import {
+  computeAnalysisKey,
   computeGameContentId,
+  computeReviewDateKey,
   type ReviewedGameSummaryDocument,
 } from "@/utils/coach/reviewDocuments";
 import {
@@ -1485,6 +1487,77 @@ describe("CoachPage states (O9)", () => {
     expect(mocks.notificationsShow).not.toHaveBeenCalledWith(
       expect.objectContaining({ color: "danger" }),
     );
+  });
+
+  test("a game whose comments were edited since its review opens from the list, a departure and its repertoire entry", async () => {
+    const store = createTestStore();
+    const edited = makeNormalizedGame({ id: 5, moves: "1. d4 { a new comment } *" });
+    const row = {
+      sourceId: "database:my.db3",
+      contentId: "e".repeat(64),
+      rowNumberHint: 5,
+      document: JSON.stringify(
+        makeSummary({
+          white: edited.white,
+          black: edited.black,
+          date: edited.date ?? null,
+          dateKey: computeReviewDateKey(edited.date),
+          analysisKey: await computeAnalysisKey(edited.fen, ["d2d4"]),
+          repertoire: {
+            status: "left",
+            ply: 1,
+            moveNumber: 1,
+            played: "d4",
+            expected: ["e4"],
+            fileName: "e4.pgn",
+          },
+        }),
+      ),
+    };
+    const rows = Array.from({ length: 6 }, (_, i) =>
+      i === 0 ? row : { ...row, contentId: String(i).padStart(64, "0"), rowNumberHint: 100 + i },
+    );
+    mocks.reviewCacheQueryReviewedWindow.mockResolvedValue({ rows, cut: false });
+    mocks.getDatabases.mockResolvedValue({
+      databases: [{ type: "success", filename: "my.db3", title: "My DB", file: fakeDb }],
+      unread: [],
+      collections: [],
+    });
+    mocks.getDbGame.mockResolvedValue({ kind: "found", game: edited });
+    mocks.lexPgn.mockResolvedValue([
+      { type: "San", value: "d4" },
+      { type: "Outcome", value: "*" },
+    ]);
+    mocks.openDatabaseGame.mockResolvedValue("tab-1");
+    await renderCoach(store);
+
+    const listed = host.querySelector<HTMLButtonElement>('[data-testid="coach-reviewed-game-row"]');
+    await act(async () => listed!.click());
+    await vi.waitFor(() => expect(mocks.openDatabaseGame).toHaveBeenCalledTimes(1));
+
+    const departure = host.querySelector<HTMLButtonElement>(
+      '[data-testid="coach-repertoire-departure-button"]',
+    );
+    await act(async () => departure!.click());
+    const departed = document.body.querySelector<HTMLElement>(
+      '[data-testid="coach-repertoire-departure-game"]',
+    );
+    await act(async () => departed!.click());
+    await vi.waitFor(() => expect(mocks.openDatabaseGame).toHaveBeenCalledTimes(2));
+    expect(mocks.openDatabaseGame).toHaveBeenLastCalledWith(
+      expect.objectContaining({ game: edited }),
+    );
+
+    // The game is found; only the repertoire to show it in is missing here.
+    await act(async () => departure!.click());
+    const inRepertoire = document.body.querySelector<HTMLElement>(
+      '[data-testid="coach-repertoire-departure-repertoire"]',
+    );
+    await act(async () => inRepertoire!.click());
+    await vi.waitFor(() => expect(mocks.notificationsShow).toHaveBeenCalled());
+    expect(mocks.notificationsShow.mock.calls.map(([shown]) => shown.message)).toEqual([
+      "Coach.Insights.RepertoirePositionGone",
+    ]);
   });
 
   test("clicking a reviewed game row while getDatabases() is still pending waits for it and opens the game without requesting a pass", async () => {

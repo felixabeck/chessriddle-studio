@@ -51,6 +51,8 @@ export interface DepartureGame extends ReviewedGameRef {
     white: string;
     black: string;
     date: string | null;
+    dateKey: string | null;
+    analysisKey: string;
 }
 
 export interface RepertoireDeparture {
@@ -344,6 +346,8 @@ function aggregateWindow(rows: readonly InsightsRow[]): InsightsWindowMetrics {
                     white: summary.white,
                     black: summary.black,
                     date: summary.date,
+                    dateKey: summary.dateKey,
+                    analysisKey: summary.analysisKey,
                 });
             }
         }

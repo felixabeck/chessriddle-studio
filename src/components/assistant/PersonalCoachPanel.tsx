@@ -552,6 +552,12 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
             sourceId: link.sourceId,
             contentId: link.contentId,
             rowNumberHint: link.rowNumberHint,
+            identity: {
+              kind: "players",
+              players: link.players,
+              dateKey: link.dateKey,
+              analysisKey: link.analysisKey,
+            },
           })
         }
       />

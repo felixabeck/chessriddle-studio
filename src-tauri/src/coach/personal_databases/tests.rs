@@ -289,6 +289,43 @@ fn validate_lookup_refuses_a_present_bad_source_key_and_accepts_an_absent_one() 
 }
 
 #[test]
+fn a_look_up_link_names_the_game_by_its_moves_so_an_edited_comment_keeps_it() {
+    let database = LookupDatabase {
+        alias: "a".into(),
+        handle: handle("a"),
+        title: "t".into(),
+        source_key: Some("database:t.db3".into()),
+        games: None,
+        reference: false,
+        own_games: false,
+    };
+    let plain = lookup_game_link(&database, &game(7)).unwrap();
+    let mut annotated = game(7);
+    annotated.moves = "e4 { a comment } c5 (c6 d4) Nf3 $1".into();
+    let annotated = lookup_game_link(&database, &annotated).unwrap();
+    assert!(plain.analysis_key.is_some());
+    assert_eq!(plain.analysis_key, annotated.analysis_key);
+    assert_ne!(plain.content_id, annotated.content_id);
+}
+
+/// The same cases as `formatSheetPlayers` in `src/utils/coach/gameSheet.test.ts`.
+#[test]
+fn players_are_cut_as_a_game_sheet_cuts_them() {
+    let long = format!("{}üx", "a".repeat(95));
+    for (white, black, players) in [
+        (" Doe, Jane ", "", "Doe, Jane – ?".to_owned()),
+        (long.as_str(), "Roe", format!("{} – Roe", "a".repeat(95))),
+        (
+            &"b".repeat(200),
+            &"c".repeat(200),
+            format!("{} – {}", "b".repeat(96), "c".repeat(96)),
+        ),
+    ] {
+        assert_eq!(super::lookup_game_players(white, black), players);
+    }
+}
+
+#[test]
 fn an_alias_taken_by_an_earlier_database_grows_instead_of_colliding() {
     let taken = vec![LookupDatabase {
         alias: alias_for(&handle("a"), &[]),

@@ -32,6 +32,7 @@ import {
   readyGameSourceDatabase,
   resolveGameSourceCatalog,
 } from "@/utils/coach/gameSources";
+import { playersIdentity } from "@/utils/coach/gameIdentity";
 import { buildInsightsWindowQuery, computeCoachInsights } from "@/utils/coach/insights";
 import {
   computeReviewOffers,
@@ -454,6 +455,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
         sourceId: item.sourceId,
         contentId: item.contentId,
         rowNumberHint: item.rowNumberHint,
+        identity: playersIdentity(item.summary),
       }),
     [openGame],
   );
@@ -619,9 +621,14 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
                     error={insightsError}
                     onRetry={() => setInsightsNonce((n) => n + 1)}
                     openingKey={openingKey}
-                    onOpenDepartureGame={(game) => void openGame(game)}
+                    onOpenDepartureGame={(game) =>
+                      void openGame({ ...game, identity: playersIdentity(game) })
+                    }
                     onOpenDepartureInRepertoire={(departure, game) =>
-                      void openInRepertoire({ game, fileName: departure.fileName })
+                      void openInRepertoire({
+                        game: { ...game, identity: playersIdentity(game) },
+                        fileName: departure.fileName,
+                      })
                     }
                   />
 

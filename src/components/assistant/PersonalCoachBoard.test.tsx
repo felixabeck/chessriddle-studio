@@ -13,7 +13,7 @@ import type {
   TrainingPlanState,
 } from "@/bindings";
 import { tabFamily } from "@/state/atoms";
-import { computeGameContentId } from "@/utils/coach/reviewDocuments";
+import { computeAnalysisKey, computeGameContentId } from "@/utils/coach/reviewDocuments";
 import { resetPlanProposalRequestTimerForTests } from "@/components/coach/coachPageState";
 import { coachConnectionsAtom, coachSelectionAtom } from "@/state/coach";
 import {
@@ -44,6 +44,8 @@ const mocks = vi.hoisted(() => ({
   reviewCacheQueryReviewedWindow: vi.fn(),
   navigate: vi.fn(),
   getDbGame: vi.fn(),
+  getGames: vi.fn(),
+  lexPgn: vi.fn(),
   getDatabases: vi.fn(),
   openDatabaseGame: vi.fn(),
   miniBoard: vi.fn(),
@@ -71,6 +73,8 @@ vi.mock("@/platform/tauri", () => ({
     notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
     reviewCacheQueryReviewedWindow: mocks.reviewCacheQueryReviewedWindow,
     getDbGame: mocks.getDbGame,
+    getGames: mocks.getGames,
+    lexPgn: mocks.lexPgn,
   },
 }));
 
@@ -842,6 +846,7 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
         rowNumberHint: 5,
         players: "Felix – Elena",
         dateKey: "20261120",
+        analysisKey: null,
       };
     }
 
@@ -907,6 +912,44 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
       expect(store.get(tabFamily("tab-opened"))).toBe("report");
       expect(store.get(tabFamily(tab))).not.toBe("report");
       expect(JSON.stringify(tree.getState().root)).toBe(before);
+    });
+
+    test("a link from before a comment edit opens that game, not the day's other one", async () => {
+      const store = await readyStore();
+      const { tab, tree } = boardTab(["e4", "e5"]);
+      const game = {
+        ...(await link()),
+        analysisKey: await computeAnalysisKey(ownGame.fen, ["e2e4", "c7c5", "g1f3", "d7d6"]),
+      };
+      store.set(personalConversationAtom, {
+        id: "c",
+        messages: [
+          { id: "q1", role: "user", text: "My last loss?" },
+          linkedAnswer(game, "You lost to Elena [[game:0123456789ab]]."),
+        ],
+      });
+      sourcesWithOwnDatabase();
+      const edited = { ...ownGame, moves: "1. e4 c5 { a comment } 2. Nf3 d6 0-1" };
+      const rematch = { ...ownGame, id: 6, moves: "1. e4 *" };
+      mocks.getDbGame.mockResolvedValue({ kind: "found", game: rematch });
+      mocks.getGames.mockResolvedValue({ data: [rematch, edited], count: null });
+      const played = ["e4", "c5", "Nf3", "d6"].map((value) => ({ type: "San", value }));
+      mocks.lexPgn.mockImplementation(async (moves: string) =>
+        moves === rematch.moves ? played.slice(0, 1) : played,
+      );
+      mocks.openDatabaseGame.mockResolvedValue("tab-opened");
+      const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+      const button = await vi.waitFor(() => {
+        const found = el.querySelector('[data-testid="personal-coach-game-link"]');
+        expect(found).not.toBeNull();
+        return found as HTMLButtonElement;
+      });
+      await click(button);
+      await vi.waitFor(() =>
+        expect(mocks.openDatabaseGame).toHaveBeenCalledWith(
+          expect.objectContaining({ game: edited }),
+        ),
+      );
     });
 
     test("a game link is busy while its game is being opened", async () => {

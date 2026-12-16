@@ -12,7 +12,7 @@ use std::{
     sync::Arc,
 };
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio_util::sync::CancellationToken;
@@ -39,11 +39,13 @@ const CACHE_SIDE_FILES: &[&str] = &[
     "reviews.db3-shm",
     "reviews.db3-journal",
 ];
-const CACHE_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries", "GameSheets"];
-const SCHEMA_VERSION: i32 = 4;
+const CACHE_REQUIRED_TABLES: &[&str] =
+    &["Analyses", "GameSummaries", "GameSheets", "FormerGameIds"];
+const SCHEMA_VERSION: i32 = 5;
 const SCHEMA_VERSION_V1: i32 = 1;
 const SCHEMA_VERSION_V2: i32 = 2;
 const SCHEMA_VERSION_V3: i32 = 3;
+const SCHEMA_VERSION_V4: i32 = 4;
 /// Tables a version-1 file must hold before it migrates (kept apart from
 /// [`CACHE_REQUIRED_TABLES`], which names the tables of [`SCHEMA_VERSION`]).
 const CACHE_V1_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
@@ -51,6 +53,8 @@ const CACHE_V1_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
 const CACHE_V2_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
 /// Tables a version-3 file must hold before it migrates.
 const CACHE_V3_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries", "GameSheets"];
+/// Tables a version-4 file must hold before it migrates.
+const CACHE_V4_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries", "GameSheets"];
 /// Version 2 adds the player's rating, the opponent's rating and the platform per game (step 3c).
 const V2_ADDITIONS_SQL: &str = "ALTER TABLE GameSummaries ADD COLUMN UserRating INTEGER; \
      ALTER TABLE GameSummaries ADD COLUMN OpponentRating INTEGER; \
@@ -78,6 +82,39 @@ const GAME_SHEETS_SQL: &str = "CREATE TABLE GameSheets ( \
      CREATE TRIGGER GameSummariesDeleteSheet AFTER DELETE ON GameSummaries BEGIN \
          DELETE FROM GameSheets WHERE SourceId = old.SourceId AND ContentId = old.ContentId; \
      END;";
+/// The most former identifiers kept, the newest; a macro because the trigger's text is built from
+/// literals.
+macro_rules! max_former_game_ids {
+    () => {
+        5000
+    };
+}
+/// The content identifiers of deleted games, with what still names the game: a content identifier
+/// covers the move text, so editing a comment replaces it, and a conversation may hold the old one
+/// ([`find_game_by_id`]). The trigger runs before the one that deletes the sheet, keeps
+/// [`max_former_game_ids`] rows, and [`ReviewCache::prune_sources`] drops the rows of a source that
+/// left.
+const FORMER_GAME_IDS_SQL: &str = concat!(
+    "CREATE TABLE FormerGameIds ( \
+         ContentId TEXT NOT NULL, \
+         SourceId TEXT NOT NULL, \
+         AnalysisKey TEXT NOT NULL, \
+         Players TEXT NOT NULL, \
+         DateKey TEXT, \
+         PRIMARY KEY (ContentId, SourceId) \
+     ); \
+     CREATE TRIGGER GameSummariesKeepFormerId BEFORE DELETE ON GameSummaries BEGIN \
+         INSERT OR REPLACE INTO FormerGameIds (ContentId, SourceId, AnalysisKey, Players, DateKey) \
+             SELECT s.ContentId, s.SourceId, s.AnalysisKey, s.Players, old.DateKey \
+             FROM GameSheets s \
+             WHERE s.SourceId = old.SourceId AND s.ContentId = old.ContentId \
+               AND s.AnalysisKey IS NOT NULL AND s.Players IS NOT NULL; \
+         DELETE FROM FormerGameIds \
+             WHERE rowid <= (SELECT MAX(rowid) FROM FormerGameIds) - ",
+    max_former_game_ids!(),
+    "; \
+     END;"
+);
 /// Version 3 adds the game sheets (step 4b); nothing stored before is touched.
 const V3_ADDITIONS_SQL: &str = GAME_SHEETS_SQL;
 /// The longest `timeControl` a stored summary document carries uncut
@@ -166,10 +203,17 @@ const CACHE_MIGRATION_STEPS: &[CacheMigrationStep] = &[
     },
     CacheMigrationStep {
         from_version: SCHEMA_VERSION_V3,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V4,
         from_required_tables: CACHE_V3_REQUIRED_TABLES,
         additions_sql: "",
         repair: Some(reclassify_unclassified_summaries),
+    },
+    CacheMigrationStep {
+        from_version: SCHEMA_VERSION_V4,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: CACHE_V4_REQUIRED_TABLES,
+        additions_sql: FORMER_GAME_IDS_SQL,
+        repair: None,
     },
 ];
 /// Maximum failed attempts before a game stops being offered again until `rules_version` changes (O7).
@@ -658,6 +702,53 @@ pub(crate) struct GameSheetRead {
     pub(crate) text: String,
 }
 
+/// The sheet found for the board's game ([`ReviewCache::board_game_sheet`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BoardGameSheet {
+    /// The identifier by which the Coach names the game.
+    pub(crate) id: String,
+    pub(crate) text: String,
+}
+
+/// What the board's headers say about its game, to tell games with the same moves apart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BoardGameIdentity {
+    /// `White – Black`, as a sheet stores the players.
+    pub(crate) players: String,
+    /// `YYYYMMDD`, `00` for an unknown month or day; `None` without a usable date.
+    pub(crate) date_key: Option<String>,
+}
+
+impl BoardGameIdentity {
+    /// How well a stored game with the same main line fits, higher first, or `None` when it is
+    /// another game: two known dates that contradict each other, or other players without a date
+    /// that confirms them (names are written differently from one database to the next).
+    fn rank(&self, players: &str, date_key: Option<&str>) -> Option<u8> {
+        let same_players = self.players.to_lowercase() == players.to_lowercase();
+        let same_date = match (self.date_key.as_deref(), date_key) {
+            (Some(board), Some(stored)) if date_keys_agree(board, stored) => true,
+            (Some(_), Some(_)) => return None,
+            _ => false,
+        };
+        match (same_players, same_date) {
+            (true, true) => Some(3),
+            (true, false) => Some(2),
+            (false, true) => Some(1),
+            (false, false) => None,
+        }
+    }
+}
+
+/// Whether two valid date keys can be the same day; a month or day of `00` is unknown and fits any.
+fn date_keys_agree(a: &str, b: &str) -> bool {
+    [(0, 4), (4, 6), (6, 8)].into_iter().all(|(from, to)| {
+        match (a.get(from..to), b.get(from..to)) {
+            (Some(a), Some(b)) => a == b || a == "00" || b == "00",
+            _ => false,
+        }
+    })
+}
+
 /// Which games the Coach's tools see (step 4b L5): a sheet row holding a sheet, of a summary that
 /// is reviewed, of the current rules version (`?1`) and not left out by a complete listing. The
 /// sheet version is deliberately not filtered: a sheet of an older format stays readable until the
@@ -1008,7 +1099,9 @@ impl ReviewCache {
             let active: HashSet<&str> = active_source_ids.iter().map(String::as_str).collect();
             let mut stored_sources: Vec<String> = Vec::new();
             {
-                let mut stmt = tx.prepare("SELECT DISTINCT SourceId FROM GameSummaries")?;
+                let mut stmt = tx.prepare(
+                    "SELECT SourceId FROM GameSummaries UNION SELECT SourceId FROM FormerGameIds",
+                )?;
                 let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
                 for row in rows {
                     if cancel.is_cancelled() {
@@ -1020,12 +1113,16 @@ impl ReviewCache {
             {
                 let mut delete_stmt =
                     tx.prepare("DELETE FROM GameSummaries WHERE SourceId = ?1")?;
+                // After the summaries, whose delete notes their identifiers.
+                let mut forget_stmt =
+                    tx.prepare("DELETE FROM FormerGameIds WHERE SourceId = ?1")?;
                 for source_id in stored_sources {
                     if cancel.is_cancelled() {
                         return Err(DbOpError::Cancelled);
                     }
                     if !active.contains(source_id.as_str()) {
                         delete_stmt.execute(params![source_id])?;
+                        forget_stmt.execute(params![source_id])?;
                     }
                 }
             }
@@ -1529,18 +1626,20 @@ impl ReviewCache {
             return Err(ReviewCacheError::InvalidInput);
         }
         self.run_db("read_game_sheet", move |open, _bounds, _cancel| {
-            let mut stmt = open
-                .connection
-                .prepare(&game_by_id_sql("s.Players, s.AnalysisKey, s.Sheet"))?;
-            let mut rows = stmt.query(params![rules_version, &id, game_id_upper_bound(&id)])?;
-            match rows.next()? {
-                Some(row) => Ok(Some(GameSheetRead {
-                    players: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
-                    analysis_key: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                    text: row.get(2)?,
-                })),
-                None => Ok(None),
-            }
+            find_game_by_id(
+                &open.connection,
+                "s.Players, s.AnalysisKey, s.Sheet",
+                rules_version,
+                &id,
+                |row| {
+                    Ok(GameSheetRead {
+                        players: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                        analysis_key: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                        text: row.get(2)?,
+                    })
+                },
+            )
+            .map_err(DbOpError::from)
         })
         .await
     }
@@ -1558,23 +1657,25 @@ impl ReviewCache {
             return Err(ReviewCacheError::InvalidInput);
         }
         self.run_db("note_target", move |open, _bounds, _cancel| {
-            let mut stmt = open.connection.prepare(&game_by_id_sql(
+            find_game_by_id(
+                &open.connection,
                 "g.SourceId, g.ContentId, g.RowNumberHint, s.AnalysisKey, g.UserSide",
-            ))?;
-            let mut rows = stmt.query(params![rules_version, &id, game_id_upper_bound(&id)])?;
-            match rows.next()? {
-                Some(row) => Ok(Some(GameNoteTarget {
-                    source_id: row.get(0)?,
-                    content_id: row.get(1)?,
-                    row_number_hint: row.get(2)?,
-                    analysis_key: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                    user_side: row
-                        .get::<_, Option<String>>(4)?
-                        .as_deref()
-                        .and_then(ReviewUserSide::from_stored),
-                })),
-                None => Ok(None),
-            }
+                rules_version,
+                &id,
+                |row| {
+                    Ok(GameNoteTarget {
+                        source_id: row.get(0)?,
+                        content_id: row.get(1)?,
+                        row_number_hint: row.get(2)?,
+                        analysis_key: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                        user_side: row
+                            .get::<_, Option<String>>(4)?
+                            .as_deref()
+                            .and_then(ReviewUserSide::from_stored),
+                    })
+                },
+            )
+            .map_err(DbOpError::from)
         })
         .await
     }
@@ -1595,24 +1696,66 @@ impl ReviewCache {
             return Ok(Vec::new());
         }
         self.run_db("resolve_game_links", move |open, _bounds, _cancel| {
-            let mut stmt = open.connection.prepare(&game_by_id_sql(
-                "g.SourceId, g.ContentId, g.RowNumberHint, s.Players, g.DateKey",
-            ))?;
             let mut targets = Vec::with_capacity(ids.len());
             for id in &ids {
-                let mut rows = stmt.query(params![rules_version, id, game_id_upper_bound(id)])?;
-                targets.push(match rows.next()? {
-                    Some(row) => Some(PersonalGameLink {
-                        source_id: row.get(0)?,
-                        content_id: row.get(1)?,
-                        row_number_hint: row.get(2)?,
-                        players: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                        date_key: row.get(4)?,
-                    }),
-                    None => None,
-                });
+                targets.push(find_game_by_id(
+                    &open.connection,
+                    GAME_LINK_COLUMNS,
+                    rules_version,
+                    id,
+                    read_game_link,
+                )?);
             }
             Ok(targets)
+        })
+        .await
+    }
+
+    /// The stored review of a game open on a board that shows none: the sheet of a visible game
+    /// with the same main line (`analysis_key`). Games with the same moves are told apart by their
+    /// dates and players ([`BoardGameIdentity::rank`]); of equally good ones the newest wins.
+    pub(crate) async fn board_game_sheet(
+        self: &Arc<Self>,
+        analysis_key: String,
+        game: BoardGameIdentity,
+        rules_version: u32,
+    ) -> Result<Option<BoardGameSheet>, ReviewCacheError> {
+        validate_rules_version(rules_version)?;
+        if !is_valid_sha256_hex(&analysis_key) {
+            return Err(ReviewCacheError::InvalidInput);
+        }
+        self.run_db("board_game_sheet", move |open, _bounds, cancel| {
+            let mut stmt = open.connection.prepare(&format!(
+                "SELECT s.ContentId, s.Players, g.DateKey, s.Sheet \
+                 {VISIBLE_SHEETS_SQL} AND s.AnalysisKey = ?2 {NEWEST_FIRST_SQL}"
+            ))?;
+            let mut rows = stmt.query(params![rules_version, &analysis_key])?;
+            let mut best: Option<(u8, BoardGameSheet)> = None;
+            while let Some(row) = rows.next()? {
+                if cancel.is_cancelled() {
+                    return Err(DbOpError::Cancelled);
+                }
+                let players = row.get::<_, Option<String>>(1)?.unwrap_or_default();
+                let date_key: Option<String> = row.get(2)?;
+                let Some(rank) = game.rank(&players, date_key.as_deref()) else {
+                    continue;
+                };
+                if best.as_ref().is_some_and(|(held, _)| *held >= rank) {
+                    continue;
+                }
+                let content_id: String = row.get(0)?;
+                best = Some((
+                    rank,
+                    BoardGameSheet {
+                        id: content_id
+                            .get(..GAME_ID_LENGTH)
+                            .unwrap_or(&content_id)
+                            .to_owned(),
+                        text: row.get(3)?,
+                    },
+                ));
+            }
+            Ok(best.map(|(_, sheet)| sheet))
         })
         .await
     }
@@ -1630,18 +1773,10 @@ impl ReviewCache {
         }
         self.run_db("lookup_by_analysis_key", move |open, _bounds, cancel| {
             let mut stmt = open.connection.prepare(&format!(
-                "SELECT g.SourceId, g.ContentId, g.RowNumberHint, s.Players, g.DateKey \
+                "SELECT {GAME_LINK_COLUMNS} \
                  {VISIBLE_SHEETS_SQL} AND s.AnalysisKey = ?2 LIMIT {ANALYSIS_KEY_LOOKUP_LIMIT}"
             ))?;
-            let mapped = stmt.query_map(params![rules_version, &analysis_key], |row| {
-                Ok(PersonalGameLink {
-                    source_id: row.get(0)?,
-                    content_id: row.get(1)?,
-                    row_number_hint: row.get(2)?,
-                    players: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                    date_key: row.get(4)?,
-                })
-            })?;
+            let mapped = stmt.query_map(params![rules_version, &analysis_key], read_game_link)?;
             let mut rows = Vec::new();
             for row in mapped {
                 if cancel.is_cancelled() {
@@ -1659,18 +1794,63 @@ impl ReviewCache {
     }
 }
 
-/// The statement of the one game the Coach names by an identifier (step 4b L4), selecting
-/// `columns`: among the games the tools see, the newest by date and source whose content id starts
-/// with `?2`, below `?3` = [`game_id_upper_bound`] of it. Shared by `read_game` and the answer's game links,
-/// so the two never name different games of a shared prefix (step 9).
-fn game_by_id_sql(columns: &str) -> String {
-    format!(
-        "SELECT {columns} {VISIBLE_SHEETS_SQL} \
-         AND s.ContentId >= ?2 AND s.ContentId < ?3 {NEWEST_FIRST_SQL} LIMIT 1"
-    )
+/// The columns [`read_game_link`] reads, over [`VISIBLE_SHEETS_SQL`].
+const GAME_LINK_COLUMNS: &str =
+    "g.SourceId, g.ContentId, g.RowNumberHint, s.Players, g.DateKey, s.AnalysisKey";
+
+fn read_game_link(row: &rusqlite::Row<'_>) -> rusqlite::Result<PersonalGameLink> {
+    Ok(PersonalGameLink {
+        source_id: row.get(0)?,
+        content_id: row.get(1)?,
+        row_number_hint: row.get(2)?,
+        players: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+        date_key: row.get(4)?,
+        analysis_key: row.get(5)?,
+    })
 }
 
-/// The upper bound of [`game_by_id_sql`]'s range. Hex content ids sort below `g`, so the range is
+/// The one game the Coach names by an identifier (step 4b L4), `columns` of it read by `read`:
+/// among the games the tools see, the newest by date and source whose content id starts with `id`.
+/// Shared by `read_game`, the note and comment tools and the answer's game links, so they never
+/// name different games of a shared prefix (step 9).
+///
+/// An identifier from before the game's comments were edited matches none. It then names the game
+/// its content id stood for: the visible one of the same source with the same main line, players
+/// and date. The old row is read from the sheets while it waits for its deletion, and from
+/// `FormerGameIds` after it.
+fn find_game_by_id<T>(
+    connection: &Connection,
+    columns: &str,
+    rules_version: u32,
+    id: &str,
+    read: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> rusqlite::Result<Option<T>> {
+    let current = "s.ContentId >= ?2 AND s.ContentId < ?3";
+    let former = "EXISTS (SELECT 1 FROM FormerGameIds f \
+             WHERE f.ContentId >= ?2 AND f.ContentId < ?3 AND f.SourceId = g.SourceId \
+               AND f.AnalysisKey = s.AnalysisKey AND f.Players = s.Players \
+               AND f.DateKey IS g.DateKey) \
+         OR EXISTS (SELECT 1 FROM GameSheets o \
+             JOIN GameSummaries p ON p.SourceId = o.SourceId AND p.ContentId = o.ContentId \
+             WHERE o.ContentId >= ?2 AND o.ContentId < ?3 AND o.SourceId = g.SourceId \
+               AND o.AnalysisKey = s.AnalysisKey AND o.Players = s.Players \
+               AND p.DateKey IS g.DateKey)";
+    let upper_bound = game_id_upper_bound(id);
+    for condition in [current, former] {
+        let found = connection
+            .prepare_cached(&format!(
+                "SELECT {columns} {VISIBLE_SHEETS_SQL} AND ({condition}) {NEWEST_FIRST_SQL} LIMIT 1"
+            ))?
+            .query_row(params![rules_version, id, &upper_bound], |row| read(row))
+            .optional()?;
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
+}
+
+/// The upper bound of [`find_game_by_id`]'s range. Hex content ids sort below `g`, so the range is
 /// exactly the ids starting with `id` and uses the index on ContentId.
 fn game_id_upper_bound(id: &str) -> String {
     format!("{id}g")
@@ -2307,6 +2487,7 @@ fn create_fresh_cache(dir: &AuthorizedDir) -> Result<OpenCache, String> {
          CREATE INDEX GameSummariesReviewedOrder \
              ON GameSummaries(State, TimeClass, UserSide, DateKey DESC, GameTime DESC, SourceId, ContentId); \
          {GAME_SHEETS_SQL} \
+         {FORMER_GAME_IDS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     );
@@ -4185,7 +4366,8 @@ mod tests {
 
     #[test]
     fn the_migration_keeps_its_connection_and_runs_a_chain_on_it() {
-        const V3_TEST_SQL: &str = "CREATE TABLE GameSheets (Id INTEGER PRIMARY KEY);";
+        const V3_TEST_SQL: &str = "CREATE TABLE GameSheets (Id INTEGER PRIMARY KEY); \
+             CREATE TABLE FormerGameIds (Id INTEGER PRIMARY KEY);";
         let steps = [
             CacheMigrationStep {
                 from_version: 1,
@@ -4921,14 +5103,21 @@ mod tests {
             CACHE_V2_REQUIRED_TABLES
         );
         assert_eq!(CACHE_MIGRATION_STEPS[2].from_version, SCHEMA_VERSION_V3);
-        assert_eq!(CACHE_MIGRATION_STEPS[2].to_version, SCHEMA_VERSION);
+        assert_eq!(CACHE_MIGRATION_STEPS[2].to_version, SCHEMA_VERSION_V4);
+        assert_eq!(CACHE_MIGRATION_STEPS[3].from_version, SCHEMA_VERSION_V4);
+        assert_eq!(CACHE_MIGRATION_STEPS[3].to_version, SCHEMA_VERSION);
+        assert_eq!(
+            CACHE_MIGRATION_STEPS[3].from_required_tables,
+            CACHE_V4_REQUIRED_TABLES
+        );
+        assert!(!CACHE_V4_REQUIRED_TABLES.contains(&"FormerGameIds"));
         assert_eq!(
             CACHE_MIGRATION_STEPS[2].from_required_tables,
             CACHE_V3_REQUIRED_TABLES
         );
         assert!(!CACHE_V2_REQUIRED_TABLES.contains(&"GameSheets"));
         assert!(CACHE_REQUIRED_TABLES.contains(&"GameSheets"));
-        assert_eq!(SCHEMA_VERSION, 4);
+        assert_eq!(SCHEMA_VERSION, 5);
     }
 
     /// A version-3 cache holding reviewed games stored before f-20261215-06: daily controls of
@@ -5030,7 +5219,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn version_3_cache_migrates_to_4_classifying_stored_daily_games() {
+    async fn version_3_cache_migrates_classifying_stored_daily_games() {
         let dir = tempfile::tempdir().unwrap();
         let db_path = write_v3_cache_with_daily_games(dir.path());
         let (cache, _) = fresh_cache(&dir);
@@ -5661,5 +5850,314 @@ mod tests {
         assert_eq!(target.content_id, content);
         assert_eq!(target.row_number_hint, 7);
         assert_eq!(target.analysis_key, hex_key('a'));
+    }
+
+    fn seen(content_id: String, row_number: u32) -> SeenGameInput {
+        SeenGameInput {
+            content_id,
+            row_number,
+            user_rating: None,
+            opponent_rating: None,
+            platform: ReviewPlatform::Other,
+        }
+    }
+
+    /// One reviewed game of `source` with the moves `key`, dated 2026-12-01.
+    fn reviewed_game(source: &str, content: String, key: char, row: u32) -> PutGameSummaryInput {
+        summary_with_analysis_key(
+            source,
+            content,
+            hex_key(key),
+            "Me – Opp",
+            Some("20261201"),
+            row,
+            TEST_SHEET_VERSION,
+            GameSummaryState::Reviewed,
+        )
+    }
+
+    async fn content_named_by(cache: &Arc<ReviewCache>, content: &str) -> Option<String> {
+        let id = content[..GAME_ID_LENGTH].to_owned();
+        let target = cache
+            .note_target(id.clone(), TEST_SHEET_VERSION)
+            .await
+            .unwrap()
+            .map(|target| target.content_id);
+        // Every reader of an identifier names the same game.
+        let link = cache
+            .resolve_game_links(vec![id.clone()], TEST_SHEET_VERSION)
+            .await
+            .unwrap()
+            .remove(0)
+            .map(|link| link.content_id);
+        assert_eq!(target, link);
+        let read = cache.read_game_sheet(id, TEST_SHEET_VERSION).await.unwrap();
+        assert_eq!(target.is_some(), read.is_some());
+        target
+    }
+
+    #[tokio::test]
+    async fn an_identifier_from_before_an_annotation_edit_names_the_game_as_it_is_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        let versions = [hex_key('1'), hex_key('2'), hex_key('3')];
+        cache
+            .put_game_summary(reviewed_game("src", versions[0].clone(), 'a', 7))
+            .await
+            .unwrap();
+        // The same moves on the same day by other players, and other moves by the same players.
+        let mut other_players = reviewed_game("src", hex_key('4'), 'a', 8);
+        if let Some(GameSheetWrite::Sheet { sheet, .. }) = &mut other_players.sheet {
+            sheet.players = "Me – Somebody".into();
+        }
+        cache.put_game_summary(other_players).await.unwrap();
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('5'), 'b', 9))
+            .await
+            .unwrap();
+        // The same players and moves on a later day, and in another source: both come before the
+        // edited game in the newest-first order, so only the date and the source tell them apart.
+        let mut other_day = reviewed_game("src", hex_key('7'), 'a', 10);
+        other_day.date_key = Some("20261202".into());
+        cache.put_game_summary(other_day).await.unwrap();
+        cache
+            .put_game_summary(reviewed_game("another", hex_key('8'), 'a', 7))
+            .await
+            .unwrap();
+
+        // Two edits, each followed by enough complete listings to delete the old rows.
+        for (pass, edited) in versions.iter().enumerate().skip(1) {
+            for listing in 0..UNSEEN_PASSES_FOR_DELETION {
+                cache
+                    .reconcile_source(
+                        "src".into(),
+                        TEST_SHEET_VERSION,
+                        TEST_SHEET_VERSION,
+                        vec![
+                            seen(edited.clone(), 7),
+                            seen(hex_key('4'), 8),
+                            seen(hex_key('5'), 9),
+                            seen(hex_key('7'), 10),
+                        ],
+                        true,
+                    )
+                    .await
+                    .unwrap();
+                if listing == 0 {
+                    cache
+                        .put_game_summary(reviewed_game("src", edited.clone(), 'a', 7))
+                        .await
+                        .unwrap();
+                }
+                // From the waiting row after the first listing, from its record after the second.
+                for old in &versions[..=pass] {
+                    assert_eq!(
+                        content_named_by(&cache, old).await.as_ref(),
+                        Some(edited),
+                        "pass {pass}, listing {listing}"
+                    );
+                }
+            }
+        }
+        assert_eq!(summary_count(&db_path), 5);
+
+        // Another main line is another game: the old identifier names nothing then.
+        for _ in 0..UNSEEN_PASSES_FOR_DELETION {
+            cache
+                .reconcile_source(
+                    "src".into(),
+                    TEST_SHEET_VERSION,
+                    TEST_SHEET_VERSION,
+                    vec![
+                        seen(hex_key('6'), 7),
+                        seen(hex_key('5'), 9),
+                        seen(hex_key('7'), 10),
+                    ],
+                    true,
+                )
+                .await
+                .unwrap();
+        }
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('6'), 'c', 7))
+            .await
+            .unwrap();
+        for old in &versions {
+            assert_eq!(content_named_by(&cache, old).await, None);
+        }
+
+        // A source that left takes its former identifiers with it.
+        let former = |path: &std::path::Path| -> i64 {
+            Connection::open(path)
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM FormerGameIds", [], |row| row.get(0))
+                .unwrap()
+        };
+        assert_eq!(former(&db_path), 4);
+        cache
+            .prune_sources(vec!["other".into()], TEST_SHEET_VERSION)
+            .await
+            .unwrap();
+        assert_eq!(former(&db_path), 0);
+
+        // Also when it holds no game any more.
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('1'), 'a', 7))
+            .await
+            .unwrap();
+        for _ in 0..UNSEEN_PASSES_FOR_DELETION {
+            cache
+                .reconcile_source(
+                    "src".into(),
+                    TEST_SHEET_VERSION,
+                    TEST_SHEET_VERSION,
+                    vec![],
+                    true,
+                )
+                .await
+                .unwrap();
+        }
+        assert_eq!((summary_count(&db_path), former(&db_path)), (0, 1));
+        cache
+            .prune_sources(vec!["other".into()], TEST_SHEET_VERSION)
+            .await
+            .unwrap();
+        assert_eq!(former(&db_path), 0);
+    }
+
+    #[tokio::test]
+    async fn only_the_newest_former_identifiers_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('a'), 'a', 1))
+            .await
+            .unwrap();
+        drop(cache);
+        let mut conn = Connection::open(&db_path).unwrap();
+        let tx = conn.transaction().unwrap();
+        for n in 0..max_former_game_ids!() {
+            tx.execute(
+                "INSERT INTO FormerGameIds (ContentId, SourceId, AnalysisKey, Players) \
+                 VALUES (?1, 'src', 'key', 'A – B')",
+                params![hex_key_num(n)],
+            )
+            .unwrap();
+        }
+        tx.execute("DELETE FROM GameSummaries", []).unwrap();
+        tx.commit().unwrap();
+        let kept = |content: String| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM FormerGameIds WHERE ContentId = ?1",
+                params![content],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            (
+                kept(hex_key_num(0)),
+                kept(hex_key_num(1)),
+                kept(hex_key('a'))
+            ),
+            (0, 1, 1)
+        );
+    }
+
+    #[tokio::test]
+    async fn version_4_cache_migrates_keeping_its_games_and_then_notes_former_identifiers() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('1'), 'a', 7))
+            .await
+            .unwrap();
+        drop(cache);
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(
+                "DROP TRIGGER GameSummariesKeepFormerId; DROP TABLE FormerGameIds; \
+                 PRAGMA user_version = 4;",
+            )
+            .unwrap();
+
+        let (cache, _) = fresh_cache(&dir);
+        assert_eq!(
+            content_named_by(&cache, &hex_key('1')).await,
+            Some(hex_key('1'))
+        );
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
+        for _ in 0..UNSEEN_PASSES_FOR_DELETION {
+            cache
+                .reconcile_source(
+                    "src".into(),
+                    TEST_SHEET_VERSION,
+                    TEST_SHEET_VERSION,
+                    vec![seen(hex_key('2'), 7)],
+                    true,
+                )
+                .await
+                .unwrap();
+        }
+        cache
+            .put_game_summary(reviewed_game("src", hex_key('2'), 'a', 7))
+            .await
+            .unwrap();
+        assert_eq!(
+            content_named_by(&cache, &hex_key('1')).await,
+            Some(hex_key('2'))
+        );
+    }
+
+    #[tokio::test]
+    async fn the_boards_game_finds_its_sheet_by_moves_then_date_and_players() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, _) = fresh_cache(&dir);
+        for (content, players, date) in [
+            ('1', "Me – Opp", Some("20261201")),
+            ('2', "Me – Opp", Some("20261108")),
+            ('3', "Me – Twin", Some("20261201")),
+            ('4', "Me – Undated", None),
+        ] {
+            cache
+                .put_game_summary(summary_with_analysis_key(
+                    "src",
+                    hex_key(content),
+                    hex_key('a'),
+                    players,
+                    date,
+                    1,
+                    TEST_SHEET_VERSION,
+                    GameSummaryState::Reviewed,
+                ))
+                .await
+                .unwrap();
+        }
+        let find = |key: char, players: &str, date: Option<&str>| {
+            let game = BoardGameIdentity {
+                players: players.into(),
+                date_key: date.map(str::to_owned),
+            };
+            let cache = Arc::clone(&cache);
+            async move {
+                cache
+                    .board_game_sheet(hex_key(key), game, TEST_SHEET_VERSION)
+                    .await
+                    .unwrap()
+                    .map(|sheet| sheet.id.chars().next().unwrap())
+            }
+        };
+        assert_eq!(find('a', "Me – Opp", Some("20261108")).await, Some('2'));
+        assert_eq!(find('a', "ME – twin", Some("20261201")).await, Some('3'));
+        // An unknown day fits; names written differently are confirmed by the date.
+        assert_eq!(find('a', "Me – Opp", Some("20261100")).await, Some('2'));
+        assert_eq!(find('a', "M. E. – O.", Some("20261108")).await, Some('2'));
+        // Without a date on the board the newest game of these players counts.
+        assert_eq!(find('a', "Me – Opp", None).await, Some('1'));
+        assert_eq!(find('a', "Me – Undated", Some("20200101")).await, Some('4'));
+        // Other days, strangers without a date, and other moves are other games.
+        assert_eq!(find('a', "Me – Opp", Some("20200101")).await, None);
+        assert_eq!(find('a', "A – B", None).await, None);
+        assert_eq!(find('b', "Me – Opp", Some("20261201")).await, None);
     }
 }

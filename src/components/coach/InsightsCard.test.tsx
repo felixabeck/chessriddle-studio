@@ -801,8 +801,17 @@ describe("InsightsCard", () => {
       white: "Me",
       black: "Rival",
       date: "2026.11.30",
+      dateKey: "20261130",
+      analysisKey: "a".repeat(64),
     };
-    const older = { ...newer, contentId: "c-older", rowNumberHint: 3, white: "Other", date: null };
+    const older = {
+      ...newer,
+      contentId: "c-older",
+      rowNumberHint: 3,
+      white: "Other",
+      date: null,
+      dateKey: null,
+    };
     const departure = {
       fileName: "Caro-Kann.pgn",
       moveNumber: 4,

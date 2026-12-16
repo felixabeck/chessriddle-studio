@@ -2990,6 +2990,11 @@ describe("NotebookSection origin click", () => {
       rowNumberHint: 7,
       landingFen: START_FEN,
       narrowToPlayer: "Capablanca",
+      identity: {
+        kind: "lesson",
+        label: "Capablanca – Treybal, Karlsbad 1929",
+        positionFen: START_FEN,
+      },
     });
   });
 
@@ -3005,6 +3010,11 @@ describe("NotebookSection origin click", () => {
       contentId: "a".repeat(64),
       rowNumberHint: 7,
       landingFen: START_FEN,
+      identity: {
+        kind: "lesson",
+        label: "Capablanca – Treybal, Karlsbad 1929",
+        positionFen: START_FEN,
+      },
     });
     expect(mocks.openResult.mock.calls[0][0]).not.toHaveProperty("narrowToPlayer");
   });

@@ -69,6 +69,9 @@ pub(crate) struct PersonalGameLink {
     pub players: String,
     /// `YYYYMMDD` as stored, `00` for an unknown month or day; null when the game has no date.
     pub date_key: Option<String>,
+    /// The game's analysis key (start position and main line), which editing its comments does not
+    /// change, unlike `content_id`; null when its moves could not be read.
+    pub analysis_key: Option<String>,
 }
 
 /// One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
@@ -279,6 +282,7 @@ mod tests {
             row_number_hint: 1,
             players: "Me – Elena".into(),
             date_key: Some("20261120".into()),
+            analysis_key: None,
         }
     }
 
@@ -471,6 +475,7 @@ mod tests {
                     row_number_hint: 7,
                     players: String::new(),
                     date_key: None,
+                    analysis_key: None,
                 },
             },
             PersonalSegment::Line {
@@ -490,6 +495,7 @@ mod tests {
                     "rowNumberHint": 7,
                     "players": "",
                     "dateKey": null,
+                    "analysisKey": null,
                 } },
                 { "type": "line", "san": ["Nf3"], "uci": ["g1f3"], "startFen": null },
             ])

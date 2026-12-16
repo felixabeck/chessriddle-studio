@@ -331,6 +331,8 @@ describe("computeCoachInsights", () => {
                 white: games[index].summary.white,
                 black: "Opponent",
                 date: "2026.11.20",
+                dateKey: "20261120",
+                analysisKey: games[index].summary.analysisKey,
             })),
         );
         expect(withGames.topRepertoireDepartures[1].games.map((game) => game.contentId)).toEqual([

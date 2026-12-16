@@ -13,6 +13,11 @@ import type { RecentEntryInput } from "@/state/recentFiles";
 import { selectStripTab } from "@/state/stripTab";
 import type { Tab } from "@/state/workspaceTypes";
 import { isCancelledError, walkSourceListing } from "@/utils/coach/backgroundReviewer";
+import {
+    gameFitsIdentity,
+    identityIsDecisive,
+    type StoredGameIdentity,
+} from "@/utils/coach/gameIdentity";
 import type { ReviewedGameRef } from "@/utils/coach/insights";
 import { computeGameContentId } from "@/utils/coach/reviewDocuments";
 import { openDatabaseGame } from "@/utils/databaseGame";
@@ -39,6 +44,8 @@ export interface ReviewedGameTarget extends ReviewedGameRef {
      * name. Game notes and review links omit it.
      */
     narrowToPlayer?: string;
+    /** Finds the game after an edit of its comments replaced `contentId`. */
+    identity?: StoredGameIdentity;
 }
 
 export interface OpenReviewedGameDeps {
@@ -129,11 +136,16 @@ export type FindReviewedGameResult =
  *    the background reviewer uses) until the content id matches. `narrowToPlayer`, when set and
  *    within query bounds, is passed as `playerName` so the walk and a failed-page retry keep that
  *    filter.
+ *    In both steps a game that fits a decisive `target.identity` (players, date and main line) is
+ *    the game too: only its comments changed. An identity that does not name the main line counts
+ *    only when the whole source was read and exactly one game fits, so a link never opens another
+ *    game of the same players and day. A game whose headers fit but whose moves cannot be read
+ *    may be the one: then only a certain match counts, and without one the result is `failed`.
  * 3. If the source or the game is gone, requests a reviewer pass and returns `changed`.
  * 4. On any other load or listing failure, returns `{ status: "failed", error }`.
  */
 export async function findReviewedGame(
-    target: ReviewedGameRef & Pick<ReviewedGameTarget, "narrowToPlayer">,
+    target: ReviewedGameRef & Pick<ReviewedGameTarget, "narrowToPlayer" | "identity">,
     deps: FindReviewedGameDeps,
 ): Promise<FindReviewedGameResult> {
     const getDbGame =
@@ -159,7 +171,26 @@ export async function findReviewedGame(
     }
 
     const { database, databaseTitle } = resolved;
+    const { identity } = target;
+    const decisive = identity !== undefined && identityIsDecisive(identity);
     let matchedGame: NormalizedGame | null = null;
+    /** The last failure to read the moves of a game whose headers fit: it may be the one. */
+    let unread: { error: unknown } | null = null;
+    /** Rejects only when cancelled. */
+    const fits = async (game: NormalizedGame): Promise<boolean> => {
+        if (!identity) return false;
+        try {
+            return await gameFitsIdentity(
+                game,
+                identity,
+                deps.signal ? { signal: deps.signal } : undefined,
+            );
+        } catch (error) {
+            if (isCancelled(error, deps.signal)) throw error;
+            unread = { error };
+            return false;
+        }
+    };
 
     if (target.rowNumberHint > 0) {
         try {
@@ -170,7 +201,10 @@ export async function findReviewedGame(
             );
             if (loaded.kind === "found") {
                 const loadedContentId = await computeGameContentId(loaded.game);
-                if (loadedContentId === target.contentId) {
+                if (
+                    loadedContentId === target.contentId ||
+                    (decisive && (await fits(loaded.game)))
+                ) {
                     matchedGame = loaded.game;
                 }
             }
@@ -186,6 +220,8 @@ export async function findReviewedGame(
             playerNameWithinQueryBounds(target.narrowToPlayer)
                 ? target.narrowToPlayer
                 : undefined;
+        // Games that fit an identity without the main line; a second one makes it ambiguous.
+        const candidates: NormalizedGame[] = [];
         const outcome = await walkSourceListing(
             database,
             { getGames },
@@ -194,6 +230,13 @@ export async function findReviewedGame(
                 if (id === target.contentId) {
                     matchedGame = game;
                     return "stop";
+                }
+                if (candidates.length < 2 && (await fits(game))) {
+                    if (decisive) {
+                        matchedGame = game;
+                        return "stop";
+                    }
+                    candidates.push(game);
                 }
                 return "continue";
             },
@@ -209,9 +252,20 @@ export async function findReviewedGame(
         if (outcome.status === "failed") {
             return { status: "failed", error: outcome.error };
         }
+        if (
+            !matchedGame &&
+            !unread &&
+            candidates.length === 1 &&
+            outcome.listingComplete &&
+            outcome.unreadableRows === 0
+        ) {
+            matchedGame = candidates[0];
+        }
     }
 
     if (!matchedGame) {
+        const failure = unread as { error: unknown } | null;
+        if (failure) return { status: "failed", error: failure.error };
         deps.requestReviewerPass(target.sourceId);
         return { status: "changed" };
     }
