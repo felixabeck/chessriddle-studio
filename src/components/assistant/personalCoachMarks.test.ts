@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { MAX_ALIAS_AND_ROW_CHARS, withoutCoachMarks } from "./personalCoachMarks";
+import { MAX_STARTED_MARK_CHARS, streamedSegments, withoutCoachMarks } from "./personalCoachMarks";
 
 describe("withoutCoachMarks (game marks: step 9; move marks)", () => {
-    test("removes complete game marks and keeps every other bracket", () => {
+    test("removes complete game marks and the brackets around everything else", () => {
         expect(
             withoutCoachMarks("Lost to Elena [[game:0123456789ab]] and [[game:x]], play [[Nf3]]."),
-        ).toBe("Lost to Elena  and , play [[Nf3]].");
+        ).toBe("Lost to Elena  and , play Nf3.");
     });
 
     test("removes a mark that is still being written at the very end", () => {
@@ -38,10 +38,12 @@ describe("withoutCoachMarks (game marks: step 9; move marks)", () => {
         expect(withoutCoachMarks(`See [[game:${alias}:57216]] now`)).toBe("See  now");
     });
 
-    test("keeps what can no longer become a game mark", () => {
-        expect(withoutCoachMarks("Play [[Nf")).toBe("Play [[Nf");
-        expect(withoutCoachMarks("A [[gap]] here")).toBe("A [[gap]] here");
-        const tooLong = `[[game:${"x".repeat(MAX_ALIAS_AND_ROW_CHARS + 1)}`;
+    test("keeps what can no longer become a mark", () => {
+        expect(withoutCoachMarks("Play [[Nf")).toBe("Play ");
+        expect(withoutCoachMarks("Play [")).toBe("Play ");
+        expect(withoutCoachMarks("Play [[Nf3\nand more")).toBe("Play [[Nf3\nand more");
+        expect(withoutCoachMarks("First [[open\nThen [[e4")).toBe("First [[open\nThen ");
+        const tooLong = `[[${"x".repeat(MAX_STARTED_MARK_CHARS)}`;
         expect(withoutCoachMarks(tooLong)).toBe(tooLong);
         expect(withoutCoachMarks("Open [ bracket")).toBe("Open [ bracket");
     });
@@ -69,6 +71,41 @@ describe("withoutCoachMarks (game marks: step 9; move marks)", () => {
         ]) {
             expect(withoutCoachMarks(`Then ${started}`)).toBe("Then ");
         }
-        expect(withoutCoachMarks("A [[mate]] here")).toBe("A [[mate]] here");
+        expect(withoutCoachMarks("A [[mate]] here")).toBe("A mate here");
+    });
+});
+
+describe("streamedSegments (f-20261215-16)", () => {
+    const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const line = (...san: string[]) => ({ type: "line", san, uci: [] });
+    const text = (value: string) => ({ type: "text", text: value });
+
+    test("a closed legal line is a line, read as the native check reads it", () => {
+        expect(
+            streamedSegments("Play [[1. e4 e5 2.Nf3! Nc6 3. Bc4 Nf6 4.0-0]] now.\nOr [[d4", START),
+        ).toEqual([
+            text("Play "),
+            line("e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6", "O-O"),
+            text(" now.\nOr "),
+        ]);
+    });
+
+    test("an illegal line, a bracket without moves and a line without a board are words", () => {
+        expect(streamedSegments("Try [[e4 e4]] or [[1.]].", START)).toEqual([
+            text("Try e4 e4 or 1.."),
+        ]);
+        expect(streamedSegments("Play [[e4]].")).toEqual([text("Play e4.")]);
+    });
+
+    test("a line longer than the native check takes is words", () => {
+        const shuffle = "Nf3 Nf6 Ng1 Ng8 ".repeat(10).trim();
+        expect(streamedSegments(`[[${shuffle}]]`, START)[0].type).toBe("line");
+        expect(streamedSegments(`[[${shuffle} Nf3]]`, START)).toEqual([text(`${shuffle} Nf3`)]);
+    });
+
+    test("lines beyond an answer's bound are words", () => {
+        const segments = streamedSegments("[[e4]] ".repeat(42), START);
+        expect(segments.filter((segment) => segment.type === "line")).toHaveLength(40);
+        expect(segments.at(-1)).toEqual(text(" e4 e4 "));
     });
 });

@@ -33,7 +33,18 @@ export type AiUserMessage = {
     pictures?: (string | null)[];
 };
 
-export type AiRunningTurnBase = {
+/** What the controller itself keeps on a running turn, the same for every assistant. */
+export type AiRunningTurnIdentity = {
+    /** The ids its question and answer are saved under: a reader's place in them outlives the end. */
+    questionId: string;
+    answerId: string;
+    /** When the question was asked, counted through the window (`nextAsked`). */
+    asked: number;
+    /** The texts of its earlier rounds, which stay shown until the answer is finished. */
+    earlier: string[];
+};
+
+export type AiRunningTurnBase = AiRunningTurnIdentity & {
     question: string;
     text: string;
     stopping: boolean;
@@ -41,6 +52,22 @@ export type AiRunningTurnBase = {
     /** The running question's pictures. */
     pictures?: string[];
 };
+
+let lastAsked = 0;
+
+/** Numbers the questions asked in this window, so the transcript knows a new one from a seen one. */
+export function nextAsked(): number {
+    return ++lastAsked;
+}
+
+/**
+ * The running round's text is superseded by what follows. It stays shown above the next round's,
+ * so nothing vanishes under a reader (f-20261215-16); only the last round's text is the answer's.
+ */
+export function startNextRound<TRunning extends AiRunningTurnBase>(turn: TRunning): TRunning {
+    if (turn.text.trim() === "") return { ...turn, text: "" };
+    return { ...turn, earlier: [...turn.earlier, turn.text], text: "" };
+}
 
 /**
  * A question as the history sends it back: the player's words and, when pictures came with it,
@@ -105,6 +132,8 @@ export type ActiveAiTurn = {
     reservation: AiTurnReservation;
     /** Conversation id that started this turn; a discarded conversation never receives its answer. */
     conversationId: string;
+    questionId: string;
+    answerId: string;
     question: string;
     /** The question's pictures, sent with it once. */
     pictures: string[];
@@ -156,10 +185,13 @@ export function completedAiHistory<TAnswer extends { role: "assistant" }, THisto
     return history;
 }
 
+/** A request: its question, and when that was asked if it waited before it was sent. */
+export type AiTurnRequest = { question: string; pictures?: string[]; asked?: number };
+
 export type AiTurnControllerConfig<
-    TRequest extends { question: string; pictures?: string[] },
+    TRequest extends AiTurnRequest,
     TPrepared,
-    TAnswer extends { role: "assistant" },
+    TAnswer extends { id: string; role: "assistant" },
     TRunning extends AiRunningTurnBase,
     TUpdate,
     TTerminal extends TUpdate,
@@ -170,7 +202,7 @@ export type AiTurnControllerConfig<
     boundConversation: (
         conversation: AiConversation<AiUserMessage | TAnswer>,
     ) => AiConversation<AiUserMessage | TAnswer>;
-    createRunningTurn: (question: string) => TRunning;
+    createRunningTurn: (request: TRequest) => Omit<TRunning, keyof AiRunningTurnIdentity>;
     /**
      * Optional pre-flight check run after every async wait (prepare, reservation) and before
      * invoking the native command (Carried item 1). Returning `false` cancels any held reservation
@@ -187,7 +219,7 @@ export type AiTurnControllerConfig<
     /** Optional check for whether `prepare`'s resolved value means the turn was cancelled. */
     isPrepareCancelled?: (prepared: TPrepared) => boolean;
     /** Called if `prepare` throws; returns an answer message to append. */
-    onPrepareError?: (atoms: Atoms, active: ActiveAiTurn, cause: unknown) => TAnswer;
+    onPrepareError?: (atoms: Atoms, active: ActiveAiTurn, cause: unknown) => Omit<TAnswer, "id">;
     /** Invokes the native turn command and resolves with its terminal update. */
     invokeCommand: (
         atoms: Atoms,
@@ -197,7 +229,8 @@ export type AiTurnControllerConfig<
     endOnTerminalEvent: boolean;
     isTerminalUpdate: (update: TUpdate) => update is TTerminal;
     applyRunningEvent: (turn: TRunning, update: Exclude<TUpdate, TTerminal>) => TRunning;
-    answerOf: (update: TTerminal, request: TRequest) => TAnswer;
+    /** The controller saves the answer under the id the running turn was shown with. */
+    answerOf: (update: TTerminal, request: TRequest) => Omit<TAnswer, "id">;
     cancelledUpdate: (text: string) => TTerminal;
     busyUpdate: () => TTerminal;
     /** Maps a rejected native command call to a terminal update (with the running turn's streamed text). */
@@ -224,9 +257,9 @@ export type AiTurnControllerConfig<
 export type AiTurnOutcome<TAnswer> = { answer: TAnswer; appended: boolean };
 
 export function createAiTurnController<
-    TRequest extends { question: string; pictures?: string[] },
+    TRequest extends AiTurnRequest,
     TPrepared,
-    TAnswer extends { role: "assistant" },
+    TAnswer extends { id: string; role: "assistant" },
     TRunning extends AiRunningTurnBase,
     TUpdate,
     TTerminal extends TUpdate,
@@ -252,7 +285,7 @@ export function createAiTurnController<
         const conversation = atoms.get(config.conversationAtom);
         if (active.orphaned || conversation.id !== active.conversationId) return false;
         const userMessage: AiUserMessage = {
-            id: crypto.randomUUID(),
+            id: active.questionId,
             role: "user",
             text: active.question,
             ...(active.pictures.length > 0 ? { pictures: [...active.pictures] } : {}),
@@ -274,7 +307,7 @@ export function createAiTurnController<
         activeTurn = null;
         activeRequest = null;
         publish(atoms, () => null);
-        const answer = config.answerOf(update, request);
+        const answer = { ...config.answerOf(update, request), id: active.answerId } as TAnswer;
         const appended = appendExchange(atoms, active, answer);
         outcomes.set(active, { answer, appended });
         if (commandSettled) {
@@ -298,6 +331,8 @@ export function createAiTurnController<
             ticket: null,
             reservation: config.reservationOf?.(request) ?? NATIVE_READ_RESERVATION,
             conversationId: conversation.id,
+            questionId: crypto.randomUUID(),
+            answerId: crypto.randomUUID(),
             question: request.question,
             pictures: request.pictures ?? [],
             stopRequested: false,
@@ -306,7 +341,13 @@ export function createAiTurnController<
         activeTurn = active;
         activeRequest = request;
         publish(atoms, () => {
-            const running = config.createRunningTurn(request.question);
+            const identity: AiRunningTurnIdentity = {
+                questionId: active.questionId,
+                answerId: active.answerId,
+                asked: request.asked ?? nextAsked(),
+                earlier: [],
+            };
+            const running = { ...config.createRunningTurn(request), ...identity } as TRunning;
             return active.pictures.length > 0 ? { ...running, pictures: active.pictures } : running;
         });
         await run(atoms, request, active);
@@ -330,7 +371,10 @@ export function createAiTurnController<
             } catch (cause) {
                 if (activeTurn !== active) return;
                 if (config.onPrepareError) {
-                    const answer = config.onPrepareError(atoms, active, cause);
+                    const answer = {
+                        ...config.onPrepareError(atoms, active, cause),
+                        id: active.answerId,
+                    } as TAnswer;
                     activeTurn = null;
                     activeRequest = null;
                     publish(atoms, () => null);

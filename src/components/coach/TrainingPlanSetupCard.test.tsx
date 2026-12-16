@@ -1,3 +1,4 @@
+import { RUNNING_TURN_IDENTITY } from "@/tests/runningTurn";
 import { MantineProvider } from "@mantine/core";
 import { atom, createStore, Provider } from "jotai";
 import { act } from "react";
@@ -115,6 +116,7 @@ describe("TrainingPlanSetupCard", () => {
       activity: null,
       stopping: false,
       orphaned: false,
+      ...RUNNING_TURN_IDENTITY,
     });
     await renderCard();
 

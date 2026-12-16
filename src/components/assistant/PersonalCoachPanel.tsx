@@ -53,6 +53,7 @@ import {
 } from "@/components/panels/coach/AiTranscriptFrame";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import { ChatQuestion } from "@/components/panels/coach/ChatPictures";
+import { MESSAGE_ATTRIBUTE } from "@/components/panels/coach/transcriptPosition";
 import { CoachText } from "@/components/panels/coach/CoachText";
 import {
   CoachFailedLinesNote,
@@ -96,7 +97,7 @@ import type { TreeStore } from "@/state/store/tree";
 import { personalCoachSetupCardDismissedAtom } from "@/state/personalCoachIntro";
 import { PersonalCoachGameLink } from "./PersonalCoachGameLink";
 import { PersonalCoachSetupCard } from "./PersonalCoachSetupCard";
-import { withoutCoachMarks } from "./personalCoachMarks";
+import { streamedSegments, withoutCoachMarks } from "./personalCoachMarks";
 import {
   BoardCoachRequests,
   CoachPageStartRequests,
@@ -230,7 +231,7 @@ const Answer = memo(function Answer({
   const loadedChanges = message.changes?.status === "loaded" ? message.changes.changes : null;
 
   return (
-    <div data-testid="personal-coach-answer">
+    <div data-testid="personal-coach-answer" {...{ [MESSAGE_ATTRIBUTE]: message.id }}>
       {message.segments
         ? message.segments.length > 0 && (
             <AnswerSegments
@@ -374,10 +375,20 @@ function formatRunningActivity(
         : t("PersonalCoach.PreparingOpponent");
     case "readingPractice":
       return t("PersonalCoach.ReadingPractice");
+    case "checkingAnswer":
+      return t("PersonalCoach.CheckingAnswer");
   }
 }
 
-function Running({ turn }: { turn: PersonalRunningTurn }) {
+function Running({
+  turn,
+  boardStore,
+  renderGame,
+}: {
+  turn: PersonalRunningTurn;
+  boardStore: TreeStore | null;
+  renderGame: RenderGameLink;
+}) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
   const activity = turn.stopping
@@ -388,12 +399,17 @@ function Running({ turn }: { turn: PersonalRunningTurn }) {
 
   return (
     <AiRunningTurnView
-      structured
-      question={turn.question}
-      pictures={turn.pictures}
-      text={withoutCoachMarks(turn.text)}
+      turn={turn}
       activity={activity}
       testId="personal-coach-running"
+      renderText={(text) => (
+        <AnswerSegments
+          segments={streamedSegments(text, turn.board?.fen)}
+          board={turn.board}
+          store={boardStore}
+          renderGame={renderGame}
+        />
+      )}
     />
   );
 }
@@ -485,6 +501,7 @@ function PersonalTranscript({
         message.role === "user" ? (
           <ChatQuestion
             key={message.id}
+            messageId={message.id}
             text={message.text}
             pictures={message.pictures}
             testId="personal-coach-question"
@@ -505,7 +522,9 @@ function PersonalTranscript({
           />
         ),
       )}
-      {running && !running.orphaned && <Running turn={running} />}
+      {running && !running.orphaned && (
+        <Running turn={running} boardStore={boardStore} renderGame={renderGame} />
+      )}
       {waiting && (
         <WaitingQuestion waiting={waiting} onEdit={onEditWaiting} onRemove={onRemoveWaiting} />
       )}
@@ -815,11 +834,11 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
         ) : (
           <>
             <AiTranscriptFrame
+              conversationId={conversation.id}
               isEmpty={messages.length === 0 && !shownTurn && !waiting}
               emptyContent={emptyContent}
               newestMessageId={messages.at(-1)?.id}
-              running={shownTurn !== null}
-              askedKey={waiting?.version}
+              asked={waiting?.request.asked ?? shownTurn?.asked}
             >
               <PersonalTranscript
                 conversationId={conversation.id}

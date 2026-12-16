@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import type { PersonalSegment } from "@/bindings";
+import { LINE_START_ATTRIBUTE } from "./transcriptPosition";
 
 const EMPHASIS = /(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
 const HEADING = /^#{1,3} (.*)$/;
@@ -38,7 +39,8 @@ function structuredLine(line: string, key: string): ReactNode[] {
  * marks become elements, everything else stays what it is. Paragraph breaks are kept by the
  * surrounding `white-space: pre-wrap`. With `structure`, a line's heading (`#`, `##`, `###`) or
  * bullet (`-`, `*`) mark is shown as bold text or a `•`, inline, so the text stays valid wherever
- * it is placed and a line split by a chip keeps flowing.
+ * it is placed and a line split by a chip keeps flowing. Each line after a break begins with an
+ * empty mark, by which the transcript finds the line being read (`transcriptPosition.ts`).
  */
 export function CoachText({
   text,
@@ -47,12 +49,18 @@ export function CoachText({
   text: string;
   structure?: CoachTextStructure;
 }): ReactNode {
-  if (!structure) return emphasis(text, "t");
   return text.split("\n").flatMap((line, index) => {
     const key = `l${index}`;
-    const parts =
-      index === 0 && structure === "midLine" ? emphasis(line, key) : structuredLine(line, key);
-    return index === 0 ? parts : [<Fragment key={`${key}-br`}>{"\n"}</Fragment>, ...parts];
+    const asWritten = !structure || (index === 0 && structure === "midLine");
+    const parts = asWritten ? emphasis(line, key) : structuredLine(line, key);
+    if (index === 0) return parts;
+    return [
+      <Fragment key={`${key}-br`}>
+        {"\n"}
+        <span {...{ [LINE_START_ATTRIBUTE]: true }} />
+      </Fragment>,
+      ...parts,
+    ];
   });
 }
 

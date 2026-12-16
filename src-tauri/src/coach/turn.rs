@@ -63,12 +63,16 @@ pub(crate) async fn gather_evidence(
 /// Checks the final text. Lines that are not legal get one repair round; whatever is still not
 /// legal afterwards stays in the answer as plain text. Game and move marks stay as written in the
 /// first check and the repair round's check alike.
+///
+/// The player keeps reading the first answer meanwhile: the repair is not streamed, `repairing` is
+/// shown as the activity, and the completed answer replaces the first one once (f-20261215-16).
 pub(crate) async fn finish<A>(
     rounds: &ModelRounds<'_>,
     turn: &TurnPosition,
     mut messages: Vec<Message>,
     text: String,
     sink: &mut (dyn ProgressSink<A> + '_),
+    repairing: A,
 ) -> TurnEnd {
     let answer = Answer::parse(&text, turn);
     if answer.failed.is_empty() {
@@ -80,9 +84,9 @@ pub(crate) async fn finish<A>(
         extra: serde_json::Map::new(),
     });
     messages.push(Message::User(prompt::repair_request(&answer.failed)));
-    sink.reset();
+    sink.tool(repairing);
     // A repair that asks for a tool instead of answering has failed.
-    match rounds.ask(&messages, &mut |delta| sink.text(delta)).await {
+    match rounds.ask(&messages, &mut |_| {}).await {
         Ok(round) if round.tool_calls.is_empty() => {
             let repaired = Answer::parse(&round.text, turn);
             if repaired.failed.len() <= answer.failed.len() {
@@ -369,6 +373,7 @@ pub(crate) mod tests {
             vec![Message::User("What now?".into())],
             text.into(),
             &mut told,
+            (),
         )
         .await;
         (end, told.0)
@@ -395,7 +400,8 @@ pub(crate) mod tests {
         let backend = ScriptedBackend::new(vec![text("Play [[Nf3]] or [[Nc3]].")]);
         let (end, told) = finished(&backend, "Play [[Ke4]].", &CancellationToken::new()).await;
         assert!(completed(&end).failed.is_empty());
-        assert_eq!(told, ["reset", "text:Play [[Nf3]] or [[Nc3]]."]);
+        // The first answer stays shown: the repair says what it does and streams nothing.
+        assert_eq!(told, ["tool"]);
         // The repair request names the failed line and follows the first answer.
         let repair = backend.seen_round(0).messages;
         assert!(matches!(repair.last(), Some(Message::User(text)) if text.contains("Ke4")));

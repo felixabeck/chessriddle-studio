@@ -1,3 +1,4 @@
+import type { AiRunningTurnIdentity } from "./aiTurnController";
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type {
@@ -709,6 +710,8 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
             update: { type: "reset" },
         });
         expect(store.get(personalRunningTurnAtom)?.text).toBe("");
+        // What was shown stays shown above the next round (f-20261215-16).
+        expect(store.get(personalRunningTurnAtom)?.earlier).toEqual(["First round"]);
 
         startNewPersonalConversation(store);
         cmd.reject(new CoachCommandError("network"));
@@ -727,7 +730,7 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
             state: "completed" | "failed" | "cancelled";
             error?: string;
         };
-        type TestRunning = {
+        type TestRunning = AiRunningTurnIdentity & {
             question: string;
             text: string;
             stopping: boolean;
@@ -745,7 +748,12 @@ describe("personalCoachTurns lifecycle (C5, Carried item 1)", () => {
             conversationAtom: personalConversationAtom as never,
             runningTurnAtom: personalRunningTurnAtom as never,
             boundConversation: (c) => c,
-            createRunningTurn: (q) => ({ question: q, text: "", stopping: false, orphaned: false }),
+            createRunningTurn: ({ question }) => ({
+                question,
+                text: "",
+                stopping: false,
+                orphaned: false,
+            }),
             prepare: async () => {
                 throw new Error("boom in prepare");
             },
@@ -1582,10 +1590,16 @@ describe("a question that waits for the running answer (2026-12-10)", () => {
         ).toBeNull();
         expect(store.get(personalWaitingQuestionAtom)).toMatchObject({
             request: { question: "Second\n\nThird", pictures: ["data:a", "data:b"] },
-            version: 2,
         });
 
-        mocks.personalTurn.mockResolvedValueOnce({ type: "completed", text: "B", segments: [] });
+        const asked = store.get(personalWaitingQuestionAtom)?.request.asked;
+        expect(asked).toBeGreaterThan(store.get(personalRunningTurnAtom)!.asked);
+
+        let askedWhenGoingOut: number | undefined;
+        mocks.personalTurn.mockImplementationOnce(async () => {
+            askedWhenGoingOut = store.get(personalRunningTurnAtom)?.asked;
+            return { type: "completed", text: "B", segments: [] };
+        });
         cmd.resolve({ type: "completed", text: "A", segments: [] });
         await sent;
 
@@ -1596,6 +1610,8 @@ describe("a question that waits for the running answer (2026-12-10)", () => {
         // The newest question's choices go out.
         expect(next.model).toBe("gpt-newer");
         expect(store.get(personalWaitingQuestionAtom)).toBeNull();
+        // It was shown when it was asked: going out moves no reader (f-20261215-16).
+        expect(askedWhenGoingOut).toBe(asked);
         await vi.waitFor(() => expect(activePersonalTurnCount()).toBe(0));
         expect(store.get(personalConversationAtom).messages.map((m) => m.text)).toEqual([
             "First",

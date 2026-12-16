@@ -6,6 +6,7 @@ import type {
     CoachError,
 } from "@/bindings";
 import {
+    type AiRunningTurnIdentity,
     type AiUserMessage,
     boundAiConversation,
     completedAiHistory,
@@ -64,7 +65,7 @@ export type AssistantConversation = {
     messages: AssistantMessage[];
 };
 
-export type AssistantRunningTurn = {
+export type AssistantRunningTurn = AiRunningTurnIdentity & {
     question: string;
     /** The running question's pictures. */
     pictures?: string[];

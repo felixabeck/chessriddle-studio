@@ -609,6 +609,228 @@ test("the Coach's transcript keeps its end in view: a sent question at once, not
     await expect(latest).toHaveCount(0);
 });
 
+/** A paragraph of a board answer, long enough to wrap, with a line from the position after 1. e4. */
+const linedParagraph = (topic: string, index: number) =>
+    `${topic} ${index}: after [[e5 Nf3 Nc6 Bb5 a6]] compare the candidate moves, check the forcing replies first, and only then decide on the plan.`;
+const linedText = (topic: string, paragraphs: number) =>
+    Array.from({ length: paragraphs }, (_, index) => linedParagraph(topic, index + 1)).join("\n\n");
+
+/** The finished board answer whose text `linedText` streamed. */
+function linedAnswer(topic: string, paragraphs: number): PersonalTurnUpdate {
+    const text = linedText(topic, paragraphs);
+    const segments = text
+        .split(/\[\[|\]\]/)
+        .map((part, index) =>
+            index % 2 === 0
+                ? { type: "text" as const, text: part }
+                : { type: "line" as const, san: part.split(" "), uci: [] },
+        );
+    return { type: "completed", text, segments, board: { failedLines: 0 } };
+}
+
+/** The turn id of the conversation's question number `count`, once it has been sent. */
+async function turnOfQuestion(page: Page, count: number): Promise<string> {
+    const ids = () =>
+        page.evaluate(() =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter(({ command }) => command === "personal_turn")
+                .map(({ args }) => String(args.id)),
+        );
+    await expect.poll(async () => (await ids()).length).toBe(count);
+    return (await ids())[count - 1];
+}
+
+/** How far the paragraph that begins with `start` is below the transcript's upper edge. */
+const paragraphOffset = (transcript: Locator, start: string) =>
+    transcript.evaluate((viewport, start) => {
+        const walker = document.createTreeWalker(viewport, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            const node = walker.currentNode;
+            const at = node.textContent?.indexOf(start) ?? -1;
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + start.length);
+            return range.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+        }
+        throw new Error(`"${start}" is not in the transcript`);
+    }, start);
+
+/** Scrolls as the reader does until the paragraph that begins with `start` is near the top. */
+async function readFrom(transcript: Locator, start: string) {
+    const offset = await paragraphOffset(transcript, start);
+    await transcript.evaluate((viewport, by) => {
+        viewport.scrollTop += by;
+    }, offset - 12);
+    await expect
+        .poll(async () => Math.round(await paragraphOffset(transcript, start)))
+        .toBeGreaterThanOrEqual(11);
+}
+
+const transcriptOf = (body: Locator) =>
+    body
+        .locator(".mantine-ScrollArea-viewport")
+        .filter({ has: body.page().locator("[data-transcript-message]") });
+
+test("a reader who scrolled up keeps the paragraph in place: at the finish, across a new round, and after another tab (f-20261215-16)", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+}) => {
+    await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
+    await prepareCoach(page);
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: { results: [linedAnswer("First", 14), dockAnswer], hold: true },
+            notebook_list_coach_changes: { result: [] },
+        },
+    });
+    await page.goto("/");
+    const body = await openBoardCoach(page, [["e2", "e4"]]);
+    const transcript = transcriptOf(body);
+    const latest = body.getByRole("button", { name: "Latest", exact: true });
+    let turn = "";
+    const stream = (update: PersonalTurnUpdate) =>
+        emitTauriEvent({ event: "personal-turn-event", payload: { turn, update } });
+    const expectInPlace = async (start: string, offset: number) => {
+        // Two frames: a wrong position would be painted by then.
+        await page.evaluate(
+            () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        );
+        expect(Math.abs((await paragraphOffset(transcript, start)) - offset)).toBeLessThanOrEqual(
+            3,
+        );
+        await expect(latest).toBeVisible();
+    };
+
+    await askCoach(body, "Which plan does Black have?");
+    turn = await turnOfQuestion(page, 1);
+
+    // While it is written a closed line is a line, and an unclosed one is not shown yet.
+    const firstText = linedText("First", 14);
+    await stream({ type: "text", delta: `${firstText.slice(0, firstText.lastIndexOf(" a6]]"))}` });
+    const running = body.getByTestId("personal-coach-running");
+    await expect(running.getByTestId("coach-line")).toHaveCount(13);
+    await expect(running).not.toContainText("[[");
+    await stream({ type: "text", delta: firstText.slice(firstText.lastIndexOf(" a6]]")) });
+    await expect(running.getByTestId("coach-line")).toHaveCount(14);
+
+    await readFrom(transcript, "First 6:");
+    let offset = await paragraphOffset(transcript, "First 6:");
+    await releaseHeld(page, "personal_turn");
+    await expect(body.getByTestId("personal-coach-answer")).toHaveCount(1);
+    await expectInPlace("First 6:", offset);
+
+    // Another tab and back: the same paragraph.
+    await page.getByRole("button", { name: "New Tab", exact: true }).click();
+    await expect(body).toBeHidden();
+    await page
+        .getByRole("tab", { name: /Analysis Board/ })
+        .first()
+        .click();
+    await expect(body).toBeVisible();
+    await expectInPlace("First 6:", offset);
+
+    // A text written before a look-up stays when the next round begins.
+    await askCoach(body, "And for White?");
+    turn = await turnOfQuestion(page, 2);
+    await stream({ type: "text", delta: linedText("Second", 12) });
+    await readFrom(transcript, "Second 5:");
+    offset = await paragraphOffset(transcript, "Second 5:");
+    await stream({ type: "reset" });
+    await expectInPlace("Second 5:", offset);
+    await stream({ type: "text", delta: linedText("Third", 12) });
+    await expect(running).toContainText("Third 12:");
+    await expectInPlace("Second 5:", offset);
+});
+
+test("a long answer offers the way back to its question (f-20261215-20)", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
+    await prepareCoach(page);
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: {
+                results: [linedAnswer("First", 14), dockAnswer, dockAnswer],
+                hold: true,
+            },
+            notebook_list_coach_changes: { result: [] },
+        },
+    });
+    await page.goto("/");
+    const body = await openBoardCoach(page, [["e2", "e4"]]);
+    const transcript = transcriptOf(body);
+    const latest = body.getByRole("button", { name: "Latest", exact: true });
+    const toQuestion = body.getByRole("button", { name: "My question", exact: true });
+    // At 200 % text the panel around the transcript scrolls too: what counts is the transcript.
+    const atTop = (question: string) =>
+        expect
+            .poll(async () => Math.abs(await paragraphOffset(transcript, question)))
+            .toBeLessThanOrEqual(32);
+
+    await askCoach(body, "Which plan does Black have?");
+    await releaseHeld(page, "personal_turn");
+    await expect(body.getByTestId("personal-coach-answer")).toHaveCount(1);
+    await expect(toQuestion).toBeVisible();
+    await expect(latest).toHaveCount(0);
+    // It does not cover the end of the answer, which cannot be scrolled out from under it.
+    const answerEnd = (await body.getByTestId("personal-coach-answer").boundingBox())!;
+    expect((await toQuestion.boundingBox())!.y).toBeGreaterThanOrEqual(
+        answerEnd.y + answerEnd.height,
+    );
+    await toQuestion.click();
+    await atTop("Which plan does Black have?");
+    await expect(toQuestion).toHaveCount(0);
+    await latest.click();
+    await expect(toQuestion).toBeVisible();
+
+    // In the middle of the answer both ways are offered, side by side.
+    await readFrom(transcript, "First 6:");
+    await expect(toQuestion).toBeVisible();
+    await expect(latest).toBeVisible();
+    const [up, down] = [await toQuestion.boundingBox(), await latest.boundingBox()];
+    expect(
+        up!.x + up!.width <= down!.x || up!.y + up!.height <= down!.y,
+        "the two buttons do not cover each other",
+    ).toBe(true);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(body).toHaveScreenshot("coach-board-ways.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // A short answer needs no way back.
+    await askCoach(body, "Thanks?");
+    await releaseHeld(page, "personal_turn");
+    await expect(body.getByTestId("personal-coach-answer")).toHaveCount(2);
+    await expect(toQuestion).toHaveCount(0);
+
+    // While an answer is written it works too, and what follows leaves the reader there.
+    await askCoach(body, "What about the endgame?");
+    const turn = await turnOfQuestion(page, 3);
+    const stream = (delta: string) =>
+        emitTauriEvent({
+            event: "personal-turn-event",
+            payload: { turn, update: { type: "text", delta } },
+        });
+    await stream(linedText("Endgame", 12));
+    await toQuestion.click();
+    await atTop("What about the endgame?");
+    await stream(`\n\n${linedText("Later", 12)}`);
+    await expect(body.getByTestId("personal-coach-running")).toContainText("Later 12:");
+    await atTop("What about the endgame?");
+});
+
 test("a question sent while the Coach answers waits, comes back with ↑ to edit, and goes out when the answer ends", async ({
     page,
     mockScenario,

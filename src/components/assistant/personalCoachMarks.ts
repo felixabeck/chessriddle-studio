@@ -1,42 +1,105 @@
-/** A complete game mark as the personal Coach writes it: `[[game:<id>]]` (step 9). */
-const COMPLETE_GAME_MARK = /\[\[game:.*?\]\]/gs;
+import { makeSanAndPlay, parseSan } from "chessops/san";
+import type { PersonalSegment } from "@/bindings";
+import { positionFromFen } from "@/utils/chessops";
 
-/** `d` plus a SHA-256 hex digest (`alias_for` in personal_databases.rs). */
-const MAX_LOOKUP_ALIAS_CHARS = 1 + 64;
-/** Decimal digits of a SQLite INTEGER row id. */
-const MAX_ROW_ID_DIGITS = 19;
-/** Longest `<alias>:<id>` a started `[[game:` mark can still become. */
-export const MAX_ALIAS_AND_ROW_CHARS = MAX_LOOKUP_ALIAS_CHARS + 1 + MAX_ROW_ID_DIGITS;
-
-/** A complete move mark at the board: `[[move:19...hxg5]]`; what it names is shown. */
-const COMPLETE_MOVE_MARK = /\[\[move:(.*?)\]\]/gs;
+/** What the inside of a mark of the Coach starts with that is no line (`answer.rs`). */
+const GAME_MARK_PREFIX = "game:";
+const MOVE_MARK_PREFIX = "move:";
 
 /**
- * The longest move mark inside after `move:` that can still be one: a four-digit number, `...`,
- * a space and a move of 12 characters (`personal_game_moves.rs`, `MAX_MOVE_TOKEN_CHARS`), with
- * room for surrounding spaces.
+ * The longest unclosed `[[` at the very end that is taken for a mark still being written: room for
+ * the longest line with its move numbers. A longer one is no mark.
  */
-const MAX_MOVE_MARK_CHARS = 24;
+export const MAX_STARTED_MARK_CHARS = 600;
+
+/** The longest line, in half-moves (`MAX_LINE_PLIES` in `lines.rs`). */
+const MAX_LINE_PLIES = 40;
+
+/** The most lines an answer shows as lines (`MAX_ANSWER_LINES` in `answer.rs`). */
+const MAX_ANSWER_LINES = 40;
+
+/** Hides a mark still being written at the very end, its first bracket included. */
+function withoutStartedMark(rest: string): string {
+    // A mark never spans lines, so only the last one can hold it.
+    const open = rest.indexOf("[[", rest.lastIndexOf("\n") + 1);
+    if (open < 0) return rest.endsWith("[") ? rest.slice(0, -1) : rest;
+    return rest.length - open <= MAX_STARTED_MARK_CHARS ? rest.slice(0, open) : rest;
+}
+
+/** The moves written in a line mark, read as `move_tokens` in `lines.rs` reads them. */
+function moveTokens(written: string): string[] {
+    return written.split(/\s+/).flatMap((word) => {
+        const bare = word.replace(/[!?,;]+$/, "");
+        if (["1-0", "0-1", "1/2-1/2", "*"].includes(bare)) return [];
+        const move = bare.replace(/^\d*[.…]+|^\d+$/, "");
+        if (move === "") return [];
+        return [move.startsWith("0-0") ? move.replaceAll("0", "O") : move];
+    });
+}
+
+/** The line `written` names from `fen`, or `null` when one of its moves is not legal there. */
+function legalLine(written: string, fen: string): string[] | null {
+    const tokens = moveTokens(written);
+    const [position] = positionFromFen(fen);
+    if (!position || tokens.length === 0 || tokens.length > MAX_LINE_PLIES) return null;
+    const line: string[] = [];
+    for (const token of tokens) {
+        const move = parseSan(position, token);
+        if (!move) return null;
+        line.push(makeSanAndPlay(position, move));
+    }
+    return line;
+}
 
 /**
- * A `[[` at the very end that can still become a mark: `[[`, `[[g`, … `[[game:` with up to an
- * identifier's length of characters, `[[m`, … `[[move:` with up to a move's length, each with the
- * first `]`.
+ * Text of the personal Coach as it is shown while it is written, in the form the finished answer
+ * will have (`Answer::parse`), so that finishing changes as little as possible: a line that is
+ * legal from `fen` is a line, any other bracket its words, a move mark the move it names, not yet
+ * clickable, and a game mark nothing. A mark that is still being written is hidden. Without `fen`
+ * (no board) there are no lines.
  */
-const STARTED_MARK = new RegExp(
-    `\\[\\[(?:g(?:a(?:m(?:e(?::[^\\]]{0,${MAX_ALIAS_AND_ROW_CHARS}}\\]?)?)?)?)?` +
-        `|m(?:o(?:v(?:e(?::[^\\]]{0,${MAX_MOVE_MARK_CHARS}}\\]?)?)?)?)?)?$`,
-);
+export function streamedSegments(text: string, fen?: string): PersonalSegment[] {
+    const segments: PersonalSegment[] = [];
+    let prose = "";
+    let rest = text;
+    let lines = 0;
+    const endProse = () => {
+        if (prose) segments.push({ type: "text", text: prose });
+        prose = "";
+    };
+    for (;;) {
+        const open = rest.indexOf("[[");
+        const close = open < 0 ? -1 : rest.indexOf("]]", open + 2);
+        if (close < 0) break;
+        prose += rest.slice(0, open);
+        const written = rest.slice(open + 2, close);
+        rest = rest.slice(close + 2);
+        if (written.startsWith(GAME_MARK_PREFIX)) continue;
+        if (written.startsWith(MOVE_MARK_PREFIX)) {
+            prose += written.slice(MOVE_MARK_PREFIX.length).trim();
+            continue;
+        }
+        const san = fen && lines < MAX_ANSWER_LINES ? legalLine(written, fen) : null;
+        if (!san) {
+            prose += written;
+            continue;
+        }
+        endProse();
+        lines += 1;
+        // The engine moves belong to the checked answer; nothing here reads them.
+        segments.push({ type: "line", san, uci: [] });
+    }
+    prose += withoutStartedMark(rest);
+    endProse();
+    return segments;
+}
 
 /**
- * Text of the personal Coach shown as it is written (while it streams, or after a cancelled or
- * failed turn) without its marks: a game mark is never shown as text, and a move mark shows the
- * move it names, unchecked and not clickable. Only what is shown changes; the stored text keeps
- * its marks.
+ * The text of a cancelled or failed answer without its marks. Only what is shown changes; the
+ * stored text keeps its marks.
  */
 export function withoutCoachMarks(text: string): string {
-    return text
-        .replace(COMPLETE_GAME_MARK, "")
-        .replace(COMPLETE_MOVE_MARK, (_mark, named: string) => named.trim())
-        .replace(STARTED_MARK, "");
+    return streamedSegments(text)
+        .map((segment) => (segment.type === "text" ? segment.text : ""))
+        .join("");
 }

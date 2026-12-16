@@ -5,6 +5,7 @@ import { PictureThumbnail } from "@/components/coach/PictureThumbnail";
 import { IconAction } from "@/components/common/IconAction";
 import { RetryableLazyPanel } from "@/components/common/PanelErrorBoundary";
 import classes from "./CoachPanel.module.css";
+import { MESSAGE_ATTRIBUTE, QUESTION_ATTRIBUTE } from "./transcriptPosition";
 
 // The board editor and the reading load with the first "Read the position".
 const loadChatPicturePositionDialog = () =>
@@ -97,12 +98,17 @@ export function ChatQuestionPictures({ pictures }: { pictures: readonly (string 
   );
 }
 
-/** A question in a transcript: its pictures above its words. */
+/**
+ * A question in a transcript: its pictures above its words. Without `messageId` it has no answer
+ * yet (it waits), so the transcript offers no way back to it.
+ */
 export function ChatQuestion({
+  messageId,
   text,
   pictures,
   testId,
 }: {
+  messageId?: string;
   text: string;
   pictures?: readonly (string | null)[];
   testId?: string;
@@ -110,7 +116,11 @@ export function ChatQuestion({
   return (
     <>
       {pictures && <ChatQuestionPictures pictures={pictures} />}
-      <div className={classes.question} data-testid={testId}>
+      <div
+        className={classes.question}
+        data-testid={testId}
+        {...(messageId && { [MESSAGE_ATTRIBUTE]: messageId, [QUESTION_ATTRIBUTE]: true })}
+      >
         {text}
       </div>
     </>

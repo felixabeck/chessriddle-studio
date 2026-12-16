@@ -1,3 +1,4 @@
+import { RUNNING_TURN_IDENTITY } from "@/tests/runningTurn";
 import { createStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SavedConversationSummary } from "@/bindings";
@@ -330,6 +331,7 @@ describe("saving", () => {
             activity: null,
             stopping: false,
             orphaned: false,
+            ...RUNNING_TURN_IDENTITY,
         });
         atoms.set(personalConversationAtom, conversation());
         await flush();
@@ -567,6 +569,7 @@ describe("resuming at start", () => {
             activity: null,
             stopping: false,
             orphaned: false,
+            ...RUNNING_TURN_IDENTITY,
         });
         listed.resolve([summary(OTHER)]);
         await starting;

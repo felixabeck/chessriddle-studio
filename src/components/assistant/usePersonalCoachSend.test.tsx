@@ -1,3 +1,4 @@
+import { RUNNING_TURN_IDENTITY } from "@/tests/runningTurn";
 import { createStore, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -116,6 +117,7 @@ describe("usePersonalCoachSend", () => {
       activity: null,
       stopping: false,
       orphaned: false,
+      ...RUNNING_TURN_IDENTITY,
     } as never);
     await render(selection("model-a"));
     expect(latest.running).toBe(true);
@@ -132,6 +134,7 @@ describe("usePersonalCoachSend", () => {
       activity: null,
       stopping: false,
       orphaned: false,
+      ...RUNNING_TURN_IDENTITY,
     } as never);
     mocks.addWaitingQuestion.mockReturnValueOnce(null).mockReturnValueOnce("tooLong");
     await render(selection("model-a"));

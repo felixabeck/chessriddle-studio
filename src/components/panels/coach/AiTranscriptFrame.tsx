@@ -1,13 +1,30 @@
 import { Button, Group, Loader, ScrollArea, Text } from "@mantine/core";
-import { ArrowDown } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachError } from "@/bindings";
+import type { AiRunningTurnIdentity } from "@/state/aiTurnController";
 import { openCoachUsage } from "@/state/coach";
 import { AiModelSwitch } from "./AiModelSelection";
 import { ChatQuestion } from "./ChatPictures";
-import { CoachText } from "./CoachText";
 import classes from "./CoachPanel.module.css";
+import {
+  anchorShift,
+  captureAnchor,
+  MESSAGE_ATTRIBUTE,
+  questionAbove,
+  type ReadingPosition,
+  readingPosition,
+  ROUND_ATTRIBUTE,
+} from "./transcriptPosition";
 
 /** Whether `element` scrolls its content vertically and has more than it shows. */
 function scrollsVertically(element: HTMLElement): boolean {
@@ -50,6 +67,49 @@ function distanceFromEnd(viewport: HTMLElement): number {
   return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
 }
 
+/** The frame's scroll state when it was last looked at. */
+type SeenScroll = { top: number; height: number; view: number };
+
+function seenScroll(viewport: HTMLElement): SeenScroll {
+  return { top: viewport.scrollTop, height: viewport.scrollHeight, view: viewport.clientHeight };
+}
+
+/**
+ * Takes the reader's own scrolling since `seen` into `position`. It alone, the Latest button and
+ * asking turn the following on. The browser also moves a transcript that became too short for its
+ * scroll position; that clamp is no reader, and used to turn the following on (f-20261215-16).
+ */
+function readScroll(viewport: HTMLElement, position: ReadingPosition, seen: SeenScroll) {
+  const now = seenScroll(viewport);
+  const moved = now.top - seen.top;
+  if (Math.abs(moved) < 1) return;
+  const resized = now.height !== seen.height || now.view !== seen.view;
+  const furthest = now.height - now.view;
+  if (resized && furthest < seen.top && now.top >= furthest - 1) return;
+  // Measured against the content the reader scrolled, which may have changed since.
+  position.following = seen.height - now.top - seen.view <= AT_END_SLACK_PX;
+  if (position.following) position.anchor = null;
+  else if (resized && position.anchor) position.anchor.offset -= moved;
+  else position.anchor = captureAnchor(viewport);
+}
+
+/**
+ * Calls `onBeforeUpdate` before React changes the page for new `children`, which only a class
+ * component can. While an answer is replaced WebKit lays the emptied transcript out and sets
+ * its scroll position to 0; what the reader scrolled can be told from that only before it happens.
+ */
+class BeforeUpdate extends Component<{ onBeforeUpdate: () => void; children: ReactNode }> {
+  override getSnapshotBeforeUpdate() {
+    this.props.onBeforeUpdate();
+    return null;
+  }
+  // React requires it beside `getSnapshotBeforeUpdate`.
+  override componentDidUpdate() {}
+  override render() {
+    return this.props.children;
+  }
+}
+
 /**
  * Scrollable transcript frame shared by the Coach and the Assistant.
  *
@@ -58,8 +118,13 @@ function distanceFromEnd(viewport: HTMLElement): number {
  * notebook changes loaded after an answer, a board). It used to follow a hand-made key of a few
  * signals and missed everything else, and showed a sent question only once the first chunk
  * arrived (2026-12-09). A reader who scrolls up stops the following and is offered a button back
- * to the end; reaching the end again resumes it. Asking (`running` turning on) always returns to
- * the end.
+ * to the end; reaching the end again resumes it. Asking (a newer `asked`) always returns to the
+ * end.
+ *
+ * A reader away from the end keeps the line they are at in place (`transcriptPosition.ts`), also
+ * when the finished answer replaces the streamed one, and finds it again when the transcript is
+ * shown again (f-20261215-16). A second button leads to the question of the answer being read
+ * when that is out of view above, so a long answer can be read from its start (f-20261215-20).
  *
  * When `newestMessageId` changes to another message, a turn has ended with an answer, an error or
  * a stop, and for a reader at the end that exchange is also brought into view in the panel around
@@ -70,80 +135,148 @@ function distanceFromEnd(viewport: HTMLElement): number {
  * a turn runs (f-20261130-01).
  */
 export function AiTranscriptFrame({
+  conversationId,
   isEmpty,
   emptyText,
   emptyContent,
-  running,
+  asked,
   newestMessageId,
-  askedKey,
   children,
 }: {
+  /** The conversation shown: its reading position is kept for the window's lifetime. */
+  conversationId: string;
   isEmpty: boolean;
   emptyText?: string;
   /** Optional custom empty-state content; defaults to `emptyText`. */
   emptyContent?: ReactNode;
-  /** A turn is running and shown. Turning on means the reader has just asked. */
-  running: boolean;
+  /** When the newest running or waiting question was asked (`nextAsked`): a new one is shown. */
+  asked: number | undefined;
   /** The id of the conversation's last saved message. A turn saves its question and answer
    *  together when it ends; the oldest messages may be dropped then, so the count can stay the
    *  same. */
   newestMessageId: string | undefined;
-  /** Changes when the reader asks without starting a turn (a question that waits): shown at once. */
-  askedKey?: number;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   const viewport = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const messages = useRef<HTMLDivElement>(null);
-  // Starts at the end: an opened conversation shows its newest exchange.
-  const atEnd = useRef(true);
+  const shown = useRef<{ conversationId: string; position: ReadingPosition } | null>(null);
+  // `null` until the transcript is first placed, and while it is not laid out (a hidden tab).
+  const seen = useRef<SeenScroll | null>(null);
   const [awayFromEnd, setAwayFromEnd] = useState(false);
+  const [hasQuestionAbove, setHasQuestionAbove] = useState(false);
+
+  const offerWays = useCallback((element: HTMLElement) => {
+    const atEnd = distanceFromEnd(element) <= AT_END_SLACK_PX;
+    setAwayFromEnd(!atEnd);
+    setHasQuestionAbove(questionAbove(element, atEnd) !== null);
+  }, []);
 
   const toEnd = useCallback(() => {
     const element = viewport.current;
     if (!element) return;
-    atEnd.current = true;
-    setAwayFromEnd(false);
+    if (shown.current) {
+      shown.current.position.following = true;
+      shown.current.position.anchor = null;
+    }
     element.scrollTo({ top: element.scrollHeight });
+    seen.current = seenScroll(element);
+    offerWays(element);
+  }, [offerWays]);
+
+  const toQuestion = () => {
+    const element = viewport.current;
+    if (!element || !shown.current) return;
+    const question = questionAbove(element, distanceFromEnd(element) <= AT_END_SLACK_PX);
+    if (!question) return;
+    element.scrollTop += question.getBoundingClientRect().top - element.getBoundingClientRect().top;
+    shown.current.position.following = false;
+    shown.current.position.anchor = captureAnchor(element);
+    seen.current = seenScroll(element);
+    offerWays(element);
+  };
+
+  // Takes the reader's scrolling in, also when its event has not arrived yet.
+  const takeScroll = useCallback(() => {
+    const element = viewport.current;
+    if (!element || !seen.current || !shown.current || element.clientHeight === 0) return;
+    readScroll(element, shown.current.position, seen.current);
+    // A change of size is still to be settled, against the size seen before it.
+    seen.current = { ...seen.current, top: element.scrollTop };
   }, []);
 
-  // The reader's own scrolling decides whether the transcript follows. Growth alone fires no
-  // scroll event, so a following transcript stays following until it is moved to its new end.
+  const scrollTaken = useRef(false);
+  const takeScrollBeforeUpdate = useCallback(() => {
+    takeScroll();
+    scrollTaken.current = true;
+  }, [takeScroll]);
+
+  // Puts the transcript where its reader is, after anything that may have moved it.
+  const settle = useCallback(() => {
+    const element = viewport.current;
+    if (!element || !shown.current) return;
+    if (element.clientHeight === 0) {
+      seen.current = null;
+      return;
+    }
+    const { position } = shown.current;
+    if (position.following) {
+      toEnd();
+      return;
+    }
+    position.anchor ??= captureAnchor(element);
+    const shift = position.anchor && anchorShift(element, position.anchor);
+    if (shift !== null && Math.abs(shift) >= 1) element.scrollTop += shift;
+    seen.current = seenScroll(element);
+    offerWays(element);
+  }, [offerWays, toEnd]);
+
+  // Every render may change the content: placed before it is painted. Asking shows the question
+  // at once, wherever the reader had scrolled to.
+  useLayoutEffect(() => {
+    // A render that changed nothing in the frame was not announced by `BeforeUpdate`.
+    if (!scrollTaken.current) takeScroll();
+    scrollTaken.current = false;
+    if (shown.current?.conversationId !== conversationId) {
+      shown.current = { conversationId, position: readingPosition(conversationId) };
+      seen.current = null;
+    }
+    const { position } = shown.current;
+    if (asked !== undefined && asked > position.asked) {
+      position.asked = asked;
+      position.following = true;
+      position.anchor = null;
+      seen.current = null;
+    }
+    settle();
+  });
+
   useEffect(() => {
     const element = viewport.current;
     if (!element) return undefined;
     const onScroll = () => {
-      atEnd.current = distanceFromEnd(element) <= AT_END_SLACK_PX;
-      setAwayFromEnd(!atEnd.current);
+      if (!seen.current) return;
+      takeScroll();
+      offerWays(element);
     };
     element.addEventListener("scroll", onScroll, { passive: true });
     return () => element.removeEventListener("scroll", onScroll);
-  }, []);
+  }, [offerWays, takeScroll]);
 
-  // Any change of size, of the content or of the frame, keeps a following transcript at its end.
+  // A change of size without a render of the frame, of the content or of the frame itself.
   // `isEmpty` re-runs it: the message list mounts and unmounts with it.
   useEffect(() => {
     const element = viewport.current;
     if (!element) return undefined;
-    const follow = () => {
-      if (atEnd.current) toEnd();
-      else setAwayFromEnd(distanceFromEnd(element) > AT_END_SLACK_PX);
-    };
-    follow();
-    const observer = new ResizeObserver(follow);
+    const observer = new ResizeObserver(() => {
+      takeScroll();
+      settle();
+    });
     observer.observe(element);
     if (messages.current) observer.observe(messages.current);
     return () => observer.disconnect();
-  }, [isEmpty, toEnd]);
-
-  // Asking shows the question at once, wherever the reader had scrolled to.
-  useEffect(() => {
-    if (running) toEnd();
-  }, [running, toEnd]);
-  useEffect(() => {
-    if (askedKey !== undefined) toEnd();
-  }, [askedKey, toEnd]);
+  }, [isEmpty, settle, takeScroll]);
 
   const seenNewest = useRef(newestMessageId);
   useEffect(() => {
@@ -151,7 +284,7 @@ export function AiTranscriptFrame({
     seenNewest.current = newestMessageId;
     // A reader who scrolled up to read is left where they are: nothing moves, inside the frame
     // or around it, until they return to the end (2026-12-09).
-    if (!ended || !atEnd.current) return;
+    if (!ended || !shown.current?.position.following) return;
     // A turn that ends without growing the transcript (a refusal at the conversation's size
     // bound replaces as much as it adds) still shows its end.
     toEnd();
@@ -160,66 +293,89 @@ export function AiTranscriptFrame({
 
   return (
     <ScrollArea ref={frame} className={classes.transcript} viewportRef={viewport}>
-      {isEmpty ? (
-        (emptyContent ?? (
-          <Text className={classes.empty} c="dimmed">
-            {emptyText}
-          </Text>
-        ))
-      ) : (
-        <div ref={messages} className={classes.messages}>
-          {children}
-        </div>
-      )}
-      {/* Outside the message list, whose last child is the newest answer. It sticks to the
-          frame's lower edge and takes no room in the transcript. */}
-      <div className={classes.toEndDock}>
-        {awayFromEnd && !isEmpty && (
-          <Button
-            size="compact-sm"
-            radius="xl"
-            variant="default"
-            className={classes.toEnd}
-            leftSection={<ArrowDown size={14} aria-hidden />}
-            onClick={toEnd}
+      <BeforeUpdate onBeforeUpdate={takeScrollBeforeUpdate}>
+        {isEmpty ? (
+          (emptyContent ?? (
+            <Text className={classes.empty} c="dimmed">
+              {emptyText}
+            </Text>
+          ))
+        ) : (
+          <div
+            ref={messages}
+            className={classes.messages}
+            data-way-back={hasQuestionAbove || undefined}
           >
-            {t("Coach.ToLatest")}
-          </Button>
+            {children}
+          </div>
         )}
-      </div>
+        {/* Outside the message list, whose last child is the newest answer. It sticks to the
+          frame's lower edge and takes no room in the transcript. */}
+        <div className={classes.toEndDock}>
+          {!isEmpty && (hasQuestionAbove || awayFromEnd) && (
+            <div className={classes.toEnd}>
+              {hasQuestionAbove && (
+                <Button
+                  size="compact-sm"
+                  radius="xl"
+                  variant="default"
+                  leftSection={<ArrowUp size={14} aria-hidden />}
+                  onClick={toQuestion}
+                >
+                  {t("Coach.ToQuestion")}
+                </Button>
+              )}
+              {awayFromEnd && (
+                <Button
+                  size="compact-sm"
+                  radius="xl"
+                  variant="default"
+                  leftSection={<ArrowDown size={14} aria-hidden />}
+                  onClick={toEnd}
+                >
+                  {t("Coach.ToLatest")}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      </BeforeUpdate>
     </ScrollArea>
   );
 }
 
 /**
- * A running turn's question, streamed prose and live activity status. `structured` reads the
- * streamed text's headings and bullets as its finished answer will (the Coach's, not the
- * Assistant's).
+ * A running turn's question, the texts of its rounds and live activity status. Earlier rounds
+ * stay shown above the running one; the finished answer replaces them all at once. A round is the
+ * caller's to render (`renderText`), as its finished answer will be.
  */
 export function AiRunningTurnView({
-  question,
-  text,
+  turn,
   activity,
   testId,
-  structured = false,
-  pictures,
+  renderText,
 }: {
-  question: string;
-  text: string;
+  turn: AiRunningTurnIdentity & {
+    question: string;
+    text: string;
+    /** The running question's pictures. */
+    pictures?: readonly string[];
+  };
   activity: string;
   testId: string;
-  structured?: boolean;
-  /** The running question's pictures. */
-  pictures?: readonly string[];
+  renderText: (text: string) => ReactNode;
 }) {
   return (
     <>
-      <ChatQuestion text={question} pictures={pictures} />
-      <div data-testid={testId}>
-        {text && (
-          <div className={classes.answer}>
-            <CoachText text={text} structure={structured ? "lineStart" : undefined} />
-          </div>
+      <ChatQuestion messageId={turn.questionId} text={turn.question} pictures={turn.pictures} />
+      <div data-testid={testId} {...{ [MESSAGE_ATTRIBUTE]: turn.answerId }}>
+        {[...turn.earlier, turn.text].map(
+          (text, round) =>
+            text && (
+              <div key={round} className={classes.round} {...{ [ROUND_ATTRIBUTE]: round }}>
+                {renderText(text)}
+              </div>
+            ),
         )}
         <Group gap="xs" className={classes.status} role="status" aria-live="polite">
           <Loader size="xs" aria-hidden />

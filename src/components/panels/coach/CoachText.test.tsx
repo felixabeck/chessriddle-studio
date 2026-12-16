@@ -9,6 +9,8 @@ import { MAX_QUESTION_CHARS } from "@/state/coach";
 import { AiComposer, questionLength } from "./AiComposer";
 import { CoachText, segmentStructure } from "./CoachText";
 import { AiRunningTurnView } from "./AiTranscriptFrame";
+import { LINE_START_ATTRIBUTE } from "./transcriptPosition";
+import { RUNNING_TURN_IDENTITY } from "@/tests/runningTurn";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -21,7 +23,10 @@ vi.mock("react-i18next", () => ({
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
 
-const markup = (node: React.ReactNode) => renderToStaticMarkup(<>{node}</>);
+const LINE_START = `<span ${LINE_START_ATTRIBUTE}="true"></span>`;
+/** The markup without the empty marks at the line starts, which have their own test. */
+const markup = (node: React.ReactNode) =>
+  renderToStaticMarkup(<>{node}</>).replaceAll(LINE_START, "");
 
 describe("CoachText structure (step 19, B)", () => {
   const text = "## Plan\n- Tactics *daily*\n* Endgames\n1. Rook endings\n# Not # a heading?";
@@ -62,21 +67,35 @@ describe("CoachText structure (step 19, B)", () => {
     ]);
   });
 
-  test("the running view reads structure only when asked to", () => {
-    const view = (structured: boolean) =>
-      markup(
-        <MantineProvider>
-          <AiRunningTurnView
-            question="Q"
-            text={"## Plan\n- a"}
-            activity="…"
-            testId="t"
-            structured={structured}
-          />
-        </MantineProvider>,
-      );
-    expect(view(true)).toContain("<strong>Plan</strong>\n• a");
-    expect(view(false)).toContain("## Plan\n- a");
+  test("every line after a break begins with a mark, structured or not", () => {
+    for (const structure of [undefined, "lineStart", "midLine"] as const) {
+      expect(
+        renderToStaticMarkup(
+          <>
+            <CoachText text={"a\n\nb"} structure={structure} />
+          </>,
+        ),
+      ).toBe(`a\n${LINE_START}\n${LINE_START}b`);
+    }
+  });
+
+  test("the running view keeps the texts of earlier rounds above the running one", () => {
+    const view = markup(
+      <MantineProvider>
+        <AiRunningTurnView
+          turn={{
+            ...RUNNING_TURN_IDENTITY,
+            question: "Q",
+            earlier: ["I will check."],
+            text: "Checked.",
+          }}
+          activity="…"
+          testId="t"
+          renderText={(text) => <p>{text}</p>}
+        />
+      </MantineProvider>,
+    );
+    expect(view).toMatch(/<p>I will check\.<\/p>.*<p>Checked\.<\/p>/);
   });
 });
 

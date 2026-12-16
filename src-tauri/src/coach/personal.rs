@@ -364,6 +364,9 @@ pub(crate) enum PersonalActivitySource {
     PreparingOpponent,
     /// The Coach reads the practice results (`practice_results`).
     ReadingPractice,
+    /// Studio asks for the answer again because a line in it is not legal (board part only); the
+    /// answer shown so far stays until the checked one replaces it.
+    CheckingAnswer,
 }
 
 /// Progress activity carried from tools to the emitter.
@@ -432,6 +435,11 @@ impl PersonalActivity {
     /// The Coach reads the practice results.
     pub(crate) fn reading_practice() -> Self {
         Self::with_text(PersonalActivitySource::ReadingPractice, None)
+    }
+
+    /// The answer is asked for again because a line in it is not legal.
+    pub(crate) fn checking_answer() -> Self {
+        Self::with_text(PersonalActivitySource::CheckingAnswer, None)
     }
 
     /// The Coach looks through attached files; the text is the one material's title, if any.
@@ -1798,7 +1806,16 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             };
             (text, shown, None)
         }
-        Some(position) => match turn::finish(&rounds, position, messages, text, sink).await {
+        Some(position) => match turn::finish(
+            &rounds,
+            position,
+            messages,
+            text,
+            sink,
+            PersonalActivity::checking_answer(),
+        )
+        .await
+        {
             TurnOutcome::Completed(answer) => (
                 answer_text(&answer.segments),
                 answer
@@ -1914,7 +1931,8 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 | PersonalActivitySource::SearchingDatabase
                 | PersonalActivitySource::ReadingRepertoire
                 | PersonalActivitySource::PreparingOpponent
-                | PersonalActivitySource::ReadingPractice => None,
+                | PersonalActivitySource::ReadingPractice
+                | PersonalActivitySource::CheckingAnswer => None,
             },
         }
     }
@@ -6603,6 +6621,14 @@ pub(crate) mod tests {
         assert_eq!(analyst.asked[0].0, ["e2e4", "e7e5"]);
         assert_eq!(analyst.asked[1].0, ["e2e4", "e7e5", "g1f3"]);
         assert_eq!(statistics.asked.len(), 1);
+        // The repair round says that the answer is checked and leaves the first one shown: only
+        // the look-up round reset the text.
+        assert_eq!(
+            sink.activities.last(),
+            Some(&PersonalActivity::checking_answer())
+        );
+        assert_eq!(sink.text, "Play [[Nf3 Nc6]] or [[Qh5 Ke9]].");
+        assert_eq!(sink.resets, 1);
         // Activities: the database lookup, the engine with its line, the notebook look-up.
         assert!(sink
             .activities

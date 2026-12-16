@@ -1,3 +1,4 @@
+import { RUNNING_TURN_IDENTITY } from "@/tests/runningTurn";
 import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
 import { act, type ReactElement } from "react";
@@ -344,6 +345,7 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
       activity: { source: "engine", text: null, line: ["Nf3", "Nc6"] },
       stopping: false,
       orphaned: false,
+      ...RUNNING_TURN_IDENTITY,
     });
     const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
     await vi.waitFor(() =>
@@ -358,6 +360,7 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
         activity: { source: "database", text: null, line: ["Nf3"] },
         stopping: false,
         orphaned: false,
+        ...RUNNING_TURN_IDENTITY,
       }),
     );
     expect(el.querySelector('[data-testid="personal-coach-running"]')?.textContent).toMatch(
@@ -723,6 +726,7 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
         activity: null,
         stopping: false,
         orphaned: false,
+        ...RUNNING_TURN_IDENTITY,
       });
       const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
       await vi.waitFor(() =>

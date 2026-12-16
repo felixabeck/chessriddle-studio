@@ -266,7 +266,9 @@ test("reset event replaces previously streamed text instead of appending", async
         turn: turnId,
         update: { type: "text", delta: "Second round answer" },
     });
-    expect(atoms.get(assistantRunningTurnAtom)?.text).toBe("Second round answer");
+    const running = atoms.get(assistantRunningTurnAtom);
+    expect(running?.text).toBe("Second round answer");
+    expect(running?.earlier).toEqual(["First round draft"]);
 
     command.resolve({
         type: "completed",
@@ -274,6 +276,11 @@ test("reset event replaces previously streamed text instead of appending", async
         feedbackDraft: null,
     });
     await pending;
+    // Saved under the running turn's ids, so a reader's place in it survives the end.
+    expect(atoms.get(assistantConversationAtom).messages.map((message) => message.id)).toEqual([
+        running?.questionId,
+        running?.answerId,
+    ]);
 });
 
 test("reset keeps readingTopics until the next text delta or terminal update", async () => {

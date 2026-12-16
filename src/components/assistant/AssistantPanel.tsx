@@ -166,10 +166,11 @@ function AssistantPanel({
     >
       <div className={coachClasses.panel}>
         <AiTranscriptFrame
+          conversationId={conversation.id}
           isEmpty={messages.length === 0 && !shownTurn}
           emptyText={t("Assistant.Empty")}
           newestMessageId={messages.at(-1)?.id}
-          running={shownTurn !== null}
+          asked={shownTurn?.asked}
         >
           <AssistantTranscript
             messages={messages}

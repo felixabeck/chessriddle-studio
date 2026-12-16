@@ -12,6 +12,7 @@ import type {
 import type { PersonalSendRequest } from "./personalCoachTurns";
 import {
     type AiConversation,
+    type AiRunningTurnIdentity,
     type AiUserMessage,
     boundAiConversation,
     completedAiHistory,
@@ -234,12 +235,14 @@ export type PersonalRunningActivity = {
     beforeMove?: string;
 };
 
-export type PersonalRunningTurn = {
+export type PersonalRunningTurn = AiRunningTurnIdentity & {
     question: string;
     /** The running question's pictures. */
     pictures?: string[];
     /** The text streamed in the running round. */
     text: string;
+    /** The position its lines start from, for a question asked at a board. */
+    board?: { fen: string; path: number[] };
     /** Current tool activity of the running personal turn, or `null`. */
     activity: PersonalRunningActivity | null;
     /** A stop was requested; the command has not settled yet. */
@@ -335,8 +338,6 @@ export type PersonalWaitingQuestion = {
     request: PersonalSendRequest;
     /** Sent after the running turn was orphaned: it goes out however that turn ends. */
     afterOrphan: boolean;
-    /** Raised with every question added, so the transcript shows the newest one. */
-    version: number;
 };
 
 export const personalWaitingQuestionAtom = atom<PersonalWaitingQuestion | null>(null);

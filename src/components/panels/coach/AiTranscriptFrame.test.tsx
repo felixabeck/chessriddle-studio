@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { AiTranscriptFrame } from "./AiTranscriptFrame";
+import { MESSAGE_ATTRIBUTE } from "./transcriptPosition";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
@@ -27,6 +28,7 @@ let panel: HTMLDivElement | undefined;
 let root: Root;
 let scrollTop: number;
 let innerScrolls: number;
+let conversation = 0;
 const restore: (() => void)[] = [];
 
 function stub<K extends "getBoundingClientRect" | "scrollTo">(name: K, value: Element[K]) {
@@ -46,6 +48,8 @@ beforeEach(() => {
   boxes = {};
   frameBox = { top: 0, bottom: 160 };
   scrollTop = 300;
+  // The window remembers reading positions by conversation.
+  conversation += 1;
   // jsdom has no scrollTo. The frame's own scrolling is counted, not performed.
   innerScrolls = 0;
   stub("scrollTo", () => {
@@ -87,21 +91,23 @@ function render(
   newestMessageId: string | undefined,
   running: boolean,
   lines: string[],
-  askedKey?: number,
+  asked = running ? 1 : undefined,
 ) {
   act(() =>
     root.render(
       <MantineProvider>
         <div style={{ overflowY: "auto" }} ref={measuredPanel}>
           <AiTranscriptFrame
+            conversationId={`c${conversation}`}
             isEmpty={lines.length === 0}
             emptyText="empty"
-            running={running}
             newestMessageId={newestMessageId}
-            askedKey={askedKey}
+            asked={asked}
           >
             {lines.map((line) => (
-              <p key={line}>{line}</p>
+              <p key={line} {...{ [MESSAGE_ATTRIBUTE]: line }}>
+                {line}
+              </p>
             ))}
           </AiTranscriptFrame>
         </div>
@@ -192,7 +198,9 @@ describe("sticking to the end", () => {
     resized(messageList());
   }
 
-  const latest = () => container.querySelector("button");
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((element) => element.textContent === label);
+  const latest = () => button("Coach.ToLatest") ?? null;
 
   beforeEach(() => {
     content = 600;
@@ -317,8 +325,61 @@ describe("sticking to the end", () => {
     render("a1", true, ["question 1", "answer 1", "question 2"]);
     readerScrolls(50);
     content = 700;
-    render("a1", true, ["question 1", "answer 1", "question 2", "waiting"], 1);
+    render("a1", true, ["question 1", "answer 1", "question 2", "waiting"], 2);
     expect(viewTop).toBe(500);
     expect(latest()).toBeNull();
+  });
+
+  test("content that becomes too short and grows again does not turn the following on (f-20261215-16)", () => {
+    render("a1", false, ["question 1", "answer 1"]);
+    readerScrolls(300);
+    // The browser clamps the scroll position to the shorter content and reports it as a scroll.
+    content = 400;
+    readerScrolls(200);
+    resized(messageList());
+    contentGrows(900);
+    expect(viewTop).toBe(200);
+    expect(latest()).not.toBeNull();
+  });
+
+  test("a scroll whose event has not arrived when a chunk does is kept", () => {
+    render("a1", true, ["question 1", "answer 1"]);
+    viewTop = 100;
+    content = 640;
+    render("a1", true, ["question 1", "answer 1", "more"]);
+    expect(viewTop).toBe(100);
+    expect(latest()).not.toBeNull();
+  });
+
+  test("a transcript shown again at its end follows, and one left scrolled up does not", () => {
+    const again = () => {
+      act(() => root.unmount());
+      root = createRoot(container);
+      viewTop = 0;
+      render("a1", true, ["question 1", "answer 1"]);
+    };
+    render("a1", true, ["question 1", "answer 1"]);
+    again();
+    expect(viewTop).toBe(400);
+    readerScrolls(100);
+    again();
+    expect(latest()).not.toBeNull();
+    contentGrows(700);
+    expect(viewTop).toBe(0);
+  });
+
+  test("another conversation starts at its end, and the first one is found where it was left", () => {
+    render("a1", false, ["question 1", "answer 1"]);
+    readerScrolls(100);
+    conversation += 1;
+    render("b1", false, ["question b", "answer b"]);
+    expect(viewTop).toBe(400);
+    expect(latest()).toBeNull();
+    conversation -= 1;
+    render("a1", false, ["question 1", "answer 1"]);
+    contentGrows(700);
+    // Not taken to the end again.
+    expect(viewTop).toBe(400);
+    expect(latest()).not.toBeNull();
   });
 });

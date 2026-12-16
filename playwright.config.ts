@@ -201,7 +201,7 @@ export default defineConfig({
             // Felix's desktop app renders in WebKitGTK, where focusing the board unmarked text.
             name: "coach-board-webkit",
             testMatch: /coach-board\.spec\.ts/,
-            grep: /stays marked after the release|keeps its end in view/,
+            grep: /stays marked after the release|keeps its end in view|keeps the paragraph in place|way back to its question/,
             use: {
                 ...devices["Desktop Safari"],
                 viewport: { width: 1440, height: 900 },

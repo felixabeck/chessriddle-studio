@@ -1,3 +1,4 @@
+import { RUNNING_TURN_IDENTITY } from "@/tests/runningTurn";
 import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
 import { act, type ReactElement } from "react";
@@ -372,6 +373,7 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
       activity: { source: "lookingUp", text: "rook" },
       stopping: false,
       orphaned: false,
+      ...RUNNING_TURN_IDENTITY,
     });
     store.set(personalConversationAtom, {
       id: "conv-1",
@@ -421,6 +423,7 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     [{ source: "searchingDatabase" as const, text: null }, "Looking through your databases…"],
     [{ source: "readingRepertoire" as const, text: null }, "Looking through your repertoire…"],
     [{ source: "readingPractice" as const, text: null }, "Reading your practice results…"],
+    [{ source: "checkingAnswer" as const, text: null }, "Checking the lines of the answer…"],
     [{ source: "preparingOpponent" as const, text: null }, "Preparing for your opponent…"],
     [
       { source: "preparingOpponent" as const, text: "Doe, <b>Jane</b>" },
@@ -443,6 +446,7 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
         activity,
         stopping: false,
         orphaned: false,
+        ...RUNNING_TURN_IDENTITY,
       });
 
       const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
@@ -876,6 +880,7 @@ describe("Gating, switching, error states, and shell wiring (C1, C6, C10)", () =
       activity: null,
       stopping: false,
       orphaned: false,
+      ...RUNNING_TURN_IDENTITY,
     });
 
     const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
@@ -1020,6 +1025,7 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
       activity: { source: "noting", text: "Goal: 1900 rapid" },
       stopping: false,
       orphaned: false,
+      ...RUNNING_TURN_IDENTITY,
     });
     store.set(personalConversationAtom, {
       id: "conv-changes",
@@ -1798,6 +1804,7 @@ describe("PersonalCoachPanel plan proposal card and setup offer (C6, C10)", () =
         activity: null,
         stopping: false,
         orphaned: false,
+        ...RUNNING_TURN_IDENTITY,
       });
       const el4 = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, running);
       await vi.waitFor(() =>

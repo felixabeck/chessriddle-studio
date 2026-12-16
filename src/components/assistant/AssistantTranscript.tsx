@@ -4,6 +4,7 @@ import { AiAnswerStatus, AiRunningTurnView } from "@/components/panels/coach/AiT
 import { ChatQuestion } from "@/components/panels/coach/ChatPictures";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import { CoachText } from "@/components/panels/coach/CoachText";
+import { MESSAGE_ATTRIBUTE } from "@/components/panels/coach/transcriptPosition";
 import { useAssistantErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import type {
   AssistantAnswerMessage,
@@ -34,7 +35,7 @@ const Answer = memo(function Answer({
         : undefined;
 
   return (
-    <div data-testid="assistant-answer">
+    <div data-testid="assistant-answer" {...{ [MESSAGE_ATTRIBUTE]: message.id }}>
       {message.segments.length > 0 && (
         <div className={coachClasses.answer}>
           {message.segments.map((segment, index) => {
@@ -76,11 +77,14 @@ function Running({ turn }: { turn: AssistantRunningTurn }) {
       : t("Coach.Thinking");
   return (
     <AiRunningTurnView
-      question={turn.question}
-      pictures={turn.pictures}
-      text={turn.text}
+      turn={turn}
       activity={activity}
       testId="assistant-running"
+      renderText={(text) => (
+        <div className={coachClasses.answer}>
+          <CoachText text={text} />
+        </div>
+      )}
     />
   );
 }
@@ -103,6 +107,7 @@ export function AssistantTranscript({
         message.role === "user" ? (
           <ChatQuestion
             key={message.id}
+            messageId={message.id}
             text={message.text}
             pictures={message.pictures}
             testId="assistant-question"

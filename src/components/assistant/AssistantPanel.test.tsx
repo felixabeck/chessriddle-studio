@@ -1,3 +1,7 @@
+import {
+  MESSAGE_ATTRIBUTE,
+  QUESTION_ATTRIBUTE,
+} from "@/components/panels/coach/transcriptPosition";
 import { MantineProvider } from "@mantine/core";
 import { atom, createStore, Provider } from "jotai";
 import { act } from "react";
@@ -436,4 +440,22 @@ test("transcript renders Assistant.Error.TopicsLoadFailed when help topics fail 
     ),
   );
   expect(mocks.assistantTurn).not.toHaveBeenCalled();
+});
+
+test("the question and its answer carry their ids, by which the transcript keeps a reader's place", async () => {
+  setHelpTopicsLoaderForTests(async () => {
+    throw new Error("chunk failed");
+  });
+  await renderPanel();
+  await ask("Help?");
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="assistant-answer"]')).not.toBeNull(),
+  );
+  const messages = [...host.querySelectorAll(`[${MESSAGE_ATTRIBUTE}]`)];
+  expect(messages.map((element) => element.hasAttribute(QUESTION_ATTRIBUTE))).toEqual([
+    true,
+    false,
+  ]);
+  expect(messages[0].textContent).toBe("Help?");
+  expect(messages[1].getAttribute("data-testid")).toBe("assistant-answer");
 });

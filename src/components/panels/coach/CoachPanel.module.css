@@ -71,9 +71,22 @@
 }
 
 .toEnd {
-  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-self: flex-start;
+  gap: var(--mantine-spacing-xs);
   transform: translateY(calc(-100% - var(--mantine-spacing-xs)));
+}
+
+.toEnd > * {
+  pointer-events: auto;
   box-shadow: var(--mantine-shadow-sm);
+}
+
+/* The frame itself keeps a reader in place; the browser's own anchoring would move it twice. */
+.transcript :global(.mantine-ScrollArea-viewport) {
+  overflow-anchor: none;
 }
 
 .messages {
@@ -81,6 +94,14 @@
   flex-direction: column;
   gap: var(--mantine-spacing-sm);
   padding: var(--mantine-spacing-sm);
+}
+
+/* The way back to the question also shows at the transcript's end, where nothing can be scrolled out
+   from under it: it gets its own room there, the height of a compact-sm button (1.625rem) and the
+   gap above and below it. */
+.messages[data-way-back] {
+  --way-back-height: 1.625rem;
+  padding-bottom: calc(var(--way-back-height) + 2 * var(--mantine-spacing-xs));
 }
 
 /* A question heads its exchange like a notebook entry; the answer follows as prose. */
@@ -110,6 +131,11 @@
   -webkit-user-select: text;
 }
 
+/* The empty mark at a line's start: a box of its own, since WebKit gives an empty inline none. */
+.answer [data-line-start] {
+  display: inline-block;
+}
+
 .line {
   display: inline-flex;
   flex-wrap: wrap;
@@ -120,6 +146,11 @@
   border-radius: var(--cf-radius-sm);
   background: var(--cf-surface-inset);
   white-space: normal;
+}
+
+/* The text of one round of a running answer, above the next one's. */
+.round + .round {
+  margin-top: var(--mantine-spacing-sm);
 }
 
 .status {

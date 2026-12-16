@@ -12,7 +12,7 @@ import { loadHelpTopics } from "@/components/assistant/topics";
 import { coachErrorCode } from "@/platform/coach";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
-import { type Atoms, createAiTurnController } from "./aiTurnController";
+import { type Atoms, createAiTurnController, startNextRound } from "./aiTurnController";
 import {
     type AssistantAnswerMessage,
     assistantConversationAtom,
@@ -42,9 +42,11 @@ function isTerminalUpdate(update: AssistantTurnUpdate): update is TerminalUpdate
     return update.type === "completed" || update.type === "cancelled" || update.type === "failed";
 }
 
-function answerOf(update: TerminalUpdate, request: AssistantSendRequest): AssistantAnswerMessage {
+function answerOf(
+    update: TerminalUpdate,
+    request: AssistantSendRequest,
+): Omit<AssistantAnswerMessage, "id"> {
     const base = {
-        id: crypto.randomUUID(),
         role: "assistant" as const,
     };
     if (update.type === "completed") {
@@ -77,7 +79,7 @@ const controller = createAiTurnController<
     conversationAtom: assistantConversationAtom,
     runningTurnAtom: assistantRunningTurnAtom,
     boundConversation: boundAssistantConversation,
-    createRunningTurn: (question) => ({
+    createRunningTurn: ({ question }) => ({
         question,
         text: "",
         readingTopics: null,
@@ -93,7 +95,6 @@ const controller = createAiTurnController<
             "assistant-topics-load",
         );
         return {
-            id: crypto.randomUUID(),
             role: "assistant",
             segments: [],
             state: "failed",
@@ -123,7 +124,7 @@ const controller = createAiTurnController<
             case "text":
                 return { ...turn, text: turn.text + update.delta, readingTopics: null };
             case "reset":
-                return { ...turn, text: "" };
+                return startNextRound(turn);
             case "readingTopics":
                 return { ...turn, readingTopics: update.topics };
         }

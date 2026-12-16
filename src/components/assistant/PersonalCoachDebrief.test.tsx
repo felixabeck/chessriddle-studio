@@ -1,3 +1,4 @@
+import { RUNNING_TURN_IDENTITY } from "@/tests/runningTurn";
 import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
 import { act, type ReactElement } from "react";
@@ -661,6 +662,7 @@ describe("the game note at the board (area 1)", () => {
       activity: { source: "gameNote", text: null },
       stopping: false,
       orphaned: false,
+      ...RUNNING_TURN_IDENTITY,
     });
     const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
     await vi.waitFor(() =>

@@ -4979,7 +4979,12 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
 /**
  * The Coach reads the practice results (`practice_results`).
  */
-"readingPractice"
+"readingPractice" | 
+/**
+ * Studio asks for the answer again because a line in it is not legal (board part only); the
+ * answer shown so far stays until the checked one replaces it.
+ */
+"checkingAnswer"
 /**
  * What the check of a turn with a board part adds to its answer: how many bracketed lines were
  * not legal (K1). Its prose and legal lines are in the answer's segments (step 9, D8).

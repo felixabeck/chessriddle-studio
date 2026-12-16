@@ -26,6 +26,8 @@ import {
     createAiTurnController,
     MAX_CHAT_PICTURES,
     NATIVE_READ_RESERVATION,
+    nextAsked,
+    startNextRound,
 } from "./aiTurnController";
 import { MAX_QUESTION_CHARS } from "./coach";
 import { coachWritesAtom } from "./atoms/coachWrites";
@@ -74,6 +76,8 @@ export type PersonalSendRequest = {
     gamesPacket?: string;
     /** The stored practice session a `practiceFeedback` turn is about (f-20261212-03). */
     practiceSession?: string;
+    /** When a question that waited was asked (`nextAsked`); the transcript showed it then. */
+    asked?: number;
     /** Optional date injection for deterministic tests. */
     now?: Date;
 };
@@ -96,9 +100,11 @@ function isTerminalUpdate(update: PersonalTurnUpdate): update is TerminalUpdate 
     return update.type === "completed" || update.type === "cancelled" || update.type === "failed";
 }
 
-function answerOf(update: TerminalUpdate, request: PersonalSendRequest): PersonalAnswerMessage {
+function answerOf(
+    update: TerminalUpdate,
+    request: PersonalSendRequest,
+): Omit<PersonalAnswerMessage, "id"> {
     const base = {
-        id: crypto.randomUUID(),
         role: "assistant" as const,
         text: update.text,
     };
@@ -313,8 +319,9 @@ const controller = createAiTurnController<
     conversationAtom: personalConversationAtom,
     runningTurnAtom: personalRunningTurnAtom,
     boundConversation: boundPersonalConversation,
-    createRunningTurn: (question) => ({
+    createRunningTurn: ({ question, board }) => ({
         question,
+        ...(board ? { board: { fen: board.fen, path: board.path } } : {}),
         text: "",
         activity: null,
         stopping: false,
@@ -426,7 +433,7 @@ const controller = createAiTurnController<
             case "text":
                 return { ...turn, text: turn.text + update.delta, activity: null };
             case "reset":
-                return { ...turn, text: "" };
+                return startNextRound(turn);
             case "activity":
                 return {
                     ...turn,
@@ -505,7 +512,12 @@ export function addWaitingQuestion(
     const pictures = [...(waiting?.request.pictures ?? []), ...(request.pictures ?? [])];
     if (charCount(question.trim()) > MAX_QUESTION_CHARS) return "tooLong";
     if (pictures.length > MAX_CHAT_PICTURES) return "tooManyPictures";
-    const joined: PersonalSendRequest = { ...request, question, pictures };
+    const joined: PersonalSendRequest = {
+        ...request,
+        question,
+        pictures,
+        asked: nextAsked(),
+    };
     if (pictures.length === 0) delete joined.pictures;
     // The answer ended before the question arrived: nothing to wait for, it goes out now.
     if (controller.activeTurnCount() === 0) {
@@ -516,7 +528,6 @@ export function addWaitingQuestion(
     atoms.set(personalWaitingQuestionAtom, {
         request: joined,
         afterOrphan: waiting ? waiting.afterOrphan : (running?.orphaned ?? false),
-        version: (waiting?.version ?? 0) + 1,
     });
     return null;
 }
