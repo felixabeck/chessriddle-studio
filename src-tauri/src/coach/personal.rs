@@ -2224,6 +2224,29 @@ pub(crate) fn native_lookup_access<R: tauri::Runtime>(
     )))
 }
 
+/// The context of a turn in the running app: everything a tool reaches through the app.
+fn native_context<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    turn_id: &str,
+    transcript: Option<Transcript>,
+    tool_bridge: Option<Arc<dyn PersonalToolBridge>>,
+) -> TurnContext {
+    let mut context = TurnContext::new(transcript).with_lesson_photos(photo_dir_opener(app));
+    if let Some(access) = native_lookup_access(app, turn_id) {
+        context = context.with_lookup_access(access);
+    }
+    if let Some(store) = NativeCoachGames::of(app) {
+        context = context.with_game_store(store);
+    }
+    if let Some(bridge) = tool_bridge {
+        context = context.with_tool_bridge(bridge);
+    }
+    if let Some(state) = tauri::Manager::try_state::<crate::AppState>(app) {
+        context = context.with_practice_sessions(Arc::clone(&state.practice_sessions));
+    }
+    context
+}
+
 /// [`drive_turn`] without the log line, returning what the line is made of; it takes the same
 /// arguments because it is that function's body.
 #[allow(clippy::too_many_arguments)]
@@ -2250,20 +2273,7 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
         ConversationContext::NewEpoch
     };
     // Owned here, outside the deadline, so a turn dropped at its deadline is still counted.
-    let mut context =
-        TurnContext::new(start.take_transcript()).with_lesson_photos(photo_dir_opener(app));
-    if let Some(access) = native_lookup_access(app, turn_id) {
-        context = context.with_lookup_access(access);
-    }
-    if let Some(store) = NativeCoachGames::of(app) {
-        context = context.with_game_store(store);
-    }
-    if let Some(bridge) = tool_bridge {
-        context = context.with_tool_bridge(bridge);
-    }
-    if let Some(state) = tauri::Manager::try_state::<crate::AppState>(app) {
-        context = context.with_practice_sessions(Arc::clone(&state.practice_sessions));
-    }
+    let context = native_context(app, turn_id, start.take_transcript(), tool_bridge);
     let context = Arc::new(context);
     let turn = PersonalTurn {
         turn_id,
@@ -7421,6 +7431,15 @@ pub(crate) mod tests {
                 ..
             }
         ));
+    }
+
+    /// Without it `write_lessons` refuses every lesson in the app, while its own tests pass a
+    /// folder of theirs.
+    #[test]
+    fn a_turn_in_the_app_can_store_the_pictures_of_lessons() {
+        let app = tauri::test::mock_app();
+        let context = native_context(app.handle(), "t", None, None);
+        assert!(context.lesson_photos.is_some());
     }
 
     #[test]
