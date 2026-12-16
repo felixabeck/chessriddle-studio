@@ -1377,6 +1377,7 @@ test("Mutation: Sunday backend-only and cancelled runs skip back to the last fro
   ];
   const jobsByRun = {
     902: [job("frontend")],
+    964: [job("frontend-mutation-packages", { status: "in_progress", conclusion: "" })],
     // Cancelled during the frontend sweep: that package was never swept.
     963: [
       job("frontend-mutation-packages"),
@@ -1504,6 +1505,125 @@ test("Mutation: a cancelled run without jobs, an unswept package list or an unfi
       label,
     );
   }
+});
+
+test("Mutation: each job is judged by its own newest result, past a cancelled sibling", () => {
+  const runs = [run(908, recent)];
+  const mutationRuns = [
+    run(994, recent, { conclusion: "failure" }),
+    run(993, older, { conclusion: "failure" }),
+  ];
+  // Observed 2026-12-15 in runs 49350341583 (newer) and 49132299524 (older).
+  const jobsByRun = {
+    908: [job("frontend")],
+    994: [
+      job("frontend-mutation-packages"),
+      job("frontend-mutation (tree-path)", { conclusion: "failure" }),
+      job("frontend-mutation (game-practice)"),
+      job("frontend-mutation (annotate-comment)"),
+      job("frontend-mutation (workspace-storage)", { conclusion: "cancelled" }),
+    ],
+    993: [
+      job("frontend-mutation-packages"),
+      job("frontend-mutation (tree-path)", { conclusion: "failure" }),
+      job("frontend-mutation (workspace-storage)", { conclusion: "failure" }),
+      job("frontend-mutation (game-practice)"),
+      job("frontend-mutation (annotate-comment)", { conclusion: "failure" }),
+    ],
+  };
+
+  const result = checkRemoteCi({ runner: cannedRunner({ runs, mutationRuns, jobsByRun }).runner });
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.mutationMessage, null);
+  assert.deepEqual(
+    result.redMutationJobs.map(({ name, conclusion, runId }) => [name, conclusion, runId]),
+    [
+      ["frontend-mutation (tree-path)", "failure", 994],
+      ["frontend-mutation (workspace-storage)", "failure", 993],
+    ],
+  );
+});
+
+test("Mutation: a finished job of a running sweep counts and an unfinished one falls back", () => {
+  const result = checkRemoteCi({
+    runner: cannedRunner({
+      runs: [run(909, recent)],
+      mutationRuns: [
+        run(996, recent, { status: "in_progress", conclusion: "" }),
+        run(995, older, { conclusion: "failure" }),
+      ],
+      jobsByRun: {
+        909: [job("frontend")],
+        996: [
+          job("frontend-mutation-packages"),
+          job("frontend-mutation (tree-path)"),
+          job("frontend-mutation (workspace-storage)", { status: "in_progress", conclusion: "" }),
+        ],
+        995: [
+          job("frontend-mutation-packages"),
+          job("frontend-mutation (tree-path)", { conclusion: "failure" }),
+          job("frontend-mutation (workspace-storage)", { conclusion: "failure" }),
+          // Only a completed run retires a package that its matrix does not name.
+          job("frontend-mutation (annotate-comment)", { conclusion: "failure" }),
+        ],
+      },
+    }).runner,
+  });
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(
+    result.redMutationJobs.map(({ name, runId }) => [name, runId]),
+    [
+      ["frontend-mutation (workspace-storage)", 995],
+      ["frontend-mutation (annotate-comment)", 995],
+    ],
+  );
+});
+
+test("Mutation: a package the newest expanded matrix no longer names is retired", () => {
+  const result = checkRemoteCi({
+    runner: cannedRunner({
+      runs: [run(910, recent)],
+      mutationRuns: [
+        run(998, recent, { conclusion: "cancelled" }),
+        run(997, older, { conclusion: "failure" }),
+      ],
+      jobsByRun: {
+        910: [job("frontend")],
+        // The cancelled package sends the walk on to the older run.
+        998: [
+          job("frontend-mutation-packages"),
+          job("frontend-mutation (tree-path)", { conclusion: "cancelled" }),
+        ],
+        997: [
+          job("frontend-mutation-packages"),
+          job("frontend-mutation (tree-path)"),
+          job("frontend-mutation (retired)", { conclusion: "failure" }),
+        ],
+      },
+    }).runner,
+  });
+  assert.equal(result.exitCode, 0);
+  assert.deepEqual(result.redMutationJobs, []);
+  assert.equal(result.mutationMessage, null);
+});
+
+test("Mutation: a package without any result in the window is named and does not fail", () => {
+  const runs = [run(911, recent)];
+  const mutationRuns = [run(999, recent, { conclusion: "cancelled" })];
+  const jobsByRun = {
+    911: [job("frontend")],
+    999: [
+      job("frontend-mutation-packages"),
+      job("frontend-mutation (tree-path)"),
+      job("frontend-mutation (workspace-storage)", { conclusion: "cancelled" }),
+    ],
+  };
+  const cli = runRemoteCiCli({ runs, mutationRuns, jobsByRun });
+  assert.equal(cli.status, 0);
+  assert.match(
+    cli.stdout,
+    /Mutation: no result in the newest 10 runs for frontend-mutation \(workspace-storage\)/u,
+  );
 });
 
 test("Mutation: a finished, not cancelled run without jobs still refuses", () => {

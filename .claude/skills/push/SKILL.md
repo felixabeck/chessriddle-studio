@@ -368,9 +368,9 @@ pnpm ci:remote:check
 ```
 
   It checks the `Test` workflow (newest 30 runs) and the daily `Mutation` workflow's frontend jobs
-  (newest 10 runs, skipping Sunday backend-only runs and cancelled runs where frontend jobs are
-  `skipped` or `cancelled`; if no frontend result exists in 10 runs it reports that without
-  failing). For each red `Test` job `J` on the branch, its **red streak** is the maximal run of
+  (newest 10 runs). Each frontend mutation job is judged by its own newest result. A `skipped` or
+  `cancelled` job is no result, so an older run decides that job alone. A package with no result in
+  10 runs is named without failing. For each red `Test` job `J` on the branch, its **red streak** is the maximal run of
   consecutive completed `Test` runs (newest first) whose `J` is non-success; its first red run is
   the oldest of them (`headSha` = first red SHA). Attribution is undetermined when an older `Test`
   run between the newest red and the last success for `J` is not completed yet, no success for

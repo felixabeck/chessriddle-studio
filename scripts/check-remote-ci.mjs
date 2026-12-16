@@ -350,11 +350,64 @@ function resolveRedStreaks(runs, redEntries, getRunJobs) {
   }));
 }
 
-function isFrontendMutationJob(name) {
+// Judge every job by its own newest result, walking the runs newest first. The newest run that
+// `definesGeneration` fixes the current job names: newer runs can introduce jobs, while names
+// exclusive to older runs are retired.
+function newestJobResults(runs, getRunJobs, { tracksJob, hasResult, definesGeneration }) {
+  const activeNames = new Set();
+  const resultsByName = new Map();
+  let generationSeen = false;
+
+  for (let runIndex = 0; runIndex < runs.length; runIndex += 1) {
+    const run = runs[runIndex];
+    const jobs = getRunJobs(run);
+    for (const job of jobs) {
+      if (!generationSeen && tracksJob(job)) activeNames.add(job.name);
+      if (hasResult(job) && !resultsByName.has(job.name)) {
+        resultsByName.set(job.name, {
+          ...job,
+          runId: run.databaseId,
+          headSha: run.headSha,
+          displayTitle: run.displayTitle,
+          runIndex,
+        });
+      }
+    }
+    if (definesGeneration(run, jobs)) generationSeen = true;
+    if (
+      generationSeen &&
+      activeNames.size > 0 &&
+      [...activeNames].every((name) => resultsByName.has(name))
+    ) {
+      break;
+    }
+  }
+
+  return {
+    activeNames,
+    results: [...activeNames].flatMap((name) => resultsByName.get(name) ?? []),
+    missing: [...activeNames].filter((name) => !resultsByName.has(name)),
+  };
+}
+
+const MUTATION_LIST_JOB = "frontend-mutation-packages";
+// The matrix job's own name, which GitHub shows while the matrix is not expanded.
+const MUTATION_MATRIX_JOB = "frontend-mutation";
+
+function isMutationPackageJob({ name }) {
+  return name.startsWith(`${MUTATION_MATRIX_JOB} (`);
+}
+
+function isFrontendMutationJob(job) {
   return (
-    name === "frontend-mutation-packages" ||
-    name === "frontend-mutation" ||
-    name.startsWith("frontend-mutation (")
+    job.name === MUTATION_LIST_JOB || job.name === MUTATION_MATRIX_JOB || isMutationPackageJob(job)
+  );
+}
+
+// A skipped or cancelled job swept nothing, so an older run still holds that job's result.
+function hasMutationResult(job) {
+  return (
+    job.status === "completed" && job.conclusion !== "skipped" && job.conclusion !== "cancelled"
   );
 }
 
@@ -362,41 +415,30 @@ function inspectMutationSweep(runner, cwd, branch, repository) {
   const runs = runsForBranch(runner, cwd, branch, repository, "Mutation", MUTATION_RUN_LIMIT, {
     allowEmpty: true,
   });
-
-  for (const run of runs) {
-    if (run.status !== "completed") continue;
-    // A run cancelled before GitHub scheduled any job has none and carries no result.
-    const frontendJobs = jobsForRun(runner, cwd, run, repository, {
+  // A run cancelled before GitHub scheduled any job has none and carries no result.
+  const getFrontendJobs = (run) =>
+    jobsForRun(runner, cwd, run, repository, {
       allowEmptyCompleted: run.conclusion === "cancelled",
-    }).filter((job) => isFrontendMutationJob(job.name));
-    // A cancelled or unfinished frontend job leaves its package unswept, so the run says nothing
-    // about the sweep. A run cancelled only by a backend job's timeout still carries a full
-    // frontend result.
-    if (frontendJobs.some((job) => job.status !== "completed" || job.conclusion === "cancelled")) {
-      continue;
-    }
-    const substantiveFrontendJobs = frontendJobs.filter((job) => job.conclusion !== "skipped");
-    if (substantiveFrontendJobs.length === 0) continue;
-    // The package list alone sweeps nothing: green only when a sweep job ran.
-    const sweptOrListFailed = substantiveFrontendJobs.some(
-      (job) => job.name !== "frontend-mutation-packages" || job.conclusion !== "success",
-    );
-    if (!sweptOrListFailed) continue;
-    const redMutationJobs = substantiveFrontendJobs
-      .filter((job) => job.conclusion !== "success")
-      .map((job) => ({
-        ...job,
-        runId: run.databaseId,
-        headSha: run.headSha,
-        displayTitle: run.displayTitle,
-      }));
-    return { redMutationJobs, mutationMessage: null };
-  }
+    }).filter(isFrontendMutationJob);
 
-  return {
-    redMutationJobs: [],
-    mutationMessage: `no frontend sweep result in the newest ${MUTATION_RUN_LIMIT} runs`,
-  };
+  const { results, missing } = newestJobResults(runs, getFrontendJobs, {
+    tracksJob: (job) => isMutationPackageJob(job) || hasMutationResult(job),
+    hasResult: hasMutationResult,
+    // Only an expanded matrix names the packages.
+    definesGeneration: (run, jobs) => run.status === "completed" && jobs.some(isMutationPackageJob),
+  });
+
+  const redMutationJobs = results.filter((job) => job.conclusion !== "success");
+  // The package list alone sweeps nothing: green only when a sweep job ran.
+  const sweptOrListFailed =
+    redMutationJobs.length > 0 || results.some((job) => job.name !== MUTATION_LIST_JOB);
+  let mutationMessage = null;
+  if (!sweptOrListFailed) {
+    mutationMessage = `no frontend sweep result in the newest ${MUTATION_RUN_LIMIT} runs`;
+  } else if (missing.length > 0) {
+    mutationMessage = `no result in the newest ${MUTATION_RUN_LIMIT} runs for ${missing.join(", ")}`;
+  }
+  return { redMutationJobs, mutationMessage };
 }
 
 function inspectRemoteCi({ runner = spawnSync, cwd = process.cwd(), owner } = {}) {
@@ -429,40 +471,15 @@ function inspectRemoteCi({ runner = spawnSync, cwd = process.cwd(), owner } = {}
     return jobsCache.get(run.databaseId);
   };
 
-  const jobsByName = new Map();
-  const activeNames = new Set();
-  let completedGenerationSeen = false;
-
-  for (let runIndex = 0; runIndex < runs.length; runIndex += 1) {
-    const run = runs[runIndex];
-    for (const job of getRunJobs(run)) {
-      // The latest completed workflow defines the generation. Newer unfinished runs can
-      // introduce jobs, while names exclusive to older completed generations are retired.
-      if (!completedGenerationSeen) activeNames.add(job.name);
-      if (job.status === "completed" && !jobsByName.has(job.name)) {
-        jobsByName.set(job.name, {
-          ...job,
-          runId: run.databaseId,
-          headSha: run.headSha,
-          displayTitle: run.displayTitle,
-          runIndex,
-        });
-      }
-    }
-    if (run.status === "completed") completedGenerationSeen = true;
-    if (
-      completedGenerationSeen &&
-      activeNames.size > 0 &&
-      [...activeNames].every((name) => jobsByName.has(name))
-    ) {
-      break;
-    }
-  }
+  const { activeNames, results, missing } = newestJobResults(runs, getRunJobs, {
+    tracksJob: () => true,
+    hasResult: (job) => job.status === "completed",
+    definesGeneration: (run) => run.status === "completed",
+  });
 
   if (activeNames.size === 0) throw new Error("No Test workflow jobs were returned");
-  if (![...activeNames].some((name) => jobsByName.has(name)))
+  if (results.length === 0)
     throw new Error("No completed Test workflow jobs were returned in the recent-run window");
-  const missing = [...activeNames].filter((name) => !jobsByName.has(name));
   if (missing.length > 0) {
     throw new Error(
       `Jobs have no completed result in the recent-run window: ${missing.join(", ")}`,
@@ -471,9 +488,7 @@ function inspectRemoteCi({ runner = spawnSync, cwd = process.cwd(), owner } = {}
 
   // This workflow has no job-level conditional skips. A skipped or neutral job is therefore
   // treated as red, along with every other completed conclusion except success.
-  const redEntries = [...activeNames]
-    .map((name) => ({ name, ...jobsByName.get(name) }))
-    .filter((job) => job.conclusion !== "success");
+  const redEntries = results.filter((job) => job.conclusion !== "success");
   const redJobs = resolveRedStreaks(runs, redEntries, getRunJobs);
 
   if (ownerRange) {
