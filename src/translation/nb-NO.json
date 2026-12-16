@@ -3275,6 +3275,8 @@
     "PersonalCoach.ReadingGameDetail": "Leser partiet {{players}}…",
     "PersonalCoach.ReadingMaterial": "Leser et materiell…",
     "PersonalCoach.ReadingMaterialDetail": "Leser «{{title}}»…",
+    "PersonalCoach.ReadingPictures": "Leser bildene…",
+    "PersonalCoach.ReadingPicturesDetail": "Leser bildene ({{progress}})…",
     "PersonalCoach.ReadingPractice": "Leser treningsresultatene dine…",
     "PersonalCoach.ReadingRepertoire": "Ser gjennom repertoaret ditt…",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "La oss gå gjennom månedsoppsummeringen min for {{period}}.",

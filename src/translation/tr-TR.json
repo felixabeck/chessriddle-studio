@@ -3275,6 +3275,8 @@
     "PersonalCoach.ReadingGameDetail": "{{players}} oyunu okunuyor…",
     "PersonalCoach.ReadingMaterial": "Bir materyal okunuyor…",
     "PersonalCoach.ReadingMaterialDetail": "“{{title}}” okunuyor…",
+    "PersonalCoach.ReadingPictures": "Resimler okunuyor…",
+    "PersonalCoach.ReadingPicturesDetail": "Resimler okunuyor ({{progress}})…",
     "PersonalCoach.ReadingPractice": "Alıştırma sonuçlarınız okunuyor…",
     "PersonalCoach.ReadingRepertoire": "Repertuvarınıza bakılıyor…",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "{{period}} aylık değerlendirmemi birlikte konuşalım.",

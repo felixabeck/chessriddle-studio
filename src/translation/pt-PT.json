@@ -3395,6 +3395,8 @@
     "PersonalCoach.ReadingGameDetail": "A ler a partida {{players}}…",
     "PersonalCoach.ReadingMaterial": "A ler um material…",
     "PersonalCoach.ReadingMaterialDetail": "A ler «{{title}}»…",
+    "PersonalCoach.ReadingPictures": "A ler as imagens…",
+    "PersonalCoach.ReadingPicturesDetail": "A ler as imagens ({{progress}})…",
     "PersonalCoach.ReadingPractice": "A ler os seus resultados de treino…",
     "PersonalCoach.ReadingRepertoire": "A consultar o seu repertório…",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "Vamos rever o meu balanço mensal de {{period}}.",

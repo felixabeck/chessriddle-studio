@@ -5093,6 +5093,11 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  */
 "readingMaterial" | 
 /**
+ * The Coach reads the boards of pictures (`read_picture_positions`); the text is how many of
+ * them are read, such as "3 / 20".
+ */
+"readingPictures" | 
+/**
  * The Coach looks something up in one of the player's databases (step 18, F); the text is
  * the database's title when the look-up reads one database.
  */

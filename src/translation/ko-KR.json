@@ -3155,6 +3155,8 @@
     "PersonalCoach.ReadingGameDetail": "{{players}} 대국을 읽는 중…",
     "PersonalCoach.ReadingMaterial": "자료를 읽는 중…",
     "PersonalCoach.ReadingMaterialDetail": "“{{title}}” 읽는 중…",
+    "PersonalCoach.ReadingPictures": "그림을 읽는 중…",
+    "PersonalCoach.ReadingPicturesDetail": "그림을 읽는 중 ({{progress}})…",
     "PersonalCoach.ReadingPractice": "연습 결과를 읽는 중…",
     "PersonalCoach.ReadingRepertoire": "레퍼토리를 살펴보는 중…",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "{{period}} 월간 회고를 함께 살펴봐요.",

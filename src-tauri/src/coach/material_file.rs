@@ -47,8 +47,10 @@ use super::{
     note_import::markers_kept,
     notebook::{NotebookError, NotebookStore, MAX_ID_CHARS, MAX_TRAINING_MATERIALS},
     pdf_text::{read_pdf_text_in_helper, PageStatus, PdfText},
+    picture_position::PictureReading,
     plain,
     scoresheet_photo::MAX_OUTPUT_JPEG_BYTES,
+    scoresheet_photo_store::photo_id,
     sqlite_store::{
         map_store_run, open_or_recreate_store, CoachSqliteStore, OpenOutcome, StoreDomainError,
         StoreFileSpec, StoreOpError,
@@ -1124,6 +1126,90 @@ impl MaterialFileStore {
         .await
     }
 
+    /// The pictures of `material_id` without their bytes, in marker order; none for a material
+    /// without a file or without pictures.
+    pub(crate) async fn picture_states(
+        &self,
+        material_id: String,
+        turn: &CancellationToken,
+    ) -> Result<Vec<MaterialPicture>, MaterialStoreError> {
+        self.run_for_turn("picture_states", turn, move |open, cancel| {
+            let mut select = open.prepare(
+                "SELECT Number, PhotoId, Reading FROM MaterialPictures WHERE MaterialId = ?1 \
+                 ORDER BY Number",
+            )?;
+            let rows = select.query_map([&material_id], |row| {
+                Ok((
+                    row.get::<_, u32>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })?;
+            let mut pictures = Vec::new();
+            for row in rows {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                let (number, photo_id, reading) = row?;
+                let reading = reading
+                    .map(|raw| serde_json::from_str(&raw))
+                    .transpose()
+                    .map_err(|_| StoreOpError::Domain(MaterialStoreError::Storage))?;
+                pictures.push(MaterialPicture {
+                    number,
+                    photo_id,
+                    reading,
+                });
+            }
+            Ok(pictures)
+        })
+        .await
+    }
+
+    /// The stored JPEG with the id `photo_id` of `material_id`, or `None` when the file was
+    /// replaced or removed since.
+    pub(crate) async fn picture_bytes(
+        &self,
+        material_id: String,
+        photo_id: String,
+        turn: &CancellationToken,
+    ) -> Result<Option<Vec<u8>>, MaterialStoreError> {
+        use rusqlite::OptionalExtension as _;
+        self.run_for_turn("picture_bytes", turn, move |open, _cancel| {
+            Ok(open
+                .query_row(
+                    "SELECT Jpeg FROM MaterialPictures WHERE MaterialId = ?1 AND PhotoId = ?2 \
+                     LIMIT 1",
+                    [&material_id, &photo_id],
+                    |row| row.get(0),
+                )
+                .optional()?)
+        })
+        .await
+    }
+
+    /// Keeps the reading of one picture with it. `false` when the file was replaced or removed
+    /// since, so nothing was stored.
+    pub(crate) async fn store_picture_reading(
+        &self,
+        material_id: String,
+        picture: (u32, String),
+        reading: &PictureReading,
+        turn: &CancellationToken,
+    ) -> Result<bool, MaterialStoreError> {
+        let raw = serde_json::to_string(reading).map_err(|_| MaterialStoreError::Storage)?;
+        self.run_for_turn("store_picture_reading", turn, move |open, _cancel| {
+            let (number, photo_id) = picture;
+            let changed = open.execute(
+                "UPDATE MaterialPictures SET Reading = ?1 \
+                 WHERE MaterialId = ?2 AND Number = ?3 AND PhotoId = ?4",
+                params![raw, material_id, number, photo_id],
+            )?;
+            Ok(changed > 0)
+        })
+        .await
+    }
+
     /// The parts that contain `query_lower` (folded by [`fold_case`]), in one material or in all,
     /// at most `max_hits`, each with [`match_snippet`]'s text. Only rows of the materials in `live`
     /// are read, so the rows of a deleted material that wait for the sweep never take a hit's place.
@@ -1546,13 +1632,19 @@ fn write_file_in(
             ])?;
         }
         let mut insert = tx.prepare(
-            "INSERT INTO MaterialPictures (MaterialId, Number, Jpeg) VALUES (?1, ?2, ?3)",
+            "INSERT INTO MaterialPictures (MaterialId, Number, Jpeg, PhotoId) \
+             VALUES (?1, ?2, ?3, ?4)",
         )?;
         for (index, picture) in text.pictures.iter().enumerate() {
             if cancel.is_cancelled() {
                 return Err(StoreOpError::Cancelled);
             }
-            insert.execute(params![material_id, index + 1, picture])?;
+            insert.execute(params![
+                material_id,
+                index + 1,
+                picture,
+                picture.as_deref().map(photo_id)
+            ])?;
         }
     }
     Ok(MaterialFileInfo {
@@ -1576,6 +1668,16 @@ fn row_to_part(row: &rusqlite::Row<'_>) -> rusqlite::Result<MaterialPart> {
         page_to: row.get(3)?,
         text: row.get(4)?,
     })
+}
+
+/// One picture of an attached Word document, without its bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MaterialPicture {
+    /// The number of its marker in the text, from 1.
+    pub number: u32,
+    /// The id it has as a lesson's picture; `None` when it could not be kept from the file.
+    pub photo_id: Option<String>,
+    pub reading: Option<PictureReading>,
 }
 
 /// The columns of a summary, in [`row_to_info`]'s order. A Word file without a picture row whose
@@ -1642,12 +1744,16 @@ const MATERIAL_UNDO_SQL: &str = "CREATE TABLE IF NOT EXISTS MaterialUndo ( \
     KeptAt INTEGER NOT NULL)";
 
 /// The pictures of attached Word documents: `Number` is the marker's, `Jpeg` is `NULL` for a drawing
-/// that could not be read. Created whenever the store opens, without a schema version of its own,
+/// that could not be read, `PhotoId` is the id the picture has as a lesson's picture, and `Reading`
+/// is the Coach's reading of its boards ([`PictureReading`] as JSON), `NULL` until it was read.
+/// Created whenever the store opens, without a schema version of its own,
 /// because another version would recreate every older store empty.
 const MATERIAL_PICTURES_SQL: &str = "CREATE TABLE IF NOT EXISTS MaterialPictures ( \
     MaterialId TEXT NOT NULL, \
     Number INTEGER NOT NULL, \
     Jpeg BLOB, \
+    PhotoId TEXT, \
+    Reading TEXT, \
     PRIMARY KEY (MaterialId, Number))";
 
 /// What a Coach text replacement came to.

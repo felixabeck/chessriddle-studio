@@ -24,6 +24,7 @@ use super::{
     personal::PersonalActivity,
     personal_briefing::ATTACHED_FILES_UNREADABLE_LINE,
     personal_tools::{bound_tool_result, error_result, map_store_error},
+    picture_lessons::{pictures_line, PICTURES_MISSING_LINE},
     plain, prompt,
 };
 
@@ -52,7 +53,9 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             name: MATERIAL_CONTENTS,
             description: "List the parts of the file attached to one training material: the \
                           file's name and kind, its number of parts, and one line per part with \
-                          its number, label, pages and length. Up to 300 parts per call.",
+                          its number, label, pages and length. Up to 300 parts per call. For a Word file \
+                          with pictures also which of them are read, hold a board and have a \
+                          lesson.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -144,7 +147,7 @@ struct SearchArgs {
 }
 
 /// A material identifier as the model sent it, or `None` when it cannot be one.
-fn material_id(raw: &str) -> Option<String> {
+pub(crate) fn material_id(raw: &str) -> Option<String> {
     let id = raw.trim();
     plain(id, MAX_ID_CHARS).then(|| id.to_owned())
 }
@@ -184,15 +187,32 @@ fn about_chars(chars: u32) -> u32 {
     }
 }
 
-fn no_material_line(id: &str) -> String {
+pub(crate) fn no_material_line(id: &str) -> String {
     format!("No training material has the identifier {id}.")
 }
 
-fn no_file_line(title: &str) -> String {
+pub(crate) fn no_file_line(title: &str) -> String {
     format!(
         "The material \"{title}\" has no attached file, so its content cannot be read. The player \
          can attach a file to it in the Coach's Materials view."
     )
+}
+
+/// A failure of the attached files' store as a tool result: a cancellation ends the turn; anything
+/// else is logged with the turn and the tool and answered as an error result, never as "no file".
+pub(crate) fn map_files_error(
+    error: MaterialStoreError,
+    turn_id: &str,
+    tool: &str,
+) -> Result<String, CoachError> {
+    if error == MaterialStoreError::Cancelled {
+        return Err(CoachError::Cancelled);
+    }
+    log::warn!(
+        "personal_coach: material files access failed (turn_id={turn_id}, tool={tool}): {}",
+        error.category()
+    );
+    Ok(error_result(ATTACHED_FILES_UNREADABLE_LINE))
 }
 
 /// The executor of the three tools for one personal turn (F8). The read counter lives here and
@@ -246,20 +266,6 @@ impl MaterialTools {
         }
     }
 
-    /// A store failure as a tool result: a cancellation ends the turn; anything else is logged
-    /// with the turn and the tool and answered as an error result, never as "no file".
-    fn store_failure(&self, error: MaterialStoreError, tool: &str) -> Result<String, CoachError> {
-        if error == MaterialStoreError::Cancelled {
-            return Err(CoachError::Cancelled);
-        }
-        log::warn!(
-            "personal_coach: material files read failed (turn_id={}, tool={tool}): {}",
-            self.turn_id,
-            error.category()
-        );
-        Ok(error_result(ATTACHED_FILES_UNREADABLE_LINE))
-    }
-
     async fn run_contents(
         &self,
         arguments: &str,
@@ -302,7 +308,7 @@ impl MaterialTools {
                     &no_file_line(title),
                 ))
             }
-            Err(error) => return self.store_failure(error, MATERIAL_CONTENTS),
+            Err(error) => return map_files_error(error, &self.turn_id, MATERIAL_CONTENTS),
         };
         if offset >= info.parts {
             return Ok(error_result(&format!(
@@ -311,6 +317,21 @@ impl MaterialTools {
             )));
         }
         let mut lines = vec![contents_head(&id, title, &info)];
+        if info.pictures_missing {
+            lines.push(PICTURES_MISSING_LINE.to_owned());
+        }
+        match self
+            .files
+            .picture_states(id.clone(), &self.cancellation)
+            .await
+        {
+            Ok(pictures) if pictures.is_empty() => {}
+            Ok(pictures) => match self.notebook.active_lesson_boards().await {
+                Ok(lessons) => lines.extend(pictures_line(&pictures, &lessons)),
+                Err(err) => return map_store_error(err, &self.turn_id, MATERIAL_CONTENTS),
+            },
+            Err(error) => return map_files_error(error, &self.turn_id, MATERIAL_CONTENTS),
+        }
         lines.extend(entries.iter().map(|entry| {
             let indent = "  ".repeat(usize::from(entry.level.saturating_sub(1)));
             let length = format!("about {} characters", about_chars(entry.chars));
@@ -381,7 +402,7 @@ impl MaterialTools {
                     &no_file_line(title),
                 ))
             }
-            Err(error) => return self.store_failure(error, READ_MATERIAL),
+            Err(error) => return map_files_error(error, &self.turn_id, READ_MATERIAL),
         };
         let Some(part) = part else {
             return Ok(error_result(&format!(
@@ -456,7 +477,7 @@ impl MaterialTools {
                         &no_file_line(title),
                     ))
                 }
-                Err(error) => return self.store_failure(error, SEARCH_MATERIALS),
+                Err(error) => return map_files_error(error, &self.turn_id, SEARCH_MATERIALS),
             }
         } else {
             on_activity(searching(None));
@@ -474,7 +495,7 @@ impl MaterialTools {
             .await
         {
             Ok(found) => found,
-            Err(error) => return self.store_failure(error, SEARCH_MATERIALS),
+            Err(error) => return map_files_error(error, &self.turn_id, SEARCH_MATERIALS),
         };
         // The store read only the rows of materials in `titles`.
         let lines: Vec<String> = found
@@ -642,6 +663,23 @@ mod tests {
 
     fn is_error(result: &str) -> bool {
         result.starts_with("{\"error\"")
+    }
+
+    #[tokio::test]
+    async fn contents_say_that_a_word_file_without_its_pictures_has_to_be_attached_again() {
+        let f = fixture();
+        let id = material(&f.notebook, "Middlegame").await;
+        attach(
+            &f,
+            &id,
+            "training.docx",
+            MaterialFileKind::Word,
+            vec![part("Middlegame", 1, None, "1...Se5 [picture 1]")],
+        )
+        .await;
+        let mut tools = tools(&f);
+        let (result, _) = call(&mut tools, MATERIAL_CONTENTS, json!({ "material": id })).await;
+        assert!(result.unwrap().contains(PICTURES_MISSING_LINE));
     }
 
     #[tokio::test]

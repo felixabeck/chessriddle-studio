@@ -361,6 +361,11 @@ function formatRunningActivity(
       return activity.text
         ? t("PersonalCoach.ReadingMaterialDetail", { title: activity.text })
         : t("PersonalCoach.ReadingMaterial");
+    case "readingPictures":
+      // The text is how many are read, such as "3 / 20".
+      return activity.text
+        ? t("PersonalCoach.ReadingPicturesDetail", { progress: activity.text })
+        : t("PersonalCoach.ReadingPictures");
     case "searchingDatabase":
       // A database's title comes from the Library; rendered as text, never as markup.
       return activity.text

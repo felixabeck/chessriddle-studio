@@ -49,9 +49,11 @@ use super::{
     personal_materials::{self, MaterialTools},
     personal_overview::{self, PersonalOverviewInput},
     personal_tools::{self, copyable_messages, PersonalTools},
+    picture_lessons::{self, PictureLessonTools},
     practice_sessions::{self, PracticeSessionStore, PracticeSessionTools},
     prompt,
     review_cache::{BoardGameIdentity, ReviewCache, ReviewCacheError},
+    scoresheet_photo_store::{photo_dir_opener, PhotoDirOpener},
     stats::Statistics,
     tools::{self, ToolActivity, ToolSource},
     training_write_tools::{self, TrainingWriteTools},
@@ -363,6 +365,9 @@ pub(crate) enum PersonalActivitySource {
     /// The Coach reads a material's file (`material_contents`, `read_material`); the text is the
     /// material's title, when known.
     ReadingMaterial,
+    /// The Coach reads the boards of pictures (`read_picture_positions`); the text is how many of
+    /// them are read, such as "3 / 20".
+    ReadingPictures,
     /// The Coach looks something up in one of the player's databases (step 18, F); the text is
     /// the database's title when the look-up reads one database.
     SearchingDatabase,
@@ -1363,7 +1368,7 @@ fn apply_training_switch(tool_list: &mut Vec<ToolSpec>, writes_training: bool) {
 
 /// The personal turn's executor: the notebook's tools of step 3, the games look-ups `find_games`
 /// and `read_game` of step 4b, the attached files' `material_contents`, `read_material` and
-/// `search_materials` of step 6 and, with a board part, the board's `analyse` and
+/// `search_materials` of step 6, `read_picture_positions` and `write_lessons` and, with a board part, the board's `analyse` and
 /// `opening_stats`, which go to the board's own tool execution (K1). It notes every executed
 /// call for the next question of the conversation (step 7, S3).
 struct PersonalExecutor<'a, 'b> {
@@ -1372,6 +1377,8 @@ struct PersonalExecutor<'a, 'b> {
     games: GameTools,
     /// The three file tools, in every personal turn (step 6 F8).
     materials: MaterialTools,
+    /// `read_picture_positions` and `write_lessons`, in every personal turn.
+    picture_lessons: PictureLessonTools<'a>,
     /// The look-ups in the player's databases, in every personal turn (step 18, F).
     databases: DatabaseTools<'a>,
     /// The repertoire, preparation and practice tools the window serves (step 18, G).
@@ -1411,6 +1418,9 @@ impl PersonalExecutor<'_, '_> {
             return result;
         }
         if let Some(result) = self.materials.execute(call, on_activity).await {
+            return result;
+        }
+        if let Some(result) = self.picture_lessons.execute(call, on_activity).await {
             return result;
         }
         if let Some(result) = self.databases.execute(call, on_activity).await {
@@ -1475,6 +1485,8 @@ pub(crate) struct TurnContext {
     /// The practice session records; `None` answers `practice_sessions` unavailable and refuses a
     /// feedback turn (f-20261212-03).
     practice_sessions: Option<Arc<PracticeSessionStore>>,
+    /// Where the pictures of lessons are stored; `None` saves no lesson from a picture.
+    lesson_photos: Option<PhotoDirOpener>,
 }
 
 impl TurnContext {
@@ -1500,6 +1512,12 @@ impl TurnContext {
     /// The turn reads the practice session records from `store`.
     pub(crate) fn with_practice_sessions(mut self, store: Arc<PracticeSessionStore>) -> Self {
         self.practice_sessions = Some(store);
+        self
+    }
+
+    /// The turn stores the pictures of lessons through `photos`.
+    pub(crate) fn with_lesson_photos(mut self, photos: PhotoDirOpener) -> Self {
+        self.lesson_photos = Some(photos);
         self
     }
 
@@ -1769,6 +1787,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     let mut tool_list = personal_tools::tool_specs();
     tool_list.extend(personal_games::tool_specs());
     tool_list.extend(personal_materials::tool_specs());
+    tool_list.extend(picture_lessons::tool_specs());
     tool_list.extend(personal_databases::tool_specs());
     tool_list.extend(personal_bridge::tool_specs());
     tool_list.extend(practice_sessions::tool_specs());
@@ -1846,6 +1865,17 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             Arc::clone(notebook),
             turn_id.to_owned(),
             cancellation.clone(),
+        ),
+        picture_lessons: PictureLessonTools::new(
+            backend,
+            &request.model,
+            request.effort.as_deref(),
+            Arc::clone(material_files),
+            Arc::clone(notebook),
+            turn_id.to_owned(),
+            &request.pictures,
+            context.lesson_photos.clone(),
+            cancellation,
         ),
         databases: DatabaseTools::new(&lookup, context.lookup_access.clone(), cancellation.clone())
             .with_resolved_games(resolved_games.clone()),
@@ -2034,6 +2064,7 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 | PersonalActivitySource::ReadingGame
                 | PersonalActivitySource::SearchingMaterials
                 | PersonalActivitySource::ReadingMaterial
+                | PersonalActivitySource::ReadingPictures
                 | PersonalActivitySource::SearchingDatabase
                 | PersonalActivitySource::ReadingRepertoire
                 | PersonalActivitySource::PreparingOpponent
@@ -2219,7 +2250,8 @@ async fn drive_counted_turn<'a, R: tauri::Runtime>(
         ConversationContext::NewEpoch
     };
     // Owned here, outside the deadline, so a turn dropped at its deadline is still counted.
-    let mut context = TurnContext::new(start.take_transcript());
+    let mut context =
+        TurnContext::new(start.take_transcript()).with_lesson_photos(photo_dir_opener(app));
     if let Some(access) = native_lookup_access(app, turn_id) {
         context = context.with_lookup_access(access);
     }
@@ -2845,7 +2877,7 @@ pub(crate) mod tests {
         assert!(briefing.contains("Last 28 days: 0 min logged in 0 sessions."));
     }
 
-    fn base_request(question: &str) -> PersonalTurnRequest {
+    pub(crate) fn base_request(question: &str) -> PersonalTurnRequest {
         PersonalTurnRequest {
             conversation: TEST_CONVERSATION.into(),
             rules_version: 1,
@@ -5129,8 +5161,9 @@ pub(crate) mod tests {
 
         // 6. 20th change succeeds; 21st of the same turn is refused (NotebookError::Full).
         assert_eq!(MAX_COACH_CHANGES_PER_TURN, 20);
-        // We already did 6 changes in "turn-write-1" (4 writes + 1 change + 1 archive).
-        for index in 7..=MAX_COACH_CHANGES_PER_TURN {
+        // We already did 5 changes in "turn-write-1" (3 writes + 1 change + 1 archive) and wrote
+        // a lesson, which has a cap of its own.
+        for index in 6..=MAX_COACH_CHANGES_PER_TURN {
             let written = tools
                 .execute(
                     &ToolCall {
@@ -5181,7 +5214,7 @@ pub(crate) mod tests {
             .list_coach_changes(Some("turn-write-1".into()))
             .await
             .unwrap();
-        assert_eq!(changes.len(), MAX_COACH_CHANGES_PER_TURN);
+        assert_eq!(changes.len(), MAX_COACH_CHANGES_PER_TURN + 1);
         assert!(changes
             .iter()
             .any(|c| c.action == CoachChangeAction::Written));
@@ -7411,7 +7444,7 @@ pub(crate) mod tests {
             serde_json::to_value(&noting).unwrap(),
             json!({"type": "activity", "source": "noting", "text": "a note"})
         );
-        // The two activities of the file tools (step 6 F8) carry a title and no line.
+        // The activities of the file and picture tools carry a title or a count and no line.
         for (activity, source, text) in [
             (
                 PersonalActivity::searching_materials(None),
@@ -7432,6 +7465,14 @@ pub(crate) mod tests {
                 PersonalActivity::reading_material(None),
                 "readingMaterial",
                 json!(null),
+            ),
+            (
+                PersonalActivity::with_text(
+                    PersonalActivitySource::ReadingPictures,
+                    Some("3 / 20"),
+                ),
+                "readingPictures",
+                json!("3 / 20"),
             ),
         ] {
             assert_eq!(

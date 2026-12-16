@@ -18,6 +18,7 @@ use super::{
         ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, PROPOSE_PLAN, PROPOSE_TASKS, READ_BACKGROUND,
         SAVE_BACKGROUND, UPDATE_PROFILE, WRITE_NOTE,
     },
+    picture_lessons::WRITE_LESSONS,
     prompt,
     tools::{ANALYSE, OPENING_STATS},
     training_write_tools::SORT_MATERIALS,
@@ -215,7 +216,7 @@ impl LookupRecord {
             // answer's own words anyway.
             WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
             | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | WRITE_GAME_NOTES | UNDO_CHANGES
-            | SORT_MATERIALS => Noted {
+            | SORT_MATERIALS | WRITE_LESSONS => Noted {
                 call: name,
                 result: None,
                 line: one_line(result),
@@ -491,6 +492,13 @@ mod tests {
         );
         record.note(
             &call(
+                WRITE_LESSONS,
+                r#"{"lessons": [{"title": "LESSON-ARGS-MARKER", "text": "t", "board": "1.1"}]}"#,
+            ),
+            "<write_lessons_result>\nSaved 1 of 1 lessons.\n</write_lessons_result>",
+        );
+        record.note(
+            &call(
                 PROPOSE_TASKS,
                 r#"{"reason": "TASK-ARGS-MARKER", "tasks": [{"date": "2026-12-07", "title": "Puzzles"}]}"#,
             ),
@@ -511,6 +519,8 @@ mod tests {
         assert!(text.contains("\nwrite_game_notes → {\"notes\":[{\"game\":\"board\""));
         assert!(text.contains("\npropose_tasks → {\"status\":\"proposed\",\"tasks\":1}"));
         assert!(!text.contains("TASK-ARGS-MARKER"), "{text}");
+        assert!(text.contains("\nwrite_lessons → <write_lessons_result> Saved 1 of 1 lessons."));
+        assert!(!text.contains("LESSON-ARGS-MARKER"), "{text}");
     }
 
     #[test]

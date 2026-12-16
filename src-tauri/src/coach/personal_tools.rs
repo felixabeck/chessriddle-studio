@@ -46,11 +46,12 @@ use super::{
         NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind, TrainingMaterial,
         TrainingMaterialStatus, TrainingMinutesSummaryQuery, TrainingReviewPeriodKind,
         TrainingSessionNoteListQuery, MAX_BODY_BYTES, MAX_COACH_CHANGES_PER_TURN,
-        MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_LINE_MOVES, MAX_LINE_MOVE_CHARS,
-        MAX_PAGE_LIMIT, MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD,
-        MAX_REVIEW_QUESTION_CHARS, MAX_SEARCH_CHARS, MAX_SOURCE_CHARS, MAX_TITLE_CHARS,
-        MAX_TRAINING_AREAS, MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS,
-        MAX_WEEKLY_TARGET_MINUTES, MAX_WHEN_TO_USE_CHARS,
+        MAX_COACH_LESSONS_PER_TURN, MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS,
+        MAX_LINE_MOVES, MAX_LINE_MOVE_CHARS, MAX_PAGE_LIMIT, MAX_PLAN_GOAL_BYTES,
+        MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_QUESTION_CHARS,
+        MAX_SEARCH_CHARS, MAX_SOURCE_CHARS, MAX_TITLE_CHARS, MAX_TRAINING_AREAS,
+        MAX_TRAINING_AREA_NAME_CHARS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
+        MAX_WHEN_TO_USE_CHARS,
     },
     personal::{
         PersonalActivity, PersonalPlanProposal, PersonalTasksProposal, ProposedTask,
@@ -774,7 +775,9 @@ struct LessonGameLoad<'a> {
     analysis_key: Option<&'a str>,
 }
 
-fn parse_orientation(value: Option<&str>) -> Result<Option<crate::db::BoardOrientation>, String> {
+pub(crate) fn parse_orientation(
+    value: Option<&str>,
+) -> Result<Option<crate::db::BoardOrientation>, String> {
     match value.map(str::trim) {
         None | Some("") => Ok(None),
         Some("white") => Ok(Some(crate::db::BoardOrientation::White)),
@@ -783,7 +786,7 @@ fn parse_orientation(value: Option<&str>) -> Result<Option<crate::db::BoardOrien
     }
 }
 
-fn parse_line_tokens(line: Option<&str>) -> Result<Vec<String>, String> {
+pub(crate) fn parse_line_tokens(line: Option<&str>) -> Result<Vec<String>, String> {
     let Some(line) = line else {
         return Ok(Vec::new());
     };
@@ -1538,8 +1541,9 @@ fn map_write_store_error(
         NotebookError::Cancelled => Err(CoachError::Cancelled),
         NotebookError::Full => Ok(error_result(&match op {
             WriteOp::Create => format!(
-                "Refused: at most {MAX_COACH_CHANGES_PER_TURN} notebook changes are allowed in one \
-                 turn, or the notebook is full."
+                "Refused: at most {MAX_COACH_CHANGES_PER_TURN} notebook changes, and \
+                 {MAX_COACH_LESSONS_PER_TURN} new lessons beside them, are allowed in one turn, or \
+                 the notebook is full."
             ),
             WriteOp::Modify => format!(
                 "Refused: at most {MAX_COACH_CHANGES_PER_TURN} notebook changes are allowed in one \
@@ -1608,29 +1612,30 @@ fn validate_entry_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_note_fields(title: &str, body: &str, group: Option<&str>) -> Result<String, String> {
+/// The trimmed title when title, body and group are within a notebook entry's bounds, else why not.
+pub(crate) fn validate_note_fields(
+    title: &str,
+    body: &str,
+    group: Option<&str>,
+) -> Result<String, String> {
     let trimmed_title = title.trim();
     if trimmed_title.is_empty()
         || trimmed_title.chars().count() > MAX_TITLE_CHARS
         || trimmed_title.chars().any(char::is_control)
     {
-        return Err(error_result(
-            "Invalid arguments: title must be 1 to 200 characters without control characters.",
-        ));
+        return Err("title must be 1 to 200 characters without control characters.".to_owned());
     }
     if body.len() > MAX_BODY_BYTES || body.contains('\0') {
-        return Err(error_result(
-            "Invalid arguments: body must be at most 16 KiB and contain no NUL characters.",
-        ));
+        return Err("body must be at most 16 KiB and contain no NUL characters.".to_owned());
     }
     if let Some(raw_group) = group {
         let trimmed_group = raw_group.trim();
         if trimmed_group.chars().count() > MAX_GROUP_CHARS
             || trimmed_group.chars().any(char::is_control)
         {
-            return Err(error_result(
-                "Invalid arguments: group must be at most 64 characters without control characters.",
-            ));
+            return Err(
+                "group must be at most 64 characters without control characters.".to_owned(),
+            );
         }
     }
     Ok(trimmed_title.to_owned())
@@ -1877,6 +1882,7 @@ impl PersonalTools {
                 .origin
                 .as_ref()
                 .and_then(|o| o.origin_white.clone()),
+            picture_id: None,
         }))
     }
 
@@ -2595,7 +2601,7 @@ impl PersonalTools {
         let trimmed_title =
             match validate_note_fields(&args.title, &args.body, args.group.as_deref()) {
                 Ok(title) => title,
-                Err(err_json) => return Ok(err_json),
+                Err(reason) => return Ok(error_result(&format!("Invalid arguments: {reason}"))),
             };
         if kind == NotebookEntryKind::CoachNote {
             if let Some(refusal) = self
@@ -2692,7 +2698,7 @@ impl PersonalTools {
         let trimmed_title =
             match validate_note_fields(&args.title, &args.body, args.group.as_deref()) {
                 Ok(title) => title,
-                Err(err_json) => return Ok(err_json),
+                Err(reason) => return Ok(error_result(&format!("Invalid arguments: {reason}"))),
             };
         if let Some(refusal) = self
             .notes_budget_refusal(Some(&args.id), args.title.trim().len() + args.body.len())

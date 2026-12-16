@@ -246,8 +246,11 @@ const MIGRATION_V16_TMP_NAME: &str = "notebook-before-v16.tmp";
 const MIGRATION_V17_BACKUP_NAME: &str = "notebook-before-v17.db3";
 const MIGRATION_V17_TMP_NAME: &str = "notebook-before-v17.tmp";
 /// Maximum store changes of entries, profile fields and materials the Coach may make in a single
-/// turn (C2); game notes have their own cap.
+/// turn (C2); game notes and new lessons have their own caps.
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 20;
+/// Maximum lessons the Coach may write in a single turn, apart from the other notebook changes: a
+/// batch of 20 lessons per call fits the turn's rounds.
+pub(crate) const MAX_COACH_LESSONS_PER_TURN: usize = 60;
 /// Maximum game-note changes the Coach may make in a single turn (Coach write access, area 1): a
 /// batch of 20 notes per call fits the turn's rounds.
 pub(crate) const MAX_COACH_GAME_NOTE_CHANGES_PER_TURN: usize = 60;
@@ -256,6 +259,7 @@ pub(crate) const MAX_COACH_GAME_NOTE_CHANGES_PER_TURN: usize = 60;
 pub(crate) const MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN: usize = 20;
 /// Maximum changes one undo by ids takes: every change a turn may make.
 pub(crate) const MAX_COACH_UNDO_IDS: usize = MAX_COACH_CHANGES_PER_TURN
+    + MAX_COACH_LESSONS_PER_TURN
     + MAX_COACH_GAME_NOTE_CHANGES_PER_TURN
     + MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN
     + coach_training::MAX_COACH_TRAINING_CHANGES_PER_TURN
@@ -846,6 +850,19 @@ pub(crate) struct CoachLessonFields {
     pub(crate) row_number_hint: Option<u32>,
     pub(crate) origin_label: Option<String>,
     pub(crate) origin_white: Option<String>,
+    /// The stored photo the lesson shows as its picture.
+    pub(crate) picture_id: Option<String>,
+}
+
+/// An active lesson as the Coach's picture tools compare it with a board.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LessonBoards {
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) position_fen: Option<String>,
+    /// [`lesson_line_positions`]: none for a lesson without a position.
+    pub(crate) positions: Vec<String>,
+    pub(crate) picture_id: Option<String>,
 }
 
 /// Input for [`NotebookStore::coach_write_entry`] (C2, C4).
@@ -4218,6 +4235,44 @@ impl NotebookStore {
         .await
     }
 
+    /// Every active lesson by either writer with its position, the positions on its line and its
+    /// picture, for finding the lesson of a board the Coach read from a picture.
+    pub(crate) async fn active_lesson_boards(
+        self: &Arc<Self>,
+    ) -> Result<Vec<LessonBoards>, NotebookError> {
+        self.run_db("active_lesson_boards", move |open, _max_entries, cancel| {
+            let mut stmt = open.connection.prepare(
+                "SELECT Id, Title, PositionFen, LineSan, PictureId FROM Entries \
+                 WHERE Kind = 'lesson' AND Archived = 0 ORDER BY CreatedAt, Id",
+            )?;
+            let mut rows = stmt.query([])?;
+            let mut lessons = Vec::new();
+            while let Some(row) = rows.next()? {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                let position_fen: Option<String> = row.get(2)?;
+                let line: Option<String> = row.get(3)?;
+                let line: Vec<String> = line
+                    .iter()
+                    .flat_map(|line| line.split_whitespace().map(str::to_owned))
+                    .collect();
+                lessons.push(LessonBoards {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    positions: position_fen
+                        .as_deref()
+                        .map(|fen| lesson_line_positions(fen, &line))
+                        .unwrap_or_default(),
+                    position_fen,
+                    picture_id: row.get(4)?,
+                });
+            }
+            Ok(lessons)
+        })
+        .await
+    }
+
     /// Every training material's identifier and title (at most [`MAX_TRAINING_MATERIALS`]): for
     /// the material files' sweep and the Coach's file tools.
     pub(crate) async fn material_titles(
@@ -4956,8 +5011,9 @@ impl NotebookStore {
     // -----------------------------------------------------------------------
 
     /// Writes a new Coach-authored entry (`principle`, `note`, `coachNote`, `procedure`, or
-    /// `lesson`) and records the change in `CoachChanges` in the same transaction (C2). A 21st
-    /// change in the same turn is `Full`.
+    /// `lesson`) and records the change in `CoachChanges` in the same transaction (C2). Past the
+    /// turn's cap ([`MAX_COACH_LESSONS_PER_TURN`] for a lesson, [`MAX_COACH_CHANGES_PER_TURN`] for
+    /// the rest) it is `Full`.
     pub(crate) async fn coach_write_entry(
         self: &Arc<Self>,
         input: CoachWriteEntryInput,
@@ -4993,6 +5049,7 @@ impl NotebookStore {
             input.lesson.origin_label,
             input.lesson.origin_white,
         )?;
+        let picture_id = validate_picture_id(input.kind, input.lesson.picture_id)?;
         let line_san_db = if lesson.line_san.is_empty() {
             None
         } else {
@@ -5027,7 +5084,11 @@ impl NotebookStore {
             if count >= max_entries as i64 {
                 return Err(StoreOpError::Domain(NotebookError::Full));
             }
-            ensure_coach_turn_change_capacity(&open.connection, &turn_id)?;
+            if kind == NotebookEntryKind::Lesson {
+                ensure_coach_turn_lesson_capacity(&open.connection, &turn_id)?;
+            } else {
+                ensure_coach_turn_change_capacity(&open.connection, &turn_id)?;
+            }
 
             maybe_run_daily_backup(open, today, cancel);
 
@@ -5036,9 +5097,10 @@ impl NotebookStore {
                 "INSERT INTO Entries ( \
                     Id, Kind, Writer, Title, Body, GroupName, Source, InFocus, Archived, \
                     PositionFen, Orientation, LineSan, SearchText, CreatedAt, UpdatedAt, WhenToUse, \
-                    OriginSourceId, OriginContentId, OriginRowNumberHint, OriginLabel, OriginWhite \
+                    OriginSourceId, OriginContentId, OriginRowNumberHint, OriginLabel, OriginWhite, \
+                    PictureId \
                  ) VALUES (?1, ?2, 'coach', ?3, ?4, ?5, ?6, 0, 0, ?7, ?8, ?9, ?10, ?11, ?12, ?13, \
-                    ?14, ?15, ?16, ?17, ?18)",
+                    ?14, ?15, ?16, ?17, ?18, ?19)",
                 params![
                     &id,
                     kind.as_str(),
@@ -5058,6 +5120,7 @@ impl NotebookStore {
                     origin.row_number_hint,
                     origin.origin_label.as_deref(),
                     origin.origin_white.as_deref(),
+                    picture_id.as_deref(),
                 ],
             )?;
             record_coach_change(
@@ -10354,11 +10417,30 @@ fn ensure_coach_turn_change_capacity(
         "SELECT COUNT(*) FROM CoachChanges \
          WHERE TurnId = ?1 AND EntryKind IN ('principle', 'lesson', 'note', 'coachNote', 'procedure', \
              'profile', 'material') \
-           AND NOT (EntryKind = 'material' AND Action = 'changed')",
+           AND NOT (EntryKind = 'material' AND Action = 'changed') \
+           AND NOT (EntryKind = 'lesson' AND Action = 'written')",
         params![turn_id],
         |row| row.get(0),
     )?;
     if count >= MAX_COACH_CHANGES_PER_TURN as i64 {
+        return Err(StoreOpError::Domain(NotebookError::Full));
+    }
+    Ok(())
+}
+
+/// New lessons have their own per-turn cap ([`MAX_COACH_LESSONS_PER_TURN`]), apart from the other
+/// kinds' cap; changing or archiving a lesson counts there.
+fn ensure_coach_turn_lesson_capacity(
+    tx: &Connection,
+    turn_id: &str,
+) -> Result<(), StoreOpError<NotebookError>> {
+    let count: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM CoachChanges \
+         WHERE TurnId = ?1 AND EntryKind = 'lesson' AND Action = 'written'",
+        params![turn_id],
+        |row| row.get(0),
+    )?;
+    if count >= MAX_COACH_LESSONS_PER_TURN as i64 {
         return Err(StoreOpError::Domain(NotebookError::Full));
     }
     Ok(())
@@ -10772,6 +10854,40 @@ fn replace_castling_fen(fen: String, setup: &Setup) -> String {
     let _old_castling = fields.next();
     let rest: Vec<&str> = fields.collect();
     format!("{placement} {turn} {rights} {}", rest.join(" "))
+}
+
+/// The FEN of a lesson's position and of every position on its line, as lessons store positions; a
+/// move that does not replay ends the list.
+pub(crate) fn lesson_line_positions(fen: &str, line: &[String]) -> Vec<String> {
+    let Some(mut position) = fen
+        .parse::<Fen>()
+        .ok()
+        .and_then(|fen| chess_from_lesson_setup(fen.into_setup()).ok())
+    else {
+        return Vec::new();
+    };
+    let mut positions = vec![lesson_position_fen(&position)];
+    for token in line {
+        if lines::resolve_move_token(&mut position, CastlingMode::Chess960, token).is_none() {
+            break;
+        }
+        positions.push(lesson_position_fen(&position));
+    }
+    positions
+}
+
+/// Every position one legal move after `fen`, as lessons store positions.
+pub(crate) fn lesson_positions_after_a_move(fen: &str) -> Result<Vec<String>, String> {
+    let parsed: Fen = fen
+        .parse()
+        .map_err(|error| format!("Invalid position: {error}"))?;
+    let position = chess_from_lesson_setup(parsed.into_setup())?;
+    Ok(position
+        .legal_moves()
+        .iter()
+        .filter_map(|played| position.clone().play(played).ok())
+        .map(|after| lesson_position_fen(&after))
+        .collect())
 }
 
 pub(crate) fn replay_lesson_line(fen: &str, moves: &[String]) -> Result<Vec<String>, String> {
@@ -20188,8 +20304,8 @@ mod tests {
             Ok(CoachEntryOutcome::Refused(CoachEntryRefusal::Archived))
         );
 
-        // Remaining changes in turn-1 succeed up to the cap.
-        for index in 7..=MAX_COACH_CHANGES_PER_TURN {
+        // Remaining changes in turn-1 succeed up to the cap, which the new lesson is not part of.
+        for index in 6..=MAX_COACH_CHANGES_PER_TURN {
             store
                 .coach_write_entry(CoachWriteEntryInput {
                     turn_id: "turn-1".into(),
@@ -20243,6 +20359,35 @@ mod tests {
             Err(NotebookError::Full)
         );
 
+        // New lessons have a cap of their own, which the other changes do not use up.
+        let lesson = |turn: &str| CoachWriteEntryInput {
+            turn_id: turn.into(),
+            kind: NotebookEntryKind::Lesson,
+            title: "Lesson".into(),
+            ..Default::default()
+        };
+        for _ in 1..MAX_COACH_LESSONS_PER_TURN {
+            store.coach_write_entry(lesson("turn-1")).await.unwrap();
+        }
+        assert_eq!(
+            store.coach_write_entry(lesson("turn-1")).await,
+            Err(NotebookError::Full)
+        );
+        // Lessons alone leave the other changes their whole cap.
+        for _ in 0..MAX_COACH_LESSONS_PER_TURN {
+            store
+                .coach_write_entry(lesson("turn-lessons"))
+                .await
+                .unwrap();
+        }
+        store
+            .coach_write_entry(CoachWriteEntryInput {
+                kind: NotebookEntryKind::Note,
+                ..lesson("turn-lessons")
+            })
+            .await
+            .unwrap();
+
         // A new turn has its own budget.
         store
             .coach_write_entry(CoachWriteEntryInput {
@@ -20262,7 +20407,10 @@ mod tests {
             .list_coach_changes(Some("turn-1".into()))
             .await
             .unwrap();
-        assert_eq!(turn1_changes.len(), MAX_COACH_CHANGES_PER_TURN);
+        assert_eq!(
+            turn1_changes.len(),
+            MAX_COACH_CHANGES_PER_TURN + MAX_COACH_LESSONS_PER_TURN
+        );
         let turn2_changes = store
             .list_coach_changes(Some("turn-2".into()))
             .await
@@ -23956,6 +24104,7 @@ mod tests {
                     row_number_hint: Some(origin.row_number_hint),
                     origin_label: origin.origin_label.clone(),
                     origin_white: origin.origin_white.clone(),
+                    picture_id: None,
                 },
                 ..Default::default()
             })

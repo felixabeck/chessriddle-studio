@@ -3155,6 +3155,8 @@
     "PersonalCoach.ReadingGameDetail": "正在阅读对局 {{players}}…",
     "PersonalCoach.ReadingMaterial": "正在阅读一份资料…",
     "PersonalCoach.ReadingMaterialDetail": "正在阅读“{{title}}”…",
+    "PersonalCoach.ReadingPictures": "正在读取图片…",
+    "PersonalCoach.ReadingPicturesDetail": "正在读取图片（{{progress}}）…",
     "PersonalCoach.ReadingPractice": "正在读取你的练习结果…",
     "PersonalCoach.ReadingRepertoire": "正在查看你的开局库…",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "我们来讨论一下我 {{period}} 的月度回顾。",

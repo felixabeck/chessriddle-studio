@@ -13,7 +13,7 @@ use std::{
     fmt,
     io::Write,
     path::Path,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use serde::Serialize;
@@ -118,7 +118,8 @@ pub(crate) fn validate_scoresheet_photos_tag(raw: &str) -> Option<&str> {
     Some(raw)
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+/// The id a photo is stored under: the SHA-256 digest of its bytes in lowercase hex.
+pub(crate) fn photo_id(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
@@ -133,7 +134,7 @@ fn validate_store_batch(photos: &[String]) -> Result<Vec<(String, Vec<u8>)>, Pho
         else {
             return Err(PhotoStoreError::InvalidInput);
         };
-        let id = sha256_hex(&bytes);
+        let id = photo_id(&bytes);
         validated.push((id, bytes));
     }
     Ok(validated)
@@ -158,7 +159,25 @@ fn open_photo_dir(app_data_dir: &AppDataDir) -> Result<AuthorizedDir, PhotoStore
     )
 }
 
-fn open_app_photo_dir(app: &tauri::AppHandle) -> Result<AuthorizedDir, PhotoStoreError> {
+/// Opens the app-owned photo root; runs only inside blocking work.
+pub(crate) type PhotoDirOpener =
+    Arc<dyn Fn() -> Result<AuthorizedDir, PhotoStoreError> + Send + Sync>;
+
+/// The opener of the app's own photo root, for a caller that has no app handle to pass on.
+pub(crate) fn photo_dir_opener<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PhotoDirOpener {
+    let app = app.clone();
+    Arc::new(move || open_app_photo_dir(&app))
+}
+
+#[cfg(test)]
+pub(crate) fn photo_dir_opener_for_test(root: &Path) -> PhotoDirOpener {
+    let root = root.to_path_buf();
+    Arc::new(move || open_photo_dir(&AppDataDir::for_test(&root)))
+}
+
+fn open_app_photo_dir<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<AuthorizedDir, PhotoStoreError> {
     let data = AppDataDir::for_app(app).map_err(|error| {
         log::warn!("scoresheet photo store: could not resolve app data dir: {error}");
         PhotoStoreError::Storage
@@ -363,6 +382,15 @@ pub(crate) async fn store_photos(
     store_photos_with(move || open_app_photo_dir(&app), photos).await
 }
 
+/// Stores one JPEG picture through `open_dir` and returns its id.
+pub(crate) async fn store_photo(
+    open_dir: PhotoDirOpener,
+    photo: String,
+) -> Result<String, PhotoStoreError> {
+    let ids = store_photos_with(move || open_dir(), vec![photo]).await?;
+    ids.into_iter().next().ok_or(PhotoStoreError::Storage)
+}
+
 /// Asynchronous entry point that validates 1–4 photo ids and reads them off the Tokio worker
 /// pool through [`BLOCKING_GATEWAY`], honouring `cancellation`.
 pub(crate) async fn read_photos(
@@ -379,7 +407,7 @@ mod tests {
     use base64::Engine as _;
     use std::{
         fs,
-        sync::{mpsc, Arc},
+        sync::mpsc,
         time::{Duration, SystemTime},
     };
 
@@ -724,7 +752,7 @@ mod tests {
     fn store_lock_serializes_concurrent_store_and_read() {
         let (_dir, app_data) = make_app_data();
         let url = encode_jpeg_data_url(&make_jpeg_bytes(11));
-        let expected_id = sha256_hex(&make_jpeg_bytes(11));
+        let expected_id = photo_id(&make_jpeg_bytes(11));
         let app_data = Arc::new(app_data);
 
         // 1. Concurrent store blocks while PHOTO_STORE_LOCK is held.

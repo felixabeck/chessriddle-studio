@@ -3515,6 +3515,8 @@
     "PersonalCoach.ReadingGameDetail": "Чтение партии {{players}}…",
     "PersonalCoach.ReadingMaterial": "Чтение материала…",
     "PersonalCoach.ReadingMaterialDetail": "Чтение «{{title}}»…",
+    "PersonalCoach.ReadingPictures": "Чтение изображений…",
+    "PersonalCoach.ReadingPicturesDetail": "Чтение изображений ({{progress}})…",
     "PersonalCoach.ReadingPractice": "Чтение ваших результатов тренировки…",
     "PersonalCoach.ReadingRepertoire": "Просмотр вашего репертуара…",
     "PersonalCoach.ReviewTalk.FirstMessage.Month": "Давай обсудим мой месячный обзор за {{period}}.",

@@ -51,6 +51,7 @@ pub(crate) mod personal_games;
 pub(crate) mod personal_materials;
 pub(crate) mod personal_overview;
 pub(crate) mod personal_tools;
+pub(crate) mod picture_lessons;
 pub(crate) mod picture_position;
 pub(crate) mod practice_sessions;
 pub(crate) mod prompt;

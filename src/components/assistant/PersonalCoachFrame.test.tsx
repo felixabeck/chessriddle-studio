@@ -481,6 +481,8 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
       { source: "readingMaterial" as const, text: "Endgame <i>Manual</i>" },
       "Reading “Endgame <i>Manual</i>”…",
     ],
+    [{ source: "readingPictures" as const, text: null }, "Reading the pictures…"],
+    [{ source: "readingPictures" as const, text: "3 / 20" }, "Reading the pictures (3 / 20)…"],
     // Step 18, F: the database look-ups.
     [{ source: "searchingDatabase" as const, text: null }, "Looking through your databases…"],
     [{ source: "readingRepertoire" as const, text: null }, "Looking through your repertoire…"],
