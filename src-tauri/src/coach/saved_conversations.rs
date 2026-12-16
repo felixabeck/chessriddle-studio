@@ -27,8 +27,8 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use super::sqlite_store::{
-    map_store_run, open_or_recreate_store, valid_renderer_time, CoachSqliteStore, OpenOutcome,
-    StoreDomainError, StoreFileSpec, StoreOpError,
+    add_missing_column, map_store_run, open_or_recreate_store, valid_renderer_time,
+    CoachSqliteStore, OpenOutcome, StoreDomainError, StoreFileSpec, StoreOpError,
 };
 use crate::{db::bound_sqlite::BoundConnection, error::Error, infra::path_authority::AppDataDir};
 
@@ -330,23 +330,6 @@ impl SavedConversationStore {
     }
 }
 
-/// Adds the `Name` column to a file written before conversations could be named.
-fn add_name_column(connection: &Connection) -> Result<(), String> {
-    let present: bool = connection
-        .query_row(
-            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('Conversations') WHERE name = 'Name')",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|error| format!("reading the columns failed: {error}"))?;
-    if present {
-        return Ok(());
-    }
-    connection
-        .execute_batch("ALTER TABLE Conversations ADD COLUMN Name TEXT;")
-        .map_err(|error| format!("adding the name column failed: {error}"))
-}
-
 fn open_or_recreate(
     app_data: &AppDataDir,
     _cancel: &CancellationToken,
@@ -379,7 +362,8 @@ fn open_or_recreate(
             required_tables: REQUIRED_TABLES,
             schema_sql: &schema,
         },
-        |connection| add_name_column(connection),
+        // Files written before conversations could be named have no `Name`.
+        |connection| add_missing_column(connection, "Conversations", "Name", "TEXT"),
     )
 }
 

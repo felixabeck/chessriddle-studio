@@ -604,6 +604,7 @@ mod tests {
             page_from: pages.map(|(from, _)| from),
             page_to: pages.map(|(_, to)| to),
             text: text.into(),
+            line_continues: false,
         }
     }
 

@@ -248,12 +248,15 @@ async function loadFirstAndDraft(materialId: string): Promise<LoadedMaterialFile
       tauri.coachReadMaterialFile(materialId, index + 2),
     ),
   );
-  const texts = [first.part.text];
+  let draft = first.part.text;
+  let previous = first.part;
   for (const read of rest) {
     if (read.part == null) throw missingPartError();
-    texts.push(read.part.text);
+    // A line longer than one part is split across parts: a line break there would change the text.
+    draft += previous.lineContinues ? read.part.text : `\n${read.part.text}`;
+    previous = read.part;
   }
-  return { info: first.info, part: first.part, draft: texts.join("\n") };
+  return { info: first.info, part: first.part, draft };
 }
 
 function MaterialFileReader({

@@ -149,6 +149,31 @@ pub(crate) struct StoreFileSpec<'a> {
     pub(crate) schema_sql: &'a str,
 }
 
+/// Adds `column` to `table` of a file written before the column existed. A column added this way
+/// needs no schema version, which would recreate every older store empty.
+pub(crate) fn add_missing_column(
+    connection: &Connection,
+    table: &str,
+    column: &str,
+    definition: &str,
+) -> Result<(), String> {
+    let present: bool = connection
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+            [table, column],
+            |row| row.get(0),
+        )
+        .map_err(|error| format!("reading the columns of {table} failed: {error}"))?;
+    if present {
+        return Ok(());
+    }
+    connection
+        .execute_batch(&format!(
+            "ALTER TABLE {table} ADD COLUMN {column} {definition};"
+        ))
+        .map_err(|error| format!("adding the column {table}.{column} failed: {error}"))
+}
+
 /// The open policy of a Coach store kept beside the notebook: an existing file of the expected
 /// schema is opened and handed to `after_open`; a newer Studio's file is left untouched and
 /// answers too new; a damaged or older file is removed and created again empty.

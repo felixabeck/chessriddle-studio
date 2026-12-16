@@ -2660,7 +2660,12 @@ test("Coach Training Materials reader opens a text file, edits it and saves the 
             coach_read_material_file: {
                 result: {
                     info: LUCENA_FILE_INFO,
-                    part: { number: 1, label: "lucena.txt", text: "Lucena position." },
+                    part: {
+                        number: 1,
+                        label: "lucena.txt",
+                        text: "Lucena position.",
+                        lineContinues: false,
+                    },
                 },
             },
             coach_save_material_text: { result: LUCENA_FILE_INFO },

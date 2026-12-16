@@ -52,8 +52,8 @@ use super::{
     scoresheet_photo::MAX_OUTPUT_JPEG_BYTES,
     scoresheet_photo_store::photo_id,
     sqlite_store::{
-        map_store_run, open_or_recreate_store, CoachSqliteStore, OpenOutcome, StoreDomainError,
-        StoreFileSpec, StoreOpError,
+        add_missing_column, map_store_run, open_or_recreate_store, CoachSqliteStore, OpenOutcome,
+        StoreDomainError, StoreFileSpec, StoreOpError,
     },
     TurnSlot, TurnSlots,
 };
@@ -188,6 +188,9 @@ pub(crate) struct MaterialFilePartView {
     pub(crate) number: u32,
     pub(crate) label: String,
     pub(crate) text: String,
+    /// Whether the next part continues this part's last line: no line end stands between them.
+    /// Says nothing on the last part.
+    pub(crate) line_continues: bool,
 }
 
 /// One page of a material's file: its summary and the requested part, or `None` when the number
@@ -207,6 +210,9 @@ pub(crate) struct MaterialPart {
     pub(crate) page_from: Option<u32>,
     pub(crate) page_to: Option<u32>,
     pub(crate) text: String,
+    /// Whether the next part continues this part's last line: [`pack_lines`] split that line.
+    /// Says nothing on the last part.
+    pub(crate) line_continues: bool,
 }
 
 /// One part's line in a file's contents: its number from 1, label, level, pages and length.
@@ -521,10 +527,28 @@ fn heading(line: &str) -> Option<(u8, &str)> {
     }
 }
 
+/// One text of [`pack_lines`].
+struct PackedChunk {
+    text: String,
+    /// Whether the next chunk continues this chunk's last line.
+    line_continues: bool,
+}
+
 /// Whole lines packed into texts of at most [`MAX_MATERIAL_PART_BYTES`]; a line longer than that
-/// is split between two characters.
-fn pack_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<String> {
-    let mut chunks = Vec::new();
+/// is split between two characters. A blank text is left out.
+fn pack_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<PackedChunk> {
+    let mut chunks: Vec<PackedChunk> = Vec::new();
+    let mut push = |text: String, line_continues: bool| {
+        if !text.trim().is_empty() {
+            chunks.push(PackedChunk {
+                text,
+                line_continues,
+            });
+        } else if let Some(previous) = chunks.last_mut() {
+            // The blank rest of a split line is left out, and the line ends with it.
+            previous.line_continues &= line_continues;
+        }
+    };
     let mut current = String::new();
     for line in lines {
         let mut rest = line;
@@ -542,21 +566,18 @@ fn pack_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<String> {
                 break;
             }
             if !current.is_empty() {
-                chunks.push(std::mem::take(&mut current));
+                push(std::mem::take(&mut current), false);
                 continue;
             }
             let mut end = MAX_MATERIAL_PART_BYTES;
             while !rest.is_char_boundary(end) {
                 end -= 1;
             }
-            chunks.push(rest[..end].to_owned());
+            push(rest[..end].to_owned(), true);
             rest = &rest[end..];
         }
     }
-    if !current.trim().is_empty() {
-        chunks.push(current);
-    }
-    chunks.retain(|chunk| !chunk.trim().is_empty());
+    push(current, false);
     chunks
 }
 
@@ -580,9 +601,11 @@ fn numbered_label(base: &str, number: usize) -> String {
 fn section_parts(label: Option<&str>, level: u8, lines: &[&str], parts: &mut Vec<MaterialPart>) {
     let chunks = pack_lines(lines.iter().copied());
     let label = label.and_then(part_label);
-    let base = label
-        .clone()
-        .or_else(|| chunks.first().and_then(|chunk| first_line_label(chunk)));
+    let base = label.clone().or_else(|| {
+        chunks
+            .first()
+            .and_then(|chunk| first_line_label(&chunk.text))
+    });
     for (index, chunk) in chunks.into_iter().enumerate() {
         let number = parts.len() + 1;
         let base = base.clone().unwrap_or_else(|| format!("Part {number}"));
@@ -596,7 +619,8 @@ fn section_parts(label: Option<&str>, level: u8, lines: &[&str], parts: &mut Vec
             level,
             page_from: None,
             page_to: None,
-            text: chunk,
+            text: chunk.text,
+            line_continues: chunk.line_continues,
         });
     }
 }
@@ -613,11 +637,12 @@ fn parts_with_heading_bound(text: &str, level_bound: u8) -> Vec<MaterialPart> {
         for chunk in pack_lines(text.lines()) {
             let number = parts.len() + 1;
             parts.push(MaterialPart {
-                label: first_line_label(&chunk).unwrap_or_else(|| format!("Part {number}")),
+                label: first_line_label(&chunk.text).unwrap_or_else(|| format!("Part {number}")),
                 level: 0,
                 page_from: None,
                 page_to: None,
-                text: chunk,
+                text: chunk.text,
+                line_continues: chunk.line_continues,
             });
         }
         return parts;
@@ -804,7 +829,10 @@ fn page_range_parts(
         let pieces = if text.len() > MAX_MATERIAL_PART_BYTES {
             pack_lines([text.as_str()])
         } else {
-            vec![text]
+            vec![PackedChunk {
+                text,
+                line_continues: false,
+            }]
         };
         for piece in pieces {
             let base = label.map_or_else(|| pages_label(from, to), str::to_owned);
@@ -818,7 +846,8 @@ fn page_range_parts(
                 level,
                 page_from: Some(from),
                 page_to: Some(to),
-                text: piece,
+                text: piece.text,
+                line_continues: piece.line_continues,
             });
             chunk_index += 1;
         }
@@ -1115,8 +1144,8 @@ impl MaterialFileStore {
             };
             let part = open
                 .query_row(
-                    "SELECT Label, Level, PageFrom, PageTo, Text FROM MaterialParts \
-                     WHERE MaterialId = ?1 AND Ord = ?2",
+                    "SELECT Label, Level, PageFrom, PageTo, Text, LineContinues \
+                     FROM MaterialParts WHERE MaterialId = ?1 AND Ord = ?2",
                     params![material_id, number],
                     row_to_part,
                 )
@@ -1522,8 +1551,8 @@ impl MaterialFileStore {
     ) -> Result<Vec<MaterialPart>, MaterialStoreError> {
         self.run("parts", move |open, _cancel| {
             let mut select = open.prepare(
-                "SELECT Label, Level, PageFrom, PageTo, Text FROM MaterialParts \
-                 WHERE MaterialId = ?1 ORDER BY Ord",
+                "SELECT Label, Level, PageFrom, PageTo, Text, LineContinues \
+                 FROM MaterialParts WHERE MaterialId = ?1 ORDER BY Ord",
             )?;
             let rows = select.query_map([&material_id], row_to_part)?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -1615,7 +1644,7 @@ fn write_file_in(
     {
         let mut insert = tx.prepare(
             "INSERT INTO MaterialParts (MaterialId, Ord, Label, Level, PageFrom, PageTo, \
-             Text) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             Text, LineContinues) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         )?;
         for (index, part) in text.parts.iter().enumerate() {
             if cancel.is_cancelled() {
@@ -1629,6 +1658,7 @@ fn write_file_in(
                 part.page_from,
                 part.page_to,
                 part.text,
+                part.line_continues,
             ])?;
         }
         let mut insert = tx.prepare(
@@ -1660,13 +1690,25 @@ fn write_file_in(
     })
 }
 
+/// Whether a part stored before Studio recorded `LineContinues` breaks off inside a line: a split
+/// fills a part up to the next character and leaves no line end in it. Such a row cannot be told
+/// from a whole line of exactly that length, which is why new rows record it.
+fn looks_split_inside_a_line(text: &str) -> bool {
+    text.len() + char::MAX.len_utf8() > MAX_MATERIAL_PART_BYTES && !text.contains('\n')
+}
+
 fn row_to_part(row: &rusqlite::Row<'_>) -> rusqlite::Result<MaterialPart> {
+    let text: String = row.get(4)?;
+    let line_continues = row
+        .get::<_, Option<bool>>(5)?
+        .unwrap_or_else(|| looks_split_inside_a_line(&text));
     Ok(MaterialPart {
         label: row.get(0)?,
         level: row.get(1)?,
         page_from: row.get(2)?,
         page_to: row.get(3)?,
-        text: row.get(4)?,
+        text,
+        line_continues,
     })
 }
 
@@ -1785,6 +1827,8 @@ struct KeptPartRow {
     page_from: Option<i64>,
     page_to: Option<i64>,
     text: String,
+    /// `None` for a part stored, or a file kept, before Studio recorded it.
+    line_continues: Option<bool>,
 }
 
 /// A material's file rows as an undo keeps them; `file: None` is "no file".
@@ -1818,7 +1862,7 @@ fn snapshot_material_file(
         )
         .optional()?;
     let mut select = conn.prepare(
-        "SELECT Ord, Label, Level, PageFrom, PageTo, Text FROM MaterialParts \
+        "SELECT Ord, Label, Level, PageFrom, PageTo, Text, LineContinues FROM MaterialParts \
          WHERE MaterialId = ?1 ORDER BY Ord",
     )?;
     let parts = select
@@ -1830,6 +1874,7 @@ fn snapshot_material_file(
                 page_from: row.get(3)?,
                 page_to: row.get(4)?,
                 text: row.get(5)?,
+                line_continues: row.get(6)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1860,8 +1905,8 @@ fn restore_material_file(
         ],
     )?;
     let mut insert = conn.prepare(
-        "INSERT INTO MaterialParts (MaterialId, Ord, Label, Level, PageFrom, PageTo, Text) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO MaterialParts (MaterialId, Ord, Label, Level, PageFrom, PageTo, Text, \
+         LineContinues) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     )?;
     for part in &kept.parts {
         insert.execute(params![
@@ -1872,6 +1917,7 @@ fn restore_material_file(
             part.page_from,
             part.page_to,
             part.text,
+            part.line_continues,
         ])?;
     }
     Ok(())
@@ -1957,6 +2003,7 @@ fn open_or_recreate(app_data: &AppDataDir, _cancel: &CancellationToken) -> OpenO
              PageFrom INTEGER, \
              PageTo INTEGER, \
              Text TEXT NOT NULL, \
+             LineContinues INTEGER, \
              PRIMARY KEY (MaterialId, Ord) \
          ); \
          {MATERIAL_PICTURES_SQL}; \
@@ -1976,7 +2023,9 @@ fn open_or_recreate(app_data: &AppDataDir, _cancel: &CancellationToken) -> OpenO
         |connection| {
             connection
                 .execute_batch(MATERIAL_PICTURES_SQL)
-                .map_err(|error| format!("the pictures table was not created: {error}"))
+                .map_err(|error| format!("the pictures table was not created: {error}"))?;
+            // NULL in the rows of an older Studio: read by `looks_split_inside_a_line`.
+            add_missing_column(connection, "MaterialParts", "LineContinues", "INTEGER")
         },
     )
 }
@@ -2267,6 +2316,7 @@ pub(crate) async fn read_material_file(
             number: part,
             label: row.label,
             text: row.text,
+            line_continues: row.line_continues,
         }),
     })
 }
@@ -2567,12 +2617,16 @@ mod tests {
         assert!(!kept.contains("k-00"), "the oldest kept file drops");
     }
 
+    /// The whole text of a file, as the editor joins it.
     fn text_of(parts: &[MaterialPart]) -> String {
-        parts
-            .iter()
-            .map(|part| part.text.as_str())
-            .collect::<Vec<_>>()
-            .join("\n")
+        let mut text = String::new();
+        for (index, part) in parts.iter().enumerate() {
+            text.push_str(&part.text);
+            if index + 1 < parts.len() && !part.line_continues {
+                text.push('\n');
+            }
+        }
+        text
     }
 
     fn text_bound(text_bytes: u64) -> StoreBounds {
@@ -2597,6 +2651,7 @@ mod tests {
                     page_from: None,
                     page_to: None,
                     text: format!("# Chapter {n}\nText {n}"),
+                    line_continues: false,
                 })
                 .collect(),
             cut: false,
@@ -2862,6 +2917,7 @@ mod tests {
                         page_from: None,
                         page_to: None,
                         text,
+                        line_continues: false,
                     }
                 })
                 .collect();
@@ -2956,7 +3012,35 @@ mod tests {
         let long = "ä".repeat(MAX_MATERIAL_PART_BYTES);
         let read = parts_from_text(&long, MaterialFileKind::Text);
         assert_eq!(read.parts.len(), 2);
-        assert_eq!(text_of(&read.parts).replace('\n', ""), long);
+        assert!(read.parts[0].line_continues && !read.parts[1].line_continues);
+        assert_eq!(text_of(&read.parts), long);
+    }
+
+    #[test]
+    fn a_part_names_whether_the_next_one_continues_its_line() {
+        let flags = |text: &str| {
+            let read = parts_from_text(text, MaterialFileKind::Text);
+            assert_eq!(
+                text_of(&read.parts),
+                text.trim_end(),
+                "no line end is added or lost"
+            );
+            read.parts
+                .iter()
+                .map(|part| part.line_continues)
+                .collect::<Vec<_>>()
+        };
+        let full = "x".repeat(MAX_MATERIAL_PART_BYTES);
+        // A whole line that fills its part exactly ends there; one character more continues.
+        assert_eq!(flags(&format!("{full}\nnext")), [false, false]);
+        assert_eq!(flags(&format!("{full}y\nnext")), [true, false]);
+        assert_eq!(
+            flags(&format!("# One\n{full}y\n# Two\nb")),
+            [false, true, false, false]
+        );
+        // The blank rest of a split line is left out: the next section starts on its own line.
+        let read = parts_from_text(&format!("{full}   \n# Two\nb"), MaterialFileKind::Text);
+        assert_eq!(text_of(&read.parts), format!("{full}\n# Two\nb"));
     }
 
     #[test]
@@ -4654,6 +4738,126 @@ mod tests {
             read_material_file(&state, id, 0).await.expect("zero").part,
             None
         );
+    }
+
+    /// Every part of a file as the editor joins it, read part by part through the command.
+    async fn read_whole_text(state: &crate::AppState, id: &str) -> String {
+        let mut text = String::new();
+        let mut number = 1;
+        loop {
+            let read = read_material_file(state, id.to_owned(), number)
+                .await
+                .expect("read");
+            let part = read.part.expect("in range");
+            text.push_str(&part.text);
+            if number == read.info.parts {
+                return text;
+            }
+            if !part.line_continues {
+                text.push('\n');
+            }
+            number += 1;
+        }
+    }
+
+    #[tokio::test]
+    async fn saving_a_line_longer_than_a_part_unchanged_keeps_it_one_line() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, None);
+        let id = material(&f.notebook, "Long line").await;
+        let text = format!(
+            "Intro\n{}\n{}\nEnd",
+            "ä".repeat(MAX_MATERIAL_PART_BYTES),
+            "x".repeat(MAX_MATERIAL_PART_BYTES)
+        );
+        f.files
+            .store_file(
+                id.clone(),
+                "long.txt".into(),
+                1,
+                parts_from_text(&text, MaterialFileKind::Text),
+            )
+            .await
+            .unwrap();
+        let opened = read_whole_text(&state, &id).await;
+        assert!(opened == text, "the editor shows the stored text");
+        save_material_text(&state, id.clone(), opened)
+            .await
+            .expect("saved");
+        assert!(read_whole_text(&state, &id).await == text);
+        // The undo of a Coach text replacement puts the split back as it was.
+        f.files
+            .replace_text_keeping(
+                id.clone(),
+                "change".into(),
+                "long.txt".into(),
+                parts_from_text("Short", MaterialFileKind::Text),
+            )
+            .await
+            .unwrap();
+        assert!(f
+            .files
+            .swap_kept(id.clone(), "change".into())
+            .await
+            .unwrap());
+        assert!(read_whole_text(&state, &id).await == text);
+    }
+
+    #[tokio::test]
+    async fn a_store_without_the_line_column_keeps_its_files_and_reads_a_split_line_as_one() {
+        let f = fixture();
+        // A split one byte before the bound (between two-byte characters), then a full part of two
+        // whole lines, which ends at a line end.
+        let text = format!(
+            "Intro\na{}zzzzzz\n{}\ncc\nEnd",
+            "ä".repeat(MAX_MATERIAL_PART_BYTES / 2),
+            "b".repeat(MAX_MATERIAL_PART_BYTES - 4)
+        );
+        let parts = parts_from_text(&text, MaterialFileKind::Text);
+        let lengths: Vec<_> = parts.parts.iter().map(|part| part.text.len()).collect();
+        let almost_full = MAX_MATERIAL_PART_BYTES - 1;
+        assert_eq!(lengths, [5, almost_full, 8, almost_full, 3]);
+        f.files
+            .store_file("m".into(), "long.txt".into(), 1, parts)
+            .await
+            .unwrap();
+        f.files.shutdown().await;
+        // An older Studio leaves the column of a new file unset; its own file has no such column.
+        let older = Connection::open(store_path(&f.dir)).unwrap();
+        older
+            .execute_batch(
+                "UPDATE MaterialParts SET LineContinues = NULL; \
+                 ALTER TABLE MaterialParts DROP COLUMN LineContinues;",
+            )
+            .unwrap();
+        drop(older);
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(f.dir.path()));
+        assert!(text_of(&files.parts("m".into()).await.unwrap()) == text);
+
+        // A file an older Studio kept for undo names no line either.
+        files
+            .replace_text_keeping("m".into(), "change".into(), "long.txt".into(), sample(1))
+            .await
+            .expect("the column was added");
+        files.shutdown().await;
+        let older = Connection::open(store_path(&f.dir)).unwrap();
+        older
+            .execute_batch(
+                "UPDATE MaterialUndo SET Snapshot = REPLACE(Snapshot, ',\"line_continues\":null', '');",
+            )
+            .unwrap();
+        let left: i64 = older
+            .query_row(
+                "SELECT COUNT(*) FROM MaterialUndo WHERE INSTR(Snapshot, 'line_continues') > 0",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+        drop(older);
+        let files = MaterialFileStore::for_test(AppDataDir::for_test(f.dir.path()));
+        assert!(files.swap_kept("m".into(), "change".into()).await.unwrap());
+        assert!(text_of(&files.parts("m".into()).await.unwrap()) == text);
     }
 
     #[tokio::test]

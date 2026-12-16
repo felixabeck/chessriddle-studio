@@ -2,6 +2,12 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### Coach
+
+- Saving an attached text file no longer adds line breaks inside very long paragraphs (more than about 16,000 characters without a line break).
+
 ## 1.12.0
 
 This release makes it easier to come from ChessBase or SCID: Studio imports their databases directly, reads ChessBase opening books and finds games by what happens on the board. There is one Coach now, which keeps your conversations, knows a whole game and turns the diagrams of a document into lessons. You can play against Maia, an opponent that moves like a human, and practice the mistakes of a game right after its report.

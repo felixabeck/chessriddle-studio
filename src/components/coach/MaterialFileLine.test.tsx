@@ -2,7 +2,12 @@ import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { CoachError, MaterialFileInfo, TrainingMaterial } from "@/bindings";
+import type {
+  CoachError,
+  MaterialFileInfo,
+  MaterialFilePartView,
+  TrainingMaterial,
+} from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { MaterialFileLine } from "./MaterialFileLine";
@@ -159,13 +164,22 @@ describe("MaterialFileLine", () => {
     field!.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
-  function mockTextParts(info: MaterialFileInfo, texts: Record<number, string>) {
+  function mockTextParts(
+    info: MaterialFileInfo,
+    texts: Record<number, string>,
+    continuing: number[] = [],
+  ) {
     mocks.read.mockImplementation(async (_id: string, part: number) => ({
       info,
       part:
         texts[part] === undefined
           ? null
-          : { number: part, label: `Part ${part}`, text: texts[part] },
+          : {
+              number: part,
+              label: `Part ${part}`,
+              text: texts[part],
+              lineContinues: continuing.includes(part),
+            },
     }));
   }
 
@@ -365,6 +379,21 @@ describe("MaterialFileLine", () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
+  test("a line split across parts is opened and saved unchanged as one line", async () => {
+    const info = file({ kind: "text", parts: 4, name: "notes.md" });
+    mockTextParts(info, { 1: "intro", 2: "long li", 3: "ne go", 4: "es on\nend" }, [2, 3]);
+    mocks.save.mockResolvedValue(info);
+    render({ file: info });
+    await act(async () => {
+      byTestId("training-material-file-open")?.click();
+    });
+    expect(editor()?.value).toBe("intro\nlong line goes on\nend");
+    await act(async () => {
+      byTestId("training-material-file-save")?.click();
+    });
+    expect(mocks.save).toHaveBeenCalledWith("m1", "intro\nlong line goes on\nend");
+  });
+
   test("Save sends the edited text and reloads the concatenated parts", async () => {
     const info = file({ kind: "text", parts: 2, name: "notes.md" });
     mockTextParts(info, { 1: "first", 2: "second" });
@@ -490,13 +519,16 @@ describe("MaterialFileLine", () => {
     });
     const page = deferred<{
       info: MaterialFileInfo;
-      part: { number: number; label: string; text: string };
+      part: MaterialFilePartView;
     }>();
     mocks.read.mockImplementation(() => page.promise);
     act(() => byTestId("training-material-file-part-next")?.click());
     expect(byTestId("training-material-file-save")?.disabled).toBe(true);
     await act(async () => {
-      page.resolve({ info, part: { number: 2, label: "Part 2", text: "second" } });
+      page.resolve({
+        info,
+        part: { number: 2, label: "Part 2", text: "second", lineContinues: false },
+      });
       await page.promise;
     });
     expect(byTestId("training-material-file-save")?.disabled).toBe(false);
@@ -511,7 +543,7 @@ describe("MaterialFileLine", () => {
     });
     const page = deferred<{
       info: MaterialFileInfo;
-      part: { number: number; label: string; text: string };
+      part: MaterialFilePartView;
     }>();
     mocks.read.mockImplementation(() => page.promise);
     act(() => byTestId("training-material-file-part-next")?.click());
@@ -571,7 +603,7 @@ describe("MaterialFileLine", () => {
     const info = file({ kind: "text", parts: 2, name: "notes.md" });
     mocks.read.mockImplementation(async (_id: string, part: number) => ({
       info,
-      part: part === 1 ? { number: 1, label: "Part 1", text: "first" } : null,
+      part: part === 1 ? { number: 1, label: "Part 1", text: "first", lineContinues: false } : null,
     }));
     render({ file: info });
     await act(async () => {
@@ -608,7 +640,7 @@ describe("MaterialFileLine", () => {
     const info = file({ kind: "pdf", parts: 1 });
     mocks.read.mockResolvedValue({
       info,
-      part: { number: 1, label: "Page 1", text: "pdf text" },
+      part: { number: 1, label: "Page 1", text: "pdf text", lineContinues: false },
     });
     render({ file: info });
     await act(async () => {

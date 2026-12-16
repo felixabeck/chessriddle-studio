@@ -4804,7 +4804,12 @@ export type MaterialFileKind = "text" | "word" | "pdf" | "pgn"
 /**
  * One part as the reader shows it: its 1-based number, label and text.
  */
-export type MaterialFilePartView = { number: number; label: string; text: string }
+export type MaterialFilePartView = { number: number; label: string; text: string; 
+/**
+ * Whether the next part continues this part's last line: no line end stands between them.
+ * Says nothing on the last part.
+ */
+lineContinues: boolean }
 /**
  * One page of a material's file: its summary and the requested part, or `None` when the number
  * is outside `1..=info.parts`.

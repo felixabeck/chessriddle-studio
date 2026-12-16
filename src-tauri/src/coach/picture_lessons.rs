@@ -1410,6 +1410,7 @@ mod tests {
                         page_from: None,
                         page_to: None,
                         text,
+                        line_continues: false,
                     }],
                     cut: false,
                     unreadable_pages: 0,
