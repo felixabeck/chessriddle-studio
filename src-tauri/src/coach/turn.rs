@@ -1,64 +1,16 @@
-//! Pieces of a Coach turn with a board part: the engine's baseline and the database's statistics
-//! before the first model round, and the checked answer with its repair round.
+//! The end of a Coach turn with a board part: the checked answer with its repair round.
 
 use super::{
     answer::Answer,
     backend::Message,
     driver::TurnOutcome,
-    engine::Analyst,
     error::CoachError,
-    lines::{terminal, TurnPosition},
+    lines::TurnPosition,
     model_loop::{ModelRounds, ProgressSink},
-    prompt::{self, Baseline, DatabaseEvidence, Evidence},
-    stats::{Statistics, StatsError},
+    prompt,
 };
 
-const BASELINE_LINES: u16 = 3;
-const BASELINE_SEARCH_MILLIS: u32 = 2000;
-
 pub(crate) type TurnEnd = TurnOutcome<Answer>;
-
-/// The engine's baseline and the reference database's statistics for the turn position, asked
-/// before the first model round of a turn with a board part. `statistics` becomes `None` when the game is over at the position or the
-/// database does not answer, so the database is not offered as a tool afterwards. `on_database`
-/// reports that the database is being asked. An `Err` ends the turn with that error.
-pub(crate) async fn gather_evidence(
-    analyst: &mut dyn Analyst,
-    statistics: &mut Option<&mut (dyn Statistics + '_)>,
-    turn: &TurnPosition,
-    on_database: &mut (dyn FnMut() + Send),
-) -> Result<Evidence, CoachError> {
-    // The engine speaks first: no model round starts without evidence about the position.
-    let baseline = match terminal(turn.position()) {
-        Some(terminal) => Baseline::Terminal(terminal),
-        None => match analyst
-            .analyse(turn.moves(), BASELINE_LINES, BASELINE_SEARCH_MILLIS)
-            .await
-        {
-            Ok(lines) if lines.is_empty() => return Err(CoachError::EngineFailed),
-            Ok(lines) => Baseline::Lines(lines),
-            Err(error) => return Err(error),
-        },
-    };
-    // Then the reference database: what is played from the position. A finished game has no
-    // moves to look up, and a database that does not answer now is not asked again in this turn.
-    if matches!(baseline, Baseline::Terminal(_)) {
-        *statistics = None;
-    }
-    let mut database = None;
-    if let Some(source) = statistics.as_deref_mut() {
-        on_database();
-        database = Some(match source.moves(&turn.fen()).await {
-            Ok(moves) => DatabaseEvidence::Moves(moves),
-            Err(StatsError::Cancelled) => return Err(CoachError::Cancelled),
-            Err(StatsError::Unavailable) => DatabaseEvidence::Unavailable,
-        });
-    }
-    if matches!(database, Some(DatabaseEvidence::Unavailable)) {
-        *statistics = None;
-    }
-    Ok(Evidence { baseline, database })
-}
 
 /// Checks the final text. Lines that are not legal get one repair round; whatever is still not
 /// legal afterwards stays in the answer as plain text. Game and move marks stay as written in the
@@ -215,14 +167,10 @@ pub(crate) mod tests {
     }
 
     // ---------------------------------------------------------------------------------------
-    // `gather_evidence` and `finish`, the pieces a turn with a board part runs.
+    // `finish`, the piece a turn with a board part ends with.
     // ---------------------------------------------------------------------------------------
 
-    use crate::coach::{
-        backend::CHESS_TOOL_NAMESPACE,
-        stats::tests::{played, ScriptedStatistics},
-        tools::tests::{ScriptedAnalyst, START},
-    };
+    use crate::coach::{backend::CHESS_TOOL_NAMESPACE, tools::tests::START};
 
     /// What a sink was told, in order.
     #[derive(Default)]
@@ -242,113 +190,6 @@ pub(crate) mod tests {
 
     fn after_e4_e5() -> TurnPosition {
         TurnPosition::new(START, &["e2e4".to_owned(), "e7e5".to_owned()]).unwrap()
-    }
-
-    async fn evidence_with(
-        analyst: &mut ScriptedAnalyst,
-        statistics: Option<&mut ScriptedStatistics>,
-        turn: &TurnPosition,
-    ) -> (Result<Evidence, CoachError>, bool, usize) {
-        let mut statistics = statistics.map(|s| s as &mut dyn Statistics);
-        let mut told = 0;
-        let evidence = gather_evidence(analyst, &mut statistics, turn, &mut || told += 1).await;
-        (evidence, statistics.is_some(), told)
-    }
-
-    #[tokio::test]
-    async fn the_engine_speaks_first_then_the_database_is_asked_once_about_the_position() {
-        let mut analyst = ScriptedAnalyst::default();
-        let mut stats = ScriptedStatistics {
-            answer: Some(Ok(vec![played("Nf3", 6, 3, 1)])),
-            ..Default::default()
-        };
-        let (evidence, offered, told) =
-            evidence_with(&mut analyst, Some(&mut stats), &after_e4_e5()).await;
-        let evidence = evidence.unwrap();
-        assert!(matches!(evidence.baseline, Baseline::Lines(ref lines) if lines.len() == 3));
-        assert!(
-            matches!(evidence.database, Some(DatabaseEvidence::Moves(ref moves)) if moves.len() == 1)
-        );
-        assert_eq!(analyst.asked.len(), 1);
-        assert_eq!(
-            (analyst.asked[0].1, analyst.asked[0].2),
-            (BASELINE_LINES, BASELINE_SEARCH_MILLIS)
-        );
-        assert_eq!(stats.asked, [after_e4_e5().fen()]);
-        assert!(offered, "a database that answered stays offered as a tool");
-        assert_eq!(told, 1);
-    }
-
-    #[tokio::test]
-    async fn an_engine_without_lines_or_with_an_error_ends_the_turn_before_the_database() {
-        let mut stats = ScriptedStatistics::default();
-        let mut empty = ScriptedAnalyst {
-            empty: true,
-            ..Default::default()
-        };
-        let (evidence, _, told) = evidence_with(&mut empty, Some(&mut stats), &after_e4_e5()).await;
-        assert_eq!(evidence.err(), Some(CoachError::EngineFailed));
-        assert_eq!(told, 0);
-        let mut failing = ScriptedAnalyst {
-            fail_with: Some(CoachError::Cancelled),
-            ..Default::default()
-        };
-        let (evidence, _, _) = evidence_with(&mut failing, Some(&mut stats), &after_e4_e5()).await;
-        assert_eq!(evidence.err(), Some(CoachError::Cancelled));
-        assert!(stats.asked.is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_finished_game_asks_neither_the_engine_nor_the_database() {
-        let mated =
-            TurnPosition::new(START, &["f2f3", "e7e5", "g2g4", "d8h4"].map(String::from)).unwrap();
-        let mut analyst = ScriptedAnalyst::default();
-        let mut stats = ScriptedStatistics::default();
-        let (evidence, offered, told) = evidence_with(&mut analyst, Some(&mut stats), &mated).await;
-        let evidence = evidence.unwrap();
-        assert!(matches!(evidence.baseline, Baseline::Terminal(_)));
-        assert!(evidence.database.is_none());
-        assert!(analyst.asked.is_empty() && stats.asked.is_empty());
-        assert!(!offered);
-        assert_eq!(told, 0);
-    }
-
-    #[tokio::test]
-    async fn a_database_that_does_not_answer_is_named_and_withdrawn_and_a_cancelled_one_ends_the_turn(
-    ) {
-        let mut stats = ScriptedStatistics {
-            answer: Some(Err(StatsError::Unavailable)),
-            ..Default::default()
-        };
-        let (evidence, offered, _) = evidence_with(
-            &mut ScriptedAnalyst::default(),
-            Some(&mut stats),
-            &after_e4_e5(),
-        )
-        .await;
-        assert!(matches!(
-            evidence.unwrap().database,
-            Some(DatabaseEvidence::Unavailable)
-        ));
-        assert!(!offered);
-
-        let mut cancelled = ScriptedStatistics {
-            answer: Some(Err(StatsError::Cancelled)),
-            ..Default::default()
-        };
-        let (evidence, _, _) = evidence_with(
-            &mut ScriptedAnalyst::default(),
-            Some(&mut cancelled),
-            &after_e4_e5(),
-        )
-        .await;
-        assert_eq!(evidence.err(), Some(CoachError::Cancelled));
-
-        let (evidence, offered, told) =
-            evidence_with(&mut ScriptedAnalyst::default(), None, &after_e4_e5()).await;
-        assert!(evidence.unwrap().database.is_none());
-        assert!(!offered);
-        assert_eq!(told, 0);
     }
 
     async fn finished(

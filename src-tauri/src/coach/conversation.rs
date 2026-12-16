@@ -2,8 +2,7 @@
 //!
 //! For each conversation of a window the store keeps the transcript: every question's user message
 //! as it was sent and the answer as it was shown, the record of what the Coach looked up for the
-//! newest question, the text of each context block as last sent, and what the evidence of the last
-//! board part depended on. A follow-up question is then sent as the transcript followed by a
+//! newest question, and the text of each context block as last sent. A follow-up question is then sent as the transcript followed by a
 //! message with only what is new. A user message is kept as the look-up record at its head and
 //! the rest; only the newest records stay in full ([`MAX_KEPT_LOOKUPS_BYTES`], step 7b), an older
 //! one is replaced by its short form, so its message is then no longer the one that was sent.
@@ -20,11 +19,7 @@ use std::{
 };
 
 use super::{backend::Message, lookup_record::KeptRecord};
-use crate::{
-    credentials::CoachConnectionHandle,
-    engine::EngineOption,
-    infra::path_authority::{DatabaseHandle, EngineHandle},
-};
+use crate::credentials::CoachConnectionHandle;
 
 /// Conversations kept at once; the least recently used is dropped when another is committed.
 pub(crate) const MAX_CONVERSATIONS: usize = 8;
@@ -113,7 +108,7 @@ pub(crate) enum Block {
     GameNote,
     /// The review packet or the line saying that the game was not reviewed.
     Review,
-    /// The position with the engine's and the database's evidence.
+    /// The position on the board.
     Position,
 }
 
@@ -135,27 +130,6 @@ impl Block {
     }
 }
 
-/// Everything the evidence of a board part depends on (S4): the position the engine evaluates
-/// (the start position and the exact move list, never a joined string), the engine with its
-/// executable and its options, and the reference database.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct EvidenceKey {
-    pub start_fen: String,
-    pub moves: Vec<String>,
-    pub engine_id: String,
-    pub engine: EngineHandle,
-    pub uci_options: Vec<EngineOption>,
-    pub reference_db: Option<DatabaseHandle>,
-}
-
-/// The evidence last gathered in a conversation: its key, and whether the gathering withdrew the
-/// reference database from the turn's tools (a finished game, a database that did not answer).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct EvidenceState {
-    pub key: EvidenceKey,
-    pub statistics_withdrawn: bool,
-}
-
 /// What a turn that matched its conversation continues from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Transcript {
@@ -164,7 +138,6 @@ pub(crate) struct Transcript {
     pub lookups: Option<KeptRecord>,
     /// Each block's text as last sent.
     pub blocks: HashMap<Block, String>,
-    pub evidence: Option<EvidenceState>,
 }
 
 impl Transcript {
@@ -224,8 +197,6 @@ pub(crate) struct TurnCommit {
     pub lookups: Option<KeptRecord>,
     /// The blocks the turn sent, with their text.
     pub blocks: Vec<(Block, String)>,
-    /// The evidence state of the turn's board part, if it had one.
-    pub evidence: Option<EvidenceState>,
 }
 
 /// How a turn of a conversation ended.
@@ -395,9 +366,6 @@ impl ConversationStore {
                             return;
                         }
                         transcript.blocks.extend(commit.blocks);
-                        if commit.evidence.is_some() {
-                            transcript.evidence = commit.evidence;
-                        }
                         if !entry.connections.contains(&start.connection) {
                             entry.connections.push(start.connection.clone());
                         }
@@ -412,7 +380,6 @@ impl ConversationStore {
                                 turns,
                                 lookups: commit.lookups,
                                 blocks: commit.blocks.into_iter().collect(),
-                                evidence: commit.evidence,
                             },
                             revision,
                             connections: vec![start.connection.clone()],
@@ -526,7 +493,6 @@ mod tests {
             seed: Vec::new(),
             lookups: None,
             blocks: vec![(Block::Briefing, "briefing".into())],
-            evidence: None,
         }
     }
 

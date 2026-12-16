@@ -2,7 +2,7 @@
 id: ai-connections
 title: Coach 与 AI 连接
 summary: 连接 AI 提供商或本地模型，以启用分析棋盘上的 Coach 和 Assistant。
-source: 0649c1e9c3f18f07
+source: 304405f5fa55c6f4
 ---
 
 AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[settings-category:coach]] ({{label:Settings.AI}}) 中管理您的连接。
@@ -23,14 +23,14 @@ AI 连接同时为 Coach（分析棋盘上）和 Assistant 提供支持。在 [[
 要在分析棋盘上使用 Coach：
 - 打开 {{label:Board.Tabs.Coach}} 标签页（或按 {{label:Settings.Keybinds.Actions.COACH_TAB}} 快捷键）。
 - Coach 需要一个本地国际象棋引擎来验证其分析变化。在 [[setting:coach-engine]] ({{label:Settings.Coach.Engine}}) 中选择它使用的引擎，或在 [[page:engines]] ({{label:SideBar.Engines}}) 中安装引擎。
-- 针对当前局面提问。在向某个连接发送第一个问题前，Studio 会显示列出发送内容的教练说明（见下文）。
+- 您可以询问棋盘上的局面、整盘棋或您的训练。只有当您的问题需要时，教练才会用引擎核对局面。在向某个连接发送第一个问题前，Studio 会显示列出发送内容的教练说明（见下文）。
 - 悬停或点击 Coach 回答中的着法变化，即可在不改变对局的情况下于迷你棋盘上预览。点击变化旁的 {{label:Coach.InsertLine}} 可将其作为变例插入。
 
 使用您的个人 Coach：
 - 您的个人 Coach 了解您的训练计划和资料、笔记本、训练日志与回顾以及已复盘对局，并与您交流训练、对局和进展。关于您的等级分，它采用所读取的已复盘对局中每个网站和每种时限下最新的带等级分对局，并附上该对局的日期，因此旧的等级分会显示为旧的。对于每份训练资料，它知道标题、类型、领域、笔记、您是否已完成以及您记录的时间，但从不知道其存放位置，也无法打开资料本身。为资料附加文件后，Coach 可以在其中搜索，并读取问题所需的部分。
 - 每个 AI 连接需接受一次教练说明：你用该连接发送的第一个问题会打开说明，点击{{label:PersonalCoach.Notice.Accept}}即发送该问题（在此之前不会发送任何内容）。你也可以预先通过 [[page:personal-coach]] ({{label:PersonalCoach.Intro.Title}}) 的介绍卡片上的 {{label:PersonalCoach.ShowNotice}} 打开说明，或在导入对话框或已开始的操作针对尚未接受该说明的连接提供它时打开。要为某个连接停用教练，请在 [[settings-category:coach]] ({{label:Settings.AI}}) 下移除该连接。当新的说明文本改变了发送内容时，教练会在你的下一个问题之前再次询问；介绍卡片和教练面板会说明这一点。
 - 在用连接提出第一个问题前，Studio 会显示说明，列出会发送给该连接提供方的内容。每次提问：你的问题以及你与教练到目前为止的对话，包括教练为你上一个问题查阅的内容；教练的笔记、你的训练计划和你关注的原则；你的训练记录与复盘，以及每次训练所用的资料；你的训练资料及其笔记、是否已完成、记录的时间，以及是否附有文件和文件分为几部分；包含日期、结果、对手姓名、双方等级分和网站的已分析对局摘要，并附上你在每个网站和每种时限下的最新等级分；以及当前打开页面显示的内容。教练为回答查阅资料时：笔记本条目和对局笔记；你下过的对局，包括着法、你在其中的注释、复盘和你的对局笔记；以及附加到训练资料的文件的文件名、各部分的标题、搜索结果和教练读取的部分。在分析棋盘上提问时，还会发送：局面以及带有你注释的对局、你的开局库文件从该局面走的着法、对局的复盘和你为它写的对局笔记，以及本机引擎和参考数据库对该局面的结果。仅在你自己开始时：导入笔记时，其文本分部分发送，并附上笔记本中已有的原则、课程和笔记的标题与开头，用于查找重复；把注释过的对局读成对局笔记时，你选择的每局对局及你的评论逐局发送；要求读取导入文档中图片的局面时，发送该图片。
-- 点击顶部栏中的 {{label:Navigation.AskCoach}} 可在任何非分析页面旁以 {{label:PersonalCoach.Title}} 模式打开侧栏（顶部的开关可在 {{label:PersonalCoach.Title}} 与 {{label:Assistant.Title}} 之间切换），或打开 [[page:coach]] ({{label:SideBar.Coach}})。在分析棋盘上，{{label:Navigation.AskCoach}} 会打开棋盘的 {{label:Board.Tabs.Coach}} 面板来解答当前局面。在那里是同一位教练、同一段对话：它还能看到这盘棋，用引擎核对变化，你也可以把它给出的变化插入对局。在棋盘上它需要一个引擎。教练提到这盘棋中的某一步时，点击它即可让棋盘跳到这一步。问题和回答都可以选中并复制。对话属于窗口而不属于对局。Studio 会把它保存在这台电脑上，所以重启后它仍会打开。{{label:Coach.NewConversation}} 旁边的 {{label:Coach.Conversations}} 列出以前的对话，可以打开或删除；打开的以前对话会读取当前打开的对局。
+- 点击顶部栏中的 {{label:Navigation.AskCoach}} 可在任何非分析页面旁以 {{label:PersonalCoach.Title}} 模式打开侧栏（顶部的开关可在 {{label:PersonalCoach.Title}} 与 {{label:Assistant.Title}} 之间切换），或打开 [[page:coach]] ({{label:SideBar.Coach}})。在分析棋盘上，{{label:Navigation.AskCoach}} 会打开棋盘的 {{label:Board.Tabs.Coach}} 面板。在那里是同一位教练、同一段对话：它还能看到这盘棋，用引擎核对变化，你也可以把它给出的变化插入对局。在棋盘上它需要一个引擎。教练提到这盘棋中的某一步时，点击它即可让棋盘跳到这一步。问题和回答都可以选中并复制。对话属于窗口而不属于对局。Studio 会把它保存在这台电脑上，所以重启后它仍会打开。{{label:Coach.NewConversation}} 旁边的 {{label:Coach.Conversations}} 列出以前的对话，可以打开或删除；打开的以前对话会读取当前打开的对局。
 - 当你第一次以 {{label:PersonalCoach.Title}} 模式打开侧边栏、而 Coach 还没有关于你的笔记时，一张卡片会提议让 Coach 了解你：{{label:PersonalCoach.Setup.Start}} 会开始几个简短的问题，关于你的目标、你的时间以及你的训练方式，每个问题都可以跳过，之后 Coach 可以为你建议一份训练计划。{{label:PersonalCoach.Setup.NotNow}} 会收起这张卡片，{{label:PersonalCoach.Setup.Button}} 可以稍后开始这些问题。
 - 在 [[page:coach]] → {{label:Coach.Section.MyGames}} 中，{{label:Coach.Insights.AskCoach}} 会询问教练该区块所显示的对局（按其时间范围和筛选条件）中有什么反复出现；教练随后会读取每盘一行，最多 100 盘。在 [[page:coach-training]] 中最新的每周回顾和最新的月度回顾上，{{label:Coach.Training.Review.Discuss}} 可以和教练讨论这份回顾。两者都会在存在 AI 连接时出现。
 - 您可以向教练询问自己下过的对局，例如最近的对局、与某人的对局、某个开局或某段时间的对局：它会在您的已复盘对局中查找，并读取问题需要的对局，包括您的注释、复盘和对局笔记。工作时，它会显示何时在浏览您的对局以及正在读取哪盘对局。只有已复盘对局才能被找到：足够长、不过长并且在复盘时间范围内的对局。教练在回答中提到您的某盘对局时，旁边的按钮会打开这盘对局及其复盘。

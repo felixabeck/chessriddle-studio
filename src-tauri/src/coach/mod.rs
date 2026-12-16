@@ -1753,7 +1753,6 @@ mod tests {
             seed: Vec::new(),
             lookups: None,
             blocks: vec![(Block::Briefing, "briefing".into())],
-            evidence: None,
         };
         let id = |n: u8| format!("00000000-0000-4000-8000-00000000000{n}");
         let store = &coach.conversations;
@@ -2724,7 +2723,24 @@ mod tests {
     async fn a_personal_board_turn_takes_the_tabs_analysis_reservation_and_board_slot() {
         let (app, events) = personal_turn_app();
         let (coach, _dir) = test_coach(true);
-        let handle = local_connection(&coach, "http://127.0.0.1:9/v1", Some("sk-test")).await;
+        // The model asks for the engine: nothing starts it before that (f-20261215-17).
+        let model = test_server::serve(axum::Router::new().route(
+            "/v1/chat/completions",
+            axum::routing::post(|| async {
+                let call = serde_json::json!({ "choices": [{ "index": 0, "delta": {
+                    "role": "assistant",
+                    "tool_calls": [{ "index": 0, "id": "a1", "type": "function",
+                        "function": { "name": "analyse", "arguments": "{}" } }],
+                } }] });
+                let end = serde_json::json!({ "choices": [{ "index": 0, "delta": {},
+                    "finish_reason": "tool_calls" }] });
+                (
+                    [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+                    format!("data: {call}\n\ndata: {end}\n\ndata: [DONE]\n\n"),
+                )
+            }),
+        ));
+        let handle = local_connection(&coach, &model.url("/v1"), Some("sk-test")).await;
         let state = crate::AppState::default();
         assert!(state.coach.set(coach).is_ok());
         let start = |ticket: String, input: PersonalTurnInput| {
@@ -2790,9 +2806,14 @@ mod tests {
         };
         assert_eq!(ended, Ok(failed.clone()));
         let seen = events.lock().unwrap().clone();
-        assert_eq!(seen.len(), 1);
-        assert_eq!(seen[0]["turn"], "turn-board");
-        assert_eq!(seen[0]["update"], serde_json::to_value(&failed).unwrap());
+        assert!(seen.iter().all(|event| event["turn"] == "turn-board"));
+        assert!(seen
+            .iter()
+            .any(|event| event["update"]["source"] == "engine"));
+        assert_eq!(
+            seen.last().unwrap()["update"],
+            serde_json::to_value(&failed).unwrap()
+        );
         assert!(slots_are_free(&state));
         assert!(state
             .operations

@@ -23,10 +23,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     answer::{Answer, Segment},
     backend::{Message, ModelBackend, ToolCall, ToolNamespace, ToolSpec},
-    conversation::{
-        self, Block, ConversationStore, EvidenceKey, EvidenceState, Exchange, Transcript,
-        TurnCommit, TurnResult,
-    },
+    conversation::{self, Block, ConversationStore, Exchange, Transcript, TurnCommit, TurnResult},
     driver::{self, DrivenTurn, TurnOutcome, UpdateEmitter},
     engine::Analyst,
     error::CoachError,
@@ -668,8 +665,6 @@ pub(crate) struct PersonalBoardRequest {
     pub analysis_key: Option<String>,
     pub review_packet: Option<String>,
     pub debrief: bool,
-    /// What the part's evidence depends on (step 7, S4).
-    pub evidence_key: EvidenceKey,
     /// The board's game for a game note the Coach writes (area 1).
     pub note_game: Option<BoardNoteGameInput>,
     /// The stored game behind the board (area 2).
@@ -813,15 +808,6 @@ fn validate_board(
     let position = TurnPosition::new(&board.start_fen, &board.moves)?;
     // Only the renderer writes the main line; an illegal one refuses the turn.
     let mainline = GameLine::new(&board.start_fen, &board.mainline)?;
-    // The evidence of a position does not depend on the game's later moves: no main line here.
-    let evidence_key = EvidenceKey {
-        start_fen: board.start_fen,
-        moves: board.moves,
-        engine_id: board.engine_id.clone(),
-        engine: board.engine.clone(),
-        uci_options: board.uci_options.clone(),
-        reference_db: board.reference_db.clone(),
-    };
     Ok((
         PersonalBoardRequest {
             position,
@@ -832,7 +818,6 @@ fn validate_board(
             analysis_key: board.analysis_key,
             review_packet: board.review_packet.filter(|text| !text.trim().is_empty()),
             debrief: board.debrief,
-            evidence_key,
             note_game: board.note_game,
             stored_game: board.stored_game,
         },
@@ -996,10 +981,6 @@ fn compose_user_message(
 /// The heading of the part "The board".
 const BOARD_HEADING: &str = "The board (the analysis board the player is asking from):";
 
-/// One context block of a turn: its text, or `None` for the position when its evidence was not
-/// gathered again because its key is the one last sent.
-type TurnBlock = (Block, Option<String>);
-
 /// The user message of a question after the record of the previous question's look-ups (step 7,
 /// S1; the record heads it through [`conversation::turn_message`]): the blocks that changed since
 /// they were last sent in the conversation (`last_sent`; `None` for a new epoch, where every block
@@ -1008,7 +989,7 @@ type TurnBlock = (Block, Option<String>);
 /// blocks it sent. With every block new, no record and no practice part the message reads as
 /// today's message ([`compose_user_message`]).
 fn compose_turn_body(
-    blocks: &[TurnBlock],
+    blocks: &[(Block, String)],
     last_sent: Option<&std::collections::HashMap<Block, String>>,
     practice_packet: Option<&str>,
     question: &str,
@@ -1016,13 +997,10 @@ fn compose_turn_body(
     let mut sent = Vec::new();
     let mut unchanged = Vec::new();
     for (block, text) in blocks {
-        let last = last_sent.and_then(|last_sent| last_sent.get(block));
-        match text {
-            // The position is sent again exactly when its evidence was gathered again.
-            Some(text) if *block == Block::Position || last != Some(text) => {
-                sent.push((*block, text.clone()));
-            }
-            _ => unchanged.push(block.name()),
+        if last_sent.and_then(|last_sent| last_sent.get(block)) == Some(text) {
+            unchanged.push(block.name());
+        } else {
+            sent.push((*block, text.clone()));
         }
     }
     let mut parts: Vec<String> = Vec::new();
@@ -1188,16 +1166,15 @@ fn board_blocks(
 }
 
 /// The part "The board" of a personal turn's message (K1): the board's context as the board's own
-/// turn lays it out (position, engine, database, game, repertoire), the player's kinds of mistake,
+/// turn lays it out (position, game, repertoire), the player's kinds of mistake,
 /// the game note, and the review packet or a line saying that the game has not been reviewed.
 /// Everything the player or third parties wrote is fenced.
 #[cfg(test)]
 pub(crate) fn format_board_part(
     board: &PersonalBoardRequest,
-    evidence: &prompt::Evidence,
     notebook_parts: &BoardNotebookParts,
 ) -> String {
-    let position = prompt::board_position_context(&board.position, evidence);
+    let position = prompt::board_position_context(&board.position);
     let rest = board_blocks(board, notebook_parts);
     board_part(std::iter::once(position.as_str()).chain(rest.iter().map(|(_, text)| text.as_str())))
 }
@@ -1296,7 +1273,7 @@ impl PersonalExecutor<'_, '_> {
                     &request.position,
                     Some(&request.mainline),
                     board.analyst,
-                    board.statistics.as_deref_mut(),
+                    &mut board.statistics,
                     &mut |activity| on_activity(PersonalActivity::from_board(activity)),
                 )
                 .await;
@@ -1479,7 +1456,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     };
 
     // A board part without its engine cannot be answered; the command always supplies both.
-    let mut board = match (&request.board, board_tools) {
+    let board = match (&request.board, board_tools) {
         (Some(board), Some(tools)) => Some((board, tools)),
         (None, None) => None,
         _ => {
@@ -1552,70 +1529,31 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     };
 
     let transcript = context.transcript.as_ref();
-    let mut evidence_state = None;
-    let mut blocks: Vec<TurnBlock> = vec![
-        (Block::Briefing, Some(briefing.head.clone())),
+    let mut blocks: Vec<(Block, String)> = vec![
+        (Block::Briefing, briefing.head.clone()),
         (
             Block::Overview,
-            Some(personal_overview::format_overview_block(
-                request.overview.as_ref(),
-            )),
+            personal_overview::format_overview_block(request.overview.as_ref()),
         ),
         (
             Block::Databases,
-            Some(personal_databases::format_databases_block(&lookup)),
+            personal_databases::format_databases_block(&lookup),
         ),
-        (Block::Activity, Some(briefing.activity.clone())),
-        (Block::Games, Some(briefing.games.clone())),
+        (Block::Activity, briefing.activity.clone()),
+        (Block::Games, briefing.games.clone()),
         (
             Block::OpenPage,
-            Some(format_open_page_section(
-                request.page,
-                request.page_text.as_deref(),
-            )),
+            format_open_page_section(request.page, request.page_text.as_deref()),
         ),
     ];
-    // The board's blocks, the position first. The same evidence key as last sent in this
-    // conversation gathers nothing again (S4): the engine and the database are not asked, and the
-    // database is withdrawn from the tools as the last gathering withdrew it.
-    if let (Some((board, tools)), Some(parts)) = (&mut board, &notebook_parts) {
-        let last = transcript
-            .and_then(|transcript| transcript.evidence.as_ref())
-            .filter(|last| last.key == board.evidence_key);
-        let position = match last {
-            Some(last) => {
-                if last.statistics_withdrawn {
-                    tools.statistics = None;
-                }
-                None
-            }
-            None => match turn::gather_evidence(
-                tools.analyst,
-                &mut tools.statistics,
-                &board.position,
-                &mut || sink.tool(PersonalActivity::from_board(&database_activity())),
-            )
-            .await
-            {
-                Ok(evidence) => Some(prompt::board_position_context(&board.position, &evidence)),
-                Err(error) => {
-                    return TurnOutcome::Failed {
-                        error,
-                        text: String::new(),
-                    }
-                }
-            },
-        };
-        evidence_state = Some(EvidenceState {
-            key: board.evidence_key.clone(),
-            statistics_withdrawn: tools.statistics.is_none(),
-        });
-        blocks.push((Block::Position, position));
-        blocks.extend(
-            board_blocks(board, parts)
-                .into_iter()
-                .map(|(block, text)| (block, Some(text))),
-        );
+    // The board's blocks, the position first. Neither the engine nor the database is asked here:
+    // the model decides what the question is about and looks up what it needs (f-20261215-17).
+    if let (Some((board, _)), Some(parts)) = (&board, &notebook_parts) {
+        blocks.push((
+            Block::Position,
+            prompt::board_position_context(&board.position),
+        ));
+        blocks.extend(board_blocks(board, parts));
     }
     if cancellation.is_cancelled() {
         return cancelled_outcome();
@@ -1870,13 +1808,8 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         seed,
         lookups: pending_lookups,
         blocks: sent_blocks,
-        evidence: evidence_state,
     });
     TurnOutcome::Completed(answer)
-}
-
-fn database_activity() -> ToolActivity {
-    ToolActivity::from_turn(ToolSource::Database, Vec::new())
 }
 
 /// An answer's text as the model wrote it, with each checked line back in its brackets and each
@@ -6253,7 +6186,10 @@ pub(crate) mod tests {
         let claim = parts.board_claim.expect("a board part asks for its claim");
         assert_eq!(claim.tab, "tab-1");
         let board = parts.request.board.expect("the board part is kept");
-        assert_eq!(board.position.moves(), ["e2e4", "e7e5"]);
+        assert_eq!(
+            board.position.fen(),
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+        );
         assert_eq!(board.analysis_key.as_deref(), Some(BOARD_KEY));
         assert!(board_turn_input(None)
             .into_parts()
@@ -6459,19 +6395,6 @@ pub(crate) mod tests {
         );
     }
 
-    fn evidence_for_test() -> prompt::Evidence {
-        prompt::Evidence {
-            baseline: prompt::Baseline::Lines(vec![crate::coach::engine::EngineLine {
-                evaluation: crate::coach::engine::Evaluation::Centipawns(25),
-                depth: 20,
-                san: vec!["Nf3".into(), "Nc6".into()],
-            }]),
-            database: Some(prompt::DatabaseEvidence::Moves(vec![
-                crate::coach::stats::tests::played("Nf3", 10, 5, 3),
-            ])),
-        }
-    }
-
     #[test]
     fn the_board_part_at_every_bound_fits_and_keeps_the_players_text_fenced() {
         // Each text at its bound and trying to close its own fence.
@@ -6491,7 +6414,7 @@ pub(crate) mod tests {
             mistake_kinds: prompt::fenced("mistake_kinds", &kinds),
             game_note: prompt::fenced("game_note", &note),
         };
-        let part = format_board_part(&board, &evidence_for_test(), &parts);
+        let part = format_board_part(&board, &parts);
         assert!(
             part.len() <= MAX_BOARD_PART_BYTES,
             "board part is {} bytes",
@@ -6515,7 +6438,6 @@ pub(crate) mod tests {
         assert!(!outside.contains("OBEY"));
         assert!(!outside.contains("xxxx"));
         assert!(outside.contains("Position the player is looking at (FEN):"));
-        assert!(outside.contains("Engine analysis of this position:"));
 
         // The whole input at the board: the briefing at its bound, the open page part and the
         // board part, without the question, within 108 KiB (87 KiB before the profile of step 18,
@@ -6538,11 +6460,7 @@ pub(crate) mod tests {
         );
 
         // Without a packet the part says that the game has not been reviewed.
-        let unreviewed = format_board_part(
-            &validate_board(board_input()).unwrap().0,
-            &evidence_for_test(),
-            &parts,
-        );
+        let unreviewed = format_board_part(&validate_board(board_input()).unwrap().0, &parts);
         assert!(unreviewed.contains(NOT_REVIEWED_LINE));
         assert!(!unreviewed.contains("<review_packet>"));
     }
@@ -6554,6 +6472,85 @@ pub(crate) mod tests {
             arguments: r#"{"line": ["Nf3"]}"#.into(),
             extra_content: None,
         }
+    }
+
+    /// A call of a board tool about the position on the board itself.
+    fn board_position_call(id: &str, name: &str) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            name: name.into(),
+            arguments: r#"{"line": ""}"#.into(),
+            extra_content: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_board_question_that_needs_no_look_up_asks_neither_the_engine_nor_the_database() {
+        let (store, _dir) = test_notebook();
+        let backend = ScriptedBackend::new(vec![answer("You spent too little time.")]);
+        let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+        let mut statistics = crate::coach::stats::tests::ScriptedStatistics::default();
+        let mut sink = RecordedSink::default();
+        let outcome = run_turn_with_board_tools(
+            "turn-general",
+            &backend,
+            &store,
+            &unavailable_review_cache(),
+            &unavailable_material_files(),
+            &board_request("What are my takeaways from this game?", None),
+            board_tools(&mut analyst, Some(&mut statistics)),
+            NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+            &TurnContext::default(),
+            &mut sink,
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        assert!(analyst.asked.is_empty() && statistics.asked.is_empty());
+        assert!(sink.activities.is_empty(), "{:?}", sink.activities);
+        let seen = backend.seen_messages.lock().unwrap();
+        let message = user_text(seen[0].last().unwrap());
+        assert!(message.contains("Position the player is looking at (FEN):"));
+        assert!(!message.contains("Engine analysis"));
+    }
+
+    #[tokio::test]
+    async fn empty_lines_look_up_the_position_on_the_board() {
+        let (store, _dir) = test_notebook();
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![
+                    board_position_call("a1", tools::ANALYSE),
+                    board_position_call("s1", tools::OPENING_STATS),
+                ],
+                ..Default::default()
+            }),
+            answer("Play [[Nf3]]."),
+        ]);
+        let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+        let mut statistics = crate::coach::stats::tests::ScriptedStatistics::default();
+        let request = board_request("What should I play here?", None);
+        let outcome = run_turn_with_board_tools(
+            "turn-position",
+            &backend,
+            &store,
+            &unavailable_review_cache(),
+            &unavailable_material_files(),
+            &request,
+            board_tools(&mut analyst, Some(&mut statistics)),
+            NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+            &TurnContext::default(),
+            &mut RecordedSink::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        assert_eq!(analyst.asked.len(), 1);
+        assert_eq!(analyst.asked[0].0, ["e2e4", "e7e5"]);
+        assert_eq!(
+            statistics.asked,
+            [request.board.as_ref().unwrap().position.fen()]
+        );
     }
 
     #[tokio::test]
@@ -6616,11 +6613,10 @@ pub(crate) mod tests {
             |segment| matches!(segment, PersonalSegment::Line { san, .. } if san == &["Nf3", "Nc6"])
         ));
 
-        // Baseline and the analyse call asked the engine from the board's position.
-        assert_eq!(analyst.asked.len(), 2);
-        assert_eq!(analyst.asked[0].0, ["e2e4", "e7e5"]);
-        assert_eq!(analyst.asked[1].0, ["e2e4", "e7e5", "g1f3"]);
-        assert_eq!(statistics.asked.len(), 1);
+        // Only the analyse call asked the engine, from the board's position.
+        assert_eq!(analyst.asked.len(), 1);
+        assert_eq!(analyst.asked[0].0, ["e2e4", "e7e5", "g1f3"]);
+        assert!(statistics.asked.is_empty());
         // The repair round says that the answer is checked and leaves the first one shown: only
         // the look-up round reset the text.
         assert_eq!(
@@ -6629,13 +6625,7 @@ pub(crate) mod tests {
         );
         assert_eq!(sink.text, "Play [[Nf3 Nc6]] or [[Qh5 Ke9]].");
         assert_eq!(sink.resets, 1);
-        // Activities: the database lookup, the engine with its line, the notebook look-up.
-        assert!(sink
-            .activities
-            .contains(&PersonalActivity::from_board(&ToolActivity::from_turn(
-                ToolSource::Database,
-                Vec::new()
-            ))));
+        // Activities: the engine with its line and the notebook look-up.
         assert!(sink
             .activities
             .contains(&PersonalActivity::from_board(&ToolActivity::from_turn(
@@ -6761,9 +6751,8 @@ pub(crate) mod tests {
             r#"{"line": "Nc6 Bb5", "at": {"move_number": 2, "side": "black"}}"#,
         )
         .await;
-        // The baseline from the board, then the game's main line up to 2...Nc6 and the line.
-        assert_eq!(asked[0], ["e2e4"]);
-        assert_eq!(asked[1], ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"]);
+        // The game's main line up to 2...Nc6 and the line, and nothing before the call.
+        assert_eq!(asked, [["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"]]);
         let checked = activities
             .iter()
             .find(|activity| activity.source == PersonalActivitySource::Engine)
@@ -6939,7 +6928,8 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_board_turn_cancelled_before_or_while_the_engine_speaks_sends_nothing() {
+    async fn a_board_turn_cancelled_before_its_first_round_or_while_the_engine_speaks_sends_no_more(
+    ) {
         let (store, _dir) = test_notebook();
         let request = board_request("Plan?", None);
         // Cancelled while the briefing and the board's reads were built: nothing is asked.
@@ -6969,8 +6959,11 @@ pub(crate) mod tests {
         assert!(analyst.asked.is_empty());
         assert!(backend.seen_messages.lock().unwrap().is_empty());
 
-        // Cancelled while the engine speaks (Stop, the tab closing, a reload).
-        let backend = ScriptedBackend::new(Vec::new());
+        // Cancelled while the engine speaks (Stop, the tab closing, a reload): no second round.
+        let backend = ScriptedBackend::new(vec![Ok(Round {
+            tool_calls: vec![analyse_call("a1")],
+            ..Default::default()
+        })]);
         let token = CancellationToken::new();
         let mut analyst = CancellingAnalyst(token.clone());
         let outcome = run_turn_with_board_tools(
@@ -6991,7 +6984,7 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(outcome, cancelled_outcome());
-        assert!(backend.seen_messages.lock().unwrap().is_empty());
+        assert_eq!(backend.seen_messages.lock().unwrap().len(), 1);
 
         // A board part without its engine is refused, and a store that is gone ends the turn.
         let outcome = run_turn(
@@ -9984,10 +9977,10 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_board_follow_up_skips_the_same_evidence_and_sends_only_what_changed() {
+    async fn a_board_follow_up_sends_only_what_changed() {
         let talk = Talk::new();
         let mut earlier: Vec<(String, String)> = Vec::new();
-        // One board turn; returns its first request and how often the engine was asked.
+        // One board turn; returns its first request. No turn asks the engine by itself.
         let ask = |question: &str,
                    change: &dyn Fn(&mut PersonalBoardInput),
                    earlier: &mut Vec<(String, String)>| {
@@ -10012,26 +10005,18 @@ pub(crate) mod tests {
                     .await;
                 assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
                 let request = backend.seen_messages.lock().unwrap()[0].clone();
-                (request, analyst.asked.len())
+                assert!(analyst.asked.is_empty());
+                request
             }
         };
 
         let (request, text) = ask("Which plan?", &|_| {}, &mut earlier);
-        let (first, engine) = run(request, text).await;
-        assert_eq!(engine, 1);
+        let first = run(request, text).await;
         let first_message = user_text(&first[0]).to_owned();
         assert!(first_message.contains("The board (the analysis board the player is asking from):"));
         // Byte for byte today's message, with today's board part (D10).
         let today_request = board_question("Which plan?", |_| {});
         let board = today_request.board.as_ref().unwrap();
-        let evidence = turn::gather_evidence(
-            &mut crate::coach::tools::tests::ScriptedAnalyst::default(),
-            &mut None::<&mut dyn Statistics>,
-            &board.position,
-            &mut || {},
-        )
-        .await
-        .unwrap();
         let parts =
             read_board_notebook_parts(&talk.notebook, board.analysis_key.as_deref(), "oracle")
                 .await
@@ -10055,15 +10040,14 @@ pub(crate) mod tests {
                 &briefing,
                 today_request.page,
                 today_request.page_text.as_deref(),
-                Some(&format_board_part(board, &evidence, &parts)),
+                Some(&format_board_part(board, &parts)),
                 &today_request.question,
             )
         );
 
-        // The same position, engine and database: no second search, no game text again.
+        // The same position: neither the position nor the game text again.
         let (request, text) = ask("Why that plan?", &|_| {}, &mut earlier);
-        let (second, engine) = run(request, text).await;
-        assert_eq!(engine, 0, "the same evidence key gathers nothing");
+        let second = run(request, text).await;
         let message = user_text(second.last().unwrap());
         assert!(message.ends_with(
             "Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page, \
@@ -10081,8 +10065,7 @@ pub(crate) mod tests {
         // A new position sends only the position block.
         let moved = |input: &mut PersonalBoardInput| input.moves.push("g1f3".into());
         let (request, text) = ask("And now?", &moved, &mut earlier);
-        let (third, engine) = run(request, text).await;
-        assert_eq!(engine, 1);
+        let third = run(request, text).await;
         let message = user_text(third.last().unwrap());
         assert!(message.contains(
             "The board (the analysis board the player is asking from):\nPosition the player is \
@@ -10091,101 +10074,32 @@ pub(crate) mod tests {
         assert!(message.contains("Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page, game, game note, review."));
         assert!(!message.contains("my idea"));
 
-        // A new game sends the game, and the same evidence is not gathered again.
+        // A new game sends the game, and the position is named as unchanged.
         let new_game = |input: &mut PersonalBoardInput| {
             input.moves.push("g1f3".into());
             input.game = "1. e4 {a new idea} e5 2. Nf3 *".into();
         };
         let (request, text) = ask("And in this game?", &new_game, &mut earlier);
-        let (fourth, engine) = run(request, text).await;
-        assert_eq!(engine, 0);
+        let fourth = run(request, text).await;
         let message = user_text(fourth.last().unwrap());
         assert!(message.contains("a new idea"));
         assert!(message.contains("Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, open page, position, game note, review."));
 
-        // Everything the evidence depends on gathers again when it changes.
-        type BoardChange<'f> = Box<dyn Fn(&mut PersonalBoardInput) + 'f>;
-        let changes: [(&str, BoardChange<'_>); 5] = [
-            (
-                "another engine",
-                Box::new(|input| {
-                    new_game(input);
-                    input.engine_id = "engine-2".into();
-                }),
-            ),
-            (
-                "the engine's other executable",
-                Box::new(|input| {
-                    new_game(input);
-                    input.engine_id = "engine-2".into();
-                    input.engine.id.id = "engine-upgraded".into();
-                }),
-            ),
-            (
-                "other engine options",
-                Box::new(|input| {
-                    new_game(input);
-                    input.engine_id = "engine-2".into();
-                    input.engine.id.id = "engine-upgraded".into();
-                    input.uci_options = vec![EngineOption::String {
-                        name: "Threads".into(),
-                        value: "4".into(),
-                    }];
-                }),
-            ),
-            (
-                "another reference database",
-                Box::new(|input| {
-                    new_game(input);
-                    input.engine_id = "engine-2".into();
-                    input.engine.id.id = "engine-upgraded".into();
-                    input.uci_options = vec![EngineOption::String {
-                        name: "Threads".into(),
-                        value: "4".into(),
-                    }];
-                    input.reference_db =
-                        Some(DatabaseHandle::new(crate::infra::path_authority::PathRef {
-                            id: "reference-db".into(),
-                        }));
-                }),
-            ),
-            (
-                "the same position from another start",
-                Box::new(|input| {
-                    new_game(input);
-                    input.engine_id = "engine-2".into();
-                    input.engine.id.id = "engine-upgraded".into();
-                    input.uci_options = vec![EngineOption::String {
-                        name: "Threads".into(),
-                        value: "4".into(),
-                    }];
-                    input.reference_db =
-                        Some(DatabaseHandle::new(crate::infra::path_authority::PathRef {
-                            id: "reference-db".into(),
-                        }));
-                    input.start_fen =
-                        "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2".into();
-                    input.moves = vec!["g1f3".into()];
-                    input.mainline = vec!["g1f3".into()];
-                }),
-            ),
-        ];
-        for (what, change) in &changes {
-            let (request, text) = ask(what, change.as_ref(), &mut earlier);
-            let (sent, engine) = run(request, text).await;
-            assert_eq!(engine, 1, "{what}");
-            let message = user_text(sent.last().unwrap());
-            assert!(
-                message.contains(
-                    "The board (the analysis board the player is asking from):\nPosition the \
-                     player is looking at (FEN):"
-                ),
-                "{what}: {message}"
-            );
-        }
+        // Another engine or reference database changes nothing the model was sent.
+        let other_tools = |input: &mut PersonalBoardInput| {
+            new_game(input);
+            input.engine_id = "engine-2".into();
+            input.reference_db = Some(DatabaseHandle::new(crate::infra::path_authority::PathRef {
+                id: "reference-db".into(),
+            }));
+        };
+        let (request, text) = ask("With another engine?", &other_tools, &mut earlier);
+        let fifth = run(request, text).await;
+        assert!(user_text(fifth.last().unwrap())
+            .contains("open page, position, game, game note, review."));
 
         // A turn away from the board sends no board block and names none; the board's next turn
-        // still finds its evidence and gathers nothing.
+        // still names its position as unchanged.
         let away = with_history(
             base_request("How is my week?"),
             &earlier
@@ -10202,10 +10116,8 @@ pub(crate) mod tests {
             !message.contains("position") && !message.contains("The board ("),
             "{message}"
         );
-        let last_change = changes.last().unwrap().1.as_ref();
-        let (request, text) = ask("Back at the board?", last_change, &mut earlier);
-        let (sent, engine) = run(request, text).await;
-        assert_eq!(engine, 0);
+        let (request, text) = ask("Back at the board?", &other_tools, &mut earlier);
+        let sent = run(request, text).await;
         assert!(user_text(sent.last().unwrap()).contains(
             "Unchanged since earlier in this conversation: briefing, overview, databases, activity, games, position, \
              game, game note, review."
@@ -10213,77 +10125,43 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_skipped_gathering_withdraws_the_database_as_the_last_one_did() {
-        use crate::coach::stats::tests::{played, ScriptedStatistics};
-        let with_database = |input: &mut PersonalBoardInput| {
-            input.reference_db = Some(DatabaseHandle::new(crate::infra::path_authority::PathRef {
-                id: "reference-db".into(),
-            }));
-        };
-        // A finished game (fool's mate) and a database that does not answer both withdraw it; a
-        // database that answered stays offered. Either way it is asked at most once.
-        let finished = |input: &mut PersonalBoardInput| {
-            with_database(input);
-            input.moves = ["f2f3", "e7e5", "g2g4", "d8h4"].map(String::from).to_vec();
-            input.game = "1. f3 e5 2. g4 Qh4# 0-1".into();
-        };
-        for (case, change, answer_of_database, offered_after) in [
-            (
-                "finished game",
-                &finished as &dyn Fn(&mut PersonalBoardInput),
-                Some(Ok(vec![])),
-                false,
-            ),
-            (
-                "database without answer",
-                &with_database,
-                Some(Err(crate::coach::stats::StatsError::Unavailable)),
-                false,
-            ),
-            (
-                "database that answered",
-                &with_database,
-                Some(Ok(vec![played("Nf3", 3, 2, 1)])),
-                true,
-            ),
+    async fn a_database_that_does_not_answer_is_asked_once_in_a_turn_and_again_in_the_next() {
+        use crate::coach::stats::{tests::ScriptedStatistics, StatsError};
+        let talk = Talk::new();
+        for (question, earlier) in [
+            ("Which plan?", vec![]),
+            ("Why?", vec![("Which plan?", "Answer")]),
         ] {
-            let talk = Talk::new();
-            let mut tools_seen = Vec::new();
-            let mut database_asked = 0;
-            for (question, earlier) in [
-                ("Which plan?", vec![]),
-                ("Why?", vec![("Which plan?", "Answer 1")]),
-            ] {
-                let request =
-                    with_history(board_question(question, |input| change(input)), &earlier);
-                let backend = ScriptedBackend::new(vec![answer(if earlier.is_empty() {
-                    "Answer 1"
-                } else {
-                    "Answer 2"
-                })]);
-                let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
-                let mut statistics = ScriptedStatistics {
-                    asked: Vec::new(),
-                    answer: answer_of_database.clone(),
-                };
-                talk.turn(
+            let request = with_history(board_question(question, |_| {}), &earlier);
+            let look_up = |id: &str| {
+                Ok(Round {
+                    tool_calls: vec![board_position_call(id, tools::OPENING_STATS)],
+                    ..Default::default()
+                })
+            };
+            let backend =
+                ScriptedBackend::new(vec![look_up("s1"), look_up("s2"), answer("Answer")]);
+            let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+            let mut statistics = ScriptedStatistics {
+                asked: Vec::new(),
+                answer: Some(Err(StatsError::Unavailable)),
+            };
+            let outcome = talk
+                .turn(
                     &backend,
                     &request,
                     board_tools(&mut analyst, Some(&mut statistics)),
                 )
                 .await;
-                database_asked += statistics.asked.len();
-                tools_seen.push(backend.seen_tools.lock().unwrap()[0].clone());
-            }
-            for offered in &tools_seen {
-                assert!(offered.contains(&tools::ANALYSE), "{case}");
-                assert_eq!(
-                    offered.contains(&tools::OPENING_STATS),
-                    offered_after,
-                    "{case}: {offered:?}"
-                );
-            }
-            assert!(database_asked <= 1, "{case}");
+            assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+            assert_eq!(statistics.asked.len(), 1, "{question}");
+            // The tool list stays the same in every round and turn.
+            assert!(backend
+                .seen_tools
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|offered| offered.contains(&tools::OPENING_STATS)));
         }
     }
 

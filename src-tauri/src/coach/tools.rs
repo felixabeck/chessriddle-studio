@@ -31,8 +31,9 @@ const MAX_PV_PLIES: usize = 12;
 fn line_parameter() -> Value {
     json!({
         "type": "string",
-        "description": "Moves in SAN separated by spaces, starting from the position the user is \
-                        asking about, for example \"Nf3 Nc6 Bb5\". Empty for that position itself.",
+        "description": "Moves in SAN separated by spaces, starting from the position on the \
+                        board, for example \"Nf3 Nc6 Bb5\". Empty for the position on the board \
+                        itself, or with \"at\" for the position it names.",
     })
 }
 
@@ -52,8 +53,8 @@ fn at_parameter() -> Value {
 }
 
 /// The tools of a turn with a board part: both may start from a move of the game with `at`
-/// (step 11b, T1). The statistics tool is declared only when the turn has a reference database
-/// that answers. `at` is declared on every such turn, also when the board has no game
+/// (step 11b, T1). The statistics tool is declared only when the turn has a reference database.
+/// `at` is declared on every such turn, also when the board has no game
 /// moves, so the tools a conversation sends do not change with the board.
 pub(crate) fn specs_with_game_moves(with_statistics: bool) -> Vec<ToolSpec> {
     let parameters = |mut properties: serde_json::Map<String, Value>| {
@@ -74,8 +75,9 @@ pub(crate) fn specs_with_game_moves(with_statistics: bool) -> Vec<ToolSpec> {
     let mut specs = vec![ToolSpec {
         name: ANALYSE,
         description: "Run the chess engine on the position reached after a line of moves, \
-                      starting from the position the user is asking about. Returns the engine's \
-                      best continuations with evaluations from White's point of view.",
+                      starting from the position on the board, or from any position of the \
+                      game with \"at\". An empty line analyses that position itself. Returns the \
+                      engine's best continuations with evaluations from White's point of view.",
         parameters: parameters(analyse),
     }];
     if with_statistics {
@@ -84,8 +86,10 @@ pub(crate) fn specs_with_game_moves(with_statistics: bool) -> Vec<ToolSpec> {
         specs.push(ToolSpec {
             name: OPENING_STATS,
             description: "Look up the position reached after a line of moves in the user's \
-                          reference database of games. Returns the moves played from it, most \
-                          played first, each with its number of games and how many White won, \
+                          reference database of games, starting from the position on the board, \
+                          or from any position of the game with \"at\". An empty line looks up \
+                          that position itself. Returns the moves played from it, most played \
+                          first, each with its number of games and how many White won, \
                           were drawn and Black won, and the total number of games.",
             parameters: parameters(stats),
         });
@@ -178,9 +182,10 @@ impl ToolActivity {
 }
 
 /// The tool a call names, with what it needs to run.
-enum Tool<'a, 'b> {
+enum Tool<'a, 's, 'd> {
     Analyse,
-    OpeningStats(&'a mut (dyn Statistics + 'b)),
+    /// The turn's reference database; a lookup it does not answer clears it.
+    OpeningStats(&'a mut Option<&'s mut (dyn Statistics + 'd)>),
 }
 
 const STATISTICS_UNAVAILABLE: &str = "The reference database could not be read, so there are no \
@@ -216,24 +221,19 @@ pub(crate) fn terminal_result(terminal: Terminal) -> Value {
 
 /// Runs one tool call and returns the result document for the model. `on_activity` is told the
 /// line before the engine or the database starts on it. `game` is the board's main line, where a
-/// call may start from a move of it with `at`; without one (`None`) `at` is ignored. `statistics` is the turn's reference database, if it has one that
-/// answers. `Err` ends the turn (engine failure, cancellation).
+/// call may start from a move of it with `at`; without one (`None`) `at` is ignored. `statistics` is the turn's reference database, if it has one; a
+/// database that does not answer is taken out, so it is not asked again in the turn. `Err` ends the turn (engine failure, cancellation).
 pub(crate) async fn execute(
     call: &ToolCall,
     turn: &TurnPosition,
     game: Option<&GameLine>,
     analyst: &mut dyn Analyst,
-    statistics: Option<&mut (dyn Statistics + '_)>,
+    statistics: &mut Option<&mut (dyn Statistics + '_)>,
     on_activity: &mut (dyn FnMut(&ToolActivity) + Send),
 ) -> Result<String, CoachError> {
-    let tool = match (call.name.as_str(), statistics) {
-        (ANALYSE, _) => Tool::Analyse,
-        (OPENING_STATS, Some(statistics)) => Tool::OpeningStats(statistics),
-        (OPENING_STATS, None) => {
-            return Ok(tool_error(
-                "No reference database can be asked for this question.",
-            ))
-        }
+    let tool = match call.name.as_str() {
+        ANALYSE => Tool::Analyse,
+        OPENING_STATS => Tool::OpeningStats(statistics),
         _ => return Ok(tool_error(format!("Unknown tool \"{}\".", call.name))),
     };
     let arguments = if call.arguments.trim().is_empty() {
@@ -329,8 +329,13 @@ pub(crate) async fn execute(
             result["continuations"] = engine_lines(&found);
         }
         Tool::OpeningStats(statistics) => {
+            let Some(database) = statistics.as_deref_mut() else {
+                return Ok(tool_error(
+                    "No reference database can be asked for this question.",
+                ));
+            };
             on_activity(&activity(ToolSource::Database));
-            match statistics.moves(&position_fen(&line.end)).await {
+            match database.moves(&position_fen(&line.end)).await {
                 Ok(moves) => {
                     let document = stats_document(&moves);
                     result["games"] = document["games"].clone();
@@ -338,7 +343,10 @@ pub(crate) async fn execute(
                 }
                 Err(StatsError::Cancelled) => return Err(CoachError::Cancelled),
                 // A database that did not answer is never told as "no games".
-                Err(StatsError::Unavailable) => return Ok(tool_error(STATISTICS_UNAVAILABLE)),
+                Err(StatsError::Unavailable) => {
+                    *statistics = None;
+                    return Ok(tool_error(STATISTICS_UNAVAILABLE));
+                }
             }
         }
     }
@@ -410,7 +418,7 @@ pub(crate) mod tests {
             &turn(),
             None,
             analyst,
-            None,
+            &mut None,
             &mut |seen| {
                 activity = Some(seen.clone());
             },
@@ -431,7 +439,7 @@ pub(crate) mod tests {
             &turn(),
             None,
             &mut analyst,
-            Some(statistics),
+            &mut Some(statistics as &mut dyn Statistics),
             &mut |seen| {
                 activity = Some(seen.clone());
             },
@@ -495,6 +503,19 @@ pub(crate) mod tests {
         };
         assert_eq!(names(false), [ANALYSE]);
         assert_eq!(names(true), [ANALYSE, OPENING_STATS]);
+        // Both say that an empty line is the position on the board and that `at` reaches the rest
+        // of the game: nothing else tells the model how to look the position up.
+        for spec in specs_with_game_moves(true) {
+            assert!(spec.description.contains("the position on the board"));
+            assert!(spec
+                .description
+                .contains("any position of the game with \"at\""));
+            assert!(spec.description.contains("An empty line"));
+            assert!(spec.parameters["properties"]["line"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("Empty for the position on the board itself"));
+        }
     }
 
     #[tokio::test]
@@ -548,6 +569,24 @@ pub(crate) mod tests {
             .contains("could not be read"));
         assert!(result.get("games").is_none());
 
+        // It is taken out of the turn: a second lookup says so without asking it again.
+        let mut offered = Some(&mut broken as &mut dyn Statistics);
+        for expected in ["could not be read", "No reference database can be asked"] {
+            let content = execute(
+                &call(OPENING_STATS, "{}"),
+                &turn(),
+                None,
+                &mut ScriptedAnalyst::default(),
+                &mut offered,
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+            assert!(content.contains(expected), "{content}");
+        }
+        assert!(offered.is_none());
+        assert_eq!(broken.asked.len(), 2, "once in each of the two turns");
+
         let mut cancelled = ScriptedStatistics {
             answer: Some(Err(StatsError::Cancelled)),
             ..Default::default()
@@ -573,7 +612,7 @@ pub(crate) mod tests {
             &turn(),
             None,
             &mut analyst,
-            None,
+            &mut None,
             &mut |_| panic!("nothing runs without a database"),
         )
         .await
@@ -626,7 +665,7 @@ pub(crate) mod tests {
             &turn(),
             None,
             &mut analyst,
-            None,
+            &mut None,
             &mut |_| {},
         )
         .await
@@ -644,7 +683,7 @@ pub(crate) mod tests {
             &turn,
             None,
             &mut analyst,
-            None,
+            &mut None,
             &mut |_| panic!("nothing runs on a finished game"),
         )
         .await
@@ -656,6 +695,23 @@ pub(crate) mod tests {
         );
         assert!(result.get("continuations").is_none());
         assert!(analyst.asked.is_empty());
+
+        // The database stays offered on a finished game and is not asked about it either.
+        let mut statistics = ScriptedStatistics::default();
+        let mut offered = Some(&mut statistics as &mut dyn Statistics);
+        let content = execute(
+            &call(OPENING_STATS, r#"{"line":"f3 e5 g4 Qh4#"}"#),
+            &turn,
+            None,
+            &mut analyst,
+            &mut offered,
+            &mut |_| panic!("nothing runs on a finished game"),
+        )
+        .await
+        .unwrap();
+        assert!(content.contains("checkmate"));
+        assert!(offered.is_some());
+        assert!(statistics.asked.is_empty());
         assert_eq!(
             terminal_result(Terminal::Stalemate),
             json!({ "result": "stalemate" })
@@ -694,7 +750,7 @@ pub(crate) mod tests {
             turn,
             Some(game),
             &mut analyst,
-            Some(&mut statistics),
+            &mut Some(&mut statistics as &mut dyn Statistics),
             &mut |seen| {
                 activity = Some(seen.clone());
             },
@@ -977,7 +1033,7 @@ pub(crate) mod tests {
             &turn(),
             None,
             &mut failing,
-            None,
+            &mut None,
             &mut |_| {},
         )
         .await

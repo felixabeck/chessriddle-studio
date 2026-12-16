@@ -9,6 +9,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - There is one Coach now. The Coach tab on an analysis board and "Ask the Coach" show the same Coach with the same conversation, and it reads the game you have open. The separate position-only Coach and the switch for the personal Coach are gone: the Coach is available with every AI connection and shows once per connection what it sends, before your first question.
 - Conversations with the Coach are kept on your computer. After a restart the last one is open again, and "Earlier conversations" beside "New conversation" lists the newest 200 to continue or delete. An earlier conversation you continue answers about the game that is open now.
 - When you scroll up in the Coach or the Assistant, the text you are reading stays where it is: while the answer is written, when it is finished, and after you switch to another tab and back. Lines show as clickable moves while the Coach is still writing.
+- The Coach at an analysis board no longer analyses the position before every question. Ask about the takeaways of a game or your training and it answers that; ask about the position and it checks it with the engine first.
 - "My question" takes you from a long answer back to your question, so you can read the answer from its start.
 
 ### Databases

@@ -40,11 +40,6 @@ impl TurnPosition {
         &self.start_fen
     }
 
-    /// The UCI moves from the game start to the turn position.
-    pub(crate) fn moves(&self) -> &[String] {
-        &self.moves
-    }
-
     pub(crate) fn position(&self) -> &Chess {
         &self.position
     }
