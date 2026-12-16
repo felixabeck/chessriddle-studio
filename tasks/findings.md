@@ -34746,3 +34746,19 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Handled (2026-12-16):** 22e680452. The `e2e` job pulls the Playwright image in a step of its own, with up to three attempts (10 s and 20 s apart, 10 minutes in all). Three failed pulls leave the step red. Supersedes the rejection of a pull retry in f-20261216-01.
 * **Proof:** the step's script, taken from the parsed YAML and run against a fake docker: 0, 1 and 2 failed pulls pass after 1, 2 and 3 calls; 3 failed pulls exit 1; a failing image lookup exits 1 without calling docker. agy lenses correctness and error-handling APPROVED.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"6eb2ab1e4b28faa14a0b252a881aba6e356ca0d8bb59d0ca540c0f3c20a834d7","header_sha256":"90c49a7876c7e32b22a4df2f0a8219ef723a333029ec19fa6b64ab89e9e0f1b9","header_status":"handled","input_sha256":"4e0f16ea8e5d2cf5d8487a2b2d385ad8e4be08d0de2a9b466349f8bd820958b3","kind":"mutation-receipt","operation":"b2e0276751e3e66ee96da121ca049f02705ef10c7a81aa2413e6697ce4b61606","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-03"],"target":"f-20261216-03","v":1} -->
+
+---
+
+## 2026-12-16 — filed through the inbox spool
+
+### Test run 49714458119 on bec18de2f: frontend red, the German glossary test does not know Maia's card note
+
+* **ID:** f-20261216-06 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-16, before pushing "Practice mistakes" (Opus 5.5, direct run practice-mistakes)
+* **CI run:** 49717089267
+* **Repair owner:** 6430e57f-69c9-44c3-9524-9d13417da12f on tuxedo-atlas, 2026-12-16T04:42:37Z
+* **First red:** Test run 49714458119 on `bec18de2f` (range with `3ffb8e872`, which added the string); every other completed job of both runs is green.
+* **Where:** `src/translation/de-DE.test.ts` (the Spiel/Position glossary test), key `Engines.Catalog.Note.HumanLike`.
+* **Failure scenario:** `frontend` fails on every push to master: the test flags "Spielt wie ein Mensch mit der Wertungszahl, …", a form of the verb spielen that its allow-list does not hold. The text itself is right.
+* **Fix:** add the key with its text to the test's `legitimateSpielUses`.
