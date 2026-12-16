@@ -6351,6 +6351,41 @@ impl NotebookStore {
         .await
     }
 
+    /// The identifier each game had when its note was written, for the notes that know it: an edit
+    /// of the game's comments may have replaced it since ([`ReviewCache::note_former_ids`]).
+    ///
+    /// [`ReviewCache::note_former_ids`]: super::review_cache::ReviewCache::note_former_ids
+    pub(crate) async fn game_note_origin_ids(
+        self: &Arc<Self>,
+    ) -> Result<Vec<super::review_cache::FormerGameId>, NotebookError> {
+        self.run_db("game_note_origin_ids", move |open, _max_entries, cancel| {
+            let mut statement = open.connection.prepare(
+                "SELECT OriginContentId, OriginSourceId, AnalysisKey, White, Black, DateKey \
+                     FROM GameNotes \
+                     WHERE OriginContentId IS NOT NULL AND OriginSourceId IS NOT NULL",
+            )?;
+            let mut rows = statement.query([])?;
+            let mut origins = Vec::new();
+            while let Some(row) = rows.next()? {
+                if cancel.is_cancelled() {
+                    return Err(StoreOpError::Cancelled);
+                }
+                origins.push(super::review_cache::FormerGameId {
+                    content_id: row.get(0)?,
+                    source_id: row.get(1)?,
+                    analysis_key: row.get(2)?,
+                    players: super::personal_databases::lookup_game_players(
+                        &row.get::<_, String>(3)?,
+                        &row.get::<_, String>(4)?,
+                    ),
+                    date_key: row.get(5)?,
+                });
+            }
+            Ok(origins)
+        })
+        .await
+    }
+
     /// Reads up to [`MAX_COACH_READ_IDS`] entries or game notes by identifier for `read_notebook` (C4).
     pub(crate) async fn read_notebook_items_for_coach(
         self: &Arc<Self>,

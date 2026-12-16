@@ -33,9 +33,11 @@ use super::{
     },
     personal::{PersonalActivity, PersonalActivitySource},
     personal_databases::{bounded_lookup, LookupDatabases, LookupList, LOOKUP_DEADLINE},
+    personal_games::AMBIGUOUS_GAME_ID_LINE,
     personal_tools::{bound_tool_result, error_result},
     review_cache::{
-        normalized_game_id, GameNoteTarget, ReviewCache, ReviewCacheError, ReviewUserSide,
+        normalized_game_id, short_game_id, GameNoteTarget, NamedGame, ReviewCache,
+        ReviewCacheError, ReviewUserSide,
     },
 };
 use crate::{
@@ -754,6 +756,7 @@ pub(crate) enum StoredGameName<'s> {
     },
     /// A reviewed game's identifier, found in the source it was reviewed from.
     Reviewed {
+        /// The identifier the game has now, also when it was named by a replaced one.
         id: String,
         target: GameNoteTarget,
         source: &'s ReviewSourceInput,
@@ -839,9 +842,12 @@ pub(crate) async fn resolve_stored_game_name<'s>(
             "Name the game by a reviewed game's identifier, '<alias>:<id>' or 'board'.".to_owned(),
         ));
     };
-    let target = match review_cache.note_target(id.clone(), rules_version).await {
-        Ok(Some(target)) => target,
-        Ok(None) => return Ok(Err("No reviewed game has this identifier.".to_owned())),
+    let target = match review_cache.note_target(id, rules_version).await {
+        Ok(NamedGame::Found(target)) => target,
+        Ok(NamedGame::Ambiguous) => return Ok(Err(AMBIGUOUS_GAME_ID_LINE.to_owned())),
+        Ok(NamedGame::Missing) => {
+            return Ok(Err("No reviewed game has this identifier.".to_owned()))
+        }
         Err(ReviewCacheError::Cancelled) => return Err(CoachError::Cancelled),
         Err(err) => {
             log::warn!(
@@ -862,7 +868,7 @@ pub(crate) async fn resolve_stored_game_name<'s>(
         return Ok(Err(NOT_WHERE_REVIEWED.to_owned()));
     };
     Ok(Ok(StoredGameName::Reviewed {
-        id,
+        id: short_game_id(&target.content_id).to_owned(),
         target,
         source,
         row,
@@ -935,14 +941,14 @@ pub(crate) mod tests {
     use super::*;
     use crate::coach::notebook::EditBase;
     use crate::coach::{
-        notebook::{NotebookEntryWriter, MAX_ENTRIES},
+        notebook::{NotebookEntryWriter, SaveGameNoteInput, MAX_ENTRIES},
         personal_databases::{
             tests::{handle, Fake},
             validate_lookup, LookupDatabaseInput, PersonalLookupInput,
         },
         review_cache::{
-            GameSheetInput, GameSheetWrite, GameSummaryState, PutGameSummaryInput, ReviewPlatform,
-            ReviewTimeClass, SheetUserResult,
+            FormerGameId, GameSheetInput, GameSheetWrite, GameSummaryState, PutGameSummaryInput,
+            ReviewPlatform, ReviewTimeClass, SheetUserResult,
         },
     };
     use crate::db::{NormalizedGame, Outcome};
@@ -995,40 +1001,96 @@ pub(crate) mod tests {
     pub(crate) async fn reviewed_cache() -> (Arc<ReviewCache>, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let cache = ReviewCache::for_test_default(AppDataDir::for_test(dir.path()));
-        let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
         cache
-            .put_game_summary(PutGameSummaryInput {
-                source_id: "src".into(),
-                content_id: CONTENT.into(),
-                state: GameSummaryState::Reviewed,
-                rules_version: RULES,
-                date_key: Some("20261029".into()),
-                game_time: None,
-                time_class: Some(ReviewTimeClass::Classical),
-                user_side: Some(ReviewUserSide::White),
-                row_number_hint: 7,
-                failed_attempts: 0,
-                document: "{}".into(),
-                user_rating: None,
-                opponent_rating: None,
-                platform: ReviewPlatform::Other,
-                sheet: Some(GameSheetWrite::Sheet {
-                    sheet_version: 1,
-                    sheet: GameSheetInput {
-                        analysis_key: key,
-                        players: "Me – Boos".into(),
-                        opponent: "Boos".into(),
-                        user_result: SheetUserResult::Win,
-                        opening: None,
-                        eco: None,
-                        line: "2026-10-29 | Me vs Boos".into(),
-                        text: "SHEET".into(),
-                    },
-                }),
-            })
+            .put_game_summary(reviewed_summary(CONTENT, 7))
             .await
             .unwrap();
         (cache, dir)
+    }
+
+    fn reviewed_summary(content_id: &str, row: u32) -> PutGameSummaryInput {
+        let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
+        PutGameSummaryInput {
+            source_id: "src".into(),
+            content_id: content_id.into(),
+            state: GameSummaryState::Reviewed,
+            rules_version: RULES,
+            date_key: Some("20261029".into()),
+            game_time: None,
+            time_class: Some(ReviewTimeClass::Classical),
+            user_side: Some(ReviewUserSide::White),
+            row_number_hint: row,
+            failed_attempts: 0,
+            document: "{}".into(),
+            user_rating: None,
+            opponent_rating: None,
+            platform: ReviewPlatform::Other,
+            sheet: Some(GameSheetWrite::Sheet {
+                sheet_version: 1,
+                sheet: GameSheetInput {
+                    analysis_key: key,
+                    players: "Me – Boos".into(),
+                    opponent: "Boos".into(),
+                    user_result: SheetUserResult::Win,
+                    opening: None,
+                    eco: None,
+                    line: "2026-10-29 | Me vs Boos".into(),
+                    text: "SHEET".into(),
+                },
+            }),
+        }
+    }
+
+    /// The note of [`reviewed_cache`]'s game as stored when its content identifier was `content_id`.
+    pub(crate) fn stored_note_of(content_id: &str) -> SaveGameNoteInput {
+        SaveGameNoteInput {
+            analysis_key: NoteGame::from_stored("", MOVES).unwrap().analysis_key(),
+            white: "Me".into(),
+            black: "Boos".into(),
+            date: "2026.10.29".into(),
+            date_key: Some("20261029".into()),
+            result: "1-0".into(),
+            event: "Club".into(),
+            mainline_plies: 4,
+            start_fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".into(),
+            orientation: BoardOrientation::White,
+            mainline_san: ["e4", "e5", "Nf3", "Nc6"].map(str::to_owned).to_vec(),
+            conclusion: "The old note.".into(),
+            principle_marks: Vec::new(),
+            takeaways: Vec::new(),
+            source_id: Some("src".into()),
+            content_id: Some(content_id.into()),
+            row_number_hint: Some(7),
+        }
+    }
+
+    pub(crate) const FORMER_CONTENT: &str =
+        "0d63a197bc2f0d63a197bc2f0d63a197bc2f0d63a197bc2f0d63a197bc2f0123";
+
+    /// Notes [`FORMER_CONTENT`] as a former identifier of [`reviewed_cache`]'s game, and answers
+    /// its short form.
+    pub(crate) async fn note_former_id(cache: &Arc<ReviewCache>) -> String {
+        let note = stored_note_of(FORMER_CONTENT);
+        let noted = cache
+            .note_former_ids(vec![FormerGameId {
+                content_id: FORMER_CONTENT.into(),
+                source_id: "src".into(),
+                analysis_key: note.analysis_key,
+                players: "Me – Boos".into(),
+                date_key: note.date_key,
+            }])
+            .await
+            .unwrap();
+        assert_eq!(noted, 1);
+        short_game_id(FORMER_CONTENT).to_owned()
+    }
+
+    /// Adds a second game like [`reviewed_cache`]'s, with the same moves, players and day.
+    pub(crate) async fn add_twin(cache: &Arc<ReviewCache>) {
+        cache
+            .put_game_summary(reviewed_summary(&"9".repeat(64), 8))
+            .await
+            .unwrap();
     }
 
     struct Setup {
@@ -1198,6 +1260,37 @@ pub(crate) mod tests {
             .as_str()
             .unwrap()
             .contains("source is not available"));
+    }
+
+    #[tokio::test]
+    async fn a_note_by_a_replaced_identifier_goes_to_its_game_and_answers_the_current_one() {
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        let former = note_former_id(&s.cache).await;
+        let write = json!({ "notes": [{ "game": former, "conclusion": "X." }] });
+        let result = call(&s.tools(true), WRITE_GAME_NOTES, write.clone()).await;
+        assert_eq!(result["notes"][0]["outcome"], "created", "{result}");
+        assert_eq!(
+            result["notes"][0]["link"],
+            format!("[[game:{}]]", review_id())
+        );
+        let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
+        let note = s
+            .notebook
+            .get_game_note(key.clone())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(note.content_id.as_deref(), Some(CONTENT));
+
+        // With a second game it could mean, nothing is read or written.
+        let s = setup(Some(stored_game(7, MOVES))).await;
+        note_former_id(&s.cache).await;
+        add_twin(&s.cache).await;
+        let result = call(&s.tools(true), WRITE_GAME_NOTES, write).await;
+        assert_eq!(result["notes"][0]["outcome"], "refused", "{result}");
+        assert_eq!(result["notes"][0]["reason"], AMBIGUOUS_GAME_ID_LINE);
+        assert!(s.fake.asked.lock().unwrap().is_empty());
+        assert!(s.notebook.get_game_note(key).await.unwrap().is_none());
     }
 
     #[tokio::test]

@@ -724,6 +724,8 @@ struct LessonGameLoad<'a> {
     id: i32,
     label: &'a str,
     missing: &'a str,
+    /// The main line the game must still have; without it the row holds another game (`missing`).
+    analysis_key: Option<&'a str>,
 }
 
 fn parse_orientation(value: Option<&str>) -> Result<Option<crate::db::BoardOrientation>, String> {
@@ -1921,6 +1923,12 @@ impl PersonalTools {
             Ok(note) => note,
             Err(err) => return Ok(Err(note_game_as_lesson_refusal(err))),
         };
+        if load
+            .analysis_key
+            .is_some_and(|key| key != note.analysis_key())
+        {
+            return Ok(Err(load.missing.to_owned()));
+        }
         let line = match GameLine::new(note.root_fen(), note.uci()) {
             Ok(line) => line,
             Err(_) => return Ok(Err("The game's moves cannot be read.".to_owned())),
@@ -1976,6 +1984,7 @@ impl PersonalTools {
                             id: game_id,
                             label: &alias,
                             missing: "The game is not in its database.",
+                            analysis_key: None,
                         },
                         tool,
                     )
@@ -2007,6 +2016,7 @@ impl PersonalTools {
                             label: &target.source_id,
                             missing:
                                 "The game is no longer where it was reviewed, or it changed since.",
+                            analysis_key: Some(&target.analysis_key),
                         },
                         tool,
                     )
@@ -3681,6 +3691,7 @@ mod tests {
     #[tokio::test]
     async fn write_note_and_change_note_from_game_store_origin_and_name_refusals() {
         use crate::coach::game_content_id::game_content_id;
+        use crate::coach::game_note_tools::tests::{add_twin, note_former_id, review_id};
         use crate::coach::personal_databases::tests::{alias_of, entry, listed, Fake};
         use crate::coach::personal_databases::{
             validate_lookup, LookupDatabases, PersonalLookupInput,
@@ -3893,6 +3904,10 @@ mod tests {
         stored.fen = String::new();
         stored.moves = crate::coach::game_note_tools::tests::MOVES.into();
         stored.white = "Beck, Felix".into();
+        let moved_away = crate::db::NormalizedGame {
+            moves: "1. e4 c5 *".into(),
+            ..stored.clone()
+        };
         let review_fake = Arc::new(Fake {
             game: Some(stored),
             ..Fake::default()
@@ -3908,40 +3923,36 @@ mod tests {
             }],
         }))
         .unwrap();
-        let mut review_tools = PersonalTools::new(
-            Arc::clone(&store),
-            Arc::new(MaterialFileStore::new()),
-            "turn-review".into(),
-        )
-        .with_lesson_context(
-            review_list,
-            review_cache,
-            crate::coach::game_note_tools::tests::RULES,
-            vec![crate::coach::game_note_tools::ReviewSourceInput {
-                source_id: "src".into(),
-                database: crate::coach::personal_databases::tests::handle("db1"),
-            }],
-            Some(review_fake as Arc<dyn LookupDatabases>),
-            None,
-            new_resolved_turn_games(),
-            CancellationToken::new(),
-        );
-        let review_written = tool_json(
-            &mut review_tools,
-            WRITE_NOTE,
-            json!({
-                "kind": "lesson",
-                "title": "From a review",
-                "body": "x",
-                "position": {
-                    "from_game": {
-                        "game": crate::coach::game_note_tools::tests::review_id(),
-                        "move": "1. e4"
-                    }
-                },
-            }),
-        )
-        .await;
+        let review_tools_for = |fake: Arc<Fake>| {
+            PersonalTools::new(
+                Arc::clone(&store),
+                Arc::new(MaterialFileStore::new()),
+                "turn-review".into(),
+            )
+            .with_lesson_context(
+                review_list.clone(),
+                Arc::clone(&review_cache),
+                crate::coach::game_note_tools::tests::RULES,
+                vec![crate::coach::game_note_tools::ReviewSourceInput {
+                    source_id: "src".into(),
+                    database: crate::coach::personal_databases::tests::handle("db1"),
+                }],
+                Some(fake as Arc<dyn LookupDatabases>),
+                None,
+                new_resolved_turn_games(),
+                CancellationToken::new(),
+            )
+        };
+        let mut review_tools = review_tools_for(review_fake);
+        // Named by the identifier it had before its comments were edited.
+        let former = note_former_id(&review_cache).await;
+        let from_review = json!({
+            "kind": "lesson",
+            "title": "From a review",
+            "body": "x",
+            "position": { "from_game": { "game": former, "move": "1. e4" } },
+        });
+        let review_written = tool_json(&mut review_tools, WRITE_NOTE, from_review.clone()).await;
         assert_eq!(review_written["status"], "written", "{review_written}");
         let review_entry = store
             .get_entry(review_written["id"].as_str().unwrap().to_owned())
@@ -3949,10 +3960,37 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(review_entry.source_id.as_deref(), Some("src"));
+        assert!(review_entry
+            .content_id
+            .as_deref()
+            .unwrap()
+            .starts_with(&review_id()));
         assert_eq!(review_entry.row_number_hint, Some(7));
         assert_eq!(
             review_entry.orientation,
             Some(crate::db::BoardOrientation::White)
+        );
+
+        // The row now holds another game that starts with the same move.
+        let mut moved_tools = review_tools_for(Arc::new(Fake {
+            game: Some(moved_away),
+            ..Fake::default()
+        }));
+        let refused = tool_json(&mut moved_tools, WRITE_NOTE, from_review.clone()).await;
+        assert!(
+            refused
+                .to_string()
+                .contains("no longer where it was reviewed"),
+            "{refused}"
+        );
+        // A second reviewed game fits the replaced identifier too.
+        add_twin(&review_cache).await;
+        let refused = tool_json(&mut review_tools, WRITE_NOTE, from_review).await;
+        assert!(
+            refused
+                .to_string()
+                .contains("more than one reviewed game fits"),
+            "{refused}"
         );
     }
 

@@ -1141,6 +1141,32 @@ async fn read_stored_board_review(
     }
 }
 
+/// Tells the review cache the identifiers the game notes still hold, so the turn's tools and its
+/// answer's links find a game whose identifier was replaced before the cache noted replacements.
+/// A cancelled store ends the turn; one that cannot be read is logged, and the turn goes on.
+async fn note_former_game_ids(
+    notebook: &Arc<NotebookStore>,
+    review_cache: &Arc<ReviewCache>,
+    turn_id: &str,
+) -> Result<(), CoachError> {
+    let origins = match notebook.game_note_origin_ids().await {
+        Ok(origins) => origins,
+        Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+        Err(err) => {
+            log::warn!("personal_coach: game note origins not read (turn_id={turn_id}): {err:?}");
+            return Ok(());
+        }
+    };
+    match review_cache.note_former_ids(origins).await {
+        Ok(_) => Ok(()),
+        Err(ReviewCacheError::Cancelled) => Err(CoachError::Cancelled),
+        Err(err) => {
+            log::warn!("personal_coach: former game ids not noted (turn_id={turn_id}): {err:?}");
+            Ok(())
+        }
+    }
+}
+
 pub(crate) async fn read_board_notebook_parts(
     notebook: &Arc<NotebookStore>,
     analysis_key: Option<&str>,
@@ -1611,6 +1637,12 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         }
         None => None,
     };
+    if let Err(error) = note_former_game_ids(notebook, review_cache, turn_id).await {
+        return TurnOutcome::Failed {
+            error,
+            text: String::new(),
+        };
+    }
     let stored_review = match &board {
         Some((board, _)) => {
             match read_stored_board_review(review_cache, board, request.rules_version, turn_id)
@@ -3790,6 +3822,177 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn stores_that_cannot_give_former_identifiers_do_not_end_the_turn_unless_cancelled() {
+        use crate::coach::game_note_tools::tests::{
+            notebook, reviewed_cache, stored_note_of, FORMER_CONTENT,
+        };
+        let (store, _dir) = test_notebook();
+        store
+            .save_game_note(
+                stored_note_of(FORMER_CONTENT),
+                crate::coach::notebook::EditBase::Replace,
+            )
+            .await
+            .unwrap();
+        let (cache, _cache_dir) = reviewed_cache().await;
+        let (unreadable, _unreadable_dir) = notebook(false);
+        let capture = crate::error::LogCaptureScope::start();
+        for (store, cache) in [(&store, &unavailable_review_cache()), (&unreadable, &cache)] {
+            assert_eq!(note_former_game_ids(store, cache, "turn-x").await, Ok(()));
+        }
+        let warnings: Vec<String> = capture
+            .records()
+            .into_iter()
+            .filter(|record| record.level == log::Level::Warn)
+            .map(|record| record.message)
+            .collect();
+        assert!(warnings
+            .iter()
+            .any(|line| line.contains("former game ids not noted")));
+        assert!(warnings
+            .iter()
+            .any(|line| line.contains("game note origins not read")));
+
+        cache.shutdown().await;
+        assert_eq!(
+            note_former_game_ids(&store, &cache, "turn-x").await,
+            Err(CoachError::Cancelled)
+        );
+        let outcome = run_turn_with_board_tools(
+            "turn-x",
+            &ScriptedBackend::new(Vec::new()),
+            &store,
+            &cache,
+            &unavailable_material_files(),
+            &base_request("Hello?"),
+            None,
+            NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &TurnContext::default(),
+            &mut RecordedSink::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(
+            matches!(
+                outcome,
+                TurnOutcome::Failed {
+                    error: CoachError::Cancelled,
+                    ..
+                }
+            ),
+            "{outcome:?}"
+        );
+        store.shutdown().await;
+        assert_eq!(
+            note_former_game_ids(&store, &cache, "turn-x").await,
+            Err(CoachError::Cancelled)
+        );
+    }
+
+    /// The identifier was replaced before the cache noted replacements; the game's note holds it.
+    #[tokio::test]
+    async fn a_personal_turn_reads_a_game_by_the_replaced_identifier_its_note_holds() {
+        use crate::coach::game_note_tools::tests::{
+            add_twin, review_id, reviewed_cache, stored_note_of, FORMER_CONTENT,
+        };
+        let (store, _dir) = test_notebook();
+        let (cache, _cache_dir) = reviewed_cache().await;
+        let old = crate::coach::review_cache::short_game_id(FORMER_CONTENT);
+        store
+            .save_game_note(
+                stored_note_of(FORMER_CONTENT),
+                crate::coach::notebook::EditBase::Replace,
+            )
+            .await
+            .unwrap();
+        // A note written on a board names no stored game.
+        store
+            .save_game_note(
+                crate::coach::notebook::SaveGameNoteInput {
+                    analysis_key: "b".repeat(64),
+                    source_id: None,
+                    content_id: None,
+                    row_number_hint: None,
+                    ..stored_note_of(FORMER_CONTENT)
+                },
+                crate::coach::notebook::EditBase::Replace,
+            )
+            .await
+            .unwrap();
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: "call_read".into(),
+                    name: personal_games::READ_GAME.into(),
+                    arguments: json!({ "id": old }).to_string(),
+                    extra_content: None,
+                }],
+                ..Default::default()
+            }),
+            Ok(Round {
+                text: format!("You beat Boos [[game:{old}]]."),
+                ..Default::default()
+            }),
+        ]);
+        let outcome = run_turn_with_board_tools(
+            "turn-former",
+            &backend,
+            &store,
+            &cache,
+            &unavailable_material_files(),
+            &base_request("What about that game?"),
+            None,
+            NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+            &TurnContext::default(),
+            &mut RecordedSink::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+        let TurnOutcome::Completed(answer) = outcome else {
+            panic!("expected a completed turn, got {outcome:?}");
+        };
+        let read = format!("{:?}", backend.seen_messages.lock().unwrap()[1]);
+        assert!(
+            read.contains(&format!("Its identifier now is {}", review_id())),
+            "{read}"
+        );
+        assert!(read.contains(&format!("Game [{}] (Me – Boos)", review_id())));
+        assert!(read.contains("SHEET"));
+        assert!(read.contains("The old note."));
+        assert!(answer.segments.iter().any(|segment| matches!(
+            segment,
+            PersonalSegment::Game { game } if game.content_id.starts_with(&review_id())
+        )));
+
+        // `read_game` names no game when a second one fits too.
+        add_twin(&cache).await;
+        let tools = GameTools::new(
+            Arc::clone(&cache),
+            Arc::clone(&store),
+            1,
+            "turn-former".into(),
+        );
+        let refused = tools
+            .execute(
+                &ToolCall {
+                    id: "call_read".into(),
+                    name: personal_games::READ_GAME.into(),
+                    arguments: json!({ "id": old }).to_string(),
+                    extra_content: None,
+                },
+                &mut |_| {},
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            refused.contains("more than one reviewed game fits"),
+            "{refused}"
+        );
+        assert!(!refused.contains("SHEET"));
+    }
+
+    #[tokio::test]
     async fn a_personal_turn_finds_and_reads_a_game_through_its_executor() {
         use crate::coach::review_cache::{
             GameSheetInput, GameSheetWrite, GameSummaryState, PutGameSummaryInput, ReviewPlatform,
@@ -3882,6 +4085,10 @@ pub(crate) mod tests {
         assert!(all_text.contains(&format!("- [{id}] 2026.11.20 | White vs Elena")));
         assert!(all_text.contains("<read_game_result>"));
         assert!(all_text.contains("THE-SHEET-TEXT 1. e4 c5 {my own comment}"));
+        assert!(
+            !all_text.contains("Its identifier now is"),
+            "it was not replaced"
+        );
         assert_eq!(
             sink.activities
                 .iter()
@@ -10763,6 +10970,7 @@ pub(crate) mod tests {
                 .read_game_sheet(PREFIX.into(), 1)
                 .await
                 .unwrap()
+                .found()
                 .expect("read_game reads the newer game");
             let newer = format!("{PREFIX}{}", "1".repeat(52));
             assert_eq!(read.analysis_key, newer);

@@ -671,7 +671,9 @@ mod tool {
     use crate::coach::{
         backend::ToolCall,
         game_comment_tools::{BoardStoredGameInput, CommentWriteTools, WRITE_GAME_COMMENTS},
-        game_note_tools::tests::{notebook, parse_result, review_id, reviewed_cache, RULES},
+        game_note_tools::tests::{
+            add_twin, note_former_id, notebook, parse_result, review_id, reviewed_cache, RULES,
+        },
         personal_databases::{
             validate_lookup, LookupDatabaseInput, LookupList, PersonalLookupInput,
         },
@@ -816,6 +818,37 @@ mod tool {
                 .len(),
             3
         );
+    }
+
+    #[tokio::test]
+    async fn a_replaced_identifier_is_written_only_when_it_means_one_game() {
+        let s = setup(reviewed_moves()).await;
+        let former = note_former_id(&s.cache).await;
+        let write = json!({ "games": [on_e4(&former, "By the old identifier.")] });
+        let result = call(&s.tools(true, false), write.clone()).await;
+        assert_eq!(result["games"][0]["outcome"], "written", "{result}");
+        assert_eq!(
+            result["games"][0]["link"],
+            format!("[[game:{}]]", review_id())
+        );
+
+        let s = setup(reviewed_moves()).await;
+        note_former_id(&s.cache).await;
+        add_twin(&s.cache).await;
+        let result = call(&s.tools(true, false), write.clone()).await;
+        assert_eq!(result["games"][0]["outcome"], "refused", "{result}");
+        assert_eq!(
+            result["games"][0]["reason"],
+            crate::coach::personal_games::AMBIGUOUS_GAME_ID_LINE
+        );
+        assert_eq!(s.games.moves(), reviewed_moves());
+
+        // The row no longer holds the reviewed main line.
+        let s = setup(e4_e5()).await;
+        note_former_id(&s.cache).await;
+        let result = call(&s.tools(true, false), write).await;
+        assert_eq!(result["games"][0]["outcome"], "refused", "{result}");
+        assert_eq!(s.games.moves(), e4_e5());
     }
 
     #[tokio::test]

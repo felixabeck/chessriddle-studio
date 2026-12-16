@@ -20,7 +20,7 @@ use super::{
     personal::{read_game_note_text, GameNoteRead, PersonalActivity, NO_GAME_NOTE_LINE},
     personal_tools::{bound_tool_result, error_result},
     review_cache::{
-        normalized_game_id, GameSheetFilter, GameSheetQuery, NoteFilter, OpeningCounts,
+        normalized_game_id, GameSheetFilter, GameSheetQuery, NamedGame, NoteFilter, OpeningCounts,
         ReviewCache, ReviewCacheError, ReviewTimeClass, ReviewUserSide, SheetUserResult,
         GAME_ID_LENGTH, MAX_FOUND_GAMES, MAX_NEWEST_COUNTED,
     },
@@ -40,6 +40,11 @@ const INVALID_FIND_GAMES_ARGUMENTS: &str = "Invalid arguments: expected { start_
 end_date?, opponent?, color?, result?, time_classes?, opening?, limit?, group_by?: \"opening\", \
 newest? }.";
 
+/// Shared by every tool that takes a reviewed game's identifier.
+pub(crate) const AMBIGUOUS_GAME_ID_LINE: &str =
+    "This identifier is from before the game's comments were edited, and more than one reviewed \
+     game fits it now. Find the game with find_games and use the identifier listed there; ask the \
+     player when it is not clear which one is meant.";
 const NOTHING_FOUND_LINE: &str = "No reviewed game matches. Only reviewed games can be found: \
 the player's own games from the chosen sources that are long enough, not too long and inside the \
 review window.";
@@ -567,8 +572,12 @@ impl GameTools {
             .read_game_sheet(id.clone(), self.rules_version)
             .await
         {
-            Ok(Some(sheet)) => sheet,
-            Ok(None) => {
+            Ok(NamedGame::Found(sheet)) => sheet,
+            Ok(NamedGame::Ambiguous) => {
+                on_activity(reading(None));
+                return Ok(error_result(AMBIGUOUS_GAME_ID_LINE));
+            }
+            Ok(NamedGame::Missing) => {
                 on_activity(reading(None));
                 return Ok(error_result(&format!(
                     "No reviewed game has the identifier {id}. Only reviewed games can be found."
@@ -592,9 +601,18 @@ impl GameTools {
             GameNoteRead::None => NO_GAME_NOTE_LINE.to_owned(),
             GameNoteRead::Unreadable => GAME_NOTE_UNREADABLE_LINE.to_owned(),
         };
+        let replaced = if sheet.id == id {
+            String::new()
+        } else {
+            format!(
+                "The identifier {id} is from before this game's comments were edited. Its \
+                 identifier now is {}; use only that one from here on.\n",
+                sheet.id
+            )
+        };
         let body = format!(
-            "Game [{id}] ({}):\n{}\n\nThe player's game note for this game:\n{note}",
-            sheet.players, sheet.text
+            "{replaced}Game [{}] ({}):\n{}\n\nThe player's game note for this game:\n{note}",
+            sheet.id, sheet.players, sheet.text
         );
         Ok(bound_tool_result("read_game_result", &body))
     }
