@@ -6,7 +6,8 @@ import { Button, Group, Paper, Stack, Text } from "@mantine/core";
 import equal from "fast-deep-equal";
 import type { TFunction } from "i18next";
 import { RotateCcw, ScanSearch } from "lucide-react";
-import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
+import type { Color } from "chessops";
+import { useAtom, useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
@@ -22,6 +23,7 @@ import {
   effectiveOwnNamesAtom,
   gameNoteRequestFamily,
   matchesReviewFocus,
+  mistakePracticeFamily,
   reportModalOpenFamily,
   reportSettingsAtom,
   reviewFocusFamily,
@@ -56,7 +58,9 @@ import {
   type KeyMomentItem,
   KeyMoments,
 } from "./KeyMoments";
+import { buildMistakeExercises, startMistakePractice } from "./mistakeExercises";
 import { OpeningBlock, type ReviewFocusRequest } from "./OpeningBlock";
+import { PracticeMistakesButton } from "./PracticeMistakesButton";
 import ReportModal from "./ReportModal";
 import { Scoreboard } from "./Scoreboard";
 import { TimeStrip } from "./TimeStrip";
@@ -91,6 +95,7 @@ function ReportPanel() {
   const [reviewFocus, setReviewFocus] = useAtom(useTabAtom(reviewFocusFamily));
   const explainRequestAtom = useTabAtom(coachExplainRequestFamily);
   const gameNoteRequestAtom = useTabAtom(gameNoteRequestFamily);
+  const setMistakePractice = useSetAtom(useTabAtom(mistakePracticeFamily));
   const [hoveredMomentPath, setHoveredMomentPath] = useState<number[] | null>(null);
   const [chartHoveredPath, setChartHoveredPath] = useState<number[] | null>(null);
 
@@ -337,6 +342,24 @@ function ReportPanel() {
     [root, judgements, summary?.facts, gameSummary, timeUsage],
   );
 
+  const mistakeExercises = useMemo(
+    () => buildMistakeExercises(momentItems, root),
+    [momentItems, root],
+  );
+  const practiceMistakes = (side: Color) => {
+    if (!summary) return;
+    setMistakePractice(
+      startMistakePractice(
+        {
+          documentId: store.getState().documentId,
+          goMode: summary.goMode,
+          exercises: mistakeExercises,
+        },
+        side,
+      ),
+    );
+  };
+
   const chartMomentMarks = useMemo(() => {
     const map = new Map<number, MomentAnnotation>();
     for (const item of momentItems) {
@@ -537,7 +560,17 @@ function ReportPanel() {
           {summaryCurrent && !inProgress ? (
             <div className={classes.headerBar}>
               <ReportProvenance summary={summary} />
-              <Group gap="xs" wrap="wrap" justify="flex-end" style={{ flexShrink: 0 }}>
+              <Group
+                gap="xs"
+                wrap="wrap"
+                justify="flex-end"
+                style={{ flexShrink: 0, maxWidth: "100%" }}
+              >
+                <PracticeMistakesButton
+                  exercises={mistakeExercises}
+                  userSide={userSide}
+                  onStart={practiceMistakes}
+                />
                 {assistantAvailable && judgements.summaryCurrent && (
                   <Button
                     variant="default"

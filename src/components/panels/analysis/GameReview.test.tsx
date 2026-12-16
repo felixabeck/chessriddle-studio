@@ -21,6 +21,7 @@ import {
   disposeTabAtoms,
   fileWorkspaceAtom,
   gameNoteRequestFamily,
+  mistakePracticeFamily,
   ownGamesIdentityAtom,
   reviewFocusFamily,
   sessionsAtom,
@@ -78,6 +79,7 @@ const mocks = vi.hoisted(() => ({
     }
     if ("better" in options) return `${key}:${String(options.better)}`;
     if ("move" in options) return `${key}:${String(options.move)}`;
+    if ("moves" in options) return `${key}:${String(options.moves)}`;
     if ("count" in options) return `${key}:${String(options.count)}`;
     return key;
   },
@@ -2626,4 +2628,66 @@ test("in a game with player marks, an engine finding on a move without any mark 
   expect(rows[1].querySelector('[data-testid="report-key-moment-judgements"]')?.textContent).toBe(
     "Board.Analysis.Report.JudgementYouBoard.Analysis.Report.NoMarkBoard.Analysis.Report.JudgementEngine??",
   );
+});
+
+test("Practice mistakes starts with the known player's mistakes, only while the review is current", async () => {
+  atoms.set(ownGamesIdentityAtom, { names: ["Alice"], sources: [], excluded: [] });
+  store
+    .getState()
+    .makeMoves({ payload: ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"], mainline: true });
+  store.setState((state) => ({
+    headers: { ...state.headers, white: "Bob", black: "Alice" },
+    report: {
+      ...state.report,
+      summary: {
+        engine: "Stockfish 17",
+        goMode: { t: "Depth" as const, c: 14 },
+        createdAt: Date.UTC(2026, 10, 27),
+        missingEvaluations: 0,
+        novelty: "notRequested" as const,
+        fingerprint: reportRootFingerprint(state.root.fen, getMainLine(state.root)),
+        judgement: [
+          { mainlineIndex: 3, mark: "?" as const },
+          { mainlineIndex: 6, mark: "??" as const },
+        ],
+        facts: [
+          { mainlineIndex: 3, kind: null, betterLine: ["Nf3"] },
+          { mainlineIndex: 6, kind: null, betterLine: ["g6", "Qf3"] },
+        ],
+      },
+    },
+  }));
+  await renderReport();
+  const start = () =>
+    host.querySelector<HTMLButtonElement>('[data-testid="report-practice-mistakes"]');
+  expect(start()?.textContent).toBe("MistakePractice.Start:1");
+  await act(async () => start()!.click());
+  const session = atoms.get(mistakePracticeFamily("tab-1"))!;
+  expect(session).toMatchObject({
+    documentId: store.getState().documentId,
+    goMode: { t: "Depth", c: 14 },
+    side: "black",
+    index: 0,
+    phase: { kind: "solving" },
+  });
+  expect(session.exercises.black).toEqual([
+    {
+      fen: "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+      previousMove: { from: 5, to: 26 },
+      halfMoves: 6,
+      playedSan: "Nf6",
+      betterLine: ["g6", "Qf3"],
+    },
+  ]);
+  expect(session.exercises.white.map((exercise) => exercise.playedSan)).toEqual(["Qh5"]);
+
+  await act(async () =>
+    store.setState((state) => ({
+      report: {
+        ...state.report,
+        summary: { ...state.report.summary!, fingerprint: "another-game" },
+      },
+    })),
+  );
+  expect(start()).toBeNull();
 });

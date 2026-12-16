@@ -8527,20 +8527,30 @@ async function verifyFallbackEngineInstall(session, { screenshot = true } = {}) 
 const GAME_REPORT_MOVES = ["e2e4", "e7e5", "d1h5", "b8c6", "f1c4", "g8f6", "h5f7"];
 const GAME_REPORT_TIMEOUT_MS = 180_000;
 
-/** Plays one UCI move on the white-oriented board by clicking its two squares. */
-async function clickBoardMove(session, uci, ply) {
+/** Clicks a UCI move's two squares on the board, seen from White's side or from Black's. */
+async function clickMoveSquares(session, uci, orientation = "white") {
   const rect = await session.execute(`
     const box = document.querySelector('cg-board').getBoundingClientRect();
     return { left: box.left, top: box.top, width: box.width, height: box.height };
   `);
-  const centre = (square) => ({
-    x: Math.round(rect.left + ((square.charCodeAt(0) - 97 + 0.5) * rect.width) / 8),
-    y: Math.round(rect.top + ((8 - Number(square[1]) + 0.5) * rect.height) / 8),
-  });
+  const centre = (square) => {
+    const file = square.charCodeAt(0) - 97;
+    const rank = Number(square[1]) - 1;
+    const [column, row] = orientation === "white" ? [file, 7 - rank] : [7 - file, rank];
+    return {
+      x: Math.round(rect.left + ((column + 0.5) * rect.width) / 8),
+      y: Math.round(rect.top + ((row + 0.5) * rect.height) / 8),
+    };
+  };
   for (const square of [uci.slice(0, 2), uci.slice(2, 4)]) {
     const { x, y } = centre(square);
     await clickAt(session, x, y);
   }
+}
+
+/** Plays one UCI move on the white-oriented board by clicking its two squares. */
+async function clickBoardMove(session, uci, ply) {
+  await clickMoveSquares(session, uci);
   await waitFor(`move ${ply} (${uci}) in the active tree`, async () => {
     const snapshot = await readActiveTabTree(session);
     let node = snapshot.tree?.root;
@@ -8735,6 +8745,69 @@ async function verifyGameReport(session) {
       console.log(`  .. game report key moments screenshot: ${momentsPath}`);
     });
   }
+  await assertion(
+    "GR6p Practice mistakes: the engine accepts 3...Qe7, refuses 3...a6, and the game stays unchanged",
+    async () => {
+      if (!finished) throw new Error("GR3 report did not finish");
+      const savedTree = async () => {
+        const { tree } = await readActiveTabTree(session);
+        return JSON.stringify([tree?.root, tree?.position]);
+      };
+      const before = await savedTree();
+      const practiceText = () =>
+        session.execute(
+          `return document.querySelector('[data-testid="mistake-practice"]')?.innerText ?? null`,
+        );
+      const verdict = (good) =>
+        waitFor(
+          `the engine's ${good ? "good" : "bad"} verdict`,
+          () =>
+            session.execute(
+              `return !!document.querySelector('[data-testid="mistake-practice-verdict"][data-correct="${good}"]')`,
+            ),
+          { timeoutMs: 60_000 },
+        ).catch(async (error) => {
+          throw new Error(`${error.message}; the exercise shows: ${await practiceText()}`);
+        });
+      // The game has no player names, so the button asks for the side.
+      await clickButton(session, "Practice mistakes");
+      const side = await reachableStableCoordinates(
+        session,
+        "Black's mistakes",
+        `[...document.querySelectorAll('[role="menuitem"]')].find(node => node.textContent.startsWith("Black's mistakes"))`,
+      );
+      await clickAt(session, side.x, side.y);
+      // Moves before the blunder may be exercises too, depending on the engine; pass them by.
+      await waitFor("the exercise on 3...Nf6", async () => {
+        const text = await practiceText();
+        if (text === null) return false;
+        if (/[N♘]f6 was played/.test(text)) return true;
+        await clickButton(session, text.includes("Show solution") ? "Show solution" : "Next");
+        return false;
+      });
+      // The exercise's board grows to its size after it mounts.
+      await reachableStableCoordinates(
+        session,
+        "the exercise's board",
+        `document.querySelector('#left cg-board')`,
+      );
+      await clickMoveSquares(session, "a7a6", "black");
+      await verdict(false);
+      await clickMoveSquares(session, "d8e7", "black");
+      await verdict(true);
+      console.log(`  .. practice: ${(await practiceText()).replace(/\s+/g, " ")}`);
+      if (screenshotPath) {
+        const practicePath = screenshotPath.replace(/(\.png)?$/, "-practice.png");
+        await writeFile(practicePath, Buffer.from(await session.screenshot(), "base64"));
+        console.log(`  .. practice mistakes screenshot: ${practicePath}`);
+      }
+      await clickButton(session, "Back to the game");
+      await waitFor("the report again", () =>
+        session.execute(`return !!document.querySelector('[data-testid="report-provenance"]')`),
+      );
+      if ((await savedTree()) !== before) throw new Error("the practice changed the game's tree");
+    },
+  );
   // GR6a-GR6d: the player's changed or removed review mark decides the key moments
   // (d-20261129-71), driven through the notation and the mark hotkeys (5 = ?, 6 = ??).
   const keyMomentRows = () =>

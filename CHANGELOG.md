@@ -35,6 +35,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - Scoresheets where you only write the time when it changes: "Blank time = same as the move before" in the Photo panel gives a move without a time the time of that player's move before. It then counts as a written time on the board, in Game Review and for the Coach. Studio remembers the switch for the next sheet; it is off at first. Nothing is copied after a player's last written time, across extra time added at a time control, or for a player who wrote the time for fewer than half of the moves.
 
+### Game review
+
+- Practice your mistakes right after a report: "Practice mistakes" in the Report tab goes through your mistakes and blunders one at a time. You see the position before the mistake and the move that was played, and look for a better one, while the notation and the engine stay hidden. Every good move counts, not only the engine's first choice. At the end you see how many you found and can practice again or take the other side. Nothing is saved, and your game stays unchanged.
+
 ### Repertoires
 
 - In Read, the notation shows only the comment of the current move. An earlier move of the line that has a comment shows a small comment sign instead: point at it to read the comment, or click it to go to that move. "Only the current move's comment" in the notation's View menu turns this off and shows every comment of the line again.

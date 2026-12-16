@@ -1,5 +1,7 @@
 /** Per-tab board view and panel state. */
+import type { Color, Move } from "chessops";
 import { atom, getDefaultStore, type SetStateAction, type WritableAtom } from "jotai";
+import type { ReportGoMode } from "@/state/reportSettings";
 import { isRepertoireTab } from "@/utils/tabFiles";
 import { defaultPanelTabAtom, hidePreviewMovesAtom } from "./preferences";
 import { tabAtomFamily } from "./tabFamilies";
@@ -123,6 +125,59 @@ export function matchesReviewFocus(
 }
 
 export const reviewFocusFamily = tabAtomFamily((_tab: string) => atom<ReviewFocus | null>(null));
+
+/** One mistake of a reviewed game to find a better move for, copied out of the review. */
+export interface MistakeExercise {
+    /** Full FEN of the position before the mistake. */
+    fen: string;
+    /** The move that led to `fen`, highlighted on the board; `null` at the start of the game. */
+    previousMove: Move | null;
+    /** Ply of the mistake as its tree node counts it (anchored to the root FEN). */
+    halfMoves: number;
+    playedSan: string;
+    /** The review's better line in SAN, never empty. */
+    betterLine: string[];
+}
+
+/** A move tried in an exercise. Each try is its own object, which is its identity while checked. */
+export interface MistakeAttempt {
+    uci: string;
+    san: string;
+}
+
+export type MistakePracticePhase =
+    | { kind: "solving" }
+    /** The engine judges the tried move; the board is locked. */
+    | { kind: "checking"; attempt: MistakeAttempt }
+    /** The last try was a mistake too; the next one is taken. */
+    | { kind: "wrong"; attempt: MistakeAttempt }
+    /** The last try got no verdict (no engine, or it failed); the next one is taken. */
+    | { kind: "unchecked"; attempt: MistakeAttempt }
+    | { kind: "found"; attempt: MistakeAttempt }
+    | { kind: "shown" }
+    | { kind: "finished" };
+
+/**
+ * "Practice mistakes" of a Game Review, shown in place of the analysis board while it runs. It is a
+ * copy of the review's findings and never writes to the game. Never persisted; disposed with the
+ * tab, and ignored once another game is loaded into it (`documentId`).
+ */
+export interface MistakePracticeSession {
+    documentId: number;
+    /** The review's search limit, which also judges the tries. */
+    goMode: ReportGoMode;
+    /** Both sides' exercises, so the other side can follow at the end. */
+    exercises: Record<Color, MistakeExercise[]>;
+    side: Color;
+    index: number;
+    phase: MistakePracticePhase;
+    /** Exercises solved without showing the solution. */
+    found: number;
+}
+
+export const mistakePracticeFamily = tabAtomFamily((_tab: string) =>
+    atom<MistakePracticeSession | null>(null),
+);
 
 /** Maximum age of a Game Review Coach explanation request before it is dropped (D8). */
 export const COACH_EXPLAIN_REQUEST_MAX_AGE_MS = 30_000;

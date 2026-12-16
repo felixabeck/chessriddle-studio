@@ -23,6 +23,6 @@ export const reportSettingsAtom = documentPreferences.atomWithStorage<ReportSett
 /**
  * Window-wide, non-persisted count of user-started report analyses currently in flight.
  * Maintained by `ReportModal` around its `analyzeGame` call across success, failure, cancellation,
- * and tab close.
+ * and tab close, and by "Practice mistakes" while it checks a move.
  */
 export const activeUserReportsAtom = atom(0);

@@ -437,6 +437,102 @@ test("game report: a run fills the Report tab from the native result", async ({
     await expect(moments).toHaveCount(2);
 });
 
+test("game report: practice mistakes finds a better move on the position before the mistake", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    const snapshots = new Set(["game-report", "game-report-dark", "game-report-320"]).has(
+        test.info().project.name,
+    );
+    const panel = await openReportTab(page, mockScenario, { engine: true });
+    await panel.getByRole("button", { name: "Generate report", exact: true }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Generate report" });
+    await dialog.getByRole("button", { name: "Analyze", exact: true }).click();
+    await expect(panel.getByTestId("report-provenance")).toBeVisible();
+
+    // Neither player is known, so the side is chosen; White made no mistake or blunder.
+    await panel.getByTestId("report-practice-mistakes").click();
+    await expect(page.getByRole("menuitem", { name: "White's mistakes (0)" })).toBeDisabled();
+    await page.getByRole("menuitem", { name: "Black's mistakes (1)" }).click();
+
+    const practice = page.getByTestId("mistake-practice");
+    await expect(practice).toContainText("♘f6 was played. Find a better move.");
+    await expect(practice).not.toContainText("g6");
+    // The exercise replaces the board's panels: no notation, engine or report beside it.
+    await expect(page.getByRole("tab", { name: "Report", exact: true })).toHaveCount(0);
+    await expect(page.locator("[data-notation-rows]")).toHaveCount(0);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await page.mouse.move(0, 0);
+    if (snapshots)
+        await expect(page.locator("[data-board-layout]")).toHaveScreenshot(
+            "mistake-practice-solving.png",
+            { stylePath: scrollbarFreeScreenshot },
+        );
+
+    const board = page.locator("#left cg-board");
+    const play = async (from: string, to: string) => {
+        await board.scrollIntoViewIfNeeded();
+        const box = (await board.boundingBox())!;
+        // Black's side is at the bottom.
+        const at = (square: string) => ({
+            x: (("h".charCodeAt(0) - square.charCodeAt(0) + 0.5) * box.width) / 8,
+            y: ((Number(square[1]) - 0.5) * box.height) / 8,
+        });
+        await board.click({ position: at(from) });
+        await board.click({ position: at(to) });
+    };
+    await play("g8", "f6");
+    const verdict = practice.getByTestId("mistake-practice-verdict");
+    await expect(verdict).toContainText("♘f6 is not good enough. Try another move.");
+    await play("g7", "g6");
+    await expect(verdict).toContainText("g6 is a good move.");
+    await expect(practice.getByTestId("mistake-practice-solution")).toContainText(
+        "Engine's choice: g6 4. ♕f3",
+    );
+    await assertAccessible();
+    await page.mouse.move(0, 0);
+    if (snapshots)
+        await expect(page.locator("[data-board-layout]")).toHaveScreenshot(
+            "mistake-practice-found.png",
+            { stylePath: scrollbarFreeScreenshot },
+        );
+
+    await practice.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(practice.getByTestId("mistake-practice-summary")).toHaveText(
+        "You found a better move in 1 of 1 positions.",
+    );
+
+    // A good move that is not the engine's first choice counts too: the engine judges it.
+    await practice.getByRole("button", { name: "Practice again", exact: true }).click();
+    await play("d8", "e7");
+    await expect(verdict).toContainText("♕e7 is a good move.");
+    const checks = await page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter(({ command }) => command === "analyze_game")
+            .map(({ args }) => args),
+    );
+    expect(checks).toHaveLength(2);
+    expect(checks[1]).toMatchObject({
+        engineId: "stockfish",
+        goMode: { t: "Time", c: 500 },
+        options: {
+            annotateNovelties: false,
+            fen: "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+            moves: ["d8e7"],
+        },
+    });
+    await practice.getByRole("button", { name: "Back to the game", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Report", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await expect(page.locator("[data-notation-rows]")).toContainText("♕xf7#");
+});
+
 test("game report: the running label stays readable over the bar and its track", async ({
     page,
     mockScenario,

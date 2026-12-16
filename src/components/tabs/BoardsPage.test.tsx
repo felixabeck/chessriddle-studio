@@ -1,6 +1,6 @@
 import { act, startTransition, Suspense, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { getDefaultStore } from "jotai";
+import { getDefaultStore, type PrimitiveAtom } from "jotai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { TabTreeStorageStatus } from "@/state/store/tabStorage";
 import type { Tab } from "@/state/workspaceTypes";
@@ -125,6 +125,7 @@ vi.mock("@/state/atoms", async () => {
     copyTabEngineSettingsAtom: atom(null, () => undefined),
     closingTabsAtom: atom<Set<string>>(new Set<string>()),
     gameIdFamily: atomFamily(() => atom<string | null>(null)),
+    mistakePracticeFamily: atomFamily(() => atom<{ documentId: number } | null>(null)),
     gameSessionFamily: atomFamily(() => atom<bigint | null>(null)),
     gameStateFamily: atomFamily(() => atom<"settingUp" | "playing" | "gameOver">("settingUp")),
     pendingGameStartFamily: atomFamily(() => atom<Promise<void> | null>(null)),
@@ -275,6 +276,9 @@ vi.mock("lucide-react", async (importOriginal) => ({
   Plus: () => null,
   X: () => null,
 }));
+vi.mock("../panels/analysis/MistakePractice", () => ({
+  default: () => <div data-testid="mistake-practice-child" />,
+}));
 vi.mock("../boards/BoardAnalysis", () => ({
   default: () => <div data-testid="board-analysis-child" />,
 }));
@@ -373,6 +377,7 @@ import {
   gameIdFamily,
   gameSessionFamily,
   gameStateFamily,
+  mistakePracticeFamily,
   pendingGameStartFamily,
   tabsAtom,
 } from "@/state/atoms";
@@ -1520,6 +1525,32 @@ test.each(recoveryRoutes)(
     ).toEqual([String(type === "analysis")]);
   },
 );
+
+test("mistake practice stands in place of the board only for the game it was started on", async () => {
+  fixtures.createTreeStore.mockReturnValue({
+    subscribe: fixtures.subscribe,
+    getState: () => ({ dirty: false, documentId: 7 }),
+  });
+  store.set(tabsAtom, [{ ...fixtures.tabs[0]!, type: "analysis" }]);
+  const practice = mistakePracticeFamily(fixtures.tabs[0]!.value) as unknown as PrimitiveAtom<{
+    documentId: number;
+  } | null>;
+  const shown = () => ({
+    practice: container.querySelector('[data-testid="mistake-practice-child"]') !== null,
+    arrangeable: container.querySelector("[data-arrangeable]")?.getAttribute("data-arrangeable"),
+  });
+  try {
+    await renderPage();
+    expect(shown()).toEqual({ practice: false, arrangeable: "true" });
+    await act(async () => store.set(practice, { documentId: 7 }));
+    expect(shown()).toEqual({ practice: true, arrangeable: "false" });
+    await act(async () => store.set(practice, { documentId: 6 }));
+    expect(shown()).toEqual({ practice: false, arrangeable: "true" });
+  } finally {
+    store.set(practice, null);
+    fixtures.createTreeStore.mockReset();
+  }
+});
 
 test("an endgames tab renders its trainer without a tree store or recovery gate", async () => {
   store.set(tabsAtom, [{ ...fixtures.tabs[0]!, type: "endgames" }]);

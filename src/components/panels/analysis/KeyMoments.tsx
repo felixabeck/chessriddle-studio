@@ -43,7 +43,7 @@ export type SideFilter = "both" | "white" | "black";
  * Numbers a better line. The on-screen list passes the reader's `formatSan`; the Coach question
  * omits it, so the identity default keeps the AI-bound text in English SAN.
  */
-function formatBetterLine(
+export function formatBetterLine(
   betterLine: readonly string[],
   startHalfMoves: number,
   formatSan: (san: string) => string = (san) => san,

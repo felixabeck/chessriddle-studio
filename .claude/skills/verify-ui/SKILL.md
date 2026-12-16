@@ -110,8 +110,8 @@ now does (proof 2 below).
    argument, so that picker route cannot be driven. A catalog install through the
    fallback button can be driven with `pnpm verify:app --fallback-engine-install`,
    which performs a real download and registers the engine. `pnpm verify:app --game-report`
-   does that install, plays a short game on an Analysis Board and runs a real game report
-   with it; Import Game cannot be driven on a fresh profile because it needs a library folder
+   does that install, plays a short game on an Analysis Board, runs a real game report
+   with it and practices its blunder, where the engine judges a good and a bad try (`GR6p`); Import Game cannot be driven on a fresh profile because it needs a library folder
    from the native picker. `pnpm verify:app --library-drag`
    proves a real WebKitGTK pointer drag of a game onto a database and of a file onto a folder,
    then makes a database folder, drags the database into it, opens it, and moves it back

@@ -133,6 +133,7 @@ vi.mock("@/platform/tauri", () => ({
 vi.mock("@/state/atoms", async () => {
   const { atom } = await import("jotai");
   const { canAddTakeawayForMove } = await import("@/state/atoms/gameNoteTakeaway");
+  const mistakePractice = atom(null);
   return {
     activeTabAtom: mocks.activeTabAtom,
     tabsAtom: atom([
@@ -151,6 +152,7 @@ vi.mock("@/state/atoms", async () => {
       return mocks.explainRequestAtom;
     },
     gameNoteRequestFamily: () => atom(null),
+    mistakePracticeFamily: () => mistakePractice,
     enginesAtom: mocks.enginesAtom,
     referenceDbAtom: atom(null),
     reportSettingsAtom: atom(mocks.reportSettings),
@@ -210,6 +212,8 @@ vi.mock("@/components/common/ProgressButton", () => ({
     );
   },
 }));
+// Its own tests are in MistakePractice.test.tsx.
+vi.mock("./PracticeMistakesButton", () => ({ PracticeMistakesButton: () => null }));
 vi.mock("./ReportModal", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./ReportModal")>();
   const Actual = actual.default;

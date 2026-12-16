@@ -1,10 +1,15 @@
-import { WorkspaceTabScope } from "@/state/tabScope";
+import { useAtomValue } from "jotai";
+import { useContext } from "react";
+import { useStore } from "zustand";
+import { mistakePracticeFamily } from "@/state/atoms";
+import { useTabAtom, WorkspaceTabScope } from "@/state/tabScope";
 import { useAnalysisTabLayoutKind } from "@/state/boardLayoutKind";
 import BoardTabLayout from "./BoardTabLayout";
 import { getTabTreeKey, isRepertoireTab, type Tab } from "@/utils/tabs";
 import BoardAnalysis from "../boards/BoardAnalysis";
 import BoardGame from "../boards/BoardGame";
-import { TreeStateProvider } from "../common/TreeStateContext";
+import { TreeStateContext, TreeStateProvider } from "../common/TreeStateContext";
+import MistakePractice from "../panels/analysis/MistakePractice";
 import Puzzles from "../puzzles/Puzzles";
 import EndgameTraining from "../endgames/EndgameTraining";
 import NewTabHome from "./NewTabHome";
@@ -78,6 +83,18 @@ function TabSwitch({ tab, closeTab }: { tab: Tab; closeTab: (tabId: string) => v
 
 function AnalysisBoardTab({ tab, closeTab }: { tab: Tab; closeTab: (tabId: string) => void }) {
   const kind = useAnalysisTabLayoutKind(tab);
+  const documentId = useStore(useContext(TreeStateContext)!, (s) => s.documentId);
+  const mistakePractice = useAtomValue(useTabAtom(mistakePracticeFamily));
+  // Practice stands in place of the board for the game it was started on.
+  if (mistakePractice && mistakePractice.documentId === documentId) {
+    return (
+      <FileFreshnessGate tab={tab} closeTab={closeTab}>
+        <BoardTabLayout key="mistake-practice">
+          <MistakePractice session={mistakePractice} />
+        </BoardTabLayout>
+      </FileFreshnessGate>
+    );
+  }
   return (
     <FileFreshnessGate tab={tab} closeTab={closeTab}>
       <BoardTabLayout
