@@ -148,10 +148,19 @@ for (const mode of ["diff", "all"] as const) {
                 expect(pieceFilter).toBe("none");
                 if (color === "black") {
                     const shadows = groupFilter.match(/drop-shadow\(/g) ?? [];
-                    const blurs = [...groupFilter.matchAll(/-?[\d.]+px -?[\d.]+px (-?[\d.]+px)/g)];
+                    const lengths = [
+                        ...groupFilter.matchAll(/(-?[\d.]+px) (-?[\d.]+px) (-?[\d.]+px)/g),
+                    ];
                     const colours = groupFilter.match(/rgba?\([^)]*\)/g) ?? [];
-                    expect(shadows.length).toBeGreaterThan(0);
-                    expect(blurs.map((blur) => blur[1])).toEqual(shadows.map(() => "0px"));
+                    // One whole pixel to each side: WebKitGTK truncates a fractional offset, so a
+                    // 0.75px outline passed here in Chromium and drew nothing in the app.
+                    expect(lengths.map(([, x, y]) => `${x} ${y}`)).toEqual([
+                        "1px 0px",
+                        "-1px 0px",
+                        "0px 1px",
+                        "0px -1px",
+                    ]);
+                    expect(lengths.map(([, , , blur]) => blur)).toEqual(shadows.map(() => "0px"));
                     expect(colours).toEqual(shadows.map(() => outline));
                 } else expect(groupFilter).toBe("none");
             }

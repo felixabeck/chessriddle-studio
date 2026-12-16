@@ -1,8 +1,9 @@
 /* Black pieces would sink into the dark card, so they get a thin outline there. The outline is
    sharp (zero blur) and traced around each kind's group: on each overlapping piece, a soft glow
-   spilled over its neighbour and veiled the row. */
+   spilled over its neighbour and veiled the row. Offsets stay whole pixels: WebKitGTK truncates a
+   drop-shadow's fractional offset, so 0.75px drew no outline in the app while Chromium showed it. */
 [data-mantine-color-scheme="dark"] .kind[data-material-color="black"] {
   --outline: var(--cf-muted-foreground);
-  filter: drop-shadow(0.75px 0 0 var(--outline)) drop-shadow(-0.75px 0 0 var(--outline))
-    drop-shadow(0 0.75px 0 var(--outline)) drop-shadow(0 -0.75px 0 var(--outline));
+  filter: drop-shadow(1px 0 0 var(--outline)) drop-shadow(-1px 0 0 var(--outline))
+    drop-shadow(0 1px 0 var(--outline)) drop-shadow(0 -1px 0 var(--outline));
 }
