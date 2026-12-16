@@ -30,6 +30,30 @@ export const DRAWING_MODIFIERS: { color: DrawingColor; modifiers: ("shift" | "ct
         { color: "cyan", modifiers: ["ctrl", "alt"] },
     ];
 
+/** The modifier state a mouse, pointer or keyboard event carries. */
+type ModifierEvent = Pick<
+    MouseEvent | KeyboardEvent,
+    "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "getModifierState"
+>;
+
+/**
+ * The colour a right-click draws with the event's modifiers, or null when none is held. Reads the
+ * modifiers as the chessground patch does: Cmd counts as Ctrl, AltGr as Alt, Ctrl wins over Shift.
+ */
+export function heldDrawingColor(event: ModifierEvent): DrawingColor | null {
+    const ctrl = event.ctrlKey || event.metaKey;
+    const held = {
+        ctrl,
+        shift: event.shiftKey && !ctrl,
+        alt: event.altKey || event.getModifierState("AltGraph"),
+    };
+    if (!held.ctrl && !held.shift && !held.alt) return null;
+    const match = DRAWING_MODIFIERS.find(({ modifiers }) =>
+        (["ctrl", "shift", "alt"] as const).every((key) => modifiers.includes(key) === held[key]),
+    );
+    return match?.color ?? null;
+}
+
 export type DrawingColor = (typeof PGN_DRAWING_COLORS)[keyof typeof PGN_DRAWING_COLORS]["name"];
 export type PgnDrawing = Omit<CommentShape, "color"> & { color: DrawingColor };
 

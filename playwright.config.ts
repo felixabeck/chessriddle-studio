@@ -503,6 +503,21 @@ export default defineConfig({
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },
         },
         {
+            name: "board-drawing-color-hint",
+            testMatch: /board-drawing-color-hint\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },
+        },
+        {
+            // Felix's desktop app renders in WebKitGTK, whose key events carry their own modifiers.
+            name: "board-drawing-color-hint-webkit",
+            testMatch: /board-drawing-color-hint\.spec\.ts/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1280, height: 900 },
+                colorScheme: "light",
+            },
+        },
+        {
             name: "board-animation-speed",
             testMatch: /board-animation-speed\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },

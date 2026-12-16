@@ -2,7 +2,7 @@
 id: analysis-board
 title: Échiquier d’analyse, variantes, commentaires et flèches
 summary: Saisissez des coups, éditez des positions, gérez des variantes, rédigez des commentaires, ajoutez des annotations et tracez des flèches sur l’échiquier.
-source: dcb33675ae46d0a2
+source: 84f09d1e96b5eb17
 ---
 
 Ouvrez un échiquier d’analyse depuis [[page:new-tab]] en cliquant sur {{label:Home.Card.AnalysisBoard.Title}}, ou en ouvrant une partie ou un répertoire enregistré depuis [[page:library]].
@@ -22,7 +22,7 @@ Jouer un autre coup à partir d’une position précédente crée une variante. 
 
 Pour annoter des coups et rédiger des commentaires, ouvrez l’onglet {{label:Board.Tabs.Annotate}}. Cliquez sur un symbole de qualité de coup (ou appuyez sur les touches 1 à 6) pour basculer `!!`, `!`, `!?`, `?!`, `?` ou `??`, ou cliquez sur {{label:Annotate.ShowMore}} pour afficher les symboles d’évaluation et de position. Sous les symboles, utilisez l’éditeur de texte enrichi pour rédiger des commentaires mis en forme et insérer des diagrammes d’échiquier dans le texte.
 
-Pour tracer des flèches et mettre des cases en évidence, faites un clic droit maintenu et glissez sur l’échiquier (ou faites un clic droit sur une case pour dessiner un cercle). Maintenez des touches modificatrices pour changer de couleur : Maj pour {{label:Settings.Drawing.Red}}, Alt pour {{label:Settings.Drawing.Blue}}, Maj+Alt pour {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd sur macOS) pour {{label:Settings.Drawing.Orange}} et Ctrl+Alt (Cmd+Alt sur macOS) pour {{label:Settings.Drawing.Cyan}}. Consultez la liste complète des commandes de dessin dans [[settings-category:keybinds]].
+Pour tracer des flèches et mettre des cases en évidence, faites un clic droit maintenu et glissez sur l’échiquier (ou faites un clic droit sur une case pour dessiner un cercle). Maintenez des touches modificatrices pour changer de couleur : Maj pour {{label:Settings.Drawing.Red}}, Alt pour {{label:Settings.Drawing.Blue}}, Maj+Alt pour {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd sur macOS) pour {{label:Settings.Drawing.Orange}} et Ctrl+Alt (Cmd+Alt sur macOS) pour {{label:Settings.Drawing.Cyan}}. Tant que vous maintenez l’une de ces touches au-dessus de l’échiquier, un petit point près du pointeur de la souris montre la couleur que tracera un clic droit. Consultez la liste complète des commandes de dessin dans [[settings-category:keybinds]].
 
 L’onglet {{label:Board.Tabs.Info}} affiche les en-têtes de la partie, le FEN, le texte PGN et les statistiques d’arbre, et vous permet de passer d’une partie à l’autre dans un fichier PGN multi-parties.
 

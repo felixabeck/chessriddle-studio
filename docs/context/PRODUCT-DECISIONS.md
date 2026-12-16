@@ -1656,3 +1656,12 @@ finding ids and date.
 - **Ruled out:** Coach as the fixed fallback (it reverses the Library user's case); a setting.
 - **Decided by the implementing session (not Felix's words):** the remembered place lives for the current run only, so after a restart the Library is where the last close goes until Coach or the Library is shown again; a Coach conversation returns to the Coach page itself.
 - **Date:** 2026-12-14.
+
+## 2026-12-16 — A dot beside the mouse pointer shows the drawing colour
+
+- **Question:** A competitor shows a small circle at the pointer while a modifier is held, its left half the colour of a left click and its right half the colour of a right click. Should Studio add something similar, or keep the drawing controls as they are?
+- **Choice (Felix, 2026-12-16, accepting the recommendation):** Both. The modifiers stay as they are. While Shift, Alt or Ctrl (Cmd) is held over a board that can be drawn on, a dot in one colour beside the pointer shows what a right-click draws. Without a modifier there is no dot, and there is no setting.
+- **Felix's words (verbatim, 2026-12-16):** "Is it worth adding something similar to make the colors that I draw even clearer?" On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** The split circle: the left button plays moves in Studio, so its half would have nothing to show.
+- **Decided by the implementing session (not Felix's words):** the dot hides while a mouse button is pressed, and a modifier pressed while typing in a text field does not show it.
+- **Date:** 2026-12-16.

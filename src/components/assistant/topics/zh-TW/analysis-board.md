@@ -2,7 +2,7 @@
 id: analysis-board
 title: 分析棋盤、變例、註解與箭頭
 summary: 輸入著法、編輯局面、管理變例、撰寫註解、新增評註符號，以及在棋盤上繪製箭頭。
-source: dcb33675ae46d0a2
+source: 84f09d1e96b5eb17
 ---
 
 從 [[page:new-tab]] 點擊 {{label:Home.Card.AnalysisBoard.Title}}，或從 [[page:library]] 開啟已儲存的對局或開局庫，即可開啟分析棋盤。
@@ -22,7 +22,7 @@ source: dcb33675ae46d0a2
 
 若要為著法加上評註與撰寫註解，請開啟 {{label:Board.Tabs.Annotate}} 分頁。點擊著法品質符號（或按數字鍵 1 到 6）可切換 `!!`、`!`、`!?`、`?!`、`?` 或 `??`，或點擊 {{label:Annotate.ShowMore}} 查看評估與局面符號。在符號下方，使用格式文字編輯器撰寫註解並切換行內棋盤局面圖。
 
-若要在棋盤上繪製箭頭與標記棋格，請按住滑鼠右鍵拖曳（或在棋格上按右鍵繪製圓圈）。按住輔助鍵可切換不同顏色：Shift 為 {{label:Settings.Drawing.Red}}、Alt 為 {{label:Settings.Drawing.Blue}}、Shift+Alt 為 {{label:Settings.Drawing.Yellow}}、Ctrl（macOS 為 Cmd）為 {{label:Settings.Drawing.Orange}}、Ctrl+Alt（macOS 為 Cmd+Alt）為 {{label:Settings.Drawing.Cyan}}。完整繪圖清單請參閱 [[settings-category:keybinds]]。
+若要在棋盤上繪製箭頭與標記棋格，請按住滑鼠右鍵拖曳（或在棋格上按右鍵繪製圓圈）。按住輔助鍵可切換不同顏色：Shift 為 {{label:Settings.Drawing.Red}}、Alt 為 {{label:Settings.Drawing.Blue}}、Shift+Alt 為 {{label:Settings.Drawing.Yellow}}、Ctrl（macOS 為 Cmd）為 {{label:Settings.Drawing.Orange}}、Ctrl+Alt（macOS 為 Cmd+Alt）為 {{label:Settings.Drawing.Cyan}}。在棋盤上按住其中一個按鍵時，滑鼠指標旁的小圓點會顯示右鍵將繪製的顏色。完整繪圖清單請參閱 [[settings-category:keybinds]]。
 
 {{label:Board.Tabs.Info}} 分頁會顯示對局標頭、FEN、PGN 文字與變化樹統計資料，並可讓您在多對局 PGN 檔案中切換對局。
 

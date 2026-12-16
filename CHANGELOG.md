@@ -12,6 +12,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Coach at an analysis board no longer analyses the position before every question. Ask about the takeaways of a game or your training and it answers that; ask about the position and it checks it with the engine first.
 - "My question" takes you from a long answer back to your question, so you can read the answer from its start.
 
+### Board
+
+- Hold Shift, Alt or Ctrl (Cmd on macOS) over a board and a small dot beside the mouse pointer shows the color a right-click will draw.
+
 ### Databases
 
 - The explorer's move table shows more at one look for a local database: a "±" column compares how a move scored with what the players' ratings predicted, for the side to move, and its tooltip breaks the figure down by average rating (below 1600, 1600–1999, 2000–2399, 2400 and above). Under 20 rated games the figure is greyed. A small line before each move shows how its share of the games in the position changed over the last years. When you compare sources, open the settings gear: the ± button beside the first local database's time-control buttons adds a ± column per source.

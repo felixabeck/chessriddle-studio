@@ -2,7 +2,7 @@
 id: analysis-board
 title: Scacchiera di analisi, varianti, commenti e frecce
 summary: Inserisci mosse, modifica posizioni, gestisci varianti, scrivi commenti, aggiungi annotazioni e disegna frecce sulla scacchiera.
-source: dcb33675ae46d0a2
+source: 84f09d1e96b5eb17
 ---
 
 Apri una scacchiera di analisi da [[page:new-tab]] facendo clic su {{label:Home.Card.AnalysisBoard.Title}}, oppure aprendo una partita o un repertorio salvato da [[page:library]].
@@ -22,7 +22,7 @@ Giocare una mossa diversa da una posizione precedente crea una variante. Fai cli
 
 Per annotare le mosse e scrivere commenti, apri la scheda {{label:Board.Tabs.Annotate}}. Fai clic su un simbolo di qualità della mossa (o premi i tasti da 1 a 6) per attivare o disattivare `!!`, `!`, `!?`, `?!`, `?` o `??`, oppure fai clic su {{label:Annotate.ShowMore}} per i simboli di valutazione e posizionali. Sotto i simboli, usa l’editor di testo formattato per scrivere commenti e inserire diagrammi della scacchiera nel testo.
 
-Per disegnare frecce ed evidenziare caselle, fai clic con il tasto destro e trascina sulla scacchiera (oppure fai clic destro su una casella per un cerchio). Tieni premuti i tasti modificatori per usare colori diversi: Maiusc per {{label:Settings.Drawing.Red}}, Alt per {{label:Settings.Drawing.Blue}}, Maiusc+Alt per {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd su macOS) per {{label:Settings.Drawing.Orange}} e Ctrl+Alt (Cmd+Alt su macOS) per {{label:Settings.Drawing.Cyan}}. Consulta l’elenco completo delle scorciatoie di disegno in [[settings-category:keybinds]].
+Per disegnare frecce ed evidenziare caselle, fai clic con il tasto destro e trascina sulla scacchiera (oppure fai clic destro su una casella per un cerchio). Tieni premuti i tasti modificatori per usare colori diversi: Maiusc per {{label:Settings.Drawing.Red}}, Alt per {{label:Settings.Drawing.Blue}}, Maiusc+Alt per {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd su macOS) per {{label:Settings.Drawing.Orange}} e Ctrl+Alt (Cmd+Alt su macOS) per {{label:Settings.Drawing.Cyan}}. Mentre tieni premuto uno di questi tasti sulla scacchiera, un puntino accanto al puntatore del mouse mostra il colore con cui disegnerà il clic destro. Consulta l’elenco completo delle scorciatoie di disegno in [[settings-category:keybinds]].
 
 La scheda {{label:Board.Tabs.Info}} mostra le intestazioni della partita, la FEN, il testo PGN e le statistiche dell’albero, e ti consente di passare da una partita all’altra in un file PGN multi-partita.
 

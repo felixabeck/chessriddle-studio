@@ -2,7 +2,7 @@
 id: analysis-board
 title: 分析棋盘、变例、评注与箭头
 summary: 输入着法、编辑局面、管理变例、撰写评注、添加注释符号以及在棋盘上绘制箭头。
-source: dcb33675ae46d0a2
+source: 84f09d1e96b5eb17
 ---
 
 在 [[page:new-tab]] 中点击 {{label:Home.Card.AnalysisBoard.Title}}，或在 [[page:library]] 中打开已保存的对局或开局库，即可打开分析棋盘。
@@ -22,7 +22,7 @@ source: dcb33675ae46d0a2
 
 要为着法添加注释并撰写评注，请打开 {{label:Board.Tabs.Annotate}} 标签页。点击着法质量符号（或按数字键 1 到 6）可切换 `!!`、`!`、`!?`、`?!`、`?` 或 `??`，点击 {{label:Annotate.ShowMore}} 可显示局面评估与策略符号。符号下方的富文本编辑器可用于编写格式化的评注并开关行内棋盘局面图。
 
-要在棋盘上绘制箭头和高亮格子，请按住鼠标右键拖动（或右键点击格子以绘制圆圈）。按住修饰键可切换不同颜色：Shift 为 {{label:Settings.Drawing.Red}}，Alt 为 {{label:Settings.Drawing.Blue}}，Shift+Alt 为 {{label:Settings.Drawing.Yellow}}，Ctrl（macOS 上为 Cmd）为 {{label:Settings.Drawing.Orange}}，Ctrl+Alt（macOS 上为 Cmd+Alt）为 {{label:Settings.Drawing.Cyan}}。完整绘图列表见 [[settings-category:keybinds]]。
+要在棋盘上绘制箭头和高亮格子，请按住鼠标右键拖动（或右键点击格子以绘制圆圈）。按住修饰键可切换不同颜色：Shift 为 {{label:Settings.Drawing.Red}}，Alt 为 {{label:Settings.Drawing.Blue}}，Shift+Alt 为 {{label:Settings.Drawing.Yellow}}，Ctrl（macOS 上为 Cmd）为 {{label:Settings.Drawing.Orange}}，Ctrl+Alt（macOS 上为 Cmd+Alt）为 {{label:Settings.Drawing.Cyan}}。在棋盘上按住其中一个键时，鼠标指针旁的小圆点会显示右键将绘制的颜色。完整绘图列表见 [[settings-category:keybinds]]。
 
 {{label:Board.Tabs.Info}} 标签页显示对局头信息、FEN、PGN 文本和变化树统计信息，并允许您在多对局 PGN 文件中切换对局。
 

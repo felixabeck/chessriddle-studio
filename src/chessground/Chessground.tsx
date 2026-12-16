@@ -23,6 +23,7 @@ import {
 } from "@/state/atoms";
 import { lastMoveHighlightBackground } from "@/state/lastMoveHighlight";
 import { pgnDrawingBrushes } from "@/utils/drawings";
+import { DrawingColorHint } from "./DrawingColorHint";
 
 const BOARD_COORDINATE_COLORS: Record<string, { white: string; black: string }> = {
   chessriddle: { white: "#e8ceab", black: "#bc7944" },
@@ -329,6 +330,9 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
       (props.movable.dests?.size ?? 0) > 0 ||
       props.premovable?.enabled === true);
 
+  // Chessground draws on every board that is not view-only unless drawing is switched off.
+  const canDraw = props.viewOnly !== true && props.drawable?.enabled !== false;
+
   return (
     <>
       <Box
@@ -344,6 +348,7 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
         }}
         ref={boardRef}
       />
+      {canDraw && <DrawingColorHint boardRef={boardRef} />}
       {overlay && (
         <Box
           data-board-overlay

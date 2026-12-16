@@ -646,3 +646,29 @@ test("no overlay element is rendered without an overlay", async () => {
   });
   expect(parent.querySelector("[data-board-overlay]")).toBeNull();
 });
+
+test.each<[string, Config, boolean]>([
+  ["a board that takes drawings", {}, true],
+  ["a view-only board", { viewOnly: true }, false],
+  ["a board with drawing switched off", { drawable: { enabled: false } }, false],
+])("%s and the dot for a held drawing modifier", async (_name, config, shown) => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mountedRoots.add(root);
+  await act(async () =>
+    root.render(
+      <MantineProvider>
+        <Chessground {...config} />
+      </MantineProvider>,
+    ),
+  );
+  const board = createChessground.mock.calls[0][0];
+  await act(async () => {
+    board.dispatchEvent(
+      new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", shiftKey: true }),
+    );
+  });
+  expect(document.querySelector("[data-drawing-color-hint]") !== null).toBe(shown);
+  container.remove();
+});
