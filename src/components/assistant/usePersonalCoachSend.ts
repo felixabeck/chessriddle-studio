@@ -130,7 +130,9 @@ export function usePersonalCoachSend(
     // The request a question goes out with, sent now or after the running answer.
     const requestOf = useCallback(
         (text: string, options?: PersonalSendOptions): PersonalSendRequest | null => {
-            if (!ready || text === "" || !connection || !model) return null;
+            // Pictures alone are a question too.
+            const asksSomething = text !== "" || (options?.pictures?.length ?? 0) > 0;
+            if (!ready || !asksSomething || !connection || !model) return null;
             let boardSend: PersonalBoardSend | undefined;
             if (board) {
                 const built =

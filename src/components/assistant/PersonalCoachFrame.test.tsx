@@ -23,6 +23,7 @@ import {
   planProposalReviewRequestAtom,
   resetPlanProposalRequestTimerForTests,
 } from "@/components/coach/coachPageState";
+import { photoDropConsumer } from "@/components/coach/photoDropRouting";
 import { CoachCommandError, NotebookCommandError } from "@/platform/coach";
 import { coachConnectionsAtom, coachSelectionAtom, selectCoachConnection } from "@/state/coach";
 import {
@@ -64,6 +65,7 @@ const mocks = vi.hoisted(() => ({
   prepareNativeRead: vi.fn(),
   cancelNativeRead: vi.fn(),
   personalTurn: vi.fn(),
+  coachChatTakeDroppedPictures: vi.fn(),
   notebookListCoachChanges: vi.fn(),
   notebookUndoCoachChange: vi.fn(),
   notebookListEntries: vi.fn(),
@@ -79,6 +81,7 @@ vi.mock("@/platform/tauri", () => ({
   tauriSubscriptions: {
     personalToolRequest: async () => () => {},
     personalToolCancel: async () => () => {},
+    pgnFileDrag: async () => () => {},
   },
   tauri: {
     coachAvailable: mocks.coachAvailable,
@@ -88,6 +91,7 @@ vi.mock("@/platform/tauri", () => ({
     prepareNativeRead: mocks.prepareNativeRead,
     cancelNativeRead: mocks.cancelNativeRead,
     personalTurn: mocks.personalTurn,
+    coachChatTakeDroppedPictures: mocks.coachChatTakeDroppedPictures,
     notebookListCoachChanges: mocks.notebookListCoachChanges,
     notebookUndoCoachChange: mocks.notebookUndoCoachChange,
     notebookListEntries: mocks.notebookListEntries,
@@ -283,6 +287,63 @@ describe("PersonalCoachPanel states & notice (C1, C6)", () => {
     await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
     const sentInput = mocks.personalTurn.mock.calls[0][2] as { question: string };
     expect(sentInput.question).toBe("What should I train?");
+  });
+
+  test("a picture dropped on the conversation goes out alone, and one dropped while the Coach answers waits", async () => {
+    mocks.coachChatTakeDroppedPictures
+      .mockResolvedValueOnce({ photos: [{ dataUrl: "data:a" }], skipped: 0, failed: 0 })
+      .mockResolvedValueOnce({ photos: [{ dataUrl: "data:b" }], skipped: 0, failed: 0 });
+    // The first answer runs on until the test ends.
+    mocks.personalTurn.mockReturnValue(new Promise<PersonalTurnUpdate>(() => {}));
+    const store = createStore();
+    await store.set(coachConnectionsAtom);
+    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+    await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
+    const send = () => el.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
+    const dropOn = async (testId: string) => {
+      const target = el.querySelector(`[data-testid="${testId}"]`);
+      expect(target).not.toBeNull();
+      const take = photoDropConsumer({ drop: testId, position: { x: 0, y: 0 } }, () => target);
+      expect(take).not.toBeNull();
+      await act(async () => take!(testId, new AbortController().signal));
+    };
+    expect(send().disabled).toBe(true);
+
+    // The empty start screen takes it; the drop itself sends nothing.
+    await dropOn("personal-coach-empty");
+    expect(el.querySelectorAll('[data-testid="ai-composer-picture"]')).toHaveLength(1);
+    expect(send().disabled).toBe(false);
+    expect(mocks.personalTurn).not.toHaveBeenCalled();
+
+    // The notice comes first, as for a question with words.
+    await click(send());
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    const accept = Array.from(document.querySelectorAll('[role="dialog"] button')).find(
+      (b) => (b.textContent ?? "").trim() === translations["PersonalCoach.Notice.Accept"],
+    );
+    await click(accept ?? null);
+    await vi.waitFor(() => expect(mocks.personalTurn).toHaveBeenCalledOnce());
+    expect(mocks.personalTurn.mock.calls[0][2]).toMatchObject({
+      question: "",
+      pictures: ["data:a"],
+    });
+    expect(el.querySelectorAll('[data-testid="ai-composer-picture"]')).toHaveLength(0);
+
+    // While it answers, a picture alone waits like any question.
+    await dropOn("personal-coach-running");
+    expect(send().disabled).toBe(false);
+    await click(send());
+    expect(store.get(personalWaitingQuestionAtom)?.request).toMatchObject({
+      question: "",
+      pictures: ["data:b"],
+    });
+    expect(
+      el.querySelector(
+        '[data-testid="personal-coach-waiting-question"] [data-testid="chat-question-picture"]',
+      ),
+    ).not.toBeNull();
+    expect(mocks.personalTurn).toHaveBeenCalledOnce();
   });
 
   test("cancelling the notice sends nothing and keeps the question in the composer", async () => {

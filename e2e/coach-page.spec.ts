@@ -6894,6 +6894,7 @@ const CHAT_PICTURE = `data:image/jpeg;base64,${readFileSync(
 test("Personal Coach: a picture attached to a question is sent with that question only and stays above it", async ({
     page,
     mockScenario,
+    emitTauriEvent,
     assertAccessible,
 }, testInfo) => {
     await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
@@ -6926,6 +6927,23 @@ test("Personal Coach: a picture attached to a question is sent with that questio
     await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
     const panel = page.getByTestId("assistant-panel");
     await expect(panel).toHaveAttribute("data-mode", "coach");
+
+    // A picture dragged over the start screen shows that it can be dropped there.
+    await expect(panel.getByTestId("personal-coach-empty")).toBeVisible();
+    const box = (await panel.boundingBox())!;
+    const position = { x: box.x + box.width / 2, y: box.y + box.height / 3 };
+    await emitTauriEvent({
+        event: "pgn-file-drag",
+        payload: { kind: "enter", carriesPgn: false, carriesPictures: true, position },
+    });
+    const hint = panel.getByTestId("chat-drop-hint");
+    await expect(hint).toHaveText("Drop pictures here");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    if (shoot) await expect(panel).toHaveScreenshot("coach-personal-drop-hint.png");
+    await emitTauriEvent({ event: "pgn-file-drag", payload: { kind: "leave" } });
+    await expect(hint).toHaveCount(0);
 
     await panel.getByRole("button", { name: "Attach pictures" }).click();
     await expect(panel.getByTestId("ai-composer-picture")).toHaveCount(1);

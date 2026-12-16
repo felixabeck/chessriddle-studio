@@ -126,6 +126,23 @@ describe("usePersonalCoachSend", () => {
     expect(mocks.sendPersonalCoachMessage).not.toHaveBeenCalled();
   });
 
+  test("pictures alone are sent and wait; empty text without pictures does neither", async () => {
+    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+    mocks.addWaitingQuestion.mockReturnValue(null);
+    await render(selection("model-a"));
+    const pictured = expect.objectContaining({ question: "", pictures: ["data:a"] });
+
+    act(() => latest.send("", { pictures: ["data:a"] }));
+    expect(mocks.sendPersonalCoachMessage).toHaveBeenCalledWith(store, pictured);
+    expect(latest.wait("", ["data:a"])).toBeNull();
+    expect(mocks.addWaitingQuestion).toHaveBeenCalledWith(store, pictured);
+
+    act(() => latest.send("", { pictures: [] }));
+    expect(latest.wait("", [])).toBe("notReady");
+    expect(mocks.sendPersonalCoachMessage).toHaveBeenCalledOnce();
+    expect(mocks.addWaitingQuestion).toHaveBeenCalledOnce();
+  });
+
   test("wait hands the same request to the waiting line, with its pictures (2026-12-10)", async () => {
     store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
     store.set(personalRunningTurnAtom, {

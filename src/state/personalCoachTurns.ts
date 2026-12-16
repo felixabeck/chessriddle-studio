@@ -491,6 +491,12 @@ export async function sendPersonalCoachMessage(
     settleWaitingQuestion(atoms, outcome.appended && outcome.answer.state === "completed");
 }
 
+/** Two questions as one, a blank line between them; one of pictures alone adds no words. */
+function joinedQuestion(first: string, second: string): string {
+    if (first.trim() === "") return second;
+    return second.trim() === "" ? first : `${first}\n\n${second}`;
+}
+
 /** Why a question could not be added to the waiting one. */
 export type WaitingQuestionRefusal = "tooLong" | "tooManyPictures";
 
@@ -507,7 +513,7 @@ export function addWaitingQuestion(
     const running = atoms.get(personalRunningTurnAtom);
     const waiting = atoms.get(personalWaitingQuestionAtom);
     const question = waiting
-        ? `${waiting.request.question}\n\n${request.question}`
+        ? joinedQuestion(waiting.request.question, request.question)
         : request.question;
     const pictures = [...(waiting?.request.pictures ?? []), ...(request.pictures ?? [])];
     if (charCount(question.trim()) > MAX_QUESTION_CHARS) return "tooLong";
@@ -548,9 +554,7 @@ export function takeWaitingQuestion(atoms: Atoms): PersonalSendRequest | null {
 export function returnWaitingQuestion(atoms: Atoms): boolean {
     const request = takeWaitingQuestion(atoms);
     if (!request) return false;
-    atoms.set(personalDraftAtom, (draft) =>
-        draft.trim() === "" ? request.question : `${request.question}\n\n${draft}`,
-    );
+    atoms.set(personalDraftAtom, (draft) => joinedQuestion(request.question, draft));
     // Also without pictures: the composer then knows a waiting question came back.
     const pictures = request.pictures ?? [];
     atoms.set(personalReturnedPicturesAtom, (current) => [...(current ?? []), ...pictures]);

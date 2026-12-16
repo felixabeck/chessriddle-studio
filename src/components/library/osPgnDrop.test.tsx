@@ -72,6 +72,7 @@ const at = (x: number) => ({ x, y: 0 });
 const enter = (x: number, carriesPgn = true): PgnFileDrag => ({
   kind: "enter",
   carriesPgn,
+  carriesPictures: false,
   position: at(x),
 });
 const over = (x: number): PgnFileDrag => ({ kind: "over", position: at(x) });

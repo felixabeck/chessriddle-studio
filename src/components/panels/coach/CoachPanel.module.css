@@ -6,6 +6,35 @@
   overflow-y: auto;
 }
 
+/* The whole chat takes dropped pictures; the hint over it stays put while the panel scrolls. */
+.dropArea {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
+
+/* The app's drop ring (DirectoryTree.module.css) around the chat a drag would drop onto. */
+.dropHint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: var(--mantine-spacing-md);
+  background: color-mix(in srgb, var(--cf-primary) 12%, transparent);
+  box-shadow: inset 0 0 0 2px var(--cf-primary);
+  pointer-events: none;
+}
+
+.dropHintLabel {
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  border: 1px solid var(--cf-border-strong);
+  border-radius: var(--cf-radius-md);
+  background: var(--mantine-color-body);
+  font-weight: 500;
+  text-align: center;
+}
+
 /* One framed field: the question spans the full width, the toolbar line under it holds every
    control, so no line is spent on a single button and nothing wraps. */
 .composerBox {

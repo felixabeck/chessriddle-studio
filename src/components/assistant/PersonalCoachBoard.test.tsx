@@ -12,6 +12,7 @@ import type {
   PersonalGameLink,
   TrainingPlanState,
 } from "@/bindings";
+import { photoDropConsumer } from "@/components/coach/photoDropRouting";
 import { tabFamily } from "@/state/atoms";
 import { computeAnalysisKey, computeGameContentId } from "@/utils/coach/reviewDocuments";
 import { resetPlanProposalRequestTimerForTests } from "@/components/coach/coachPageState";
@@ -59,6 +60,7 @@ vi.mock("@/components/common/MiniBoard", () => ({
 }));
 
 vi.mock("@/platform/tauri", () => ({
+  tauriSubscriptions: { pgnFileDrag: async () => () => {} },
   tauri: {
     coachAvailable: mocks.coachAvailable,
     coachConnectionHandles: mocks.coachConnectionHandles,
@@ -349,6 +351,10 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
     );
     await vi.waitFor(() => expect(el.textContent).toContain(translations["Coach.NoEngine"]));
     expect(el.querySelector("textarea")).toBeNull();
+    // No composer to show a dropped picture in, so none is taken.
+    const body = el.querySelector('[data-testid="personal-coach-body"]');
+    expect(body).not.toBeNull();
+    expect(photoDropConsumer({ drop: "d", position: { x: 0, y: 0 } }, () => body)).toBeNull();
     await click(
       Array.from(el.querySelectorAll("button")).find(
         (b) => b.textContent === translations["Coach.OpenEngines"],

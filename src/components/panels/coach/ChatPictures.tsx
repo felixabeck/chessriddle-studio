@@ -99,7 +99,7 @@ export function ChatQuestionPictures({ pictures }: { pictures: readonly (string 
 }
 
 /**
- * A question in a transcript: its pictures above its words. Without `messageId` it has no answer
+ * A question in a transcript: its pictures above its words, or its pictures alone. Without `messageId` it has no answer
  * yet (it waits), so the transcript offers no way back to it.
  */
 export function ChatQuestion({
@@ -113,14 +113,21 @@ export function ChatQuestion({
   pictures?: readonly (string | null)[];
   testId?: string;
 }) {
+  const place = {
+    "data-testid": testId,
+    ...(messageId && { [MESSAGE_ATTRIBUTE]: messageId, [QUESTION_ATTRIBUTE]: true }),
+  };
+  if (text.trim() === "" && pictures && pictures.length > 0) {
+    return (
+      <div {...place}>
+        <ChatQuestionPictures pictures={pictures} />
+      </div>
+    );
+  }
   return (
     <>
       {pictures && <ChatQuestionPictures pictures={pictures} />}
-      <div
-        className={classes.question}
-        data-testid={testId}
-        {...(messageId && { [MESSAGE_ATTRIBUTE]: messageId, [QUESTION_ATTRIBUTE]: true })}
-      >
+      <div className={classes.question} {...place}>
         {text}
       </div>
     </>

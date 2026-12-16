@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useRef } from "react";
-import type { ScoresheetPhotosDropped } from "@/bindings";
+import type { PgnFileDragPosition, ScoresheetPhotosDropped } from "@/bindings";
 import { warnSafely } from "@/platform/errors";
 import { tauriSubscriptions } from "@/platform/tauri";
 import { useTauriListener } from "@/platform/useTauriListener";
@@ -17,26 +17,42 @@ type Consumer = {
 // Consumers in mount order. A drop's grants are single-use, so exactly one consumer takes it.
 const consumers = new Set<Consumer>();
 
+type ElementAt = (x: number, y: number) => Element | null;
+const elementFromPoint: ElementAt = (x, y) => document.elementFromPoint(x, y);
+
 /**
  * The one consumer of a photo drop: the scoresheet import while it is mounted (it takes every
  * drop, as it always has), otherwise the registered drop zone that holds the element under the
- * drop point, otherwise none. Exported for tests.
+ * drop point, otherwise none.
  */
-export function photoDropConsumer(
-    event: ScoresheetPhotosDropped,
-    elementAt: (x: number, y: number) => Element | null = (x, y) => document.elementFromPoint(x, y),
-): PhotoDropHandler | null {
+function consumerAt(position: PgnFileDragPosition, elementAt: ElementAt): Consumer | null {
     const all = [...consumers];
     const importer = all.findLast((consumer) => consumer.kind === "import");
-    if (importer) return importer.take();
-    const target = elementAt(event.position.x, event.position.y);
+    if (importer) return importer;
+    const target = elementAt(position.x, position.y);
     if (!target) return null;
     const zone = all.findLast((consumer) => {
         if (consumer.kind !== "zone") return false;
         const element = consumer.zone();
         return element !== null && element.contains(target);
     });
-    return zone ? zone.take() : null;
+    return zone ?? null;
+}
+
+/** What takes a photo drop. Exported for tests. */
+export function photoDropConsumer(
+    event: ScoresheetPhotosDropped,
+    elementAt: ElementAt = elementFromPoint,
+): PhotoDropHandler | null {
+    return consumerAt(event.position, elementAt)?.take() ?? null;
+}
+
+/** The drop zone a photo released at `position` would go to; `null` when no zone would take it. */
+export function photoDropZoneAt(
+    position: PgnFileDragPosition,
+    elementAt: ElementAt = elementFromPoint,
+): Element | null {
+    return consumerAt(position, elementAt)?.zone() ?? null;
 }
 
 /** Mounted once at the root: hands every photo drop to its one consumer. */

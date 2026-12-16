@@ -2,6 +2,7 @@ import { MantineProvider } from "@mantine/core";
 import { act, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { PgnFileDrag } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 
@@ -10,10 +11,18 @@ const mocks = vi.hoisted(() => ({
   scoresheetPastePhoto: vi.fn(),
   coachChatTakeDroppedPictures: vi.fn(),
 }));
+const drags = vi.hoisted(() => ({
+  listeners: new Set<(event: { payload: unknown }) => void>(),
+}));
 
 vi.mock("@/platform/tauri", () => ({
   tauri: mocks,
-  tauriSubscriptions: {},
+  tauriSubscriptions: {
+    pgnFileDrag: async (listener: (event: { payload: unknown }) => void) => {
+      drags.listeners.add(listener);
+      return () => drags.listeners.delete(listener);
+    },
+  },
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -24,6 +33,7 @@ vi.mock("react-i18next", () => ({
 
 import { photoDropConsumer } from "@/components/coach/photoDropRouting";
 import { AiComposer } from "./AiComposer";
+import { ChatDropArea } from "./ChatDropArea";
 import { type ChatAttachments, useChatAttachments } from "./useChatAttachments";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -42,28 +52,33 @@ const onSubmit = vi.fn();
 function Harness({
   messages = [] as Message[],
   conversationId = "conversation-1",
+  composer = true,
 }: {
   messages?: Message[];
   conversationId?: string;
+  composer?: boolean;
 }) {
   const [draft, setDraft] = useState("Question");
   const attachments = useChatAttachments({ id: conversationId, messages });
   latest = attachments;
   return (
-    <AiComposer
-      draft={draft}
-      onDraftChange={setDraft}
-      onSubmit={onSubmit}
-      onStop={() => {}}
-      running={false}
-      stopping={false}
-      canSend
-      placeholder="Ask"
-      ariaLabel="Ask"
-      missingChoice={null}
-      controls={null}
-      attachments={attachments}
-    />
+    <ChatDropArea attachments={composer ? attachments : null}>
+      <div data-testid="conversation" />
+      <AiComposer
+        draft={draft}
+        onDraftChange={setDraft}
+        onSubmit={onSubmit}
+        onStop={() => {}}
+        running={false}
+        stopping={false}
+        canSend
+        placeholder="Ask"
+        ariaLabel="Ask"
+        missingChoice={null}
+        controls={null}
+        attachments={attachments}
+      />
+    </ChatDropArea>
   );
 }
 
@@ -216,7 +231,10 @@ describe("composer pictures", () => {
 });
 
 describe("composer pictures: drop, paste and guards", () => {
-  test("a drop released over the composer is taken as its pictures", async () => {
+  test.each([
+    ["the composer", "textarea"],
+    ["the conversation", '[data-testid="conversation"]'],
+  ])("a drop released over %s is taken as the composer's pictures", async (_, selector) => {
     mocks.coachChatTakeDroppedPictures.mockResolvedValueOnce({
       photos: [picture(5)],
       skipped: 1,
@@ -224,7 +242,7 @@ describe("composer pictures: drop, paste and guards", () => {
     });
     renderHarness();
     const handler = photoDropConsumer({ drop: "drop-1", position: { x: 1, y: 1 } }, () =>
-      host.querySelector("textarea"),
+      host.querySelector(selector),
     );
     expect(handler).not.toBeNull();
     await act(async () => {
@@ -233,10 +251,61 @@ describe("composer pictures: drop, paste and guards", () => {
     expect(mocks.coachChatTakeDroppedPictures).toHaveBeenCalledWith("drop-1");
     expect(all("ai-composer-picture")).toHaveLength(1);
     expect(one("ai-composer-pictures-status")?.textContent).toBe("Coach.ChatPictures.Skipped:1");
-    // Outside the composer nobody takes it.
+    // Outside the chat nobody takes it.
     expect(
       photoDropConsumer({ drop: "d", position: { x: 0, y: 0 } }, () => document.body),
     ).toBeNull();
+  });
+
+  test("a picture dragged over the chat shows where it can be dropped, until it leaves or is released", async () => {
+    const under = vi.fn<() => Element | null>(() => one("conversation"));
+    document.elementFromPoint = under;
+    renderHarness();
+    await settle();
+    const drag = (payload: PgnFileDrag) =>
+      act(async () => {
+        for (const listener of drags.listeners) listener({ payload });
+      });
+    const position = { x: 5, y: 5 };
+    const enter = (carriesPictures: boolean): PgnFileDrag => ({
+      kind: "enter",
+      carriesPgn: !carriesPictures,
+      carriesPictures,
+      position,
+    });
+    const hint = () => one("chat-drop-hint");
+
+    await drag(enter(false));
+    await drag({ kind: "over", position });
+    expect(hint()).toBeNull();
+    await drag({ kind: "leave" });
+
+    await drag(enter(true));
+    expect(hint()?.textContent).toBe("Coach.ChatPictures.DropHere");
+    // Elsewhere in the window, then back over the chat.
+    under.mockReturnValue(document.body);
+    await drag({ kind: "over", position });
+    expect(hint()).toBeNull();
+    under.mockReturnValue(one("conversation"));
+    await drag({ kind: "over", position });
+    expect(hint()).not.toBeNull();
+    // An earlier drop's files arrive during this drag: it goes on.
+    await drag({ kind: "drop", drop: 1, position, files: [], skipped: 0, failed: 0 });
+    expect(hint()).not.toBeNull();
+    await drag({ kind: "leave" });
+    expect(hint()).toBeNull();
+    await drag({ kind: "over", position });
+    expect(hint()).toBeNull();
+
+    await drag(enter(true));
+    await drag({ kind: "dropping", drop: 2, position });
+    expect(hint()).toBeNull();
+
+    // A chat that shows no composer takes nothing and says so by showing nothing.
+    show(<Harness composer={false} />);
+    await drag(enter(true));
+    expect(hint()).toBeNull();
+    expect(photoDropConsumer({ drop: "d", position }, () => one("conversation"))).toBeNull();
   });
 
   test("a paste that carries text and an image takes the image", () => {

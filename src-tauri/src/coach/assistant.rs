@@ -25,7 +25,6 @@ use super::{
     MAX_ASSISTANT_SUMMARY_CHARS, MAX_ASSISTANT_TAB_KIND_CHARS, MAX_ASSISTANT_TARGETS,
     MAX_ASSISTANT_TITLE_CHARS, MAX_ASSISTANT_TOPICS, MAX_ASSISTANT_TOPICS_PER_CALL,
     MAX_ASSISTANT_TOPICS_TOTAL_BYTES, MAX_ASSISTANT_TOPIC_BODY_BYTES, MAX_MODEL_CHARS,
-    MAX_QUESTION_CHARS,
 };
 use crate::{
     credentials::CoachConnectionHandle,
@@ -220,10 +219,9 @@ impl HistoryEntry for AssistantHistoryMessage {
 
 impl AssistantTurnInput {
     pub(crate) fn into_parts(self) -> Result<AssistantTurnParts, CoachError> {
-        let question = self.message.trim();
-        if question.is_empty()
-            || question.chars().count() > MAX_QUESTION_CHARS
-            || !super::plain(&self.model, MAX_MODEL_CHARS)
+        let pictures = super::validate_pictures(self.pictures)?;
+        let question = super::validate_question(&self.message, &pictures)?;
+        if !super::plain(&self.model, MAX_MODEL_CHARS)
             || !super::effort_is_plain(self.effort.as_deref())
         {
             return Err(CoachError::InvalidInput);
@@ -313,7 +311,6 @@ impl AssistantTurnInput {
             }
         }
 
-        let pictures = super::validate_pictures(self.pictures)?;
         for message in &self.history {
             super::validate_history_pictures(message.pictures)?;
         }
@@ -324,7 +321,7 @@ impl AssistantTurnInput {
                 model: self.model,
                 effort: self.effort,
                 history: super::bounded_history(self.history),
-                question: question.to_owned(),
+                question,
                 pictures,
                 context: self.context,
                 topics: self.topics,
@@ -1074,7 +1071,9 @@ pub(crate) mod tests {
         };
 
         refuse(Box::new(|i| i.message = "   ".into()));
-        refuse(Box::new(|i| i.message = "x".repeat(MAX_QUESTION_CHARS + 1)));
+        refuse(Box::new(|i| {
+            i.message = "x".repeat(crate::coach::MAX_QUESTION_CHARS + 1)
+        }));
         refuse(Box::new(|i| i.model = String::new()));
         refuse(Box::new(|i| i.model = "m\n".into()));
         refuse(Box::new(|i| i.model = "m".repeat(MAX_MODEL_CHARS + 1)));
@@ -1380,8 +1379,33 @@ pub(crate) mod tests {
         let Some(Message::UserWithImages { text, images }) = messages.last() else {
             panic!("the question goes with its picture: {messages:?}");
         };
-        assert_eq!(images, &vec![picture]);
+        assert_eq!(images, &vec![picture.clone()]);
         assert!(text.ends_with("(The player attached 1 picture to this question.)"));
+
+        // A question of pictures alone is the note alone; without pictures it is refused.
+        let mut alone = sample_input(some_handle());
+        alone.message = " ".into();
+        alone.pictures = Some(vec![picture]);
+        let parts = alone.into_parts().unwrap();
+        let backend = doubles::ScriptedBackend::new(vec![doubles::text("The engine card.")]);
+        drive_turn(
+            app.handle(),
+            "assistant-picture-alone",
+            &backend,
+            &parts.request,
+            &CancellationToken::new(),
+            TURN_DEADLINE,
+        )
+        .await;
+        let messages = backend.seen_round(0).messages;
+        let Some(Message::UserWithImages { text, images }) = messages.last() else {
+            panic!("the picture goes alone: {messages:?}");
+        };
+        assert_eq!(images.len(), 1);
+        assert!(text.ends_with("(The player attached 1 picture to this question.)"));
+        let mut empty = sample_input(some_handle());
+        empty.message = " ".into();
+        assert!(matches!(empty.into_parts(), Err(CoachError::InvalidInput)));
 
         let mut too_many = sample_input(some_handle());
         too_many.pictures = Some(vec!["data:image/jpeg;base64,AAAA".into(); 4]);

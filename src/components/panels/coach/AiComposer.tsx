@@ -26,8 +26,8 @@ export function questionLength(draft: string): number {
  * limit a counter shows, and over it the composer refuses to send on every path (button, form
  * submit, Enter) and says by how much the text is too long. With `attachments` (the personal
  * Coach and the Assistant) the composer also takes pictures: a paperclip in the toolbar, a picture
- * pasted into the field, and photo files dropped on the box, shown as removable previews; Send
- * waits while one is being read. With `sendWhileRunning` (the personal Coach) Send stays beside Stop
+ * pasted into the field, and photo files dropped on the chat (`ChatDropArea`), shown as removable
+ * previews; Send waits while one is being read. With `sendWhileRunning` (the personal Coach) Send stays beside Stop
  * while an answer runs, and the panel lets the question wait for that answer; `onRecall` is ↑ in
  * the empty field, which brings a waiting question back to edit.
  */
@@ -82,7 +82,7 @@ export function AiComposer({
         submit();
       }}
     >
-      <div className={classes.composerBox} ref={attachments?.zoneRef}>
+      <div className={classes.composerBox}>
         {attachments && (
           <ChatPicturePreviews pictures={attachments.pictures} onRemove={attachments.remove} />
         )}

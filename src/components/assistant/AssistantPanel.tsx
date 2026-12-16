@@ -12,6 +12,7 @@ import {
 } from "@/components/panels/coach/AiModelSelection";
 import { AiNoticeModal } from "@/components/panels/coach/AiNoticeModal";
 import { AiTranscriptFrame } from "@/components/panels/coach/AiTranscriptFrame";
+import { ChatDropArea } from "@/components/panels/coach/ChatDropArea";
 import { useChatAttachments } from "@/components/panels/coach/useChatAttachments";
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import { useAssistantErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
@@ -118,6 +119,7 @@ function AssistantPanel({
   }, [signInEnded, reloadConnections]);
 
   const question = draft.trim();
+  const asksSomething = question !== "" || attachments.pictures.length > 0;
   const ready = Boolean(chosen.connection && chosen.model);
 
   const send = (text: string) => {
@@ -147,7 +149,7 @@ function AssistantPanel({
   };
 
   const submit = () => {
-    if (!ready || running || question === "" || !chosen.connection) return;
+    if (!ready || running || !asksSomething || !chosen.connection) return;
     // Nothing leaves this computer for a connection before the Assistant's own notice is accepted.
     if (!accepted.includes(chosen.connection.handle)) setNotice(question);
     else send(question);
@@ -164,58 +166,60 @@ function AssistantPanel({
       onReload={() => void reloadConnections()}
       onOpenSettings={() => void openSettings()}
     >
-      <div className={coachClasses.panel}>
-        <AiTranscriptFrame
-          conversationId={conversation.id}
-          isEmpty={messages.length === 0 && !shownTurn}
-          emptyText={t("Assistant.Empty")}
-          newestMessageId={messages.at(-1)?.id}
-          asked={shownTurn?.asked}
-        >
-          <AssistantTranscript
-            messages={messages}
-            running={shownTurn}
-            targets={targets}
-            targetActions={targetActions}
-          />
-        </AiTranscriptFrame>
-        <AiComposer
-          draft={draft}
-          onDraftChange={setDraft}
-          onSubmit={submit}
-          onStop={() => stopAssistantTurn(atoms)}
-          running={Boolean(running)}
-          stopping={running?.stopping ?? false}
-          canSend={ready && question !== ""}
-          placeholder={t("Assistant.Ask")}
-          ariaLabel={t("Assistant.Ask")}
-          missingChoice={missingChoice}
-          onRetryModels={modelSelection.retryModels}
-          attachments={attachments}
-          controls={
-            <AiModelControls
-              state={modelSelection}
-              errors={errors}
-              newConversationDisabled={messages.length === 0 && !running}
-              onNewConversation={() => startNewAssistantConversation(atoms)}
+      <ChatDropArea attachments={attachments}>
+        <div className={coachClasses.panel}>
+          <AiTranscriptFrame
+            conversationId={conversation.id}
+            isEmpty={messages.length === 0 && !shownTurn}
+            emptyText={t("Assistant.Empty")}
+            newestMessageId={messages.at(-1)?.id}
+            asked={shownTurn?.asked}
+          >
+            <AssistantTranscript
+              messages={messages}
+              running={shownTurn}
+              targets={targets}
+              targetActions={targetActions}
             />
-          }
-        />
-        {notice !== null && chosen.connection && (
-          <AiNoticeModal
-            title={t("Assistant.Notice.Title")}
-            body={t("Assistant.Notice.Body", { provider: chosen.connection.label })}
-            acceptLabel={t("Coach.Notice.Accept")}
-            onCancel={() => setNotice(null)}
-            onAccept={() => {
-              if (!chosen.connection) return;
-              setAccepted(withAssistantNoticeAccepted(accepted, chosen.connection.handle));
-              setNotice(null);
-              send(notice);
-            }}
+          </AiTranscriptFrame>
+          <AiComposer
+            draft={draft}
+            onDraftChange={setDraft}
+            onSubmit={submit}
+            onStop={() => stopAssistantTurn(atoms)}
+            running={Boolean(running)}
+            stopping={running?.stopping ?? false}
+            canSend={ready && asksSomething}
+            placeholder={t("Assistant.Ask")}
+            ariaLabel={t("Assistant.Ask")}
+            missingChoice={missingChoice}
+            onRetryModels={modelSelection.retryModels}
+            attachments={attachments}
+            controls={
+              <AiModelControls
+                state={modelSelection}
+                errors={errors}
+                newConversationDisabled={messages.length === 0 && !running}
+                onNewConversation={() => startNewAssistantConversation(atoms)}
+              />
+            }
           />
-        )}
-      </div>
+          {notice !== null && chosen.connection && (
+            <AiNoticeModal
+              title={t("Assistant.Notice.Title")}
+              body={t("Assistant.Notice.Body", { provider: chosen.connection.label })}
+              acceptLabel={t("Coach.Notice.Accept")}
+              onCancel={() => setNotice(null)}
+              onAccept={() => {
+                if (!chosen.connection) return;
+                setAccepted(withAssistantNoticeAccepted(accepted, chosen.connection.handle));
+                setNotice(null);
+                send(notice);
+              }}
+            />
+          )}
+        </div>
+      </ChatDropArea>
     </AiConnectionGate>
   );
 }

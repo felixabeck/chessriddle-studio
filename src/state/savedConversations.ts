@@ -1,5 +1,6 @@
 import { atom } from "jotai";
 import { z } from "zod";
+import i18n from "@/i18n";
 import type { SavedConversationError, SavedConversationSummary } from "@/bindings";
 import { isCoachError, savedConversationErrorCode } from "@/platform/coach";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
@@ -190,14 +191,21 @@ export function storedBody(conversation: PersonalConversation): string | null {
 }
 
 /**
- * The title of a saved conversation: its first question, on one line, shortened. Control characters
+ * The title of a saved conversation: its first question with words, on one line, shortened; while
+ * every question is pictures alone, a fixed name. `null` without a question. Control characters
  * become spaces, because the native store refuses a title that holds one.
  */
 export function conversationTitle(conversation: PersonalConversation): string | null {
-    const first = conversation.messages.find((message) => message.role === "user");
-    const text = first?.text.replace(/[\s\p{Cc}]+/gu, " ").trim();
-    if (!text) return null;
-    return text.length <= MAX_TITLE_CHARS ? text : `${start(text, MAX_TITLE_CHARS - 1)}…`;
+    let picturesAlone = false;
+    for (const message of conversation.messages) {
+        if (message.role !== "user") continue;
+        const text = message.text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+        if (text) {
+            return text.length <= MAX_TITLE_CHARS ? text : `${start(text, MAX_TITLE_CHARS - 1)}…`;
+        }
+        picturesAlone ||= (message.pictures?.length ?? 0) > 0;
+    }
+    return picturesAlone ? i18n.t("Coach.Conversations.PictureTitle") : null;
 }
 
 /** A stored body read back, or `null` when it is not a conversation this version can show. */

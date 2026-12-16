@@ -5365,7 +5365,8 @@ export type PgnBatchReplace = { n: number; stamp: string; pgn: string }
 export type PgnBatchResult = { revision: string | null; stamps: string[] | null }
 /**
  * Sent to the main window only. `Over` and `Leave` are sent for every drag; the receiver
- * ignores them unless the current drag's `Enter` carried PGN. A drop with no `.pgn` path is
+ * ignores them unless the current drag's `Enter` carried the files it takes: PGN, or the pictures
+ * a Coach or Assistant chat shows its drop area for. A drop with no `.pgn` path is
  * reported as `Leave`.
  * A drop with `.pgn` paths is reported as `Dropping`, sent at once on release, and later as
  * `Drop`; both carry the same `drop` id, which increases with every such drop of the process.
@@ -5374,7 +5375,7 @@ export type PgnBatchResult = { revision: string | null; stamps: string[] | null 
  * drag's `Enter`, and two drops may complete out of order. The receiver must not assume that
  * `Drop` ends the current drag.
  */
-export type PgnFileDrag = { kind: "enter"; carriesPgn: boolean; position: PgnFileDragPosition } | { kind: "over"; position: PgnFileDragPosition } | { kind: "leave" } | { kind: "dropping"; drop: number; position: PgnFileDragPosition } | { kind: "drop"; drop: number; position: PgnFileDragPosition; files: FileWorkspaceDescriptor[]; skipped: number; failed: number }
+export type PgnFileDrag = { kind: "enter"; carriesPgn: boolean; carriesPictures: boolean; position: PgnFileDragPosition } | { kind: "over"; position: PgnFileDragPosition } | { kind: "leave" } | { kind: "dropping"; drop: number; position: PgnFileDragPosition } | { kind: "drop"; drop: number; position: PgnFileDragPosition; files: FileWorkspaceDescriptor[]; skipped: number; failed: number }
 /**
  * A drag position in CSS pixels from the webview's top-left corner.
  */

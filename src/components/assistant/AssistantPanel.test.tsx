@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   prepareNativeRead: vi.fn(),
   cancelNativeRead: vi.fn(),
   assistantTurn: vi.fn(),
+  coachChatChoosePictures: vi.fn(),
   coachOpenUsage: vi.fn(),
   navigate: vi.fn(),
   newTab: vi.fn(),
@@ -40,7 +41,10 @@ const mocks = vi.hoisted(() => ({
     options && "provider" in options ? `${key}:${String(options.provider)}` : key,
 }));
 
-vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
+vi.mock("@/platform/tauri", () => ({
+  tauri: mocks,
+  tauriSubscriptions: { pgnFileDrag: async () => () => {} },
+}));
 vi.mock("@/platform/native", () => ({
   platform: vi.fn(() => "linux"),
   warn: vi.fn(() => Promise.resolve()),
@@ -213,6 +217,37 @@ test("first question shows the Assistant notice even if Coach notice was accepte
   await act(async () => {});
   expect(atoms.get(assistantNoticeAcceptedAtom)).toEqual(["conn-1"]);
   expect(mocks.assistantTurn).toHaveBeenCalledOnce();
+});
+
+test("a picture alone is a question: Send opens with it and the conversation shows no empty text", async () => {
+  const picture = "data:image/jpeg;base64,AAAA";
+  mocks.coachChatChoosePictures.mockResolvedValue({
+    photos: [{ dataUrl: picture }],
+    skipped: 0,
+    failed: 0,
+  });
+  mocks.assistantTurn.mockResolvedValue({
+    type: "completed",
+    segments: [{ type: "text", text: "The engine card." }],
+    feedbackDraft: null,
+  });
+  await renderPanel();
+  expect(button("Coach.Send").disabled).toBe(true);
+
+  await act(async () => button("Coach.ChatPictures.Attach").click());
+  expect(button("Coach.Send").disabled).toBe(false);
+  await act(async () => button("Coach.Send").click());
+  await vi.waitFor(() => expect(mocks.assistantTurn).toHaveBeenCalledOnce());
+  expect(mocks.assistantTurn.mock.calls[0][2]).toMatchObject({ message: "", pictures: [picture] });
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="assistant-answer"]')).not.toBeNull(),
+  );
+  // The picture is the question, and the way back to the question finds it.
+  const question = host.querySelector(`[${QUESTION_ATTRIBUTE}]`)!;
+  expect(question.querySelector('[data-testid="chat-question-picture"]')).not.toBeNull();
+  expect(question.textContent).toBe("");
+  expect(host.querySelectorAll(`[${MESSAGE_ATTRIBUTE}]`)).toHaveLength(2);
+  expect(button("Coach.Send").disabled).toBe(true);
 });
 
 test("streamed text renders, finished links use registry labels, and clicking links opens targets and prefilled feedback", async () => {

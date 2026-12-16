@@ -1669,6 +1669,30 @@ describe("a question that waits for the running answer (2026-12-10)", () => {
         ]);
     });
 
+    test("pictures alone join a waiting question, and come back to a draft, without blank lines", async () => {
+        const store = createStore();
+        store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+        const { cmd, sent } = await startRunning(store);
+        const waitingText = () => store.get(personalWaitingQuestionAtom)?.request.question;
+
+        addWaitingQuestion(store, { ...base, question: "", pictures: ["data:a"] });
+        expect(waitingText()).toBe("");
+        store.set(personalDraftAtom, "Typed meanwhile");
+        expect(returnWaitingQuestion(store)).toBe(true);
+        expect(store.get(personalDraftAtom)).toBe("Typed meanwhile");
+
+        addWaitingQuestion(store, { ...base, question: "", pictures: ["data:a"] });
+        addWaitingQuestion(store, { ...base, question: "Second" });
+        expect(waitingText()).toBe("Second");
+        addWaitingQuestion(store, { ...base, question: "", pictures: ["data:b"] });
+        expect(store.get(personalWaitingQuestionAtom)).toMatchObject({
+            request: { question: "Second", pictures: ["data:a", "data:b"] },
+        });
+        stopPersonalCoachTurn(store);
+        cmd.reject(new CoachCommandError("cancelled"));
+        await sent;
+    });
+
     test("a failed answer gives it back to the composer before the draft and sends nothing", async () => {
         const store = createStore();
         store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);

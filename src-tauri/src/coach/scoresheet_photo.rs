@@ -566,7 +566,8 @@ fn handle_drop_with<R: tauri::Runtime>(
     .emit_to(window, window.label())
 }
 
-fn is_picture_file_path(path: &Path) -> bool {
+/// Whether a chat's question takes this file as a picture.
+pub(crate) fn is_picture_file_path(path: &Path) -> bool {
     has_extension_in(path, &PICTURE_EXTENSIONS)
 }
 

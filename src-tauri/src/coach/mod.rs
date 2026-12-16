@@ -295,18 +295,29 @@ const PICTURE_NOTE_MANY_SUFFIX: &str = " pictures to this question.)";
 /// A question as the provider reads it: the player's words and, when pictures came with it, one
 /// fixed line saying how many. The pictures themselves go only with their own question; a later
 /// request carries this line in their place. The same text is what a conversation's history is
-/// matched by, so a question is always noted the same way.
+/// matched by, so a question is always noted the same way. A question of pictures alone is the
+/// line alone.
 pub(crate) fn with_picture_note(question: &str, pictures: usize) -> String {
     let question = question.trim();
-    match pictures {
+    let noted = match pictures {
         0 => question.to_owned(),
         1 => format!("{question}{PICTURE_NOTE_ONE}"),
         count => format!("{question}{PICTURE_NOTE_MANY_PREFIX}{count}{PICTURE_NOTE_MANY_SUFFIX}"),
+    };
+    if question.is_empty() {
+        noted.trim_start().to_owned()
+    } else {
+        noted
     }
 }
 
 /// The player's words of a stored exchange: Studio's picture-count suffix stripped when present.
 pub(crate) fn strip_picture_note(question: &str) -> &str {
+    if (1..=scoresheet_photo::MAX_CHAT_PICTURES)
+        .any(|pictures| question == with_picture_note("", pictures))
+    {
+        return "";
+    }
     if let Some(words) = question.strip_suffix(PICTURE_NOTE_ONE) {
         return words;
     }
@@ -319,6 +330,17 @@ pub(crate) fn strip_picture_note(question: &str) -> &str {
         }
     }
     question
+}
+
+/// A question's words, trimmed: at most [`MAX_QUESTION_CHARS`], and empty only when pictures came
+/// with it. Anything else refuses the turn.
+pub(crate) fn validate_question(question: &str, pictures: &[String]) -> Result<String, CoachError> {
+    let question = question.trim();
+    if (question.is_empty() && pictures.is_empty()) || question.chars().count() > MAX_QUESTION_CHARS
+    {
+        return Err(CoachError::InvalidInput);
+    }
+    Ok(question.to_owned())
 }
 
 /// The pictures of a question as the renderer sent them: at most

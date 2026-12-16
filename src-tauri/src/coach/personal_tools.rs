@@ -3345,6 +3345,12 @@ mod tests {
             ),
             "1.e4"
         );
+        // A question of pictures alone holds no words of the player.
+        for pictures in 1..=3 {
+            let alone = super::super::with_picture_note("", pictures);
+            assert!(alone.starts_with("(The player attached "), "{alone}");
+            assert_eq!(super::super::strip_picture_note(&alone), "");
+        }
     }
 
     #[test]

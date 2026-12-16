@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
     loadChanges: vi.fn(),
 }));
 
+vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
+
 vi.mock("@/platform/native", () => ({
     warn: vi.fn().mockResolvedValue(undefined),
     error: vi.fn().mockResolvedValue(undefined),
@@ -298,6 +300,23 @@ describe("the stored projection", () => {
             messages: [{ id: "q", role: "user", text: "x".repeat(MAX_TITLE_CHARS + 50) }],
         });
         expect(conversationTitle(long)).toHaveLength(MAX_TITLE_CHARS);
+    });
+
+    test("a conversation that starts with pictures alone is named by its first words, until then by a fixed name", () => {
+        const pictured = { id: "q0", role: "user" as const, text: "", pictures: [null] };
+        expect(conversationTitle(conversation(ID, { messages: [pictured] }))).toBe(
+            "Coach.Conversations.PictureTitle",
+        );
+        expect(
+            conversationTitle(
+                conversation(ID, {
+                    messages: [pictured, { id: "q1", role: "user", text: "And here?" }],
+                }),
+            ),
+        ).toBe("And here?");
+        // It is stored and read back with its picture's place.
+        const body = storedBody(conversation(ID, { messages: [pictured] }))!;
+        expect(readStoredConversation(body)?.messages).toEqual([pictured]);
     });
 
     test("a body over the bound drops the oldest messages, then cuts the newest one", () => {

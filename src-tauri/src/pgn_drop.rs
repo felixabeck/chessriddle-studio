@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::Manager;
 use tauri_specta::Event;
 
+use crate::coach::scoresheet_photo::is_picture_file_path;
 use crate::error::Error;
 use crate::infra::capped_grants::{grant_capped, saturating_u32, CappedGrants};
 use crate::infra::operations::{run_accepted_blocking, OperationRegistry};
@@ -33,7 +34,8 @@ pub(crate) struct PgnFileDragPosition {
 }
 
 /// Sent to the main window only. `Over` and `Leave` are sent for every drag; the receiver
-/// ignores them unless the current drag's `Enter` carried PGN. A drop with no `.pgn` path is
+/// ignores them unless the current drag's `Enter` carried the files it takes: PGN, or the pictures
+/// a Coach or Assistant chat shows its drop area for. A drop with no `.pgn` path is
 /// reported as `Leave`.
 /// A drop with `.pgn` paths is reported as `Dropping`, sent at once on release, and later as
 /// `Drop`; both carry the same `drop` id, which increases with every such drop of the process.
@@ -47,6 +49,8 @@ pub(crate) enum PgnFileDrag {
     Enter {
         #[serde(rename = "carriesPgn")]
         carries_pgn: bool,
+        #[serde(rename = "carriesPictures")]
+        carries_pictures: bool,
         position: PgnFileDragPosition,
     },
     Over {
@@ -126,6 +130,7 @@ where
     let drag = match event {
         tauri::DragDropEvent::Enter { paths, position } => PgnFileDrag::Enter {
             carries_pgn: paths.iter().any(|path| is_pgn_path(path)),
+            carries_pictures: paths.iter().any(|path| is_picture_file_path(path)),
             position: css(position),
         },
         tauri::DragDropEvent::Over { position } => PgnFileDrag::Over {
@@ -365,13 +370,20 @@ mod tests {
     }
 
     #[test]
-    fn enter_reports_whether_any_path_is_pgn() -> Result<(), Box<dyn std::error::Error>> {
+    fn enter_reports_whether_any_path_is_pgn_or_a_picture() -> Result<(), Box<dyn std::error::Error>>
+    {
         let harness = Harness::new("main", true)?;
-        for (paths, expected) in [
-            (vec!["page.jpg", "games.PgN"], true),
-            (vec!["games.pgn"], true),
-            (vec!["page.jpg", "games.pgn.zst", "games.cbh", "pgn"], false),
-            (vec![], false),
+        for (paths, pgn, pictures) in [
+            (vec!["page.jpg", "games.PgN"], true, true),
+            (vec!["games.pgn"], true, false),
+            (
+                vec!["page.jpg", "games.pgn.zst", "games.cbh", "pgn"],
+                false,
+                true,
+            ),
+            (vec!["games.cbh", "screenshot.PNG"], false, true),
+            (vec!["scoresheet.pdf", "png"], false, false),
+            (vec![], false, false),
         ] {
             harness.handle(tauri::DragDropEvent::Enter {
                 paths: paths.into_iter().map(PathBuf::from).collect(),
@@ -383,8 +395,9 @@ mod tests {
                     event,
                     PgnFileDrag::Enter {
                         carries_pgn,
+                        carries_pictures,
                         position: POSITION,
-                    } if carries_pgn == expected
+                    } if carries_pgn == pgn && carries_pictures == pictures
                 ),
                 "{event:?}"
             );
@@ -414,11 +427,13 @@ mod tests {
         assert_eq!(
             serde_json::to_value(PgnFileDrag::Enter {
                 carries_pgn: true,
+                carries_pictures: false,
                 position: POSITION,
             })?,
             serde_json::json!({
                 "kind": "enter",
                 "carriesPgn": true,
+                "carriesPictures": false,
                 "position": { "x": 30.0, "y": 40.0 },
             })
         );

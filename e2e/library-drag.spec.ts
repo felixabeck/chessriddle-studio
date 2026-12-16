@@ -322,7 +322,12 @@ test("library-drag: an os drop drag highlights a database row and its drop adds 
 }) => {
     const { databaseRow, tree } = await openLibrary(page, mockScenario);
     const position = await centreOf(databaseRow);
-    await emitPgnDrag(page, { kind: "enter", carriesPgn: true, position: { x: 0, y: 0 } });
+    await emitPgnDrag(page, {
+        kind: "enter",
+        carriesPgn: true,
+        carriesPictures: false,
+        position: { x: 0, y: 0 },
+    });
     await expect(databaseRow).not.toHaveAttribute("data-drop-highlight");
     await emitPgnDrag(page, { kind: "over", position });
     await expect(databaseRow).toHaveAttribute("data-drop-highlight", "");
@@ -378,6 +383,7 @@ test("library-drag: an os drop on a converting database imports nothing and says
     await emitPgnDrag(page, {
         kind: "enter",
         carriesPgn: true,
+        carriesPictures: false,
         position: await centreOf(progress),
     });
     await expect(page.locator("[data-drop-highlight]")).toHaveCount(0);

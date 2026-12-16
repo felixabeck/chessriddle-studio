@@ -15,6 +15,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Coach finds the review of the game you have open by its moves, players and date. Open one of your reviewed games from any database or file, and the Coach knows the review, your comments and the clock times, without you showing the review first. The open game itself stays unchanged.
 - Links to your games in Coach conversations, lessons, game notes and the Coach page keep working after you or the Coach edit a game's comments or variations. Links in conversations you already have work again too, as long as only one of your games has those players and that date.
 - "My question" takes you from a long answer back to your question, so you can read the answer from its start.
+- Drop pictures anywhere on the Coach or the Assistant, not only on the text field: the chat shows "Drop pictures here" while you drag one over it, and the picture waits beside your question until you send it.
+- Send a picture without any text. The Coach and the Assistant take what you want from the conversation, or ask when it is not clear.
 - Main buttons that are unavailable for a moment, such as "Plan it with the Coach" while the Coach answers, stay readable in every theme.
 
 ### Board

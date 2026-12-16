@@ -344,6 +344,103 @@ const PAGE_PICTURE = `data:image/jpeg;base64,${readFileSync(
     new URL("./book-page.jpg", import.meta.url),
 ).toString("base64")}`;
 
+test("a picture dropped on the conversation waits in the composer and is sent without words", async ({
+    page,
+    mockScenario,
+    emitTauriEvent,
+    assertAccessible,
+}) => {
+    await mockScenario({
+        commands: {
+            ...commands,
+            coach_chat_take_dropped_pictures: {
+                result: { photos: [{ dataUrl: PAGE_PICTURE }], skipped: 0, failed: 0 },
+            },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Assistant", exact: true }).click();
+    const panel = page.getByTestId("assistant-panel");
+    const modelButton = panel.getByRole("button", { name: /^AI model: / });
+    await modelButton.click();
+    await page.getByRole("textbox", { name: "Model" }).click();
+    await page.getByRole("option", { name: "Assistant model" }).click();
+    await expect(modelButton).toHaveText("Assistant model");
+    const send = panel.getByRole("button", { name: "Send", exact: true });
+    await expect(send).toBeDisabled();
+
+    // Over the empty conversation, well above the composer.
+    const box = (await panel.boundingBox())!;
+    const position = { x: box.x + box.width / 2, y: box.y + box.height / 3 };
+    const hint = panel.getByTestId("chat-drop-hint");
+    await emitTauriEvent({
+        event: "pgn-file-drag",
+        payload: {
+            kind: "enter",
+            carriesPgn: false,
+            carriesPictures: true,
+            position: { x: 1, y: 1 },
+        },
+    });
+    await expect(hint).toHaveCount(0);
+    await emitTauriEvent({ event: "pgn-file-drag", payload: { kind: "over", position } });
+    await expect(hint).toHaveText("Drop pictures here");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(panel).toHaveScreenshot("assistant-drop-hint.png");
+
+    await emitTauriEvent({ event: "pgn-file-drag", payload: { kind: "leave" } });
+    await emitTauriEvent({
+        event: "scoresheet-photos-dropped",
+        payload: { drop: "drop-1", position },
+    });
+    await expect(hint).toHaveCount(0);
+    await expect(panel.getByTestId("ai-composer-picture")).toHaveCount(1);
+    await expect(send).toBeEnabled();
+    await send.click();
+    await page
+        .getByRole("dialog", { name: "Before you send" })
+        .getByRole("button", { name: "Send", exact: true })
+        .click();
+
+    let sent: { id: string; turn: AssistantTurnInput } | undefined;
+    await expect
+        .poll(async () => {
+            sent = await page.evaluate(
+                () =>
+                    window.__E2E_TAURI__
+                        .invocations()
+                        .find(({ command }) => command === "assistant_turn")?.args as never,
+            );
+            return sent?.id;
+        })
+        .toBeTruthy();
+    expect(sent!.turn.message).toBe("");
+    expect(sent!.turn.pictures).toEqual([PAGE_PICTURE]);
+    await emitTauriEvent({
+        event: "assistant-turn-event",
+        payload: {
+            turn: sent!.id,
+            update: {
+                type: "completed",
+                segments: [
+                    {
+                        type: "text",
+                        text: "This is a page of a chess book. What is your question?",
+                    },
+                ],
+                feedbackDraft: null,
+            },
+        },
+    });
+    await expect(panel.getByTestId("assistant-answer")).toBeVisible();
+    await expect(panel.getByTestId("chat-question-picture")).toHaveCount(1);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(panel).toHaveScreenshot("assistant-picture-alone.png");
+});
+
 test("attach a picture to a question, send it with that question, and open the position dialog for it", async ({
     page,
     mockScenario,

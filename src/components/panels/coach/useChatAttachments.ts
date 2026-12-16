@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CoachError, ScoresheetPhotoBatch } from "@/bindings";
 import { usePhotoDropConsumer } from "@/components/coach/photoDropRouting";
+import { usePhotoDragOver } from "@/components/coach/usePhotoDragOver";
 import { usePictureErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
@@ -25,8 +26,10 @@ export type ChatAttachments = {
     busy: boolean;
     /** What the last intake could not take, or why it failed; `null` when nothing to say. */
     status: string | null;
-    /** The element a dropped picture must land on. */
+    /** The chat a dropped picture must land on (`ChatDropArea`). */
     zoneRef: RefObject<HTMLDivElement | null>;
+    /** A picture is dragged over that chat now. */
+    dragOver: boolean;
     choose: () => void;
     /** The question field's paste: a picture on the clipboard is taken, text pastes as text. */
     onPaste: (event: ClipboardEvent) => void;
@@ -60,7 +63,7 @@ export function pastesAsText(data: Pick<DataTransfer, "items" | "getData">): boo
 /**
  * The attachments of a Coach or Assistant composer (up to {@link MAX_CHAT_PICTURES} pictures):
  * the paperclip's picker, a picture pasted into the question field, and photo files dropped on
- * the composer. Intakes may overlap and each result is applied when it arrives, while the
+ * the chat. Intakes may overlap and each result is applied when it arrives, while the
  * composer is mounted, in the conversation it started in, and only if no picture was removed or
  * the composer cleared since it started. A question that fails (any error but a cancel) puts its
  * kept pictures back when the composer holds none, also when the composer mounts after it.
@@ -172,6 +175,7 @@ export function useChatAttachments(conversation: ConversationView): ChatAttachme
     usePhotoDropConsumer((drop) => intake(() => tauri.coachChatTakeDroppedPictures(drop)), {
         zone: zoneRef,
     });
+    const dragOver = usePhotoDragOver(zoneRef);
 
     const remove = useCallback((index: number) => {
         // A paste or drop still in flight cannot bring a removed picture back.
@@ -229,5 +233,16 @@ export function useChatAttachments(conversation: ConversationView): ChatAttachme
         setPictures(kept);
     }, [lastAnswer, messages]);
 
-    return { pictures, busy, status, zoneRef, choose, onPaste, remove, clear, restore };
+    return {
+        pictures,
+        busy,
+        status,
+        zoneRef,
+        dragOver,
+        choose,
+        onPaste,
+        remove,
+        clear,
+        restore,
+    };
 }

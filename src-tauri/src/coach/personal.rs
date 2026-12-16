@@ -57,8 +57,8 @@ use super::{
     training_write_tools::{self, TrainingWriteTools},
     turn,
     turn_usage::{self, ConversationContext, MeteredBackend, TurnEnding, TurnUsage},
-    HistoryEntry, MAX_GAME_BYTES, MAX_MODEL_CHARS, MAX_QUESTION_CHARS, MAX_REPERTOIRE_BYTES,
-    MAX_TAB_CHARS, MAX_TURN_PLIES,
+    HistoryEntry, MAX_GAME_BYTES, MAX_MODEL_CHARS, MAX_REPERTOIRE_BYTES, MAX_TAB_CHARS,
+    MAX_TURN_PLIES,
 };
 use crate::{
     credentials::CoachConnectionHandle,
@@ -722,22 +722,6 @@ pub(crate) fn conversation_cache_key(conversation: &str) -> String {
     )
 }
 
-fn validate_question_and_model(
-    question: &str,
-    model: &str,
-    effort: Option<&str>,
-) -> Result<String, CoachError> {
-    let trimmed = question.trim();
-    if trimmed.is_empty()
-        || trimmed.chars().count() > MAX_QUESTION_CHARS
-        || !super::plain(model, MAX_MODEL_CHARS)
-        || !super::effort_is_plain(effort)
-    {
-        return Err(CoachError::InvalidInput);
-    }
-    Ok(trimmed.to_owned())
-}
-
 pub(crate) fn validate_language(language: &str) -> Result<String, CoachError> {
     if !super::plain(language, MAX_PERSONAL_LANGUAGE_CHARS) {
         return Err(CoachError::InvalidInput);
@@ -854,8 +838,13 @@ impl PersonalTurnInput {
         if !is_uuid_shaped(&self.conversation) {
             return Err(CoachError::InvalidInput);
         }
-        let question =
-            validate_question_and_model(&self.question, &self.model, self.effort.as_deref())?;
+        let pictures = super::validate_pictures(self.pictures)?;
+        let question = super::validate_question(&self.question, &pictures)?;
+        if !super::plain(&self.model, MAX_MODEL_CHARS)
+            || !super::effort_is_plain(self.effort.as_deref())
+        {
+            return Err(CoachError::InvalidInput);
+        }
         let language = validate_language(&self.language)?;
         let digest = validate_digest(self.digest, self.work)?;
         // The games the look-ups see are reviewed under this version (step 4b, D11).
@@ -867,7 +856,6 @@ impl PersonalTurnInput {
             Some((board, claim)) => (Some(board), Some(claim)),
             None => (None, None),
         };
-        let pictures = super::validate_pictures(self.pictures)?;
         for message in &self.history {
             super::validate_history_pictures(message.pictures)?;
         }
@@ -9106,6 +9094,64 @@ pub(crate) mod tests {
             .all(|message| !matches!(message, Message::UserWithImages { .. })));
         assert!(user_text(&second_request[2])
             .ends_with("Player's question:\nAnd what should White play?"));
+    }
+
+    #[tokio::test]
+    async fn pictures_alone_are_a_question_and_the_conversation_continues_after_it() {
+        let alone = |pictures: Option<Vec<String>>| PersonalTurnInput {
+            question: " \n".into(),
+            pictures,
+            ..board_turn_input(None)
+        };
+        assert!(matches!(
+            alone(None).into_parts(),
+            Err(CoachError::InvalidInput)
+        ));
+        assert!(matches!(
+            alone(Some(Vec::new())).into_parts(),
+            Err(CoachError::InvalidInput)
+        ));
+        let parts = alone(Some(vec![test_picture()])).into_parts().unwrap();
+        assert_eq!(parts.request.question, "");
+
+        let talk = Talk::new();
+        let mut first = page_request("");
+        first.pictures = vec![test_picture()];
+        let backend = ScriptedBackend::new(vec![answer("A rook ending.")]);
+        assert!(matches!(
+            talk.turn(&backend, &first, None).await,
+            TurnOutcome::Completed(_)
+        ));
+        let first_request = backend.seen_messages.lock().unwrap()[0].clone();
+        let Some(Message::UserWithImages { text, .. }) = first_request.last() else {
+            panic!("the picture goes alone: {first_request:?}");
+        };
+        assert!(
+            text.ends_with("Player's question:\n(The player attached 1 picture to this question.)")
+        );
+        let first_text = text.clone();
+
+        let mut second = page_request("What should White play?");
+        second.history = crate::coach::bounded_history(vec![
+            PersonalHistoryMessage {
+                role: PersonalHistoryRole::User,
+                text: String::new(),
+                pictures: Some(1),
+            },
+            PersonalHistoryMessage {
+                role: PersonalHistoryRole::Assistant,
+                text: "A rook ending.".into(),
+                pictures: None,
+            },
+        ]);
+        let backend = ScriptedBackend::new(vec![answer("Activate the rook.")]);
+        assert!(matches!(
+            talk.turn(&backend, &second, None).await,
+            TurnOutcome::Completed(_)
+        ));
+        let second_request = backend.seen_messages.lock().unwrap()[0].clone();
+        assert_eq!(second_request.len(), 3, "the transcript continues");
+        assert_eq!(second_request[0], Message::User(first_text));
     }
 
     #[test]

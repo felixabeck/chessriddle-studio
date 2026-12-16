@@ -46,6 +46,7 @@ vi.mock("@/platform/tauri", () => ({
   tauriSubscriptions: {
     personalToolRequest: async () => () => {},
     personalToolCancel: async () => () => {},
+    pgnFileDrag: async () => () => {},
   },
   tauri: {
     coachAvailable: mocks.coachAvailable,

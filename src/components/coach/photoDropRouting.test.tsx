@@ -7,6 +7,7 @@ vi.mock("@/platform/tauri", () => ({ tauriSubscriptions: {} }));
 import {
   type PhotoDropHandler,
   photoDropConsumer,
+  photoDropZoneAt,
   resetPhotoDropConsumersForTests,
   usePhotoDropConsumer,
 } from "./photoDropRouting";
@@ -52,6 +53,9 @@ describe("photo drop routing: exactly one consumer per drop", () => {
     expect(photoDropConsumer(drop, () => inner())).toBe(zoneDrop);
     expect(photoDropConsumer(drop, () => document.body)).toBeNull();
     expect(photoDropConsumer(drop, () => null)).toBeNull();
+    // The zone a drag shows as its target is the one the drop would go to.
+    expect(photoDropZoneAt(drop.position, () => inner())).toBe(inner().parentElement);
+    expect(photoDropZoneAt(drop.position, () => document.body)).toBeNull();
   });
 
   test("the scoresheet import takes every drop while it is mounted, the zone none", () => {
@@ -66,6 +70,7 @@ describe("photo drop routing: exactly one consumer per drop", () => {
       ),
     );
     expect(photoDropConsumer(drop, () => inner())).toBe(importDrop);
+    expect(photoDropZoneAt(drop.position, () => inner())).toBeNull();
     act(() => root.render(<Zone onDrop={zoneDrop} />));
     expect(photoDropConsumer(drop, () => inner())).toBe(zoneDrop);
   });
