@@ -16,9 +16,11 @@ builds run in release.yml. ChessRiddle Studio does not use a push lock.
 `~/.claude/references/coordination-file-commits.md` → fetch and rebase onto the upstream (policy
 §4a item 6, with the range-diff carry or rebased-commit closure) → run the push gates (§2) → push
 (§4) on the unchanged verified tree (code push, any single build-tier `tasks/build-ledger.md`
-records follow-up push, CI wait on every `Test` job of the pushed HEAD, and install on `master`
-after green). Review (§3), repairs and relevant `verify-ui` browser verification run on the staged
-diff before each commit, through `.claude/skills/git/SKILL.md`, never at push. A gate repair is
+records follow-up push; then, on interactive and build `$push`, skip CI wait and install when the
+published range is records-only, otherwise CI wait on every `Test` job of the pushed HEAD, and
+install on `master` after green; drain `$push` always waits). Review (§3), repairs and relevant
+`verify-ui` browser verification run on the staged diff before each commit, through
+`.claude/skills/git/SKILL.md`, never at push. A gate repair is
 staged, reviewed under §3, committed, and followed by the required push-gate rerun before push.
 
 The workflow owns balanced `drain_stage` start/end records at each boundary: `code-review` for
@@ -401,6 +403,17 @@ pnpm ci:remote:check
 - Build tier only: write and commit the single post-push records-only `tasks/build-ledger.md` run
   row (push SHA, gate timings, review counts; CI and install cells say `"CI pending at record time"`)
   and push it.
+- ChessRiddle Studio override of shared policy §8 "After push, wait for named jobs on the pushed SHA":
+  after HEAD equals `@{u}`, compute the published range with `git diff --name-only <old>..<new>`
+  (`<old>` recorded before the first push of this invocation; `<new>` is HEAD after the ordinary
+  push and, when it ran, the build-tier follow-up). The range is records-only when that path list is
+  non-empty and every path is exactly `tasks/findings.md`, `tasks/decisions.md`,
+  `tasks/build-ledger.md`, or starts with `tasks/handoffs/`. When it is records-only and
+  `./scripts/findings.py drain-status` is not 0, skip the `Test` wait and the installer, do not
+  cancel the GitHub `Test` run, end `push` with `install not applicable — records-only range, CI wait skipped`,
+  and in a `build` run then release the run lock (`bash ~/.claude/scripts/build-run-lock.sh release`)
+  and remove the owned worktree (`kit worktree remove <path>`). Drain `$push` (`drain-status` 0)
+  keeps the wait below. Any other path in the range keeps wait and install.
 - Wait on **every `Test` job** of the pushed HEAD (`<new>`, which is the records SHA
   when the build-ledger row was pushed; its `Test` run tests the code commit too) and gate on each
   job's `conclusion`, never on the run having started (the `rust-macos-test` job takes up to about
