@@ -34299,7 +34299,7 @@ Handled 2026-12-15 (drain): `withOpenDeps` now passes `{ signal: controller.sign
 
 ### Four code comments point at a function or file that no longer exists under that name
 
-* **ID:** f-20261215-04 · **Status:** open · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261215-04 · **Status:** handled · **Area:** docs-agent-config · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Spotted outside diff:** yes (full-scope review, Felix t110u; found by a scripted check of backticked identifiers and paths in comments against the code at local master `4619a042e`)
 * **Where:** `src-tauri/src/game.rs:2273` ("there the caller is `shutdown_backend`"), `src-tauri/src/game.rs:7688` ("Stands in for `run_game_loop`"), `src-tauri/src/puzzle.rs:377` ("`fetch_path` is backend-only and never crosses IPC"), `src/utils/engines.ts:251` ("the containment boundary (`src-tauri/src/infra/path_authority.rs`)").
@@ -34310,6 +34310,13 @@ Handled 2026-12-15 (drain): `withOpenDeps` now passes `{ signal: controller.sign
   2. Leave them. Not recommended: each is the only pointer from its site to the contract it relies on.
 * **Proof:** after the edit `rg -n 'shutdown_backend`|run_game_loop|fetch_path' src-tauri/src` is empty, and `rg -n 'infra/path_authority\.rs' src` is empty. Comment-only change, no test needed beyond `cargo check`.
 * **Found by:** Grok Bot (Studio Code), 2026-12-15, a scripted scan of comment identifiers against code. Not run beyond `rg`.
+
+Fixed in 1a3959530 as option 1 (recommended). `game.rs` names `shutdown_all` and `game_loop`; `puzzle.rs` names `puzzle_database_file`; `engines.ts` names `engine_relative_components` in `infra/path_authority/mod.rs`, the function that does the check the schema mirrors. The same dead `infra/path_authority.rs` path was also corrected in `main.rs` (now `infra/path_authority/tests.rs`), `docs/signed-download-manifests.md` and `.claude/agents/review-tauri-security.md`. The remaining `path_authority.rs` strings are test fixtures in `scripts/`, left as they are.
+
+Proof: both `rg` commands from the entry are empty; `pnpm checks:pre-review` green; `cargo test --bins` 5674 passed, 0 failed; Vitest related to `engines.ts` green. Nine agy lenses approved in round 1 without findings.
+
+Rejected: option 2 (leave them), because each is the only pointer from its site to the contract it relies on.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"e31536d170ed988a91025fe5268fb730212d5eafbba8cd57c05f6d371858bd70","header_sha256":"397eeee4c4f27031ef5465b0b61c51908cca8ff8896654a8b8d78810ec897f28","header_status":"handled","input_sha256":"6d59b29bee0455a3556b8288b36e068c3c705a050fc55b484ada8be27e146052","kind":"mutation-receipt","operation":"8a05393b81e1dc0e87c25c3c79cbc154e7bd39336ad1a4effbcacc22583faaa1","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-04"],"target":"f-20261215-04","v":1} -->
 
 ---
 
