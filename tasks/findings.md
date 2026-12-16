@@ -34727,3 +34727,19 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Handled (2026-12-16):** 405a962ac repairs both red jobs of run 49655909741: `tree-path` (4 survivors) and `workspace-storage` (10 survivors in `tabStorage.ts` and `workspace.ts`, which this entry did not list). New cases in `treeReducer.test.ts`, `tabStorage.test.ts` and `workspace.treeTab.test.ts`. Removed because they could not change a result: the empty-tokens check of `deriveScoresheetRemaining` and the `changed` flag of `withRestoredTreeTabs`. Annotated as equivalent: `inspectTree`'s `requireExisting` argument there (3 mutants).
 * **Proof:** the nine mutations that remain possible were applied by hand; each turned its test file red, and the clean tree is green. The hosted proof is the next scheduled Mutation run.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"47a5a13d87062adf6e1367f73e270f291a45461bc4ddd35b7e52068cf8276f63","header_sha256":"cadaac2724b7d65981038232e41611c2e1fd5d3405c90a1342027fa7f194903d","header_status":"handled","input_sha256":"920e3fd0a59e19a35db2230c58841555598e3fd78928b9599d9fe5b392e20b23","kind":"mutation-receipt","operation":"9fa4f5a872bc4c498f8413c3e46f7c9dc26953806d99807845472ba7fb1ce410","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-02"],"target":"f-20261216-02","v":1} -->
+
+---
+
+## 2026-12-16 — filed through the inbox spool
+
+### A dropped Playwright image download turns a Test run red before any e2e test starts
+
+* **ID:** f-20261216-03 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5), Maia build run, 2026-12-16
+* **Where:** `.github/workflows/test.yml`, job `e2e`; `scripts/run-e2e-container.mjs` (`docker run` pulls the image implicitly).
+* **Defect:** `docker run` gives up on the first dropped connection to mcr.microsoft.com, so the shard ends with exit 125 and no test runs. A red `Test` run refuses the next push (`pnpm ci:remote:check`).
+* **Observed:** twice on 2026-12-15, on two commits: run 49625193399 attempt 1, job 152830933335 `e2e (1/3)`, and run 49650128262, job 152920341787 `e2e (2/3)`. Both logs say `docker: failed to copy: … read: connection reset by peer`.
+* **Reopens:** the choice in f-20261216-01 against a pull retry. It counted one image-pull failure and named a second one as the evidence that would reopen it. The first run was missed there because its rerun turned it green, so it was no longer among the failed runs.
+* **Answered by Felix (2026-12-16):** "Yes, add the retry."
+* **Fix:** a step before the e2e run pulls the image with up to three attempts; the tests themselves are never retried.
