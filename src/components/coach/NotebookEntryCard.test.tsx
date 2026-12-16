@@ -88,6 +88,7 @@ async function show(
     | { status: "opened"; tabId: string }
     | { status: "declined" }
     | { status: "changed" }
+    | { status: "ambiguous" }
     | { status: "positionMissing" }
     | { status: "cancelled" }
     | { status: "failed"; error: unknown }
@@ -217,6 +218,18 @@ describe("a lesson card's origin link", () => {
       "Capablanca – Treybal, Karlsbad 1929",
     );
     expect(query("notebook-origin-note-l-1")?.textContent).toBe("Coach.Notebook.Card.GameNotFound");
+  });
+
+  test("a label that fits several games keeps the label as text and says so", async () => {
+    await show(originLesson(), async () => ({ status: "ambiguous" }));
+    await act(async () => {
+      (query("notebook-origin-link-l-1") as HTMLButtonElement).click();
+    });
+    expect(query("notebook-origin-link-l-1")).toBeNull();
+    expect(query("notebook-origin-label-l-1")?.textContent).toBe(
+      "Capablanca – Treybal, Karlsbad 1929",
+    );
+    expect(query("notebook-origin-note-l-1")?.textContent).toBe("Coach.Games.GameAmbiguous");
   });
 
   test("a missing position keeps the label as text with a sticky note", async () => {

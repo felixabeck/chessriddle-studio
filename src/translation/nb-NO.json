@@ -894,6 +894,7 @@
     "Coach.GameImport.Title": "Notater fra dine kommenterte partier",
     "Coach.Games.AccuracyValue": "Nøyaktighet {{value}}%",
     "Coach.Games.Empty": "Ingen analyserte partier ennå.",
+    "Coach.Games.GameAmbiguous": "Flere partier passer til denne lenken, så ingen ble åpnet.",
     "Coach.Games.GameChanged": "Dette partiet ble endret eller fjernet. Oppdaterer kilden i bakgrunnen.",
     "Coach.Games.LoadFailed": "Kunne ikke laste listen over analyserte partier.",
     "Coach.Games.Loading": "Laster analyserte partier…",

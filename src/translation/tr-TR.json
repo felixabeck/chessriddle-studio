@@ -894,6 +894,7 @@
     "Coach.GameImport.Title": "Yorumlu oyunlarınızdan notlar",
     "Coach.Games.AccuracyValue": "Doğruluk %{{value}}",
     "Coach.Games.Empty": "Henüz incelenmiş oyun yok.",
+    "Coach.Games.GameAmbiguous": "Bu bağlantıya birden fazla oyun uyuyor, bu yüzden hiçbiri açılmadı.",
     "Coach.Games.GameChanged": "Bu oyun değişti veya kaldırıldı. Kaynak arka planda yenileniyor.",
     "Coach.Games.LoadFailed": "İncelenen oyunlar listesi yüklenemedi.",
     "Coach.Games.Loading": "İncelenen oyunlar yükleniyor…",

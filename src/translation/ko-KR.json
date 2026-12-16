@@ -860,6 +860,7 @@
     "Coach.GameImport.Title": "해설을 단 대국에서 노트 만들기",
     "Coach.Games.AccuracyValue": "정확도 {{value}}%",
     "Coach.Games.Empty": "아직 복기된 게임이 없습니다.",
+    "Coach.Games.GameAmbiguous": "이 링크에 해당하는 게임이 여러 개라서 아무것도 열지 않았습니다.",
     "Coach.Games.GameChanged": "이 게임이 변경되었거나 삭제되었습니다. 백그라운드에서 소스를 새로 고치는 중입니다.",
     "Coach.Games.LoadFailed": "복기된 게임 목록을 불러오지 못했습니다.",
     "Coach.Games.Loading": "복기된 게임 불러오는 중…",

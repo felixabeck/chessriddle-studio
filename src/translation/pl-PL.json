@@ -962,6 +962,7 @@
     "Coach.GameImport.Title": "Notatki z twoich skomentowanych partii",
     "Coach.Games.AccuracyValue": "Dokładność {{value}}%",
     "Coach.Games.Empty": "Brak przeanalizowanych partii.",
+    "Coach.Games.GameAmbiguous": "Do tego linku pasuje kilka partii, dlatego nie otwarto żadnej.",
     "Coach.Games.GameChanged": "Ta partia została zmieniona lub usunięta. Odświeżanie źródła w tle.",
     "Coach.Games.LoadFailed": "Nie udało się wczytać listy przeanalizowanych partii.",
     "Coach.Games.Loading": "Wczytywanie przeanalizowanych partii…",

@@ -928,6 +928,7 @@
     "Coach.GameImport.Title": "Notes de vos parties commentées",
     "Coach.Games.AccuracyValue": "Précision {{value}} %",
     "Coach.Games.Empty": "Aucune partie analysée pour l'instant.",
+    "Coach.Games.GameAmbiguous": "Plusieurs parties correspondent à ce lien, aucune n'a donc été ouverte.",
     "Coach.Games.GameChanged": "Cette partie a changé ou a été supprimée. Actualisation de la source en arrière-plan.",
     "Coach.Games.LoadFailed": "Impossible de charger la liste des parties analysées.",
     "Coach.Games.Loading": "Chargement des parties analysées…",

@@ -860,6 +860,7 @@
     "Coach.GameImport.Title": "從你註解過的對局產生筆記",
     "Coach.Games.AccuracyValue": "準確度 {{value}}%",
     "Coach.Games.Empty": "尚無已覆盤對局。",
+    "Coach.Games.GameAmbiguous": "有多個對局與此連結相符，因此未開啟任何對局。",
     "Coach.Games.GameChanged": "該對局已更改或被移除。正在背景重新整理來源。",
     "Coach.Games.LoadFailed": "無法載入已覆盤對局清單。",
     "Coach.Games.Loading": "正在載入已覆盤對局…",

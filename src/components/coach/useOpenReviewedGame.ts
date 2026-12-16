@@ -40,9 +40,9 @@ export function reviewedGameKey(target: ReviewedGameTarget): string {
  * Without `resolveDatabase` the current listing is resolved by look-up source key
  * (`resolveSourceDatabase`) at each click, so a panel that stayed open while databases changed
  * never uses an old list and a failed load is not kept. A newer open and unmounting abort a
- * running one. `open` is `openResult` plus a GameChanged toast when the source game changed.
- * `openResult` tells `failed` as OpenFailed and leaves `changed` and `positionMissing` to the
- * caller. `declined`, `cancelled` and `positionMissing` are not toasted here.
+ * running one. `open` is `openResult` plus a toast for `changed` and `ambiguous`.
+ * `openResult` tells `failed` as OpenFailed and leaves `changed`, `ambiguous` and
+ * `positionMissing` to the caller. `declined`, `cancelled` and `positionMissing` are not toasted here.
  */
 export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     open: (target: ReviewedGameTarget) => Promise<void>;
@@ -61,7 +61,7 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     openNote: (note: GameNote, takeaway?: GameNoteTakeaway) => Promise<void>;
     /**
      * Opens a reviewed game and returns the opener's result. `failed` is told as OpenFailed;
-     * `changed` and `positionMissing` are left to the caller.
+     * `changed`, `ambiguous` and `positionMissing` are left to the caller.
      */
     openResult: (target: ReviewedGameTarget) => Promise<OpenReviewedGameResult | null>;
     /** `reviewedGameKey` of the game being opened, or a note's analysis key, or `null`. */
@@ -121,6 +121,19 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
         [bumpTrigger, navigate, setTabs, store, t],
     );
 
+    /** Tells why a link opened no game: its game is gone, or it could mean more than one. */
+    const notifyNoneOpened = useCallback(
+        (status: "changed" | "ambiguous") =>
+            notifications.show({
+                color: "warning",
+                message:
+                    status === "ambiguous"
+                        ? t("Coach.Games.GameAmbiguous")
+                        : t("Coach.Games.GameChanged"),
+            }),
+        [t],
+    );
+
     /**
      * Runs a repertoire open and tells its outcome as on the Coach page.
      */
@@ -132,8 +145,8 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
             await withOpenDeps(reviewedGameKey(target), async (deps) => {
                 const outcome = await task(deps);
                 if (deps.signal?.aborted) return;
-                if (outcome.status === "changed") {
-                    notifications.show({ color: "warning", message: t("Coach.Games.GameChanged") });
+                if (outcome.status === "changed" || outcome.status === "ambiguous") {
+                    notifyNoneOpened(outcome.status);
                 } else if (outcome.status === "not-in-repertoire") {
                     notifications.show({
                         color: "warning",
@@ -146,7 +159,7 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
                 }
             });
         },
-        [t, withOpenDeps],
+        [notifyNoneOpened, t, withOpenDeps],
     );
 
     const openResult = useCallback(
@@ -170,11 +183,11 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     const open = useCallback(
         async (target: ReviewedGameTarget) => {
             const outcome = await openResult(target);
-            if (outcome?.status === "changed") {
-                notifications.show({ color: "warning", message: t("Coach.Games.GameChanged") });
+            if (outcome?.status === "changed" || outcome?.status === "ambiguous") {
+                notifyNoneOpened(outcome.status);
             }
         },
-        [openResult, t],
+        [notifyNoneOpened, openResult],
     );
 
     const openInRepertoire = useCallback(

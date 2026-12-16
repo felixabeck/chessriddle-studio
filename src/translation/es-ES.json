@@ -928,6 +928,7 @@
     "Coach.GameImport.Title": "Notas de tus partidas comentadas",
     "Coach.Games.AccuracyValue": "Precisión {{value}}%",
     "Coach.Games.Empty": "Todavía no hay partidas revisadas.",
+    "Coach.Games.GameAmbiguous": "Varias partidas coinciden con este enlace, por lo que no se abrió ninguna.",
     "Coach.Games.GameChanged": "Esta partida cambió o fue eliminada. Actualizando la fuente en segundo plano.",
     "Coach.Games.LoadFailed": "No se pudo cargar la lista de partidas revisadas.",
     "Coach.Games.Loading": "Cargando partidas revisadas…",

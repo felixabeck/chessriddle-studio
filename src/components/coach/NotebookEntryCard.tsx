@@ -43,7 +43,9 @@ export function NotebookEntryCard({
 }) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
-  const [originNote, setOriginNote] = useState<"notFound" | "positionMissing" | null>(null);
+  const [originNote, setOriginNote] = useState<"notFound" | "ambiguous" | "positionMissing" | null>(
+    null,
+  );
   const origin = wellFormedNoteOrigin(entry);
   const originLabel = entry.originLabel?.trim() || null;
 
@@ -148,8 +150,8 @@ export function NotebookEntryCard({
                           setOriginNote("notFound");
                           return;
                         }
-                        if (result.status === "positionMissing") {
-                          setOriginNote("positionMissing");
+                        if (result.status === "ambiguous" || result.status === "positionMissing") {
+                          setOriginNote(result.status);
                         }
                       })();
                     }}
@@ -178,7 +180,9 @@ export function NotebookEntryCard({
                     {t(
                       originNote === "notFound"
                         ? "Coach.Notebook.Card.GameNotFound"
-                        : "Coach.Notebook.Card.PositionNotInGame",
+                        : originNote === "ambiguous"
+                          ? "Coach.Games.GameAmbiguous"
+                          : "Coach.Notebook.Card.PositionNotInGame",
                     )}
                   </Text>
                 )}

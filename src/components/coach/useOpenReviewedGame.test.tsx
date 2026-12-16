@@ -187,6 +187,22 @@ describe("useOpenReviewedGame (step 9)", () => {
     expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
   });
 
+  test("a link that could mean several games says so", async () => {
+    await mount();
+    const told = { color: "warning", message: "Coach.Games.GameAmbiguous" };
+    mocks.openReviewedGame.mockResolvedValueOnce({ status: "ambiguous" });
+    await act(async () => hook!.open(target));
+    expect(mocks.notify.mock.calls).toEqual([[told]]);
+    mocks.openDepartureInRepertoire.mockResolvedValueOnce({ status: "ambiguous" });
+    await act(async () =>
+      hook!.openInRepertoire({ game: { ...target, ply: 7 }, fileName: "e4.pgn" }),
+    );
+    expect(mocks.notify.mock.calls).toEqual([[told], [told]]);
+    mocks.openReviewedGame.mockResolvedValueOnce({ status: "ambiguous" });
+    await act(async () => hook!.openResult(target));
+    expect(mocks.notify).toHaveBeenCalledTimes(2);
+  });
+
   test("openResult toasts only a failed open", async () => {
     await mount();
     mocks.openReviewedGame.mockResolvedValueOnce({ status: "changed" });

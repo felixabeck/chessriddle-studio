@@ -894,6 +894,7 @@
     "Coach.GameImport.Title": "Notizen aus deinen kommentierten Partien",
     "Coach.Games.AccuracyValue": "Genauigkeit {{value}} %",
     "Coach.Games.Empty": "Noch keine analysierten Partien.",
+    "Coach.Games.GameAmbiguous": "Mehrere Partien passen zu diesem Link, deshalb wurde keine geöffnet.",
     "Coach.Games.GameChanged": "Diese Partie wurde geändert oder entfernt. Die Quelle wird im Hintergrund aktualisiert.",
     "Coach.Games.LoadFailed": "Liste der analysierten Partien konnte nicht geladen werden.",
     "Coach.Games.Loading": "Analysierte Partien werden geladen…",

@@ -860,6 +860,7 @@
     "Coach.GameImport.Title": "从你注释过的对局生成笔记",
     "Coach.Games.AccuracyValue": "准确度 {{value}}%",
     "Coach.Games.Empty": "暂无已复盘对局。",
+    "Coach.Games.GameAmbiguous": "有多个对局与此链接匹配，因此未打开任何对局。",
     "Coach.Games.GameChanged": "该对局已更改或被移除。正在后台刷新来源。",
     "Coach.Games.LoadFailed": "无法加载已复盘对局列表。",
     "Coach.Games.Loading": "正在加载已复盘对局…",

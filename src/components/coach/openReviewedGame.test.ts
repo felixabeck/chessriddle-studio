@@ -168,13 +168,15 @@ describe("openReviewedGame", () => {
                 data: query.options?.page === 1 ? rows : [],
                 count: null,
             }),
+            contentId = "f".repeat(64),
         ) {
             const openGame = vi.fn().mockResolvedValue("tab-1");
+            const requestReviewerPass = vi.fn();
             const getGames = vi.fn(listed);
             const result = await openReviewedGame(
                 {
                     sourceId: "database:my.db3",
-                    contentId: "f".repeat(64),
+                    contentId,
                     rowNumberHint: 5,
                     identity,
                 },
@@ -191,7 +193,7 @@ describe("openReviewedGame", () => {
                     addRecentFile: vi.fn(),
                     store: createStore(),
                     navigateToBoard: vi.fn(),
-                    requestReviewerPass: vi.fn(),
+                    requestReviewerPass,
                     listingPageSize: 10,
                 },
             );
@@ -199,6 +201,7 @@ describe("openReviewedGame", () => {
                 status: result.status,
                 id: openGame.mock.calls[0]?.[0].game.id ?? null,
                 walked: getGames.mock.calls.length > 0,
+                passes: requestReviewerPass.mock.calls.length,
             };
         }
 
@@ -210,6 +213,7 @@ describe("openReviewedGame", () => {
                 status: "opened",
                 id: 5,
                 walked: false,
+                passes: 0,
             });
             // The row now holds the day's other game against the same opponent.
             const otherGame = makeGame({ id: 5, moves: "other moves" });
@@ -218,6 +222,7 @@ describe("openReviewedGame", () => {
                 status: "opened",
                 id: 8,
                 walked: true,
+                passes: 0,
             });
         });
 
@@ -243,9 +248,22 @@ describe("openReviewedGame", () => {
                 id: 5,
             });
             const second = makeGame({ id: 6, time: "15:00:00" });
-            expect(await open(identity, [edited, second], edited)).toMatchObject({
-                status: "changed",
+            expect(await open(identity, [edited, second], edited)).toEqual({
+                status: "ambiguous",
+                id: null,
+                walked: true,
+                passes: 0,
             });
+            // The game's own content id still decides between them.
+            const third = makeGame({ id: 7, time: "16:00:00" });
+            const exact = await open(
+                identity,
+                [edited, second, third],
+                edited,
+                undefined,
+                await computeGameContentId(third),
+            );
+            expect(exact).toMatchObject({ status: "opened", id: 7 });
         });
 
         test("a lesson opens its game by label and position", async () => {
@@ -263,7 +281,7 @@ describe("openReviewedGame", () => {
             expect(
                 await open({ ...identity, positionFen: afterNf3 }, [short, edited]),
             ).toMatchObject({ status: "opened", id: 5 });
-            expect(await open(identity, [short, edited])).toMatchObject({ status: "changed" });
+            expect(await open(identity, [short, edited])).toMatchObject({ status: "ambiguous" });
             // The position alone is no match: another event's game does not count.
             const elsewhere = makeGame({ id: 7, event: "Club championship" });
             expect(await open(identity, [elsewhere])).toMatchObject({ status: "changed" });

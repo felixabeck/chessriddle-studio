@@ -894,6 +894,7 @@
     "Coach.GameImport.Title": "Notes from your annotated games",
     "Coach.Games.AccuracyValue": "Accuracy {{value}}%",
     "Coach.Games.Empty": "No reviewed games yet.",
+    "Coach.Games.GameAmbiguous": "More than one game matches this link, so none was opened.",
     "Coach.Games.GameChanged": "This game changed or was removed. Refreshing the source in the background.",
     "Coach.Games.LoadFailed": "Could not load the reviewed games list.",
     "Coach.Games.Loading": "Loading reviewed games…",

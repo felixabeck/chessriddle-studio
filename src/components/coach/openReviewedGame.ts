@@ -85,6 +85,7 @@ export type OpenReviewedGameResult =
     | { status: "opened"; tabId: string }
     | { status: "declined" }
     | { status: "changed" }
+    | { status: "ambiguous" }
     | { status: "positionMissing" }
     | { status: "cancelled" }
     | { status: "failed"; error: unknown; tabOpened?: boolean };
@@ -126,6 +127,7 @@ export type FindReviewedGameResult =
           databaseTitle?: string;
       }
     | { status: "changed" }
+    | { status: "ambiguous" }
     | { status: "cancelled" }
     | { status: "failed"; error: unknown };
 
@@ -141,6 +143,7 @@ export type FindReviewedGameResult =
  *    only when the whole source was read and exactly one game fits, so a link never opens another
  *    game of the same players and day. A game whose headers fit but whose moves cannot be read
  *    may be the one: then only a certain match counts, and without one the result is `failed`.
+ *    Two games that fit such an identity, with no certain match, return `ambiguous`.
  * 3. If the source or the game is gone, requests a reviewer pass and returns `changed`.
  * 4. On any other load or listing failure, returns `{ status: "failed", error }`.
  */
@@ -174,6 +177,8 @@ export async function findReviewedGame(
     const { identity } = target;
     const decisive = identity !== undefined && identityIsDecisive(identity);
     let matchedGame: NormalizedGame | null = null;
+    /** Two games fit an identity that does not name the main line: the link may mean either. */
+    let ambiguous = false;
     /** The last failure to read the moves of a game whose headers fit: it may be the one. */
     let unread: { error: unknown } | null = null;
     /** Rejects only when cancelled. */
@@ -252,6 +257,7 @@ export async function findReviewedGame(
         if (outcome.status === "failed") {
             return { status: "failed", error: outcome.error };
         }
+        ambiguous = candidates.length > 1;
         if (
             !matchedGame &&
             !unread &&
@@ -264,6 +270,7 @@ export async function findReviewedGame(
     }
 
     if (!matchedGame) {
+        if (ambiguous) return { status: "ambiguous" };
         const failure = unread as { error: unknown } | null;
         if (failure) return { status: "failed", error: failure.error };
         deps.requestReviewerPass(target.sourceId);
@@ -325,6 +332,7 @@ export async function positionBeforeMove(
  *    opens the game in an analysis tab with the Review panel (`"report"`) in front.
  * 4. With `target.ply`, either tab then lands on the position before that move.
  * 5. If not found, opens nothing, requests a reviewer pass, and deletes nothing.
+ *    `ambiguous` opens nothing either, and requests no pass: the source is unchanged.
  * 6. On any other load, listing, or open failure, returns `{ status: "failed", error }`.
  */
 export async function openReviewedGame(
