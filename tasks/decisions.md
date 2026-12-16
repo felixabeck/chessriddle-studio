@@ -20939,3 +20939,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The smallest change that keeps a name through later saves and through a downgrade. Reversal path: drop the command and the row's action; the column can stay unused.
 * **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-16 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7a94ceb9f50788d165daffc09837c7a999f6614ac529b198b0972de9bdc87552","input_sha256":"69fbc417818c47c0052d8be7f3efcb9453a3c0ac9c944a6340ae93f4359e2396","kind":"mutation-receipt","operation":"4f37a6f9d2a734b68324b9bec04f2ac2f7f98825c01ba9035722310a8babbceb","options":{"section":null},"request_id_sha256":null,"results":["d-20261216-12"],"target":"decisions-ledger","v":1} -->
+
+### d-20261216-13 — What total bundle ceiling does the list of earlier Coach conversations need?
+
+* **Question:** Day groups, renaming and the search of the conversation list, with 8 strings in each of the 16 catalogues and one Guide sentence in 15 languages, bring the total to 4,180,722 B, above the ceiling of 4,180,000 B (`d-20261216-11`).
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,190,000 B; keep Entry and largest lazy as they are. Base `52919d3fa`, built in a detached worktree: 745,376 B Entry, 729,409 B largest lazy (`src/routes/index.lazy.tsx`), 4,176,344 B total; candidate: 745,519 B Entry, 729,548 B largest lazy, 4,180,722 B total (gzip, `vite build` as `pnpm build-vite` runs it, production `buildBundleReport`, byte-identical `package.json`, `pnpm-lock.yaml` and `vite.config.ts`, the same installed dependencies). Deltas: +143 B Entry, +139 B largest lazy, +4,378 B total; no library was added. Total margin: 9,278 B (the next multiple of 10,000 B leaving at least 5,000 B).
+* **Rejected:** Cutting texts or languages (they are the feature's labels). A larger margin.
+* **Reason:** The base had 3,656 B left; the growth is the feature's own interface and its text in every language. Reversal path: restore the total of 4,180,000 B once the list loses these parts.
+* **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-16 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"1b104d5fbedc68536fc2df3fefbff32eaea14477d8931137fb12b3e94e9f5c12","input_sha256":"99b77e8f98d4652b8fcc469a6736567b7a291ba0cdd6ebf659d20b47480cc301","kind":"mutation-receipt","operation":"f54d9c9b38ecc89bb8d7a0a6041fdf23a6b7f385c773de1046be49d40658236e","options":{"section":null},"request_id_sha256":null,"results":["d-20261216-13"],"target":"decisions-ledger","v":1} -->
