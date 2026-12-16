@@ -274,6 +274,20 @@ jobs:
       - name: Set up repository dependencies
         uses: ./.github/actions/setup-ci
 
+      - name: Pull the Playwright image
+        # `docker run` pulls implicitly and gives up on the first dropped connection, which turned
+        # a whole run red before any test started, twice on 2026-12-15 (runs 49625193399 and
+        # 49650128262). Only the download is retried, never the tests.
+        timeout-minutes: 10
+        run: |
+          image="$(node --input-type=module -e 'import { playwrightImage } from "./scripts/playwright-image.mjs"; console.log(playwrightImage());')"
+          for attempt in 1 2 3; do
+            if docker pull --quiet "$image"; then exit 0; fi
+            echo "::warning::Pulling $image failed (attempt $attempt of 3)"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 10)); fi
+          done
+          exit 1
+
       - name: Run browser accessibility and visual contracts
         # Inside the pinned Playwright image, whose rendering the committed screenshots
         # match. Running this natively compares the runner's font rasterization against
