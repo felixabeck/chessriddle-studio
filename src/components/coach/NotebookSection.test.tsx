@@ -43,8 +43,6 @@ const mocks = vi.hoisted(() => ({
   notebookSaveGameNote: vi.fn(),
   notebookDeleteGameNote: vi.fn(),
   notebookListMistakeCategories: vi.fn(),
-  notebookListCoachChanges: vi.fn(),
-  notebookUndoCoachChange: vi.fn(),
   createTab: vi.fn(),
   openResult: vi.fn(),
 }));
@@ -119,8 +117,6 @@ vi.mock("@/platform/tauri", () => ({
     notebookSaveGameNote: mocks.notebookSaveGameNote,
     notebookDeleteGameNote: mocks.notebookDeleteGameNote,
     notebookListMistakeCategories: mocks.notebookListMistakeCategories,
-    notebookListCoachChanges: mocks.notebookListCoachChanges,
-    notebookUndoCoachChange: mocks.notebookUndoCoachChange,
   },
 }));
 
@@ -2062,11 +2058,10 @@ describe("Coach's notes tab and writer badge", () => {
       expect(mocks.notebookListEntries).toHaveBeenCalledWith(
         expect.objectContaining({ kind: "principle" }),
       );
-      expect(mocks.notebookListCoachChanges).not.toHaveBeenCalled();
     },
   );
 
-  test("the Coach-notes mode shows the notes with mark, change list, failed list retry beside intact notes, undo reload, and mark removal after edit", async () => {
+  test("the Coach-notes mode shows the notes with their mark and no change list, and an edit removes the mark", async () => {
     mocks.coachAvailable.mockResolvedValue(true);
 
     const coachNoteEntry = makeEntry({
@@ -2081,18 +2076,6 @@ describe("Coach's notes tab and writer badge", () => {
       writer: "user",
       title: "Time trouble pattern (edited)",
     };
-    const changeRecord = {
-      id: "chg-1",
-      changedAt: 1732876800000,
-      turnId: "turn-1",
-      action: "written" as const,
-      entryId: "cn-1",
-      entryKind: "coachNote" as const,
-      entryTitle: "Time trouble pattern",
-      undone: false,
-      canUndo: true,
-    };
-
     mocks.notebookListEntries.mockResolvedValue(
       makeListResult({
         entries: [coachNoteEntry],
@@ -2100,12 +2083,6 @@ describe("Coach's notes tab and writer badge", () => {
         counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 1, gameNotes: 0, procedures: 0 },
       }),
     );
-    // First change-list load fails; notes above must stay intact.
-    mocks.notebookListCoachChanges
-      .mockRejectedValueOnce(new NotebookCommandError("storage"))
-      .mockResolvedValueOnce([changeRecord])
-      .mockResolvedValue([{ ...changeRecord, undone: true, canUndo: false }]);
-    mocks.notebookUndoCoachChange.mockResolvedValueOnce(null);
 
     const store = createTestStore();
     await renderNotebook(store, { onlyKind: "coachNote" });
@@ -2120,30 +2097,8 @@ describe("Coach's notes tab and writer badge", () => {
       "Coach.Notebook.Badge.WrittenByCoach",
     );
 
-    // Failed change list shows error with Retry while the note card stays visible.
-    expect(host.querySelector('[data-testid="notebook-coach-changes-error"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="notebook-entry-card-cn-1"]')).not.toBeNull();
-
-    // Clicking Retry loads the change list.
-    await act(async () => {
-      (
-        host.querySelector('[data-testid="notebook-coach-changes-retry"]') as HTMLButtonElement
-      ).click();
-    });
-    await act(async () => {});
-    expect(host.querySelector('[data-testid="notebook-coach-changes-list"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="coach-change-line-chg-1"]')).not.toBeNull();
-
-    // Clicking Undo reloads BOTH notes list and change list.
-    const listCallsBeforeUndo = mocks.notebookListEntries.mock.calls.length;
-    const changeCallsBeforeUndo = mocks.notebookListCoachChanges.mock.calls.length;
-    await act(async () => {
-      (host.querySelector('[data-testid="coach-change-undo-chg-1"]') as HTMLButtonElement).click();
-    });
-    await act(async () => {});
-    expect(mocks.notebookUndoCoachChange).toHaveBeenCalledWith("chg-1", expect.any(Array));
-    expect(mocks.notebookListEntries.mock.calls.length).toBe(listCallsBeforeUndo + 1);
-    expect(mocks.notebookListCoachChanges.mock.calls.length).toBe(changeCallsBeforeUndo + 1);
+    // The change log is a tab of its own on the Profile section.
+    expect(host.querySelector('[data-testid="notebook-coach-changes-card"]')).toBeNull();
 
     // Editing the Coach's note turns it into the user's and removes the mark.
     mocks.notebookUpdateEntry.mockResolvedValueOnce(editedEntry);
@@ -2177,204 +2132,7 @@ describe("Coach's notes tab and writer badge", () => {
     expect(host.querySelector('[data-testid="notebook-coach-badge-cn-1"]')).toBeNull();
   });
 
-  test("cancelled coach-changes load shows error with retry instead of empty state, and preserves previous list on cancelled reload", async () => {
-    mocks.coachAvailable.mockResolvedValue(true);
-    mocks.notebookListEntries.mockResolvedValue(
-      makeListResult({
-        entries: [],
-        total: 0,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
-      }),
-    );
-
-    const changeRecord = {
-      id: "chg-keep",
-      changedAt: 1732876800000,
-      turnId: "turn-1",
-      action: "written" as const,
-      entryId: "cn-1",
-      entryKind: "coachNote" as const,
-      entryTitle: "Kept note",
-      undone: false,
-      canUndo: true,
-    };
-
-    // 1) Initial load cancelled -> shows error with retry, never empty-success text.
-    mocks.notebookListCoachChanges
-      .mockRejectedValueOnce(new NotebookCommandError("cancelled"))
-      .mockResolvedValueOnce([changeRecord])
-      .mockRejectedValueOnce(new NotebookCommandError("cancelled"));
-
-    const store = createTestStore();
-    await renderNotebook(store, { onlyKind: "coachNote" });
-    await act(async () => {});
-
-    expect(host.querySelector('[data-testid="notebook-coach-changes-empty"]')).toBeNull();
-    expect(host.querySelector('[data-testid="notebook-coach-changes-error"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="notebook-coach-changes-retry"]')).not.toBeNull();
-
-    // 2) Retry succeeds -> list renders.
-    await act(async () => {
-      (
-        host.querySelector('[data-testid="notebook-coach-changes-retry"]') as HTMLButtonElement
-      ).click();
-    });
-    await act(async () => {});
-    expect(host.querySelector('[data-testid="coach-change-line-chg-keep"]')).not.toBeNull();
-
-    // 3) Subsequent reload cancelled -> previous successful list stays visible, no empty text.
-    mocks.notebookUndoCoachChange.mockResolvedValueOnce(null);
-    await act(async () => {
-      (
-        host.querySelector('[data-testid="coach-change-undo-chg-keep"]') as HTMLButtonElement
-      ).click();
-    });
-    await act(async () => {});
-    expect(host.querySelector('[data-testid="notebook-coach-changes-empty"]')).toBeNull();
-    expect(host.querySelector('[data-testid="coach-change-line-chg-keep"]')).not.toBeNull();
-  });
-
-  test("ignores late coach-changes responses across retry, reload, and unmount", async () => {
-    mocks.coachAvailable.mockResolvedValue(true);
-    mocks.notebookListEntries.mockResolvedValue(
-      makeListResult({
-        entries: [],
-        total: 0,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
-      }),
-    );
-
-    let resolveFirst!: (value: unknown) => void;
-    let rejectStaleWhileMounted!: (reason?: unknown) => void;
-    let rejectAfterUnmount!: (reason?: unknown) => void;
-    const firstPromise = new Promise((res) => {
-      resolveFirst = res;
-    });
-    const staleRejectPromise = new Promise((_res, rej) => {
-      rejectStaleWhileMounted = rej;
-    });
-    const unmountRejectPromise = new Promise((_res, rej) => {
-      rejectAfterUnmount = rej;
-    });
-
-    const staleChange = {
-      id: "chg-stale",
-      changedAt: 1732876000000,
-      turnId: "turn-old",
-      action: "written" as const,
-      entryId: "cn-old",
-      entryKind: "coachNote" as const,
-      entryTitle: "Stale item",
-      undone: false,
-      canUndo: true,
-    };
-    const freshChange = {
-      id: "chg-fresh",
-      changedAt: 1732876800000,
-      turnId: "turn-new",
-      action: "written" as const,
-      entryId: "cn-new",
-      entryKind: "coachNote" as const,
-      entryTitle: "Fresh item",
-      undone: false,
-      canUndo: true,
-    };
-
-    mocks.notebookListCoachChanges
-      .mockReturnValueOnce(firstPromise)
-      .mockResolvedValueOnce([freshChange])
-      .mockReturnValueOnce(staleRejectPromise)
-      .mockResolvedValueOnce([freshChange])
-      .mockReturnValueOnce(unmountRejectPromise);
-
-    const store = createTestStore();
-    await renderNotebook(store, { onlyKind: "coachNote" });
-    await act(async () => {});
-
-    // 1) While the first request is still pending, a revision bump starts a newer one.
-    await act(async () => {
-      store.set(coachNotebookRevisionAtom, (n) => n + 1);
-    });
-    await act(async () => {});
-
-    expect(host.querySelector('[data-testid="coach-change-line-chg-fresh"]')).not.toBeNull();
-
-    // Late resolution of the earlier request must NOT overwrite the newer list.
-    await act(async () => {
-      resolveFirst([staleChange]);
-      await firstPromise;
-    });
-    expect(host.querySelector('[data-testid="coach-change-line-chg-fresh"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="coach-change-line-chg-stale"]')).toBeNull();
-
-    // 2) An earlier request that REJECTS late while mounted after a newer load succeeded must NOT
-    // overwrite the fresh list or show an error.
-    await act(async () => {
-      store.set(coachNotebookRevisionAtom, (n) => n + 1);
-    });
-    await act(async () => {});
-    // Now staleRejectPromise is in flight; another bump makes a newer load succeed.
-    await act(async () => {
-      store.set(coachNotebookRevisionAtom, (n) => n + 1);
-    });
-    await act(async () => {});
-    expect(host.querySelector('[data-testid="coach-change-line-chg-fresh"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="notebook-coach-changes-error"]')).toBeNull();
-
-    await act(async () => {
-      rejectStaleWhileMounted(new NotebookCommandError("storage"));
-      await staleRejectPromise.catch(() => {});
-    });
-    expect(host.querySelector('[data-testid="coach-change-line-chg-fresh"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="notebook-coach-changes-error"]')).toBeNull();
-
-    // 3) Unmount before an in-flight request rejects.
-    await act(async () => {
-      store.set(coachNotebookRevisionAtom, (n) => n + 1);
-    });
-    await act(async () => {});
-    await act(async () => {
-      root.unmount();
-    });
-    await act(async () => {
-      rejectAfterUnmount(new NotebookCommandError("storage"));
-      await unmountRejectPromise.catch(() => {});
-    });
-    // Re-initialize root so afterEach unmount succeeds cleanly.
-    root = createRoot(host);
-  });
-
-  test.each(["damaged", "tooNew", "unavailable"] as const)(
-    "escalates fatal store error %s from coach-changes load to NotebookStoreFatalCard",
-    async (fatalCode) => {
-      mocks.coachAvailable.mockResolvedValue(true);
-      mocks.notebookListEntries.mockResolvedValue(
-        makeListResult({
-          entries: [],
-          total: 0,
-          counts: {
-            principles: 0,
-            lessons: 0,
-            notes: 0,
-            coachNotes: 0,
-            gameNotes: 0,
-            procedures: 0,
-          },
-        }),
-      );
-      mocks.notebookListCoachChanges.mockRejectedValueOnce(new NotebookCommandError(fatalCode));
-
-      const store = createTestStore();
-      await renderNotebook(store, { onlyKind: "coachNote" });
-      await act(async () => {});
-
-      const expectedTestId =
-        fatalCode === "tooNew" ? "notebook-store-too-new" : `notebook-store-${fatalCode}`;
-      expect(host.querySelector(`[data-testid="${expectedTestId}"]`)).not.toBeNull();
-    },
-  );
-
-  test("reloads entries and coach changes when coachNotebookRevisionAtom bumps while already on the same tab", async () => {
+  test("reloads entries when coachNotebookRevisionAtom bumps while already on the same tab", async () => {
     mocks.coachAvailable.mockResolvedValue(true);
 
     const initialEntry = makeEntry({
@@ -2397,7 +2155,6 @@ describe("Coach's notes tab and writer badge", () => {
         counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 1, gameNotes: 0, procedures: 0 },
       }),
     );
-    mocks.notebookListCoachChanges.mockResolvedValue([]);
 
     const store = createTestStore();
     await renderNotebook(store, { onlyKind: "coachNote" });
@@ -2406,9 +2163,8 @@ describe("Coach's notes tab and writer badge", () => {
     expect(host.querySelector('[data-testid="notebook-entry-card-cn-initial"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="notebook-entry-card-cn-new"]')).toBeNull();
     const listCallsBefore = mocks.notebookListEntries.mock.calls.length;
-    const changeCallsBefore = mocks.notebookListCoachChanges.mock.calls.length;
 
-    // Bumping coachNotebookRevisionAtom reloads both the entries list and the change log on the same tab.
+    // Bumping coachNotebookRevisionAtom reloads the entries list on the same tab.
     mocks.notebookListEntries.mockResolvedValueOnce(
       makeListResult({
         entries: [addedEntry, initialEntry],
@@ -2422,7 +2178,6 @@ describe("Coach's notes tab and writer badge", () => {
     await act(async () => {});
 
     expect(mocks.notebookListEntries.mock.calls.length).toBeGreaterThan(listCallsBefore);
-    expect(mocks.notebookListCoachChanges.mock.calls.length).toBeGreaterThan(changeCallsBefore);
     expect(host.querySelector('[data-testid="notebook-entry-card-cn-new"]')).not.toBeNull();
   });
 
@@ -2477,20 +2232,6 @@ describe("Coach's notes tab and writer badge", () => {
     await act(async () => setNativeValue(searchInput, "other"));
     expect(host.querySelector('[data-testid="notebook-entry-card-p-shown"]')).toBeNull();
     expect(host.querySelector('[data-testid="notebook-loading"]')).not.toBeNull();
-  });
-
-  test("the Coach's empty change log keeps its line while it is read again (2026-12-10)", async () => {
-    mocks.coachAvailable.mockResolvedValue(true);
-    mocks.notebookListCoachChanges.mockResolvedValue([]);
-    const store = createTestStore();
-    await renderNotebook(store, { onlyKind: "coachNote" });
-    await act(async () => {});
-    const emptyLine = () => host.querySelector('[data-testid="notebook-coach-changes-empty"]');
-    expect(emptyLine()).not.toBeNull();
-    mocks.notebookListCoachChanges.mockImplementationOnce(() => new Promise(() => {}));
-    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
-    expect(emptyLine()).not.toBeNull();
-    expect(host.querySelector('[data-testid="notebook-coach-changes-loading"]')).toBeNull();
   });
 
   test("a reload after Load more reads as many entries as are shown, page by page (2026-12-10)", async () => {
@@ -2663,6 +2404,23 @@ describe("Procedures on the Profile section", () => {
     expect(mocks.notebookListEntries).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "procedure" }),
     );
+  });
+
+  test("archiving a procedure bumps the notebook revision, which the Profile tab numbers follow", async () => {
+    mocks.notebookListEntries.mockResolvedValue(
+      makeListResult({
+        entries: [makeEntry({ id: "proc-1", kind: "procedure", whenToUse: "Always" })],
+        total: 1,
+      }),
+    );
+    mocks.notebookSetEntryArchived.mockResolvedValue(undefined);
+    const store = createTestStore();
+    await renderNotebook(store, { onlyKind: "procedure" });
+    const before = store.get(coachNotebookRevisionAtom);
+    await act(async () => {
+      (host.querySelector('[data-testid="notebook-archive-proc-1"]') as HTMLButtonElement).click();
+    });
+    expect(store.get(coachNotebookRevisionAtom)).toBe(before + 1);
   });
 
   test("the Profile procedures list does not write the Notebook snapshot", async () => {
@@ -2851,89 +2609,6 @@ describe("Procedures on the Profile section", () => {
       { kind: "loaded", updatedAt: 1700000000000 },
     );
     expect(document.querySelector('[data-testid="notebook-entry-dialog"]')).toBeNull();
-  });
-
-  test("undoing a procedure change on Coach notes reloads the Profile procedures list", async () => {
-    const procedure = makeEntry({
-      id: "proc-1",
-      kind: "procedure",
-      title: "Ask before a long line",
-      body: "Stop and ask.",
-      whenToUse: "Before calculating a long line",
-    });
-    const changeRecord = {
-      id: "chg-proc",
-      changedAt: 1732876800000,
-      turnId: "turn-1",
-      action: "written" as const,
-      entryId: "proc-1",
-      entryKind: "procedure" as const,
-      entryTitle: "Ask before a long line",
-      undone: false,
-      canUndo: true,
-    };
-    let procedures = [procedure];
-    mocks.notebookListEntries.mockImplementation(async (query: { kind?: string }) => {
-      if (query.kind === "procedure") {
-        return makeListResult({
-          entries: procedures,
-          total: procedures.length,
-          counts: {
-            principles: 0,
-            lessons: 0,
-            notes: 0,
-            coachNotes: 0,
-            gameNotes: 0,
-            procedures: procedures.length,
-          },
-        });
-      }
-      return makeListResult({
-        entries: [],
-        total: 0,
-        counts: { principles: 0, lessons: 0, notes: 0, coachNotes: 0, gameNotes: 0, procedures: 0 },
-      });
-    });
-    mocks.notebookListCoachChanges.mockResolvedValue([changeRecord]);
-    mocks.notebookUndoCoachChange.mockImplementation(async () => {
-      procedures = [];
-      return null;
-    });
-
-    const store = createTestStore();
-    await act(async () => {
-      root.render(
-        <Provider store={store}>
-          <MantineProvider env="test">
-            <NotebookSection activeKind="principle" onKindChange={() => {}} onlyKind="coachNote" />
-            <NotebookSection activeKind="principle" onKindChange={() => {}} onlyKind="procedure" />
-          </MantineProvider>
-        </Provider>,
-      );
-    });
-    await act(async () => {});
-
-    expect(host.querySelector('[data-testid="notebook-entry-card-proc-1"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="coach-change-line-chg-proc"]')).not.toBeNull();
-    const procedureCallsBefore = mocks.notebookListEntries.mock.calls.filter(
-      (call) => call[0]?.kind === "procedure",
-    ).length;
-
-    await act(async () => {
-      (
-        host.querySelector('[data-testid="coach-change-undo-chg-proc"]') as HTMLButtonElement
-      ).click();
-    });
-    await act(async () => {});
-
-    expect(mocks.notebookUndoCoachChange).toHaveBeenCalledWith("chg-proc", expect.any(Array));
-    expect(
-      mocks.notebookListEntries.mock.calls.filter((call) => call[0]?.kind === "procedure").length,
-    ).toBeGreaterThan(procedureCallsBefore);
-    expect(host.querySelector('[data-testid="notebook-entry-card-proc-1"]')).toBeNull();
-    expect(host.querySelector('[data-testid="notebook-empty-procedures"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="notebook-empty"]')).toBeNull();
-    expect(host.querySelector('[data-testid="notebook-empty-kind"]')).toBeNull();
   });
 });
 

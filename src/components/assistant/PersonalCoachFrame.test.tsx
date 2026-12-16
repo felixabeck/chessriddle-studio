@@ -17,6 +17,7 @@ import {
   coachNotebookKindAtom,
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
+  coachProfileViewAtom,
   coachSectionAtom,
   coachTrainingCalendarDayRequestAtom,
   coachTrainingViewAtom,
@@ -1215,48 +1216,55 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
     expect(store.get(assistantDockModeAtom)).toBe("coach");
   });
 
-  test("a profile change names its field and Open goes to the Profile section", async () => {
-    const store = createStore();
-    await store.set(coachConnectionsAtom);
-    store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
-    store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
-    const profileChange = makeChange({
-      id: "chg-profile",
-      action: "changed",
-      entryKind: "profile",
-      entryId: "mentalGame",
-      entryTitle: "raw-stored-title",
-    });
-    store.set(personalConversationAtom, {
-      id: "conv-profile",
-      messages: [
-        { id: "u1", role: "user", text: "I get nervous when I am better" },
-        {
-          id: "a1",
-          role: "assistant",
-          text: "Noted in your profile.",
-          state: "completed",
-          turnId: "turn-profile",
-          changes: { status: "loaded", changes: [profileChange] },
-        },
-      ],
-    });
-    const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
-    expect(
-      el.querySelector('[data-testid="coach-change-line-chg-profile"]')?.textContent,
-    ).toContain("Mental game and nerves");
-    expect(
-      el.querySelector('[data-testid="coach-change-line-chg-profile"]')?.textContent,
-    ).not.toContain("raw-stored-title");
-    const revBefore = store.get(coachNotebookRevisionAtom);
-    await click(el.querySelector('[data-testid="coach-change-open-chg-profile"]'));
-    expect(store.get(coachSectionAtom)).toBe("profile");
-    expect(store.get(coachNotebookRevisionAtom)).toBe(revBefore + 1);
-    expect(mocks.navigate).toHaveBeenCalledWith({
-      to: "/coach",
-      search: { section: "profile", kind: undefined, view: undefined },
-    });
-  });
+  test.each([
+    { entryId: "mentalGame", label: "Mental game and nerves", view: "about" },
+    { entryId: "background", label: "Your chess background", view: "background" },
+  ])(
+    "a change of $entryId names its field and Open goes to its Profile tab",
+    async ({ entryId, label, view }) => {
+      const store = createStore();
+      await store.set(coachConnectionsAtom);
+      store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
+      store.set(personalCoachNoticeAcceptedAtom, ["conn-1"]);
+      const profileChange = makeChange({
+        id: "chg-profile",
+        action: "changed",
+        entryKind: "profile",
+        entryId,
+        entryTitle: "raw-stored-title",
+      });
+      store.set(personalConversationAtom, {
+        id: "conv-profile",
+        messages: [
+          { id: "u1", role: "user", text: "I get nervous when I am better" },
+          {
+            id: "a1",
+            role: "assistant",
+            text: "Noted in your profile.",
+            state: "completed",
+            turnId: "turn-profile",
+            changes: { status: "loaded", changes: [profileChange] },
+          },
+        ],
+      });
+      const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+      expect(
+        el.querySelector('[data-testid="coach-change-line-chg-profile"]')?.textContent,
+      ).toContain(label);
+      expect(
+        el.querySelector('[data-testid="coach-change-line-chg-profile"]')?.textContent,
+      ).not.toContain("raw-stored-title");
+      const revBefore = store.get(coachNotebookRevisionAtom);
+      await click(el.querySelector('[data-testid="coach-change-open-chg-profile"]'));
+      expect(store.get(coachSectionAtom)).toBe("profile");
+      expect(store.get(coachProfileViewAtom)).toBe(view);
+      expect(store.get(coachNotebookRevisionAtom)).toBe(revBefore + 1);
+      expect(mocks.navigate).toHaveBeenCalledWith({
+        to: "/coach",
+        search: { section: "profile", kind: undefined, view: undefined },
+      });
+    },
+  );
 
   test.each([
     {
@@ -1264,6 +1272,7 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
       action: "written" as const,
       section: "training",
       search: { section: "training", kind: undefined, view: "materials" },
+      profileView: "about",
       view: "materials",
       showArchived: false,
     },
@@ -1272,6 +1281,7 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
       action: "archived" as const,
       section: "profile",
       search: { section: "profile", kind: undefined, view: undefined },
+      profileView: "notes",
       view: "week",
       showArchived: true,
     },
@@ -1280,12 +1290,13 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
       action: "archived" as const,
       section: "profile",
       search: { section: "profile", kind: undefined, view: undefined },
+      profileView: "procedures",
       view: "week",
       showArchived: true,
     },
   ])(
     "Open on a $kind change goes to its own place (step 21)",
-    async ({ kind, action, section, search, view, showArchived }) => {
+    async ({ kind, action, section, search, profileView, view, showArchived }) => {
       const store = createStore();
       await store.set(coachConnectionsAtom);
       store.set(coachSelectionAtom, { connection: "conn-1", model: "gpt-test", effort: null });
@@ -1316,6 +1327,7 @@ describe("PersonalCoachPanel change lines, undo, retry, Open and noting activity
       await click(el.querySelector('[data-testid="coach-change-open-chg-routed"]'));
       expect(store.get(coachSectionAtom)).toBe(section);
       expect(mocks.navigate).toHaveBeenCalledWith({ to: "/coach", search });
+      expect(store.get(coachProfileViewAtom)).toBe(profileView);
       expect(store.get(coachTrainingViewAtom)).toBe(view);
       expect(store.get(coachNotebookShowArchivedAtom)).toBe(showArchived);
     },

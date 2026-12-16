@@ -43,6 +43,7 @@ import {
 import {
   coachInsightsFiltersAtom,
   coachNotebookKindAtom,
+  coachProfileViewAtom,
   coachSectionAtom,
   coachTrainingViewAtom,
 } from "./coachPageState";
@@ -61,6 +62,8 @@ const mocks = vi.hoisted(() => ({
   notebookGetTrainingPlan: vi.fn(),
   notebookListMaterials: vi.fn(),
   notebookTrainingReviewOfferFacts: vi.fn(),
+  coachAvailable: vi.fn(),
+  notebookGetPlayerProfile: vi.fn(),
   notebookCreateTrainingReview: vi.fn(),
   notebookSkipTrainingReview: vi.fn(),
   notebookListTrainingReviews: vi.fn(),
@@ -139,6 +142,8 @@ vi.mock("@/platform/tauri", () => ({
     notebookGetTrainingPlan: mocks.notebookGetTrainingPlan,
     notebookListMaterials: mocks.notebookListMaterials,
     notebookTrainingReviewOfferFacts: mocks.notebookTrainingReviewOfferFacts,
+    coachAvailable: mocks.coachAvailable,
+    notebookGetPlayerProfile: mocks.notebookGetPlayerProfile,
     notebookCreateTrainingReview: mocks.notebookCreateTrainingReview,
     notebookSkipTrainingReview: mocks.notebookSkipTrainingReview,
     notebookListTrainingReviews: mocks.notebookListTrainingReviews,
@@ -2155,12 +2160,40 @@ describe("CoachPage states (O9)", () => {
 
     expect(host.querySelector('[data-testid="coach-notebook-section"]')).toBeNull();
     expect(store.get(coachSectionAtom)).toBe("profile");
+    expect(store.get(coachProfileViewAtom)).toBe("notes");
     expect(mocks.navigate).toHaveBeenCalledWith({
       to: "/coach",
       search: { section: "profile", kind: undefined, view: undefined },
       replace: true,
     });
   });
+
+  test.each([
+    { available: true, shown: "coach-profile-tab-notes" },
+    { available: false, shown: "coach-profile-tab-about" },
+  ])(
+    "a remembered notes tab shows only while the Coach is available ($available)",
+    async ({ available, shown }) => {
+      mocks.routeSearch.mockReturnValue({ section: "profile" });
+      mocks.coachAvailable.mockResolvedValue(available);
+      mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] });
+      const store = createTestStore();
+      store.set(coachProfileViewAtom, "notes");
+
+      await renderCoach(store);
+      await act(async () => {});
+      await act(async () => {});
+
+      expect(
+        [...host.querySelectorAll('[data-testid^="coach-profile-tab-"][aria-selected="true"]')].map(
+          (tab) => tab.getAttribute("data-testid"),
+        ),
+      ).toEqual([shown]);
+      expect(host.querySelector('[data-testid="coach-profile"]') !== null).toBe(!available);
+      // The choice itself stays, for when the Coach is available again.
+      expect(store.get(coachProfileViewAtom)).toBe("notes");
+    },
+  );
 
   test("a remembered Coach-notes kind opens the Notebook on Principles", async () => {
     mocks.routeSearch.mockReturnValue({ section: "notebook" });

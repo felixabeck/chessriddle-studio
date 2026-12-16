@@ -207,6 +207,12 @@
   }
 }
 
+/* Text on this Profile tab is not in the store: a save was refused, failed or is over its limit. */
+.profileTabUnsaved {
+  display: inline-flex;
+  color: var(--mantine-color-danger-text);
+}
+
 .notebookKindDescription {
   display: grid;
   max-width: 70ch;

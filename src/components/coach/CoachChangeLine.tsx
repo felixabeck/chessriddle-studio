@@ -190,7 +190,7 @@ export function CoachUndoAll({
 
 export type CoachChangeLineProps = {
   change: CoachChangeRecord;
-  /** Formatted timestamp shown beside the line (used by the Notebook's change list). */
+  /** Formatted timestamp shown beside the line (used by Recent changes). */
   timestamp?: string;
   /** Optional "Open" action handler (wired by the personal Coach panel). */
   onOpen?: (change: CoachChangeRecord) => void;
@@ -202,7 +202,7 @@ export type CoachChangeLineProps = {
 
 /**
  * Shared single-line view of a Coach notebook change with its undo state machine (C6, C7).
- * Used in the Coach's notes on the Profile section (with timestamp) and under personal-coach
+ * Used in Recent changes on the Profile section (with timestamp) and under personal-coach
  * answers (with "Open").
  */
 export function CoachChangeLine({

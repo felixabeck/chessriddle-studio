@@ -38,6 +38,41 @@ export function isNotebookStoreFatalError(code: NotebookError): code is Notebook
  */
 export const coachSectionAtom = atom<CoachSection>("games");
 
+/** The tabs of the Profile section, in the order they show. */
+export const COACH_PROFILE_VIEWS = [
+    "about",
+    "notes",
+    "procedures",
+    "background",
+    "changes",
+] as const;
+export type CoachProfileView = (typeof COACH_PROFILE_VIEWS)[number];
+
+/**
+ * Session-only active tab in the Coach Profile section.
+ */
+export const coachProfileViewAtom = atom<CoachProfileView>("about");
+
+/** Whether `view` shows: what the Coach writes on its own has a tab only while the Coach is on. */
+export function isCoachProfileViewShown(view: CoachProfileView, coachEnabled: boolean): boolean {
+    return coachEnabled || view === "about" || view === "background";
+}
+
+/** The Profile tab that shows a Coach change of the profile, a Coach's note or a procedure. */
+export function coachProfileViewOfChange(change: {
+    entryKind: "profile" | "coachNote" | "procedure";
+    entryId: string;
+}): CoachProfileView {
+    switch (change.entryKind) {
+        case "profile":
+            return change.entryId === "background" ? "background" : "about";
+        case "coachNote":
+            return "notes";
+        case "procedure":
+            return "procedures";
+    }
+}
+
 /**
  * Session-only active kind tab in the Coach Notebook section.
  */

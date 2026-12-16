@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { PlayerProfile } from "@/bindings";
@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   notebookGetPlayerProfile: vi.fn(),
   notebookSetPlayerProfileField: vi.fn(),
   notebookDamagedStatus: vi.fn(),
+  notebookListEntries: vi.fn(),
+  warnSafely: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -29,7 +31,20 @@ vi.mock("@/platform/tauri", () => ({
     notebookGetPlayerProfile: mocks.notebookGetPlayerProfile,
     notebookSetPlayerProfileField: mocks.notebookSetPlayerProfileField,
     notebookDamagedStatus: mocks.notebookDamagedStatus,
+    notebookListEntries: mocks.notebookListEntries,
   },
+}));
+
+vi.mock("@/platform/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/errors")>()),
+  warnSafely: mocks.warnSafely,
+}));
+
+// The change log has its own tests (CoachChangesView.test.tsx).
+vi.mock("./CoachChangesView", () => ({
+  CoachChangesView: ({ onStoreFatal }: { onStoreFatal: (state: "damaged") => void }) => (
+    <button data-testid="stub-changes" onClick={() => onStoreFatal("damaged")} />
+  ),
 }));
 
 // The Coach-notes list is the Notebook's own component (tested in NotebookSection.test.tsx); here
@@ -48,6 +63,8 @@ vi.mock("@/state/coachAvailability", async () => {
 const { ProfileSection } = await import("./ProfileSection");
 const { coachEnabledAtom } = await import("@/state/coachAvailability");
 const { getDefaultStore } = await import("jotai");
+const { coachNotebookShowArchivedAtom } = await import("./coachPageState");
+type CoachProfileView = import("./coachPageState").CoachProfileView;
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -59,14 +76,56 @@ const coachStyle: PlayerProfile = {
   fields: [{ field: "style", text: "Aggressive", writer: "coach", updatedAt: 1 }],
 };
 
-async function render() {
+/** The section with its tab held as the Coach page holds it; `initial` is the tab it opens on. */
+function ControlledProfileSection({
+  initial = "about",
+  revision,
+}: {
+  initial?: CoachProfileView;
+  revision?: number;
+}) {
+  const [view, setView] = useState<CoachProfileView>(initial);
+  return <ProfileSection activeView={view} onViewChange={setView} revision={revision} />;
+}
+
+async function render(initial?: CoachProfileView) {
   await act(async () => {
     root.render(
       <MantineProvider>
-        <ProfileSection />
+        <ControlledProfileSection initial={initial} />
       </MantineProvider>,
     );
   });
+}
+
+async function openTab(view: CoachProfileView) {
+  await act(async () => {
+    host
+      .querySelector<HTMLButtonElement>(`[data-testid="coach-profile-tab-${view}"]`)!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+}
+
+function tabs(): string[] {
+  return [...host.querySelectorAll('[role="tab"]')].map(
+    (tab) => tab.getAttribute("data-testid")?.replace("coach-profile-tab-", "") ?? "",
+  );
+}
+
+const unsavedMark = (view: CoachProfileView) =>
+  host.querySelector(`[data-testid="coach-profile-tab-unsaved-${view}"]`);
+
+async function leave(name: string) {
+  await act(async () => {
+    field(name).dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+}
+
+function setCoachEnabled(enabled: boolean) {
+  getDefaultStore().set(
+    coachEnabledAtom as unknown as import("jotai").PrimitiveAtom<boolean>,
+    enabled,
+  );
 }
 
 function field(name: string): HTMLTextAreaElement {
@@ -90,6 +149,11 @@ describe("ProfileSection", () => {
     root = createRoot(host);
     mocks.notebookGetPlayerProfile.mockReset();
     mocks.notebookSetPlayerProfileField.mockReset();
+    mocks.warnSafely.mockReset();
+    mocks.notebookListEntries.mockReset();
+    mocks.notebookListEntries.mockResolvedValue({ counts: { coachNotes: 4, procedures: 2 } });
+    setCoachEnabled(false);
+    getDefaultStore().set(coachNotebookShowArchivedAtom, false);
   });
 
   afterEach(() => {
@@ -125,7 +189,7 @@ describe("ProfileSection", () => {
     expect(host.textContent).toContain("Coach.Profile.Saved");
   });
 
-  test("the background comes last, takes a long text whole and is not saved over its limit", async () => {
+  test("the background has its own tab, takes a long text whole and is not saved over its limit", async () => {
     mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
     mocks.notebookSetPlayerProfileField.mockImplementation(
       async (_field: string, text: string) => ({
@@ -134,10 +198,16 @@ describe("ProfileSection", () => {
     );
     await render();
 
-    const fields = [...host.querySelectorAll('[data-testid^="coach-profile-field-"]')];
-    expect(fields[0].getAttribute("data-testid")).toBe("coach-profile-field-style");
-    expect(fields.at(-1)?.getAttribute("data-testid")).toBe("coach-profile-field-background");
-    expect(fields).toHaveLength(7);
+    const fields = () =>
+      [...host.querySelectorAll('[data-testid^="coach-profile-field-"]')].map((element) =>
+        element.getAttribute("data-testid"),
+      );
+    expect(fields()[0]).toBe("coach-profile-field-style");
+    expect(fields()).toHaveLength(6);
+    expect(field("style").hasAttribute("maxlength")).toBe(false);
+
+    await openTab("background");
+    expect(fields()).toEqual(["coach-profile-field-background"]);
     expect(
       host.querySelector(
         '[data-testid="coach-profile-background"] [data-testid="coach-profile-field-background"]',
@@ -145,7 +215,6 @@ describe("ProfileSection", () => {
     ).not.toBeNull();
     // Nothing is cut: no `maxLength` on any field.
     expect(field("background").hasAttribute("maxlength")).toBe(false);
-    expect(field("style").hasAttribute("maxlength")).toBe(false);
 
     const long = "Fragebogen ".repeat(2_000).trim();
     await type(field("background"), long);
@@ -170,6 +239,7 @@ describe("ProfileSection", () => {
     );
 
     // A short field keeps its own limit.
+    await openTab("about");
     await type(field("other"), "y".repeat(601));
     await act(async () => {
       field("other").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
@@ -180,7 +250,7 @@ describe("ProfileSection", () => {
   test("a save the store refuses as invalid shows on its field, not as the section's error", async () => {
     mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
     mocks.notebookSetPlayerProfileField.mockRejectedValue(new NotebookCommandError("invalidInput"));
-    await render();
+    await render("background");
 
     await type(field("background"), "Seit 1998 im Verein");
     await act(async () => {
@@ -189,10 +259,12 @@ describe("ProfileSection", () => {
     expect(host.textContent).toContain("Coach.Profile.Invalid");
     expect(host.querySelector('[data-testid="coach-profile-save-error"]')).toBeNull();
     expect(field("background").getAttribute("aria-invalid")).toBe("true");
+    expect(unsavedMark("background")).not.toBeNull();
 
     // Editing the field clears its error, even when it goes back to the stored text.
     await type(field("background"), "");
     expect(host.textContent).not.toContain("Coach.Profile.Invalid");
+    expect(unsavedMark("background")).toBeNull();
   });
 
   test("an unchanged field is not saved, and a failed save shows its error", async () => {
@@ -213,11 +285,9 @@ describe("ProfileSection", () => {
     expect(
       host.querySelector('[data-testid="coach-profile"] [data-testid="coach-profile-save-error"]'),
     ).not.toBeNull();
-    expect(
-      host.querySelector(
-        '[data-testid="coach-profile-background"] [data-testid="coach-profile-save-error"]',
-      ),
-    ).toBeNull();
+    await openTab("background");
+    expect(host.querySelector('[data-testid="coach-profile-background"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-profile-save-error"]')).toBeNull();
   });
 
   test("a new revision reloads, a cancelled save stays silent and a fatal store shows its card", async () => {
@@ -230,7 +300,7 @@ describe("ProfileSection", () => {
     await act(async () => {
       root.render(
         <MantineProvider>
-          <ProfileSection revision={1} />
+          <ControlledProfileSection revision={1} />
         </MantineProvider>,
       );
     });
@@ -238,7 +308,7 @@ describe("ProfileSection", () => {
     await act(async () => {
       root.render(
         <MantineProvider>
-          <ProfileSection revision={2} />
+          <ControlledProfileSection revision={2} />
         </MantineProvider>,
       );
     });
@@ -259,7 +329,7 @@ describe("ProfileSection", () => {
     await act(async () => {
       root.render(
         <MantineProvider>
-          <ProfileSection revision={3} />
+          <ControlledProfileSection revision={3} />
         </MantineProvider>,
       );
     });
@@ -282,7 +352,7 @@ describe("ProfileSection", () => {
     await act(async () => {
       root.render(
         <MantineProvider>
-          <ProfileSection revision={1} />
+          <ControlledProfileSection revision={1} />
         </MantineProvider>,
       );
     });
@@ -291,7 +361,7 @@ describe("ProfileSection", () => {
     await act(async () => {
       root.render(
         <MantineProvider>
-          <ProfileSection revision={2} />
+          <ControlledProfileSection revision={2} />
         </MantineProvider>,
       );
     });
@@ -329,7 +399,7 @@ describe("ProfileSection", () => {
     mocks.notebookSetPlayerProfileField
       .mockRejectedValueOnce(new NotebookCommandError("conflict"))
       .mockResolvedValueOnce(background("Since 1998. Club player", "user", 3));
-    await render();
+    await render("background");
 
     await type(field("background"), "Since 1998. Club player");
     await act(async () => {
@@ -342,6 +412,7 @@ describe("ProfileSection", () => {
     );
     const conflict = '[data-testid="coach-profile-conflict-background"]';
     expect(host.querySelector(conflict)?.textContent).toContain("Coach.Profile.Conflict");
+    expect(unsavedMark("background")).not.toBeNull();
     expect(field("background").value).toBe("Since 1998. Club player");
     expect(host.querySelector('[data-testid="coach-profile-save-error"]')).toBeNull();
 
@@ -516,7 +587,7 @@ describe("ProfileSection", () => {
       await act(async () => {
         root.render(
           <MantineProvider>
-            <ProfileSection revision={revision} />
+            <ControlledProfileSection revision={revision} />
           </MantineProvider>,
         );
       });
@@ -537,49 +608,152 @@ describe("ProfileSection", () => {
     expect(field("style").value).toBe("");
   });
 
-  test("the Coach's notes sit between the profile and the background while the Coach is on (step 21)", async () => {
+  test("with the Coach on, notes, procedures and changes have their own tabs; only the open one is mounted", async () => {
     mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
-    const store = getDefaultStore();
-    store.set(coachEnabledAtom as unknown as import("jotai").PrimitiveAtom<boolean>, false);
     await render();
-    expect(host.querySelector('[data-testid="coach-profile-notes"]')).toBeNull();
-    expect(host.querySelector('[data-testid="coach-profile-procedures"]')).toBeNull();
+    expect(tabs()).toEqual(["about", "background"]);
+    // Nothing is counted for tabs that do not show.
+    expect(mocks.notebookListEntries).not.toHaveBeenCalled();
 
+    await act(async () => setCoachEnabled(true));
+    expect(tabs()).toEqual(["about", "notes", "procedures", "background", "changes"]);
+    expect(host.querySelector('[data-testid="stub-notebook-section"]')).toBeNull();
+
+    const onlyKind = () =>
+      [...host.querySelectorAll('[data-testid="stub-notebook-section"]')].map((element) =>
+        element.getAttribute("data-only-kind"),
+      );
+    await openTab("notes");
+    expect(onlyKind()).toEqual(["coachNote"]);
+    expect(host.querySelector('[data-testid="coach-profile"]')).toBeNull();
+    await openTab("procedures");
+    expect(onlyKind()).toEqual(["procedure"]);
+    await openTab("changes");
+    expect(onlyKind()).toEqual([]);
+
+    // A store the change log cannot read takes the whole section, like a failed profile load.
+    mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
     await act(async () => {
-      store.set(coachEnabledAtom as unknown as import("jotai").PrimitiveAtom<boolean>, true);
+      host.querySelector<HTMLButtonElement>('[data-testid="stub-changes"]')?.click();
     });
-    const notes = host.querySelector('[data-testid="coach-profile-notes"]');
-    expect(notes).not.toBeNull();
-    const notesStub = notes?.querySelector('[data-testid="stub-notebook-section"]');
-    expect(notesStub?.getAttribute("data-only-kind")).toBe("coachNote");
-    const procedures = host.querySelector('[data-testid="coach-profile-procedures"]');
-    expect(procedures).not.toBeNull();
-    const proceduresStub = procedures?.querySelector('[data-testid="stub-notebook-section"]');
-    expect(proceduresStub?.getAttribute("data-only-kind")).toBe("procedure");
-    const order = [
-      ...host.querySelectorAll(
-        '[data-testid="coach-profile"], [data-testid="coach-profile-notes"], [data-testid="coach-profile-procedures"], [data-testid="coach-profile-background"]',
-      ),
-    ].map((element) => element.getAttribute("data-testid"));
-    expect(order).toEqual([
-      "coach-profile",
-      "coach-profile-notes",
-      "coach-profile-procedures",
-      "coach-profile-background",
-    ]);
-    expect(host.textContent).toContain("Coach.Profile.CoachNotesTitle");
-    expect(host.textContent).toContain("Coach.Profile.ProceduresTitle");
+    expect(tabs()).toEqual([]);
+    expect(host.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+  });
+
+  test("the list tabs carry their numbers, read again on a new revision and kept when that fails", async () => {
+    mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
+    setCoachEnabled(true);
+    const show = (revision: number) =>
+      act(async () => {
+        root.render(
+          <MantineProvider>
+            <ControlledProfileSection revision={revision} />
+          </MantineProvider>,
+        );
+      });
+    const label = (view: CoachProfileView) =>
+      host.querySelector(`[data-testid="coach-profile-tab-${view}"]`)?.textContent;
+    await show(1);
+    expect(label("notes")).toBe("Coach.Profile.CoachNotesTitle4");
+    expect(label("procedures")).toBe("Coach.Profile.ProceduresTitle2");
+    expect(label("about")).toBe("Coach.Profile.AboutTab");
+
+    mocks.notebookListEntries.mockResolvedValueOnce({ counts: { coachNotes: 5, procedures: 0 } });
+    await show(2);
+    expect(label("notes")).toBe("Coach.Profile.CoachNotesTitle5");
+    expect(label("procedures")).toBe("Coach.Profile.ProceduresTitle0");
+
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await show(3);
+    expect(label("notes")).toBe("Coach.Profile.CoachNotesTitle5");
+    expect(mocks.warnSafely).toHaveBeenCalledTimes(1);
+
+    // A cancelled count says nothing; "Show archived" counts as the lists do.
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("cancelled"));
+    await show(4);
+    expect(mocks.warnSafely).toHaveBeenCalledTimes(1);
+    expect(mocks.notebookListEntries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ includeArchived: false, search: null }),
+    );
+    await act(async () => getDefaultStore().set(coachNotebookShowArchivedAtom, true));
+    expect(mocks.notebookListEntries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ includeArchived: true }),
+    );
+
+    mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
+    mocks.notebookListEntries.mockRejectedValueOnce(new NotebookCommandError("damaged"));
+    await show(5);
+    expect(host.querySelector('[data-testid="notebook-store-damaged"]')).not.toBeNull();
+  });
+
+  test("a failed save keeps its mark and alert while another field saves or fails, until its text is the stored one", async () => {
+    mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
+    mocks.notebookSetPlayerProfileField
+      .mockRejectedValueOnce(new NotebookCommandError("writeFailed"))
+      .mockResolvedValueOnce({
+        fields: [{ field: "background", text: "Club player", writer: "user", updatedAt: 2 }],
+      } satisfies PlayerProfile)
+      .mockRejectedValueOnce(new NotebookCommandError("invalidInput"));
+    await render();
+    await type(field("other"), "Plays only weekends");
+    await leave("other");
+    await openTab("background");
+    await type(field("background"), "Club player");
+    await leave("background");
+    expect(unsavedMark("background")).toBeNull();
+    expect(unsavedMark("about")).not.toBeNull();
+    await type(field("background"), "Club player since 1998");
+    await leave("background");
+    expect(unsavedMark("background")).not.toBeNull();
+    expect(unsavedMark("about")).not.toBeNull();
+
+    await openTab("about");
+    expect(host.querySelector('[data-testid="coach-profile-save-error"]')).not.toBeNull();
+    await type(field("other"), "");
+    await leave("other");
+    expect(mocks.notebookSetPlayerProfileField).toHaveBeenCalledTimes(3);
+    expect(host.querySelector('[data-testid="coach-profile-save-error"]')).toBeNull();
+    expect(unsavedMark("about")).toBeNull();
+    expect(unsavedMark("background")).not.toBeNull();
+  });
+
+  test("a tab change keeps text that was not saved and marks its tab until it is", async () => {
+    mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
+    mocks.notebookSetPlayerProfileField.mockRejectedValueOnce(
+      new NotebookCommandError("writeFailed"),
+    );
+    await render();
+    expect(unsavedMark("about")).toBeNull();
+    await type(field("other"), "Plays only weekends");
     await act(async () => {
-      store.set(coachEnabledAtom as unknown as import("jotai").PrimitiveAtom<boolean>, false);
+      field("other").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     });
-    expect(host.querySelector('[data-testid="coach-profile-notes"]')).toBeNull();
-    expect(host.querySelector('[data-testid="coach-profile-procedures"]')).toBeNull();
+    await openTab("background");
+    expect(unsavedMark("about")).not.toBeNull();
+    expect(unsavedMark("background")).toBeNull();
+
+    // Over its limit the background is not saved either.
+    await type(field("background"), "x".repeat(32_001));
+    expect(unsavedMark("background")).not.toBeNull();
+    await openTab("about");
+    expect(unsavedMark("background")).not.toBeNull();
+    expect(field("other").value).toBe("Plays only weekends");
+
+    mocks.notebookSetPlayerProfileField.mockResolvedValueOnce({
+      fields: [{ field: "other", text: "Plays only weekends", writer: "user", updatedAt: 2 }],
+    } satisfies PlayerProfile);
+    await act(async () => {
+      field("other").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(unsavedMark("about")).toBeNull();
+    await openTab("background");
+    expect(field("background").value).toHaveLength(32_001);
   });
 
   test("a failed save of the background shows in the background's card (step 21)", async () => {
     mocks.notebookGetPlayerProfile.mockResolvedValue({ fields: [] } satisfies PlayerProfile);
     mocks.notebookSetPlayerProfileField.mockRejectedValue(new NotebookCommandError("writeFailed"));
-    await render();
+    await render("background");
     await type(field("background"), "Seit 1998.");
     await act(async () => {
       field("background").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
@@ -589,8 +763,8 @@ describe("ProfileSection", () => {
         '[data-testid="coach-profile-background"] [data-testid="coach-profile-save-error"]',
       ),
     ).not.toBeNull();
-    expect(
-      host.querySelector('[data-testid="coach-profile"] [data-testid="coach-profile-save-error"]'),
-    ).toBeNull();
+    await openTab("about");
+    expect(host.querySelector('[data-testid="coach-profile"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="coach-profile-save-error"]')).toBeNull();
   });
 });

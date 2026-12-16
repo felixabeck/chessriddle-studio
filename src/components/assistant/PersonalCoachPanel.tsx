@@ -28,6 +28,8 @@ import {
   coachNotebookKindAtom,
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
+  coachProfileViewAtom,
+  coachProfileViewOfChange,
   coachSectionAtom,
   openPlanProposalReview,
   openTrainingCalendarDay,
@@ -593,13 +595,18 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
 
   const handleOpenChange = useCallback(
     (change: CoachChangeRecord) => {
-      // The profile, the Coach's notes, and procedures share the Profile section (step 21).
+      // The profile, the Coach's notes, and procedures share the Profile section (step 21), each on
+      // its own tab.
       if (
         change.entryKind === "profile" ||
         change.entryKind === "coachNote" ||
         change.entryKind === "procedure"
       ) {
         atoms.set(coachSectionAtom, "profile");
+        atoms.set(
+          coachProfileViewAtom,
+          coachProfileViewOfChange({ entryKind: change.entryKind, entryId: change.entryId }),
+        );
         if (
           (change.entryKind === "coachNote" || change.entryKind === "procedure") &&
           change.action === "archived" &&

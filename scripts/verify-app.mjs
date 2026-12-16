@@ -11518,12 +11518,22 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
         await openCoachSection(session, {
           label: "Profile",
           sectionTestId: "coach-profile-section",
-          settledExpr: `
+          settledExpr:
+            "return !!document.querySelector('[data-testid=\"coach-profile-tab-notes\"]')",
+        });
+        const notesTab = await reachableStableCoordinates(
+          session,
+          "Coach's notes tab",
+          "document.querySelector('[data-testid=\"coach-profile-tab-notes\"]')",
+        );
+        await clickAt(session, notesTab.x, notesTab.y);
+        await waitFor("Coach's notes tab settled", () =>
+          session.execute(`
             return !!document.querySelector('[data-testid="coach-profile-notes"]') &&
               !document.querySelector('[data-testid="notebook-loading"]') &&
               !!document.querySelector('[data-testid="notebook-empty-coach-notes"]')
-          `,
-        });
+          `),
+        );
         const coachNotesObservation = await session.execute(`
           const notes = document.querySelector('[data-testid="coach-profile-notes"]');
           return {

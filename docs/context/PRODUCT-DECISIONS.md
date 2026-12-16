@@ -1710,3 +1710,12 @@ finding ids and date.
 - **Ruled out:** Sorting existing materials by the update (they stay as they are, without a status; finished ones are completed); a status that changes by itself when a task is planned or training is logged; folders of any depth; a percentage of progress.
 - **Decided by the implementing session (not Felix's words):** a new material starts in the library; materials with neither source nor series stand last under "Not sorted"; an answer with more than eight changes folds them behind their number.
 - **Date:** 2026-12-16.
+
+## 2026-12-16 — The Coach page's Profile is split into tabs
+
+- **Question:** The Profile was one long page: the six fields, all the Coach's notes, up to 50 recent changes, procedures and the chess background. Should it get a structure to navigate, or should long parts such as Recent changes fold?
+- **Choice (Felix, 2026-12-16, accepting the recommendation):** Five tabs: About you, The Coach's notes, Procedures, Your chess background, Recent changes. Recent changes is a tab of its own because it lists every kind of change, not only those of notes, and it is grouped by day. The last used tab opens again, "Open" on a change in the conversation goes to the matching tab, and text that is not saved stays when the tab changes. With the Coach switched off only About you and Your chess background show.
+- **Felix's words (verbatim, 2026-12-16):** "The coach profile page is currently a very long page without a structure. I have to scroll down a lot to see all that's important." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Folding sections on one page, because the Coach's notes keep growing and push the parts below them down again.
+- **Decided by the implementing session (not Felix's words):** the last used tab is remembered until Studio closes, like the tabs of Notebook and Training; a tab with text that could not be saved carries a mark.
+- **Date:** 2026-12-16.

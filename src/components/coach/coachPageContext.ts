@@ -7,7 +7,7 @@ import {
     insightsWindowLabel,
 } from "@/utils/coach/gamesDigest";
 import type { CoachInsightsResult, InsightsFilters } from "@/utils/coach/insights";
-import type { NotebookStoreFatalState } from "./coachPageState";
+import type { CoachProfileView, NotebookStoreFatalState } from "./coachPageState";
 
 /** Maximum number of visible notebook entries or game notes included in page context (C3b). */
 export const MAX_NOTEBOOK_CONTEXT_ITEMS = 20;
@@ -54,8 +54,17 @@ export type TrainingPageContextInput = {
 export type CoachPageContextInput = {
     section: CoachSection;
     games: MyGamesPageContextInput;
+    profile: { view: CoachProfileView };
     notebook: NotebookPageContextInput;
     training: TrainingPageContextInput;
+};
+
+const PROFILE_TAB_LABELS: Record<CoachProfileView, string> = {
+    about: "About you (the six short profile fields)",
+    notes: "Coach's notes",
+    procedures: "Procedures",
+    background: "Your chess background",
+    changes: "Recent changes (the Coach's newest changes, each with Undo)",
 };
 
 function formatNotebookTabLabel(kind: CoachNotebookKind): string {
@@ -228,7 +237,7 @@ export function formatCoachPageContext(input: CoachPageContextInput): string {
         case "profile":
             // The profile and the Coach's notes are in the briefing; the background is read with
             // read_background (step 21).
-            return "Coach page, section Profile (what the Coach knows about the player): the player's profile in their own words and the Coach's notes about the player, as in the briefing, and the player's chess background, which read_background reads.";
+            return `Coach page, section Profile (what the Coach knows about the player): the player's profile in their own words and the Coach's notes about the player, as in the briefing, and the player's chess background, which read_background reads.\nTab: ${PROFILE_TAB_LABELS[input.profile.view]}`;
         case "notebook":
             return formatNotebookPageContext(input.notebook);
         case "training":

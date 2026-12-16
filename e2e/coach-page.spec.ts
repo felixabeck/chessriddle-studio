@@ -3088,26 +3088,46 @@ test("Coach's notes on the Profile section show the notes with mark, change list
     await expect(page.getByTestId("notebook-entry-card-cn-1")).toHaveCount(1);
     await expect(page.getByTestId("notebook-entry-card-cn-1")).toBeVisible();
     await expect(page.getByTestId("notebook-coach-badge-cn-1")).toBeVisible();
-    await expect(page.getByTestId("notebook-coach-changes-list")).toBeVisible();
-    await expect(page.getByTestId("coach-change-line-chg-1")).toBeVisible();
-    await expect(page.getByTestId("coach-change-undo-chg-1")).toBeVisible();
-    await expect(page.getByTestId("coach-profile-procedures")).toBeVisible();
-    await expect(page.getByTestId("notebook-empty-procedures")).toBeVisible();
-    await expect(page.getByTestId("notebook-new-button")).toHaveCount(1);
+    await expect(page.getByTestId("coach-profile-tab-notes")).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await expect(page.getByTestId("coach-profile-tab-notes")).toContainText("2");
+    await expect(page.getByTestId("notebook-coach-changes-list")).toHaveCount(0);
 
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
     await assertAccessible();
 
-    // The notes sit below the profile: bring their heading to the top of the page's scroll area.
-    await page
-        .getByTestId("coach-profile-notes")
-        .evaluate((element) => element.scrollIntoView({ block: "start" }));
-    await waitForTransitionsSettled(page);
     await expect(page).toHaveScreenshot("coach-notebook-coach-notes.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+
+    await page.getByTestId("coach-profile-tab-procedures").click();
+    await expect(page.getByTestId("notebook-empty-procedures")).toBeVisible();
+    await expect(page.getByTestId("notebook-new-button")).toHaveCount(1);
+    await expect(page.getByTestId("notebook-entry-card-cn-1")).toHaveCount(0);
+
+    // Recent changes: a tab of its own, by day.
+    await page.getByTestId("coach-profile-tab-changes").click();
+    await expect(page.getByTestId("coach-changes-day")).toHaveCount(3);
+    await expect(page.getByTestId("coach-change-line-chg-1")).toBeVisible();
+    await expect(page.getByTestId("coach-change-undo-chg-1")).toBeVisible();
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-profile-changes.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // The tab stays the open one when the section is left and opened again.
+    const sections = page.getByTestId("coach-section-switch");
+    await sections.getByText("Training", { exact: true }).click();
+    await expect(page.getByTestId("coach-training-section")).toBeVisible();
+    await sections.getByText("Profile", { exact: true }).click();
+    await expect(page.getByTestId("notebook-coach-changes-list")).toBeVisible();
 });
 
 test("Coach Profile section shows the player's words, marks the Coach's, and saves a field when it is left (step 18)", async ({
@@ -4420,6 +4440,7 @@ test("Personal Coach scripted turn shows change line with Undo and Open in the d
 
     await panel.getByTestId("coach-change-open-chg-e2e-1").click();
     await expect(page).toHaveURL(/\/coach\?section=profile$/);
+    await expect(page.getByTestId("coach-profile-notes")).toBeVisible();
     await expect(panel).toBeVisible();
 });
 

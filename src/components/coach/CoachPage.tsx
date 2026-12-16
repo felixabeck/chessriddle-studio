@@ -50,9 +50,11 @@ import {
   coachNotebookRevisionAtom,
   coachNotebookShowArchivedAtom,
   coachNotebookSnapshotAtom,
+  coachProfileViewAtom,
   coachSectionAtom,
   coachTrainingSnapshotAtom,
   coachTrainingViewAtom,
+  isCoachProfileViewShown,
   coachTrainingWeekOffsetAtom,
 } from "./coachPageState";
 import { CoachIntroCard } from "./CoachIntroCard";
@@ -94,7 +96,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   const [rememberedKind, setRememberedKind] = useAtom(coachNotebookKindAtom);
   const [rememberedTrainingView, setRememberedTrainingView] = useAtom(coachTrainingViewAtom);
   // Step 21: the Coach's notes live on the Profile section. A link that still names them lands
-  // there; a remembered kind that names them opens the Notebook on Principles.
+  // there on their tab; a remembered kind that names them opens the Notebook on Principles.
   const coachNotesLink = urlKind === "coachNote";
   const activeSection: CoachSection = coachNotesLink
     ? "profile"
@@ -103,6 +105,11 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   const effectiveRememberedKind = rememberedKind === "coachNote" ? "principle" : rememberedKind;
   const activeNotebookKind = effectiveUrlKind ?? effectiveRememberedKind;
   const activeTrainingView = urlView ?? rememberedTrainingView;
+  const [rememberedProfileView, setRememberedProfileView] = useAtom(coachProfileViewAtom);
+  const wantedProfileView = coachNotesLink ? "notes" : rememberedProfileView;
+  const activeProfileView = isCoachProfileViewShown(wantedProfileView, coachEnabled)
+    ? wantedProfileView
+    : "about";
   const setNoteImportOpen = useSetAtom(noteImportOpenAtom);
   const setGameNoteImportOpen = useSetAtom(gameNoteImportOpenAtom);
   const setSheetImportOpen = useSetAtom(trackingSheetImportOpenAtom);
@@ -121,11 +128,12 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   useEffect(() => {
     if (coachNotesLink) {
       setRememberedSection("profile");
+      setRememberedProfileView("notes");
       void navigate({ to: "/coach", search: coachRouteSearch("profile"), replace: true });
     } else if (urlSection) {
       setRememberedSection(urlSection);
     }
-  }, [coachNotesLink, navigate, urlSection, setRememberedSection]);
+  }, [coachNotesLink, navigate, urlSection, setRememberedProfileView, setRememberedSection]);
 
   useEffect(() => {
     if (effectiveUrlKind) {
@@ -332,6 +340,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
         loading: currentInsights.loading,
         error: currentInsights.error,
       },
+      profile: { view: activeProfileView },
       notebook: {
         kind: activeNotebookKind,
         showArchived: jotaiStore.get(coachNotebookShowArchivedAtom),
@@ -535,7 +544,11 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
             )}
 
           {activeSection === "profile" ? (
-            <ProfileSection revision={notebookRevision} />
+            <ProfileSection
+              activeView={activeProfileView}
+              onViewChange={setRememberedProfileView}
+              revision={notebookRevision}
+            />
           ) : activeSection === "notebook" ? (
             <NotebookSection
               activeKind={activeNotebookKind}

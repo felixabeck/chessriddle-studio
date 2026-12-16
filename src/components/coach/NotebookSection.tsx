@@ -32,7 +32,6 @@ import {
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
-  CoachChangeRecord,
   GameNote,
   GameNoteTakeaway,
   MistakeCategory,
@@ -72,7 +71,6 @@ import {
 import { createTab } from "@/utils/tabs";
 import type { TreeState } from "@/utils/treeReducer";
 import classes from "./CoachPage.module.css";
-import { CoachChangeLine } from "./CoachChangeLine";
 import type { NotebookContextItem } from "./coachPageContext";
 import {
   coachGameNoteOpenRequestAtom,
@@ -126,19 +124,6 @@ function formatNotebookSearchError(
   }
 }
 
-function formatChangeTimestamp(timestampMs: number, locale: string | undefined): string {
-  const date = new Date(timestampMs);
-  if (Number.isNaN(date.getTime())) return "";
-  try {
-    return new Intl.DateTimeFormat(locale || undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(date);
-  } catch {
-    return date.toISOString();
-  }
-}
-
 export type NotebookOnlyKind = "coachNote" | "procedure";
 
 /** The pending key of "Train lessons": no entry id can take it (ids are UUIDs). */
@@ -156,8 +141,8 @@ export function NotebookSection({
   onKindChange?: (next: CoachNotebookKind) => void;
   onNavigateToBoard?: () => void | Promise<unknown>;
   /**
-   * One kind on the Profile section: the Coach's notes with their change history, or procedures
-   * the player writes. The Notebook itself shows only the player's kinds.
+   * One kind on a tab of the Profile section: the Coach's notes, or procedures the player writes.
+   * The Notebook itself shows only the player's kinds.
    */
   onlyKind?: NotebookOnlyKind;
 }) {
@@ -196,8 +181,8 @@ export function NotebookSection({
   // still the newest read, the list it was to show will not come.
   const [cancelledListReadToken, setCancelledListReadToken] = useState(0);
   const [reloadNonce, setReloadNonce] = useState(0);
-  // Profile mounts Coach notes and Procedures together; a store write in one list must reload
-  // the other (the change log lives only on notes).
+  // A store write in a Profile list also moves the numbers on the Profile section's tabs, which
+  // the section reads again on a new revision.
   const reloadAfterWrite = useCallback(() => {
     setReloadNonce((n) => n + 1);
     if (onlyKind != null) {
@@ -224,13 +209,6 @@ export function NotebookSection({
   const [listError, setListError] = useState<NotebookError | null>(null);
   const [exporting, setExporting] = useState(false);
 
-  const [coachChanges, setCoachChanges] = useState<CoachChangeRecord[]>([]);
-  const [changesLoading, setChangesLoading] = useState(false);
-  // The change log has been read for this tab: a reload keeps it, its empty line included.
-  const [changesLoaded, setChangesLoaded] = useState(false);
-  const [changesError, setChangesError] = useState<NotebookError | null>(null);
-  const [changesReloadNonce, setChangesReloadNonce] = useState(0);
-
   const [principleCounts, setPrincipleCounts] = useState<Map<string, PrincipleFocusCount>>(
     () => new Map(),
   );
@@ -249,8 +227,6 @@ export function NotebookSection({
 
   const requestTokenRef = useRef(0);
   const principleCountsTokenRef = useRef(0);
-  const changesTokenRef = useRef(0);
-  const changesLoadedRef = useRef(false);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -258,7 +234,6 @@ export function NotebookSection({
       mountedRef.current = false;
       requestTokenRef.current += 1;
       principleCountsTokenRef.current += 1;
-      changesTokenRef.current += 1;
     };
   }, []);
 
@@ -411,51 +386,6 @@ export function NotebookSection({
   useEffect(() => {
     void fetchPage(0, false);
   }, [fetchPage, reloadNonce, notebookRevision]);
-
-  useEffect(() => {
-    if (!isCoachNoteTab) {
-      changesTokenRef.current += 1;
-      changesLoadedRef.current = false;
-      setChangesLoaded(false);
-      setCoachChanges([]);
-      setChangesLoading(false);
-      setChangesError(null);
-      return;
-    }
-    const token = ++changesTokenRef.current;
-    setChangesLoading(true);
-    setChangesError(null);
-    void tauri
-      .notebookListCoachChanges(null)
-      .then((result) => {
-        if (!mountedRef.current || changesTokenRef.current !== token) return;
-        changesLoadedRef.current = true;
-        setChangesLoaded(true);
-        setCoachChanges(result);
-        setChangesError(null);
-      })
-      .catch((error) => {
-        if (!mountedRef.current || changesTokenRef.current !== token) return;
-        const code = notebookErrorCode(error);
-        if (code === "cancelled") {
-          if (!changesLoadedRef.current) {
-            setChangesError(code);
-          }
-          return;
-        }
-        if (isNotebookStoreFatalError(code)) {
-          setStoreFatal(code);
-          setChangesError(null);
-        } else {
-          setChangesError(code);
-        }
-      })
-      .finally(() => {
-        if (mountedRef.current && changesTokenRef.current === token) {
-          setChangesLoading(false);
-        }
-      });
-  }, [isCoachNoteTab, reloadNonce, changesReloadNonce, notebookRevision]);
 
   const handleExport = useCallback(async () => {
     setExporting(true);
@@ -1554,63 +1484,6 @@ export function NotebookSection({
                   )}
                 </Stack>
               )}
-
-            {isCoachNoteTab && (
-              <Card
-                withBorder
-                radius="lg"
-                padding="md"
-                className={classes.card}
-                data-testid="notebook-coach-changes-card"
-              >
-                <Stack gap="sm">
-                  <Title order={2} size="h4">
-                    {t("Coach.Notebook.Changes.Heading")}
-                  </Title>
-
-                  {changesError ? (
-                    <Alert
-                      color="danger"
-                      variant="light"
-                      icon={<AlertCircle size="1rem" />}
-                      data-testid="notebook-coach-changes-error"
-                    >
-                      <Group justify="space-between" align="center" gap="sm" wrap="wrap">
-                        <Text size="sm">{formatNotebookErrorMessage(t, changesError)}</Text>
-                        <Button
-                          size="xs"
-                          variant="default"
-                          onClick={() => setChangesReloadNonce((n) => n + 1)}
-                          data-testid="notebook-coach-changes-retry"
-                        >
-                          {t("Common.Retry")}
-                        </Button>
-                      </Group>
-                    </Alert>
-                  ) : changesLoading && !changesLoaded ? (
-                    <Group justify="center" py="sm" data-testid="notebook-coach-changes-loading">
-                      <Loader size="sm" />
-                    </Group>
-                  ) : coachChanges.length === 0 ? (
-                    <Text size="sm" c="dimmed" data-testid="notebook-coach-changes-empty">
-                      {t("Coach.Notebook.Changes.Empty")}
-                    </Text>
-                  ) : (
-                    <div data-testid="notebook-coach-changes-list">
-                      {coachChanges.map((change) => (
-                        <CoachChangeLine
-                          key={change.id}
-                          change={change}
-                          timestamp={formatChangeTimestamp(change.changedAt, i18n?.language)}
-                          onUndone={reloadAfterWrite}
-                          onStoreFatal={setStoreFatal}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </Stack>
-              </Card>
-            )}
           </Stack>
         </Tabs.Panel>
         {visibleKinds

@@ -350,6 +350,7 @@ describe("formatTrainingPageContext (C3b)", () => {
                 error: null,
                 storeFatal: null,
             },
+            profile: { view: "changes" as const },
             training: {
                 view: "week" as const,
                 weekOffset: 0,
@@ -367,7 +368,7 @@ describe("formatTrainingPageContext (C3b)", () => {
             "Tab: Coach's notes",
         );
         expect(formatCoachPageContext({ ...common, section: "profile" })).toBe(
-            "Coach page, section Profile (what the Coach knows about the player): the player's profile in their own words and the Coach's notes about the player, as in the briefing, and the player's chess background, which read_background reads.",
+            "Coach page, section Profile (what the Coach knows about the player): the player's profile in their own words and the Coach's notes about the player, as in the briefing, and the player's chess background, which read_background reads.\nTab: Recent changes (the Coach's newest changes, each with Undo)",
         );
         expect(formatCoachPageContext({ ...common, section: "training" })).toContain(
             "Week shown: 2026-11-23 to 2026-11-29 (current week)",
