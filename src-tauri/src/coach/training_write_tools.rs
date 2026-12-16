@@ -631,13 +631,20 @@ fn session_value(note: &TrainingSessionNote) -> Value {
     })
 }
 
-fn material_value(material: &TrainingMaterial) -> Value {
-    json!({
+/// The material as the model reads it back. Its location is part of it only when the model set it
+/// in this call: where a material is kept may be a path or an address with a token, and is never
+/// sent otherwise (as in `format_material_line`).
+fn material_value(material: &TrainingMaterial, location_was_set: bool) -> Value {
+    let mut value = json!({
         "id": material.id, "title": material.title, "kind": material.kind,
         "source": material.source, "series": material.series,
         "status": material.status.map(TrainingMaterialStatus::as_db),
-        "location": material.location, "note": material.note,
-    })
+        "note": material.note,
+    });
+    if location_was_set {
+        value["location"] = json!(material.location);
+    }
+    value
 }
 
 /// What the spawned part of `edit_material` came to.
@@ -1277,6 +1284,7 @@ impl TrainingWriteTools {
             Ok(status) => status,
             Err(refusal) => return Ok(refusal),
         };
+        let location_was_set = args.location.is_some();
         let mut patch = CoachMaterialPatch {
             title: args.title,
             kind: clearable(args.kind),
@@ -1401,7 +1409,9 @@ impl TrainingWriteTools {
                  Tell the player; they can attach the text they want as a file.",
             ));
         }
-        let written = outcome(result, material_value)?;
+        let written = outcome(result, |material| {
+            material_value(material, location_was_set)
+        })?;
         Ok(self.finish("edit_material_result", written))
     }
 
@@ -2219,6 +2229,55 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The privacy text promises that a material's location is never sent: the result of an edit
+    /// holds it only when the Coach itself set it.
+    #[tokio::test]
+    async fn an_edit_never_sends_the_players_location_back() {
+        let fx = fixture();
+        let material = fx
+            .notebook
+            .create_material(CreateTrainingMaterialInput {
+                title: "Manual".into(),
+                kind: None,
+                area_id: None,
+                location: Some("/home/player/secret/manual.pdf".into()),
+                note: String::new(),
+                source: None,
+                series: None,
+                status: None,
+            })
+            .await
+            .unwrap();
+        let on = tools(&fx, true, "", CancellationToken::new());
+        for change in [
+            json!({ "id": material.id, "status": "active" }),
+            json!({ "id": material.id, "note": "More", "note_mode": "add" }),
+        ] {
+            let edited = call(&on, EDIT_MATERIAL, change).await;
+            assert_eq!(edited["outcome"], "done");
+            assert!(!edited.to_string().contains("secret"), "{edited}");
+            assert!(edited["item"].get("location").is_none(), "{edited}");
+        }
+        assert_eq!(
+            materials(&fx).await[0].location.as_deref(),
+            Some("/home/player/secret/manual.pdf")
+        );
+        let set = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": material.id, "location": "Chapter 3" }),
+        )
+        .await;
+        assert_eq!(set["item"]["location"], "Chapter 3");
+        let cleared = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": material.id, "location": "" }),
+        )
+        .await;
+        assert_eq!(cleared["item"].get("location"), Some(&Value::Null));
     }
 
     #[tokio::test]
