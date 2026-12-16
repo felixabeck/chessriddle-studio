@@ -34771,3 +34771,32 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 **Handled (2026-12-16, Claude Code Opus 5.5, direct run practice-mistakes):** fixed in c033ae2e8. The glossary test's allow-list names `Engines.Catalog.Note.HumanLike`; the text stays. Proof: `vitest run src/translation` is green (4 of 4), it was the only failing test of both red runs. Lenses review-correctness and review-root-cause (agy) approved.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"84c34fd91a479965abfa28af6d3408269b1b50f41ae43b2874871f7bde28e5a2","header_sha256":"7f9e841afc4b93359584d2cbb6f9773f5095d28caae44bdb3d0eb4440c9c65e2","header_status":"handled","input_sha256":"e409db864c9f0e0c707c3270923fd2d28a8fac100635d9625fef08ce451ffbe3","kind":"mutation-receipt","operation":"37613274c0ce0a40d1cc3c9434074e6d16a1c497c62673303f36031016098008","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-06"],"target":"f-20261216-06","v":1} -->
+
+---
+
+## 2026-12-16 — filed through the inbox spool
+
+### The frontend CI job is red: the German wording test refuses "Spielt wie ein Mensch" on the Maia engine card
+
+* **ID:** f-20261216-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 904a1773-3d4b-4b8b-907c-9e12ceaf2f52
+* **CI run:** 49714458119
+* **Repair owner:** 904a1773-3d4b-4b8b-907c-9e12ceaf2f52 on tuxedo-atlas, 2026-12-16T04:32:06Z
+* **First red run:** 49714458119, head `bec18de2fac048a73f86380eec70f69ba5059ea4`; the string came with `3ffb8e872` in that push.
+* **Where:** `src/translation/de-DE.test.ts` ("de-DE catalogue never says Spiel or Position for a chess game or position"), `src/translation/de-DE.json` (`Engines.Catalog.Note.HumanLike`)
+* **Defect:** the test collects every German string with "Spiel" that is not on its list of accepted uses. The new card text "Spielt wie ein Mensch mit der Wertungszahl, …" uses the verb spielen, which is correct, but it was not added to the list. The related-tests gate did not select the test for the push that brought the text.
+* **Failure scenario:** every `Test` run on master fails in `frontend`, so no push may follow and nothing is installed.
+* **Fix:** add the string to the list of accepted uses. The wording stays.
+* **Impact class:** tooling
+
+### The related-tests push gate skips changed JSON files, so a locale-only text reaches master without the German wording test
+
+* **ID:** f-20261216-05 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 904a1773-3d4b-4b8b-907c-9e12ceaf2f52
+* **Where:** `scripts/run-push-gates.mjs` (`isVitestCoveredPath`, which filters `src/` paths by `OXLINT_EXTENSIONS`, a list without `.json`), `src/translation/de-DE.test.ts`
+* **Defect:** `related-tests` never hands a changed `src/**/*.json` file to `vitest related`. A test that imports the file runs only when a changed source file happens to select it too.
+* **Failure scenario:** a push adds a German string with a new use of "Spiel" to `src/translation/de-DE.json`. The push gates pass, then the `frontend` job fails on master and blocks every push. Seen twice: Test run 49223259459 (repaired in `b1154284e`) and Test run 49714458119 (`3ffb8e872`).
+* **Fix direction:** pass changed `src/**/*.json` files to `vitest related`. Measure first how many test files a locale change then selects: almost every feature push changes all 15 catalogues. When that is nearly the whole suite, select only the tests that import the catalogue directly.
+* **Proof:** a test of `buildRelatedTestCommands` whose only changed path is `src/translation/de-DE.json` and which expects a Vitest command; red today.
+* **Found by:** the root-cause and tests lenses on the repair of run 49714458119, 2026-12-16
+* **Impact class:** tooling
