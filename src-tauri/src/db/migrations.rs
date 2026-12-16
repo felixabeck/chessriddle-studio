@@ -806,7 +806,7 @@ fn validate_player_game_count_schema(conn: &mut SqliteConnection) -> Result<(), 
     )
 }
 
-fn info_value(conn: &mut SqliteConnection, name: &str) -> Result<Option<String>, Error> {
+pub(super) fn info_value(conn: &mut SqliteConnection, name: &str) -> Result<Option<String>, Error> {
     Ok(sql_query("SELECT Value AS value FROM Info WHERE Name = ?")
         .bind::<Text, _>(name)
         .get_result::<NullableTextRow>(conn)

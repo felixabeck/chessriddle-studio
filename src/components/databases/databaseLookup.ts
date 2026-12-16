@@ -18,6 +18,11 @@ export type DatabaseLookup<T> =
      */
     | { kind: "unavailable"; filenames: string[]; error?: string };
 
+/** The name a database is shown under: its title, or its file name while no title is known. */
+export function databaseDisplayName(database: { title?: string; filename: string }): string {
+    return database.title || database.filename;
+}
+
 /** Whether a folder of the Databases tree could not be read, so the listing may lack databases. */
 export function databaseListingIncomplete(unread: readonly UnreadLeaf[]): boolean {
     return unread.some((entry) => entry.kind === "folder");

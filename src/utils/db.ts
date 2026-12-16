@@ -648,9 +648,12 @@ export async function getDatabases(options: { signal?: AbortSignal } = {}): Prom
     const catalog = bundledCatalogLeafIdentities();
     return {
         databases: values.map((database) =>
-            database.type === "success"
-                ? { ...database, title: publishedCatalogTitle(database, catalog) }
-                : database,
+            database.title === undefined
+                ? database
+                : {
+                      ...database,
+                      title: publishedCatalogTitle({ ...database, title: database.title }, catalog),
+                  },
         ),
         folders: databases.folders,
         collections: linkedSupported ? collections : undefined,
@@ -703,17 +706,21 @@ async function getDatabase(
     itemIndex: number,
     signal?: AbortSignal,
 ): Promise<ManagedDatabaseInfo> {
-    const transientRow = (transient: "upgrading" | "busy"): ManagedDatabaseInfo => ({
+    const transientRow = (
+        transient: "upgrading" | "busy",
+        title?: string | null,
+    ): ManagedDatabaseInfo => ({
         type: "error",
         file,
         filename,
         indexed: false,
         transient,
         error: databaseMetadataFailureMessage({ status: transient, filename, title: null }),
+        ...(title ? { title } : {}),
     });
     try {
         const metadata = await tauri.getDbInfo(file);
-        if (metadata.status === "upgrading") return transientRow("upgrading");
+        if (metadata.status === "upgrading") return transientRow("upgrading", metadata.title);
         if (metadata.status === "busy") return transientRow("busy");
         if (metadata.status === "upgrade-failed")
             return {

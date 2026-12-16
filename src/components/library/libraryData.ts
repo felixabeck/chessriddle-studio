@@ -3,6 +3,7 @@ import type { Entry, FileMetadata, UnreadableEntry } from "@/components/files/fi
 import type { LastOpened } from "@/state/lastOpened";
 import type { RecentFile } from "@/state/recentFiles";
 import { databaseHandleKey, sameDatabaseHandle, type ManagedDatabaseInfo } from "@/utils/db";
+import { databaseDisplayName } from "@/components/databases/databaseLookup";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 
 export function collectionFiles(entries: readonly Entry[]): FileMetadata[] {
@@ -208,7 +209,7 @@ export function projectLibrary(input: LibraryProjectionInput) {
         rows.set(key, {
             kind: "database",
             key,
-            name: database.type === "success" ? database.title : database.filename,
+            name: databaseDisplayName(database),
             database,
             modified: 0,
             opened: opened.get(key),

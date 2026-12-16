@@ -4,6 +4,7 @@ import { type ReactElement, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle, Player } from "@/bindings";
 import AppPopover, { FORM_POPOVER_WIDTH } from "@/components/common/AppPopover";
+import { databaseDisplayName } from "@/components/databases/databaseLookup";
 import { playerSource } from "@/components/databases/PlayerSearchInput";
 import { useDatabaseNameSearch } from "@/components/databases/useDatabaseNameSearch";
 import { databaseHandleFromKey, databaseHandleKey, type ManagedDatabaseInfo } from "@/utils/db";
@@ -148,7 +149,7 @@ function FindPlayerPopover({
             aria-label={t("Board.Database.Players.Database")}
             data={readable.map((info) => ({
               value: databaseHandleKey(info.file),
-              label: info.title || info.filename,
+              label: databaseDisplayName(info),
             }))}
             value={databaseKey}
             onChange={setChosenKey}

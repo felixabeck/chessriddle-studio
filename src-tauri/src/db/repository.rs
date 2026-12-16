@@ -647,6 +647,8 @@ impl UpgradeRecord {
 
 /// One outcome per admitted owner. A waiter's token never cancels this shared token.
 pub(super) struct UpgradeJob {
+    /// Read before the upgrade was admitted, so naming the database never waits on its owner.
+    pub(super) title: Option<String>,
     cancellation: CancellationToken,
     outcome: ParkingMutex<Option<Result<(), Arc<Error>>>>,
     changed: ParkingCondvar,
@@ -1217,7 +1219,20 @@ impl DatabaseRepository {
                     }
                     Err(error) => return Err(error),
                 };
-                Ok((connection, needs_upgrade))
+                // A missing title only costs the waiting row its name, never the upgrade.
+                let title = if needs_upgrade {
+                    migrations::info_value(&mut connection, "Title").unwrap_or_else(|error| {
+                        log::warn!(
+                            "title of {:?} awaiting upgrade was not read: {}",
+                            target.leaf(),
+                            error.diagnostic()
+                        );
+                        None
+                    })
+                } else {
+                    None
+                };
+                Ok((connection, needs_upgrade, title))
             })();
             let mut state = entry.upgrade.lock();
             // Another owner may have finished and its record may already have been consumed.
@@ -1235,7 +1250,7 @@ impl DatabaseRepository {
                     "database is being replaced or deleted".into(),
                 ));
             }
-            let (connection, needs_upgrade) = probe_result?;
+            let (connection, needs_upgrade, title) = probe_result?;
             if !needs_upgrade {
                 drop(state);
                 return Ok(SchemaAccess::Current(Box::new(DatabaseConnection {
@@ -1249,6 +1264,7 @@ impl DatabaseRepository {
             let leaf = target.leaf().to_owned();
             let operation = self.operations.accept("database_schema_upgrade")?;
             let job = Arc::new(UpgradeJob {
+                title,
                 cancellation: operation.token(),
                 outcome: ParkingMutex::new(None),
                 changed: ParkingCondvar::new(),
@@ -3825,6 +3841,57 @@ mod upgrade_tests {
             assert!(Instant::now() < deadline, "upgrade checkpoint timed out");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn an_upgrading_database_reports_its_title_on_every_read() {
+        for title in [Some("Club games"), None] {
+            let case = Case::new(true);
+            if let Some(title) = title {
+                rusqlite::Connection::open(&case.path)
+                    .unwrap()
+                    .execute(
+                        "INSERT INTO Info (Name, Value) VALUES ('Title', ?)",
+                        [title],
+                    )
+                    .unwrap();
+            }
+            let repository = case.repository();
+            let hold = Hold::install(&repository, false);
+            // The first read admits the upgrade; the second finds it running.
+            for _ in 0..2 {
+                match case.info() {
+                    DatabaseInfoResult::Upgrading {
+                        title: reported, ..
+                    } => assert_eq!(reported.as_deref(), title),
+                    _ => panic!("expected an upgrading database"),
+                }
+            }
+            hold.entered();
+            let job = case.job();
+            hold.release();
+            job.wait(None).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_unreadable_title_does_not_keep_an_upgrade_from_being_admitted() {
+        let case = Case::new(true);
+        rusqlite::Connection::open(&case.path)
+            .unwrap()
+            .execute_batch("DROP TABLE Info")
+            .unwrap();
+        let repository = case.repository();
+        let hold = Hold::install(&repository, false);
+        assert!(matches!(
+            case.info(),
+            DatabaseInfoResult::Upgrading { title: None, .. }
+        ));
+        hold.entered();
+        let job = case.job();
+        hold.release();
+        // The upgrade itself reports what is wrong with the file.
+        assert!(job.wait(None).is_err());
     }
 
     #[test]

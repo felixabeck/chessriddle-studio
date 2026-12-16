@@ -12,7 +12,10 @@ import { lookupSourceKey, lookupSourceOf } from "@/state/coachLookup";
 import { isOpponentDatabaseFile } from "@/state/opponentLinks";
 import { getDatabases, type DatabaseList, type ManagedDatabaseInfo } from "@/utils/db";
 import type { AccountSite, Session } from "@/utils/session";
-import { lookupDatabaseByFilename } from "@/components/databases/databaseLookup";
+import {
+    databaseDisplayName,
+    lookupDatabaseByFilename,
+} from "@/components/databases/databaseLookup";
 
 const EXCLUDED_COLLECTION_STATUSES = new Set(["retired", "trashed", "preservedOriginal"]);
 
@@ -216,7 +219,7 @@ export function resolveGameSourceCatalog(params: ResolveGameSourcesParams): Cata
         const sourceId = markedGameSourceKey(markedSource);
         if (seenIds.has(sourceId)) continue;
         seenIds.add(sourceId);
-        const title = db.type === "success" ? db.title : db.filename;
+        const title = databaseDisplayName(db);
         const ambiguous =
             lookupDatabaseByFilename(sourceDatabases, unread, db.filename).kind !== "found";
         const automatic =

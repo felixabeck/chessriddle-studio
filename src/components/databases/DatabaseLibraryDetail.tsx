@@ -24,6 +24,7 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { openPhotoGameDialogAtom } from "@/state/photoGame";
 import { databaseHandleKey, type SuccessDatabaseInfo } from "@/utils/db";
+import { databaseDisplayName } from "./databaseLookup";
 import { formatNumber } from "@/utils/format";
 import { PlayerSearchInput } from "./PlayerSearchInput";
 import { InstalledDatabaseCredit } from "./DatabaseCredit";
@@ -85,8 +86,7 @@ export function DatabaseLibraryDetail({
   if (!selectedDatabase) return null;
   const root = library.root;
   const versioned = hasVersionHistory(root, selectedDatabase);
-  const displayName =
-    selectedDatabase.type === "success" ? selectedDatabase.title : selectedDatabase.filename;
+  const displayName = databaseDisplayName(selectedDatabase);
 
   return (
     <Stack>

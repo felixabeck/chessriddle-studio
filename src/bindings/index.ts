@@ -30,6 +30,8 @@ export type DatabaseInfo =
           type: "error";
           file: DatabaseHandle;
           filename: string;
+          /** Known while the database is being upgraded, unless it has none. */
+          title?: string;
           error: string;
           databaseAdmission?: true;
           transient?: "upgrading" | "busy";

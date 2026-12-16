@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseFolderHandle, DatabaseHandle, PositionSearchQuery } from "@/bindings";
 import type { tauri } from "@/platform/tauri";
+import { databaseDisplayName } from "@/components/databases/databaseLookup";
 import type { LocalOptions } from "@/components/panels/database/DatabasePanel";
 import i18n from "i18next";
 import { supportedLocales } from "@/i18n";
@@ -311,6 +312,24 @@ describe("database capability UI mapping", () => {
             expect(mocks.logError).not.toHaveBeenCalled();
         },
     );
+
+    it("names an upgrading row by the title the backend read before the upgrade", async () => {
+        mocks.listWorkspaceDatabases.mockResolvedValue({
+            entries: [
+                { handle: handle("883f7633"), filename: "883f7633.db3", availability: "available" },
+            ],
+            unread: [],
+        });
+        mocks.getDbInfo.mockResolvedValue({
+            status: "upgrading",
+            filename: "883f7633.db3",
+            title: "Club games",
+        });
+        const [row] = (await getDatabases()).databases;
+        expect(row).toMatchObject({ transient: "upgrading", title: "Club games" });
+        expect(databaseDisplayName(row)).toBe("Club games");
+        expect(databaseDisplayName({ title: "", filename: "883f7633.db3" })).toBe("883f7633.db3");
+    });
 
     it("maps a databaseBusy command rejection through real normalization without logging", async () => {
         mocks.listWorkspaceDatabases.mockResolvedValue({
@@ -711,6 +730,14 @@ describe("production database metadata pipeline", () => {
         });
         const [renamed] = (await getDatabases()).databases;
         expect(renamed).toMatchObject({ type: "success", filename, title: "My games" });
+        // The name must not change when the upgrade ends.
+        mocks.getDbInfo.mockResolvedValue({
+            status: "upgrading",
+            filename,
+            title: "Reference Database (Lumbra + Lichess)",
+        });
+        const [upgrading] = (await getDatabases()).databases;
+        expect(upgrading).toMatchObject({ transient: "upgrading", title: "Lumbra + Lichess" });
     });
 
     it("hydrates more than 128 entries sequentially as successful managed databases", async () => {

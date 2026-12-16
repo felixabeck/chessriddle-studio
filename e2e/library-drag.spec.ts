@@ -516,3 +516,38 @@ test("library-drag: databases and PGN files stay in their own trees", async ({
     expect(await invocations(page, "move_database_entry")).toEqual([]);
     expect(await invocations(page, "move_workspace_entry")).toEqual([]);
 });
+
+test("library-drag: a database being upgraded keeps its title and the full row width", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    const { tree, databaseRow } = await openLibrary(page, mockScenario, {
+        commands: {
+            get_db_info: {
+                result: { status: "upgrading", filename: "drag.db3", title: databaseTitle },
+            },
+        },
+    });
+    const card = databaseRow.locator("button[aria-pressed]");
+    const status = card.getByRole("status");
+    await expect(status).toHaveText("Upgrading…");
+    const { width, available } = await card.evaluate((element) => {
+        const parent = element.parentElement!;
+        const style = getComputedStyle(parent);
+        return {
+            width: element.getBoundingClientRect().width,
+            available:
+                parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        };
+    });
+    expect(Math.abs(width - available)).toBeLessThanOrEqual(1);
+    // Beside the name the status starts under the Games caption, like the count it stands for.
+    // A narrow row stacks them and shows no captions.
+    const caption = tree.locator("[data-library-columns]").last().getByText("Games");
+    if (await caption.isVisible()) {
+        const [captionBox, statusBox] = [await caption.boundingBox(), await status.boundingBox()];
+        expect(Math.abs(captionBox!.x - statusBox!.x)).toBeLessThanOrEqual(1);
+    }
+    await assertNoHorizontalOverflow();
+});

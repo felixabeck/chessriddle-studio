@@ -16,6 +16,7 @@ import {
   withLookup,
 } from "@/state/coachLookup";
 import { databaseHandleKey, type ManagedDatabaseInfo } from "@/utils/db";
+import { databaseDisplayName } from "@/components/databases/databaseLookup";
 import classes from "./CoachPage.module.css";
 
 function missingTitle(source: LookupSource): string {
@@ -117,9 +118,7 @@ export function LookupsCard({
             <Stack gap={0}>
               {listed.map((database) => {
                 const source = lookupSourceOf(database);
-                const title =
-                  database.collection?.name ??
-                  (database.type === "success" ? database.title : database.filename);
+                const title = database.collection?.name ?? databaseDisplayName(database);
                 return (
                   <SwitchRow
                     key={databaseHandleKey(database.file)}

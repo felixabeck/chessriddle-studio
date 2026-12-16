@@ -15,6 +15,7 @@ import {
 import { type PlayerDatabaseStatus, selectedPlayer, shownPlayers } from "@/state/explorerPlayers";
 import { explorerBookKey, findExplorerBook } from "@/state/explorerBooks";
 import { databaseHandleKey, type ManagedDatabaseInfo } from "@/utils/db";
+import { databaseDisplayName } from "@/components/databases/databaseLookup";
 
 /** Three columns in total: the first column, the opponent column when shown, and further columns. */
 export const PREPARATION_BOARD_COLUMN_LIMIT = 3;
@@ -96,8 +97,8 @@ function listedSource(
     const entry = databases.find((database) => databaseHandleKey(database.file) === key);
     if (!entry) return { kind: "none" };
     return entry.type === "success"
-        ? { kind: "database", database: entry.file, title: entry.title || entry.filename }
-        : { kind: "unreadable", name: entry.filename };
+        ? { kind: "database", database: entry.file, title: databaseDisplayName(entry) }
+        : { kind: "unreadable", name: databaseDisplayName(entry) };
 }
 
 /**
@@ -188,7 +189,7 @@ export function pinnedReferenceState({
     const key = databaseHandleKey(reference);
     const entry = databases.find((database) => databaseHandleKey(database.file) === key);
     if (!entry || entry.type !== "success") return { kind: "none" };
-    return { kind: "database", database: entry.file, title: entry.title || entry.filename };
+    return { kind: "database", database: entry.file, title: databaseDisplayName(entry) };
 }
 
 export type ShownFurtherColumn =

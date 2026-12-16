@@ -3,6 +3,7 @@ import { Box, Button, Group, Loader, Rating, Stack, Text } from "@mantine/core";
 import { DatabaseIcon } from "@/components/common/iconCatalog";
 import { useTranslation } from "react-i18next";
 import { databaseHandleKey, sameDatabaseHandle } from "@/utils/db";
+import { databaseDisplayName } from "./databaseLookup";
 import { formatBytes, formatNumber } from "@/utils/format";
 import GenericCard from "../common/GenericCard";
 import type { DatabaseLibrary } from "./useDatabaseLibrary";
@@ -52,7 +53,7 @@ export function DatabaseLibraryRow({
             </span>
             <Box miw={0}>
               <Text fw={600} fz="sm" className="wrap-anywhere">
-                {item.type === "success" ? item.title : item.transient ? item.filename : item.error}
+                {item.type === "error" && !item.transient ? item.error : databaseDisplayName(item)}
               </Text>
               {!(item.type === "error" && item.transient) && (
                 <Text size="xs" c="dimmed" className="wrap-anywhere">

@@ -53,6 +53,7 @@ import {
 } from "@/components/files/FileWorkspaceDetail";
 import { FileWorkspaceDialogs } from "@/components/files/FileWorkspaceDialogs";
 import { databaseHandleKey } from "@/utils/db";
+import { databaseDisplayName } from "@/components/databases/databaseLookup";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { useCollectionCurrencies } from "@/state/linkedCollections";
 import { databaseGameCopiesAtom } from "@/components/databases/copyGameToDatabase";
@@ -178,7 +179,7 @@ export default function LibraryPage() {
       return {
         key,
         database: item.file,
-        title: item.type === "success" ? item.title : item.filename,
+        title: databaseDisplayName(item),
         eligible: item.type === "success" && !copyingDatabases.includes(key),
       };
     }),
@@ -211,7 +212,7 @@ export default function LibraryPage() {
           !normalizedSearch ||
           [
             item.filename,
-            item.type === "success" ? item.title : item.transient ? item.filename : item.error,
+            item.type === "error" && !item.transient ? item.error : databaseDisplayName(item),
             item.type === "success" ? item.description : "",
           ].some((value) => value.toLowerCase().includes(normalizedSearch)),
         unreadMatches: (item) =>
@@ -293,7 +294,7 @@ export default function LibraryPage() {
         const treeItem: DatabaseTreeItem = {
           kind: "database",
           handle: item.file,
-          name: item.type === "success" ? item.title : item.filename,
+          name: databaseDisplayName(item),
           parent: item.parent ?? null,
         };
         return {
@@ -304,7 +305,7 @@ export default function LibraryPage() {
             parentKey: item.parent ? databaseFolderKey(item.parent) : null,
             onMove: () => databaseFolders.requestMove(treeItem),
           },
-          name: item.type === "success" ? item.title : item.filename,
+          name: databaseDisplayName(item),
           selected:
             selection?.kind === "database" && selection.key === databaseHandleKey(item.file),
           onSelect: () => setSelection({ kind: "database", key: databaseHandleKey(item.file) }),

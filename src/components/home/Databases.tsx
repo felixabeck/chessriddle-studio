@@ -33,6 +33,7 @@ import {
   type ManagedDatabaseInfo,
   type DatabaseList,
 } from "@/utils/db";
+import { databaseDisplayName } from "@/components/databases/databaseLookup";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { findAccountDatabase } from "./accountDatabase";
 import { collectSequential } from "@/utils/collectSequential";
@@ -50,10 +51,6 @@ type PersonalDatabase = {
   provider: AccountSite;
   playerKeys: string[];
 };
-
-function databaseLabel(db: PersonalDatabase["db"]): string {
-  return db.type === "success" ? db.title || db.filename : db.filename;
-}
 
 function sessionAccountDatabase(
   session: Session,
@@ -142,7 +139,7 @@ function openingSources(entries: PersonalInfo[]): AccountOpeningSource[] {
   return entries.flatMap(({ db, info, username, provider, players }) =>
     players.map((player) => ({
       key: `${databaseHandleKey(db.file)}:${player}`,
-      label: databaseLabel(db),
+      label: databaseDisplayName(db),
       file: db.file,
       player,
       provider,
@@ -178,7 +175,7 @@ function StatisticsNotice({
     >
       {t("Home.Databases.Incomplete.Description", {
         defaultValue: "These databases could not be read: {{databases}}",
-        databases: failed.map(databaseLabel).join(", "),
+        databases: failed.map(databaseDisplayName).join(", "),
       })}
       {failed
         .filter((db): db is PersonalUnread => db.type === "unread")
@@ -336,7 +333,7 @@ function Databases() {
             {
               signal,
               operation: "personal database summary",
-              describe: ({ db }) => databaseLabel(db),
+              describe: ({ db }) => databaseDisplayName(db),
             },
           );
           const failedItems = new Set(failures.map(({ item }) => item));

@@ -72,6 +72,8 @@
 
 .horizontal {
   display: grid;
+  /* Without a footer the card is a button, which would shrink to its content. */
+  width: 100%;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: var(--mantine-spacing-xs) var(--mantine-spacing-md);

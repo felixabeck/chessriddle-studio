@@ -1449,6 +1449,7 @@ test.each([false, true])(
     const other = linked("other-chesscom", "chesscom", "coach");
     const failed = {
       ...chesscom,
+      title: undefined,
       type: "error" as const,
       error: "Index unavailable",
     };
@@ -1564,7 +1565,9 @@ test.each(
       databases: [
         legacy,
         other,
-        failed ? { ...canonical, type: "error", error: "Index unavailable" } : canonical,
+        failed
+          ? { ...canonical, title: undefined, type: "error", error: "Index unavailable" }
+          : canonical,
         peer,
       ],
       unread: [],

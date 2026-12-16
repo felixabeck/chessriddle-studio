@@ -2113,10 +2113,11 @@ fn get_db_info_blocking(
         .and_then(|()| repository.schema_access(&target, None));
     let mut database_connection = match access {
         Ok(repository::SchemaAccess::Current(connection)) => *connection,
-        Ok(repository::SchemaAccess::Upgrade(_)) => {
+        // Never a linked collection: resolving one above has already upgraded its index.
+        Ok(repository::SchemaAccess::Upgrade(job)) => {
             return unavailable(DatabaseInfoResult::Upgrading {
                 filename,
-                title: None,
+                title: job.title.clone(),
             })
         }
         Ok(repository::SchemaAccess::Failed(error)) if error.is_database_busy() => {

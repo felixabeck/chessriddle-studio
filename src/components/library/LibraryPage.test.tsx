@@ -956,6 +956,29 @@ test.each(["upgrading", "busy"] as const)(
   },
 );
 
+test("an upgrading row with a known title is shown and found under it", async () => {
+  mocks.databases = [
+    {
+      type: "error",
+      file: database.file,
+      filename: "883f7633.db3",
+      title: "Club games",
+      indexed: false,
+      transient: "upgrading",
+      error: "Upgrade underway",
+    },
+  ];
+  await render();
+  const search = host.querySelector<HTMLInputElement>('input[aria-label="Search"]')!;
+  for (const query of ["club", "883f"]) {
+    await input(search, query);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].getAttribute("aria-label")).toBe("Club games");
+    expect(rows()[0].textContent).toContain("Club games");
+    expect(rows()[0].textContent).not.toContain("883f7633");
+  }
+});
+
 test("a pending Delete confirmation is retired when its selected row becomes transient", async () => {
   await click(rows()[1]);
   await click(button("Delete"));

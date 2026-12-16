@@ -70,6 +70,7 @@ import {
 import { explorerBookKey, MAX_EXPLORER_BOOKS, withExplorerBook } from "@/state/explorerBooks";
 import { roundRem } from "@/state/remPreference";
 import { databaseHandleFromKey, databaseHandleKey, type Opening } from "@/utils/db";
+import { databaseDisplayName } from "@/components/databases/databaseLookup";
 import { turnFromFen } from "@/utils/chessops";
 import {
   type PlayerDatabaseStatus,
@@ -254,7 +255,7 @@ function DatabasePanel() {
   );
   const dbSelectData = readableDatabases.map((d) => ({
     value: databaseHandleKey(d.file),
-    label: d.title || d.filename,
+    label: databaseDisplayName(d),
   }));
   const selectedReferenceDatabase = effectiveReferenceDatabase
     ? databaseHandleKey(effectiveReferenceDatabase)
