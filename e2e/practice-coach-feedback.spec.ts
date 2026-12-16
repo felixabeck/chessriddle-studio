@@ -106,7 +106,7 @@ async function openPractice(page: Page) {
     await page.addInitScript(() => {
         localStorage.setItem("mantine-color-scheme", "light");
         localStorage.setItem("auto-save", "false");
-        localStorage.setItem("personal-coach-notice-accepted-v17", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v18", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),

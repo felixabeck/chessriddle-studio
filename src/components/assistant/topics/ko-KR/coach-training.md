@@ -2,7 +2,7 @@
 id: coach-training
 title: 코치: 나만의 훈련
 summary: Studio 안에서 나만의 훈련 계획, 학습 자료, 분 단위 세션 기록, 주간·월간 회고를 모두 로컬에 저장해 내 규칙대로 관리하세요.
-source: 49e7f5ac2fc2f40d
+source: 3d3cd4cb785b4c6d
 ---
 
 [[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-training]] ({{label:Coach.Section.Training}})으로 전환하면 훈련 계획, 학습 자료, 세션 기록, 회고를 한곳에서 관리할 수 있습니다. 여기의 모든 기능은 AI 연결 없이 작동하며, 강제되는 항목이 없고, 코치와 계획을 세우지 않는 한 어떤 내용도 이 컴퓨터 밖으로 나가지 않습니다.
@@ -21,7 +21,9 @@ AI 연결이 없으면 선택지 아래의 한 줄이 {{label:Coach.Training.Set
 - {{label:Coach.Training.Tab.Materials}}: 책, 강좌, 퍼즐 모음 등 자료를 선택적 종류, 영역, 위치, 메모와 함께 정리합니다. 웹 주소는 클릭하면 브라우저에서 열리고, 책장 위치 같은 메모는 일반 텍스트로 표시됩니다. 자료에 {{label:Coach.Training.MaterialDialog.SourceLabel}}(예: 강좌 플랫폼)와 {{label:Coach.Training.MaterialDialog.SeriesLabel}}를 지정하면 목록이 한 시리즈의 자료를 한 줄로 접어 줍니다. {{label:Coach.Training.MaterialDialog.StatusLabel}}는 그 자료가 지금 어떤 상태인지 나타냅니다: {{label:Coach.Training.MaterialStatus.Active}}, {{label:Coach.Training.MaterialStatus.Library}}, {{label:Coach.Training.MaterialStatus.Completed}}. 목록 위의 버튼으로 상태별로 볼 수 있습니다. Studio가 상태를 스스로 바꾸는 일은 없습니다. 자료가 많으면 코치에게 정리를 부탁하세요. 코치가 그룹을 제안하고 동의를 받은 뒤 정리하며, 한 번에 모두 되돌릴 수 있습니다.
 - {{label:Coach.Training.Tab.Reviews}}: 제안된 회고와 저장된 주간·월간 회고를 최신순으로 보여 줍니다.
 
-자료에는 파일을 하나 첨부할 수 있습니다. AI 연결이 있으면 자료의 {{label:Coach.Training.Materials.File.Attach}}으로 Word 문서(.docx), 텍스트 또는 Markdown 파일(.txt, .md), PDF 또는 PGN 파일을 선택할 수 있습니다. Studio는 파일을 한 번 읽고 그 텍스트를 부분으로 나누어 이 컴퓨터에 보관합니다. 파일 자체는 원래 위치에 그대로 있으며, Studio는 파일 이름만 보관하고 위치는 보관하지 않습니다. PDF에는 실제 텍스트가 있어야 합니다. 스캔한 페이지와 그림은 읽을 수 없고 다이어그램은 제외됩니다. 파일을 첨부할 때는 아무것도 전송되지 않습니다. 질문에 필요하면 개인 Coach가 파일의 부분을 살펴보고 검색하여 필요한 부분을 읽으며, 그 부분만 파일 이름과 함께 AI 제공업체로 전송됩니다. {{label:Coach.Training.Materials.File.Replace}}은 다른 파일을 대신 읽고, {{label:Coach.Training.Materials.File.Remove}}은 보관된 텍스트를 삭제합니다. 보관된 텍스트는 내보내기와 노트북 백업에 포함되지 않으며, 내보내기에는 파일 이름이 표시됩니다.
+자료에는 파일을 하나 첨부할 수 있습니다. 자료를 추가하면서 {{label:Coach.Training.MaterialDialog.FileChoose}}로 고르거나 나중에 첨부하세요. AI 연결이 있으면 자료의 {{label:Coach.Training.Materials.File.Attach}}으로 Word 문서(.docx), 텍스트 또는 Markdown 파일(.txt, .md), PDF 또는 PGN 파일을 선택할 수 있습니다. Studio는 파일을 한 번 읽고 그 텍스트를 부분으로 나누어 이 컴퓨터에 보관합니다. 파일 자체는 원래 위치에 그대로 있으며, Studio는 파일 이름만 보관하고 위치는 보관하지 않습니다. PDF에는 실제 텍스트가 있어야 합니다. 스캔한 페이지와 그림은 읽을 수 없고 다이어그램은 제외됩니다. 파일을 첨부할 때는 아무것도 전송되지 않습니다. 질문에 필요하면 개인 Coach가 파일의 부분을 살펴보고 검색하여 필요한 부분을 읽으며, 그 부분만 파일 이름과 함께 AI 제공업체로 전송됩니다. {{label:Coach.Training.Materials.File.Replace}}은 다른 파일을 대신 읽고, {{label:Coach.Training.Materials.File.Remove}}은 보관된 텍스트를 삭제합니다. 보관된 텍스트는 내보내기와 노트북 백업에 포함되지 않으며, 내보내기에는 파일 이름이 표시됩니다.
+
+Word 문서의 그림은 텍스트와 함께 보관됩니다. 문서의 다이어그램을 레슨으로 만들려면 Coach에게 요청하세요. 예: “미들게임 부분으로 레슨을 만들어 줘”. Coach는 포지션을 읽고 본문의 수와 맞춰 본 뒤, 하나하나 묻지 않고 포지션, 수순, 설명, 원본 그림이 담긴 레슨을 저장합니다. 이미 있는 레슨은 다시 저장하지 않습니다. 분명하게 읽지 못한 그림은 Coach가 알려 줍니다. 그런 레슨에는 그림과 설명만 남고 포지션은 직접 놓으면 됩니다. 긴 문서는 여러 번의 답변이 필요합니다. “계속”이라고 쓰세요. 한 답변이 저장한 것은 모두 실행 취소할 수 있습니다. 질문에 첨부한 그림으로도 똑같이 할 수 있으며, 한 그림에 보드가 여러 개 있어도 됩니다. Studio가 그림을 보관하기 전에 첨부한 문서는 해당 줄에 표시됩니다. {{label:Coach.Training.Materials.File.Replace}}로 다시 첨부하세요.
 
 {{label:Coach.Section.Training}} 어디서나 {{label:Coach.Training.Action.LogSession}}을 클릭하면 Studio 안에서 했든, 책이나 실제 체스판에서 했든 세션을 분 단위로 직접 기록할 수 있습니다. 날짜(기본값 오늘), 분, 선택적 영역, 선택적 미완료 자료, 메모를 입력하고 나중에 수정하거나 삭제하세요.
 

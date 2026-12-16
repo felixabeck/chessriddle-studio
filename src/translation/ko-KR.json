@@ -3121,7 +3121,7 @@
     "PersonalCoach.Notice.Intro": "{{provider}}에 대한 이 안내에 동의하면 코치에게 하는 질문이 다음 내용을 {{provider}}로 보냅니다.",
     "PersonalCoach.Notice.LookUp.Background": "나의 체스 이력",
     "PersonalCoach.Notice.LookUp.Databases": "끈 데이터베이스를 제외한 내 데이터베이스의 플레이어, 대국, 수 통계와 이를 바탕으로 한 상대 준비",
-    "PersonalCoach.Notice.LookUp.File": "훈련 자료에 첨부된 파일: 파일 이름, 각 부분의 제목, 검색 결과, 코치가 읽는 부분",
+    "PersonalCoach.Notice.LookUp.File": "훈련 자료에 첨부된 파일: 파일 이름, 각 부분의 제목, 검색 결과, 코치가 읽는 부분과 포지션을 읽는 그림",
     "PersonalCoach.Notice.LookUp.Games": "내가 둔 대국: 수, 그 안의 내 주석, 리뷰와 게임 노트",
     "PersonalCoach.Notice.LookUp.Notebook": "노트 항목과 대국 메모",
     "PersonalCoach.Notice.LookUp.PracticeSessions": "레퍼토리 연습과 ChessRiddle Training의 연습 세션: 포지션, 내 답, 재시도, 힌트, 표시된 해답과 응답 시간",

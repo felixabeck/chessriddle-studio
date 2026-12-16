@@ -3361,7 +3361,7 @@
     "PersonalCoach.Notice.Intro": "Dopo che hai accettato questo avviso per {{provider}}, le tue domande al Coach inviano a {{provider}} quanto segue.",
     "PersonalCoach.Notice.LookUp.Background": "Il tuo percorso scacchistico",
     "PersonalCoach.Notice.LookUp.Databases": "Giocatori, partite e statistiche delle mosse dai tuoi database, tranne quelli che hai disattivato, e la preparazione contro un avversario ricavata da essi",
-    "PersonalCoach.Notice.LookUp.File": "Un file allegato a un materiale di allenamento: il suo nome, i titoli delle sue parti, i risultati di ricerca e le parti che il Coach legge",
+    "PersonalCoach.Notice.LookUp.File": "Un file allegato a un materiale di allenamento: il suo nome, i titoli delle sue parti, i risultati di ricerca e le parti che il Coach legge e le immagini di cui legge le posizioni",
     "PersonalCoach.Notice.LookUp.Games": "Partite che hai giocato: le loro mosse, i tuoi commenti, la loro revisione e la tua nota sulla partita",
     "PersonalCoach.Notice.LookUp.Notebook": "Voci del quaderno e note di partita",
     "PersonalCoach.Notice.LookUp.PracticeSessions": "Le tue sessioni di allenamento del repertorio e di ChessRiddle Training: le posizioni, le tue risposte, i tentativi ripetuti, i suggerimenti, le soluzioni mostrate e i tempi di risposta",

@@ -35,8 +35,9 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * the profile, `-v12` of step 20, whose notice names the calendar dates and training tasks,
  * `-v13` of step 21, `-v14` of the tracking-sheet import, whose notice names the sheet's text
  * sent part by part, `-v15` of the pictures in the chat, whose notice names the pictures
- * attached to a question, and `-v16` of the procedures index, whose notice names the title
- * and when-to-use of each procedure sent with every question.
+ * attached to a question, `-v16` of the procedures index, whose notice names the title
+ * and when-to-use of each procedure sent with every question, `-v17` of the practice sessions,
+ * and `-v18` of the lessons from diagrams, whose notice names the pictures of an attached file.
  * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
@@ -66,6 +67,8 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     // Practice sessions: the Coach looks up stored Practice and ChessRiddle Training sessions, and
     // "Feedback from the Coach" sends one session (f-20261212-03).
     "personal-coach-notice-accepted-v17",
+    // Lessons from diagrams: pictures of an attached document are sent when the Coach reads them.
+    "personal-coach-notice-accepted-v18",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */

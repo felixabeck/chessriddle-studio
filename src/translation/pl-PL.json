@@ -3481,7 +3481,7 @@
     "PersonalCoach.Notice.Intro": "Po zaakceptowaniu tej informacji dla {{provider}} Twoje pytania do Trenera wysyłają do {{provider}} następujące dane.",
     "PersonalCoach.Notice.LookUp.Background": "Twoja historia szachowa",
     "PersonalCoach.Notice.LookUp.Databases": "Gracze, partie i statystyki ruchów z Twoich baz, oprócz wyłączonych, oraz przygotowanie do przeciwnika na ich podstawie",
-    "PersonalCoach.Notice.LookUp.File": "Plik załączony do materiału treningowego: jego nazwę, tytuły jego części, wyniki wyszukiwania i części, które czyta Trener",
+    "PersonalCoach.Notice.LookUp.File": "Plik załączony do materiału treningowego: jego nazwę, tytuły jego części, wyniki wyszukiwania i części, które czyta Trener, oraz obrazy, z których odczytuje pozycje",
     "PersonalCoach.Notice.LookUp.Games": "Rozegrane przez Ciebie partie: ich ruchy, Twoje komentarze, ich przegląd i Twoją notatkę do partii",
     "PersonalCoach.Notice.LookUp.Notebook": "Wpisy z notatnika i notatki do partii",
     "PersonalCoach.Notice.LookUp.PracticeSessions": "Twoje sesje ćwiczeń repertuaru i w ChessRiddle Training: pozycje, twoje odpowiedzi, ponowne próby, podpowiedzi, pokazane rozwiązania i czasy odpowiedzi",

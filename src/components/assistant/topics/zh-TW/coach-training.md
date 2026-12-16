@@ -2,7 +2,7 @@
 id: coach-training
 title: 教練：你的訓練
 summary: 在 Studio 中依自己的規則管理本機訓練計畫、學習教材、以分鐘記錄的訓練筆記以及每週或每月回顧，所有內容皆留在本機電腦。
-source: 49e7f5ac2fc2f40d
+source: 3d3cd4cb785b4c6d
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-training]] ({{label:Coach.Section.Training}})，即可在同一個地方管理你的訓練計畫、教材、訓練筆記與回顧。這裡的所有功能都無需 AI 連線，沒有任何強制項目，除非你與教練一起制定計畫，否則不會有任何資料離開這台電腦。
@@ -21,7 +21,9 @@ source: 49e7f5ac2fc2f40d
 - {{label:Coach.Training.Tab.Materials}}：列出書籍、課程、題庫或其他教材，可選填類型、領域、位置與備註。網址點擊後會在瀏覽器中開啟；書架位置等其他地點則以純文字顯示。為教材填寫{{label:Coach.Training.MaterialDialog.SourceLabel}}（例如課程平台）和{{label:Coach.Training.MaterialDialog.SeriesLabel}}後，清單會把同一系列的教材摺疊成一行。{{label:Coach.Training.MaterialDialog.StatusLabel}}表示它目前對您來說是什麼：{{label:Coach.Training.MaterialStatus.Active}}、{{label:Coach.Training.MaterialStatus.Library}}或{{label:Coach.Training.MaterialStatus.Completed}}；清單上方的按鈕每次顯示一種狀態。Studio 從不自行變更狀態。教材很多時，可以請教練整理：它先提出分組，經您同意後再整理，您可以一次全部復原。
 - {{label:Coach.Training.Tab.Reviews}}：顯示目前提供的回顧以及由新到舊排列的已儲存每週與每月回顧。
 
-每份資料可以附加一個檔案。存在 AI 連線時，在資料上點選 {{label:Coach.Training.Materials.File.Attach}} 即可選擇 Word 文件（.docx）、文字或 Markdown 檔案（.txt、.md）、PDF 或 PGN 檔案。Studio 只讀取一次檔案，並把其中的文字分成若干部分保存在這台電腦上；檔案本身留在原處，Studio 只保存檔名，從不保存它的位置。PDF 需要包含真正的文字：掃描頁面和圖片無法讀取，棋圖會被略過。附加檔案時不會傳送任何內容。當某個問題需要時，個人 Coach 會查看檔案的各部分、在其中搜尋並讀取所需部分；只有這些部分會連同檔名一起傳送給你的 AI 供應商。{{label:Coach.Training.Materials.File.Replace}} 會讀取另一個檔案來取代它，{{label:Coach.Training.Materials.File.Remove}} 會刪除保存的文字。保存的文字不包含在匯出和筆記本備份中；匯出中會寫明檔名。
+每份資料可以附加一個檔案。新增資料時用{{label:Coach.Training.MaterialDialog.FileChoose}}選擇，或之後再附加。存在 AI 連線時，在資料上點選 {{label:Coach.Training.Materials.File.Attach}} 即可選擇 Word 文件（.docx）、文字或 Markdown 檔案（.txt、.md）、PDF 或 PGN 檔案。Studio 只讀取一次檔案，並把其中的文字分成若干部分保存在這台電腦上；檔案本身留在原處，Studio 只保存檔名，從不保存它的位置。PDF 需要包含真正的文字：掃描頁面和圖片無法讀取，棋圖會被略過。附加檔案時不會傳送任何內容。當某個問題需要時，個人 Coach 會查看檔案的各部分、在其中搜尋並讀取所需部分；只有這些部分會連同檔名一起傳送給你的 AI 供應商。{{label:Coach.Training.Materials.File.Replace}} 會讀取另一個檔案來取代它，{{label:Coach.Training.Materials.File.Remove}} 會刪除保存的文字。保存的文字不包含在匯出和筆記本備份中；匯出中會寫明檔名。
+
+Word 文件中的圖片會與文字一起保存。要把其中的棋圖變成課程，請告訴你的 Coach，例如：「用中局部分建立課程」。Coach 會讀取局面，與文中的著法核對，然後直接儲存包含局面、著法、文字和原圖的課程，不會逐一詢問。你已有的課程不會重複儲存。Coach 會指出未能清楚讀取的圖片：這些課程保留圖片和文字，局面由你自己擺放。較長的文件需要多次回答：輸入「繼續」即可。一次回答儲存的內容可以全部復原。附加到問題的圖片也可以這樣處理，一張圖片上有多個棋盤也沒問題。如果文件是在 Studio 開始保存圖片之前附加的，它所在的列會有提示：請用{{label:Coach.Training.Materials.File.Replace}}重新附加。
 
 在 {{label:Coach.Section.Training}} 的任何地方點擊 {{label:Coach.Training.Action.LogSession}}，即可手動以分鐘記錄一次訓練——無論是在 Studio 內、讀書還是在實體棋盤上完成。選擇日期（預設為今天）、分鐘數、選填領域、選填未完成教材與筆記，之後也能隨時編輯或刪除。
 

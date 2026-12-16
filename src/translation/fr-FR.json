@@ -3361,7 +3361,7 @@
     "PersonalCoach.Notice.Intro": "Une fois cet avis accepté pour {{provider}}, vos questions au Coach envoient les éléments suivants à {{provider}}.",
     "PersonalCoach.Notice.LookUp.Background": "Votre parcours aux échecs",
     "PersonalCoach.Notice.LookUp.Databases": "Des joueurs, des parties et des statistiques de coups de vos bases, sauf celles que vous avez désactivées, et la préparation contre un adversaire établie à partir d'elles",
-    "PersonalCoach.Notice.LookUp.File": "Un fichier joint à un support d'entraînement : son nom, les titres de ses parties, les résultats de recherche et les parties que le Coach lit",
+    "PersonalCoach.Notice.LookUp.File": "Un fichier joint à un support d'entraînement : son nom, les titres de ses parties, les résultats de recherche et les parties que le Coach lit et les images dont il lit les positions",
     "PersonalCoach.Notice.LookUp.Games": "Les parties que vous avez jouées : leurs coups, vos commentaires, leur analyse et votre note de partie",
     "PersonalCoach.Notice.LookUp.Notebook": "Les entrées du carnet et les notes de partie",
     "PersonalCoach.Notice.LookUp.PracticeSessions": "Vos séances d'entraînement sur le répertoire et dans ChessRiddle Training : les positions, vos réponses, les réessais, les indices, les solutions affichées et les temps de réponse",

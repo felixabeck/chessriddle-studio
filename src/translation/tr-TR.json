@@ -3241,7 +3241,7 @@
     "PersonalCoach.Notice.Intro": "{{provider}} için bu bildirimi kabul ettiğinizde, Antrenöre sorduğunuz sorular {{provider}} sağlayıcısına şunları gönderir.",
     "PersonalCoach.Notice.LookUp.Background": "Satranç geçmişiniz",
     "PersonalCoach.Notice.LookUp.Databases": "Kapattıklarınız dışında veritabanlarınızdaki oyuncular, oyunlar ve hamle istatistikleri ile bunlardan hazırlanan rakip hazırlığı",
-    "PersonalCoach.Notice.LookUp.File": "Bir antrenman materyaline eklenmiş dosya: adı, bölümlerinin başlıkları, arama sonuçları ve Antrenörün okuduğu bölümler",
+    "PersonalCoach.Notice.LookUp.File": "Bir antrenman materyaline eklenmiş dosya: adı, bölümlerinin başlıkları, arama sonuçları ve Antrenörün okuduğu bölümler ile konumlarını okuduğu resimler",
     "PersonalCoach.Notice.LookUp.Games": "Oynadığınız oyunlar: hamleleri, içlerindeki yorumlarınız, incelemeleri ve oyun notunuz",
     "PersonalCoach.Notice.LookUp.Notebook": "Not defteri kayıtları ve oyun notları",
     "PersonalCoach.Notice.LookUp.PracticeSessions": "Repertuvar egzersizindeki ve ChessRiddle Training'deki alıştırma oturumlarınız: konumlar, cevaplarınız, tekrar denemeler, ipuçları, gösterilen çözümler ve yanıt süreleri",
