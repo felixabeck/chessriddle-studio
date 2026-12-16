@@ -34709,7 +34709,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### Scheduled Mutation run 49655909741: tree-path red with four survivors in treeReducer.ts
 
-* **ID:** f-20261216-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261216-02 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 5670a476-3ef6-4f6a-aada-6728ffba85e8
 * **Impact class:** tooling
 * **CI run:** 49655909741
@@ -34719,3 +34719,6 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Related:** f-20261215-14 repaired the eight `tree-path` survivors of run 49350341583. These four were not among them.
 * **Proof:** each surviving mutation applied by hand turns a test red, or the code it changes is removed because it cannot change a result; the next scheduled run's `tree-path` job is green.
 * **Found by:** Claude Code (Opus 5.5), 2026-12-16, while checking the remote for the f-20261216-01 push.
+* **Handled (2026-12-16):** 405a962ac repairs both red jobs of run 49655909741: `tree-path` (4 survivors) and `workspace-storage` (10 survivors in `tabStorage.ts` and `workspace.ts`, which this entry did not list). New cases in `treeReducer.test.ts`, `tabStorage.test.ts` and `workspace.treeTab.test.ts`. Removed because they could not change a result: the empty-tokens check of `deriveScoresheetRemaining` and the `changed` flag of `withRestoredTreeTabs`. Annotated as equivalent: `inspectTree`'s `requireExisting` argument there (3 mutants).
+* **Proof:** the nine mutations that remain possible were applied by hand; each turned its test file red, and the clean tree is green. The hosted proof is the next scheduled Mutation run.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"47a5a13d87062adf6e1367f73e270f291a45461bc4ddd35b7e52068cf8276f63","header_sha256":"cadaac2724b7d65981038232e41611c2e1fd5d3405c90a1342027fa7f194903d","header_status":"handled","input_sha256":"920e3fd0a59e19a35db2230c58841555598e3fd78928b9599d9fe5b392e20b23","kind":"mutation-receipt","operation":"9fa4f5a872bc4c498f8413c3e46f7c9dc26953806d99807845472ba7fb1ce410","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-02"],"target":"f-20261216-02","v":1} -->
