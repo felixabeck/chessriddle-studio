@@ -6423,8 +6423,8 @@ mod blocking_offload_scans {
         );
     }
 
-    /// Helper-level tests in `path_authority.rs` pin that the helpers keep the split, but they
-    /// do not constrain the callers. Taking `authority.with_mut(…)` around
+    /// Helper-level tests in `infra/path_authority/tests.rs` pin that the helpers keep the split, but
+    /// they do not constrain the callers. Taking `authority.with_mut(…)` around
     /// `read_engine_image_bytes` puts the whole up-to-10 MiB read back under the process-wide
     /// mutex, and those tests stay green. This is the caller-side half, and it is what goes red
     /// when a call site puts the read back under the guard — or stops going through the split

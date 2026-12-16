@@ -374,7 +374,8 @@ pub async fn get_puzzle(
             .spawn_cancellable(cancellation.clone(), move |token| {
                 let (_target, expected_object) = puzzle_binding(&resolved_for_load)?;
                 // Keep the exact authority-opened descriptor alive for the entire
-                // SQLite operation; `fetch_path` is backend-only and never crosses IPC.
+                // SQLite operation. `puzzle_database_file` hands it out backend-only, and it
+                // never crosses IPC.
                 let file_handle = resolved_for_load.puzzle_database_file()?;
                 let _pinned = resolved_for_load;
                 load_puzzles(

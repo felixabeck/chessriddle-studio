@@ -248,7 +248,8 @@ export const defaultEngineManifestSchema = z
             .string()
             .min(1)
             // DEFENCE IN DEPTH: mirror the backend's relative-component checks; the backend
-            // remains the containment boundary (`src-tauri/src/infra/path_authority.rs`).
+            // remains the containment boundary (`engine_relative_components` in
+            // `src-tauri/src/infra/path_authority/mod.rs`).
             .refine(
                 (path) =>
                     !path.includes("\0") &&

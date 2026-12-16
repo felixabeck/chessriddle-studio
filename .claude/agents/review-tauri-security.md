@@ -51,8 +51,9 @@ These are real trust transitions in this repository, not a generic security chec
   Web Storage at `src/utils/session.ts:75-77` and `src/utils/session.ts:203-204`, so a token
   regression there would be a renderer-readable persistence leak.
 * Path authority rejects symlink identities and records filesystem identity at
-  `src-tauri/src/infra/path_authority.rs:661-706`; Unix resolution walks each component with
-  no-follow opens and rechecks identity at `src-tauri/src/infra/path_authority.rs:3655-3769`.
+  `identity` in `src-tauri/src/infra/path_authority/mod.rs`; Unix resolution walks each component with
+  no-follow opens and rechecks identity at `resolve_unix` in
+  `src-tauri/src/infra/path_authority/resolved.rs`.
   The mutation layer's recursive removal is descriptor-relative, refuses links and special files,
   and bounds descent at `src-tauri/src/infra/fs.rs:448-566`.
 * Signed artifact verification is a security boundary: `fs.rs` requires integrity metadata for
@@ -95,7 +96,7 @@ one for the same native-only storage and lifetime guarantees as the existing acc
    special files. A lexical prefix or an early `canonicalize` is not enough if a later join,
    missing ancestor or symlink swap can change the object; require the authority's operation
    check, identity check and no-follow descriptor path. Pay particular attention to the
-   component validation and identity-checked resolution in `src-tauri/src/infra/path_authority.rs`,
+   component validation and identity-checked resolution in `src-tauri/src/infra/path_authority/`,
    and to callers that bypass `PathAuthority::resolve` or turn a renderer-supplied name back into a
    native path.
 5. **Writes, extraction and recursive deletion cannot escape.** Inspect every `join`, `rename`,

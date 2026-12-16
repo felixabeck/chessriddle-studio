@@ -31,8 +31,8 @@ the endgame catalogue downloads.
 **Per-entry payload.** For each entry, `signature` authenticates only `downloadLink` together with
 `sha256`; `path`, `name`, `version`, `os`, `bmi2`, and image fields are covered only by the engine
 document signature, not by the entry signature. The backend's `register_installed_engine`
-`Component::Normal` check and `validate_components` in `src-tauri/src/infra/path_authority.rs`
-remain the containment boundary.
+`Component::Normal` check (`engine_relative_components`) and `validate_components` in
+`src-tauri/src/infra/path_authority/mod.rs` remain the containment boundary.
 For databases and puzzle databases, `title`, `description`, `credit`, and the count and size
 fields are likewise covered only by the catalog document signature, not by the entry signature. The native
 filename is `${title}.db3`, so it is document-signed in the same way the engine `path` is.

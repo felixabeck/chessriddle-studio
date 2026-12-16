@@ -2269,8 +2269,8 @@ impl GameManager {
         // The abort has committed: the session is tombstoned and removed. The
         // armed retirement owner is responsible for pending teardown, including
         // cancellation. Completed cleanup failures are logged, and the committed
-        // abort returns Ok. Shutdown instead propagates cleanup failures: there the
-        // caller is `shutdown_backend`, which must know whether a child survived.
+        // abort returns Ok. Shutdown instead propagates cleanup failures through
+        // `shutdown_all`, whose caller must know whether a child survived.
         let _ = retirement.finish().await;
         Ok(())
     }
@@ -7895,7 +7895,7 @@ done
             ));
             let (shutdown, mut shutdown_rx) = watch::channel(false);
             let joined = Arc::new(AtomicBool::new(false));
-            // Stands in for `run_game_loop`, whose tail is what actually
+            // Stands in for `game_loop`, whose tail is what actually
             // terminates that session's engines once the loop breaks.
             let join = tokio::spawn({
                 let joined = joined.clone();
