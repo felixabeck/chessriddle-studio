@@ -2,7 +2,10 @@ import { Menu, type MenuItemProps } from "@mantine/core";
 import type { ComponentPropsWithoutRef } from "react";
 
 type MenuCheckboxItemProps = MenuItemProps &
-  Omit<ComponentPropsWithoutRef<"button">, keyof MenuItemProps | "role" | "aria-checked"> & {
+  Omit<
+    ComponentPropsWithoutRef<"button">,
+    keyof MenuItemProps | "role" | "aria-checked" | "title"
+  > & {
     checked: boolean;
   };
 

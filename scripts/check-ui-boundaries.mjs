@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { traverse } from "@babel/core";
+import { cannotParseError, nodeLine, parseTsSource } from "./parse-ts-source.mjs";
 import { listWorkingTreeFiles } from "./working-tree-files.mjs";
 
 let listedFiles;
@@ -56,6 +58,44 @@ function inspectMantineImports(file, contents) {
   }
 }
 
+// Package components whose `title` is a visible heading; every other one passes it to the DOM.
+const headingTitleComponents = new Set(["Alert", "Modal", "Notification"]);
+
+/**
+ * A `title` that reaches the DOM, and an SVG `<title>`, get the system's own tooltip. Types cannot
+ * refuse it, because `title` is a valid attribute of every element. A title inside a spread object
+ * is out of this check's reach.
+ */
+function inspectNativeTooltips(file, contents) {
+  if (!contents.includes("title")) return;
+  let ast;
+  try {
+    ast = parseTsSource(contents, file);
+  } catch (error) {
+    throw cannotParseError(error, file, file);
+  }
+  const report = (node, what) =>
+    violations.push(`${file}:${nodeLine(node)}: ${what}; use data-tooltip (TooltipHost) instead`);
+  traverse(ast, {
+    JSXOpeningElement(path) {
+      const { name, attributes } = path.node;
+      const root = name.type === "JSXMemberExpression" ? name.object : name;
+      const intrinsic = name.type === "JSXIdentifier" && /^[a-z]/.test(name.name);
+      if (intrinsic && name.name === "title") report(path.node, "SVG <title>");
+      const binding = path.scope.getBinding(root.name)?.path;
+      // Our own components ("./…", "@/…") declare what their `title` means.
+      const fromPackage =
+        binding?.isImportSpecifier() && !/^(?:\.|@\/)/.test(binding.parent.source.value);
+      const component = fromPackage ? (binding.node.imported.name ?? "") : undefined;
+      if (!intrinsic && (!fromPackage || headingTitleComponents.has(component))) return;
+      for (const attribute of attributes) {
+        if (attribute.type === "JSXAttribute" && attribute.name.name === "title")
+          report(attribute, "title attribute");
+      }
+    },
+  });
+}
+
 function inspectLine(file, line) {
   if (unsafeFocusReset.test(line)) {
     violations.push(`${file}: unsafe focus reset; preserve or restore :focus-visible`);
@@ -99,6 +139,7 @@ for (const file of sourceFiles) {
   if (contents === null) continue;
   if (!file.endsWith(".css")) {
     inspectMantineImports(file, contents);
+    if (file.endsWith(".tsx")) inspectNativeTooltips(file, contents);
     if (file !== externalLinkOwner && blankTargetLiteral.test(contents)) {
       violations.push(
         `${file}: direct _blank target; use ExternalLink or externalLinkProps from ${externalLinkOwner}`,

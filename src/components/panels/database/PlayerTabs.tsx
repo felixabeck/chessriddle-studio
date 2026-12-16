@@ -59,7 +59,7 @@ function PlayerTab({
         miw={0}
         maw="12rem"
         onClick={onSelect}
-        title={label}
+        data-tooltip={label}
         styles={TRUNCATED_LABEL}
       >
         {label}
@@ -139,7 +139,7 @@ export function PlayerTabButtons({
       aria-pressed={pressed}
       miw={0}
       maw="100%"
-      title={label}
+      data-tooltip={label}
       styles={TRUNCATED_LABEL}
       onClick={onClick}
     >

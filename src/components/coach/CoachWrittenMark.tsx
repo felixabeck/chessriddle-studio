@@ -13,7 +13,7 @@ export function CoachWrittenMark({ testId }: { testId?: string }) {
     <span
       className={classes.coachWrittenMark}
       role="img"
-      title={t("Coach.Notebook.Badge.WrittenByCoach")}
+      data-tooltip={t("Coach.Notebook.Badge.WrittenByCoach")}
       aria-label={t("Coach.Notebook.Badge.WrittenByCoach")}
       data-testid={testId}
     >

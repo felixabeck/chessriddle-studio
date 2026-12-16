@@ -395,7 +395,8 @@ function BoardControls({
                 </Group>
               }
               disabled={reading}
-              title={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
+              data-tooltip={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
+              aria-description={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
               onClick={() => toggleEditingMode()}
             >
               {t("Board.Action.EditPosition")}

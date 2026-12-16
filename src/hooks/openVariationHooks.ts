@@ -13,7 +13,7 @@ import type { TreeStore } from "@/state/store/tree";
 import { useOwnerTab, useTabAtom } from "@/state/tabScope";
 import { createOpenVariationCheck, type OpenVariationCheck } from "@/state/openVariations";
 import type { FileOccurrenceLookup } from "@/state/transpositionTarget";
-import { getTabFile, getTabGameNumber } from "@/utils/tabs";
+import { getTabFile, getTabGameNumber, isRepertoireTab } from "@/utils/tabs";
 import type { TreeNode } from "@/utils/treeReducer";
 
 /** Reads no store: the hooks below take the tab's store optionally, and a hook cannot be skipped. */
@@ -58,6 +58,16 @@ export function useFileOccurrences(store?: TreeStore): FileOccurrenceLookup | nu
                 : null,
         [fileIndex, openChapter, color],
     );
+}
+
+/**
+ * Whether this tab marks open variations: the frame, the count and the jump key belong together.
+ * Only a repertoire does. Its side lines are the opponent's moves, so one without a reply is a gap;
+ * in a game a side line one move long is a finished remark ("h3 was better").
+ */
+export function useMarksOpenVariations(): boolean {
+    const [currentTab] = useOwnerTab();
+    return isRepertoireTab(currentTab);
 }
 
 /**

@@ -162,8 +162,8 @@ export type NotationRowOptions = {
     /** Side-line root nodes (`parent.children[1..n]`) hidden by a filter. */
     hiddenVariations?: ReadonlySet<TreeNode>;
     /**
-     * Flag open variations by this check (`createOpenVariationCheck`): for the notation of a tree
-     * that is being built. Absent, no move is flagged.
+     * Flag open variations by this check (`createOpenVariationCheck`): for the notation of a
+     * repertoire that is being built. Absent, no move is flagged.
      */
     openVariations?: OpenVariationCheck;
     /**

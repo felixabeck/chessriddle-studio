@@ -58,7 +58,7 @@ for (const tableView of [false, true]) {
         // No word label: the look and a name for assistive technology say it is the Coach's.
         const coach = notation.locator("[data-notation-coach-comment]");
         await expect(coach.first()).toHaveText("From the Coach: Takes the centre at once.");
-        await expect(coach.first()).toHaveAttribute("title", "From the Coach");
+        await expect(coach.first()).toHaveAttribute("data-tooltip", "From the Coach");
         await expect(coach.first()).toHaveCSS("font-style", "italic");
         await expect(notation).toContainText("My usual start.");
         await expect(coach.nth(1)).toHaveText("From the Coach: The Sicilian is the sharper reply.");

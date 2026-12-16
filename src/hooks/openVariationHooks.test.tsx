@@ -40,6 +40,7 @@ vi.mock("@/utils/tabs", async (original) => ({
   ...(await original<typeof import("@/utils/tabs")>()),
   getTabFile: () => ({ handle: "file-handle", metadata: { type: tabFileType.value } }),
   getTabGameNumber: () => 0,
+  isRepertoireTab: () => tabFileType.value === "repertoire",
 }));
 vi.mock("@/state/fileFreshness", async (original) => ({
   ...(await original<typeof import("@/state/fileFreshness")>()),

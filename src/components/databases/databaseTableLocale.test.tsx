@@ -269,7 +269,7 @@ function expectNumeric(cell: HTMLElement) {
 function expectTruncated(cell: HTMLElement, value: string) {
   const text = cell.querySelector("span")!;
   expect(text.textContent).toBe(value);
-  expect(text.title).toBe(value);
+  expect(text.dataset.tooltip).toBe(value);
   expect(text.style.whiteSpace).toBe("nowrap");
   expect(text.style.textOverflow).toBe("ellipsis");
   expect(text.style.overflow).toBe("hidden");

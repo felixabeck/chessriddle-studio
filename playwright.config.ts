@@ -518,6 +518,21 @@ export default defineConfig({
             },
         },
         {
+            name: "open-variation-tooltip",
+            testMatch: /open-variation-tooltip\.spec\.ts/,
+            use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "dark" },
+        },
+        {
+            // The desktop app renders in WebKitGTK, which fires its own pointer events.
+            name: "open-variation-tooltip-webkit",
+            testMatch: /open-variation-tooltip\.spec\.ts/,
+            use: {
+                ...devices["Desktop Safari"],
+                viewport: { width: 1280, height: 900 },
+                colorScheme: "dark",
+            },
+        },
+        {
             name: "board-animation-speed",
             testMatch: /board-animation-speed\.spec\.ts/,
             use: { ...chromium, viewport: { width: 1280, height: 900 }, colorScheme: "light" },

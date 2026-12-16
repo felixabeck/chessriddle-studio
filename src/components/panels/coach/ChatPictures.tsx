@@ -85,7 +85,7 @@ export function ChatQuestionPictures({ pictures }: { pictures: readonly (string 
             className={classes.chatPictureGone}
             role="img"
             aria-label={t("Coach.ChatPictures.Gone")}
-            title={t("Coach.ChatPictures.Gone")}
+            data-tooltip={t("Coach.ChatPictures.Gone")}
             data-testid="chat-question-picture-gone"
           >
             <ImageOff size="1rem" aria-hidden />

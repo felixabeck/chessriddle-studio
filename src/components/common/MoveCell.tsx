@@ -56,6 +56,8 @@ interface MoveCellProps {
   analysis?: boolean;
   /** A side line one move long: framed with a dashed line until it gets a second move. */
   openVariation?: boolean;
+  /** A note on the move for the tooltip and assistive technology; the marks above bring their own. */
+  hint?: string;
   /** Flagged as unsure during an active scoresheet photo review. */
   unsure?: boolean;
   /** A finished puzzle's verdict on this move (MoveCell.module.css draws it). */
@@ -133,11 +135,11 @@ function MoveCell(props: MoveCellProps) {
           ? t("Notation.SolutionMark.Solution")
           : undefined;
   const showsSolution = props.solutionMark === "correction" || props.solutionMark === "revealed";
-  const title = props.unsure
+  const hint = props.unsure
     ? t("Notation.UnsureMove")
     : props.openVariation
       ? t("Notation.OpenVariation")
-      : undefined;
+      : props.hint;
 
   return (
     <Box
@@ -148,7 +150,8 @@ function MoveCell(props: MoveCellProps) {
       data-notation-open-variation={props.openVariation ? "true" : undefined}
       data-notation-unsure={props.unsure ? "true" : undefined}
       data-notation-solution-mark={props.solutionMark}
-      title={title}
+      data-tooltip={hint}
+      aria-description={hint}
       aria-label={
         props.unsure
           ? t("Notation.UnsureMoveLabel", { move: `${formattedMove}${formattedNags}` })

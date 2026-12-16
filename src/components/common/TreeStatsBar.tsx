@@ -5,7 +5,11 @@ import { useSettledTree, useTreeViewDeferred } from "@/state/deferredTreeView";
 import type { TreeStore } from "@/state/store/tree";
 import { getTreeStats } from "@/utils/repertoire";
 import { releasePointerFocus } from "./MoveCell";
-import { useOpenVariationCheck, useVariationJump } from "@/hooks/openVariationHooks";
+import {
+  useMarksOpenVariations,
+  useOpenVariationCheck,
+  useVariationJump,
+} from "@/hooks/openVariationHooks";
 
 const DEFERRED_STATS = { total: 0, leafs: 0, depth: 0, openVariations: 0 };
 
@@ -28,6 +32,7 @@ export function TreeStatsBar({ store }: { store: TreeStore }) {
   // A hook, not a read at render: the React Compiler would cache a plain read per store.
   const deferred = useTreeViewDeferred(store);
   const stats = useTreeStats(settled, deferred, store);
+  const marksOpenVariations = useMarksOpenVariations();
   const goToNextOpenVariation = useVariationJump(store);
   const openVariationsLabel = `${t("TreeStats.OpenVariations")}: ${stats.openVariations}`;
   return (
@@ -42,12 +47,14 @@ export function TreeStatsBar({ store }: { store: TreeStore }) {
       <Text fz="xs" c="dimmed">
         {t("TreeStats.TotalMoves")}: {stats.total}
       </Text>
-      <JumpStat
-        label={openVariationsLabel}
-        count={stats.openVariations}
-        title={t("TreeStats.NextOpenVariation")}
-        onJump={goToNextOpenVariation}
-      />
+      {marksOpenVariations && (
+        <JumpStat
+          label={openVariationsLabel}
+          count={stats.openVariations}
+          hint={t("TreeStats.NextOpenVariation")}
+          onJump={goToNextOpenVariation}
+        />
+      )}
     </Group>
   );
 }
@@ -56,12 +63,12 @@ export function TreeStatsBar({ store }: { store: TreeStore }) {
 function JumpStat({
   label,
   count,
-  title,
+  hint,
   onJump,
 }: {
   label: string;
   count: number;
-  title: string;
+  hint: string;
   onJump: () => void;
 }) {
   if (count === 0) {
@@ -77,7 +84,8 @@ function JumpStat({
       fz="xs"
       c="var(--cf-open-variation)"
       td="underline"
-      title={title}
+      data-tooltip={hint}
+      aria-description={hint}
       onClick={(event) => {
         // The jump moves the game elsewhere; a later key press must not ring this control.
         releasePointerFocus(event);

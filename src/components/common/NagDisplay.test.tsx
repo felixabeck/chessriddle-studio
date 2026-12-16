@@ -131,8 +131,9 @@ test.each([
   { nags: [220, 1], glyph: "!" },
 ])("Board projects NAGs $nags into hint $glyph", async ({ nags, glyph }) => {
   await render(<Board editingMode={false} boardRef={{ current: null }} />, nags);
-  const title = host.querySelector("svg > title");
-  expect(title?.textContent ?? null).toBe(glyph);
+  const hint = host.querySelector("[data-board-annotation-hint]");
+  expect(hint?.getAttribute("data-tooltip") ?? null).toBe(glyph);
+  expect(hint?.querySelector("svg")?.getAttribute("aria-label") ?? null).toBe(glyph);
   expect(host.querySelector("svg g path") !== null).toBe(glyph !== null);
   const board = host.querySelector("[data-board-focus-target]") as HTMLElement;
   // The last move keeps the user's highlight colour; an annotation never recolours its squares.

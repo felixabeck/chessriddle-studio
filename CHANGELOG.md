@@ -16,6 +16,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Board
 
+- Every hint under the mouse pointer now has the app's own look. Many, such as those of notation marks, clocks and shortened names, still showed the system's tooltip.
 - Hold Shift, Alt or Ctrl (Cmd on macOS) over a board and a small dot beside the mouse pointer shows the color a right-click will draw.
 
 ### Databases
@@ -45,6 +46,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Repertoires
 
+- Open variations are a repertoire feature now: only there is a side line one move long framed and counted, and only there does `u` jump to the next one. In a game such a line is usually a finished remark.
 - In Read, the notation shows only the comment of the current move. An earlier move of the line that has a comment shows a small comment sign instead: point at it to read the comment, or click it to go to that move. "Only the current move's comment" in the notation's View menu turns this off and shows every comment of the line again.
 
 ## 1.11.0

@@ -737,7 +737,7 @@ describe("BoardAnalysis", () => {
   });
 
   test.each(["repertoire", "game"] as const)(
-    "passes the %s file metadata type to Board as repertoire",
+    "passes the %s file type to Board, and marks open variations in a repertoire only",
     async (type) => {
       await act(async () =>
         jotaiStore.set(tabsAtom, (tabs) =>
@@ -759,6 +759,10 @@ describe("BoardAnalysis", () => {
       );
       expect(board).toHaveBeenCalled();
       expect(board.mock.lastCall?.[0].repertoire).toBe(type === "repertoire");
+      const notation = document.querySelector("[data-game-notation]");
+      expect(notation?.getAttribute("data-mark-open-variations")).toBe(
+        String(type === "repertoire"),
+      );
     },
   );
 
@@ -1499,11 +1503,6 @@ describe("BoardAnalysis", () => {
     } finally {
       document.removeEventListener("analysis-panel-scroll", onScrollEvent);
     }
-  });
-
-  test("the analysis notation asks for the open-variation mark: it is where a file is built", () => {
-    const notation = document.querySelector("[data-game-notation]");
-    expect(notation?.getAttribute("data-mark-open-variations")).toBe("true");
   });
 
   async function resetToFirstMove() {

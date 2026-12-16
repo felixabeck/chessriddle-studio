@@ -24,7 +24,7 @@ Practise your repertoire in the {{label:Board.Tabs.Practice}} tab:
 - Configure spaced-repetition grading and new-card limits in [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 
 In the notation on the analysis board:
-- A side line that is only one move long is framed with a dashed border as an {{label:Notation.OpenVariation}} so you can spot unfinished branches. Press the {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} shortcut to jump to the next one.
+- A side line that is only one move long is framed with a dashed border as an {{label:Notation.OpenVariation}} so you can spot unfinished branches. Press the {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} shortcut to jump to the next one. Only repertoires show this mark; in games and other files, a side line of one move is left as it is.
 - When a position appears in another branch of the same repertoire, a {{label:Notation.Transposition}} icon appears beside the move; click it to jump to the other branch.
 - At the end of a line whose position goes on in another branch, the right arrow key continues there. While you stay in that branch, the left arrow key brings you back to the end of the line you came from; after a click elsewhere it walks back through the other branch.
 

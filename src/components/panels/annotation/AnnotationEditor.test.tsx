@@ -742,7 +742,7 @@ test.each(commentDialectCases)(
     expect(editorElement().querySelector(forbiddenCommentElements)).toBeNull();
     expect(commentDomText(editorElement())).toBe(text);
     const fixture = { text, formatting, absent };
-    assertCommentFormatting(editorElement(), fixture);
+    assertCommentFormatting(editorElement(), fixture, "editor");
     await act(async () => {
       const end = editor().state.doc.content.size - 1;
       // Append an unformatted edit, independently of the preceding text's marks.
@@ -755,7 +755,7 @@ test.each(commentDialectCases)(
       editor().commands.setContent(expected, { emitUpdate: false, contentType: "markdown" });
     });
     expect(commentDomText(editorElement())).toBe(text + "!");
-    assertCommentFormatting(editorElement(), fixture);
+    assertCommentFormatting(editorElement(), fixture, "editor");
     const readerHost = document.createElement("div");
     const readerRoot = createRoot(readerHost);
     try {
@@ -770,7 +770,7 @@ test.each(commentDialectCases)(
       );
       const readerContent = readerHost.querySelector("[data-comment-reader]")!;
       expect(commentDomText(readerContent)).toBe(text + "!");
-      assertCommentFormatting(readerContent, fixture);
+      assertCommentFormatting(readerContent, fixture, "reader");
     } finally {
       await act(async () => readerRoot.unmount());
     }
@@ -1151,7 +1151,7 @@ function readerFormatting(element: Element) {
         ];
         if (type) marks.push({ type });
         if (parent.tagName === "A")
-          marks.push(link(parent.getAttribute("href")!, parent.getAttribute("title")));
+          marks.push(link(parent.getAttribute("href")!, parent.getAttribute("data-tooltip")));
       }
       spans.push({ text: node.nodeType === Node.TEXT_NODE ? node.textContent! : "\n", marks });
     } else {

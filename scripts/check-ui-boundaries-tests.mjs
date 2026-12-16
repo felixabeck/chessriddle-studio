@@ -221,3 +221,45 @@ test("allows _blank target inside ExternalLink.tsx", async () => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.error, undefined);
 });
+
+test("rejects native tooltips on elements and on package components that pass title on", async () => {
+  const source = [
+    'import { Alert, Menu, Text as Label } from "@mantine/core";',
+    'import { Search } from "lucide-react";',
+    'import AppModal from "./AppModal";',
+    "export const view = (",
+    "  <>",
+    '    <span title="a" />',
+    '    <Label title="b" />',
+    '    <Menu.Item title="c" />',
+    '    <Search title="c" />',
+    "    <svg><title>d</title></svg>",
+    '    <Alert title="heading" />',
+    '    <AppModal title="heading" />',
+    '    <span data-tooltip="hint" />',
+    "  </>",
+    ");",
+    "",
+  ].join("\n");
+  const result = await runChecker("src/view.tsx", (root) =>
+    writeListedFile(root, "src/view.tsx", source),
+  );
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.stderr.trim().split("\n").slice(1), [
+    "src/view.tsx:6: title attribute; use data-tooltip (TooltipHost) instead",
+    "src/view.tsx:7: title attribute; use data-tooltip (TooltipHost) instead",
+    "src/view.tsx:8: title attribute; use data-tooltip (TooltipHost) instead",
+    "src/view.tsx:9: title attribute; use data-tooltip (TooltipHost) instead",
+    "src/view.tsx:10: SVG <title>; use data-tooltip (TooltipHost) instead",
+  ]);
+});
+
+test("names a file it cannot parse", async () => {
+  const result = await runChecker("src/broken.tsx", (root) =>
+    writeListedFile(root, "src/broken.tsx", 'export const view = <span title="a">;\n'),
+  );
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Cannot parse src\/broken\.tsx/);
+});

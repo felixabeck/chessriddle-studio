@@ -173,7 +173,7 @@ test.each([
 
 test("only an open variation carries the mark and its explanation", async () => {
   expect(cell().hasAttribute("data-notation-open-variation")).toBe(false);
-  expect(cell().hasAttribute("title")).toBe(false);
+  expect(cell().hasAttribute("data-tooltip")).toBe(false);
 
   await act(async () =>
     root.render(
@@ -190,8 +190,26 @@ test("only an open variation carries the mark and its explanation", async () => 
   );
 
   expect(cell().getAttribute("data-notation-open-variation")).toBe("true");
-  expect(cell().getAttribute("title")).toBe("Notation.OpenVariation");
+  expect(cell().getAttribute("data-tooltip")).toBe("Notation.OpenVariation");
   expect(cell().classList.contains(classes.cell)).toBe(true);
+});
+
+test("a hint of the caller's own is the move's tooltip and description", async () => {
+  await act(async () =>
+    root.render(
+      <MoveCell
+        annotations={[]}
+        isStart={false}
+        isCurrentVariation={false}
+        move="c6"
+        onClick={onClick}
+        onContextMenu={() => {}}
+        hint="Beside the repertoire"
+      />,
+    ),
+  );
+  expect(cell().getAttribute("data-tooltip")).toBe("Beside the repertoire");
+  expect(cell().getAttribute("aria-description")).toBe("Beside the repertoire");
 });
 
 test("an unsure move carries data-notation-unsure and announces itself to assistive technology", async () => {
@@ -213,7 +231,8 @@ test("an unsure move carries data-notation-unsure and announces itself to assist
   );
 
   expect(cell().getAttribute("data-notation-unsure")).toBe("true");
-  expect(cell().getAttribute("title")).toBe("Notation.UnsureMove");
+  expect(cell().getAttribute("data-tooltip")).toBe("Notation.UnsureMove");
+  expect(cell().getAttribute("aria-description")).toBe("Notation.UnsureMove");
   expect(cell().getAttribute("aria-label")).toBe("Notation.UnsureMoveLabel");
 });
 

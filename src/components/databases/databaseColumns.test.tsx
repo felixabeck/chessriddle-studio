@@ -19,14 +19,14 @@ test("numeric and date presets leave widths to browser auto layout", () => {
   }
 });
 
-test("truncated text caps only its content and preserves the full value in a native tooltip", () => {
+test("truncated text caps only its content and preserves the full value in a tooltip", () => {
   const preset = truncatedTextColumn<{ site: string | null }>((record) => record.site);
   const host = document.createElement("div");
   const fullValue = 'A long site name with <markup> & "quotes"';
   host.innerHTML = renderToStaticMarkup(preset.render({ site: fullValue }));
   const text = host.querySelector("span")!;
   expect(text.textContent).toBe(fullValue);
-  expect(text.title).toBe(fullValue);
+  expect(text.dataset.tooltip).toBe(fullValue);
   expect(text.style.maxWidth).toBe("16rem");
   expect(text.style.whiteSpace).toBe("nowrap");
   expect(text.style.overflow).toBe("hidden");
@@ -34,7 +34,7 @@ test("truncated text caps only its content and preserves the full value in a nat
   expect(preset).not.toHaveProperty("width");
   host.innerHTML = renderToStaticMarkup(preset.render({ site: null }));
   expect(host.querySelector("span")!.textContent).toBe("");
-  expect(host.querySelector("span")!.title).toBe("");
+  expect(host.querySelector("span")!.dataset.tooltip).toBe("");
 });
 
 test.each([

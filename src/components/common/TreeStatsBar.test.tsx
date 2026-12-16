@@ -18,6 +18,12 @@ vi.mock("react-i18next", () => ({
       options?.count === undefined ? key : `${key}:${options.count}`,
   }),
 }));
+// The tab is a repertoire unless a test says otherwise: only there are open variations counted.
+const tab = vi.hoisted(() => ({ repertoire: true }));
+vi.mock("@/utils/tabs", async (original) => ({
+  ...(await original<typeof import("@/utils/tabs")>()),
+  isRepertoireTab: () => tab.repertoire,
+}));
 vi.mock("@/utils/repertoire", async (original) => {
   const actual = await original<typeof import("@/utils/repertoire")>();
   return { ...actual, getTreeStats: vi.fn(actual.getTreeStats) };
@@ -32,6 +38,7 @@ let store: TreeStore;
 let atoms: ReturnType<typeof createStore>;
 
 beforeEach(() => {
+  tab.repertoire = true;
   installMatchMediaStub();
   host = document.createElement("div");
   document.body.append(host);
@@ -97,7 +104,8 @@ test("the open-variation count jumps to the next one and turns hidden variations
   await render();
   const button = host.querySelector("button")!;
   expect(button.textContent).toBe("TreeStats.OpenVariations: 2");
-  expect(button.title).toBe("TreeStats.NextOpenVariation");
+  expect(button.dataset.tooltip).toBe("TreeStats.NextOpenVariation");
+  expect(button.getAttribute("aria-description")).toBe("TreeStats.NextOpenVariation");
   // The count is written in the mark's own colour, not the dimmed colour of its neighbours.
   expect(button.style.color).toBe("var(--cf-open-variation)");
 
@@ -158,6 +166,20 @@ test("a jump the practice drill refuses leaves the cursor and the hidden variati
 
   expect(store.getState().position).toEqual([0]);
   expect(atoms.get(showVariations)).toBe(false);
+});
+
+test("a game's stats carry no open-variation count: its one-move side lines are finished remarks", async () => {
+  tab.repertoire = false;
+  store.getState().makeMoves({ payload: ["e4", "e5"] });
+  store.getState().goToStart();
+  store.getState().makeMove({ payload: "d4" });
+  await render();
+  expect(labels()).toEqual([
+    "TreeStats.Variations: 2",
+    "TreeStats.MaxDepth: 2",
+    "TreeStats.TotalMoves: 3",
+  ]);
+  expect(host.querySelector("button")).toBeNull();
 });
 
 // Several own replies are normal and all count in practice (2026-12-02), so a repertoire's bar

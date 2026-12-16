@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertori di apertura
 summary: Crea un repertorio, vedi le sue partite come un unico albero, come elenco o in cartelle, importa e aggiungi linee, dai un nome alle posizioni e lavora su una parte, costruisci la copertura rispetto a un database di riferimento, allenati con la ripetizione dilazionata, tieni più risposte tue in una stessa posizione e monitora varianti aperte e trasposizioni. Gli elenchi mostrano le linee sotto una posizione e le posizioni con più mosse tue.
-source: 2dc2013ca65f584c
+source: 7d148a37832562e8
 ---
 
 I repertori sono file PGN di tipo Repertorio che aggiungono le schede {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} alla scacchiera di analisi. Un repertorio contiene partite, ad esempio una per apertura o capitolo. Aprendo un file di repertorio, tutte le sue partite vengono mostrate unite in un unico albero (vedi sotto). La scacchiera di un repertorio si apre su {{label:Board.Tabs.Repertoire}}.
@@ -25,7 +25,7 @@ Esercita il tuo repertorio nella scheda {{label:Board.Tabs.Practice}}:
 - Configura la valutazione della ripetizione dilazionata e il limite di nuove posizioni in [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 
 Nella notazione sulla scacchiera di analisi:
-- Una linea secondaria lunga una sola mossa viene incorniciata con bordo tratteggiato come {{label:Notation.OpenVariation}} per aiutarti a individuare rami incompleti. Premi la scorciatoia {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} per passare alla successiva.
+- Una linea secondaria lunga una sola mossa viene incorniciata con bordo tratteggiato come {{label:Notation.OpenVariation}} per aiutarti a individuare rami incompleti. Premi la scorciatoia {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} per passare alla successiva. Questo segno appare solo nei repertori; nelle partite e negli altri file una linea secondaria di una sola mossa non viene evidenziata.
 - Quando una posizione compare in un altro ramo dello stesso repertorio, accanto alla mossa compare l’icona {{label:Notation.Transposition}}; facci clic sopra per passare all’altro ramo.
 - Alla fine di una linea la cui posizione prosegue in un altro ramo, il tasto freccia destra continua lì. Finché resti in quel ramo, il tasto freccia sinistra ti riporta alla fine della linea da cui sei arrivato; dopo un clic altrove, torna indietro lungo l’altro ramo.
 

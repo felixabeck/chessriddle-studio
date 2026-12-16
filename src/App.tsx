@@ -53,6 +53,7 @@ import { appCssVariablesResolver, createAppTheme } from "./styles/theme";
 import { initializePathOwners } from "./state/pathOwners";
 import { SessionPersistenceNotice } from "./components/home/SessionPersistenceNotice";
 import { AutomaticStockfishNotice } from "./components/home/AutomaticStockfishNotice";
+import { TooltipHost } from "./components/common/TooltipHost";
 import { FixedNoticeStack, fixedNoticeToastRoot } from "./components/home/FixedNoticeStack";
 import { installNativeContextMenuSuppression } from "./utils/nativeContextMenu";
 
@@ -296,6 +297,7 @@ export default function App() {
             }}
           />
           <RouterProvider router={router} />
+          <TooltipHost />
           <FixedNoticeStack>
             <SessionPersistenceNotice />
             <AutomaticStockfishNotice />

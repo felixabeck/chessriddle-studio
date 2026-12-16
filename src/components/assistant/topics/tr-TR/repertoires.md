@@ -2,7 +2,7 @@
 id: repertoires
 title: Açılış repertuvarları
 summary: Repertuvar oluşturma, oyunlarını tek bir ağaç, liste veya klasörler halinde görme, varyant içe aktarma ve ekleme, konumları adlandırma ve bir bölüm üzerinde çalışma, referans veritabanına göre kapsam kurma, aralıklı tekrarla çalışma, aynı konumda kendi birkaç yanıtınızı tutma ve açık varyasyonları ve transpozisyonları takip etme. Listeler bir konumun altındaki varyantları ve birden fazla kendi hamlenizin olduğu konumları gösterir.
-source: 2dc2013ca65f584c
+source: 7d148a37832562e8
 ---
 
 Repertuvarlar, analiz tahtasına {{label:Board.Tabs.Repertoire}} ve {{label:Board.Tabs.Practice}} sekmelerini ekleyen Repertuvar türündeki PGN dosyalarıdır. Bir repertuvar oyunlar içerir, örneğin her açılış veya bölüm için bir oyun. Bir repertuvar dosyasını açmak tüm oyunlarını tek bir ağaçta birleştirilmiş olarak gösterir (aşağıya bakın). Bir repertuvarın tahtası {{label:Board.Tabs.Repertoire}} sekmesinde açılır.
@@ -25,7 +25,7 @@ Repertuvarını {{label:Board.Tabs.Practice}} sekmesinde çalış:
 - Aralıklı tekrar derecelendirmesini ve yeni kart sınırlarını [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]) içinde yapılandırın.
 
 Analiz tahtasındaki notasyonda:
-- Yalnızca bir hamle uzunluğundaki bir yan varyant, tamamlanmamış dalları fark edebilmeniz için {{label:Notation.OpenVariation}} olarak kesikli çerçeveyle gösterilir. Bir sonrakine atlamak için {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} kısayoluna basın.
+- Yalnızca bir hamle uzunluğundaki bir yan varyant, tamamlanmamış dalları fark edebilmeniz için {{label:Notation.OpenVariation}} olarak kesikli çerçeveyle gösterilir. Bir sonrakine atlamak için {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} kısayoluna basın. Bu işaret yalnızca repertuvarlarda görünür; oyunlarda ve diğer dosyalarda tek hamlelik bir yan varyant işaretlenmez.
 - Bir konum aynı repertuvarın başka bir dalında da ortaya çıktığında hamlenin yanında bir {{label:Notation.Transposition}} simgesi görünür; diğer dala atlamak için bu simgeye tıklayın.
 - Konumu başka bir dalda devam eden bir varyantın sonunda sağ ok tuşu oradan devam eder. O dalda kaldığınız sürece sol ok tuşu sizi geldiğiniz varyantın sonuna geri götürür; başka bir yere tıkladıktan sonra diğer dal boyunca geri gider.
 

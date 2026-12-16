@@ -8,7 +8,7 @@
    mode with depth shown) fit down to the 20rem engine-area floor (ENGINE_AREA_FLOOR_REM).
    Below 32rem the Threat badge goes: the pressed red threat toggle and the red stripe still
    mark threat mode. Below 26rem the 1-5 line selector becomes a content-sized Select and the
-   depth loses its label, which stays in the stats' title. */
+   depth loses its label, which stays in the stats' tooltip. */
 .linesCompact {
   display: none;
 }

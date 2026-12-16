@@ -9,7 +9,7 @@ import { chooseVariationAtom } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { nextContinuation } from "@/state/store/tree";
 import { isEngineLinePreviewOpen, isHotkeySuppressed } from "@/utils/keyboardOwnership";
-import { useVariationJump } from "@/hooks/openVariationHooks";
+import { useMarksOpenVariations, useVariationJump } from "@/hooks/openVariationHooks";
 import { TreeStateContext, useVariationChooser } from "@/components/common/TreeStateContext";
 import IconAction from "./IconAction";
 import { releaseFocusOnMoveKey } from "./MoveCell";
@@ -45,6 +45,7 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
   const previousBranch = useStore(store, (s) => s.previousBranch);
   const nextBranching = useStore(store, (s) => s.nextBranching);
   const previousBranching = useStore(store, (s) => s.previousBranching);
+  const marksOpenVariations = useMarksOpenVariations();
   const goToNextOpenVariation = useVariationJump(store);
   const chooseVariation = useAtomValue(chooseVariationAtom);
 
@@ -158,7 +159,7 @@ function MoveControls({ readOnly }: { readOnly?: boolean }) {
   useHotkeys(
     keyMap.NEXT_OPEN_VARIATION.keys,
     moveKey(navigate(goToNextOpenVariation)),
-    shortcutOptions(),
+    shortcutOptions(marksOpenVariations),
   );
 
   return (

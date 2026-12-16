@@ -174,7 +174,7 @@ function CompleteMoveCell({
     clockTime !== undefined ? (
       <span
         className={classes.clockTime}
-        title={t("Notation.ClockTime")}
+        data-tooltip={t("Notation.ClockTime")}
         aria-label={`${t("Notation.ClockTime")}: ${clockTime}`}
         data-notation-clock
       >
@@ -234,7 +234,7 @@ function CompleteMoveCell({
             className={classes.coachLine}
             data-notation-coach-line
             role="img"
-            title={t("Notation.CoachLineHint")}
+            data-tooltip={t("Notation.CoachLineHint")}
             aria-label={t("Notation.CoachLineHint")}
           >
             <AiChatIcon aria-hidden />
@@ -465,7 +465,8 @@ function MoveActionItems({
         <Menu.Item
           leftSection={<Grid2x2 size="0.875rem" />}
           disabled={reading}
-          title={readReason}
+          data-tooltip={readReason}
+          aria-description={readReason}
           onClick={() => onAction(actions.toggleDiagram!)}
         >
           {hasDiagram ? t("Notation.RemoveDiagram") : t("Notation.AddDiagram")}
@@ -475,7 +476,8 @@ function MoveActionItems({
         <Menu.Item
           leftSection={<Flag size="0.875rem" />}
           disabled={reading}
-          title={readReason}
+          data-tooltip={readReason}
+          aria-description={readReason}
           onClick={() => onAction(actions.markGameEnd!)}
         >
           {isGameEnd ? t("Notation.ClearGameEnd") : t("Notation.MarkGameEndHere")}
@@ -485,7 +487,8 @@ function MoveActionItems({
         <Menu.Item
           leftSection={<Flag size="0.875rem" />}
           disabled={reading}
-          title={readReason}
+          data-tooltip={readReason}
+          aria-description={readReason}
           onClick={() => onAction(actions.markStart!)}
         >
           {t("Menu.MarkAsStart")}
@@ -495,7 +498,8 @@ function MoveActionItems({
         <Menu.Item
           leftSection={<ArrowUpRight size="0.875rem" />}
           disabled={reading}
-          title={readReason}
+          data-tooltip={readReason}
+          aria-description={readReason}
           onClick={() => onAction(actions.promoteToMainline!)}
         >
           {t("Menu.PromoteToMainLine")}
@@ -504,7 +508,8 @@ function MoveActionItems({
       <Menu.Item
         leftSection={<ArrowUpRight size="0.875rem" />}
         disabled={reading}
-        title={readReason}
+        data-tooltip={readReason}
+        aria-description={readReason}
         onClick={() => onAction(actions.promote)}
       >
         {t("Menu.PromoteVariation")}

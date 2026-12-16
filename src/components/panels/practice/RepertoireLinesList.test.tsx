@@ -603,19 +603,28 @@ test("Train hands over a folder's card positions, and waits for a folder with no
     header(folder).querySelector<HTMLButtonElement>("[data-folder-train]")!;
   // 1. d4 d5 holds no position to train; the Sicilian's only card is practised and not due.
   expect(trainOf("Queen pawn").disabled).toBe(true);
-  expect(trainOf("Queen pawn").parentElement?.title).toBe("Board.Repertoire.Folders.TrainNoCards");
+  expect(trainOf("Queen pawn").getAttribute("aria-description")).toBe(
+    "Board.Repertoire.Folders.TrainNoCards",
+  );
+  expect(trainOf("Queen pawn").parentElement?.dataset.tooltip).toBe(
+    "Board.Repertoire.Folders.TrainNoCards",
+  );
   expect(trainOf("Sicilian").disabled).toBe(true);
-  expect(trainOf("Sicilian").parentElement?.title).toBe("Board.Repertoire.Folders.TrainNothingDue");
+  expect(trainOf("Sicilian").parentElement?.dataset.tooltip).toBe(
+    "Board.Repertoire.Folders.TrainNothingDue",
+  );
   await click(trainOf(""));
   expect(train).toHaveBeenCalledExactlyOnceWith("");
   // Without the deck nothing can be trained.
   await renderList(store, { statuses: null, onTrainFolder: train });
   expect(trainOf("").disabled).toBe(true);
-  expect(trainOf("").parentElement?.title).toBe("Board.Repertoire.Folders.TrainNoDeck");
+  expect(trainOf("").parentElement?.dataset.tooltip).toBe("Board.Repertoire.Folders.TrainNoDeck");
   // Nor before the cards are placed: no figure is shown as if the lines held none.
   await renderList(store, { cards: false, statuses: new Map(), onTrainFolder: train });
   expect(trainOf("Sicilian").disabled).toBe(true);
-  expect(trainOf("Sicilian").parentElement?.title).toBe("Board.Repertoire.Folders.TrainNoDeck");
+  expect(trainOf("Sicilian").parentElement?.dataset.tooltip).toBe(
+    "Board.Repertoire.Folders.TrainNoDeck",
+  );
   expect(header("Sicilian").querySelector("[data-folder-learned]")).toBeNull();
   expect(header("Sicilian").querySelector("[data-folder-due]")).toBeNull();
 });

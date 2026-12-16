@@ -9,12 +9,18 @@ import {
 export function assertCommentFormatting(
     element: Element,
     fixture: Pick<CommentDialectCase, "text" | "formatting" | "absent">,
+    surface: "editor" | "reader",
 ): void {
     for (const selector of fixture.absent) {
         expect(element.querySelector(commentMarkSelector(selector))).toBeNull();
     }
     for (const mark of fixture.formatting) {
-        expect(commentMarkedText(element, mark.selector).replace(/\s/g, "")).toBe(
+        // The editor keeps a link's title as that attribute; the reader shows it in the app's tooltip.
+        const selector =
+            surface === "reader"
+                ? mark.selector.replace("[title=", "[data-tooltip=")
+                : mark.selector;
+        expect(commentMarkedText(element, selector).replace(/\s/g, "")).toBe(
             mark.text.replace(/\s/g, ""),
         );
     }

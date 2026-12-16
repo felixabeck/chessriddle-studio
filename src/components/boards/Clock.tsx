@@ -57,7 +57,7 @@ function Clock({
   const clockText = clock === undefined ? "0:00" : formatClock(clock);
   const resolvedControl = resolveTimeControl(headers, color);
   const controlText = resolvedControl ? formatTimeControl(resolvedControl, t) : undefined;
-  const clockTitle = estimated
+  const clockHint = estimated
     ? [t("Board.Clock.Estimated"), controlText].filter(Boolean).join("\n")
     : controlText;
 
@@ -75,7 +75,7 @@ function Clock({
       >
         {spentText !== undefined && (
           <span
-            title={t("Board.Clock.MoveTime")}
+            data-tooltip={t("Board.Clock.MoveTime")}
             aria-label={`${t("Board.Clock.MoveTime")}: ${spentText}`}
           >
             {spentText}
@@ -84,7 +84,8 @@ function Clock({
       </Text>
       <Paper
         className={`${classes.clock} ${color === "black" ? classes.blackClock : classes.whiteClock}`}
-        title={clockTitle}
+        data-tooltip={clockHint}
+        aria-description={clockHint}
         data-active={turn === color || undefined}
         data-estimated={estimated || undefined}
         data-editable={onDoubleClick ? true : undefined}

@@ -1401,7 +1401,6 @@ describe("InfoPanel game loading and cancellation", () => {
       "TreeStats.Variations: 1",
       "TreeStats.MaxDepth: 2",
       "TreeStats.TotalMoves: 2",
-      "TreeStats.OpenVariations: 0",
     ]);
   });
 
@@ -2577,7 +2576,8 @@ describe("InfoPanel game loading and cancellation", () => {
     );
     expect(lockedFieldset).not.toBeNull();
     expect(lockedFieldset!.disabled).toBe(true);
-    expect(lockedFieldset!.getAttribute("title")).toBe("Repertoire.Mode.SwitchToEdit");
+    expect(lockedFieldset!.getAttribute("data-tooltip")).toBe("Repertoire.Mode.SwitchToEdit");
+    expect(lockedFieldset!.getAttribute("aria-description")).toBe("Repertoire.Mode.SwitchToEdit");
 
     const lineNameInput = container.querySelector<HTMLInputElement>(
       'input[aria-label="GameInfo.LineName"]',
@@ -2595,7 +2595,7 @@ describe("InfoPanel game loading and cancellation", () => {
     expect(container.querySelector("fieldset[data-read-locked]")).toBeNull();
     const unlockedFieldset = container.querySelector<HTMLFieldSetElement>("fieldset")!;
     expect(unlockedFieldset.disabled).toBe(false);
-    expect(unlockedFieldset.hasAttribute("title")).toBe(false);
+    expect(unlockedFieldset.hasAttribute("data-tooltip")).toBe(false);
     expect(lineNameInput.matches(":disabled")).toBe(false);
     expect(fenInput.matches(":disabled")).toBe(false);
   });

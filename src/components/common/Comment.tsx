@@ -30,7 +30,11 @@ function renderNotation(nodes: CommentNotationNode[], multipleLine: boolean): Re
         break;
       case "link":
         rendered = (
-          <a {...externalLinkProps(node.attrs.href)} title={node.attrs.title ?? undefined}>
+          <a
+            {...externalLinkProps(node.attrs.href)}
+            data-tooltip={node.attrs.title ?? undefined}
+            aria-description={node.attrs.title ?? undefined}
+          >
             {children}
           </a>
         );
@@ -171,7 +175,7 @@ function Comment({
     <Typography
       className={coach ? `${classes.comment} ${classes.coachComment}` : classes.comment}
       data-notation-coach-comment={coach ? "" : undefined}
-      title={hint}
+      data-tooltip={hint}
       pl={0}
       mx={4}
       style={{

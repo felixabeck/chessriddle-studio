@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertórios de aberturas
 summary: Crie um repertório, veja as suas partidas como uma única árvore, como uma lista ou em pastas, importe e adicione linhas, dê nome a posições e trabalhe uma parte, construa cobertura face a uma base de referência, pratique com repetição espaçada, mantenha várias respostas suas numa mesma posição e acompanhe variantes abertas e transposições. As listas mostram as linhas abaixo de uma posição e as posições com vários lances seus.
-source: 2dc2013ca65f584c
+source: 7d148a37832562e8
 ---
 
 Os repertórios são ficheiros PGN do tipo Repertório que acrescentam os separadores {{label:Board.Tabs.Repertoire}} e {{label:Board.Tabs.Practice}} ao tabuleiro de análise. Um repertório guarda partidas, por exemplo uma por abertura ou capítulo. Abrir um ficheiro de repertório mostra todas as suas partidas fundidas numa única árvore (ver abaixo). O tabuleiro de um repertório abre em {{label:Board.Tabs.Repertoire}}.
@@ -25,7 +25,7 @@ Pratica o teu repertório no separador {{label:Board.Tabs.Practice}}:
 - Configure a classificação por repetição espaçada e os limites de novos cartões em [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 
 Na notação do tabuleiro de análise:
-- Uma linha secundária com apenas um lance é destacada com uma moldura tracejada como {{label:Notation.OpenVariation}} para identificar ramos inacabados. Prima o atalho {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} para saltar para a próxima.
+- Uma linha secundária com apenas um lance é destacada com uma moldura tracejada como {{label:Notation.OpenVariation}} para identificar ramos inacabados. Prima o atalho {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} para saltar para a próxima. Esta marca só aparece nos repertórios; em partidas e noutros ficheiros, uma linha secundária de um só lance não é assinalada.
 - Quando uma posição aparece noutro ramo do mesmo repertório, surge um ícone {{label:Notation.Transposition}} junto ao lance; clique nele para saltar para o outro ramo.
 - No fim de uma linha cuja posição continua noutro ramo, a tecla de seta para a direita continua lá. Enquanto ficares nesse ramo, a tecla de seta para a esquerda leva-te de volta ao fim da linha de onde vieste; depois de um clique noutro sítio, recua pelo outro ramo.
 

@@ -477,7 +477,7 @@ test("repertoire-focus: the path of names leads back up and stays one line with 
     const bookName = pathRow.locator("p").last();
     await expect(bookName).toHaveText("Caro-Kann Defense: Advance Variation, Short Variation");
     await expect(bookName).toHaveAttribute(
-        "title",
+        "data-tooltip",
         "Caro-Kann Defense: Advance Variation, Short Variation",
     );
     /** One line, nothing sticking out sideways, the innermost name in view. */

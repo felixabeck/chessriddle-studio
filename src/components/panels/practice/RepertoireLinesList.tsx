@@ -388,7 +388,7 @@ export function RepertoireLinesList({
                         aria-label={t("Board.Repertoire.Folders.SelectFolder", { folder: label })}
                         data-folder-select
                       />
-                      <Text fz="sm" fw={600} className={classes.text} title={label}>
+                      <Text fz="sm" fw={600} className={classes.text} data-tooltip={label}>
                         {label}
                       </Text>
                       <Text fz="xs" c="dimmed" className={classes.figure} data-folder-lines>
@@ -404,7 +404,7 @@ export function RepertoireLinesList({
                           {t("Board.Repertoire.Folders.Due", { count: folder.due })}
                         </Text>
                       )}
-                      <span title={blocked ?? undefined} className={classes.train}>
+                      <span data-tooltip={blocked ?? undefined} className={classes.train}>
                         <Button
                           size="compact-xs"
                           variant="light"
@@ -414,6 +414,7 @@ export function RepertoireLinesList({
                             if (isCurrent()) onTrainFolder(group.folder);
                           }}
                           aria-label={t("Board.Repertoire.Folders.TrainFolder", { folder: label })}
+                          aria-description={blocked ?? undefined}
                           data-folder-train
                         >
                           {t("Board.Repertoire.Folders.Train")}
@@ -449,13 +450,13 @@ export function RepertoireLinesList({
                       aria-hidden
                       className={classes.check}
                     />
-                    <Text fz="sm" className={classes.text} title={text} data-line-moves>
+                    <Text fz="sm" className={classes.text} data-tooltip={text} data-line-moves>
                       {text}
                     </Text>
                     {line.first.transposed && (
                       <span
                         className={classes.icon}
-                        title={t("Board.Repertoire.Lines.HeldElsewhere")}
+                        data-tooltip={t("Board.Repertoire.Lines.HeldElsewhere")}
                         data-line-held-elsewhere
                       >
                         <Merge
@@ -467,14 +468,14 @@ export function RepertoireLinesList({
                     {line.continues && (
                       <span
                         className={classes.icon}
-                        title={t("Board.Repertoire.Lines.Continues")}
+                        data-tooltip={t("Board.Repertoire.Lines.Continues")}
                         data-line-continues
                       >
                         <Merge size="0.75rem" aria-label={t("Board.Repertoire.Lines.Continues")} />
                       </span>
                     )}
                     {line.name !== undefined && (
-                      <Text fz="xs" c="dimmed" className={classes.name} title={line.name}>
+                      <Text fz="xs" c="dimmed" className={classes.name} data-tooltip={line.name}>
                         {line.name}
                       </Text>
                     )}

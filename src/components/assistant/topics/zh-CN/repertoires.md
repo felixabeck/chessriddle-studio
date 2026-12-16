@@ -2,7 +2,7 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、将对局显示为单棵树、列表或文件夹、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。 列表显示某一局面下的变化，以及你有多步己方着法的局面。
-source: 2dc2013ca65f584c
+source: 7d148a37832562e8
 ---
 
 开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库中包含对局，例如每个开局或每章一局。打开开局库文件时，所有对局会合并为一棵树显示（见下文）。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。
@@ -25,7 +25,7 @@ source: 2dc2013ca65f584c
 - 在 [[settings-category:repertoire]]（[[setting:practice-grading]]、[[setting:practice-new-per-session]]）中配置间隔重复评分和每次练习的新卡片上限。
 
 在分析棋盘的记谱中：
-- 只有一步长的分支会以虚线框标示为 {{label:Notation.OpenVariation}}，方便您发现未完成的分支。按 {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} 快捷键可跳转到下一个此类分支。
+- 只有一步长的分支会以虚线框标示为 {{label:Notation.OpenVariation}}，方便您发现未完成的分支。按 {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} 快捷键可跳转到下一个此类分支。只有开局库会显示此标记；在对局和其他文件中，只有一步的分支不会被标示。
 - 当同一开局库的另一分支中也出现相同局面时，着法旁会出现 {{label:Notation.Transposition}} 图标；点击它即可跳转到另一个分支。
 - 在某个变例的末尾，如果该局面在另一分支中继续，按右方向键会在那里继续。只要你留在那个分支中，按左方向键就会回到你来时那个变例的末尾；在别处点击后，它会沿另一分支后退。
 

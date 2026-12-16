@@ -6,15 +6,15 @@ vi.mock("@mantine/core", () => ({
   Typography: ({
     children,
     className,
-    title,
+    "data-tooltip": tooltip,
     "data-notation-coach-comment": coach,
   }: {
     children: React.ReactNode;
     className?: string;
-    title?: string;
+    "data-tooltip"?: string;
     "data-notation-coach-comment"?: string;
   }) => (
-    <div className={className} title={title} data-notation-coach-comment={coach}>
+    <div className={className} data-tooltip={tooltip} data-notation-coach-comment={coach}>
       {children}
     </div>
   ),
@@ -77,7 +77,7 @@ test.each(commentDialectCases)(
 
     expect(commentDomText(container)).toBe(text);
     expect(container.querySelector(forbiddenCommentElements)).toBeNull();
-    assertCommentFormatting(container, { text, formatting, absent });
+    assertCommentFormatting(container, { text, formatting, absent }, "reader");
     for (const link of container.querySelectorAll("a")) {
       expect(link.getAttribute("target")).toBe("_blank");
       expect(link.getAttribute("rel")).toBe("noreferrer");
@@ -94,6 +94,14 @@ test.each(["javascript:alert(1)", "data:text/plain,x", "/relative", "ftp://x.y"]
     expect(container.querySelector("a")).toBeNull();
   },
 );
+
+test("a link's title is its tooltip and its description", async () => {
+  await act(async () => root.render(<Comment comment={'[x](https://x.y "Source")'} />));
+  const link = container.querySelector("a")!;
+  expect(link.dataset.tooltip).toBe("Source");
+  expect(link.getAttribute("aria-description")).toBe("Source");
+  expect(link.hasAttribute("title")).toBe(false);
+});
 
 test.each(["http://x.y", "HTTPS://x.y", "mailto:x@y.test"])(
   "renders an allowed link %j",
@@ -255,7 +263,7 @@ test("a Coach comment carries no word label, only its look and a hidden name", a
   });
   const coach = container.querySelector("[data-notation-coach-comment]");
   expect(coach?.className).toMatch(/coachComment/);
-  expect(coach?.getAttribute("title")).toBe("Notation.CoachCommentHint");
+  expect(coach?.getAttribute("data-tooltip")).toBe("Notation.CoachCommentHint");
   // Only assistive technology hears who wrote it; the visible text is the comment alone.
   expect(container.querySelector("[data-visually-hidden]")?.textContent).toBe(
     "Notation.CoachCommentHint: ",

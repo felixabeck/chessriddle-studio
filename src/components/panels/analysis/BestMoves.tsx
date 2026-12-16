@@ -191,7 +191,8 @@ function BestMovesComponent({
             gap={4}
             wrap="nowrap"
             className={classes.stats}
-            title={`${t("GoMode.Depth")} ${engineVariations[0].depth}`}
+            data-tooltip={`${t("GoMode.Depth")} ${engineVariations[0].depth}`}
+            aria-description={`${t("GoMode.Depth")} ${engineVariations[0].depth}`}
           >
             <Text fz="xs" fw={700} tt="uppercase" c="dimmed" className={classes.depthLabel}>
               {t("GoMode.Depth")}

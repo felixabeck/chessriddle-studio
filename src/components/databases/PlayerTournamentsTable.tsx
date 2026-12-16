@@ -288,14 +288,14 @@ export function PlayerTournamentsTable({
                     .filter(Boolean)
                     .join(" · ");
                   // One line each, so the figures stay in view in a narrow card; the full text
-                  // is the hover title.
+                  // is the tooltip.
                   return (
                     <Stack gap={0} maw={TOURNAMENT_NAME_WIDTH}>
-                      <Text fz="sm" truncate="end" title={row.name}>
+                      <Text fz="sm" truncate="end" data-tooltip={row.name}>
                         {row.name}
                       </Text>
                       {detail && (
-                        <Text fz="xs" c="dimmed" truncate="end" title={detail}>
+                        <Text fz="xs" c="dimmed" truncate="end" data-tooltip={detail}>
                           {detail}
                         </Text>
                       )}
@@ -308,9 +308,12 @@ export function PlayerTournamentsTable({
                 accessor: "date",
                 title: t("Common.Date"),
                 sortable: true,
-                // The start date; the whole span is the hover title.
+                // The start date; the whole span is the tooltip.
                 render: ({ row }) => (
-                  <span title={formatEventDateRange(row.start_date, row.end_date)}>
+                  <span
+                    data-tooltip={formatEventDateRange(row.start_date, row.end_date)}
+                    aria-description={formatEventDateRange(row.start_date, row.end_date)}
+                  >
                     {formatEventDateRange(row.start_date, null)}
                   </span>
                 ),

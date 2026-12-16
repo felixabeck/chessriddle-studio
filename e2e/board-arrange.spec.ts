@@ -880,7 +880,9 @@ test("board-arrange: a narrowed engine card keeps a compact header and stops at 
     await expect(linesFull).toBeHidden();
     await expect(linesCompact).toBeVisible();
     await expect(depthLabel).toBeHidden();
-    await expect(left.getByTitle("Depth 20")).toBeVisible();
+    const depth = left.locator('[data-tooltip="Depth 20"]');
+    await expect(depth).toBeVisible();
+    await expect(depth).toHaveAttribute("aria-description", "Depth 20");
     await expect(
         left.getByRole("button", { name: "Return to the Engines panel", exact: true }),
     ).toBeVisible();

@@ -7,13 +7,16 @@ import {
 } from "@mantine/core";
 import { forwardRef, type ReactElement } from "react";
 import { externalLinkProps } from "./ExternalLink";
+import { LONG_TOOLTIP } from "./TooltipHost";
 
 type IconActionProps = Omit<
   ActionIconProps & ElementProps<"button", keyof ActionIconProps>,
-  "aria-label" | "children" | "loading"
+  "aria-label" | "children" | "loading" | "title"
 > & {
   /** Localized accessible name and tooltip text. */
   label: string;
+  /** More to read in the tooltip, on lines of its own under the label. */
+  detail?: string;
   /** The icon. An element, never text: the button is icon-sized and clips a word. */
   children: ReactElement;
   pending?: boolean;
@@ -32,7 +35,7 @@ type IconActionProps = Omit<
  * behaviour, pressed state, pending state, and visible tooltip in sync.
  */
 export const IconAction = forwardRef<HTMLButtonElement, IconActionProps>(function IconAction(
-  { label, children, pending = false, pressed, disabled, href, ...props },
+  { label, detail, children, pending = false, pressed, disabled, href, ...props },
   ref,
 ) {
   const unavailable = disabled || pending;
@@ -63,7 +66,11 @@ export const IconAction = forwardRef<HTMLButtonElement, IconActionProps>(functio
     );
 
   return (
-    <Tooltip label={label} withinPortal>
+    <Tooltip
+      label={detail ? `${label}\n${detail}` : label}
+      {...(detail && LONG_TOOLTIP)}
+      withinPortal
+    >
       {/* An inline-flex wrapper adds no line box: a plain span grew by the font's descent below
           the button, so an action shifted its row by a few pixels while pending. */}
       {unavailable ? <span style={{ display: "inline-flex" }}>{action}</span> : action}

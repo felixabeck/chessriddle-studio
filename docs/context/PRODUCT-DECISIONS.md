@@ -1682,3 +1682,13 @@ finding ids and date.
 - **Ruled out:** Support in Play only (a ChessBase user looks at a book beside the board); converting a book to another format; editing books; Arena books (`.abk`).
 - **Decided by the implementing session (not Felix's words):** books are one app-wide list of at most 32; a book has no games region and no filters; compared, its marks stand in its own column; the average rating is shown when the book stands alone; a preparation board offers no books; an engine never plays a move the book marks "do not play" or annotates `?`, `??` or `?!`, plays only the main moves where the book names any, and otherwise chooses by the number of games. Technical record: the plan of 2026-12-16 and the decision on the book reader in `tasks/decisions.md`.
 - **Date:** 2026-12-16.
+
+## 2026-12-16 — One-move side lines are marked in repertoires only; every hover hint has the app's look
+
+- **Question:** The mark on a side line one move long (2026-11-24) shows a line that still has to be built. In a reviewed game such a line is often a finished remark. Should games and repertoires differ?
+- **Choice (Felix, 2026-12-16, accepting the recommendation):** Only a repertoire marks and counts open variations, and only there does `U` jump to the next one. Games, tournaments, puzzles, "Other" files and unsaved analyses show none of the three. In a repertoire every one-move side line stays marked whatever its comment. All hover hints take the app's tooltip look instead of the system's.
+- **Felix's words (verbatim, 2026-12-16):** "this is a game analysis that I am reviewing and here you say that h3 is just a finished one move comment and there is still the mark around it. Is it sensible to distinguish between games and repertoire with this highlight or what do you recommend here?" On the tooltips: "the style of the hover tooltip doesn't align with the hover tooltips that we use elsewhere". On the recommendation: "Do everything as you recommend."
+- **Ruled out:** Hiding the mark on a move with a comment ("still to analyse" is the line to find); a setting (the file type already answers it).
+- **Consequence:** an opening file stored as "Other" shows the mark once its type is Repertoire.
+- **Decided by the implementing session (not Felix's words):** these hints appear after the pointer has rested for 0.4 seconds, so moving across a list of moves or games shows nothing.
+- **Date:** 2026-12-16.

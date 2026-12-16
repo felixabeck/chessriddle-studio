@@ -89,12 +89,12 @@ function ExplorerSourceHeader({
 export function ExplorerSourceCaption({ name, detail }: { name: string; detail?: string }) {
   return (
     <Stack gap={0} miw={0} data-explorer-source>
-      <Text fz="sm" fw={600} truncate title={name}>
+      <Text fz="sm" fw={600} truncate data-tooltip={name}>
         {name}
       </Text>
       {/* Its own line, so a long database name never hides whose games the column shows. */}
       {detail && (
-        <Text fz="xs" c="dimmed" truncate title={detail} data-explorer-source-detail>
+        <Text fz="xs" c="dimmed" truncate data-tooltip={detail} data-explorer-source-detail>
           {detail}
         </Text>
       )}

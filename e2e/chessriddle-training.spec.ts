@@ -477,8 +477,10 @@ test("long active filters truncate while the settings button describes them in f
     await expect(filters).toBeVisible();
     const fullText = await filters.textContent();
     const button = panel.getByRole("button", { name: "Training settings", exact: true });
-    await expect(button).toHaveAttribute("title", fullText!);
     await expect(button).toHaveAccessibleDescription(fullText!);
+    await button.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(`Training settings\n${fullText}`);
+    await page.mouse.move(0, 0);
     const geometry = await filters.evaluate((element) => ({
         width: element.clientWidth,
         content: element.scrollWidth,

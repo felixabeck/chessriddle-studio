@@ -79,7 +79,8 @@ function InfoPanel({ addGame }: { addGame?: () => void }) {
           {/* A fieldset only to disable its controls in Read; display: contents adds no box. */}
           <fieldset
             disabled={reading}
-            title={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
+            data-tooltip={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
+            aria-description={reading ? t("Repertoire.Mode.SwitchToEdit") : undefined}
             data-read-locked={reading || undefined}
             style={{ display: "contents" }}
           >

@@ -52,7 +52,7 @@ function PlayerResults({
         {search.data.map((player) => (
           <Group key={player.id} gap="xs" wrap="nowrap" role="listitem" data-player-result>
             <Stack gap={0} miw={0} flex={1}>
-              <Text fz="sm" truncate title={player.name ?? undefined}>
+              <Text fz="sm" truncate data-tooltip={player.name ?? undefined}>
                 {player.name}
               </Text>
               <Text fz="xs" c="dimmed">
@@ -70,7 +70,8 @@ function PlayerResults({
                 size="compact-sm"
                 variant="default"
                 disabled={!canAdd}
-                title={reason}
+                data-tooltip={reason}
+                aria-description={reason}
                 aria-label={t(
                   color === "white"
                     ? "Board.Database.Players.AddAsWhite"

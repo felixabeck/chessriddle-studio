@@ -1127,7 +1127,8 @@ describe("BoardControls", () => {
     const lockedEdit = menuItem("Board.Action.EditPosition") as HTMLButtonElement | null;
     expect(lockedEdit).not.toBeNull();
     expect(lockedEdit!.disabled || lockedEdit!.getAttribute("data-disabled") === "true").toBe(true);
-    expect(lockedEdit!.getAttribute("title")).toBe("Repertoire.Mode.SwitchToEdit");
+    expect(lockedEdit!.getAttribute("data-tooltip")).toBe("Repertoire.Mode.SwitchToEdit");
+    expect(lockedEdit!.getAttribute("aria-description")).toBe("Repertoire.Mode.SwitchToEdit");
 
     press("e");
     expect(toggleEditingMode).not.toHaveBeenCalled();

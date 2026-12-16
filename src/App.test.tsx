@@ -140,6 +140,9 @@ vi.mock("./components/home/FixedNoticeStack", () => ({
     <div data-fixed-notice-stack="">{children}</div>
   ),
 }));
+vi.mock("./components/common/TooltipHost", () => ({
+  TooltipHost: () => <div data-tooltip-host="" />,
+}));
 vi.mock("./routeTree.gen", () => ({ routeTree: {} }));
 vi.mock("./styles/theme", () => ({
   appCssVariablesResolver: {},
@@ -898,6 +901,7 @@ describe("App", () => {
     expect(mocks.automaticStockfishNotice).toHaveBeenCalled();
     expect(mocks.useDatabaseContentValidation).toHaveBeenCalled();
     expect(mocks.useDocumentLanguage).toHaveBeenCalled();
+    expect(container.querySelectorAll("[data-tooltip-host]")).toHaveLength(1);
   });
 
   /** f-20261119-12: both app-wide notices once hand-placed themselves in the toast corner and

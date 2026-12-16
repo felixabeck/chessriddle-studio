@@ -66,7 +66,7 @@ export function ChangeMark({
       className={classes.change}
       data-valence={valence}
       data-direction={direction}
-      title={spoken}
+      data-tooltip={spoken}
     >
       <span className={classes.changeIcon} aria-hidden="true">
         {Arrow ? <Arrow size="0.8rem" /> : <span className={classes.changeDash} />}

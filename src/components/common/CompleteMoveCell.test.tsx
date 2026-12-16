@@ -203,8 +203,15 @@ vi.mock("@mantine/core", () => {
   const Menu = ({ children }: any) => <div>{children}</div>;
   Menu.Target = ({ children }: any) => <>{children}</>;
   Menu.Dropdown = ({ children }: any) => <div data-menu="true">{children}</div>;
-  Menu.Item = ({ children, onClick, disabled, title }: any) => (
-    <button type="button" data-menu-item="true" disabled={disabled} title={title} onClick={onClick}>
+  Menu.Item = ({ children, onClick, disabled, ...props }: any) => (
+    <button
+      type="button"
+      data-menu-item="true"
+      disabled={disabled}
+      data-tooltip={props["data-tooltip"]}
+      aria-description={props["aria-description"]}
+      onClick={onClick}
+    >
       {children}
     </button>
   );
@@ -2666,7 +2673,8 @@ test("in Read the move menu replaces ShowLinesFromHere with EditLinesFromHere, d
       const item = findItem(label);
       expect(item).toBeDefined();
       expect(item!.disabled).toBe(true);
-      expect(item!.title).toBe("Repertoire.Mode.SwitchToEdit");
+      expect(item!.dataset.tooltip).toBe("Repertoire.Mode.SwitchToEdit");
+      expect(item!.getAttribute("aria-description")).toBe("Repertoire.Mode.SwitchToEdit");
     }
     expect(host.querySelector("[data-read-reason]")?.textContent).toBe(
       "Repertoire.Mode.SwitchToEdit",

@@ -157,7 +157,7 @@ test("Annotate clock entry shows board clocks without a tag and Info preset upda
     await page.getByRole("option", { name: "90 min + 30 s per move", exact: true }).click();
 
     await expect(timeControlSelect).toHaveValue("90 min + 30 s per move");
-    await expect(page.locator('#left [title="90 min + 30 s per move"]')).toHaveCount(2);
+    await expect(page.locator('#left [data-tooltip="90 min + 30 s per move"]')).toHaveCount(2);
 
     await page.keyboard.press("Escape");
     await page.mouse.move(0, 0);
@@ -329,7 +329,7 @@ test("untimed moves show the opening fill and the carried last clock, marked as 
     for (const bar of [whiteBar, blackBar]) {
         await expect(clockPill(bar)).toHaveText("1:30:30");
         await expect(clockPill(bar)).toHaveAttribute("data-estimated", "true");
-        await expect(clockPill(bar)).toHaveAttribute("title", estimatedTitle);
+        await expect(clockPill(bar)).toHaveAttribute("data-tooltip", estimatedTitle);
     }
     await expect(page.getByLabel(/^Time spent on this move/)).toHaveCount(0);
     await page.mouse.move(0, 0);

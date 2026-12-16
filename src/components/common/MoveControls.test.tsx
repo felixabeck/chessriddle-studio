@@ -56,6 +56,12 @@ vi.mock("@/state/keybinds", async () => {
     ),
   };
 });
+// The tab is a repertoire unless a test says otherwise: only there does the open-variation key act.
+const tab = vi.hoisted(() => ({ repertoire: true }));
+vi.mock("@/utils/tabs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/tabs")>()),
+  isRepertoireTab: () => tab.repertoire,
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ i18n: { language: "en-US" }, t: (key: string) => key }),
 }));
@@ -541,6 +547,25 @@ test("the open-variation key hands the jump the tab's rule, not the store's defa
   // The rule comes with the file's other chapters; a bare call would look within the tree alone.
   expect(spy).toHaveBeenCalledWith(expect.any(Function));
   row.remove();
+});
+
+test("the open-variation key does nothing outside a repertoire, where no such line is marked", () => {
+  tab.repertoire = false;
+  try {
+    settings.chooseVariation = false;
+    store = middleGameStore();
+    render();
+    const spy = vi.fn();
+    act(() => store.setState({ goToNextOpenVariation: spy }));
+    const row = focusedRow();
+
+    press("u", { target: row });
+
+    expect(spy).not.toHaveBeenCalled();
+    row.remove();
+  } finally {
+    tab.repertoire = true;
+  }
 });
 
 test("arrows that only pick in the open variation list leave the row focused", () => {

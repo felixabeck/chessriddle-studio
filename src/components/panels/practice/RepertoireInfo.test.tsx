@@ -1189,7 +1189,13 @@ test("renders the shared tree-stats row with and without a reference database", 
   const builder = createTreeStore();
   expect(builder.getState().makeMoves({ payload: ["e4", "e5"] }).success).toBe(true);
   const initial = builder.getState();
-  const atoms = await renderRepertoireInfo(initial, "repertoire-info-tree-stats");
+  const atoms = await renderRepertoireInfo(
+    initial,
+    "repertoire-info-tree-stats",
+    undefined,
+    undefined,
+    repertoireFileOrigin(1),
+  );
   const stats = () =>
     [...host.querySelectorAll("p")]
       .map((element) => element.textContent)
@@ -2335,7 +2341,7 @@ test("rows show the position's name, the transposition sign and moves numbered f
   expect(row).not.toBeNull();
   expect(row.textContent).toContain("3. Bb5");
   expect(row.querySelector("[data-move-row-name]")?.textContent).toBe("Ruy Lopez");
-  expect(row.getAttribute("title")).toBe("Notation.Transposition");
+  expect(row.getAttribute("data-tooltip")).toBe("Notation.Transposition");
 });
 
 test("the threshold is set in the panel: its sentence, a preset recomputes coverage with no call and changes the setting", async () => {
@@ -2671,7 +2677,7 @@ test("an opponent move into a position held after another move order is a held, 
   await flush();
   const row = () => host.querySelector<HTMLElement>('[data-repertoire-row="d5"]');
   await vi.waitFor(() => expect(row()?.hasAttribute("data-in-repertoire")).toBe(true));
-  expect(row()!.getAttribute("title")).toBe("Notation.Transposition");
+  expect(row()!.getAttribute("data-tooltip")).toBe("Notation.Transposition");
   await vi.waitFor(() => expect(lastCoverage().coverageMap.get("0,1,0")).toBe(1));
   const before = tree.getState().root;
   await act(async () => row()!.click());
@@ -3030,7 +3036,9 @@ test("Train on a folder hands Practice the folder's cards for this tree; the dec
   const mainTrain = () =>
     host.querySelector<HTMLButtonElement>('[data-folder-header=""] [data-folder-train]');
   await vi.waitFor(() => expect(mainTrain()?.disabled).toBe(true));
-  expect(mainTrain()?.parentElement?.title).toBe("Board.Repertoire.Folders.TrainNothingDue");
+  expect(mainTrain()?.parentElement?.dataset.tooltip).toBe(
+    "Board.Repertoire.Folders.TrainNothingDue",
+  );
   // The card after 1... e5 falls due a minute ago: read at now, Main has it to train.
   const overdue = { ...createEmptyCard(), reps: 1, due: new Date(Date.now() - 60_000) };
   await act(async () =>

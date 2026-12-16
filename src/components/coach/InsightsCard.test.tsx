@@ -188,7 +188,7 @@ function readChange(scope: Element) {
     valence: change?.dataset.valence ?? null,
     direction: change?.dataset.direction ?? null,
     // The hover text and the text read to assistive technology are the same string.
-    spoken: change?.getAttribute("title") ?? null,
+    spoken: change?.getAttribute("data-tooltip") ?? null,
     spokenToAssistiveTechnology: change?.lastElementChild?.textContent ?? null,
   };
 }
@@ -642,7 +642,7 @@ describe("InsightsCard", () => {
     )!;
     // Display order, not tick order.
     expect(trigger.value).toBe("Coach.Filters.TimeClass.Classical, Coach.Filters.TimeClass.Rapid");
-    expect(trigger.getAttribute("title")).toBe(trigger.value);
+    expect(trigger.getAttribute("data-tooltip")).toBe(trigger.value);
 
     await act(async () => trigger.click());
     // Dropdowns of earlier tests can linger in the document; read this filter's list only.

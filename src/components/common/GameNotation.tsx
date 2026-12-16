@@ -563,8 +563,8 @@ function GameNotation({
    */
   fixedView?: boolean;
   /**
-   * Frame side lines that are one move long. Set where the tree is a file being built (the
-   * analysis board); a puzzle solution, a database preview or a game in play has no line to finish.
+   * Frame side lines that are one move long. Set for a repertoire on the analysis board; a game's
+   * or a puzzle's one-move side line is a finished remark (`useMarksOpenVariations`).
    */
   markOpenVariations?: boolean;
   /**
@@ -1613,7 +1613,7 @@ function NamePathRow({
       className={`${styles.openingRow} ${styles.pathRow}`}
       data-notation-opening-row
       data-notation-name-path
-      title={parts.map((part) => part.name).join(" › ")}
+      data-tooltip={parts.map((part) => part.name).join(" › ")}
     >
       <nav className={styles.pathParts} aria-label={t("Notation.NamePath")}>
         {parts.map((part, index) => (
@@ -1663,7 +1663,7 @@ function FocusHeader({ focus }: { focus: FocusHeaderState }) {
     >
       <Group gap={6} wrap="nowrap" miw={0}>
         <Crosshair size="0.875rem" aria-hidden style={{ flexShrink: 0 }} />
-        <Text size="xs" className="wrap-anywhere" title={label}>
+        <Text size="xs" className="wrap-anywhere" data-tooltip={label}>
           {t("Notation.Focus.Showing", { position: label })}
         </Text>
       </Group>
@@ -1870,7 +1870,6 @@ function TrialMoveCell({
       className={styles.trialMove}
       data-trial-move={ply}
       data-notation-current={isCurrent ? "true" : undefined}
-      title={t("Repertoire.Mode.NotInRepertoire")}
       style={{
         display: tableLayout ? "flex" : "inline-block",
         marginLeft: moveNumber !== undefined ? 6 : 0,
@@ -1884,6 +1883,7 @@ function TrialMoveCell({
         annotations={[]}
         isStart={false}
         isCurrentVariation={isCurrent}
+        hint={t("Repertoire.Mode.NotInRepertoire")}
         onClick={() => store.getState().goToReadLinePly(ply)}
         onContextMenu={(event) => event.preventDefault()}
         fullWidth={tableLayout}

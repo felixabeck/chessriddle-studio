@@ -277,7 +277,9 @@ test("columns put Notation between Black and Date, omit Plies, bold the first mo
 
   const cell = host.querySelector('[data-col="notation"] span')!;
   expect(cell.textContent).toBe("1... e5 2. ♘f3 ♘c6 3. ♗b5 a6 4. ♗a4 ♘f6 5. O-O …");
-  expect(cell.getAttribute("title")).toBe("1... e5 2. ♘f3 ♘c6 3. ♗b5 a6 4. ♗a4 ♘f6 5. O-O ♗e7");
+  expect(cell.getAttribute("data-tooltip")).toBe(
+    "1... e5 2. ♘f3 ♘c6 3. ♗b5 a6 4. ♗a4 ♘f6 5. O-O ♗e7",
+  );
   expect(cell.querySelector("strong")?.textContent).toBe("e5");
 
   await act(async () => {
@@ -285,7 +287,10 @@ test("columns put Notation between Black and Date, omit Plies, bold the first mo
   });
   const lettersCell = host.querySelector('[data-col="notation"] span')!;
   expect(lettersCell.textContent).toBe("1... e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O …");
-  expect(lettersCell.getAttribute("title")).toBe(
+  expect(lettersCell.getAttribute("data-tooltip")).toBe(
+    "1... e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7",
+  );
+  expect(lettersCell.getAttribute("aria-description")).toBe(
     "1... e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7",
   );
 });

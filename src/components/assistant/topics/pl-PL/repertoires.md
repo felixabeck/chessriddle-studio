@@ -2,7 +2,7 @@
 id: repertoires
 title: Repertuary debiutowe
 summary: Utwórz repertuar, przeglądaj jego partie jako jedno drzewo, jako listę lub w folderach, importuj i dodawaj warianty, nazywaj pozycje i pracuj nad jedną częścią, buduj pokrycie względem bazy odniesienia, ćwicz z powtórkami interwałowymi, zachowuj kilka własnych odpowiedzi w jednej pozycji oraz śledź otwarte warianty i transpozycje. Listy pokazują warianty pod pozycją i pozycje, w których masz kilka własnych ruchów.
-source: 2dc2013ca65f584c
+source: 7d148a37832562e8
 ---
 
 Repertuary to pliki PGN typu Repertuar, które dodają do szachownicy analizy karty {{label:Board.Tabs.Repertoire}} i {{label:Board.Tabs.Practice}}. Repertuar zawiera partie, na przykład po jednej na debiut lub rozdział. Otwarcie pliku repertuaru pokazuje wszystkie jego partie połączone w jedno drzewo (zobacz niżej). Szachownica repertuaru otwiera się na karcie {{label:Board.Tabs.Repertoire}}.
@@ -25,7 +25,7 @@ Buduj swój repertuar na karcie {{label:Board.Tabs.Repertoire}}:
 - Skonfiguruj ocenianie powtórek interwałowych i limity nowych kart w [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 
 W notacji na tablicy analizy:
-- Odgałęzienie o długości zaledwie jednego ruchu ma przerywaną ramkę jako {{label:Notation.OpenVariation}}, co pomaga wychwycić niedokończone warianty. Naciśnij skrót {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}, aby przejść do kolejnego.
+- Odgałęzienie o długości zaledwie jednego ruchu ma przerywaną ramkę jako {{label:Notation.OpenVariation}}, co pomaga wychwycić niedokończone warianty. Naciśnij skrót {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}, aby przejść do kolejnego. To oznaczenie występuje tylko w repertuarach; w partiach i innych plikach odgałęzienie złożone z jednego ruchu nie jest oznaczane.
 - Gdy pozycja występuje w innej gałęzi tego samego repertuaru, obok ruchu pojawia się ikona {{label:Notation.Transposition}}; kliknij ją, aby przeskoczyć do tamtej gałęzi.
 - Na końcu wariantu, którego pozycja ma ciąg dalszy w innej gałęzi, klawisz strzałki w prawo prowadzi dalej tam. Dopóki zostajesz w tej gałęzi, klawisz strzałki w lewo wraca na koniec wariantu, z którego przyszedłeś; po kliknięciu w innym miejscu cofa się przez tamtą gałąź.
 

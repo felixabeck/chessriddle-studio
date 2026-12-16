@@ -60,7 +60,7 @@ export function externalLinkProps(
 
 export type ExternalLinkProps = Omit<
   AnchorProps & ElementProps<"a", keyof AnchorProps>,
-  "href" | "target" | "rel"
+  "href" | "target" | "rel" | "title"
 > & {
   href: string;
   children?: ReactNode;

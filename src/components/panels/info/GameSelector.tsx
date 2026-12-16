@@ -738,7 +738,14 @@ function GameRow({
             {title || game ? <GameTitle title={title ?? game!} repertoire={repertoire} /> : "..."}
           </Text>
           {note && (
-            <Text fz="xs" c="dimmed" truncate maw="50%" data-outside-game={index} title={note}>
+            <Text
+              fz="xs"
+              c="dimmed"
+              truncate
+              maw="50%"
+              data-outside-game={index}
+              data-tooltip={note}
+            >
               {note}
             </Text>
           )}

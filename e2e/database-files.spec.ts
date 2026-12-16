@@ -5880,7 +5880,7 @@ test("database-files: board explorer split view shows notation, divider resize, 
     const firstNotation = games.locator("tbody tr").first().locator("td").nth(2).locator("span");
     await expect(firstNotation.locator("strong")).toHaveText("e4");
     await expect(firstNotation).toHaveText("1. e4 c5 2. ♘f3 d6 3. d4 cxd4 4. ♘xd4 ♘f6 …");
-    await expect(firstNotation).toHaveAttribute("title", fullLineSymbols);
+    await expect(firstNotation).toHaveAttribute("data-tooltip", fullLineSymbols);
 
     // No horizontal overflow in Games table; Date and Result stay visible.
     const gamesMetrics = await games.evaluate((region) => {
@@ -5946,7 +5946,7 @@ test("database-files: board explorer split view shows notation, divider resize, 
     await expect(firstNotation.locator("strong")).toHaveText("c5");
     await expect(firstNotation).toHaveText("1... c5 2. ♘f3 d6 3. d4 cxd4 4. ♘xd4 ♘f6 5. ♘c3 …");
     await expect(firstNotation).toHaveAttribute(
-        "title",
+        "data-tooltip",
         "1... c5 2. ♘f3 d6 3. d4 cxd4 4. ♘xd4 ♘f6 5. ♘c3 a6 6. ♗e3 e5 7. ♘b3 ♗e6",
     );
 
@@ -6196,7 +6196,7 @@ test("database-files: the preview board keeps its place while stepping through a
         if (step === 0) {
             // The long name is cut to one line and offered in full as the line's title.
             const name = page.getByText(longName, { exact: true });
-            await expect(name).toHaveAttribute("title", longName);
+            await expect(name).toHaveAttribute("data-tooltip", longName);
             expect(await name.evaluate((line) => line.scrollWidth > line.clientWidth)).toBe(true);
         }
     }

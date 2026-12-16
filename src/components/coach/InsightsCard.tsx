@@ -498,7 +498,7 @@ function TimeClassFilter({
           readOnly
           pointer
           aria-label={label}
-          title={summary}
+          data-tooltip={summary}
           value={summary}
           classNames={{ input: inputClasses.trigger }}
           rightSection={<Combobox.Chevron />}

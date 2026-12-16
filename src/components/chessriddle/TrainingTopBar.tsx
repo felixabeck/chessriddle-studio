@@ -195,7 +195,7 @@ export default function TrainingTopBar({
           <IconAction
             variant="subtle"
             label={t("Training.Settings.Title")}
-            title={activeFilters}
+            detail={activeFilters}
             aria-describedby={`training-filters-${id}`}
             onClick={onOpenSettings}
           >

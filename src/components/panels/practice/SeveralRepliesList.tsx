@@ -122,14 +122,14 @@ export function SeveralRepliesList({
                   <UnstyledButton
                     className={classes.entryHead}
                     onClick={() => goToMove(entry.path)}
-                    title={text}
+                    data-tooltip={text}
                     data-replies-position
                   >
                     <Text fz="sm" fw={600} className={classes.text}>
                       {text}
                     </Text>
                     {entry.name !== undefined && (
-                      <Text fz="xs" c="dimmed" className={classes.name} title={entry.name}>
+                      <Text fz="xs" c="dimmed" className={classes.name} data-tooltip={entry.name}>
                         {entry.name}
                       </Text>
                     )}

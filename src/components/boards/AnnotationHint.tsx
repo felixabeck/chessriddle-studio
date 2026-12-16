@@ -32,6 +32,7 @@ export default function AnnotationHint({
     >
       <Box
         data-board-annotation-hint
+        data-tooltip={annotation}
         style={{
           left: `${left}%`,
           top: `${top}%`,
@@ -48,8 +49,7 @@ export default function AnnotationHint({
         c={`var(--cf-annotation-${color}-on-fill)`}
         variant="filled"
       >
-        <svg viewBox="0 0 100 100">
-          <title>{annotation}</title>
+        <svg viewBox="0 0 100 100" role="img" aria-label={annotation}>
           <defs>
             <filter id="shadow">
               <feDropShadow dx="0" dy="1" floodOpacity="0.3" stdDeviation="0" />

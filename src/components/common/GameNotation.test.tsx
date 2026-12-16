@@ -4247,8 +4247,8 @@ describe("repertoire view: focus and folding", () => {
     store.getState().goToMove([0, 0, 0]);
     focusState.value = { documentId: store.getState().documentId, tokens: ["e4", "e5", "Nf3"] };
     await renderNotation();
-    const label = host.querySelector("[data-notation-focus-header] [title]");
-    expect(label?.getAttribute("title")).toBe("1. e4 e5 2. Nf3");
+    const label = host.querySelector("[data-notation-focus-header] [data-tooltip]");
+    expect(label?.getAttribute("data-tooltip")).toBe("1. e4 e5 2. Nf3");
   });
 
   test("an opponent preparation view in the tab switches folding off", async () => {
@@ -4390,7 +4390,7 @@ describe("repertoire view: focus and folding", () => {
       // 2...Nc6 lies below all three names and is unnamed itself: every name is a way back.
       expect(links()).toEqual(["King's pawn", "Open game", "Knight"]);
       expect(current()).toBeUndefined();
-      expect(pathRow()?.getAttribute("title")).toBe("King's pawn › Open game › Knight");
+      expect(pathRow()?.getAttribute("data-tooltip")).toBe("King's pawn › Open game › Knight");
       expect(pathRow()?.querySelector("[data-opening-name]")?.textContent).toBe("Ruy Lopez");
       // One row for path and book name, no second opening row.
       expect(host.querySelectorAll("[data-notation-opening-row]").length).toBe(1);

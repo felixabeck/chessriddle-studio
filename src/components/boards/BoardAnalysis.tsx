@@ -1026,7 +1026,7 @@ function BoardAnalysis() {
           <NotationColumn>
             <GameNotation
               topBar
-              markOpenVariations
+              markOpenVariations={isRepertoire}
               repertoireView={isRepertoire}
               arrange={
                 arrangingAvailable

@@ -685,7 +685,7 @@ function DatabasePanel() {
 
   const titledSource = (title: string) => (
     <Flex align="center" flex={1} miw={0} h={SOURCE_SELECT_HEIGHT}>
-      <Text fz="sm" fw={600} truncate title={title}>
+      <Text fz="sm" fw={600} truncate data-tooltip={title}>
         {title}
       </Text>
     </Flex>

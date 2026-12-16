@@ -23,7 +23,7 @@ export function truncatedTextColumn<T>(value: (record: T) => string | null | und
       const text = value(record) ?? "";
       return (
         <span
-          title={text}
+          data-tooltip={text}
           style={{
             display: "block",
             maxWidth: "16rem",

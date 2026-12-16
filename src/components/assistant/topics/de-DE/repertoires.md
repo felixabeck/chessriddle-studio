@@ -2,7 +2,7 @@
 id: repertoires
 title: Eröffnungsrepertoires
 summary: Repertoire anlegen, seine Partien als einen Baum, als Liste oder in Ordnern sehen, Varianten importieren und hinzufügen, Stellungen benennen und an einem Teil arbeiten, Abdeckung anhand einer Referenzdatenbank aufbauen, mit verteilter Wiederholung üben, in einer Stellung mehrere eigene Antworten behalten und offene Varianten und Zugumstellungen verfolgen. Listen zeigen die Varianten unter einer Stellung und die Stellungen mit mehreren eigenen Zügen.
-source: 2dc2013ca65f584c
+source: 7d148a37832562e8
 ---
 
 Repertoires sind PGN-Dateien vom Typ Repertoire, die dem Analysebrett die Reiter {{label:Board.Tabs.Repertoire}} und {{label:Board.Tabs.Practice}} hinzufügen. Ein Repertoire enthält Partien, zum Beispiel eine pro Eröffnung oder Kapitel. Öffnest du eine Repertoiredatei, werden alle ihre Partien zu einem Baum zusammengeführt (siehe unten). Das Brett eines Repertoires öffnet sich im Reiter {{label:Board.Tabs.Repertoire}}.
@@ -25,7 +25,7 @@ Baue dein Repertoire im Reiter {{label:Board.Tabs.Repertoire}} auf:
 - Stelle die Bewertung der verteilten Wiederholung und das Limit neuer Karten unter [[settings-category:repertoire]] ein ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 
 In der Notation auf dem Analysebrett:
-- Eine Nebenvariante, die nur einen Zug lang ist, wird mit gestricheltem Rahmen als {{label:Notation.OpenVariation}} markiert, damit du unfertige Zweige erkennst. Drücke das Tastenkürzel {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}, um zur nächsten zu springen.
+- Eine Nebenvariante, die nur einen Zug lang ist, wird mit gestricheltem Rahmen als {{label:Notation.OpenVariation}} markiert, damit du unfertige Zweige erkennst. Drücke das Tastenkürzel {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}}, um zur nächsten zu springen. Diese Markierung gibt es nur in Repertoires. In Partien und anderen Dateien bleibt eine Nebenvariante mit nur einem Zug unmarkiert.
 - Taucht eine Stellung in einem anderen Zweig desselben Repertoires auf, erscheint neben dem Zug ein {{label:Notation.Transposition}}-Symbol; klicke darauf, um zum anderen Zweig zu wechseln.
 - Am Ende einer Variante, deren Stellung in einem anderen Zweig weitergeht, geht es mit der Pfeiltaste nach rechts dort weiter. Solange du in diesem Zweig bleibst, bringt dich die Pfeiltaste nach links an das Ende der Variante zurück, aus der du gekommen bist; nach einem Klick an eine andere Stelle geht sie durch den anderen Zweig zurück.
 

@@ -27,7 +27,7 @@ function OpeningName({ reserveLine = false }: { reserveLine?: boolean }) {
       fz="sm"
       truncate={reserveLine ? "end" : undefined}
       className={reserveLine ? classes.reservedLine : undefined}
-      title={reserveLine && openingName ? openingName : undefined}
+      data-tooltip={reserveLine && openingName ? openingName : undefined}
     >
       {openingName}
     </Text>

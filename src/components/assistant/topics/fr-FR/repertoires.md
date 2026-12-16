@@ -2,7 +2,7 @@
 id: repertoires
 title: Répertoires d’ouvertures
 summary: Créez un répertoire, affichez ses parties en un seul arbre, en liste ou en dossiers, importez et ajoutez des lignes, nommez des positions pour travailler une partie, bâtissez votre couverture face à une base de référence, entraînez-vous par répétition espacée, gardez plusieurs de vos propres réponses dans une même position et suivez variantes ouvertes et transpositions. Des listes montrent les lignes sous une position et les positions où vous avez plusieurs coups.
-source: 2dc2013ca65f584c
+source: 7d148a37832562e8
 ---
 
 Les répertoires sont des fichiers PGN de type Répertoire qui ajoutent les onglets {{label:Board.Tabs.Repertoire}} et {{label:Board.Tabs.Practice}} à l’échiquier d’analyse. Un répertoire contient des parties, par exemple une par ouverture ou par chapitre. Ouvrir un fichier de répertoire affiche toutes ses parties fusionnées en un seul arbre (voir ci-dessous). L’échiquier d’un répertoire s’ouvre sur {{label:Board.Tabs.Repertoire}}.
@@ -25,7 +25,7 @@ Entraînez votre répertoire dans l’onglet {{label:Board.Tabs.Practice}} :
 - Configurez la notation de répétition espacée et le plafond de nouvelles cartes dans [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 
 Dans la notation sur l’échiquier d’analyse :
-- Une ligne secondaire d’un seul coup est encadrée en pointillés en tant que {{label:Notation.OpenVariation}} afin de repérer les branches inachevées. Appuyez sur le raccourci {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} pour passer à la suivante.
+- Une ligne secondaire d’un seul coup est encadrée en pointillés en tant que {{label:Notation.OpenVariation}} afin de repérer les branches inachevées. Appuyez sur le raccourci {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} pour passer à la suivante. Cette marque n’apparaît que dans les répertoires ; dans les parties et les autres fichiers, une ligne secondaire d’un seul coup n’est pas marquée.
 - Lorsqu’une position apparaît dans une autre branche du même répertoire, une icône {{label:Notation.Transposition}} s’affiche à côté du coup ; cliquez dessus pour sauter à l’autre branche.
 - À la fin d’une ligne dont la position continue dans une autre branche, la touche flèche droite poursuit là-bas. Tant que vous restez dans cette branche, la touche flèche gauche vous ramène à la fin de la ligne d’où vous venez ; après un clic ailleurs, elle remonte par l’autre branche.
 

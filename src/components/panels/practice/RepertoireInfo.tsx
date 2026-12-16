@@ -1203,7 +1203,7 @@ function MoveRow({
       }}
       data-repertoire-row={move.san}
       data-in-repertoire={move.inRepertoire || undefined}
-      title={move.transposed ? t("Notation.Transposition") : undefined}
+      data-tooltip={move.transposed ? t("Notation.Transposition") : undefined}
     >
       <Group justify="space-between" wrap="nowrap">
         {/* Room for a numbered move at any text size; the name truncates in what is left. */}

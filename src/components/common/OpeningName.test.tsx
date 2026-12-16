@@ -15,15 +15,15 @@ vi.mock("@mantine/core", () => ({
   Text: ({
     children,
     className,
-    title,
+    "data-tooltip": tooltip,
     truncate,
   }: {
     children?: React.ReactNode;
     className?: string;
-    title?: string;
+    "data-tooltip"?: string;
     truncate?: string;
   }) => (
-    <span className={className} title={title} data-truncate={truncate}>
+    <span className={className} data-tooltip={tooltip} data-truncate={truncate}>
       {children}
     </span>
   ),
@@ -362,31 +362,31 @@ test("an unexpected failure after a step forward clears the line so far's name",
   expect(unhandledReasons).toEqual([]);
 });
 
-test("a reserved line truncates to one line and carries the full name as its title", async () => {
+test("a reserved line truncates to one line and carries the full name as its tooltip", async () => {
   mocks.getOpening.mockResolvedValueOnce("Ruy Lopez").mockRejectedValueOnce(NO_OPENING_PAYLOAD);
 
   await renderOpeningName(true, true);
   const line = host.querySelector("span")!;
   expect(line.className).toMatch(/reservedLine/);
   expect(line.dataset.truncate).toBe("end");
-  expect(line.title).toBe("Ruy Lopez");
+  expect(line.dataset.tooltip).toBe("Ruy Lopez");
 
   // With no name the line stays mounted and reserved, without an empty tooltip.
   await showLine(ENDGAME_FEN);
   expect(host.textContent).toBe("");
   expect(line.isConnected).toBe(true);
   expect(line.className).toMatch(/reservedLine/);
-  expect(line.hasAttribute("title")).toBe(false);
+  expect(line.hasAttribute("data-tooltip")).toBe(false);
 });
 
-test("without a reserved line the name is neither truncated nor titled", async () => {
+test("without a reserved line the name is neither truncated nor hinted", async () => {
   mocks.getOpening.mockResolvedValueOnce("Ruy Lopez");
 
   await renderOpeningName();
   const line = host.querySelector("span")!;
   expect(line.className).toBe("");
   expect(line.hasAttribute("data-truncate")).toBe(false);
-  expect(line.hasAttribute("title")).toBe(false);
+  expect(line.hasAttribute("data-tooltip")).toBe(false);
 });
 
 test("a jump several moves ahead walks back to the longest cached line, also one cached as no opening", async () => {

@@ -2,7 +2,7 @@
 id: repertoires
 title: Åpningsrepertoarer
 summary: Opprett et repertoar, se partiene som ett tre, som en liste eller i mapper, importer og legg til linjer, navngi stillinger og jobb med én del, bygg dekning mot en referansedatabase, øv med tidsfordelt repetisjon, behold flere egne svar i én stilling og hold oversikt over åpne varianter og transponeringer. Lister viser linjene under en stilling og stillingene der du har flere egne trekk.
-source: 2dc2013ca65f584c
+source: 7d148a37832562e8
 ---
 
 Repertoarer er PGN-filer av typen Repertoar som legger fanene {{label:Board.Tabs.Repertoire}} og {{label:Board.Tabs.Practice}} til analysebrettet. Et repertoar inneholder partier, for eksempel ett per åpning eller kapittel. Når du åpner en repertoarfil, vises alle partiene i den slått sammen til ett tre (se nedenfor). Brettet til et repertoar åpnes på {{label:Board.Tabs.Repertoire}}.
@@ -25,7 +25,7 @@ Bygg repertoaret ditt i fanen {{label:Board.Tabs.Repertoire}}:
 - Konfigurer vurdering av tidsfordelt repetisjon og grenser for nye kort i [[settings-category:repertoire]] ([[setting:practice-grading]], [[setting:practice-new-per-session]]).
 
 I notasjonen på analysebrettet:
-- En sidevariant som bare er ett trekk lang får en stiplet ramme som {{label:Notation.OpenVariation}} slik at du ser uferdige grener. Trykk hurtigtasten {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} for å hoppe til den neste.
+- En sidevariant som bare er ett trekk lang får en stiplet ramme som {{label:Notation.OpenVariation}} slik at du ser uferdige grener. Trykk hurtigtasten {{label:Settings.Keybinds.Actions.NEXT_OPEN_VARIATION}} for å hoppe til den neste. Bare repertoarer viser denne markeringen; i partier og andre filer blir en sidevariant på ett trekk ikke markert.
 - Når en stilling dukker opp i en annen gren av det samme repertoaret, vises et {{label:Notation.Transposition}}-ikon ved siden av trekket; klikk på det for å hoppe til den andre grenen.
 - På slutten av en linje der stillingen fortsetter i en annen gren, går piltasten til høyre videre der. Så lenge du blir i den grenen, tar piltasten til venstre deg tilbake til slutten av linjen du kom fra; etter et klikk et annet sted går den tilbake gjennom den andre grenen.
 

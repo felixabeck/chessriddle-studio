@@ -85,7 +85,8 @@ function GamesTable({
             const restText = rest.map(formatPart).join(" ");
             return (
               <span
-                title={fullText}
+                data-tooltip={fullText}
+                aria-description={fullText}
                 style={{
                   display: "block",
                   overflow: "hidden",

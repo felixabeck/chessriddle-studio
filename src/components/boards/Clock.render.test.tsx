@@ -52,7 +52,7 @@ async function renderClock(
   return host.querySelector<HTMLDivElement>(".mantine-Paper-root")!;
 }
 
-test("sets title from the resolved time control, including side-specific and unparseable fallback", async () => {
+test("shows a hint from the resolved time control, including side-specific and unparseable fallback", async () => {
   const store = createTreeStore();
   store.getState().setHeaders({
     ...store.getState().headers,
@@ -62,13 +62,14 @@ test("sets title from the resolved time control, including side-specific and unp
   });
 
   const whitePaper = await renderClock(store, "white");
-  expect(whitePaper.getAttribute("title")).toBe("10 min + 5 s per move");
+  expect(whitePaper.getAttribute("data-tooltip")).toBe("10 min + 5 s per move");
+  expect(whitePaper.getAttribute("aria-description")).toBe("10 min + 5 s per move");
 
   const blackPaper = await renderClock(store, "black");
-  expect(blackPaper.getAttribute("title")).toBe("90 min + 30 s per move");
+  expect(blackPaper.getAttribute("data-tooltip")).toBe("90 min + 30 s per move");
 });
 
-test("omits title when no time control resolves (node clocks only or unparseable tags)", async () => {
+test("shows no hint when no time control resolves (node clocks only or unparseable tags)", async () => {
   const store = createTreeStore();
   await act(async () => {
     store.getState().makeMove({ payload: parseUci("e2e4")! });
@@ -77,7 +78,7 @@ test("omits title when no time control resolves (node clocks only or unparseable
 
   const nodeOnlyPaper = await renderClock(store, "white");
   expect(nodeOnlyPaper.textContent).toBe("1:26:00");
-  expect(nodeOnlyPaper.hasAttribute("title")).toBe(false);
+  expect(nodeOnlyPaper.hasAttribute("data-tooltip")).toBe(false);
 
   await act(async () => {
     store.getState().setHeaders({
@@ -87,7 +88,7 @@ test("omits title when no time control resolves (node clocks only or unparseable
     });
   });
 
-  expect(nodeOnlyPaper.hasAttribute("title")).toBe(false);
+  expect(nodeOnlyPaper.hasAttribute("data-tooltip")).toBe(false);
 });
 
 test("inactive clock stays fully opaque, marks whose turn, and has no progressbar", async () => {
@@ -158,7 +159,7 @@ test("marks a carried-forward clock as estimated and says so in the tooltip", as
   const white = await renderClock(store, "white", "black");
   expect(white.textContent).toBe("1:25:00");
   expect(white.hasAttribute("data-estimated")).toBe(true);
-  expect(white.getAttribute("title")).toBe(
+  expect(white.getAttribute("data-tooltip")).toBe(
     "Estimated: no time recorded for this move\n90 min + 30 s per move",
   );
   // Black's untimed e5 lies before its first written time (Nc6): the start plus 30 s, marked.
@@ -173,7 +174,7 @@ test("marks a carried-forward clock as estimated and says so in the tooltip", as
   const recorded = await renderClock(store, "white", "black");
   expect(recorded.textContent).toBe("1:23:20");
   expect(recorded.hasAttribute("data-estimated")).toBe(false);
-  expect(recorded.getAttribute("title")).toBe("90 min + 30 s per move");
+  expect(recorded.getAttribute("data-tooltip")).toBe("90 min + 30 s per move");
 });
 
 test("on a move played beside a repertoire in Read each side shows its own clock (row 75)", async () => {

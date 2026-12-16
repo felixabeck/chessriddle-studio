@@ -88,12 +88,14 @@ test("the player card's Tournaments tab lists the player's tournaments and expan
     await expect(rows.first()).toContainText("5/7");
     await expect(rows.nth(1)).toContainText("Rated Blitz tournament");
     await expect(rows.nth(2)).toContainText("Club Championship 2025");
-    // Names, sites and the date span are cut to one line; the full text is the hover title.
-    await expect(rows.first().locator('[title="First event"]')).toBeVisible();
+    // Names, sites and the date span are cut to one line; the full text is the tooltip.
+    await expect(rows.first().locator('[data-tooltip="First event"]')).toBeVisible();
     await expect(
-        rows.first().locator('[title="Berlin International Chess Centre, Germany"]'),
+        rows.first().locator('[data-tooltip="Berlin International Chess Centre, Germany"]'),
     ).toBeVisible();
-    await expect(rows.first().locator('[title="2026.10.01 – 10.03"]')).toHaveText("2026.10.01");
+    const span = rows.first().locator('[data-tooltip="2026.10.01 – 10.03"]');
+    await expect(span).toHaveText("2026.10.01");
+    await expect(span).toHaveAttribute("aria-description", "2026.10.01 – 10.03");
 
     await rows.first().click();
     const games = table.locator("[data-player-tournament-games]");
