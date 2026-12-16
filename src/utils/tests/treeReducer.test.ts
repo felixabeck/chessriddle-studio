@@ -34,6 +34,7 @@ import {
     treeIterator,
     treeIteratorMainLine,
     type TreeNode,
+    withScoresheetReviewMarks,
 } from "@/utils/treeReducer";
 import { nextOpenVariation } from "@/state/openVariations";
 
@@ -1265,4 +1266,41 @@ describe("longestBoardStatePath", () => {
         expect(longestBoardStatePath(root, states.slice(1))).toEqual([]);
         expect(longestBoardStatePath(root, [])).toEqual([]);
     });
+});
+
+test("review marks follow the shared main line only, whichever version is longer, and only unsure moves get them", () => {
+    const line = (moves: string[], unsure: number[] = []) => {
+        const root = child("start", 0);
+        let node = root;
+        moves.forEach((san, index) => {
+            const next = { ...child(`${san}-${index}`, index + 1), san };
+            if (unsure.includes(index)) next.unsure = true;
+            node.children.push(next);
+            node = next;
+        });
+        return root;
+    };
+    const marks = (root: TreeNode) =>
+        [...treeIteratorMainLine(root)].slice(1).map(({ node }) => node.unsure === true);
+
+    const shown = line(["e4", "e5", "Nf3"], [0, 2]);
+    expect(marks(withScoresheetReviewMarks(line(["e4", "e5", "Nf3"]), shown))).toEqual([
+        true,
+        false,
+        true,
+    ]);
+    // The stored game is longer, then shorter, than the one the tab showed.
+    expect(marks(withScoresheetReviewMarks(line(["e4", "e5", "Nf3", "Nc6"]), shown))).toEqual([
+        true,
+        false,
+        true,
+        false,
+    ]);
+    expect(marks(withScoresheetReviewMarks(line(["e4", "e5"]), shown))).toEqual([true, false]);
+    // From a differing move on it is another game.
+    expect(marks(withScoresheetReviewMarks(line(["e4", "c5", "Nf3"]), shown))).toEqual([
+        true,
+        false,
+        false,
+    ]);
 });

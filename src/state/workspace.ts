@@ -697,7 +697,6 @@ function withRestoredTreeTabs(workspace: Workspace): Workspace {
             withTree.add(fileWorkspaceKey(tab.gameOrigin.file.handle));
         }
     }
-    let changed = false;
     const tabs = workspace.tabs.map((tab) => {
         const origin = tab.gameOrigin;
         if (
@@ -710,13 +709,13 @@ function withRestoredTreeTabs(workspace: Workspace): Workspace {
             return tab;
         const key = fileWorkspaceKey(origin.file.handle);
         if (withTree.has(key)) return tab;
+        // Stryker disable next-line ConditionalExpression,EqualityOperator: `requireExisting` only names why a missing tree is missing, and every kind but available keeps the tab
         const stored = tabStorage.inspectTree(getTabTreeKey(tab), tab.treeKey !== undefined);
         if (stored.kind !== "available") return tab;
         const state = stored.value.state as { dirty?: unknown; appendAttempted?: unknown };
         if (state.dirty === true || state.appendAttempted === true) return tab;
         withTree.add(key);
-        changed = true;
         return { ...tab, gameOrigin: { kind: "repertoireTree" as const, file: origin.file } };
     });
-    return changed ? { ...workspace, tabs } : workspace;
+    return { ...workspace, tabs };
 }

@@ -904,7 +904,7 @@ export function deriveScoresheetRemaining(
     mainLineLength: number,
     initialHalfMoves = 0,
 ): ScoresheetRemaining | null {
-    if (!stopped || stopped.tokens.length === 0) return null;
+    if (!stopped) return null;
     const { ply, tokens, clocks } = stopped;
     const offset = Math.max(0, mainLineLength - ply);
     if (offset >= tokens.length) return null;

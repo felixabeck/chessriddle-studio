@@ -3588,6 +3588,16 @@ test("copied clocks round-trip with the review's switch, and lose their mark wit
     expect(read.root.children[0]).toMatchObject({ clock: 5400, clockCopied: true });
     expect(Object.hasOwn(read.root.children[0].children[0], "clockCopied")).toBe(false);
 
+    // A malformed mark beside a clock leaves no key behind, so the node equals one without a mark.
+    const malformed = structuredClone(tree);
+    (malformed.root.children[0] as unknown as Record<string, unknown>).clockCopied = "yes";
+    sessionStorage.setItem("copied-clocks-malformed", JSON.stringify(malformed));
+    const unmarked = storage.read("copied-clocks-malformed")?.state as ReturnType<
+        typeof defaultTree
+    >;
+    expect(unmarked.root.children[0].clock).toBe(5400);
+    expect(Object.hasOwn(unmarked.root.children[0], "clockCopied")).toBe(false);
+
     storage.seed("copied-clocks-ended", { ...tree, scoresheetReview: undefined });
     const ended = storage.read("copied-clocks-ended")?.state as ReturnType<typeof defaultTree>;
     expect(ended.root.children[0].clock).toBe(5400);
@@ -4171,7 +4181,14 @@ test("migrating stored commands lifts a folder mark, keeps the Main mark and dro
     // A stored Main mark is held: a further readable mark in the commands is redundant.
     legacy.root.children[1].folder = "";
     legacy.root.children[1].commands = "[%crfolder Jones]";
+    // A folder mark alone, with nothing dropped beside it, is lifted too.
+    (legacy.root.children[0].children as Record<string, unknown>[])[0].commands =
+        "[%evp 0,1] [%crfolder Smith]";
     const migrated = migrateTreeForStorage(legacy) as ReturnType<typeof defaultTree>;
+    expect(migrated.root.children[0].children[0]).toMatchObject({
+        folder: "Smith",
+        commands: "[%evp 0,1]",
+    });
     expect(migrated.root.children[0]).toMatchObject({ folder: "", commands: "[%evp 0,1]" });
     expect(migrated.root.children[1]).toMatchObject({ folder: "", commands: "" });
 
