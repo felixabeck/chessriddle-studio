@@ -2,7 +2,7 @@ import { Alert, Group, SegmentedControl, Stack, Text, Title } from "@mantine/cor
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { AlertCircle } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NotebookError } from "@/bindings";
 import { Emoji } from "@/components/common/Emoji";
@@ -58,6 +58,7 @@ import {
   coachTrainingWeekOffsetAtom,
 } from "./coachPageState";
 import { CoachIntroCard } from "./CoachIntroCard";
+import { CoachPinnedRow } from "./CoachPinnedRow";
 import { InsightsCard } from "./InsightsCard";
 import { LookupsCard } from "./LookupsCard";
 import { WriteAccessCard } from "./WriteAccessCard";
@@ -110,6 +111,21 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   const activeProfileView = isCoachProfileViewShown(wantedProfileView, coachEnabled)
     ? wantedProfileView
     : "about";
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const activeView =
+    activeSection === "profile"
+      ? activeProfileView
+      : activeSection === "notebook"
+        ? activeNotebookKind
+        : activeSection === "training"
+          ? activeTrainingView
+          : null;
+
+  // The tabs are in reach from anywhere on the page, so a newly chosen one starts at its beginning.
+  useLayoutEffect(() => {
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+  }, [activeSection, activeView]);
+
   const setNoteImportOpen = useSetAtom(noteImportOpenAtom);
   const setGameNoteImportOpen = useSetAtom(gameNoteImportOpenAtom);
   const setSheetImportOpen = useSetAtom(trackingSheetImportOpenAtom);
@@ -486,10 +502,19 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     reviewState.phase === "storeUnavailable" || insightsCacheUnavailable || gamesCacheUnavailable;
 
   return (
-    <div className={classes.pageFrame} data-testid="coach-page-frame">
+    <div
+      ref={scrollerRef}
+      className={classes.pageFrame}
+      data-coach-scroller
+      data-testid="coach-page-frame"
+    >
       <div className={classes.page} data-section={activeSection} data-testid="coach-page">
         <Stack gap="md">
-          <div className={classes.pageHeader} data-testid="coach-page-header">
+          <CoachPinnedRow
+            row="header"
+            className={classes.pageHeader}
+            data-testid="coach-page-header"
+          >
             <Group gap="xs" align="center" data-testid="coach-page-title">
               <Emoji glyph={emojiOf("coach")} size="1.5rem" />
               <Title order={1} size="h3">
@@ -518,7 +543,7 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
               aria-label={t("Coach.Section.SwitchLabel")}
               data-testid="coach-section-switch"
             />
-          </div>
+          </CoachPinnedRow>
 
           <CoachIntroCard />
 

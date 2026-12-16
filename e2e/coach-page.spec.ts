@@ -1162,6 +1162,176 @@ test("Coach Notebook lessons tab renders board preview with move-numbered line a
     }
 });
 
+test("Coach keeps its header and tabs in sight while a long Notebook scrolls", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+    const entriesOf = (kind: "lesson" | "note", title: string) =>
+        Array.from({ length: 24 }, (_, index) => ({
+            id: `${kind}-${index + 1}`,
+            kind,
+            title: `${title} ${index + 1}`,
+            body: "Build the bridge on the **fourth rank** to shield the king from rook checks.",
+            group: null,
+            source: null,
+            inFocus: false,
+            archived: false,
+            // A board's pieces have layers of their own, which must pass under the pinned rows.
+            positionFen: kind === "lesson" ? "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 42" : null,
+            orientation: kind === "lesson" ? "white" : null,
+            lineSan: [],
+            createdAt: 1700000000000 - index,
+            updatedAt: 1700000000000 - index,
+        }));
+    const entries = [...entriesOf("lesson", "Lesson"), ...entriesOf("note", "Note")];
+    await mockScenario({
+        commands: {
+            notebook_get_player_profile: { result: { fields: [] } },
+            notebook_list_entries: {
+                result: {
+                    entries,
+                    total: entries.length,
+                    counts: {
+                        principles: 0,
+                        lessons: 24,
+                        notes: 24,
+                        coachNotes: 0,
+                        gameNotes: 0,
+                        procedures: 0,
+                    },
+                    focusCount: 0,
+                    groups: [],
+                    latestBackupDate: null,
+                },
+            },
+        },
+    });
+    await page.goto("/coach?section=notebook&kind=lesson");
+    if (testInfo.project.name === "coach-page-scaled") {
+        await expect
+            .poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize))
+            .toBe("32px");
+    }
+    await expect(page.getByTestId("notebook-entry-card-lesson-24")).toBeAttached();
+
+    const frame = page.getByTestId("coach-page-frame");
+    const header = page.getByTestId("coach-page-header");
+    const switchControl = page.getByTestId("coach-section-switch");
+    const tabs = page.locator('[data-coach-pinned="tabs"]');
+    const scrollTop = () => frame.evaluate((element) => element.scrollTop);
+    const scrollTo = async (top: number) => {
+        await frame.evaluate((element, value) => {
+            element.scrollTop = value;
+        }, top);
+    };
+    const tabsTop = async () => (await tabs.boundingBox())!.y - (await frame.boundingBox())!.y;
+
+    await scrollTo(1200);
+    if (testInfo.project.name === "coach-page-320") {
+        // The header wraps here, so only the tabs stay.
+        await expect(switchControl).not.toBeInViewport();
+        expect(await tabsTop()).toBeCloseTo(0, 0);
+    } else {
+        await expect(switchControl).toBeInViewport({ ratio: 0.99 });
+        const headerBox = (await header.boundingBox())!;
+        const tabsBox = (await tabs.boundingBox())!;
+        // No gap between the rows through which a card would show.
+        expect(tabsBox.y).toBeLessThanOrEqual(headerBox.y + headerBox.height);
+        expect(tabsBox.y + tabsBox.height).toBeGreaterThan(headerBox.y + headerBox.height);
+    }
+    await expect(page.getByTestId("notebook-tab-lesson")).toBeInViewport({ ratio: 0.99 });
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await expect(page).toHaveScreenshot("coach-notebook-scrolled.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // A control scrolled into view stops below the rows, and focusing a pinned tab moves nothing.
+    const cardButton = page.getByTestId("notebook-entry-card-lesson-5").getByRole("button").first();
+    await cardButton.evaluate((element) => element.scrollIntoView({ block: "start" }));
+    const pinnedTabs = (await tabs.boundingBox())!;
+    expect((await cardButton.boundingBox())!.y).toBeGreaterThanOrEqual(
+        pinnedTabs.y + pinnedTabs.height - 1,
+    );
+    const beforeFocus = await scrollTop();
+    await page.getByTestId("notebook-tab-lesson").focus();
+    expect(await scrollTop()).toBe(beforeFocus);
+
+    // Another tab and another section start at their beginning.
+    await scrollTo(1200);
+    await page.getByTestId("notebook-tab-note").click();
+    await expect(page.getByTestId("notebook-tab-note")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("notebook-entry-card-note-24")).toBeAttached();
+    expect(await scrollTop()).toBe(0);
+    if (testInfo.project.name !== "coach-page-320") {
+        await scrollTo(1200);
+        await switchControl.getByText("My games", { exact: true }).click();
+        await expect(tabs).toHaveCount(0);
+        expect(await scrollTop()).toBe(0);
+        await switchControl.getByText("Notebook", { exact: true }).click();
+        await expect(page.getByTestId("notebook-entry-card-note-24")).toBeAttached();
+
+        // Longer labels can wrap the header without resizing the page: the tabs follow below it,
+        // half a rem under its lower strip.
+        await scrollTo(1200);
+        const oneLine = (await header.boundingBox())!.height;
+        const wrapped = await page.addStyleTag({
+            content: '[data-testid="coach-section-switch"] { min-width: 100%; }',
+        });
+        await header.evaluate((element) => {
+            element.style.display = "flex";
+        });
+        await expect
+            .poll(async () => (await header.boundingBox())!.height)
+            .toBeGreaterThan(oneLine);
+        const wrappedBox = (await header.boundingBox())!;
+        await expect
+            .poll(async () => {
+                const box = (await tabs.boundingBox())!;
+                return box.y - (wrappedBox.y + wrappedBox.height);
+            })
+            .toBeCloseTo(testInfo.project.name === "coach-page-scaled" ? -16 : -8, 0);
+        await wrapped.evaluate((element: HTMLStyleElement) => element.remove());
+    }
+
+    // Every section with tabs pins them: in a window just high enough for that, all of them scroll.
+    await scrollTo(0);
+    const fullWindow = page.viewportSize()!;
+    if (testInfo.project.name !== "coach-page-scaled") {
+        await page.setViewportSize({ width: fullWindow.width, height: 440 });
+    }
+    for (const section of ["Profile", "Training", "Notebook"]) {
+        await switchControl.getByText(section, { exact: true }).click();
+        await expect(tabs).toHaveCount(1);
+        const tablist = tabs.getByRole("tablist");
+        await expect(tablist).toBeVisible();
+        await expect
+            .poll(async () => {
+                await scrollTo(10_000);
+                return scrollTop();
+            })
+            .toBeGreaterThan(150);
+        await expect(tablist).toBeInViewport({ ratio: 0.99 });
+        await scrollTo(0);
+    }
+    await page.setViewportSize(fullWindow);
+    await expect(page.getByTestId("notebook-entry-card-note-24")).toBeAttached();
+
+    // A window too low to give up the space pins nothing.
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 320 });
+    await scrollTo(1200);
+    await expect(page.getByTestId("notebook-tab-note")).not.toBeInViewport();
+    await expect(switchControl).not.toBeInViewport();
+});
+
 test("Analysis board More menu opens Save position to notebook dialog prefilled and links to lessons", async ({
     page,
     mockScenario,
@@ -1758,6 +1928,22 @@ test("Coach Notebook Game notes tab renders the mistake tally and collapsible ga
     await expect(page.getByTestId(`game-note-card-${key2}`)).toBeFocused();
     await expect(page.getByTestId(`game-note-card-${key2}`)).toBeInViewport();
     expect((await conclusion2.boundingBox())!.height).toBeGreaterThan(collapsedHeight + 1);
+
+    // A low window leaves the first note room to reach the top, where it stops below the tabs.
+    if (testInfo.project.name !== "coach-page-scaled") {
+        await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 });
+    }
+    await page.getByTestId(`tally-open-${key1}`).click();
+    const firstCard = page.getByTestId(`game-note-card-${key1}`);
+    await expect(firstCard).toBeFocused();
+    const pinnedTabs = page.locator('[data-coach-pinned="tabs"]');
+    await expect
+        .poll(async () => {
+            const tabsBox = (await pinnedTabs.boundingBox())!;
+            const gap = (await firstCard.boundingBox())!.y - (tabsBox.y + tabsBox.height);
+            return gap > -1 && gap < 40;
+        })
+        .toBe(true);
 });
 
 test("Coach Notebook Principles tab renders kept-in-N-of-M meter on focused principles", async ({

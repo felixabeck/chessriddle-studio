@@ -9,9 +9,14 @@
  * The switch is the frame width at which the right column still gives the Insights card at least
  * the 54rem its own two-column rule needs (InsightsCard.module.css): page padding 2rem + setup
  * column 22rem + gap 1rem + right column 57rem (card 54rem + its padding and border).
+ *
+ * The frame is also the page's scroller, so the rows below can stay pinned at its top edge, and a
+ * size container, so a low window can leave them unpinned.
  */
 .pageFrame {
-  container: coach-page / inline-size;
+  container: coach-page / size;
+  height: 100%;
+  overflow: auto;
 }
 
 .page {
@@ -20,6 +25,58 @@
   margin: 0 auto;
   padding: var(--mantine-spacing-md);
   box-sizing: border-box;
+}
+
+/*
+ * The header and the section's tab row stay in sight while the content scrolls (CoachPinnedRow).
+ * The padding is the opaque strip around a pinned row, and the margins take it back, so an
+ * unscrolled page keeps its spacing. The page's own top padding moves into the header, which pins
+ * with half of it. A page too low to give up the space pins nothing; a narrow one, where the header
+ * wraps, pins only the tabs.
+ */
+.pinnedRow {
+  padding-block: 0.5rem;
+  margin-block: -0.5rem;
+  background: var(--cf-background);
+}
+
+.pinnedRow[data-coach-pinned="header"] {
+  padding-top: var(--mantine-spacing-md);
+  margin-top: calc(-1 * var(--mantine-spacing-md));
+}
+
+/* What scrolls under a pinned row keeps its own layers, such as a board's pieces, to itself. */
+.pinnedRow ~ * {
+  isolation: isolate;
+}
+
+@container coach-page (min-height: 24rem) {
+  .pinnedRow[data-coach-pinned="tabs"] {
+    position: sticky;
+    /* The header's lower strip and this row's upper one are the same strip. */
+    top: max(0px, var(--coach-pinned-header, 0px) - var(--mantine-spacing-md));
+    z-index: 1;
+  }
+}
+
+@container coach-page (min-width: 40rem) and (min-height: 24rem) {
+  .pinnedRow[data-coach-pinned="header"] {
+    position: sticky;
+    top: calc(0.5rem - var(--mantine-spacing-md));
+    z-index: 1;
+  }
+}
+
+/*
+ * A control or card scrolled into view or focused stops below the pinned rows. Not the scroller's
+ * scroll-padding: that would also scroll the page whenever a control inside a pinned row is focused.
+ */
+.page :where(a, button, input, textarea, [tabindex], [id]) {
+  scroll-margin-top: calc(var(--coach-pinned-header, 0px) + var(--coach-pinned-tabs, 0px));
+}
+
+.pinnedRow :where(a, button, input, [tabindex], [id]) {
+  scroll-margin-top: 0;
 }
 
 .gamesLayout {

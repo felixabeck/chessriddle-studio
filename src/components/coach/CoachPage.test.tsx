@@ -1777,6 +1777,31 @@ describe("CoachPage states (O9)", () => {
     ).toBe("true");
   });
 
+  test("a newly chosen section or tab starts at the top of the page", async () => {
+    const store = createTestStore();
+    await renderCoach(store);
+    const frame = host.querySelector<HTMLElement>('[data-testid="coach-page-frame"]')!;
+    const steps = [
+      () => store.set(coachSectionAtom, "notebook"),
+      () => store.set(coachNotebookKindAtom, "gameNote"),
+      () => store.set(coachSectionAtom, "training"),
+      () => store.set(coachTrainingViewAtom, "plan"),
+      () => store.set(coachSectionAtom, "profile"),
+      () => store.set(coachProfileViewAtom, "background"),
+      () => store.set(coachSectionAtom, "games"),
+    ];
+    for (const step of steps) {
+      frame.scrollTop = 500;
+      await act(async () => step());
+      expect(frame.scrollTop).toBe(0);
+    }
+
+    // Anything else on the page leaves the place alone, also a tab of a section not shown.
+    frame.scrollTop = 500;
+    await act(async () => store.set(coachTrainingViewAtom, "materials"));
+    expect(frame.scrollTop).toBe(500);
+  });
+
   test("mounts Training section and honors training view search parameter", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: null, setupDismissed: true });
     mocks.notebookListMaterials.mockResolvedValue({

@@ -71,6 +71,7 @@ import {
 import { createTab } from "@/utils/tabs";
 import type { TreeState } from "@/utils/treeReducer";
 import classes from "./CoachPage.module.css";
+import { CoachPinnedRow } from "./CoachPinnedRow";
 import type { NotebookContextItem } from "./coachPageContext";
 import {
   coachGameNoteOpenRequestAtom,
@@ -954,35 +955,37 @@ export function NotebookSection({
         }}
       >
         {!onlyKind && (
-          <Tabs.List>
-            {visibleKinds.map((tabKind) => (
-              <Tooltip
-                key={tabKind}
-                label={notebookKindDescription(t, tabKind)}
-                {...VIEWPORT_CLAMPED_TOOLTIP_PROPS}
-                openDelay={400}
-                events={{ hover: true, focus: true, touch: false }}
-              >
-                <Tabs.Tab
-                  value={tabKind}
-                  aria-describedby={notebookKindDescriptionId(kindDescriptionIdPrefix, tabKind)}
-                  data-testid={`notebook-tab-${tabKind}`}
+          <CoachPinnedRow row="tabs">
+            <Tabs.List>
+              {visibleKinds.map((tabKind) => (
+                <Tooltip
+                  key={tabKind}
+                  label={notebookKindDescription(t, tabKind)}
+                  {...VIEWPORT_CLAMPED_TOOLTIP_PROPS}
+                  openDelay={400}
+                  events={{ hover: true, focus: true, touch: false }}
                 >
-                  <span className={classes.notebookTabContent}>
-                    <span>{tabLabels[tabKind]}</span>
-                    <Badge
-                      size="sm"
-                      variant="light"
-                      color="gray"
-                      className={`${classes.tabular} ${classes.notebookTabBadge}`}
-                    >
-                      {tabCounts[tabKind]}
-                    </Badge>
-                  </span>
-                </Tabs.Tab>
-              </Tooltip>
-            ))}
-          </Tabs.List>
+                  <Tabs.Tab
+                    value={tabKind}
+                    aria-describedby={notebookKindDescriptionId(kindDescriptionIdPrefix, tabKind)}
+                    data-testid={`notebook-tab-${tabKind}`}
+                  >
+                    <span className={classes.notebookTabContent}>
+                      <span>{tabLabels[tabKind]}</span>
+                      <Badge
+                        size="sm"
+                        variant="light"
+                        color="gray"
+                        className={`${classes.tabular} ${classes.notebookTabBadge}`}
+                      >
+                        {tabCounts[tabKind]}
+                      </Badge>
+                    </span>
+                  </Tabs.Tab>
+                </Tooltip>
+              ))}
+            </Tabs.List>
+          </CoachPinnedRow>
         )}
 
         {!onlyKind && kind !== "procedure" && (

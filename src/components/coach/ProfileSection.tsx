@@ -24,6 +24,7 @@ import { MAX_QUESTION_CHARS } from "@/state/coach";
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { charCount } from "@/utils/coach/charCount";
 import classes from "./CoachPage.module.css";
+import { CoachPinnedRow } from "./CoachPinnedRow";
 import { CoachChangesView } from "./CoachChangesView";
 import {
   COACH_PROFILE_VIEWS,
@@ -601,35 +602,37 @@ export function ProfileSection({
           tab: classes.notebookTab,
         }}
       >
-        <Tabs.List>
-          {shownViews.map((view) => (
-            <Tabs.Tab key={view} value={view} data-testid={`coach-profile-tab-${view}`}>
-              <span className={classes.notebookTabContent}>
-                <span>{tabLabels[view]}</span>
-                {tabCounts[view] !== undefined && (
-                  <Badge
-                    size="sm"
-                    variant="light"
-                    color="gray"
-                    className={`${classes.tabular} ${classes.notebookTabBadge}`}
-                  >
-                    {tabCounts[view]}
-                  </Badge>
-                )}
-                {fieldsOfView(view).some(isUnsaved) && (
-                  <span
-                    className={classes.profileTabUnsaved}
-                    data-tooltip={t("Coach.Profile.TabUnsaved")}
-                    data-testid={`coach-profile-tab-unsaved-${view}`}
-                  >
-                    <AlertCircle size="0.875rem" strokeWidth={2} aria-hidden />
-                    <VisuallyHidden>{t("Coach.Profile.TabUnsaved")}</VisuallyHidden>
-                  </span>
-                )}
-              </span>
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
+        <CoachPinnedRow row="tabs">
+          <Tabs.List>
+            {shownViews.map((view) => (
+              <Tabs.Tab key={view} value={view} data-testid={`coach-profile-tab-${view}`}>
+                <span className={classes.notebookTabContent}>
+                  <span>{tabLabels[view]}</span>
+                  {tabCounts[view] !== undefined && (
+                    <Badge
+                      size="sm"
+                      variant="light"
+                      color="gray"
+                      className={`${classes.tabular} ${classes.notebookTabBadge}`}
+                    >
+                      {tabCounts[view]}
+                    </Badge>
+                  )}
+                  {fieldsOfView(view).some(isUnsaved) && (
+                    <span
+                      className={classes.profileTabUnsaved}
+                      data-tooltip={t("Coach.Profile.TabUnsaved")}
+                      data-testid={`coach-profile-tab-unsaved-${view}`}
+                    >
+                      <AlertCircle size="0.875rem" strokeWidth={2} aria-hidden />
+                      <VisuallyHidden>{t("Coach.Profile.TabUnsaved")}</VisuallyHidden>
+                    </span>
+                  )}
+                </span>
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+        </CoachPinnedRow>
 
         {shownViews.map((view) => (
           <Tabs.Panel key={view} value={view} pt="md">

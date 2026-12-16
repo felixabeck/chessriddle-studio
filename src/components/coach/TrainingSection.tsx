@@ -12,6 +12,7 @@ import { mapProposalToEditorSuggestion, type PlanEditorSuggestion } from "@/util
 import type { TrainingReviewOffer, TrainingReviewOffers } from "@/utils/coach/trainingReview";
 import type { CalendarDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
+import { CoachPinnedRow } from "./CoachPinnedRow";
 import {
   coachNotebookRevisionAtom,
   coachTrainingSnapshotAtom,
@@ -269,7 +270,7 @@ export function TrainingSection({
           tab: classes.notebookTab,
         }}
       >
-        <div className={classes.trainingHeader}>
+        <CoachPinnedRow row="tabs" className={classes.trainingHeader}>
           <Tabs.List>
             <Tabs.Tab value="week" data-testid="training-tab-week">
               {t("Coach.Training.Tab.Calendar")}
@@ -292,7 +293,7 @@ export function TrainingSection({
           >
             {t("Coach.Training.Action.LogSession")}
           </Button>
-        </div>
+        </CoachPinnedRow>
 
         <Tabs.Panel value="week" pt="md">
           {activeView === "week" && (
