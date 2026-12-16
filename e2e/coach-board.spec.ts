@@ -858,6 +858,7 @@ test("a reader who scrolled up keeps the paragraph in place: at the finish, acro
     await askCoach(body, "And for White?");
     turn = await turnOfQuestion(page, 2);
     await stream({ type: "text", delta: linedText("Second", 12) });
+    await expect(running).toContainText("Second 12:");
     await readFrom(transcript, "Second 5:");
     offset = await paragraphOffset(transcript, "Second 5:");
     await stream({ type: "reset" });
