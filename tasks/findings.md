@@ -34695,3 +34695,20 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Proof:** Test run 49673292297 on `73be1276c`, which differs from the red `c0523a234` only in `tasks/findings.md`, passed `e2e (2/3)` (job 153002862508).
 * **Rejected:** a pull retry in `scripts/run-e2e-container.mjs` or the workflow. Of the 150 newest failed Test runs (2026-11-28 to 2026-12-15, 616 runs in total, three shards each), two e2e jobs failed within 150 s, and this is the only image-pull failure. The other, job 147740843645, was a `docker info` preflight timeout. One recovery by the next run costs less than a permanent retry layer (universal rule 6d). Same handling as f-20261104-06. A second image-pull failure is the evidence that would reopen this choice.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"f37d6c5f43a2a85fb51cbb23601ca01f268c2ef6bd275e1ec67d4fe24513efb4","header_sha256":"0846ce9e8df447316c8d1080c782c3d2ef94e46cb8024bfaa27be9c6a4fee1e4","header_status":"handled","input_sha256":"e2135131d6ddf2a5650936be84dc2550e047c0c231110b3aca059ef710001ea5","kind":"mutation-receipt","operation":"c63e6e2384b5c8c0cf6f6a400d34699ad43659d676672bcd50f9b16d7a525397","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-01"],"target":"f-20261216-01","v":1} -->
+
+---
+
+## 2026-12-16 — filed through the inbox spool
+
+### Scheduled Mutation run 49655909741: tree-path red with four survivors in treeReducer.ts
+
+* **ID:** f-20261216-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 5670a476-3ef6-4f6a-aada-6728ffba85e8
+* **Impact class:** tooling
+* **CI run:** 49655909741
+* **Where:** `src/utils/treeReducer.ts` at `c0523a234`: 907:21 (`stopped.tokens.length === 0` to `false`), 948:16 (`target && source` to `target || source`), 948:36 (`target.san === source.san` to `true`), 949:17 (`if (source.unsure)` to `if (true)`).
+* **Failure scenario:** `frontend-mutation (tree-path)` (observed 2026-12-15) ended at 99.32 under its threshold of 100. Once the run completes, `pnpm ci:remote:check` refuses every code push without an owner for this red.
+* **Defect:** no test tells these four mutations apart. Lines 948 and 949 copy the unsure marks along the main line; the mutation report shows one covering test for them, "a stored reload of the same game keeps the copied and unsure marks on the main line". It has no reload with fewer or more moves, with a differing move, or with a sure move whose mark must stay unset.
+* **Related:** f-20261215-14 repaired the eight `tree-path` survivors of run 49350341583. These four were not among them.
+* **Proof:** each surviving mutation applied by hand turns a test red, or the code it changes is removed because it cannot change a result; the next scheduled run's `tree-path` job is green.
+* **Found by:** Claude Code (Opus 5.5), 2026-12-16, while checking the remote for the f-20261216-01 push.
