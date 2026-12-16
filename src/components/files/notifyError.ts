@@ -1,6 +1,7 @@
 import { notifications } from "@mantine/notifications";
 import i18n from "@/i18n";
 import type { DatabaseImportFailure, RemoteHttpRejection } from "@/bindings";
+import { openingBookFailureMessage } from "./openingBookFailure";
 import { type AppError, errorUnlessCancelled, isErrorReported } from "@/platform/errors";
 import { rootFailureMessage, type RootFailureDomain } from "./listingFailure";
 import { workspaceErrorMessage } from "./workspaceError";
@@ -50,7 +51,9 @@ export function failureMessage(
                 ? i18n.t("Common.DiskFull")
                 : visible.databaseImport
                   ? databaseImportMessage(visible.databaseImport)
-                  : rootMessage;
+                  : visible.openingBook
+                    ? openingBookFailureMessage(i18n.t, visible.openingBook)
+                    : rootMessage;
     const remoteRejection =
         visible.rootFailure == null && visible.backendCategory !== "operation-and-cleanup"
             ? visible.remoteHttpRejection

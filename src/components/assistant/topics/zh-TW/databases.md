@@ -2,7 +2,7 @@
 id: databases
 title: 資料庫、開局探索器、局面搜尋、棋手與賽事
 summary: 新增或下載棋局資料庫、選取參考資料庫、在探索器中搜尋局面，以及瀏覽對局、棋手與賽事。
-source: d7cd215ed3f7ee37
+source: d96230ce0e7bc03d
 ---
 
 資料庫與您的 PGN 檔案一同位在 [[page:library]] ({{label:SideBar.Library}}) 中，並儲存於 [[setting:databases-directory]]。
@@ -37,6 +37,7 @@ source: d7cd215ed3f7ee37
 
 在分析棋盤上，開啟 {{label:Board.Tabs.Database}} 分頁以使用開局探索器：
 - 在來源下拉選單和 {{label:Board.Database.CompareWith}} 中選擇 {{label:Board.Database.LichessAll}} 或 {{label:Board.Database.LichessMaster}}（Lichess 線上探索器需要在 [[page:accounts]] 登入 Lichess 帳戶）。
+- 要使用 ChessBase 開局庫，請在來源選單或 {{label:Board.Database.CompareWith}} 中選擇 {{label:Board.Database.AddBook}}，然後選取其 `.ctg` 檔案；請將 `.cto` 和 `.ctb` 檔案保留在旁邊。瀏覽器會顯示開局庫的著法及其對局數、得分率、平均等級分和作者所做的標記。開局庫包含統計資料而非對局，因此沒有對局清單。{{label:Board.Database.RemoveBook}} 會將其從清單中移除。
 - 上方顯示 {{label:Board.Database.Stats}}（著法統計），下方顯示 {{label:Board.Database.Games}}（相符對局）；當兩個區域同時顯示時，可拖曳中間的分隔線分配高度。使用 {{label:Board.Database.HideGames}} 或 {{label:Board.Database.ShowGames}} 隱藏或顯示對局清單，使用設定齒輪展開或摺疊來源控制項——當面板為獨立區塊時，這兩個圖示位於面板標頭中；當其位於分頁中時，位於來源列的末尾。{{label:Board.Area.Notation}} 欄會顯示從目前棋盤局面開始的後續著法，並將下一步著法加粗。
 - 在本機資料庫的著法統計中，著法前的小折線顯示近幾年此局面對局中該著法所占比例的變化；± 欄針對輪到走棋的一方，把該著法的得分與雙方等級分的預期作比較（將指標停在數值上可查看依平均等級分劃分的數字）。比較多個來源時，開啟設定齒輪並點按 {{label:Board.Database.StatsTable.ShowPar}}，即可為每個來源顯示一欄 ±。
 - 點擊 {{label:Board.Database.CompareWith}} 可並排檢視兩個來源，或開啟 {{label:Board.Database.Local.Position}} 在 {{label:Board.Database.Local.Exact}} 與 {{label:Board.Database.Local.Partial}} 局面搜尋之間切換（包括用於兵型結構搜尋的 {{label:Board.Database.Local.SimilarStructure}} 與用於自訂樣式的 {{label:Fen.Empty}}）。

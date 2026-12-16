@@ -2,7 +2,7 @@
 id: databases
 title: Bases de dados, explorador, pesquisa de posição, jogadores e torneios
 summary: Adicione ou transfira bases de dados de partidas, escolha uma base de referência, pesquise posições no explorador e consulte partidas, jogadores e torneios.
-source: d7cd215ed3f7ee37
+source: d96230ce0e7bc03d
 ---
 
 As bases de dados ficam em [[page:library]] ({{label:SideBar.Library}}) junto aos seus ficheiros PGN e são guardadas em [[setting:databases-directory]].
@@ -37,6 +37,7 @@ No cartão de um jogador, abra o separador {{label:Home.Personal.Preparation}} p
 
 No tabuleiro de análise, abra {{label:Board.Tabs.Database}} para usar o explorador de aberturas:
 - Escolha {{label:Board.Database.LichessAll}} ou {{label:Board.Database.LichessMaster}} no menu de fontes e em {{label:Board.Database.CompareWith}} (os exploradores em linha do Lichess requerem uma conta Lichess com sessão iniciada em [[page:accounts]]).
+- Para usar um livro de aberturas do ChessBase, escolha {{label:Board.Database.AddBook}} no menu de fontes ou em {{label:Board.Database.CompareWith}} e selecione o ficheiro `.ctg`; mantenha os ficheiros `.cto` e `.ctb` ao lado. O explorador mostra os lances do livro com partidas, pontuação, Elo médio e as marcas do autor. Um livro contém estatísticas, não partidas, por isso não tem lista de partidas. {{label:Board.Database.RemoveBook}} retira-o da lista.
 - {{label:Board.Database.Stats}} (estatísticas de lances) aparece em cima e {{label:Board.Database.Games}} (partidas correspondentes) em baixo; enquanto ambas as áreas estiverem visíveis, arraste o separador entre elas para dividir a altura. Utilize {{label:Board.Database.HideGames}} ou {{label:Board.Database.ShowGames}} para ocultar ou mostrar a lista de partidas e a roda dentada das definições para abrir ou recolher os controlos das fontes — ambos ficam no cabeçalho do painel quando é um bloco próprio e no fim da linha das fontes quando está nos separadores. A coluna {{label:Board.Area.Notation}} mostra os lances a partir da posição no tabuleiro, com o lance seguinte a negrito.
 - Nas estatísticas de jogadas de uma base de dados local, a pequena linha antes de uma jogada mostra como mudou a sua proporção das partidas aqui nos últimos anos, e a coluna ± compara a pontuação da jogada com o que os ratings dos jogadores preveem, para o lado que joga (passe o cursor sobre um valor para ver os números por rating médio). Ao comparar fontes, abra a roda dentada das definições e clique em {{label:Board.Database.StatsTable.ShowPar}} para mostrar uma coluna ± por fonte.
 - Clique em {{label:Board.Database.CompareWith}} para ver duas fontes lado a lado, ou abra {{label:Board.Database.Local.Position}} para alternar entre pesquisa de posição {{label:Board.Database.Local.Exact}} e {{label:Board.Database.Local.Partial}} (incluindo {{label:Board.Database.Local.SimilarStructure}} para pesquisa por estrutura de peões e {{label:Fen.Empty}} para padrões personalizados).

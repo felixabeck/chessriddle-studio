@@ -1,10 +1,12 @@
 import type { TFunction } from "i18next";
+import type { OpeningBookFailure } from "@/bindings";
 import {
     logFailureSafely,
     normalizeError,
     safeFailureContext,
     type GameFailureContext,
 } from "@/platform/errors";
+import { openingBookFailureMessage } from "@/components/files/openingBookFailure";
 import { MissingLocalEngineError } from "./playerConfig";
 
 export type GameCommand = "start" | "move" | "takeback" | "abort" | "resign";
@@ -28,6 +30,11 @@ export type GameCommandError =
           diagnostic: string;
       }
     | {
+          kind: "openingBook";
+          failure: OpeningBookFailure;
+          diagnostic: string;
+      }
+    | {
           kind: "operation";
           operation: GameCommand;
           diagnostic: string;
@@ -36,12 +43,15 @@ export type GameCommandError =
 /**
  * Retains only the semantic identity needed by the UI while preserving a redacted diagnostic
  * for native logging. Unknown and backend failures use the operation fallback, except that
- * engine-position-rejected and engine-retired during start are validation errors.
+ * engine-position-rejected and engine-retired during start are validation errors and a ChessBase
+ * opening book that cannot be used keeps its reason.
  */
 export function createGameCommandError(operation: GameCommand, cause: unknown): GameCommandError {
     const diagnostic = safeFailureContext(cause).message;
     if (operation === "start") {
-        switch (normalizeError(cause).backendCategory) {
+        const { backendCategory, openingBook } = normalizeError(cause);
+        if (openingBook) return { kind: "openingBook", failure: openingBook, diagnostic };
+        switch (backendCategory) {
             case "engine-position-rejected":
                 return { kind: "validation", code: "engine-position-rejected", diagnostic };
             case "engine-retired":
@@ -95,6 +105,7 @@ export function translateGameCommandError(t: TFunction, error: GameCommandError)
         }
         return t("Board.Opponent.Error.MissingEngine");
     }
+    if (error.kind === "openingBook") return openingBookFailureMessage(t, error.failure);
     switch (error.operation) {
         case "start":
             return t("Board.Opponent.Error.Start");

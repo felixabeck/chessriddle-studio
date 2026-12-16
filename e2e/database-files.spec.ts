@@ -4328,6 +4328,7 @@ async function openBoardOverDatabases(
         comparison?: boolean;
         signedIn?: boolean;
         stored?: Record<string, string>;
+        commands?: NonNullable<MockScenario["commands"]>;
     } = {},
 ) {
     const mega = { id: { id: gameOpeningFixture.databaseId }, kind: "database" as const };
@@ -4387,6 +4388,7 @@ async function openBoardOverDatabases(
             list_linked_collections: { result: [] },
             search_position: { result: [[], []] },
             ...(signedIn ? lichessExplorerCommands : {}),
+            ...options.commands,
         }),
     });
     // The shared mock answers by command alone; these two commands differ by database here.
@@ -4712,6 +4714,7 @@ test("database-files: a local database sits beside Lichess All with Lichess tota
     await page.mouse.move(0, 0);
     await page.getByRole("button", { name: "Compare with a database" }).click();
     await expect(page.getByRole("menuitem")).toHaveText([
+        "Add ChessBase book…",
         "Lichess All",
         "Lichess Masters",
         "Find player…",
@@ -4748,6 +4751,96 @@ test("database-files: a local database sits beside Lichess All with Lichess tota
     await expect(page.getByRole("tabpanel", { name: "Database", exact: true })).toHaveScreenshot(
         "explorer-local-lichess.png",
     );
+    await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
+});
+
+test("database-files: a ChessBase book is added to the explorer, alone and beside a database", async ({
+    page,
+    mockScenario,
+}) => {
+    const figures = (white: number, draw: number, black: number, averageRating: number) => ({
+        white,
+        draw,
+        black,
+        averageRating,
+    });
+    await openBoardOverDatabases(page, mockScenario, {
+        commands: {
+            add_explorer_book: {
+                result: {
+                    handle: { id: { id: "power-book" }, kind: "openingBook" },
+                    name: "Powerbook 2026",
+                },
+            },
+            read_opening_book: {
+                result: {
+                    figures: figures(90_100, 70_400, 60_200, 2481),
+                    moves: [
+                        {
+                            san: "e4",
+                            figures: figures(48_000, 36_000, 33_000, 2478),
+                            annotation: 1,
+                            mark: "main",
+                        },
+                        {
+                            san: "d4",
+                            figures: figures(41_000, 33_500, 26_000, 2490),
+                            annotation: null,
+                            mark: null,
+                        },
+                        {
+                            san: "g4",
+                            figures: figures(1_100, 900, 1_200, 2395),
+                            annotation: 6,
+                            mark: "avoid",
+                        },
+                    ],
+                },
+            },
+        },
+    });
+    await page.getByRole("tab", { name: "Database", exact: true }).click();
+    await page.getByRole("button", { name: "Show database settings", exact: true }).click();
+    const panel = page.getByRole("tabpanel", { name: "Database", exact: true });
+    const sources = page.locator("[data-explorer-source]");
+    await sources.nth(0).getByRole("textbox").click();
+    await page.getByRole("option", { name: "Add ChessBase book…", exact: true }).click();
+
+    // Alone: the book's own columns, and no games region or filters.
+    await expect(sources.nth(0).getByRole("textbox")).toHaveValue("Powerbook 2026");
+    const rows = panel.getByRole("region", { name: "Stats", exact: true }).locator("tbody tr");
+    await expect(rows).toHaveCount(4);
+    await expect(rows.nth(0).locator("td").nth(0)).toHaveText("e4!Main move in the book");
+    await expect(rows.nth(2).locator("td").nth(0)).toHaveText(
+        "g4?!Marked “do not play” in the book",
+    );
+    await expect(rows.nth(0).locator("td").nth(3)).toHaveText("2478");
+    await expect(panel.getByRole("region", { name: "Games", exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: /^Filters/ })).toHaveCount(0);
+    await expectHeaderActionsClear(page, "overlay");
+    await waitForFontsSettled(page);
+    await page.mouse.move(0, 0);
+    await expect(panel).toHaveScreenshot("explorer-chessbase-book.png");
+
+    // Beside a database: each source has its columns, the book's marks stand in its own.
+    await page.getByRole("button", { name: "Compare with a database" }).click();
+    await page.getByRole("menuitem", { name: "Mega Database", exact: true }).click();
+    await expect(sources).toHaveCount(2);
+    await expect(rows).toHaveCount(5);
+    await expect(rows.nth(0).locator("td").nth(0)).toHaveText("e4");
+    await expect(rows.nth(0).locator("td").nth(1)).toContainText("Main move in the book");
+    await expect(panel.getByRole("region", { name: "Games", exact: true })).toBeVisible();
+    await expectExplorerSourcesAligned(page, 2);
+    // The rows get the games' height, so the picture shows the marks in the book's column.
+    await page.getByRole("button", { name: "Hide games", exact: true }).click();
+    await expect(panel.getByRole("region", { name: "Games", exact: true })).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await expect(panel).toHaveScreenshot("explorer-chessbase-book-compared.png");
+
+    // Off the list again, the tab shows its database; the same database is no comparison to itself.
+    await page.getByRole("button", { name: "Remove book from the list", exact: true }).click();
+    await expect(sources).toHaveCount(1);
+    await expect(sources.nth(0).getByRole("textbox")).toHaveValue("Mega Database");
     await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
 });
 

@@ -113,8 +113,9 @@ fn open_windows_path_chain(
     Ok(chain)
 }
 
-/// The picked file of a `ReadDatabaseSet` resolution with its retained parent and leaf.
-pub(crate) struct DatabaseSetSource {
+/// The picked file of a set of same-stem files (a `ReadDatabaseSet` or `OpeningBookRead`
+/// resolution) with its retained parent and leaf.
+pub(crate) struct FileSetSource {
     pub(crate) file: OwnedFile,
     pub(crate) parent: fs::File,
     pub(crate) leaf: OsString,
@@ -310,17 +311,33 @@ impl ResolvedPath {
     /// retained parent and leaf. A ChessBase or SCID database is a set of same-stem files, so the import
     /// opens the siblings through this parent with `open_regular_at` (no-follow, regular files
     /// only); no other operation gets the parent.
-    pub(crate) fn into_database_set_source(mut self) -> Result<DatabaseSetSource, Error> {
+    pub(crate) fn into_database_set_source(mut self) -> Result<FileSetSource, Error> {
         if self.operation != PathOperation::ReadDatabaseSet {
             return Err(Error::InvalidInput(
                 "resolved capability is not a database set source".into(),
             ));
         }
-        let invalid = || Error::InvalidInput("resolved database set source is not a file".into());
-        Ok(DatabaseSetSource {
-            file: self.file.take().ok_or_else(invalid)?,
-            parent: self.parent.take().ok_or_else(invalid)?,
-            leaf: self.leaf.take().ok_or_else(invalid)?,
+        self.take_file_set_source()
+            .ok_or_else(|| Error::InvalidInput("resolved database set source is not a file".into()))
+    }
+
+    /// Transfers an `OpeningBookRead` resolution. A ChessBase book is three same-stem files, so its
+    /// reader opens the other two through this parent like a database set's siblings.
+    pub(super) fn into_opening_book_source(mut self) -> Result<FileSetSource, Error> {
+        if self.operation != PathOperation::OpeningBookRead {
+            return Err(Error::InvalidInput(
+                "resolved capability is not an opening book".into(),
+            ));
+        }
+        self.take_file_set_source()
+            .ok_or_else(|| Error::InvalidInput("opening-book capability names a directory".into()))
+    }
+
+    fn take_file_set_source(&mut self) -> Option<FileSetSource> {
+        Some(FileSetSource {
+            file: self.file.take()?,
+            parent: self.parent.take()?,
+            leaf: self.leaf.take()?,
         })
     }
 

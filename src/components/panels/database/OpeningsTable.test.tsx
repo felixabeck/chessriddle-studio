@@ -680,3 +680,67 @@ test("the ± tooltip for Black names the lowest band and warns about few rated g
     ).toContain("Below 1600: +50.0 (games: 1, few)"),
   );
 });
+
+test("a ChessBase book alone shows each move's marks and the average rating", async () => {
+  const rows: Opening[] = [
+    {
+      move: "e4",
+      white: 40,
+      draw: 12,
+      black: 18,
+      average_rating: 2405,
+      annotation: 1,
+      mark: "main",
+    },
+    {
+      move: "d4",
+      white: 19,
+      draw: 8,
+      black: 10,
+      average_rating: null,
+      annotation: null,
+      mark: null,
+    },
+    { move: "g4", white: 1, draw: 0, black: 2, annotation: 4, mark: "avoid" },
+    { move: "a3", white: 1, draw: 0, black: 2, annotation: 99 },
+  ];
+  await act(async () =>
+    root.render(
+      <MantineProvider env="test">
+        <I18nextProvider i18n={locale}>
+          <Provider store={jotai}>
+            <TreeStateContext.Provider value={treeStore}>
+              <OpeningsTable
+                openings={rows}
+                total={{ move: "", white: 60, draw: 20, black: 30, average_rating: 2400 }}
+                loading={false}
+                turn="white"
+                book
+              />
+            </TreeStateContext.Provider>
+          </Provider>
+        </I18nextProvider>
+      </MantineProvider>,
+    ),
+  );
+  const headers = [...host.querySelectorAll("th")].map((cell) => cell.textContent);
+  expect(headers).toEqual(["Move", "Total", "Score", "Rating", "Results"]);
+  const cells = bodyRows().map((row) => {
+    const [move, , , rating] = row.querySelectorAll("td");
+    return [move.textContent, rating.textContent];
+  });
+  expect(cells).toEqual([
+    ["e4!Main move in the book", "2405"],
+    ["d4", ""],
+    ["g4??Marked “do not play” in the book", ""],
+    ["a3", ""],
+    ["Total", "2400"],
+  ]);
+  await act(async () => bodyRows()[0].click());
+  expect(treeStore.getState().root.children[0].san).toBe("e4");
+});
+
+test("another single source has no rating column", async () => {
+  await renderTable([{ ...openings[0], average_rating: 2400 }]);
+  expect([...host.querySelectorAll("th")].map((cell) => cell.textContent)).not.toContain("Rating");
+});

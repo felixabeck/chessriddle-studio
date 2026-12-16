@@ -1,5 +1,11 @@
 import { z } from "zod";
-import type { DatabaseHandle, FileWorkspaceHandle, PathRef, PdfBookHandle } from "@/bindings";
+import type {
+    DatabaseHandle,
+    FileWorkspaceHandle,
+    OpeningBookHandle,
+    PathRef,
+    PdfBookHandle,
+} from "@/bindings";
 import { MAX_DATABASE_KEY_LENGTH } from "@/state/explorerFilters";
 
 type NestedCapabilityHandle = { id: PathRef };
@@ -43,6 +49,14 @@ export const pdfBookHandleSchema: z.ZodType<PdfBookHandle> = z
     .object({
         id: pathRefSchema.strict(),
         kind: z.literal("pdfBook"),
+    })
+    .strict();
+
+/** An opening book: Play's, or a ChessBase book of the explorer. Strict: a value parses to itself. */
+export const openingBookHandleSchema: z.ZodType<OpeningBookHandle> = z
+    .object({
+        id: pathRefSchema.strict(),
+        kind: z.literal("openingBook"),
     })
     .strict();
 
@@ -137,11 +151,16 @@ export function readPlayersComparison(value: unknown): PlayersComparison | null 
 }
 
 /**
- * The stored second source of the board explorer: a local database handle, a Lichess source, the
- * player tabs, or none. Strict: a stored value parses to itself.
+ * The stored second source of the board explorer: a local database handle, a ChessBase opening
+ * book, a Lichess source, the player tabs, or none. Strict: a stored value parses to itself.
  */
 export const comparisonSourceSchema = z
-    .union([databaseHandleSchema, explorerOnlineSourceSchema, playersComparisonSchema])
+    .union([
+        databaseHandleSchema,
+        openingBookHandleSchema,
+        explorerOnlineSourceSchema,
+        playersComparisonSchema,
+    ])
     .nullable();
 
 export type ComparisonSource = z.infer<typeof comparisonSourceSchema>;
@@ -150,6 +169,7 @@ export type ComparisonSource = z.infer<typeof comparisonSourceSchema>;
 export const comparisonSourceReadSchema: z.ZodType<ComparisonSource, z.ZodTypeDef, unknown> =
     z.union([
         databaseHandleSchema,
+        openingBookHandleSchema,
         explorerOnlineSourceSchema,
         z.null(),
         z
@@ -160,6 +180,16 @@ export const comparisonSourceReadSchema: z.ZodType<ComparisonSource, z.ZodTypeDe
 
 export function isDatabaseComparisonSource(value: ComparisonSource): value is DatabaseHandle {
     return typeof value === "object" && value !== null && value.kind === "database";
+}
+
+/** Whether an explorer source, first or second, is a ChessBase opening book. */
+export function isOpeningBookSource(value: unknown): value is OpeningBookHandle {
+    return (
+        typeof value === "object" &&
+        value !== null &&
+        "kind" in value &&
+        value.kind === "openingBook"
+    );
 }
 
 export function isPlayersComparisonSource(value: ComparisonSource): value is PlayersComparison {

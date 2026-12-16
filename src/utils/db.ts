@@ -6,6 +6,7 @@ import puzzleCatalogSignature from "@/catalogs/puzzles.json.minisig?raw";
 import { z } from "zod";
 import useSWR, { type Arguments, type ScopedMutator } from "swr";
 import type {
+    BookMark,
     DatabaseFolderDescriptor,
     DatabaseFolderHandle,
     DatabaseInfo,
@@ -819,6 +820,12 @@ export interface Opening {
     year_counts?: PositionStats["year_counts"];
     /** Local databases only: rated games by rating band. */
     rating_bands?: PositionStats["rating_bands"];
+    /** ChessBase books only: the players' average rating. */
+    average_rating?: number | null;
+    /** ChessBase books only: the move's annotation as a NAG number. */
+    annotation?: number | null;
+    /** ChessBase books only: how the book's author marked the move. */
+    mark?: BookMark | null;
 }
 
 export type LocalOptions = {

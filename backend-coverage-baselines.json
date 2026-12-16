@@ -20,6 +20,7 @@
         "id": "app-infrastructure",
         "source": "backend",
         "paths": [
+          "src-tauri/src/ctg/**",
           "src-tauri/src/error.rs",
           "src-tauri/src/infra/**",
           "src-tauri/src/keyed_leaf_store.rs",

@@ -2,7 +2,7 @@
 id: databases
 title: Databaser, utforsker, stillingssøk, spillere og turneringer
 summary: Legg til eller last ned partidatabaser, velg en referansedatabase, søk etter stillinger i utforskeren og bla gjennom partier, spillere og turneringer.
-source: d7cd215ed3f7ee37
+source: d96230ce0e7bc03d
 ---
 
 Databaser ligger i [[page:library]] ({{label:SideBar.Library}}) sammen med PGN-filene dine, og lagres i [[setting:databases-directory]].
@@ -37,6 +37,7 @@ På spillerkortet åpner du fanen {{label:Home.Personal.Preparation}} for å sam
 
 På analysebrettet åpner du {{label:Board.Tabs.Database}} for å bruke åpningsutforskeren:
 - Velg {{label:Board.Database.LichessAll}} eller {{label:Board.Database.LichessMaster}} i kildemenyen og i {{label:Board.Database.CompareWith}} (nettutforskerne for Lichess krever en innlogget Lichess-konto på [[page:accounts]]).
+- For å bruke en åpningsbok fra ChessBase velger du {{label:Board.Database.AddBook}} i kildemenyen eller i {{label:Board.Database.CompareWith}} og deretter `.ctg`-filen; la filene `.cto` og `.ctb` ligge ved siden av. Utforskeren viser bokens trekk med partier, poengprosent, gjennomsnittlig rating og markeringene forfatteren har satt. En bok inneholder statistikk, ikke partier, og har derfor ingen partiliste. {{label:Board.Database.RemoveBook}} tar den bort fra listen.
 - {{label:Board.Database.Stats}} (trekkstatistikk) vises øverst og {{label:Board.Database.Games}} (samsvarende partier) nederst; mens begge områdene vises, kan du dra skillelinjen mellom dem for å fordele høyden. Bruk {{label:Board.Database.HideGames}} eller {{label:Board.Database.ShowGames}} for å skjule eller vise partilisten, og tannhjulet for innstillinger til å åpne eller folde sammen kildekontrollene — begge ligger i panelhodet når panelet er en egen flis, og på slutten av kilderaden når det ligger i fanene. Kolonnen {{label:Board.Area.Notation}} viser trekkene fra stillingen på brettet, med det neste trekket i fet skrift.
 - I trekkstatistikken for en lokal database viser den lille linjen foran et trekk hvordan andelen av partiene her har endret seg de siste årene, og kolonnen ± sammenligner trekkets score med det spillernes ratinger forutsier, for siden som er i trekket (hold pekeren over en verdi for tallene etter gjennomsnittsrating). Når du sammenligner kilder, åpner du tannhjulet for innstillinger og klikker {{label:Board.Database.StatsTable.ShowPar}} for å vise en ±-kolonne per kilde.
 - Klikk {{label:Board.Database.CompareWith}} for å vise to kilder side ved side, eller åpne {{label:Board.Database.Local.Position}} for å bytte mellom {{label:Board.Database.Local.Exact}} og {{label:Board.Database.Local.Partial}} stillingssøk (inkludert {{label:Board.Database.Local.SimilarStructure}} for bondestruktursøk og {{label:Fen.Empty}} for egendefinerte mønstre).

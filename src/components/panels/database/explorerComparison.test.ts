@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import type { DatabaseHandle } from "@/bindings";
-import type { ComparisonSource } from "@/state/atoms";
+import type { DatabaseHandle, ExplorerBook } from "@/bindings";
+import type { ComparisonSource, ExplorerOnlineSource } from "@/state/atoms";
 import type { ManagedDatabaseInfo as DatabaseInfo } from "@/utils/db";
 import { playersComparisonOf } from "@/state/explorerPlayers";
 import { type PlayerEntry, playerIdentity, type PlayersComparison } from "@/utils/pathCapabilities";
@@ -9,6 +9,7 @@ import {
     comparisonState,
     furtherColumnChoices,
     pinnedReferenceState,
+    shownFirstSource,
     shownFurtherColumns,
 } from "./explorerComparison";
 
@@ -32,13 +33,20 @@ const unreadable = (id: string): DatabaseInfo => ({
     indexed: false,
     error: "unreadable",
 });
+const LOCAL = { kind: "local" } as const;
+const online = (source: ExplorerOnlineSource) => ({ kind: "online", source }) as const;
+const book = (id: string): ExplorerBook => ({
+    handle: { id: { id }, kind: "openingBook" },
+    name: `${id} book`,
+});
 const shown = {
-    first: "local" as const,
+    first: LOCAL,
     pinned: false,
     primary: handle("mega"),
     stored: handle("corr") as ComparisonSource,
     pinnedComparison: null as PlayersComparison | null,
     databases: [readable("mega"), readable("corr", "Correspondence")],
+    books: [book("power"), book("shop")],
 };
 const onlinePlayer: PlayerEntry = {
     database: handle("online"),
@@ -169,7 +177,7 @@ test.each<[string, Partial<typeof pinnedPair>]>([
 });
 
 test("a pinned tab with a Lichess first source shows no comparison", () => {
-    expect(comparisonState({ ...pinnedPair, first: "lch_all" })).toEqual({ kind: "none" });
+    expect(comparisonState({ ...pinnedPair, first: online("lch_all") })).toEqual({ kind: "none" });
 });
 
 test("an unpinned tab ignores a pinned second database", () => {
@@ -212,7 +220,7 @@ test("a stored choice equal to a Lichess first source shows no second column", (
     expect(
         comparisonState({
             ...shown,
-            first: "lch_all",
+            first: online("lch_all"),
             primary: null,
             stored: "lch_all",
             databases: undefined,
@@ -224,7 +232,7 @@ test("Lichess beside Lichess is shown while the database list is pending", () =>
     expect(
         comparisonState({
             ...shown,
-            first: "lch_all",
+            first: online("lch_all"),
             primary: null,
             stored: "lch_master",
             databases: undefined,
@@ -233,7 +241,7 @@ test("Lichess beside Lichess is shown while the database list is pending", () =>
     expect(
         comparisonState({
             ...shown,
-            first: "lch_master",
+            first: online("lch_master"),
             primary: null,
             stored: "lch_all",
             databases: [readable("mega")],
@@ -245,7 +253,7 @@ test("a local second source beside a Lichess first source needs the list", () =>
     expect(
         comparisonState({
             ...shown,
-            first: "lch_all",
+            first: online("lch_all"),
             primary: null,
             stored: handle("corr"),
             databases: undefined,
@@ -254,7 +262,7 @@ test("a local second source beside a Lichess first source needs the list", () =>
     expect(
         comparisonState({
             ...shown,
-            first: "lch_all",
+            first: online("lch_all"),
             primary: null,
             stored: handle("corr"),
         }),
@@ -269,7 +277,7 @@ test("a Lichess first source beside a local first-column database does not hide 
     expect(
         comparisonState({
             ...shown,
-            first: "lch_master",
+            first: online("lch_master"),
             stored: handle("mega"),
         }),
     ).toEqual({
@@ -368,4 +376,50 @@ test("adding a further column drops an unreadable reference so it cannot return 
         { id: "lch_all" },
     ]);
     expect(furtherColumnChoices(afterAdd, furtherContext)).toEqual([]);
+});
+
+test("a stored book is the first source only while it is listed and the tab is not pinned", () => {
+    const books = [book("power")];
+    const stored = book("power").handle;
+    expect(shownFirstSource({ stored, books, pinned: false })).toEqual({
+        kind: "book",
+        book: books[0],
+    });
+    expect(shownFirstSource({ stored, books, pinned: true })).toEqual(LOCAL);
+    expect(shownFirstSource({ stored, books: [], pinned: false })).toEqual(LOCAL);
+    expect(shownFirstSource({ stored: "lch_all", books, pinned: false })).toEqual(
+        online("lch_all"),
+    );
+    expect(shownFirstSource({ stored: "local", books, pinned: false })).toEqual(LOCAL);
+});
+
+test("a book is the second source beside a database, Lichess or another book", () => {
+    const stored = book("power").handle;
+    const state = { kind: "book", book: book("power") };
+    for (const first of [LOCAL, online("lch_all"), { kind: "book", book: book("shop") } as const]) {
+        expect(comparisonState({ ...shown, stored, first })).toEqual(state);
+    }
+    // It needs no database list, but a first source.
+    expect(
+        comparisonState({ ...shown, stored, first: online("lch_all"), databases: undefined }),
+    ).toEqual(state);
+    expect(comparisonState({ ...shown, stored, primary: null })).toEqual({ kind: "none" });
+    // Never beside itself, unlisted, or on a pinned tab.
+    expect(
+        comparisonState({ ...shown, stored, first: { kind: "book", book: book("power") } }),
+    ).toEqual({ kind: "none" });
+    expect(comparisonState({ ...shown, stored, books: [book("shop")] })).toEqual({ kind: "none" });
+    expect(comparisonState({ ...shown, stored, pinned: true, pinnedComparison: null })).toEqual({
+        kind: "none",
+    });
+});
+
+test("a database is compared with a book as the first source", () => {
+    expect(
+        comparisonState({
+            ...shown,
+            first: { kind: "book", book: book("power") },
+            primary: null,
+        }),
+    ).toEqual({ kind: "database", database: handle("corr"), title: "Correspondence" });
 });

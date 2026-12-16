@@ -4,7 +4,7 @@ import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { z } from "zod";
 import type { GameResult, OpeningBookHandle } from "@/bindings";
-import { pathRefSchema } from "../../utils/pathCapabilities";
+import { openingBookHandleSchema } from "../../utils/pathCapabilities";
 import { createPreferenceStorage, createZodStorage, initializeBeforeUse } from "../utils";
 import { openingBookMaxPlySchema } from "../preferenceSchemas";
 import {
@@ -48,10 +48,7 @@ export const gameOpeningBookHandleAtom = initializeBeforeUse(
     atomWithStorage<OpeningBookHandle | null>(
         "game-opening-book-handle",
         null,
-        createZodStorage(
-            z.object({ id: pathRefSchema, kind: z.literal("openingBook") }).nullable(),
-            localStorage,
-        ),
+        createZodStorage(openingBookHandleSchema.nullable(), localStorage),
     ),
     initializeRendererState,
 );

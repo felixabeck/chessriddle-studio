@@ -2,7 +2,7 @@
 id: chessbase-import
 title: Import baz z ChessBase
 summary: Zaimportuj bazę lub archiwum ChessBase bezpośrednio do bazy Studio.
-source: 24626f0204c1664a
+source: 82575b7dc213ad38
 ---
 
 ChessRiddle Studio importuje bezpośrednio bazy ChessBase (`.cbh`, `.2cbh`) i archiwa ChessBase (`.cbv`, `.cbz`). Importowane są warianty, komentarze w każdym języku, symbole, kolorowe strzałki i pola, oceny silnika oraz adnotacje czasu.
@@ -18,3 +18,5 @@ Studio odczytuje tymczasową kopię bazy i nigdy nie zmienia Twoich plików Ches
 Studio nie importuje baz `.cbone` ani `.cbf`. Zapisz je w ChessBase jako bazę `.cbh` albo wyeksportuj jako PGN i zaimportuj ten plik. Jeśli wybierzesz taki plik, Studio otworzy okno {{label:ChessBaseGuide.Title}}.
 
 Zaimportowana baza pojawi się w [[page:library]], gdzie możesz przeglądać jej partie, graczy i turnieje albo ustawić ją jako {{label:Databases.Settings.ReferenceDatabase}}. Aby użyć partii gdzie indziej, wyeksportuj bazę jako PGN.
+
+Ksiąg debiutowych (`.ctg`) się nie importuje; Studio czyta je tam, gdzie leżą, i nigdy ich nie zmienia. Dodaj księgę do eksploratora debiutów przy szachownicy za pomocą {{label:Board.Database.AddBook}} albo wybierz ją jako {{label:Board.Opponent.OpeningBookFile}}, gdy grasz z silnikiem. Trzymaj pliki `.ctg`, `.cto` i `.ctb` księgi w jednym folderze.

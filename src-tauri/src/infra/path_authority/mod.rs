@@ -262,7 +262,7 @@ compile_error!("ChessRiddle Studio supports Linux, macOS and Windows");
 
 mod resolved;
 pub use resolved::ResolvedPath;
-pub(crate) use resolved::{DatabaseSetSource, PgnSnapshot, PgnSnapshotIdentity};
+pub(crate) use resolved::{FileSetSource, PgnSnapshot, PgnSnapshotIdentity};
 mod verified;
 pub(crate) use crate::infra::fs::RegularFileMetadata;
 pub(crate) use verified::VerifiedFile;
@@ -1704,13 +1704,18 @@ pub enum OpeningBookHandleKind {
 /// be redirected by a replacement after capability resolution.
 pub(crate) struct OpeningBookDescriptor {
     pub(crate) file_name: String,
-    file: OwnedFile,
+    source: FileSetSource,
 }
 
 impl OpeningBookDescriptor {
     /// Hands the already-opened, authority-validated file to the opening-book parser; callers run it on a blocking worker.
     pub(crate) fn into_file(self) -> OwnedFile {
-        self.file
+        self.source.file
+    }
+
+    /// The opened file with its folder, for a ChessBase book, whose other two files stand beside it.
+    pub(crate) fn into_source(self) -> FileSetSource {
+        self.source
     }
 }
 /// Opaque chess book (PDF) open in a board tab. It reads the book and nothing else.

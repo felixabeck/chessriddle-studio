@@ -27,7 +27,8 @@ function ExplorerSourceHeader({
   select?: ReactNode;
   filterLabel?: string;
   filterDisabled?: boolean;
-  filters: ReactNode;
+  /** Absent for a source without filters: it has no filter button. */
+  filters?: ReactNode;
   action?: ReactNode;
   quickFilters?: ReactNode;
   tabs?: ReactNode;
@@ -50,29 +51,31 @@ function ExplorerSourceHeader({
             {action}
           </Group>
         )}
-        <AppPopover position="bottom-start" shadow="md" width="30rem" withinPortal>
-          <AppPopover.Target>
-            <Button
-              variant="default"
-              size="compact-sm"
-              miw={0}
-              disabled={filterDisabled}
-              leftSection={<ListFilter size="0.875rem" />}
-              aria-label={
-                filterLabel
-                  ? t("Board.Database.FilterButton", { summary: filterLabel })
-                  : t("Board.Database.Filters")
-              }
-              classNames={{ root: classes.filterButton, label: classes.filterLabel }}
-              data-explorer-filter-button
-            >
-              {filterLabel ?? t("Board.Database.Filters")}
-            </Button>
-          </AppPopover.Target>
-          <AppPopover.Dropdown className={classes.filters} data-explorer-filters>
-            {filters}
-          </AppPopover.Dropdown>
-        </AppPopover>
+        {filters !== undefined && (
+          <AppPopover position="bottom-start" shadow="md" width="30rem" withinPortal>
+            <AppPopover.Target>
+              <Button
+                variant="default"
+                size="compact-sm"
+                miw={0}
+                disabled={filterDisabled}
+                leftSection={<ListFilter size="0.875rem" />}
+                aria-label={
+                  filterLabel
+                    ? t("Board.Database.FilterButton", { summary: filterLabel })
+                    : t("Board.Database.Filters")
+                }
+                classNames={{ root: classes.filterButton, label: classes.filterLabel }}
+                data-explorer-filter-button
+              >
+                {filterLabel ?? t("Board.Database.Filters")}
+              </Button>
+            </AppPopover.Target>
+            <AppPopover.Dropdown className={classes.filters} data-explorer-filters>
+              {filters}
+            </AppPopover.Dropdown>
+          </AppPopover>
+        )}
         {quickFilters}
       </Group>
     </Stack>

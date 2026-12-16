@@ -303,6 +303,22 @@ test("a ChessBase import failure shows its own sentence, each kind a different o
     expect(notifications.show).not.toHaveBeenCalled();
 });
 
+test("a refused ChessBase opening book shows its own sentence for each kind", () => {
+    for (const [openingBook, key] of [
+        ["unreadable", "OpeningBook.Unreadable"],
+        ["missingFile", "OpeningBook.MissingFile"],
+        ["indexMismatch", "OpeningBook.IndexMismatch"],
+    ] as const) {
+        const payload = {
+            tag: "backend-error",
+            category: "invalid-input",
+            message: "The opening book could not be read",
+            openingBook,
+        };
+        expect(inlineFailureMessage(payload, undefined, "Translated fallback")).toBe(key);
+    }
+});
+
 test("keeps the pinned Cancellation display silent", () => {
     notifyUnlessCancelled("Common.Error", new Error("Cancellation"));
     expect(notifications.show).not.toHaveBeenCalled();

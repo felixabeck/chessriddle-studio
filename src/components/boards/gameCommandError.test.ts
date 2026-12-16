@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TauriCommandError } from "@/platform/tauri";
 import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
@@ -202,4 +203,26 @@ test("all semantic errors translate through every shipped catalogue without fall
             expect(message).not.toContain("private");
         }
     }
+});
+
+test.each([
+    ["unreadable", "OpeningBook.Unreadable"],
+    ["missingFile", "OpeningBook.MissingFile"],
+    ["indexMismatch", "OpeningBook.IndexMismatch"],
+] as const)("a start refused over its opening book (%s) keeps the reason", (openingBook, key) => {
+    const result = createGameCommandError(
+        "start",
+        new TauriCommandError({
+            tag: "backend-error",
+            category: "invalid-input",
+            message: "The opening book could not be read",
+            openingBook,
+        }),
+    );
+    expect(result).toEqual({
+        kind: "openingBook",
+        failure: openingBook,
+        diagnostic: "The opening book could not be read",
+    });
+    expect(translateGameCommandError(((name: string) => name) as TFunction, result)).toBe(key);
 });

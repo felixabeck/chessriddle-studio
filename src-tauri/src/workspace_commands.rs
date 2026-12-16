@@ -1852,7 +1852,112 @@ fn issue_opening_book_blocking(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Opening book".into());
+    if crate::ctg::is_book_name(OsStr::new(&label)) {
+        return admit_chessbase_book(authority, path, label);
+    }
     authority.with_mut(|authority| authority.register_opening_book(&path, label))?
+}
+
+/// The explorer's book picker shows ChessBase books only (GTK filters are case-sensitive).
+const EXPLORER_BOOK_EXTENSIONS: [&str; 2] = ["ctg", "CTG"];
+
+/// Picks a ChessBase opening book for the board's explorer.
+#[tauri::command]
+#[specta::specta]
+pub async fn add_explorer_book(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<crate::ctg::answer::ExplorerBook, Error> {
+    use tauri_plugin_dialog::DialogExt;
+    let path = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .add_filter("ChessBase", &EXPLORER_BOOK_EXTENSIONS)
+            .blocking_pick_file()
+            .ok_or(Error::Cancellation)?
+            .into_path()
+            .map_err(|error| Error::native_selection("invalid opening book selection", error))
+    })
+    .await
+    .map_err(map_picker_join)??;
+    let authority = state.pgn_path_authority.clone();
+    crate::infra::operations::run_accepted_blocking(
+        &state.operations,
+        "add_explorer_book",
+        move || add_explorer_book_blocking(&authority, path),
+    )
+    .await
+}
+
+fn add_explorer_book_blocking(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    path: PathBuf,
+) -> Result<crate::ctg::answer::ExplorerBook, Error> {
+    let unreadable = || Error::OpeningBook(crate::error::OpeningBookFailure::Unreadable);
+    let label = path
+        .file_name()
+        // The picker can be told to show every file.
+        .filter(|name| crate::ctg::is_book_name(name))
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(unreadable)?;
+    let name = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .ok_or_else(unreadable)?;
+    Ok(crate::ctg::answer::ExplorerBook {
+        handle: admit_chessbase_book(authority, path, label)?,
+        name,
+    })
+}
+
+/// One position of a ChessBase opening book the user added to the explorer.
+#[tauri::command]
+#[specta::specta]
+pub async fn read_opening_book(
+    book: crate::infra::path_authority::OpeningBookHandle,
+    fen: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<crate::ctg::answer::OpeningBookPosition, Error> {
+    let authority = state.pgn_path_authority.clone();
+    crate::infra::operations::run_accepted_blocking(
+        &state.operations,
+        "read_opening_book",
+        move || crate::ctg::answer::read_opening_book_blocking(&authority, &book, &fen),
+    )
+    .await
+}
+
+/// Persists a picked `.ctg` only once its three files were opened and checked; a refused book
+/// leaves no grant behind.
+fn admit_chessbase_book(
+    authority: &crate::infra::path_authority::SharedPathAuthority,
+    path: PathBuf,
+    label: String,
+) -> Result<crate::infra::path_authority::OpeningBookHandle, Error> {
+    use crate::infra::path_authority::{PathClass, PathOperation, PICKER_DIALOG_GRANT_TTL};
+    let grant = authority.with_mut(|authority| {
+        authority.grant_dialog(
+            &path,
+            label.clone(),
+            PathClass::BoundedDialogGrant,
+            PathOperation::OpeningBookRead,
+            PICKER_DIALOG_GRANT_TTL,
+            // One use checks the book, the promotion takes the grant.
+            2,
+        )
+    })??;
+    let admit = || {
+        crate::ctg::open_book(
+            authority.with_mut(|authority| authority.opening_book_source(&grant))??,
+        )?;
+        authority.with_mut(|authority| authority.promote_opening_book(&grant, label))?
+    };
+    let admitted = admit();
+    if admitted.is_err() {
+        // The refusal is what the user needs to hear; a poisoned authority reports itself later.
+        let _ = authority.with_mut(|authority| authority.revoke_dialog(&grant));
+    }
+    admitted
 }
 
 pub(crate) fn engine_archive_destination_blocking(
@@ -3370,5 +3475,210 @@ mod tests {
             "non-missing stat failure must skip the sweep and remove nothing"
         );
         assert!(unreadable.is_file());
+    }
+}
+
+#[cfg(test)]
+mod opening_book_admission_tests {
+    use super::*;
+    use crate::{
+        ctg::fixture,
+        error::OpeningBookFailure,
+        infra::path_authority::{PathAuthority, SharedPathAuthority},
+    };
+
+    fn authority(dir: &std::path::Path) -> SharedPathAuthority {
+        SharedPathAuthority::installed(
+            PathAuthority::open(dir.join("registry.json"), vec![]).unwrap(),
+        )
+    }
+
+    fn held(authority: &SharedPathAuthority) -> (usize, usize) {
+        authority
+            .with_mut(|authority| {
+                (
+                    authority.dialog_grant_count(),
+                    authority.persistent_grant_count(),
+                )
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn admits_a_chessbase_book_once_and_reads_it_through_its_handle() {
+        let dir = tempfile::tempdir().unwrap();
+        let authority = authority(dir.path());
+        let ctg = fixture::sample().write(dir.path(), "Book");
+
+        let handle = issue_opening_book_blocking(&authority, ctg.clone()).unwrap();
+        let again = issue_opening_book_blocking(&authority, ctg).unwrap();
+        assert_eq!(handle, again);
+        assert_eq!(held(&authority), (0, 1));
+
+        let descriptor = authority
+            .with_mut(|authority| authority.opening_book_descriptor(&handle))
+            .unwrap()
+            .unwrap();
+        assert_eq!(descriptor.file_name, "Book.ctg");
+        let found = crate::ctg::open_book(descriptor.into_source())
+            .unwrap()
+            .lookup(&fixture::after(""))
+            .unwrap();
+        assert!(found.is_some());
+    }
+
+    #[test]
+    fn a_refused_chessbase_book_leaves_no_grant() {
+        for (extension, replacement, expected) in [
+            ("cto", None, OpeningBookFailure::MissingFile),
+            ("ctb", None, OpeningBookFailure::MissingFile),
+            (
+                "ctg",
+                Some(b"short".to_vec()),
+                OpeningBookFailure::Unreadable,
+            ),
+            (
+                "cto",
+                Some(fixture::index_file(1, &[0])),
+                OpeningBookFailure::Unreadable,
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let authority = authority(dir.path());
+            let ctg = fixture::sample().write(dir.path(), "Book");
+            let damaged = dir.path().join(format!("Book.{extension}"));
+            match replacement {
+                Some(bytes) => std::fs::write(damaged, bytes).unwrap(),
+                None => std::fs::remove_file(damaged).unwrap(),
+            }
+            let error = issue_opening_book_blocking(&authority, ctg).unwrap_err();
+            assert!(
+                matches!(error, Error::OpeningBook(failure) if failure == expected),
+                "{extension}: {error}"
+            );
+            assert_eq!(held(&authority), (0, 0));
+        }
+    }
+
+    #[test]
+    fn adds_a_book_to_the_explorer_by_its_name() {
+        assert_eq!(EXPLORER_BOOK_EXTENSIONS, ["ctg", "CTG"]);
+        let dir = tempfile::tempdir().unwrap();
+        let authority = authority(dir.path());
+        let ctg = fixture::sample().write(dir.path(), "Power Book");
+        let added = add_explorer_book_blocking(&authority, ctg.clone()).unwrap();
+        assert_eq!(added.name, "Power Book");
+        assert_eq!(
+            added.handle,
+            issue_opening_book_blocking(&authority, ctg).unwrap()
+        );
+
+        let bin = dir.path().join("book.bin");
+        std::fs::write(&bin, b"anything").unwrap();
+        assert!(matches!(
+            add_explorer_book_blocking(&authority, bin),
+            Err(Error::OpeningBook(OpeningBookFailure::Unreadable))
+        ));
+        std::fs::remove_file(dir.path().join("Power Book.ctb")).unwrap();
+        assert!(matches!(
+            add_explorer_book_blocking(&authority, dir.path().join("Power Book.ctg")),
+            Err(Error::OpeningBook(OpeningBookFailure::MissingFile))
+        ));
+        assert_eq!(held(&authority), (0, 1));
+    }
+
+    #[test]
+    fn answers_a_position_of_an_added_book() {
+        use crate::ctg::{answer::read_opening_book_blocking, BookMark};
+        let dir = tempfile::tempdir().unwrap();
+        let authority = authority(dir.path());
+        let ctg = fixture::sample().write(dir.path(), "Book");
+        let book = add_explorer_book_blocking(&authority, ctg.clone())
+            .unwrap()
+            .handle;
+        let read = |fen: &str| read_opening_book_blocking(&authority, &book, fen);
+
+        let start = read("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap();
+        assert_eq!(
+            serde_json::to_value(&start).unwrap(),
+            serde_json::json!({
+                "figures": { "white": 60, "draw": 20, "black": 30, "averageRating": 2400 },
+                "moves": [
+                    {
+                        "san": "e4",
+                        "figures": { "white": 40, "draw": 12, "black": 18, "averageRating": 2405 },
+                        "annotation": 1,
+                        "mark": "main",
+                    },
+                    {
+                        "san": "d4",
+                        "figures": { "white": 19, "draw": 8, "black": 10, "averageRating": null },
+                        "annotation": null,
+                        "mark": null,
+                    },
+                    {
+                        "san": "g4",
+                        "figures": { "white": 1, "draw": 0, "black": 2, "averageRating": null },
+                        "annotation": 4,
+                        "mark": "avoid",
+                    },
+                ],
+            })
+        );
+        assert_eq!(start.moves[0].mark, Some(BookMark::Main));
+
+        // Not in the book, and no legal position at all.
+        for fen in [
+            "rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1",
+            "8/8/8/8/8/8/8/8 w - - 0 1",
+        ] {
+            assert_eq!(read(fen).unwrap(), Default::default(), "{fen}");
+        }
+        assert!(matches!(read("no position"), Err(Error::Fen(_))));
+
+        // Replaced by another file, then gone: both tell the renderer to ask for the book again.
+        std::fs::rename(&ctg, dir.path().join("moved")).unwrap();
+        std::fs::copy(dir.path().join("moved"), &ctg).unwrap();
+        for expected in ["conflict", "missing-resource"] {
+            let category = serde_json::to_value(
+                read("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").unwrap_err(),
+            )
+            .unwrap()["category"]
+                .clone();
+            assert_eq!(category, expected);
+            let _ = std::fs::remove_file(&ctg);
+        }
+    }
+
+    #[test]
+    fn answers_a_position_that_claims_a_castling_right_the_king_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        let authority = authority(dir.path());
+        let ctg = fixture::book(&[(
+            fixture::after("e2e4 e7e5 e1e2"),
+            fixture::Entry {
+                mover: 3,
+                ..fixture::Entry::default()
+            },
+        )])
+        .write(dir.path(), "Book");
+        let book = add_explorer_book_blocking(&authority, ctg).unwrap().handle;
+        let found = crate::ctg::answer::read_opening_book_blocking(
+            &authority,
+            &book,
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPPKPPP/RNBQ1BNR b KQkq - 1 2",
+        )
+        .unwrap();
+        assert_eq!(found.figures.black, 3);
+    }
+
+    #[test]
+    fn registers_other_book_formats_without_reading_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let authority = authority(dir.path());
+        let bin = dir.path().join("book.bin");
+        std::fs::write(&bin, b"anything").unwrap();
+        issue_opening_book_blocking(&authority, bin).unwrap();
+        assert_eq!(held(&authority), (0, 1));
     }
 }

@@ -6,9 +6,12 @@ import { z } from "zod";
 import type {
     DatabaseHandle,
     CollectionDescriptor,
+    ExplorerBook,
     FileWorkspaceHandle,
+    OpeningBookHandle,
     PathRef,
 } from "@/bindings";
+import { EXPLORER_BOOKS_KEY, explorerBookKey, explorerBooksSchema } from "../explorerBooks";
 import {
     type ExplorerFilterEntry,
     type ExplorerFilters,
@@ -34,6 +37,7 @@ import {
     comparisonSourceReadSchema,
     type ComparisonSource,
     isDatabaseComparisonSource,
+    isOpeningBookSource,
     isPlayersComparisonSource,
     fileWorkspaceKey,
     capabilityKey,
@@ -161,7 +165,12 @@ export const opponentLinksAtom = documentPreferences.atomWithStorage<OpponentLin
 export const opponentImportsAtom = atom<ReadonlyMap<string, string | null>>(new Map());
 
 export type { ComparisonSource };
-export { comparisonSourceSchema, isDatabaseComparisonSource, isPlayersComparisonSource };
+export {
+    comparisonSourceSchema,
+    isDatabaseComparisonSource,
+    isOpeningBookSource,
+    isPlayersComparisonSource,
+};
 
 /**
  * The app-wide second source of the board explorer, shown beside the first column. What a panel
@@ -174,6 +183,29 @@ export const comparisonDbAtom = documentPreferences.atomWithStorage<ComparisonSo
     null,
     createZodStorage(comparisonSourceReadSchema, localStorage),
 );
+
+/** The ChessBase opening books the board explorer offers on every tab. */
+export const explorerBooksAtom = documentPreferences.atomWithStorage<ExplorerBook[]>(
+    EXPLORER_BOOKS_KEY,
+    [],
+    createZodStorage(explorerBooksSchema, localStorage),
+);
+
+/**
+ * Takes a book off the explorer's list and out of the app-wide second source. A tab that still
+ * names it shows its database again (`shownFirstSource`). The file stays where it is.
+ */
+export const removeExplorerBookAtom = atom(null, (get, set, book: OpeningBookHandle) => {
+    const key = capabilityKey(book);
+    set(
+        explorerBooksAtom,
+        get(explorerBooksAtom).filter((entry) => explorerBookKey(entry) !== key),
+    );
+    const comparison = get(comparisonDbAtom);
+    if (isOpeningBookSource(comparison) && capabilityKey(comparison) === key) {
+        set(comparisonDbAtom, null);
+    }
+});
 
 export const setExplorerFiltersAtom = atom(
     null,

@@ -6069,6 +6069,56 @@ pub(crate) fn open_regular_at(
     crate::infra::inode_ownership::own_windows(win::open_regular_at(parent, name, access)?)
 }
 
+/// The files beside a picked file that share its stem (`Mega.cbh`, `Mega.cbg`; `Book.ctg`,
+/// `Book.cto`), opened through the folder the pick retained.
+pub(crate) struct SameStemSiblings<'a> {
+    parent: &'a File,
+    stem: &'a OsStr,
+    upper_first: bool,
+}
+
+impl<'a> SameStemSiblings<'a> {
+    /// `None` when the picked leaf has no stem.
+    pub(crate) fn of(parent: &'a File, picked: &'a OsStr) -> Option<Self> {
+        let picked = Path::new(picked);
+        Some(Self {
+            parent,
+            stem: picked.file_stem()?,
+            upper_first: picked
+                .extension()
+                .and_then(OsStr::to_str)
+                .is_some_and(|extension| extension.bytes().any(|byte| byte.is_ascii_uppercase())),
+        })
+    }
+
+    /// Opens the sibling with `extension`, trying the picked file's letter case first and then the
+    /// other one (a set copied from Windows can mix them). `None` when neither exists; any other
+    /// refusal (a symlink, a folder, a device) is an error.
+    pub(crate) fn open(
+        &self,
+        extension: &str,
+    ) -> Result<Option<crate::infra::inode_ownership::OwnedFile>, Error> {
+        let lower = extension.to_ascii_lowercase();
+        let upper = extension.to_ascii_uppercase();
+        let candidates = if self.upper_first {
+            [upper, lower]
+        } else {
+            [lower, upper]
+        };
+        for candidate in candidates {
+            let mut name = self.stem.to_os_string();
+            name.push(".");
+            name.push(&candidate);
+            match open_regular_at(self.parent, &name, RegularFileAccess::ReadOnly) {
+                Ok(file) => return Ok(Some(file)),
+                Err(error) if error.is_missing_entry() => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(None)
+    }
+}
+
 /// Shared advisory lock leaves use open-or-create while preserving regular-file admission.
 #[cfg(unix)]
 pub(crate) fn open_or_create_regular_at(

@@ -17,8 +17,8 @@ use cbvault_format::archive::{Archive, Member, Scratch};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{DatabaseImportFailure, Error};
-use crate::infra::fs::{open_regular_at, OwnedStagingDir, RegularFileAccess};
-use crate::infra::path_authority::DatabaseSetSource;
+use crate::infra::fs::{OwnedStagingDir, SameStemSiblings};
+use crate::infra::path_authority::FileSetSource;
 
 /// Prefix of every staging folder in the database root; the root sweep removes leftovers.
 pub(crate) const STAGING_PREFIX: &str = ".database-import";
@@ -243,61 +243,35 @@ fn write_into(folder: &OwnedStagingDir, name: &str, bytes: &[u8]) -> Result<(), 
     Ok(())
 }
 
-/// Opens the sibling `stem.extension` through the picked file's parent, trying the extension in
-/// the picked file's case first and then in the other case (a set copied from Windows can mix
-/// them). `None` when neither exists; any other refusal (a symlink, a folder, a device) is an error.
+/// Opens one of the database's other files; a refusal other than absence is logged and reported as
+/// an unreadable database.
 fn open_sibling(
-    parent: &File,
-    stem: &OsStr,
+    siblings: &SameStemSiblings<'_>,
     extension: &str,
-    upper_first: bool,
 ) -> Result<Option<crate::infra::inode_ownership::OwnedFile>, Error> {
-    let lower = extension.to_ascii_lowercase();
-    let upper = extension.to_ascii_uppercase();
-    let candidates = if upper_first {
-        [upper, lower]
-    } else {
-        [lower, upper]
-    };
-    for candidate in candidates {
-        let mut name = stem.to_os_string();
-        name.push(".");
-        name.push(&candidate);
-        match open_regular_at(parent, &name, RegularFileAccess::ReadOnly) {
-            Ok(file) => return Ok(Some(file)),
-            Err(error) if error.is_missing_entry() => continue,
-            Err(error) => {
-                log::warn!(
-                    "database import refused a database file: {}",
-                    error.diagnostic()
-                );
-                return Err(Error::DatabaseImport(DatabaseImportFailure::Unreadable));
-            }
-        }
-    }
-    Ok(None)
+    siblings.open(extension).map_err(|error| {
+        log::warn!(
+            "database import refused a database file: {}",
+            error.diagnostic()
+        );
+        Error::DatabaseImport(DatabaseImportFailure::Unreadable)
+    })
 }
 
 /// Copies the picked database and its siblings into a new staging folder.
 pub(crate) fn stage_database(
-    source: DatabaseSetSource,
+    source: FileSetSource,
     set: DatabaseSet,
     root: &StagingRoot,
     cancellation: &CancellationToken,
 ) -> Result<StagedDatabase, Error> {
-    let DatabaseSetSource {
+    let FileSetSource {
         mut file,
         parent,
         leaf,
     } = source;
-    let picked = Path::new(&leaf);
-    let stem = picked
-        .file_stem()
+    let siblings = SameStemSiblings::of(&parent, &leaf)
         .ok_or(Error::DatabaseImport(DatabaseImportFailure::Unreadable))?;
-    let upper_first = picked
-        .extension()
-        .and_then(OsStr::to_str)
-        .is_some_and(|extension| extension.bytes().any(|byte| byte.is_ascii_uppercase()));
     let (live, folder, path) = create_folder(root)?;
     let headers = set.headers_extension();
     let mut lengths = BTreeMap::new();
@@ -305,13 +279,13 @@ pub(crate) fn stage_database(
     lengths.insert(headers.to_owned(), copied.len);
     drop(file);
     for extension in set.required().iter().skip(1) {
-        let mut sibling = open_sibling(&parent, stem, extension, upper_first)?
+        let mut sibling = open_sibling(&siblings, extension)?
             .ok_or(Error::DatabaseImport(DatabaseImportFailure::MissingFile))?;
         let copied = copy_into(&mut sibling, &folder, &staged_name(extension), cancellation)?;
         lengths.insert((*extension).to_owned(), copied.len);
     }
     for extension in set.optional() {
-        if let Some(mut sibling) = open_sibling(&parent, stem, extension, upper_first)? {
+        if let Some(mut sibling) = open_sibling(&siblings, extension)? {
             let copied = copy_into(&mut sibling, &folder, &staged_name(extension), cancellation)?;
             lengths.insert((*extension).to_owned(), copied.len);
         }
@@ -389,7 +363,7 @@ fn archive_failure(error: cbvault_format::archive::Error) -> Error {
 /// Copies the picked archive into a new staging folder, then unpacks its one database there under
 /// the fixed stem and removes the archive copy. `.cbz` archives need their password.
 pub(crate) fn stage_archive(
-    source: DatabaseSetSource,
+    source: FileSetSource,
     protected: bool,
     password: Option<&str>,
     root: &StagingRoot,
@@ -404,7 +378,7 @@ pub(crate) fn stage_archive(
         (true, Some(password)) => Some(password),
         (false, _) => None,
     };
-    let DatabaseSetSource { mut file, .. } = source;
+    let FileSetSource { mut file, .. } = source;
     let (live, folder, path) = create_folder(root)?;
     let archive_name = if protected {
         "archive.cbz"

@@ -4,7 +4,7 @@ import { Alert, Box, Flex, Group, Menu, SegmentedControl, Select, Text } from "@
 import { useDebouncedValue } from "@mantine/hooks";
 import { Link } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { ChevronDown, Diff, Plus, Settings, X } from "lucide-react";
+import { ChevronDown, Diff, Plus, Settings, Trash2, X } from "lucide-react";
 import {
   type CSSProperties,
   memo,
@@ -23,7 +23,14 @@ import { useDragResize } from "@/hooks/useDragResize";
 import { useMeasuredElementSize } from "@/hooks/useMeasuredElementSize";
 import { useRootFontPx } from "@/hooks/useRootFontPx";
 import { useStore } from "zustand";
-import type { DatabaseHandle, NormalizedGame, Player } from "@/bindings";
+import type {
+  DatabaseHandle,
+  ExplorerBook,
+  NormalizedGame,
+  OpeningBookHandle,
+  Player,
+} from "@/bindings";
+import { runUnlessCancelled } from "@/components/files/notifyError";
 import { PanelAreaChromeContext } from "@/components/boards/PanelArea";
 import { IconAction } from "@/components/common/IconAction";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -32,6 +39,7 @@ import {
   dbTypeFamily,
   DEFAULT_EXPLORER_STATS_HEIGHT_REM,
   EXPLORER_DIVIDER_HEIGHT_PX,
+  explorerBooksAtom,
   explorerComparisonParAtom,
   explorerGamesCollapsedAtom,
   explorerGamesSourceFamily,
@@ -55,9 +63,11 @@ import {
   lichessOptionsAtom,
   masterOptionsAtom,
   referenceDbAtom,
+  removeExplorerBookAtom,
   replaceExplorerDatabaseAtom,
   sessionsAtom,
 } from "@/state/atoms";
+import { explorerBookKey, MAX_EXPLORER_BOOKS, withExplorerBook } from "@/state/explorerBooks";
 import { roundRem } from "@/state/remPreference";
 import { databaseHandleFromKey, databaseHandleKey, type Opening } from "@/utils/db";
 import { turnFromFen } from "@/utils/chessops";
@@ -79,6 +89,7 @@ import {
   furtherColumnChoices,
   pinnedReferenceState,
   playerDatabaseStatus,
+  shownFirstSource,
   shownFurtherColumns,
 } from "./explorerComparison";
 import ExplorerSourceHeader, { ExplorerSourceCaption } from "./ExplorerSourceHeader";
@@ -106,6 +117,7 @@ import {
   sourcesStacked,
 } from "./headerActionsFit";
 import PositionSearchControl from "./PositionSearchControl";
+import { useBookExplorer } from "./useBookExplorer";
 import { useExplorerFilters } from "./useExplorerFilters";
 import { usePlayerName } from "./usePlayerName";
 import SearchIndexNotice from "./SearchIndexNotice";
@@ -126,7 +138,7 @@ type OpeningData = {
   gameFailures?: OnlineExplorerResult["gameFailures"];
 };
 
-type SelectItem = { value: string; label: string };
+type SelectItem = { value: string; label: string; disabled?: boolean };
 type SelectGroup = { group: string; items: SelectItem[] };
 
 const ONLINE_SOURCES: readonly ExplorerOnlineSource[] = ["lch_all", "lch_master"];
@@ -134,6 +146,11 @@ const ONLINE_SOURCES: readonly ExplorerOnlineSource[] = ["lch_all", "lch_master"
 function isOnlineSource(value: string | null): value is ExplorerOnlineSource {
   return value === "lch_all" || value === "lch_master";
 }
+
+/** The source lists' values for the added books, and for the entry that adds one. */
+const BOOK_VALUE_PREFIX = "book:";
+const ADD_BOOK_VALUE = "add-book";
+const bookValue = (book: ExplorerBook) => `${BOOK_VALUE_PREFIX}${explorerBookKey(book)}`;
 
 /** The height of the sources' size "sm" select, so a titled source lines up with a selectable one. */
 const SOURCE_SELECT_HEIGHT = 36;
@@ -217,7 +234,11 @@ function DatabasePanel() {
   const lichessOptions = useAtomValue(lichessOptionsAtom);
   const masterOptions = useAtomValue(masterOptionsAtom);
   const setLocalOptions = useSetAtom(useTabAtom(localOptionsFamily));
-  const [firstSource, setFirstSource] = useAtom(useTabAtom(dbTypeFamily));
+  const [storedFirstSource, setFirstSource] = useAtom(useTabAtom(dbTypeFamily));
+  const [books, setBooks] = useAtom(explorerBooksAtom);
+  const removeBook = useSetAtom(removeExplorerBookAtom);
+  const first = shownFirstSource({ stored: storedFirstSource, books, pinned });
+  const firstBook = first.kind === "book" ? first.book : null;
   const explorerHandle = sessions.find((session) => session.lichess?.handle)?.lichess?.handle;
 
   const { data: databases, error: databasesError } = useDatabaseList();
@@ -240,18 +261,23 @@ function DatabasePanel() {
     : null;
 
   const comparison = comparisonState({
-    first: firstSource,
+    first,
     pinned,
     primary: effectiveReferenceDatabase,
     stored: storedComparison,
     pinnedComparison,
     databases: listedDatabases,
+    books,
   });
+  const comparisonBook = comparison.kind === "book" ? comparison.book : null;
   const playerTab = comparison.kind === "players" ? comparison.selected : null;
   const comparisonDatabase =
     comparison.kind === "database" ? comparison.database : (playerTab?.database ?? null);
   const comparisonShown =
-    comparison.kind === "database" || comparison.kind === "online" || comparison.kind === "players";
+    comparison.kind === "database" ||
+    comparison.kind === "online" ||
+    comparison.kind === "players" ||
+    comparison.kind === "book";
   const availableReference = pinnedReferenceState({
     pinned,
     primary: effectiveReferenceDatabase,
@@ -272,7 +298,7 @@ function DatabasePanel() {
   const furtherChoices = furtherColumnChoices(furtherColumns, furtherContext);
   const referenceFurther = furtherShown.find((column) => column.id === "reference");
   const showingLocalSource =
-    firstSource === "local" ||
+    first.kind === "local" ||
     comparison.kind === "database" ||
     comparison.kind === "players" ||
     furtherShown.some((column) => column.id === "reference");
@@ -338,7 +364,7 @@ function DatabasePanel() {
   const gamesTargetFen = statsUnavailable ? undefined : debouncedFen;
   const localExplorer = useLocalExplorer(
     effectiveLocalOptions,
-    firstSource === "local" && effectiveReferenceDatabase !== null,
+    first.kind === "local" && effectiveReferenceDatabase !== null,
     tab?.value || undefined,
   );
   // Its own progress id: a job on the primary's id would supersede the primary's progress.
@@ -358,7 +384,7 @@ function DatabasePanel() {
   const [sort, setSort] = useAtom(useTabAtom(explorerSortFamily));
   const askOnline = (source: ExplorerOnlineSource) => {
     if (statsUnavailable) return false;
-    if (firstSource === source) return true;
+    if (first.kind === "online" && first.source === source) return true;
     if (comparison.kind === "online" && comparison.source === source) return true;
     return furtherShown.some((column) => column.id === source);
   };
@@ -377,6 +403,10 @@ function DatabasePanel() {
     askOnline("lch_master"),
   );
 
+  // Like Lichess, a book is not asked while a partial position hides the statistics.
+  const firstBookExplorer = useBookExplorer(firstBook, debouncedFen, !statsUnavailable);
+  const comparisonBookExplorer = useBookExplorer(comparisonBook, debouncedFen, !statsUnavailable);
+
   const onlineName = (source: ExplorerOnlineSource) =>
     source === "lch_all" ? t("Board.Database.LichessAll") : t("Board.Database.LichessMaster");
   const onlineFilters = (source: ExplorerOnlineSource) =>
@@ -391,7 +421,7 @@ function DatabasePanel() {
   type StatsColumn = {
     column: ExplorerColumnId;
     name: string;
-    kind: "local" | "online";
+    kind: "local" | "online" | "book";
     explorer: OpeningData & { loading: boolean; error: string | undefined };
     database: DatabaseHandle | null;
   };
@@ -417,14 +447,22 @@ function DatabasePanel() {
     };
   };
 
+  const bookColumn = (
+    column: "primary" | "comparison",
+    book: ExplorerBook,
+    explorer: ReturnType<typeof useBookExplorer>,
+  ): StatsColumn => ({ column, name: book.name, kind: "book", explorer, database: null });
+
   const primaryTitle =
     dbSelectData.find((choice) => choice.value === selectedReferenceDatabase)?.label ?? "";
   const primaryColumn: StatsColumn | null =
-    firstSource === "local"
+    first.kind === "local"
       ? effectiveReferenceDatabase
         ? localColumn("primary", primaryTitle, localExplorer, effectiveReferenceDatabase)
         : null
-      : onlineColumn("primary", firstSource);
+      : first.kind === "book"
+        ? bookColumn("primary", first.book, firstBookExplorer)
+        : onlineColumn("primary", first.source);
   const comparisonColumn: StatsColumn | null =
     comparison.kind === "database"
       ? localColumn("comparison", comparison.title, comparisonExplorer, comparison.database)
@@ -437,7 +475,9 @@ function DatabasePanel() {
           )
         : comparison.kind === "online"
           ? onlineColumn("comparison", comparison.source)
-          : null;
+          : comparison.kind === "book"
+            ? bookColumn("comparison", comparison.book, comparisonBookExplorer)
+            : null;
   // A further Lichess column's identity is the source it shows, so it is passed as both.
   const furtherColumnsStats: StatsColumn[] = furtherShown.map((column) =>
     column.id === "reference"
@@ -459,9 +499,11 @@ function DatabasePanel() {
   );
 
   const gamesColumns = [primaryColumn, comparisonColumn].filter((column): column is StatsColumn => {
-    if (!column) return false;
+    // A ChessBase book stores statistics, not games.
+    if (!column || column.kind === "book") return false;
     return !(statsUnavailable && column.kind === "online");
   });
+  const hasNoGames = primaryColumn !== null && gamesColumns.length === 0;
   const gamesSource: ExplorerGamesSourceRole = gamesColumns.some(
     (column) => column.column === storedGamesSource,
   )
@@ -503,27 +545,41 @@ function DatabasePanel() {
 
   // Clearing the native search cache only frees memory; a choice never depends on it.
   const clearSearchCache = () => void Promise.resolve(tauri.clearGames()).catch(() => undefined);
-  const chooseFirstSource = (value: string | null) => {
-    clearSearchCache();
-    if (isOnlineSource(value)) {
-      setFirstSource(value);
+  const listedBook = (value: string | null) =>
+    books.find((book) => bookValue(book) === value) ?? null;
+  // The picker's answer may come after another tab added a book, so the list is read again.
+  const addBook = async (select: (book: OpeningBookHandle) => void) => {
+    const added = await runUnlessCancelled(t("Common.Error"), () => tauri.addExplorerBook());
+    if (!added) return;
+    setBooks((current) => withExplorerBook(current, added));
+    select(added.handle);
+  };
+  // Both columns offer the same books and Lichess sources; a local database is each one's own.
+  const chooseSource = (
+    value: string | null,
+    select: (source: OpeningBookHandle | ExplorerOnlineSource) => void,
+    selectDatabase: (database: DatabaseHandle | null) => void,
+  ) => {
+    if (value === ADD_BOOK_VALUE) {
+      void addBook(select);
       return;
     }
-    setFirstSource("local");
-    const database = databaseHandleFromKey(readableDatabases, value);
-    if (pinned) setPinnedDatabase(database);
-    else setReferenceDatabase(database);
-  };
-  const chooseComparison = (value: string | null) => {
     clearSearchCache();
-    if (isOnlineSource(value)) {
-      setStoredComparison(value);
-      return;
-    }
-    setStoredComparison(databaseHandleFromKey(readableDatabases, value));
+    const book = listedBook(value);
+    if (book) select(book.handle);
+    else if (isOnlineSource(value)) select(value);
+    else selectDatabase(databaseHandleFromKey(readableDatabases, value));
   };
-  const firstOnline = firstSource === "local" ? null : firstSource;
-  const firstLocalKey = firstSource === "local" ? selectedReferenceDatabase : null;
+  const chooseFirstSource = (value: string | null) =>
+    chooseSource(value, setFirstSource, (database) => {
+      setFirstSource("local");
+      if (pinned) setPinnedDatabase(database);
+      else setReferenceDatabase(database);
+    });
+  const chooseComparison = (value: string | null) =>
+    chooseSource(value, setStoredComparison, setStoredComparison);
+  const firstOnline = first.kind === "online" ? first.source : null;
+  const firstLocalKey = first.kind === "local" ? selectedReferenceDatabase : null;
   const comparisonLocalChoices = dbSelectData.filter((choice) => choice.value !== firstLocalKey);
   const onlineSourceChoices = (except: ExplorerOnlineSource | null = null) =>
     ONLINE_SOURCES.filter((source) => source !== except).map((source) => ({
@@ -531,20 +587,41 @@ function DatabasePanel() {
       label: onlineName(source),
     }));
   const comparisonOnlineChoices = onlineSourceChoices(firstOnline);
-  const groupedChoices = (local: SelectItem[], online: SelectItem[]): SelectGroup[] => [
+  const bookListFull = books.length >= MAX_EXPLORER_BOOKS;
+  const bookChoices = (except: ExplorerBook | null = null): SelectItem[] => [
+    ...books
+      .filter((book) => !except || explorerBookKey(book) !== explorerBookKey(except))
+      .map((book) => ({ value: bookValue(book), label: book.name })),
+    {
+      value: ADD_BOOK_VALUE,
+      label: bookListFull
+        ? t("Board.Database.BookListFull", { limit: MAX_EXPLORER_BOOKS })
+        : t("Board.Database.AddBook"),
+      disabled: bookListFull,
+    },
+  ];
+  const groupedChoices = (
+    local: SelectItem[],
+    bookItems: SelectItem[],
+    online: SelectItem[],
+  ): SelectGroup[] => [
     ...(local.length > 0 ? [{ group: t("Board.Database.Databases"), items: local }] : []),
+    ...(bookItems.length > 0
+      ? [{ group: t("Board.Database.OpeningBooks"), items: bookItems }]
+      : []),
     ...(online.length > 0 ? [{ group: t("Board.Database.Online"), items: online }] : []),
   ];
   const firstSelectData: SelectItem[] | SelectGroup[] = pinned
     ? dbSelectData
-    : groupedChoices(dbSelectData, onlineSourceChoices());
-  const comparisonSelectData = groupedChoices(comparisonLocalChoices, comparisonOnlineChoices);
-  const firstSet = firstSource !== "local" || !!effectiveReferenceDatabase;
-  const canCompare =
-    !pinned &&
-    firstSet &&
-    comparison.kind === "none" &&
-    (comparisonLocalChoices.length > 0 || comparisonOnlineChoices.length > 0);
+    : groupedChoices(dbSelectData, bookChoices(), onlineSourceChoices());
+  const comparisonBookChoices = bookChoices(firstBook);
+  const comparisonSelectData = groupedChoices(
+    comparisonLocalChoices,
+    comparisonBookChoices,
+    comparisonOnlineChoices,
+  );
+  const firstSet = first.kind !== "local" || !!effectiveReferenceDatabase;
+  const canCompare = !pinned && firstSet && comparison.kind === "none";
 
   // The player tabs are written where they live: a pinned tab's own, else the app-wide comparison,
   // whose database or Lichess choice they replace. Until the database list has answered, a tab's
@@ -699,6 +776,29 @@ function DatabasePanel() {
       action={source.action}
     />
   );
+  /** A book has no filters; its header offers to take it off the list instead. */
+  const bookSourceHeader = (source: {
+    key: string;
+    book: ExplorerBook;
+    select: ReactNode;
+    action?: ReactNode;
+  }) => (
+    <ExplorerSourceHeader
+      key={source.key}
+      select={source.select}
+      action={source.action}
+      quickFilters={
+        <IconAction
+          label={t("Board.Database.RemoveBook")}
+          variant="subtle"
+          size="sm"
+          onClick={() => removeBook(source.book.handle)}
+        >
+          <Trash2 size="0.875rem" />
+        </IconAction>
+      }
+    />
+  );
   const removeAction = (label: string, onClick: () => void) => (
     <IconAction label={label} variant="subtle" size="sm" onClick={onClick}>
       <X size="0.875rem" />
@@ -758,7 +858,7 @@ function DatabasePanel() {
     />
   );
   const firstHeader =
-    firstSource === "local"
+    first.kind === "local"
       ? localSourceHeader({
           key: "primary",
           choices: firstSelectData,
@@ -767,15 +867,25 @@ function DatabasePanel() {
           binding: { filters: localFilters, setFilters: setLocalFilters },
           playerName: primaryPlayerName,
         })
-      : onlineSourceHeader({
-          key: "primary",
-          online: firstSource,
-          select: sourceSelect({
-            data: firstSelectData,
-            value: firstSource,
-            choose: chooseFirstSource,
-          }),
-        });
+      : first.kind === "book"
+        ? bookSourceHeader({
+            key: "primary",
+            book: first.book,
+            select: sourceSelect({
+              data: firstSelectData,
+              value: bookValue(first.book),
+              choose: chooseFirstSource,
+            }),
+          })
+        : onlineSourceHeader({
+            key: "primary",
+            online: first.source,
+            select: sourceSelect({
+              data: firstSelectData,
+              value: first.source,
+              choose: chooseFirstSource,
+            }),
+          });
   const comparisonHeader =
     comparison.kind === "database"
       ? localSourceHeader({
@@ -802,7 +912,19 @@ function DatabasePanel() {
               }),
               action: removeAction(t("Board.Database.RemoveComparison"), removeComparison),
             })
-          : false;
+          : comparison.kind === "book"
+            ? bookSourceHeader({
+                key: "comparison",
+                book: comparison.book,
+                select: sourceSelect({
+                  data: comparisonSelectData,
+                  value: bookValue(comparison.book),
+                  choose: chooseComparison,
+                  name: t("Board.Database.CompareWith"),
+                }),
+                action: removeAction(t("Board.Database.RemoveComparison"), removeComparison),
+              })
+            : false;
   const furtherHeaders = furtherShown.map((column) =>
     column.id === "reference"
       ? localSourceHeader({
@@ -831,7 +953,7 @@ function DatabasePanel() {
   // The panel asks for a database through its select, so the controls stay open until the list
   // has answered with one. The stored preference is left as it is.
   const needsDatabase =
-    firstSource === "local" &&
+    first.kind === "local" &&
     !effectiveReferenceDatabase &&
     (databases !== undefined || databasesFailure !== undefined);
   const [reveal, setReveal] = useAtom(explorerRevealAtom);
@@ -872,14 +994,18 @@ function DatabasePanel() {
     />
   );
   const sourceCaptions = [
-    firstSource === "local"
-      ? localCaption({
-          key: "primary",
-          name: primaryTitle,
-          filters: localFilters,
-          playerName: primaryPlayerName,
-        })
-      : onlineCaption("primary", firstSource),
+    first.kind === "local" ? (
+      localCaption({
+        key: "primary",
+        name: primaryTitle,
+        filters: localFilters,
+        playerName: primaryPlayerName,
+      })
+    ) : first.kind === "book" ? (
+      <ExplorerSourceCaption key="primary" name={first.book.name} />
+    ) : (
+      onlineCaption("primary", first.source)
+    ),
     comparison.kind === "database" &&
       localCaption({
         key: "comparison",
@@ -899,6 +1025,9 @@ function DatabasePanel() {
         playerName: undefined,
       }),
     comparison.kind === "online" && onlineCaption("comparison", comparison.source),
+    comparison.kind === "book" && (
+      <ExplorerSourceCaption key="comparison" name={comparison.book.name} />
+    ),
     ...furtherShown.map((column) =>
       column.id === "reference"
         ? localCaption({
@@ -925,6 +1054,7 @@ function DatabasePanel() {
 
   const groupedMenu = (
     local: SelectItem[],
+    bookItems: SelectItem[],
     online: SelectItem[],
     choose: (value: string) => void,
   ) => (
@@ -934,6 +1064,20 @@ function DatabasePanel() {
           <Menu.Label>{t("Board.Database.Databases")}</Menu.Label>
           {local.map((choice) => (
             <Menu.Item key={choice.value} onClick={() => choose(choice.value)}>
+              {choice.label}
+            </Menu.Item>
+          ))}
+        </>
+      )}
+      {bookItems.length > 0 && (
+        <>
+          <Menu.Label>{t("Board.Database.OpeningBooks")}</Menu.Label>
+          {bookItems.map((choice) => (
+            <Menu.Item
+              key={choice.value}
+              disabled={choice.disabled}
+              onClick={() => choose(choice.value)}
+            >
               {choice.label}
             </Menu.Item>
           ))}
@@ -954,6 +1098,7 @@ function DatabasePanel() {
   const addSourceMenu = (
     label: string,
     local: SelectItem[],
+    bookItems: SelectItem[],
     online: SelectItem[],
     choose: (value: string) => void,
     findPlayerItem?: ReactNode,
@@ -965,7 +1110,7 @@ function DatabasePanel() {
         </IconAction>
       </Menu.Target>
       <Menu.Dropdown>
-        {groupedMenu(local, online, choose)}
+        {groupedMenu(local, bookItems, online, choose)}
         {findPlayerItem}
       </Menu.Dropdown>
     </Menu>
@@ -1006,7 +1151,7 @@ function DatabasePanel() {
 
   /** What a view shows instead of its table while the only source cannot answer. */
   const unavailable: ReactNode | null =
-    firstSource === "local" && !effectiveReferenceDatabase ? (
+    first.kind === "local" && !effectiveReferenceDatabase ? (
       <NoDatabaseWarning />
     ) : errorMessage !== undefined ? (
       <Alert color="danger">{errorMessage}</Alert>
@@ -1030,14 +1175,15 @@ function DatabasePanel() {
 
   const showSingleUnavailable = !statsSources && unavailable !== null;
   const showSplitStats = !showSingleUnavailable && !statsUnavailable;
-  const gamesHidden = showSplitStats && gamesCollapsed && !revealed?.games;
+  const gamesHidden = showSplitStats && (hasNoGames || (gamesCollapsed && !revealed?.games));
+  const showsGamesToggle = showSplitStats && !hasNoGames;
   const gamesVisible = !gamesHidden;
   // Expanded, the position search and the one menu that adds a source join the gear and the
   // games toggle; `canCompare` (one unpinned source) and `canAddFurther` (pinned) never coincide.
   const showsPositionSearch = !collapsed && showingLocalSource;
   const showsAddSource = !collapsed && (canCompare || canAddFurther);
   const headerIconCount =
-    Number(showsPositionSearch) + Number(showsAddSource) + 1 + Number(showSplitStats);
+    Number(showsPositionSearch) + Number(showsAddSource) + 1 + Number(showsGamesToggle);
   const headerActions = (
     <>
       {showsPositionSearch && <PositionSearchControl boardFen={debouncedFen} />}
@@ -1049,6 +1195,7 @@ function DatabasePanel() {
                 {addSourceMenu(
                   t("Board.Database.CompareWith"),
                   comparisonLocalChoices,
+                  comparisonBookChoices,
                   comparisonOnlineChoices,
                   chooseComparison,
                   readableDatabases.length > 0 && (
@@ -1066,6 +1213,7 @@ function DatabasePanel() {
           : addSourceMenu(
               t("Board.Database.AddColumn"),
               furtherLocalItems,
+              [],
               furtherOnlineItems,
               (value) => addFurther(value as ExplorerFurtherColumn),
             ))}
@@ -1082,7 +1230,7 @@ function DatabasePanel() {
       >
         <Settings size="0.875rem" />
       </IconAction>
-      {showSplitStats && (
+      {showsGamesToggle && (
         <IconAction
           label={gamesVisible ? t("Board.Database.HideGames") : t("Board.Database.ShowGames")}
           variant="subtle"
@@ -1299,6 +1447,7 @@ function DatabasePanel() {
                       loading={isLoading}
                       turn={statsTurn}
                       local={primaryColumn?.kind === "local"}
+                      book={primaryColumn?.kind === "book"}
                     />
                   )}
                 </section>

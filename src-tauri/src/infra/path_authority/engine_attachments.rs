@@ -404,12 +404,15 @@ impl PathAuthority {
         &mut self,
         book: &OpeningBookHandle,
     ) -> Result<OpeningBookDescriptor, Error> {
-        let mut resolved = self.resolve(book.path_ref(), PathOperation::OpeningBookRead, &[])?;
+        let source = self.opening_book_source(book.path_ref())?;
         let file_name = self.display_name(book.path_ref())?;
-        let file = resolved.take_file().ok_or_else(|| {
-            Error::InvalidInput("opening-book capability names a directory".into())
-        })?;
-        Ok(OpeningBookDescriptor { file_name, file })
+        Ok(OpeningBookDescriptor { file_name, source })
+    }
+
+    /// The opened book of a persistent or dialog grant, with the folder it stands in.
+    pub(crate) fn opening_book_source(&mut self, grant: &PathRef) -> Result<FileSetSource, Error> {
+        self.resolve(grant, PathOperation::OpeningBookRead, &[])?
+            .into_opening_book_source()
     }
 
     #[cfg(test)]

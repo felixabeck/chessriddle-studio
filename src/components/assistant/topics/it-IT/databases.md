@@ -2,7 +2,7 @@
 id: databases
 title: Database, esploratore, ricerca di posizione, giocatori e tornei
 summary: Aggiungi o scarica database di partite, scegli un database di riferimento, cerca posizioni nell’esploratore e sfoglia partite, giocatori e tornei.
-source: d7cd215ed3f7ee37
+source: d96230ce0e7bc03d
 ---
 
 I database si trovano in [[page:library]] ({{label:SideBar.Library}}) insieme ai tuoi file PGN e sono archiviati in [[setting:databases-directory]].
@@ -37,6 +37,7 @@ Nella scheda di un giocatore, apri {{label:Home.Personal.Preparation}} per confr
 
 Sulla scacchiera di analisi, apri {{label:Board.Tabs.Database}} per usare l’esploratore delle aperture:
 - Scegli {{label:Board.Database.LichessAll}} o {{label:Board.Database.LichessMaster}} nel menu delle fonti e in {{label:Board.Database.CompareWith}} (gli esploratori online di Lichess richiedono un account Lichess connesso su [[page:accounts]]).
+- Per usare un libro delle aperture di ChessBase, scegli {{label:Board.Database.AddBook}} nel menu delle fonti o in {{label:Board.Database.CompareWith}} e seleziona il suo file `.ctg`; tieni accanto i file `.cto` e `.ctb`. L’esploratore mostra le mosse del libro con partite, punteggio, Elo medio e i contrassegni dell’autore. Un libro contiene statistiche, non partite, quindi non ha un elenco di partite. {{label:Board.Database.RemoveBook}} lo toglie dall’elenco.
 - {{label:Board.Database.Stats}} (statistiche delle mosse) appare in alto e {{label:Board.Database.Games}} (partite corrispondenti) in basso; mentre entrambe le aree sono visibili, trascina il divisore tra di esse per ripartire l’altezza. Usa {{label:Board.Database.HideGames}} o {{label:Board.Database.ShowGames}} per nascondere o mostrare l’elenco delle partite e l’ingranaggio delle impostazioni per aprire o comprimere i controlli delle fonti — entrambi si trovano nell’intestazione del pannello quando è un riquadro separato e alla fine della riga delle fonti quando è nelle schede. La colonna {{label:Board.Area.Notation}} mostra le mosse dalla posizione sulla scacchiera, con la mossa successiva in grassetto.
 - Nelle statistiche delle mosse di un database locale, la piccola linea prima di una mossa mostra come è cambiata negli ultimi anni la sua quota delle partite qui, e la colonna ± confronta il punteggio della mossa con quanto previsto dai punteggi dei giocatori, per il colore che muove (passa sopra un valore per i dati per punteggio medio). Quando confronti più fonti, apri l’ingranaggio delle impostazioni e fai clic su {{label:Board.Database.StatsTable.ShowPar}} per mostrare una colonna ± per fonte.
 - Fai clic su {{label:Board.Database.CompareWith}} per affiancare due fonti, oppure apri {{label:Board.Database.Local.Position}} per passare dalla ricerca di posizione {{label:Board.Database.Local.Exact}} a {{label:Board.Database.Local.Partial}} (inclusa {{label:Board.Database.Local.SimilarStructure}} per la ricerca per struttura pedonale e {{label:Fen.Empty}} per schemi personalizzati).

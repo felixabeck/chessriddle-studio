@@ -460,6 +460,22 @@ describe("normalizeError", () => {
         );
     });
 
+    test.each(["unreadable", "missingFile", "indexMismatch"] as const)(
+        "carries the opening book failure %s from the payload",
+        (openingBook) => {
+            const payload = {
+                tag: "backend-error",
+                category: "invalid-input",
+                message: "The opening book could not be read",
+                openingBook,
+            };
+            expect(normalizeError(payload)).toMatchObject({ openingBook });
+            expect(normalizeError({ ...payload, openingBook: undefined })).not.toHaveProperty(
+                "openingBook",
+            );
+        },
+    );
+
     test("leaves rootFailure absent when unset", () => {
         const payload = { tag: "backend-error", category: "io", message: "I/O failure" };
         for (const error of [payload, new TauriCommandError(payload), new Error("failed")]) {

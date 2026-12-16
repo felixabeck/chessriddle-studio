@@ -305,6 +305,9 @@ pub struct ErrorPayload {
     pub database_import: Option<DatabaseImportFailure>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
+    pub opening_book: Option<OpeningBookFailure>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
     pub progress_generation: Option<crate::progress::ProgressGeneration>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
@@ -335,6 +338,28 @@ pub enum DatabaseImportFailure {
     MemberTooLarge,
     /// The database has games, but none of them could be read.
     NoGames,
+}
+
+/// Why a ChessBase opening book cannot be used. The renderer translates each kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum OpeningBookFailure {
+    /// The files contradict the book layout, or are cut off.
+    Unreadable,
+    /// The `.cto` or `.ctb` file is not beside the `.ctg` file.
+    MissingFile,
+    /// The index files are there but do not belong to this state of the book.
+    IndexMismatch,
+}
+
+impl OpeningBookFailure {
+    pub(crate) fn message(self) -> &'static str {
+        match self {
+            Self::Unreadable => "The opening book could not be read",
+            Self::MissingFile => "A file of the opening book is missing",
+            Self::IndexMismatch => "The opening book's index files do not match the book",
+        }
+    }
 }
 
 impl DatabaseImportFailure {
@@ -524,6 +549,10 @@ pub enum Error {
     /// diagnostics name host paths and stay in the native log.
     #[error("{}", .0.message())]
     DatabaseImport(DatabaseImportFailure),
+
+    /// A ChessBase opening book cannot be used. The message is fixed per kind.
+    #[error("{}", .0.message())]
+    OpeningBook(OpeningBookFailure),
 
     #[error("Invalid input: {kind}")]
     NativeSelection {
@@ -833,6 +862,7 @@ impl Error {
             | Self::InvalidInput(_)
             | Self::ChessBaseDatabase
             | Self::DatabaseImport(_)
+            | Self::OpeningBook(_)
             | Self::NativeSelection { .. }
             | Self::InvalidColor(_) => ErrorCategory::InvalidInput,
             Self::StaleGame => ErrorCategory::StaleGame,
@@ -1416,6 +1446,10 @@ impl Error {
                 Self::DatabaseImport(failure) => Some(*failure),
                 _ => None,
             },
+            opening_book: match self.unlabelled() {
+                Self::OpeningBook(failure) => Some(*failure),
+                _ => None,
+            },
             progress_generation: None,
             folder_switch,
             pgn_batch: self.pgn_batch_refusal(),
@@ -1439,6 +1473,23 @@ mod chessbase_tests {
         }
         let other = serde_json::to_value(Error::InvalidInput("other".into()))?;
         assert!(other.get("chessBaseDatabase").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn opening_book_failures_reach_the_renderer_by_kind() -> Result<(), serde_json::Error> {
+        for (failure, name) in [
+            (OpeningBookFailure::Unreadable, "unreadable"),
+            (OpeningBookFailure::MissingFile, "missingFile"),
+            (OpeningBookFailure::IndexMismatch, "indexMismatch"),
+        ] {
+            let payload = serde_json::to_value(Error::OpeningBook(failure))?;
+            assert_eq!(payload["category"], "invalid-input");
+            assert_eq!(payload["openingBook"], name);
+            assert_eq!(payload["message"], failure.message());
+        }
+        let other = serde_json::to_value(Error::InvalidInput("other".into()))?;
+        assert!(other.get("openingBook").is_none());
         Ok(())
     }
 }

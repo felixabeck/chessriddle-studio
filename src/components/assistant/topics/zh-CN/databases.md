@@ -2,7 +2,7 @@
 id: databases
 title: 数据库、开局探索器、局面搜索、棋手与赛事
 summary: 添加或下载棋局数据库、选择参考数据库、在探索器中搜索局面，以及浏览对局、棋手和赛事。
-source: d7cd215ed3f7ee37
+source: d96230ce0e7bc03d
 ---
 
 数据库与您的 PGN 文件一起位于 [[page:library]] ({{label:SideBar.Library}}) 中，并保存在 [[setting:databases-directory]]。
@@ -37,6 +37,7 @@ source: d7cd215ed3f7ee37
 
 在分析棋盘上，打开 {{label:Board.Tabs.Database}} 标签页以使用开局探索器：
 - 在来源下拉菜单和 {{label:Board.Database.CompareWith}} 中选择 {{label:Board.Database.LichessAll}} 或 {{label:Board.Database.LichessMaster}}（Lichess 在线探索器需要在 [[page:accounts]] 中登录 Lichess 账户）。
+- 要使用 ChessBase 开局库，请在来源菜单或 {{label:Board.Database.CompareWith}} 中选择 {{label:Board.Database.AddBook}}，然后选取其 `.ctg` 文件；请将 `.cto` 和 `.ctb` 文件保留在旁边。浏览器会显示开局库的着法及其对局数、得分率、平均等级分和作者所做的标记。开局库包含统计数据而非对局，因此没有对局列表。{{label:Board.Database.RemoveBook}} 会将其从列表中移除。
 - 上方显示 {{label:Board.Database.Stats}}（着法统计），下方显示 {{label:Board.Database.Games}}（匹配对局）；当两个区域同时显示时，可拖动中间的分隔条分配高度。使用 {{label:Board.Database.HideGames}} 或 {{label:Board.Database.ShowGames}} 隐藏或显示对局列表，使用设置齿轮展开或折叠来源控件——当面板作为独立图块显示时，这两个图标位于面板标题栏中；当其位于标签页中时，位于来源行的末尾。{{label:Board.Area.Notation}} 列会显示从当前棋盘局面开始的后续着法，并将下一步着法加粗。
 - 在本地数据库的着法统计中，着法前的小折线显示近几年此局面对局中该着法所占比例的变化；± 列针对轮到走棋的一方，把该着法的得分与双方等级分的预期进行比较（将指针悬停在数值上可查看按平均等级分划分的数字）。比较多个来源时，打开设置齿轮并点击 {{label:Board.Database.StatsTable.ShowPar}}，即可为每个来源显示一列 ±。
 - 点击 {{label:Board.Database.CompareWith}} 可并排查看两个来源，或打开 {{label:Board.Database.Local.Position}} 在 {{label:Board.Database.Local.Exact}} 与 {{label:Board.Database.Local.Partial}} 局面搜索之间切换（包括用于兵型结构搜索的 {{label:Board.Database.Local.SimilarStructure}} 和用于自定义模板的 {{label:Fen.Empty}}）。

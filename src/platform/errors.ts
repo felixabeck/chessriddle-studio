@@ -1,5 +1,6 @@
 import type {
     DatabaseImportFailure,
+    OpeningBookFailure,
     EngineTerminalSnapshot,
     ErrorCategory,
     ErrorPayload,
@@ -36,6 +37,7 @@ export type AppError = {
     databaseDiskFull?: true;
     chessBaseDatabase?: true;
     databaseImport?: DatabaseImportFailure;
+    openingBook?: OpeningBookFailure;
     progress_generation?: string;
     folderSwitch?: FolderSwitchFailure;
     pgnBatch?: PgnBatchRefusal;
@@ -264,6 +266,7 @@ export function normalizeError(error: unknown): AppError {
             ...(error.databaseDiskFull === true ? { databaseDiskFull: true } : {}),
             ...(error.chessBaseDatabase === true ? { chessBaseDatabase: true } : {}),
             ...(error.databaseImport == null ? {} : { databaseImport: error.databaseImport }),
+            ...(error.openingBook == null ? {} : { openingBook: error.openingBook }),
             ...(typeof error.progressGeneration === "string"
                 ? { progress_generation: error.progressGeneration }
                 : {}),

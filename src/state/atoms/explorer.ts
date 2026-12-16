@@ -4,7 +4,7 @@ import equal from "fast-deep-equal";
 import { atom, type PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { z } from "zod";
-import type { DatabaseHandle } from "@/bindings";
+import type { DatabaseHandle, OpeningBookHandle } from "@/bindings";
 import type { PlayersComparison } from "@/utils/pathCapabilities";
 import { playersComparisonOf } from "../explorerPlayers";
 import type { LocalOptions } from "@/utils/db";
@@ -156,8 +156,8 @@ export const pinnedExplorerComparisonFamily = tabAtomFamily((tab: string) =>
 /** A Lichess explorer source, stored or chosen as a column of the board's Database panel. */
 export type ExplorerOnlineSource = "lch_all" | "lch_master";
 
-/** The tab's first source: a local database, Lichess All, or Lichess Masters. */
-export type ExplorerFirstSource = "local" | ExplorerOnlineSource;
+/** The tab's first source: a local database, Lichess All, Lichess Masters, or a ChessBase book. */
+export type ExplorerFirstSource = "local" | ExplorerOnlineSource | OpeningBookHandle;
 
 /**
  * A further column of a preparation board: the reference database and each Lichess source.

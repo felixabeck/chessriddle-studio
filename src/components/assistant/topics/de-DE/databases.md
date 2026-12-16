@@ -2,7 +2,7 @@
 id: databases
 title: Datenbanken, Explorer, Stellungssuche, Spieler und Turniere
 summary: Partiedatenbanken hinzufügen oder herunterladen, Referenzdatenbank wählen, Stellungen im Explorer suchen sowie Partien, Spieler und Turniere durchsuchen.
-source: d7cd215ed3f7ee37
+source: d96230ce0e7bc03d
 ---
 
 Datenbanken befinden sich neben deinen PGN-Dateien in [[page:library]] ({{label:SideBar.Library}}) und werden unter [[setting:databases-directory]] gespeichert.
@@ -37,6 +37,7 @@ Wechsle in der Tabellenansicht der Datenbank zwischen {{label:Common.Games}}, {{
 
 Öffne auf dem Analysebrett {{label:Board.Tabs.Database}}, um den Eröffnungs-Explorer zu nutzen:
 - Wähle {{label:Board.Database.LichessAll}} oder {{label:Board.Database.LichessMaster}} im Quellenmenü und unter {{label:Board.Database.CompareWith}} (die Online-Explorer von Lichess erfordern ein angemeldetes Lichess-Konto unter [[page:accounts]]).
+- Um ein ChessBase-Eröffnungsbuch zu verwenden, wähle {{label:Board.Database.AddBook}} im Quellenmenü oder unter {{label:Board.Database.CompareWith}} und dann seine `.ctg`-Datei; lass die Dateien `.cto` und `.ctb` daneben liegen. Der Explorer zeigt die Züge des Buchs mit Partien, Punktausbeute, durchschnittlicher Elo-Zahl und den Markierungen des Autors. Ein Buch enthält Statistiken, keine Partien, und hat deshalb keine Partienliste. {{label:Board.Database.RemoveBook}} nimmt es aus der Liste.
 - {{label:Board.Database.Stats}} (Zugstatistiken) stehen oben und {{label:Board.Database.Games}} (passende Partien) darunter; solange beide Bereiche sichtbar sind, ziehe die Trennlinie dazwischen, um die Höhe aufzuteilen. Nutze {{label:Board.Database.HideGames}} oder {{label:Board.Database.ShowGames}}, um die Partienliste aus- oder einzublenden, und das Zahnrad für die Einstellungen, um die Quellensteuerung ein- oder auszuklappen — beides liegt in der Kopfzeile des Bereichs, wenn das Panel eine eigene Kachel ist, und am Ende der Quellenzeile, wenn es in den Tabs liegt. Die Spalte {{label:Board.Area.Notation}} zeigt die Züge ab der Brettstellung, mit dem nächsten Zug in Fettschrift.
 - In den Zugstatistiken einer lokalen Datenbank zeigt die kleine Linie vor einem Zug, wie sich sein Anteil an den Partien hier in den letzten Jahren verändert hat, und die Spalte ± vergleicht das Ergebnis des Zuges mit der Erwartung aus den Wertungszahlen, für die Seite am Zug (fahre über einen Wert für die Zahlen nach durchschnittlicher Wertungszahl). Wenn du Quellen vergleichst, öffne das Zahnrad und klicke auf {{label:Board.Database.StatsTable.ShowPar}}, um für jede Quelle eine Spalte ± zu zeigen.
 - Klicke auf {{label:Board.Database.CompareWith}}, um zwei Quellen nebeneinander anzuzeigen, oder öffne {{label:Board.Database.Local.Position}}, um zwischen {{label:Board.Database.Local.Exact}} und {{label:Board.Database.Local.Partial}} umzuschalten (einschließlich {{label:Board.Database.Local.SimilarStructure}} für die Bauernstruktursuche und {{label:Fen.Empty}} für eigene Muster).

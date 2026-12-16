@@ -326,16 +326,33 @@ impl PathAuthority {
         dialog: &PathRef,
         display_name: String,
     ) -> Result<super::PdfBookHandle, Error> {
+        self.promote_file(dialog, display_name, super::EntryPurpose::PdfBook)
+            .map(super::PdfBookHandle::new)
+    }
+
+    /// Persists a picked ChessBase opening book after its files were checked through `dialog`.
+    pub(crate) fn promote_opening_book(
+        &mut self,
+        dialog: &PathRef,
+        display_name: String,
+    ) -> Result<super::OpeningBookHandle, Error> {
+        self.promote_file(dialog, display_name, super::EntryPurpose::OpeningBook)
+            .map(super::OpeningBookHandle::new)
+    }
+
+    fn promote_file(
+        &mut self,
+        dialog: &PathRef,
+        display_name: String,
+        purpose: super::EntryPurpose,
+    ) -> Result<PathRef, Error> {
         let commit = self.promote_dialog(
             dialog,
             PathClass::PersistentFile,
             display_name,
-            super::canonical_operations(super::EntryPurpose::PdfBook),
+            super::canonical_operations(purpose),
         )?;
-        Ok(super::keep_adopted_handle(
-            commit.durability,
-            super::PdfBookHandle::new(commit.id),
-        ))
+        Ok(super::keep_adopted_handle(commit.durability, commit.id))
     }
 
     /// Drops a dialog grant that will not be used (a picked book that failed to open).
@@ -347,6 +364,12 @@ impl PathAuthority {
     #[cfg(test)]
     pub(crate) fn dialog_grant_count(&self) -> usize {
         self.dialogs.len()
+    }
+
+    /// Persistent grants held, for the same tests.
+    #[cfg(test)]
+    pub(crate) fn persistent_grant_count(&self) -> usize {
+        self.persistent.len()
     }
 
     pub(super) fn evict_dialogs(&mut self) {

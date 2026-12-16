@@ -1097,6 +1097,28 @@ async issueOpeningBook() : Promise<Result<OpeningBookHandle, ErrorPayload>> {
 }
 },
 /**
+ * Picks a ChessBase opening book for the board's explorer.
+ */
+async addExplorerBook() : Promise<Result<ExplorerBook, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("add_explorer_book") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * One position of a ChessBase opening book the user added to the explorer.
+ */
+async readOpeningBook(book: OpeningBookHandle, fen: string) : Promise<Result<OpeningBookPosition, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("read_opening_book", { book, fen }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Opens the file picker for a chess book (PDF) and answers the opened book. The lease is claimed
  * before the picker opens, so a slow choice keeps its reservation and Stop reaches the wait.
  */
@@ -3389,6 +3411,18 @@ title: string;
  */
 pageRatios: number[] }
 /**
+ * What the book's author set for a move in ChessBase's book window.
+ */
+export type BookMark = 
+/**
+ * Main move, green in ChessBase.
+ */
+"main" | 
+/**
+ * Do not play in tournaments, red in ChessBase.
+ */
+"avoid"
+/**
  * One move of the book as read and replayed.
  */
 export type BookMoveNode = { 
@@ -4116,13 +4150,17 @@ export type EngineTerminalEntry = { type: "infoString"; value: string } | { type
  */
 export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: EngineExitStatus | null; reason: string | null; entries: EngineTerminalEntry[] }
 export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "not-indexed"
-export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
+export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; openingBook?: OpeningBookFailure | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
 export type Event = { id: number; name: string | null; start_date: string | null; end_date: string | null; site: string | null; player_count: number; game_count: number; avg_elo: number | null; 
 /**
  * Edition year; 0 when the event's games carry no year.
  */
 year: number }
+/**
+ * A book the user added to the explorer: its handle and the file's name without the extension.
+ */
+export type ExplorerBook = { handle: OpeningBookHandle; name: string }
 export type FeedbackOutcome = "sent" | "inProgress" | "keyMismatch" | "invalidInput" | "invalidImage" | "rateLimited" | "deliveryFailed" | "serviceUnavailable"
 export type FeedbackType = "bug" | "suggestion" | "praise" | "other"
 /**
@@ -4848,11 +4886,40 @@ export type NoveltyOutcome = { kind: "notRequested" } | { kind: "found"; positio
 export type OpenedLinkedGame = { locator: LinkedGameLocator; file: FileWorkspaceHandle; name: string; ordinal: number; game: StampedGame; purpose: WorkspaceFileType; numGames: number }
 export type OpeningBookConfig = { book: OpeningBookHandle; maxPly?: bigint }
 /**
+ * Why a ChessBase opening book cannot be used. The renderer translates each kind.
+ */
+export type OpeningBookFailure = 
+/**
+ * The files contradict the book layout, or are cut off.
+ */
+"unreadable" | 
+/**
+ * The `.cto` or `.ctb` file is not beside the `.ctg` file.
+ */
+"missingFile" | 
+/**
+ * The index files are there but do not belong to this state of the book.
+ */
+"indexMismatch"
+/**
+ * Games of a position or move by result, with the players' average rating where the book has it.
+ */
+export type OpeningBookFigures = { white: number; draw: number; black: number; averageRating: number | null }
+/**
  * Opaque exact opening-book file. It cannot be used where an executable or generic file
  * capability is expected.
  */
 export type OpeningBookHandle = { id: PathRef; kind: OpeningBookHandleKind }
 export type OpeningBookHandleKind = "openingBook"
+export type OpeningBookMove = { san: string; figures: OpeningBookFigures; 
+/**
+ * The move's annotation as a NAG number.
+ */
+annotation: number | null; mark: BookMark | null }
+/**
+ * A position that is not in the book has no games and no moves.
+ */
+export type OpeningBookPosition = { figures: OpeningBookFigures; moves: OpeningBookMove[] }
 export type OpeningStatsData = { time_control: string; is_player_white: boolean; opening: string; won: number; drawn: number; lost: number }
 export type OpponentAccount = { provider: OpponentProvider; username: string }
 export type OpponentAccountGames = { account: OpponentAccount; games: number }

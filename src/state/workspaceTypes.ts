@@ -4,6 +4,7 @@ import {
     databaseHandleSchema,
     explorerOnlineSourceSchema,
     linkedGameLocatorSchema,
+    openingBookHandleSchema,
     pdfBookHandleSchema,
     type PlayerEntry,
     type PlayersComparison,
@@ -132,7 +133,7 @@ const MAX_EXPLORER_FURTHER_COLUMNS = 1 + explorerOnlineSourceSchema.options.leng
 
 const tabExplorerSchema = z
     .object({
-        firstSource: explorerOnlineSourceSchema.optional(),
+        firstSource: z.union([explorerOnlineSourceSchema, openingBookHandleSchema]).optional(),
         pinned: databaseHandleSchema.optional(),
         // The preparation board's player tabs. The one-player shape before them stays valid here,
         // because this schema parses to itself; only `storedTabSchema` converts it.

@@ -2,7 +2,7 @@
 id: databases
 title: Veritabanları, gezgin, konum arama, oyuncular ve turnuvalar
 summary: Oyun veritabanları ekleme veya indirme, referans veritabanı seçme, gezginde konum arama ve oyunları, oyuncuları ve turnuvaları inceleme.
-source: d7cd215ed3f7ee37
+source: d96230ce0e7bc03d
 ---
 
 Veritabanları PGN dosyalarınızla birlikte [[page:library]] ({{label:SideBar.Library}}) içinde yer alır ve [[setting:databases-directory]] konumunda saklanır.
@@ -37,6 +37,7 @@ Bir oyuncunun kartında oyunlarını repertuvar dosyalarınızla karşılaştır
 
 Analiz tahtasında açılış gezginini kullanmak için {{label:Board.Tabs.Database}} sekmesini açın:
 - Kaynak menüsünde ve {{label:Board.Database.CompareWith}} içinde {{label:Board.Database.LichessAll}} veya {{label:Board.Database.LichessMaster}} seçin (Lichess çevrimiçi gezginleri için [[page:accounts]] sayfasında oturum açılmış bir Lichess hesabı gerekir).
+- Bir ChessBase açılış kitabı kullanmak için kaynak menüsünde veya {{label:Board.Database.CompareWith}} içinde {{label:Board.Database.AddBook}} seçeneğini seçin ve `.ctg` dosyasını gösterin; `.cto` ve `.ctb` dosyaları yanında kalsın. Gezgin, kitabın hamlelerini oyun sayısı, skor, ortalama Elo ve yazarın işaretleriyle gösterir. Kitap oyun değil istatistik içerir, bu yüzden oyun listesi yoktur. {{label:Board.Database.RemoveBook}} kitabı listeden çıkarır.
 - {{label:Board.Database.Stats}} (hamle istatistikleri) üstte, {{label:Board.Database.Games}} (eşleşen oyunlar) altta görünür; her iki bölge de gösterilirken yüksekliği paylaşmak için aradaki ayırıcıyı sürükleyin. Oyun listesini gizlemek veya göstermek için {{label:Board.Database.HideGames}} ya da {{label:Board.Database.ShowGames}} düğmesini, kaynak denetimlerini açıp kapatmak için ise ayarlar dişlisini kullanın — her ikisi de panel kendi kutucuğu olarak açıldığında panel başlığında, sekmelerdeyken kaynak satırının sonunda yer alır. {{label:Board.Area.Notation}} sütunu tahta konumundan itibaren hamleleri gösterir ve sıradaki hamleyi kalın yazar.
 - Yerel bir veritabanının hamle istatistiklerinde bir hamlenin önündeki küçük çizgi, buradaki oyunlardaki payının son yıllarda nasıl değiştiğini gösterir; ± sütunu ise hamlenin puanını, hamle sırası olan taraf için oyuncuların reytinglerinin öngördüğüyle karşılaştırır (ortalama reytinge göre sayılar için bir değerin üzerine gelin). Kaynakları karşılaştırırken ayarlar dişlisini açın ve her kaynak için bir ± sütunu göstermek üzere {{label:Board.Database.StatsTable.ShowPar}} düğmesine tıklayın.
 - İki kaynağı yan yana görmek üzere {{label:Board.Database.CompareWith}} düğmesine tıklayın veya {{label:Board.Database.Local.Exact}} ve {{label:Board.Database.Local.Partial}} konum aramaları (piyon yapısı araması için {{label:Board.Database.Local.SimilarStructure}} ve özel kalıplar için {{label:Fen.Empty}} dahil) arasında geçiş yapmak üzere {{label:Board.Database.Local.Position}} menüsünü açın.

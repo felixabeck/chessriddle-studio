@@ -1,4 +1,4 @@
-import type { DatabaseHandle } from "@/bindings";
+import type { DatabaseHandle, ExplorerBook } from "@/bindings";
 import type {
     ComparisonSource,
     ExplorerFirstSource,
@@ -7,11 +7,13 @@ import type {
 } from "@/state/atoms";
 import {
     isDatabaseComparisonSource,
+    isOpeningBookSource,
     isPlayersComparisonSource,
     type PlayerEntry,
     type PlayersComparison,
 } from "@/utils/pathCapabilities";
 import { type PlayerDatabaseStatus, selectedPlayer, shownPlayers } from "@/state/explorerPlayers";
+import { explorerBookKey, findExplorerBook } from "@/state/explorerBooks";
 import { databaseHandleKey, type ManagedDatabaseInfo } from "@/utils/db";
 
 /** Three columns in total: the first column, the opponent column when shown, and further columns. */
@@ -21,6 +23,7 @@ export type ComparisonState =
     | { kind: "none" }
     | { kind: "database"; database: DatabaseHandle; title: string }
     | { kind: "online"; source: ExplorerOnlineSource }
+    | { kind: "book"; book: ExplorerBook }
     | { kind: "unreadable"; name: string }
     | {
           kind: "players";
@@ -30,6 +33,30 @@ export type ComparisonState =
           /** The searched tab (`selectedPlayer`). */
           selected: PlayerEntry;
       };
+
+export type ShownFirstSource =
+    | { kind: "local" }
+    | { kind: "online"; source: ExplorerOnlineSource }
+    | { kind: "book"; book: ExplorerBook };
+
+/**
+ * The tab's first source as it is shown. A stored book that is no longer listed shows the local
+ * database, and so does every book on a tab pinned to a database; the stored choice stays.
+ */
+export function shownFirstSource({
+    stored,
+    books,
+    pinned,
+}: {
+    stored: ExplorerFirstSource;
+    books: readonly ExplorerBook[];
+    pinned: boolean;
+}): ShownFirstSource {
+    if (stored === "local") return { kind: "local" };
+    if (!isOpeningBookSource(stored)) return { kind: "online", source: stored };
+    const book = pinned ? undefined : findExplorerBook(books, stored);
+    return book ? { kind: "book", book } : { kind: "local" };
+}
 
 /** Whether a player tab's database is readable, listed but unreadable, or gone from the list. */
 export function playerDatabaseStatus(
@@ -79,7 +106,7 @@ function listedSource(
  * A tab pinned to a database compares against its own `pinnedComparison` and never against
  * `stored`. `databases` is `undefined` while the list is pending or failed. A Lichess second
  * source beside a Lichess first source does not depend on that list; a local source on either
- * side does.
+ * side does. A book is shown while it is listed in `books`.
  */
 export function comparisonState({
     first,
@@ -88,35 +115,48 @@ export function comparisonState({
     stored,
     pinnedComparison,
     databases,
+    books,
 }: {
-    first: ExplorerFirstSource;
+    first: ShownFirstSource;
     pinned: boolean;
     primary: DatabaseHandle | null;
     stored: ComparisonSource;
     pinnedComparison: PlayersComparison | null;
     databases: readonly ManagedDatabaseInfo[] | undefined;
+    books: readonly ExplorerBook[];
 }): ComparisonState {
     if (pinned) {
-        if (first !== "local" || !primary || !pinnedComparison || !databases) {
+        if (first.kind !== "local" || !primary || !pinnedComparison || !databases) {
             return { kind: "none" };
         }
         return playersState(pinnedComparison, databases);
     }
 
-    const firstSet = first !== "local" || primary !== null;
+    const firstSet = first.kind !== "local" || primary !== null;
     if (!firstSet || stored == null) return { kind: "none" };
 
     if (isPlayersComparisonSource(stored)) {
         return databases ? playersState(stored, databases) : { kind: "none" };
     }
 
+    if (isOpeningBookSource(stored)) {
+        const book = findExplorerBook(books, stored);
+        const isFirst =
+            book && first.kind === "book" && explorerBookKey(first.book) === explorerBookKey(book);
+        return book && !isFirst ? { kind: "book", book } : { kind: "none" };
+    }
+
     if (!isDatabaseComparisonSource(stored)) {
-        if (first === stored) return { kind: "none" };
+        if (first.kind === "online" && first.source === stored) return { kind: "none" };
         return { kind: "online", source: stored };
     }
 
     if (!databases) return { kind: "none" };
-    if (first === "local" && primary && databaseHandleKey(stored) === databaseHandleKey(primary)) {
+    if (
+        first.kind === "local" &&
+        primary &&
+        databaseHandleKey(stored) === databaseHandleKey(primary)
+    ) {
         return { kind: "none" };
     }
     return listedSource(stored, databases);

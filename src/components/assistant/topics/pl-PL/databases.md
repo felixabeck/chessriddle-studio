@@ -2,7 +2,7 @@
 id: databases
 title: Bazy danych, eksplorator, wyszukiwanie pozycji, gracze i turnieje
 summary: Dodawaj lub pobieraj bazy partii, wybieraj bazę odniesienia, wyszukuj pozycje w eksploratorze i przeglądaj partie, graczy oraz turnieje.
-source: d7cd215ed3f7ee37
+source: d96230ce0e7bc03d
 ---
 
 Bazy danych znajdują się w [[page:library]] ({{label:SideBar.Library}}) obok plików PGN i są przechowywane w [[setting:databases-directory]].
@@ -37,6 +37,7 @@ Na karcie gracza otwórz kartę {{label:Home.Personal.Preparation}}, aby porówn
 
 Na tablicy analizy otwórz {{label:Board.Tabs.Database}}, aby korzystać z eksploratora debiutów:
 - Wybierz {{label:Board.Database.LichessAll}} lub {{label:Board.Database.LichessMaster}} w menu źródeł oraz w {{label:Board.Database.CompareWith}} (internetowe eksploratory Lichess wymagają zalogowanego konta Lichess w [[page:accounts]]).
+- Aby użyć księgi debiutowej ChessBase, wybierz {{label:Board.Database.AddBook}} w menu źródeł lub w {{label:Board.Database.CompareWith}} i wskaż jej plik `.ctg`; pliki `.cto` i `.ctb` pozostaw obok. Eksplorator pokazuje ruchy z księgi wraz z liczbą partii, wynikiem, średnim rankingiem i oznaczeniami autora. Księga zawiera statystyki, a nie partie, więc nie ma listy partii. {{label:Board.Database.RemoveBook}} usuwa ją z listy.
 - {{label:Board.Database.Stats}} (statystyki ruchów) wyświetla się u góry, a {{label:Board.Database.Games}} (pasujące partie) na dole; dopóki widoczne są oba obszary, przeciągnij linię podziału między nimi, aby podzielić wysokość. Użyj {{label:Board.Database.HideGames}} lub {{label:Board.Database.ShowGames}}, aby ukryć albo pokazać listę partii, oraz ikony koła zębatego, aby rozwinąć lub zwinąć kontrolki źródeł — obie ikony znajdują się w nagłówku panelu, gdy jest on osobnym kafelkiem, oraz na końcu wiersza źródeł, gdy jest w kartach. Kolumna {{label:Board.Area.Notation}} pokazuje ruchy od pozycji na szachownicy, z następnym ruchem pogrubionym.
 - W statystykach ruchów lokalnej bazy mała linia przed ruchem pokazuje, jak zmieniał się w ostatnich latach jego udział w partiach z tej pozycji, a kolumna ± porównuje wynik ruchu z tym, co przewidują rankingi graczy, dla strony na posunięciu (najedź na wartość, aby zobaczyć liczby według średniego rankingu). Gdy porównujesz źródła, otwórz koło zębate ustawień i kliknij {{label:Board.Database.StatsTable.ShowPar}}, aby pokazać kolumnę ± dla każdego źródła.
 - Kliknij {{label:Board.Database.CompareWith}}, aby wyświetlić dwa źródła obok siebie, albo otwórz {{label:Board.Database.Local.Position}}, aby przełączać między wyszukiwaniem pozycji {{label:Board.Database.Local.Exact}} i {{label:Board.Database.Local.Partial}} (w tym {{label:Board.Database.Local.SimilarStructure}} do wyszukiwania struktury pionowej oraz {{label:Fen.Empty}} dla własnych układów).

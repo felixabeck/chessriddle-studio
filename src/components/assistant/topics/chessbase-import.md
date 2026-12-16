@@ -17,3 +17,5 @@ Studio reads a temporary copy of the database and never changes your ChessBase f
 Studio cannot import `.cbone` or `.cbf` databases. Save them as a `.cbh` database in ChessBase, or export them as PGN, and import that file. If you pick one of them, Studio opens the {{label:ChessBaseGuide.Title}} dialog.
 
 The imported database appears in [[page:library]], where you can explore its games, players and tournaments or set it as your {{label:Databases.Settings.ReferenceDatabase}}. To take your games elsewhere, export the database as PGN.
+
+Opening books (`.ctg`) are not imported; Studio reads them where they are and never changes them. Add one to the board's opening explorer with {{label:Board.Database.AddBook}}, or choose it as {{label:Board.Opponent.OpeningBookFile}} when you play against an engine. Keep the book's `.ctg`, `.cto` and `.ctb` files in one folder.

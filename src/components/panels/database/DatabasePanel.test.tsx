@@ -28,6 +28,7 @@ import {
   sessionsAtom,
   tabsAtom,
   activeTabAtom,
+  explorerBooksAtom,
   explorerDatabaseFiltersAtom,
   lichessOptionsAtom,
   localOptionsFamily,
@@ -37,8 +38,9 @@ import {
   pinnedExplorerFurtherColumnsFamily,
   referenceDbAtom,
 } from "@/state/atoms";
+import { MAX_EXPLORER_BOOKS } from "@/state/explorerBooks";
 import { explorerFiltersFor } from "@/state/explorerFilters";
-import type { DatabaseHandle } from "@/bindings";
+import type { DatabaseHandle, ExplorerBook, OpeningBookPosition } from "@/bindings";
 import type { ReviewTimeClass } from "@/utils/timeControl";
 import { databaseHandleKey, type DatabaseList, type ManagedDatabaseInfo } from "@/utils/db";
 import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
@@ -64,6 +66,8 @@ const mocks = vi.hoisted(() => ({
   getPlayer: vi.fn(),
   queryPlayers: vi.fn(),
   openDatabaseGame: vi.fn(),
+  addExplorerBook: vi.fn(),
+  readOpeningBook: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => {
@@ -127,6 +131,8 @@ vi.mock("@/platform/tauri", async () => {
       collectionForDatabase: mocks.collectionForDatabase,
       clearGames: mocks.clearGames,
       getPlayer: mocks.getPlayer,
+      addExplorerBook: mocks.addExplorerBook,
+      readOpeningBook: mocks.readOpeningBook,
     },
   };
 });
@@ -230,6 +236,8 @@ describe("DatabasePanel", () => {
       root: { id: { id: "database-root" }, kind: "databaseRoot" },
     });
     mocks.searchPosition.mockReset().mockResolvedValue([[], []]);
+    mocks.addExplorerBook.mockReset();
+    mocks.readOpeningBook.mockReset();
     mocks.collectionForDatabase.mockReset().mockResolvedValue(null);
     mocks.clearGames.mockReset().mockResolvedValue(undefined);
     mocks.openDatabaseGame.mockReset().mockResolvedValue("opened-tab");
@@ -2494,6 +2502,7 @@ describe("DatabasePanel", () => {
         // sources and Find player.
         expect(items.map((item) => item.textContent)).toEqual([
           list[1].title,
+          "Board.Database.AddBook",
           "Board.Database.LichessAll",
           "Board.Database.LichessMaster",
           "Board.Database.Players.FindMenu",
@@ -2537,6 +2546,7 @@ describe("DatabasePanel", () => {
       expect(options.map((option) => option.textContent)).toEqual([
         "Correspondence",
         "Third database",
+        "Board.Database.AddBook",
         "Board.Database.LichessAll",
         "Board.Database.LichessMaster",
       ]);
@@ -2751,26 +2761,47 @@ describe("DatabasePanel", () => {
       {
         name: "a populated list",
         setup: () => mocks.getDatabases.mockResolvedValue(databaseList([readable])),
-        groups: ["Board.Database.Databases", "Board.Database.Online"],
-        options: ["Saved reference", "Board.Database.LichessAll", "Board.Database.LichessMaster"],
+        groups: [
+          "Board.Database.Databases",
+          "Board.Database.OpeningBooks",
+          "Board.Database.Online",
+        ],
+        options: [
+          "Saved reference",
+          "Board.Database.AddBook",
+          "Board.Database.LichessAll",
+          "Board.Database.LichessMaster",
+        ],
       },
       {
         name: "an empty list",
         setup: () => mocks.getDatabases.mockResolvedValue(databaseList([])),
-        groups: ["Board.Database.Online"],
-        options: ["Board.Database.LichessAll", "Board.Database.LichessMaster"],
+        groups: ["Board.Database.OpeningBooks", "Board.Database.Online"],
+        options: [
+          "Board.Database.AddBook",
+          "Board.Database.LichessAll",
+          "Board.Database.LichessMaster",
+        ],
       },
       {
         name: "a pending list",
         setup: () => mocks.getDatabases.mockReturnValue(new Promise(() => undefined)),
-        groups: ["Board.Database.Online"],
-        options: ["Board.Database.LichessAll", "Board.Database.LichessMaster"],
+        groups: ["Board.Database.OpeningBooks", "Board.Database.Online"],
+        options: [
+          "Board.Database.AddBook",
+          "Board.Database.LichessAll",
+          "Board.Database.LichessMaster",
+        ],
       },
       {
         name: "a failed list",
         setup: () => mocks.getDatabases.mockRejectedValue(new Error("list failed")),
-        groups: ["Board.Database.Online"],
-        options: ["Board.Database.LichessAll", "Board.Database.LichessMaster"],
+        groups: ["Board.Database.OpeningBooks", "Board.Database.Online"],
+        options: [
+          "Board.Database.AddBook",
+          "Board.Database.LichessAll",
+          "Board.Database.LichessMaster",
+        ],
       },
     ])(
       "the first select groups the readable local databases and always offers the Online group with $name",
@@ -2820,6 +2851,214 @@ describe("DatabasePanel", () => {
       await act(async () => local.click());
       expect(store.get(dbTypeFamily(tabId))).toBe("local");
       expect(store.get(referenceDbAtom)).toEqual(corr);
+    });
+
+    describe("with a ChessBase opening book", () => {
+      const power: ExplorerBook = {
+        handle: { id: { id: "power" }, kind: "openingBook" },
+        name: "Power Book",
+      };
+      const shop: ExplorerBook = {
+        handle: { id: { id: "shop" }, kind: "openingBook" },
+        name: "Shop Book",
+      };
+      const figures = (white: number, draw: number, black: number) => ({
+        white,
+        draw,
+        black,
+        averageRating: 2400,
+      });
+      const answer = (
+        moves: Pick<OpeningBookPosition["moves"][number], "san" | "annotation" | "mark">[],
+      ): OpeningBookPosition => ({
+        figures: figures(60, 20, 30),
+        moves: moves.map((entry) => ({ ...entry, figures: figures(40, 12, 18) })),
+      });
+      const firstSelect = () =>
+        sources()[0].querySelector<HTMLInputElement>(".mantine-Select-input")!;
+      const comparisonSelect = () =>
+        sources()[1].querySelector<HTMLInputElement>(".mantine-Select-input")!;
+      const choose = async (select: HTMLInputElement, label: string) => {
+        await act(async () => select.click());
+        const option = listedOptions(select).find((item) => item.textContent === label)!;
+        await act(async () => option.click());
+      };
+      const buttonNamed = (label: string) =>
+        container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+      const listBooks = (books: ExplorerBook[]) =>
+        localStorage.setItem("explorer-books", JSON.stringify(books));
+
+      beforeEach(() => {
+        mocks.getDatabases.mockResolvedValue(databaseList([readable, corrInfo]));
+        mocks.readOpeningBook.mockImplementation(async (book: ExplorerBook["handle"]) =>
+          book.id.id === "power"
+            ? answer([
+                { san: "e4", annotation: 1, mark: "main" },
+                { san: "g4", annotation: null, mark: "avoid" },
+              ])
+            : answer([{ san: "e4", annotation: 6, mark: "avoid" }]),
+        );
+      });
+
+      test("adding a book lists it, selects it and shows its moves without a games region", async () => {
+        mocks.addExplorerBook.mockResolvedValue(power);
+        const { store } = await mountLocal();
+        await choose(firstSelect(), "Board.Database.AddBook");
+        await vi.waitFor(() => expect(store.get(dbTypeFamily(tabId))).toEqual(power.handle));
+
+        expect(store.get(explorerBooksAtom)).toEqual([power]);
+        expect(JSON.parse(localStorage.getItem("explorer-books")!)).toEqual([power]);
+        expect(firstSelect().value).toBe("Power Book");
+        await vi.waitFor(() =>
+          expect(
+            moveRows().map(([move, total, score, rating]) => [move, total, score, rating]),
+          ).toEqual([
+            ["e4!Board.Database.StatsTable.BookMainMove", "64%70", "66%", "2400"],
+            ["g4Board.Database.StatsTable.BookAvoidMove", "64%70", "66%", "2400"],
+            ["Board.Database.StatsTable.Total", "110", "64%", "2400"],
+          ]),
+        );
+        expect(container.querySelector('section[aria-label="Board.Database.Games"]')).toBeNull();
+        expect(container.querySelector('[role="separator"]')).toBeNull();
+        expect(buttonNamed("Board.Database.ShowGames")).toBeNull();
+        expect(buttonNamed("Board.Database.HideGames")).toBeNull();
+        expect(container.querySelector("[data-explorer-filter-button]")).toBeNull();
+        expect(store.get(referenceDbAtom)).toEqual(reference);
+      });
+
+      test("a listed book is chosen as the first source and as the comparison", async () => {
+        listBooks([power, shop]);
+        const { store } = await mountLocal();
+        await choose(firstSelect(), "Power Book");
+        expect(store.get(dbTypeFamily(tabId))).toEqual(power.handle);
+
+        await act(async () => store.set(comparisonDbAtom, "lch_all"));
+        await vi.waitFor(() => expect(sources()).toHaveLength(2));
+        await choose(comparisonSelect(), "Shop Book");
+        expect(store.get(comparisonDbAtom)).toEqual(shop.handle);
+        expect(store.get(dbTypeFamily(tabId))).toEqual(power.handle);
+        expect(mocks.addExplorerBook).not.toHaveBeenCalled();
+      });
+
+      test("a book added from the comparison's list becomes the comparison", async () => {
+        mocks.addExplorerBook.mockResolvedValue(shop);
+        const { store } = await mountLocal();
+        await act(async () => store.set(comparisonDbAtom, "lch_all"));
+        await vi.waitFor(() => expect(sources()).toHaveLength(2));
+        await choose(comparisonSelect(), "Board.Database.AddBook");
+        await vi.waitFor(() => expect(store.get(comparisonDbAtom)).toEqual(shop.handle));
+        expect(store.get(explorerBooksAtom)).toEqual([shop]);
+        expect(store.get(dbTypeFamily(tabId))).toBe("local");
+      });
+
+      test("a cancelled picker changes nothing", async () => {
+        mocks.addExplorerBook.mockRejectedValue(cancellationError());
+        const { store } = await mountLocal();
+        await choose(firstSelect(), "Board.Database.AddBook");
+        expect(mocks.addExplorerBook).toHaveBeenCalledTimes(1);
+        expect(store.get(dbTypeFamily(tabId))).toBe("local");
+        expect(store.get(explorerBooksAtom)).toEqual([]);
+        expect(mocks.readOpeningBook).not.toHaveBeenCalled();
+      });
+
+      test("a full list offers no further book", async () => {
+        listBooks(
+          Array.from({ length: MAX_EXPLORER_BOOKS }, (_, index) => ({
+            ...power,
+            handle: { id: { id: `b${index}` }, kind: "openingBook" as const },
+          })),
+        );
+        await mountLocal();
+        const select = firstSelect();
+        await act(async () => select.click());
+        const full = listedOptions(select).find((option) =>
+          option.textContent?.startsWith("Board.Database.BookListFull"),
+        )!;
+        expect(full.hasAttribute("data-combobox-disabled")).toBe(true);
+        await act(async () => full.click());
+        expect(mocks.addExplorerBook).not.toHaveBeenCalled();
+      });
+
+      test("a book beside a database keeps its marks in its own column and lists the database's games", async () => {
+        listBooks([power]);
+        mocks.searchPosition.mockResolvedValue(answers[databaseHandleKey(reference)]);
+        const { store } = await mountLocal();
+        await act(async () => store.set(comparisonDbAtom, power.handle));
+        await vi.waitFor(() => expect(sources()).toHaveLength(2));
+        await vi.waitFor(() =>
+          expect(moveRows().map(([move, database, , , book]) => [move, database, book])).toEqual([
+            ["e4", "71%100", "64%!Board.Database.StatsTable.BookMainMove70"],
+            ["d4", "29%40", "–"],
+            ["g4", "–", "64%Board.Database.StatsTable.BookAvoidMove70"],
+            ["Board.Database.StatsTable.Total", "140", "110"],
+          ]),
+        );
+        expect(regionPanel("games").textContent).toContain("Mega player");
+        expect(container.querySelector('[aria-label="Board.Database.GamesSource"]')).toBeNull();
+      });
+
+      test("two books that disagree on a move each keep their own marks", async () => {
+        listBooks([power, shop]);
+        const { store } = await mountLocal();
+        await act(async () => store.set(dbTypeFamily(tabId), power.handle));
+        await act(async () => store.set(comparisonDbAtom, shop.handle));
+        await vi.waitFor(() =>
+          expect(moveRows()[0]?.filter((_, index) => [0, 1, 4].includes(index))).toEqual([
+            "e4",
+            "64%!Board.Database.StatsTable.BookMainMove70",
+            "64%?!Board.Database.StatsTable.BookAvoidMove70",
+          ]),
+        );
+        expect(container.querySelector('section[aria-label="Board.Database.Games"]')).toBeNull();
+        // The first book is not offered as its own comparison.
+        const compare = comparisonSelect();
+        await act(async () => compare.click());
+        const offered = listedOptions(compare).map((option) => option.textContent);
+        expect(offered).toContain("Shop Book");
+        expect(offered).not.toContain("Power Book");
+      });
+
+      test("a book whose file was replaced says so in place of its table", async () => {
+        listBooks([power]);
+        mocks.readOpeningBook.mockRejectedValue({
+          tag: "backend-error",
+          category: "conflict",
+          message: "native",
+        });
+        const { store } = await mountLocal();
+        await act(async () => store.set(dbTypeFamily(tabId), power.handle));
+        await vi.waitFor(() =>
+          expect(container.querySelector('[role="alert"]')?.textContent).toBe("OpeningBook.Moved"),
+        );
+        expect(container.querySelector("table")).toBeNull();
+      });
+
+      test("removing the book shows the tab's database again", async () => {
+        listBooks([power]);
+        const { store } = await mountLocal();
+        await act(async () => store.set(dbTypeFamily(tabId), power.handle));
+        await act(async () => buttonNamed("Board.Database.RemoveBook")!.click());
+        expect(store.get(explorerBooksAtom)).toEqual([]);
+        expect(firstSelect().value).toBe("Saved reference");
+        expect(regionPanel("games")).not.toBeNull();
+      });
+
+      test("a partial position asks no book", async () => {
+        listBooks([power]);
+        const { store } = await mountLocal();
+        await act(async () => store.set(comparisonDbAtom, power.handle));
+        await vi.waitFor(() => expect(mocks.readOpeningBook).toHaveBeenCalledTimes(1));
+        await act(async () =>
+          store.set(localOptionsFamily(tabId), (options) => ({
+            ...options,
+            type: "partial" as const,
+            fen: afterE4,
+          })),
+        );
+        await act(async () => treeStore.getState().makeMove({ payload: "d4" }));
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 80)));
+        expect(mocks.readOpeningBook).toHaveBeenCalledTimes(1);
+      });
     });
 
     test("a pinned first select offers local databases only", async () => {
@@ -3564,7 +3803,7 @@ describe("DatabasePanel", () => {
         expect(found).not.toHaveLength(0);
         return found;
       });
-      expect(items).toEqual(["Board.Database.LichessMaster"]);
+      expect(items).toEqual(["Board.Database.AddBook", "Board.Database.LichessMaster"]);
     });
 
     test("a stored Lichess All comparison beside Lichess All is not shown, and Compare lists Masters and readable databases", async () => {
@@ -3583,6 +3822,7 @@ describe("DatabasePanel", () => {
         "Saved reference",
         "Correspondence",
         "Third database",
+        "Board.Database.AddBook",
         "Board.Database.LichessMaster",
         "Board.Database.Players.FindMenu",
       ]);

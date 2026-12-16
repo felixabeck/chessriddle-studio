@@ -13,6 +13,7 @@ mod chessriddle_training;
 mod clipboard_game;
 mod coach;
 mod credentials;
+mod ctg;
 mod db;
 mod endgame;
 mod engine;
@@ -1967,6 +1968,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             issue_engine_image,
             read_engine_image,
             issue_opening_book,
+            workspace_commands::add_explorer_book,
+            workspace_commands::read_opening_book,
             book::book_open,
             book::book_info,
             book::book_render_page,
@@ -3736,7 +3739,7 @@ mod tests {
             }
         }
         assert_eq!(
-            sites, 12,
+            sites, 13,
             "Route any new picker through Error::native_selection and update the site count"
         );
         assert!(
@@ -5549,6 +5552,8 @@ mod blocking_offload_scans {
                 "async fn issue_opening_book(",
                 "issue_opening_book_blocking",
             ),
+            ("async fn add_explorer_book(", "add_explorer_book_blocking"),
+            ("async fn read_opening_book(", "read_opening_book_blocking"),
         ] {
             assert_offloads(workspace_commands, signature, worker);
         }
@@ -5794,6 +5799,11 @@ mod blocking_offload_scans {
             (
                 workspace_commands,
                 "async fn issue_opening_book(",
+                "blocking_pick_file",
+            ),
+            (
+                workspace_commands,
+                "async fn add_explorer_book(",
                 "blocking_pick_file",
             ),
             (
@@ -7958,6 +7968,14 @@ mod blocking_offload_scans {
             (
                 "issue_opening_book",
                 "registers a user-picked opening book outside migrating roots",
+            ),
+            (
+                "add_explorer_book",
+                "registers a user-picked opening book outside migrating roots",
+            ),
+            (
+                "read_opening_book",
+                "reads a user-picked opening book outside migrating roots",
             ),
             // chess.rs (teardown/status/ticket commands; search/analysis/config are gated above)
             (

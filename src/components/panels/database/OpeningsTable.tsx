@@ -18,6 +18,7 @@ import {
   moveTrend,
   sectionYearTotals,
 } from "@/components/databases/openingRecency";
+import BookMoveMarks, { hasBookMarks } from "./BookMoveMarks";
 import MoveTrend from "./MoveTrend";
 import {
   combineOpenings,
@@ -73,6 +74,8 @@ const MULTI_TOTAL_COLUMN_WIDTH = 130;
 const SCORE_COLUMN_WIDTH = 76;
 const MULTI_SCORE_COLUMN_WIDTH = 64;
 const COMPACT_SCORE_COLUMN_WIDTH = 56;
+/** Average-rating column width; only a book alone shows it. */
+const RATING_COLUMN_WIDTH = 70;
 /** ± column widths for one, two and three sources; they fit "−12.6". */
 const PAR_COLUMN_WIDTH = 60;
 const MULTI_PAR_COLUMN_WIDTH = 56;
@@ -83,9 +86,10 @@ const PAR_SYMBOL = "±";
 
 /**
  * The explorer's move statistics. One source renders Move, Total, Score and Results, plus ± and a
- * popularity line per move when it is a local database (`local`); with `sources` (two or three)
+ * popularity line per move when it is a local database (`local`), or the average rating and the
+ * book's marks when it is a ChessBase book (`book`); with `sources` (two or three)
  * the rows are the union of all sources' moves and each source has its own Total, Score and
- * Results columns, plus ± with `comparisonPar`.
+ * Results columns, plus ± with `comparisonPar`. A compared book's marks stand in its own Total.
  */
 function OpeningsTable({
   openings,
@@ -96,6 +100,7 @@ function OpeningsTable({
   onSortChange,
   turn,
   local = false,
+  book = false,
   comparisonPar = false,
 }: {
   openings: Opening[];
@@ -109,6 +114,8 @@ function OpeningsTable({
   turn: "white" | "black";
   /** One source: it is a local database, so ± and the popularity lines are shown. */
   local?: boolean;
+  /** One source: it is a ChessBase opening book. */
+  book?: boolean;
   /** Several sources: each one shows a ± column. */
   comparisonPar?: boolean;
 }) {
@@ -201,6 +208,7 @@ function OpeningsTable({
         return (
           <Group wrap="nowrap" gap={threeSources ? 4 : undefined}>
             {!row.isTotal && <Text fz={cellFontSize}>{percentage.toFixed(0)}%</Text>}
+            {multiSource && hasBookMarks(opening) && <BookMoveMarks opening={opening} />}
             <Text fz={cellFontSize} flex={1} ta="right">
               {formatNumber(games)}
             </Text>
@@ -371,6 +379,23 @@ function OpeningsTable({
     };
   };
 
+  const ratingColumn: DataTableColumn<StatsRow> = {
+    accessor: "rating",
+    title: (
+      <Tooltip label={t("Board.Database.StatsTable.RatingHint")}>
+        <span>{t("Board.Database.StatsTable.Rating")}</span>
+      </Tooltip>
+    ),
+    width: RATING_COLUMN_WIDTH,
+    textAlign: "right",
+    render: (row) =>
+      row.primary?.average_rating ? (
+        <Text fz={cellFontSize} ta="right">
+          {row.primary.average_rating}
+        </Text>
+      ) : null,
+  };
+
   const moveClassName = cx(threeSources && classes.compactCell) || undefined;
   const moveColumn: DataTableColumn<StatsRow> = {
     accessor: "move",
@@ -378,7 +403,7 @@ function OpeningsTable({
     width: threeSources ? COMPACT_MOVE_COLUMN_WIDTH : MOVE_COLUMN_WIDTH,
     cellsClassName: moveClassName,
     titleClassName: moveClassName,
-    render: ({ move, isTotal }) => {
+    render: ({ move, isTotal, primary }) => {
       if (isTotal) return <Text fz={cellFontSize}>{t("Board.Database.StatsTable.Total")}</Text>;
       if (move === "*")
         return (
@@ -391,6 +416,14 @@ function OpeningsTable({
           {formatSan(move)}
         </Text>
       );
+      if (!multiSource && primary && hasBookMarks(primary)) {
+        return (
+          <Group gap={4} wrap="nowrap">
+            {san}
+            <BookMoveMarks opening={primary} />
+          </Group>
+        );
+      }
       if (trendYear === null || !trendTotals) return san;
       return (
         <Group gap={6} wrap="nowrap">
@@ -436,6 +469,7 @@ function OpeningsTable({
               totalColumn("primary", "total", false),
               scoreColumn("primary", "score"),
               ...(showPar ? [parColumn("primary", "par")] : []),
+              ...(book ? [ratingColumn] : []),
               resultsColumn("primary", "results"),
             ]
       }

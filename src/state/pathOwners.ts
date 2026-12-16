@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { PathOwnerFamily, PathRef, StartupPathOwners } from "@/bindings";
 import { tauri } from "@/platform/tauri";
 import { isDatabaseRecent, recentFileSchema } from "./recentFiles";
+import { EXPLORER_BOOKS_KEY, explorerBooksSchema } from "./explorerBooks";
 import { explorerFilterOwnersSchema } from "./explorerFilters";
 import { gameListSortOwnersSchema } from "./gameListSort";
 import { parseDatabaseGameOpenedKey, storedLastOpenedOwnersSchema } from "./lastOpened";
@@ -23,6 +24,7 @@ import {
     fileWorkspaceKey,
     isDatabaseComparisonSource,
     isPlayersComparisonSource,
+    openingBookHandleSchema,
     pathRefKey,
     pathRefSchema,
 } from "@/utils/pathCapabilities";
@@ -179,14 +181,19 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
             (value) => value && ids.add(pathRefKey(value)),
         ),
     );
-    trust(
-        "openingBook",
-        collectOne(
-            readJson(local, "game-opening-book-handle"),
-            z.object({ id: pathRefSchema, kind: z.literal("openingBook") }).nullable(),
-            (value) => value && ids.add(pathRefKey(value.id)),
-        ),
+    // Play's book and the explorer's list share the family: an unreadable value of either key
+    // withholds the purge.
+    const gameBookReadable = collectOne(
+        readJson(local, "game-opening-book-handle"),
+        openingBookHandleSchema.nullable(),
+        (value) => value && ids.add(pathRefKey(value.id)),
     );
+    const explorerBooksReadable = collectOne(
+        readJson(local, EXPLORER_BOOKS_KEY),
+        explorerBooksSchema,
+        (books) => books.forEach((book) => ids.add(pathRefKey(book.handle.id))),
+    );
+    trust("openingBook", gameBookReadable && explorerBooksReadable);
 
     const engineOwners = collectOriginalEngineOwnerSnapshot(local);
     engineOwners.capabilityIds.forEach((id) => ids.add(id));

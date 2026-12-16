@@ -2,7 +2,7 @@
 id: chessbase-import
 title: Importare database da ChessBase
 summary: Importa un database o un archivio ChessBase direttamente in un database di Studio.
-source: 24626f0204c1664a
+source: 82575b7dc213ad38
 ---
 
 ChessRiddle Studio importa direttamente i database ChessBase (`.cbh`, `.2cbh`) e gli archivi ChessBase (`.cbv`, `.cbz`). Vengono importati varianti, commenti in ogni lingua, simboli, frecce e case colorate, valutazioni del motore e annotazioni sul tempo.
@@ -18,3 +18,5 @@ Studio legge una copia temporanea del database e non modifica mai i tuoi file Ch
 Studio non può importare database `.cbone` o `.cbf`. Salvali in ChessBase come database `.cbh`, oppure esportali in PGN, e importa quel file. Se ne scegli uno, Studio apre la finestra {{label:ChessBaseGuide.Title}}.
 
 Il database importato compare in [[page:library]], dove puoi esplorarne partite, giocatori e tornei o impostarlo come tuo {{label:Databases.Settings.ReferenceDatabase}}. Per usare le tue partite altrove, esporta il database in PGN.
+
+I libri delle aperture (`.ctg`) non vengono importati; Studio li legge dove si trovano e non li modifica mai. Aggiungine uno all’esploratore delle aperture della scacchiera con {{label:Board.Database.AddBook}}, oppure sceglilo come {{label:Board.Opponent.OpeningBookFile}} quando giochi contro un motore. Tieni i file `.ctg`, `.cto` e `.ctb` del libro in una sola cartella.

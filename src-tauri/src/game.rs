@@ -17,7 +17,7 @@ use polyglot_book_rs::polyglot_hash_from_fen;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use shakmaty::{
-    fen::Fen, san::SanPlus, uci::UciMove, CastlingMode, Chess, Color, EnPassantMode, Position,
+    fen::Fen, san::SanPlus, uci::UciMove, CastlingMode, Chess, Color, EnPassantMode, Move, Position,
 };
 use specta::Type;
 use tauri::{AppHandle, Runtime};
@@ -317,8 +317,8 @@ struct GameController {
     move_notify_tx: Option<tokio::sync::mpsc::Sender<()>>,
     engine_thinking: bool,
     active_engine_request: Option<ActiveEngineRequest>,
-    polyglot_book: Option<Arc<CancellablePolyglotBook>>,
-    polyglot_max_ply: usize,
+    book: Option<Arc<GameBook>>,
+    book_max_ply: usize,
 }
 
 #[derive(Clone)]
@@ -399,8 +399,8 @@ impl GameController {
             move_notify_tx: None,
             engine_thinking: false,
             active_engine_request: None,
-            polyglot_book: None,
-            polyglot_max_ply: 0,
+            book: None,
+            book_max_ply: 0,
         };
 
         controller.check_game_end();
@@ -1801,13 +1801,13 @@ impl GameManager {
         let session = self.allocate_session()?;
         let OpeningBookResult {
             config,
-            polyglot_book,
-            polyglot_max_ply,
+            book,
+            book_max_ply,
         } = apply_opening_book(config, &authority).await?;
         let mut controller = GameController::new(game_id.clone(), session, config.clone())?;
         let castling_mode = controller.position.castles().mode();
-        controller.polyglot_book = polyglot_book;
-        controller.polyglot_max_ply = polyglot_max_ply;
+        controller.book = book;
+        controller.book_max_ply = book_max_ply;
         let mut construction = GameEngineConstruction::new(game_id.clone(), session);
         let white_registration = game_engine_registration_for_side(
             &config.white,
@@ -2355,8 +2355,8 @@ struct OpeningBookSelection {
 
 struct OpeningBookResult {
     config: GameConfig,
-    polyglot_book: Option<Arc<CancellablePolyglotBook>>,
-    polyglot_max_ply: usize,
+    book: Option<Arc<GameBook>>,
+    book_max_ply: usize,
 }
 
 #[cfg(test)]
@@ -2775,6 +2775,8 @@ fn opening_book_ext(name: &str) -> Option<&str> {
         Some("pgn")
     } else if lower.ends_with(".bin") {
         Some("bin")
+    } else if lower.ends_with(".ctg") {
+        Some("ctg")
     } else if lower.ends_with(".zip") {
         Some("zip")
     } else {
@@ -2782,7 +2784,7 @@ fn opening_book_ext(name: &str) -> Option<&str> {
     }
 }
 
-fn choose_weighted_index(weights: &[u16], rng: &mut impl Rng) -> usize {
+fn choose_weighted_index(weights: &[u32], rng: &mut impl Rng) -> usize {
     let total: u64 = weights.iter().map(|w| *w as u64).sum();
     if total == 0 {
         return rng.gen_range(0..weights.len());
@@ -2791,7 +2793,7 @@ fn choose_weighted_index(weights: &[u16], rng: &mut impl Rng) -> usize {
     choose_weighted_target(weights, rng.gen_range(0..total))
 }
 
-fn choose_weighted_target(weights: &[u16], mut target: u64) -> usize {
+fn choose_weighted_target(weights: &[u32], mut target: u64) -> usize {
     for (index, weight) in weights.iter().enumerate() {
         let weight = *weight as u64;
         if target < weight {
@@ -2810,8 +2812,8 @@ async fn apply_opening_book(
     let Some(opening_book) = &config.opening_book else {
         return Ok(OpeningBookResult {
             config,
-            polyglot_book: None,
-            polyglot_max_ply: 0,
+            book: None,
+            book_max_ply: 0,
         });
     };
 
@@ -2835,7 +2837,6 @@ fn apply_opening_book_descriptor(
 ) -> Result<OpeningBookResult, Error> {
     ensure_opening_book_not_cancelled(cancellation)?;
     let file_name = descriptor.file_name.clone();
-    let file = descriptor.into_file();
     let ext = opening_book_ext(&file_name);
 
     let is_human_vs_human = matches!(
@@ -2845,9 +2846,27 @@ fn apply_opening_book_descriptor(
 
     enum BookAction {
         Selection(OpeningBookSelection),
-        Polyglot(CancellablePolyglotBook),
+        Book(GameBookSource),
         Skip,
     }
+
+    // A ChessBase book needs the files beside it; every other format is the picked file alone.
+    if ext == Some("ctg") {
+        let book = if is_human_vs_human {
+            None
+        } else {
+            let book = crate::ctg::open_book(descriptor.into_source())?;
+            Some(Arc::new(GameBook::new(GameBookSource::ChessBase(
+                std::sync::Mutex::new(book),
+            ))))
+        };
+        return Ok(OpeningBookResult {
+            config,
+            book_max_ply: if book.is_some() { max_ply } else { 0 },
+            book,
+        });
+    }
+    let file = descriptor.into_file();
 
     let action = match ext {
         Some("epd") => BookAction::Selection(select_random_epd_entry_cancellable(
@@ -2861,7 +2880,9 @@ fn apply_opening_book_descriptor(
             if is_human_vs_human {
                 BookAction::Skip
             } else {
-                BookAction::Polyglot(open_polyglot_file_book_cancellable(file, cancellation)?)
+                BookAction::Book(GameBookSource::Polyglot(
+                    open_polyglot_file_book_cancellable(file, cancellation)?,
+                ))
             }
         }
         Some("zip") => {
@@ -2879,7 +2900,10 @@ fn apply_opening_book_descriptor(
                     if is_human_vs_human {
                         BookAction::Skip
                     } else {
-                        BookAction::Polyglot(load_polyglot_book_cancellable(&data, cancellation)?)
+                        BookAction::Book(GameBookSource::Polyglot(load_polyglot_book_cancellable(
+                            &data,
+                            cancellation,
+                        )?))
                     }
                 }
                 _ => {
@@ -2894,7 +2918,7 @@ fn apply_opening_book_descriptor(
         _ => {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "Unsupported opening book format. Use .pgn, .epd, .bin, or .zip",
+                "Unsupported opening book format. Use .pgn, .epd, .bin, .ctg, or .zip",
             )
             .into())
         }
@@ -2907,19 +2931,19 @@ fn apply_opening_book_descriptor(
             next.initial_moves = selection.initial_moves;
             Ok(OpeningBookResult {
                 config: next,
-                polyglot_book: None,
-                polyglot_max_ply: 0,
+                book: None,
+                book_max_ply: 0,
             })
         }
-        BookAction::Polyglot(book) => Ok(OpeningBookResult {
+        BookAction::Book(source) => Ok(OpeningBookResult {
             config,
-            polyglot_book: Some(Arc::new(book)),
-            polyglot_max_ply: max_ply,
+            book: Some(Arc::new(GameBook::new(source))),
+            book_max_ply: max_ply,
         }),
         BookAction::Skip => Ok(OpeningBookResult {
             config,
-            polyglot_book: None,
-            polyglot_max_ply: 0,
+            book: None,
+            book_max_ply: 0,
         }),
     }
 }
@@ -2958,7 +2982,78 @@ enum PolyglotBookSource {
 /// search).
 struct CancellablePolyglotBook {
     source: PolyglotBookSource,
+}
+
+/// The book an engine opponent plays from until its half-move limit. The first failed lookup turns
+/// it off for the rest of the game.
+struct GameBook {
+    source: GameBookSource,
     lookup_failed: AtomicBool,
+}
+
+enum GameBookSource {
+    Polyglot(CancellablePolyglotBook),
+    ChessBase(std::sync::Mutex<crate::ctg::FileBook>),
+}
+
+impl GameBook {
+    fn new(source: GameBookSource) -> Self {
+        Self {
+            source,
+            lookup_failed: AtomicBool::new(false),
+        }
+    }
+
+    /// The book's moves in `position` that the engine may play, each with its weight.
+    fn weighted_moves(&self, position: &Chess) -> Result<Vec<(Move, u32)>, Error> {
+        match &self.source {
+            GameBookSource::Polyglot(book) => {
+                // Polyglot hashes the en-passant file when an adjacent pawn can capture, even if
+                // it is pinned.
+                let fen = Fen::from_position(position.clone(), EnPassantMode::PseudoLegal);
+                let Ok(key) = polyglot_hash_from_fen(&fen.to_string()) else {
+                    return Ok(Vec::new());
+                };
+                Ok(book
+                    .moves_for_key(key)?
+                    .into_iter()
+                    .filter_map(|entry| {
+                        let parsed = UciMove::from_ascii(entry.move_string.as_bytes()).ok()?;
+                        Some((parsed.to_move(position).ok()?, u32::from(entry.weight)))
+                    })
+                    .collect())
+            }
+            GameBookSource::ChessBase(book) => {
+                let found = book
+                    .lock()
+                    .map_err(|_| Error::Conflict("opening book file lock was poisoned".into()))?
+                    .lookup(position)?;
+                Ok(found.map_or_else(Vec::new, |found| playable_book_moves(found.moves)))
+            }
+        }
+    }
+}
+
+/// A ChessBase book's moves an engine may play, weighted by their games: never one the book marks
+/// "do not play" or annotates as a mistake, and only its main moves where it names any.
+fn playable_book_moves(moves: Vec<crate::ctg::BookMove>) -> Vec<(Move, u32)> {
+    use crate::ctg::BookMark;
+    // NAGs of `?`, `??` and `?!`.
+    const DOUBTFUL: [u8; 3] = [2, 4, 6];
+    let mut moves: Vec<_> = moves
+        .into_iter()
+        .filter(|entry| {
+            entry.mark != Some(BookMark::Avoid)
+                && !entry.annotation.is_some_and(|nag| DOUBTFUL.contains(&nag))
+        })
+        .collect();
+    if moves.iter().any(|entry| entry.mark == Some(BookMark::Main)) {
+        moves.retain(|entry| entry.mark == Some(BookMark::Main));
+    }
+    moves
+        .into_iter()
+        .map(|entry| (entry.played, entry.results.games()))
+        .collect()
 }
 
 impl CancellablePolyglotBook {
@@ -3120,7 +3215,6 @@ fn open_polyglot_file_book_cancellable(
             file: std::sync::Mutex::new(file),
             records,
         },
-        lookup_failed: AtomicBool::new(false),
     })
 }
 
@@ -3171,7 +3265,6 @@ fn load_polyglot_book_cancellable(
     cancellable_polyglot_sort(&mut entries, cancellation)?;
     Ok(CancellablePolyglotBook {
         source: PolyglotBookSource::Memory(entries),
-        lookup_failed: AtomicBool::new(false),
     })
 }
 
@@ -3495,58 +3588,39 @@ async fn game_loop<R: Runtime>(
     info!("Game loop ended for {}", game_id);
 }
 
-struct PolyglotBookLookup {
-    book: Arc<CancellablePolyglotBook>,
-    key: u64,
+struct BookLookup {
+    book: Arc<GameBook>,
     position: Chess,
 }
 
-fn polyglot_book_lookup_request(controller: &GameController) -> Option<PolyglotBookLookup> {
-    let book = controller.polyglot_book.clone()?;
+fn book_lookup_request(controller: &GameController) -> Option<BookLookup> {
+    let book = controller.book.clone()?;
     if book.lookup_failed.load(Ordering::SeqCst) {
         return None;
     }
 
-    if controller.moves.len() >= controller.polyglot_max_ply {
+    if controller.moves.len() >= controller.book_max_ply {
         return None;
     }
 
-    // Polyglot hashes the en-passant file when an adjacent pawn can capture, even if it is pinned.
-    let fen =
-        Fen::from_position(controller.position.clone(), EnPassantMode::PseudoLegal).to_string();
-    let key = polyglot_hash_from_fen(&fen).ok()?;
-    Some(PolyglotBookLookup {
+    Some(BookLookup {
         book,
-        key,
         position: controller.position.clone(),
     })
 }
 
-impl PolyglotBookLookup {
+impl BookLookup {
     fn choose_move(self) -> Result<Option<String>, Error> {
-        let entries = self.book.moves_for_key(self.key)?;
-        if entries.is_empty() {
+        let moves = self.book.weighted_moves(&self.position)?;
+        if moves.is_empty() {
             return Ok(None);
         }
-
-        let mut rng = rand::thread_rng();
-        let legal_moves = entries
-            .into_iter()
-            .filter_map(|entry| {
-                let parsed = UciMove::from_ascii(entry.move_string.as_bytes()).ok()?;
-                let mv = parsed.to_move(&self.position).ok()?;
-                let uci = UciMove::from_move(&mv, self.position.castles().mode()).to_string();
-                Some((uci, entry.weight))
-            })
-            .collect::<Vec<_>>();
-
-        if legal_moves.is_empty() {
-            return Ok(None);
-        }
-
-        let weights = legal_moves.iter().map(|(_, w)| *w).collect::<Vec<_>>();
-        let selected = choose_weighted_index(&weights, &mut rng);
-        Ok(Some(legal_moves[selected].0.clone()))
+        let weights = moves.iter().map(|(_, weight)| *weight).collect::<Vec<_>>();
+        let selected = choose_weighted_index(&weights, &mut rand::thread_rng());
+        let mode = self.position.castles().mode();
+        Ok(Some(
+            UciMove::from_move(&moves[selected].0, mode).to_string(),
+        ))
     }
 }
 
@@ -3595,7 +3669,7 @@ fn select_engine_go(
     ))))
 }
 
-async fn polyglot_book_move(game_id: &str, probe: PolyglotBookLookup) -> Option<String> {
+async fn opening_book_move(game_id: &str, probe: BookLookup) -> Option<String> {
     let book = Arc::clone(&probe.book);
     match BLOCKING_GATEWAY.spawn(move || probe.choose_move()).await {
         Ok(chosen) => chosen,
@@ -3618,17 +3692,17 @@ async fn request_engine_move<R: Runtime>(
     context: EngineRequestContext,
     manager: std::sync::Weak<GameManager>,
 ) -> Result<(), Error> {
-    // Try polyglot book move first (only for engine turns with a loaded book)
+    // Try a book move first (only for engine turns with a loaded book)
     {
         let (book_probe, turn) = {
             let ctrl = controller.read().await;
-            let probe = polyglot_book_lookup_request(&ctrl);
+            let probe = book_lookup_request(&ctrl);
             let turn = ctrl.position.turn();
             (probe, turn)
         };
 
         let book_move = if let Some(probe) = book_probe {
-            polyglot_book_move(game_id, probe).await
+            opening_book_move(game_id, probe).await
         } else {
             None
         };
@@ -5295,17 +5369,15 @@ mod tests {
         config.initial_fen = Some(initial_fen.into());
         let mut controller = GameController::new("polyglot-test".into(), 1, config).unwrap();
         controller.apply_move(move_uci).unwrap();
-        controller.polyglot_book = Some(Arc::new(
+        controller.book = Some(Arc::new(GameBook::new(GameBookSource::Polyglot(
             load_polyglot_book(&polyglot_book_bytes(entries)).unwrap(),
-        ));
-        controller.polyglot_max_ply = 16;
+        ))));
+        controller.book_max_ply = 16;
         controller
     }
 
-    fn try_polyglot_book_move(controller: &GameController) -> Option<String> {
-        polyglot_book_lookup_request(controller)?
-            .choose_move()
-            .unwrap()
+    fn try_opening_book_move(controller: &GameController) -> Option<String> {
+        book_lookup_request(controller)?.choose_move().unwrap()
     }
 
     fn mating_config(white: PlayerConfig) -> GameConfig {
@@ -6163,7 +6235,10 @@ done
         let result =
             apply_opening_book_descriptor(config, descriptor, 16, &CancellationToken::new())
                 .unwrap();
-        let book = result.polyglot_book.expect("polyglot book");
+        let book = result.book.expect("polyglot book");
+        let GameBookSource::Polyglot(book) = &book.source else {
+            panic!("a .bin file is a Polyglot book");
+        };
         let moves = book.moves_for_key(target_key).unwrap();
         assert_eq!(moves.len(), 1);
         assert_eq!(moves[0].move_string, "e2e4");
@@ -6196,6 +6271,139 @@ done
         }
     }
 
+    fn chessbase_descriptor(
+        dir: &std::path::Path,
+    ) -> crate::infra::path_authority::OpeningBookDescriptor {
+        let ctg = crate::ctg::fixture::sample().write(dir, "Book");
+        let mut authority =
+            crate::infra::path_authority::PathAuthority::open(dir.join("registry.json"), vec![])
+                .unwrap();
+        let handle = authority.register_opening_book(&ctg, "Book.ctg").unwrap();
+        authority.opening_book_descriptor(&handle).unwrap()
+    }
+
+    fn engine_config() -> GameConfig {
+        let mut config = human_config();
+        config.black = PlayerConfig::Engine {
+            name: "Engine".into(),
+            engine_id: "engine".into(),
+            handle: crate::infra::path_authority::EngineHandle::new(
+                crate::infra::path_authority::PathRef {
+                    id: "engine".into(),
+                },
+            ),
+            options: Vec::new(),
+            go: None,
+        };
+        config
+    }
+
+    #[test]
+    fn a_chessbase_book_is_played_by_an_engine_and_skipped_between_humans() {
+        let dir = tempfile::tempdir().unwrap();
+        let applied = |config| {
+            apply_opening_book_descriptor(
+                config,
+                chessbase_descriptor(dir.path()),
+                12,
+                &CancellationToken::new(),
+            )
+            .unwrap()
+        };
+
+        let between_humans = applied(human_config());
+        assert!(between_humans.book.is_none());
+        assert_eq!(between_humans.book_max_ply, 0);
+
+        let result = applied(engine_config());
+        assert_eq!(result.book_max_ply, 12);
+        let mut controller =
+            GameController::new("chessbase-book".into(), 1, human_config()).unwrap();
+        controller.book = result.book;
+        controller.book_max_ply = 2;
+        // The only move with the book's main mark; d2d4 has none and g2g4 is marked red.
+        let choose =
+            |controller: &GameController| book_lookup_request(controller)?.choose_move().unwrap();
+        assert_eq!(choose(&controller).as_deref(), Some("e2e4"));
+        controller.apply_move("e2e4").unwrap();
+        assert_eq!(choose(&controller).as_deref(), Some("e7e5"));
+        controller.apply_move("e7e5").unwrap();
+        assert!(
+            book_lookup_request(&controller).is_none(),
+            "half-move limit"
+        );
+    }
+
+    #[test]
+    fn a_damaged_chessbase_book_refuses_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let descriptor = chessbase_descriptor(dir.path());
+        std::fs::remove_file(dir.path().join("Book.cto")).unwrap();
+        let refused = apply_opening_book_descriptor(
+            engine_config(),
+            descriptor,
+            12,
+            &CancellationToken::new(),
+        );
+        assert!(matches!(
+            refused,
+            Err(Error::OpeningBook(
+                crate::error::OpeningBookFailure::MissingFile
+            ))
+        ));
+    }
+
+    #[test]
+    fn an_engine_plays_a_chessbase_books_moves_by_mark_and_games() {
+        use crate::ctg::{BookMark, BookMove, Results};
+        let position = Chess::default();
+        let entry = |uci: &str, games, annotation, mark| BookMove {
+            played: uci.parse::<UciMove>().unwrap().to_move(&position).unwrap(),
+            results: Results {
+                white: games,
+                draw: 0,
+                black: 0,
+            },
+            average_rating: None,
+            annotation,
+            mark,
+        };
+        let playable = |moves| {
+            playable_book_moves(moves)
+                .into_iter()
+                .map(|(played, weight)| (UciMove::from_standard(&played).to_string(), weight))
+                .collect::<Vec<_>>()
+        };
+
+        // More games than a 16-bit weight holds.
+        assert_eq!(
+            playable(vec![
+                entry("e2e4", 2_344_582, None, None),
+                entry("d2d4", 70_000, Some(5), None),
+                entry("f2f3", 900, Some(2), None),
+                entry("g2g4", 800, Some(4), None),
+                entry("b2b4", 700, Some(6), None),
+                entry("a2a3", 600, None, Some(BookMark::Avoid)),
+            ]),
+            [("e2e4".to_owned(), 2_344_582), ("d2d4".to_owned(), 70_000)]
+        );
+        assert_eq!(
+            playable(vec![
+                entry("e2e4", 5_000, None, None),
+                entry("d2d4", 10, None, Some(BookMark::Main)),
+            ]),
+            [("d2d4".to_owned(), 10)]
+        );
+        // A main move with a mistake's annotation is not played, and the others stay.
+        assert_eq!(
+            playable(vec![
+                entry("e2e4", 5_000, None, None),
+                entry("d2d4", 10, Some(2), Some(BookMark::Main)),
+            ]),
+            [("e2e4".to_owned(), 5_000)]
+        );
+    }
+
     #[tokio::test]
     async fn truncated_file_backed_polyglot_book_fails_lookup_once_then_skips() {
         let dir = tempfile::tempdir().unwrap();
@@ -6206,25 +6414,25 @@ done
             Fen::from_position(controller.position.clone(), EnPassantMode::PseudoLegal).to_string();
         let key = polyglot_hash_from_fen(&fen).unwrap();
         std::fs::write(&path, polyglot_book_bytes(&[(key, "e2e4", 1)])).unwrap();
-        let book = Arc::new(
+        let book = Arc::new(GameBook::new(GameBookSource::Polyglot(
             open_polyglot_file_book_cancellable(
                 std::fs::File::open(&path).unwrap().into(),
                 &CancellationToken::new(),
             )
             .unwrap(),
-        );
+        )));
         {
             let truncating = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
             truncating.set_len(0).unwrap();
         }
-        assert!(book.moves_for_key(key).is_err());
+        assert!(book.weighted_moves(&controller.position).is_err());
 
-        controller.polyglot_book = Some(Arc::clone(&book));
-        controller.polyglot_max_ply = 16;
-        let probe = polyglot_book_lookup_request(&controller).expect("lookup request");
-        assert_eq!(polyglot_book_move("polyglot-trunc", probe).await, None);
+        controller.book = Some(Arc::clone(&book));
+        controller.book_max_ply = 16;
+        let probe = book_lookup_request(&controller).expect("lookup request");
+        assert_eq!(opening_book_move("polyglot-trunc", probe).await, None);
         assert!(book.lookup_failed.load(Ordering::SeqCst));
-        assert!(polyglot_book_lookup_request(&controller).is_none());
+        assert!(book_lookup_request(&controller).is_none());
     }
 
     #[test]
@@ -6311,6 +6519,8 @@ done
             ("book.EPD", Some("epd")),
             ("book.pgn", Some("pgn")),
             ("book.BIN", Some("bin")),
+            ("book.CTG", Some("ctg")),
+            ("book.cto", None),
             ("book.zip", Some("zip")),
         ] {
             assert_eq!(opening_book_ext(name), expected);
@@ -6377,7 +6587,7 @@ done
                 &[(key, illegal_move, 100), (key, book_move, 1)],
             );
             assert_eq!(
-                try_polyglot_book_move(&controller).as_deref(),
+                try_opening_book_move(&controller).as_deref(),
                 Some(book_move),
                 "{name}"
             );
@@ -6386,7 +6596,7 @@ done
         let (_, initial_fen, played, key, illegal_move, _) = cases[0];
         let controller =
             controller_with_polyglot_book(initial_fen, played, &[(key, illegal_move, 1)]);
-        assert_eq!(try_polyglot_book_move(&controller), None);
+        assert_eq!(try_opening_book_move(&controller), None);
 
         let legal_fen = "4r2k/8/8/3pP3/8/8/8/4K3 w - - 0 2";
         assert_eq!(controller.get_state().current_fen, legal_fen);
@@ -6468,7 +6678,7 @@ done
             let controller =
                 controller_with_polyglot_book(initial_fen, played, &[(key, book_uci, 1)]);
             assert_eq!(
-                try_polyglot_book_move(&controller).as_deref(),
+                try_opening_book_move(&controller).as_deref(),
                 *expected,
                 "{name}"
             );
@@ -10797,7 +11007,7 @@ done
     }
 
     if let Some(task) = engine_task.take() {",
-            end_marker: "fn polyglot_book_lookup_request(",
+            end_marker: "fn book_lookup_request(",
             expected_patterns: &[
                 RoutingPattern {
                     text: "task.abort();",
@@ -10818,8 +11028,8 @@ done
             ],
         },
         RoutingAnchor {
-            name: "polyglot_book_move",
-            start_marker: "async fn polyglot_book_move(",
+            name: "opening_book_move",
+            start_marker: "async fn opening_book_move(",
             end_marker: "if let Some(book_uci) = book_move {",
             expected_patterns: &[
                 RoutingPattern {
@@ -10827,7 +11037,7 @@ done
                     count: 1,
                 },
                 RoutingPattern {
-                    text: "polyglot_book_move(",
+                    text: "opening_book_move(",
                     count: 1,
                 },
             ],

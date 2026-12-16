@@ -2,7 +2,7 @@
 id: databases
 title: 데이터베이스, 탐색기, 포지션 검색, 선수 및 토너먼트
 summary: 기보 데이터베이스 추가 또는 다운로드, 참조 데이터베이스 지정, 탐색기에서 포지션 검색, 대국·선수·토너먼트 탐색하기.
-source: d7cd215ed3f7ee37
+source: d96230ce0e7bc03d
 ---
 
 데이터베이스는 PGN 파일과 함께 [[page:library]] ({{label:SideBar.Library}})에 표시되며 [[setting:databases-directory]]에 저장됩니다.
@@ -37,6 +37,7 @@ source: d7cd215ed3f7ee37
 
 분석 보드에서 오프닝 탐색기를 사용하려면 {{label:Board.Tabs.Database}} 탭을 여세요:
 - 소스 드롭다운과 {{label:Board.Database.CompareWith}}에서 {{label:Board.Database.LichessAll}} 또는 {{label:Board.Database.LichessMaster}}를 선택하세요(Lichess 온라인 탐색기를 사용하려면 [[page:accounts]]에서 Lichess 계정에 로그인해야 합니다).
+- ChessBase 오프닝 북을 사용하려면 소스 메뉴나 {{label:Board.Database.CompareWith}}에서 {{label:Board.Database.AddBook}}를 선택하고 `.ctg` 파일을 고르세요. `.cto`와 `.ctb` 파일은 옆에 그대로 두세요. 탐색기는 북의 수를 게임 수, 점수, 평균 레이팅, 저자가 단 표시와 함께 보여 줍니다. 북에는 게임이 아니라 통계가 들어 있으므로 게임 목록은 없습니다. {{label:Board.Database.RemoveBook}}를 누르면 목록에서 빠집니다.
 - 위쪽에는 {{label:Board.Database.Stats}}(수 통계), 아래쪽에는 {{label:Board.Database.Games}}(일치하는 대국)이 표시되며 두 영역이 모두 표시된 동안 가운데 구분선을 끌어 높이를 나눌 수 있습니다. {{label:Board.Database.HideGames}} 또는 {{label:Board.Database.ShowGames}}로 대국 목록을 숨기거나 표시하고 설정 톱니바퀴로 소스 제어 영역을 펼치거나 접을 수 있으며, 두 버튼은 패널이 별도 타일일 때는 패널 헤더에, 탭 안에 있을 때는 소스 행 끝에 배치됩니다. {{label:Board.Area.Notation}} 열에는 보드 국면에서 이어지는 수가 표시되며 다음 수는 굵게 강조됩니다.
 - 로컬 데이터베이스의 수 통계에서 수 앞의 작은 선은 최근 몇 년 동안 이 국면 대국 중 그 수의 비율이 어떻게 바뀌었는지 보여 주고, ± 열은 둘 차례인 쪽 기준으로 그 수의 득점을 선수 레이팅으로 예상한 점수와 비교합니다(값 위에 포인터를 올리면 평균 레이팅별 수치가 보입니다). 여러 소스를 비교할 때는 설정 톱니바퀴를 열고 {{label:Board.Database.StatsTable.ShowPar}}을 클릭하면 소스마다 ± 열이 표시됩니다.
 - {{label:Board.Database.CompareWith}}을(를) 클릭해 두 소스를 나란히 보거나, {{label:Board.Database.Local.Position}}을 열어 {{label:Board.Database.Local.Exact}}와 {{label:Board.Database.Local.Partial}} 포지션 검색(폰 구조 검색용 {{label:Board.Database.Local.SimilarStructure}} 및 사용자 지정 패턴용 {{label:Fen.Empty}} 포함)을 전환할 수 있습니다.

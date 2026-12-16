@@ -9848,7 +9848,11 @@ fn opening_book_into_file_returns_the_opened_bytes() {
     fs::write(&path, b"book").unwrap();
     let descriptor = OpeningBookDescriptor {
         file_name: "book.bin".into(),
-        file: fs::File::open(&path).unwrap().into(),
+        source: FileSetSource {
+            file: fs::File::open(&path).unwrap().into(),
+            parent: fs::File::open(dir.path()).unwrap(),
+            leaf: "book.bin".into(),
+        },
     };
     let mut file = descriptor.into_file();
     let mut bytes = Vec::new();
