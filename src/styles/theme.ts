@@ -535,6 +535,9 @@ export function createAppTheme({
         },
         components: {
             Button: {
+                // Mantine fills a button without a variant but leaves out `data-variant`, which the
+                // filled rules in Button.module.css match.
+                defaultProps: { variant: "filled" },
                 classNames: { root: buttonClasses.root, label: buttonClasses.label },
                 styles: (_theme, props) => {
                     const color = props.color?.split(".")[0] ?? "gold";
@@ -554,7 +557,7 @@ export function createAppTheme({
                                 ? "color-mix(in srgb, var(--cf-foreground) 70%, transparent)"
                                 : tone,
                             "--cf-button-focus":
-                                props.variant === "filled" || !props.variant
+                                props.variant === "filled"
                                     ? tone
                                     : `color-mix(in srgb, ${tone} 30%, transparent)`,
                             "--cf-button-shadow":

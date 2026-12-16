@@ -4989,6 +4989,15 @@ test("Coach Training setup card offers Plan it with the Coach first while the pe
     });
     await composer.fill("How many hours a week should I train?");
     await composer.press("Enter");
+    // While the Coach answers, the filled button is disabled and its label must stay readable.
+    await expect(page.getByTestId("training-setup-plan-with-coach")).toBeDisabled();
+    if (["coach-page", "coach-page-dark", "coach-page-dim"].includes(testInfo.project.name)) {
+        await page.mouse.move(10, 10);
+        await waitForTransitionsSettled(page);
+        await expect(setupCard).toHaveScreenshot("coach-training-setup-coach-answering.png", {
+            stylePath: coachCardScreenshot,
+        });
+    }
     await releaseHeld(page, "personal_turn");
     await expect(panel).toContainText("About five hours suit most club players.");
     // On a narrow window the panel overlays the page: put it away to reach the card.

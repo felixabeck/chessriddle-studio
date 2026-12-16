@@ -383,6 +383,19 @@ describe("notation mark colours", () => {
         expect(body).not.toMatch(/^\s*color:\s*var\(--cf-primary\);/m);
     });
 
+    test("a disabled filled button drops the on-gold text, and a loading one keeps its fill", () => {
+        const body = cssRuleBody(
+            readCss("src/styles/Button.module.css"),
+            '.root[data-variant="filled"]:where(:disabled, [data-disabled]):where(:not([data-loading]))',
+        );
+        expect(body).toMatch(/^\s*background:\s*var\(--cf-interactive\);/m);
+        expect(body).toMatch(/^\s*color:\s*var\(--cf-foreground\);/m);
+        // Without this default, a button that names no variant carries no `data-variant` to match.
+        expect(
+            createAppTheme({ spellCheck: false, fontSize: 100 }).components?.Button?.defaultProps,
+        ).toMatchObject({ variant: "filled" });
+    });
+
     test.each(["light", "dark", "dim"] as const)(
         "board clock digits reach 4.5:1 on their papers in %s",
         (scheme) => {

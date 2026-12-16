@@ -62,6 +62,16 @@
   color: var(--cf-button-secondary-color);
 }
 
+/* The filled text colour is made for the gold fill, which Mantine removes from a disabled button:
+   near-black text on the dark muted surface (white on pale in light) was unreadable. A disabled
+   filled button takes the secondary button's look instead, with foreground text for every colour.
+   A loading one keeps its fill. :where() keeps the running ProgressButton's own rule stronger. */
+.root[data-variant="filled"]:where(:disabled, [data-disabled]):where(:not([data-loading])) {
+  background: var(--cf-interactive);
+  border-color: color-mix(in srgb, var(--cf-button-tone) 20%, transparent);
+  color: var(--cf-foreground);
+}
+
 .root[data-variant="subtle"],
 .root[data-variant="transparent"] {
   color: var(--cf-button-ghost-color);

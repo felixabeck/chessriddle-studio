@@ -94,7 +94,7 @@ and cards lg, and switches, segments and badges use full.
 
 | Mantine variant or control | ChessRiddle treatment |
 | --- | --- |
-| Button `filled` | Primary gold, contrasting text, gold hover shadow |
+| Button `filled` | Primary gold, contrasting text, gold hover shadow; disabled, it takes the disabled secondary look (interactive fill, quiet border, foreground text at 50% opacity), because its on-gold text is unreadable without the gold |
 | Button `default`, `light` | Secondary interactive fill and quiet primary border |
 | Button `subtle`, `transparent` | Ghost text and a visible hover surface |
 | Button `danger` colour | Destructive feedback or action |
