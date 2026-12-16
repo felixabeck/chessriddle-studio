@@ -34821,7 +34821,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### The related-tests push gate skips changed JSON files, so a locale-only text reaches master without the German wording test
 
-* **ID:** f-20261216-05 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261216-05 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 904a1773-3d4b-4b8b-907c-9e12ceaf2f52
 * **Where:** `scripts/run-push-gates.mjs` (`isVitestCoveredPath`, which filters `src/` paths by `OXLINT_EXTENSIONS`, a list without `.json`), `src/translation/de-DE.test.ts`
 * **Defect:** `related-tests` never hands a changed `src/**/*.json` file to `vitest related`. A test that imports the file runs only when a changed source file happens to select it too.
@@ -34830,3 +34830,8 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Proof:** a test of `buildRelatedTestCommands` whose only changed path is `src/translation/de-DE.json` and which expects a Vitest command; red today.
 * **Found by:** the root-cause and tests lenses on the repair of run 49714458119, 2026-12-16
 * **Impact class:** tooling
+* **Handled (2026-12-16):** commit "fix(gates): run the related tests for changed JSON files". `isVitestCoveredPath` accepts `.json` under `src/`, so every changed `src/**/*.json` file reaches `vitest related`. The new `buildRelatedTestCommands` test failed before the fix and passes after it.
+* **Measured:** `de-DE.json` alone selects 545 of 770 test files (79 s), all 16 JSON files in `src/translation` 549 (74 s), `src/catalogs/engines.json` 2 (1 s). Of six recent commits that change the catalogues, three already selected 549 or 550 files through their source files; the other three selected 5, 24 and 38.
+* **Rejected:** selecting only the tests that import a catalogue directly. It needs a custom import scan and misses tests that read the catalogues through `src/i18n.ts` or `src/tests/catalogues.ts`, to save at most about 80 s per push.
+* **Not covered:** help topics (`.md`) and `.minisig` files, raised by the root-cause lens. Vitest selects no test for them by path (measured on one file of each), because they are imported with `?raw`. CSS files stay out too (three files selected 85 test files). No failure from any of these has been recorded.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"148fd73ebf31122a2f4229a91cd0639d365f84d1500724fb84cbcda491e995f1","header_sha256":"3818c38c46d4b32e8e78298b4e8a5205bc031dd1c05d908dbc1d52f40688fe27","header_status":"handled","input_sha256":"15dcc73f2295271d5a48051373396cec8076e305f3c7ce265307981ba73c8f9e","kind":"mutation-receipt","operation":"0192e65ad11a7354215b38248b3bd1f028ab4d0e53c74cb41a86791deff55abe","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-05"],"target":"f-20261216-05","v":1} -->
