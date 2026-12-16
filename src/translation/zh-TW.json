@@ -865,6 +865,8 @@
     "Coach.Games.LoadFailed": "無法載入已覆盤對局清單。",
     "Coach.Games.Loading": "正在載入已覆盤對局…",
     "Coach.Games.OpenFailed": "無法開啟對局",
+    "Coach.Games.SetupTab": "設定",
+    "Coach.Games.SetupTabAlert": "自動覆盤需要你處理",
     "Coach.Games.Title": "已覆盤對局",
     "Coach.Hint.ChooseConnection": "請選擇連線和模型後再提問。",
     "Coach.Hint.ChooseModel": "請選擇模型後再提問。",

@@ -967,6 +967,8 @@
     "Coach.Games.LoadFailed": "Не ўдалося загрузіць спіс прааналізаваных партый.",
     "Coach.Games.Loading": "Загрузка прааналізаваных партый…",
     "Coach.Games.OpenFailed": "Не ўдалося адкрыць партыю",
+    "Coach.Games.SetupTab": "Налады",
+    "Coach.Games.SetupTabAlert": "Аўтаматычны агляд патрабуе вашай увагі",
     "Coach.Games.Title": "Прааналізаваныя партыі",
     "Coach.Hint.ChooseConnection": "Выберыце падключэнне і мадэль, каб задаць пытанне.",
     "Coach.Hint.ChooseModel": "Выберыце мадэль, каб задаць пытанне.",

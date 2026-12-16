@@ -899,6 +899,8 @@
     "Coach.Games.LoadFailed": "Could not load the reviewed games list.",
     "Coach.Games.Loading": "Loading reviewed games…",
     "Coach.Games.OpenFailed": "Could not open game",
+    "Coach.Games.SetupTab": "Setup",
+    "Coach.Games.SetupTabAlert": "The automatic review needs your attention",
     "Coach.Games.Title": "Reviewed games",
     "Coach.Hint.ChooseConnection": "Choose a connection and a model to ask a question.",
     "Coach.Hint.ChooseModel": "Choose a model to ask a question.",

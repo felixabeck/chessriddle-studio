@@ -41,6 +41,7 @@ import {
   type ReviewedGameSummaryDocument,
 } from "@/utils/coach/reviewDocuments";
 import {
+  coachGamesViewAtom,
   coachInsightsFiltersAtom,
   coachNotebookKindAtom,
   coachProfileViewAtom,
@@ -297,6 +298,20 @@ async function renderCoach(store: ReturnType<typeof createStore>) {
   await act(async () => {});
 }
 
+const gamesTab = (view: "insights" | "games" | "setup") =>
+  host.querySelector<HTMLButtonElement>(`[data-testid="coach-games-tab-${view}"]`)!;
+
+/** The panel of the "My games" tab that is open; the others are hidden. */
+function shownGamesPanel(): string | undefined {
+  const shown = ["insights", "games", "setup"].filter((view) => {
+    const tab = gamesTab(view as "insights");
+    const panel = document.getElementById(tab.getAttribute("aria-controls")!)!;
+    return panel.style.display !== "none";
+  });
+  expect(shown).toHaveLength(1);
+  return shown[0];
+}
+
 function setInputValue(input: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   setter.call(input, value);
@@ -372,7 +387,7 @@ describe("CoachPage states (O9)", () => {
       "Coach.Status.Phase.NotStarted",
     );
     const start = host.querySelector('[data-testid="coach-own-games-start"]');
-    // Above both columns, so it comes first also when they stack.
+    // Above both columns and the tabs, so it comes first on every page width.
     const setup = host.querySelector('[data-testid="coach-games-setup"]')!;
     expect(
       start?.closest('[data-testid="coach-games-setup"], [data-testid="coach-games-main"]'),
@@ -733,7 +748,11 @@ describe("CoachPage states (O9)", () => {
     )!;
     const scrollIntoView = vi.fn();
     nameInput.scrollIntoView = scrollIntoView;
+    // On a narrow page the field is on the Setup tab, which the button opens first.
+    await act(async () => gamesTab("insights").click());
+    expect(shownGamesPanel()).toBe("insights");
     await act(async () => addName.click());
+    expect(shownGamesPanel()).toBe("setup");
     expect(document.activeElement).toBe(nameInput);
     expect(scrollIntoView).toHaveBeenCalledOnce();
 
@@ -742,6 +761,81 @@ describe("CoachPage states (O9)", () => {
       nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(host.querySelector('[data-testid="coach-own-games-start"]')).toBeNull();
+    // The first name does not take the player away from the field.
+    expect(shownGamesPanel()).toBe("setup");
+  });
+
+  test("My games starts on Setup without any setup, on Insights with one, and keeps the chosen tab", async () => {
+    const empty = createTestStore();
+    await renderCoach(empty);
+    expect(shownGamesPanel()).toBe("setup");
+    expect(empty.get(coachGamesViewAtom)).toBe("setup");
+
+    const store = createTestStore();
+    store.set(ownGamesIdentityAtom, { excluded: [], names: ["Felix"], sources: [] });
+    await renderCoach(store);
+    expect(shownGamesPanel()).toBe("insights");
+
+    await act(async () => gamesTab("games").click());
+    expect(shownGamesPanel()).toBe("games");
+    await act(async () => store.set(coachSectionAtom, "notebook"));
+    await act(async () => store.set(coachSectionAtom, "games"));
+    expect(shownGamesPanel()).toBe("games");
+  });
+
+  test("the start tab of My games is chosen when My games shows, not while another section does", async () => {
+    const store = createTestStore();
+    store.set(coachSectionAtom, "notebook");
+    await renderCoach(store);
+    expect(store.get(coachGamesViewAtom)).toBeNull();
+
+    store.set(ownGamesIdentityAtom, { excluded: [], names: ["Felix"], sources: [] });
+    await act(async () => store.set(coachSectionAtom, "games"));
+    expect(shownGamesPanel()).toBe("insights");
+    expect(store.get(coachGamesViewAtom)).toBe("insights");
+  });
+
+  test("a chosen game source alone makes My games start on Insights once the sources are listed", async () => {
+    let list: (value: unknown) => void = () => {};
+    mocks.getDatabases.mockReturnValue(new Promise((resolve) => (list = resolve)));
+    const store = createTestStore();
+    store.set(ownGamesIdentityAtom, {
+      excluded: [],
+      names: [],
+      sources: [{ kind: "database", fileName: "my-games.db3" }],
+    });
+    await renderCoach(store);
+    expect(store.get(coachGamesViewAtom)).toBeNull();
+
+    await act(async () =>
+      list({
+        databases: [{ type: "success", filename: "my-games.db3", title: "My games", file: fakeDb }],
+        unread: [],
+        collections: [],
+      }),
+    );
+    expect(shownGamesPanel()).toBe("insights");
+    expect(store.get(coachGamesViewAtom)).toBe("insights");
+  });
+
+  test.each([
+    ["noEngine", true],
+    ["engineFailed", true],
+    ["storeUnavailable", true],
+    ["startFailed", true],
+    ["notStarted", false],
+    ["off", false],
+    ["idle", false],
+    ["paused", false],
+    ["waitingForUserReport", false],
+    ["lookingForGames", false],
+    ["reviewing", false],
+  ] as const)("the Setup tab warns while the review is %s: %s", async (phase, warns) => {
+    const store = createTestStore();
+    store.set(backgroundReviewStateAtom, { ...INITIAL_BACKGROUND_REVIEW_STATE, phase });
+    await renderCoach(store);
+    const alert = gamesTab("setup").querySelector('[data-testid="coach-games-tab-setup-alert"]');
+    expect(alert?.textContent ?? null).toBe(warns ? "Coach.Games.SetupTabAlert" : null);
   });
 
   test("the first step shows when listing the game sources failed", async () => {
@@ -1789,6 +1883,7 @@ describe("CoachPage states (O9)", () => {
       () => store.set(coachSectionAtom, "profile"),
       () => store.set(coachProfileViewAtom, "background"),
       () => store.set(coachSectionAtom, "games"),
+      () => store.set(coachGamesViewAtom, "games"),
     ];
     for (const step of steps) {
       frame.scrollTop = 500;

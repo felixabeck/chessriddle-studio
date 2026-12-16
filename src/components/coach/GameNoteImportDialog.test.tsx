@@ -111,7 +111,8 @@ const { gameImportLastSourceAtom, gameNoteImportOpenAtom } = await import("@/sta
 const { PERSONAL_COACH_NOTICE_ACCEPTED_KEY, personalCoachNoticeAcceptedAtom } =
   await import("@/state/personalCoach");
 const { ownGamesIdentityAtom, sessionsAtom } = await import("@/state/atoms");
-const { coachNotebookRevisionAtom, coachSectionAtom } = await import("./coachPageState");
+const { coachGamesViewAtom, coachNotebookRevisionAtom, coachSectionAtom } =
+  await import("./coachPageState");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -351,6 +352,7 @@ describe("choosing the games (H1)", () => {
     expect(query("game-import-no-games")?.textContent).toContain("Coach.GameImport.NoNames");
     await click("game-import-open-my-games");
     expect(store.get(coachSectionAtom)).toBe("games");
+    expect(store.get(coachGamesViewAtom)).toBe("setup");
     // "My games" is the Coach page's first section, the route without a section.
     expect(mocks.navigate).toHaveBeenCalledWith(
       expect.objectContaining({

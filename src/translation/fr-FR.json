@@ -933,6 +933,8 @@
     "Coach.Games.LoadFailed": "Impossible de charger la liste des parties analysées.",
     "Coach.Games.Loading": "Chargement des parties analysées…",
     "Coach.Games.OpenFailed": "Impossible d'ouvrir la partie",
+    "Coach.Games.SetupTab": "Configuration",
+    "Coach.Games.SetupTabAlert": "L'analyse automatique requiert votre attention",
     "Coach.Games.Title": "Parties analysées",
     "Coach.Hint.ChooseConnection": "Choisissez une connexion et un modèle pour poser une question.",
     "Coach.Hint.ChooseModel": "Choisissez un modèle pour poser une question.",

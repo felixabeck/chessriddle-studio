@@ -15,6 +15,7 @@ import {
     waitForTransitionsSettled,
     releaseHeld,
 } from "./fixtures";
+import { showGamesTab } from "./coachGamesTabs";
 import { lex } from "../src/state/tests/lexPgn";
 import { switchRowLook } from "./switchRow";
 
@@ -165,10 +166,13 @@ test("Coach page renders all four cards, shows truthful review status, preserves
     await expect(page).toHaveURL(/\/coach$/);
     await expect(coachLink).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { name: "Coach", exact: true })).toBeVisible();
+    // The narrow projects have one tab for each group of cards, starting on Insights.
+    await expect(page.getByRole("heading", { name: "Insights", exact: true })).toBeVisible();
+    await showGamesTab(page, "games");
+    await expect(page.getByRole("heading", { name: "Reviewed games", exact: true })).toBeVisible();
+    await showGamesTab(page, "setup");
     await expect(page.getByRole("heading", { name: "Your games", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Review status", exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Insights", exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Reviewed games", exact: true })).toBeVisible();
 
     // Truthful review status: with no local engine installed, never claims "Up to date" and hides Pause.
     const statusText = page.getByTestId("coach-review-status-text");
@@ -204,15 +208,12 @@ test("Coach page renders all four cards, shows truthful review status, preserves
     expect(await switchRowLook(enabledDescription)).toEqual({ cursor: "pointer", tinted: true });
 
     // Populated Insights (with comparison deltas and repertoire departures) and Reviewed games list.
+    await showGamesTab(page, "insights");
     const insightsMetrics = page.getByTestId("coach-insights-metrics");
     await expect(insightsMetrics).toBeVisible();
     await expect(insightsMetrics).toContainText("Based on 30 reviewed games");
     await expect(insightsMetrics).toContainText("Changes compared to the previous 12 games");
     await expect(insightsMetrics).toContainText("Sicilian.pgn");
-
-    const gamesList = page.getByTestId("coach-reviewed-games-list");
-    await expect(gamesList).toBeVisible();
-    await expect(page.getByTestId("coach-reviewed-game-row").first()).toBeVisible();
 
     // Clicking the switch scrolls the page's scroller, and the offset it leaves differed between CI
     // runs at narrow and scaled widths, so pin the capture to the top of the page (f-20261128-17).
@@ -231,7 +232,7 @@ test("Coach page renders all four cards, shows truthful review status, preserves
     await assertNoHorizontalOverflow();
     await assertAccessible();
 
-    // Capture the top viewport (header, Your games, Review status), then full-card element
+    // Capture the top viewport (header, then both columns or the tabs), then full-card element
     // snapshots of the populated Insights and Reviewed games cards (the page scrolls inside
     // AppShell.Main, so page fullPage cannot capture below the fold).
     await expect(page).toHaveScreenshot("coach-page.png", {
@@ -243,10 +244,15 @@ test("Coach page renders all four cards, shows truthful review status, preserves
         stylePath: [scrollbarFreeScreenshot, coachCardScreenshot],
     });
 
+    await showGamesTab(page, "games");
+    await expect(page.getByTestId("coach-reviewed-games-list")).toBeVisible();
+    await expect(page.getByTestId("coach-reviewed-game-row").first()).toBeVisible();
+    await page.mouse.move(10, 10);
     const gamesCard = page.getByTestId("coach-reviewed-games-card");
     await expect(gamesCard).toHaveScreenshot("coach-games.png", {
         stylePath: [scrollbarFreeScreenshot, coachCardScreenshot],
     });
+    await showGamesTab(page, "insights");
 
     // A departure point opens its menu: the repertoire at the point and the games that left it
     // there, newest first (sheet row 58).
@@ -301,9 +307,10 @@ test("Coach page renders all four cards, shows truthful review status, preserves
     await expect(page.getByRole("textbox", { name: "Color", exact: true })).toHaveValue("White");
 });
 
-test("Coach My games uses two columns only when the page itself is wide enough, also beside the open Coach panel", async ({
+test("Coach My games uses two columns only when the page itself is wide enough, and tabs otherwise, also beside the open Coach panel", async ({
     page,
     mockScenario,
+    assertAccessible,
     assertNoHorizontalOverflow,
 }, testInfo) => {
     // The rule is measured in rem, so the narrow and font-scaled projects only repeat the narrow case.
@@ -380,15 +387,31 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
         }
     };
 
-    const expectStacked = async () => {
-        const setup = await box("coach-games-setup");
-        const main = await box("coach-games-main");
-        near(main.x, setup.x);
-        near(main.width, setup.width);
-        expect(main.y).toBeGreaterThanOrEqual(setup.y + setup.height);
-        // Stacked is today's reading column: at most 60rem less the page's 1rem padding each side.
-        expect(setup.width).toBeLessThanOrEqual(58 * rem + 1);
-        await expectHeaderOnContentEdges(setup.x, setup.x + setup.width, "end");
+    const gamesTabs = page.locator('[data-coach-pinned="tabs"]');
+    const cards = {
+        insights: [page.getByTestId("coach-insights-card")],
+        games: [page.getByTestId("coach-reviewed-games-card")],
+        setup: [
+            page.getByTestId("coach-your-games-card"),
+            page.getByTestId("coach-lookups-card"),
+            page.getByTestId("coach-write-access-card"),
+            page.getByTestId("coach-review-status-text"),
+        ],
+    };
+    // The narrow page shows one tab's cards in the reading column, under the tabs.
+    const expectTabs = async (shown: keyof typeof cards) => {
+        await expect(gamesTabs.getByRole("tab")).toHaveCount(3);
+        for (const [view, group] of Object.entries(cards)) {
+            for (const card of group) await expect(card).toBeVisible({ visible: view === shown });
+        }
+        const card = (await cards[shown][0].boundingBox())!;
+        const bar = (await gamesTabs.getByRole("tablist").boundingBox())!;
+        near(bar.x, card.x);
+        expect(bar.x + bar.width).toBeLessThan(card.x + card.width);
+        expect(card.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+        // At most 60rem less the page's 1rem padding each side.
+        expect(card.width).toBeLessThanOrEqual(58 * rem + 1);
+        await expectHeaderOnContentEdges(card.x, card.x + card.width, "end");
     };
 
     // 1. Wide window, no side panel: the setup cards sit in a narrow column left of Insights.
@@ -399,6 +422,7 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
     expect(setup.x + setup.width).toBeLessThan(main.x);
     near(setup.width, 22 * rem);
     expect(main.width).toBeGreaterThan(58 * rem);
+    await expect(gamesTabs).toBeHidden();
     for (const card of ["coach-insights-card", "coach-reviewed-games-card"]) {
         const cardBox = await box(card);
         near(cardBox.x, main.x);
@@ -431,7 +455,7 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
     await expect.poll(async () => (await box("coach-games-setup")).x).toBeCloseTo(setup.x, 0);
 
     // 2. Same window with the Coach's side panel open: the page is narrower than the switch, so it
-    // stacks although the window has not changed.
+    // gets tabs although the window has not changed.
     const askCoach = page.getByRole("button", { name: "Ask the Coach", exact: true });
     await askCoach.click();
     const panel = page.getByTestId("assistant-panel");
@@ -440,22 +464,38 @@ test("Coach My games uses two columns only when the page itself is wide enough, 
     // The switch reads the frame, the width the page has beside the panel.
     const frameWidth = (await box("coach-page-frame")).width;
     expect(frameWidth).toBeLessThan(82 * rem);
-    await expect.poll(async () => (await box("coach-games-main")).y).toBeGreaterThan(setup.y + 1);
-    await expectStacked();
+    await expectTabs("insights");
     await assertNoHorizontalOverflow();
+    await showGamesTab(page, "setup");
+    await expectTabs("setup");
 
-    // Closing the panel gives the page its width back, and the two columns return.
+    // Closing the panel gives the page its width back, and the two columns return with every card.
     await askCoach.click();
     await expect(panel).toBeHidden();
     await expect
         .poll(async () => Math.abs((await box("coach-games-main")).y - setup.y))
         .toBeLessThan(1.5);
+    await expect(gamesTabs).toBeHidden();
+    for (const card of Object.values(cards).flat()) await expect(card).toBeVisible();
 
-    // 3. Narrow window: stacked as before, in the reading column.
+    // 3. Narrow window: tabs again, on the one chosen last; the Setup tab says that the automatic
+    // review needs the player (no engine is installed here).
     await page.setViewportSize({ width: 1200, height: 1000 });
-    await expect.poll(async () => (await box("coach-games-main")).y).toBeGreaterThan(setup.y + 1);
-    await expectStacked();
+    await expectTabs("setup");
+    await expect(page.getByTestId("coach-games-tab-setup")).toHaveAccessibleName(
+        "Setup The automatic review needs your attention",
+    );
+    await showGamesTab(page, "games");
+    await expectTabs("games");
+    await showGamesTab(page, "insights");
+    await expectTabs("insights");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-games-tabs.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
 
     // The Notebook and Training keep the reading column on the wide window, and the section switch
     // stays where it was on "My games", so switching back and forth needs no mouse movement.
@@ -1274,7 +1314,8 @@ test("Coach keeps its header and tabs in sight while a long Notebook scrolls", a
     if (testInfo.project.name !== "coach-page-320") {
         await scrollTo(1200);
         await switchControl.getByText("My games", { exact: true }).click();
-        await expect(tabs).toHaveCount(0);
+        // "My games" has tabs only on a page too narrow for its two columns.
+        await expect(tabs).toBeVisible({ visible: testInfo.project.name === "coach-page-scaled" });
         expect(await scrollTop()).toBe(0);
         await switchControl.getByText("Notebook", { exact: true }).click();
         await expect(page.getByTestId("notebook-entry-card-note-24")).toBeAttached();
@@ -1308,11 +1349,24 @@ test("Coach keeps its header and tabs in sight while a long Notebook scrolls", a
     if (testInfo.project.name !== "coach-page-scaled") {
         await page.setViewportSize({ width: fullWindow.width, height: 440 });
     }
+    const rem = await page.evaluate(() =>
+        Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+    );
     for (const section of ["Profile", "Training", "Notebook"]) {
         await switchControl.getByText(section, { exact: true }).click();
         await expect(tabs).toHaveCount(1);
         const tablist = tabs.getByRole("tablist");
         await expect(tablist).toBeVisible();
+        // One height in every section, with or without counts.
+        const heights = await tablist
+            .getByRole("tab")
+            .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
+        for (const height of heights) {
+            expect(height).toBeCloseTo(
+                (testInfo.project.name === "coach-page-320" ? 2 : 2.25) * rem,
+                0,
+            );
+        }
         await expect
             .poll(async () => {
                 await scrollTo(10_000);

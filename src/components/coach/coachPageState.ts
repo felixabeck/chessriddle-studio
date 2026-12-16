@@ -38,6 +38,15 @@ export function isNotebookStoreFatalError(code: NotebookError): code is Notebook
  */
 export const coachSectionAtom = atom<CoachSection>("games");
 
+/** The tabs "My games" has while the page is too narrow for its two columns. */
+export type CoachGamesView = "insights" | "games" | "setup";
+
+/**
+ * Session-only active tab in "My games". `null` until the page knows whether the player still has
+ * to set up their games, which decides the first tab.
+ */
+export const coachGamesViewAtom = atom<CoachGamesView | null>(null);
+
 /** The tabs of the Profile section, in the order they show. */
 export const COACH_PROFILE_VIEWS = [
     "about",

@@ -1,6 +1,5 @@
 import {
   Alert,
-  Badge,
   Button,
   Card,
   Group,
@@ -12,7 +11,6 @@ import {
   Text,
   TextInput,
   Title,
-  Tooltip,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
@@ -42,7 +40,6 @@ import type {
   PrincipleFocusCount,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
-import { VIEWPORT_CLAMPED_TOOLTIP_PROPS } from "@/components/common/ExplanationTooltip";
 import { IconAction } from "@/components/common/IconAction";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { notebookErrorCode } from "@/platform/coach";
@@ -71,7 +68,7 @@ import {
 import { createTab } from "@/utils/tabs";
 import type { TreeState } from "@/utils/treeReducer";
 import classes from "./CoachPage.module.css";
-import { CoachPinnedRow } from "./CoachPinnedRow";
+import { CoachTabs } from "./CoachTabs";
 import type { NotebookContextItem } from "./coachPageContext";
 import {
   coachGameNoteOpenRequestAtom,
@@ -935,59 +932,24 @@ export function NotebookSection({
             : "coach-notebook-section"
       }
     >
-      <Tabs
+      <CoachTabs
         value={kind}
-        onChange={(value) => {
-          if (
-            value === "principle" ||
-            value === "lesson" ||
-            value === "note" ||
-            value === "gameNote"
-          ) {
-            onKindChange?.(value);
-          }
+        onChange={(next) => {
+          if (next !== "procedure") onKindChange?.(next);
         }}
-        variant="pills"
-        classNames={{
-          root: classes.notebookTabs,
-          list: classes.notebookTabsList,
-          tab: classes.notebookTab,
-        }}
+        tabs={
+          onlyKind
+            ? []
+            : visibleKinds.map((tabKind) => ({
+                value: tabKind,
+                label: tabLabels[tabKind],
+                testId: `notebook-tab-${tabKind}`,
+                count: tabCounts[tabKind],
+                tooltip: notebookKindDescription(t, tabKind),
+                describedBy: notebookKindDescriptionId(kindDescriptionIdPrefix, tabKind),
+              }))
+        }
       >
-        {!onlyKind && (
-          <CoachPinnedRow row="tabs">
-            <Tabs.List>
-              {visibleKinds.map((tabKind) => (
-                <Tooltip
-                  key={tabKind}
-                  label={notebookKindDescription(t, tabKind)}
-                  {...VIEWPORT_CLAMPED_TOOLTIP_PROPS}
-                  openDelay={400}
-                  events={{ hover: true, focus: true, touch: false }}
-                >
-                  <Tabs.Tab
-                    value={tabKind}
-                    aria-describedby={notebookKindDescriptionId(kindDescriptionIdPrefix, tabKind)}
-                    data-testid={`notebook-tab-${tabKind}`}
-                  >
-                    <span className={classes.notebookTabContent}>
-                      <span>{tabLabels[tabKind]}</span>
-                      <Badge
-                        size="sm"
-                        variant="light"
-                        color="gray"
-                        className={`${classes.tabular} ${classes.notebookTabBadge}`}
-                      >
-                        {tabCounts[tabKind]}
-                      </Badge>
-                    </span>
-                  </Tabs.Tab>
-                </Tooltip>
-              ))}
-            </Tabs.List>
-          </CoachPinnedRow>
-        )}
-
         {!onlyKind && kind !== "procedure" && (
           <NotebookKindDescription
             kinds={visibleKinds}
@@ -1496,7 +1458,7 @@ export function NotebookSection({
               {null}
             </Tabs.Panel>
           ))}
-      </Tabs>
+      </CoachTabs>
 
       <NotebookEntryDialog
         opened={dialogState.opened}

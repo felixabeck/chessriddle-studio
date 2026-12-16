@@ -2,7 +2,10 @@ import { Alert, Button, Card, Group, Paper, Stack, Text, Title } from "@mantine/
 import { AlertCircle, Pause, Play, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SwitchRow } from "@/components/common/SwitchRow";
-import type { BackgroundReviewState } from "@/state/atoms/backgroundReviewState";
+import type {
+  BackgroundReviewPhase,
+  BackgroundReviewState,
+} from "@/state/atoms/backgroundReviewState";
 import type { BackgroundReviewSettings } from "@/state/backgroundReviewSettings";
 import classes from "./CoachPage.module.css";
 
@@ -14,6 +17,16 @@ interface ReviewStatusCardProps {
   onTogglePause: () => void;
   onResumeFromError: () => void;
   onOpenEngines: () => void;
+}
+
+/** Whether the automatic review cannot go on until the player does something. */
+export function isReviewProblem(phase: BackgroundReviewPhase): boolean {
+  return (
+    phase === "noEngine" ||
+    phase === "engineFailed" ||
+    phase === "storeUnavailable" ||
+    phase === "startFailed"
+  );
 }
 
 function statusDescription(

@@ -899,6 +899,8 @@
     "Coach.Games.LoadFailed": "Kunne ikke laste listen over analyserte partier.",
     "Coach.Games.Loading": "Laster analyserte partier…",
     "Coach.Games.OpenFailed": "Kunne ikke åpne partiet",
+    "Coach.Games.SetupTab": "Oppsett",
+    "Coach.Games.SetupTabAlert": "Den automatiske analysen trenger oppmerksomhet",
     "Coach.Games.Title": "Analyserte partier",
     "Coach.Hint.ChooseConnection": "Velg en tilkobling og en modell for å stille et spørsmål.",
     "Coach.Hint.ChooseModel": "Velg en modell for å stille et spørsmål.",

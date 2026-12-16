@@ -1,8 +1,9 @@
-import { Alert, Group, SegmentedControl, Stack, Text, Title } from "@mantine/core";
+import { Alert, Group, SegmentedControl, Stack, Tabs, Text, Title } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
 import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { NotebookError } from "@/bindings";
 import { Emoji } from "@/components/common/Emoji";
@@ -44,6 +45,7 @@ import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
 import classes from "./CoachPage.module.css";
 import { formatCoachPageContext } from "./coachPageContext";
 import {
+  coachGamesViewAtom,
   coachInsightsFiltersAtom,
   coachInsightsSnapshotAtom,
   coachNotebookKindAtom,
@@ -59,13 +61,14 @@ import {
 } from "./coachPageState";
 import { CoachIntroCard } from "./CoachIntroCard";
 import { CoachPinnedRow } from "./CoachPinnedRow";
+import { CoachTabs } from "./CoachTabs";
 import { InsightsCard } from "./InsightsCard";
 import { LookupsCard } from "./LookupsCard";
 import { WriteAccessCard } from "./WriteAccessCard";
 import { fetchValidReviewedWindow } from "@/utils/coach/reviewedWindow";
 import { NotebookSection } from "./NotebookSection";
 import { ReviewedGamesCard, type ReviewedGameListItem } from "./ReviewedGamesCard";
-import { ReviewStatusCard } from "./ReviewStatusCard";
+import { isReviewProblem, ReviewStatusCard } from "./ReviewStatusCard";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 import { GameNoteImportDialog } from "./GameNoteImportDialog";
 import { TrackingSheetImportDialog } from "./TrackingSheetImportDialog";
@@ -111,20 +114,6 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
   const activeProfileView = isCoachProfileViewShown(wantedProfileView, coachEnabled)
     ? wantedProfileView
     : "about";
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const activeView =
-    activeSection === "profile"
-      ? activeProfileView
-      : activeSection === "notebook"
-        ? activeNotebookKind
-        : activeSection === "training"
-          ? activeTrainingView
-          : null;
-
-  // The tabs are in reach from anywhere on the page, so a newly chosen one starts at its beginning.
-  useLayoutEffect(() => {
-    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
-  }, [activeSection, activeView]);
 
   const setNoteImportOpen = useSetAtom(noteImportOpenAtom);
   const setGameNoteImportOpen = useSetAtom(gameNoteImportOpenAtom);
@@ -485,18 +474,47 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
     [openGame],
   );
 
+  // Shown once the sources are listed (or failed to list), so the card never flashes.
+  const sourcesSettled = loadedSources !== null || sourcesLoadError !== null;
+  const ownGamesSetupMissing = isOwnGamesSetupMissing(sessions, identity, sourceItems);
+  const showOwnGamesStart = sourcesSettled && ownGamesSetupMissing;
+
+  // Without any setup Insights has nothing to show, so "My games" then starts on Setup. The choice
+  // is made once, when "My games" shows: adding the first name must not take the player away from
+  // the field.
+  const [rememberedGamesView, setRememberedGamesView] = useAtom(coachGamesViewAtom);
+  const activeGamesView = rememberedGamesView ?? (ownGamesSetupMissing ? "setup" : "insights");
+  useEffect(() => {
+    if (activeSection === "games" && sourcesSettled && rememberedGamesView === null) {
+      setRememberedGamesView(activeGamesView);
+    }
+  }, [activeGamesView, activeSection, rememberedGamesView, setRememberedGamesView, sourcesSettled]);
+
   // The page's first step focuses the player-name field of "Your games".
   const ownNameInputRef = useRef<HTMLInputElement>(null);
   const focusOwnNameInput = useCallback(() => {
+    // The field may be on a tab that is not shown, and a hidden field cannot take the focus.
+    flushSync(() => setRememberedGamesView("setup"));
     const input = ownNameInputRef.current;
     if (!input) return;
     input.scrollIntoView({ block: "center", behavior: "smooth" });
     input.focus({ preventScroll: true });
-  }, []);
-  // Shown once the sources are listed (or failed to list), so the card never flashes.
-  const sourcesSettled = loadedSources !== null || sourcesLoadError !== null;
-  const showOwnGamesStart =
-    sourcesSettled && isOwnGamesSetupMissing(sessions, identity, sourceItems);
+  }, [setRememberedGamesView]);
+
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const activeView =
+    activeSection === "profile"
+      ? activeProfileView
+      : activeSection === "notebook"
+        ? activeNotebookKind
+        : activeSection === "training"
+          ? activeTrainingView
+          : activeGamesView;
+
+  // The tabs are in reach from anywhere on the page, so a newly chosen one starts at its beginning.
+  useLayoutEffect(() => {
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+  }, [activeSection, activeView]);
 
   const cacheUnavailable =
     reviewState.phase === "storeUnavailable" || insightsCacheUnavailable || gamesCacheUnavailable;
@@ -616,70 +634,106 @@ export default function CoachPage({ today: todayProp }: { today?: CalendarDate }
                 />
               )}
 
-              <div className={classes.gamesLayout}>
-                <div className={classes.gamesColumn} data-testid="coach-games-setup">
-                  <YourGamesCard
-                    sessions={sessions}
-                    identity={identity}
-                    onChangeIdentity={setIdentity}
-                    sources={sourceItems}
-                    sourceStatuses={reviewState.sources}
-                    sourcesLoadError={sourcesLoadError}
-                    onRetrySources={() => setSourcesNonce((n) => n + 1)}
-                    nameInputRef={ownNameInputRef}
-                  />
+              <CoachTabs
+                value={activeGamesView}
+                onChange={setRememberedGamesView}
+                tabs={[
+                  {
+                    value: "insights",
+                    label: t("Coach.Insights.Title"),
+                    testId: "coach-games-tab-insights",
+                  },
+                  {
+                    value: "games",
+                    label: t("Coach.Games.Title"),
+                    testId: "coach-games-tab-games",
+                  },
+                  {
+                    value: "setup",
+                    label: t("Coach.Games.SetupTab"),
+                    testId: "coach-games-tab-setup",
+                    alert: isReviewProblem(reviewState.phase)
+                      ? {
+                          label: t("Coach.Games.SetupTabAlert"),
+                          testId: "coach-games-tab-setup-alert",
+                        }
+                      : undefined,
+                  },
+                ]}
+                rowClassName={classes.gamesTabsRow}
+              >
+                <div className={classes.gamesLayout}>
+                  <Tabs.Panel
+                    value="setup"
+                    className={classes.gamesColumn}
+                    data-testid="coach-games-setup"
+                  >
+                    <YourGamesCard
+                      sessions={sessions}
+                      identity={identity}
+                      onChangeIdentity={setIdentity}
+                      sources={sourceItems}
+                      sourceStatuses={reviewState.sources}
+                      sourcesLoadError={sourcesLoadError}
+                      onRetrySources={() => setSourcesNonce((n) => n + 1)}
+                      nameInputRef={ownNameInputRef}
+                    />
 
-                  <LookupsCard
-                    databases={loadedSources?.databases ?? null}
-                    unreadFileNames={(loadedSources?.unread ?? []).flatMap((row) =>
-                      row.kind === "folder" ? [] : [row.filename],
-                    )}
-                    loadError={sourcesLoadError}
-                    onRetry={() => setSourcesNonce((n) => n + 1)}
-                  />
+                    <LookupsCard
+                      databases={loadedSources?.databases ?? null}
+                      unreadFileNames={(loadedSources?.unread ?? []).flatMap((row) =>
+                        row.kind === "folder" ? [] : [row.filename],
+                      )}
+                      loadError={sourcesLoadError}
+                      onRetry={() => setSourcesNonce((n) => n + 1)}
+                    />
 
-                  <WriteAccessCard />
+                    <WriteAccessCard />
 
-                  <ReviewStatusCard
-                    state={reviewState}
-                    settings={settings}
-                    paused={paused}
-                    onChangeSettings={setSettings}
-                    onTogglePause={() => setPaused((prev) => !prev)}
-                    onResumeFromError={() => bumpResume((n) => n + 1)}
-                    onOpenEngines={() => void showPageTab("engines")}
-                  />
+                    <ReviewStatusCard
+                      state={reviewState}
+                      settings={settings}
+                      paused={paused}
+                      onChangeSettings={setSettings}
+                      onTogglePause={() => setPaused((prev) => !prev)}
+                      onResumeFromError={() => bumpResume((n) => n + 1)}
+                      onOpenEngines={() => void showPageTab("engines")}
+                    />
+                  </Tabs.Panel>
+                  <div className={classes.gamesColumn} data-testid="coach-games-main">
+                    <Tabs.Panel value="insights" className={classes.gamesColumn}>
+                      <InsightsCard
+                        filters={filters}
+                        onChangeFilters={setFilters}
+                        insights={insights}
+                        loading={insightsLoading}
+                        error={insightsError}
+                        onRetry={() => setInsightsNonce((n) => n + 1)}
+                        openingKey={openingKey}
+                        onOpenDepartureGame={(game) =>
+                          void openGame({ ...game, identity: playersIdentity(game) })
+                        }
+                        onOpenDepartureInRepertoire={(departure, game) =>
+                          void openInRepertoire({
+                            game: { ...game, identity: playersIdentity(game) },
+                            fileName: departure.fileName,
+                          })
+                        }
+                      />
+                    </Tabs.Panel>
+                    <Tabs.Panel value="games" className={classes.gamesColumn}>
+                      <ReviewedGamesCard
+                        games={recentGames}
+                        loading={gamesLoading}
+                        error={gamesError}
+                        openingKey={openingKey}
+                        onRetry={() => setGamesNonce((n) => n + 1)}
+                        onOpenGame={(item) => void handleOpenGame(item)}
+                      />
+                    </Tabs.Panel>
+                  </div>
                 </div>
-                <div className={classes.gamesColumn} data-testid="coach-games-main">
-                  <InsightsCard
-                    filters={filters}
-                    onChangeFilters={setFilters}
-                    insights={insights}
-                    loading={insightsLoading}
-                    error={insightsError}
-                    onRetry={() => setInsightsNonce((n) => n + 1)}
-                    openingKey={openingKey}
-                    onOpenDepartureGame={(game) =>
-                      void openGame({ ...game, identity: playersIdentity(game) })
-                    }
-                    onOpenDepartureInRepertoire={(departure, game) =>
-                      void openInRepertoire({
-                        game: { ...game, identity: playersIdentity(game) },
-                        fileName: departure.fileName,
-                      })
-                    }
-                  />
-
-                  <ReviewedGamesCard
-                    games={recentGames}
-                    loading={gamesLoading}
-                    error={gamesError}
-                    openingKey={openingKey}
-                    onRetry={() => setGamesNonce((n) => n + 1)}
-                    onOpenGame={(item) => void handleOpenGame(item)}
-                  />
-                </div>
-              </div>
+              </CoachTabs>
             </>
           )}
         </Stack>

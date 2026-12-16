@@ -967,6 +967,8 @@
     "Coach.Games.LoadFailed": "Не удалось загрузить список разобранных партий.",
     "Coach.Games.Loading": "Загрузка разобранных партий…",
     "Coach.Games.OpenFailed": "Не удалось открыть партию",
+    "Coach.Games.SetupTab": "Настройка",
+    "Coach.Games.SetupTabAlert": "Автоматический разбор требует внимания",
     "Coach.Games.Title": "Разобранные партии",
     "Coach.Hint.ChooseConnection": "Выберите подключение и модель, чтобы задать вопрос.",
     "Coach.Hint.ChooseModel": "Выберите модель, чтобы задать вопрос.",

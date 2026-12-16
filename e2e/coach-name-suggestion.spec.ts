@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { expect, scrollbarFreeScreenshot, test, waitForTransitionsSettled } from "./fixtures";
+import { showGamesTab } from "./coachGamesTabs";
 
 const coachCardScreenshot = fileURLToPath(new URL("./coach-card-screenshot.css", import.meta.url));
 
@@ -118,6 +119,7 @@ test("the unmatched-games warning names the most frequent player and adds the na
         .click();
     await expect(page).toHaveURL(/\/coach$/);
 
+    await showGamesTab(page, "setup");
     const card = page.getByTestId("coach-your-games-card");
     const warning = card.getByRole("alert");
     await expect(warning).toContainText(

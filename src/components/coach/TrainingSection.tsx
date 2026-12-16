@@ -12,7 +12,7 @@ import { mapProposalToEditorSuggestion, type PlanEditorSuggestion } from "@/util
 import type { TrainingReviewOffer, TrainingReviewOffers } from "@/utils/coach/trainingReview";
 import type { CalendarDate } from "@/utils/coach/week";
 import classes from "./CoachPage.module.css";
-import { CoachPinnedRow } from "./CoachPinnedRow";
+import { CoachTabs } from "./CoachTabs";
 import {
   coachNotebookRevisionAtom,
   coachTrainingSnapshotAtom,
@@ -251,40 +251,28 @@ export function TrainingSection({
 
   return (
     <Stack gap="md" className={classes.notebookSection} data-testid="coach-training-section">
-      <Tabs
+      <CoachTabs
         value={activeView}
-        onChange={(value) => {
-          if (
-            value === "week" ||
-            value === "plan" ||
-            value === "materials" ||
-            value === "reviews"
-          ) {
-            onViewChange(value);
-          }
-        }}
-        variant="pills"
-        classNames={{
-          root: classes.notebookTabs,
-          list: classes.notebookTabsList,
-          tab: classes.notebookTab,
-        }}
-      >
-        <CoachPinnedRow row="tabs" className={classes.trainingHeader}>
-          <Tabs.List>
-            <Tabs.Tab value="week" data-testid="training-tab-week">
-              {t("Coach.Training.Tab.Calendar")}
-            </Tabs.Tab>
-            <Tabs.Tab value="plan" data-testid="training-tab-plan">
-              {t("Coach.Training.Tab.Plan")}
-            </Tabs.Tab>
-            <Tabs.Tab value="materials" data-testid="training-tab-materials">
-              {t("Coach.Training.Tab.Materials")}
-            </Tabs.Tab>
-            <Tabs.Tab value="reviews" data-testid="training-tab-reviews">
-              {t("Coach.Training.Tab.Reviews")}
-            </Tabs.Tab>
-          </Tabs.List>
+        onChange={onViewChange}
+        tabs={[
+          {
+            value: "week",
+            label: t("Coach.Training.Tab.Calendar"),
+            testId: "training-tab-week",
+          },
+          { value: "plan", label: t("Coach.Training.Tab.Plan"), testId: "training-tab-plan" },
+          {
+            value: "materials",
+            label: t("Coach.Training.Tab.Materials"),
+            testId: "training-tab-materials",
+          },
+          {
+            value: "reviews",
+            label: t("Coach.Training.Tab.Reviews"),
+            testId: "training-tab-reviews",
+          },
+        ]}
+        actions={
           <Button
             size="sm"
             leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
@@ -293,8 +281,8 @@ export function TrainingSection({
           >
             {t("Coach.Training.Action.LogSession")}
           </Button>
-        </CoachPinnedRow>
-
+        }
+      >
         <Tabs.Panel value="week" pt="md">
           {activeView === "week" && (
             <Stack gap="md">
@@ -368,7 +356,7 @@ export function TrainingSection({
             />
           )}
         </Tabs.Panel>
-      </Tabs>
+      </CoachTabs>
 
       <TrainingPlanDialog
         opened={planDialog.opened}

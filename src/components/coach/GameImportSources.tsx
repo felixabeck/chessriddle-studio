@@ -10,7 +10,7 @@ import { ownGamesIdentityAtom, sessionsAtom } from "@/state/atoms";
 import { gameImportLastSourceAtom, initialGameImportSource } from "@/state/gameNoteImport";
 import { effectiveOwnNames } from "@/state/ownGamesIdentity";
 import { loadGameSources, resolveGameSourceCatalog } from "@/utils/coach/gameSources";
-import { coachSectionAtom } from "./coachPageState";
+import { coachGamesViewAtom, coachSectionAtom } from "./coachPageState";
 
 export type DatabaseRef = NonNullable<
   ReturnType<typeof resolveGameSourceCatalog>[number]["database"]
@@ -111,6 +111,7 @@ export function GameImportSourcesStatus({
   const openMyGames = () => {
     onClose();
     store.set(coachSectionAtom, "games");
+    store.set(coachGamesViewAtom, "setup");
     void navigate({ to: "/coach", search: coachRouteSearch("games"), replace: true });
   };
 

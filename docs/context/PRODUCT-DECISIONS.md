@@ -1719,3 +1719,12 @@ finding ids and date.
 - **Ruled out:** Folding sections on one page, because the Coach's notes keep growing and push the parts below them down again.
 - **Decided by the implementing session (not Felix's words):** the last used tab is remembered until Studio closes, like the tabs of Notebook and Training; a tab with text that could not be saved carries a mark.
 - **Date:** 2026-12-16.
+
+## 2026-12-16 — One tab bar on the Coach page; My games has tabs in a smaller window
+
+- **Question:** The tab bar of Training was lower than those of Profile and Notebook, and it ended after its last tab while theirs ran over the whole width. And in a smaller window My games was one long column: four cards of settings came before Insights and the reviewed games. Should the bars be one element, and should My games get the same tabs?
+- **Choice (Felix, 2026-12-16, accepting the recommendation):** Both. One bar for all sections, 36px pills, ending after its last tab. Where My games does not fit its two columns it has three tabs: Insights (first), Reviewed games and Setup (Your games, Look-ups, write access, Review status). A wide window keeps the two columns without tabs. Setup opens first until there is an account, a name or a game source; "Add name" opens it; it carries a warning icon while the automatic review has a problem. The last used tab is remembered.
+- **Felix's words (verbatim, 2026-12-16):** "Shouldn't this be the same element that we reuse with the same height?" On My games: "when I open the Coach My Games page on a smaller screen, then this is just a very long column where I have to scroll everything. ... Of course, on a widescreen like mine, this could actually be fine." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Tabs at every width, because a wide window would lose its overview.
+- **Decided by the implementing session (not Felix's words):** a missing chess engine counts as a problem of the automatic review; "Open My games" in the game import opens Setup, where the missing name or source is added; below 24rem the pills are 32px in every section.
+- **Date:** 2026-12-16.

@@ -865,6 +865,8 @@
     "Coach.Games.LoadFailed": "无法加载已复盘对局列表。",
     "Coach.Games.Loading": "正在加载已复盘对局…",
     "Coach.Games.OpenFailed": "无法打开对局",
+    "Coach.Games.SetupTab": "设置",
+    "Coach.Games.SetupTabAlert": "自动复盘需要你处理",
     "Coach.Games.Title": "已复盘对局",
     "Coach.Hint.ChooseConnection": "请选择连接和模型后再提问。",
     "Coach.Hint.ChooseModel": "请选择模型后再提问。",

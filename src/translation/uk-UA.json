@@ -967,6 +967,8 @@
     "Coach.Games.LoadFailed": "Не вдалося завантажити список проаналізованих партій.",
     "Coach.Games.Loading": "Завантаження проаналізованих партій…",
     "Coach.Games.OpenFailed": "Не вдалося відкрити партію",
+    "Coach.Games.SetupTab": "Налаштування",
+    "Coach.Games.SetupTabAlert": "Автоматичний огляд потребує вашої уваги",
     "Coach.Games.Title": "Проаналізовані партії",
     "Coach.Hint.ChooseConnection": "Виберіть підключення і модель, щоб поставити запитання.",
     "Coach.Hint.ChooseModel": "Виберіть модель, щоб поставити запитання.",

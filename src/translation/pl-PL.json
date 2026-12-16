@@ -967,6 +967,8 @@
     "Coach.Games.LoadFailed": "Nie udało się wczytać listy przeanalizowanych partii.",
     "Coach.Games.Loading": "Wczytywanie przeanalizowanych partii…",
     "Coach.Games.OpenFailed": "Nie udało się otworzyć partii",
+    "Coach.Games.SetupTab": "Konfiguracja",
+    "Coach.Games.SetupTabAlert": "Automatyczna analiza wymaga uwagi",
     "Coach.Games.Title": "Przeanalizowane partie",
     "Coach.Hint.ChooseConnection": "Wybierz połączenie i model, aby zadać pytanie.",
     "Coach.Hint.ChooseModel": "Wybierz model, aby zadać pytanie.",

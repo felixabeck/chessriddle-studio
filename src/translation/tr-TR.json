@@ -899,6 +899,8 @@
     "Coach.Games.LoadFailed": "İncelenen oyunlar listesi yüklenemedi.",
     "Coach.Games.Loading": "İncelenen oyunlar yükleniyor…",
     "Coach.Games.OpenFailed": "Oyun açılamadı",
+    "Coach.Games.SetupTab": "Kurulum",
+    "Coach.Games.SetupTabAlert": "Otomatik inceleme ilginizi gerektiriyor",
     "Coach.Games.Title": "İncelenen oyunlar",
     "Coach.Hint.ChooseConnection": "Soru sormak için bir bağlantı ve bir model seçin.",
     "Coach.Hint.ChooseModel": "Soru sormak için bir model seçin.",

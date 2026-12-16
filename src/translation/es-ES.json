@@ -933,6 +933,8 @@
     "Coach.Games.LoadFailed": "No se pudo cargar la lista de partidas revisadas.",
     "Coach.Games.Loading": "Cargando partidas revisadas…",
     "Coach.Games.OpenFailed": "No se pudo abrir la partida",
+    "Coach.Games.SetupTab": "Configuración",
+    "Coach.Games.SetupTabAlert": "La revisión automática requiere tu atención",
     "Coach.Games.Title": "Partidas revisadas",
     "Coach.Hint.ChooseConnection": "Elige una conexión y un modelo para hacer una pregunta.",
     "Coach.Hint.ChooseModel": "Elige un modelo para hacer una pregunta.",
