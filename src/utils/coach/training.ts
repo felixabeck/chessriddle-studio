@@ -13,6 +13,7 @@ export const TRAINING_MAX_REVIEW_QUESTION_CHARS = 200;
 export const TRAINING_MAX_MATERIALS = 500;
 export const TRAINING_MAX_MATERIAL_TITLE_CHARS = 200;
 export const TRAINING_MAX_MATERIAL_KIND_CHARS = 64;
+export const TRAINING_MAX_MATERIAL_GROUP_CHARS = 100;
 export const TRAINING_MAX_MATERIAL_LOCATION_CHARS = 500;
 export const TRAINING_MAX_MATERIAL_NOTE_BYTES = 2 * 1024;
 export const TRAINING_MAX_SESSION_NOTES = 20_000;
@@ -380,6 +381,8 @@ export type TrainingMaterialDraft = {
     kind: string;
     location: string;
     note: string;
+    source: string;
+    series: string;
 };
 
 export type TrainingMaterialFieldError =
@@ -390,6 +393,8 @@ export type TrainingMaterialFieldError =
     | "kindControlChars"
     | "locationTooLong"
     | "locationControlChars"
+    | "groupTooLong"
+    | "groupControlChars"
     | "noteTooLarge"
     | "noteInvalid";
 
@@ -398,6 +403,8 @@ export type TrainingMaterialDraftErrors = {
     kind?: "kindTooLong" | "kindControlChars";
     location?: "locationTooLong" | "locationControlChars";
     note?: "noteTooLarge" | "noteInvalid";
+    source?: "groupTooLong" | "groupControlChars";
+    series?: "groupTooLong" | "groupControlChars";
 };
 
 export function validateTrainingMaterialDraft(
@@ -432,6 +439,15 @@ export function validateTrainingMaterialDraft(
         }
     }
 
+    for (const field of ["source", "series"] as const) {
+        const name = draft[field].trim();
+        if (charCount(name) > TRAINING_MAX_MATERIAL_GROUP_CHARS) {
+            errors[field] = "groupTooLong";
+        } else if (hasControlChars(name)) {
+            errors[field] = "groupControlChars";
+        }
+    }
+
     if (utf8ByteLength(draft.note) > TRAINING_MAX_MATERIAL_NOTE_BYTES) {
         errors.note = "noteTooLarge";
     } else if (draft.note.includes("\0")) {
@@ -442,7 +458,7 @@ export function validateTrainingMaterialDraft(
 }
 
 export function hasTrainingMaterialDraftErrors(errors: TrainingMaterialDraftErrors): boolean {
-    return Boolean(errors.title || errors.kind || errors.location || errors.note);
+    return Object.values(errors).some(Boolean);
 }
 
 export type TrainingSessionNoteDraft = {

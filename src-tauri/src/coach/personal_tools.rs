@@ -30,11 +30,12 @@ use super::{
     material_file::{parts_from_text, MaterialFileKind, MaterialFileStore, MaterialStoreError},
     model_loop::ToolExecutor,
     notebook::{
+        all_materials_with_files,
         calendar::{
             format_occurrence_lines, format_task_line, CalendarRangeQuery, MAX_PROPOSED_TASKS,
             MAX_TASK_TITLE_CHARS,
         },
-        list_materials_with_files, parse_calendar_date,
+        parse_calendar_date,
         profile::{
             validate_profile_text, BackgroundMode, BackgroundSave, ProfileField,
             MAX_BACKGROUND_CHARS, MAX_PROFILE_FIELD_CHARS,
@@ -42,8 +43,8 @@ use super::{
         replay_lesson_line, truncate_chars, validate_lesson_position_fen, CoachChangeEntryInput,
         CoachCreateMaterialInput, CoachEntryOutcome, CoachEntryRefusal, CoachLessonFields,
         CoachLessonOrigin, CoachWriteEntryInput, GameNote, NotebookEntry, NotebookEntryKind,
-        NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind,
-        TrainingMaterialListQuery, TrainingMinutesSummaryQuery, TrainingReviewPeriodKind,
+        NotebookError, NotebookStore, PersonalReadItem, PersonalSearchKind, TrainingMaterial,
+        TrainingMaterialStatus, TrainingMinutesSummaryQuery, TrainingReviewPeriodKind,
         TrainingSessionNoteListQuery, MAX_BODY_BYTES, MAX_COACH_CHANGES_PER_TURN,
         MAX_COACH_READ_IDS, MAX_GROUP_CHARS, MAX_ID_CHARS, MAX_LINE_MOVES, MAX_LINE_MOVE_CHARS,
         MAX_PAGE_LIMIT, MAX_PLAN_GOAL_BYTES, MAX_PLAN_NOTE_BYTES, MAX_REVIEW_QUESTIONS_PER_PERIOD,
@@ -57,7 +58,8 @@ use super::{
     },
     personal_briefing::{
         defused_len, format_material_lines, format_session_note_line, format_training_review,
-        truncate_for_fence, ReviewFormat, ATTACHED_FILES_UNREADABLE_LINE, STORE_UNREADABLE_LINE,
+        pack_counted_items, truncate_for_fence, ReviewFormat, ATTACHED_FILES_UNREADABLE_LINE,
+        STORE_UNREADABLE_LINE,
     },
     personal_databases::{
         lookup_game_link, lookup_game_origin_triple, LookupDatabases, LookupList, LOOKUP_DEADLINE,
@@ -82,6 +84,7 @@ pub(crate) const SAVE_BACKGROUND: &str = "save_background";
 pub(crate) const PROPOSE_TASKS: &str = "propose_tasks";
 pub(crate) const READ_BACKGROUND: &str = "read_background";
 pub(crate) const CREATE_MATERIAL: &str = "create_material";
+const MATERIALS_RESULT_TAG: &str = "materials_result";
 /// Most bytes of background text one `read_background` call returns (step 21, B).
 pub(crate) const MAX_BACKGROUND_READ_BYTES: usize = 20 * 1024;
 /// Most characters of a `create_material` anchor (step 21, C).
@@ -117,7 +120,7 @@ pub(crate) const MAX_SESSION_NOTE_CHARS: usize = 300;
 /// Maximum reviews returned by `reviews` (C4).
 pub(crate) const MAX_REVIEWS_PER_CALL: u32 = 4;
 /// Maximum materials returned by one `materials` call (step 3c).
-pub(crate) const MAX_MATERIALS_PER_CALL: u32 = 50;
+pub(crate) const MAX_MATERIALS_PER_CALL: usize = 100;
 /// Maximum characters of a material's note in a `materials` result (step 3c).
 pub(crate) const MAX_TOOL_MATERIAL_NOTE_CHARS: usize = 600;
 
@@ -267,17 +270,27 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: MATERIALS,
-            description: "Read the player's training materials, up to 50 per call: identifier, \
-                          title, kind, training area, finished or not, the time logged with each \
-                          (minutes, sessions, newest session date), `file: <n> parts` when a \
-                          file is attached, and the note. Unfinished materials come first, newest \
-                          change first.",
+            description: "Read the player's training materials, up to 100 per call: identifier, \
+                          title, kind, training area, source and series, status (active, library, \
+                          completed or no status), the time logged with each (minutes, sessions, \
+                          newest session date), `file: <n> parts` when a file is attached, and the \
+                          note. Active materials come first, completed ones last. The last line \
+                          says which were shown and from which offset to go on.",
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "include_finished": {
-                        "type": "boolean",
-                        "description": "Whether finished materials are listed too (default true)."
+                    "status": {
+                        "type": "string",
+                        "enum": ["active", "library", "completed", "none"],
+                        "description": "Only materials with this status; none: without a status."
+                    },
+                    "source": {
+                        "type": "string",
+                        "description": "Only materials of this source; '' for those without one."
+                    },
+                    "series": {
+                        "type": "string",
+                        "description": "Only materials of this series; '' for those without one."
                     },
                     "offset": {
                         "type": "integer",
@@ -511,6 +524,19 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                         "type": "string",
                         "description": "Optional short note about the material."
                     },
+                    "source": {
+                        "type": "string",
+                        "description": "Optional source, such as a course platform, publisher or author (up to 100 characters); use the spelling the player's other materials have."
+                    },
+                    "series": {
+                        "type": "string",
+                        "description": "Optional series within the source (up to 100 characters)."
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["active", "library", "completed"],
+                        "description": "active: the player works through it now; library (default): the player has it; completed."
+                    },
                     "text": {
                         "type": "string",
                         "enum": ["whole_message", "passage", "composed"],
@@ -618,17 +644,37 @@ struct ReadNotebookArgs {
     ids: Vec<String>,
 }
 
-fn default_include_finished() -> bool {
-    true
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MaterialsArgs {
-    #[serde(default = "default_include_finished")]
-    include_finished: bool,
+    /// A status, or `none` for the materials without one.
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    series: Option<String>,
     #[serde(default)]
     offset: u32,
+}
+
+/// A status the model sets or clears: `''` clears it, any other text must name one.
+pub(crate) fn parse_status(raw: &str) -> Result<Option<TrainingMaterialStatus>, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    TrainingMaterialStatus::parse(raw).map(Some).ok_or_else(|| {
+        error_result("status is 'active', 'library' or 'completed'; '' leaves it without one.")
+    })
+}
+
+/// Whether a material's source or series is the one asked for, without regard to case; `''` asks
+/// for materials without one.
+fn is_group_name(actual: Option<&str>, asked: Option<&str>) -> bool {
+    asked.is_none_or(|asked| {
+        actual.unwrap_or_default().to_lowercase() == asked.trim().to_lowercase()
+    })
 }
 
 #[derive(Deserialize)]
@@ -913,6 +959,12 @@ struct CreateMaterialArgs {
     kind: Option<String>,
     #[serde(default)]
     area: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    series: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
     #[serde(default)]
     note: Option<String>,
     #[serde(default)]
@@ -2369,22 +2421,20 @@ impl PersonalTools {
             Ok(args) if (args.offset as usize) < MAX_TRAINING_MATERIALS => args,
             _ => {
                 return Ok(error_result(
-                    "Invalid arguments: expected { include_finished?: boolean, offset?: integer from 0 to 499 }.",
+                    "Invalid arguments: expected { status?: 'active' | 'library' | 'completed' | 'none', source?, series?, offset?: integer from 0 to 499 }.",
                 ))
             }
         };
-        on_activity(PersonalActivity::looking_up(None));
-        let list = match list_materials_with_files(
-            &self.notebook,
-            &self.files,
-            TrainingMaterialListQuery {
-                include_finished: args.include_finished,
-                limit: MAX_MATERIALS_PER_CALL,
-                offset: args.offset,
+        let status = match args.status.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some("none") => Some(None),
+            Some(raw) => match parse_status(raw) {
+                Ok(status) => Some(status),
+                Err(refusal) => return Ok(refusal),
             },
-        )
-        .await
-        {
+        };
+        on_activity(PersonalActivity::looking_up(None));
+        let mut list = match all_materials_with_files(&self.notebook, &self.files).await {
             Ok(list) => list,
             Err(err) => return map_store_error(err, &self.turn_id, MATERIALS),
         };
@@ -2392,21 +2442,61 @@ impl PersonalTools {
             Ok(totals) => totals,
             Err(err) => return map_store_error(err, &self.turn_id, MATERIALS),
         };
+        list.materials.retain(|material: &TrainingMaterial| {
+            status.is_none_or(|status| material.status == status)
+                && is_group_name(material.source.as_deref(), args.source.as_deref())
+                && is_group_name(material.series.as_deref(), args.series.as_deref())
+        });
+        let total = list.materials.len();
+        let offset = args.offset as usize;
+        list.materials = list
+            .materials
+            .into_iter()
+            .skip(offset)
+            .take(MAX_MATERIALS_PER_CALL)
+            .collect();
         if list.materials.is_empty() {
             return Ok(bound_tool_result(
-                "materials_result",
-                &format!("No materials at this offset ({} in all).", list.total),
+                MATERIALS_RESULT_TAG,
+                &format!("No materials at this offset ({total} in all)."),
             ));
         }
-        let mut lines = format_material_lines(&list, &totals, MAX_TOOL_MATERIAL_NOTE_CHARS);
-        let first = args.offset as usize + 1;
-        let last = args.offset as usize + list.materials.len();
-        lines.push(format!("Showing {first}–{last} of {}.", list.total));
-        Ok(bound_tool_result_with_tail(
-            "materials_result",
-            &lines.join("\n"),
-            list.files_unavailable
-                .then_some(ATTACHED_FILES_UNREADABLE_LINE),
+        // Whole lines only, so every material of the page is either shown or named as the next
+        // offset; the range and the line on unreadable files are always kept.
+        let lines = format_material_lines(&list, &totals, MAX_TOOL_MATERIAL_NOTE_CHARS);
+        let files_line = if list.files_unavailable {
+            format!("\n{ATTACHED_FILES_UNREADABLE_LINE}")
+        } else {
+            String::new()
+        };
+        let range = |shown: usize| {
+            let last = offset + shown;
+            let more = if last < total {
+                format!(" Go on from offset {last}.")
+            } else {
+                String::new()
+            };
+            format!(
+                "Showing {}–{last} of {total}.{more}{files_line}",
+                offset + 1
+            )
+        };
+        // Room for the longest range line this page can end with.
+        let tail_len = (0..=lines.len())
+            .map(|shown| defused_len(MATERIALS_RESULT_TAG, &range(shown)))
+            .max()
+            .unwrap_or_default();
+        let overhead = prompt::fenced(MATERIALS_RESULT_TAG, "\n").len() + tail_len;
+        let (shown_lines, shown) = pack_counted_items(
+            MATERIALS_RESULT_TAG,
+            &lines,
+            MAX_TOOL_RESULT_BYTES.saturating_sub(overhead),
+            "",
+            false,
+        );
+        Ok(prompt::fenced(
+            MATERIALS_RESULT_TAG,
+            &format!("{}\n{}", shown_lines.trim_end(), range(shown)),
         ))
     }
 
@@ -2889,7 +2979,7 @@ impl PersonalTools {
     ) -> Result<String, CoachError> {
         let Ok(args) = serde_json::from_str::<CreateMaterialArgs>(arguments) else {
             return Ok(error_result(
-                "Invalid arguments: expected { title, kind?, area?, note?, text?: 'whole_message' | 'passage' | 'composed', from?: 'player' | 'coach', message?: integer, begins_with?, ends_with?, body? }.",
+                "Invalid arguments: expected { title, kind?, area?, source?, series?, status?, note?, text?: 'whole_message' | 'passage' | 'composed', from?: 'player' | 'coach', message?: integer, begins_with?, ends_with?, body? }.",
             ));
         };
         let text = match material_text(
@@ -2923,6 +3013,10 @@ impl PersonalTools {
             Ok(area) => area.map(|(id, _)| id),
             Err(refusal) => return Ok(refusal),
         };
+        let status = match args.status.as_deref().map_or(Ok(None), parse_status) {
+            Ok(status) => status.unwrap_or(TrainingMaterialStatus::Library),
+            Err(refusal) => return Ok(refusal),
+        };
         on_activity(PersonalActivity::noting(Some(args.title.trim())));
         let created = match self
             .notebook
@@ -2932,13 +3026,16 @@ impl PersonalTools {
                 kind: args.kind,
                 area_id,
                 note: args.note.unwrap_or_default(),
+                source: args.source,
+                series: args.series,
+                status: Some(status),
             })
             .await
         {
             Ok(created) => created,
             Err(NotebookError::InvalidInput) => {
                 return Ok(error_result(
-                    "Refused: the title, kind or note exceeds the bounds of a training material, \
+                    "Refused: the title, kind, source, series or note exceeds the bounds of a training material, \
                      or the area no longer exists.",
                 ))
             }

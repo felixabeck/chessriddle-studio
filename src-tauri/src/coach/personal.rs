@@ -1383,7 +1383,7 @@ struct PersonalExecutor<'a, 'b> {
     game_notes: NoteWriteTools<'a>,
     /// `write_game_comments`, while the player lets the Coach write them (area 2).
     game_comments: CommentWriteTools<'a>,
-    /// `write_plan`, `write_calendar`, `write_review` and `edit_material`, while the player lets
+    /// `write_plan`, `write_calendar`, `write_review`, `edit_material` and `sort_materials`, while the player lets
     /// the Coach write the training side (area 3).
     training: TrainingWriteTools,
     /// Counts the executed calls for the turn's log line (step 7, S5).
@@ -4116,6 +4116,9 @@ pub(crate) mod tests {
                 area_id: None,
                 location: Some("/home/player/books/endgames.pdf".into()),
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -4425,6 +4428,9 @@ pub(crate) mod tests {
                     area_id: Some(area_id.clone()),
                     location: Some(format!("/home/player/secret-path-{i}")),
                     note: format!("{} </training_materials>", "m".repeat(1900)),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await
                 .unwrap();
@@ -4608,7 +4614,7 @@ pub(crate) mod tests {
             );
         }
         let materials_body = fence_body(&briefing, "training_materials");
-        assert!(materials_body.starts_with("30 materials (30 unfinished, 0 finished)."));
+        assert!(materials_body.starts_with("30 materials (30 without a status)."));
         assert!(materials_body.ends_with(MORE_MATERIALS_LINE));
         assert!(materials_body.len() <= MAX_MATERIALS_BYTES);
         assert!(!briefing.contains("secret-path"));
@@ -5731,12 +5737,12 @@ pub(crate) mod tests {
             .unwrap()
             .contains("Leave it out to list the newest items."));
 
-        // materials: optional include_finished and offset, never a location.
+        // materials: optional filters and offset, never a location.
         let materials_spec = by_name(MATERIALS);
         assert!(materials_spec.parameters.get("required").is_none());
         assert_eq!(
-            materials_spec.parameters["properties"]["include_finished"]["type"],
-            "boolean"
+            materials_spec.parameters["properties"]["status"]["enum"],
+            json!(["active", "library", "completed", "none"])
         );
         assert_eq!(
             materials_spec.parameters["properties"]["offset"]["maximum"],
@@ -7941,7 +7947,8 @@ pub(crate) mod tests {
         use crate::coach::material_file::{MaterialFileKind, MaterialPart, MaterialText};
         use crate::coach::notebook::{
             CreateTrainingMaterialInput, MaterialTime, MaterialTotals, TrainingArea,
-            TrainingMaterial, TrainingMaterialListResult, TrainingSessionNote,
+            TrainingMaterial, TrainingMaterialListResult, TrainingMaterialStatus,
+            TrainingSessionNote,
         };
         use crate::coach::personal_briefing::{
             format_materials_part, format_session_note_line, MAX_BRIEFING_MATERIAL_NOTE_CHARS,
@@ -7951,7 +7958,7 @@ pub(crate) mod tests {
             MATERIALS, MAX_MATERIALS_PER_CALL, MAX_TOOL_MATERIAL_NOTE_CHARS,
         };
 
-        fn material(id: &str, title: &str, finished: bool) -> TrainingMaterial {
+        fn material(id: &str, title: &str, completed: bool) -> TrainingMaterial {
             TrainingMaterial {
                 id: id.into(),
                 title: title.into(),
@@ -7959,7 +7966,9 @@ pub(crate) mod tests {
                 area_id: None,
                 location: Some("https://example.com/?token=SECRET".into()),
                 note: String::new(),
-                finished,
+                source: None,
+                series: None,
+                status: completed.then_some(TrainingMaterialStatus::Completed),
                 created_at: 0.0,
                 updated_at: 0.0,
             }
@@ -8012,8 +8021,6 @@ pub(crate) mod tests {
             let mut second = material("m-2", "Endgame course", true);
             second.area_id = Some("unknown-area".into());
             let totals = MaterialTotals {
-                all: 2,
-                unfinished: 1,
                 by_material: vec![MaterialTime {
                     material_id: "m-1".into(),
                     minutes: 340,
@@ -8024,9 +8031,9 @@ pub(crate) mod tests {
             let part = format_materials_part(&list(vec![first, second]), &totals);
             let body = fence_body(&part, "training_materials");
             let lines: Vec<&str> = body.lines().collect();
-            assert_eq!(lines[0], "2 materials (1 unfinished, 1 finished).");
+            assert_eq!(lines[0], "2 materials (1 without a status, 1 completed).");
             assert!(lines[1].starts_with(
-                "- [m-1] Woodpecker Method (Book, Tactics; unfinished; 340 min in 12 sessions, last 2026-11-20): n"
+                "- [m-1] Woodpecker Method (Book, Tactics; no status; 340 min in 12 sessions, last 2026-11-20): n"
             ));
             let note = lines[1].split("): ").nth(1).unwrap();
             assert_eq!(note.chars().count(), MAX_BRIEFING_MATERIAL_NOTE_CHARS + 1);
@@ -8035,81 +8042,146 @@ pub(crate) mod tests {
             // An unknown area id is left out; no time logged; no note.
             assert_eq!(
                 lines[2],
-                "- [m-2] Endgame course (finished; no time logged)"
+                "- [m-2] Endgame course (completed; no time logged)"
             );
             assert_eq!(lines.len(), 3);
             assert!(!part.contains("SECRET") && !part.contains("example.com"));
         }
 
         #[test]
-        fn the_look_up_line_appears_when_more_materials_exist_than_listed_or_lines_are_cut() {
-            let three = list(vec![
+        fn the_look_up_line_appears_when_lines_are_cut() {
+            let totals = MaterialTotals::default();
+            let body_of = |materials: Vec<TrainingMaterial>| {
+                let part = format_materials_part(&list(materials), &totals);
+                fence_body(&part, "training_materials").to_owned()
+            };
+            // As many whole short lines as fit with the look-up line, and not one line fewer.
+            let packed = body_of(
+                (0..100)
+                    .map(|i| material(&format!("{i:036}"), "A", false))
+                    .collect(),
+            );
+            let shown = packed.matches("\n- [").count();
+            assert!(packed.ends_with(MORE_MATERIALS_LINE));
+            assert!(packed.len() <= MAX_MATERIALS_BYTES);
+            let next_line = format!("- [{shown:036}] A (no status; no time logged)");
+            assert!(packed.len() + 1 + next_line.len() > MAX_MATERIALS_BYTES);
+            // Everything listed: no look-up line.
+            let all = body_of(vec![
                 material("m-1", "A", false),
-                material("m-2", "B", false),
-                material("m-3", "C", true),
+                material("m-2", "B", true),
             ]);
-            let more = MaterialTotals {
-                all: 120,
-                unfinished: 100,
-                by_material: vec![],
-            };
-            let body_more =
-                fence_body(&format_materials_part(&three, &more), "training_materials").to_owned();
-            assert!(body_more.starts_with("120 materials (100 unfinished, 20 finished)."));
-            assert!(body_more.contains("- [m-3] C (finished; no time logged)"));
-            assert!(body_more.ends_with(MORE_MATERIALS_LINE));
-            // A full first page of short lines with more materials beyond it: as many whole lines
-            // as fit with the look-up line, and not one line fewer.
-            let short: Vec<TrainingMaterial> = (0..100)
-                .map(|i| material(&format!("{i:036}"), "A", false))
-                .collect();
-            let beyond = MaterialTotals {
-                all: 120,
-                unfinished: 120,
-                by_material: vec![],
-            };
-            let packed = format_materials_part(&list(short), &beyond);
-            let packed_body = fence_body(&packed, "training_materials");
-            let shown = packed_body.matches("\n- [").count();
-            assert!(packed_body.ends_with(MORE_MATERIALS_LINE));
-            assert!(packed_body.len() <= MAX_MATERIALS_BYTES);
-            let next_line = format!("- [{shown:036}] A (unfinished; no time logged)");
-            assert!(packed_body.len() + 1 + next_line.len() > MAX_MATERIALS_BYTES);
-            // Exactly the listed materials: no look-up line.
-            let exact = MaterialTotals {
-                all: 3,
-                unfinished: 2,
-                by_material: vec![],
-            };
-            assert!(!format_materials_part(&three, &exact).contains(MORE_MATERIALS_LINE));
+            assert!(!all.contains(MORE_MATERIALS_LINE));
             // Lines that do not fit are cut with the materials look-up line, within 3 KiB.
-            let long: Vec<TrainingMaterial> = (0..40)
-                .map(|i| {
-                    let mut m = material(&format!("m-{i}"), &"t".repeat(200), false);
-                    m.note = "x".repeat(400);
-                    m
-                })
-                .collect();
-            let all = MaterialTotals {
-                all: 40,
-                unfinished: 40,
-                by_material: vec![],
-            };
-            let cut = format_materials_part(&list(long), &all);
-            let cut_body = fence_body(&cut, "training_materials");
-            assert!(cut_body.ends_with(MORE_MATERIALS_LINE));
-            assert!(cut_body.len() <= MAX_MATERIALS_BYTES);
-            assert!(!cut_body.contains(MORE_TO_LOOK_UP_LINE));
+            let cut = body_of(
+                (0..40)
+                    .map(|i| {
+                        let mut m = material(&format!("m-{i}"), &"t".repeat(200), false);
+                        m.note = "x".repeat(400);
+                        m
+                    })
+                    .collect(),
+            );
+            assert!(cut.ends_with(MORE_MATERIALS_LINE));
+            assert!(cut.len() <= MAX_MATERIALS_BYTES);
+            assert!(!cut.contains(MORE_TO_LOOK_UP_LINE));
             // No materials.
-            let none = MaterialTotals {
-                all: 0,
-                unfinished: 0,
-                by_material: vec![],
-            };
             assert_eq!(
-                format_materials_part(&list(vec![]), &none),
+                format_materials_part(&list(vec![]), &totals),
                 "Training materials:\nNo materials listed."
             );
+        }
+
+        fn sorted_material(
+            id: &str,
+            source: &str,
+            series: &str,
+            status: TrainingMaterialStatus,
+        ) -> TrainingMaterial {
+            let name = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+            TrainingMaterial {
+                source: name(source),
+                series: name(series),
+                status: Some(status),
+                ..material(id, id, false)
+            }
+        }
+
+        #[test]
+        fn active_materials_come_first_then_counts_per_group_then_the_ungrouped() {
+            use TrainingMaterialStatus::{Active, Completed, Library};
+            let part = format_materials_part(
+                &list(vec![
+                    sorted_material("rooks", "ChessMood", "Endgames", Active),
+                    material("loose", "Loose notes", false),
+                    sorted_material("pawns", "ChessMood", "Endgames", Library),
+                    sorted_material("queens", "chessmood", "ENDGAMES", Completed),
+                    sorted_material("minds", "ChessMood", "Minds", Library),
+                    sorted_material("alone", "", "Masterpieces", Library),
+                ]),
+                &MaterialTotals::default(),
+            );
+            assert_eq!(
+                fence_body(&part, "training_materials"),
+                "6 materials (1 active, 1 without a status, 3 library, 1 completed).\n\
+                 - [rooks] rooks (ChessMood › Endgames; active; no time logged)\n\
+                 Not active, by source and series:\n\
+                 - Masterpieces: 1 (1 library)\n\
+                 - ChessMood › Endgames: 2 (1 library, 1 completed)\n\
+                 - ChessMood › Minds: 1 (1 library)\n\
+                 - [loose] Loose notes (no status; no time logged)"
+            );
+        }
+
+        /// One active material too long for the part is cut once, with one look-up line.
+        #[test]
+        fn a_single_active_material_too_long_for_the_part_names_the_look_up_once() {
+            use TrainingMaterialStatus::{Active, Library};
+            let mut active = sorted_material("a", &"ü".repeat(100), &"ü".repeat(100), Active);
+            active.title = "𝄞".repeat(200);
+            active.kind = Some("𝄞".repeat(64));
+            active.note = "𝄞".repeat(160);
+            let mut materials = vec![active, material("loose", "Loose", false)];
+            for i in 0..20 {
+                let source = format!("Source {i:02}");
+                materials.push(sorted_material(&source, &source, &"s".repeat(90), Library));
+            }
+            let part = format_materials_part(&list(materials), &MaterialTotals::default());
+            let body = fence_body(&part, "training_materials");
+            assert!(body.len() <= MAX_MATERIALS_BYTES);
+            assert_eq!(body.matches(MORE_MATERIALS_LINE).count(), 1, "{body}");
+        }
+
+        /// However many materials of every sort there are, the counts per group stay in the part
+        /// and the part within its bound.
+        #[test]
+        fn a_full_materials_part_keeps_its_group_counts_within_the_bound() {
+            use TrainingMaterialStatus::{Active, Library};
+            let mut materials = Vec::new();
+            for i in 0..60 {
+                let mut active = sorted_material(&format!("active-{i}"), "S", "T", Active);
+                active.title = "t".repeat(200);
+                materials.push(active);
+                materials.push(material(&format!("loose-{i}"), &"l".repeat(150), false));
+                materials.push(sorted_material(
+                    &format!("shelf-{i}"),
+                    &format!("Source {i:02}"),
+                    &"s".repeat(90),
+                    Library,
+                ));
+            }
+            for files_unavailable in [false, true] {
+                let mut all = list(materials.clone());
+                all.files_unavailable = files_unavailable;
+                let part = format_materials_part(&all, &MaterialTotals::default());
+                let body = fence_body(&part, "training_materials");
+                assert!(body.len() <= MAX_MATERIALS_BYTES, "{}", body.len());
+                assert!(body.contains("- [active-0]"));
+                assert!(body.contains("Not active, by source and series:\n- Source 00 › s"));
+                assert!(body.contains("(More groups exist; look them up with the materials tool.)"));
+                assert_eq!(body.matches(MORE_MATERIALS_LINE).count(), 1);
+                assert!(!body.contains("loose-"));
+            }
         }
 
         #[tokio::test]
@@ -8137,6 +8209,9 @@ pub(crate) mod tests {
                     area_id: None,
                     location: Some("/home/player/books/woodpecker.pdf".into()),
                     note: "Cycle two.".into(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await
                 .unwrap();
@@ -8157,11 +8232,14 @@ pub(crate) mod tests {
                     area_id: None,
                     location: None,
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await
                 .unwrap();
             store
-                .set_material_finished(finished.id.clone(), true)
+                .set_material_status(finished.id.clone(), Some(TrainingMaterialStatus::Completed))
                 .await
                 .unwrap();
             // A file attached to the Woodpecker material: its line carries the parts, never the
@@ -8194,11 +8272,11 @@ pub(crate) mod tests {
                     .await
                     .unwrap();
             let body = fence_body(&briefing, "training_materials");
-            // Finished materials are part of the briefing too, after the unfinished ones.
+            // Completed materials are part of the briefing too, after the others.
             assert_eq!(
                 body,
                 format!(
-                    "2 materials (1 unfinished, 1 finished).\n- [{}] Woodpecker Method (Book; unfinished; 45 min in 1 session, last 2026-11-28; file: 3 parts): Cycle two.\n- [{}] Endgame course (finished; no time logged)",
+                    "2 materials (1 without a status, 1 completed).\n- [{}] Woodpecker Method (Book; no status; 45 min in 1 session, last 2026-11-28; file: 3 parts): Cycle two.\n- [{}] Endgame course (completed; no time logged)",
                     woodpecker.id, finished.id
                 )
             );
@@ -8249,7 +8327,7 @@ pub(crate) mod tests {
             // Now only the totals read fails (the list read selects no session-note column).
             assert!(store
                 .list_materials(crate::coach::notebook::TrainingMaterialListQuery {
-                    include_finished: true,
+                    include_completed: true,
                     limit: 100,
                     offset: 0,
                 })
@@ -8290,12 +8368,18 @@ pub(crate) mod tests {
                         area_id: None,
                         location: Some(format!("C:\\Users\\player\\token-{i}")),
                         note: format!("{}NOTE_TAIL", "z".repeat(700)),
+                        source: None,
+                        series: None,
+                        status: None,
                     })
                     .await
                     .unwrap();
                 if i < 5 {
                     store
-                        .set_material_finished(created.id.clone(), true)
+                        .set_material_status(
+                            created.id.clone(),
+                            Some(TrainingMaterialStatus::Completed),
+                        )
                         .await
                         .unwrap();
                 }
@@ -8331,44 +8415,96 @@ pub(crate) mod tests {
             assert_eq!(activities[0].source, PersonalActivitySource::LookingUp);
             assert_eq!(activities[0].text, None);
             assert!(first.starts_with("<materials_result>\n"));
-            // 50 materials with 600-character notes exceed 24 KiB: the result is cut.
+            // 55 materials with 600-character notes exceed 24 KiB: the page ends with a whole
+            // line and says where to go on.
             assert!(first.len() <= MAX_TOOL_RESULT_BYTES);
-            assert!(first.contains("(Result was cut to fit the size limit.)"));
+            assert!(!first.contains("(Result was cut to fit the size limit.)"));
             assert!(!first.contains("NOTE_TAIL") && !first.contains("token-"));
             let note = first.lines().nth(1).unwrap().split("): ").nth(1).unwrap();
             assert_eq!(note.chars().count(), MAX_TOOL_MATERIAL_NOTE_CHARS + 1);
 
             // The newest-changed material carries the time logged with it from the store.
-            assert!(first
-                .contains("Material 54 (unfinished; 70 min in 2 sessions, last 2026-11-21): z"));
+            assert!(
+                first.contains("Material 54 (no status; 70 min in 2 sessions, last 2026-11-21): z")
+            );
 
-            // Paging past the first page.
-            let second = call_materials(&mut tools, json!({ "offset": 50 }))
+            // Following the named offsets shows every material once, the completed ones last.
+            let mut page = first;
+            let mut titles = Vec::new();
+            loop {
+                let shown: Vec<String> = page
+                    .lines()
+                    .filter(|line| line.starts_with("- ["))
+                    .map(|line| line.split("] ").nth(1).unwrap()[..11].to_owned())
+                    .collect();
+                let from = titles.len() + 1;
+                titles.extend(shown);
+                assert!(page.contains(&format!("Showing {from}–{} of 55.", titles.len())));
+                let Some(next) = page.split("Go on from offset ").nth(1) else {
+                    break;
+                };
+                let next: usize = next.split('.').next().unwrap().parse().unwrap();
+                assert_eq!(next, titles.len());
+                page = call_materials(&mut tools, json!({ "offset": next }))
+                    .await
+                    .unwrap();
+            }
+            assert_eq!(titles.len(), 55);
+            assert!(titles[50..]
+                .iter()
+                .all(|title| title.as_str() < "Material 05"));
+            let unique: std::collections::HashSet<_> = titles.iter().collect();
+            assert_eq!(unique.len(), 55);
+
+            // Filters run before paging.
+            let completed =
+                call_materials(&mut tools, json!({ "status": "completed", "offset": 3 }))
+                    .await
+                    .unwrap();
+            assert!(completed.contains("Showing 4–5 of 5.\n"));
+            assert!(completed.contains("(completed; no time logged)"));
+            let without = call_materials(&mut tools, json!({ "status": "none", "offset": 49 }))
                 .await
                 .unwrap();
-            assert!(second.contains("Showing 51–55 of 55."));
-            assert_eq!(second.matches("- [").count(), 5);
-            // Finished materials come last; include_finished false leaves them out.
-            assert!(second.contains("(finished; no time logged)"));
-            let unfinished = call_materials(
-                &mut tools,
-                json!({ "include_finished": false, "offset": 49 }),
-            )
-            .await
-            .unwrap();
-            assert!(unfinished.contains("Showing 50–50 of 50."));
-            assert!(!unfinished.contains("(finished;"));
+            assert!(without.contains("Showing 50–50 of 50."));
+            assert!(!without.contains("(completed;"));
+            store
+                .create_material(CreateTrainingMaterialInput {
+                    title: "Rook endings".into(),
+                    kind: None,
+                    area_id: None,
+                    location: None,
+                    note: String::new(),
+                    source: Some("ChessMood".into()),
+                    series: Some("Endgames".into()),
+                    status: None,
+                })
+                .await
+                .unwrap();
+            for filter in [
+                json!({ "source": "chessmood" }),
+                json!({ "series": "ENDGAMES" }),
+                json!({ "source": "ChessMood", "series": "Endgames", "status": "none" }),
+            ] {
+                let found = call_materials(&mut tools, filter).await.unwrap();
+                assert!(found.contains("Rook endings (ChessMood › Endgames; no status;"));
+                assert!(found.contains("Showing 1–1 of 1."));
+            }
+            let ungrouped = call_materials(&mut tools, json!({ "source": "", "offset": 54 }))
+                .await
+                .unwrap();
+            assert!(ungrouped.contains("Showing 55–55 of 55."));
             let past = call_materials(&mut tools, json!({ "offset": 60 }))
                 .await
                 .unwrap();
-            assert!(past.contains("No materials at this offset (55 in all)."));
-            assert_eq!(MAX_MATERIALS_PER_CALL, 50);
+            assert!(past.contains("No materials at this offset (56 in all)."));
 
             // Bad arguments.
             for bad in [
                 json!({ "offset": 500 }),
                 json!({ "offset": -1 }),
-                json!({ "include_finished": "yes" }),
+                json!({ "status": "unfinished" }),
+                json!({ "include_finished": true }),
                 json!({ "limit": 5 }),
             ] {
                 let out = call_materials(&mut tools, bad).await.unwrap();
@@ -8413,6 +8549,9 @@ pub(crate) mod tests {
                     area_id: None,
                     location: None,
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await
                 .unwrap();
@@ -8423,6 +8562,9 @@ pub(crate) mod tests {
                     area_id: None,
                     location: None,
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await
                 .unwrap();
@@ -8458,8 +8600,8 @@ pub(crate) mod tests {
                 .unwrap();
             let mut tools = PersonalTools::new(Arc::clone(&store), files, "turn-materials".into());
             let result = call_materials(&mut tools, json!({})).await.unwrap();
-            assert!(result.contains("Endgame Manual (unfinished; no time logged; file: 2 parts)"));
-            assert!(result.contains("Woodpecker (unfinished; no time logged)\n"));
+            assert!(result.contains("Endgame Manual (no status; no time logged; file: 2 parts)"));
+            assert!(result.contains("Woodpecker (no status; no time logged)\n"));
             assert!(!result.contains("manual.txt") && !result.contains("Secret text"));
             assert!(!result.contains(ATTACHED_FILES_UNREADABLE_LINE));
 
@@ -8475,6 +8617,113 @@ pub(crate) mod tests {
             )));
         }
 
+        /// More materials than one page of the store's list: the briefing counts them all, and the
+        /// tool filters and reaches them all.
+        #[tokio::test]
+        async fn more_than_a_hundred_materials_are_counted_filtered_and_reached() {
+            let (store, _dir) = test_notebook();
+            for i in 0..130 {
+                let oldest = i < 3;
+                store
+                    .create_material(CreateTrainingMaterialInput {
+                        title: format!("Material {i:03}"),
+                        kind: None,
+                        area_id: None,
+                        location: None,
+                        note: String::new(),
+                        source: oldest.then(|| "Oldest".to_owned()),
+                        series: None,
+                        status: Some(if oldest {
+                            TrainingMaterialStatus::Completed
+                        } else {
+                            TrainingMaterialStatus::Library
+                        }),
+                    })
+                    .await
+                    .unwrap();
+            }
+            let files = unavailable_material_files();
+            let today = NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
+            let briefing =
+                build_briefing(&store, &files, today, "en-US", &PersonalGamesDigest::None)
+                    .await
+                    .unwrap();
+            let body = fence_body(&briefing, "training_materials");
+            assert!(body.starts_with("130 materials (127 library, 3 completed)."));
+            assert!(body.contains("\n- Oldest: 3 (3 completed)\n"));
+
+            let mut tools = PersonalTools::new(Arc::clone(&store), files, "turn-many".into());
+            let filtered = call_materials(&mut tools, json!({ "source": "oldest" }))
+                .await
+                .unwrap();
+            assert!(filtered.contains("Showing 1–3 of 3."));
+            let first = call_materials(&mut tools, json!({})).await.unwrap();
+            assert!(first.contains("Showing 1–100 of 130. Go on from offset 100."));
+            let rest = call_materials(&mut tools, json!({ "offset": 100 }))
+                .await
+                .unwrap();
+            assert!(rest.contains("Showing 101–130 of 130."));
+        }
+
+        #[tokio::test]
+        async fn create_material_puts_a_material_without_a_status_in_the_library() {
+            use crate::coach::personal_tools::CREATE_MATERIAL;
+            let (store, _dir) = test_notebook();
+            let mut tools = PersonalTools::new(
+                Arc::clone(&store),
+                unavailable_material_files(),
+                "turn-create".into(),
+            );
+            let create = |arguments: serde_json::Value| ToolCall {
+                id: "c".into(),
+                name: CREATE_MATERIAL.into(),
+                arguments: arguments.to_string(),
+                extra_content: None,
+            };
+            for arguments in [
+                json!({ "title": "Shelf", "source": "ChessMood", "series": "Minds" }),
+                json!({ "title": "Now", "status": "active" }),
+            ] {
+                let result = tools
+                    .execute(&create(arguments), &mut |_| {})
+                    .await
+                    .unwrap();
+                assert!(result.contains("created"), "{result}");
+            }
+            let refused = tools
+                .execute(
+                    &create(json!({ "title": "Bad", "status": "open" })),
+                    &mut |_| {},
+                )
+                .await
+                .unwrap();
+            assert!(refused.contains("status is 'active'"), "{refused}");
+            let all = store.all_materials().await.unwrap().materials;
+            let shown: Vec<_> = all
+                .iter()
+                .map(|m| {
+                    (
+                        m.title.as_str(),
+                        m.source.as_deref(),
+                        m.series.as_deref(),
+                        m.status,
+                    )
+                })
+                .collect();
+            assert_eq!(
+                shown,
+                vec![
+                    ("Now", None, None, Some(TrainingMaterialStatus::Active)),
+                    (
+                        "Shelf",
+                        Some("ChessMood"),
+                        Some("Minds"),
+                        Some(TrainingMaterialStatus::Library)
+                    ),
+                ]
+            );
+        }
+
         #[tokio::test]
         async fn materials_tool_keeps_the_unreadable_line_when_a_full_page_is_cut() {
             let (store, _dir) = test_notebook();
@@ -8486,6 +8735,9 @@ pub(crate) mod tests {
                         area_id: None,
                         location: None,
                         note: "n".repeat(MAX_TOOL_MATERIAL_NOTE_CHARS + 10),
+                        source: None,
+                        series: None,
+                        status: None,
                     })
                     .await
                     .unwrap();
@@ -8497,7 +8749,7 @@ pub(crate) mod tests {
             );
             let result = call_materials(&mut tools, json!({})).await.unwrap();
             assert!(result.len() <= crate::coach::personal_tools::MAX_TOOL_RESULT_BYTES);
-            assert!(result.contains("(Result was cut to fit the size limit.)"));
+            assert!(result.contains(" Go on from offset "));
             assert!(result.ends_with(&format!(
                 "\n{ATTACHED_FILES_UNREADABLE_LINE}\n</materials_result>"
             )));
@@ -8514,6 +8766,9 @@ pub(crate) mod tests {
                     area_id: None,
                     location: None,
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await
                 .unwrap();
@@ -8669,8 +8924,10 @@ pub(crate) mod tests {
             assert!(p.contains(
                 "A rating \"over the board or another site\" is usually a federation rating."
             ));
-            assert!(p.contains("prefer what the player already has and has not finished."));
-            assert!(p.contains("You cannot change a material, its file or the list."));
+            assert!(p.contains("prefer the active materials, then the library."));
+            assert!(p.contains(
+                "Without `edit_material` you cannot change a material, its file or the list."
+            ));
             assert!(p.contains("A dated rating is as old as its date."));
             assert!(p.contains(
                 "When the briefing holds a rating, do not ask the player how strong they are"
@@ -9854,6 +10111,9 @@ pub(crate) mod tests {
                 area_id: None,
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -11737,6 +11997,9 @@ pub(crate) mod tests {
                     area_id: None,
                     location: None,
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await
                 .unwrap();

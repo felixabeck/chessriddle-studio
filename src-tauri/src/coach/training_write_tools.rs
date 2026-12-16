@@ -1,9 +1,9 @@
 //! The Coach writes the player's training side directly (Coach write access, area 3):
-//! `write_plan`, `write_calendar` (tasks, dates, logged sessions), `write_review` and
-//! `edit_material`. Offered only while the player lets the Coach write training; the store
+//! `write_plan`, `write_calendar` (tasks, dates, logged sessions), `write_review`,
+//! `edit_material` and `sort_materials`. Offered only while the player lets the Coach write training; the store
 //! (`notebook::coach_training`) applies the ownership rules and records every change for undo.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -21,19 +21,20 @@ use super::{
             CalendarEvent, CalendarEventInput, CalendarEventKind, TrainingTask, MAX_TASK_MINUTES,
         },
         coach_training::{
-            CoachAreaChange, CoachMaterialPatch, CoachPlanPatch, CoachPlanWrite, CoachReviewAnswer,
-            CoachReviewWrite, CoachSessionPatch, CoachTaskPatch, CoachTextMode,
-            CoachTrainingOutcome, CoachTrainingRefusal,
+            CoachAreaChange, CoachMaterialPatch, CoachMaterialSort, CoachPlanPatch, CoachPlanWrite,
+            CoachReviewAnswer, CoachReviewWrite, CoachSessionPatch, CoachTaskPatch, CoachTextMode,
+            CoachTrainingOutcome, CoachTrainingRefusal, MAX_COACH_SORTED_MATERIALS_PER_TURN,
         },
-        CoachChangeKind, NotebookEntryWriter, NotebookError, NotebookStore, SaveTrainingAreaInput,
-        SaveTrainingPlanInput, TrainingMaterial, TrainingReviewPeriodKind, TrainingSessionNote,
+        truncate_chars, CoachChangeKind, NotebookEntryWriter, NotebookError, NotebookStore,
+        SaveTrainingAreaInput, SaveTrainingPlanInput, TrainingMaterial, TrainingMaterialStatus,
+        TrainingReviewPeriodKind, TrainingSessionNote, MAX_ID_CHARS,
         MAX_REVIEW_QUESTIONS_PER_PERIOD, MAX_REVIEW_RATING_LINES, MAX_REVIEW_RATING_VALUE,
-        MAX_TRAINING_AREAS, MAX_WEEKLY_TARGET_MINUTES,
+        MAX_TRAINING_AREAS, MAX_TRAINING_MATERIALS, MAX_WEEKLY_TARGET_MINUTES,
     },
     personal::PersonalActivity,
     personal_tools::{
-        bound_tool_result, error_result, material_text, resolve_area, CopySpeaker, CopyableMessage,
-        MaterialTextSource,
+        bound_tool_result, error_result, material_text, parse_status, resolve_area, CopySpeaker,
+        CopyableMessage, MaterialTextSource,
     },
 };
 
@@ -41,6 +42,9 @@ pub(crate) const WRITE_PLAN: &str = "write_plan";
 pub(crate) const WRITE_CALENDAR: &str = "write_calendar";
 pub(crate) const WRITE_REVIEW: &str = "write_review";
 pub(crate) const EDIT_MATERIAL: &str = "edit_material";
+pub(crate) const SORT_MATERIALS: &str = "sort_materials";
+/// Most ids without a material that a `sort_materials` result names.
+const MAX_UNKNOWN_IDS_NAMED: usize = 20;
 /// The operations one `write_calendar` call makes at most: six weeks of one task a day.
 pub(crate) const MAX_CALENDAR_OPS: usize = 42;
 
@@ -48,12 +52,25 @@ const PLAYER_AGREED: &str = "true only after the player asked for exactly this c
                              to it in this conversation; needed to change or delete what the \
                              player wrote.";
 
+const SOURCE: &str = "Where the material comes from, such as a course platform, publisher or \
+                      author (up to 100 characters); '' removes it.";
+const SERIES: &str = "The series within the source (up to 100 characters); '' removes it.";
+const STATUS: &str = "active: the player works through it now; library: the player has it and is \
+                      not working through it; completed; '' removes the status.";
+const STATUSES: [&str; 4] = ["active", "library", "completed", ""];
+
 /// The tool specifications, offered only while the player lets the Coach write training.
 pub(crate) fn tool_specs(writes_training: bool) -> Vec<ToolSpec> {
     if !writes_training {
         return Vec::new();
     }
-    vec![plan_spec(), calendar_spec(), review_spec(), material_spec()]
+    vec![
+        plan_spec(),
+        calendar_spec(),
+        review_spec(),
+        material_spec(),
+        sort_spec(),
+    ]
 }
 
 fn plan_spec() -> ToolSpec {
@@ -242,10 +259,10 @@ fn material_spec() -> ToolSpec {
     ToolSpec {
         name: EDIT_MATERIAL,
         description: "Change one of the player's training materials by id: title, kind, area, \
-                      finished, location (where to resume: a page, chapter or lesson), note \
+                      source, series, status, location (where to resume: a page, chapter or lesson), note \
                       ('add' or 'replace'), and its text, copied from a message of the running \
                       conversation or composed like create_material's (only a text file is \
-                      replaced). The location, finished and an added note need no agreement; \
+                      replaced). The location, status and an added note need no agreement; \
                       the rest of the player's material needs player_agreed.",
         parameters: json!({
             "type": "object",
@@ -254,7 +271,9 @@ fn material_spec() -> ToolSpec {
                 "title": { "type": "string" },
                 "kind": { "type": "string" },
                 "area": { "type": "string", "description": "A plan area by name; '' removes it." },
-                "finished": { "type": "boolean" },
+                "source": { "type": "string", "description": SOURCE },
+                "series": { "type": "string", "description": SERIES },
+                "status": { "type": "string", "enum": STATUSES, "description": STATUS },
                 "location": { "type": "string", "description": "'' removes it." },
                 "note": { "type": "string" },
                 "note_mode": { "type": "string", "enum": ["add", "replace"] },
@@ -267,6 +286,48 @@ fn material_spec() -> ToolSpec {
                 "player_agreed": { "type": "boolean", "description": PLAYER_AGREED }
             },
             "required": ["id"],
+            "additionalProperties": false
+        }),
+    }
+}
+
+fn sort_spec() -> ToolSpec {
+    ToolSpec {
+        name: SORT_MATERIALS,
+        description: "Give many training materials their source, series and status in one call: \
+                      each group names the materials by id and the fields they all get; a field \
+                      left out stays as it is. First tell the player in words how you would sort \
+                      them; call this only after the player agreed, and then with player_agreed. \
+                      One call takes a whole collection, up to 200 changed materials per answer. \
+                      A refusal changes nothing. undo_changes takes the whole sorting back.",
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "groups": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_TRAINING_MATERIALS,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "ids": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": MAX_TRAINING_MATERIALS,
+                                "items": { "type": "string" },
+                                "description": "Material ids; each id in one group only."
+                            },
+                            "source": { "type": "string", "description": SOURCE },
+                            "series": { "type": "string", "description": SERIES },
+                            "status": { "type": "string", "enum": STATUSES, "description": STATUS }
+                        },
+                        "required": ["ids"],
+                        "additionalProperties": false
+                    }
+                },
+                "player_agreed": { "type": "boolean", "description": PLAYER_AGREED }
+            },
+            "required": ["groups"],
             "additionalProperties": false
         }),
     }
@@ -420,7 +481,11 @@ struct MaterialArgs {
     #[serde(default)]
     area: Option<String>,
     #[serde(default)]
-    finished: Option<bool>,
+    source: Option<String>,
+    #[serde(default)]
+    series: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
     #[serde(default)]
     location: Option<String>,
     #[serde(default)]
@@ -441,6 +506,64 @@ struct MaterialArgs {
     body: Option<String>,
     #[serde(default)]
     player_agreed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SortGroupArg {
+    ids: Vec<String>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    series: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SortArgs {
+    groups: Vec<SortGroupArg>,
+    #[serde(default)]
+    player_agreed: bool,
+}
+
+/// The groups to sort as the store takes them, or the refusal the model reads: every group sets
+/// something, every status is known and no id is named twice.
+fn sort_groups(args: Vec<SortGroupArg>) -> Result<Vec<CoachMaterialSort>, String> {
+    let mut seen = HashSet::new();
+    let mut groups = Vec::with_capacity(args.len());
+    for group in args {
+        let status = group.status.as_deref().map(parse_status).transpose()?;
+        if group.source.is_none() && group.series.is_none() && status.is_none() {
+            return Err(error_result(
+                "Every group sets at least one of source, series and status.",
+            ));
+        }
+        let mut ids = Vec::with_capacity(group.ids.len());
+        for id in group.ids {
+            let id = id.trim().to_owned();
+            if !seen.insert(id.clone()) {
+                return Err(error_result(&format!(
+                    "The id {} is named twice; name each material in one group only.",
+                    truncate_chars(&id, MAX_ID_CHARS)
+                )));
+            }
+            ids.push(id);
+        }
+        groups.push(CoachMaterialSort {
+            ids,
+            source: clearable(group.source),
+            series: clearable(group.series),
+            status,
+        });
+    }
+    if seen.is_empty() || seen.len() > MAX_TRAINING_MATERIALS {
+        return Err(error_result(&format!(
+            "Name 1 to {MAX_TRAINING_MATERIALS} materials by id."
+        )));
+    }
+    Ok(groups)
 }
 
 fn text_mode(raw: Option<&str>, default: CoachTextMode) -> Option<CoachTextMode> {
@@ -511,14 +634,16 @@ fn session_value(note: &TrainingSessionNote) -> Value {
 fn material_value(material: &TrainingMaterial) -> Value {
     json!({
         "id": material.id, "title": material.title, "kind": material.kind,
-        "location": material.location, "finished": material.finished, "note": material.note,
+        "source": material.source, "series": material.series,
+        "status": material.status.map(TrainingMaterialStatus::as_db),
+        "location": material.location, "note": material.note,
     })
 }
 
 /// What the spawned part of `edit_material` came to.
 enum EditDone {
     Edited {
-        result: Result<CoachTrainingOutcome<TrainingMaterial>, NotebookError>,
+        result: Box<Result<CoachTrainingOutcome<TrainingMaterial>, NotebookError>>,
         /// A replaced text went back after a refused or failed edit (always true otherwise).
         taken_back: bool,
     },
@@ -613,7 +738,15 @@ impl TrainingWriteTools {
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Option<Result<String, CoachError>> {
         let name = call.name.as_str();
-        if ![WRITE_PLAN, WRITE_CALENDAR, WRITE_REVIEW, EDIT_MATERIAL].contains(&name) {
+        if ![
+            WRITE_PLAN,
+            WRITE_CALENDAR,
+            WRITE_REVIEW,
+            EDIT_MATERIAL,
+            SORT_MATERIALS,
+        ]
+        .contains(&name)
+        {
             return None;
         }
         if !self.writes_training {
@@ -626,6 +759,7 @@ impl TrainingWriteTools {
             WRITE_PLAN => self.write_plan(&call.arguments).await,
             WRITE_CALENDAR => self.write_calendar(&call.arguments).await,
             WRITE_REVIEW => self.write_review(&call.arguments).await,
+            SORT_MATERIALS => self.sort_materials(&call.arguments).await,
             _ => self.edit_material(&call.arguments).await,
         })
     }
@@ -1039,10 +1173,64 @@ impl TrainingWriteTools {
         Ok(self.finish("write_review_result", written))
     }
 
+    async fn sort_materials(&self, arguments: &str) -> Result<String, CoachError> {
+        const TAG: &str = "sort_materials_result";
+        let Ok(args) = serde_json::from_str::<SortArgs>(arguments) else {
+            return Ok(error_result(
+                "Invalid arguments: expected { groups: [{ ids, source?, series?, status? }], \
+                 player_agreed? }.",
+            ));
+        };
+        let groups = match sort_groups(args.groups) {
+            Ok(groups) => groups,
+            Err(refusal) => return Ok(refusal),
+        };
+        self.check_cancelled()?;
+        let written = match self
+            .notebook
+            .coach_sort_materials(self.turn_id.clone(), groups, args.player_agreed)
+            .await
+        {
+            Ok(Ok(sorted)) => {
+                let mut value = json!({
+                    "outcome": "done",
+                    "changed": sorted.changed,
+                    "already_so": sorted.unchanged,
+                });
+                if !sorted.unknown.is_empty() {
+                    value["no_such_material"] = json!({
+                        "count": sorted.unknown.len(),
+                        "ids": sorted
+                            .unknown
+                            .iter()
+                            .take(MAX_UNKNOWN_IDS_NAMED)
+                            .map(|id| truncate_chars(id, MAX_ID_CHARS))
+                            .collect::<Vec<_>>(),
+                    });
+                }
+                Written::Value(value)
+            }
+            Ok(Err(CoachTrainingRefusal::TurnLimit)) => refused(&format!(
+                "One answer sorts at most {MAX_COACH_SORTED_MATERIALS_PER_TURN} materials. \
+                 Nothing was changed; name fewer and go on in the next answer."
+            )),
+            Ok(Err(CoachTrainingRefusal::NotFound)) => {
+                refused("No material has any of these ids; read materials for the ids.")
+            }
+            Ok(Err(CoachTrainingRefusal::Invalid)) => {
+                refused("A source or series is one line of at most 100 characters.")
+            }
+            Ok(Err(refusal)) => refused(refusal_text(refusal)),
+            Err(NotebookError::Cancelled) => return Err(CoachError::Cancelled),
+            Err(err) => Written::StoreFailed(err),
+        };
+        Ok(self.finish(TAG, written))
+    }
+
     async fn edit_material(&self, arguments: &str) -> Result<String, CoachError> {
         let Ok(args) = serde_json::from_str::<MaterialArgs>(arguments) else {
             return Ok(error_result(
-                "Invalid arguments: expected { id, title?, kind?, area?, finished?, location?, \
+                "Invalid arguments: expected { id, title?, kind?, area?, source?, series?, status?, location?, \
                  note?, note_mode?, text?: 'whole_message' | 'passage' | 'composed', from?: \
                  'player' | 'coach', message?: integer, begins_with?, ends_with?, body?, \
                  player_agreed? }.",
@@ -1085,13 +1273,19 @@ impl TrainingWriteTools {
             Ok(text) => text,
             Err(refusal) => return Ok(refusal),
         };
+        let status = match args.status.as_deref().map(parse_status).transpose() {
+            Ok(status) => status,
+            Err(refusal) => return Ok(refusal),
+        };
         let mut patch = CoachMaterialPatch {
             title: args.title,
             kind: clearable(args.kind),
             area_id,
             location: clearable(args.location),
             note,
-            finished: args.finished,
+            source: clearable(args.source),
+            series: clearable(args.series),
+            status,
             text_replaced: None,
         };
         self.check_cancelled()?;
@@ -1156,13 +1350,16 @@ impl TrainingWriteTools {
                     back
                 }
             };
-            EditDone::Edited { result, taken_back }
+            EditDone::Edited {
+                result: Box::new(result),
+                taken_back,
+            }
         })
         .await;
         let material_id = args.id.trim().to_owned();
         let (result, taken_back) =
             match joined {
-                Ok(EditDone::Edited { result, taken_back }) => (result, taken_back),
+                Ok(EditDone::Edited { result, taken_back }) => (*result, taken_back),
                 Ok(EditDone::NotText) => return Ok(error_result(
                     "The material's file is a PDF, PGN or Word file; its text is not replaced. \
                      Ask the player to attach the new file.",
@@ -1291,7 +1488,13 @@ mod tests {
         let names: Vec<&str> = tool_specs(true).iter().map(|spec| spec.name).collect();
         assert_eq!(
             names,
-            [WRITE_PLAN, WRITE_CALENDAR, WRITE_REVIEW, EDIT_MATERIAL]
+            [
+                WRITE_PLAN,
+                WRITE_CALENDAR,
+                WRITE_REVIEW,
+                EDIT_MATERIAL,
+                SORT_MATERIALS,
+            ]
         );
     }
 
@@ -1410,6 +1613,9 @@ mod tests {
                 area_id: None,
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -1615,6 +1821,9 @@ mod tests {
                 area_id: None,
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap()
@@ -1658,7 +1867,12 @@ mod tests {
         assert_eq!(edited["outcome"], "done");
         assert_eq!(file_text(&fx, &id).await.as_deref(), Some("New text."));
         // A later change of the same material in the same answer is undone first.
-        call(&on, EDIT_MATERIAL, json!({ "id": id, "finished": true })).await;
+        call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": id, "status": "completed" }),
+        )
+        .await;
         let outcome = undo_turn(&fx).await;
         assert_eq!(outcome.undone(), 2, "{outcome:?}");
         assert_eq!(file_text(&fx, &id).await.as_deref(), Some("Old text."));
@@ -1676,7 +1890,7 @@ mod tests {
         )
         .await;
         fx.notebook
-            .set_material_finished(id.clone(), true)
+            .set_material_status(id.clone(), Some(TrainingMaterialStatus::Completed))
             .await
             .unwrap();
         let outcome = undo_turn(&fx).await;
@@ -1777,5 +1991,264 @@ mod tests {
         .await;
         assert_eq!(refused, Err(NotebookError::InvalidInput));
         assert_eq!(file_text(&fx, &id).await.as_deref(), Some("New text."));
+    }
+
+    async fn add_materials(fx: &Fixture, count: usize) -> Vec<String> {
+        let mut ids = Vec::new();
+        for i in 0..count {
+            let material = fx
+                .notebook
+                .create_material(CreateTrainingMaterialInput {
+                    title: format!("Course {i}"),
+                    kind: Some("course".into()),
+                    area_id: None,
+                    location: None,
+                    note: "Endgames · 2h".into(),
+                    source: None,
+                    series: None,
+                    status: None,
+                })
+                .await
+                .unwrap();
+            ids.push(material.id);
+        }
+        ids
+    }
+
+    async fn materials(fx: &Fixture) -> Vec<TrainingMaterial> {
+        let mut all = fx.notebook.all_materials().await.unwrap().materials;
+        all.sort_by(|a, b| a.id.cmp(&b.id));
+        all
+    }
+
+    /// The case the tool exists for: a collection of 99 in one call, taken back in one undo,
+    /// except the one material the player changed in between.
+    #[tokio::test]
+    async fn ninety_nine_materials_are_sorted_in_one_call_and_taken_back_in_one_undo() {
+        let fx = fixture();
+        let ids = add_materials(&fx, 99).await;
+        let before = materials(&fx).await;
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let sorted = call(
+            &on,
+            SORT_MATERIALS,
+            json!({
+                "groups": [
+                    { "ids": ids[..18], "source": "ChessMood", "series": "Minds", "status": "library" },
+                    { "ids": ids[18..98], "source": " ChessMood ", "status": "library" },
+                    { "ids": [ids[98], "no-such-id"], "status": "active" }
+                ],
+                "player_agreed": true
+            }),
+        )
+        .await;
+        assert_eq!(sorted["outcome"], "done");
+        assert_eq!(sorted["changed"], 99);
+        assert_eq!(sorted["already_so"], 0);
+        assert_eq!(sorted["no_such_material"]["ids"], json!(["no-such-id"]));
+        let after = materials(&fx).await;
+        let count = |source: Option<&str>, series: Option<&str>, status| {
+            after
+                .iter()
+                .filter(|m| {
+                    m.source.as_deref() == source
+                        && m.series.as_deref() == series
+                        && m.status == Some(status)
+                })
+                .count()
+        };
+        assert_eq!(
+            count(
+                Some("ChessMood"),
+                Some("Minds"),
+                TrainingMaterialStatus::Library
+            ),
+            18
+        );
+        assert_eq!(
+            count(Some("ChessMood"), None, TrainingMaterialStatus::Library),
+            80
+        );
+        assert_eq!(count(None, None, TrainingMaterialStatus::Active), 1);
+        assert!(after.iter().all(|m| m.note == "Endgames · 2h"));
+
+        // Sorting leaves the answer its other training changes.
+        let edited = call(&on, EDIT_MATERIAL, json!({ "id": ids[0], "note": "More" })).await;
+        assert_eq!(edited["outcome"], "done");
+
+        // The player's change of one material stays; every other one is as before.
+        let players = fx
+            .notebook
+            .set_material_status(ids[5].clone(), Some(TrainingMaterialStatus::Completed))
+            .await
+            .unwrap();
+        let undone = fx
+            .notebook
+            .undo_coach_changes(CoachUndoSelection::Turn(TURN.into()))
+            .await
+            .unwrap();
+        assert_eq!(undone.undone(), 99);
+        for (was, is) in before.iter().zip(materials(&fx).await) {
+            if is.id == players.id {
+                assert_eq!(is, players);
+            } else {
+                assert_eq!(&is, was);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_sorting_changes_nothing() {
+        let fx = fixture();
+        let ids = add_materials(&fx, 3).await;
+        let before = materials(&fx).await;
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let agreed = |groups: Value| json!({ "groups": groups, "player_agreed": true });
+        for (arguments, reason) in [
+            (
+                json!({ "groups": [{ "ids": ids, "source": "ChessMood" }] }),
+                "The player wrote this",
+            ),
+            (
+                agreed(json!([
+                    { "ids": [ids[0]], "source": "A" },
+                    { "ids": [ids[1], ids[0]], "source": "B" }
+                ])),
+                "named twice",
+            ),
+            (
+                agreed(json!([{ "ids": [ids[0]], "source": "A" }, { "ids": [ids[1]] }])),
+                "at least one of",
+            ),
+            (
+                agreed(json!([{ "ids": ids, "status": "unfinished" }])),
+                "status is 'active'",
+            ),
+            (
+                agreed(json!([
+                    { "ids": [ids[0]], "source": "A" },
+                    { "ids": [ids[1]], "series": "x".repeat(101) }
+                ])),
+                "at most 100 characters",
+            ),
+            (
+                agreed(json!([{ "ids": ["gone"], "source": "A" }])),
+                "No material has",
+            ),
+            (agreed(json!([])), "Name 1 to 500"),
+            (json!({ "groups": "all" }), "Invalid arguments"),
+        ] {
+            let result = call(&on, SORT_MATERIALS, arguments).await;
+            assert_ne!(result["outcome"], "done");
+            assert!(result.to_string().contains(reason), "{result}");
+            assert_eq!(materials(&fx).await, before, "{reason}");
+        }
+        assert!(fx
+            .notebook
+            .list_coach_changes(None)
+            .await
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn sorting_records_only_changes_and_stops_at_its_own_cap() {
+        let fx = fixture();
+        let ids = add_materials(&fx, MAX_COACH_SORTED_MATERIALS_PER_TURN + 1).await;
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let sort = |ids: &[String], source: &str| json!({ "groups": [{ "ids": ids, "source": source }], "player_agreed": true });
+        // One more than the cap is refused whole.
+        let refused = call(&on, SORT_MATERIALS, sort(&ids, "A")).await;
+        assert!(refused["reason"].as_str().unwrap().contains("at most 200"));
+        assert!(fx
+            .notebook
+            .list_coach_changes(None)
+            .await
+            .unwrap()
+            .is_empty());
+
+        let first = call(&on, SORT_MATERIALS, sort(&ids[..199], "A")).await;
+        assert_eq!(first["changed"], 199);
+        // Materials that are so already cost nothing of the cap.
+        let again = call(&on, SORT_MATERIALS, sort(&ids[..200], "A")).await;
+        assert_eq!(
+            (&again["changed"], &again["already_so"]),
+            (&json!(1), &json!(199))
+        );
+        let over = call(&on, SORT_MATERIALS, sort(&ids[..1], "")).await;
+        assert_eq!(over["outcome"], "refused");
+
+        // The whole answer is undone by ids too, more than 160 at once.
+        let changes = fx
+            .notebook
+            .list_coach_changes(Some(TURN.into()))
+            .await
+            .unwrap();
+        assert_eq!(changes.len(), 200);
+        let undone = fx
+            .notebook
+            .undo_coach_changes(CoachUndoSelection::Ids(
+                changes.into_iter().map(|change| change.id).collect(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(undone.undone(), 200);
+        assert!(materials(&fx).await.iter().all(|m| m.source.is_none()));
+    }
+
+    #[tokio::test]
+    async fn sorting_clears_the_fields_given_empty_and_leaves_out_ones_as_they_are() {
+        let fx = fixture();
+        let ids = add_materials(&fx, 2).await;
+        let on = tools(&fx, true, "", CancellationToken::new());
+        let sort = |group: Value| json!({ "groups": [group], "player_agreed": true });
+        let all = json!({ "ids": ids, "source": "S", "series": "T", "status": "active" });
+        assert_eq!(call(&on, SORT_MATERIALS, sort(all)).await["changed"], 2);
+        for (field, expected) in [
+            ("status", (Some("S"), Some("T"), None)),
+            ("series", (Some("S"), None, None)),
+            ("source", (None, None, None)),
+        ] {
+            let cleared = call(&on, SORT_MATERIALS, sort(json!({ "ids": ids, field: "" }))).await;
+            assert_eq!(cleared["changed"], 2, "{field}");
+            for m in materials(&fx).await {
+                assert_eq!(
+                    (m.source.as_deref(), m.series.as_deref(), m.status),
+                    expected,
+                    "{field}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn edit_material_needs_agreement_for_source_and_series_but_not_for_the_status() {
+        let fx = fixture();
+        let id = add_materials(&fx, 1).await.remove(0);
+        let on = tools(&fx, true, "", CancellationToken::new());
+        for field in ["source", "series"] {
+            let refused = call(&on, EDIT_MATERIAL, json!({ "id": id, field: "ChessMood" })).await;
+            assert_eq!(refused["outcome"], "refused", "{field}");
+        }
+        let status = call(&on, EDIT_MATERIAL, json!({ "id": id, "status": "active" })).await;
+        assert_eq!(status["item"]["status"], "active");
+        let agreed = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": id, "source": "ChessMood", "series": "Minds", "player_agreed": true }),
+        )
+        .await;
+        assert_eq!(agreed["item"]["source"], "ChessMood");
+        assert_eq!(agreed["item"]["series"], "Minds");
+        assert_eq!(agreed["item"]["status"], "active");
+        let cleared = call(
+            &on,
+            EDIT_MATERIAL,
+            json!({ "id": id, "source": "", "status": "", "player_agreed": true }),
+        )
+        .await;
+        assert_eq!(cleared["item"]["source"], Value::Null);
+        assert_eq!(cleared["item"]["status"], Value::Null);
+        assert_eq!(cleared["item"]["series"], "Minds");
     }
 }

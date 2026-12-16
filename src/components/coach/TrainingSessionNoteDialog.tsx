@@ -274,6 +274,8 @@ export function TrainingSessionNoteDialog({
                 value={materialId}
                 onChange={(value) => setMaterialId(value)}
                 data={materialOptions}
+                searchable
+                nothingFoundMessage={t("Common.NoResults")}
                 clearable
                 disabled={submitting}
                 data-testid="training-session-material-select"

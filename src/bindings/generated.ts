@@ -2911,9 +2911,9 @@ async notebookUpdateMaterial(input: UpdateTrainingMaterialInput, base: EditBase)
     else return { status: "error", error: e  as any };
 }
 },
-async notebookSetMaterialFinished(id: string, finished: boolean) : Promise<Result<TrainingMaterial, NotebookError>> {
+async notebookSetMaterialStatus(id: string, status: TrainingMaterialStatus | null) : Promise<Result<TrainingMaterial, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_set_material_finished", { id, finished }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_set_material_status", { id, status }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3919,7 +3919,7 @@ whenToUse: string | null;
  * Lesson game origin (required on the wire; `None` for a new entry with no origin).
  */
 sourceId: string | null; contentId: string | null; rowNumberHint: number | null; originLabel: string | null; originWhite: string | null }
-export type CreateTrainingMaterialInput = { title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
+export type CreateTrainingMaterialInput = { title: string; kind: string | null; areaId: string | null; location: string | null; note: string; source: string | null; series: string | null; status: TrainingMaterialStatus | null }
 export type CreateTrainingReviewInput = { periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null }
 export type CreateTrainingSessionNoteInput = { date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
 export type CreateTrainingTasksInput = { date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null; repeat: TaskRepeat | null }
@@ -6097,8 +6097,20 @@ export type TrainingFeedback = { code: "correct" } | { code: "noMistakes" } | { 
  * A hint for the position reached by `moves` (UCI) from the puzzle's decision position.
  */
 export type TrainingHintRequest = { puzzleId: number; decisionFen: string; moves: string[] }
-export type TrainingMaterial = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string; finished: boolean; createdAt: number; updatedAt: number }
-export type TrainingMaterialListQuery = { includeFinished: boolean; limit: number; offset: number }
+export type TrainingMaterial = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string; 
+/**
+ * Where the material comes from, such as a course platform, a publisher or an author.
+ */
+source: string | null; 
+/**
+ * The series within the source (or on its own) the material belongs to.
+ */
+series: string | null; 
+/**
+ * `None` until the player or the Coach gives one.
+ */
+status: TrainingMaterialStatus | null; createdAt: number; updatedAt: number }
+export type TrainingMaterialListQuery = { includeCompleted: boolean; limit: number; offset: number }
 export type TrainingMaterialListResult = { materials: TrainingMaterial[]; total: number; kinds: string[]; areas: TrainingArea[]; 
 /**
  * The attached files of the returned materials (Coach step 6), filled by the command.
@@ -6108,6 +6120,19 @@ files: MaterialFileInfo[];
  * Whether the store for attached files could not be read; `files` is then empty.
  */
 filesUnavailable: boolean }
+/**
+ * What a training material is to the player right now (schema 17). Nothing changes it by itself:
+ * the player or, for the player, the Coach sets it.
+ */
+export type TrainingMaterialStatus = 
+/**
+ * The player works through it now.
+ */
+"active" | 
+/**
+ * The player has it and is not working through it.
+ */
+"library" | "completed"
 export type TrainingMinutesSummary = { byArea: TrainingAreaMinutes[]; withoutAreaMinutes: number; totalMinutes: number; sessionCount: number }
 export type TrainingMinutesSummaryQuery = { startDate: string; endDate: string }
 /**
@@ -6287,7 +6312,7 @@ whenToUse: string | null;
  * cannot silently drop an origin.
  */
 sourceId: string | null; contentId: string | null; rowNumberHint: number | null; originLabel: string | null; originWhite: string | null }
-export type UpdateTrainingMaterialInput = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string }
+export type UpdateTrainingMaterialInput = { id: string; title: string; kind: string | null; areaId: string | null; location: string | null; note: string; source: string | null; series: string | null; status: TrainingMaterialStatus | null }
 export type UpdateTrainingReviewInput = { id: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[] }
 export type UpdateTrainingSessionNoteInput = { id: string; date: string; minutes: number; areaId: string | null; materialId: string | null; text: string }
 export type UpdateTrainingTaskInput = { id: string; date: string; title: string; minutes: number | null; areaId: string | null; materialId: string | null }

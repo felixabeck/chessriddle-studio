@@ -222,7 +222,7 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
     test("the notice names the ratings and the training materials it sends, and the introduction names both", () => {
         const notice = noticeText();
         expect(notice).toContain("Your training materials with their notes");
-        expect(notice).toContain("the time logged with it");
+        expect(notice).toContain("source, series and status, the time logged with each");
         expect(notice).toContain("with the material of each session");
         expect(notice).toContain("both players' ratings");
         expect(notice).toContain("your newest rating for each site and time control");

@@ -5,7 +5,7 @@
 //! with a line saying there is more to look up when cut), replaces any unreadable store part with one
 //! line saying so, and propagates store cancellation as [`CoachError::Cancelled`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use chrono::{Datelike, Days, NaiveDate, Weekday};
@@ -14,15 +14,15 @@ use super::{
     error::CoachError,
     material_file::{MaterialFileInfo, MaterialFileStore},
     notebook::{
+        all_materials_with_files,
         calendar::{format_occurrence_lines, format_task_line, CalendarRange, CalendarRangeQuery},
-        list_materials_with_files,
         profile::ProfileField,
         truncate_chars, MaterialTime, MaterialTotals, NotebookEntry, NotebookEntryKind,
         NotebookEntryWriter, NotebookError, NotebookKindCounts, NotebookMapGroup, NotebookStore,
-        PlayerProfile, TrainingMaterial, TrainingMaterialListQuery, TrainingMaterialListResult,
+        PlayerProfile, TrainingMaterial, TrainingMaterialListResult, TrainingMaterialStatus,
         TrainingMinutesSummary, TrainingMinutesSummaryQuery, TrainingPlan, TrainingPlanState,
         TrainingReview, TrainingReviewPeriodKind, TrainingSessionNote,
-        TrainingSessionNoteListQuery, MAX_PAGE_LIMIT, MAX_TRAINING_PAGE_LIMIT,
+        TrainingSessionNoteListQuery, MAX_PAGE_LIMIT,
     },
     personal::PersonalGamesDigest,
     prompt,
@@ -78,6 +78,14 @@ pub(crate) const MAX_GAMES_DIGEST_BYTES: usize = 10 * 1024;
 pub(crate) const MAX_GAMES_PACKET_BYTES: usize = 16 * 1024;
 /// Byte budget for the training materials part (in the stable part), its counts line included: 3 KiB.
 pub(crate) const MAX_MATERIALS_BYTES: usize = 3 * 1024;
+/// Most bytes the counts per source and series take of the materials part, so the active materials
+/// before them never push them out and they leave room for the other lines.
+const MAX_MATERIAL_GROUPS_BYTES: usize = 1024;
+/// The least room worth starting the lines of the ungrouped materials in.
+const MIN_LOOSE_MATERIALS_BYTES: usize = 256;
+const MATERIAL_GROUPS_HEADING: &str = "Not active, by source and series:";
+const MORE_MATERIAL_GROUPS_LINE: &str =
+    "(More groups exist; look them up with the materials tool.)";
 /// Maximum characters of a material's note in the briefing's materials part.
 pub(crate) const MAX_BRIEFING_MATERIAL_NOTE_CHARS: usize = 160;
 /// Maximum characters of a material's title in a session note line.
@@ -223,12 +231,20 @@ fn pack_whole_items(
     notice_line: &str,
     more_beyond_items: bool,
 ) -> String {
+    pack_counted_items(tag, items, max_bytes, notice_line, more_beyond_items).0
+}
+
+/// [`pack_whole_items`] with the number of items it holds; a single item cut to fit counts.
+pub(crate) fn pack_counted_items(
+    tag: &str,
+    items: &[String],
+    max_bytes: usize,
+    notice_line: &str,
+    more_beyond_items: bool,
+) -> (String, usize) {
     if items.is_empty() {
-        return if more_beyond_items {
-            notice_line.to_owned()
-        } else {
-            String::new()
-        };
+        let text = if more_beyond_items { notice_line } else { "" };
+        return (text.to_owned(), 0);
     }
     let notice = format!("\n{notice_line}");
     let notice_len = defused_len(tag, &notice);
@@ -251,17 +267,16 @@ fn pack_whole_items(
             if out.is_empty() {
                 let single_budget = max_bytes.saturating_sub(notice_len);
                 let cut = truncate_for_fence(Some(tag), item, single_budget, "…");
-                out = format!("{cut}{notice}");
-            } else {
-                out.push_str(&notice);
+                return (format!("{cut}{notice}"), 1);
             }
-            return out;
+            out.push_str(&notice);
+            return (out, index);
         }
     }
     if more_beyond_items {
         out.push_str(&notice);
     }
-    out
+    (out, items.len())
 }
 
 /// Maps a `NotebookStore` read result: `Cancelled` ends the turn as `CoachError::Cancelled`;
@@ -659,8 +674,57 @@ pub(crate) fn format_session_note_line(
     }
 }
 
+/// "ChessMood › Endgames", or the one of source and series that is set; `None` without both.
+fn material_group_label(material: &TrainingMaterial) -> Option<String> {
+    match (material.source.as_deref(), material.series.as_deref()) {
+        (None, None) => None,
+        (Some(one), None) | (None, Some(one)) => Some(one.to_owned()),
+        (Some(source), Some(series)) => Some(format!("{source} › {series}")),
+    }
+}
+
+/// How many of `materials` have each status, such as "2 active, 16 library": the statuses that
+/// occur, in the list's order.
+fn status_counts<'a>(materials: impl Iterator<Item = &'a TrainingMaterial> + Clone) -> String {
+    [
+        Some(TrainingMaterialStatus::Active),
+        None,
+        Some(TrainingMaterialStatus::Library),
+        Some(TrainingMaterialStatus::Completed),
+    ]
+    .into_iter()
+    .filter_map(|status| {
+        let count = materials.clone().filter(|m| m.status == status).count();
+        let label = status.map_or("without a status", TrainingMaterialStatus::as_db);
+        (count > 0).then(|| format!("{count} {label}"))
+    })
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
+/// One line per source and series of `materials` (compared without regard to case) with the
+/// number of its materials by status.
+fn material_group_lines(materials: &[&TrainingMaterial]) -> Vec<String> {
+    let mut groups: BTreeMap<(String, String), Vec<&TrainingMaterial>> = BTreeMap::new();
+    for material in materials {
+        let key = |name: &Option<String>| name.as_deref().unwrap_or_default().to_lowercase();
+        groups
+            .entry((key(&material.source), key(&material.series)))
+            .or_default()
+            .push(material);
+    }
+    groups
+        .values()
+        .filter_map(|group| {
+            let label = material_group_label(group.first()?)?;
+            let counts = status_counts(group.iter().copied());
+            Some(format!("- {label}: {} ({counts})", group.len()))
+        })
+        .collect()
+}
+
 /// Formats one training material line, shared by the briefing's materials part and the
-/// `materials` tool: identifier, title, kind and area when set, finished or not, the time logged
+/// `materials` tool: identifier, title, kind and area, source and series when set, the status, the time logged
 /// with it, `file: <n> parts` when a file is attached, and the note's first `note_chars`
 /// characters. A material's location and its file's name are never part of the line (the location
 /// may hold local paths or addresses with tokens).
@@ -683,13 +747,14 @@ pub(crate) fn format_material_line(
     if !kind_and_area.is_empty() {
         details.push(kind_and_area.join(", "));
     }
+    if let Some(group) = material_group_label(material) {
+        details.push(group);
+    }
     details.push(
-        if material.finished {
-            "finished"
-        } else {
-            "unfinished"
-        }
-        .to_owned(),
+        material
+            .status
+            .map_or("no status", TrainingMaterialStatus::as_db)
+            .to_owned(),
     );
     details.push(match time {
         Some(time) => format!(
@@ -762,45 +827,95 @@ pub(crate) fn format_material_lines(
         .collect()
 }
 
-/// Formats the briefing's materials part from the first page of `list_materials` and
-/// `material_totals` (step 3c): the counts line, then whole material lines in the store's order
-/// within [`MAX_MATERIALS_BYTES`] (counts line included), with [`MORE_MATERIALS_LINE`] when lines
-/// were cut or more materials exist than the page listed.
+/// Formats the briefing's materials part from every material and the time logged with them, within
+/// [`MAX_MATERIALS_BYTES`]: the counts by status, the active materials as whole lines, one line
+/// with counts per source and series for the others, then the others that have neither as lines.
+/// [`MORE_MATERIALS_LINE`] says that material lines were cut.
 pub(crate) fn format_materials_part(
     list: &TrainingMaterialListResult,
     totals: &MaterialTotals,
 ) -> String {
-    if totals.all == 0 && list.materials.is_empty() {
+    if list.materials.is_empty() {
         return "Training materials:\nNo materials listed.".to_owned();
     }
-    let counts_line = format!(
-        "{} materials ({} unfinished, {} finished).",
-        totals.all,
-        totals.unfinished,
-        totals.all.saturating_sub(totals.unfinished)
+    let len = |text: &str| defused_len(MATERIALS_TAG, text) + 1;
+    let mut body = format!(
+        "{} materials ({}).",
+        list.materials.len(),
+        status_counts(list.materials.iter())
     );
-    let lines = format_material_lines(list, totals, MAX_BRIEFING_MATERIAL_NOTE_CHARS);
-    let newline_len = 1;
+    let mut left = MAX_MATERIALS_BYTES.saturating_sub(len(&body));
     // The line about unreadable files is kept within the part's bound.
-    let files_line = if list.files_unavailable && !list.materials.is_empty() {
-        defused_len(MATERIALS_TAG, ATTACHED_FILES_UNREADABLE_LINE) + newline_len
-    } else {
-        0
-    };
-    let budget = MAX_MATERIALS_BYTES
-        .saturating_sub(defused_len(MATERIALS_TAG, &counts_line) + newline_len + files_line);
-    let more_than_listed = totals.all as usize > lines.len();
-    let packed = pack_whole_items(
-        MATERIALS_TAG,
-        &lines,
-        budget,
-        MORE_MATERIALS_LINE,
-        more_than_listed,
-    );
-    // Not empty: the list holds materials, or `all` exceeds the (empty) list and the look-up line
-    // stands alone; an empty list with `all == 0` returned above.
-    let mut body = format!("{counts_line}\n{packed}");
-    if files_line > 0 {
+    if list.files_unavailable {
+        left = left.saturating_sub(len(ATTACHED_FILES_UNREADABLE_LINE));
+    }
+
+    let mut active = Vec::new();
+    let mut loose = Vec::new();
+    let mut grouped = Vec::new();
+    let lines = format_material_lines(list, totals, MAX_BRIEFING_MATERIAL_NOTE_CHARS);
+    for (material, line) in list.materials.iter().zip(lines) {
+        if material.status == Some(TrainingMaterialStatus::Active) {
+            active.push(line);
+        } else if material_group_label(material).is_some() {
+            grouped.push(material);
+        } else {
+            loose.push(line);
+        }
+    }
+
+    let groups = (!grouped.is_empty()).then(|| {
+        let packed = pack_whole_items(
+            MATERIALS_TAG,
+            &material_group_lines(&grouped),
+            MAX_MATERIAL_GROUPS_BYTES,
+            MORE_MATERIAL_GROUPS_LINE,
+            false,
+        );
+        format!("{MATERIAL_GROUPS_HEADING}\n{packed}")
+    });
+    left = left.saturating_sub(groups.as_deref().map_or(0, len));
+
+    let mut cut = false;
+    if !active.is_empty() {
+        let reserve = if loose.is_empty() {
+            0
+        } else {
+            len(MORE_MATERIALS_LINE)
+        };
+        let (packed, shown) = pack_counted_items(
+            MATERIALS_TAG,
+            &active,
+            left.saturating_sub(reserve + 1),
+            MORE_MATERIALS_LINE,
+            false,
+        );
+        // A single line cut to fit counts as shown and ends with the look-up line too.
+        cut = shown < active.len() || packed.ends_with(MORE_MATERIALS_LINE);
+        left = left.saturating_sub(len(&packed));
+        body.push('\n');
+        body.push_str(&packed);
+    }
+    if let Some(groups) = groups {
+        body.push('\n');
+        body.push_str(&groups);
+    }
+    // Cut active lines already end with the look-up line.
+    if !loose.is_empty() && !cut {
+        body.push('\n');
+        if left < MIN_LOOSE_MATERIALS_BYTES {
+            body.push_str(MORE_MATERIALS_LINE);
+        } else {
+            body.push_str(&pack_whole_items(
+                MATERIALS_TAG,
+                &loose,
+                left - 1,
+                MORE_MATERIALS_LINE,
+                false,
+            ));
+        }
+    }
+    if list.files_unavailable {
         body.push('\n');
         body.push_str(ATTACHED_FILES_UNREADABLE_LINE);
     }
@@ -1137,19 +1252,8 @@ pub(crate) async fn build_briefing_parts(
             .await,
     )?;
 
-    let materials = handle_store_read(
-        "materials",
-        list_materials_with_files(
-            notebook,
-            files,
-            TrainingMaterialListQuery {
-                include_finished: true,
-                limit: MAX_TRAINING_PAGE_LIMIT,
-                offset: 0,
-            },
-        )
-        .await,
-    )?;
+    let materials =
+        handle_store_read("materials", all_materials_with_files(notebook, files).await)?;
     let material_totals = handle_store_read("material_totals", notebook.material_totals().await)?;
 
     let mut sections = Vec::with_capacity(6);

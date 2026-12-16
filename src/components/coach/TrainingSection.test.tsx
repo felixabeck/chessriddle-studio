@@ -37,7 +37,6 @@ import {
   coachTrainingMonthOffsetAtom,
   coachTrainingOffsetsTodayAtom,
   coachTrainingSelectedDayAtom,
-  coachTrainingShowFinishedMaterialsAtom,
   coachTrainingViewAtom,
   coachTrainingWeekOffsetAtom,
   formatCalendarDateRange,
@@ -56,7 +55,7 @@ const mocks = vi.hoisted(() => ({
   notebookListMaterials: vi.fn(),
   notebookCreateMaterial: vi.fn(),
   notebookUpdateMaterial: vi.fn(),
-  notebookSetMaterialFinished: vi.fn(),
+  notebookSetMaterialStatus: vi.fn(),
   notebookDeleteMaterial: vi.fn(),
   notebookListSessionNotes: vi.fn(),
   notebookCreateSessionNote: vi.fn(),
@@ -106,7 +105,7 @@ vi.mock("@/platform/tauri", () => ({
     notebookListMaterials: mocks.notebookListMaterials,
     notebookCreateMaterial: mocks.notebookCreateMaterial,
     notebookUpdateMaterial: mocks.notebookUpdateMaterial,
-    notebookSetMaterialFinished: mocks.notebookSetMaterialFinished,
+    notebookSetMaterialStatus: mocks.notebookSetMaterialStatus,
     notebookDeleteMaterial: mocks.notebookDeleteMaterial,
     notebookListSessionNotes: mocks.notebookListSessionNotes,
     notebookCreateSessionNote: mocks.notebookCreateSessionNote,
@@ -170,7 +169,9 @@ function makeMaterial(overrides: Partial<TrainingMaterial> = {}): TrainingMateri
     areaId: "area-1",
     location: "https://example.com/woodpecker",
     note: "Cycle 1",
-    finished: false,
+    source: null,
+    series: null,
+    status: null,
     createdAt: 1000,
     updatedAt: 2000,
     ...overrides,
@@ -292,7 +293,7 @@ describe("TrainingSection", () => {
     mocks.notebookListMaterials.mockResolvedValue(makeMaterialsResult());
     mocks.notebookCreateMaterial.mockResolvedValue(makeMaterial());
     mocks.notebookUpdateMaterial.mockResolvedValue(makeMaterial());
-    mocks.notebookSetMaterialFinished.mockResolvedValue(makeMaterial({ finished: true }));
+    mocks.notebookSetMaterialStatus.mockResolvedValue(makeMaterial({ status: "completed" }));
     mocks.notebookDeleteMaterial.mockResolvedValue(null);
     mocks.notebookListSessionNotes.mockResolvedValue(makeSessionNotesResult());
     mocks.notebookCreateSessionNote.mockResolvedValue(makeSessionNote());
@@ -319,11 +320,29 @@ describe("TrainingSection", () => {
     document.body.innerHTML = "";
   });
 
+  /** Picks a status in a material card's select. */
+  async function chooseStatus(
+    card: HTMLElement,
+    name: "Active" | "Library" | "Completed" | "None",
+  ) {
+    await act(async () => {
+      card
+        .querySelector<HTMLInputElement>('input[data-testid="training-material-status"]')
+        ?.click();
+    });
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (el) =>
+        el.textContent === `Coach.Training.MaterialStatus.${name}` &&
+        el.closest('[role="listbox"]')?.parentElement?.style.display !== "none",
+    );
+    expect(option).toBeTruthy();
+    await act(async () => option?.click());
+  }
+
   let mountKey = 0;
   async function renderTraining(initialView: CoachTrainingView = "plan") {
     const store = createStore();
     store.set(coachTrainingViewAtom, initialView);
-    store.set(coachTrainingShowFinishedMaterialsAtom, false);
     const key = ++mountKey;
     await act(async () => {
       root.render(
@@ -976,7 +995,7 @@ describe("TrainingSection", () => {
     expect(dialogText).toContain("Coach.Training.Validation.QuestionTooLong");
   });
 
-  test("materials view renders valid http(s) location as link and plain/userinfo location as text, supports finish switch and delete confirmation", async () => {
+  test("materials view renders valid http(s) location as link and plain/userinfo location as text and asks before a delete", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({
       plan: makePlan(),
       setupDismissed: false,
@@ -1018,19 +1037,6 @@ describe("TrainingSection", () => {
     expect(plainLocations).toHaveLength(2);
     expect(plainLocations[0].textContent).toBe("Shelf 3");
     expect(plainLocations[1].textContent).toBe("https://user:pass@example.com/private");
-
-    // Toggle "Show finished" switch triggers reload with includeFinished: true.
-    const showFinished = container.querySelector(
-      '[data-testid="training-materials-show-finished"]',
-    ) as HTMLInputElement;
-    await act(async () => {
-      showFinished.click();
-    });
-    expect(mocks.notebookListMaterials).toHaveBeenLastCalledWith({
-      includeFinished: true,
-      limit: TRAINING_LIST_PAGE_SIZE,
-      offset: 0,
-    });
 
     // Delete asks once via confirmation modal.
     const deleteBtn = container.querySelector(
@@ -1103,36 +1109,33 @@ describe("TrainingSection", () => {
     expect(document.querySelector('[data-testid="training-materials-file-helper"]')).toBeNull();
   });
 
-  test("Load more keeps the unavailable line when an earlier page could not read the files", async () => {
+  test("a failing second page shows the error, never the first page as the whole list", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
-    mocks.notebookListMaterials.mockResolvedValueOnce(
-      makeMaterialsResult({
-        materials: [makeMaterial({ id: "a" })],
-        total: 2,
-        filesUnavailable: true,
-      }),
-    );
-    await renderTraining("materials");
-    expect(
-      container.querySelector('[data-testid="training-materials-files-unavailable"]'),
-    ).not.toBeNull();
-    mocks.notebookListMaterials.mockResolvedValueOnce(
-      makeMaterialsResult({ materials: [makeMaterial({ id: "b" })], total: 2 }),
-    );
-    const more = container.querySelector<HTMLButtonElement>(
-      '[data-testid="training-materials-load-more"]',
-    );
-    expect(more).toBeTruthy();
-    await act(async () => {
-      more?.click();
+    const all = Array.from({ length: 3 }, (_, i) => makeMaterial({ id: `m-${i}` }));
+    const page = ({ offset }: { offset: number }) =>
+      makeMaterialsResult({ materials: all.slice(offset, offset + 2), total: 3 });
+    mocks.notebookListMaterials.mockImplementation(async (query: { offset: number }) => {
+      if (query.offset > 0) throw new NotebookCommandError("storage");
+      return page(query);
     });
-    expect(container.querySelectorAll('[data-testid="training-material-card"]')).toHaveLength(2);
-    expect(
-      container.querySelector('[data-testid="training-materials-files-unavailable"]'),
-    ).not.toBeNull();
+    await renderTraining("materials");
+    expect(container.querySelector('[data-testid="training-materials-error"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="training-material-card"]')).toBeNull();
+    expect(container.querySelector('[data-testid="training-materials-filter"]')).toBeNull();
+    expect(container.querySelector('[data-testid="training-materials-empty"]')).toBeNull();
+
+    mocks.notebookListMaterials.mockImplementation(async (query: { offset: number }) =>
+      page(query),
+    );
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="training-materials-retry"]')
+        ?.click();
+    });
+    expect(container.querySelectorAll('[data-testid="training-material-card"]')).toHaveLength(3);
   });
 
-  test("a Coach answer's reload reads every shown page of materials with their files (2026-12-10)", async () => {
+  test("a Coach answer's reload reads every page of materials with their files (2026-12-10)", async () => {
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
     // TRAINING_LIST_PAGE_SIZE is 2 in this file: three materials make one full page and one short.
     const all = Array.from({ length: 3 }, (_, i) => makeMaterial({ id: `m-${i}` }));
@@ -1145,11 +1148,6 @@ describe("TrainingSection", () => {
       }),
     );
     const store = await renderTraining("materials");
-    await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('[data-testid="training-materials-load-more"]')
-        ?.click();
-    });
     const cards = () => container.querySelectorAll('[data-testid="training-material-card"]');
     expect(cards()).toHaveLength(3);
 
@@ -1180,13 +1178,8 @@ describe("TrainingSection", () => {
     expect(cardsBefore).toHaveLength(2);
     const reload = deferredList();
     mocks.notebookListMaterials.mockReturnValueOnce(reload.promise);
-    const toggle = cardsBefore[1]?.querySelector<HTMLButtonElement>(
-      '[data-testid="training-material-toggle-finished"]',
-    );
-    expect(toggle).toBeTruthy();
-    await act(async () => {
-      toggle?.click();
-    });
+    await chooseStatus(cardsBefore[1] as HTMLElement, "Library");
+    expect(mocks.notebookSetMaterialStatus).toHaveBeenCalledWith("b", "library");
     // While the reload is pending the cards stay, and afterwards they are the same nodes.
     expect(container.querySelectorAll('[data-testid="training-material-card"]')).toHaveLength(2);
     await act(async () => {
@@ -1251,7 +1244,7 @@ describe("TrainingSection", () => {
   test("failed loads show retry in Plan and Materials views, and older list answers are ignored", async () => {
     // Plan view failed load + retry
     mocks.notebookGetTrainingPlan.mockRejectedValueOnce(new NotebookCommandError("storage"));
-    await renderTraining("plan");
+    const store = await renderTraining("plan");
     expect(container.querySelector('[data-testid="training-plan-error"]')).not.toBeNull();
 
     mocks.notebookGetTrainingPlan.mockResolvedValueOnce({
@@ -1288,13 +1281,8 @@ describe("TrainingSection", () => {
     await act(async () => {
       retryMat.click();
     });
-    // Trigger a newer request by toggling Show finished before firstReq settles.
-    const showFinished = container.querySelector(
-      '[data-testid="training-materials-show-finished"]',
-    ) as HTMLInputElement;
-    await act(async () => {
-      showFinished.click();
-    });
+    // A Coach answer triggers a newer request before firstReq settles.
+    await act(async () => store.set(coachNotebookRevisionAtom, (n) => n + 1));
 
     await act(async () => {
       secondReq.resolve(
@@ -1539,60 +1527,36 @@ describe("TrainingSection", () => {
     expect(dialogText).toContain("Coach.Notebook.Validation.TitleTooLong");
   });
 
-  test("materials finish/reopen toggle reloads and failed finish or delete shows notification", async () => {
-    const activeMat = makeMaterial({ id: "m-1", title: "Active Book", finished: false });
-    const finishedMat = makeMaterial({ id: "m-2", title: "Done Book", finished: true });
-    const nowFinishedMat = makeMaterial({ ...activeMat, finished: true });
-    const reopenedMat = makeMaterial({ ...finishedMat, finished: false });
-
+  test("a material's status select saves and reloads, and a failed change or delete shows a notification", async () => {
+    const book = makeMaterial({ id: "m-1", title: "Book" });
     mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
     mocks.notebookListMaterials
-      .mockResolvedValueOnce(makeMaterialsResult({ materials: [activeMat, finishedMat], total: 2 }))
-      .mockResolvedValueOnce(
-        makeMaterialsResult({ materials: [nowFinishedMat, finishedMat], total: 2 }),
-      )
-      .mockResolvedValueOnce(
-        makeMaterialsResult({ materials: [nowFinishedMat, reopenedMat], total: 2 }),
+      .mockResolvedValueOnce(makeMaterialsResult({ materials: [book], total: 1 }))
+      .mockResolvedValue(
+        makeMaterialsResult({ materials: [{ ...book, status: "completed" }], total: 1 }),
       );
     await renderTraining("materials");
-    expect(mocks.notebookListMaterials).toHaveBeenCalledTimes(1);
+    const card = () =>
+      container.querySelector<HTMLElement>('[data-testid="training-material-card"]')!;
+    const shown = () =>
+      card().querySelector<HTMLInputElement>('input[data-testid="training-material-status"]')!
+        .value;
+    expect(shown()).toBe("Coach.Training.MaterialStatus.None");
 
-    const cards = () =>
-      container.querySelectorAll<HTMLElement>('[data-testid="training-material-card"]');
-    const toggleBtns = () =>
-      container.querySelectorAll<HTMLButtonElement>(
-        '[data-testid="training-material-toggle-finished"]',
-      );
-
-    expect(cards()[0].textContent).not.toContain("Coach.Training.Materials.FinishedBadge");
-    expect(cards()[1].textContent).toContain("Coach.Training.Materials.FinishedBadge");
-
-    // Finish activeMat -> sends true, reloads list, and renders the updated finished state.
-    await act(async () => {
-      toggleBtns()[0].click();
-    });
-    expect(mocks.notebookSetMaterialFinished).toHaveBeenCalledWith("m-1", true);
+    await chooseStatus(card(), "Completed");
+    expect(mocks.notebookSetMaterialStatus).toHaveBeenCalledWith("m-1", "completed");
     expect(mocks.notebookListMaterials).toHaveBeenCalledTimes(2);
-    expect(cards()[0].textContent).toContain("Coach.Training.Materials.FinishedBadge");
-    expect(cards()[1].textContent).toContain("Coach.Training.Materials.FinishedBadge");
+    expect(shown()).toBe("Coach.Training.MaterialStatus.Completed");
 
-    // Reopen finishedMat -> sends false, reloads list, and renders the reopened state.
-    await act(async () => {
-      toggleBtns()[1].click();
-    });
-    expect(mocks.notebookSetMaterialFinished).toHaveBeenCalledWith("m-2", false);
-    expect(mocks.notebookListMaterials).toHaveBeenCalledTimes(3);
-    expect(cards()[0].textContent).toContain("Coach.Training.Materials.FinishedBadge");
-    expect(cards()[1].textContent).not.toContain("Coach.Training.Materials.FinishedBadge");
+    await chooseStatus(card(), "None");
+    expect(mocks.notebookSetMaterialStatus).toHaveBeenLastCalledWith("m-1", null);
 
-    // Failed finish shows notification.
-    mocks.notebookSetMaterialFinished.mockRejectedValueOnce(new NotebookCommandError("storage"));
-    await act(async () => {
-      toggleBtns()[0].click();
-    });
+    mocks.notebookSetMaterialStatus.mockRejectedValueOnce(new NotebookCommandError("storage"));
+    await chooseStatus(card(), "Active");
     expect(mocks.notificationsShow).toHaveBeenCalledWith(
       expect.objectContaining({ color: "danger", message: "Coach.Notebook.Error.Storage" }),
     );
+    expect(shown()).toBe("Coach.Training.MaterialStatus.Completed");
 
     // Failed delete shows notification.
     mocks.notebookDeleteMaterial.mockRejectedValueOnce(new NotebookCommandError("notFound"));
@@ -1613,98 +1577,12 @@ describe("TrainingSection", () => {
     );
   });
 
-  test("materials paging/filter race: toggling clears stale list, failed reload hides finished items, and Load more never mixes queries", async () => {
-    const finishedItem = makeMaterial({ id: "m-fin", title: "Finished Book", finished: true });
-    const activePage0 = makeMaterial({ id: "m-act-1", title: "Active One", finished: false });
-    const activePage1 = makeMaterial({ id: "m-act-2", title: "Active Two", finished: false });
-    const allPage0 = makeMaterial({ id: "m-all-1", title: "All One", finished: false });
-
-    mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
-
-    // Start with Show finished checked and 1 finished item loaded, then uncheck with a failing reload.
-    mocks.notebookListMaterials.mockResolvedValueOnce(
-      makeMaterialsResult({ materials: [finishedItem], total: 1 }),
-    );
-    const store = createStore();
-    store.set(coachTrainingViewAtom, "materials");
-    store.set(coachTrainingShowFinishedMaterialsAtom, true);
-    await act(async () => {
-      root.render(
-        <MantineProvider env="test">
-          <Provider store={store}>
-            <TrainingHarness />
-          </Provider>
-        </MantineProvider>,
-      );
-    });
-    expect(container.textContent).toContain("Finished Book");
-
-    // Uncheck "Show finished" while reload fails -> stale finished list is cleared, error shown.
-    mocks.notebookListMaterials.mockRejectedValueOnce(new NotebookCommandError("storage"));
-    const showFinished = container.querySelector(
-      '[data-testid="training-materials-show-finished"]',
-    ) as HTMLInputElement;
-    await act(async () => {
-      showFinished.click();
-    });
-    expect(container.querySelector('[data-testid="training-materials-error"]')).not.toBeNull();
-    expect(container.textContent).not.toContain("Finished Book");
-
-    // Retry succeeds with page 0 of 2 active items -> Load more appears.
-    mocks.notebookListMaterials.mockResolvedValueOnce(
-      makeMaterialsResult({ materials: [activePage0], total: 2 }),
-    );
-    await act(async () => {
-      (
-        container.querySelector('[data-testid="training-materials-retry"]') as HTMLButtonElement
-      ).click();
-    });
-    expect(container.textContent).toContain("Active One");
-    const loadMoreBtn = container.querySelector(
-      '[data-testid="training-materials-load-more"]',
-    ) as HTMLButtonElement;
-    expect(loadMoreBtn).not.toBeNull();
-
-    // Start loading page 1 (deferred), then toggle Show finished (page-0 in flight) before page 1 settles.
-    const page1Deferred = deferred<TrainingMaterialListResult>();
-    const toggledPage0Deferred = deferred<TrainingMaterialListResult>();
-    mocks.notebookListMaterials
-      .mockReturnValueOnce(page1Deferred.promise)
-      .mockReturnValueOnce(toggledPage0Deferred.promise);
-
-    await act(async () => {
-      loadMoreBtn.click();
-    });
-    await act(async () => {
-      showFinished.click();
-    });
-
-    // While page-0 of the toggled query is in flight, the stale active list & Load more are cleared.
-    expect(container.textContent).not.toContain("Active One");
-    expect(container.querySelector('[data-testid="training-materials-load-more"]')).toBeNull();
-
-    // Even if the older page-1 response arrives now, it is ignored; only the toggled query's page renders.
-    await act(async () => {
-      page1Deferred.resolve(makeMaterialsResult({ materials: [activePage1], total: 2 }));
-      await page1Deferred.promise;
-    });
-    expect(container.textContent).not.toContain("Active Two");
-
-    await act(async () => {
-      toggledPage0Deferred.resolve(makeMaterialsResult({ materials: [allPage0], total: 1 }));
-      await toggledPage0Deferred.promise;
-    });
-    expect(container.textContent).toContain("All One");
-    expect(container.textContent).not.toContain("Active One");
-    expect(container.textContent).not.toContain("Active Two");
-  });
-
   test.each([
     ["unavailable", "notebook-store-unavailable"],
     ["damaged", "notebook-store-damaged"],
     ["tooNew", "notebook-store-too-new"],
   ] as const)(
-    "materials view shows fatal card for %s from list load, finish action, and delete action",
+    "materials view shows fatal card for %s from list load, status change, and delete action",
     async (code, testId) => {
       mocks.notebookGetTrainingPlan.mockResolvedValue({ plan: makePlan(), setupDismissed: false });
 
@@ -1713,19 +1591,16 @@ describe("TrainingSection", () => {
       await renderTraining("materials");
       expect(container.querySelector(`[data-testid="${testId}"]`)).not.toBeNull();
 
-      // 2. From finish action
+      // 2. From a status change
       mocks.notebookListMaterials.mockResolvedValueOnce(
         makeMaterialsResult({ materials: [makeMaterial()], total: 1 }),
       );
       await renderTraining("materials");
-      mocks.notebookSetMaterialFinished.mockRejectedValueOnce(new NotebookCommandError(code));
-      await act(async () => {
-        (
-          container.querySelector(
-            '[data-testid="training-material-toggle-finished"]',
-          ) as HTMLButtonElement
-        ).click();
-      });
+      mocks.notebookSetMaterialStatus.mockRejectedValueOnce(new NotebookCommandError(code));
+      await chooseStatus(
+        container.querySelector<HTMLElement>('[data-testid="training-material-card"]')!,
+        "Active",
+      );
       expect(container.querySelector(`[data-testid="${testId}"]`)).not.toBeNull();
 
       // 3. From delete action
@@ -2111,7 +1986,7 @@ describe("TrainingSection", () => {
     const finishedMat = makeMaterial({
       id: "mat-finished",
       title: "Finished Book",
-      finished: true,
+      status: "completed",
     });
     const note = makeSessionNote({
       id: "sn-edit",
@@ -2131,7 +2006,7 @@ describe("TrainingSection", () => {
     );
     mocks.notebookListMaterials.mockResolvedValue(
       makeMaterialsResult({
-        materials: [finishedMat, makeMaterial({ id: "mat-other-fin", finished: true })],
+        materials: [finishedMat, makeMaterial({ id: "mat-other-fin", status: "completed" })],
         total: 2,
         areas: makePlan().areas,
       }),
@@ -2146,7 +2021,7 @@ describe("TrainingSection", () => {
     });
 
     expect(mocks.notebookListMaterials).toHaveBeenCalledWith({
-      includeFinished: true,
+      includeCompleted: true,
       limit: TRAINING_LIST_PAGE_SIZE,
       offset: 0,
     });
@@ -2247,7 +2122,7 @@ describe("TrainingSection", () => {
 
   test("creating and editing a session note sends full payload, closes dialog, and reloads This week", async () => {
     const plan = makePlan();
-    const activeMat = makeMaterial({ id: "mat-active", title: "Active Book", finished: false });
+    const activeMat = makeMaterial({ id: "mat-active", title: "Active Book", status: "active" });
     const createdNote = makeSessionNote({
       id: "sn-created",
       date: "2026-11-27",
@@ -2437,16 +2312,20 @@ describe("TrainingSection", () => {
   });
 
   test("session dialog edit mode offers own finished material and unfinished materials, excluding other finished materials", async () => {
-    const ownFinished = makeMaterial({ id: "mat-own-fin", title: "Own Finished", finished: true });
+    const ownFinished = makeMaterial({
+      id: "mat-own-fin",
+      title: "Own Finished",
+      status: "completed",
+    });
     const otherFinished = makeMaterial({
       id: "mat-other-fin",
       title: "Other Finished",
-      finished: true,
+      status: "completed",
     });
     const activeMat = makeMaterial({
       id: "mat-active",
       title: "Active Unfinished",
-      finished: false,
+      status: "active",
     });
     const note = makeSessionNote({
       id: "sn-opt",

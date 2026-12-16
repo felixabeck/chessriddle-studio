@@ -296,6 +296,8 @@ export function TrainingTaskDialog({
                 value={materialId}
                 onChange={setMaterialId}
                 data={options.materialOptions}
+                searchable
+                nothingFoundMessage={t("Common.NoResults")}
                 clearable
                 disabled={submitting}
                 data-testid="training-task-material-select"

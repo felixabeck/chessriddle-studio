@@ -2188,7 +2188,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::notebook::notebook_list_materials,
             coach::notebook::notebook_create_material,
             coach::notebook::notebook_update_material,
-            coach::notebook::notebook_set_material_finished,
+            coach::notebook::notebook_set_material_status,
             coach::notebook::notebook_delete_material,
             coach::notebook::notebook_list_session_notes,
             coach::notebook::notebook_create_session_note,
@@ -7425,8 +7425,8 @@ mod blocking_offload_scans {
                 "updates a training material in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
-                "notebook_set_material_finished",
-                "marks a training material finished or active in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
+                "notebook_set_material_status",
+                "sets or clears a training material's status in app-owned Coach root (notebook.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "notebook_delete_material",

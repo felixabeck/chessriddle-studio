@@ -346,3 +346,42 @@ export function CoachChangeLine({
     </div>
   );
 }
+
+/** An answer with more changes than this, such as a sorted collection, starts folded. */
+const MAX_UNFOLDED_CHANGES = 8;
+
+/** The changes of one answer; a long list is folded behind their number. */
+export function CoachChangeList({
+  changes,
+  onOpen,
+  onUndone,
+}: {
+  changes: readonly CoachChangeRecord[];
+  onOpen: (change: CoachChangeRecord) => void;
+  onUndone: () => void;
+}) {
+  const { t } = useTranslation();
+  const [unfolded, setUnfolded] = useState(false);
+  const long = changes.length > MAX_UNFOLDED_CHANGES;
+  return (
+    <>
+      {long && (
+        <Button
+          size="xs"
+          variant="subtle"
+          aria-expanded={unfolded}
+          onClick={() => setUnfolded((shown) => !shown)}
+          data-testid="coach-changes-toggle"
+        >
+          {unfolded
+            ? t("PersonalCoach.Changes.Hide")
+            : t("PersonalCoach.Changes.Show", { number: changes.length })}
+        </Button>
+      )}
+      {(!long || unfolded) &&
+        changes.map((change) => (
+          <CoachChangeLine key={change.id} change={change} onOpen={onOpen} onUndone={onUndone} />
+        ))}
+    </>
+  );
+}

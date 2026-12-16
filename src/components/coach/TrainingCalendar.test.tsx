@@ -180,7 +180,14 @@ describe("Training calendar view", () => {
       sessionCount: 0,
     });
     mocks.notebookListSessionNotes.mockResolvedValue({ notes: [], total: 0 });
-    mocks.notebookListMaterials.mockResolvedValue({ materials: [], areas: [], total: 0 });
+    mocks.notebookListMaterials.mockResolvedValue({
+      materials: [],
+      areas: [],
+      files: [],
+      filesUnavailable: false,
+      kinds: [],
+      total: 0,
+    });
     mocks.openExternalUrl.mockResolvedValue(null);
   });
 

@@ -94,7 +94,8 @@ const SCHEMA_VERSION_V12: i32 = 12;
 const SCHEMA_VERSION_V13: i32 = 13;
 const SCHEMA_VERSION_V14: i32 = 14;
 const SCHEMA_VERSION_V15: i32 = 15;
-const SCHEMA_VERSION: i32 = 16;
+const SCHEMA_VERSION_V16: i32 = 16;
+const SCHEMA_VERSION: i32 = 17;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -191,6 +192,8 @@ const NOTEBOOK_V15_REQUIRED_TABLES: &[&str] = &[
     "TrainingTasks",
     "CalendarEvents",
 ];
+/// Schema 17 changes `TrainingMaterials` only, so version 16 requires the same tables.
+const NOTEBOOK_V16_REQUIRED_TABLES: &[&str] = NOTEBOOK_REQUIRED_TABLES;
 const NOTEBOOK_REQUIRED_TABLES: &[&str] = &[
     "Entries",
     "NotebookMeta",
@@ -240,6 +243,8 @@ const MIGRATION_V15_BACKUP_NAME: &str = "notebook-before-v15.db3";
 const MIGRATION_V15_TMP_NAME: &str = "notebook-before-v15.tmp";
 const MIGRATION_V16_BACKUP_NAME: &str = "notebook-before-v16.db3";
 const MIGRATION_V16_TMP_NAME: &str = "notebook-before-v16.tmp";
+const MIGRATION_V17_BACKUP_NAME: &str = "notebook-before-v17.db3";
+const MIGRATION_V17_TMP_NAME: &str = "notebook-before-v17.tmp";
 /// Maximum store changes of entries, profile fields and materials the Coach may make in a single
 /// turn (C2); game notes have their own cap.
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 20;
@@ -253,7 +258,8 @@ pub(crate) const MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN: usize = 20;
 pub(crate) const MAX_COACH_UNDO_IDS: usize = MAX_COACH_CHANGES_PER_TURN
     + MAX_COACH_GAME_NOTE_CHANGES_PER_TURN
     + MAX_COACH_GAME_COMMENT_CHANGES_PER_TURN
-    + coach_training::MAX_COACH_TRAINING_CHANGES_PER_TURN;
+    + coach_training::MAX_COACH_TRAINING_CHANGES_PER_TURN
+    + coach_training::MAX_COACH_SORTED_MATERIALS_PER_TURN;
 /// The newest game-comment changes that keep the game content their undo restores; an older one
 /// keeps its record but can no longer be undone (each content is at most 256 KiB).
 pub(crate) const MAX_COACH_GAME_COMMENT_CONTENTS: usize = 100;
@@ -351,6 +357,8 @@ pub(crate) const MAX_TRAINING_MATERIALS: usize = 500;
 pub(crate) const MAX_MATERIAL_TITLE_CHARS: usize = 200;
 /// Maximum character count of a training material kind (T1).
 pub(crate) const MAX_MATERIAL_KIND_CHARS: usize = 64;
+/// Maximum character count of a training material's source or series (schema 17).
+pub(crate) const MAX_MATERIAL_GROUP_CHARS: usize = 100;
 /// Maximum character count of a training material location (T1).
 pub(crate) const MAX_MATERIAL_LOCATION_CHARS: usize = 500;
 /// Maximum UTF-8 byte length of a training material note (2 KiB, T1).
@@ -937,6 +945,9 @@ pub(crate) struct CoachCreateMaterialInput {
     pub(crate) kind: Option<String>,
     pub(crate) area_id: Option<String>,
     pub(crate) note: String,
+    pub(crate) source: Option<String>,
+    pub(crate) series: Option<String>,
+    pub(crate) status: Option<TrainingMaterialStatus>,
 }
 
 /// A training material the Coach created, with the change that records it (step 21, C).
@@ -1374,15 +1385,52 @@ pub(crate) struct TrainingMaterial {
     pub(crate) area_id: Option<String>,
     pub(crate) location: Option<String>,
     pub(crate) note: String,
-    pub(crate) finished: bool,
+    /// Where the material comes from, such as a course platform, a publisher or an author.
+    pub(crate) source: Option<String>,
+    /// The series within the source (or on its own) the material belongs to.
+    pub(crate) series: Option<String>,
+    /// `None` until the player or the Coach gives one.
+    pub(crate) status: Option<TrainingMaterialStatus>,
     pub(crate) created_at: f64,
     pub(crate) updated_at: f64,
+}
+
+/// What a training material is to the player right now (schema 17). Nothing changes it by itself:
+/// the player or, for the player, the Coach sets it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TrainingMaterialStatus {
+    /// The player works through it now.
+    Active,
+    /// The player has it and is not working through it.
+    Library,
+    Completed,
+}
+
+impl TrainingMaterialStatus {
+    pub(crate) fn as_db(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Library => "library",
+            Self::Completed => "completed",
+        }
+    }
+
+    /// The status `raw` names; `None` for any other text.
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "active" => Some(Self::Active),
+            "library" => Some(Self::Library),
+            "completed" => Some(Self::Completed),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TrainingMaterialListQuery {
-    pub(crate) include_finished: bool,
+    pub(crate) include_completed: bool,
     pub(crate) limit: u32,
     pub(crate) offset: u32,
 }
@@ -1410,11 +1458,9 @@ pub(crate) struct MaterialTime {
     pub(crate) last_date: String,
 }
 
-/// The material counts and the time logged per material (step 3c), read in one call.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The time logged per material (step 3c).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MaterialTotals {
-    pub(crate) all: u32,
-    pub(crate) unfinished: u32,
     /// One entry per material with logged training: a session note or a ticked task with minutes
     /// (at most `MAX_TRAINING_MATERIALS`).
     pub(crate) by_material: Vec<MaterialTime>,
@@ -1428,6 +1474,9 @@ pub(crate) struct CreateTrainingMaterialInput {
     pub(crate) area_id: Option<String>,
     pub(crate) location: Option<String>,
     pub(crate) note: String,
+    pub(crate) source: Option<String>,
+    pub(crate) series: Option<String>,
+    pub(crate) status: Option<TrainingMaterialStatus>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1439,6 +1488,9 @@ pub(crate) struct UpdateTrainingMaterialInput {
     pub(crate) area_id: Option<String>,
     pub(crate) location: Option<String>,
     pub(crate) note: String,
+    pub(crate) source: Option<String>,
+    pub(crate) series: Option<String>,
+    pub(crate) status: Option<TrainingMaterialStatus>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
@@ -2734,11 +2786,9 @@ impl NotebookStore {
 
             let mut materials = Vec::new();
             {
-                let mut stmt = open.connection.prepare(
-                    "SELECT Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt \
-                     FROM TrainingMaterials \
-                     ORDER BY Finished ASC, UpdatedAt DESC, Id ASC",
-                )?;
+                let mut stmt = open.connection.prepare(&format!(
+                    "SELECT {MATERIAL_COLUMNS} FROM TrainingMaterials ORDER BY {MATERIAL_ORDER}"
+                ))?;
                 let rows = stmt.query_map([], row_to_material)?;
                 for row in rows {
                     if cancel.is_cancelled() {
@@ -3992,78 +4042,40 @@ impl NotebookStore {
         }
 
         self.run_db("list_materials", move |open, _max_entries, cancel| {
-            let conn = &open.connection;
-            let include_finished = i32::from(query.include_finished);
-
-            let total: u32 = conn.query_row(
-                "SELECT COUNT(*) FROM TrainingMaterials WHERE (?1 = 1 OR Finished = 0)",
-                [include_finished],
-                |row| row.get(0),
-            )?;
-
-            let mut materials = Vec::new();
-            {
-                let mut stmt = conn.prepare(
-                    "SELECT Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt \
-                     FROM TrainingMaterials \
-                     WHERE (?1 = 1 OR Finished = 0) \
-                     ORDER BY Finished ASC, UpdatedAt DESC, Id ASC \
-                     LIMIT ?2 OFFSET ?3",
-                )?;
-                let rows = stmt.query_map(
-                    params![include_finished, query.limit, query.offset],
-                    row_to_material,
-                )?;
-                for row in rows {
-                    if cancel.is_cancelled() {
-                        return Err(StoreOpError::Cancelled);
-                    }
-                    materials.push(row?);
-                }
-            }
-
-            let mut kinds = Vec::new();
-            {
-                let mut stmt = conn.prepare(
-                    "SELECT DISTINCT Kind FROM TrainingMaterials \
-                     WHERE Kind IS NOT NULL \
-                     ORDER BY LOWER(Kind) ASC, Kind ASC",
-                )?;
-                let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-                for row in rows {
-                    if cancel.is_cancelled() {
-                        return Err(StoreOpError::Cancelled);
-                    }
-                    kinds.push(row?);
-                }
-            }
-
-            let areas = fetch_all_training_areas(conn, cancel)?;
-
-            Ok(TrainingMaterialListResult {
-                materials,
-                total,
-                kinds,
-                areas,
-                files: Vec::new(),
-                files_unavailable: false,
-            })
+            read_materials(
+                &open.connection,
+                query.include_completed,
+                i64::from(query.limit),
+                i64::from(query.offset),
+                cancel,
+            )
         })
         .await
     }
 
-    /// The material counts and, for every material with logged training (session notes and ticked
-    /// tasks with minutes), the sum of minutes, the number of entries and the newest date over all
+    /// Every training material (at most [`MAX_TRAINING_MATERIALS`]) in the list's order, for the
+    /// Coach's briefing and its `materials` tool.
+    pub(crate) async fn all_materials(
+        self: &Arc<Self>,
+    ) -> Result<TrainingMaterialListResult, NotebookError> {
+        self.run_db("all_materials", move |open, _max_entries, cancel| {
+            read_materials(
+                &open.connection,
+                true,
+                MAX_TRAINING_MATERIALS as i64,
+                0,
+                cancel,
+            )
+        })
+        .await
+    }
+
+    /// For every material with logged training (session notes and ticked tasks with minutes), the
+    /// sum of minutes, the number of entries and the newest date over all
     /// time (step 3c; step 20).
     pub(crate) async fn material_totals(self: &Arc<Self>) -> Result<MaterialTotals, NotebookError> {
         self.run_db("material_totals", move |open, _max_entries, cancel| {
             let conn = &open.connection;
-            let (all, unfinished): (u32, u32) = conn.query_row(
-                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN Finished = 0 THEN 1 ELSE 0 END), 0) \
-                 FROM TrainingMaterials",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?;
             let mut by_material = Vec::new();
             {
                 let mut stmt = conn.prepare(
@@ -4088,11 +4100,7 @@ impl NotebookStore {
                     by_material.push(row?);
                 }
             }
-            Ok(MaterialTotals {
-                all,
-                unfinished,
-                by_material,
-            })
+            Ok(MaterialTotals { by_material })
         })
         .await
     }
@@ -4101,13 +4109,16 @@ impl NotebookStore {
         self: &Arc<Self>,
         input: CreateTrainingMaterialInput,
     ) -> Result<TrainingMaterial, NotebookError> {
-        let validated = validate_material_fields(
-            &input.title,
-            &input.kind,
-            &input.area_id,
-            &input.location,
-            &input.note,
-        )?;
+        let validated = validate_material_fields(MaterialFields {
+            title: input.title,
+            kind: input.kind,
+            area_id: input.area_id,
+            location: input.location,
+            note: input.note,
+            source: input.source,
+            series: input.series,
+            status: input.status,
+        })?;
         let id = Uuid::new_v4().to_string();
         let now = self.now_ms();
         let today = self.local_now().date();
@@ -4122,28 +4133,14 @@ impl NotebookStore {
             if count >= max_materials as i64 {
                 return Err(StoreOpError::Domain(NotebookError::Full));
             }
-            if let Some(area_id) = &validated.area_id {
+            if let Some(area_id) = &validated.0.area_id {
                 ensure_training_row_exists(&open.connection, TrainingRefTable::Areas, area_id)?;
             }
 
             maybe_run_daily_backup(open, today, cancel);
 
             let tx = open.connection.unchecked_transaction()?;
-            tx.execute(
-                "INSERT INTO TrainingMaterials ( \
-                    Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt \
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8)",
-                params![
-                    &id,
-                    &validated.title,
-                    validated.kind.as_deref(),
-                    validated.area_id.as_deref(),
-                    validated.location.as_deref(),
-                    &validated.note,
-                    now,
-                    now,
-                ],
-            )?;
+            insert_material_tx(&tx, &id, &validated, now, None)?;
             let material = fetch_material_by_id(&tx, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             tx.commit()?;
@@ -4159,13 +4156,16 @@ impl NotebookStore {
         base: EditBase,
     ) -> Result<TrainingMaterial, NotebookError> {
         validate_id(&input.id)?;
-        let validated = validate_material_fields(
-            &input.title,
-            &input.kind,
-            &input.area_id,
-            &input.location,
-            &input.note,
-        )?;
+        let validated = validate_material_fields(MaterialFields {
+            title: input.title,
+            kind: input.kind,
+            area_id: input.area_id,
+            location: input.location,
+            note: input.note,
+            source: input.source,
+            series: input.series,
+            status: input.status,
+        })?;
         let id = input.id;
         let now = self.now_ms();
         let today = self.local_now().date();
@@ -4188,33 +4188,33 @@ impl NotebookStore {
         .await
     }
 
-    pub(crate) async fn set_material_finished(
+    pub(crate) async fn set_material_status(
         self: &Arc<Self>,
         id: String,
-        finished: bool,
+        status: Option<TrainingMaterialStatus>,
     ) -> Result<TrainingMaterial, NotebookError> {
         validate_id(&id)?;
         let now = self.now_ms();
         let today = self.local_now().date();
 
-        self.run_db(
-            "set_material_finished",
-            move |open, _max_entries, cancel| {
-                if fetch_material_by_id(&open.connection, &id)?.is_none() {
-                    return Err(StoreOpError::Domain(NotebookError::NotFound));
-                }
+        self.run_db("set_material_status", move |open, _max_entries, cancel| {
+            if fetch_material_by_id(&open.connection, &id)?.is_none() {
+                return Err(StoreOpError::Domain(NotebookError::NotFound));
+            }
 
-                maybe_run_daily_backup(open, today, cancel);
+            maybe_run_daily_backup(open, today, cancel);
 
-                let tx = open.connection.unchecked_transaction()?;
-                set_material_finished_tx(&tx, &id, finished, now)?;
-                coach_training::mark_player_write(&tx, coach_training::OwnedTable::Materials, &id)?;
-                let material = fetch_material_by_id(&tx, &id)?
-                    .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
-                tx.commit()?;
-                Ok(material)
-            },
-        )
+            let tx = open.connection.unchecked_transaction()?;
+            tx.execute(
+                "UPDATE TrainingMaterials SET Status = ?1, UpdatedAt = ?2 WHERE Id = ?3",
+                params![status.map(TrainingMaterialStatus::as_db), now, &id],
+            )?;
+            coach_training::mark_player_write(&tx, coach_training::OwnedTable::Materials, &id)?;
+            let material = fetch_material_by_id(&tx, &id)?
+                .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
+            tx.commit()?;
+            Ok(material)
+        })
         .await
     }
 
@@ -5316,13 +5316,16 @@ impl NotebookStore {
         input: CoachCreateMaterialInput,
     ) -> Result<CoachCreatedMaterial, NotebookError> {
         validate_id(&input.turn_id)?;
-        let validated = validate_material_fields(
-            &input.title,
-            &input.kind,
-            &input.area_id,
-            &None,
-            &input.note,
-        )?;
+        let validated = validate_material_fields(MaterialFields {
+            title: input.title,
+            kind: input.kind,
+            area_id: input.area_id,
+            location: None,
+            note: input.note,
+            source: input.source,
+            series: input.series,
+            status: input.status,
+        })?;
         let id = Uuid::new_v4().to_string();
         let change_id = Uuid::new_v4().to_string();
         let now = self.now_ms();
@@ -5341,7 +5344,7 @@ impl NotebookStore {
                 if count >= max_materials as i64 {
                     return Err(StoreOpError::Domain(NotebookError::Full));
                 }
-                if let Some(area_id) = &validated.area_id {
+                if let Some(area_id) = &validated.0.area_id {
                     ensure_training_row_exists(&open.connection, TrainingRefTable::Areas, area_id)?;
                 }
                 ensure_coach_turn_change_capacity(&open.connection, &turn_id)?;
@@ -5349,22 +5352,7 @@ impl NotebookStore {
                 maybe_run_daily_backup(open, today, cancel);
 
                 let tx = open.connection.unchecked_transaction()?;
-                tx.execute(
-                    "INSERT INTO TrainingMaterials ( \
-                    Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt, \
-                    CoachChangeId, Writer \
-                 ) VALUES (?1, ?2, ?3, ?4, NULL, ?5, 0, ?6, ?7, ?8, 'coach')",
-                    params![
-                        &id,
-                        &validated.title,
-                        validated.kind.as_deref(),
-                        validated.area_id.as_deref(),
-                        &validated.note,
-                        now,
-                        now,
-                        &change_id,
-                    ],
-                )?;
+                insert_material_tx(&tx, &id, &validated, now, Some(&change_id))?;
                 record_coach_change(
                     &tx,
                     NewCoachChange {
@@ -5374,7 +5362,7 @@ impl NotebookStore {
                         action: CoachChangeAction::Written,
                         entry_id: &id,
                         entry_kind: CoachChangeKind::Material,
-                        entry_title: &validated.title,
+                        entry_title: &validated.0.title,
                         previous_title: None,
                         previous_body: None,
                         previous_group: None,
@@ -7156,6 +7144,27 @@ const V16_ADDITIONS_SQL: &str = "\
         UpdatedAt REAL NOT NULL \
     );";
 
+/// Schema 17: a training material's source, series and status. `Status` replaces `Finished` (a
+/// finished material is completed, every other one starts without a status). The snapshots an undo
+/// puts back name columns, so a material snapshot's `Finished` becomes `Status` too; a record whose
+/// snapshot is unreadable or has no `Finished` stays as it is.
+const V17_ADDITIONS_SQL: &str = "\
+    ALTER TABLE TrainingMaterials ADD COLUMN Source TEXT; \
+    ALTER TABLE TrainingMaterials ADD COLUMN Series TEXT; \
+    ALTER TABLE TrainingMaterials ADD COLUMN Status TEXT \
+        CHECK (Status IS NULL OR Status IN ('active', 'library', 'completed')); \
+    UPDATE TrainingMaterials SET Status = 'completed' WHERE Finished = 1; \
+    DROP INDEX TrainingMaterialsOrder; \
+    ALTER TABLE TrainingMaterials DROP COLUMN Finished; \
+    UPDATE CoachChanges \
+        SET PreviousRow = json_set( \
+            json_remove(PreviousRow, '$.Finished'), \
+            '$.Status', \
+            CASE json_extract(PreviousRow, '$.Finished') WHEN 1 THEN 'completed' END) \
+        WHERE EntryKind = 'material' \
+          AND CASE WHEN json_valid(PreviousRow) \
+              THEN json_type(PreviousRow, '$.Finished') IS NOT NULL ELSE 0 END;";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -7178,9 +7187,20 @@ fn notebook_schema_sql() -> String {
          {V14_ADDITIONS_SQL} \
          {V15_ADDITIONS_SQL} \
          {V16_ADDITIONS_SQL} \
+         {V17_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
+}
+
+#[cfg(test)]
+fn notebook_v16_schema_sql() -> String {
+    notebook_schema_sql()
+        .replace(V17_ADDITIONS_SQL, "")
+        .replace(
+            &format!("user_version = {SCHEMA_VERSION}"),
+            &format!("user_version = {SCHEMA_VERSION_V16}"),
+        )
 }
 
 #[cfg(test)]
@@ -7607,11 +7627,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V15,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V16,
         from_required_tables: NOTEBOOK_V15_REQUIRED_TABLES,
         additions_sql: V16_ADDITIONS_SQL,
         backup_name: MIGRATION_V16_BACKUP_NAME,
         tmp_name: MIGRATION_V16_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V16,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_V16_REQUIRED_TABLES,
+        additions_sql: V17_ADDITIONS_SQL,
+        backup_name: MIGRATION_V17_BACKUP_NAME,
+        tmp_name: MIGRATION_V17_TMP_NAME,
     },
 ];
 
@@ -7930,7 +7958,8 @@ fn open_notebook_store(
                     | SCHEMA_VERSION_V4 | SCHEMA_VERSION_V5 | SCHEMA_VERSION_V6
                     | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9
                     | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11 | SCHEMA_VERSION_V12
-                    | SCHEMA_VERSION_V13 | SCHEMA_VERSION_V14 | SCHEMA_VERSION_V15),
+                    | SCHEMA_VERSION_V13 | SCHEMA_VERSION_V14 | SCHEMA_VERSION_V15
+                    | SCHEMA_VERSION_V16),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -8939,8 +8968,11 @@ fn append_markdown_training_materials(
     for material in materials {
         out.push_str("### ");
         out.push_str(&escape_markdown_inline(&material.title));
-        if material.finished {
-            out.push_str(" (Finished)");
+        match material.status {
+            Some(TrainingMaterialStatus::Active) => out.push_str(" (Active)"),
+            Some(TrainingMaterialStatus::Library) => out.push_str(" (Library)"),
+            Some(TrainingMaterialStatus::Completed) => out.push_str(" (Completed)"),
+            None => {}
         }
         out.push_str("\n\n");
         let mut meta = Vec::new();
@@ -8954,6 +8986,12 @@ fn append_markdown_training_materials(
         }
         if let Some(loc) = material.location.as_deref().filter(|s| !s.is_empty()) {
             meta.push(format!("Location: {}", escape_markdown_inline(loc)));
+        }
+        if let Some(source) = material.source.as_deref() {
+            meta.push(format!("Source: {}", escape_markdown_inline(source)));
+        }
+        if let Some(series) = material.series.as_deref() {
+            meta.push(format!("Series: {}", escape_markdown_inline(series)));
         }
         if !meta.is_empty() {
             out.push_str(&meta.join(" · "));
@@ -12256,13 +12294,19 @@ fn validate_training_plan_input(
     })
 }
 
-struct ValidatedMaterialFields {
+/// A material's details as given, before [`validate_material_fields`].
+struct MaterialFields {
     title: String,
     kind: Option<String>,
     area_id: Option<String>,
     location: Option<String>,
     note: String,
+    source: Option<String>,
+    series: Option<String>,
+    status: Option<TrainingMaterialStatus>,
 }
+
+struct ValidatedMaterialFields(MaterialFields);
 
 fn validate_optional_id(raw: &Option<String>) -> Result<Option<String>, NotebookError> {
     match raw.as_deref() {
@@ -12274,25 +12318,18 @@ fn validate_optional_id(raw: &Option<String>) -> Result<Option<String>, Notebook
     }
 }
 
-fn validate_material_fields(
-    title: &str,
-    kind: &Option<String>,
-    area_id: &Option<String>,
-    location: &Option<String>,
-    note: &str,
-) -> Result<ValidatedMaterialFields, NotebookError> {
-    let title = validate_required_short(title, MAX_MATERIAL_TITLE_CHARS)?;
-    let kind = validate_optional_short(kind, MAX_MATERIAL_KIND_CHARS)?;
-    let area_id = validate_optional_id(area_id)?;
-    let location = validate_optional_short(location, MAX_MATERIAL_LOCATION_CHARS)?;
-    validate_bounded_text(note, MAX_MATERIAL_NOTE_BYTES)?;
-    Ok(ValidatedMaterialFields {
-        title,
-        kind,
-        area_id,
-        location,
-        note: note.to_owned(),
-    })
+fn validate_material_fields(raw: MaterialFields) -> Result<ValidatedMaterialFields, NotebookError> {
+    validate_bounded_text(&raw.note, MAX_MATERIAL_NOTE_BYTES)?;
+    Ok(ValidatedMaterialFields(MaterialFields {
+        title: validate_required_short(&raw.title, MAX_MATERIAL_TITLE_CHARS)?,
+        kind: validate_optional_short(&raw.kind, MAX_MATERIAL_KIND_CHARS)?,
+        area_id: validate_optional_id(&raw.area_id)?,
+        location: validate_optional_short(&raw.location, MAX_MATERIAL_LOCATION_CHARS)?,
+        note: raw.note,
+        source: validate_optional_short(&raw.source, MAX_MATERIAL_GROUP_CHARS)?,
+        series: validate_optional_short(&raw.series, MAX_MATERIAL_GROUP_CHARS)?,
+        status: raw.status,
+    }))
 }
 
 fn fetch_all_training_areas(
@@ -12421,10 +12458,29 @@ fn ensure_training_row_exists(
     Ok(())
 }
 
+/// The columns [`row_to_material`] reads, in its order.
+const MATERIAL_COLUMNS: &str =
+    "Id, Title, Kind, AreaId, Location, Note, Source, Series, Status, CreatedAt, UpdatedAt";
+/// Active materials first, then those without a status, the library and the completed ones; inside
+/// each the newest change first.
+const MATERIAL_ORDER: &str = "CASE Status WHEN 'active' THEN 0 WHEN 'library' THEN 2 \
+     WHEN 'completed' THEN 3 ELSE 1 END ASC, UpdatedAt DESC, Id ASC";
+
 fn row_to_material(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingMaterial> {
-    let finished: i32 = row.get(6)?;
-    let created_at: i64 = row.get(7)?;
-    let updated_at: i64 = row.get(8)?;
+    let status: Option<String> = row.get(8)?;
+    let status = status
+        .map(|raw| {
+            TrainingMaterialStatus::parse(&raw).ok_or_else(|| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    8,
+                    rusqlite::types::Type::Text,
+                    format!("unknown training material status: {raw}").into(),
+                )
+            })
+        })
+        .transpose()?;
+    let created_at: i64 = row.get(9)?;
+    let updated_at: i64 = row.get(10)?;
     Ok(TrainingMaterial {
         id: row.get(0)?,
         title: row.get(1)?,
@@ -12432,7 +12488,9 @@ fn row_to_material(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingMaterial
         area_id: row.get(3)?,
         location: row.get(4)?,
         note: row.get(5)?,
-        finished: finished != 0,
+        source: row.get(6)?,
+        series: row.get(7)?,
+        status,
         created_at: created_at as f64,
         updated_at: updated_at as f64,
     })
@@ -12440,12 +12498,106 @@ fn row_to_material(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrainingMaterial
 
 fn fetch_material_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<TrainingMaterial>> {
     conn.query_row(
-        "SELECT Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt \
-         FROM TrainingMaterials WHERE Id = ?1",
+        &format!("SELECT {MATERIAL_COLUMNS} FROM TrainingMaterials WHERE Id = ?1"),
         [id],
         row_to_material,
     )
     .optional()
+}
+
+/// One page of the materials with the total, the kinds in use and the plan's areas; the attached
+/// files are filled by the caller.
+fn read_materials(
+    conn: &Connection,
+    include_completed: bool,
+    limit: i64,
+    offset: i64,
+    cancel: &CancellationToken,
+) -> Result<TrainingMaterialListResult, StoreOpError<NotebookError>> {
+    const SHOWN: &str = "(?1 = 1 OR Status IS NULL OR Status != 'completed')";
+    let include_completed = i32::from(include_completed);
+    let total: u32 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM TrainingMaterials WHERE {SHOWN}"),
+        [include_completed],
+        |row| row.get(0),
+    )?;
+
+    let mut materials = Vec::new();
+    {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {MATERIAL_COLUMNS} FROM TrainingMaterials WHERE {SHOWN} \
+             ORDER BY {MATERIAL_ORDER} LIMIT ?2 OFFSET ?3"
+        ))?;
+        let rows = stmt.query_map(params![include_completed, limit, offset], row_to_material)?;
+        for row in rows {
+            if cancel.is_cancelled() {
+                return Err(StoreOpError::Cancelled);
+            }
+            materials.push(row?);
+        }
+    }
+
+    let mut kinds = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT Kind FROM TrainingMaterials \
+             WHERE Kind IS NOT NULL \
+             ORDER BY LOWER(Kind) ASC, Kind ASC",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            if cancel.is_cancelled() {
+                return Err(StoreOpError::Cancelled);
+            }
+            kinds.push(row?);
+        }
+    }
+
+    Ok(TrainingMaterialListResult {
+        materials,
+        total,
+        kinds,
+        areas: fetch_all_training_areas(conn, cancel)?,
+        files: Vec::new(),
+        files_unavailable: false,
+    })
+}
+
+/// Inserts a material inside the caller's transaction: the player's, or with `coach_change_id`
+/// the Coach's, marked with the change that creates it.
+fn insert_material_tx(
+    conn: &Connection,
+    id: &str,
+    ValidatedMaterialFields(fields): &ValidatedMaterialFields,
+    now: i64,
+    coach_change_id: Option<&str>,
+) -> rusqlite::Result<()> {
+    let writer = if coach_change_id.is_some() {
+        NotebookEntryWriter::Coach
+    } else {
+        NotebookEntryWriter::User
+    };
+    conn.execute(
+        "INSERT INTO TrainingMaterials ( \
+            Id, Title, Kind, AreaId, Location, Note, Source, Series, Status, CreatedAt, \
+            UpdatedAt, CoachChangeId, Writer \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12)",
+        params![
+            id,
+            &fields.title,
+            fields.kind.as_deref(),
+            fields.area_id.as_deref(),
+            fields.location.as_deref(),
+            &fields.note,
+            fields.source.as_deref(),
+            fields.series.as_deref(),
+            fields.status.map(TrainingMaterialStatus::as_db),
+            now,
+            coach_change_id,
+            writer.as_str(),
+        ],
+    )?;
+    Ok(())
 }
 
 /// Changes a material's details inside the caller's transaction (the player's edit and the
@@ -12453,46 +12605,33 @@ fn fetch_material_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<
 fn update_material_tx(
     conn: &Connection,
     id: &str,
-    validated: &ValidatedMaterialFields,
+    ValidatedMaterialFields(fields): &ValidatedMaterialFields,
     now: i64,
 ) -> Result<(), StoreOpError<NotebookError>> {
     if fetch_material_by_id(conn, id)?.is_none() {
         return Err(StoreOpError::Domain(NotebookError::NotFound));
     }
-    if let Some(area_id) = &validated.area_id {
+    if let Some(area_id) = &fields.area_id {
         ensure_training_row_exists(conn, TrainingRefTable::Areas, area_id)?;
     }
     conn.execute(
         "UPDATE TrainingMaterials \
-         SET Title = ?1, Kind = ?2, AreaId = ?3, Location = ?4, Note = ?5, UpdatedAt = ?6 \
-         WHERE Id = ?7",
+         SET Title = ?1, Kind = ?2, AreaId = ?3, Location = ?4, Note = ?5, Source = ?6, \
+             Series = ?7, Status = ?8, UpdatedAt = ?9 \
+         WHERE Id = ?10",
         params![
-            &validated.title,
-            validated.kind.as_deref(),
-            validated.area_id.as_deref(),
-            validated.location.as_deref(),
-            &validated.note,
+            &fields.title,
+            fields.kind.as_deref(),
+            fields.area_id.as_deref(),
+            fields.location.as_deref(),
+            &fields.note,
+            fields.source.as_deref(),
+            fields.series.as_deref(),
+            fields.status.map(TrainingMaterialStatus::as_db),
             now,
             id,
         ],
     )?;
-    Ok(())
-}
-
-/// Marks a material finished or not inside the caller's transaction.
-fn set_material_finished_tx(
-    conn: &Connection,
-    id: &str,
-    finished: bool,
-    now: i64,
-) -> Result<(), StoreOpError<NotebookError>> {
-    let changed = conn.execute(
-        "UPDATE TrainingMaterials SET Finished = ?1, UpdatedAt = ?2 WHERE Id = ?3",
-        params![i32::from(finished), now, id],
-    )?;
-    if changed == 0 {
-        return Err(StoreOpError::Domain(NotebookError::NotFound));
-    }
     Ok(())
 }
 
@@ -12682,7 +12821,22 @@ pub(crate) async fn list_materials_with_files(
     files: &MaterialFileStore,
     query: TrainingMaterialListQuery,
 ) -> Result<TrainingMaterialListResult, NotebookError> {
-    let mut result = notebook.list_materials(query).await?;
+    with_material_files(notebook, files, notebook.list_materials(query).await?).await
+}
+
+/// Every material with the summaries of their attached files, as [`list_materials_with_files`].
+pub(crate) async fn all_materials_with_files(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+) -> Result<TrainingMaterialListResult, NotebookError> {
+    with_material_files(notebook, files, notebook.all_materials().await?).await
+}
+
+async fn with_material_files(
+    notebook: &Arc<NotebookStore>,
+    files: &MaterialFileStore,
+    mut result: TrainingMaterialListResult,
+) -> Result<TrainingMaterialListResult, NotebookError> {
     let ids = result
         .materials
         .iter()
@@ -12722,12 +12876,12 @@ pub(crate) async fn notebook_update_material(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn notebook_set_material_finished(
+pub(crate) async fn notebook_set_material_status(
     id: String,
-    finished: bool,
+    status: Option<TrainingMaterialStatus>,
     state: tauri::State<'_, AppState>,
 ) -> Result<TrainingMaterial, NotebookError> {
-    state.notebook.set_material_finished(id, finished).await
+    state.notebook.set_material_status(id, status).await
 }
 
 #[tauri::command]
@@ -17544,6 +17698,9 @@ mod tests {
                 area_id: Some(tactics_id.clone()),
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -17554,6 +17711,9 @@ mod tests {
                 area_id: Some(endgames_id.clone()),
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -17698,7 +17858,7 @@ mod tests {
         // Material for kept area still points to tactics_id; removed area's material lost its area.
         let mats = store
             .list_materials(TrainingMaterialListQuery {
-                include_finished: true,
+                include_completed: true,
                 limit: 100,
                 offset: 0,
             })
@@ -17883,6 +18043,9 @@ mod tests {
                 area_id: Some(area_id.clone()),
                 location: Some("https://example.com/najdorf".into()),
                 note: "Chapter 1–3".into(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -17893,7 +18056,7 @@ mod tests {
             created.location.as_deref(),
             Some("https://example.com/najdorf")
         );
-        assert!(!created.finished);
+        assert_eq!(created.status, None);
 
         let updated = store
             .update_material(
@@ -17904,6 +18067,9 @@ mod tests {
                     area_id: None,
                     location: Some("Shelf 2".into()),
                     note: "Updated note".into(),
+                    source: None,
+                    series: None,
+                    status: None,
                 },
                 EditBase::Replace,
             )
@@ -17926,6 +18092,9 @@ mod tests {
                         area_id: None,
                         location: None,
                         note: String::new(),
+                        source: None,
+                        series: None,
+                        status: None,
                     },
                     EditBase::Replace
                 )
@@ -17942,6 +18111,9 @@ mod tests {
                         area_id: Some("unknown-area".into()),
                         location: None,
                         note: String::new(),
+                        source: None,
+                        series: None,
+                        status: None,
                     },
                     EditBase::Replace
                 )
@@ -17950,7 +18122,7 @@ mod tests {
         );
         let unchanged = store
             .list_materials(TrainingMaterialListQuery {
-                include_finished: true,
+                include_completed: true,
                 limit: 100,
                 offset: 0,
             })
@@ -17960,14 +18132,14 @@ mod tests {
         assert_eq!(unchanged.materials[0].title, "Sicilian Najdorf 2nd ed");
 
         let finished = store
-            .set_material_finished(created.id.clone(), true)
+            .set_material_status(created.id.clone(), Some(TrainingMaterialStatus::Completed))
             .await
             .unwrap();
-        assert!(finished.finished);
+        assert_eq!(finished.status, Some(TrainingMaterialStatus::Completed));
 
         let active_only = store
             .list_materials(TrainingMaterialListQuery {
-                include_finished: false,
+                include_completed: false,
                 limit: 100,
                 offset: 0,
             })
@@ -17978,10 +18150,10 @@ mod tests {
         assert_eq!(active_only.areas.len(), 1);
 
         let reopened = store
-            .set_material_finished(created.id.clone(), false)
+            .set_material_status(created.id.clone(), None)
             .await
             .unwrap();
-        assert!(!reopened.finished);
+        assert_eq!(reopened.status, None);
 
         // Link a session note to this material, then delete the material and verify MaterialId is cleared.
         let db_path = dir.path().join("coach").join(NOTEBOOK_FILE_NAME);
@@ -18003,7 +18175,9 @@ mod tests {
             Err(NotebookError::NotFound)
         );
         assert_eq!(
-            store.set_material_finished("missing-id".into(), true).await,
+            store
+                .set_material_status("missing-id".into(), Some(TrainingMaterialStatus::Completed))
+                .await,
             Err(NotebookError::NotFound)
         );
 
@@ -18031,6 +18205,9 @@ mod tests {
                 area_id: None,
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -18041,6 +18218,9 @@ mod tests {
                 area_id: None,
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -18051,6 +18231,9 @@ mod tests {
                 area_id: None,
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -18064,20 +18247,23 @@ mod tests {
                     area_id: None,
                     location: None,
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await,
             Err(NotebookError::Full)
         );
 
-        // Finish m2 -> unfinished (m3, m1 newest first) come before finished (m2).
+        // A completed m2 comes after the others (m3, m1 newest first).
         store
-            .set_material_finished(m2.id.clone(), true)
+            .set_material_status(m2.id.clone(), Some(TrainingMaterialStatus::Completed))
             .await
             .unwrap();
 
         let page1 = store
             .list_materials(TrainingMaterialListQuery {
-                include_finished: true,
+                include_completed: true,
                 limit: 2,
                 offset: 0,
             })
@@ -18090,7 +18276,7 @@ mod tests {
 
         let page2 = store
             .list_materials(TrainingMaterialListQuery {
-                include_finished: true,
+                include_completed: true,
                 limit: 2,
                 offset: 2,
             })
@@ -18104,7 +18290,7 @@ mod tests {
             assert_eq!(
                 store
                     .list_materials(TrainingMaterialListQuery {
-                        include_finished: false,
+                        include_completed: false,
                         limit: bad_limit,
                         offset: 0,
                     })
@@ -18120,6 +18306,9 @@ mod tests {
                     area_id: None,
                     location: None,
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await,
             Err(NotebookError::InvalidInput)
@@ -18132,6 +18321,9 @@ mod tests {
                     area_id: None,
                     location: None,
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await,
             Err(NotebookError::InvalidInput)
@@ -18144,6 +18336,9 @@ mod tests {
                     area_id: None,
                     location: None,
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await,
             Err(NotebookError::InvalidInput)
@@ -18156,6 +18351,9 @@ mod tests {
                     area_id: None,
                     location: Some("l".repeat(MAX_MATERIAL_LOCATION_CHARS + 1)),
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await,
             Err(NotebookError::InvalidInput)
@@ -18168,6 +18366,9 @@ mod tests {
                     area_id: None,
                     location: None,
                     note: "n".repeat(MAX_MATERIAL_NOTE_BYTES + 1),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await,
             Err(NotebookError::InvalidInput)
@@ -18182,6 +18383,9 @@ mod tests {
                     area_id: Some("missing-area".into()),
                     location: None,
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 })
                 .await,
             Err(NotebookError::InvalidInput)
@@ -18228,6 +18432,9 @@ mod tests {
                 area_id: Some(tactics_id.clone()),
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -19106,6 +19313,9 @@ mod tests {
                 area_id: Some(tactics_id.clone()),
                 location: None,
                 note: "Cycle 1".into(),
+                source: Some("Quality Chess".into()),
+                series: Some("Tactics *books*".into()),
+                status: Some(TrainingMaterialStatus::Active),
             })
             .await
             .unwrap();
@@ -19216,7 +19426,8 @@ mod tests {
         assert!(md.contains("## Training plan"));
         assert!(md.contains("Reach 1800 rapid"));
         assert!(md.contains("## Training materials"));
-        assert!(md.contains("Woodpecker Method"));
+        assert!(md.contains("### Woodpecker Method (Active)"));
+        assert!(md.contains("Source: Quality Chess · Series: Tactics \\*books\\*"));
         assert!(md.contains("## Session notes"));
         let nov_pos = md.find("### 2026-11").unwrap();
         let oct_pos = md.find("### 2026-10").unwrap();
@@ -20827,15 +21038,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn material_totals_counts_materials_and_sums_time_per_material() {
+    async fn material_totals_sums_time_per_material() {
         let dir = tempfile::tempdir().unwrap();
         let store = make_store(&dir, true, 100);
         let empty = store.material_totals().await.unwrap();
         assert_eq!(
             empty,
             MaterialTotals {
-                all: 0,
-                unfinished: 0,
                 by_material: vec![]
             }
         );
@@ -20846,6 +21055,9 @@ mod tests {
             area_id: None,
             location: None,
             note: String::new(),
+            source: None,
+            series: None,
+            status: None,
         };
         let a = store.create_material(material("Woodpecker")).await.unwrap();
         let b = store
@@ -20857,7 +21069,7 @@ mod tests {
             .await
             .unwrap();
         store
-            .set_material_finished(b.id.clone(), true)
+            .set_material_status(b.id.clone(), Some(TrainingMaterialStatus::Completed))
             .await
             .unwrap();
         for (date, minutes, material_id) in [
@@ -20878,8 +21090,6 @@ mod tests {
                 .unwrap();
         }
         let totals = store.material_totals().await.unwrap();
-        assert_eq!(totals.all, 3);
-        assert_eq!(totals.unfinished, 2);
         let mut by_material = totals.by_material.clone();
         by_material.sort_by_key(|x| x.minutes);
         assert_eq!(
@@ -21775,6 +21985,9 @@ mod tests {
             kind: Some("notes".into()),
             area_id: None,
             note: String::new(),
+            source: None,
+            series: None,
+            status: None,
         }
     }
 
@@ -21855,6 +22068,9 @@ mod tests {
                     area_id: None,
                     location: None,
                     note: String::new(),
+                    source: None,
+                    series: None,
+                    status: None,
                 },
                 EditBase::Replace,
             )
@@ -21871,7 +22087,10 @@ mod tests {
             .await
             .unwrap();
         store
-            .set_material_finished(finished.material.id.clone(), true)
+            .set_material_status(
+                finished.material.id.clone(),
+                Some(TrainingMaterialStatus::Completed),
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -22311,6 +22530,9 @@ mod tests {
             area_id: None,
             location: None,
             note: note.into(),
+            source: None,
+            series: None,
+            status: None,
         };
         let material = store
             .create_material(CreateTrainingMaterialInput {
@@ -22319,6 +22541,9 @@ mod tests {
                 area_id: None,
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -24357,5 +24582,185 @@ mod tests {
             .join(BACKUPS_DIR_NAME)
             .join(MIGRATION_V15_BACKUP_NAME)
             .exists());
+    }
+
+    /// Schema 17: `Finished` becomes `Status` in the materials and in the snapshots an undo puts
+    /// back; a finished material is completed, every other one starts without a status.
+    #[tokio::test]
+    async fn migrates_a_v16_notebook_to_material_statuses_and_keeps_earlier_undos() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v16_schema_sql()).unwrap();
+            conn.execute_batch(
+                r#"INSERT INTO TrainingMaterials (
+                    Id, Title, Kind, AreaId, Location, Note, Finished, CreatedAt, UpdatedAt,
+                    CoachChangeId, Writer
+                 ) VALUES
+                    ('m-open', 'Open', 'course', NULL, 'shelf', 'Series · 2h', 0, 1, 5, NULL, 'user'),
+                    ('m-done', 'Done', NULL, NULL, NULL, '', 1, 1, 4, NULL, 'user'),
+                    ('m-edited', 'New title', NULL, NULL, NULL, '', 0, 1, 3, 'c-edit', 'user'),
+                    ('m-broken', 'Broken', NULL, NULL, NULL, '', 0, 1, 2, 'c-broken', 'user'),
+                    ('m-reopened', 'Reopened', NULL, NULL, NULL, '', 1, 1, 1, 'c-open', 'user');
+                 INSERT INTO CoachChanges (
+                    Id, ChangedAt, TurnId, Action, EntryId, EntryKind, EntryTitle, PreviousRow, Undone
+                 ) VALUES
+                    ('c-edit', 3, 't-edit', 'changed', 'm-edited', 'material', 'New title',
+                     '{"Id":"m-edited","Title":"Old title","Kind":null,"AreaId":null,"Location":null,"Note":"","Finished":1,"CreatedAt":1,"UpdatedAt":2,"CoachChangeId":null,"Writer":"user","_undoKey":"k"}', 0),
+                    ('c-open', 1, 't-open', 'changed', 'm-reopened', 'material', 'Reopened',
+                     '{"Id":"m-reopened","Title":"Reopened","Note":"","Finished":0,"CreatedAt":1,"UpdatedAt":1,"CoachChangeId":null,"Writer":"user"}', 0),
+                    ('c-broken', 2, 't-broken', 'changed', 'm-broken', 'material', 'Broken', '{not json', 0),
+                    ('c-task', 1, 't-task', 'changed', 't-1', 'task', 'Task', '{"Id":"t-1","Finished":1}', 0),
+                    ('c-none', 1, 't-none', 'changed', 'm-gone', 'material', 'Gone', '{"Id":"m-gone"}', 0),
+                    ('c-array', 1, 't-array', 'changed', 'm-gone', 'material', 'Gone', '[1]', 0);"#,
+            )
+            .unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let materials = store.all_materials().await.unwrap().materials;
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+        let shown: Vec<_> = materials
+            .iter()
+            .map(|m| (m.id.as_str(), m.status, &m.source, &m.series))
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                ("m-open", None, &None, &None),
+                ("m-edited", None, &None, &None),
+                ("m-broken", None, &None, &None),
+                (
+                    "m-done",
+                    Some(TrainingMaterialStatus::Completed),
+                    &None,
+                    &None
+                ),
+                (
+                    "m-reopened",
+                    Some(TrainingMaterialStatus::Completed),
+                    &None,
+                    &None
+                ),
+            ]
+        );
+        // The player's own words are untouched.
+        assert_eq!(materials[0].note, "Series · 2h");
+        assert_eq!(materials[0].location.as_deref(), Some("shelf"));
+        assert_eq!(materials[0].updated_at, 5.0);
+
+        let snapshot = |id: &str| -> String {
+            Connection::open(&db_path)
+                .unwrap()
+                .query_row(
+                    "SELECT PreviousRow FROM CoachChanges WHERE Id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(snapshot("c-broken"), "{not json");
+        assert_eq!(snapshot("c-task"), r#"{"Id":"t-1","Finished":1}"#);
+        assert_eq!(snapshot("c-none"), r#"{"Id":"m-gone"}"#);
+        assert_eq!(snapshot("c-array"), "[1]");
+
+        // An edit from before the update is still undone, its finished mark included.
+        store.undo_coach_change("c-edit".into()).await.unwrap();
+        let restored = store.all_materials().await.unwrap().materials;
+        let restored = restored.iter().find(|m| m.id == "m-edited").unwrap();
+        assert_eq!(restored.title, "Old title");
+        assert_eq!(restored.status, Some(TrainingMaterialStatus::Completed));
+        store.undo_coach_change("c-open".into()).await.unwrap();
+        let restored = store.all_materials().await.unwrap().materials;
+        let reopened = restored.iter().find(|m| m.id == "m-reopened").unwrap();
+        assert_eq!(reopened.status, None);
+        // A broken snapshot still refuses only its own undo.
+        assert_eq!(
+            store.undo_coach_change("c-broken".into()).await,
+            Err(NotebookError::Storage)
+        );
+
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V17_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V16);
+    }
+
+    #[tokio::test]
+    async fn a_failed_v17_migration_leaves_the_notebook_at_v16() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(&notebook_v16_schema_sql())
+            .unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
+        assert_eq!(store.all_materials().await, Err(NotebookError::Unavailable));
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V16);
+    }
+
+    #[tokio::test]
+    async fn materials_are_listed_active_first_then_unsorted_library_and_completed() {
+        use TrainingMaterialStatus::{Active, Completed, Library};
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let input = |title: &str, status| CreateTrainingMaterialInput {
+            title: title.into(),
+            kind: None,
+            area_id: None,
+            location: None,
+            note: String::new(),
+            source: Some("  ChessMood ".into()),
+            series: Some("   ".into()),
+            status,
+        };
+        for (title, status) in [
+            ("done", Some(Completed)),
+            ("active", Some(Active)),
+            ("shelf", Some(Library)),
+            ("new", None),
+        ] {
+            let created = store.create_material(input(title, status)).await.unwrap();
+            assert_eq!(created.source.as_deref(), Some("ChessMood"));
+            assert_eq!(created.series, None);
+            assert_eq!(created.status, status);
+        }
+        let titles = |list: TrainingMaterialListResult| -> Vec<String> {
+            list.materials.into_iter().map(|m| m.title).collect()
+        };
+        assert_eq!(
+            titles(store.all_materials().await.unwrap()),
+            ["active", "new", "shelf", "done"]
+        );
+        let open = store
+            .list_materials(TrainingMaterialListQuery {
+                include_completed: false,
+                limit: 10,
+                offset: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(open.total, 3);
+        assert_eq!(titles(open), ["active", "new", "shelf"]);
+        for (source, series) in [
+            (Some("s".repeat(MAX_MATERIAL_GROUP_CHARS + 1)), None),
+            (None, Some("two\nlines".to_owned())),
+        ] {
+            assert_eq!(
+                store
+                    .create_material(CreateTrainingMaterialInput {
+                        source,
+                        series,
+                        ..input("bad", None)
+                    })
+                    .await,
+                Err(NotebookError::InvalidInput)
+            );
+        }
     }
 }

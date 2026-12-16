@@ -22,7 +22,7 @@ import type {
   TrainingPlan,
 } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
-import { CoachChangeLine, CoachUndoAll } from "@/components/coach/CoachChangeLine";
+import { CoachChangeList, CoachUndoAll } from "@/components/coach/CoachChangeLine";
 import {
   coachGameNoteOpenRequestAtom,
   coachNotebookKindAtom,
@@ -258,14 +258,11 @@ const Answer = memo(function Answer({
       {message.board?.failedLines !== undefined && <CoachFailedLinesNote />}
       {loadedChanges && loadedChanges.length > 0 && (
         <div className={coachClasses.changes} data-testid="personal-coach-changes">
-          {loadedChanges.map((change) => (
-            <CoachChangeLine
-              key={change.id}
-              change={change}
-              onOpen={onOpenChange}
-              onUndone={() => onChangeUndone(message.id, message.turnId)}
-            />
-          ))}
+          <CoachChangeList
+            changes={loadedChanges}
+            onOpen={onOpenChange}
+            onUndone={() => onChangeUndone(message.id, message.turnId)}
+          />
           {message.turnId && (
             <CoachUndoAll
               turnId={message.turnId}

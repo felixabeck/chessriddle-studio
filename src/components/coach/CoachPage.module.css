@@ -1023,3 +1023,43 @@ button.tallySummaryRow:hover {
   font-style: italic;
   color: var(--cf-coach-comment);
 }
+
+/* Training materials folded by source and series. */
+.materialGroupHeader {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--mantine-radius-md);
+}
+
+.materialGroupHeader:hover {
+  background: var(--cf-primary-row-hover);
+}
+
+.materialGroupTitle {
+  display: flex;
+  align-items: baseline;
+  gap: 0 0.5rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.materialGroupChevron {
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+}
+
+.materialGroupBody {
+  margin-top: 0.5rem;
+  margin-inline-start: 0.9375rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 1px solid var(--cf-border);
+}
+
+.materialFilter {
+  max-width: 100%;
+  flex-wrap: wrap;
+}

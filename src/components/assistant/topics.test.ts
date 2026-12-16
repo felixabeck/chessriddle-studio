@@ -491,10 +491,10 @@ describe("help topics", () => {
             "For your rating it uses the newest rated game of each site and time control among the reviewed games it reads, each with the date of that game, so an old rating shows as old.",
         );
         expect(aiConnections).toContain(
-            "Of each training material it knows the title, kind, area, note, whether you finished it and the time you logged with it, never its location",
+            "Of each training material it knows the title, kind, area, note, source, series, status and the time you logged with it, never its location",
         );
         expect(aiConnections).toContain(
-            "your training materials with their notes, whether each is finished, the time logged with it, and whether a file is attached and how many parts it has",
+            "your training materials with their notes, source, series and status, the time logged with each, and whether a file is attached and how many parts it has",
         );
         expect(aiConnections).toContain(
             "both players' ratings and the site, with your newest rating for each site and time control",

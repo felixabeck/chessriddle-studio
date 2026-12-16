@@ -34,19 +34,28 @@ use super::{
     },
     fetch_material_by_id, fetch_session_note_by_id, fetch_training_plan, has_later_live_change,
     insert_session_note_tx, maybe_run_daily_backup, parse_calendar_date, record_coach_change,
-    set_material_finished_tx, update_material_tx, update_session_note_tx, validate_bounded_text,
-    validate_id, validate_material_fields, validate_review_answers, validate_review_ratings,
-    validate_session_note_fields, validate_training_plan_input, write_training_plan_tx,
-    CoachChangeAction, CoachChangeKind, NewCoachChange, NotebookEntryWriter, NotebookError,
-    NotebookStore, SaveTrainingAreaInput, SaveTrainingPlanInput, StoreOpError,
-    StoredCoachChangeRow, TrainingMaterial, TrainingPlan, TrainingReviewAnswer,
-    TrainingReviewPeriodKind, TrainingReviewRatingLine, TrainingSessionNote,
+    update_material_tx, update_session_note_tx, validate_bounded_text, validate_id,
+    validate_material_fields, validate_optional_short, validate_review_answers,
+    validate_review_ratings, validate_session_note_fields, validate_training_plan_input,
+    write_training_plan_tx, CoachChangeAction, CoachChangeKind, MaterialFields, NewCoachChange,
+    NotebookEntryWriter, NotebookError, NotebookStore, SaveTrainingAreaInput,
+    SaveTrainingPlanInput, StoreOpError, StoredCoachChangeRow, TrainingMaterial,
+    TrainingMaterialStatus, TrainingPlan, TrainingReviewAnswer, TrainingReviewPeriodKind,
+    TrainingReviewRatingLine, TrainingSessionNote, MAX_MATERIAL_GROUP_CHARS,
     MAX_MATERIAL_NOTE_BYTES,
 };
 
 /// Most training changes (plan, tasks, dates, sessions, reviews, material edits) the Coach makes
 /// in one turn: a week of tasks with comments, dates and a review fit.
 pub(crate) const MAX_COACH_TRAINING_CHANGES_PER_TURN: usize = 60;
+
+/// Most materials the Coach sorts (source, series, status) in one turn, apart from the cap above: a
+/// large collection fits one answer, and an answer at every cap still fits the change log.
+pub(crate) const MAX_COACH_SORTED_MATERIALS_PER_TURN: usize = 200;
+
+/// Snapshot note of a change made by [`NotebookStore::coach_sort_materials`]; such changes count
+/// against [`MAX_COACH_SORTED_MATERIALS_PER_TURN`] only.
+const SORTED_KEY: &str = "_sorted";
 
 /// The `EntryKind`s of training changes, as an SQL list (material edits are counted beside them
 /// by their action).
@@ -417,12 +426,27 @@ fn ensure_training_capacity(conn: &Connection, turn_id: &str) -> rusqlite::Resul
         &format!(
             "SELECT COUNT(*) FROM CoachChanges WHERE TurnId = ?1 \
              AND (EntryKind IN {TRAINING_KINDS_SQL} \
-                  OR (EntryKind = 'material' AND Action = 'changed'))"
+                  OR (EntryKind = 'material' AND Action = 'changed' \
+                      AND json_extract(PreviousRow, '$.{SORTED_KEY}') IS NULL))"
         ),
         params![turn_id],
         |row| row.get(0),
     )?;
     Ok(count < MAX_COACH_TRAINING_CHANGES_PER_TURN as i64)
+}
+
+/// How many more materials the turn may sort.
+fn sorts_left(conn: &Connection, turn_id: &str) -> rusqlite::Result<usize> {
+    let count: i64 = conn.query_row(
+        &format!(
+            "SELECT COUNT(*) FROM CoachChanges WHERE TurnId = ?1 \
+             AND EntryKind = 'material' AND Action = 'changed' \
+             AND json_extract(PreviousRow, '$.{SORTED_KEY}') IS NOT NULL"
+        ),
+        params![turn_id],
+        |row| row.get(0),
+    )?;
+    Ok(MAX_COACH_SORTED_MATERIALS_PER_TURN.saturating_sub(usize::try_from(count).unwrap_or(0)))
 }
 
 /// The writer of an item; `None` when it is missing.
@@ -578,10 +602,30 @@ pub(crate) struct CoachMaterialPatch {
     pub(crate) area_id: Patch<String>,
     pub(crate) location: Patch<String>,
     pub(crate) note: Option<(String, CoachTextMode)>,
-    pub(crate) finished: Option<bool>,
+    pub(crate) source: Patch<String>,
+    pub(crate) series: Patch<String>,
+    pub(crate) status: Patch<TrainingMaterialStatus>,
     /// The text file was replaced by the tool before this change (D-files): the key the
     /// replaced file is kept under in the material file store for undo.
     pub(crate) text_replaced: Option<String>,
+}
+
+/// One group of [`NotebookStore::coach_sort_materials`]: the fields these materials get.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CoachMaterialSort {
+    pub(crate) ids: Vec<String>,
+    pub(crate) source: Patch<String>,
+    pub(crate) series: Patch<String>,
+    pub(crate) status: Patch<TrainingMaterialStatus>,
+}
+
+/// What sorting did: how many materials changed or already were as asked, and the ids no
+/// material has.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CoachMaterialsSorted {
+    pub(crate) changed: usize,
+    pub(crate) unchanged: usize,
+    pub(crate) unknown: Vec<String>,
 }
 
 /// What the Coach writes into the plan.
@@ -676,6 +720,13 @@ pub(crate) fn review_period(
     }
 }
 
+/// A source or series to set, trimmed and within its bound; an empty one clears.
+fn validate_group_name(patch: Patch<String>) -> Result<Patch<String>, NotebookError> {
+    patch
+        .map(|name| validate_optional_short(&name, MAX_MATERIAL_GROUP_CHARS))
+        .transpose()
+}
+
 fn add_text(current: &str, added: &str) -> String {
     let current = current.trim_end();
     if current.is_empty() {
@@ -708,13 +759,37 @@ impl NotebookStore {
             + Send
             + 'static,
     {
+        self.coach_write_tx(name, turn_id, move |tx, log, cancel| {
+            if !ensure_training_capacity(tx, log.turn_id)? {
+                return Ok(Err(CoachTrainingRefusal::TurnLimit));
+            }
+            work(tx, log, cancel)
+        })
+        .await
+    }
+
+    /// Runs `work` in its own transaction, committed only when it was not refused.
+    async fn coach_write_tx<T, F>(
+        self: &Arc<Self>,
+        name: &'static str,
+        turn_id: String,
+        work: F,
+    ) -> Result<Result<T, CoachTrainingRefusal>, NotebookError>
+    where
+        T: Send + 'static,
+        F: FnOnce(
+                &Connection,
+                &ChangeLog<'_>,
+                &CancellationToken,
+            )
+                -> Result<Result<T, CoachTrainingRefusal>, StoreOpError<NotebookError>>
+            + Send
+            + 'static,
+    {
         validate_id(&turn_id)?;
         let now = self.now_ms();
         let today = self.local_now().date();
         self.run_db(name, move |open, _max_entries, cancel| {
-            if !ensure_training_capacity(&open.connection, &turn_id)? {
-                return Ok(Err(CoachTrainingRefusal::TurnLimit));
-            }
             maybe_run_daily_backup(open, today, cancel);
             let tx = open.connection.unchecked_transaction()?;
             let log = ChangeLog {
@@ -1120,9 +1195,9 @@ impl NotebookStore {
 
     // --- Materials ---------------------------------------------------------------------------
 
-    /// Changes a material's details. The location, the finished mark and an addition to the note
-    /// need no agreement; the title, kind, area, a replaced note and a replaced text do on the
-    /// player's material.
+    /// Changes a material's details. The location, the status and an addition to the note need no
+    /// agreement; the title, kind, area, source, series, a replaced note and a replaced text do on
+    /// the player's material.
     pub(crate) async fn coach_edit_material(
         self: &Arc<Self>,
         turn_id: String,
@@ -1138,6 +1213,8 @@ impl NotebookStore {
             let needs_agreement = patch.title.is_some()
                 || patch.kind.is_some()
                 || patch.area_id.is_some()
+                || patch.source.is_some()
+                || patch.series.is_some()
                 || matches!(patch.note, Some((_, CoachTextMode::Replace)))
                 || patch.text_replaced.is_some();
             let mut snapshot = match check_change(
@@ -1158,24 +1235,20 @@ impl NotebookStore {
             if validate_bounded_text(&note, MAX_MATERIAL_NOTE_BYTES).is_err() {
                 return Ok(Err(CoachTrainingRefusal::Invalid));
             }
-            let Ok(fields) = validate_material_fields(
-                &patch.title.unwrap_or(current.title),
-                &patch.kind.unwrap_or(current.kind),
-                &patch.area_id.unwrap_or(current.area_id),
-                &patch.location.unwrap_or(current.location),
-                &note,
-            ) else {
+            let Ok(fields) = validate_material_fields(MaterialFields {
+                title: patch.title.unwrap_or(current.title),
+                kind: patch.kind.unwrap_or(current.kind),
+                area_id: patch.area_id.unwrap_or(current.area_id),
+                location: patch.location.unwrap_or(current.location),
+                note,
+                source: patch.source.unwrap_or(current.source),
+                series: patch.series.unwrap_or(current.series),
+                status: patch.status.unwrap_or(current.status),
+            }) else {
                 return Ok(Err(CoachTrainingRefusal::Invalid));
             };
             if let Err(refusal) = refusal_of(update_material_tx(tx, &id, &fields, log.now))? {
                 return Ok(Err(refusal));
-            }
-            if let Some(finished) = patch.finished {
-                if let Err(refusal) =
-                    refusal_of(set_material_finished_tx(tx, &id, finished, log.now))?
-                {
-                    return Ok(Err(refusal));
-                }
             }
             if let Some(key) = patch.text_replaced {
                 snapshot.insert(MATERIAL_UNDO_KEY.to_owned(), Value::String(key));
@@ -1185,13 +1258,92 @@ impl NotebookStore {
                 CoachChangeAction::Changed,
                 OwnedTable::Materials,
                 &id,
-                &fields.title,
+                &fields.0.title,
                 Some(&to_json(&snapshot)),
             )?;
             set_coach_mark(tx, OwnedTable::Materials, &id, &change_id, false)?;
             let item = fetch_material_by_id(tx, &id)?
                 .ok_or(StoreOpError::Domain(NotebookError::NotFound))?;
             Ok(Ok(CoachTrainingDone { item, change_id }))
+        })
+        .await
+    }
+
+    /// Gives many materials their source, series and status at once: one `changed` record per
+    /// material that changes, so the turn's undo takes the whole sorting back while a material
+    /// the player edits afterwards stays as they left it. A refusal writes nothing: a material of
+    /// the player's without `player_agreed`, more changes than the turn has left, or no known id.
+    /// The caller names no id twice.
+    pub(crate) async fn coach_sort_materials(
+        self: &Arc<Self>,
+        turn_id: String,
+        groups: Vec<CoachMaterialSort>,
+        player_agreed: bool,
+    ) -> Result<Result<CoachMaterialsSorted, CoachTrainingRefusal>, NotebookError> {
+        self.coach_write_tx("coach_sort_materials", turn_id, move |tx, log, cancel| {
+            let mut left = sorts_left(tx, log.turn_id)?;
+            let mut sorted = CoachMaterialsSorted::default();
+            for group in groups {
+                let (Ok(source), Ok(series)) = (
+                    validate_group_name(group.source),
+                    validate_group_name(group.series),
+                ) else {
+                    return Ok(Err(CoachTrainingRefusal::Invalid));
+                };
+                for id in group.ids {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    let Some(current) = fetch_material_by_id(tx, &id)? else {
+                        sorted.unknown.push(id);
+                        continue;
+                    };
+                    let new_source = source.clone().unwrap_or_else(|| current.source.clone());
+                    let new_series = series.clone().unwrap_or_else(|| current.series.clone());
+                    let new_status = group.status.unwrap_or(current.status);
+                    if (&new_source, &new_series, new_status)
+                        == (&current.source, &current.series, current.status)
+                    {
+                        sorted.unchanged += 1;
+                        continue;
+                    }
+                    let mut snapshot =
+                        match check_change(tx, OwnedTable::Materials, &id, true, player_agreed)? {
+                            Ok(snapshot) => snapshot,
+                            Err(refusal) => return Ok(Err(refusal)),
+                        };
+                    if left == 0 {
+                        return Ok(Err(CoachTrainingRefusal::TurnLimit));
+                    }
+                    left -= 1;
+                    snapshot.insert(SORTED_KEY.to_owned(), Value::Bool(true));
+                    tx.execute(
+                        "UPDATE TrainingMaterials \
+                         SET Source = ?1, Series = ?2, Status = ?3, UpdatedAt = ?4 WHERE Id = ?5",
+                        params![
+                            new_source,
+                            new_series,
+                            new_status.map(TrainingMaterialStatus::as_db),
+                            log.now,
+                            &id
+                        ],
+                    )?;
+                    let change_id = log.record(
+                        tx,
+                        CoachChangeAction::Changed,
+                        OwnedTable::Materials,
+                        &id,
+                        &current.title,
+                        Some(&to_json(&snapshot)),
+                    )?;
+                    set_coach_mark(tx, OwnedTable::Materials, &id, &change_id, false)?;
+                    sorted.changed += 1;
+                }
+            }
+            if sorted.changed == 0 && sorted.unchanged == 0 {
+                return Ok(Err(CoachTrainingRefusal::NotFound));
+            }
+            Ok(Ok(sorted))
         })
         .await
     }
@@ -2500,6 +2652,9 @@ mod tests {
                 kind: None,
                 area_id: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -2653,6 +2808,9 @@ mod tests {
                 area_id: None,
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -2721,6 +2879,9 @@ mod tests {
                 area_id: Some(area.clone()),
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();

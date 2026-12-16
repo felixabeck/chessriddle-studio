@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { NotebookError, TrainingArea, TrainingMaterial } from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
-import { tauri } from "@/platform/tauri";
-import { TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
+import { useTranslation } from "react-i18next";
+import { type MaterialOptionGroup, materialOptionGroups } from "@/utils/coach/materialGroups";
+import { readTrainingMaterials } from "./readTrainingMaterials";
 
 export type TrainingMaterialOptions = {
     areaOptions: { value: string; label: string }[];
-    materialOptions: { value: string; label: string }[];
+    /** Active materials first, then the others by source and series. */
+    materialOptions: MaterialOptionGroup[];
     loading: boolean;
     loaded: boolean;
     error: NotebookError | null;
@@ -14,8 +16,8 @@ export type TrainingMaterialOptions = {
 };
 
 /**
- * The plan's areas and the unfinished materials (plus `keepMaterialId`, the material an edited
- * item already names, even when finished) for the Training dialogs' selects. Loads every page
+ * The plan's areas and the materials that are not completed (plus `keepMaterialId`, the material an
+ * edited item already names, even when completed) for the Training dialogs' selects. Loads every page
  * while `opened`; a newer load or closing the dialog drops an older answer, and a cancelled read
  * is ignored.
  */
@@ -26,6 +28,7 @@ export function useTrainingMaterialOptions({
     opened: boolean;
     keepMaterialId: string | null;
 }): TrainingMaterialOptions {
+    const { t } = useTranslation();
     const [areas, setAreas] = useState<TrainingArea[]>([]);
     const [materials, setMaterials] = useState<TrainingMaterial[]>([]);
     const [loading, setLoading] = useState(false);
@@ -49,29 +52,13 @@ export function useTrainingMaterialOptions({
         setLoaded(false);
         setError(null);
         try {
-            const includeFinished = keepMaterialId !== null;
-            const collected: TrainingMaterial[] = [];
-            let loadedAreas: TrainingArea[] = [];
-            let offset = 0;
-            for (;;) {
-                const page = await tauri.notebookListMaterials({
-                    includeFinished,
-                    limit: TRAINING_LIST_PAGE_SIZE,
-                    offset,
-                });
-                if (!openedRef.current || tokenRef.current !== token) return;
-                loadedAreas = page.areas;
-                collected.push(...page.materials);
-                offset += page.materials.length;
-                if (offset >= page.total || page.materials.length === 0) break;
-            }
-            setAreas(loadedAreas);
-            setMaterials(
-                collected.filter(
-                    (item) =>
-                        !item.finished || (keepMaterialId !== null && item.id === keepMaterialId),
-                ),
+            const result = await readTrainingMaterials(
+                keepMaterialId !== null,
+                () => openedRef.current && tokenRef.current === token,
             );
+            if (!result) return;
+            setAreas(result.areas);
+            setMaterials(result.materials);
             setLoaded(true);
         } catch (cause) {
             if (!openedRef.current || tokenRef.current !== token) return;
@@ -99,8 +86,16 @@ export function useTrainingMaterialOptions({
         [areas],
     );
     const materialOptions = useMemo(
-        () => materials.map((item) => ({ value: item.id, label: item.title })),
-        [materials],
+        () =>
+            materialOptionGroups(
+                materials,
+                {
+                    active: t("Coach.Training.MaterialStatus.Active"),
+                    unsorted: t("Coach.Training.Materials.NotSorted"),
+                },
+                keepMaterialId,
+            ),
+        [keepMaterialId, materials, t],
     );
 
     return {

@@ -1701,3 +1701,12 @@ finding ids and date.
 - **Ruled out:** Applying the review to the opened game automatically, because it adds evaluations and marks and leaves the game with unsaved changes.
 - **Decided by the implementing session (not Felix's words):** the content identifier itself stays as it is, because the reviewer needs it to notice edits; an old link that could mean several games of one day opens none.
 - **Date:** 2026-12-16.
+
+## 2026-12-16 — Training materials get a source, a series and a status; the Coach sorts them
+
+- **Question:** Felix's Materials page listed 99 "unfinished" materials, 96 of them courses of one platform. Should materials be grouped and folded, and should Studio tell materials in use from those merely owned?
+- **Choice (Felix, 2026-12-16, accepting the recommendation):** Both. A material can have a source and a series, and the page folds by them; a series with one material stays a plain row. A status says active, library or completed. The Coach sorts a whole collection in one answer after the player agreed, and one undo takes it back. The Coach's overview names the active materials and counts the rest. The material choice in the task and session dialogs is searchable and grouped.
+- **Felix's words (verbatim, 2026-12-16):** "I think it's not your job to sort my existing materials. I would leave that up to the coach. You should just offer the structure so that the coach can do this later on himself." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Sorting existing materials by the update (they stay as they are, without a status; finished ones are completed); a status that changes by itself when a task is planned or training is logged; folders of any depth; a percentage of progress.
+- **Decided by the implementing session (not Felix's words):** a new material starts in the library; materials with neither source nor series stand last under "Not sorted"; an answer with more than eight changes folds them behind their number.
+- **Date:** 2026-12-16.

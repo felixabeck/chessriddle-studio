@@ -1782,6 +1782,9 @@ mod tests {
                 area_id: None,
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -2420,6 +2423,9 @@ mod tests {
                 area_id: None,
                 location: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();

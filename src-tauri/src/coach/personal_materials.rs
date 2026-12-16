@@ -567,6 +567,9 @@ mod tests {
                 area_id: None,
                 location: Some("/home/someone/secret/book.pdf".into()),
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap()

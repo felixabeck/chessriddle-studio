@@ -12,12 +12,18 @@ import {
 import { AlertCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { NotebookError, TrainingArea, TrainingMaterial } from "@/bindings";
+import type {
+  NotebookError,
+  TrainingArea,
+  TrainingMaterial,
+  TrainingMaterialStatus,
+} from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import {
   hasTrainingMaterialDraftErrors,
+  TRAINING_MAX_MATERIAL_GROUP_CHARS,
   TRAINING_MAX_MATERIAL_KIND_CHARS,
   TRAINING_MAX_MATERIAL_LOCATION_CHARS,
   TRAINING_MAX_MATERIAL_TITLE_CHARS,
@@ -26,6 +32,7 @@ import {
   validateTrainingMaterialDraft,
 } from "@/utils/coach/training";
 import { editBaseOf, isEditConflict } from "./editBase";
+import { MaterialStatusSelect } from "./MaterialStatusSelect";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 
 function formatMaterialFieldError(
@@ -42,10 +49,13 @@ function formatMaterialFieldError(
       });
     case "titleControlChars":
     case "kindControlChars":
+    case "groupControlChars":
     case "locationControlChars":
       return t("Coach.Notebook.Validation.SingleLineOnly");
     case "kindTooLong":
       return t("Coach.Training.Validation.KindTooLong", { max: TRAINING_MAX_MATERIAL_KIND_CHARS });
+    case "groupTooLong":
+      return t("Coach.Training.Validation.KindTooLong", { max: TRAINING_MAX_MATERIAL_GROUP_CHARS });
     case "locationTooLong":
       return t("Coach.Training.Validation.LocationTooLong", {
         max: TRAINING_MAX_MATERIAL_LOCATION_CHARS,
@@ -62,6 +72,8 @@ export function TrainingMaterialDialog({
   mode,
   material,
   kinds,
+  sources,
+  series: knownSeries,
   areas,
   onClose,
   onSaved,
@@ -70,6 +82,9 @@ export function TrainingMaterialDialog({
   mode: "create" | "edit";
   material: TrainingMaterial | null;
   kinds: string[];
+  /** The sources and series in use, offered while typing. */
+  sources: string[];
+  series: string[];
   areas: TrainingArea[];
   onClose: () => void;
   onSaved: (saved: TrainingMaterial) => void;
@@ -81,6 +96,9 @@ export function TrainingMaterialDialog({
   const [areaId, setAreaId] = useState<string | null>(null);
   const [location, setLocation] = useState("");
   const [note, setNote] = useState("");
+  const [source, setSource] = useState("");
+  const [series, setSeries] = useState("");
+  const [status, setStatus] = useState<TrainingMaterialStatus | null>(null);
   const [fieldErrors, setFieldErrors] = useState<TrainingMaterialDraftErrors>({});
   const [submitError, setSubmitError] = useState<NotebookError | null>(null);
   // The `updatedAt` of the material the form was filled from (see `editBaseOf`).
@@ -99,12 +117,18 @@ export function TrainingMaterialDialog({
       setAreaId(material.areaId ?? null);
       setLocation(material.location ?? "");
       setNote(material.note);
+      setSource(material.source ?? "");
+      setSeries(material.series ?? "");
+      setStatus(material.status);
     } else {
       setTitle("");
       setKind("");
       setAreaId(null);
       setLocation("");
       setNote("");
+      setSource("");
+      setSeries("");
+      setStatus("library");
     }
     setFieldErrors({});
     setSubmitError(null);
@@ -114,7 +138,14 @@ export function TrainingMaterialDialog({
   }, [opened, mode, material]);
 
   const handleSubmit = async () => {
-    const errors = validateTrainingMaterialDraft({ title, kind, location, note });
+    const errors = validateTrainingMaterialDraft({
+      title,
+      kind,
+      location,
+      note,
+      source,
+      series,
+    });
     setFieldErrors(errors);
     setSubmitError(null);
     if (hasTrainingMaterialDraftErrors(errors)) {
@@ -129,6 +160,9 @@ export function TrainingMaterialDialog({
         areaId: areaId || null,
         location: location.trim() || null,
         note,
+        source: source.trim() || null,
+        series: series.trim() || null,
+        status,
       };
       const saved =
         mode === "edit" && material
@@ -193,21 +227,59 @@ export function TrainingMaterialDialog({
           data-testid="training-material-title-input"
         />
 
-        {/* The app's own suggestion list: existing kinds are offered, a new kind is typed. */}
-        <Autocomplete
-          label={t("Coach.Training.MaterialDialog.KindLabel")}
-          placeholder={t("Coach.Training.MaterialDialog.KindPlaceholder")}
-          data={kinds}
-          value={kind}
-          onChange={(value) => {
-            setKind(value);
-            if (fieldErrors.kind) {
-              setFieldErrors((prev) => ({ ...prev, kind: undefined }));
-            }
-          }}
-          error={formatMaterialFieldError(t, fieldErrors.kind)}
+        {/* The app's own suggestion lists: the names in use are offered, a new one is typed. */}
+        {(
+          [
+            {
+              field: "kind",
+              label: t("Coach.Training.MaterialDialog.KindLabel"),
+              placeholder: t("Coach.Training.MaterialDialog.KindPlaceholder"),
+              data: kinds,
+              value: kind,
+              setValue: setKind,
+            },
+            {
+              field: "source",
+              label: t("Coach.Training.MaterialDialog.SourceLabel"),
+              placeholder: t("Coach.Training.MaterialDialog.SourcePlaceholder"),
+              data: sources,
+              value: source,
+              setValue: setSource,
+            },
+            {
+              field: "series",
+              label: t("Coach.Training.MaterialDialog.SeriesLabel"),
+              placeholder: t("Coach.Training.MaterialDialog.SeriesPlaceholder"),
+              data: knownSeries,
+              value: series,
+              setValue: setSeries,
+            },
+          ] as const
+        ).map(({ field, label, placeholder, data, value, setValue }) => (
+          <Autocomplete
+            key={field}
+            label={label}
+            placeholder={placeholder}
+            data={data}
+            value={value}
+            onChange={(next) => {
+              setValue(next);
+              if (fieldErrors[field]) {
+                setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+              }
+            }}
+            error={formatMaterialFieldError(t, fieldErrors[field])}
+            disabled={submitting}
+            data-testid={`training-material-${field}-input`}
+          />
+        ))}
+
+        <MaterialStatusSelect
+          label={t("Coach.Training.MaterialDialog.StatusLabel")}
+          value={status}
+          onChange={setStatus}
           disabled={submitting}
-          data-testid="training-material-kind-input"
+          data-testid="training-material-status-input"
         />
 
         {areas.length > 0 && (

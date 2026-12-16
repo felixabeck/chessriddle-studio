@@ -4,6 +4,7 @@ import type {
     CoachChangeRecord,
     NotebookError,
     PersonalPlanProposal,
+    TrainingMaterialStatus,
     TrainingPlan,
 } from "@/bindings";
 import type { CoachNotebookKind, CoachSection, CoachTrainingView } from "@/routes/coach";
@@ -64,10 +65,19 @@ export const coachGameNoteOpenRequestAtom = atom<string | null>(null);
  */
 export const coachTrainingViewAtom = atom<CoachTrainingView>(DEFAULT_COACH_TRAINING_VIEW);
 
+export type MaterialStatusFilter = "all" | TrainingMaterialStatus;
+
 /**
- * Session-only "Show finished" switch in the Coach Training Materials view (T3, T5).
+ * Session-only status filter of the Coach Training Materials view; `null` until the player picks
+ * one, while the view shows the active materials when there are any.
  */
-export const coachTrainingShowFinishedMaterialsAtom = atom<boolean>(false);
+export const coachMaterialFilterAtom = atom<MaterialStatusFilter | null>(null);
+
+/**
+ * Session-only: the material groups the player folded or unfolded, by `MaterialGroup.key`; a group
+ * without an entry is open as `MaterialGroup.openByDefault` says. Deliberately not persisted.
+ */
+export const coachMaterialGroupsOpenAtom = atom<Readonly<Record<string, boolean>>>({});
 
 /**
  * Session-only Insights filter state for the Coach page (O9).

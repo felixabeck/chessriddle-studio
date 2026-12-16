@@ -2038,7 +2038,9 @@ test("Coach Training Materials view renders links and plain locations across wid
                             areaId: "area-2",
                             location: "Shelf 2, blue binder",
                             note: "Cycle 1–3, 30 minutes per day.",
-                            finished: false,
+                            source: null,
+                            series: null,
+                            status: null,
                             createdAt: 1700000001000,
                             updatedAt: 1700000002000,
                         },
@@ -2049,7 +2051,9 @@ test("Coach Training Materials view renders links and plain locations across wid
                             areaId: "area-4",
                             location: "https://example.com/rook-endgames",
                             note: "Lucena and Philidor drills.",
-                            finished: false,
+                            source: null,
+                            series: null,
+                            status: null,
                             createdAt: 1700000001000,
                             updatedAt: 1700000001500,
                         },
@@ -2107,6 +2111,91 @@ test("Coach Training Materials view renders links and plain locations across wid
     });
 });
 
+/** A large collection sorted by the Coach: one platform's courses in series, two single books. */
+const SORTED_MATERIALS = [
+    ...[
+        { series: "In Grandmasters' Mind", count: 18, active: 1, completed: 2 },
+        { series: "Advanced Endgame Theory", count: 16, active: 2, completed: 0 },
+        { series: "Classical Masterpieces, commented by Grandmasters", count: 3, active: 0 },
+        { series: "King Safety", count: 1, active: 0 },
+    ].flatMap(({ series, count, active, completed = 0 }) =>
+        Array.from({ length: count }, (_, i) => ({
+            title: count === 1 ? "Spartan Shield" : `${series}, part ${i + 1}`,
+            kind: "Course",
+            note: "Level 1500–2600 · 5h 22m.",
+            source: "ChessMood",
+            series,
+            status: i < active ? "active" : i < active + completed ? "completed" : "library",
+        })),
+    ),
+    { title: "Woodpecker Method", kind: "Book", source: "Quality Chess", status: "active" },
+    { title: "Notes on thinking at the board", kind: "Notes" },
+    { title: "Notes from a training camp", kind: "Notes" },
+].map((material, i) => ({
+    id: `mat-${i}`,
+    areaId: null,
+    location: null,
+    note: "",
+    source: null,
+    series: null,
+    status: null,
+    createdAt: 1700000001000,
+    updatedAt: 1700000002000,
+    ...material,
+}));
+
+test("Coach Training Materials view folds a large collection by source and series", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    await page.clock.setFixedTime(new Date("2026-11-29T12:00:00Z"));
+    if (testInfo.project.name === "coach-page-dim") {
+        await page.addInitScript(() => {
+            localStorage.setItem("mantine-color-scheme-value", "dark");
+            localStorage.setItem("theme-variant", JSON.stringify("dim"));
+        });
+    }
+    await mockScenario({
+        commands: {
+            notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
+            notebook_list_materials: {
+                result: {
+                    materials: SORTED_MATERIALS,
+                    total: SORTED_MATERIALS.length,
+                    files: [],
+                    filesUnavailable: false,
+                    kinds: ["Book", "Course", "Notes"],
+                    areas: [],
+                },
+            },
+        },
+    });
+    await page.goto("/coach?section=training&view=materials");
+
+    // Opens on what the player works through now.
+    const cards = page.getByTestId("training-material-card").filter({ visible: true });
+    await expect(cards).toHaveCount(4);
+    await page.getByTestId("training-materials-filter").getByText("All (41)").click();
+
+    const minds = page.getByRole("button", { name: /^In Grandmasters' Mind \(18\)/ });
+    await expect(minds).toHaveAttribute("aria-expanded", "false");
+    await expect(minds).toContainText("Active (1) · Completed (2)");
+    const masterpieces = page.getByRole("button", { name: /^Classical Masterpieces/ });
+    await masterpieces.click();
+    await expect(page.getByText("commented by Grandmasters, part 3")).toBeVisible();
+    await expect(page.getByText("In Grandmasters' Mind, part 1", { exact: true })).toHaveCount(0);
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-training-materials-sorted.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});
+
 /** The personal Coach's current notice key (`PERSONAL_COACH_NOTICE_ACCEPTED_KEY`). */
 const PERSONAL_COACH_NOTICE_KEY = "personal-coach-notice-accepted-v17";
 
@@ -2119,7 +2208,9 @@ const MATERIALS_WITH_FILES = {
             areaId: "area-4",
             location: "Shelf 2",
             note: "Rook endings first.",
-            finished: false,
+            source: null,
+            series: null,
+            status: null,
             createdAt: 1700000001000,
             updatedAt: 1700000002000,
         },
@@ -2130,7 +2221,9 @@ const MATERIALS_WITH_FILES = {
             areaId: null,
             location: null,
             note: "",
-            finished: false,
+            source: null,
+            series: null,
+            status: null,
             createdAt: 1700000001000,
             updatedAt: 1700000001500,
         },
@@ -2252,7 +2345,9 @@ const TEXT_MATERIAL_FOR_READER = {
             areaId: null,
             location: null,
             note: "",
-            finished: false,
+            source: null,
+            series: null,
+            status: null,
             createdAt: 1700000001000,
             updatedAt: 1700000002000,
         },
@@ -2503,7 +2598,9 @@ test("Coach Training Calendar view renders the day, the week rows, neutral marks
                             areaId: "area-2",
                             location: "Shelf 2",
                             note: "",
-                            finished: false,
+                            source: null,
+                            series: null,
+                            status: null,
                             createdAt: 1700000001000,
                             updatedAt: 1700000001000,
                         },

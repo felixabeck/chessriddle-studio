@@ -20,6 +20,7 @@ use super::{
     },
     prompt,
     tools::{ANALYSE, OPENING_STATS},
+    training_write_tools::SORT_MATERIALS,
 };
 
 /// The heading of the record at the head of the next question's message.
@@ -213,14 +214,13 @@ impl LookupRecord {
             // What was noted or proposed, by its status: the arguments may be long and are in the
             // answer's own words anyway.
             WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
-            | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | WRITE_GAME_NOTES | UNDO_CHANGES => {
-                Noted {
-                    call: name,
-                    result: None,
-                    line: one_line(result),
-                    keeps_status: true,
-                }
-            }
+            | CREATE_MATERIAL | PROPOSE_PLAN | PROPOSE_TASKS | WRITE_GAME_NOTES | UNDO_CHANGES
+            | SORT_MATERIALS => Noted {
+                call: name,
+                result: None,
+                line: one_line(result),
+                keeps_status: true,
+            },
             _ if is_error_result(result) => Noted {
                 call: call_text,
                 result: None,

@@ -8,6 +8,7 @@ import {
     parseExternalMaterialLocation,
     TRAINING_MAX_AREA_NAME_CHARS,
     TRAINING_MAX_AREAS,
+    TRAINING_MAX_MATERIAL_GROUP_CHARS,
     TRAINING_MAX_MATERIAL_KIND_CHARS,
     TRAINING_MAX_MATERIAL_LOCATION_CHARS,
     TRAINING_MAX_MATERIAL_NOTE_BYTES,
@@ -191,6 +192,8 @@ describe("validateTrainingMaterialDraft", () => {
                     kind: "Book",
                     location: "https://example.com",
                     note: "Cycles 1-3",
+                    source: "ChessMood",
+                    series: "",
                 }),
             ),
         ).toBe(false);
@@ -200,6 +203,8 @@ describe("validateTrainingMaterialDraft", () => {
             kind: "k".repeat(TRAINING_MAX_MATERIAL_KIND_CHARS + 1),
             location: "l".repeat(TRAINING_MAX_MATERIAL_LOCATION_CHARS + 1),
             note: "n".repeat(TRAINING_MAX_MATERIAL_NOTE_BYTES + 1),
+            source: "s".repeat(TRAINING_MAX_MATERIAL_GROUP_CHARS + 1),
+            series: "two\nlines",
         });
         expect(hasTrainingMaterialDraftErrors(errors)).toBe(true);
         expect(errors).toEqual({
@@ -207,6 +212,8 @@ describe("validateTrainingMaterialDraft", () => {
             kind: "kindTooLong",
             location: "locationTooLong",
             note: "noteTooLarge",
+            source: "groupTooLong",
+            series: "groupControlChars",
         });
 
         expect(
@@ -215,6 +222,8 @@ describe("validateTrainingMaterialDraft", () => {
                 kind: "",
                 location: "",
                 note: "",
+                source: "ChessMood",
+                series: "",
             }).title,
         ).toBe("titleTooLong");
     });

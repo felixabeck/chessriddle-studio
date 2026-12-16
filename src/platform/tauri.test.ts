@@ -107,7 +107,7 @@ const mocks = vi.hoisted(() => ({
     notebookListMaterials: vi.fn(),
     notebookCreateMaterial: vi.fn(),
     notebookUpdateMaterial: vi.fn(),
-    notebookSetMaterialFinished: vi.fn(),
+    notebookSetMaterialStatus: vi.fn(),
     notebookDeleteMaterial: vi.fn(),
     notebookListSessionNotes: vi.fn(),
     notebookCreateSessionNote: vi.fn(),
@@ -663,7 +663,7 @@ test.each([
     "notebookListMaterials",
     "notebookCreateMaterial",
     "notebookUpdateMaterial",
-    "notebookSetMaterialFinished",
+    "notebookSetMaterialStatus",
     "notebookDeleteMaterial",
     "notebookListSessionNotes",
     "notebookCreateSessionNote",
@@ -862,7 +862,7 @@ test.each([
                 );
             case "notebookListMaterials":
                 return tauri.notebookListMaterials({
-                    includeFinished: false,
+                    includeCompleted: false,
                     limit: 100,
                     offset: 0,
                 });
@@ -873,6 +873,9 @@ test.each([
                     areaId: null,
                     location: null,
                     note: "",
+                    source: null,
+                    series: null,
+                    status: null,
                 });
             case "notebookUpdateMaterial":
                 return tauri.notebookUpdateMaterial(
@@ -883,11 +886,14 @@ test.each([
                         areaId: null,
                         location: null,
                         note: "",
+                        source: null,
+                        series: null,
+                        status: null,
                     },
                     { kind: "replace" },
                 );
-            case "notebookSetMaterialFinished":
-                return tauri.notebookSetMaterialFinished("mat-1", true);
+            case "notebookSetMaterialStatus":
+                return tauri.notebookSetMaterialStatus("mat-1", "completed");
             case "notebookDeleteMaterial":
                 return tauri.notebookDeleteMaterial("mat-1");
             case "notebookListSessionNotes":
@@ -1333,7 +1339,7 @@ vi.mock("@/bindings/generated", () => ({
         notebookListMaterials: mocks.notebookListMaterials,
         notebookCreateMaterial: mocks.notebookCreateMaterial,
         notebookUpdateMaterial: mocks.notebookUpdateMaterial,
-        notebookSetMaterialFinished: mocks.notebookSetMaterialFinished,
+        notebookSetMaterialStatus: mocks.notebookSetMaterialStatus,
         notebookDeleteMaterial: mocks.notebookDeleteMaterial,
         notebookListSessionNotes: mocks.notebookListSessionNotes,
         notebookCreateSessionNote: mocks.notebookCreateSessionNote,

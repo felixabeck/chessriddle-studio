@@ -10456,7 +10456,7 @@ async function verifyMaterialFileLineAndRemove(session, invoke, materialId, writ
     `),
   );
   const listed = await invoke("notebook_list_materials", {
-    query: { includeFinished: true, limit: 100, offset: 0 },
+    query: { includeCompleted: true, limit: 100, offset: 0 },
   });
   if (!listed.materials?.some((material) => material.id === materialId)) {
     throw new Error("the material itself is gone after Remove file");
@@ -11254,6 +11254,9 @@ async function verifyCoachNotebook({ profileDirectory } = {}) {
             areaId: null,
             location: null,
             note: "",
+            source: "Verify source",
+            series: null,
+            status: "library",
           },
         });
         if (typeof material?.id !== "string") {

@@ -43,7 +43,9 @@ const material: TrainingMaterial = {
   areaId: null,
   location: null,
   note: "",
-  finished: false,
+  source: null,
+  series: null,
+  status: null,
   createdAt: 0,
   updatedAt: 0,
 };

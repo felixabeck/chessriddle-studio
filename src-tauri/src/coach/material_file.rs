@@ -1998,6 +1998,9 @@ mod tests {
                 area_id: None,
                 location: Some("/home/someone/secret/book.pdf".into()),
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .expect("material")
@@ -3820,6 +3823,9 @@ mod tests {
                 kind: None,
                 area_id: None,
                 note: String::new(),
+                source: None,
+                series: None,
+                status: None,
             })
             .await
             .unwrap();
@@ -3855,7 +3861,7 @@ mod tests {
     async fn a_cancelled_read_of_the_store_or_the_notebook_cancels_the_list_and_the_export() {
         use crate::coach::notebook::list_materials_with_files;
         let query = TrainingMaterialListQuery {
-            include_finished: true,
+            include_completed: true,
             limit: 50,
             offset: 0,
         };
@@ -3897,7 +3903,7 @@ mod tests {
             .await
             .unwrap();
         let query = TrainingMaterialListQuery {
-            include_finished: true,
+            include_completed: true,
             limit: 50,
             offset: 0,
         };
@@ -4001,6 +4007,9 @@ mod tests {
             kind: None,
             area_id: None,
             note: String::new(),
+            source: None,
+            series: None,
+            status: None,
         };
         let attached = f
             .notebook

@@ -1,55 +1,52 @@
 import {
   Alert,
-  Badge,
   Button,
   Card,
   Group,
   Loader,
+  SegmentedControl,
   Stack,
-  Switch,
   Text,
   Title,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import {
-  AlertCircle,
-  Check,
-  ExternalLink as ExternalLinkIcon,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Trash2,
-} from "lucide-react";
+import { AlertCircle, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { MaterialFileInfo, NotebookError, TrainingArea, TrainingMaterial } from "@/bindings";
-import { ExternalLink } from "@/components/common/ExternalLink";
-import { IconAction } from "@/components/common/IconAction";
+import type {
+  NotebookError,
+  TrainingMaterial,
+  TrainingMaterialListResult,
+  TrainingMaterialStatus,
+} from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import { assistantAvailableAtom } from "@/state/coachAvailability";
-import { readNotebookRows } from "@/utils/coach/notebook";
-import { parseExternalMaterialLocation, TRAINING_LIST_PAGE_SIZE } from "@/utils/coach/training";
+import { countByStatus, groupMaterials, MATERIAL_STATUSES } from "@/utils/coach/materialGroups";
 import classes from "./CoachPage.module.css";
 import {
-  coachTrainingShowFinishedMaterialsAtom,
+  coachMaterialFilterAtom,
   coachTrainingSnapshotAtom,
   isNotebookStoreFatalError,
+  type MaterialStatusFilter,
   type NotebookStoreFatalState,
 } from "./coachPageState";
+import { useMaterialStatusLabel } from "./MaterialStatusSelect";
+import { readTrainingMaterials } from "./readTrainingMaterials";
 import { TrainingDeleteConfirmModal } from "./TrainingDeleteConfirmModal";
-import { MaterialFileLine } from "./MaterialFileLine";
 import { formatTrainingErrorMessage } from "./trainingErrors";
+import { TrainingMaterialCard } from "./TrainingMaterialCard";
 import { TrainingMaterialDialog } from "./TrainingMaterialDialog";
+import { TrainingMaterialGroups } from "./TrainingMaterialGroups";
 
-type LoadedMaterialsPage = {
-  queryKey: string;
-  materials: TrainingMaterial[];
-  total: number;
-  files: MaterialFileInfo[];
-  filesUnavailable: boolean;
-};
+const NO_MATERIALS: TrainingMaterial[] = [];
+
+/** The spellings of a source or series in use, each once, for the dialog's suggestions. */
+function namesInUse(materials: readonly TrainingMaterial[], field: "source" | "series"): string[] {
+  const names = materials.map((material) => material[field]).filter((name) => name !== null);
+  return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+}
 
 export function TrainingMaterialsView({
   reloadKey,
@@ -59,18 +56,13 @@ export function TrainingMaterialsView({
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
 }) {
   const { t } = useTranslation();
-  const [showFinished, setShowFinished] = useAtom(coachTrainingShowFinishedMaterialsAtom);
+  const statusLabel = useMaterialStatusLabel();
+  const [chosenFilter, setChosenFilter] = useAtom(coachMaterialFilterAtom);
   const [localReload, setLocalReload] = useState(0);
 
-  const [loadedPage, setLoadedPage] = useState<LoadedMaterialsPage | null>(null);
-  const loadedPageRef = useRef(loadedPage);
-  loadedPageRef.current = loadedPage;
-  const [kinds, setKinds] = useState<string[]>([]);
-  const [areas, setAreas] = useState<TrainingArea[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [loaded, setLoaded] = useState<TrainingMaterialListResult | null>(null);
   const [listError, setListError] = useState<NotebookError | null>(null);
-  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
 
   const [dialogState, setDialogState] = useState<
     | { opened: false }
@@ -89,124 +81,77 @@ export function TrainingMaterialsView({
     };
   }, []);
 
-  const currentQueryKey = showFinished ? "all" : "active";
-
-  const fetchPage = useCallback(
-    async (offset: number, append: boolean) => {
-      const token = ++requestTokenRef.current;
-      const queryKey = currentQueryKey;
-      setListError(null);
-      // A reload reads as many materials as the list shows, so it does not shrink (2026-12-10).
-      const shown =
-        !append && loadedPageRef.current?.queryKey === queryKey
-          ? loadedPageRef.current.materials.length
-          : 0;
-      if (append) {
-        setLoadingMore(true);
+  // A reload keeps the list on screen, so a file that is still being read on another material
+  // keeps its read (and its ticket).
+  const fetchMaterials = useCallback(async () => {
+    const token = ++requestTokenRef.current;
+    const isCurrent = () => mountedRef.current && requestTokenRef.current === token;
+    setListError(null);
+    try {
+      const result = await readTrainingMaterials(true, isCurrent);
+      if (result) setLoaded(result);
+    } catch (error) {
+      if (!isCurrent()) return;
+      const code = notebookErrorCode(error);
+      if (code === "cancelled") return;
+      if (isNotebookStoreFatalError(code)) {
+        onStoreFatal(code);
       } else {
-        // A reload of the same list keeps the cards mounted, so a file that is still being read
-        // on another material keeps its read (and its ticket).
-        setLoadedPage((prev) => (prev?.queryKey === queryKey ? prev : null));
-        setLoading(true);
+        setListError(code);
       }
-
-      try {
-        const isCurrent = () => mountedRef.current && requestTokenRef.current === token;
-        // Each page's files and whether they could be read belong to the materials read with it.
-        const pageFiles: MaterialFileInfo[] = [];
-        let pageFilesUnavailable = false;
-        const read = await readNotebookRows(
-          async (from) => {
-            const page = await tauri.notebookListMaterials({
-              includeFinished: showFinished,
-              limit: TRAINING_LIST_PAGE_SIZE,
-              offset: from,
-            });
-            pageFiles.push(...page.files);
-            pageFilesUnavailable ||= page.filesUnavailable;
-            return page;
-          },
-          (page) => page.materials,
-          TRAINING_LIST_PAGE_SIZE,
-          offset,
-          shown,
-          isCurrent,
-        );
-        if (!read) return;
-        const { result, rows } = read;
-        setLoadedPage((prev) => ({
-          queryKey,
-          materials:
-            append && prev && prev.queryKey === queryKey ? [...prev.materials, ...rows] : rows,
-          total: result.total,
-          files:
-            append && prev && prev.queryKey === queryKey
-              ? [...prev.files, ...pageFiles]
-              : pageFiles,
-          filesUnavailable:
-            append && prev && prev.queryKey === queryKey
-              ? prev.filesUnavailable || pageFilesUnavailable
-              : pageFilesUnavailable,
-        }));
-        setKinds(result.kinds);
-        setAreas(result.areas);
-        setListError(null);
-      } catch (error) {
-        if (!mountedRef.current || requestTokenRef.current !== token) return;
-        const code = notebookErrorCode(error);
-        if (code === "cancelled") return;
-        if (isNotebookStoreFatalError(code)) {
-          onStoreFatal(code);
-          setListError(null);
-        } else {
-          setListError(code);
-        }
-      } finally {
-        if (mountedRef.current && requestTokenRef.current === token) {
-          setLoading(false);
-          setLoadingMore(false);
-        }
-      }
-    },
-    [currentQueryKey, onStoreFatal, showFinished],
-  );
+    }
+  }, [onStoreFatal]);
 
   useEffect(() => {
-    void fetchPage(0, false);
-  }, [fetchPage, reloadKey, localReload]);
+    void fetchMaterials();
+  }, [fetchMaterials, reloadKey, localReload]);
 
-  const materials = loadedPage?.queryKey === currentQueryKey ? loadedPage.materials : [];
+  const materials = loaded?.materials ?? NO_MATERIALS;
   // Only a first load of the list waits visibly: a reload keeps what it showed, empty included.
-  const firstLoading = loading && loadedPage?.queryKey !== currentQueryKey;
-  const total = loadedPage?.queryKey === currentQueryKey ? loadedPage.total : 0;
-  const filesUnavailable =
-    loadedPage?.queryKey === currentQueryKey ? loadedPage.filesUnavailable : false;
-  const fileByMaterial = useMemo(() => {
-    const map = new Map<string, MaterialFileInfo>();
-    if (loadedPage?.queryKey === currentQueryKey) {
-      for (const file of loadedPage.files) map.set(file.materialId, file);
-    }
-    return map;
-  }, [currentQueryKey, loadedPage]);
+  const firstLoading = loaded === null && listError === null;
+  const filesUnavailable = loaded?.filesUnavailable ?? false;
+  const fileByMaterial = useMemo(
+    () => new Map((loaded?.files ?? []).map((file) => [file.materialId, file])),
+    [loaded],
+  );
+  const areaNameById = useMemo(
+    () => new Map((loaded?.areas ?? []).map((area) => [area.id, area.name])),
+    [loaded],
+  );
   const coachUsable = useAtomValue(assistantAvailableAtom);
   const showFileHelper =
     materials.length > 0 && !filesUnavailable && (coachUsable || fileByMaterial.size > 0);
   const reloadList = useCallback(() => setLocalReload((n) => n + 1), []);
 
-  const areaNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const area of areas) {
-      map.set(area.id, area.name);
-    }
-    return map;
-  }, [areas]);
+  const counts = useMemo(() => countByStatus(materials), [materials]);
+  const filter = chosenFilter ?? (counts.active > 0 ? "active" : "all");
+  const entries = useMemo(
+    () =>
+      groupMaterials(
+        filter === "all" ? materials : materials.filter((material) => material.status === filter),
+      ),
+    [filter, materials],
+  );
+  const sources = useMemo(() => namesInUse(materials, "source"), [materials]);
+  const series = useMemo(() => namesInUse(materials, "series"), [materials]);
 
-  const handleToggleFinished = async (material: TrainingMaterial) => {
-    setPendingId(material.id);
+  const setPending = (id: string, pending: boolean) =>
+    setPendingIds((prev) => {
+      const next = new Set(prev);
+      if (pending) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  const handleStatus = async (
+    material: TrainingMaterial,
+    status: TrainingMaterialStatus | null,
+  ) => {
+    setPending(material.id, true);
     try {
-      await tauri.notebookSetMaterialFinished(material.id, !material.finished);
+      await tauri.notebookSetMaterialStatus(material.id, status);
       if (!mountedRef.current) return;
-      setLocalReload((n) => n + 1);
+      reloadList();
     } catch (error) {
       if (!mountedRef.current) return;
       const code = notebookErrorCode(error);
@@ -216,14 +161,9 @@ export function TrainingMaterialsView({
         return;
       }
       const message = formatTrainingErrorMessage(t, code, "materials");
-      notifications.show({
-        color: "danger",
-        message,
-      });
+      notifications.show({ color: "danger", message });
     } finally {
-      if (mountedRef.current) {
-        setPendingId(null);
-      }
+      if (mountedRef.current) setPending(material.id, false);
     }
   };
 
@@ -241,12 +181,25 @@ export function TrainingMaterialsView({
   return (
     <Stack gap="md" data-testid="training-materials-view">
       <div className={classes.notebookToolbar}>
-        <Switch
-          label={t("Coach.Training.Materials.ShowFinished")}
-          checked={showFinished}
-          onChange={(event) => setShowFinished(event.currentTarget.checked)}
-          data-testid="training-materials-show-finished"
-        />
+        {materials.length > 0 ? (
+          <SegmentedControl
+            size="xs"
+            className={classes.materialFilter}
+            aria-label={t("Coach.Training.Materials.FilterLabel")}
+            data={[
+              { value: "all", label: `${t("Common.All")} (${materials.length})` },
+              ...MATERIAL_STATUSES.map((status) => ({
+                value: status,
+                label: `${statusLabel(status)} (${counts[status]})`,
+              })),
+            ]}
+            value={filter}
+            onChange={(value) => setChosenFilter(value as MaterialStatusFilter)}
+            data-testid="training-materials-filter"
+          />
+        ) : (
+          <span />
+        )}
         <Button
           leftSection={<Plus size="1rem" strokeWidth={2} aria-hidden />}
           onClick={() => setDialogState({ opened: true, mode: "create" })}
@@ -279,7 +232,7 @@ export function TrainingMaterialsView({
             <Button
               size="xs"
               variant="default"
-              onClick={() => setLocalReload((n) => n + 1)}
+              onClick={reloadList}
               data-testid="training-materials-retry"
             >
               {t("Common.Retry")}
@@ -315,140 +268,32 @@ export function TrainingMaterialsView({
 
       {materials.length > 0 && (
         <Stack gap="sm" data-testid="training-materials-list">
-          {materials.map((material) => {
-            const externalHref = parseExternalMaterialLocation(material.location);
-            const areaName = material.areaId ? areaNameById.get(material.areaId) : undefined;
-            const isPending = pendingId === material.id;
-            return (
-              <Card
-                key={material.id}
-                withBorder
-                radius="lg"
-                padding="md"
-                className={classes.card}
-                data-testid="training-material-card"
-              >
-                <Stack gap="xs">
-                  <div className={classes.notebookCardHeader}>
-                    <div className={classes.notebookCardTitleBlock}>
-                      <Text size="sm" fw={600} className={classes.notebookCardTitle}>
-                        {material.title}
-                      </Text>
-                      <Group gap="xs" mt={4} wrap="wrap">
-                        {material.kind && (
-                          <Badge size="sm" variant="light" color="gray">
-                            {material.kind}
-                          </Badge>
-                        )}
-                        {areaName && (
-                          <Badge size="sm" variant="light" color="gray">
-                            {areaName}
-                          </Badge>
-                        )}
-                        {material.finished && (
-                          <Badge size="sm" variant="light" color="success">
-                            {t("Coach.Training.Materials.FinishedBadge")}
-                          </Badge>
-                        )}
-                      </Group>
-                    </div>
-
-                    <div className={classes.notebookCardActions}>
-                      <IconAction
-                        variant="subtle"
-                        size="sm"
-                        label={t("Coach.Notebook.Action.Edit")}
-                        disabled={isPending}
-                        onClick={() => setDialogState({ opened: true, mode: "edit", material })}
-                        data-testid="training-material-edit"
-                      >
-                        <Pencil size="0.875rem" strokeWidth={2} aria-hidden />
-                      </IconAction>
-                      <IconAction
-                        variant="subtle"
-                        size="sm"
-                        label={
-                          material.finished
-                            ? t("Coach.Training.Materials.Reopen")
-                            : t("Coach.Training.Materials.Finish")
-                        }
-                        disabled={isPending}
-                        onClick={() => void handleToggleFinished(material)}
-                        data-testid="training-material-toggle-finished"
-                      >
-                        {material.finished ? (
-                          <RotateCcw size="0.875rem" strokeWidth={2} aria-hidden />
-                        ) : (
-                          <Check size="0.875rem" strokeWidth={2} aria-hidden />
-                        )}
-                      </IconAction>
-                      <IconAction
-                        variant="subtle"
-                        color="danger"
-                        size="sm"
-                        label={t("Common.Delete")}
-                        disabled={isPending}
-                        onClick={() => setDeleteTarget(material)}
-                        data-testid="training-material-delete"
-                      >
-                        <Trash2 size="0.875rem" strokeWidth={2} aria-hidden />
-                      </IconAction>
-                    </div>
-                  </div>
-
-                  {material.location && (
-                    <div className={classes.notebookCardSource}>
-                      {externalHref ? (
-                        <ExternalLink
-                          href={externalHref}
-                          size="xs"
-                          data-testid="training-material-link"
-                        >
-                          <Group gap={4} display="inline-flex" align="center" wrap="nowrap">
-                            <span>{material.location}</span>
-                            <ExternalLinkIcon size="0.75rem" strokeWidth={2} aria-hidden />
-                          </Group>
-                        </ExternalLink>
-                      ) : (
-                        <Text size="xs" c="dimmed" data-testid="training-material-location-text">
-                          {material.location}
-                        </Text>
-                      )}
-                    </div>
-                  )}
-
-                  {material.note.trim().length > 0 && (
-                    <Text size="sm" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                      {material.note}
-                    </Text>
-                  )}
-
-                  <MaterialFileLine
-                    material={material}
-                    file={fileByMaterial.get(material.id)}
-                    coachUsable={coachUsable}
-                    filesUnavailable={filesUnavailable}
-                    onChanged={reloadList}
-                  />
-                </Stack>
-              </Card>
-            );
-          })}
-
-          {materials.length < total && (
-            <Group justify="center">
-              <Button
-                variant="default"
-                size="sm"
-                loading={loadingMore}
-                disabled={loading || loadingMore || listError !== null}
-                onClick={() => void fetchPage(materials.length, true)}
-                data-testid="training-materials-load-more"
-              >
-                {t("Coach.Notebook.Action.LoadMore")}
-              </Button>
-            </Group>
+          {entries.length === 0 && (
+            <Text size="sm" c="dimmed" data-testid="training-materials-filter-empty">
+              {t("Coach.Training.Materials.FilterEmpty")}
+            </Text>
           )}
+          <TrainingMaterialGroups
+            entries={entries}
+            renderMaterial={(material, groupNames) => (
+              <TrainingMaterialCard
+                key={material.id}
+                material={material}
+                areaName={material.areaId ? areaNameById.get(material.areaId) : undefined}
+                groupNames={groupNames}
+                file={fileByMaterial.get(material.id)}
+                coachUsable={coachUsable}
+                filesUnavailable={filesUnavailable}
+                pending={pendingIds.has(material.id)}
+                onStatus={(target, status) => void handleStatus(target, status)}
+                onEdit={(target) =>
+                  setDialogState({ opened: true, mode: "edit", material: target })
+                }
+                onDelete={setDeleteTarget}
+                onFileChanged={reloadList}
+              />
+            )}
+          />
         </Stack>
       )}
 
@@ -456,12 +301,14 @@ export function TrainingMaterialsView({
         opened={dialogState.opened}
         mode={dialogState.opened ? dialogState.mode : "create"}
         material={dialogState.opened && dialogState.mode === "edit" ? dialogState.material : null}
-        kinds={kinds}
-        areas={areas}
+        kinds={loaded?.kinds ?? []}
+        sources={sources}
+        series={series}
+        areas={loaded?.areas ?? []}
         onClose={() => setDialogState({ opened: false })}
         onSaved={() => {
           setDialogState({ opened: false });
-          setLocalReload((n) => n + 1);
+          reloadList();
         }}
       />
 
@@ -475,7 +322,7 @@ export function TrainingMaterialsView({
         dialogTestId="training-material-delete-dialog"
         confirmTestId="training-material-confirm-delete"
         onDelete={(material) => tauri.notebookDeleteMaterial(material.id)}
-        onDeleted={() => setLocalReload((n) => n + 1)}
+        onDeleted={reloadList}
         onStoreFatal={onStoreFatal}
       />
     </Stack>

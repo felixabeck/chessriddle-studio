@@ -140,7 +140,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["notebookListMaterials", NotebookCommandError],
     ["notebookCreateMaterial", NotebookCommandError],
     ["notebookUpdateMaterial", NotebookCommandError],
-    ["notebookSetMaterialFinished", NotebookCommandError],
+    ["notebookSetMaterialStatus", NotebookCommandError],
     ["notebookDeleteMaterial", NotebookCommandError],
     ["notebookListSessionNotes", NotebookCommandError],
     ["notebookCreateSessionNote", NotebookCommandError],
