@@ -106,6 +106,7 @@ export default function PuzzleBoardSurface({
               orientation={orientation}
               viewOnly
               lastMove={moveHighlight && lastMove ? chessgroundMove(lastMove) : undefined}
+              turnColor={stillPosition.turn}
               fen={makeFen(stillPosition.toSetup())}
               check={moveHighlight && stillPosition.isCheck()}
             />

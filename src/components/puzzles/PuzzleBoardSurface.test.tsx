@@ -1,7 +1,8 @@
 import { MantineProvider } from "@mantine/core";
 import { INITIAL_FEN } from "chessops/fen";
 import { Provider, createStore } from "jotai";
-import type { Config } from "@lichess-org/chessground/config";
+import { configure, type Config } from "@lichess-org/chessground/config";
+import { defaults } from "@lichess-org/chessground/state";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -10,10 +11,14 @@ import { installMatchMediaStub } from "@/tests/matchMedia";
 import { positionFromFen } from "@/utils/chessops";
 import PuzzleBoardSurface from "./PuzzleBoardSurface";
 
-const board = vi.hoisted(() => ({ config: null as Config | null }));
+const board = vi.hoisted(() => ({
+  config: null as Config | null,
+  stillConfig: null as Config | null,
+}));
 vi.mock("@/chessground/Chessground", () => ({
   Chessground: (config: Config) => {
-    board.config = config;
+    if (config.viewOnly) board.stillConfig = config;
+    else board.config = config;
     return <div />;
   },
 }));
@@ -137,4 +142,50 @@ test("promotion survives equal FEN objects but is discarded after a changed posi
   await render(promotionFen);
   expect(surface.querySelector('[role="dialog"]')).toBeNull();
   expect(onMove).not.toHaveBeenCalled();
+});
+
+/** The square Chessground paints as in check for this configuration. */
+function checkSquare(config: Config) {
+  const state = defaults();
+  configure(state, config);
+  return state.check;
+}
+
+test.each([
+  {
+    side: "black",
+    still: "8/7p/3R1kpP/p4p2/8/2b5/P2p1PP1/6K1 b - - 0 44",
+    entered: "8/7p/3R2pP/p3kp2/8/2b5/P2p1PP1/6K1 w - - 1 45",
+    king: "f6",
+  },
+  {
+    side: "white",
+    still: "6k1/8/8/8/8/8/8/r4K2 w - - 0 1",
+    entered: "6k1/8/8/8/8/8/5K2/r7 b - - 1 1",
+    king: "f1",
+  },
+])("the still board marks the checked $side king, also after a move", async (scenario) => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  const stillPosition = positionFromFen(scenario.still)[0]!;
+  for (const fen of [scenario.still, scenario.entered]) {
+    await act(async () =>
+      root!.render(
+        <MantineProvider>
+          <Provider store={createStore()}>
+            <PuzzleBoardSurface
+              position={positionFromFen(fen)[0]!}
+              stillPosition={stillPosition}
+              orientation="white"
+              canPlay
+              onMove={vi.fn()}
+            />
+          </Provider>
+        </MantineProvider>,
+      ),
+    );
+    expect(checkSquare(board.stillConfig!)).toBe(scenario.king);
+    expect(checkSquare(board.config!)).toBeUndefined();
+  }
 });

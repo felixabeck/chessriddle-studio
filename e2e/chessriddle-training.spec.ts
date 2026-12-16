@@ -764,6 +764,56 @@ test("with Show moves off the board keeps the puzzle position until the verdict"
     await expect(page.locator("#left cg-board")).toHaveCount(1);
 });
 
+test("with Show moves off a Black king in check is marked, also after a move", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    await mockScenario({
+        commands: {
+            ...connectedCommands,
+            chessriddle_training_settings: { result: { ...settings, showMoves: false } },
+            chessriddle_training_next: {
+                result: {
+                    ...puzzle,
+                    preEntranceFen: "8/7p/5kpP/p4p2/8/2bR4/P2p1PP1/6K1 w - - 0 44",
+                    entranceMove: "d3d6",
+                    decisionFen: "8/7p/3R1kpP/p4p2/8/2b5/P2p1PP1/6K1 b - - 1 44",
+                },
+            },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Puzzles", exact: true }).click();
+    const still = page.locator("#left cg-board:not([data-puzzle-input-layer] cg-board)");
+    const input = page.locator("#left [data-puzzle-input-layer] cg-board");
+    const check = still.locator("square.check");
+    const expectBlackKingMarked = async () => {
+        await expect(check).toHaveCount(1);
+        await expect
+            .poll(async () => {
+                const king = await still.locator("piece.king.black").boundingBox();
+                const square = await check.boundingBox();
+                return (
+                    king !== null &&
+                    square !== null &&
+                    Math.abs(king.x - square.x) < 1 &&
+                    Math.abs(king.y - square.y) < 1
+                );
+            })
+            .toBe(true);
+    };
+    await expectBlackKingMarked();
+    await playOrientedBoardMove(page, input, "f6", "e5");
+    await expect(page.locator("[data-training-panel]")).toContainText("e5");
+    await expectBlackKingMarked();
+    await testInfo.attach("still-board-black-in-check", {
+        body: await page.screenshot({
+            path: testInfo.outputPath("still-board-black-in-check.png"),
+        }),
+        contentType: "image/png",
+    });
+});
+
 test("solution length changes immediately on the current puzzle and preserves deeper moves", async ({
     page,
     mockScenario,
