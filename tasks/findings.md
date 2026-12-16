@@ -34753,7 +34753,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### Test run 49714458119 on bec18de2f: frontend red, the German glossary test does not know Maia's card note
 
-* **ID:** f-20261216-06 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261216-06 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-16, before pushing "Practice mistakes" (Opus 5.5, direct run practice-mistakes)
 * **CI run:** 49717089267
@@ -34762,3 +34762,6 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Where:** `src/translation/de-DE.test.ts` (the Spiel/Position glossary test), key `Engines.Catalog.Note.HumanLike`.
 * **Failure scenario:** `frontend` fails on every push to master: the test flags "Spielt wie ein Mensch mit der Wertungszahl, …", a form of the verb spielen that its allow-list does not hold. The text itself is right.
 * **Fix:** add the key with its text to the test's `legitimateSpielUses`.
+
+**Handled (2026-12-16, Claude Code Opus 5.5, direct run practice-mistakes):** fixed in c033ae2e8. The glossary test's allow-list names `Engines.Catalog.Note.HumanLike`; the text stays. Proof: `vitest run src/translation` is green (4 of 4), it was the only failing test of both red runs. Lenses review-correctness and review-root-cause (agy) approved.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"84c34fd91a479965abfa28af6d3408269b1b50f41ae43b2874871f7bde28e5a2","header_sha256":"7f9e841afc4b93359584d2cbb6f9773f5095d28caae44bdb3d0eb4440c9c65e2","header_status":"handled","input_sha256":"e409db864c9f0e0c707c3270923fd2d28a8fac100635d9625fef08ce451ffbe3","kind":"mutation-receipt","operation":"37613274c0ce0a40d1cc3c9434074e6d16a1c497c62673303f36031016098008","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-06"],"target":"f-20261216-06","v":1} -->
