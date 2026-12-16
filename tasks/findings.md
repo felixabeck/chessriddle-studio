@@ -34842,7 +34842,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### e2e (3/3) is red: the conversation list test accepts the previous Coach notice
 
-* **ID:** f-20261216-07 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261216-07 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** build material-diagram-lessons
 * **CI run:** 49843516795
 * **Repair owner:** build material-diagram-lessons on tuxedo-atlas, 2026-12-16T16:37:13Z
@@ -34852,3 +34852,5 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Failure scenario:** every `Test` run on master fails in `e2e (3/3)`, so no push may follow and nothing is installed.
 * **Fix:** store the acceptance under the current key.
 * **Impact class:** tooling
+* **Handled (2026-12-16):** commit "test(e2e): accept the current Coach notice in the conversation list test". The test passes in all five Coach page projects in the e2e container. The rebase merged the new test without a conflict, and the container run before the push was made before that rebase.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"621f1c1992ff1ef3f72f57a80ff88c4f4b4fb643a0e16e0bb1b0099070aa52df","header_sha256":"c5b2a2598d82b1cdb8473baff1c3b2d69f5e5b5121162ae6f8393ad65314b182","header_status":"handled","input_sha256":"fac011e6d23767ab5c9ce748d97a9959e65ca66616742fbd6d5a79d0e9387120","kind":"mutation-receipt","operation":"220c2f0f95b9716c1684775ea7dcc845d1b59c53b3a7f517cf6727e3d03009c9","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-07"],"target":"f-20261216-07","v":1} -->
