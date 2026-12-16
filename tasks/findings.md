@@ -34552,7 +34552,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### `pnpm ci:remote:check` steps over a whole Mutation run when one of its jobs was cancelled and hides another job's red
 
-* **ID:** f-20261215-15 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261215-15 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 03456e05-b347-428a-ac9e-95e357462480
 * **Impact class:** tooling
 * **Where:** `scripts/check-remote-ci.mjs` (choice of the `Mutation` run whose frontend jobs are judged), `scripts/check-remote-ci-tests.mjs` (cases around lines 1353-1503), and the description in `.claude/skills/push/SKILL.md` §4.
@@ -34560,6 +34560,10 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Failure scenario:** observed 2026-12-15. Run 49350341583 (2026-12-14) ended with `frontend-mutation (tree-path)` failure, `(annotate-comment)` and `(game-practice)` success and `(workspace-storage)` cancelled. The check reported run 49132299524 of the day before instead. Its reds were already repaired by a handled finding, so a push following the check would have gone out over an unowned red, and it also listed `annotate-comment` as red although its newest result was green.
 * **Proof:** a case in `scripts/check-remote-ci-tests.mjs` with the job results above expects `tree-path` red from the newer run, `annotate-comment` not listed and `workspace-storage` judged by the older run.
 * **Found by:** Claude Code (Opus 5.5), 2026-12-15, before the f-20261215-07 push (see f-20261215-14).
+* **Handled (2026-12-16):** `scripts/check-remote-ci.mjs` judges every frontend mutation job by its own newest result. A `skipped`, `cancelled` or unfinished job is no result, so an older run decides that job alone. The newest completed run with an expanded matrix names the current packages, and a package only older runs name is retired. A package with no result in the newest 10 runs is named without failing. The walk is now one function, `newestJobResults`, shared with the `Test` half. Exit codes and the output lines for red jobs are unchanged. `.claude/skills/push/SKILL.md` §4 describes the rule.
+* **Also changed:** a finished job of a sweep that is still running now counts, as policy §8 and the `Test` half already had it.
+* **Proof:** `scripts/check-remote-ci-tests.mjs`, "each job is judged by its own newest result, past a cancelled sibling", uses the job results of runs 49350341583 and 49132299524: `tree-path` red from the newer run, `annotate-comment` not listed, `workspace-storage` judged by the older run. It fails on the old source, as do the three new cases for a running sweep, a retired package and a package without a result.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"38fe961916417042d24511e82e15cfd297059a6c7d4f2907a86a64806085f9a0","header_sha256":"f23f83f951555dcf9c0e6592647b5457915797ab210527bebb4ea9faa37bc11a","header_status":"handled","input_sha256":"767b3ca8ca0dc01f0241a420962448a27985cbe98ec75fc4a950cb367528bd14","kind":"mutation-receipt","operation":"4376eeb6f82f5fb507a38f7fa7ea931467d9cedae06c2cd2cf4b5f558ffaa84c","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-15"],"target":"f-20261215-15","v":1} -->
 
 ---
 
