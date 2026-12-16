@@ -60,6 +60,8 @@ test("de-DE catalogue never says Spiel or Position for a chess game or position"
         "Board.Practice.PlayRevealedMove":
             "Spiele {{move}} auf dem Brett oder drücke die Leertaste",
         "Board.Opponent.Strength": "Spielstärke",
+        "Engines.Catalog.Note.HumanLike":
+            "Spielt wie ein Mensch mit der Wertungszahl, die du wählst, von 600 bis 2600 auf der Lichess-Skala.",
         "Engines.Options.SkillLevel.Label": "Spielstärke-Stufe",
         "Engines.Options.UCI_Elo.Description":
             "Die Spielstärke, die die Engine bei aktiver Begrenzung anstrebt.",
