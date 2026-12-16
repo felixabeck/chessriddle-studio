@@ -34665,7 +34665,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### The Coach transcript has no way back to the start of a long answer
 
-* **ID:** f-20261215-20 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261215-20 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Where:** `src/components/panels/coach/AiTranscriptFrame.tsx` (the `toEndDock` with the Latest button), `src/components/panels/coach/CoachPanel.module.css`, `src/components/panels/coach/ChatPictures.tsx` (`ChatQuestion`)
 * **Defect:** Felix, 2026-12-15: "when I have a very long answer from the coach. This happens very often and then I want to go back to my last message to read the answer from the coach from the start. And currently I have to scroll up and then look for the one line where I wrote something, which is very annoying." The only button leads to the end.
 * **Failure scenario:** ask for an analysis of a whole game, wait at the end of the transcript for the answer, then try to read it from its start: the question has to be found by scrolling.
@@ -34678,6 +34678,9 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Proof:** e2e in `e2e/coach-board.spec.ts`, also in `coach-board-webkit`: after a long answer the button is visible at the end, a click puts the last question at the top of the transcript and hides the button, Latest leads back; with a short answer it is absent; clicked while an answer is streaming, later text does not move the reader.
 * **Found by:** Felix, 2026-12-15; filed by Claude Code (Fable 5.2)
 * **Impact class:** ux
+* **Handled (2026-12-16):** 92b54bf6a, together with f-20261215-16. "My question" sits beside Latest, in all languages and in the Assistant too. At the transcript's end it gets its own room, because it would otherwise cover the last answer's Undo button at 320 px and at 200 % text.
+* **Proof:** `e2e/coach-board.spec.ts` "a long answer offers the way back to its question", also in `coach-board-webkit`; `transcriptPosition.test.ts`.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"5c6d44b42bfed655c73ac4208f8094f65964cc540ded056f5d8020f0d9e6cd75","header_sha256":"5f75b4218fe236ba7aa1aa8e2d109a0723ebc13772c0ba0469857fd162053b9c","header_status":"handled","input_sha256":"cdaf984232d47323e435e07c8465ff5772b425ee741d6374986c39dee04916b5","kind":"mutation-receipt","operation":"525e9debf54b826018342c3d25280163b13ac6ed3ee8e1dd5d2dfec9ac1a9444","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-20"],"target":"f-20261215-20","v":1} -->
 
 ---
 
