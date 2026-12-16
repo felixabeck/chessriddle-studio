@@ -1047,7 +1047,7 @@
     "Coach.Import.Title": "Importer des notes",
     "Coach.Import.TryAgain": "Réessayer",
     "Coach.InsertLine": "Insérer comme variante",
-    "Coach.InsertUnavailable": "La position de départ de cette ligne n’est plus dans la partie",
+    "Coach.InsertUnavailable": "La position de départ de cette ligne n’est pas dans la partie",
     "Coach.Insights.AccuracyHeading": "Précision",
     "Coach.Insights.AccuracyOverall": "Précision globale",
     "Coach.Insights.AskCoach": "Demander au Coach à propos de ces parties",

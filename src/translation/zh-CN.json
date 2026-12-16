@@ -953,7 +953,7 @@
     "Coach.Import.Title": "导入笔记",
     "Coach.Import.TryAgain": "重试",
     "Coach.InsertLine": "作为变着插入",
-    "Coach.InsertUnavailable": "对局中已没有这条变化的起始局面",
+    "Coach.InsertUnavailable": "对局中没有这条变化的起始局面",
     "Coach.Insights.AccuracyHeading": "准确度",
     "Coach.Insights.AccuracyOverall": "总体准确度",
     "Coach.Insights.AskCoach": "就这些对局询问教练",

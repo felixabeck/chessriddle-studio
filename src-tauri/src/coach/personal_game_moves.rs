@@ -21,7 +21,7 @@ use super::{
 pub(crate) const MOVE_MARK_PREFIX: &str = "move:";
 
 /// The most moves one answer shows as buttons; further marks show as text.
-pub(crate) const MAX_ANSWER_GAME_MOVES: usize = 40;
+pub(crate) const MAX_ANSWER_GAME_MOVES: usize = 80;
 
 /// The longest move number a mark may carry; a longer one is no move of a game.
 const MAX_MOVE_NUMBER_DIGITS: usize = 4;
@@ -37,6 +37,21 @@ pub(crate) struct MarkedMove<'a> {
 /// Used for a mark's inside after [`MOVE_MARK_PREFIX`] and for a `from_game` tool argument
 /// (`"<number>. <SAN>"` / `"<number>... <SAN>"`). `None` when it is not one numbered move.
 pub(crate) fn marked_move(named: &str) -> Option<MarkedMove<'_>> {
+    let (name, token) = move_number(named)?;
+    // The move itself: no second number, which the token reader would strip; castling written with
+    // zeros is still a move.
+    let starts_like_a_number =
+        token.starts_with(|c: char| c.is_ascii_digit()) && !token.starts_with("0-0");
+    if token.is_empty() || starts_like_a_number || token.contains(char::is_whitespace) {
+        return None;
+    }
+    Some(MarkedMove { name, token })
+}
+
+/// Reads the number and side `named` starts with, as [`marked_move`] and a line's start
+/// (`[[at:25... Qxd4]]`, [`super::answer`]) write them, and returns the rest, trimmed. `None`
+/// without a number, or when more dots follow: "5..O-O" would otherwise read as White's move.
+pub(crate) fn move_number(named: &str) -> Option<(GameMoveName, &str)> {
     let named = named.trim();
     let digits = named.len() - named.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     if digits == 0 || digits > MAX_MOVE_NUMBER_DIGITS {
@@ -44,29 +59,18 @@ pub(crate) fn marked_move(named: &str) -> Option<MarkedMove<'_>> {
     }
     let move_number: u64 = named[..digits].parse().ok()?;
     let rest = &named[digits..];
-    let (side, token) = if let Some(token) = rest.strip_prefix("...") {
-        (Color::Black, token)
-    } else if let Some(token) = rest.strip_prefix('…') {
-        (Color::Black, token)
+    let (side, rest) = if let Some(rest) = rest.strip_prefix("...") {
+        (Color::Black, rest)
+    } else if let Some(rest) = rest.strip_prefix('…') {
+        (Color::Black, rest)
     } else {
         (Color::White, rest.strip_prefix('.')?)
     };
-    let token = token.trim();
-    // The move itself: no second number or dots, which the token reader would strip and so read
-    // "5..O-O" as White's move; castling written with zeros is still a move.
-    let starts_like_a_number = token.starts_with(['.', '…'])
-        || (token.starts_with(|c: char| c.is_ascii_digit()) && !token.starts_with("0-0"));
-    if move_number == 0
-        || token.is_empty()
-        || starts_like_a_number
-        || token.contains(char::is_whitespace)
-    {
+    let rest = rest.trim();
+    if move_number == 0 || rest.starts_with(['.', '…']) {
         return None;
     }
-    Some(MarkedMove {
-        name: GameMoveName { move_number, side },
-        token,
-    })
+    Some((GameMoveName { move_number, side }, rest))
 }
 
 /// `segments` with every move mark in their prose replaced: a mark the game's main line confirms
@@ -94,6 +98,7 @@ pub(crate) fn link_moves(
                 Bracket::Segment(PersonalSegment::GameMove {
                     half_moves,
                     san: checked.san,
+                    start_fen: Some(checked.start_fen),
                     fen: checked.fen,
                 })
             }
@@ -156,10 +161,11 @@ mod tests {
         PersonalSegment::Text { text: value.into() }
     }
 
-    fn moved(half_moves: u32, san: &str, fen: &str) -> PersonalSegment {
+    fn moved(half_moves: u32, san: &str, start_fen: &str, fen: &str) -> PersonalSegment {
         PersonalSegment::GameMove {
             half_moves,
             san: san.into(),
+            start_fen: Some(start_fen.into()),
             fen: fen.into(),
         }
     }
@@ -197,12 +203,14 @@ mod tests {
                 moved(
                     7,
                     "Bxc6",
+                    "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4",
                     "r1bqkbnr/1ppp1ppp/p1B5/4p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 4"
                 ),
                 text(" and Black "),
                 moved(
                     8,
                     "dxc6",
+                    "r1bqkbnr/1ppp1ppp/p1B5/4p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 4",
                     "r1bqkbnr/1pp2ppp/p1p5/4p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5"
                 ),
                 text("."),
@@ -321,6 +329,7 @@ mod tests {
         let line = PersonalSegment::Line {
             san: vec!["Nf3".into()],
             uci: vec!["g1f3".into()],
+            start_fen: None,
         };
         let segments = link_moves(
             vec![text("See [[game:0123456789ab]] and "), line.clone()],

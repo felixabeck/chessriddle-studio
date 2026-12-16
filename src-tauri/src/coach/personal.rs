@@ -1651,7 +1651,6 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         cache_key: Some(&cache_key),
         cancellation,
     };
-    let position = request.board.as_ref().map(|board| &board.position);
     let seed = match transcript {
         Some(_) => Vec::new(),
         None => conversation::exchanges_of(&request.history).unwrap_or_default(),
@@ -1760,7 +1759,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     };
     let (plan_proposal, tasks_proposal) = executor.notes.into_proposals();
     let pending_lookups = executor.record.finish();
-    let (text, shown, board) = match position {
+    let (text, shown, board) = match &request.board {
         None => {
             let shown = if text.is_empty() {
                 Vec::new()
@@ -1769,9 +1768,10 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
             };
             (text, shown, None)
         }
-        Some(position) => match turn::finish(
+        Some(board) => match turn::finish(
             &rounds,
-            position,
+            &board.position,
+            &board.mainline,
             messages,
             text,
             sink,
@@ -1837,17 +1837,10 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     TurnOutcome::Completed(answer)
 }
 
-/// An answer's text as the model wrote it, with each checked line back in its brackets and each
-/// game mark as written: the text later turns receive as history, as the renderer's
-/// `coachAnswerText` writes it.
+/// An answer's text as the model wrote it, with each checked line and its start back in its
+/// brackets and each game mark as written: the text later turns receive as history.
 fn answer_text(segments: &[Segment]) -> String {
-    segments
-        .iter()
-        .map(|segment| match segment {
-            Segment::Text { text } => text.clone(),
-            Segment::Line { san, .. } => format!("[[{}]]", san.join(" ")),
-        })
-        .collect()
+    segments.iter().map(Segment::written).collect()
 }
 
 struct AppEmitter<'a, R: tauri::Runtime> {
@@ -7097,6 +7090,7 @@ pub(crate) mod tests {
                 PersonalSegment::Line {
                     san: vec!["e4".into()],
                     uci: vec!["e2e4".into()],
+                    start_fen: None,
                 },
                 PersonalSegment::Text {
                     text: " as in ".into(),
@@ -7125,7 +7119,7 @@ pub(crate) mod tests {
                 "text": "Play [[e4]] as in [[game:0123456789ab]].",
                 "segments": [
                     {"type": "text", "text": "Play "},
-                    {"type": "line", "san": ["e4"], "uci": ["e2e4"]},
+                    {"type": "line", "san": ["e4"], "uci": ["e2e4"], "startFen": null},
                     {"type": "text", "text": " as in "},
                     {"type": "game", "game": {
                         "sourceId": "src",
@@ -7145,6 +7139,7 @@ pub(crate) mod tests {
                 Segment::Line {
                     san: vec!["e4".into(), "e5".into()],
                     uci: vec!["e2e4".into(), "e7e5".into()],
+                    start: None,
                 },
             ]),
             "a [[e4 e5]]"
@@ -10823,16 +10818,62 @@ pub(crate) mod tests {
                     PersonalSegment::Text { text: your },
                     PersonalSegment::GameMove { half_moves: 1, san: e4, .. },
                     PersonalSegment::Text { text: and },
-                    PersonalSegment::GameMove { half_moves: 2, san: e5, fen },
+                    PersonalSegment::GameMove { half_moves: 2, san: e5, start_fen: Some(start), fen },
                     PersonalSegment::Text { text: not_played },
                     PersonalSegment::Game { .. },
                     PersonalSegment::Text { text: play },
                     PersonalSegment::Line { san, .. },
                     PersonalSegment::Text { text: end },
                 ] if your == "Your " && e4 == "e4" && and == " and " && e5 == "e5"
+                    && start == "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
                     && fen == "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
                     && not_played == " are fine, 1...c5 was not played; as against Elena "
                     && play == ", play " && san == &["Nf3"] && end == "."
+            ));
+        }
+
+        #[tokio::test]
+        async fn a_line_from_another_moment_of_the_game_carries_its_start_and_stays_in_the_text() {
+            let (cache, _dir) = seeded_cache().await;
+            // The board part's main line is 1.e4 e5.
+            let written = "Sharper was [[at:1... c5 Nf3 | d6 d4]], now [[Nf3]].";
+            let backend = ScriptedBackend::new(vec![final_round(written)]);
+            let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+            let context = TurnContext::default();
+            let outcome = run(
+                &cache,
+                &backend,
+                &board_request("What about the whole game?", None),
+                Some(PersonalBoardTools {
+                    analyst: &mut analyst,
+                    statistics: None,
+                }),
+                &context,
+                &CancellationToken::new(),
+            )
+            .await;
+            let TurnOutcome::Completed(answer) = outcome else {
+                panic!("expected a completed board turn, got {outcome:?}");
+            };
+            assert_eq!(
+                backend.seen_messages.lock().unwrap().len(),
+                1,
+                "no repair round"
+            );
+            assert_eq!(answer.board, Some(PersonalBoardAnswer { failed_lines: 0 }));
+            // Later turns receive the start with the line.
+            assert_eq!(answer.text, written);
+            assert_eq!(committed_answer(&context), written);
+            assert!(matches!(
+                answer.segments.as_slice(),
+                [
+                    PersonalSegment::Text { .. },
+                    PersonalSegment::Line { san: from_game, start_fen: Some(start), .. },
+                    PersonalSegment::Text { .. },
+                    PersonalSegment::Line { san: from_board, start_fen: None, .. },
+                    PersonalSegment::Text { .. },
+                ] if from_game == &["d6", "d4"] && from_board == &["Nf3"]
+                    && start == "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"
             ));
         }
 

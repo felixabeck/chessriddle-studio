@@ -135,14 +135,14 @@ function InsertableAnswerSegments({
   store: TreeStore;
   renderGame: RenderGameLink;
 }) {
-  const { orientation, insert } = useCoachLineInsert(store, board.fen, board.path);
+  const { orientation, insertTarget } = useCoachLineInsert(store, board.fen, board.path);
   const moveTarget = useCoachGameMoves(store);
   return (
     <CoachSegments
       segments={segments}
       fen={board.fen}
       orientation={orientation}
-      onInsert={insert}
+      insertTarget={insertTarget}
       renderGame={renderGame}
       moveTarget={moveTarget}
     />

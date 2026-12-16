@@ -23,6 +23,7 @@ import {
 } from "./aiTurnController";
 import type { InsightsFilters } from "@/utils/coach/insights";
 import { formatMoveNumber } from "@/utils/format";
+import { rootHalfMoves } from "@/utils/treeReducer";
 import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } from "./utils";
 
 /**
@@ -171,8 +172,11 @@ export type PersonalBoardAnswerFields = {
     path: number[];
 };
 
-/** The most segments an answer keeps; one with more keeps its words only. */
-export const MAX_PERSONAL_SEGMENTS = 400;
+/**
+ * The most segments an answer keeps; one with more keeps its words only. Room for all the native
+ * side marks in one answer (80 lines, 80 moves of the game, 60 game links) with prose around each.
+ */
+export const MAX_PERSONAL_SEGMENTS = 500;
 
 export type PersonalAnswerMessage = {
     id: string;
@@ -394,14 +398,17 @@ function messageBytes(message: PersonalMessage): number {
 
 /**
  * The words a segment adds when an answer is reduced to its words: a game link adds none, a move
- * of the board's game its number and move.
+ * of the board's game its number and move, a line that starts elsewhere in the game its number.
  */
 function segmentWords(segment: PersonalSegment): string {
     switch (segment.type) {
         case "text":
             return segment.text;
         case "line":
-            return segment.san.join(" ");
+            return (
+                (segment.startFen ? formatMoveNumber(rootHalfMoves(segment.startFen) + 1) : "") +
+                segment.san.join(" ")
+            );
         case "game":
             return "";
         case "gameMove":

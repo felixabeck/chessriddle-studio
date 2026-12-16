@@ -11,6 +11,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - When you scroll up in the Coach or the Assistant, the text you are reading stays where it is: while the answer is written, when it is finished, and after you switch to another tab and back. Lines show as clickable moves while the Coach is still writing.
 - The Coach at an analysis board no longer analyses the position before every question. Ask about the takeaways of a game or your training and it answers that; ask about the position and it checks it with the engine first.
 - The Coach knows how long you thought about each move. When a game has clock times, ask where you spent too much time: it reads the time left and the time spent per move, at the board and in your reviewed games, whether or not the game on the board has been reviewed.
+- Ask the Coach about a whole game and every line it names can be played through on the small preview board, whichever move of the game it starts from; before, only lines from the position on your board could. The moves of your game it names show their position too, by pointing at them or with the Tab key, and the button at the end of a line adds it to your game at the move it belongs to.
 - "My question" takes you from a long answer back to your question, so you can read the answer from its start.
 - Main buttons that are unavailable for a moment, such as "Plan it with the Coach" while the Coach answers, stay readable in every theme.
 

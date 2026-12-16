@@ -80,10 +80,14 @@ pub(crate) enum PersonalSegment {
     Text {
         text: String,
     },
-    /// A line that is legal from the board's position, in the library's SAN with its engine moves.
+    /// A line that is legal from where it starts, in the library's SAN with its engine moves.
+    #[serde(rename_all = "camelCase")]
     Line {
         san: Vec<String>,
         uci: Vec<String>,
+        /// The position the line starts from when it is another one of the board's game; null for
+        /// the position the question was asked about.
+        start_fen: Option<String>,
     },
     Game {
         game: PersonalGameLink,
@@ -95,6 +99,8 @@ pub(crate) enum PersonalSegment {
         half_moves: u32,
         /// The move in the library's SAN.
         san: String,
+        /// The position before the move; null only in an answer stored before it was kept.
+        start_fen: Option<String>,
         /// The position after the move.
         fen: String,
     },
@@ -104,7 +110,11 @@ impl From<Segment> for PersonalSegment {
     fn from(segment: Segment) -> Self {
         match segment {
             Segment::Text { text } => Self::Text { text },
-            Segment::Line { san, uci } => Self::Line { san, uci },
+            Segment::Line { san, uci, start } => Self::Line {
+                san,
+                uci,
+                start_fen: start.map(|start| start.fen),
+            },
         }
     }
 }
@@ -337,6 +347,7 @@ mod tests {
         let line = PersonalSegment::Line {
             san: vec!["Nf3".into()],
             uci: vec!["g1f3".into()],
+            start_fen: None,
         };
         let segments = with_game_links(
             vec![
@@ -465,6 +476,7 @@ mod tests {
             PersonalSegment::Line {
                 san: vec!["Nf3".into()],
                 uci: vec!["g1f3".into()],
+                start_fen: None,
             },
         ])
         .unwrap();
@@ -479,7 +491,7 @@ mod tests {
                     "players": "",
                     "dateKey": null,
                 } },
-                { "type": "line", "san": ["Nf3"], "uci": ["g1f3"] },
+                { "type": "line", "san": ["Nf3"], "uci": ["g1f3"], "startFen": null },
             ])
         );
     }

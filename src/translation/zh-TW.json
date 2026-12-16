@@ -953,7 +953,7 @@
     "Coach.Import.Title": "匯入筆記",
     "Coach.Import.TryAgain": "再試一次",
     "Coach.InsertLine": "插入為變例",
-    "Coach.InsertUnavailable": "對局中已沒有這條變化的起始局面",
+    "Coach.InsertUnavailable": "對局中沒有這條變化的起始局面",
     "Coach.Insights.AccuracyHeading": "準確度",
     "Coach.Insights.AccuracyOverall": "整體準確度",
     "Coach.Insights.AskCoach": "就這些對局詢問教練",

@@ -267,12 +267,12 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
     });
 
     test("an answer over the segment bound keeps its words, and a game link adds none", () => {
-        const segments: PersonalSegment[] = Array.from({ length: 401 }, (_, index) =>
+        const segments: PersonalSegment[] = Array.from({ length: 501 }, (_, index) =>
             index % 3 === 0
                 ? { type: "text", text: "a " }
                 : index % 3 === 1
                   ? { type: "game", game }
-                  : { type: "line", san: ["Nf3", "Nc6"], uci: ["g1f3", "b8c6"] },
+                  : { type: "line", san: ["Nf3", "Nc6"], uci: ["g1f3", "b8c6"], startFen: null },
         );
         const [fitted] = boundPersonalConversation({
             id: "c",
@@ -291,19 +291,47 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
         expect(shown).toHaveLength(1);
         expect(shown?.[0]).toEqual({
             type: "text",
-            // 134 texts and 133 lines alternate with 134 links, which add nothing.
-            text: `${"a Nf3 Nc6".repeat(133)}a `,
+            // 167 texts and lines alternate with as many links, which add nothing.
+            text: "a Nf3 Nc6".repeat(167),
         });
     });
 
+    test("an answer with every mark the native side allows keeps its parts", () => {
+        // 80 lines, 80 moves of the game and 60 game links, with prose before, between and after.
+        const marks: PersonalSegment[] = [
+            ...Array<PersonalSegment>(80).fill({
+                type: "line",
+                san: ["Nf3"],
+                uci: ["g1f3"],
+                startFen: null,
+            }),
+            ...Array<PersonalSegment>(80).fill({
+                type: "gameMove",
+                halfMoves: 1,
+                san: "e4",
+                startFen: null,
+                fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+            }),
+            ...Array<PersonalSegment>(60).fill({ type: "game", game }),
+        ];
+        const prose: PersonalSegment = { type: "text", text: " " };
+        const segments = [prose, ...marks.flatMap((mark) => [mark, prose])];
+        const [kept] = boundPersonalConversation({
+            id: "c",
+            messages: [{ id: "a", role: "assistant", state: "completed", text: "x", segments }],
+        }).messages;
+        expect(kept).toMatchObject({ segments });
+    });
+
     test("an answer over the segment bound keeps a move of the game as its number and move", () => {
-        const segments: PersonalSegment[] = Array.from({ length: 401 }, (_, index) =>
+        const segments: PersonalSegment[] = Array.from({ length: 501 }, (_, index) =>
             index % 2 === 0
                 ? { type: "text", text: " " }
                 : {
                       type: "gameMove",
                       halfMoves: 38,
                       san: "hxg5",
+                      startFen: null,
                       fen: "8/8/8/6p1/8/8/8/k6K w - - 0 20",
                   },
         );
@@ -312,7 +340,26 @@ describe("an answer's game links in the window's conversation (step 9)", () => {
             messages: [{ id: "a", role: "assistant", state: "completed", text: "x", segments }],
         }).messages;
         const shown = fitted.role === "assistant" ? fitted.segments : undefined;
-        expect(shown).toEqual([{ type: "text", text: `${" 19...hxg5".repeat(200)} ` }]);
+        expect(shown).toEqual([{ type: "text", text: `${" 19...hxg5".repeat(250)} ` }]);
+    });
+
+    test("an answer over the segment bound keeps where a line of another moment starts", () => {
+        const segments: PersonalSegment[] = Array.from({ length: 501 }, (_, index) =>
+            index % 2 === 0
+                ? { type: "text", text: " " }
+                : {
+                      type: "line",
+                      san: ["Kb2", "Kg2"],
+                      uci: ["a1b2", "h1g2"],
+                      startFen: "8/8/8/6p1/8/8/8/k6K b - - 0 25",
+                  },
+        );
+        const [fitted] = boundPersonalConversation({
+            id: "c",
+            messages: [{ id: "a", role: "assistant", state: "completed", text: "x", segments }],
+        }).messages;
+        const shown = fitted.role === "assistant" ? fitted.segments : undefined;
+        expect(shown).toEqual([{ type: "text", text: `${" 25...Kb2 Kg2".repeat(250)} ` }]);
     });
 });
 

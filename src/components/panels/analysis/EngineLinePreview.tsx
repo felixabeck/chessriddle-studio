@@ -28,8 +28,11 @@ const PREVIEW_FRAME_INSET = 4 + 1;
 /** Edge length of the whole framed preview, which placement keeps inside the window. */
 export const PREVIEW_SIZE = PREVIEW_BOARD_SIZE + 2 * PREVIEW_FRAME_INSET;
 
-/** The preview index of the line's start position, before its first move; only keys reach it. */
-const LINE_START = -1;
+/**
+ * The preview index of the line's start position, before its first move: reached by the move keys,
+ * and what an anchor that names a position without moves shows.
+ */
+export const LINE_START = -1;
 
 type PreviewPosition = { fen: string; lastMove?: Key[]; isCheck: boolean; turn: Color };
 type PreviewMoveInfo = PreviewPosition & { san: string; lastMove: Key[] };
@@ -132,8 +135,11 @@ export function useEngineLinePreview({
   const pinned = current?.pinned === true;
   const lineMoves = current?.frozen ?? moves;
   const positions = engineLinePositions(fen, lineMoves.slice(0, visibleCount));
+  // A preview-only anchor may name a position alone, without moves: its start is what it shows.
   const index =
-    current && positions.length > 0 ? Math.min(current.index, positions.length - 1) : null;
+    current && (positions.length > 0 || previewOnly)
+      ? Math.min(current.index, positions.length - 1)
+      : null;
   const shown =
     index === null ? null : index === LINE_START ? startPosition(fen) : positions[index];
   const open = shown != null;

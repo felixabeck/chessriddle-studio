@@ -6,6 +6,7 @@ import { useFormatSan } from "@/hooks/useFormatSan";
 import { rootHalfMoves } from "@/utils/treeReducer";
 import { EngineLinePreviewMoves, useEngineLinePreview } from "../analysis/EngineLinePreview";
 import { engineLineMoveNumber } from "../analysis/EngineLineMove";
+import { onKeyboardFocus } from "../analysis/previewFocus";
 import classes from "./CoachPanel.module.css";
 
 /**
@@ -23,7 +24,11 @@ function StandaloneMoves({
   return preview.positions.map(({ san }, index) => {
     const { isWhite, moveNumber } = engineLineMoveNumber(halfMoves, index, false);
     return (
-      <span key={index} onMouseEnter={() => preview.hover(index)}>
+      <span
+        key={index}
+        onMouseEnter={() => preview.hover(index)}
+        onFocus={onKeyboardFocus(() => preview.hover(index))}
+      >
         {(index === 0 || isWhite) && (
           <span className={classes.moveNumber}>{`${moveNumber}${isWhite ? "." : "..."}`}</span>
         )}
@@ -41,9 +46,9 @@ function StandaloneMoves({
 }
 
 /**
- * One checked line of an answer. Its moves only preview: hovering or clicking shows the position
- * on a small board and never touches the game. The button at its end is the single way a line
- * gets into the game, as a variation at the position the question was asked about.
+ * One checked line of an answer. Its moves only preview: hovering, keyboard focus or clicking shows
+ * the position on a small board and never touches the game. The button at its end is the single way
+ * a line gets into the game, as a variation at the position it starts from.
  */
 export function CoachLine({
   fen,
@@ -61,7 +66,7 @@ export function CoachLine({
    * without a tab's board and no insert button is shown.
    */
   standalone?: boolean;
-  /** Inserts the line; absent when its starting position is no longer in the game. */
+  /** Inserts the line; absent when its starting position is not in the game. */
   onInsert?: () => void;
 }) {
   const { t } = useTranslation();
@@ -76,7 +81,13 @@ export function CoachLine({
     previewOnly: true,
   });
   return (
-    <span ref={ref} className={classes.line} data-testid="coach-line" onMouseLeave={preview.close}>
+    <span
+      ref={ref}
+      className={classes.line}
+      data-testid="coach-line"
+      onMouseLeave={preview.close}
+      onBlur={preview.close}
+    >
       {standalone ? (
         <StandaloneMoves preview={preview} halfMoves={rootHalfMoves(fen)} />
       ) : (

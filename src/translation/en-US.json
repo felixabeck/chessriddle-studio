@@ -1000,7 +1000,7 @@
     "Coach.Import.Title": "Import notes",
     "Coach.Import.TryAgain": "Try again",
     "Coach.InsertLine": "Insert as variation",
-    "Coach.InsertUnavailable": "The position this line starts from is no longer in the game",
+    "Coach.InsertUnavailable": "The position this line starts from is not in the game",
     "Coach.Insights.AccuracyHeading": "Accuracy",
     "Coach.Insights.AccuracyOverall": "Overall accuracy",
     "Coach.Insights.AskCoach": "Ask the Coach about these games",

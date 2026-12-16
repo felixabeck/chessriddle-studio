@@ -1094,7 +1094,7 @@
     "Coach.Import.Title": "Импорт заметок",
     "Coach.Import.TryAgain": "Попробовать ещё раз",
     "Coach.InsertLine": "Вставить как вариант",
-    "Coach.InsertUnavailable": "Позиции, с которой начинается этот вариант, больше нет в партии",
+    "Coach.InsertUnavailable": "Позиции, с которой начинается этот вариант, нет в партии",
     "Coach.Insights.AccuracyHeading": "Точность",
     "Coach.Insights.AccuracyOverall": "Общая точность",
     "Coach.Insights.AskCoach": "Спросить тренера об этих партиях",

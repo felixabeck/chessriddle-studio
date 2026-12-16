@@ -4,6 +4,7 @@ import { useStore } from "zustand";
 import MoveCell from "@/components/common/MoveCell";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import classes from "./BestMoves.module.css";
+import { onKeyboardFocus } from "./previewFocus";
 
 /**
  * Colour and full-move number of the `index`-th move of an engine line searched after
@@ -17,7 +18,8 @@ export function engineLineMoveNumber(halfMoves: number, index: number, threat: b
 /**
  * One move of an engine line, with its move number, that plays the line up to it on click.
  * `moves` is the line it belongs to, so a frozen preview line plays what it shows. With `onPick`
- * the line is preview-only: a click hands the move to the preview and never changes the game.
+ * the line is preview-only: a click hands the move to the preview and never changes the game, and
+ * keyboard focus previews it like hovering.
  */
 function EngineLineMove({
   san,
@@ -46,7 +48,10 @@ function EngineLineMove({
   const makeMoves = useStore(store, (s) => s.makeMoves);
 
   return (
-    <Box onMouseEnter={() => onHover(index)}>
+    <Box
+      onMouseEnter={() => onHover(index)}
+      onFocus={onPick && onKeyboardFocus(() => onHover(index))}
+    >
       {(index === 0 || isWhite) && (
         <span className={classes.moveNumber}>{`${moveNumber}${isWhite ? "." : "..."}`}</span>
       )}

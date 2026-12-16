@@ -5186,13 +5186,13 @@ export type PersonalPlanProposal = { goal: string; note: string; areas: Proposed
  */
 export type PersonalSegment = { type: "text"; text: string } | 
 /**
- * A line that is legal from the board's position, in the library's SAN with its engine moves.
+ * A line that is legal from where it starts, in the library's SAN with its engine moves.
  */
-{ type: "line"; san: string[]; uci: string[] } | { type: "game"; game: PersonalGameLink } | 
+{ type: "line"; san: string[]; uci: string[]; startFen: string | null } | { type: "game"; game: PersonalGameLink } | 
 /**
  * A move of the board's game that its main line confirms (`personal_game_moves.rs`).
  */
-{ type: "gameMove"; halfMoves: number; san: string; fen: string }
+{ type: "gameMove"; halfMoves: number; san: string; startFen: string | null; fen: string }
 /**
  * Tasks the Coach proposes for coming days (step 20, D). Stored nowhere natively; attached to
  * [`PersonalTurnUpdate::Completed`], where the player adds the tasks they keep from a card.

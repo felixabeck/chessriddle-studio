@@ -165,7 +165,7 @@ const completedBoard = {
     text: "Play [[Nf3]].",
     segments: [
         { type: "text", text: "Play " },
-        { type: "line", san: ["Nf3"], uci: ["g1f3"] },
+        { type: "line", san: ["Nf3"], uci: ["g1f3"], startFen: null },
         { type: "text", text: "." },
     ],
     board: { failedLines: 1 },
@@ -613,10 +613,10 @@ describe("a board answer in the window's conversation", () => {
         expect(bounded.messages.length).toBeLessThan(10);
         expect(boundPersonalConversation({ id: "c", messages: [plain] }).messages).toHaveLength(1);
 
-        const segments = Array.from({ length: 401 }, (_, index) =>
+        const segments = Array.from({ length: 501 }, (_, index) =>
             index % 2 === 0
                 ? { type: "text" as const, text: "a " }
-                : { type: "line" as const, san: ["Nf3"], uci: ["g1f3"] },
+                : { type: "line" as const, san: ["Nf3"], uci: ["g1f3"], startFen: null },
         );
         const many = { ...board, segments };
         const [fitted] = boundPersonalConversation({ id: "c", messages: [many] }).messages;

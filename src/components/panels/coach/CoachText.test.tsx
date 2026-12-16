@@ -55,7 +55,7 @@ describe("CoachText structure (step 19, B)", () => {
   test("a text segment starts a line only first or after a text that ended one", () => {
     const segments: PersonalSegment[] = [
       { type: "text", text: "Play " },
-      { type: "line", san: ["e4"], uci: ["e2e4"] },
+      { type: "line", san: ["e4"], uci: ["e2e4"], startFen: null },
       { type: "text", text: " now.\n" },
       { type: "text", text: "- Then this" },
     ];

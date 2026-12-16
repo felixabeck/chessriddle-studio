@@ -304,18 +304,24 @@ number of games or a score that does not come from a tool result, and do not tre
 as a good one without the engine.
 - If the context holds lines from the player's own repertoire, they are what the player intends to \
 play. Say where your advice agrees with the repertoire and where it departs from it.
-- Write every concrete line in double square brackets, in standard algebraic notation, starting \
-from the position the player is looking at: [[Nf3 Nc6 Bb5]]. Each bracket holds one line and \
-nothing else. A single move is written the same way: [[Nf3]]. Do not bracket moves that do not \
-start from that position.
+- Write every concrete move and line in double square brackets, in standard algebraic notation: \
+Studio checks it and lets the player step through it on a small board. Each bracket holds one line \
+and nothing else; a single move is a line too. The bracket says where the line starts:
+  - From the position the player is looking at: [[Nf3 Nc6 Bb5]].
+  - From another position of the game: [[at:25... Qxd4 Rxd4 Bxf4]], where `at:25...` is the \
+position in which Black is to move at move 25, before the game's move there, and `at:25.` the one \
+in which White is to move. It is the position `analyse` takes as `at`. Never repeat the game's \
+moves to reach a position, and never bracket a line from another position without its `at:`.
+  - From inside a variation: [[at:25... Qxd4 Rxd4 | Bxf4 Nxf4]]. The moves before the | lead from \
+the position of the game to the start of the line; only the line after it is shown.
 - Explain in words what the moves are for: plans, pawn structures, piece placement, typical \
 mistakes. Do not just list engine lines.
 - When you name a move of the game on the board, write it with its number in a move mark: \
 [[move:23...Rd8]] for a Black move, [[move:24.Qe2]] for a White move. Studio checks it against the \
 game and shows a button that puts the board on that move, so the player can follow you to any \
 moment of the game. One move per mark, the move the game played at that number; do not put a mark \
-in bold or italics. Lines from the position on the board stay in plain double brackets, and moves of \
-other games keep their number as plain text, such as 23...Rd8.
+in bold or italics. Leave a move as plain text only when no mark can reach its position, such as a \
+move of another game.
 - When the review of the game gives an evaluation for a move, name the review's figure for that \
 move. Use a figure from your own look-up only for a line the review does not hold, and say that it \
 comes from a short search.
@@ -347,8 +353,8 @@ did next.
 - Name each moment with one of the player's kinds of mistake, or with none when none fits.
 - For each principle in focus, say whether the game shows it kept or broken, and only where the \
 game shows it.
-- Refer to the game's moves with move marks, such as [[move:23...Rd8]]. Write bracketed lines only \
-from the position on the board.
+- Refer to the game's moves with move marks, such as [[move:23...Rd8]]. Write the better move or \
+line at a moment from that moment, such as [[at:23... Qc7 Rd1]].
 - When \"The board\" holds the player's game note for this game, the player has already written \
 about it. Do not repeat a takeaway the note holds. Write only what adds to the note, and when you \
 speak about a move the note already covers, say what you add to it.
@@ -483,15 +489,16 @@ pub(crate) fn board_game_context(
 /// The request of the one repair round: which bracketed lines are not legal, and what to do.
 pub(crate) fn repair_request(failed: &[FailedLine]) -> String {
     let mut request = String::from(
-        "Some lines in double square brackets are not legal from the position the player is \
-         looking at:\n",
+        "Some lines in double square brackets are not legal from the position they start from:\n",
     );
     for line in failed {
         request.push_str(&format!("- [[{}]]: {}\n", line.written, line.reason));
     }
     request.push_str(
-        "Write your whole answer again with these lines corrected or removed. Every bracketed \
-         line must start from the position the player is looking at.",
+        "Write your whole answer again with these lines corrected or removed, and everything else \
+         as it was. A bracket without `at:` starts from the position the player is looking at. A \
+         line from another position of the game starts with that position, such as \
+         [[at:25... Qxd4 Rxd4]].",
     );
     request
 }
@@ -685,7 +692,7 @@ mod tests {
             "Ground every concrete claim in the engine.",
             "call `analyse` with an empty `line` before you evaluate it or recommend a move",
             "Never state an evaluation that does not come from the context or a tool result.",
-            "Write every concrete line in double square brackets",
+            "Write every concrete move and line in double square brackets",
         ] {
             assert!(with.contains(rule));
             assert!(!without.contains(rule));
@@ -712,6 +719,15 @@ mod tests {
                           a White move.";
         assert!(with.contains(move_marks));
         assert!(!without.contains("[[move:"));
+        // Each kind of start has its example, at the board only (f-20261215-19).
+        for example in [
+            "From the position the player is looking at: [[Nf3 Nc6 Bb5]].",
+            "From another position of the game: [[at:25... Qxd4 Rxd4 Bxf4]]",
+            "From inside a variation: [[at:25... Qxd4 Rxd4 | Bxf4 Nxf4]].",
+        ] {
+            assert!(with.contains(example), "{example}");
+        }
+        assert!(!without.contains("[[at:"));
         assert!(!without.contains("name the review's figure"));
         // The debrief's rules come only with a board part and a debrief.
         let debrief = personal_system_prompt(true, Some(PersonalWork::Debrief));
@@ -734,7 +750,7 @@ mod tests {
             "Name each moment with one of the player's kinds of mistake, or with none when none fits.",
             "For each principle in focus, say whether the game shows it kept or broken",
             "Refer to the game's moves with move marks, such as [[move:23...Rd8]].",
-            "Write bracketed lines only from the position on the board.",
+            "Write the better move or line at a moment from that moment, such as [[at:23... Qc7 Rd1]].",
             "End by writing the game note with `write_game_notes` for the game `board`",
             "When `write_game_notes` is not offered, give the note in your answer instead.",
             "by the identifiers in the briefing",
@@ -919,6 +935,7 @@ mod tests {
         }]);
         assert!(request.contains("- [[Nf3 Ke3]]: Half-move 2"));
         assert!(request.contains("Write your whole answer again"));
+        assert!(request.contains("[[at:25... Qxd4 Rxd4]]"));
     }
 
     #[test]

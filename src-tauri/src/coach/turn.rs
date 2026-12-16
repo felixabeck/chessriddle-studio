@@ -5,14 +5,14 @@ use super::{
     backend::Message,
     driver::TurnOutcome,
     error::CoachError,
-    lines::TurnPosition,
+    lines::{GameLine, TurnPosition},
     model_loop::{ModelRounds, ProgressSink},
     prompt,
 };
 
 pub(crate) type TurnEnd = TurnOutcome<Answer>;
 
-/// Checks the final text. Lines that are not legal get one repair round; whatever is still not
+/// Checks the final text against the turn position and `game`, the board's main line. Lines that are not legal get one repair round; whatever is still not
 /// legal afterwards stays in the answer as plain text. Game and move marks stay as written in the
 /// first check and the repair round's check alike.
 ///
@@ -21,12 +21,13 @@ pub(crate) type TurnEnd = TurnOutcome<Answer>;
 pub(crate) async fn finish<A>(
     rounds: &ModelRounds<'_>,
     turn: &TurnPosition,
+    game: &GameLine,
     mut messages: Vec<Message>,
     text: String,
     sink: &mut (dyn ProgressSink<A> + '_),
     repairing: A,
 ) -> TurnEnd {
-    let answer = Answer::parse(&text, turn);
+    let answer = Answer::parse(&text, turn, game);
     if answer.failed.is_empty() {
         return TurnEnd::Completed(answer);
     }
@@ -40,7 +41,7 @@ pub(crate) async fn finish<A>(
     // A repair that asks for a tool instead of answering has failed.
     match rounds.ask(&messages, &mut |_| {}).await {
         Ok(round) if round.tool_calls.is_empty() => {
-            let repaired = Answer::parse(&round.text, turn);
+            let repaired = Answer::parse(&round.text, turn, game);
             if repaired.failed.len() <= answer.failed.len() {
                 TurnEnd::Completed(repaired)
             } else {
@@ -211,6 +212,7 @@ pub(crate) mod tests {
         let end = finish::<()>(
             &rounds,
             &after_e4_e5(),
+            &GameLine::new(START, &["e2e4".to_owned(), "e7e5".to_owned()]).unwrap(),
             vec![Message::User("What now?".into())],
             text.into(),
             &mut told,
@@ -252,6 +254,23 @@ pub(crate) mod tests {
         let (end, _) = finished(&backend, "Play [[Ke4]].", &CancellationToken::new()).await;
         assert_eq!(completed(&end).failed.len(), 1);
         assert_eq!(completed(&end).failed[0].written, "Ke4");
+    }
+
+    #[tokio::test]
+    async fn the_repair_is_read_against_the_game_too() {
+        let backend = ScriptedBackend::new(vec![text("Better was [[at:1... c5 Nf3]].")]);
+        let (end, _) = finished(
+            &backend,
+            "Better was [[1... c5 Nf3]].",
+            &CancellationToken::new(),
+        )
+        .await;
+        let answer = completed(&end);
+        assert!(answer.failed.is_empty());
+        assert!(answer
+            .segments
+            .iter()
+            .any(|segment| segment.written() == "[[at:1... c5 Nf3]]"));
     }
 
     #[tokio::test]

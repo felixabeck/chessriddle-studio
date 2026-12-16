@@ -34,7 +34,7 @@ const boardAnswer: PersonalTurnUpdate = {
     text: "Black usually answers [[e5 Nf3 Nc6]]. As in your rook endgames, keep the plan simple.",
     segments: [
         { type: "text", text: "Black usually answers " },
-        { type: "line", san: ["e5", "Nf3", "Nc6"], uci: ["e7e5", "g1f3", "b8c6"] },
+        { type: "line", san: ["e5", "Nf3", "Nc6"], uci: ["e7e5", "g1f3", "b8c6"], startFen: null },
         { type: "text", text: ". As in your rook endgames, keep the plan simple." },
     ],
     board: { failedLines: 1 },
@@ -289,7 +289,7 @@ test("a game link in a board panel's answer opens the game in another tab and le
         text: `Black usually answers [[e5]], as in your game against Elena [[game:${contentId.slice(0, 12)}]].`,
         segments: [
             { type: "text", text: "Black usually answers " },
-            { type: "line", san: ["e5"], uci: ["e7e5"] },
+            { type: "line", san: ["e5"], uci: ["e7e5"], startFen: null },
             { type: "text", text: ", as in your game against Elena " },
             {
                 type: "game",
@@ -402,6 +402,7 @@ test("a move of the board's game in an answer puts the board on that move, and t
                 type: "gameMove",
                 halfMoves: 2,
                 san: "e5",
+                startFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
                 fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
             },
             { type: "text", text: " keeps the centre balanced; after " },
@@ -409,6 +410,7 @@ test("a move of the board's game in an answer puts the board on that move, and t
                 type: "gameMove",
                 halfMoves: 3,
                 san: "Nf3",
+                startFen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
                 fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
             },
             { type: "text", text: " the knight hits it." },
@@ -457,10 +459,129 @@ test("a move of the board's game in an answer puts the board on that move, and t
     const notation = page.locator("#bottomRight");
     const notationMove = (san: string) => notation.getByRole("button", { name: san, exact: true });
     await expect(notationMove("♘f3")).toHaveAttribute("aria-current", "true");
+    // Pointing at the move previews it, marked, and leaves the board on 2.Nf3.
+    const preview = page.getByTestId("engine-line-preview");
+    await goToE5.hover();
+    await expect(preview.locator("square.last-move")).toHaveCount(2);
+    await expect(preview.locator("piece")).toHaveCount(32);
+    await expect(goToE5).toHaveAttribute("data-previewed", "true");
+    await expect(notationMove("♘f3")).toHaveAttribute("aria-current", "true");
+    // The click shows it on the board instead of the preview.
     await goToE5.click();
+    await expect(preview).toHaveCount(0);
     await expect(notationMove("e5")).toHaveAttribute("aria-current", "true");
     // Only the cursor moved: the game keeps its three moves.
     await expect(notationMove("♘f3")).toBeVisible();
+});
+
+test("lines from later moments of the game preview from their own start while the board stays (f-20261215-19)", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    await prepareCoach(page);
+    // Byrne - Fischer 1956, asked about with the board at the start.
+    const line = (startFen: string, ...san: string[]) => ({
+        type: "line" as const,
+        san,
+        uci: [],
+        startFen,
+    });
+    const text = (value: string) => ({ type: "text" as const, text: value });
+    const wholeGame: PersonalTurnUpdate = {
+        type: "completed",
+        text: "Better was [[at:11. Be2 Nfd7]]. Not [[at:18. Bxe6 Qb5+ Kg1 Ne2+]]. Later [[at:25... Rxa2]] was also good, and at the start [[at:2... d6]]",
+        segments: [
+            text("Better was "),
+            line(
+                "r2q1rk1/pp2ppbp/1np2np1/2Q5/3PPBb1/2N2N2/PP3PPP/3RKB1R w K - 5 11",
+                "Be2",
+                "Nfd7",
+            ),
+            text(". Not "),
+            line(
+                "r3r1k1/pp3pbp/1qp1b1p1/2B5/2BP4/Q1n2N2/P4PPP/3R1K1R w - - 4 18",
+                "Bxe6",
+                "Qb5+",
+                "Kg1",
+                "Ne2+",
+            ),
+            text(". Later "),
+            line("4r1k1/1p3pbp/1Qp3p1/8/r1b5/2n2N2/P4PPP/3R2KR b - - 0 25", "Rxa2"),
+            text(" was also good, and at the start "),
+            line("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2", "d6"),
+        ],
+        board: { failedLines: 0 },
+    };
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: { results: [wholeGame], delay: 300 },
+            notebook_list_coach_changes: { result: [] },
+        },
+    });
+
+    await page.goto("/");
+    const body = await openBoardCoach(page, [
+        ["e2", "e4"],
+        ["e7", "e5"],
+        ["g1", "f3"],
+    ]);
+    await page.getByRole("button", { name: "Go to start", exact: true }).click();
+    const notation = page.locator("#bottomRight");
+    const playedMoves = (await notation.innerText()).trim();
+    await askCoach(body, "Analyse my whole game.");
+    const lines = body.getByTestId("personal-coach-answer").getByTestId("coach-line");
+    await expect(lines).toHaveCount(4);
+    // The board stands at the start: no move is the current one.
+    await expect(notation.locator("[aria-current='true']")).toHaveCount(0);
+
+    const preview = page.getByTestId("engine-line-preview");
+    // [line, the number it starts with, its move to point at, the pieces on the preview then]
+    for (const [index, number, move, count] of [
+        [0, "11.", 1, 30],
+        [1, "18.", 1, 24],
+        [2, "25...", 0, 19],
+    ] as const) {
+        const button = lines.nth(index).getByRole("button").nth(move);
+        await expect(lines.nth(index)).toContainText(number);
+        await button.scrollIntoViewIfNeeded();
+        await button.hover();
+        await expect(preview).toBeVisible();
+        await expect(preview.locator("piece")).toHaveCount(count);
+        await expect(preview.locator("square.last-move")).toHaveCount(2);
+        // The whole preview board stays in the window.
+        await expect(preview).toBeInViewport({ ratio: 1 });
+        await page.mouse.move(2, 2);
+        await expect(preview).toHaveCount(0);
+    }
+    // Previewing changed neither the board nor the game.
+    await expect(notation.locator("[aria-current='true']")).toHaveCount(0);
+    expect((await notation.innerText()).trim()).toBe(playedMoves);
+    // This board's game does not reach the first three positions: nothing can be inserted there.
+    const unavailable = lines.getByRole("button", {
+        name: "The position this line starts from is not in the game",
+    });
+    await expect(unavailable).toHaveCount(3);
+    for (const button of await unavailable.all()) await expect(button).toBeDisabled();
+
+    // The keyboard opens the preview too, and moving on closes it.
+    await composerOf(body).focus();
+    await page.keyboard.press("Shift+Tab");
+    for (let step = 0; step < 12 && (await preview.count()) === 0; step += 1) {
+        await page.keyboard.press("Shift+Tab");
+    }
+    await expect(preview).toBeVisible();
+    await composerOf(body).focus();
+    await expect(preview).toHaveCount(0);
+    await assertAccessible();
+
+    // The last line goes into the game at its own start, after 2.Nf3.
+    await lines.nth(3).getByRole("button", { name: "Insert as variation" }).click();
+    await expect(notation.getByRole("button", { name: "d6", exact: true })).toHaveAttribute(
+        "aria-current",
+        "true",
+    );
 });
 
 /**
@@ -623,7 +744,7 @@ function linedAnswer(topic: string, paragraphs: number): PersonalTurnUpdate {
         .map((part, index) =>
             index % 2 === 0
                 ? { type: "text" as const, text: part }
-                : { type: "line" as const, san: part.split(" "), uci: [] },
+                : { type: "line" as const, san: part.split(" "), uci: [], startFen: null },
         );
     return { type: "completed", text, segments, board: { failedLines: 0 } };
 }

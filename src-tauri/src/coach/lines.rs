@@ -57,6 +57,16 @@ impl TurnPosition {
     pub(crate) fn resolve(&self, tokens: &[String]) -> Result<ResolvedLine, LineError> {
         resolve_line(&self.position, self.castling_mode, tokens)
     }
+
+    /// The position at the end of `line`, which was resolved from this one.
+    pub(crate) fn after(&self, line: &ResolvedLine) -> Self {
+        Self {
+            start_fen: self.start_fen.clone(),
+            moves: self.moves_with(line),
+            castling_mode: self.castling_mode,
+            position: line.end.clone(),
+        }
+    }
 }
 
 /// The game's main line on the board of a personal turn (step 11b, T1): the UCI moves from the
@@ -96,6 +106,8 @@ pub(crate) struct CheckedGameMove {
     pub half_moves: u64,
     /// The move in the library's SAN.
     pub san: String,
+    /// The position before the move.
+    pub start_fen: String,
     /// The position after the move.
     pub fen: String,
 }
@@ -147,6 +159,18 @@ fn half_moves_of(name: GameMoveName) -> Option<u64> {
         .checked_sub(1)?
         .checked_mul(2)?
         .checked_add(u64::from(name.side == Color::Black))
+}
+
+impl std::fmt::Display for GameMoveName {
+    /// The number before a move of that side: "25." or "25...".
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let dots = if self.side == Color::White {
+            "."
+        } else {
+            "..."
+        };
+        write!(f, "{}{dots}", self.move_number)
+    }
 }
 
 fn name_of(half_moves: u64) -> GameMoveName {
@@ -244,6 +268,7 @@ impl GameLine {
         (uci == *played).then(|| CheckedGameMove {
             half_moves: before.half_moves + 1,
             san,
+            start_fen: before.turn.fen(),
             fen: position_fen(&position),
         })
     }
@@ -251,12 +276,7 @@ impl GameLine {
     /// The game's move at `index` with its number, as "41.Rd1" or "41...Rd1".
     pub(crate) fn numbered(&self, index: usize) -> String {
         let name = name_of(self.start_half_moves + index as u64);
-        let dots = if name.side == Color::White {
-            "."
-        } else {
-            "..."
-        };
-        format!("{}{dots}{}", name.move_number, self.san[index])
+        format!("{name}{}", self.san[index])
     }
 }
 

@@ -77,7 +77,7 @@ describe("withoutCoachMarks (game marks: step 9; move marks)", () => {
 
 describe("streamedSegments (f-20261215-16)", () => {
     const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-    const line = (...san: string[]) => ({ type: "line", san, uci: [] });
+    const line = (...san: string[]) => ({ type: "line", san, uci: [], startFen: null });
     const text = (value: string) => ({ type: "text", text: value });
 
     test("a closed legal line is a line, read as the native check reads it", () => {
@@ -103,9 +103,19 @@ describe("streamedSegments (f-20261215-16)", () => {
         expect(streamedSegments(`[[${shuffle} Nf3]]`, START)).toEqual([text(`${shuffle} Nf3`)]);
     });
 
+    test("a line from another moment of the game is its words until the answer is checked", () => {
+        expect(
+            streamedSegments(
+                "Better [[at:25... Qxd4 Rxd4 | Bxf4  Nxf4]] than [[at:12. Nd5]], or [[at:13... Q",
+                START,
+            ),
+        ).toEqual([text("Better 25... Qxd4 Rxd4 Bxf4 Nxf4 than 12. Nd5, or ")]);
+        expect(withoutCoachMarks("Try [[at:1. e4]].")).toBe("Try 1. e4.");
+    });
+
     test("lines beyond an answer's bound are words", () => {
-        const segments = streamedSegments("[[e4]] ".repeat(42), START);
-        expect(segments.filter((segment) => segment.type === "line")).toHaveLength(40);
+        const segments = streamedSegments("[[e4]] ".repeat(82), START);
+        expect(segments.filter((segment) => segment.type === "line")).toHaveLength(80);
         expect(segments.at(-1)).toEqual(text(" e4 e4 "));
     });
 });

@@ -37,7 +37,13 @@ const TRUNCATION_MARK = " […]";
 
 const segmentSchema = z.discriminatedUnion("type", [
     z.object({ type: z.literal("text"), text: z.string() }),
-    z.object({ type: z.literal("line"), san: z.array(z.string()), uci: z.array(z.string()) }),
+    z.object({
+        type: z.literal("line"),
+        san: z.array(z.string()),
+        uci: z.array(z.string()),
+        // Absent before 2026-12-16, when every line started from the answer's own position.
+        startFen: z.string().nullable().default(null),
+    }),
     z.object({
         type: z.literal("game"),
         game: z.object({
@@ -52,6 +58,8 @@ const segmentSchema = z.discriminatedUnion("type", [
         type: z.literal("gameMove"),
         halfMoves: z.number(),
         san: z.string(),
+        // Absent before 2026-12-16: the move previews without its highlight.
+        startFen: z.string().nullable().default(null),
         fen: z.string(),
     }),
 ]);

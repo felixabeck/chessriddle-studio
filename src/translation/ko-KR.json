@@ -953,7 +953,7 @@
     "Coach.Import.Title": "노트 가져오기",
     "Coach.Import.TryAgain": "다시 시도",
     "Coach.InsertLine": "변형 수순으로 삽입",
-    "Coach.InsertUnavailable": "이 수순이 시작되는 포지션이 더 이상 게임에 없습니다",
+    "Coach.InsertUnavailable": "이 수순이 시작되는 포지션이 게임에 없습니다",
     "Coach.Insights.AccuracyHeading": "정확도",
     "Coach.Insights.AccuracyOverall": "전체 정확도",
     "Coach.Insights.AskCoach": "이 대국들에 대해 코치에게 묻기",

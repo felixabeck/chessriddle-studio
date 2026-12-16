@@ -1,40 +1,139 @@
 //! The model's final text, split into prose and checked lines.
 //!
-//! The system prompt asks for every concrete line in double square brackets, in SAN, from the
-//! turn position. Each bracket is resolved by the chess library; a line that is not legal is
-//! never shown as a line. A game mark (`[[game:<id>]]`) and a move mark (`[[move:19...hxg5]]`)
+//! The system prompt asks for every concrete line in double square brackets, in SAN. A plain
+//! bracket starts from the turn position; `[[at:25... Qxd4 Rxd4]]` starts from the position of the
+//! board's game where that side is to move at that number, and `[[at:25... Qxd4 Rxd4 | Bxf4]]`
+//! after the moves before the bar, which are checked too. Each bracket is resolved by the chess
+//! library; a line that is not legal, or whose start the game does not have, is never shown as a
+//! line. A game mark (`[[game:<id>]]`) and a move mark (`[[move:19...hxg5]]`)
 //! are no lines: they stay in the prose exactly as written, for the Coach to resolve, and neither
 //! count toward [`MAX_ANSWER_LINES`] nor fail.
 
-use serde::Serialize;
-use specta::Type;
-
 use super::{
     brackets::{self, Bracket},
-    lines::{move_tokens, TurnPosition},
-    personal_game_moves::MOVE_MARK_PREFIX,
+    lines::{move_tokens, GameLine, GameMoveName, TurnPosition},
+    personal_game_moves::{move_number, MOVE_MARK_PREFIX},
 };
 
 /// The most lines one answer may carry as lines; further brackets stay prose.
-pub(crate) const MAX_ANSWER_LINES: usize = 40;
+pub(crate) const MAX_ANSWER_LINES: usize = 80;
 
 /// What a game mark's inside starts with: `[[game:<id>]]` (step 9).
 pub(crate) const GAME_MARK_PREFIX: &str = "game:";
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
-#[serde(tag = "type", rename_all = "camelCase")]
+/// What a line's inside starts with when it starts from another position of the board's game.
+const START_PREFIX: &str = "at:";
+
+/// Parts the moves that lead to a line's start from the line itself.
+const LEAD_END: char = '|';
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Segment {
     Text {
         text: String,
     },
-    /// A line that is legal from the turn position, in the library's SAN with its engine moves.
+    /// A line that is legal from where it starts, in the library's SAN with its engine moves.
     Line {
         san: Vec<String>,
         uci: Vec<String>,
+        /// Where it starts; `None` for the turn position.
+        start: Option<LineStart>,
     },
 }
 
-/// A bracket whose moves are not legal from the turn position.
+/// The start of a line that does not begin at the turn position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LineStart {
+    /// The position the line starts from, after `lead`.
+    pub fen: String,
+    /// The position of the board's game the mark names.
+    pub at: GameMoveName,
+    /// The checked moves from there to the line's start, in the library's SAN.
+    pub lead: Vec<String>,
+}
+
+impl Segment {
+    /// The segment as the model writes it: a line in its brackets, with its start.
+    pub(crate) fn written(&self) -> String {
+        match self {
+            Self::Text { text } => text.clone(),
+            Self::Line { san, start, .. } => {
+                let line = san.join(" ");
+                match start {
+                    None => format!("[[{line}]]"),
+                    Some(LineStart { at, lead, .. }) if lead.is_empty() => {
+                        format!("[[{START_PREFIX}{at} {line}]]")
+                    }
+                    Some(LineStart { at, lead, .. }) => {
+                        format!(
+                            "[[{START_PREFIX}{at} {} {LEAD_END} {line}]]",
+                            lead.join(" ")
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Resolves the inside of a line's bracket. `Ok(None)` when it names no moves; the error says in
+/// one sentence why the line cannot be shown.
+fn line_of(written: &str, turn: &TurnPosition, game: &GameLine) -> Result<Option<Segment>, String> {
+    let Some(named) = written.strip_prefix(START_PREFIX) else {
+        let tokens = move_tokens(written);
+        if tokens.is_empty() {
+            return Ok(None);
+        }
+        let line = turn.resolve(&tokens).map_err(|error| error.explain())?;
+        return Ok(Some(Segment::Line {
+            san: line.san,
+            uci: line.uci,
+            start: None,
+        }));
+    };
+    let (at, moves) = move_number(named).ok_or_else(|| {
+        "The start is not a move number with its side, such as \"at:25...\" for Black or \"at:25.\" \
+         for White."
+            .to_owned()
+    })?;
+    let (lead, line) = moves.split_once(LEAD_END).unwrap_or(("", moves));
+    let tokens = move_tokens(line);
+    if tokens.is_empty() {
+        return Ok(None);
+    }
+    let position = game.position_at(at).map_err(|error| error.explain())?;
+    let lead = position
+        .turn
+        .resolve(&move_tokens(lead))
+        .map_err(|error| format!("Before the \"{LEAD_END}\": {}", error.explain()))?;
+    let start = position.turn.after(&lead);
+    let line = start.resolve(&tokens).map_err(|error| error.explain())?;
+    Ok(Some(Segment::Line {
+        san: line.san,
+        uci: line.uci,
+        start: Some(LineStart {
+            fen: start.fen(),
+            at,
+            lead: lead.san,
+        }),
+    }))
+}
+
+/// A line's bracket as prose: its moves, without the notation of its start.
+fn line_words(written: &str) -> Bracket<Segment> {
+    match written.strip_prefix(START_PREFIX) {
+        None => Bracket::Inside,
+        Some(named) => Bracket::Replaced(
+            named
+                .split(|c: char| c.is_whitespace() || c == LEAD_END)
+                .filter(|word| !word.is_empty())
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
+    }
+}
+
+/// A bracket whose start or moves are not legal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FailedLine {
     /// What the model wrote between the brackets.
@@ -49,9 +148,9 @@ pub(crate) struct Answer {
 }
 
 impl Answer {
-    /// Reads `text` against the turn position. A failed line stays in the answer as prose without
+    /// Reads `text` against the turn position and `game`, the board's main line. A failed line stays in the answer as prose without
     /// its brackets, so nothing the model wrote is lost and nothing unchecked is offered as a move.
-    pub(crate) fn parse(text: &str, turn: &TurnPosition) -> Self {
+    pub(crate) fn parse(text: &str, turn: &TurnPosition, game: &GameLine) -> Self {
         let mut failed = Vec::new();
         let mut lines = 0;
         let segments = brackets::split_segments(
@@ -61,24 +160,21 @@ impl Answer {
                 if written.starts_with(GAME_MARK_PREFIX) || written.starts_with(MOVE_MARK_PREFIX) {
                     return Bracket::AsWritten;
                 }
-                let tokens = move_tokens(written);
-                if tokens.is_empty() || lines == MAX_ANSWER_LINES {
-                    return Bracket::Inside;
+                if lines == MAX_ANSWER_LINES {
+                    return line_words(written);
                 }
-                match turn.resolve(&tokens) {
-                    Ok(line) => {
+                match line_of(written, turn, game) {
+                    Ok(Some(line)) => {
                         lines += 1;
-                        Bracket::Segment(Segment::Line {
-                            san: line.san,
-                            uci: line.uci,
-                        })
+                        Bracket::Segment(line)
                     }
-                    Err(error) => {
+                    Ok(None) => line_words(written),
+                    Err(reason) => {
                         failed.push(FailedLine {
                             written: written.trim().to_owned(),
-                            reason: error.explain(),
+                            reason,
                         });
-                        Bracket::Inside
+                        line_words(written)
                     }
                 }
             },
@@ -105,12 +201,136 @@ mod tests {
         Segment::Line {
             san: san.iter().map(|m| (*m).to_owned()).collect(),
             uci: uci.iter().map(|m| (*m).to_owned()).collect(),
+            start: None,
         }
+    }
+
+    fn owned(moves: &[&str]) -> Vec<String> {
+        moves.iter().map(|m| (*m).to_owned()).collect()
+    }
+
+    /// 1.e4 e5 2.Nf3 Nc6 3.Bb5 a6; the board stands after 1...e5.
+    fn game() -> GameLine {
+        GameLine::new(
+            START,
+            &owned(&["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6"]),
+        )
+        .unwrap()
+    }
+
+    fn parse(text: &str, turn: &TurnPosition) -> Answer {
+        Answer::parse(text, turn, &game())
+    }
+
+    /// The one line of an answer: its moves, its start's FEN and what it is written back as.
+    fn only_line(answer: &Answer) -> (Vec<String>, Option<String>, String) {
+        assert!(answer.failed.is_empty(), "{:?}", answer.failed);
+        let [segment @ Segment::Line { san, start, .. }] = &answer.segments[..] else {
+            panic!("not one line: {:?}", answer.segments);
+        };
+        (
+            san.clone(),
+            start.as_ref().map(|start| start.fen.clone()),
+            segment.written(),
+        )
+    }
+
+    #[test]
+    fn a_line_starts_from_a_position_of_the_game_before_or_after_the_board() {
+        // After the board's position: Black to move at move 3, before 3...a6.
+        let (san, fen, written) = only_line(&parse("[[at:3... Nf6 4.0-0 Nxe4]]", &turn()));
+        assert_eq!(san, ["Nf6", "O-O", "Nxe4"]);
+        assert_eq!(
+            fen.as_deref(),
+            Some("r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3")
+        );
+        assert_eq!(written, "[[at:3... Nf6 O-O Nxe4]]");
+        // Before it, with the other spellings of a start.
+        for mark in ["[[at:1... c5]]", "[[at: 1…c5]]"] {
+            let (san, fen, written) = only_line(&parse(mark, &turn()));
+            assert_eq!(san, ["c5"]);
+            assert_eq!(
+                fen.as_deref(),
+                Some("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+            );
+            assert_eq!(written, "[[at:1... c5]]");
+        }
+        // After the game's last move.
+        let (san, _, written) = only_line(&parse("[[at:4. Ba4 Nf6]]", &turn()));
+        assert_eq!(san, ["Ba4", "Nf6"]);
+        assert_eq!(written, "[[at:4. Ba4 Nf6]]");
+    }
+
+    #[test]
+    fn moves_before_the_bar_lead_to_the_start_and_are_not_part_of_the_line() {
+        let (san, fen, written) =
+            only_line(&parse("[[at:3... Nf6 4. O-O | 4... Nxe4 5. d4]]", &turn()));
+        assert_eq!(san, ["Nxe4", "d4"]);
+        assert_eq!(
+            fen.as_deref(),
+            Some("r1bqkb1r/pppp1ppp/2n2n2/1B2p3/4P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 5 4")
+        );
+        assert_eq!(written, "[[at:3... Nf6 O-O | Nxe4 d4]]");
+        // What is written back is read as the same line.
+        assert_eq!(
+            parse(&written, &turn()).segments,
+            parse("[[at:3... Nf6 O-O|Nxe4 d4]]", &turn()).segments
+        );
+    }
+
+    #[test]
+    fn a_game_from_a_set_up_position_counts_from_its_own_number() {
+        let start = "6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 30";
+        let game = GameLine::new(start, &owned(&["g8f8", "d1d8"])).unwrap();
+        let board = TurnPosition::new(start, &[]).unwrap();
+        let answer = Answer::parse("[[at:31. Rd7 Ke8]]", &board, &game);
+        let (san, _, written) = only_line(&answer);
+        assert_eq!(san, ["Rd7", "Ke8"]);
+        assert_eq!(written, "[[at:31. Rd7 Ke8]]");
+        let before = Answer::parse("[[at:1. Rd7]]", &board, &game);
+        assert_eq!(before.segments, [text("1. Rd7")]);
+        assert!(before.failed[0].reason.contains("starts at move 30"));
+    }
+
+    #[test]
+    fn a_start_or_line_that_does_not_resolve_is_prose_and_reported() {
+        for (mark, shown, reason) in [
+            ("at:9. Nf3", "9. Nf3", "The game has no move 9 for White"),
+            ("at:3... Ke3", "3... Ke3", "Half-move 1"),
+            (
+                "at:3... Ke3 | Nf6",
+                "3... Ke3 Nf6",
+                "Before the \"|\": Half-move 1",
+            ),
+            ("at:3... Nf6 | O-O Ke3", "3... Nf6 O-O Ke3", "Half-move 2"),
+            ("at:Nf6 O-O", "Nf6 O-O", "not a move number"),
+            // More dots must not turn Black's move into one of White.
+            ("at:3. ... a6", "3. ... a6", "not a move number"),
+        ] {
+            let answer = parse(&format!("See [[{mark}]]."), &turn());
+            assert_eq!(answer.segments, [text(&format!("See {shown}."))]);
+            assert_eq!(answer.failed.len(), 1, "{mark}");
+            assert_eq!(answer.failed[0].written, mark);
+            assert!(
+                answer.failed[0].reason.contains(reason),
+                "{mark}: {}",
+                answer.failed[0].reason
+            );
+        }
+        // A start without a line names no moves: prose, nothing to repair.
+        let answer = parse("[[at:3...]] [[at:3... Nf6 |]]", &turn());
+        assert_eq!(answer.segments, [text("3... 3... Nf6")]);
+        assert!(answer.failed.is_empty());
+        // A board without game moves has no other position to start from.
+        let empty = GameLine::new(START, &[]).unwrap();
+        let answer = Answer::parse("[[at:1. e4]]", &turn(), &empty);
+        assert_eq!(answer.segments, [text("1. e4")]);
+        assert!(answer.failed[0].reason.contains("no game moves"));
     }
 
     #[test]
     fn prose_and_legal_lines_alternate_in_order() {
-        let answer = Answer::parse(
+        let answer = parse(
             "Develop with [[2. Nf3 Nc6 3. Bb5]] or play [[Bc4]].\nBoth are fine.",
             &turn(),
         );
@@ -129,7 +349,7 @@ mod tests {
 
     #[test]
     fn an_illegal_line_becomes_prose_without_brackets_and_is_reported() {
-        let answer = Answer::parse("Try [[Nf3 Nc6 Ke3]] and [[d4]].", &turn());
+        let answer = parse("Try [[Nf3 Nc6 Ke3]] and [[d4]].", &turn());
         assert_eq!(
             answer.segments,
             [
@@ -146,31 +366,36 @@ mod tests {
     #[test]
     fn text_without_lines_and_unbalanced_brackets_stay_prose() {
         assert_eq!(
-            Answer::parse("Just a plan.", &turn()).segments,
+            parse("Just a plan.", &turn()).segments,
             [text("Just a plan.")]
         );
         assert_eq!(
-            Answer::parse("Open [[Nf3 and never closed", &turn()).segments,
+            parse("Open [[Nf3 and never closed", &turn()).segments,
             [text("Open [[Nf3 and never closed")]
         );
         assert_eq!(
-            Answer::parse("Empty [[ ]] and [[1.]] here", &turn()).segments,
+            parse("Empty [[ ]] and [[1.]] here", &turn()).segments,
             [text("Empty   and 1. here")]
         );
-        assert!(Answer::parse("", &turn()).segments.is_empty());
+        assert!(parse("", &turn()).segments.is_empty());
     }
 
     #[test]
     fn markup_inside_a_bracket_never_becomes_a_line() {
-        let answer = Answer::parse("[[<img src=x onerror=alert(1)>]]", &turn());
+        let answer = parse("[[<img src=x onerror=alert(1)>]]", &turn());
         assert_eq!(answer.segments, [text("<img src=x onerror=alert(1)>")]);
         assert_eq!(answer.failed.len(), 1);
     }
 
     #[test]
     fn lines_beyond_the_bound_stay_prose() {
-        let many = "[[Nf3]] ".repeat(MAX_ANSWER_LINES + 2);
-        let answer = Answer::parse(&many, &turn());
+        // Whatever a line starts from counts.
+        let many = format!(
+            "{}{}",
+            "[[at:2. Nc3]] ".repeat(MAX_ANSWER_LINES / 2),
+            "[[Nf3]] ".repeat(MAX_ANSWER_LINES / 2 + 1) + "[[at:2. Nf3]] "
+        );
+        let answer = parse(&many, &turn());
         let lines = answer
             .segments
             .iter()
@@ -179,14 +404,14 @@ mod tests {
         assert_eq!(lines, MAX_ANSWER_LINES);
         assert!(answer.failed.is_empty());
         assert!(
-            matches!(answer.segments.last(), Some(Segment::Text { text }) if text.contains("Nf3"))
+            matches!(answer.segments.last(), Some(Segment::Text { text }) if text == " Nf3 2. Nf3 ")
         );
     }
 
     #[test]
     fn a_game_mark_is_kept_as_written_and_is_no_line() {
         let written = "You lost to Elena [[game:0123456789ab]], so play [[Nf3]].";
-        let kept = Answer::parse(written, &turn());
+        let kept = parse(written, &turn());
         assert_eq!(
             kept.segments,
             [
@@ -201,7 +426,7 @@ mod tests {
     #[test]
     fn a_move_mark_is_kept_as_written() {
         let written = "Your [[move:19...hxg5]] was the turning point; now play [[Nf3]].";
-        let kept = Answer::parse(written, &turn());
+        let kept = parse(written, &turn());
         assert_eq!(
             kept.segments,
             [
@@ -220,7 +445,7 @@ mod tests {
             "[[game:0123456789ab]] ".repeat(MAX_ANSWER_LINES + 2),
             "[[Nf3]] ".repeat(MAX_ANSWER_LINES)
         );
-        let answer = Answer::parse(&many, &turn());
+        let answer = parse(&many, &turn());
         let lines = answer
             .segments
             .iter()

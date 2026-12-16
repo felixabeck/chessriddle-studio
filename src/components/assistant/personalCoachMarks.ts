@@ -5,6 +5,8 @@ import { positionFromFen } from "@/utils/chessops";
 /** What the inside of a mark of the Coach starts with that is no line (`answer.rs`). */
 const GAME_MARK_PREFIX = "game:";
 const MOVE_MARK_PREFIX = "move:";
+/** What a line starts with that begins at another position of the game (`START_PREFIX`). */
+const START_PREFIX = "at:";
 
 /**
  * The longest unclosed `[[` at the very end that is taken for a mark still being written: room for
@@ -16,7 +18,7 @@ export const MAX_STARTED_MARK_CHARS = 600;
 const MAX_LINE_PLIES = 40;
 
 /** The most lines an answer shows as lines (`MAX_ANSWER_LINES` in `answer.rs`). */
-const MAX_ANSWER_LINES = 40;
+const MAX_ANSWER_LINES = 80;
 
 /** Hides a mark still being written at the very end, its first bracket included. */
 function withoutStartedMark(rest: string): string {
@@ -55,7 +57,8 @@ function legalLine(written: string, fen: string): string[] | null {
  * Text of the personal Coach as it is shown while it is written, in the form the finished answer
  * will have (`Answer::parse`), so that finishing changes as little as possible: a line that is
  * legal from `fen` is a line, any other bracket its words, a move mark the move it names, not yet
- * clickable, and a game mark nothing. A mark that is still being written is hidden. Without `fen`
+ * clickable, and a game mark nothing. A line that starts elsewhere in the game (`at:`) is its words
+ * until the answer is checked: only the native side knows the position. A mark that is still being written is hidden. Without `fen`
  * (no board) there are no lines.
  */
 export function streamedSegments(text: string, fen?: string): PersonalSegment[] {
@@ -79,6 +82,14 @@ export function streamedSegments(text: string, fen?: string): PersonalSegment[] 
             prose += written.slice(MOVE_MARK_PREFIX.length).trim();
             continue;
         }
+        if (written.startsWith(START_PREFIX)) {
+            prose += written
+                .slice(START_PREFIX.length)
+                .replaceAll("|", " ")
+                .trim()
+                .replace(/\s+/g, " ");
+            continue;
+        }
         const san = fen && lines < MAX_ANSWER_LINES ? legalLine(written, fen) : null;
         if (!san) {
             prose += written;
@@ -87,7 +98,7 @@ export function streamedSegments(text: string, fen?: string): PersonalSegment[] 
         endProse();
         lines += 1;
         // The engine moves belong to the checked answer; nothing here reads them.
-        segments.push({ type: "line", san, uci: [] });
+        segments.push({ type: "line", san, uci: [], startFen: null });
     }
     prose += withoutStartedMark(rest);
     endProse();

@@ -251,6 +251,10 @@
   background: var(--cf-move-hover);
 }
 
+.gameMove[data-previewed] {
+  background: color-mix(in srgb, var(--cf-primary) 10%, transparent);
+}
+
 .gameMove:focus-visible {
   outline: 3px solid var(--mantine-primary-color-filled);
   outline-offset: 2px;

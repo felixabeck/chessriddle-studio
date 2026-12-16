@@ -1094,7 +1094,7 @@
     "Coach.Import.Title": "Імпорт нотаток",
     "Coach.Import.TryAgain": "Спробувати ще раз",
     "Coach.InsertLine": "Вставити як варіант",
-    "Coach.InsertUnavailable": "Позиції, з якої починається цей варіант, більше немає в партії",
+    "Coach.InsertUnavailable": "Позиції, з якої починається цей варіант, немає в партії",
     "Coach.Insights.AccuracyHeading": "Точність",
     "Coach.Insights.AccuracyOverall": "Загальна точність",
     "Coach.Insights.AskCoach": "Запитати тренера про ці партії",

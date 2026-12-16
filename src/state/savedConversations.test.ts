@@ -179,7 +179,8 @@ describe("the stored projection", () => {
             },
             segments: [
                 { type: "text", text: "Better was " },
-                { type: "line", san: ["Qb6", "Rb1"], uci: ["d8b6", "a1b1"] },
+                { type: "line", san: ["Qb6", "Rb1"], uci: ["d8b6", "a1b1"], startFen: null },
+                { type: "line", san: ["e4"], uci: ["e2e4"], startFen: START_FEN },
                 {
                     type: "game",
                     game: {
@@ -190,7 +191,13 @@ describe("the stored projection", () => {
                         dateKey: null,
                     },
                 },
-                { type: "gameMove", halfMoves: 45, san: "Qb6", fen: START_FEN },
+                {
+                    type: "gameMove",
+                    halfMoves: 45,
+                    san: "Qb6",
+                    startFen: START_FEN,
+                    fen: START_FEN,
+                },
             ],
             board: { failedLines: 1, fen: START_FEN, path: [0, 0, 1] },
             tasksProposal: {
@@ -226,6 +233,33 @@ describe("the stored projection", () => {
             ],
         };
         expect(readStoredConversation(storedBody(full) as string)).toEqual(full);
+    });
+
+    test("an answer stored before lines had a start keeps its lines at the answer's position", () => {
+        const stored = {
+            version: 1,
+            id: ID,
+            messages: [
+                {
+                    id: "a1",
+                    role: "assistant",
+                    text: "Play [[Nf3]].",
+                    state: "completed",
+                    segments: [
+                        { type: "line", san: ["Nf3"], uci: ["g1f3"] },
+                        { type: "gameMove", halfMoves: 1, san: "e4", fen: START_FEN },
+                    ],
+                    board: { fen: START_FEN, path: [] },
+                },
+            ],
+        };
+        expect(readStoredConversation(JSON.stringify(stored))?.messages[0]).toMatchObject({
+            segments: [
+                { type: "line", san: ["Nf3"], startFen: null },
+                { type: "gameMove", san: "e4", startFen: null, fen: START_FEN },
+            ],
+            board: { fen: START_FEN },
+        });
     });
 
     test("an empty conversation has no body and no title", () => {

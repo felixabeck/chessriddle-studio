@@ -46,6 +46,14 @@ const mocks = vi.hoisted(() => ({
   getDbGame: vi.fn(),
   getDatabases: vi.fn(),
   openDatabaseGame: vi.fn(),
+  miniBoard: vi.fn(),
+}));
+
+vi.mock("@/components/common/MiniBoard", () => ({
+  MiniBoard: (props: Record<string, unknown>) => {
+    mocks.miniBoard(props);
+    return null;
+  },
 }));
 
 vi.mock("@/platform/tauri", () => ({
@@ -152,6 +160,32 @@ async function rerender(ui: ReactElement, store: ReturnType<typeof createStore>)
   });
 }
 
+const preview = () => document.querySelector('[data-testid="engine-line-preview"]');
+
+/** What the open preview board was given. */
+function previewedPosition() {
+  expect(preview()).not.toBeNull();
+  const { fen, lastMove } = previewProps();
+  return { fen, lastMove };
+}
+
+const previewProps = () => mocks.miniBoard.mock.calls.at(-1)![0];
+
+async function pointer(element: Element, type: "mouseover" | "mouseout") {
+  await act(async () => {
+    element.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: document.body }));
+  });
+}
+
+/** Focus as the keyboard gives it: jsdom has no tab order, so it is told the focus is visible. */
+async function tabTo(element: HTMLElement) {
+  const matches = element.matches.bind(element);
+  vi.spyOn(element, "matches").mockImplementation(
+    (selector) => selector === ":focus-visible" || matches(selector),
+  );
+  await act(async () => element.focus());
+}
+
 async function click(element: Element | null) {
   expect(element).not.toBeNull();
   await act(async () => {
@@ -248,6 +282,7 @@ function atBoard(
   );
 }
 
+const AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
 const AFTER_E4_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
 
 function boardAnswer(path: number[]) {
@@ -276,7 +311,7 @@ function boardAnswer(path: number[]) {
     },
     segments: [
       { type: "text" as const, text: "Play " },
-      { type: "line" as const, san: ["Nf3", "Nc6"], uci: ["g1f3", "b8c6"] },
+      { type: "line" as const, san: ["Nf3", "Nc6"], uci: ["g1f3", "b8c6"], startFen: null },
       { type: "text" as const, text: "." },
     ],
     board: {
@@ -411,9 +446,184 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
         `[data-testid="coach-line"] button[aria-label="${translations["Coach.InsertUnavailable"]}"]`,
       ),
     ).toBeNull();
-    // The moves still preview: each is a button that pins the preview board.
     expect(el.querySelector('[data-testid="coach-line"]')?.textContent).toMatch(/2\.\s*.*f3/);
+    // The moves still preview: on hover, by keyboard, and pinned by a click.
+    const [nf3, nc6] = el.querySelectorAll<HTMLElement>('[data-testid="coach-line"] button');
+    await pointer(nf3, "mouseover");
+    expect(previewedPosition().lastMove).toEqual(["g1", "f3"]);
+    await pointer(nf3, "mouseout");
+    expect(preview()).toBeNull();
+    await tabTo(nc6);
+    expect(previewedPosition().lastMove).toEqual(["b8", "c6"]);
+    await act(async () => nc6.blur());
+    expect(preview()).toBeNull();
+    await click(nf3);
+    await pointer(nf3, "mouseout");
+    expect(previewedPosition().lastMove).toEqual(["g1", "f3"]);
+    await click(nf3);
+    expect(preview()).toBeNull();
     expect(el.textContent).toContain(translations["Coach.FailedLines"]);
+  });
+
+  describe("lines from other moments of the game (f-20261215-19)", () => {
+    const AFTER_NF3 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+    // Not in the tab's game: 1.e4 c5.
+    const AFTER_C5 = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+
+    function linesAnswer() {
+      const line = (startFen: string | null, ...san: string[]) => ({
+        type: "line" as const,
+        san,
+        uci: [],
+        startFen,
+      });
+      return {
+        id: "a1",
+        role: "assistant" as const,
+        state: "completed" as const,
+        text: "",
+        segments: [
+          line(null, "d4"),
+          line(AFTER_NF3, "d6", "d4"),
+          line(AFTER_E4, "c5"),
+          line(AFTER_C5, "Nc3"),
+        ],
+        board: { fen: AFTER_E4_E5, path: [0, 0] },
+      };
+    }
+
+    test("each line previews, is numbered and is inserted from its own start", async () => {
+      const store = await readyStore();
+      const { tab, tree } = boardTab(["e4", "e5", "Nf3", "Nc6"]);
+      tree.getState().goToStart();
+      store.set(personalConversationAtom, {
+        id: "c",
+        messages: [{ id: "q1", role: "user", text: "The whole game?" }, linesAnswer()],
+      });
+      const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+      await vi.waitFor(() =>
+        expect(el.querySelectorAll('[data-testid="coach-line"]')).toHaveLength(4),
+      );
+      const lines = [...el.querySelectorAll<HTMLElement>('[data-testid="coach-line"]')];
+      expect(lines.map((line) => line.textContent)).toEqual([
+        "2.d4",
+        "2...d63.d4",
+        "1...c5",
+        "2.♘c3",
+      ]);
+
+      const move = [...lines[1].querySelectorAll("button")].find((b) => b.textContent === "d6")!;
+      await pointer(move, "mouseover");
+      expect(previewedPosition()).toEqual({
+        fen: "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3",
+        lastMove: ["d7", "d6"],
+      });
+      expect(previewProps().orientation).toBe("white");
+      // Previewing left the board and the game alone.
+      expect(tree.getState().position).toEqual([]);
+      await pointer(move, "mouseout");
+
+      const insert = (line: HTMLElement) =>
+        line.querySelector<HTMLButtonElement>(
+          `button[aria-label="${translations["Coach.InsertLine"]}"]`,
+        );
+      // 1.e4 c5 is not in the game yet, so a line from there has nowhere to go.
+      expect(insert(lines[3])).toBeNull();
+      await click(insert(lines[1]));
+      await click(insert(lines[2]));
+      const afterE4 = tree.getState().root.children[0];
+      expect(afterE4.children.map((child) => child.san)).toEqual(["e5", "c5"]);
+      expect(afterE4.children[0].children[0].children.map((child) => child.san)).toEqual([
+        "Nc6",
+        "d6",
+      ]);
+      // The inserted variation holds the last line's start now.
+      await click(insert(lines[3]));
+      expect(afterE4AfterC5(tree)).toEqual(["Nc3"]);
+    });
+
+    const answerOf = (...segments: ReturnType<typeof linesAnswer>["segments"]) => ({
+      ...linesAnswer(),
+      segments,
+    });
+    const line = (startFen: string, san: string) => ({
+      type: "line" as const,
+      san: [san],
+      uci: [],
+      startFen,
+    });
+
+    async function mountLines(
+      tree: ReturnType<typeof createTreeStore>,
+      tab: string,
+      answer: ReturnType<typeof answerOf>,
+    ) {
+      const store = await readyStore();
+      store.set(personalConversationAtom, {
+        id: "c",
+        messages: [{ id: "q1", role: "user", text: "Lines?" }, answer],
+      });
+      const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+      await vi.waitFor(() =>
+        expect(el.querySelectorAll('[data-testid="coach-line"]')).toHaveLength(
+          answer.segments.length,
+        ),
+      );
+      return [...el.querySelectorAll<HTMLElement>('[data-testid="coach-line"]')];
+    }
+
+    test("castling, promotion, en passant and mate preview from the board's side, check marked", async () => {
+      const { tab, tree } = boardTab();
+      tree.getState().setHeaders({ ...tree.getState().headers, orientation: "black" });
+      const lines = await mountLines(
+        tree,
+        tab,
+        answerOf(
+          line("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 20", "O-O"),
+          line("8/P6k/8/8/8/8/8/K7 w - - 0 40", "a8=N"),
+          line("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 30", "exd6"),
+          line("6k1/5ppp/8/8/8/8/8/K2R4 w - - 0 33", "Rd8#"),
+        ),
+      );
+      const shown = [];
+      for (const shownLine of lines) {
+        const move = shownLine.querySelector("button")!;
+        await pointer(move, "mouseover");
+        const { fen, orientation, turnColor, check } = previewProps();
+        shown.push({ board: fen.split(" ")[0], orientation, turnColor, check });
+        await pointer(move, "mouseout");
+      }
+      const side = { orientation: "black", turnColor: "black" };
+      expect(shown).toEqual([
+        { board: "r3k2r/8/8/8/8/8/8/R4RK1", ...side, check: false },
+        { board: "N7/7k/8/8/8/8/8/K7", ...side, check: false },
+        { board: "4k3/8/3P4/8/8/8/8/4K3", ...side, check: false },
+        { board: "3R2k1/5ppp/8/8/8/8/8/K7", ...side, check: true },
+      ]);
+    });
+
+    test("a line goes in at the game's first position, and never before it", async () => {
+      const tab = `board-coach-tab-${tabCount++}`;
+      openTabs.push(tab);
+      const tree = createTreeStore(tab);
+      // The tab's game is set up after 1.e4 e5.
+      tree.getState().setState(defaultTree(AFTER_E4_E5));
+      tree.getState().makeMoves({ payload: ["Nf3"] });
+      const [atRoot, before] = await mountLines(
+        tree,
+        tab,
+        answerOf(line(AFTER_E4_E5, "Nc3"), line(AFTER_E4, "c5")),
+      );
+      const insert = (shownLine: HTMLElement) =>
+        shownLine.querySelector<HTMLButtonElement>("button[aria-label]")!;
+      expect(insert(before).disabled).toBe(true);
+      await click(insert(atRoot));
+      expect(tree.getState().root.children.map((child) => child.san)).toEqual(["Nf3", "Nc3"]);
+    });
+
+    function afterE4AfterC5(tree: ReturnType<typeof createTreeStore>) {
+      return tree.getState().root.children[0].children[1].children.map((child) => child.san);
+    }
   });
 
   describe("moves of the board's game", () => {
@@ -428,18 +638,31 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
         turnId: "turn-1",
         segments: [
           { type: "text" as const, text: "Your " },
-          { type: "gameMove" as const, halfMoves: 2, san: "e5", fen: AFTER_E4_E5 },
+          {
+            type: "gameMove" as const,
+            halfMoves: 2,
+            san: "e5",
+            startFen: AFTER_E4,
+            fen: AFTER_E4_E5,
+          },
           { type: "text" as const, text: " was fine; " },
-          { type: "gameMove" as const, halfMoves: 4, san: "Nc6", fen: AFTER_NC6 },
+          {
+            type: "gameMove" as const,
+            halfMoves: 4,
+            san: "Nc6",
+            startFen: null,
+            fen: AFTER_NC6,
+          },
           { type: "text" as const, text: " came later." },
         ],
         board: { fen: AFTER_E4_E5, path: [0, 0] },
       };
     }
 
-    test("a move the tab's game holds is a button that puts the board on it; one it lacks is text", async () => {
+    test("a click on a move the tab's game holds puts the board on it; one it lacks only previews", async () => {
       const store = await readyStore();
       const { tab, tree } = boardTab(["e4", "e5", "Nf3"]);
+      tree.getState().setHeaders({ ...tree.getState().headers, orientation: "black" });
       expect(tree.getState().position).toEqual([0, 0, 0]);
       store.set(personalConversationAtom, {
         id: "c",
@@ -450,22 +673,34 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
         expect(el.querySelector('[data-testid="coach-game-move"]')).not.toBeNull(),
       );
       const buttons = el.querySelectorAll('[data-testid="coach-game-move"]');
-      expect(buttons).toHaveLength(1);
+      expect(buttons).toHaveLength(2);
       expect(buttons[0].textContent).toBe("1...e5");
       expect(buttons[0].getAttribute("aria-label")).toBe(
         translations["PersonalCoach.GameMove.GoTo"].replace("{{move}}", "1...e5"),
       );
-      // 2...Nc6 is not in this game: it shows as text, never as a button.
       expect(el.querySelector('[data-testid="personal-coach-answer"]')?.textContent).toMatch(
         /2\.\.\..*c6 came later/,
       );
+      // 2...Nc6 is not in this game: a click pins its preview and goes nowhere.
+      expect(buttons[1].hasAttribute("aria-label")).toBe(false);
+      await click(buttons[1]);
+      expect(preview()).not.toBeNull();
+      expect(tree.getState().position).toEqual([0, 0, 0]);
+      await click(buttons[1]);
+      expect(preview()).toBeNull();
+
+      await pointer(buttons[0], "mouseover");
+      expect(preview()).not.toBeNull();
+      expect(previewProps().orientation).toBe("black");
       await click(buttons[0]);
       expect(tree.getState().position).toEqual([0, 0]);
+      // The board shows the move now; the preview is gone, so the move keys walk the game.
+      expect(preview()).toBeNull();
       // The game itself is unchanged.
       expect(tree.getState().root.children[0].children[0].children).toHaveLength(1);
     });
 
-    test("in the dock a move of the game is text, not a button", async () => {
+    test("in the dock a move of the game previews on hover and by keyboard, and goes nowhere", async () => {
       const store = await readyStore();
       store.set(personalConversationAtom, {
         id: "c",
@@ -477,7 +712,30 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
           /Your 1\.\.\.e5 was fine/,
         ),
       );
-      expect(el.querySelector('[data-testid="coach-game-move"]')).toBeNull();
+      const buttons = el.querySelectorAll<HTMLElement>('[data-testid="coach-game-move"]');
+      expect([...buttons].map((button) => button.hasAttribute("aria-label"))).toEqual([
+        false,
+        false,
+      ]);
+      await pointer(buttons[0], "mouseover");
+      // The position after 1...e5, with the move marked.
+      expect(previewedPosition()).toEqual({ fen: AFTER_E4_E5, lastMove: ["e7", "e5"] });
+      await pointer(buttons[0], "mouseout");
+      expect(preview()).toBeNull();
+      // An answer stored without the position before the move: the same board, without the mark.
+      // A click focuses a move too; only the keyboard's focus opens the board.
+      await act(async () => buttons[1].focus());
+      expect(preview()).toBeNull();
+      await act(async () => buttons[1].blur());
+      await tabTo(buttons[1]);
+      expect(previewedPosition()).toEqual({ fen: AFTER_NC6, lastMove: undefined });
+      expect(previewProps()).toMatchObject({
+        orientation: "white",
+        turnColor: "white",
+        check: false,
+      });
+      await act(async () => buttons[1].blur());
+      expect(preview()).toBeNull();
     });
 
     test("the move is found where the position is now, and never before the tree's root", () => {
@@ -485,7 +743,13 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
       tree.getState().goToStart();
       tree.getState().makeMoves({ payload: ["e4", "e5"] });
       const root = tree.getState().root;
-      const e5 = { type: "gameMove" as const, halfMoves: 2, san: "e5", fen: AFTER_E4_E5 };
+      const e5 = {
+        type: "gameMove" as const,
+        halfMoves: 2,
+        san: "e5",
+        startFen: AFTER_E4,
+        fen: AFTER_E4_E5,
+      };
       // The main line (1.d4) does not reach it; the side line does.
       expect(locateGameMove(root, e5)).toEqual([1, 0]);
       // The same position at another move number is another moment of the game.
@@ -505,11 +769,23 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
       expect(root.halfMoves).toBe(2);
       // The root's own position is no move of this game: nothing was played to reach it here.
       expect(
-        locateGameMove(root, { type: "gameMove", halfMoves: 2, san: "e5", fen: AFTER_E4_E5 }),
+        locateGameMove(root, {
+          type: "gameMove",
+          halfMoves: 2,
+          san: "e5",
+          startFen: null,
+          fen: AFTER_E4_E5,
+        }),
       ).toBeNull();
       // 2...Nc6 is the game's second move from the root.
       expect(
-        locateGameMove(root, { type: "gameMove", halfMoves: 4, san: "Nc6", fen: AFTER_NC6 }),
+        locateGameMove(root, {
+          type: "gameMove",
+          halfMoves: 4,
+          san: "Nc6",
+          startFen: null,
+          fen: AFTER_NC6,
+        }),
       ).toEqual([0, 0]);
     });
   });
