@@ -34637,6 +34637,9 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Not run:** a question to a real model inside the app, which needs a signed-in connection a drain does not have.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"6e1c614b84858d57291072ebda493be1b0b43dcaa6076cff9c9fc17d8eda5e5e","header_sha256":"8b8b61965b95b887a25250f787694ed87de0c8edf8bdad1401300d9369f0dbbc","header_status":"handled","input_sha256":"d2083d26aa25103ecd159f188ca431f2eaf1e0621eeca9076e03d317450395f4","kind":"mutation-receipt","operation":"ea8e62b95d784dfcecc54f3511f7865a5c1e0b627e242313168be60526a75e01","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-18"],"target":"f-20261215-18","v":1} -->
 
+* **Commit reference:** `e44409709` was rebased before the push; `git log --grep "Finding: f-20261215-18"` finds the published commit.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"6c5fc2e9583fb7ad83eca9c2beefc6f3a62011ac4e27ab38d65ea0d2cde9d2ce","input_sha256":"b328379aab64cc74c4c6fca1f7cb504fd1c91a8f11517e42ce42d64b77f513b1","kind":"mutation-receipt","operation":"015c5fd3320dfaaae18369b9e76b502f723431438c5e7fcf6148e281b3efcb8b","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-18"],"target":"f-20261215-18","v":1} -->
+
 ---
 
 ## 2026-12-15 — filed through the inbox spool
