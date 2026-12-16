@@ -73,6 +73,98 @@ async fn a_saved_conversation_is_listed_newest_first_read_back_and_replaced_unde
 }
 
 #[tokio::test]
+async fn a_name_survives_later_saves_keeps_the_order_and_can_be_taken_away() {
+    let (store, _dir) = store();
+    for (id, at) in [(ID_A, T0), (ID_B, T0 + 10.0)] {
+        save_conversation(&store, summary(id, "Question", at, at), body(id))
+            .await
+            .unwrap();
+    }
+    rename_conversation(&store, ID_A.into(), Some("Rook endings".into()))
+        .await
+        .unwrap();
+    let listed = store.list().await.unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|s| (s.id.as_str(), s.name.as_deref()))
+            .collect::<Vec<_>>(),
+        [(ID_B, None), (ID_A, Some("Rook endings"))]
+    );
+    assert_eq!(listed[1].title, "Question");
+    assert_eq!(listed[1].updated_at, T0);
+
+    save_conversation(
+        &store,
+        summary(ID_A, "Question, changed", T0, T0 + 20.0),
+        body(ID_A),
+    )
+    .await
+    .unwrap();
+    let listed = store.list().await.unwrap();
+    assert_eq!(listed[0].name.as_deref(), Some("Rook endings"));
+    assert_eq!(listed[0].title, "Question, changed");
+
+    rename_conversation(&store, ID_A.into(), None)
+        .await
+        .unwrap();
+    assert_eq!(store.list().await.unwrap()[0].name, None);
+}
+
+#[tokio::test]
+async fn a_rename_refuses_an_invalid_name_and_an_unknown_conversation() {
+    let (store, _dir) = store();
+    save_conversation(&store, summary(ID_A, "Q", T0, T0), body(ID_A))
+        .await
+        .unwrap();
+    for (id, name) in [
+        (ID_A, "  ".to_owned()),
+        (ID_A, "a\u{7}b".to_owned()),
+        (ID_A, "x".repeat(MAX_TITLE_CHARS + 1)),
+        ("nope", "Name".to_owned()),
+    ] {
+        assert_eq!(
+            rename_conversation(&store, id.into(), Some(name)).await,
+            Err(SavedConversationError::InvalidInput)
+        );
+    }
+    assert_eq!(
+        rename_conversation(&store, ID_B.into(), Some("Name".into())).await,
+        Err(SavedConversationError::NotFound)
+    );
+    assert_eq!(store.list().await.unwrap()[0].name, None);
+}
+
+#[tokio::test]
+async fn a_store_from_before_names_keeps_its_conversations_and_takes_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_path(&dir);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    // The schema Studio wrote until 2026-12-16.
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(&format!(
+            "CREATE TABLE Conversations (Id TEXT PRIMARY KEY NOT NULL, Title TEXT NOT NULL, \
+             CreatedAt INTEGER NOT NULL, UpdatedAt INTEGER NOT NULL, Messages INTEGER NOT NULL, \
+             Body TEXT NOT NULL); \
+             INSERT INTO Conversations VALUES ('{ID_A}', 'Kept', 1, 2, 2, '{{}}'); \
+             PRAGMA user_version = 1;"
+        ))
+        .unwrap();
+    // Opened twice: the column is added once.
+    for _ in 0..2 {
+        let store = SavedConversationStore::for_test(AppDataDir::for_test(dir.path()));
+        let listed = store.list().await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].title, "Kept");
+        rename_conversation(&store, ID_A.into(), Some("Mine".into()))
+            .await
+            .unwrap();
+        assert_eq!(store.list().await.unwrap()[0].name.as_deref(), Some("Mine"));
+    }
+}
+
+#[tokio::test]
 async fn a_delete_is_idempotent_and_an_unknown_id_reads_as_not_found() {
     let (store, _dir) = store();
     save_conversation(&store, summary(ID_A, "Q", T0, T0), body(ID_A))

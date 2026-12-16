@@ -1,7 +1,11 @@
 import { atom } from "jotai";
 import { z } from "zod";
 import i18n from "@/i18n";
-import type { SavedConversationError, SavedConversationSummary } from "@/bindings";
+import type {
+    SavedConversationEntry,
+    SavedConversationError,
+    SavedConversationSummary,
+} from "@/bindings";
 import { isCoachError, savedConversationErrorCode } from "@/platform/coach";
 import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
@@ -18,17 +22,17 @@ import { loadPersonalTurnChanges, startNewPersonalConversation } from "./persona
 /**
  * Saved Coach conversations (2026-12-15): the window's conversation is kept in the native store
  * `coach/conversations.db3` (`src-tauri/src/coach/saved_conversations.rs`) whenever what it holds
- * changes, and earlier conversations can be resumed or deleted.
+ * changes, and earlier conversations can be resumed, named or deleted.
  *
  * What is stored is a projection of the conversation: picture data is left out (a question keeps
  * its count), an answer's notebook changes are left out (resuming reads them again by its turn id)
  * and so is the transient "adding" mark of a task proposal. A save runs only when that projection
  * differs from the last one saved or read for the conversation, so reading, resuming and reloading
- * changes never write and never move a conversation's time. Every save, delete and list read of
- * the window runs through one queue, in order.
+ * changes never write and never move a conversation's time. Every save, rename, delete and list
+ * read of the window runs through one queue, in order.
  */
 
-/** Characters of the first question a title keeps. */
+/** Characters a title keeps of the first question, and a name of the user's own may have. */
 export const MAX_TITLE_CHARS = 120;
 /** The native body bound (`MAX_BODY_BYTES`), less room for the envelope. */
 export const MAX_STORED_BODY_BYTES = 1024 * 1024 - 1024;
@@ -190,16 +194,25 @@ export function storedBody(conversation: PersonalConversation): string | null {
     return body();
 }
 
+/** Text on one line: control characters become spaces, as the native store refuses them. */
+function oneLine(text: string): string {
+    return text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+}
+
+/** What the list calls a conversation: the name the user gave it, else its title. */
+export function conversationLabel(conversation: SavedConversationEntry): string {
+    return conversation.name ?? conversation.title;
+}
+
 /**
  * The title of a saved conversation: its first question with words, on one line, shortened; while
- * every question is pictures alone, a fixed name. `null` without a question. Control characters
- * become spaces, because the native store refuses a title that holds one.
+ * every question is pictures alone, a fixed name. `null` without a question.
  */
 export function conversationTitle(conversation: PersonalConversation): string | null {
     let picturesAlone = false;
     for (const message of conversation.messages) {
         if (message.role !== "user") continue;
-        const text = message.text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+        const text = oneLine(message.text);
         if (text) {
             return text.length <= MAX_TITLE_CHARS ? text : `${start(text, MAX_TITLE_CHARS - 1)}…`;
         }
@@ -253,7 +266,7 @@ export const savedConversationSaveErrorAtom = atom<SavedConversationError | null
 export type SavedConversationList =
     | { status: "idle" }
     | { status: "loading" }
-    | { status: "loaded"; conversations: SavedConversationSummary[] }
+    | { status: "loaded"; conversations: SavedConversationEntry[] }
     | { status: "failed"; code: SavedConversationError };
 
 export const savedConversationListAtom = atom<SavedConversationList>({ status: "idle" });
@@ -420,6 +433,37 @@ export async function resumeSavedConversation(atoms: Atoms, id: string): Promise
 }
 
 /**
+ * Names saved conversation `id`, after the queued saves; an empty name, or the title itself, gives
+ * it its title back. The list changes only when the store confirms; a failure rejects with it.
+ */
+export function renameSavedConversation(
+    atoms: Atoms,
+    { id, title }: SavedConversationEntry,
+    input: string,
+): Promise<void> {
+    const text = oneLine(input);
+    const name = text === "" || text === title ? null : text;
+    return enqueue(async () => {
+        try {
+            await tauri.coachConversationRename(id, name);
+        } catch (cause) {
+            const code = savedConversationErrorCode(cause);
+            if (code !== "unavailable" && code !== "notFound") logFailure("rename", cause, id);
+            throw cause;
+        }
+        const list = atoms.get(savedConversationListAtom);
+        if (list.status === "loaded") {
+            atoms.set(savedConversationListAtom, {
+                status: "loaded",
+                conversations: list.conversations.map((item) =>
+                    item.id === id ? { ...item, name } : item,
+                ),
+            });
+        }
+    });
+}
+
+/**
  * Deletes saved conversation `id`, after the queued saves. Only when the store confirms is it
  * marked deleted in this window (dropping its later saves) and, when it is the current one, a new
  * conversation started. A failed delete keeps the row and the conversation and rejects, so the
@@ -471,7 +515,7 @@ export async function resumeNewestAtStart(atoms: Atoms): Promise<void> {
         initial.messages.length === 0 &&
         atoms.get(personalRunningTurnAtom) === null;
     if (!untouched()) return;
-    let newest: SavedConversationSummary | undefined;
+    let newest: SavedConversationEntry | undefined;
     try {
         newest = (await enqueue(() => tauri.coachConversationsList()))[0];
     } catch (cause) {

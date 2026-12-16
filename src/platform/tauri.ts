@@ -105,6 +105,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachConversationsList", SavedConversationCommandError],
     ["coachConversationRead", SavedConversationCommandError],
     ["coachConversationSave", SavedConversationCommandError],
+    ["coachConversationRename", SavedConversationCommandError],
     ["coachConversationDelete", SavedConversationCommandError],
     ["notebookListEntries", NotebookCommandError],
     ["notebookCreateEntry", NotebookCommandError],

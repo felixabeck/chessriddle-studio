@@ -4846,6 +4846,7 @@ test("Personal Coach: the newest saved conversation is open after a start, and a
     const summary = (id: string, title: string, hours: number) => ({
         id,
         title,
+        name: null,
         createdAt: now - hours * 3_600_000,
         updatedAt: now - hours * 3_600_000,
         messages: 2,
@@ -4900,8 +4901,8 @@ test("Personal Coach: the newest saved conversation is open after a start, and a
     await waitForTransitionsSettled(page);
     await assertNoHorizontalOverflow();
     await assertAccessible();
-    // The list is 20rem wide, not as wide as its longest title.
-    expect((await list.boundingBox())!.width).toBeLessThanOrEqual(320);
+    // The list is 28rem wide, not as wide as its longest title.
+    expect((await list.boundingBox())!.width).toBeLessThanOrEqual(448);
     await expect(page).toHaveScreenshot("coach-saved-conversations.png", {
         stylePath: scrollbarFreeScreenshot,
     });
@@ -4936,6 +4937,115 @@ test("Personal Coach: the newest saved conversation is open after a start, and a
         expect(saved).toContain(earlier);
         expect(saved).toContain("Move 23.");
     }
+});
+
+test("Personal Coach: a long list of conversations is grouped by day, searched, and renamed in the row", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}, testInfo) => {
+    if (testInfo.project.name !== "coach-page" && testInfo.project.name !== "coach-page-320") {
+        return;
+    }
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    const titles: [string, number][] = [
+        ["What should I train this week?", 1],
+        ["I want to analyze this game. What were the takeaways for my endgame play?", 3],
+        ["I want to analyze this game. Why did my kingside attack not work?", 26],
+        ["Which Carlsbad plans fit my repertoire?", 50],
+        ["Plan my tournament preparation", 80],
+        ["How do I stop losing on time?", 120],
+        ["Explain the Lucena position", 300],
+        ["Is the Caro-Kann a good choice for me?", 400],
+        ["Where do I lose most of my points?", 900],
+    ];
+    const entries = titles.map(([title, hours], index) => ({
+        id: `3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d${10 + index}`,
+        title,
+        name: null,
+        createdAt: now - hours * 3_600_000,
+        updatedAt: now - hours * 3_600_000,
+        messages: 2,
+    }));
+    await page.clock.setFixedTime(new Date(now));
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted-v17", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+    await mockScenario({
+        commands: {
+            ...personalCoachMockCommands(),
+            coach_conversations_list: { result: entries },
+        },
+    });
+    await page.goto("/coach");
+    await page.getByRole("button", { name: "Ask the Coach", exact: true }).click();
+    const panel = page.getByTestId("assistant-panel");
+    // A question not sent yet: Enter in the name field below must not send it.
+    await panel.getByRole("textbox").fill("A question I am still writing");
+    await panel.getByRole("button", { name: "Earlier conversations", exact: true }).click();
+    const list = page.getByTestId("saved-conversations");
+    const rows = list.getByTestId("saved-conversation");
+    await expect(rows).toHaveCount(9);
+    for (const [period, count] of [
+        ["Today", 2],
+        ["Yesterday", 1],
+        ["Last 7 days", 3],
+        ["Older", 3],
+    ] as const) {
+        await expect(
+            list.getByRole("group", { name: period }).getByTestId("saved-conversation"),
+        ).toHaveCount(count);
+    }
+    await rows.nth(1).hover();
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-conversation-list-long.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    const search = list.getByRole("searchbox", { name: "Search conversations" });
+    await search.fill("analyze this game");
+    await expect(rows).toHaveCount(2);
+    await rows.nth(1).hover();
+    await rows
+        .nth(1)
+        .getByRole("button", { name: /^Rename/ })
+        .click();
+    const field = list.getByRole("textbox", { name: "Name of the conversation" });
+    await expect(field).toBeFocused();
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(page).toHaveScreenshot("coach-conversation-rename.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    await field.press("Escape");
+    await expect(field).toHaveCount(0);
+    await expect(list).toBeVisible();
+
+    await rows
+        .nth(1)
+        .getByRole("button", { name: /^Rename/ })
+        .click();
+    await field.fill("Failed kingside attack");
+    await field.press("Enter");
+    await expect(list.getByRole("button", { name: "Open “Failed kingside attack”" })).toBeFocused();
+    const invocations = await page.evaluate(() =>
+        window.__E2E_TAURI__.invocations().map(({ command, args }) => ({ command, args })),
+    );
+    expect(
+        invocations
+            .filter(({ command }) => command === "coach_conversation_rename")
+            .map(({ args }) => args),
+    ).toEqual([{ id: entries[2].id, name: "Failed kingside attack" }]);
+    // Enter in the name field never sends a question.
+    expect(invocations.some(({ command }) => command === "personal_turn")).toBe(false);
 });
 
 test("Personal Coach scripted turn shows plan proposal card and opens Training plan editor with left-out areas", async ({

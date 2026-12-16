@@ -1,7 +1,7 @@
 import { RUNNING_TURN_IDENTITY } from "@/tests/runningTurn";
 import { createStore } from "jotai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { SavedConversationSummary } from "@/bindings";
+import type { SavedConversationEntry } from "@/bindings";
 import { SavedConversationCommandError } from "@/platform/coach";
 import { error, warn } from "@/platform/native";
 import type { PersonalAnswerMessage, PersonalConversation } from "./personalCoach";
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     list: vi.fn(),
     read: vi.fn(),
     save: vi.fn(),
+    rename: vi.fn(),
     remove: vi.fn(),
     loadChanges: vi.fn(),
 }));
@@ -26,6 +27,7 @@ vi.mock("@/platform/tauri", () => ({
         coachConversationsList: mocks.list,
         coachConversationRead: mocks.read,
         coachConversationSave: mocks.save,
+        coachConversationRename: mocks.rename,
         coachConversationDelete: mocks.remove,
     },
 }));
@@ -42,6 +44,7 @@ vi.mock("./personalCoachTurns", () => ({
 }));
 
 const {
+    conversationLabel,
     conversationTitle,
     deleteSavedConversation,
     drainSavedConversations,
@@ -49,6 +52,7 @@ const {
     MAX_TITLE_CHARS,
     readStoredConversation,
     refreshSavedConversations,
+    renameSavedConversation,
     resetSavedConversationsForTests,
     resumeNewestAtStart,
     resumeSavedConversation,
@@ -86,8 +90,15 @@ function conversation(id = ID, extra: Partial<Conversation> = {}): Conversation 
     } as Conversation;
 }
 
-function summary(id: string, title = "Earlier"): SavedConversationSummary {
-    return { id, title, createdAt: 1_800_000_000_000, updatedAt: 1_800_000_000_000, messages: 2 };
+function summary(id: string, title = "Earlier"): SavedConversationEntry {
+    return {
+        id,
+        title,
+        name: null,
+        createdAt: 1_800_000_000_000,
+        updatedAt: 1_800_000_000_000,
+        messages: 2,
+    };
 }
 
 function deferred<T>() {
@@ -583,6 +594,41 @@ describe("deleting", () => {
     });
 });
 
+describe("renaming", () => {
+    const listed = (store: Store) => {
+        const list = store.get(savedConversationListAtom);
+        return list.status === "loaded" ? list.conversations.map(conversationLabel) : null;
+    };
+
+    test("names the row on one line; an empty name or the title itself gives the title back", async () => {
+        const store = createStore();
+        mocks.list.mockResolvedValue([summary(ID, "Question"), summary(OTHER)]);
+        mocks.rename.mockResolvedValue(null);
+        await refreshSavedConversations(store);
+
+        await renameSavedConversation(store, summary(ID, "Question"), "  Rook\n endings ");
+        expect(mocks.rename).toHaveBeenLastCalledWith(ID, "Rook endings");
+        expect(listed(store)).toEqual(["Rook endings", "Earlier"]);
+
+        for (const input of ["  ", "Question"]) {
+            await renameSavedConversation(store, summary(ID, "Question"), input);
+            expect(mocks.rename).toHaveBeenLastCalledWith(ID, null);
+            expect(listed(store)).toEqual(["Question", "Earlier"]);
+        }
+    });
+
+    test("a failed rename keeps the row and rejects", async () => {
+        const store = createStore();
+        mocks.list.mockResolvedValue([summary(ID, "Question")]);
+        mocks.rename.mockRejectedValue(new SavedConversationCommandError("storage"));
+        await refreshSavedConversations(store);
+        await expect(
+            renameSavedConversation(store, summary(ID, "Question"), "Mine"),
+        ).rejects.toBeInstanceOf(SavedConversationCommandError);
+        expect(listed(store)).toEqual(["Question"]);
+    });
+});
+
 describe("the list", () => {
     test("loads, and a failure shows its code", async () => {
         mocks.list.mockResolvedValueOnce([summary(ID)]);
@@ -614,7 +660,7 @@ describe("resuming at start", () => {
     });
 
     test("a question asked while the list loads keeps the window's conversation", async () => {
-        const listed = deferred<SavedConversationSummary[]>();
+        const listed = deferred<SavedConversationEntry[]>();
         mocks.list.mockReturnValueOnce(listed.promise);
         const starting = resumeNewestAtStart(atoms);
         atoms.set(personalConversationAtom, conversation());
@@ -638,7 +684,7 @@ describe("resuming at start", () => {
 
     test("a first question that is still being answered keeps the window's conversation", async () => {
         const initial = atoms.get(personalConversationAtom);
-        const listed = deferred<SavedConversationSummary[]>();
+        const listed = deferred<SavedConversationEntry[]>();
         mocks.list.mockReturnValueOnce(listed.promise);
         const starting = resumeNewestAtStart(atoms);
         atoms.set(personalRunningTurnAtom, {

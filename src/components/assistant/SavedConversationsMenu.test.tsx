@@ -1,9 +1,9 @@
 import { MantineProvider } from "@mantine/core";
 import { createStore, Provider } from "jotai";
-import { act } from "react";
+import { act, type FormEvent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { SavedConversationSummary } from "@/bindings";
+import type { SavedConversationEntry } from "@/bindings";
 import { SavedConversationCommandError } from "@/platform/coach";
 import { personalConversationAtom } from "@/state/personalCoach";
 import {
@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   read: vi.fn(),
   save: vi.fn(),
+  rename: vi.fn(),
   remove: vi.fn(),
   startNew: vi.fn(),
 }));
@@ -28,6 +29,7 @@ vi.mock("@/platform/tauri", () => ({
     coachConversationsList: mocks.list,
     coachConversationRead: mocks.read,
     coachConversationSave: mocks.save,
+    coachConversationRename: mocks.rename,
     coachConversationDelete: mocks.remove,
   },
 }));
@@ -61,10 +63,12 @@ import { SavedConversationsMenu } from "./SavedConversationsMenu";
 const CURRENT = "3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e";
 const EARLIER = "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d";
 
-function summary(id: string, title: string): SavedConversationSummary {
+function summary(id: string, title: string): SavedConversationEntry {
   const now = Date.now();
-  return { id, title, createdAt: now - 60_000, updatedAt: now - 60_000, messages: 2 };
+  return { id, title, name: null, createdAt: now - 60_000, updatedAt: now - 60_000, messages: 2 };
 }
+
+const outerSubmit = vi.fn((event: FormEvent) => event.preventDefault());
 
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
@@ -77,7 +81,10 @@ async function mount(store: ReturnType<typeof createStore>) {
     root!.render(
       <Provider store={store}>
         <MantineProvider>
-          <SavedConversationsMenu />
+          {/* The composer's form holds the menu. */}
+          <form onSubmit={outerSubmit}>
+            <SavedConversationsMenu />
+          </form>
         </MantineProvider>
       </Provider>,
     );
@@ -102,6 +109,7 @@ beforeEach(() => {
   installMatchMediaStub();
   installResizeObserverStub();
   mocks.save.mockResolvedValue(null);
+  mocks.rename.mockResolvedValue(null);
   mocks.remove.mockResolvedValue(true);
 });
 
@@ -230,7 +238,11 @@ test("a delete that fails keeps the confirmation open and says so", async () => 
   await click(cancel);
   if (rows().length === 0) await click(openButton());
   await vi.waitFor(() => expect(rows()).toHaveLength(1));
-  await click(rows()[0].querySelectorAll("button")[1]);
+  await click(
+    document.querySelector(
+      `button[aria-label="${translations["Coach.Conversations.Delete"].replace("{{title}}", "Before")}"]`,
+    ),
+  );
   const again = await confirmDelete();
   expect(again.closest('[role="dialog"]')?.querySelector('[role="alert"]')).toBeNull();
 });
@@ -272,4 +284,150 @@ test("an unreadable conversation is marked, cannot be opened and can still be de
   await click(remove);
   await click(await confirmDelete());
   expect(mocks.remove).toHaveBeenCalledWith(EARLIER);
+});
+
+const nameField = () =>
+  document.querySelector<HTMLInputElement>(
+    `input[aria-label="${translations["Coach.Conversations.Name"]}"]`,
+  );
+const searchField = () =>
+  document.querySelector<HTMLInputElement>(
+    `input[aria-label="${translations["Coach.Conversations.Search"]}"]`,
+  );
+
+async function type(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function startRename(title: string) {
+  await click(
+    document.querySelector(
+      `button[aria-label="${translations["Coach.Conversations.Rename"].replace("{{title}}", title)}"]`,
+    ),
+  );
+  await vi.waitFor(() => expect(nameField()).not.toBeNull());
+  return nameField()!;
+}
+
+async function pressEscape() {
+  await act(async () => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+}
+
+async function submit(input: HTMLInputElement) {
+  await act(async () => input.form!.requestSubmit());
+}
+
+test("a rename saves in the row, without reaching a form around the menu", async () => {
+  mocks.list.mockResolvedValue([summary(EARLIER, "Before")]);
+  await mount(storeWithCurrent());
+  await click(openButton());
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  const input = await startRename("Before");
+  expect(input.value).toBe("Before");
+  expect(document.activeElement).toBe(input);
+  await type(input, "Rook endings");
+  await submit(input);
+  expect(mocks.rename).toHaveBeenCalledWith(EARLIER, "Rook endings");
+  await vi.waitFor(() => expect(nameField()).toBeNull());
+  expect(rows()[0].textContent).toContain("Rook endings");
+  expect(document.activeElement).toBe(rows()[0].querySelector("button"));
+  expect(outerSubmit).not.toHaveBeenCalled();
+
+  // Cleared, the name goes and the title is back.
+  await type(await startRename("Rook endings"), "");
+  await submit(nameField()!);
+  expect(mocks.rename).toHaveBeenLastCalledWith(EARLIER, null);
+  await vi.waitFor(() => expect(nameField()).toBeNull());
+  expect(rows()[0].textContent).toContain("Before");
+});
+
+test("Escape while a name is being saved keeps the field for its failure", async () => {
+  mocks.list.mockResolvedValue([summary(EARLIER, "Before")]);
+  let fail: (cause: unknown) => void = () => {};
+  mocks.rename.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+  await mount(storeWithCurrent());
+  await click(openButton());
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  const input = await startRename("Before");
+  await type(input, "Mine");
+  await submit(input);
+  await pressEscape();
+  expect(nameField()).not.toBeNull();
+  await act(async () => fail(new SavedConversationCommandError("notFound")));
+  expect(rows()[0].textContent).toContain(translations["Coach.Conversations.Gone"]);
+});
+
+test("a list loaded before the menu is shown again does not break it west of UTC", async () => {
+  vi.stubEnv("TZ", "America/New_York");
+  try {
+    expect(new Date(0).getFullYear()).toBe(1969);
+    const store = storeWithCurrent();
+    store.set(savedConversationListAtom, {
+      status: "loaded",
+      conversations: [summary(EARLIER, "Before")],
+    });
+    await mount(store);
+    expect(openButton()).not.toBeNull();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("Escape leaves the name field without saving and keeps the list open", async () => {
+  mocks.list.mockResolvedValue([summary(EARLIER, "Before")]);
+  await mount(storeWithCurrent());
+  await click(openButton());
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  const input = await startRename("Before");
+  await type(input, "Dropped");
+  await pressEscape();
+  expect(nameField()).toBeNull();
+  expect(rows()[0].textContent).toContain("Before");
+  expect(mocks.rename).not.toHaveBeenCalled();
+  await pressEscape();
+  await vi.waitFor(() => expect(rows()).toHaveLength(0));
+});
+
+test("a rename that fails keeps the field with what was typed and says so", async () => {
+  mocks.list.mockResolvedValue([summary(EARLIER, "Before")]);
+  mocks.rename.mockRejectedValue(new SavedConversationCommandError("storage"));
+  await mount(storeWithCurrent());
+  await click(openButton());
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  const input = await startRename("Before");
+  await type(input, "Mine");
+  await submit(input);
+  await vi.waitFor(() =>
+    expect(rows()[0].textContent).toContain(translations["Coach.Conversations.RenameFailed"]),
+  );
+  expect(nameField()!.value).toBe("Mine");
+});
+
+test("more than eight conversations can be searched; fewer show no search", async () => {
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, n) =>
+      summary(`7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c${10 + n}`, `Question ${n}`),
+    );
+  mocks.list.mockResolvedValueOnce(many(8)).mockResolvedValueOnce(many(9));
+  await mount(storeWithCurrent());
+  await click(openButton());
+  await vi.waitFor(() => expect(rows()).toHaveLength(8));
+  expect(searchField()).toBeNull();
+  await click(openButton());
+  await click(openButton());
+  await vi.waitFor(() => expect(rows()).toHaveLength(9));
+  await type(searchField()!, "QUESTION 7");
+  expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("Question 7")]);
+  await type(searchField()!, "nothing like it");
+  expect(rows()).toHaveLength(0);
+  expect(document.querySelector('[data-testid="saved-conversations"]')!.textContent).toContain(
+    translations["Common.NoResults"],
+  );
 });

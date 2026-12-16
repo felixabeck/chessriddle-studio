@@ -72,6 +72,7 @@ const mocks = vi.hoisted(() => ({
     coachConversationsList: vi.fn(),
     coachConversationRead: vi.fn(),
     coachConversationSave: vi.fn(),
+    coachConversationRename: vi.fn(),
     coachConversationDelete: vi.fn(),
     notebookListEntries: vi.fn(),
     notebookCreateEntry: vi.fn(),
@@ -581,6 +582,7 @@ test.each([
     "coachConversationsList",
     "coachConversationRead",
     "coachConversationSave",
+    "coachConversationRename",
     "coachConversationDelete",
 ] as const)(
     "%s surfaces only the saved conversations' closed error vocabulary",
@@ -597,6 +599,8 @@ test.each([
                         { id, title: "Q", createdAt: 1, updatedAt: 1, messages: 2 },
                         "{}",
                     );
+                case "coachConversationRename":
+                    return tauri.coachConversationRename(id, "Name");
                 case "coachConversationDelete":
                     return tauri.coachConversationDelete(id);
             }
@@ -1304,6 +1308,7 @@ vi.mock("@/bindings/generated", () => ({
         coachConversationsList: mocks.coachConversationsList,
         coachConversationRead: mocks.coachConversationRead,
         coachConversationSave: mocks.coachConversationSave,
+        coachConversationRename: mocks.coachConversationRename,
         coachConversationDelete: mocks.coachConversationDelete,
         notebookListEntries: mocks.notebookListEntries,
         notebookCreateEntry: mocks.notebookCreateEntry,

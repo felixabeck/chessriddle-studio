@@ -1,13 +1,22 @@
 /* The padding leaves room for the focus rings, which the scrolling list would cut. */
 .list {
-  max-height: 20rem;
+  max-height: min(28rem, 60dvh);
   overflow-y: auto;
   margin: -4px;
   padding: 4px;
 }
 
+.group + .group {
+  margin-top: 0.75rem;
+}
+
+.period {
+  padding-inline: 0.5rem;
+  margin-bottom: 2px;
+}
+
 .row {
-  padding-inline-end: 4px;
+  position: relative;
   border-radius: var(--cf-radius-lg);
 }
 
@@ -22,19 +31,59 @@
 }
 
 .open {
-  flex: 1;
-  min-width: 0;
+  display: block;
+  width: 100%;
   padding: 0.5rem;
   border-radius: var(--cf-radius-lg);
   color: var(--cf-foreground);
 }
 
-@media (hover: hover) {
-  .row:not([data-current]) .open:not(:disabled):hover {
-    background: var(--cf-primary-hover);
-  }
+.form {
+  padding: 0.5rem;
 }
 
 .title {
-  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The line under the title is as high as the actions, which lie over its end. */
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 1.5rem;
+}
+
+.open .meta {
+  padding-inline-end: 4rem;
+}
+
+.form .meta {
+  margin-top: 4px;
+}
+
+.when {
+  flex: 1;
+}
+
+.actions {
+  position: absolute;
+  inset-block-end: 0.5rem;
+  inset-inline-end: 0.5rem;
+}
+
+/* With a mouse, the actions show on the row they belong to. They stay reachable by keyboard. */
+@media (hover: hover) {
+  .actions {
+    opacity: 0;
+  }
+
+  .row:hover .actions,
+  .row:focus-within .actions {
+    opacity: 1;
+  }
+
+  .row:not([data-current]) .open:not(:disabled):hover {
+    background: var(--cf-primary-hover);
+  }
 }

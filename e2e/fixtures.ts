@@ -2333,6 +2333,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         coach_conversations_list: { result: [] },
         coach_conversation_read: { error: "notFound" },
         coach_conversation_save: { result: null },
+        coach_conversation_rename: { result: null },
         coach_conversation_delete: { result: true },
         personal_turn: { result: { type: "completed", text: "", segments: [] } },
         scoresheet_pick_photos: { result: { photos: [], skipped: 0, failed: 0 } },

@@ -650,7 +650,7 @@ async coachPracticeSessionEnd(id: string) : Promise<Result<boolean, CoachError>>
 /**
  * The saved conversations, the most recently changed first.
  */
-async coachConversationsList() : Promise<Result<SavedConversationSummary[], SavedConversationError>> {
+async coachConversationsList() : Promise<Result<SavedConversationEntry[], SavedConversationError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("coach_conversations_list") };
 } catch (e) {
@@ -675,6 +675,18 @@ async coachConversationRead(id: string) : Promise<Result<string, SavedConversati
 async coachConversationSave(summary: SavedConversationSummary, body: string) : Promise<Result<null, SavedConversationError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("coach_conversation_save", { summary, body }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Gives a saved conversation a name of the user's own, or takes it away with `None`, so the list
+ * shows its title again.
+ */
+async coachConversationRename(id: string, name: string | null) : Promise<Result<null, SavedConversationError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_conversation_rename", { id, name }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -5862,6 +5874,10 @@ export type SaveGameNoteTakeawayInput = { movesBefore: number | null; positionFe
 export type SaveTrainingAreaInput = { id: string | null; name: string; weeklyTargetMinutes: number | null }
 export type SaveTrainingPlanInput = { goal: string; note: string; firstWeekday: number; areas: SaveTrainingAreaInput[]; weeklyQuestions: string[]; monthlyQuestions: string[] }
 /**
+ * A saved conversation as the list shows it: its summary and the name the user gave it, if any.
+ */
+export type SavedConversationEntry = { id: string; title: string; name: string | null; createdAt: number; updatedAt: number; messages: number }
+/**
  * Closed, path-free error vocabulary of the saved-conversation commands.
  */
 export type SavedConversationError = 
@@ -5886,7 +5902,7 @@ export type SavedConversationError =
  */
 "storage" | "cancelled"
 /**
- * One saved conversation without its messages, as the list shows it. Times are milliseconds
+ * A conversation without its messages, as a save gives it. Times are milliseconds
  * since the epoch (`f64` over IPC, so the renderer gets a plain number).
  */
 export type SavedConversationSummary = { id: string; title: string; createdAt: number; updatedAt: number; messages: number }

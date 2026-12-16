@@ -1927,6 +1927,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::saved_conversations::coach_conversations_list,
             coach::saved_conversations::coach_conversation_read,
             coach::saved_conversations::coach_conversation_save,
+            coach::saved_conversations::coach_conversation_rename,
             coach::saved_conversations::coach_conversation_delete,
             coach::coach_import_part,
             coach::coach_import_compare,
@@ -7243,6 +7244,10 @@ mod blocking_offload_scans {
             (
                 "coach_conversation_save",
                 "stores the window's Coach conversation in the app-owned Coach root; touches no user file",
+            ),
+            (
+                "coach_conversation_rename",
+                "names one saved Coach conversation in the app-owned Coach root; touches no user file",
             ),
             (
                 "coach_conversation_delete",
