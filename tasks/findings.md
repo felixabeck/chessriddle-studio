@@ -34861,7 +34861,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### Saving an unchanged text material inserts line breaks into lines longer than one part
 
-* **ID:** f-20261216-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261216-08 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Impact class:** data-loss
 * **Spotted outside diff:** yes, review of the material file reader (`MaterialFileLine.tsx`) against the native part packing.
@@ -34871,3 +34871,8 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Options:** Join two neighbouring parts without a line break when the earlier part is exactly `MAX_MATERIAL_PART_BYTES` long and does not end a line, or have the native side return the whole text of a text file in one read; add a renderer test with a line over 16 KiB that opens and saves unchanged.
 * **Proof:** Code reading. `loadFirstAndDraft` does `const texts = [first.part.text]; ... texts.push(read.part.text); return { ..., draft: texts.join("\n") }`, and `save` sends `draft`. `pack_lines` pushes `rest[..end]` (at most 16 KiB, no line break) and continues with `rest[end..]` of the same line. The editor is shown for `info.kind === "text"`. Not run in the app.
 * **Found by:** Grok Bot, Studio code review 2026-12-16
+
+**Handled 2026-12-16 (c96543239, d-20261216-16):** `pack_lines` now records where it splits a line (`MaterialParts.LineContinues`, a nullable column added on open, no schema version), `coach_read_material_file` hands it out as `lineContinues`, and `loadFirstAndDraft` joins such parts without a line break. Parts stored before are read by their text (full up to the next character, no line end). Undo snapshots carry the value.
+**Proof:** the new renderer test fails with the plain line-break join and passes with the fix; native tests cover save unchanged, undo, a store without the column and an old undo snapshot. Reviewed by agy lenses.
+**Rejected:** judging every part by its length, because a whole line of exactly 16 KiB gives the same parts as a split one. Text already broken by an earlier save is not repaired: its line breaks cannot be told from the player's own.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"442c02a532b4d550759d2b3600806a2ac7470327c6f282a8542727216dd03a44","header_sha256":"04ccf0c409e66295392ec0e92fe295a7626e2621c3401ddbac6e07d2f6c423cf","header_status":"handled","input_sha256":"c7a7083b7f579a0f16e76dffc0aa0e3f70d825a0b22815a0cea43c5c35f9da76","kind":"mutation-receipt","operation":"bb8caa387cf9de32b19d838c2ce378dacf0da2c6ab934c2212aed57ee6c851e7","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-08"],"target":"f-20261216-08","v":1} -->
