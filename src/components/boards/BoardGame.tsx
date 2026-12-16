@@ -1259,7 +1259,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
                             <>
                               <FileInput
                                 label={t("Board.Opponent.OpeningBookFile")}
-                                description={t("Import.PGN.ClickToSelect")}
+                                description={t("Board.Opponent.OpeningBookFile.Desc")}
                                 filename={
                                   openingBookHandle ? t("Board.Opponent.OpeningBookSelected") : null
                                 }

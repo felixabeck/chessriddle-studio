@@ -438,6 +438,7 @@
     "Board.Opponent.Interrupted": "Partida interrumpida: {{reason}}",
     "Board.Opponent.LimitedStrength": "Limitada",
     "Board.Opponent.OpeningBookFile": "Libro de aperturas (.pgn/.epd/.bin/.ctg/.zip)",
+    "Board.Opponent.OpeningBookFile.Desc": "Haz clic para seleccionar un libro de aperturas. Si es un libro de ChessBase, guarda sus archivos .ctg, .cto y .ctb en la misma carpeta.",
     "Board.Opponent.OpeningBookMaxPlies": "Máximo de medias jugadas del libro",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Número máximo de medias jugadas desde la posición inicial durante las que se usa el libro de aperturas.",
     "Board.Opponent.OpeningBookSelected": "Libro de aperturas seleccionado",

@@ -440,6 +440,7 @@
     "Board.Opponent.Interrupted": "Партия прервана: {{reason}}",
     "Board.Opponent.LimitedStrength": "Ограниченная",
     "Board.Opponent.OpeningBookFile": "Файл дебютной книги (.pgn/.epd/.bin/.ctg/.zip)",
+    "Board.Opponent.OpeningBookFile.Desc": "Нажмите, чтобы выбрать дебютную книгу. Для книги ChessBase храните файлы .ctg, .cto и .ctb в одной папке.",
     "Board.Opponent.OpeningBookMaxPlies": "Максимум полуходов из книги",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Максимальное число полуходов от начальной позиции, для которого используется дебютная книга.",
     "Board.Opponent.OpeningBookSelected": "Дебютная книга выбрана",

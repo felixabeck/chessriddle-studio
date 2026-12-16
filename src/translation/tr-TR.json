@@ -436,6 +436,7 @@
     "Board.Opponent.Interrupted": "Oyun kesintiye uğradı: {{reason}}",
     "Board.Opponent.LimitedStrength": "Sınırlı",
     "Board.Opponent.OpeningBookFile": "Açılış kitabı (.pgn/.epd/.bin/.ctg/.zip)",
+    "Board.Opponent.OpeningBookFile.Desc": "Bir açılış kitabı seçmek için tıklayın. ChessBase kitabının .ctg, .cto ve .ctb dosyalarını aynı klasörde tutun.",
     "Board.Opponent.OpeningBookMaxPlies": "Kitaptan en fazla yarım hamle",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Açılış kitabının başlangıç konumundan itibaren kullanılacağı en fazla yarım hamle sayısı.",
     "Board.Opponent.OpeningBookSelected": "Açılış kitabı seçildi",

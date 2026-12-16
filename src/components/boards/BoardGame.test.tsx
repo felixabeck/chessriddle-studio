@@ -274,7 +274,11 @@ vi.mock("../common/EngineLogsView", () => ({
     return <>{additionalControls}</>;
   },
 }));
-vi.mock("../common/FileInput", () => ({ default: () => null }));
+vi.mock("../common/FileInput", () => ({
+  default: ({ label, description }: { label?: string; description?: string }) => (
+    <div data-file-input={label}>{description}</div>
+  ),
+}));
 vi.mock("../common/GameInfo", () => ({
   default: (props: unknown) => {
     fixtures.gameInfoProps = props;
@@ -4245,6 +4249,14 @@ describe("native game delivery reconciliation", () => {
 
     vi.useRealTimers();
   });
+});
+
+test("the opening-book field explains opening books, not the PGN import", async () => {
+  store.set(gameOpeningBookEnabledAtom, true);
+  await render();
+  expect(
+    document.querySelector('[data-file-input="Board.Opponent.OpeningBookFile"]')?.textContent,
+  ).toBe("Board.Opponent.OpeningBookFile.Desc");
 });
 
 test("the opening-book ply limit holds a cleared or below-1 draft until blur and never stores it", async () => {

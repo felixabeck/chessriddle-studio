@@ -434,6 +434,7 @@
     "Board.Opponent.Interrupted": "게임 중단: {{reason}}",
     "Board.Opponent.LimitedStrength": "제한",
     "Board.Opponent.OpeningBookFile": "오프닝 북 (.pgn/.epd/.bin/.ctg/.zip)",
+    "Board.Opponent.OpeningBookFile.Desc": "클릭하여 오프닝 북을 선택하세요. ChessBase 북은 .ctg, .cto, .ctb 파일을 한 폴더에 두세요.",
     "Board.Opponent.OpeningBookMaxPlies": "북에서 둘 최대 반수",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "오프닝 북을 사용하는 시작 포지션부터의 최대 반수입니다.",
     "Board.Opponent.OpeningBookSelected": "오프닝 북 선택됨",

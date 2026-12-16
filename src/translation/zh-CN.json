@@ -434,6 +434,7 @@
     "Board.Opponent.Interrupted": "对局中断：{{reason}}",
     "Board.Opponent.LimitedStrength": "限制",
     "Board.Opponent.OpeningBookFile": "开局库 (.pgn/.epd/.bin/.ctg/.zip)",
+    "Board.Opponent.OpeningBookFile.Desc": "点击选择开局库。使用 ChessBase 开局库时，请将 .ctg、.cto 和 .ctb 文件放在同一文件夹中。",
     "Board.Opponent.OpeningBookMaxPlies": "开局库最大半回合数",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "从起始局面起使用开局库的最大半回合数。",
     "Board.Opponent.OpeningBookSelected": "已选择开局库",

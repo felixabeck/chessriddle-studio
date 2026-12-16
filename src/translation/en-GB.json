@@ -436,6 +436,7 @@
     "Board.Opponent.Interrupted": "Game interrupted: {{reason}}",
     "Board.Opponent.LimitedStrength": "Limited",
     "Board.Opponent.OpeningBookFile": "Opening book (.pgn/.epd/.bin/.ctg/.zip)",
+    "Board.Opponent.OpeningBookFile.Desc": "Click to select an opening book. For a ChessBase book, keep its .ctg, .cto and .ctb files in one folder.",
     "Board.Opponent.OpeningBookMaxPlies": "Maximum plies from the book",
     "Board.Opponent.OpeningBookMaxPlies.Desc": "Maximum number of half-moves from the starting position for which the opening book is used.",
     "Board.Opponent.OpeningBookSelected": "Opening book selected",
