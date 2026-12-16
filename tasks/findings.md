@@ -34854,3 +34854,20 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Impact class:** tooling
 * **Handled (2026-12-16):** commit "test(e2e): accept the current Coach notice in the conversation list test". The test passes in all five Coach page projects in the e2e container. The rebase merged the new test without a conflict, and the container run before the push was made before that rebase.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"621f1c1992ff1ef3f72f57a80ff88c4f4b4fb643a0e16e0bb1b0099070aa52df","header_sha256":"c5b2a2598d82b1cdb8473baff1c3b2d69f5e5b5121162ae6f8393ad65314b182","header_status":"handled","input_sha256":"fac011e6d23767ab5c9ce748d97a9959e65ca66616742fbd6d5a79d0e9387120","kind":"mutation-receipt","operation":"220c2f0f95b9716c1684775ea7dcc845d1b59c53b3a7f517cf6727e3d03009c9","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-07"],"target":"f-20261216-07","v":1} -->
+
+---
+
+## 2026-12-16 — filed through the inbox spool
+
+### Saving an unchanged text material inserts line breaks into lines longer than one part
+
+* **ID:** f-20261216-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** data-loss
+* **Spotted outside diff:** yes, review of the material file reader (`MaterialFileLine.tsx`) against the native part packing.
+* **Where:** `src/components/coach/MaterialFileLine.tsx`, `loadFirstAndDraft` (`texts.join("\n")`); `src-tauri/src/coach/material_file.rs`, `pack_lines` (a line longer than `MAX_MATERIAL_PART_BYTES` = 16 KiB is split between two characters) and `save_material_text`.
+* **Defect:** The editor of an attached text file rebuilds the whole text by joining the stored parts with `"\n"`. Parts normally end at a line end, so the join restores the text. But `pack_lines` splits a single line longer than 16 KiB between characters, and the native test `a_text_without_headings_is_packed_and_each_part_is_labelled_by_its_first_line` pins that split. For such a line the join puts a line break where the stored text has none. `coachSaveMaterialText` then stores the editor's string as the full text.
+* **Failure scenario:** A player attaches a `.txt` or `.md` file that holds one line longer than 16 KiB (for example a paragraph written without line breaks, or exported text). They open the file in the Materials view and press Save, even without changing anything. The long line is now stored with a line break at each 16 KiB split, and the Coach reads the changed text. Parts are rebuilt from the saved text, so the change stays.
+* **Options:** Join two neighbouring parts without a line break when the earlier part is exactly `MAX_MATERIAL_PART_BYTES` long and does not end a line, or have the native side return the whole text of a text file in one read; add a renderer test with a line over 16 KiB that opens and saves unchanged.
+* **Proof:** Code reading. `loadFirstAndDraft` does `const texts = [first.part.text]; ... texts.push(read.part.text); return { ..., draft: texts.join("\n") }`, and `save` sends `draft`. `pack_lines` pushes `rest[..end]` (at most 16 KiB, no line break) and continues with `rest[end..]` of the same line. The editor is shown for `info.kind === "text"`. Not run in the app.
+* **Found by:** Grok Bot, Studio code review 2026-12-16
