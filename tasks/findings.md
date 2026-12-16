@@ -34558,7 +34558,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### The Coach transcript moves a reader who scrolled up: when an answer is rebuilt, when it is finished, and when the player leaves the tab and comes back
 
-* **ID:** f-20261215-16 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261215-16 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Where:** `src/components/panels/coach/AiTranscriptFrame.tsx` (`atEnd`, `follow`, `onScroll`, `AiRunningTurnView`), `src/components/assistant/PersonalCoachPanel.tsx` (`Running`, `Answer`), `src/components/assistant/personalCoachMarks.ts` (`withoutCoachMarks`), `src/state/personalCoachTurns.ts` (`applyRunningEvent`, case `reset`), `src-tauri/src/coach/turn.rs` (`finish`), `src-tauri/src/coach/model_loop.rs` (`run`)
 * **Defect:** Reported by Felix on 2026-12-15: while he reads and scrolls slowly, the view suddenly jumps up to something he had read before; the answer is first shown with raw `[[Rc1 Bd7 h4]]` brackets and later changes to clickable moves; and after scrolling up, switching the tab and coming back, the chat is always at the bottom. Four mechanisms, read in the code:
   1. **Finish swap.** The streamed text shows line brackets as written (`withoutCoachMarks` handles only game and move marks). At the end `Running` unmounts and `Answer` mounts with line chips, which are taller than the raw text. Nothing holds a reader who is away from the end in place.
@@ -34577,6 +34577,10 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Proof:** new cases in `e2e/coach-board.spec.ts`, also in the `coach-board-webkit` project: (a) scrolled into a running answer with lines, the finish leaves the paragraph being read at the same offset (a few px tolerance); (b) the same across a `reset` followed by new text, and following stays off; (c) scrolled up, away to another tab and back, the same paragraph is in view; (d) no `[[` is visible while streaming. Each is red before the fix. A Rust test shows that a repair round no longer clears the shown text.
 * **Found by:** Felix, 2026-12-15; mechanisms traced by Claude Code (Fable 5.2)
 * **Impact class:** behaviour
+* **Handled (2026-12-16):** 92b54bf6a. The frame anchors a reader away from the end to a message, round and line (`transcriptPosition.ts`), kept per conversation in window memory. Streamed lines use the finished form (`streamedSegments`). The running turn owns the ids its question and answer are saved under. The repair round is not streamed and shows the activity `checkingAnswer`. Texts of earlier rounds stay above the running one until the finish. WebKit also sets `scrollTop` to 0 while React swaps the answer; the reader's scroll is therefore read before the commit (`BeforeUpdate`).
+* **Rejected:** telling that reset apart afterwards from the scroll geometry alone; it looked like the reader scrolling up 504 px.
+* **Proof:** `e2e/coach-board.spec.ts` "keeps the paragraph in place" in all Coach board projects including WebKit, red on the old source; Rust tests in `coach::turn` and `coach::personal`.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"dd00e84e1822772a4ae149b1267936c5b1e199da2c18243a47c910fdd93fb1c9","header_sha256":"6cd42bd778ab55af9dd32eedfc2c8cd3fe3126402d8c9bdf73c0196265fc5b7a","header_status":"handled","input_sha256":"d2cc1b63f7cd97a77fc3592c478870191609973e50f594e7e08bcc1b984d0f49","kind":"mutation-receipt","operation":"db23d1efab73a3ab1a76eeb0455e1f42449f7a6ec80505ad0b57d4acfd948d4f","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-16"],"target":"f-20261215-16","v":1} -->
 
 ---
 
