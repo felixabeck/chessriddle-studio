@@ -34835,3 +34835,20 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Rejected:** selecting only the tests that import a catalogue directly. It needs a custom import scan and misses tests that read the catalogues through `src/i18n.ts` or `src/tests/catalogues.ts`, to save at most about 80 s per push.
 * **Not covered:** help topics (`.md`) and `.minisig` files, raised by the root-cause lens. Vitest selects no test for them by path (measured on one file of each), because they are imported with `?raw`. CSS files stay out too (three files selected 85 test files). No failure from any of these has been recorded.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"148fd73ebf31122a2f4229a91cd0639d365f84d1500724fb84cbcda491e995f1","header_sha256":"3818c38c46d4b32e8e78298b4e8a5205bc031dd1c05d908dbc1d52f40688fe27","header_status":"handled","input_sha256":"15dcc73f2295271d5a48051373396cec8076e305f3c7ce265307981ba73c8f9e","kind":"mutation-receipt","operation":"0192e65ad11a7354215b38248b3bd1f028ab4d0e53c74cb41a86791deff55abe","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-05"],"target":"f-20261216-05","v":1} -->
+
+---
+
+## 2026-12-16 — filed through the inbox spool
+
+### e2e (3/3) is red: the conversation list test accepts the previous Coach notice
+
+* **ID:** f-20261216-07 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** build material-diagram-lessons
+* **CI run:** 49843516795
+* **Repair owner:** build material-diagram-lessons on tuxedo-atlas, 2026-12-16T16:37:13Z
+* **First red run:** 49843516795, head `e48648243410f693867307a12c6606b61ebed69a`; run 49844066148 (`3aa45f42a`) fails the same way.
+* **Where:** `e2e/coach-page.spec.ts` ("Personal Coach: a long list of conversations is grouped by day, searched, and renamed in the row")
+* **Defect:** the test came to master with `7e920a278` while the branch that moved the notice key to `personal-coach-notice-accepted-v18` was being rebased. It still stores an acceptance under `-v17`, so the Coach asks for the notice and both screenshots differ.
+* **Failure scenario:** every `Test` run on master fails in `e2e (3/3)`, so no push may follow and nothing is installed.
+* **Fix:** store the acceptance under the current key.
+* **Impact class:** tooling
