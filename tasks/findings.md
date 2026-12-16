@@ -34794,6 +34794,9 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Handled (2026-12-16):** the string is on the test's list of accepted uses (commit "test(i18n): accept "Spielt wie ein Mensch" in the German wording check"); the wording stays. The translation tests pass. Why the push gates missed it is f-20261216-05.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f14a6ad8cc9e819651b52e85b2b75377d86c3885bcefd6eab99b1969a9f2102b","header_sha256":"558585a4dd2bc867d4871ac8135325ada0fe350bf1d4923165be3127201acbe7","header_status":"handled","input_sha256":"1e9c5ac8d685d582d4dd720ba8acf1e387bf91e2b809cdc42e781e5f8c4277b5","kind":"mutation-receipt","operation":"0d911f0212d5dc1176c7961d76cb7403f95d0ec6c5f1079c9239e4674b8b028e","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-04"],"target":"f-20261216-04","v":1} -->
 
+* **Published by:** `c033ae2e8` (f-20261216-06), the same change byte for byte, pushed by another session while this one's gates ran. This session's commit was dropped in the rebase.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"85615854ca7a59f7a6657c227df6b20d8c7e2927e8e447e34f50ef1fcfec58fa","input_sha256":"ebc6e190395cbafdd0210681b5031dfd275f144d93d892ba5258617ea8cbde44","kind":"mutation-receipt","operation":"0fccab1b3081dc3af7d3a69321a1a181bd1d653141d606bccf72f17a66bf5912","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-04"],"target":"f-20261216-04","v":1} -->
+
 ### The related-tests push gate skips changed JSON files, so a locale-only text reaches master without the German wording test
 
 * **ID:** f-20261216-05 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
