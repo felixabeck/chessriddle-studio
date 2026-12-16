@@ -86,7 +86,7 @@ function useResolvedAiSelection(
     selection,
     connections,
     catalog?.models ?? null,
-    defaultEffort,
+    catalog?.startingEffort ?? defaultEffort,
     catalog?.defaultModel ?? null,
   );
   return { connections, connection, catalog, chosen };
@@ -95,8 +95,9 @@ function useResolvedAiSelection(
 /**
  * Shared connection, model and effort selection for the Coach and the Assistant.
  * Both panels read and write the same persisted `coachSelectionAtom`. `defaultEffort` is the level
- * the panel uses when the user chose none (the personal Coach prefers `high`); the effort shown and
- * the effort sent both come from `chosen`.
+ * the panel uses when the user chose none (the personal Coach prefers `high`), unless the connection
+ * has its own (`startingEffort`: ChatGPT starts at medium everywhere); the effort shown and the
+ * effort sent both come from `chosen`.
  */
 export function useAiModelSelection({
   defaultEffort,

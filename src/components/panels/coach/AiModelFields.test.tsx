@@ -332,6 +332,35 @@ test("a provider that lists only recommended models shows them best first, with 
   ]);
 });
 
+test("a ChatGPT sign-in starts at Astra, medium, also in a panel that prefers high", async () => {
+  const chatGpt: ConnectionSummary = { ...gemini, handle: "g", kind: "chatGpt", address: null };
+  mocks.coachConnections.mockResolvedValue([chatGpt]);
+  mocks.coachModels.mockResolvedValue({
+    models: [model("gpt-6.2-sol", "GPT-6.2 Sol"), model("gpt-6.3-astra", "GPT-6.3 Astra")],
+    truncated: false,
+  });
+  function HighPanel() {
+    const { chosen } = useAiModelSelection({ defaultEffort: "high" });
+    return <output>{`${chosen.model?.id} ${chosen.effort}`}</output>;
+  }
+  await render(<HighPanel />);
+  expect(host.querySelector("output")!.textContent).toBe("gpt-6.3-astra medium");
+
+  // A level the user chose still wins.
+  await act(async () =>
+    store.set(coachSelectionAtom, { connection: "g", model: "gpt-6.3-astra", effort: "high" }),
+  );
+  expect(host.querySelector("output")!.textContent).toBe("gpt-6.3-astra high");
+
+  // Another provider keeps the panel's preference.
+  localStorage.clear();
+  mocks.coachConnections.mockResolvedValue([gemini]);
+  mocks.coachModels.mockResolvedValue({ models: MODELS, truncated: false });
+  store = createStore();
+  await render(<HighPanel />);
+  expect(host.querySelector("output")!.textContent).toBe("models/gemini-4-hydrogen high");
+});
+
 test("all models shown for one connection does not carry over to the next", async () => {
   const chatGpt: ConnectionSummary = {
     ...gemini,

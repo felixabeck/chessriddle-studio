@@ -54,8 +54,17 @@ test("a recommended model the provider does not list is left out, and the next o
 });
 
 test("sign-ins get their recommended model, other connections none", () => {
-    const plan = [model("gpt-5.4"), model("gpt-6.2-sol")];
-    expect(coachModelCatalog(connection("chatGpt", null), plan).defaultModel).toBe("gpt-6.2-sol");
+    const plan = [model("gpt-5.4"), model("gpt-6.2-sol"), model("gpt-6.3-astra")];
+    const chatGpt = coachModelCatalog(connection("chatGpt", null), plan);
+    expect(chatGpt.defaultModel).toBe("gpt-6.3-astra");
+    expect(ids(chatGpt.recommended.map((entry) => entry.model))).toEqual([
+        "gpt-6.3-astra",
+        "gpt-6.2-sol",
+    ]);
+    // An account that does not have Astra yet starts with Sol.
+    expect(coachModelCatalog(connection("chatGpt", null), plan.slice(0, 2)).defaultModel).toBe(
+        "gpt-6.2-sol",
+    );
     expect(
         coachModelCatalog(connection("grok", null), [model("grok-4.6"), model("grok-3")])
             .defaultModel,
@@ -71,7 +80,7 @@ test("sign-ins get their recommended model, other connections none", () => {
     ]) {
         const catalog = coachModelCatalog(other, [...plan, model("models/gemini-4-hydrogen")]);
         expect(catalog.recommended).toEqual([]);
-        expect(catalog.models).toHaveLength(3);
+        expect(catalog.models).toHaveLength(4);
     }
 });
 

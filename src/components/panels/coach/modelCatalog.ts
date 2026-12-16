@@ -20,8 +20,9 @@ type Recommendation = { id: string; note: ModelNote };
  * Recommended models per provider, best first; the first one present is the default. Ids are the
  * provider's own, as its model list gives them (seen in Felix's profile on 2026-12-07). A
  * recommendation the provider does not list is left out, so an old entry never offers a missing
- * model. All three answered real Coach turns at effort medium (Gemini 4 Hydrogen 2026-12-07,
- * GPT-6.2 Sol and Grok 4.6 in the step 8 and Grok runs).
+ * model. Gemini 4 Hydrogen (2026-12-07), GPT-6.2 Sol and Grok 4.6 (step 8 and Grok runs) answered
+ * real Coach turns at effort medium. GPT-6.3 Astra is Felix's choice of 2026-12-16; GPT-6.2 Sol
+ * stays behind it for accounts that do not have Astra yet and as the switch after a limit.
  */
 const RECOMMENDATIONS: Record<CatalogProvider, readonly Recommendation[]> = {
     gemini: [
@@ -29,9 +30,18 @@ const RECOMMENDATIONS: Record<CatalogProvider, readonly Recommendation[]> = {
         { id: "models/gemini-4-hydrogen", note: "freePlan" },
         { id: "models/gemini-3.8-flash", note: "ownDailyLimit" },
     ],
-    chatGpt: [{ id: "gpt-6.2-sol", note: "recommended" }],
+    chatGpt: [
+        { id: "gpt-6.3-astra", note: "recommended" },
+        { id: "gpt-6.2-sol", note: "recommended" },
+    ],
     grok: [{ id: "grok-4.6", note: "recommended" }],
 };
+
+/**
+ * The effort a provider's models start at in every panel, before a panel's own preference (the
+ * personal Coach's `high`). ChatGPT: medium (Felix, 2026-12-16).
+ */
+const STARTING_EFFORT: Partial<Record<CatalogProvider, string>> = { chatGpt: "medium" };
 
 /** The host of the Gemini preset's address (`COACH_PRESETS`). */
 const GEMINI_HOST = "generativelanguage.googleapis.com";
@@ -91,6 +101,8 @@ export type ModelCatalog = {
     recommended: RecommendedModel[];
     /** The model a connection starts with while none is chosen for it. */
     defaultModel: string | null;
+    /** The effort this connection starts at in every panel; `null` leaves it to the panel. */
+    startingEffort: string | null;
 };
 
 /**
@@ -120,5 +132,10 @@ export function coachModelCatalog(
         const model = models.find((candidate) => candidate.id === entry.id);
         return model ? [{ model, note: entry.note }] : [];
     });
-    return { models, recommended, defaultModel: recommended[0]?.model.id ?? null };
+    return {
+        models,
+        recommended,
+        defaultModel: recommended[0]?.model.id ?? null,
+        startingEffort: (provider && STARTING_EFFORT[provider]) ?? null,
+    };
 }

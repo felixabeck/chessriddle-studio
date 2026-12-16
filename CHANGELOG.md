@@ -6,6 +6,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Coach
 
+- With a ChatGPT sign-in, the AI features start with GPT-6.3 Astra at Medium effort, the Coach included. If your account does not have Astra yet, they start with GPT-6.2 Sol. A model or effort you chose yourself stays.
 - Saving an attached text file no longer adds line breaks inside very long paragraphs (more than about 16,000 characters without a line break).
 
 ### Repertoires
