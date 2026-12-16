@@ -34778,7 +34778,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### The frontend CI job is red: the German wording test refuses "Spielt wie ein Mensch" on the Maia engine card
 
-* **ID:** f-20261216-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261216-04 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 904a1773-3d4b-4b8b-907c-9e12ceaf2f52
 * **CI run:** 49714458119
 * **Repair owner:** 904a1773-3d4b-4b8b-907c-9e12ceaf2f52 on tuxedo-atlas, 2026-12-16T04:32:06Z
@@ -34788,6 +34788,8 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Failure scenario:** every `Test` run on master fails in `frontend`, so no push may follow and nothing is installed.
 * **Fix:** add the string to the list of accepted uses. The wording stays.
 * **Impact class:** tooling
+* **Handled (2026-12-16):** the string is on the test's list of accepted uses (commit "test(i18n): accept "Spielt wie ein Mensch" in the German wording check"); the wording stays. The translation tests pass. Why the push gates missed it is f-20261216-05.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f14a6ad8cc9e819651b52e85b2b75377d86c3885bcefd6eab99b1969a9f2102b","header_sha256":"558585a4dd2bc867d4871ac8135325ada0fe350bf1d4923165be3127201acbe7","header_status":"handled","input_sha256":"1e9c5ac8d685d582d4dd720ba8acf1e387bf91e2b809cdc42e781e5f8c4277b5","kind":"mutation-receipt","operation":"0d911f0212d5dc1176c7961d76cb7403f95d0ec6c5f1079c9239e4674b8b028e","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-04"],"target":"f-20261216-04","v":1} -->
 
 ### The related-tests push gate skips changed JSON files, so a locale-only text reaches master without the German wording test
 
