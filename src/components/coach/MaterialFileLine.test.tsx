@@ -59,6 +59,8 @@ function file(overrides: Partial<MaterialFileInfo> = {}): MaterialFileInfo {
     textBytes: 1000,
     cut: false,
     unreadablePages: 0,
+    pictures: 0,
+    picturesMissing: false,
     ...overrides,
   };
 }
@@ -117,6 +119,32 @@ describe("MaterialFileLine", () => {
       );
     });
   }
+
+  test("a material without a file says that the Coach cannot read it, while a file can be attached", () => {
+    render({});
+    expect(byTestId("training-material-file-none")?.textContent).toBe(
+      "Coach.Training.Materials.File.None",
+    );
+    render({ coachUsable: false });
+    expect(byTestId("training-material-file-none")).toBeNull();
+    render({ filesUnavailable: true });
+    expect(byTestId("training-material-file-none")).toBeNull();
+    render({ file: file() });
+    expect(byTestId("training-material-file-none")).toBeNull();
+  });
+
+  test("names the pictures a Word document brought, or asks to attach an older one again", () => {
+    render({ file: file({ pictures: 3 }) });
+    expect(byTestId("training-material-file-summary")?.textContent).toContain(
+      'Coach.Training.Materials.File.Pictures:{"count":3}',
+    );
+    expect(byTestId("training-material-file-pictures-missing")).toBeNull();
+    render({ file: file({ picturesMissing: true }) });
+    expect(byTestId("training-material-file-summary")?.textContent).not.toContain("Pictures");
+    expect(byTestId("training-material-file-pictures-missing")?.textContent).toBe(
+      "Coach.Training.Materials.File.PicturesMissing",
+    );
+  });
 
   const byTestId = (id: string) =>
     document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);

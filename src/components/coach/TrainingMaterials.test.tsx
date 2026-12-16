@@ -4,7 +4,13 @@ import { createStore, Provider } from "jotai";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { CoachChangeRecord, TrainingMaterial, TrainingMaterialListResult } from "@/bindings";
+import type {
+  ChosenMaterialFile,
+  CoachChangeRecord,
+  TrainingMaterial,
+  TrainingMaterialListResult,
+} from "@/bindings";
+import { CoachCommandError } from "@/platform/coach";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 
 const mocks = vi.hoisted(() => ({
@@ -13,6 +19,11 @@ const mocks = vi.hoisted(() => ({
   notebookUpdateMaterial: vi.fn(),
   notebookSetMaterialStatus: vi.fn(),
   notebookUndoCoachTurn: vi.fn(),
+  coachChooseMaterialFile: vi.fn(),
+  coachAttachChosenMaterialFile: vi.fn(),
+  coachDiscardChosenMaterialFile: vi.fn(),
+  notificationsShow: vi.fn(),
+  coachUsable: true,
 }));
 
 vi.mock("react-i18next", () => ({
@@ -23,6 +34,14 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
+vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notificationsShow } }));
+vi.mock("@/state/coachAvailability", async (original) => {
+  const { atom } = await import("jotai");
+  return {
+    ...(await original<typeof import("@/state/coachAvailability")>()),
+    assistantAvailableAtom: atom(() => mocks.coachUsable),
+  };
+});
 vi.mock("@/components/tabs/TabCommands", () => ({
   useTabCommands: () => ({ showPageTab: vi.fn() }),
 }));
@@ -83,6 +102,8 @@ let root: Root;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.coachUsable = true;
+  mocks.coachDiscardChosenMaterialFile.mockResolvedValue(undefined);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -146,6 +167,8 @@ describe("TrainingMaterialsView", () => {
           textBytes: 1,
           cut: false,
           unreadablePages: 0,
+          pictures: 0,
+          picturesMissing: false,
         },
       ],
     });
@@ -277,6 +300,226 @@ describe("TrainingMaterialsView", () => {
       expect.objectContaining({ source: "Quality Chess", series: "Strategy", status: "completed" }),
       expect.anything(),
     );
+  });
+});
+
+describe("a file chosen while adding a material", () => {
+  const FILE: ChosenMaterialFile = {
+    name: "Schach-Training.docx",
+    kind: "word",
+    parts: 7,
+    pictures: 164,
+  };
+  const title = () =>
+    document.querySelector<HTMLInputElement>('input[data-testid="training-material-title-input"]')!;
+  const setTitle = (text: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        title(),
+        text,
+      );
+      title().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const one = (testId: string) => all(testId)[0] as HTMLButtonElement | undefined;
+  const cancelDialog = () =>
+    click(
+      // While a file is read, its own Cancel stands above the dialog's.
+      [...document.querySelectorAll("button")].findLast(
+        (el) => el.textContent === "Common.Cancel",
+      )!,
+    );
+  function held<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (cause: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+  /** The identifier the dialog gave its `n`-th choice. */
+  const choiceOf = (n: number) => mocks.coachChooseMaterialFile.mock.calls[n][0] as string;
+  const dropped = () => mocks.coachDiscardChosenMaterialFile.mock.calls.map(([choice]) => choice);
+  async function openDialog() {
+    serve([material("shelf")]);
+    mocks.notebookCreateMaterial.mockImplementation(async (input: { title: string }) =>
+      material("new", { title: input.title }),
+    );
+    await render(view());
+    await click(one("training-materials-add-button")!);
+  }
+
+  test("fills an empty title and is attached to the saved material", async () => {
+    mocks.coachChooseMaterialFile.mockResolvedValue(FILE);
+    mocks.coachAttachChosenMaterialFile.mockResolvedValue({});
+    await openDialog();
+    await click(one("training-material-file-choose")!);
+    expect(title().value).toBe("Schach-Training");
+    expect(one("training-material-file-chosen")!.textContent).toBe(
+      'Coach.Training.Materials.File.Summary:{"name":"Schach-Training.docx","count":7} · Coach.Training.Materials.File.Pictures:{"count":164}',
+    );
+    const lists = mocks.notebookListMaterials.mock.calls.length;
+    await click(one("training-material-save-button")!);
+    expect(mocks.notebookCreateMaterial).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Schach-Training" }),
+    );
+    expect(mocks.coachAttachChosenMaterialFile).toHaveBeenCalledExactlyOnceWith("new", choiceOf(0));
+    expect(mocks.notebookCreateMaterial.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.coachAttachChosenMaterialFile.mock.invocationCallOrder[0],
+    );
+    expect(mocks.notebookListMaterials.mock.calls.length).toBeGreaterThan(lists);
+    expect(mocks.notificationsShow).not.toHaveBeenCalled();
+  });
+
+  test("keeps a title the player typed, and a failed second choice keeps the first file", async () => {
+    mocks.coachChooseMaterialFile.mockResolvedValueOnce(FILE);
+    mocks.coachAttachChosenMaterialFile.mockResolvedValue({});
+    await openDialog();
+    await setTitle("Lessons");
+    await click(one("training-material-file-choose")!);
+    expect(title().value).toBe("Lessons");
+    mocks.coachChooseMaterialFile.mockRejectedValueOnce(new CoachCommandError("materialEmpty"));
+    await click(one("training-material-file-choose")!);
+    expect(one("training-material-dialog")!.textContent).toContain("Schach-Training.docx");
+    expect(one("training-material-dialog")!.textContent).toContain("MaterialEmpty");
+    // A dismissed picker says nothing and clears the earlier reason.
+    mocks.coachChooseMaterialFile.mockRejectedValueOnce(new CoachCommandError("cancelled"));
+    await click(one("training-material-file-choose")!);
+    expect(one("training-material-dialog")!.textContent).not.toContain("MaterialEmpty");
+    await click(one("training-material-save-button")!);
+    expect(mocks.coachAttachChosenMaterialFile).toHaveBeenCalledWith("new", choiceOf(0));
+    expect(choiceOf(1)).not.toBe(choiceOf(0));
+  });
+
+  test("holds Save while the file is read, and Cancel ends the reading", async () => {
+    const reading = held<ChosenMaterialFile>();
+    mocks.coachChooseMaterialFile.mockReturnValue(reading.promise);
+    await openDialog();
+    await setTitle("Lessons");
+    await click(one("training-material-file-choose")!);
+    expect(one("training-material-save-button")!.disabled).toBe(true);
+    await click(one("training-material-file-cancel")!);
+    const { signal } = mocks.coachChooseMaterialFile.mock.calls[0][1] as { signal: AbortSignal };
+    expect(signal.aborted).toBe(true);
+    await act(async () => reading.reject(new CoachCommandError("cancelled")));
+    expect(one("training-material-save-button")!.disabled).toBe(false);
+    await click(one("training-material-save-button")!);
+    expect(mocks.notebookCreateMaterial).toHaveBeenCalled();
+    expect(mocks.coachAttachChosenMaterialFile).not.toHaveBeenCalled();
+  });
+
+  test("says why when the saved material stays without its file", async () => {
+    mocks.coachChooseMaterialFile.mockResolvedValue(FILE);
+    mocks.coachAttachChosenMaterialFile.mockRejectedValue(
+      new CoachCommandError("materialStoreFull"),
+    );
+    await openDialog();
+    await click(one("training-material-file-choose")!);
+    const lists = mocks.notebookListMaterials.mock.calls.length;
+    await click(one("training-material-save-button")!);
+    expect(one("training-material-dialog")).toBeUndefined();
+    expect(mocks.notebookListMaterials.mock.calls.length).toBeGreaterThan(lists);
+    expect(mocks.notificationsShow).toHaveBeenCalledExactlyOnceWith({
+      color: "danger",
+      message: expect.stringMatching(/File\.NotAttached:.*Schach-Training.*MaterialStoreFull/),
+    });
+    expect(mocks.notebookCreateMaterial).toHaveBeenCalledOnce();
+
+    // A cancelled attach (Studio is closing) says nothing.
+    mocks.notificationsShow.mockClear();
+    mocks.coachAttachChosenMaterialFile.mockRejectedValue(new CoachCommandError("cancelled"));
+    await click(one("training-materials-add-button")!);
+    await click(one("training-material-file-choose")!);
+    await click(one("training-material-save-button")!);
+    expect(one("training-material-dialog")).toBeUndefined();
+    expect(mocks.notificationsShow).not.toHaveBeenCalled();
+  });
+
+  test("a new file replaces the old one only once it was read", async () => {
+    mocks.coachChooseMaterialFile.mockResolvedValueOnce(FILE);
+    await openDialog();
+    await click(one("training-material-file-choose")!);
+    const second = held<ChosenMaterialFile>();
+    mocks.coachChooseMaterialFile.mockReturnValueOnce(second.promise);
+    await click(one("training-material-file-choose")!);
+    expect(dropped()).toEqual([]);
+    expect(one("training-material-file-chosen")!.textContent).toContain("Schach-Training.docx");
+    await act(async () => second.resolve({ ...FILE, name: "Other.pdf", pictures: 0 }));
+    expect(dropped()).toEqual([choiceOf(0)]);
+    expect(one("training-material-file-chosen")!.textContent).toContain("Other.pdf");
+  });
+
+  test("a second file that arrives after its cancel is dropped and the first stays", async () => {
+    mocks.coachChooseMaterialFile.mockResolvedValueOnce(FILE);
+    mocks.coachAttachChosenMaterialFile.mockResolvedValue({});
+    await openDialog();
+    await click(one("training-material-file-choose")!);
+    const second = held<ChosenMaterialFile>();
+    mocks.coachChooseMaterialFile.mockReturnValueOnce(second.promise);
+    await click(one("training-material-file-choose")!);
+    await click(one("training-material-file-cancel")!);
+    await act(async () => second.resolve({ ...FILE, name: "Other.pdf" }));
+    expect(dropped()).toEqual([choiceOf(1)]);
+    expect(one("training-material-file-chosen")!.textContent).toContain("Schach-Training.docx");
+    await click(one("training-material-save-button")!);
+    expect(mocks.coachAttachChosenMaterialFile).toHaveBeenCalledWith("new", choiceOf(0));
+  });
+
+  test("removing the file or closing the dialog drops it, and the next dialog starts empty", async () => {
+    mocks.coachChooseMaterialFile.mockResolvedValueOnce(FILE).mockResolvedValueOnce(FILE);
+    await openDialog();
+    await click(one("training-material-file-choose")!);
+    await click(one("training-material-file-choice-remove")!);
+    expect(one("training-material-file-chosen")).toBeUndefined();
+    expect(dropped()).toEqual([choiceOf(0)]);
+    await click(one("training-material-file-choose")!);
+    mocks.coachChooseMaterialFile.mockRejectedValueOnce(new CoachCommandError("materialEmpty"));
+    await click(one("training-material-file-choose")!);
+    await cancelDialog();
+    expect(dropped()).toEqual([choiceOf(0), choiceOf(2), choiceOf(1)]);
+    await click(one("training-materials-add-button")!);
+    expect(one("training-material-file-chosen")).toBeUndefined();
+    expect(one("training-material-dialog")!.textContent).not.toContain("MaterialEmpty");
+  });
+
+  test("a reading that ends after the dialog was closed never touches the next dialog's file", async () => {
+    const late = held<ChosenMaterialFile>();
+    mocks.coachChooseMaterialFile.mockReturnValueOnce(late.promise);
+    await openDialog();
+    await click(one("training-material-file-choose")!);
+    await cancelDialog();
+    const { signal } = mocks.coachChooseMaterialFile.mock.calls[0][1] as { signal: AbortSignal };
+    expect(signal.aborted).toBe(true);
+
+    // The view left and came back: a new dialog with a file of its own.
+    await render(null);
+    await render(view());
+    await click(one("training-materials-add-button")!);
+    mocks.coachChooseMaterialFile.mockResolvedValueOnce({ ...FILE, name: "Own.docx" });
+    await click(one("training-material-file-choose")!);
+    await act(async () => late.resolve(FILE));
+    expect(dropped()).toEqual([choiceOf(0)]);
+    expect(one("training-material-file-chosen")!.textContent).toContain("Own.docx");
+    expect(title().value).toBe("Own");
+  });
+
+  test("is not offered without the Coach, without the files' store, or while editing", async () => {
+    mocks.coachUsable = false;
+    await openDialog();
+    expect(one("training-material-file-choice")).toBeUndefined();
+    await cancelDialog();
+
+    mocks.coachUsable = true;
+    serve([material("shelf")], { filesUnavailable: true });
+    await render(view(1), createStore());
+    await click(one("training-materials-add-button")!);
+    expect(one("training-material-file-choice")).toBeUndefined();
+    await cancelDialog();
+
+    serve([material("shelf")]);
+    await render(view(2), createStore());
+    await click(cards()[0].querySelector('[data-testid="training-material-edit"]')!);
+    expect(one("training-material-file-choice")).toBeUndefined();
   });
 });
 

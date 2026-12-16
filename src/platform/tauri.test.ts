@@ -56,6 +56,8 @@ const mocks = vi.hoisted(() => ({
     coachReadGameNote: vi.fn(),
     coachReadTrackingSheetPart: vi.fn(),
     coachAttachMaterialFile: vi.fn(),
+    coachChooseMaterialFile: vi.fn(),
+    coachAttachChosenMaterialFile: vi.fn(),
     coachRemoveMaterialFile: vi.fn(),
     coachReadMaterialFile: vi.fn(),
     coachSaveMaterialText: vi.fn(),
@@ -373,6 +375,8 @@ test.each([
     "coachReadGameNote",
     "coachReadTrackingSheetPart",
     "coachAttachMaterialFile",
+    "coachChooseMaterialFile",
+    "coachAttachChosenMaterialFile",
     "coachRemoveMaterialFile",
     "coachReadMaterialFile",
     "coachSaveMaterialText",
@@ -445,6 +449,10 @@ test.each([
                 return tauri.coachReadTrackingSheetPart({} as never);
             case "coachAttachMaterialFile":
                 return tauri.coachAttachMaterialFile("material-1");
+            case "coachChooseMaterialFile":
+                return tauri.coachChooseMaterialFile("choice-1");
+            case "coachAttachChosenMaterialFile":
+                return tauri.coachAttachChosenMaterialFile("material-1", "token");
             case "coachRemoveMaterialFile":
                 return tauri.coachRemoveMaterialFile("material-1");
             case "coachReadMaterialFile":
@@ -1291,6 +1299,8 @@ vi.mock("@/bindings/generated", () => ({
         coachReadGameNote: mocks.coachReadGameNote,
         coachReadTrackingSheetPart: mocks.coachReadTrackingSheetPart,
         coachAttachMaterialFile: mocks.coachAttachMaterialFile,
+        coachChooseMaterialFile: mocks.coachChooseMaterialFile,
+        coachAttachChosenMaterialFile: mocks.coachAttachChosenMaterialFile,
         coachRemoveMaterialFile: mocks.coachRemoveMaterialFile,
         coachReadMaterialFile: mocks.coachReadMaterialFile,
         coachSaveMaterialText: mocks.coachSaveMaterialText,
@@ -1770,6 +1780,17 @@ describe("tauri command facade", () => {
         const signal = new AbortController().signal;
         await tauri.coachAttachMaterialFile("material-1", { signal });
         expect(mocks.coachAttachMaterialFile).toHaveBeenCalledWith("material-1", "ticket-file");
+    });
+
+    test("choosing a material file passes the choice, then the read ticket", async () => {
+        mocks.prepareNativeRead.mockResolvedValue({ status: "ok", data: "ticket-file" });
+        mocks.coachChooseMaterialFile.mockResolvedValue({ status: "ok", data: { parts: 1 } });
+        const signal = new AbortController().signal;
+        await tauri.coachChooseMaterialFile("choice-1", { signal });
+        expect(mocks.coachChooseMaterialFile).toHaveBeenCalledWith("choice-1", "ticket-file");
+        // Without a signal the choice is still the command's argument, never read as options.
+        await tauri.coachChooseMaterialFile("choice-1");
+        expect(mocks.coachChooseMaterialFile).toHaveBeenLastCalledWith("choice-1", null);
     });
 
     test("a signal reserves a ticket and passes it outside positional arguments", async () => {

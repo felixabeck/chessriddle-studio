@@ -8,6 +8,20 @@ import { AppModal } from "@/components/common/AppModal";
 import { useMaterialFileErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import { CoachCommandError, coachErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
+import { MaterialFileReading, useMaterialFileReading } from "./MaterialFileReading";
+
+/** A file's name and its parts, with its pictures when a Word document brought some. */
+export function useMaterialFileSummary() {
+  const { t } = useTranslation();
+  return (file: Pick<MaterialFileInfo, "name" | "parts" | "pictures">) => {
+    const parts = t("Coach.Training.Materials.File.Summary", {
+      name: file.name,
+      count: file.parts,
+    });
+    if (file.pictures === 0) return parts;
+    return `${parts} · ${t("Coach.Training.Materials.File.Pictures", { count: file.pictures })}`;
+  };
+}
 
 /**
  * The attached file of one training material (Coach step 6): the attach action while the personal
@@ -30,12 +44,11 @@ export function MaterialFileLine({
 }) {
   const { t } = useTranslation();
   const errors = useMaterialFileErrorMessages();
-  const [reading, setReading] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
+  const summary = useMaterialFileSummary();
+  const { reading, cancelling, run, cancel } = useMaterialFileReading();
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [readerOpen, setReaderOpen] = useState(false);
-  const controllerRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
   const closeReader = useCallback(() => setReaderOpen(false), []);
 
@@ -43,7 +56,6 @@ export function MaterialFileLine({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      controllerRef.current?.abort();
     };
   }, []);
 
@@ -56,34 +68,20 @@ export function MaterialFileLine({
     [errors],
   );
 
-  const attach = useCallback(async () => {
-    if (controllerRef.current) return;
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    setReading(true);
-    setCancelling(false);
-    try {
-      await tauri.coachAttachMaterialFile(material.id, { signal: controller.signal });
-      if (!mountedRef.current || controller.signal.aborted) return;
-      onChanged();
-    } catch (cause) {
-      if (!mountedRef.current || controller.signal.aborted) return;
-      showError(cause);
-    } finally {
-      // The actions stay held until the command has settled, also after Cancel, so a retry never
-      // meets the material's busy guard.
-      if (controllerRef.current === controller) controllerRef.current = null;
-      if (mountedRef.current) {
-        setReading(false);
-        setCancelling(false);
-      }
-    }
-  }, [material.id, onChanged, showError]);
-
-  const cancel = () => {
-    setCancelling(true);
-    controllerRef.current?.abort();
-  };
+  const attach = useCallback(
+    () =>
+      run(async (signal) => {
+        try {
+          await tauri.coachAttachMaterialFile(material.id, { signal });
+          if (!mountedRef.current || signal.aborted) return;
+          onChanged();
+        } catch (cause) {
+          if (!mountedRef.current || signal.aborted) return;
+          showError(cause);
+        }
+      }),
+    [material.id, onChanged, run, showError],
+  );
 
   const remove = async () => {
     setRemoving(true);
@@ -100,30 +98,15 @@ export function MaterialFileLine({
     }
   };
 
-  if (reading) {
-    return (
-      <Group gap="xs" wrap="wrap" data-testid="training-material-file-reading">
-        <Loader size="xs" />
-        <Text size="xs" c="dimmed">
-          {t("Coach.Training.Materials.File.Reading")}
-        </Text>
-        <Button
-          size="compact-xs"
-          variant="subtle"
-          disabled={cancelling}
-          onClick={cancel}
-          data-testid="training-material-file-cancel"
-        >
-          {t("Common.Cancel")}
-        </Button>
-      </Group>
-    );
-  }
+  if (reading) return <MaterialFileReading cancelling={cancelling} onCancel={cancel} />;
 
   if (!file) {
     if (!coachUsable || filesUnavailable) return null;
     return (
       <Group gap="xs">
+        <Text size="xs" c="dimmed" data-testid="training-material-file-none">
+          {t("Coach.Training.Materials.File.None")}
+        </Text>
         <Button
           size="compact-xs"
           variant="subtle"
@@ -152,7 +135,7 @@ export function MaterialFileLine({
             style={{ overflowWrap: "anywhere" }}
             data-testid="training-material-file-summary"
           >
-            {t("Coach.Training.Materials.File.Summary", { name: file.name, count: file.parts })}
+            {summary(file)}
           </Text>
         </Group>
         <Group gap={4} wrap="nowrap">
@@ -187,6 +170,11 @@ export function MaterialFileLine({
       {file.cut && (
         <Text size="xs" c="dimmed" data-testid="training-material-file-cut">
           {t("Coach.Training.Materials.File.Cut")}
+        </Text>
+      )}
+      {file.picturesMissing && (
+        <Text size="xs" c="dimmed" data-testid="training-material-file-pictures-missing">
+          {t("Coach.Training.Materials.File.PicturesMissing")}
         </Text>
       )}
       {file.unreadablePages > 0 && (

@@ -586,6 +586,38 @@ async coachAttachMaterialFile(materialId: string, ticket: string | null) : Promi
 }
 },
 /**
+ * Reads one file before its training material exists: the picker and the reading of
+ * [`coach_attach_material_file`], the result held for this window alone until
+ * [`coach_attach_chosen_material_file`] takes it. `choice` is the identifier the dialog gives this
+ * choice. Needs the Coach switched on. The window's earlier choice stays until it is dropped.
+ */
+async coachChooseMaterialFile(choice: string, ticket: string | null) : Promise<Result<ChosenMaterialFile, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_choose_material_file", { choice, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Attaches the file this window holds for `choice` to a material. The choice is used up whatever
+ * the outcome; an identifier that names none is `invalidInput`.
+ */
+async coachAttachChosenMaterialFile(materialId: string, choice: string) : Promise<Result<MaterialFileInfo, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_attach_chosen_material_file", { materialId, choice }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Drops the file this window holds for `choice`, if it holds one.
+ */
+async coachDiscardChosenMaterialFile(choice: string) : Promise<void> {
+    await TAURI_INVOKE("coach_discard_chosen_material_file", { choice });
+},
+/**
  * Removes the text of a material's attached file. Not gated on the Coach switch; a material
  * without a file answers success.
  */
@@ -3548,6 +3580,15 @@ export type ChessComGameType = "live" | "daily"
  */
 export type ChessRiddleAccountHandle = string
 /**
+ * A file chosen for a material that does not exist yet, read and held under the choice's
+ * identifier until [`coach_attach_chosen_material_file`] stores it or it is dropped.
+ */
+export type ChosenMaterialFile = { 
+/**
+ * The file's display name (its last path component), never a path.
+ */
+name: string; kind: MaterialFileKind; parts: number; pictures: number }
+/**
  * What the clipboard held, as far as pasting a game is concerned.
  */
 export type ClipboardGame = 
@@ -4746,7 +4787,16 @@ cut: boolean;
 /**
  * Pages of a PDF that held no readable text.
  */
-unreadablePages: number }
+unreadablePages: number; 
+/**
+ * Pictures of a Word document that are kept beside its text.
+ */
+pictures: number; 
+/**
+ * Whether the text names pictures of which none was kept: the file was attached before Studio
+ * kept them, and attaching it again adds them.
+ */
+picturesMissing: boolean }
 /**
  * The kind of an attached file, as the player sees it.
  */

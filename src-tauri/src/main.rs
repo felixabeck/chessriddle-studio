@@ -932,6 +932,7 @@ fn cancel_destroyed_window_operations(state: &AppState, label: &str) {
     );
     coach::cancel_window_sign_ins(state, label);
     coach::clear_window_dropped_photos(state, label);
+    coach::material_file::clear_window_chosen_files(state, label);
 }
 
 fn cancel_destroyed_window_operations_in_registry(
@@ -975,6 +976,7 @@ async fn release_previous_document_operations(
     // A sign-in the replaced document started has nobody left to answer to.
     coach::cancel_window_sign_ins(&state, label);
     coach::clear_window_dropped_photos(&state, label);
+    coach::material_file::clear_window_chosen_files(&state, label);
     released
 }
 
@@ -1919,6 +1921,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_read_book_moves,
             coach::coach_pick_document,
             coach::material_file::coach_attach_material_file,
+            coach::material_file::coach_choose_material_file,
+            coach::material_file::coach_attach_chosen_material_file,
+            coach::material_file::coach_discard_chosen_material_file,
             coach::material_file::coach_remove_material_file,
             coach::material_file::coach_read_material_file,
             coach::material_file::coach_save_material_text,
@@ -3448,11 +3453,19 @@ mod native_window_operation_wiring_tests {
             "{destroy}"
         );
         assert!(
+            destroy.contains("coach::material_file::clear_window_chosen_files(state, label);"),
+            "{destroy}"
+        );
+        assert!(
             command.contains("coach::cancel_window_sign_ins(&state, label);"),
             "{command}"
         );
         assert!(
             command.contains("coach::clear_window_dropped_photos(&state, label);"),
+            "{command}"
+        );
+        assert!(
+            command.contains("coach::material_file::clear_window_chosen_files(&state, label);"),
             "{command}"
         );
         let prod = crate::infra::blocking::source_scan::production_region(source);
@@ -7212,6 +7225,18 @@ mod blocking_offload_scans {
             (
                 "coach_attach_material_file",
                 "reads one user-picked document through a one-shot DocumentRead dialog grant and keeps its text in the app-owned Coach root; no Database/Puzzle/Engine root",
+            ),
+            (
+                "coach_choose_material_file",
+                "reads one user-picked document through a one-shot DocumentRead dialog grant and holds its text in memory for the window; no Database/Puzzle/Engine root",
+            ),
+            (
+                "coach_attach_chosen_material_file",
+                "keeps the text the window already read in the app-owned Coach root; touches no user file",
+            ),
+            (
+                "coach_discard_chosen_material_file",
+                "drops the text the window holds in memory; touches no file root",
             ),
             (
                 "coach_remove_material_file",

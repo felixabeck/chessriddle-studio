@@ -9,6 +9,7 @@ import {
   Textarea,
   TextInput,
 } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
 import { AlertCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -19,7 +20,8 @@ import type {
   TrainingMaterialStatus,
 } from "@/bindings";
 import { AppModal } from "@/components/common/AppModal";
-import { notebookErrorCode } from "@/platform/coach";
+import { useMaterialFileErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
+import { coachErrorCode, notebookErrorCode } from "@/platform/coach";
 import { tauri } from "@/platform/tauri";
 import {
   hasTrainingMaterialDraftErrors,
@@ -32,6 +34,7 @@ import {
   validateTrainingMaterialDraft,
 } from "@/utils/coach/training";
 import { editBaseOf, isEditConflict } from "./editBase";
+import { MaterialFileChoice, useMaterialFileChoice } from "./MaterialFileChoice";
 import { MaterialStatusSelect } from "./MaterialStatusSelect";
 import { formatTrainingErrorMessage } from "./trainingErrors";
 
@@ -67,6 +70,14 @@ function formatMaterialFieldError(
   }
 }
 
+/** A title from a file's name: without its ending and within the title's bound. */
+function titleFromFileName(name: string): string {
+  return name
+    .replace(/\.[^.]+$/, "")
+    .trim()
+    .slice(0, TRAINING_MAX_MATERIAL_TITLE_CHARS);
+}
+
 export function TrainingMaterialDialog({
   opened,
   mode,
@@ -75,6 +86,7 @@ export function TrainingMaterialDialog({
   sources,
   series: knownSeries,
   areas,
+  canChooseFile,
   onClose,
   onSaved,
 }: {
@@ -86,6 +98,8 @@ export function TrainingMaterialDialog({
   sources: string[];
   series: string[];
   areas: TrainingArea[];
+  /** Whether a new material can take a file: the Coach is usable and the files' store is open. */
+  canChooseFile: boolean;
   onClose: () => void;
   onSaved: (saved: TrainingMaterial) => void;
 }) {
@@ -105,6 +119,14 @@ export function TrainingMaterialDialog({
   const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<number | null>(null);
   const [replaceChange, setReplaceChange] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  const fileErrors = useMaterialFileErrorMessages();
+  const withFile = mode === "create" && canChooseFile;
+  const fileChoice = useMaterialFileChoice(opened && withFile, (file) => {
+    if (title.trim() !== "") return;
+    setTitle(titleFromFileName(file.name));
+    setFieldErrors((prev) => ({ ...prev, title: undefined }));
+  });
 
   const openedRef = useRef(opened);
   openedRef.current = opened;
@@ -136,6 +158,23 @@ export function TrainingMaterialDialog({
     setReplaceChange(false);
     setSubmitting(false);
   }, [opened, mode, material]);
+
+  /** Attaches the chosen file to the material just saved; a failure leaves the material without. */
+  const attachChosen = async (saved: TrainingMaterial, choice: string) => {
+    try {
+      await tauri.coachAttachChosenMaterialFile(saved.id, choice);
+    } catch (error) {
+      const code = coachErrorCode(error);
+      if (code === "cancelled") return;
+      notifications.show({
+        color: "danger",
+        message: t("Coach.Training.Materials.File.NotAttached", {
+          title: saved.title,
+          reason: fileErrors[code],
+        }),
+      });
+    }
+  };
 
   const handleSubmit = async () => {
     const errors = validateTrainingMaterialDraft({
@@ -171,6 +210,7 @@ export function TrainingMaterialDialog({
               editBaseOf(loadedUpdatedAt, replaceChange),
             )
           : await tauri.notebookCreateMaterial(payload);
+      if (withFile && fileChoice.chosen) await attachChosen(saved, fileChoice.chosen.choice);
       if (!openedRef.current) return;
       onSaved(saved);
     } catch (error) {
@@ -211,6 +251,8 @@ export function TrainingMaterialDialog({
             <Text size="sm">{formatTrainingErrorMessage(t, submitError, "materials")}</Text>
           </Alert>
         )}
+
+        {withFile && <MaterialFileChoice choice={fileChoice} disabled={submitting} />}
 
         <TextInput
           label={t("Coach.Training.MaterialDialog.TitleLabel")}
@@ -334,6 +376,7 @@ export function TrainingMaterialDialog({
           <Button
             variant="filled"
             loading={submitting}
+            disabled={fileChoice.reading}
             onClick={() => void handleSubmit()}
             data-testid="training-material-save-button"
           >

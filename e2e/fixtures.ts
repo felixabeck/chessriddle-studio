@@ -2344,6 +2344,9 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         // Notes import (Coach 5a): a closed picker, unless a scenario scripts a document.
         coach_pick_document: { error: "cancelled" },
         coach_attach_material_file: { error: "cancelled" },
+        coach_choose_material_file: { error: "cancelled" },
+        coach_attach_chosen_material_file: { error: "notFound" },
+        coach_discard_chosen_material_file: { result: null },
         coach_remove_material_file: { result: null },
         coach_read_material_file: { error: "notFound" },
         coach_save_material_text: { error: "notFound" },

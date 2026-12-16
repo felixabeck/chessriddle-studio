@@ -305,6 +305,7 @@ export function TrainingMaterialsView({
         sources={sources}
         series={series}
         areas={loaded?.areas ?? []}
+        canChooseFile={coachUsable && loaded !== null && !filesUnavailable}
         onClose={() => setDialogState({ opened: false })}
         onSaved={() => {
           setDialogState({ opened: false });

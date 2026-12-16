@@ -28,7 +28,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex, MutexGuard, PoisonError,
     },
 };
 
@@ -60,7 +60,8 @@ use crate::{
     error::Error,
     infra::{
         blocking::BLOCKING_GATEWAY,
-        path_authority::AppDataDir,
+        capped_grants::saturating_u32,
+        path_authority::{AppDataDir, SharedPathAuthority},
         validation::{validate_image_data_url, RasterFormat},
     },
 };
@@ -85,6 +86,8 @@ const MAX_PART_HEADING_LEVEL: u8 = 3;
 
 /// The reservation label of the attach command.
 const ATTACH_COMMAND: &str = "coach_attach_material_file";
+/// The read reservation's label of the choice before a material exists.
+const CHOOSE_COMMAND: &str = "coach_choose_material_file";
 /// GTK file filters are case-sensitive, so every ending is listed in lower and upper case.
 const MATERIAL_PICKER_EXTENSIONS: [&str; 10] = [
     "docx", "DOCX", "txt", "TXT", "md", "MD", "pdf", "PDF", "pgn", "PGN",
@@ -157,6 +160,23 @@ pub(crate) struct MaterialFileInfo {
     pub(crate) cut: bool,
     /// Pages of a PDF that held no readable text.
     pub(crate) unreadable_pages: u32,
+    /// Pictures of a Word document that are kept beside its text.
+    pub(crate) pictures: u32,
+    /// Whether the text names pictures of which none was kept: the file was attached before Studio
+    /// kept them, and attaching it again adds them.
+    pub(crate) pictures_missing: bool,
+}
+
+/// A file chosen for a material that does not exist yet, read and held under the choice's
+/// identifier until [`coach_attach_chosen_material_file`] stores it or it is dropped.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ChosenMaterialFile {
+    /// The file's display name (its last path component), never a path.
+    pub(crate) name: String,
+    pub(crate) kind: MaterialFileKind,
+    pub(crate) parts: u32,
+    pub(crate) pictures: u32,
 }
 
 /// One part as the reader shows it: its 1-based number, label and text.
@@ -296,6 +316,73 @@ impl MaterialText {
 
     fn picture_bytes(&self) -> usize {
         self.pictures.iter().flatten().map(Vec::len).sum()
+    }
+
+    fn kept_pictures(&self) -> u32 {
+        saturating_u32(self.pictures.iter().flatten().count())
+    }
+}
+
+/// A picked file after its reading: what an attach stores.
+struct ReadMaterialFile {
+    name: String,
+    source_bytes: u64,
+    text: MaterialText,
+}
+
+/// Files a window holds at most: the choice its dialog shows and the one that is to replace it.
+const MAX_CHOSEN_FILES_PER_WINDOW: usize = 2;
+
+/// The chosen files that wait for their material, by window label, oldest first. Each is named by
+/// the identifier its dialog gave the choice, so a late cancel or close drops that choice and no
+/// other. They also leave by use, on a reload or the end of the window
+/// ([`clear_window_chosen_files`]) and at exit.
+#[derive(Default)]
+struct ChosenFiles {
+    by_window: Mutex<HashMap<String, Vec<(String, ReadMaterialFile)>>>,
+}
+
+impl ChosenFiles {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Vec<(String, ReadMaterialFile)>>> {
+        self.by_window
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Holds a file unless its reading was cancelled. The cancel is read under the lock: a window's
+    /// end cancels its readings before it clears its files, so nothing is held after that.
+    fn put(
+        &self,
+        window: &str,
+        choice: String,
+        file: ReadMaterialFile,
+        cancellation: &CancellationToken,
+    ) -> Result<(), CoachError> {
+        let mut files = self.lock();
+        if cancellation.is_cancelled() {
+            return Err(CoachError::Cancelled);
+        }
+        let held = files.entry(window.to_owned()).or_default();
+        held.push((choice, file));
+        if held.len() > MAX_CHOSEN_FILES_PER_WINDOW {
+            held.remove(0);
+        }
+        Ok(())
+    }
+
+    fn take(&self, window: &str, choice: &str) -> Option<ReadMaterialFile> {
+        let mut files = self.lock();
+        let held = files.get_mut(window)?;
+        let at = held.iter().position(|(name, _)| name == choice)?;
+        Some(held.remove(at).1)
+    }
+
+    fn clear_window(&self, window: &str) {
+        self.lock().remove(window);
+    }
+
+    fn clear(&self) {
+        self.lock().clear();
     }
 }
 
@@ -863,6 +950,7 @@ pub(crate) struct MaterialFileStore {
     attaching: Arc<TurnSlots<String, MAX_TRAINING_MATERIALS>>,
     /// Whether this session's sweep ran.
     swept: AtomicBool,
+    chosen: ChosenFiles,
     bounds: StoreBounds,
 }
 
@@ -882,6 +970,7 @@ impl MaterialFileStore {
             store: Arc::new(CoachSqliteStore::new("material files")),
             attaching: Arc::default(),
             swept: AtomicBool::new(false),
+            chosen: ChosenFiles::default(),
             bounds,
         }
     }
@@ -907,8 +996,9 @@ impl MaterialFileStore {
         store
     }
 
-    /// Cancels running statements and drops the connection on exit.
+    /// Cancels running statements and drops the connection and the chosen files on exit.
     pub(crate) async fn shutdown(&self) {
+        self.chosen.clear();
         self.store.shutdown().await;
     }
 
@@ -1294,10 +1384,9 @@ impl MaterialFileStore {
         }
         self.run("file_summaries", move |open, cancel| {
             let mut out = HashMap::new();
-            let mut select = open.prepare(
-                "SELECT MaterialId, Name, Kind, Parts, TextBytes, Cut, UnreadablePages \
-                 FROM MaterialFiles WHERE (?1 IS NULL OR MaterialId = ?1)",
-            )?;
+            let mut select = open.prepare(&format!(
+                "{SUMMARY_SQL} WHERE (?1 IS NULL OR MaterialId = ?1)"
+            ))?;
             let mut read = |id: Option<&str>| -> Result<(), StoreOpError<MaterialStoreError>> {
                 let rows = select.query_map([id], row_to_info)?;
                 for row in rows {
@@ -1474,6 +1563,8 @@ fn write_file_in(
         text_bytes: u32::try_from(text_bytes).unwrap_or(u32::MAX),
         cut: text.cut,
         unreadable_pages: text.unreadable_pages,
+        pictures: text.kept_pictures(),
+        pictures_missing: false,
     })
 }
 
@@ -1487,6 +1578,19 @@ fn row_to_part(row: &rusqlite::Row<'_>) -> rusqlite::Result<MaterialPart> {
     })
 }
 
+/// The columns of a summary, in [`row_to_info`]'s order. A Word file without a picture row whose
+/// text has a marker was attached before its pictures were kept.
+const SUMMARY_SQL: &str = "SELECT MaterialId, Name, Kind, Parts, TextBytes, Cut, UnreadablePages, \
+    (SELECT COUNT(Jpeg) FROM MaterialPictures \
+        WHERE MaterialPictures.MaterialId = MaterialFiles.MaterialId), \
+    Kind = 'word' \
+        AND NOT EXISTS (SELECT 1 FROM MaterialPictures \
+            WHERE MaterialPictures.MaterialId = MaterialFiles.MaterialId) \
+        AND EXISTS (SELECT 1 FROM MaterialParts \
+            WHERE MaterialParts.MaterialId = MaterialFiles.MaterialId \
+              AND INSTR(MaterialParts.Text, '[picture ') > 0) \
+    FROM MaterialFiles";
+
 /// One stored file's summary, or `None`.
 fn read_summary(
     open: &Connection,
@@ -1495,8 +1599,7 @@ fn read_summary(
     use rusqlite::OptionalExtension as _;
     Ok(open
         .query_row(
-            "SELECT MaterialId, Name, Kind, Parts, TextBytes, Cut, UnreadablePages \
-             FROM MaterialFiles WHERE MaterialId = ?1",
+            &format!("{SUMMARY_SQL} WHERE MaterialId = ?1"),
             [material_id],
             row_to_info,
         )
@@ -1519,6 +1622,8 @@ fn row_to_info(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<MaterialFileI
         text_bytes: row.get(4)?,
         cut: row.get::<_, i32>(5)? != 0,
         unreadable_pages: row.get(6)?,
+        pictures: row.get(7)?,
+        pictures_missing: row.get(8)?,
     }))
 }
 
@@ -1782,18 +1887,14 @@ fn validate_material_id(material_id: &str) -> Result<(), CoachError> {
     }
 }
 
-/// The attach after the picker: reads and converts the file on the blocking gateway, sweeps,
-/// checks that the material exists, and stores the parts.
-async fn attach_picked(
-    files: Arc<MaterialFileStore>,
-    notebook: Arc<NotebookStore>,
-    material_id: String,
-    authority: crate::infra::path_authority::SharedPathAuthority,
+/// Reads and converts a picked file on the blocking gateway.
+async fn read_picked_material(
+    authority: SharedPathAuthority,
     path: PathBuf,
     cancellation: CancellationToken,
-) -> Result<MaterialFileInfo, CoachError> {
+) -> Result<ReadMaterialFile, CoachError> {
     let read_cancellation = cancellation.clone();
-    let (name, source_bytes, text) = BLOCKING_GATEWAY
+    let read = BLOCKING_GATEWAY
         .spawn(move || {
             Ok((|| {
                 let file =
@@ -1801,7 +1902,11 @@ async fn attach_picked(
                 let name = file.name.clone();
                 let source_bytes = file.bytes.len() as u64;
                 let text = read_material_text(file, &read_cancellation)?;
-                Ok::<_, CoachError>((name, source_bytes, text))
+                Ok::<_, CoachError>(ReadMaterialFile {
+                    name,
+                    source_bytes,
+                    text,
+                })
             })())
         })
         .await
@@ -1812,7 +1917,19 @@ async fn attach_picked(
     if cancellation.is_cancelled() {
         return Err(CoachError::Cancelled);
     }
-    let ids = match files.sweep(&notebook).await {
+    Ok(read)
+}
+
+/// Keeps a read file as the file of `material_id`: sweeps, checks that the material exists and
+/// stores the parts and pictures. The caller holds the material's attach guard.
+async fn keep_read_file(
+    files: &MaterialFileStore,
+    notebook: &Arc<NotebookStore>,
+    material_id: String,
+    file: ReadMaterialFile,
+    cancellation: &CancellationToken,
+) -> Result<MaterialFileInfo, CoachError> {
+    let ids = match files.sweep(notebook).await {
         Ok(Some(ids)) => ids,
         Ok(None) => return Err(CoachError::Unavailable),
         Err(error) => return Err(error.into()),
@@ -1826,9 +1943,9 @@ async fn attach_picked(
     // The player's file makes the material theirs: a Coach-created material loses its mark
     // before its file changes, so undoing the Coach's creation can never delete this file
     // (step 21, C).
-    clear_coach_mark(&notebook, &material_id).await?;
+    clear_coach_mark(notebook, &material_id).await?;
     Ok(files
-        .store_file(material_id, name, source_bytes, text)
+        .store_file(material_id, file.name, file.source_bytes, file.text)
         .await?)
 }
 
@@ -1854,11 +1971,123 @@ where
         ticket,
         ATTACH_COMMAND,
         pick,
-        move |authority, path, cancellation| {
-            attach_picked(files, notebook, material_id, authority, path, cancellation)
+        move |authority, path, cancellation| async move {
+            let file = read_picked_material(authority, path, cancellation.clone()).await?;
+            keep_read_file(&files, &notebook, material_id, file, &cancellation).await
         },
     )
     .await
+}
+
+/// Reads one file for a material that does not exist yet (`pick` opens the picker); see
+/// [`coach_choose_material_file`].
+pub(crate) async fn choose_material_file<F, E>(
+    state: &crate::AppState,
+    window: &str,
+    choice: String,
+    ticket: Option<String>,
+    pick: F,
+) -> Result<ChosenMaterialFile, CoachError>
+where
+    F: FnOnce() -> Option<Result<PathBuf, E>> + Send + 'static,
+    E: Send + 'static,
+{
+    if !plain(&choice, MAX_ID_CHARS) {
+        return Err(CoachError::InvalidInput);
+    }
+    let files = Arc::clone(&state.material_files);
+    let owner = window.to_owned();
+    pick_and_run(
+        state,
+        window,
+        ticket,
+        CHOOSE_COMMAND,
+        pick,
+        move |authority, path, cancellation| async move {
+            let file = read_picked_material(authority, path, cancellation.clone()).await?;
+            let chosen = ChosenMaterialFile {
+                name: file.name.clone(),
+                kind: file.text.kind,
+                parts: saturating_u32(file.text.parts.len()),
+                pictures: file.text.kept_pictures(),
+            };
+            files.chosen.put(&owner, choice, file, &cancellation)?;
+            Ok(chosen)
+        },
+    )
+    .await
+}
+
+/// Reads one file before its training material exists: the picker and the reading of
+/// [`coach_attach_material_file`], the result held for this window alone until
+/// [`coach_attach_chosen_material_file`] takes it. `choice` is the identifier the dialog gives this
+/// choice. Needs the Coach switched on. The window's earlier choice stays until it is dropped.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_choose_material_file(
+    choice: String,
+    ticket: Option<String>,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<ChosenMaterialFile, CoachError> {
+    choose_material_file(&state, window.label(), choice, ticket, move || {
+        pick_one_file(&app, &MATERIAL_PICKER_EXTENSIONS)
+    })
+    .await
+}
+
+/// Attaches the file this window holds for `choice` to a material. The choice is used up whatever
+/// the outcome; an identifier that names none is `invalidInput`.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_attach_chosen_material_file(
+    material_id: String,
+    choice: String,
+    state: tauri::State<'_, crate::AppState>,
+    window: tauri::WebviewWindow,
+) -> Result<MaterialFileInfo, CoachError> {
+    attach_chosen_material_file(&state, window.label(), material_id, &choice).await
+}
+
+/// See [`coach_attach_chosen_material_file`].
+pub(crate) async fn attach_chosen_material_file(
+    state: &crate::AppState,
+    window: &str,
+    material_id: String,
+    choice: &str,
+) -> Result<MaterialFileInfo, CoachError> {
+    let file = state
+        .material_files
+        .chosen
+        .take(window, choice)
+        .ok_or(CoachError::InvalidInput)?;
+    validate_material_id(&material_id)?;
+    let _guard = state.material_files.begin_attach(&material_id)?;
+    keep_read_file(
+        &state.material_files,
+        &state.notebook,
+        material_id,
+        file,
+        &CancellationToken::new(),
+    )
+    .await
+}
+
+/// Drops the file this window holds for `choice`, if it holds one.
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn coach_discard_chosen_material_file(
+    choice: String,
+    state: tauri::State<'_, crate::AppState>,
+    window: tauri::WebviewWindow,
+) {
+    drop(state.material_files.chosen.take(window.label(), &choice));
+}
+
+/// Drops the files a window chose, when its document was replaced or it was destroyed.
+pub(crate) fn clear_window_chosen_files(state: &crate::AppState, window: &str) {
+    state.material_files.chosen.clear_window(window);
 }
 
 /// Attaches one file to a training material: a picker for `.docx`, `.txt`, `.md`, `.pdf` and `.pgn`, the
@@ -3736,6 +3965,8 @@ mod tests {
                 text_bytes: stored as u32,
                 cut: false,
                 unreadable_pages: 0,
+                pictures: 0,
+                pictures_missing: false,
             }
         );
         let json = serde_json::to_string(&info).unwrap();
@@ -3745,6 +3976,223 @@ mod tests {
             !json.contains(dir_in_json.trim_matches('"')),
             "no path in the answer"
         );
+    }
+
+    async fn choose(
+        state: &crate::AppState,
+        window: &str,
+        choice: &str,
+        path: Option<std::path::PathBuf>,
+    ) -> Result<ChosenMaterialFile, CoachError> {
+        choose_material_file(state, window, choice.into(), None, move || {
+            path.map(Ok::<_, ()>)
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_file_is_chosen_before_its_material_exists_and_attached_once() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let path = file_in(&f.dir, "Lessons.docx", &docx_with_pictures());
+        let chosen = choose(&state, "main", "c1", Some(path))
+            .await
+            .expect("chosen");
+        assert_eq!(
+            (
+                chosen.name.as_str(),
+                chosen.kind,
+                chosen.parts,
+                chosen.pictures
+            ),
+            ("Lessons.docx", MaterialFileKind::Word, 1, 2)
+        );
+        assert!(!serde_json::to_string(&chosen).unwrap().contains("Caption"));
+
+        let id = material(&f.notebook, "Lessons").await;
+        // Another window's choice is unknown there.
+        assert_eq!(
+            attach_chosen_material_file(&state, "report", id.clone(), "c1").await,
+            Err(CoachError::InvalidInput)
+        );
+        let info = attach_chosen_material_file(&state, "main", id.clone(), "c1")
+            .await
+            .expect("attached");
+        assert_eq!((info.pictures, info.pictures_missing), (2, false));
+        assert_eq!(f.files.pictures(id.clone()).await.unwrap().len(), 3);
+        assert_eq!(
+            f.files
+                .summary(id.clone(), &CancellationToken::new())
+                .await
+                .unwrap(),
+            Some(info),
+            "the list reads the same summary"
+        );
+        assert_eq!(
+            attach_chosen_material_file(&state, "main", id, "c1").await,
+            Err(CoachError::InvalidInput),
+            "used up"
+        );
+    }
+
+    fn held(f: &Fixture, window: &str) -> Vec<String> {
+        f.files
+            .chosen
+            .lock()
+            .get(window)
+            .into_iter()
+            .flatten()
+            .map(|(choice, _)| choice.clone())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_second_choice_that_is_dismissed_fails_or_is_cancelled_leaves_the_first() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let file = |name: &str, text: &[u8]| Some(file_in(&f.dir, name, text));
+        choose(&state, "main", "first", file("a.txt", b"first"))
+            .await
+            .unwrap();
+        assert_eq!(
+            choose(&state, "main", "second", None).await,
+            Err(CoachError::Cancelled)
+        );
+        assert_eq!(
+            choose(&state, "main", "third", file("empty.txt", b" ")).await,
+            Err(CoachError::MaterialEmpty)
+        );
+        // A cancel that lands after the reading and before the file is held.
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        let read = ReadMaterialFile {
+            name: "late.txt".into(),
+            source_bytes: 1,
+            text: sample(1),
+        };
+        assert_eq!(
+            f.files.chosen.put("main", "late".into(), read, &cancelled),
+            Err(CoachError::Cancelled)
+        );
+        assert_eq!(held(&f, "main"), ["first"]);
+        let id = material(&f.notebook, "A").await;
+        attach_chosen_material_file(&state, "main", id.clone(), "first")
+            .await
+            .expect("the first choice is still there");
+        assert_eq!(file_text(&f.files, &id).await.as_deref(), Some("first"));
+    }
+
+    #[tokio::test]
+    async fn dropping_one_choice_keeps_the_other_and_a_window_holds_two_at_most() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        for choice in ["a", "b"] {
+            let path = file_in(&f.dir, "x.txt", choice.as_bytes());
+            choose(&state, "main", choice, Some(path)).await.unwrap();
+        }
+        assert!(f.files.chosen.take("main", "a").is_some());
+        assert!(f.files.chosen.take("main", "a").is_none());
+        assert_eq!(held(&f, "main"), ["b"]);
+        for choice in ["c", "d"] {
+            let path = file_in(&f.dir, "x.txt", choice.as_bytes());
+            choose(&state, "main", choice, Some(path)).await.unwrap();
+        }
+        assert_eq!(held(&f, "main"), ["c", "d"]);
+        assert_eq!(
+            choose(&state, "main", "a\u{7}b", None).await,
+            Err(CoachError::InvalidInput)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_chosen_file_goes_with_its_window_and_at_exit() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        for window in ["main", "report"] {
+            choose(&state, window, "c", Some(file_in(&f.dir, "a.txt", b"text")))
+                .await
+                .unwrap();
+        }
+        crate::cancel_destroyed_window_operations(&state, "main");
+        assert!(held(&f, "main").is_empty());
+        assert_eq!(
+            held(&f, "report"),
+            ["c"],
+            "the other window keeps its choice"
+        );
+        f.files.shutdown().await;
+        assert!(f.files.chosen.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_choice_cancelled_while_the_picker_is_open_holds_nothing() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        let path = file_in(&f.dir, "a.txt", b"text");
+        let ticket = state.operations.prepare_read("main").expect("ticket");
+        let (picker, HeldPicker { opened, answer }) = held_picker();
+        let choice = choose_material_file(&state, "main", "c".into(), Some(ticket), picker);
+        let leave = async {
+            opened.await.expect("the picker opened");
+            crate::cancel_destroyed_window_operations(&state, "main");
+        };
+        let (chosen, ()) = tokio::join!(choice, leave);
+        assert_eq!(chosen, Err(CoachError::Cancelled));
+        answer.send(path).expect("the picker still waits");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(f.files.chosen.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn attaching_a_choice_to_a_material_that_is_gone_stores_nothing() {
+        let f = fixture();
+        let (state, _keys) = app_state(&f, Some(true));
+        choose(&state, "main", "c", Some(file_in(&f.dir, "a.txt", b"text")))
+            .await
+            .unwrap();
+        assert_eq!(
+            attach_chosen_material_file(&state, "main", "no-such".into(), "c").await,
+            Err(CoachError::NotFound)
+        );
+        assert!(f.files.parts("no-such".into()).await.unwrap().is_empty());
+        assert!(f.files.begin_attach("no-such").is_ok(), "the guard is free");
+    }
+
+    #[tokio::test]
+    async fn a_word_file_from_before_its_pictures_were_kept_says_so() {
+        let f = fixture();
+        let id = material(&f.notebook, "Old").await;
+        let with_marker = |kind| MaterialText {
+            kind,
+            ..parts_from_text("Look:\n[picture 1]", MaterialFileKind::Text)
+        };
+        let missing = |id: String| async {
+            f.files
+                .summary(id, &CancellationToken::new())
+                .await
+                .unwrap()
+                .unwrap()
+                .pictures_missing
+        };
+        for (text, expected) in [
+            (with_marker(MaterialFileKind::Word), true),
+            (with_marker(MaterialFileKind::Text), false),
+            (parts_from_text("No picture", MaterialFileKind::Word), false),
+            (
+                // Every drawing unreadable: attaching it again would not help.
+                MaterialText {
+                    pictures: vec![None],
+                    ..with_marker(MaterialFileKind::Word)
+                },
+                false,
+            ),
+        ] {
+            f.files
+                .store_file(id.clone(), "old.docx".into(), 1, text)
+                .await
+                .unwrap();
+            assert_eq!(missing(id.clone()).await, expected);
+        }
     }
 
     #[tokio::test]

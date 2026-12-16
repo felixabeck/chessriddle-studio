@@ -2480,6 +2480,8 @@ const MATERIALS_WITH_FILES = {
             textBytes: 1_200_000,
             cut: true,
             unreadablePages: 12,
+            pictures: 0,
+            picturesMissing: false,
         },
     ],
     filesUnavailable: false,
@@ -2507,6 +2509,14 @@ test("Coach Training Materials view shows attached files, the attach action, rea
             notebook_get_training_plan: { result: { plan: null, setupDismissed: true } },
             notebook_list_materials: { result: MATERIALS_WITH_FILES },
             coach_attach_material_file: { hold: true, error: "cancelled" },
+            coach_choose_material_file: {
+                result: {
+                    name: "Schach-Training.docx",
+                    kind: "word",
+                    parts: 7,
+                    pictures: 164,
+                },
+            },
         },
     });
 
@@ -2528,6 +2538,9 @@ test("Coach Training Materials view shows attached files, the attach action, rea
     );
     await expect(page.getByTestId("training-material-file-open")).toHaveText("Open");
     await expect(page.getByTestId("training-material-file-attach")).toHaveText("Attach file…");
+    await expect(page.getByTestId("training-material-file-none")).toHaveText(
+        "No file attached. The Coach cannot read this material yet.",
+    );
 
     await page.mouse.move(10, 10);
     await waitForTransitionsSettled(page);
@@ -2536,6 +2549,22 @@ test("Coach Training Materials view shows attached files, the attach action, rea
     await expect(page).toHaveScreenshot("coach-training-materials-files.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+
+    // Adding a material starts with its file, which names it.
+    await page.getByTestId("training-materials-add-button").click();
+    await page.getByTestId("training-material-file-choose").click();
+    await expect(page.getByTestId("training-material-title-input")).toHaveValue("Schach-Training");
+    await expect(page.getByTestId("training-material-file-chosen")).toHaveText(
+        "Schach-Training.docx · 7 parts · 164 pictures",
+    );
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(
+        page.getByRole("dialog").filter({ has: page.getByTestId("training-material-dialog") }),
+    ).toHaveScreenshot("coach-training-material-add.png", { stylePath: dialogScreenshot });
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.getByTestId("training-material-dialog")).toHaveCount(0);
 
     if (testInfo.project.name !== "coach-page") return;
 
@@ -2604,6 +2633,8 @@ const TEXT_MATERIAL_FOR_READER = {
             textBytes: 17,
             cut: false,
             unreadablePages: 0,
+            pictures: 0,
+            picturesMissing: false,
         },
     ],
     filesUnavailable: false,

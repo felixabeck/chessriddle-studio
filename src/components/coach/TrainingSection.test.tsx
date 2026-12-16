@@ -1074,6 +1074,8 @@ describe("TrainingSection", () => {
             textBytes: 10,
             cut: false,
             unreadablePages: 0,
+            pictures: 0,
+            picturesMissing: false,
           },
         ],
       }),

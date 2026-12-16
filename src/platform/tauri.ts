@@ -89,6 +89,8 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachReadGameNote", CoachCommandError],
     ["coachReadTrackingSheetPart", CoachCommandError],
     ["coachAttachMaterialFile", CoachCommandError],
+    ["coachChooseMaterialFile", CoachCommandError],
+    ["coachAttachChosenMaterialFile", CoachCommandError],
     ["coachRemoveMaterialFile", CoachCommandError],
     ["coachReadMaterialFile", CoachCommandError],
     ["coachSaveMaterialText", CoachCommandError],
@@ -314,6 +316,7 @@ type NativeReadCommandName =
     | "coachReadGameNote"
     | "coachReadTrackingSheetPart"
     | "coachAttachMaterialFile"
+    | "coachChooseMaterialFile"
     | "bookOpen"
     | "bookInfo"
     | "bookRenderPage"
@@ -380,6 +383,7 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     coachReadGameNote: 1,
     coachReadTrackingSheetPart: 1,
     coachAttachMaterialFile: 1,
+    coachChooseMaterialFile: 1,
     bookOpen: 0,
     bookInfo: 1,
     bookRenderPage: 2,
