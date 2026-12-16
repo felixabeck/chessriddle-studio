@@ -2,11 +2,13 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.12.0
+
+This release makes it easier to come from ChessBase or SCID: Studio imports their databases directly, reads ChessBase opening books and finds games by what happens on the board. There is one Coach now, which keeps your conversations, knows a whole game and turns the diagrams of a document into lessons. You can play against Maia, an opponent that moves like a human, and practice the mistakes of a game right after its report.
 
 ### Coach
 
-- There is one Coach now. The Coach tab on an analysis board and "Ask the Coach" show the same Coach with the same conversation, and it reads the game you have open. The separate position-only Coach and the switch for the personal Coach are gone: the Coach is available with every AI connection and shows once per connection what it sends, before your first question.
+- There is one Coach now. The Coach tab on an analysis board and "Ask the Coach" show the same Coach with the same conversation, and it reads the game you have open. The separate position-only Coach and the switch for the personal Coach are gone: the Coach is available with every AI connection and shows once per connection what it sends, before your first question. If you had already accepted that notice, it asks you once more, because the list has changed.
 - Conversations with the Coach are kept on your computer. After a restart the last one is open again, and "Earlier conversations" beside "New conversation" lists the newest 200 by day to continue, rename or delete, and more than eight can be searched by name. A name you give stays when the conversation goes on; clear it to get the first question back as the title. An earlier conversation you continue answers about the game that is open now.
 - When you scroll up in the Coach or the Assistant, the text you are reading stays where it is: while the answer is written, when it is finished, and after you switch to another tab and back. Lines show as clickable moves while the Coach is still writing.
 - The Coach at an analysis board no longer analyses the position before every question. Ask about the takeaways of a game or your training and it answers that; ask about the position and it checks it with the engine first.
@@ -20,9 +22,14 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Coach page's Profile is split into tabs: About you, The Coach's notes, Procedures, Your chess background and Recent changes, so nothing sits below a long list any more. Recent changes are grouped by day. "Open" on a change in the conversation goes straight to the right tab, and text that is not saved yet stays when you switch tabs and marks its tab.
 - My games on the Coach page has tabs in a smaller window: Insights, Reviewed games and Setup, so the setup cards no longer push your figures far down the page. A wide window still shows everything side by side. Setup opens first until you connect an account, add your name or choose a game source, and it carries a warning icon when the automatic review needs you. The tab bars of all four sections now have the same height.
 - Turn the diagrams of a Word document into lessons. Attach the document to a training material and ask the Coach, for example, "Create lessons from the Middlegame section". It reads the positions, checks them against the moves in the text and saves the lessons with position, moves, text and the original picture. It names the diagrams it could not read clearly, goes on in a long document when you write "continue", and you can undo what it saved. Pictures you attach to a question work the same way, also when one picture shows several boards. Attach documents you added earlier once more, because their pictures were not kept.
+- Sort your training materials: each can have a source, such as a course platform, a series and a status (Active, Library or Completed), which replaces "finished". The list folds the materials of one series into a single row and can show one status at a time. Materials you had marked as finished are Completed; the others stand under "Not sorted" until you sort them. With many materials, ask the Coach to sort them: it proposes the groups, sorts after you agree, and you can undo everything at once.
 - "Add material" starts with the file. Choose it first, and the title is filled in and the file is attached when you save. A material without a file says that the Coach cannot read it yet.
 - Send a picture without any text. The Coach and the Assistant take what you want from the conversation, or ask when it is not clear.
 - Main buttons that are unavailable for a moment, such as "Plan it with the Coach" while the Coach answers, stay readable in every theme.
+
+### Training
+
+- Train your notebook's lessons like flashcards: choose "My lessons" in the Puzzle Training tab, or click "Train lessons" above the Notebook's lessons. You see the position without the lesson's title, play one move, and click "Reveal" to compare it with your lesson's note and line. Then rate how well you knew it. Lessons you know come back less often, and a lesson you rate "Again" comes back in the same session. You can train all lessons or one group.
 
 ### Board
 
@@ -31,33 +38,57 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Databases
 
+- Add games from inside an open database: "New game" in its header starts a game that is saved there. The arrow beside it offers "Game from photo…", while the Coach is available, and "Add games from file…". In a collection linked to a PGN file there is only "New game".
 - The explorer's move table shows more at one look for a local database: a "±" column compares how a move scored with what the players' ratings predicted, for the side to move, and its tooltip breaks the figure down by average rating (below 1600, 1600–1999, 2000–2399, 2400 and above). Under 20 rated games the figure is greyed. A small line before each move shows how its share of the games in the position changed over the last years. When you compare sources, open the settings gear: the ± button beside the first local database's time-control buttons adds a ± column per source.
 - Find games by what happens on the board: the shapes button beside a database's game search offers 33 ready-made filters for pawn structure (such as an isolated queen's pawn, Carlsbad or a Maroczy Bind), endgame, game events and castling. "Custom pattern" opens an editor for your own pawns, pieces and duration. Several filters work together with the other search fields, and "ECO from" and "ECO to" under More options limit the list to a range of openings.
 - Find games by their notes: under More options, "Comment contains" lists the games in which a comment contains your text, and "Annotator" lists an annotator's games. Studio now keeps the annotator when it imports, saves, merges and exports games. Games imported with 1.11 or earlier have none stored; import them again to find them by annotator. Collections linked to a PGN file read it again by themselves.
 - Use your ChessBase opening books: in the board's explorer, choose "Add ChessBase book…" in the source list or the compare menu and pick the book's `.ctg` file. It then stands beside your databases and Lichess and shows the book's moves with games, score, average rating and the marks its author set. Playing against an engine, the same file works as the opponent's opening book; moves marked "do not play" or as mistakes are left out. Studio reads the book where it is, so keep its `.ctg`, `.cto` and `.ctb` files together, and never changes it.
-- Import ChessBase databases directly: in the Library, "Import or download database" → Local takes a ChessBase database (`.cbh`, `.2cbh`) or a ChessBase archive (`.cbv`, `.cbz`, which asks for its password) as well as a PGN file, and so does dropping the file on the window. Variations, comments in every language, symbols, coloured arrows and squares, engine evaluations, time annotations and medals come along. Studio reads a temporary copy and never changes the ChessBase files. `.cbone` and `.cbf` databases still need to be saved as `.cbh` or exported as PGN in ChessBase first; the "Coming from ChessBase?" guide explains how.
+- Import ChessBase databases directly: in the Library, "Import or download database" → Local takes a ChessBase database (`.cbh`, `.2cbh`) or a ChessBase archive (`.cbv`, `.cbz`, which asks for its password) as well as a PGN file, and so does dropping the file on the window. Variations, comments in every language, symbols, coloured arrows and squares, engine evaluations, time annotations and medals come along. If some games could not be read, Studio tells you how many. Studio reads a temporary copy and never changes the ChessBase files. `.cbone` and `.cbf` databases still need to be saved as `.cbh` or exported as PGN in ChessBase first; the "Coming from ChessBase?" guide explains how.
 - Import SCID databases directly: "Import or download database" → Local, or dropping the file on the window, also takes the `.si4` or `.si5` file of a database from Scid or Scid vs. PC, with its game and name files beside it. Variations, comments, symbols, coloured arrows and squares, and set-up positions come along, and names from older Scid versions keep their accents. Studio reads a temporary copy and never changes the SCID files.
 - While Studio upgrades a database to the current format, its row in the Library keeps its title and the full width. Before, the row shrank and showed the file name.
 
 ### Engines
 
-- Play against Maia, an opponent that moves like a human. Install it under Engines → Add engine → Download, pick it as your opponent and set a rating from 600 to 2600 with the slider. Maia has learned from games on Lichess how players of that rating move, mistakes included, so the rating is a Lichess rating. It does not calculate ahead, so at the top of the range it is weaker than a person with that rating. It works offline and needs no graphics card. Maia 3 is by the University of Toronto's CSSLab.
-- The cards under Add engine say what an engine is for or needs: Leela Chess Zero needs an NVIDIA graphics card, and the two cloud engines give instant evaluations for known positions, mostly openings.
-- The engines' pictures on the Add engine cards are large enough to recognise.
+- Play against Maia, an opponent that moves like a human. Install it under Engines → Add Engine → Download, pick it as your opponent and set a rating from 600 to 2600 with the slider. Maia has learned from games on Lichess how players of that rating move, mistakes included, so the rating is a Lichess rating. It does not calculate ahead, so at the top of the range it is weaker than a person with that rating. It works offline and needs no graphics card. Maia 3 is by the University of Toronto's CSSLab.
+- The cards under Add Engine say what an engine is for or needs: Leela Chess Zero needs an NVIDIA graphics card, and the two cloud engines give instant evaluations for known positions, mostly openings.
+- The engines' pictures on the Add Engine cards are large enough to recognise.
 - A quick click or touchpad tap on a slider keeps the value it shows. Before, an engine's rating could read 1100 while the engine played at the old one; the sliders for hash size, volume and puzzle rating had the same fault.
 
 ### Games from a photo
 
+- When the reading of a scoresheet stops at a move it cannot play, the notice offers the legal moves that are closest to the misread one. Choose one or type the right move, and Studio plays it and goes on with the rest of the sheet. You can also play the right move on the board.
 - Scoresheets where you only write the time when it changes: "Blank time = same as the move before" in the Photo panel gives a move without a time the time of that player's move before. It then counts as a written time on the board, in Game Review and for the Coach. Studio remembers the switch for the next sheet; it is off at first. Nothing is copied after a player's last written time, across extra time added at a time control, or for a player who wrote the time for fewer than half of the moves.
 
 ### Game review
 
 - Practice your mistakes right after a report: "Practice mistakes" in the Report tab goes through your mistakes and blunders one at a time. You see the position before the mistake and the move that was played, and look for a better one, while the notation and the engine stay hidden. Every good move counts, not only the engine's first choice. At the end you see how many you found and can practice again or take the other side. Nothing is saved, and your game stays unchanged.
 
+### Printing
+
+- The Print dialog shows the printed pages beside its options. Print in one or two columns (two at first), with or without variations and diagrams, choose the board and text size, and add page numbers with the players' names from page 2. Studio remembers your choices.
+
 ### Repertoires
 
+- Look at your own moves in Read: a move the repertoire does not hold is played beside it, where before it was taken back. The notation shows it in italics, the engine and the database follow it, and nothing is saved by itself. "Add this line" in the notice adds the moves you played. When they reach a position of the repertoire, the board goes there and the notice offers "Add transposition". Both save at once and keep you in Read.
 - Open variations are a repertoire feature now: only there is a side line one move long framed and counted, and only there does `u` jump to the next one. In a game such a line is usually a finished remark.
 - In Read, the notation shows only the comment of the current move. An earlier move of the line that has a comment shows a small comment sign instead: point at it to read the comment, or click it to go to that move. "Only the current move's comment" in the notation's View menu turns this off and shows every comment of the line again.
+
+### Settings
+
+- Two actions can no longer share a keyboard shortcut. When you record one that is already in use, Studio names the other action and, where possible, offers "Swap shortcuts". A clash you saved earlier is shown on both actions.
+
+### Fixed
+
+- With the Lichess Cloud engine, a position Lichess has not evaluated shows "Lichess has no cloud evaluation for this position." instead of an error on nearly every move.
+- "Edit game data": when the game was changed elsewhere while you were editing, saving again keeps that change in every field you did not edit yourself.
+- A narrow engine card no longer draws its buttons over each other, and an engine area can no longer be dragged too narrow to use.
+- "Find player" in the explorer and "Train openings" on Home stay inside a narrow window.
+- In dark mode, captured black pieces now have an outline on Linux, so they no longer vanish into the dark background.
+- Lichess's ordinary rated and casual games no longer appear as tournaments of a player.
+- Chess.com daily games with two or more days per move count as classical in the Coach's filters by time control. Before, they were missing there. Games that are already reviewed are corrected too.
+- In a game against an engine, the opening-book field asks for an opening book, no longer for a PGN file.
+- The Coach page follows the date when it stays open past midnight.
+- Screen readers announce whether an option in the board menu and the notation's View menu is on or off.
 
 ## 1.11.0
 
@@ -88,7 +119,7 @@ This release opens a repertoire as one tree that you can read, edit and sort int
 - Every repertoire takes new games with "New game" and saves them to its file, also a file that was kept as one tree.
 - "Show in repertoire" from the Coach, an opponent preparation line and a named position on a repertoire's card in the Library open the tree when it holds the position for the repertoire's colour, otherwise the game that holds it. A repertoire's card lists the named positions of its tree above its games. Due rows on Home and timed runs train each card in the tree when it is part of it.
 - "Combine into one repertoire" now makes a repertoire of games: the ticked files' games of the chosen colour, in file order, the first game of each file starting a section named after it. Nothing is named and no comment is moved. A repertoire created from a PGN keeps the PGN's games; a game that cannot be read or would lose content is left out and named.
-- A repertoire's tree now opens in Read: you can look through it without changing it. Moves you play on the board or click in a table follow the repertoire's own moves. A move it does not hold is still played, beside the repertoire and never saved by itself: the notation shows it in italics, the engine and the database follow it, and a notice names it with "Add this line". When such moves reach a position of the repertoire, the board goes there and the notice offers "Add transposition". Both add the moves in Read and save at once.
+- A repertoire's tree now opens in Read: you can look through it without changing it. Moves you play on the board or click in a table follow the repertoire's own moves, and a move it does not hold is not added. A notice names that move and offers "Add this move", which switches to Edit and adds it.
 - In Read the notation shows only the moves from the start to the current move, with the comments of the game the current move comes from: the first game in the file that holds it. A move that game does not hold shows the tree's comment, which collects those of all games. The right arrow follows the move played most often in the reference database, once the Repertoire tab shows its figures.
 - Deleting moves or lines, importing a PGN, naming a position and moving lines to a folder still work in Read and are saved at once. Lines added from another board also reach an open tree. If such a save fails, the change is taken back and the reason is shown.
 - Drawing, annotating, promoting and every other edit need Edit: click "Edit" above the notation, or right-click a move and choose "Edit lines from here". "Done" saves and returns to Read.
