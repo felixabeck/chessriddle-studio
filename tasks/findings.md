@@ -34614,7 +34614,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### The Coach does not get the clock time of each move, only totals for a reviewed game
 
-* **ID:** f-20261215-18 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261215-18 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Where:** `src/utils/coachContext.ts` (`fitGameText`, `extraMarkups: false`), `src/utils/chess.ts` (clocks are written only under `extraMarkups`), `src/utils/coach/reviewPacket.ts` (`timeLine`), `src/state/personalCoachBoard.ts`, `src/utils/coach/gameSheet.ts` (`buildGameSheet`)
 * **Defect:** the tree holds a clock per move and `getMoveTimeUsage` (`src/utils/gameReview.ts`) already derives remaining time, time spent, time trouble and estimated readings. The Coach gets none of it per move. The game text is written without `[%clk]`, and the review packet holds one total line per side, only while the game has a current review. The sheet `read_game` returns is built from the same two parts, so it has the same gap.
 * **Failure scenario:** open a classical game with clock times and ask "Where did I spend too much time?": the Coach sees at most the total, the time left at the end and the number of moves in time trouble, and cannot name a move by its thinking time.
@@ -34630,6 +34630,12 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Proof:** unit tests for the block: increment, a second period with added time, a missing reading, an estimated opening, different controls per side, no clocks. A test that the board input of an unreviewed game with clocks carries the block, red today, and one that a sheet near its limit stays within it.
 * **Found by:** Felix, 2026-12-15 (from his Coach sessions); traced by Claude Code (Fable 5.2)
 * **Impact class:** behaviour
+* **Done (2026-12-16, `e44409709`):** `gameClockTimes` (`src/utils/coach/clockTimes.ts`) writes the time control as Studio counts it and the time left and spent per move from `getMoveTimeUsage`. The board turn sends it as its own block (`clockTimes`, 4 KiB, checked natively), reviewed or not, again only when it changed, and one line withdraws it when the next game has no clocks. The game sheet carries the same text in the space its other parts leave. `GAME_SHEET_VERSION` 3 makes reviewed games get a new sheet from their stored analysis. The instructions, `docs/coach.md` and the changelog say so.
+* **Checked first:** `read_db_game` does return the clock readings, as `[%clk …]` in the moves, but it did not name the time control, so the increment could not be counted. It now does.
+* **Estimates:** the first reading after an opening without readings also holds what those moves really took, so its time spent is marked as estimated too.
+* **Proof:** unit tests for increment, added time in later periods, a missing reading, an estimated opening, different controls per side, an unknown control, no clocks and both bounds; an unreviewed board game with clocks carries the block; a sheet one byte over its limit shortens only the clock times. 13,909 related frontend tests and 1,085 `coach::` tests pass.
+* **Not run:** a question to a real model inside the app, which needs a signed-in connection a drain does not have.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"6e1c614b84858d57291072ebda493be1b0b43dcaa6076cff9c9fc17d8eda5e5e","header_sha256":"8b8b61965b95b887a25250f787694ed87de0c8edf8bdad1401300d9369f0dbbc","header_status":"handled","input_sha256":"d2083d26aa25103ecd159f188ca431f2eaf1e0621eeca9076e03d317450395f4","kind":"mutation-receipt","operation":"ea8e62b95d784dfcecc54f3511f7865a5c1e0b627e242313168be60526a75e01","options":{"section":null},"request_id_sha256":null,"results":["f-20261215-18"],"target":"f-20261215-18","v":1} -->
 
 ---
 
