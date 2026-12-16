@@ -20969,3 +20969,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the feature's own interface and its text in every language. Reversal path: restore the total of 4,180,000 B once the passage leaves the Guide.
 * **Decided by:** Claude Code (Opus 5.5), build material-diagram-lessons, full auto on Felix's order of 2026-12-16 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"3d64b781aa7d3562e50f4b20f44675879ced634ce6afb3a1f0e8b8fb2c1183e2","input_sha256":"555f5afd379a83b9c294dd9a416ff4699e43047f6695adfe620e26efa2fa87db","kind":"mutation-receipt","operation":"8568ff40f28c23d42d4d241f8e06f218f8de44bd968d097e741c4aa1eb30c28e","options":{"section":null},"request_id_sha256":null,"results":["d-20261216-15"],"target":"decisions-ledger","v":1} -->
+
+### d-20261216-16 — How does the editor know that a stored part breaks off inside a line?
+
+* **Question:** `pack_lines` splits a line longer than 16 KiB between two characters, and the editor of an attached text file put a line break at every part end (`f-20261216-08`). What tells a split from a line end?
+* **Governs:** f-20261216-08
+* **Chosen:** Packing records it: `MaterialParts.LineContinues`, a nullable column added when the store opens (`add_missing_column`, shared with the saved conversations), handed to the editor as `lineContinues`. A part stored before the column is judged by its text: full up to the next character and without a line end.
+* **Rejected:** Judging every part by its length: a whole line of exactly 16 KiB gives the same parts as a split line, so it would be joined to the next line. A schema version for the column: another version recreates the store empty and loses every attached file. Returning the whole text in one read: the native side would need the same record to rebuild it.
+* **Reason:** Only the packing knows where it split. The remaining case is a file attached before this change that holds a whole line which fills a part to within 3 bytes and is followed by another line. Reversal path: stop reading the column; older builds ignore it.
+* **Decided by:** Claude Code (Opus 5.5), drain session on f-20261216-08, reviewed by agy lenses · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"451ca0c61b455b11a187a31f3afbcc2a01385f2f4521c9bfbe50cc26d0ee812f","input_sha256":"fd17f30164c5c2e199bbadcaec12b88f575a6fdd8e0987529bfa0064633f7c73","kind":"mutation-receipt","operation":"d6315fe600ba44795602a626d85c1b09b7e290dcc4074cb4e6498187c943b7fc","options":{"section":null},"request_id_sha256":null,"results":["d-20261216-16"],"target":"decisions-ledger","v":1} -->
