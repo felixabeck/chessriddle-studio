@@ -390,9 +390,13 @@ const RUST_FULL_SUITE_PATHS = new Set([
   "src-tauri/build.rs",
 ]);
 
+// Tests import JSON such as the translation catalogues, so a changed JSON file selects them too
+// (f-20261216-05).
+const VITEST_SOURCE_EXTENSIONS = new Set([...OXLINT_EXTENSIONS, ".json"]);
+
 function isVitestCoveredPath(path) {
   return (
-    (path.startsWith("src/") && hasExtension(path, OXLINT_EXTENSIONS)) ||
+    (path.startsWith("src/") && hasExtension(path, VITEST_SOURCE_EXTENSIONS)) ||
     (path.startsWith("scripts/") && path.endsWith(".mjs") && !path.endsWith("-tests.mjs"))
   );
 }

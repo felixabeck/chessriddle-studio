@@ -1694,6 +1694,32 @@ test("buildRelatedTestCommands returns exact vitest and cargo commands for chang
   assert.deepEqual(buildRelatedTestCommands(["src/utils/deleted.ts", "README.md"], { root }), []);
 });
 
+test("buildRelatedTestCommands hands changed src JSON files to Vitest (f-20261216-05)", async (t) => {
+  const root = await temporarySchedulerRoot(t);
+  for (const path of ["src/translation/de-DE.json", "src-tauri/tauri.conf.json", "package.json"]) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), "{}\n");
+  }
+
+  assert.deepEqual(
+    buildRelatedTestCommands(
+      [
+        "src/translation/de-DE.json",
+        "src/translation/deleted.json",
+        "src-tauri/tauri.conf.json",
+        "package.json",
+      ],
+      { root },
+    ).map(({ display, heavyGateSlot }) => ({ display, heavyGateSlot })),
+    [
+      {
+        display: "pnpm exec vitest related --run --passWithNoTests src/translation/de-DE.json",
+        heavyGateSlot: true,
+      },
+    ],
+  );
+});
+
 test("related-tests runs Cargo through agent-gate with sizing mode and Vitest through agent-gate without it (f-20261125-07)", async (t) => {
   const cwd = await temporarySchedulerRoot(t);
   for (const path of ["src/utils/annotation.ts", "src-tauri/src/lexer.rs"]) {
