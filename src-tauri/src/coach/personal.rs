@@ -2555,7 +2555,10 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
-        assert!(refused.contains("\"error\""), "{refused}");
+        assert!(
+            refused.contains("the chess background is written with save_background"),
+            "{refused}"
+        );
         let bad = tools
             .execute(
                 &call(SAVE_BACKGROUND, json!({ "mode": "replace" })),
@@ -2792,7 +2795,42 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
-        assert!(bad.contains("\"error\""));
+        assert!(
+            bad.contains(
+                "Refused: update_profile has no field \\\"goal\\\". Its fields are 'style', \
+                 'mentalGame', 'timeManagement', 'strengths', 'weaknesses', 'other'; the chess \
+                 background is written with save_background. Nothing was changed."
+            ),
+            "{bad}"
+        );
+        // Each refusal names its own reason, and a refused text leaves the saved one as it was.
+        for (arguments, reason) in [
+            (
+                json!({ "field": "mentalGame", "text": "ä".repeat(643) }),
+                "Refused: the text for mentalGame has 643 characters, the limit is 600. Shorten it \
+                 by at least 43. Nothing was changed.",
+            ),
+            (
+                json!({ "field": "mentalGame", "text": "calm\u{7}" }),
+                "Refused: the text for mentalGame holds the control character U+0007; only line \
+                 breaks and tabs are allowed. Nothing was changed.",
+            ),
+            (
+                json!({ "field": "mentalGame" }),
+                "Invalid arguments: expected { field: one of 'style', 'mentalGame', \
+                 'timeManagement', 'strengths', 'weaknesses', 'other', text: string }. Nothing \
+                 was changed.",
+            ),
+        ] {
+            let out = tools
+                .execute(&call(UPDATE_PROFILE, arguments), &mut |_| {})
+                .await
+                .unwrap();
+            assert!(
+                out.contains("\"error\"") && out.contains(reason),
+                "{reason}\n{out}"
+            );
+        }
         let briefing = build_briefing(
             &store,
             &unavailable_material_files(),
@@ -5827,6 +5865,18 @@ pub(crate) mod tests {
                 .find(|s| s.name == name)
                 .unwrap_or_else(|| panic!("missing spec {name}"))
         };
+
+        // update_profile: the field for everything else has a purpose of its own, and the limit is
+        // named before the first call.
+        let profile_spec = by_name(UPDATE_PROFILE);
+        assert!(profile_spec.description.contains(
+            "Field other is for the few short facts every answer needs and no other field or note \
+             holds; their history belongs in the background."
+        ));
+        assert!(profile_spec.parameters["properties"]["text"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("up to 600 characters"));
 
         // search_notebook: the query is optional, and the description says that a call without
         // it lists the newest items (step 8, R3.4).

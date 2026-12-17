@@ -179,21 +179,39 @@ impl PlayerProfile {
     }
 }
 
+/// Why a field's text was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProfileTextProblem {
+    /// The trimmed text holds this many characters, over [`ProfileField::max_chars`].
+    TooLong { chars: usize },
+    /// The text holds this control character, which is neither a line break nor a tab.
+    ControlCharacter(char),
+}
+
+impl From<ProfileTextProblem> for NotebookError {
+    fn from(_: ProfileTextProblem) -> Self {
+        Self::InvalidInput
+    }
+}
+
 /// A field's text: line ends made `\n`, trimmed, at most the field's characters
 /// ([`ProfileField::max_chars`]), no control character other than a line break or a tab. Empty
 /// clears the field.
 pub(crate) fn validate_profile_text(
     field: ProfileField,
     raw: &str,
-) -> Result<String, NotebookError> {
+) -> Result<String, ProfileTextProblem> {
     let text = raw.replace("\r\n", "\n").replace('\r', "\n");
     let text = text.trim();
-    if text.chars().count() > field.max_chars()
-        || text
-            .chars()
-            .any(|c| c.is_control() && c != '\n' && c != '\t')
+    if let Some(control) = text
+        .chars()
+        .find(|c| c.is_control() && *c != '\n' && *c != '\t')
     {
-        return Err(NotebookError::InvalidInput);
+        return Err(ProfileTextProblem::ControlCharacter(control));
+    }
+    let chars = text.chars().count();
+    if chars > field.max_chars() {
+        return Err(ProfileTextProblem::TooLong { chars });
     }
     Ok(text.to_owned())
 }
@@ -1138,7 +1156,19 @@ mod tests {
         );
         assert_eq!(
             validate_profile_text(ProfileField::Other, "a\u{1}b"),
-            Err(NotebookError::InvalidInput)
+            Err(ProfileTextProblem::ControlCharacter('\u{1}'))
+        );
+        // Characters are counted, not bytes, and without the surrounding white space.
+        let full = "ä".repeat(MAX_PROFILE_FIELD_CHARS);
+        assert_eq!(
+            validate_profile_text(ProfileField::Other, &format!(" {full}\n")),
+            Ok(full.clone())
+        );
+        assert_eq!(
+            validate_profile_text(ProfileField::Other, &format!("{full}ää")),
+            Err(ProfileTextProblem::TooLong {
+                chars: MAX_PROFILE_FIELD_CHARS + 2
+            })
         );
     }
 

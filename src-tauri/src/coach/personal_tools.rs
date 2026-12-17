@@ -38,7 +38,7 @@ use super::{
         parse_calendar_date,
         profile::{
             background_version, validate_profile_text, BackgroundSave, BackgroundWrite,
-            ProfileField, MAX_BACKGROUND_CHARS, MAX_PROFILE_FIELD_CHARS,
+            ProfileField, ProfileTextProblem, MAX_BACKGROUND_CHARS, MAX_PROFILE_FIELD_CHARS,
         },
         replay_lesson_line, truncate_chars, validate_lesson_position_fen, CoachChangeEntryInput,
         CoachCreateMaterialInput, CoachEntryOutcome, CoachEntryRefusal, CoachLessonFields,
@@ -439,10 +439,12 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             name: UPDATE_PROFILE,
             description: "Set one field of the player's profile, in the player's own words: what \
                           they say about their playing style, their mental game and nerves, their \
-                          time management, their strengths, their weaknesses, or anything else \
-                          that matters for coaching them. Replaces the field's text; an empty text \
-                          clears it. Use it when the player tells you something new about \
-                          themselves; what you measured in their games belongs in a note of yours.",
+                          time management, their strengths or their weaknesses. Field other is for \
+                          the few short facts every answer needs and no other field or note \
+                          holds; their history belongs in the background. Replaces the field's \
+                          text; an empty text clears it. Use it when the player tells you \
+                          something new about themselves; what you measured in their games \
+                          belongs in a note of yours.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -453,7 +455,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                     },
                     "text": {
                         "type": "string",
-                        "description": "The field's new text in the player's words (up to 600 characters; empty clears it)."
+                        "description": format!("The field's new text in the player's words (up to {MAX_PROFILE_FIELD_CHARS} characters; empty clears it).")
                     }
                 },
                 "required": ["field", "text"],
@@ -1368,6 +1370,34 @@ pub(crate) fn resolve_area(
             )))
         }
     }
+}
+
+/// The fields `update_profile` sets, as its refusals name them.
+fn profile_field_names() -> String {
+    ProfileField::SHORT
+        .map(|field| format!("'{}'", field.as_str()))
+        .join(", ")
+}
+
+/// Why `update_profile` refused a text. A model cannot count characters reliably, so a text that
+/// is too long is answered with its length and how much has to go.
+fn profile_text_refusal(field: ProfileField, problem: ProfileTextProblem) -> String {
+    let name = field.as_str();
+    error_result(&match problem {
+        ProfileTextProblem::TooLong { chars } => {
+            let max = field.max_chars();
+            format!(
+                "Refused: the text for {name} has {chars} characters, the limit is {max}. Shorten \
+                 it by at least {}. Nothing was changed.",
+                chars - max
+            )
+        }
+        ProfileTextProblem::ControlCharacter(control) => format!(
+            "Refused: the text for {name} holds the control character U+{:04X}; only line breaks \
+             and tabs are allowed. Nothing was changed.",
+            u32::from(control)
+        ),
+    })
 }
 
 /// The background write `save_background`'s arguments ask for; `Err` is the refusal the model
@@ -3031,23 +3061,23 @@ impl PersonalTools {
         arguments: &str,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Result<String, CoachError> {
-        let invalid = || {
-            error_result(&format!(
-                "Invalid arguments: expected {{ field: 'style' | 'mentalGame' | 'timeManagement' | \
-                 'strengths' | 'weaknesses' | 'other', text: string of up to \
-                 {MAX_PROFILE_FIELD_CHARS} characters without control characters other than line \
-                 breaks and tabs }}."
-            ))
-        };
         let Ok(args) = serde_json::from_str::<UpdateProfileArgs>(arguments) else {
-            return Ok(invalid());
+            return Ok(error_result(&format!(
+                "Invalid arguments: expected {{ field: one of {}, text: string }}. Nothing was \
+                 changed.",
+                profile_field_names()
+            )));
         };
-        // The background has its own tool, which copies the player's message.
         let Some(field) = ProfileField::parse_short(&args.field) else {
-            return Ok(invalid());
+            return Ok(error_result(&format!(
+                "Refused: update_profile has no field {:?}. Its fields are {}; the chess \
+                 background is written with save_background. Nothing was changed.",
+                args.field,
+                profile_field_names()
+            )));
         };
-        if validate_profile_text(field, &args.text).is_err() {
-            return Ok(invalid());
+        if let Err(problem) = validate_profile_text(field, &args.text) {
+            return Ok(profile_text_refusal(field, problem));
         }
         on_activity(PersonalActivity::noting(Some(field.label())));
         match self
