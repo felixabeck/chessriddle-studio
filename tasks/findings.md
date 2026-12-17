@@ -34990,3 +34990,19 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e container (`pnpm test:e2e:update -- --project=new-game-to-file`, then 3 passed); the old and new pictures differ only in the former "Several replies" button's box (860, 241, 955, 271). agy correctness and root-cause lenses approved. CI proof: e2e (1/3) on the repair's Test run.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"3822774e45e902c5ba6fa86637d39568031d86b118175ad5cb64b33f01a04039","header_sha256":"1dec630b29aa72fcd8b0ef909e529ccaec5feb0803ea1ebcc306bdb1a3767fea","header_status":"handled","input_sha256":"a27914f38f1288566e0c3c26c752188af2df3fc578fd74f76d708d61c6bdfbe8","kind":"mutation-receipt","operation":"bb5db433ba6248a42acb702dde0b63ff514ef470cc90b1cfb72bd1b48b877517","options":{"section":null},"request_id_sha256":null,"results":["f-20261217-06"],"target":"f-20261217-06","v":1} -->
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### The Quickstart training-session screenshot fails intermittently in the full e2e shard
+
+* **ID:** f-20261218-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-18, Test run of 9bb3fe83f
+* **Where:** `e2e/training-sessions.spec.ts:196` (`#topRight` screenshot `session-coordinates.png`, test "a Quickstart session from the setup to its summary, through a failed save", added by 69696531f).
+* **CI run:** 50175076749
+* **Failure scenario:** `e2e (1/3)` on 9bb3fe83f fails only this screenshot, 22 pixels different. The same code passed it in Test runs 50162442578 (7f34c086d) and 50174187885 (0e1c21ee7); 9bb3fe83f differs from 0e1c21ee7 only by an unrelated snapshot PNG and `tasks/findings.md`. Alone in the local e2e container (`pnpm test:e2e:container -- --project=training-sessions --grep "Quickstart session from the setup" --repeat-each=20`) it passed 20 of 20.
+* **Defect:** the screenshot is not stable under full-shard load; what the 22 pixels are has not been seen yet (the CI artifact `frontend-browser-audit-1` of run 50175076749 holds `session-coordinates-diff.png`).
+* **Fix:** read the CI diff image, find what in `#topRight` is still settling at line 196 (only the run clock is masked), and wait for that state or mask it, rather than re-recording.
+* **Proof:** the test passes a targeted repeat with the full shard's worker count, and `e2e (1/3)` is green on the repair's Test run.
