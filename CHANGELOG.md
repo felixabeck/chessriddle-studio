@@ -37,6 +37,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Coach now sees when a training session really started, including the time for its first puzzle, and how many minutes you spent on it.
 - The switch between ChessRiddle, offline databases and your lessons keeps normal corners when a narrow panel stacks it. It turned into an oval that cut off the selected option.
 - In ChessRiddle puzzles with "Show moves" off, the board marks the king that is really in check. When Black was in check, it marked the white king.
+- "Show a correct move" in the Endgames trainer now leads to the win: it shows the winning pawn move when there is one. Before, it could send your king back and forth until the position repeated and there was no correct move left to show.
 
 ## 1.12.0
 

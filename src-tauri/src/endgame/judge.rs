@@ -213,6 +213,11 @@ impl Judge<'_> {
                         (0, 0)
                     } else if changes_material(&chess_move) {
                         (1, 0)
+                    } else if chess_move.is_zeroing() {
+                        // The pawn move is the next zeroing move itself. The distance after it
+                        // counts towards the one after that, and ranking by it lets king moves
+                        // win for ever: the shown moves then shuffle into a repetition.
+                        (2, 0)
                     } else {
                         (2, self.tables.distance_to_zeroing(&position)?)
                     }
@@ -585,6 +590,63 @@ pub(crate) mod tests {
         assert!(["e1d2", "e1f2"].contains(&correct.as_str()), "{correct}");
         let again = run(PAWN_WIN, EndgameRole::Attacker, &[correct.as_str()]).unwrap();
         assert!(!matches!(again, Judgement::Thrown { .. }), "{again:?}");
+    }
+
+    #[test]
+    fn the_shown_move_is_the_winning_pawn_push_not_another_king_move() {
+        let start = "8/3k4/5K2/8/7P/8/8/8 w - - 0 1";
+        assert_eq!(
+            run(start, EndgameRole::Attacker, &["f6f5"]).unwrap(),
+            Judgement::Thrown {
+                reason: EndgameThrownReason::WinLost,
+                correct_move: Some(moves(&position(start), &["h4h5"])[0].clone()),
+            }
+        );
+    }
+
+    #[test]
+    fn shown_moves_followed_one_after_another_solve_the_exercise_without_repeating() {
+        let tables = built_in_tables().unwrap();
+        let judge = Judge {
+            tables: &tables,
+            role: EndgameRole::Attacker,
+        };
+        for fen in [
+            PAWN_WIN,
+            "8/3k4/6K1/8/7P/8/8/8 w - - 0 1",
+            "6k1/4K3/8/8/8/6P1/8/8 w - - 0 1",
+            "8/8/6k1/8/8/3P4/2K5/8 w - - 0 1",
+        ] {
+            let start = position(fen);
+            let mut current = start.clone();
+            let mut history = History::default();
+            history.push(&current, true);
+            let mut line = Vec::new();
+            loop {
+                assert!(line.len() < 80, "{fen} was not solved");
+                let shown = judge
+                    .correct_move(&current, &history)
+                    .unwrap()
+                    .unwrap_or_else(|| panic!("{fen}: no shown move after {} plies", line.len()));
+                line.push(shown.clone());
+                let reply =
+                    match super::judge(&tables, &start, EndgameRole::Attacker, &line).unwrap() {
+                        Judgement::Continue { reply } => reply,
+                        Judgement::Secured { .. } => break,
+                        thrown => panic!("{fen}: {thrown:?}"),
+                    };
+                for played in [shown, reply.clone()] {
+                    current.play_unchecked(&played);
+                    assert!(
+                        played.is_zeroing() || history.count(&current) == 0,
+                        "{fen} repeated a position after {} plies",
+                        line.len()
+                    );
+                    history.push(&current, played.is_zeroing());
+                }
+                line.push(reply);
+            }
+        }
     }
 
     #[test]
