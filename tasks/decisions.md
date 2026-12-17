@@ -21009,3 +21009,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** It is what Felix asked for, limited to the provider Felix named. This replaces the ChatGPT case of d-20261205-02's `high` preference and the ChatGPT default of d-20261207-15; the rest of both stands. Reversal path: put `gpt-6.2-sol` first again and empty `STARTING_EFFORT`.
 * **Decided by:** Felix (model and effort), Claude Code interactive session (technical shape), 2026-12-16 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a5995d44bfcad88e93f6e2d8e914fe66c662a944bdb908ff3ae57d794e14f225","input_sha256":"ecfb367097e420c88743b9ceddaf135fb0809f1a927ebaa6cf909ebd4d94cf31","kind":"mutation-receipt","operation":"be86ebd56da9a603701e877152defdd0e4c1587b6a37f512a29df23c2449d850","options":{"section":null},"request_id_sha256":null,"results":["d-20261216-19"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-17 — recorded through the decisions lock
+
+### d-20261217-03 — How does Studio show coordinates outside the board and a border around it?
+
+* **Question:** Felix (2026-12-17) asked whether the website's outside coordinates and board border are worth having in Studio, and approved the recommendation: "Do everything as you recommend." Must outside coordinates bring a border, as on the website?
+* **Governs:** src/components/boards/BoardSurround.tsx, src/state/boardSurround.ts, src/components/settings/settingsDescription.ts, src/styles/SegmentedControl.module.css
+* **Chosen:** Two independent settings, both off by default: Coordinates gets "Outside the board", and "Board Border" is a switch with its colour nested below. `BoardSurround` draws both in a 1rem strip sized from Chessground's painted size: on all four sides with a border, only left and below without one. Main boards, the puzzle board and the Settings preview show it; small previews and prints do not. A vertical SegmentedControl takes the lg card radius everywhere.
+* **Rejected:** Switching the border on with outside coordinates, as the website does (a printed-diagram look needs no frame). Column layout for engine lines and a 3D board, both discussed the same day and left out (little use in analysis, for a second layout or a second renderer to maintain).
+* **Reason:** Edge coordinates are covered by the pieces on the bottom rank. The strip is needed for outside labels anyway, so the border adds little. Reversal path: remove the two settings and `BoardSurround`; a stored "outside" then reads as the default.
+* **Decided by:** Felix (product), Claude Code interactive session (technical shape), 2026-12-17 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"0b0a20c63fc4e19d19425a8c953fbeca97ec7c7819b32fb2bd1fa0272d4c623b","input_sha256":"a89b0eb48f73d5105d84d8a95757c7f3983e50a6a4cd7a2a4819264ca9bf280b","kind":"mutation-receipt","operation":"6c5e37480ad17bae1a4ca841cafd3260e0d737e2bac4d351bd0a22f13eee42c9","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-03"],"target":"decisions-ledger","v":1} -->
