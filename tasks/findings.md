@@ -34947,10 +34947,13 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### `Test` run 50081333772 red: `src/bindings/generated.ts` is stale after a doc comment on `ProfileField::Background` changed
 
-* **ID:** f-20261217-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261217-04 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-17, CI wait of the coach-background push
 * **CI run:** 50081333772
 * **Repair owner:** 8b00a160-5ed8-46dd-8a44-92cb699f569f on tuxedo-atlas, 2026-12-17T15:48:25Z
 * **Where:** `src-tauri/src/coach/notebook/profile.rs` (`ProfileField::Background`), `src/bindings/generated.ts`
 * **Failure scenario:** ceb0dfe53 reworded the doc comment of an exported Specta type. Specta copies doc comments into the bindings, so the `frontend` job stops in `pnpm bindings:check` with "Generated Tauri bindings were stale". The push ran `gates:push -- --rust --frontend` without `--bindings`. No runtime effect: only a comment differs.
+* **Handled 2026-12-17 (coach-background push):** regenerated with `pnpm bindings:generate` in 70a38af82; one comment line differs. The push gates of this repair run with `--bindings`, which a change to any exported Rust type needs, its doc comments included.
+* **Proof:** `pnpm bindings:check` in the push gates; agy review-correctness, review-root-cause and review-ipc-contract APPROVED.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"b348861e4c11722280c549c76cb38640c1a3f34894093b4b10366fde7ccc511d","header_sha256":"84a874593ff7e5fab9fa8c8a1eeafe6f3a413cef12847efd6cbab4d654efedc4","header_status":"handled","input_sha256":"29e6534022f1a59f94598af61d40f98e315b87b75cb14459e6b940f2c9fed825","kind":"mutation-receipt","operation":"6edfdf9deb113c61264b37c9729e78e1d7015133f3ab868fb9f64eead928554f","options":{"section":null},"request_id_sha256":null,"results":["f-20261217-04"],"target":"f-20261217-04","v":1} -->
