@@ -10,6 +10,9 @@ use shakmaty::{
 };
 use specta::Type;
 
+mod explanation;
+pub(crate) use explanation::{website_language, TrainingExplanation};
+
 // Mirrors the server submission contract.
 pub(crate) const MAX_TRAINING_SUBMISSION_PLIES: usize = 7;
 const MAX_TRAINING_CHILDREN: usize = 10;
@@ -49,7 +52,7 @@ pub(crate) const MAX_EVALUATION: f64 = 5.0;
 const EVALUATION_STEPS_PER_PAWN: f64 = 10.0;
 // Two evaluations closer than this are the same one; the server rounds them to 0.01.
 const SAME_EVALUATION: f64 = 1e-9;
-// One-decision puzzles (positional) are the entrance move plus exactly one solver move.
+// One-decision puzzles are the entrance move plus exactly one solver move.
 const ONE_DECISION_PV_TOKENS: usize = 2;
 
 /// A whole-number account setting with the server's range and default.
@@ -94,11 +97,13 @@ pub(crate) enum TrainingMode {
     Pieceless,
     OpeningBlunder,
     Evaluation,
+    Conversion,
+    Resistance,
 }
 
 impl TrainingMode {
-    /// The server's next-puzzle route. The visualization modes and evaluation have routes of their
-    /// own; the others share one and name themselves in its `mode` parameter.
+    /// The server's next-puzzle route. Tactic, positional and mixed share one and name themselves
+    /// in its `mode` parameter; every other mode has a route of its own.
     pub(crate) fn route(self) -> (&'static str, Option<&'static str>) {
         match self {
             Self::Tactic => ("/puzzles/next", Some("tactic")),
@@ -108,6 +113,8 @@ impl TrainingMode {
             Self::Pieceless => ("/puzzles/pieceless/next", None),
             Self::OpeningBlunder => ("/puzzles/opening-blunder/next", None),
             Self::Evaluation => ("/puzzles/evaluation/next", None),
+            Self::Conversion => ("/puzzles/conversion/next", None),
+            Self::Resistance => ("/puzzles/resistance/next", None),
         }
     }
 }
@@ -123,15 +130,38 @@ pub(crate) enum TrainingPuzzleType {
     Pieceless,
     OpeningBlunder,
     Evaluation,
+    Conversion,
+    Resistance,
 }
 
 impl TrainingPuzzleType {
+    /// Whether the type is answered with exactly one move (product decision p-20260817-01).
+    fn is_one_decision(self) -> bool {
+        matches!(self, Self::Positional | Self::Conversion | Self::Resistance)
+    }
+
+    /// The server's name of a type it publishes written explanations for.
+    fn explained_wire(self) -> Option<&'static str> {
+        match self {
+            Self::Positional => Some("POSITIONAL"),
+            Self::Evaluation => Some("EVALUATION"),
+            Self::Conversion => Some("CONVERSION"),
+            Self::Resistance => Some("RESISTANCE"),
+            Self::Tactic | Self::PreMoves | Self::Pieceless | Self::OpeningBlunder => None,
+        }
+    }
+
     /// The server's name of a type guess; `None` for a type a mixed puzzle never has.
     fn guess_wire(self) -> Option<&'static str> {
         match self {
             Self::Tactic => Some("TACTIC"),
             Self::Positional => Some("POSITIONAL"),
-            Self::PreMoves | Self::Pieceless | Self::OpeningBlunder | Self::Evaluation => None,
+            Self::PreMoves
+            | Self::Pieceless
+            | Self::OpeningBlunder
+            | Self::Evaluation
+            | Self::Conversion
+            | Self::Resistance => None,
         }
     }
 
@@ -544,6 +574,7 @@ struct PuzzleWire {
     pieceless_puzzle: Option<VisualizationWire>,
     opening_blunder_puzzle: Option<VisualizationWire>,
     evaluation_puzzle: Option<EvaluationWire>,
+    strategy_puzzle: Option<StrategyWire>,
 }
 
 #[derive(Deserialize)]
@@ -577,6 +608,14 @@ struct VisualizationWire {
 struct EvaluationWire {
     rating: f64,
     fen_position: String,
+}
+
+/// A conversion or resistance puzzle. The server withholds its solution move.
+#[derive(Deserialize)]
+struct StrategyWire {
+    rating: f64,
+    fen_position: String,
+    entrance_move: String,
 }
 
 /// The website's masked mixed serve: the position and the entrance move, nothing about the type.
@@ -799,6 +838,25 @@ fn evaluation_puzzle(
     })
 }
 
+fn strategy_puzzle(
+    id: i32,
+    source: TrainingSource,
+    wire: Option<StrategyWire>,
+    kind: TrainingPuzzleType,
+) -> Result<TrainingPuzzle, AccountError> {
+    let wire = wire.ok_or(AccountError::Server)?;
+    let mut puzzle = training_puzzle(
+        id,
+        source,
+        wire.fen_position,
+        &[&wire.entrance_move],
+        Some(wire.rating),
+        Some(kind),
+    )?;
+    puzzle.solution_ply_count = 1;
+    Ok(puzzle)
+}
+
 /// One served puzzle object: a puzzle of a known type, or, when `masked` allows it, a mixed puzzle
 /// whose type is still hidden.
 fn puzzle_object(
@@ -871,6 +929,18 @@ fn puzzle_object(
             source,
             wire.evaluation_puzzle.ok_or(AccountError::Server)?,
         ),
+        "CONVERSION" => strategy_puzzle(
+            id,
+            source,
+            wire.strategy_puzzle,
+            TrainingPuzzleType::Conversion,
+        ),
+        "RESISTANCE" => strategy_puzzle(
+            id,
+            source,
+            wire.strategy_puzzle,
+            TrainingPuzzleType::Resistance,
+        ),
         "MIXED" if masked => {
             let mixed = wire.mixed_puzzle.ok_or(AccountError::Server)?;
             let entrance = mixed.entrance_move.ok_or(AccountError::Server)?;
@@ -932,6 +1002,16 @@ pub(crate) fn puzzle(
                 _,
                 TrainingMode::Evaluation,
                 Some(TrainingPuzzleType::Evaluation)
+            )
+            | (
+                _,
+                TrainingMode::Conversion,
+                Some(TrainingPuzzleType::Conversion)
+            )
+            | (
+                _,
+                TrainingMode::Resistance,
+                Some(TrainingPuzzleType::Resistance)
             )
     );
     if !accepted {
@@ -1026,6 +1106,8 @@ pub(crate) struct TrainingSubmission {
     // The estimated evaluation in pawns from White's side, in whole tenths; only an evaluation
     // puzzle has one, and always: it is answered with a number and an empty tree.
     pub evaluation_guess: Option<f64>,
+    /// The interface language, such as `de-DE`: the verdict's explanation is asked for in it.
+    pub language: String,
 }
 
 /// Which move of an opening was named as the blunder. `TrainingSubmission::decision_fen` is then the
@@ -1059,10 +1141,21 @@ impl TrainingSubmission {
 
     /// The server's answer to this submission.
     pub(crate) fn verdict(&self, body: &[u8]) -> Result<TrainingVerdict, AccountError> {
-        match self.evaluation_guess {
+        let mut verdict = match self.evaluation_guess {
             Some(guess) => evaluation_verdict(body, (!self.solution_shown).then_some(guess)),
             None => verdict(body, self.solution_fen(), self.solution_shown),
+        }?;
+        // A puzzle that goes on is not explained yet.
+        if !verdict.too_short {
+            verdict.explanation = explanation::explanation(
+                body,
+                self.puzzle_id,
+                self.kind,
+                &self.decision_fen,
+                website_language(&self.language),
+            );
         }
+        Ok(verdict)
     }
 
     /// An opening answer belongs to an opening blunder and names a move once a line is entered.
@@ -1177,8 +1270,7 @@ pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, Ac
         || request.idempotency_key.len() > 36
         || uuid::Uuid::parse_str(&request.idempotency_key).is_err()
         || (request.source == TrainingSource::Mistakes && request.classified_as.is_some())
-        // A one-decision puzzle takes exactly one move (product decision p-20260817-01).
-        || (request.kind == TrainingPuzzleType::Positional && !request.tree.children.is_empty())
+        || (request.kind.is_one_decision() && !request.tree.children.is_empty())
         || !request.valid_opening()
         || request.evaluation_guess.is_some() != (request.kind == TrainingPuzzleType::Evaluation)
     {
@@ -1436,6 +1528,9 @@ pub(crate) struct TrainingVerdict {
     // The numbers of an evaluation puzzle; none for the other types and in older records.
     #[serde(default)]
     pub evaluation: Option<EvaluationVerdict>,
+    // Shown with the answer only: a record kept for the Coach never holds one.
+    #[serde(default)]
+    pub explanation: Option<TrainingExplanation>,
 }
 
 /// How an estimate compares with the engine, in pawns from White's side.
@@ -1524,6 +1619,7 @@ fn evaluation_verdict(body: &[u8], guess: Option<f64>) -> Result<TrainingVerdict
                 .as_u64()
                 .and_then(|depth| u32::try_from(depth).ok()),
         }),
+        explanation: None,
     })
 }
 
@@ -1602,6 +1698,7 @@ pub(crate) fn verdict(
             .then_some(path)
         }),
         evaluation: None,
+        explanation: None,
     })
 }
 
@@ -1944,6 +2041,7 @@ mod tests {
             classified_as: None,
             opening: None,
             evaluation_guess: None,
+            language: "en-US".into(),
         }
     }
 
@@ -2401,7 +2499,9 @@ mod tests {
 
     #[test]
     fn each_mode_asks_its_own_route() {
-        use TrainingMode::{Evaluation, Mixed, OpeningBlunder, Pieceless, PreMoves, Tactic};
+        use TrainingMode::{
+            Conversion, Evaluation, Mixed, OpeningBlunder, Pieceless, PreMoves, Resistance, Tactic,
+        };
         let spelled = |request: &TrainingNextRequest| {
             let (route, query) = request.query();
             let query: Vec<String> = query.iter().map(|(k, v)| format!("{k}={v}")).collect();
@@ -2428,6 +2528,14 @@ mod tests {
         assert_eq!(
             spelled(&tactics(Evaluation)),
             "/puzzles/evaluation/next?difficulty=250"
+        );
+        assert_eq!(
+            spelled(&tactics(Conversion)),
+            "/puzzles/conversion/next?difficulty=250"
+        );
+        assert_eq!(
+            spelled(&tactics(Resistance)),
+            "/puzzles/resistance/next?difficulty=250"
         );
         assert_eq!(
             spelled(&tactics(PreMoves)),
@@ -2722,6 +2830,103 @@ mod tests {
         let mut broken = wire.clone();
         broken["evaluation_puzzle"]["fen_position"] = json!("nonsense");
         assert!(served(&broken, TrainingMode::Evaluation).is_err());
+    }
+
+    const STRATEGY: [(&str, TrainingMode, TrainingPuzzleType); 2] = [
+        (
+            "CONVERSION",
+            TrainingMode::Conversion,
+            TrainingPuzzleType::Conversion,
+        ),
+        (
+            "RESISTANCE",
+            TrainingMode::Resistance,
+            TrainingPuzzleType::Resistance,
+        ),
+    ];
+
+    #[test]
+    fn strategy_puzzles_take_one_move_whose_solution_stays_withheld() {
+        for (name, mode, kind) in STRATEGY {
+            let wire = json!({"id": 41, "puzzle_type": name, "strategy_puzzle": {
+                "fen_position": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                "entrance_move": "e2e4", "rating": 1640, "rating_deviation": 90,
+                "source_game": "https://lichess.org/abc"
+            }});
+            let puzzle = served(&wire, mode).unwrap().unwrap();
+            assert_eq!(puzzle.kind, Some(kind));
+            assert_eq!(puzzle.entrance_move.as_deref(), Some("e2e4"));
+            assert!(matches!(puzzle.side_to_move, TrainingSide::Black));
+            assert_eq!(puzzle.puzzle_rating, Some(1640.0));
+            assert_eq!(puzzle.solution_ply_count, 1);
+            for (_, other, _) in STRATEGY.iter().filter(|(_, other, _)| *other != mode) {
+                assert!(served(&wire, *other).is_err());
+            }
+            assert!(served(&wire, TrainingMode::Positional).is_err());
+            assert!(served(&positional_wire(), mode).is_err());
+            let mistake = super::puzzle(
+                &serde_json::to_vec(&wire).unwrap(),
+                TrainingSource::Mistakes,
+                TrainingMode::Tactic,
+            );
+            assert_eq!(mistake.unwrap().unwrap().kind, Some(kind));
+            let mut broken = wire.clone();
+            broken["strategy_puzzle"] = json!(null);
+            assert_eq!(served(&broken, mode).unwrap_err(), AccountError::Server);
+
+            let answer = |moves: &[&str]| TrainingSubmission {
+                tree: chain(moves),
+                kind,
+                ..request()
+            };
+            assert_eq!(
+                line_body(&answer(&["e7e5"])).variation_tree,
+                chain(&["e7e5"])
+            );
+            assert_eq!(answer(&["e7e5"]).route(), "/puzzles/1/submit");
+            assert_eq!(
+                submit_body(&answer(&["e7e5", "g1f3"])).unwrap_err(),
+                AccountError::InvalidRequest
+            );
+            // Never a type guess of a mixed puzzle.
+            assert_eq!(
+                classify_body(&classify_request(kind)),
+                Err(AccountError::InvalidRequest)
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_final_verdict_is_explained_and_a_bad_explanation_leaves_it_whole() {
+        let request = TrainingSubmission {
+            tree: chain(&["e7e5"]),
+            kind: TrainingPuzzleType::Conversion,
+            language: "de-DE".into(),
+            ..request()
+        };
+        let read = |too_short: bool, explanation: Value| {
+            let body = json!({
+                "is_correct": true, "is_on_path_too_short": too_short, "rating_change": 8,
+                "player_rating": 1508, "puzzle_rating": 1640, "rated": true,
+                "correct_variation": "e7e5", "coach_explanation": explanation
+            });
+            request
+                .verdict(&serde_json::to_vec(&body).unwrap())
+                .unwrap()
+        };
+        let sent = json!({
+            "puzzle_id": 1, "puzzle_type": "CONVERSION", "locale": "de",
+            "text": "Schwarz nimmt das Zentrum.", "revision": "r", "reference_move_uci": "e7e5"
+        });
+        let explained = read(false, sent.clone()).explanation.unwrap();
+        assert_eq!(explained.reference_move.as_deref(), Some("e7e5"));
+        assert_eq!(read(true, sent).explanation, None);
+        for unusable in [json!(null), json!("text"), json!({"text": "alone"})] {
+            let verdict = read(false, unusable);
+            assert!(verdict.is_correct);
+            assert_eq!(verdict.explanation, None);
+            assert_eq!(verdict.correct_variation, ["e7e5"]);
+        }
     }
 
     #[test]
@@ -3138,6 +3343,7 @@ mod tests {
                 "correctMove",
                 "correctVariation",
                 "evaluation",
+                "explanation",
                 "feedback",
                 "incorrectMove",
                 "incorrectMovePath",

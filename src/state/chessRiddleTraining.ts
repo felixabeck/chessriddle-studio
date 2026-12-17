@@ -13,6 +13,7 @@ import type {
 import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platform/chessriddle";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import i18n from "@/i18n";
 import { trainingSettings } from "./chessRiddleTrainingSettings";
 import { trainingRating, trainingSummary } from "./chessRiddleTrainingSummary";
 import { createTreeStore, type TreeStore } from "./store/tree";
@@ -35,6 +36,7 @@ import {
     MAX_TRAINING_DURATION_MS,
     MAX_TRAINING_EXCLUSIONS,
     canSubmitTraining,
+    isOneDecision,
     openingVerdictTree,
     trainingDecision,
     trainingLine,
@@ -310,6 +312,8 @@ function trainingAttempt(
             verdict: {
                 ...verdict,
                 correctVariation: verdict.correctVariation.slice(0, MAX_RECORDED_SHOWN_PLIES),
+                // Long prose the record has no use for; the store refuses it.
+                explanation: null,
             },
         },
         // A submission that was only too short has no verdict yet.
@@ -408,6 +412,8 @@ export function createChessRiddleTrainingSessions(
     summary = trainingSummary,
     recorder: Pick<PracticeSessionRecorder, "append" | "end"> = practiceSessionRecorder,
     wallClock: () => number = () => Date.now(),
+    // Without loaded translations i18next names no language; the interface is English then.
+    language: () => string = () => i18n.resolvedLanguage || i18n.language || "en-US",
 ) {
     const entries = new Map<string, Entry>();
     const get = (tabId: string) => entries.get(tabId)?.state;
@@ -468,9 +474,8 @@ export function createChessRiddleTrainingSessions(
         for (const listener of entry.listeners) listener();
     };
     const inputRules = (state: TrainingSession) => {
-        // A one-decision puzzle takes exactly one move, whatever the move counter shows
-        // (ChessRiddle product decision p-20260817-01).
-        if (state.puzzle?.kind === "positional") return { cap: 1, threshold: 1 };
+        // A one-decision puzzle takes exactly one move, whatever the move counter shows.
+        if (isOneDecision(state.puzzle?.kind)) return { cap: 1, threshold: 1 };
         const showLength = settings.effective().showMoveCounter && state.rejectedTree === null;
         const length = state.puzzle?.solutionPlyCount ?? 0;
         return {
@@ -878,6 +883,7 @@ export function createChessRiddleTrainingSessions(
             classifiedAs: entry.state.classification?.classifiedAs ?? null,
             opening: opening ? { selectedPly, solutionFen: puzzle.decisionFen } : null,
             evaluationGuess: puzzle.kind === "evaluation" ? entry.state.evaluationGuess : null,
+            language: language(),
         });
         entry.coachCopy = {
             request,
@@ -962,7 +968,7 @@ export function createChessRiddleTrainingSessions(
         if (gate.notice) {
             publish(entry, {
                 // Every refused move of a one-decision puzzle gets the website's one notice.
-                inputNotice: entry.state.puzzle.kind === "positional" ? "oneDecision" : gate.notice,
+                inputNotice: isOneDecision(entry.state.puzzle.kind) ? "oneDecision" : gate.notice,
             });
             return;
         }
@@ -1100,6 +1106,17 @@ export function createChessRiddleTrainingSessions(
             const tree = entry.state.treeStore?.getState();
             const move = parseUci(token);
             if (!tree || !move) return;
+            tree.makeMove({ payload: move, changeHeaders: false });
+        },
+        /** Shows the explained move on the board, as a variation where it was not entered. */
+        showExplainedMove(tabId: string) {
+            const entry = entries.get(tabId);
+            const token = entry?.state.verdict?.explanation?.referenceMove;
+            const move = token && parseUci(token);
+            const tree = entry?.state.treeStore?.getState();
+            if (!entry || !tree || !move || entry.state.phase !== "verdict") return;
+            tree.goToStart();
+            leaveStart(entry);
             tree.makeMove({ payload: move, changeHeaders: false });
         },
         undo(tabId: string, path?: number[]) {

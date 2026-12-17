@@ -15,6 +15,7 @@ import { emojiOf } from "@/components/common/iconCatalog";
 import type { TrainingSession } from "@/state/chessRiddleTraining";
 import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
 import { formatEvaluation } from "@/utils/trainingEvaluation";
+import { isOneDecision } from "@/utils/chessRiddleTraining";
 import { visualizationType } from "@/utils/trainingVisualization";
 import { walkUciLine } from "@/utils/uciLine";
 import { useFormatSan } from "@/hooks/useFormatSan";
@@ -168,6 +169,19 @@ export default function VariationTreeCard({
                   ? t("Training.ChooseOpeningBlunder")
                   : t("Training.EnterBothSides")}
               </PromptRow>
+            ) : empty && isOneDecision(puzzle.kind) ? (
+              <PromptRow
+                title={
+                  puzzle.kind === "conversion"
+                    ? t("Training.Conversion.Objective")
+                    : puzzle.kind === "resistance"
+                      ? t("Training.Resistance.Objective")
+                      : t("Training.MakeFirstMove")
+                }
+                data-training-empty
+              >
+                {t("Training.EnterOneMove")}
+              </PromptRow>
             ) : empty ? (
               <div className={classes.empty} data-training-empty>
                 <span className={classes.emptyIcon}>
@@ -271,8 +285,9 @@ function EvaluationResult({ verdict }: { verdict: EvaluationVerdict }) {
 
 /**
  * What to do before the first move, as one compact row: it stays readable where the training column
- * is short. Asks a mixed puzzle's type, whose answers are the action dock's buttons, and introduces
- * a visualization puzzle, whose panel takes the space below.
+ * is short. Asks a mixed puzzle's type, whose answers are the action dock's buttons, introduces
+ * a visualization puzzle, whose panel takes the space below, and names the task of a puzzle that
+ * takes one move.
  */
 function PromptRow({
   title,

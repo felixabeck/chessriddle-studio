@@ -4,6 +4,7 @@ import type {
     PracticeOpening,
     PracticePuzzleRecord,
     TrainingPuzzle,
+    TrainingPuzzleType,
     TrainingTreeNode,
     TrainingVerdict,
 } from "@/bindings";
@@ -21,6 +22,11 @@ export const MAX_TRAINING_CHILDREN = 10;
 export const MAX_TRAINING_DURATION_MS = 86_400_000;
 // Mirrors the native exclusion bound from the server contract.
 export const MAX_TRAINING_EXCLUSIONS = 50;
+
+/** Whether the type is answered with exactly one move (ChessRiddle product decision p-20260817-01). */
+export function isOneDecision(kind: TrainingPuzzleType | null | undefined): boolean {
+    return kind === "positional" || kind === "conversion" || kind === "resistance";
+}
 
 /**
  * Replay the opponent's entrance, anchored to the supplied root position. An evaluation puzzle has
@@ -206,6 +212,21 @@ export function trainingVerdictTree(
     }
     tree.position = [];
     return { tree, marks };
+}
+
+/**
+ * How the explained move relates to the answer: the solver's own accepted move, another solution
+ * beside it, or, without an accepted answer, one solution. `root` is the verdict's tree, whose first
+ * move is the submitted one.
+ */
+export function explainedAnswer(
+    { isCorrect, feedback, explanation }: TrainingVerdict,
+    root: TreeNode,
+): "own" | "alternative" | "solution" {
+    // Only the type guess was wrong.
+    if (!isCorrect && feedback.code !== "misclassified") return "solution";
+    const [answered] = trainingLine({ root, position: [0] });
+    return answered === explanation?.referenceMove ? "own" : "alternative";
 }
 
 /** The verdict's tree or, for an opening blunder, the opening with everything attached to it. */

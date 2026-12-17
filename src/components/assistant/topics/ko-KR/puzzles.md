@@ -2,7 +2,7 @@
 id: puzzles
 title: 퍼즐과 전술 훈련
 summary: ChessRiddle 온라인 훈련 또는 오프라인 퍼즐 데이터베이스로 전술 문제 풀기.
-source: fd42778eb5fdddb1
+source: 61baa3619f02c92b
 ---
 
 퍼즐을 풀려면 [[page:new-tab]]을 열고 {{label:Home.Card.Puzzle.Title}}을(를) 클릭하세요.
@@ -18,6 +18,8 @@ ChessRiddle 훈련을 사용할 수 있을 때는 퍼즐 패널 상단의 소스
   - {{label:Training.OpeningBlunder}}: {{label:Training.OpeningMoves}} 목록의 한 수가 상대의 실수입니다. 그 수를 선택한 다음 응징하는 수를 입력하세요. {{label:Training.ShowOpeningMoves}}를 켜면 보드가 목록을 따라갑니다.
   - 기물이나 수를 표시하거나 힌트를 요청하면 그 시도는 레이팅에 반영되지 않습니다.
 - {{label:Training.Evaluation.Mode}}에서는 수를 두지 않습니다. 보드 옆의 막대나 패널의 숫자로 엔진 평가를 -5에서 +5까지 추정하세요. 플러스는 백에게 유리합니다. 추정값은 실제 값의 40%까지, 최소 0.7폰까지 벗어나도 됩니다. {{label:Training.Settings.ShowMoves}} 설정은 여기서 레이팅에 영향을 주지 않습니다.
+- {{label:Training.Conversion.Mode}}에서는 내가 분명히 우세하고, {{label:Training.Resistance.Mode}}에서는 불리합니다. 가장 강한 수를 찾으세요. 둘 다 정확히 한 수만 두며, 최선의 수보다 최대 1폰까지 나빠도 됩니다. 둘 다 포지션 레이팅에 반영됩니다.
+- 포지션 문제와 {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}}, {{label:Training.Resistance.Mode}} 문제를 푼 뒤에는 chessriddle.com에 글이 있으면 {{label:Training.Explanation.Title}}에서 해답이 왜 맞는지 글로 알려 줍니다. 옆의 수를 클릭하면 보드에 표시됩니다.
 - 보드에서 양쪽의 수를 입력한 뒤 해답을 제출합니다.
 - AI 연결이 있으면 {{label:Training.CoachFeedback}}(으)로 코치가 현재 진행 중인 퍼즐들을 살펴봅니다. 코치는 제출한 모든 변화수와 퍼즐이 틀린 이유를 봅니다. 틀린 퍼즐 뒤에는 바로 옆의 {{label:Training.Note.Title}}에 원한다면 코치에게 짧은 메모를 남길 수 있습니다. 코치가 내 퍼즐을 언급하면 번호를 클릭해 분석 보드에서 여세요.
 - {{label:Training.Settings.Title}}을(를) 클릭해 {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}}, {{label:Training.Settings.TimerMode}}을(를) 선택하세요.

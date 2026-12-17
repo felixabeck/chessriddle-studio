@@ -2,7 +2,7 @@
 id: puzzles
 title: Головоломки и тактическая тренировка
 summary: Решение тактических задач с помощью онлайн-тренировки ChessRiddle или локальных баз головоломок.
-source: fd42778eb5fdddb1
+source: 61baa3619f02c92b
 ---
 
 Чтобы начать решать задачи, откройте [[page:new-tab]] и нажмите {{label:Home.Card.Puzzle.Title}}.
@@ -18,6 +18,8 @@ source: fd42778eb5fdddb1
   - {{label:Training.OpeningBlunder}}: один ход в списке {{label:Training.OpeningMoves}} был ошибкой соперника. Выберите его, затем введите опровержение. С {{label:Training.ShowOpeningMoves}} доска следует за списком.
   - Если показать фигуры или ходы либо взять подсказку, попытка не влияет на рейтинг.
 - В режиме {{label:Training.Evaluation.Mode}} ходы не вводятся. Предположите оценку движка от -5 до +5 с помощью шкалы рядом с доской или числа на панели. Плюс лучше для белых. Ваша оценка может отличаться на 40 % от настоящей и всегда на 0,7 пешки. {{label:Training.Settings.ShowMoves}} здесь не влияет на рейтинг.
+- В режиме «{{label:Training.Conversion.Mode}}» ваша позиция явно лучше, в режиме «{{label:Training.Resistance.Mode}}» — хуже. Найдите сильнейший ход. В обоих нужен ровно один ход, который может быть хуже лучшего не более чем на 1 пешку, и оба учитываются в позиционном рейтинге.
+- После позиционной задачи и в режимах «{{label:Training.Evaluation.Mode}}», «{{label:Training.Conversion.Mode}}» и «{{label:Training.Resistance.Mode}}» {{label:Training.Explanation.Title}} словами рассказывает, почему решение верно, если на chessriddle.com есть такой текст. Нажмите на ход рядом, чтобы увидеть его на доске.
 - Введите ходы за обе стороны на доске, а затем отправьте своё решение.
 - При подключении ИИ {{label:Training.CoachFeedback}} позволяет тренеру посмотреть задачи вашей текущей серии. Он видит каждый отправленный вариант и почему задача не решена. После неверной задачи {{label:Training.Note.Title}} рядом принимает короткую заметку для него, если хотите. Когда тренер называет одну из ваших задач, нажмите на её номер, чтобы открыть её на доске анализа.
 - Нажмите {{label:Training.Settings.Title}}, чтобы выбрать {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} и {{label:Training.Settings.TimerMode}}.

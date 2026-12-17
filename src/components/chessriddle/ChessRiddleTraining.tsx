@@ -27,7 +27,7 @@ import { keyMapAtom } from "@/state/keybinds";
 import { tauri } from "@/platform/tauri";
 import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platform/chessriddle";
 import type { AccountError } from "@/bindings";
-import { trainingNeedsConfirmation } from "@/utils/chessRiddleTraining";
+import { explainedAnswer, trainingNeedsConfirmation } from "@/utils/chessRiddleTraining";
 import { numberedMove, visualizationType } from "@/utils/trainingVisualization";
 import { uciLineTree } from "@/utils/uciLine";
 import { createTab, runTabCreation } from "@/utils/tabs";
@@ -36,6 +36,7 @@ import TrainingActionDock from "./TrainingActionDock";
 import EvaluationBar from "./EvaluationBar";
 import TrainingEngineCard from "./TrainingEngineCard";
 import TrainingEvaluationCard from "./TrainingEvaluationCard";
+import TrainingExplanationCard from "./TrainingExplanationCard";
 import TrainingNote from "./TrainingNote";
 import TrainingSettings from "./TrainingSettings";
 import TrainingTopBar from "./TrainingTopBar";
@@ -260,11 +261,6 @@ export default function ChessRiddleTraining({
             {t("Training.Retry")}
           </Button>
         </Group>
-      )}
-      {state.source === "mistakes" && (
-        <Text size="xs" c="dimmed" data-training-mistakes-note>
-          {t("Training.MistakesNote")}
-        </Text>
       )}
       {state.mistakeCountError && state.mistakeCountError !== state.error && (
         <>
@@ -545,16 +541,28 @@ export default function ChessRiddleTraining({
       )}
       {engineTree && (
         <Portal target="#bottomRight" style={{ height: "100%" }}>
-          <TrainingEngineCard
-            id={id}
-            treeStore={engineTree}
-            // At Start the board shows the position before the entrance move, which the tree does
-            // not hold.
-            analysing={!atStart}
-            autoStarted={state.engineAutoStarted}
-            onAutoStarted={markEngineAutoStarted}
-            onOpenAnalysis={openAnalysis}
-          />
+          <div className={classes.solved}>
+            {puzzle && verdict?.explanation && (
+              <TrainingExplanationCard
+                explanation={verdict.explanation}
+                decisionFen={puzzle.decisionFen}
+                answer={explainedAnswer(verdict, engineTree.getState().root)}
+                onShowMove={() => sessions.showExplainedMove(id)}
+              />
+            )}
+            <div className={classes.engine}>
+              <TrainingEngineCard
+                id={id}
+                treeStore={engineTree}
+                // At Start the board shows the position before the entrance move, which the tree
+                // does not hold.
+                analysing={!atStart}
+                autoStarted={state.engineAutoStarted}
+                onAutoStarted={markEngineAutoStarted}
+                onOpenAnalysis={openAnalysis}
+              />
+            </div>
+          </div>
         </Portal>
       )}
     </>

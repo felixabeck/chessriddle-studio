@@ -137,7 +137,7 @@ fn platform() -> Result<&'static str, AccountError> {
     crate::feedback::client_platform_label(std::env::consts::OS).ok_or(AccountError::Unavailable)
 }
 
-const DESKTOP_TRAINING_PROTOCOL: &str = "4";
+const DESKTOP_TRAINING_PROTOCOL: &str = "5";
 
 fn http_client() -> Result<reqwest::Client, AccountError> {
     attributed_client(false)
@@ -154,8 +154,9 @@ fn attributed_client(submit: bool) -> Result<reqwest::Client, AccountError> {
         reqwest::header::HeaderValue::from_static(platform()?),
     );
     // Declares the puzzle types this build solves: tactics, positional puzzles, from protocol 3
-    // pre-moves, pieceless and opening blunder, and from protocol 4 evaluation. Without it the server keeps a desktop client on
-    // tactics, as released builds before it expect.
+    // pre-moves, pieceless and opening blunder, from protocol 4 evaluation, and from protocol 5
+    // conversion and resistance. Without it the server keeps a desktop client on tactics, as
+    // released builds before it expect.
     headers.insert(
         "x-desktop-training-protocol",
         reqwest::header::HeaderValue::from_static(DESKTOP_TRAINING_PROTOCOL),
@@ -1037,11 +1038,14 @@ impl Worker {
     async fn submit(&mut self, request: TrainingSubmission) -> Result<Reply, AccountError> {
         let body = training::submit_body(&request)?;
         let url = self.endpoints.api(&request.route());
+        // The server sends the explanation in this language.
+        let language = training::website_language(&request.language);
         let (status, response) = self
             .authenticated(self.submit_http.clone()?, |http| {
                 http.post(&url)
                     .header("X-Puzzle-Payload-Protocol-Max", "2")
                     .header("Idempotency-Key", &request.idempotency_key)
+                    .header("Accept-Language", language)
                     .json(&body)
             })
             .await?;
@@ -1648,7 +1652,7 @@ mod tests {
         attribution(headers);
         assert_eq!(headers.get("X-Puzzle-Payload-Protocol-Max").unwrap(), "2");
         // Without it the server keeps this build on tactics.
-        assert_eq!(headers.get("X-Desktop-Training-Protocol").unwrap(), "4");
+        assert_eq!(headers.get("X-Desktop-Training-Protocol").unwrap(), "5");
         assert!(headers
             .get("Authorization")
             .unwrap()
@@ -1704,6 +1708,7 @@ mod tests {
             classified_as: None,
             opening: None,
             evaluation_guess: None,
+            language: "de-DE".into(),
         }
     }
 
@@ -1802,6 +1807,8 @@ mod tests {
         Json(body): Json<serde_json::Value>,
     ) -> impl IntoResponse {
         training_headers(&headers);
+        // The explanation comes in the website's language for the interface's `de-DE`.
+        assert_eq!(headers.get("Accept-Language").unwrap(), "de");
         state.training_submissions.fetch_add(1, Ordering::SeqCst);
         assert!(
             uuid::Uuid::parse_str(headers.get("Idempotency-Key").unwrap().to_str().unwrap())
@@ -1853,7 +1860,12 @@ mod tests {
             Json(serde_json::json!({
                 "is_correct": true, "actual_eval": 1.77, "uncapped_eval": 1.77, "top_moves": [],
                 "rating_change": 0, "puzzle_rating": 1500, "error": 0.57, "engine_depth": 26,
-                "rated": false
+                "rated": false,
+                "coach_explanation": {
+                    "puzzle_id": 1, "puzzle_type": "EVALUATION", "revision": "r",
+                    "locale": headers.get("Accept-Language").unwrap().to_str().unwrap(),
+                    "text": "Weiß steht besser."
+                }
             })),
         )
     }
@@ -2689,6 +2701,11 @@ mod tests {
         };
         let evaluation = verdict.evaluation.unwrap();
         assert_eq!((evaluation.lower, evaluation.upper), (1.1, 2.5));
+        let explanation = verdict.explanation.unwrap();
+        assert_eq!(
+            (explanation.language.as_str(), explanation.text.as_str()),
+            ("de", "Weiß steht besser.")
+        );
         assert_eq!(fixture.state.training_submissions.load(Ordering::SeqCst), 0);
         fixture.stop().await;
     }

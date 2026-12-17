@@ -19,7 +19,6 @@ const phaseKeys = [
     "Training.IncompleteVariationMessage",
     "Training.IncompleteVariationTitle",
     "Training.InputLimit",
-    "Training.MistakesNote",
     "Training.OnlyOneMoveAllowed",
     "Training.Settings.Categories.All",
     "Training.Settings.Categories.Tactics",

@@ -1,4 +1,9 @@
-import type { EvaluationVerdict, TrainingNextRequest, TrainingPuzzle } from "@/bindings";
+import type {
+    EvaluationVerdict,
+    TrainingExplanation,
+    TrainingNextRequest,
+    TrainingPuzzle,
+} from "@/bindings";
 import { trainingGameSteps } from "@/utils/trainingVisualization";
 
 /** A next request without the settings of the visualization modes. */
@@ -89,4 +94,24 @@ export const missedEstimate: EvaluationVerdict = {
     lower: 1.1,
     upper: 2.5,
     depth: 26,
+};
+
+/** White to answer 2...f6 with the one move 3.Nxe5. */
+export const conversionPuzzle: TrainingPuzzle = {
+    id: 35,
+    source: "tactics",
+    preEntranceFen: steps[3].fen,
+    entranceMove: "f7f6",
+    decisionFen: steps[4].fen,
+    sideToMove: "white",
+    puzzleRating: 1640,
+    solutionPlyCount: 1,
+    kind: "conversion",
+    game: null,
+};
+
+export const conversionExplanation: TrainingExplanation = {
+    text: "Nxe5 wins a pawn, because f6 has weakened the king. After fxe5 Qh5+ g6 Qxe5+ White attacks the king and the rook on h8 at once.",
+    language: "en",
+    referenceMove: "f3e5",
 };

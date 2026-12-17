@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    chessriddle_training::{TrainingDrawDetail, TrainingDrawKind},
+    chessriddle_training::{TrainingDrawDetail, TrainingDrawKind, TrainingExplanation},
     coach::practice_sessions::{
         append_session, PracticeAttemptInput, PracticeSessionStart, PracticeSurface,
     },
@@ -31,6 +31,7 @@ fn verdict(feedback: TrainingFeedback, path: Option<Vec<i32>>) -> TrainingVerdic
         correct_move: None,
         incorrect_move_path: path,
         evaluation: None,
+        explanation: None,
     }
 }
 
@@ -222,6 +223,38 @@ fn evaluation_puzzle(guess: Option<f64>, actual: f64, uncapped: Option<f64>) -> 
 }
 
 #[test]
+fn a_strategy_puzzle_is_named_by_its_task() {
+    for (kind, task) in [
+        (
+            TrainingPuzzleType::Conversion,
+            "conversion (one move that keeps a clearly better position clearly better)",
+        ),
+        (
+            TrainingPuzzleType::Resistance,
+            "resistance (the one move that resists most in a worse position)",
+        ),
+    ] {
+        let mut puzzle = puzzle(TrainingFeedback::Incorrect, None);
+        puzzle.kind = kind;
+        puzzle.classified_as = None;
+        assert!(valid_puzzle(&puzzle, START, false));
+        assert!(facts_text(&puzzle, START).starts_with(task));
+    }
+}
+
+#[test]
+fn a_record_never_holds_the_explanation() {
+    let mut puzzle = puzzle(TrainingFeedback::Incorrect, None);
+    assert!(valid_puzzle(&puzzle, START, false));
+    puzzle.verdict.explanation = Some(TrainingExplanation {
+        text: "Why".into(),
+        language: "en".into(),
+        reference_move: None,
+    });
+    assert!(!valid_puzzle(&puzzle, START, false));
+}
+
+#[test]
 fn an_estimate_is_told_beside_the_engine_with_its_direction() {
     let missed = evaluation_puzzle(Some(0.5), -1.2, None);
     assert!(valid_puzzle(&missed, START, false));
@@ -277,14 +310,15 @@ fn only_an_evaluation_puzzle_is_answered_with_a_number() {
     let shown = evaluation_puzzle(None, 1.0, None);
     assert!(valid_puzzle(&shown, START, true));
     assert!(!valid_puzzle(&valid, START, true));
-    // Records from before evaluation puzzles have no such field.
+    // Records from before evaluation puzzles and explanations have no such fields.
     let mut stored = serde_json::to_value(puzzle(TrainingFeedback::Incorrect, None)).unwrap();
-    stored["verdict"]
-        .as_object_mut()
-        .unwrap()
-        .remove("evaluation");
+    for field in ["evaluation", "explanation"] {
+        let verdict = stored["verdict"].as_object_mut().unwrap();
+        assert!(verdict.remove(field).is_some(), "{field}");
+    }
     let read: PracticePuzzle = serde_json::from_value(stored).unwrap();
     assert_eq!(read.verdict.evaluation, None);
+    assert_eq!(read.verdict.explanation, None);
 }
 
 #[test]

@@ -23,14 +23,17 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
   - Pieceless: the board is empty and the pieces are listed.
   - Opening blunder: find the opponent's mistake in a list of opening moves, then refute it.
   - Evaluation: no moves; the player estimates the engine's evaluation of a position as a number from -5 to +5. This trains judging a position.
-- Pre-moves, Pieceless and Opening blunder train visualization. Tactics, positional play, visualization and evaluation each have a rating of their own.
+  - Conversion: the player is clearly better and finds the one move that keeps the advantage. This trains winning won positions.
+  - Resistance: the player is worse and finds the one move that resists most. This trains defending.
+- Pre-moves, Pieceless and Opening blunder train visualization. Tactics, positional play, visualization and evaluation each have a rating of their own; Conversion and Resistance count for the positional rating.
+- After a Positional, Evaluation, Conversion or Resistance puzzle Studio may show a written explanation from the website. You do not see it.
 - How an answer is judged: an engine compares each move with the best one.
-  - In a tactic the first own move may be up to 1.0 pawn worse than the best move, the second up to 1.5 and later ones up to 2.0. A positional move may be up to 0.5 pawns worse.
-  - A move that still leaves a clearly winning position (+4 or better) or forces mate counts, even when a better one exists.
+  - In a tactic the first own move may be up to 1.0 pawn worse than the best move, the second up to 1.5 and later ones up to 2.0. A positional move may be up to 0.5 pawns worse, a move in Conversion or Resistance up to 1.0.
+  - In a tactic, a move that still leaves a clearly winning position (+4 or better) or forces mate counts, even when a better one exists.
   - At least one branch must follow the opponent's best defence to the end. A weak reply of the opponent in the submitted line does not prove the solution.
   - A correct line that stops too early is not wrong: the player is asked to go on.
   - An estimate may be off by 40% of the engine's value, and by 0.7 pawns at least.
-- Only on the website, not in Studio: Conversion (keep a won position won), Resistance (defend a worse position), Riddle Streak, training plans, puzzle collections, friend duels and arenas.
+- Only on the website, not in Studio: Riddle Streak, training plans, puzzle collections, friend duels and arenas.
 - Needs Gold on the website: Riddle Streak, training plans of one's own, creating puzzle collections and creating arenas. For prices and the exact limits send the player to chessriddle.com; you do not know them.
 
 ## Endgames

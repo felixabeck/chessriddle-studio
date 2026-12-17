@@ -24,7 +24,10 @@ import {
 } from "./chessRiddleTrainingSettings";
 import { createTrainingSummaryStore } from "./chessRiddleTrainingSummary";
 import { playSound } from "@/utils/sound";
+import i18n from "@/i18n";
 import {
+    conversionExplanation,
+    conversionPuzzle,
     evaluationPuzzle,
     missedEstimate,
     nextRequest,
@@ -72,6 +75,7 @@ function deferred<T>() {
     });
     return { promise, resolve, reject };
 }
+const interfaceLanguage = { current: "en-US" };
 function fixture(
     settingsApi = {
         chessriddleTrainingSettings: vi.fn().mockResolvedValue(defaultTrainingSettings),
@@ -115,6 +119,7 @@ function fixture(
         summary,
         recorder,
         () => 1_765_620_000_000,
+        () => interfaceLanguage.current,
     );
     created.ensure("tab");
     // A loaded puzzle waits at the start position; most tests begin once its entrance move is played.
@@ -1590,6 +1595,7 @@ test("a right verdict keeps the attempt with its SAN line, hint and shown soluti
                 ...verdict,
                 ratingChange: 7.6,
                 correctVariation: ["b2b1q", "e1d2", "b1b2"],
+                explanation: null,
             },
         },
         verdict: {
@@ -2461,4 +2467,114 @@ test("the Coach's record of an estimate holds its comparison and no moves", asyn
         },
         verdict: { correct: false, shownLine: [], correctMove: null },
     });
+});
+
+test.each([
+    ["conversion", true],
+    ["conversion", false],
+    ["resistance", true],
+    ["resistance", false],
+] as const)(
+    "a %s puzzle takes exactly one move with the move counter shown: %s",
+    async (kind, showMoveCounter) => {
+        const { sessions, api, state, tree } = await visualization(
+            { ...conversionPuzzle, kind },
+            { showMoveCounter },
+        );
+        expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith(
+            nextRequest("tactics", kind, [], 0, null, null),
+        );
+        expect(sessions.canSubmit("tab")).toBe(false);
+        sessions.append("tab", "f3e5");
+        sessions.append("tab", "f6e5");
+        expect(state().inputNotice).toBe("oneDecision");
+        expect(tree().root.children[0].children).toEqual([]);
+        await sessions.submit("tab");
+        expect(api.chessriddleTrainingSubmit.mock.calls[0][0]).toMatchObject({
+            kind,
+            tree: { move: "f3e5", children: [] },
+            classifiedAs: null,
+            rated: true,
+        });
+    },
+);
+
+test("a submission names the interface language, and a retry keeps it", async () => {
+    const { sessions, api } = await visualization(conversionPuzzle);
+    sessions.append("tab", "f3e5");
+    api.chessriddleTrainingSubmit.mockRejectedValueOnce("network");
+    interfaceLanguage.current = "de-DE";
+    await sessions.submit("tab");
+    interfaceLanguage.current = "en-US";
+    await sessions.retry("tab");
+    const requests = api.chessriddleTrainingSubmit.mock.calls.map(([request]) => request.language);
+    expect(requests).toEqual(["de-DE", "de-DE"]);
+});
+
+test("the explained move is shown from the decision position, entered or not", async () => {
+    const { sessions, api, state, tree } = await visualization(conversionPuzzle);
+    sessions.append("tab", "d2d4");
+    sessions.showExplainedMove("tab");
+    expect(tree().root.children).toHaveLength(1);
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+        ...verdict,
+        isCorrect: false,
+        correctVariation: [],
+        explanation: conversionExplanation,
+    });
+    await sessions.submit("tab");
+    // From the start position, where nothing can be played.
+    sessions.step("tab", "first");
+    expect(state().atStart).toBe(true);
+    sessions.showExplainedMove("tab");
+    expect(state().atStart).toBe(false);
+    expect(tree().position).toEqual([1]);
+    expect(tree().currentNode().san).toBe("Nxe5");
+    // From inside another line, and again without a second copy.
+    sessions.explore("tab", "f6e5");
+    sessions.showExplainedMove("tab");
+    expect(tree().position).toEqual([1]);
+    expect(tree().root.children).toHaveLength(2);
+});
+
+test("the Coach's record holds no explanation", async () => {
+    const { sessions, api, recorder } = await visualization(conversionPuzzle);
+    sessions.append("tab", "f3e5");
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+        ...verdict,
+        correctVariation: ["f3e5"],
+        explanation: conversionExplanation,
+    });
+    await sessions.submit("tab");
+    expect(recorder.append.mock.calls[0][1].puzzle).toMatchObject({
+        kind: "conversion",
+        verdict: { isCorrect: true, explanation: null },
+    });
+});
+
+test.each([
+    ["the resolved language", { resolvedLanguage: "de-DE", language: "de-AT" }, "de-DE"],
+    ["the chosen language", { resolvedLanguage: undefined, language: "fr-FR" }, "fr-FR"],
+    ["English without loaded translations", { resolvedLanguage: undefined, language: "" }, "en-US"],
+])("by default a submission names %s", async (_case, loaded, expected) => {
+    const { api, settings, summary, recorder } = fixture();
+    const before = { resolvedLanguage: i18n.resolvedLanguage, language: i18n.language };
+    const sessions = createChessRiddleTrainingSessions(
+        api,
+        () => 0,
+        () => "00000000-0000-4000-8000-000000000001",
+        settings,
+        summary,
+        recorder,
+        () => 0,
+    );
+    sessions.ensure("tab");
+    await sessions.next("tab");
+    Object.assign(i18n, loaded);
+    try {
+        await sessions.submit("tab", true);
+    } finally {
+        Object.assign(i18n, before);
+    }
+    expect(api.chessriddleTrainingSubmit.mock.calls[0][0].language).toBe(expected);
 });

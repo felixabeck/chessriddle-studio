@@ -1,6 +1,7 @@
 import type { AccountError, AccountStatus, TrainingPuzzleType, TrainingVerdict } from "@/bindings";
 import { ChessRiddleCommandError } from "@/platform/chessriddle";
 import { tauri } from "@/platform/tauri";
+import { isOneDecision } from "@/utils/chessRiddleTraining";
 import { visualizationType } from "@/utils/trainingVisualization";
 
 /** The ratings of the account, as the website keeps them apart. */
@@ -9,7 +10,8 @@ export type TrainingRating = "tactic" | "positional" | "visualization" | "evalua
 /** The rating a puzzle type counts for; the tactic rating while the type is still hidden. */
 export function trainingRating(kind: TrainingPuzzleType | null): TrainingRating {
     if (visualizationType(kind)) return "visualization";
-    return kind === "positional" || kind === "evaluation" ? kind : "tactic";
+    if (isOneDecision(kind)) return "positional";
+    return kind === "evaluation" ? kind : "tactic";
 }
 
 export type RatingSummary = {

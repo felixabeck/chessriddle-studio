@@ -19,6 +19,8 @@ export const TYPE_GLYPHS: Record<TrainingPuzzleType, string> = {
     pieceless: emojiOf("pieceless"),
     openingBlunder: emojiOf("openingBlunder"),
     evaluation: emojiOf("evaluation"),
+    conversion: emojiOf("conversion"),
+    resistance: emojiOf("resistance"),
 };
 
 /** The ChessRiddle source's modes, in the website's order. */
@@ -40,6 +42,16 @@ export function trainingModes(
             mode: "evaluation",
             label: t("Training.Evaluation.Mode"),
             glyph: TYPE_GLYPHS.evaluation,
+        },
+        {
+            mode: "conversion",
+            label: t("Training.Conversion.Mode"),
+            glyph: TYPE_GLYPHS.conversion,
+        },
+        {
+            mode: "resistance",
+            label: t("Training.Resistance.Mode"),
+            glyph: TYPE_GLYPHS.resistance,
         },
     ];
 }

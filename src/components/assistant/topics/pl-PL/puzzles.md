@@ -2,7 +2,7 @@
 id: puzzles
 title: Zagadki i trening taktyczny
 summary: Rozwiązuj zadania taktyczne w internetowym treningu ChessRiddle lub z lokalnych baz zagadek offline.
-source: fd42778eb5fdddb1
+source: 61baa3619f02c92b
 ---
 
 Aby zacząć rozwiązywać zagadki, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.Puzzle.Title}}.
@@ -18,6 +18,8 @@ Gdy dostępny jest trening ChessRiddle, możesz przełączać się między {{lab
   - {{label:Training.OpeningBlunder}}: jeden ruch na liście {{label:Training.OpeningMoves}} był błędem przeciwnika. Wybierz go, a potem wprowadź obalenie. Z włączonym {{label:Training.ShowOpeningMoves}} szachownica podąża za listą.
   - Pokazanie figur lub ruchów albo podpowiedź sprawia, że próba nie wpływa na ranking.
 - W trybie {{label:Training.Evaluation.Mode}} nie wykonujesz ruchów. Oszacuj ocenę silnika od -5 do +5 paskiem obok szachownicy albo liczbą w panelu. Plus jest lepszy dla białych. Twoja ocena może różnić się o 40% od prawdziwej wartości, a zawsze o 0,7 pionka. {{label:Training.Settings.ShowMoves}} nie wpływa tu na ranking.
+- W trybie {{label:Training.Conversion.Mode}} stoisz wyraźnie lepiej, a w trybie {{label:Training.Resistance.Mode}} gorzej. Znajdź najsilniejszy ruch. Oba wymagają dokładnie jednego ruchu, który może być do 1 pionka gorszy od najlepszego, i oba liczą się do twojego rankingu pozycyjnego.
+- Po zadaniu pozycyjnym oraz w trybach {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} i {{label:Training.Resistance.Mode}} {{label:Training.Explanation.Title}} mówi słowami, dlaczego rozwiązanie działa, jeśli chessriddle.com ma taki tekst. Kliknij ruch obok, aby zobaczyć go na szachownicy.
 - Wykonuj ruchy dla obu stron na szachownicy, a następnie wyślij swój wariant.
 - Gdy masz połączenie z AI, {{label:Training.CoachFeedback}} pozwala trenerowi obejrzeć zagadki z bieżącej serii. Widzi on każdy przesłany wariant i powód, dla którego zagadka się nie udała. Po błędnej zagadce {{label:Training.Note.Title}} tuż obok przyjmuje krótką notatkę dla niego, jeśli chcesz. Gdy trener wymienia jedną z twoich zagadek, kliknij jej numer, aby otworzyć ją na szachownicy analizy.
 - Kliknij {{label:Training.Settings.Title}}, aby wybrać {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} i {{label:Training.Settings.TimerMode}}.

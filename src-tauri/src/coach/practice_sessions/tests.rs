@@ -717,6 +717,7 @@ fn recorded(at: f64, number: i32) -> PracticeAttemptInput {
                 correct_move: Some("f1c4".into()),
                 incorrect_move_path: Some(vec![0]),
                 evaluation: None,
+                explanation: None,
             },
             pre_moves: None,
             revealed: false,

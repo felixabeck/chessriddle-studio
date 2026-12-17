@@ -2,7 +2,7 @@
 id: puzzles
 title: Галаваломкі і тактычная трэніроўка
 summary: Рашэнне тактычных задач з дапамогай анлайн-трэніроўкі ChessRiddle або аўтаномных баз задач.
-source: fd42778eb5fdddb1
+source: 61baa3619f02c92b
 ---
 
 Каб пачаць рашаць галаваломкі, адкрыйце [[page:new-tab]] і націсніце {{label:Home.Card.Puzzle.Title}}.
@@ -18,6 +18,8 @@ source: fd42778eb5fdddb1
   - {{label:Training.OpeningBlunder}}: адзін ход у спісе {{label:Training.OpeningMoves}} быў памылкай саперніка. Выберыце яго, потым увядзіце абвяржэнне. З {{label:Training.ShowOpeningMoves}} дошка ідзе за спісам.
   - Калі паказаць фігуры або хады ці ўзяць падказку, спроба не ўплывае на рэйтынг.
 - У рэжыме {{label:Training.Evaluation.Mode}} хады не ўводзяцца. Мяркуй ацэнку рухавіка ад -5 да +5 з дапамогай шкалы побач з дошкай або ліку на панэлі. Плюс лепшы для белых. Твая ацэнка можа адрознівацца на 40 % ад сапраўднай і заўсёды на 0,7 пешкі. {{label:Training.Settings.ShowMoves}} тут не ўплывае на рэйтынг.
+- У рэжыме «{{label:Training.Conversion.Mode}}» твая пазіцыя відавочна лепшая, у рэжыме «{{label:Training.Resistance.Mode}}» — горшая. Знайдзі наймацнейшы ход. У абодвух патрэбны роўна адзін ход, які можа быць горшым за найлепшы не больш чым на 1 пешку, і абодва ўлічваюцца ў пазіцыйным рэйтынгу.
+- Пасля пазіцыйнай задачы і ў рэжымах «{{label:Training.Evaluation.Mode}}», «{{label:Training.Conversion.Mode}}» і «{{label:Training.Resistance.Mode}}» {{label:Training.Explanation.Title}} словамі расказвае, чаму рашэнне правільнае, калі на chessriddle.com ёсць такі тэкст. Націсні на ход побач, каб убачыць яго на дошцы.
 - Увядзіце хады за абодва бакі на дошцы, а затым адпраўце сваё рашэнне.
 - З падключэннем ШІ {{label:Training.CoachFeedback}} дазваляе трэнеру паглядзець задачы вашай бягучай серыі. Ён бачыць кожны адпраўлены варыянт і чаму задача не вырашана. Пасля няправільнай задачы {{label:Training.Note.Title}} побач прымае кароткую нататку для яго, калі хочаце. Калі трэнер называе адну з вашых задач, націсніце на яе нумар, каб адкрыць яе на дошцы аналізу.
 - Націсніце {{label:Training.Settings.Title}}, каб выбраць {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} і {{label:Training.Settings.TimerMode}}.

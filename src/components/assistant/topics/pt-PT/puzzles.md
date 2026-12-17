@@ -2,7 +2,7 @@
 id: puzzles
 title: Problemas e treino tático
 summary: Resolva tática com o treino em linha ChessRiddle ou com bases de dados de problemas offline.
-source: fd42778eb5fdddb1
+source: 61baa3619f02c92b
 ---
 
 Para começar a resolver problemas, abra [[page:new-tab]] e clique em {{label:Home.Card.Puzzle.Title}}.
@@ -18,6 +18,8 @@ Quando o treino ChessRiddle estiver disponível, pode alternar entre {{label:Puz
   - {{label:Training.OpeningBlunder}}: um lance da lista {{label:Training.OpeningMoves}} foi um erro do adversário. Selecione-o e depois introduza a refutação. Com {{label:Training.ShowOpeningMoves}}, o tabuleiro acompanha a lista.
   - Mostrar as peças ou os lances, ou pedir uma dica, faz com que a tentativa não conte para a classificação.
 - Em {{label:Training.Evaluation.Mode}} não joga lances. Estime a avaliação do motor de -5 a +5 com a barra ao lado do tabuleiro ou com o número no painel. Mais é melhor para as brancas. A sua estimativa pode desviar-se 40% do valor real, e sempre 0,7 peões. {{label:Training.Settings.ShowMoves}} não afeta aqui a pontuação.
+- Em {{label:Training.Conversion.Mode}} está claramente melhor, em {{label:Training.Resistance.Mode}} está pior. Encontre o lance mais forte. Ambos pedem exatamente um lance, que pode ser até 1 peão pior do que o melhor, e ambos contam para a sua pontuação posicional.
+- Depois de um exercício posicional, ou de {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} ou {{label:Training.Resistance.Mode}}, {{label:Training.Explanation.Title}} diz-lhe por palavras porque a solução funciona, se chessriddle.com tiver um texto. Clique no lance ao lado para o ver no tabuleiro.
 - Introduza os lances para ambos os lados no tabuleiro e depois submeta a sua linha.
 - Com uma ligação de IA, {{label:Training.CoachFeedback}} permite que o Coach veja os problemas da sua série atual. Ele vê cada variante que enviou e porque falhou um problema. Depois de um problema errado, {{label:Training.Note.Title}} mesmo ao lado aceita uma nota breve para ele, se quiser. Quando o Coach refere um dos seus problemas, clique no número para o abrir num tabuleiro de análise.
 - Clique em {{label:Training.Settings.Title}} para escolher {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} e {{label:Training.Settings.TimerMode}}.

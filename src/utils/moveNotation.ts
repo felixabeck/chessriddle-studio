@@ -88,6 +88,15 @@ export function formatSanForDisplay(san: string, letters: PieceLetters): string 
     return isSanPiece(text[0]) ? `${letters[text[0]]}${text.slice(1)}` : text;
 }
 
+/** A move in running text: castling, a piece move or a pawn move. A bare square counts as one. */
+const SAN_IN_TEXT =
+    /(?<![\p{L}\p{N}])(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|(?:[a-h]x)?[a-h][1-8](?:=[QRBN])?)(?![\p{L}\p{N}])/gu;
+
+/** Display text of prose with English SAN moves in it: each move takes `formatSan`. */
+export function formatSanInText(text: string, formatSan: (san: string) => string): string {
+    return text.replace(SAN_IN_TEXT, (san) => formatSan(san));
+}
+
 /**
  * Display text of a stored one-move label such as "12... Nf3" or "Bb5": its last token, the move,
  * takes `formatSan`, so a label saved in English SAN reads in the reader's notation.

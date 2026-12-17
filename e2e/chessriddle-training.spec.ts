@@ -10,6 +10,8 @@ import en from "../src/translation/en-US.json" with { type: "json" };
 import de from "../src/translation/de-DE.json" with { type: "json" };
 import { deserializeStorageValue } from "../src/state/store/debouncedStorage";
 import {
+    conversionExplanation,
+    conversionPuzzle,
     evaluationPuzzle,
     missedEstimate,
     openingBlunderPuzzle,
@@ -1992,10 +1994,6 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 await panel
                     .getByRole("button", { name: text("Training.ShowSolution"), exact: true })
                     .click();
-                if (error === "engineTimeout")
-                    await expect(panel.locator("[data-training-mistakes-note]")).toHaveText(
-                        text("Training.MistakesNote"),
-                    );
                 await expect(panel.getByText(text(key), { exact: true })).toBeVisible();
                 await expect(
                     panel.getByRole("button", {
@@ -2104,9 +2102,6 @@ for (const locale of ["en-US", "de-DE"] as const) {
             );
             await chooseTrainingMode(page, /^(Mistakes|Fehler)/);
             await expect(panel.getByText(text("Training.NoMistakes"))).toBeVisible();
-            await expect(panel.locator("[data-training-mistakes-note]")).toHaveText(
-                text("Training.MistakesNote"),
-            );
         });
     });
 }
@@ -2449,6 +2444,7 @@ async function openOwnMode(
                         username: "Alex",
                         plan: "gold",
                         tactic_rating: 1500,
+                        positional_rating: 1330,
                         visualization_rating: 1210,
                         evaluation_rating: 1430,
                     },
@@ -2821,4 +2817,89 @@ test("narrow: the evaluation bar stays beside the board without overflow", async
     await expect(page.locator("[data-training-evaluation-bar]")).toBeVisible();
     await assertNoHorizontalOverflow();
     await captureTraining(page, board, "en-US-narrow-evaluation.png", false);
+});
+
+// ---- Conversion, Resistance and the written explanation ----
+
+test("Conversion names its task, takes one move and explains the solution", async ({
+    page,
+    mockScenario,
+}) => {
+    const t = en.translation;
+    await openOwnMode(page, mockScenario, conversionPuzzle, t["Training.Conversion.Mode"], {
+        isCorrect: false,
+        ratingChange: -7,
+        playerRating: 1323,
+        feedback: { code: "playerMoveNotBest", san: "d4" },
+        correctVariation: ["f3e5"],
+        incorrectMove: "d2d4",
+        correctMove: "f3e5",
+        incorrectMovePath: [-1],
+        explanation: conversionExplanation,
+    });
+    const panel = page.locator("[data-training-panel]");
+    const board = page.locator("#left [data-puzzle-input-layer] cg-board");
+    await expect(panel.getByText(t["Training.Conversion.Objective"])).toBeVisible();
+    await expect(page.locator("[data-training-rating]")).toContainText("1330");
+    await expect(
+        panel.getByRole("button", { name: t["Training.Hint"], exact: true }),
+    ).toBeVisible();
+    await captureTraining(page, page, "en-US-desktop-conversion.png");
+    await playOrientedBoardMove(page, board, "d2", "d4");
+    await playOrientedBoardMove(page, board, "e5", "d4");
+    await expect(panel.getByText(t["Training.OneDecisionMove"])).toBeVisible();
+    await panel.getByRole("button", { name: t["Training.SubmitSolution"], exact: true }).click();
+    const card = page.locator("#bottomRight [data-training-explanation]");
+    await expect(card).toContainText(t["Training.Explanation.OneSolution"]);
+    await expect(card).toContainText("rook on h8");
+    // The engine keeps at least half of the area.
+    const area = (await page.locator("#bottomRight").boundingBox())!;
+    const engine = (await page.locator("#bottomRight [data-training-engine]").boundingBox())!;
+    expect(engine.height).toBeGreaterThanOrEqual(area.height * 0.45);
+    await captureTraining(page, page, "en-US-desktop-explanation.png");
+    await card.getByRole("button").click();
+    await expect(panel.locator('[data-notation-current="true"]')).toContainText("xe5");
+    expect(await submittedRequests(page)).toEqual([
+        {
+            request: expect.objectContaining({
+                kind: "conversion",
+                tree: { move: "d2d4", children: [] },
+                language: "en-US",
+            }),
+        },
+    ]);
+});
+
+test("narrow: Resistance and a long explanation stay without overflow", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    const t = en.translation;
+    await openOwnMode(
+        page,
+        mockScenario,
+        { ...conversionPuzzle, kind: "resistance" },
+        t["Training.Resistance.Mode"],
+        {
+            correctVariation: ["f3e5"],
+            explanation: {
+                ...conversionExplanation,
+                text: Array(12).fill(conversionExplanation.text).join("\n\n"),
+            },
+        },
+    );
+    const panel = page.locator("[data-training-panel]");
+    await expect(panel.getByText(t["Training.Resistance.Objective"])).toBeVisible();
+    const board = page.locator("#left [data-puzzle-input-layer] cg-board");
+    await playOrientedBoardMove(page, board, "f3", "e5");
+    await panel.getByRole("button", { name: t["Training.SubmitSolution"], exact: true }).click();
+    await page.setViewportSize({ width: 360, height: 800 });
+    const card = page.locator("[data-training-explanation]");
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toContainText(t["Training.Explanation.OwnMove"]);
+    await assertNoHorizontalOverflow();
+    const text = card.getByRole("region", { name: t["Training.Explanation.Title"] });
+    expect(await text.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    await captureTraining(page, card, "en-US-narrow-explanation.png", false);
 });

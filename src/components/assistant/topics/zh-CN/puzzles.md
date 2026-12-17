@@ -2,7 +2,7 @@
 id: puzzles
 title: 谜题与战术训练
 summary: 使用 ChessRiddle 在线训练或离线谜题数据库解答战术题。
-source: fd42778eb5fdddb1
+source: 61baa3619f02c92b
 ---
 
 要开始解题，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.Puzzle.Title}}。
@@ -18,6 +18,8 @@ source: fd42778eb5fdddb1
   - {{label:Training.OpeningBlunder}}：{{label:Training.OpeningMoves}} 列表中有一步是对手的错误。先选中它，再输入反驳着法。开启 {{label:Training.ShowOpeningMoves}} 后，棋盘会跟随列表。
   - 显示棋子或着法，或请求提示，都会使本次尝试不计分。
 - 在{{label:Training.Evaluation.Mode}}中不走子。用棋盘旁的评估条或面板中的数字，从 -5 到 +5 估计引擎的评估。正值对白方有利。你的估计可以与实际值相差 40%，且至少允许相差 0.7 兵。{{label:Training.Settings.ShowMoves}} 在这里不影响等级分。
+- 在{{label:Training.Conversion.Mode}}中你的局面明显更好，在{{label:Training.Resistance.Mode}}中你的局面较差。找出最强的一步。两种模式都只走一步，这一步最多可以比最佳着法差 1 兵，并且都计入你的局面等级分。
+- 完成局面题以及{{label:Training.Evaluation.Mode}}、{{label:Training.Conversion.Mode}}或{{label:Training.Resistance.Mode}}题后，如果 chessriddle.com 有相应文字，{{label:Training.Explanation.Title}}会用文字说明答案为什么正确。点击旁边的着法即可在棋盘上查看。
 - 在棋盘上输入双方的着法，然后提交您的解答。
 - 有 AI 连接时，{{label:Training.CoachFeedback}} 让教练查看你当前这一轮的题目。教练能看到你提交的每个变例以及题目做错的原因。做错题目后，如果愿意，可以在旁边的 {{label:Training.Note.Title}} 中给教练写一条简短备注。当教练提到你的某道题目时，点击题号即可在分析棋盘上打开它。
 - 点击 {{label:Training.Settings.Title}} 选择 {{label:Training.Settings.Difficulty}}、{{label:Training.Settings.Motif}}、{{label:Training.Settings.ShowSolutionLength}}、{{label:Training.Settings.ShowTimer}} 和 {{label:Training.Settings.TimerMode}}。

@@ -54,6 +54,7 @@
           "src-tauri/src/chesscom.rs",
           "src-tauri/src/chessriddle.rs",
           "src-tauri/src/chessriddle_training.rs",
+          "src-tauri/src/chessriddle_training/**",
           "src-tauri/src/coach/**",
           "src-tauri/src/credentials.rs",
           "src-tauri/src/library_sync/**",

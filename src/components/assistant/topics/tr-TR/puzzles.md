@@ -2,7 +2,7 @@
 id: puzzles
 title: Bulmacalar ve taktik antrenmanı
 summary: ChessRiddle çevrimiçi antrenmanı veya çevrimdışı bulmaca veritabanları ile taktik çözün.
-source: fd42778eb5fdddb1
+source: 61baa3619f02c92b
 ---
 
 Bulmaca çözmeye başlamak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.Puzzle.Title}} öğesine tıklayın.
@@ -18,6 +18,8 @@ ChessRiddle antrenmanı kullanılabilir olduğunda, bulmaca panelinin üst kısm
   - {{label:Training.OpeningBlunder}}: {{label:Training.OpeningMoves}} listesindeki bir hamle rakibinizin hatasıydı. Onu seçin, sonra çürütmeyi girin. {{label:Training.ShowOpeningMoves}} açıkken tahta listeyi izler.
   - Taşları veya hamleleri göstermek ya da ipucu istemek denemeyi puansız yapar.
 - {{label:Training.Evaluation.Mode}} modunda hamle yapmazsınız. Motorun değerlendirmesini tahtanın yanındaki çubukla veya paneldeki sayıyla -5 ile +5 arasında tahmin edin. Artı, Beyaz için daha iyidir. Tahmininiz gerçek değerden %40, her durumda 0,7 piyon sapabilir. {{label:Training.Settings.ShowMoves}} burada puanı etkilemez.
+- {{label:Training.Conversion.Mode}} modunda açıkça daha iyi, {{label:Training.Resistance.Mode}} modunda daha kötü durumdasınız. En güçlü hamleyi bulun. İkisi de tam olarak bir hamle ister; bu hamle en iyisinden en fazla 1 piyon kötü olabilir. İkisi de konumsal puanınıza sayılır.
+- Konumsal bir bulmacadan ve {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} veya {{label:Training.Resistance.Mode}} bulmacasından sonra, chessriddle.com'da bir metin varsa {{label:Training.Explanation.Title}} çözümün neden doğru olduğunu sözle anlatır. Yanındaki hamleye tıklayarak onu tahtada görün.
 - Tahtada her iki taraf için hamleleri girin ve ardından çözümünüzü gönderin.
 - Bir yapay zekâ bağlantısı varken {{label:Training.CoachFeedback}}, antrenörün geçerli serinizdeki bulmacalara bakmasını sağlar. Antrenör gönderdiğiniz her varyantı ve bir bulmacanın neden yanlış olduğunu görür. Yanlış bir bulmacadan sonra hemen yanındaki {{label:Training.Note.Title}}, isterseniz ona kısa bir not bırakmanızı sağlar. Antrenör bulmacalarınızdan birini andığında, onu bir analiz tahtasında açmak için numarasına tıklayın.
 - {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} ve {{label:Training.Settings.TimerMode}} seçeneklerini belirlemek için {{label:Training.Settings.Title}} düğmesine tıklayın.

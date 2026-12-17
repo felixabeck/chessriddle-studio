@@ -1795,3 +1795,12 @@ finding ids and date.
 - **Ruled out:** A separate biography page; the Coach writing the approved text a second time; rewriting the whole text for one new fact.
 - **Decided by the implementing session (not Felix's words):** the hint under the field in 16 languages, and that an edit counts as an addition when it still holds the old passage word for word. Technical record: d-20261217-10.
 - **Date:** 2026-12-17.
+
+## 2026-12-17 — Conversion and Resistance puzzles and the written explanations come to Studio
+
+- **Question:** How do the website's Conversion and Resistance puzzles and its written explanations appear in Studio?
+- **Choice (Felix, 2026-12-17, accepting the recommendation):** Both modes as on the website: the task named before the first move, exactly one move, a hint, the shared positional rating. The explanations come for every type that has one on the website: Positional, Evaluation, Conversion and Resistance.
+- **Felix's words (verbatim, 2026-12-17):** "Can we already start with the conversion and resistance puzzles now?", then "Do everything as you recommend. Full auto on a separate worktree." He had accepted before that the explanations come for all types together with this step.
+- **Ruled out:** Strategy Riddle Streak and the guided second attempt.
+- **Decided by the implementing session (not Felix's words):** the explanation stands in its own card above the engine, not inside the Variation Tree as on the website, because that card has no height left after a verdict. Belarusian, Norwegian and Ukrainian read the English text, because the website has none in those languages. The note above Mistakes is gone: Studio now has every type's mistakes.
+- **Date:** 2026-12-17.

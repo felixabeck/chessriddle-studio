@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles und Taktiktraining
 summary: Löse Taktikaufgaben mit dem Online-Training von ChessRiddle oder mit lokalen Puzzledatenbanken.
-source: fd42778eb5fdddb1
+source: 61baa3619f02c92b
 ---
 
 Um Puzzles zu lösen, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Puzzle.Title}}.
@@ -18,6 +18,8 @@ Wenn das ChessRiddle-Training verfügbar ist, kannst du oben im Puzzle-Panel mit
   - {{label:Training.OpeningBlunder}}: Ein Zug in der Liste {{label:Training.OpeningMoves}} war ein Fehler deines Gegners. Wähle ihn aus und gib dann die Widerlegung ein. Mit {{label:Training.ShowOpeningMoves}} folgt das Brett der Liste.
   - Wer Figuren oder Züge einblendet oder einen Hinweis holt, spielt den Versuch ungewertet.
 - In {{label:Training.Evaluation.Mode}} spielst du keine Züge. Schätze die Bewertung der Engine von -5 bis +5, mit dem Balken neben dem Brett oder der Zahl im Panel. Plus ist besser für Weiß. Deine Schätzung darf um 40 % des echten Werts abweichen, mindestens aber um 0,7 Bauern. {{label:Training.Settings.ShowMoves}} hat hier keinen Einfluss auf die Wertung.
+- In {{label:Training.Conversion.Mode}} stehst du klar besser, in {{label:Training.Resistance.Mode}} schlechter. Finde den stärksten Zug. Beide verlangen genau einen Zug, der bis zu 1 Bauern schlechter als der beste sein darf, und beide zählen für deine positionelle Wertung.
+- Nach einer positionellen Aufgabe und nach {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} oder {{label:Training.Resistance.Mode}} sagt dir {{label:Training.Explanation.Title}} in Worten, warum die Lösung stimmt, sofern chessriddle.com einen Text dazu hat. Klicke auf den Zug daneben, um ihn auf dem Brett zu sehen.
 - Spiele die Züge für beide Seiten auf dem Brett und sende deine Variante ab.
 - Mit einer KI-Verbindung schaut sich der Coach über {{label:Training.CoachFeedback}} die Aufgaben deines laufenden Durchgangs an. Er sieht jede Variante, die du eingereicht hast, und warum eine Aufgabe falsch war. Nach einer falschen Aufgabe nimmt {{label:Training.Note.Title}} daneben eine kurze Notiz für ihn auf, wenn du möchtest. Nennt der Coach eine deiner Aufgaben, öffnet ein Klick auf ihre Nummer sie auf einem Analysebrett.
 - Klicke auf {{label:Training.Settings.Title}}, um {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} und {{label:Training.Settings.TimerMode}} einzustellen.

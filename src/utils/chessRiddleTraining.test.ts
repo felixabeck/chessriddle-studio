@@ -1,6 +1,10 @@
 import { makeUci, parseUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
-import { openingBlunderPuzzle } from "@/tests/trainingFixtures";
+import {
+    conversionExplanation,
+    conversionPuzzle,
+    openingBlunderPuzzle,
+} from "@/tests/trainingFixtures";
 import { expect, test, vi } from "vitest";
 import type {
     PracticePuzzleRecord,
@@ -10,6 +14,7 @@ import type {
 } from "@/bindings";
 import {
     canSubmitTraining,
+    explainedAnswer,
     openingVerdictTree,
     recordedPuzzleTree,
     trainingDecision,
@@ -525,4 +530,16 @@ test("an opening blunder's marks name the moves of the rebuilt tree", () => {
     );
     expect(later.marks).toEqual(new Map([["0,0,0,0,1", "correction"]]));
     expect(later.tree.position).toEqual([0, 0, 0, 0]);
+});
+
+test("the explained move is the solver's own, another solution, or one solution", () => {
+    const answer = (token: string, patch: Partial<TrainingVerdict>) =>
+        explainedAnswer(
+            { ...verdictBase, explanation: conversionExplanation, ...patch },
+            uciLineTree(conversionPuzzle.decisionFen, [token], "white").root,
+        );
+    expect(answer("f3e5", {})).toBe("own");
+    expect(answer("d2d4", {})).toBe("alternative");
+    expect(answer("d2d4", { isCorrect: false, feedback: { code: "incorrect" } })).toBe("solution");
+    expect(answer("f3e5", { isCorrect: false, feedback: { code: "misclassified" } })).toBe("own");
 });

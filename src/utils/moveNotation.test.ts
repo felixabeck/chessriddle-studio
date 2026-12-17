@@ -5,6 +5,7 @@ import {
     formatMoveLabel,
     formatPieceLetters,
     formatSanForDisplay,
+    formatSanInText,
     localePieceLetters,
     offersEnglishLetters,
     pieceLettersFor,
@@ -89,5 +90,24 @@ describe("formatMoveLabel", () => {
         expect(formatMoveLabel("3. Qxf7#", toGerman)).toBe("3. Dxf7#");
         expect(formatMoveLabel("Bb5", toGerman)).toBe("Lb5");
         expect(formatMoveLabel("5. O-O", toGerman)).toBe("5. O-O");
+    });
+});
+
+describe("formatSanInText", () => {
+    const format = (text: string, language: string) =>
+        formatSanInText(text, (san) => formatSanForDisplay(san, localePieceLetters(language)));
+
+    test("localizes every move and leaves the prose alone", () => {
+        expect(format("Nach Nxe5 fxe5 (Qh5+!) Ke7, N7f6 und e8=Q# gewinnt K und R.", "de-DE")).toBe(
+            "Nach Sxe5 fxe5 (Dh5+!) Ke7, S7f6 und e8=D# gewinnt K und R.",
+        );
+        expect(format("12.Rad1, 12...Kh8; O-O-O", "es-ES")).toBe("12.Tad1, 12...Rh8; O-O-O");
+    });
+
+    test("converts each letter once and reads no move out of a word", () => {
+        // Spanish writes the king as R and the rook as T.
+        expect(format("Kg1 Rg1", "es-ES")).toBe("Rg1 Tg1");
+        expect(format("ANf3 Nf34 ÄNf3", "de-DE")).toBe("ANf3 Nf34 ÄNf3");
+        expect(format("走Nf3", "zh-CN")).toBe("走Nf3");
     });
 });

@@ -152,6 +152,8 @@ pub(crate) fn valid_puzzle(puzzle: &PracticePuzzle, fen: &str, solution_shown: b
             None => puzzle.kind != TrainingPuzzleType::OpeningBlunder,
         }
         && puzzle.player_rating_before.is_none_or(f64::is_finite)
+        // Up to several thousand characters the record has no use for.
+        && verdict.explanation.is_none()
         && verdict.puzzle_rating.is_finite()
         && verdict.rating_change.is_finite()
         && verdict.player_rating.is_none_or(f64::is_finite)
@@ -374,6 +376,12 @@ pub(crate) fn facts_text(puzzle: &PracticePuzzle, fen: &str) -> String {
             "opening blunder (find the mistake in an opening and refute it)"
         }
         TrainingPuzzleType::Evaluation => "evaluation (estimate the engine's evaluation)",
+        TrainingPuzzleType::Conversion => {
+            "conversion (one move that keeps a clearly better position clearly better)"
+        }
+        TrainingPuzzleType::Resistance => {
+            "resistance (the one move that resists most in a worse position)"
+        }
     };
     let mut text = kind(puzzle.kind).to_owned();
     if let Some(count) = puzzle.pre_moves {

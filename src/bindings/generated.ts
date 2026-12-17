@@ -6282,6 +6282,18 @@ export type TrainingClassifyRequest = { puzzleId: number; decisionFen: string; g
 export type TrainingDrawDetail = { kind: TrainingDrawKind; san: string }
 export type TrainingDrawKind = "stalemate" | "insufficientMaterial" | "threefoldRepetition" | "fiftyMoves"
 /**
+ * Why the solution is right, in prose. Moves in `text` have English piece letters.
+ */
+export type TrainingExplanation = { text: string; 
+/**
+ * The website language `text` is written in.
+ */
+language: string; 
+/**
+ * The move the text explains, in UCI; none for an evaluation puzzle.
+ */
+referenceMove: string | null }
+/**
  * Why the server judged a submission as it did, as the website words it. Moves are English SAN.
  */
 export type TrainingFeedback = { code: "correct" } | { code: "noMistakes" } | { code: "incorrect" } | { code: "playerMoveNotBest"; san: string } | { code: "illegalMove"; san: string } | { code: "playerMated" } | { code: "draw"; detail: TrainingDrawDetail | null } | { code: "opponentDefenseWeak"; sans: string[] } | { code: "opponentResponseMissing" } | 
@@ -6359,7 +6371,7 @@ export type TrainingMinutesSummaryQuery = { startDate: string; endDate: string }
 /**
  * The website's puzzle modes for the ChessRiddle source. Mistakes always use `Tactic`.
  */
-export type TrainingMode = "tactic" | "positional" | "mixed" | "preMoves" | "pieceless" | "openingBlunder" | "evaluation"
+export type TrainingMode = "tactic" | "positional" | "mixed" | "preMoves" | "pieceless" | "openingBlunder" | "evaluation" | "conversion" | "resistance"
 /**
  * A request for the next puzzle.
  */
@@ -6404,7 +6416,7 @@ export type TrainingPuzzle = { id: number; source: TrainingSource; preEntranceFe
  * A puzzle's type, and a type guess. A mixed puzzle has none until it is classified; a guess is
  * only ever tactic or positional.
  */
-export type TrainingPuzzleType = "tactic" | "positional" | "preMoves" | "pieceless" | "openingBlunder" | "evaluation"
+export type TrainingPuzzleType = "tactic" | "positional" | "preMoves" | "pieceless" | "openingBlunder" | "evaluation" | "conversion" | "resistance"
 export type TrainingReview = { id: string; periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null; createdAt: number; updatedAt: number }
 export type TrainingReviewAnswer = { question: string; answer: string; 
 /**
@@ -6454,7 +6466,11 @@ classifiedAs: TrainingPuzzleType | null;
 /**
  * The answer's place in the opening; only an opening blunder has one, and always.
  */
-opening: TrainingOpeningAnswer | null; evaluationGuess: number | null }
+opening: TrainingOpeningAnswer | null; evaluationGuess: number | null; 
+/**
+ * The interface language, such as `de-DE`: the verdict's explanation is asked for in it.
+ */
+language: string }
 /**
  * One task on one day.
  */
@@ -6468,7 +6484,7 @@ seriesId: string | null;
  */
 coachWritten: boolean; createdAt: number; updatedAt: number }
 export type TrainingTreeNode = { move: string; children: TrainingTreeNode[] }
-export type TrainingVerdict = { isCorrect: boolean; tooShort: boolean; ratingChange: number; playerRating: number | null; puzzleRating: number; rated: boolean; ratingPending: boolean; feedback: TrainingFeedback; correctVariation: string[]; incorrectMove: string | null; correctMove: string | null; incorrectMovePath: number[] | null; evaluation?: EvaluationVerdict | null }
+export type TrainingVerdict = { isCorrect: boolean; tooShort: boolean; ratingChange: number; playerRating: number | null; puzzleRating: number; rated: boolean; ratingPending: boolean; feedback: TrainingFeedback; correctVariation: string[]; incorrectMove: string | null; correctMove: string | null; incorrectMovePath: number[] | null; evaluation?: EvaluationVerdict | null; explanation?: TrainingExplanation | null }
 export type TrashCursor = { seconds: bigint; item: string }
 export type TrashItemId = string
 /**

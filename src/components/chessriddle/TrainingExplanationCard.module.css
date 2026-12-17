@@ -1,0 +1,17 @@
+/* As high as its text, but never more than half of the area: the engine below stays usable. */
+.card {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 50%;
+  overflow: hidden;
+}
+
+.text {
+  min-height: 0;
+  padding: var(--mantine-spacing-sm);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

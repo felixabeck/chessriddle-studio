@@ -300,6 +300,7 @@ test.each([
                     classifiedAs: null,
                     opening: null,
                     evaluationGuess: null,
+                    language: "en-US",
                 });
             case "chessriddleTrainingHint":
                 return tauri.chessriddleTrainingHint({

@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { AccountStatus, TrainingVerdict } from "@/bindings";
-import { createTrainingSummaryStore } from "./chessRiddleTrainingSummary";
+import { createTrainingSummaryStore, trainingRating } from "./chessRiddleTrainingSummary";
 
 const verdict: TrainingVerdict = {
     isCorrect: true,
@@ -303,3 +303,15 @@ test.each(["disconnect", "replacement"])(
         unsubscribe();
     },
 );
+
+test.each([
+    ["tactic", "tactic"],
+    ["positional", "positional"],
+    ["conversion", "positional"],
+    ["resistance", "positional"],
+    ["pieceless", "visualization"],
+    ["evaluation", "evaluation"],
+    [null, "tactic"],
+] as const)("a %s puzzle counts for the %s rating", (kind, rating) => {
+    expect(trainingRating(kind)).toBe(rating);
+});

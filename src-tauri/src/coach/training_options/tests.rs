@@ -162,6 +162,8 @@ fn the_options_name_every_chessriddle_mode_of_studio() {
         TrainingMode::Pieceless => "Pieceless",
         TrainingMode::OpeningBlunder => "Opening blunder",
         TrainingMode::Evaluation => "Evaluation",
+        TrainingMode::Conversion => "Conversion",
+        TrainingMode::Resistance => "Resistance",
     };
     for mode in [
         TrainingMode::Tactic,
@@ -171,6 +173,8 @@ fn the_options_name_every_chessriddle_mode_of_studio() {
         TrainingMode::Pieceless,
         TrainingMode::OpeningBlunder,
         TrainingMode::Evaluation,
+        TrainingMode::Conversion,
+        TrainingMode::Resistance,
     ] {
         let entry = format!("\n  - {}: ", name(mode));
         assert!(OPTIONS.contains(&entry), "missing: {entry}");
@@ -187,7 +191,7 @@ fn the_options_say_what_is_free_and_what_is_not() {
         "no account and no internet connection, and no daily limit",
         "A free account has a daily puzzle limit; the paid plan, Gold, has none.",
         "Needs Gold on the website: Riddle Streak,",
-        "Only on the website, not in Studio: Conversion",
+        "Only on the website, not in Studio: Riddle Streak",
         "For prices and the exact limits send the player to chessriddle.com; you do not know them.",
         "## Outside Studio",
     ] {
