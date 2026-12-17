@@ -55,7 +55,10 @@ vi.mock("@/state/atoms", async (importOriginal) => {
     };
 });
 vi.mock("@/i18n", () => ({
-    default: { t: (key: string, options?: { tab?: string }) => `${key} ${options?.tab ?? ""}` },
+    default: {
+        t: (key: string, options?: { tab?: string; context?: string }) =>
+            `${key}${options?.context ? `_${options.context}` : ""} ${options?.tab ?? ""}`,
+    },
 }));
 vi.mock("@/state/quitGate", () => ({
     scanBlockingTabs: (tabs: readonly { value: string; name: string }[]) =>
@@ -416,7 +419,7 @@ describe("saveTreeTab (f-20261212-08, C4)", () => {
         });
         expect(await saveTreeTab({ tab, store, owns: () => true })).toMatchObject({
             status: "failed",
-            error: { message: expect.stringContaining("Files.PgnBatch.UnclosedComment") },
+            error: { message: expect.stringContaining("Files.PgnBatch.UnclosedComment_chapter") },
         });
         expect(store.getState().dirty).toBe(true);
     });

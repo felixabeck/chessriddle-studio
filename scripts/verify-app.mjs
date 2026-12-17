@@ -14736,7 +14736,7 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
           `),
           { timeoutMs: COMBINE_TIMEOUT_MS },
         );
-        if (!new RegExp(`Added to “Open games” as game ${gamesBefore + 1}\\.`).test(notice)) {
+        if (!new RegExp(`Added to “Open games” as chapter ${gamesBefore + 1}\\.`).test(notice)) {
           throw new Error(`the notice reads: ${notice}`);
         }
         const written = await readFile(openGamesPath, "utf8");

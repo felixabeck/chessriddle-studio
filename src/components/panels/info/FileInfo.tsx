@@ -87,6 +87,7 @@ function FileInfo({
           {t("Files.GameCountSuffix", {
             count: tabFile.numGames ?? 0,
             number: formatNumber(tabFile.numGames ?? 0),
+            context: tabFile.metadata.type === "repertoire" ? "chapter" : undefined,
           })}
         </Text>
         <Group wrap="nowrap" miw={0}>

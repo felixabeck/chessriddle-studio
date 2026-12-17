@@ -223,7 +223,7 @@ test("the board is added as a new game in the repertoire's colour, without its s
   expect(mocks.notify).toHaveBeenCalledWith(
     expect.objectContaining({
       title: "Lines added",
-      message: expect.stringContaining("Added to “White tree” as game 2."),
+      message: expect.stringContaining("Added to “White tree” as chapter 2."),
     }),
   );
   expect(onClose).toHaveBeenCalledOnce();
@@ -268,7 +268,7 @@ test("a game the native command refuses is named in the dialog", async () => {
   await pick("Repertoire", "White tree");
   await act(async () => submit().click());
   expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
-    "Game 2 is larger than a game may be. Nothing was written.",
+    "Chapter 2 is larger than a chapter may be. Nothing was written.",
   );
 });
 

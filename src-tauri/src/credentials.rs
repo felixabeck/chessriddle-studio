@@ -489,20 +489,27 @@ fn with_session_retry<T>(
 #[cfg(target_os = "linux")]
 const DBUS_INVALID_ARGS: &str = "org.freedesktop.DBus.Error.InvalidArgs";
 
+/// The D-Bus error name KWallet answers when it no longer holds the call's session.
+#[cfg(target_os = "linux")]
+const DBUS_UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
+
 /// Whether a keyring failure is a failure of the call's own Secret Service session, which a new
 /// session can avoid:
 /// * `Crypto error: Unpad Error`, a session that could not decrypt the answer (logged against
 ///   KWallet on 2026-11-25/26, a later read of the same entry succeeded);
 /// * `InvalidArgs: Client public key size is invalid` from opening the session. dbus-secret-service
 ///   sends its Diffie-Hellman public key without leading zero bytes, so about 1 key in 256 is 127
-///   bytes long and KWallet refuses it (f-20261204-04).
+///   bytes long and KWallet refuses it (f-20261204-04);
+/// * `UnknownObject: Can't find session …`, a session KWallet dropped between opening it and the
+///   call (logged on 2026-12-17: the renewed ChessRiddle sign-in was not stored, and Library sync
+///   stopped with a local error).
 fn is_secret_session_failure(error: &keyring::Error) -> bool {
     #[cfg(target_os = "linux")]
     if let keyring::Error::PlatformFailure(source) = error {
         return match source.downcast_ref::<dbus_secret_service::Error>() {
             Some(dbus_secret_service::Error::Crypto(_)) => true,
             Some(dbus_secret_service::Error::Dbus(error)) => {
-                error.name() == Some(DBUS_INVALID_ARGS)
+                matches!(error.name(), Some(DBUS_INVALID_ARGS | DBUS_UNKNOWN_OBJECT))
             }
             _ => false,
         };
@@ -2397,6 +2404,17 @@ mod tests {
         )))
     }
 
+    /// What KWallet answered on 2026-12-17 when it no longer held the call's session.
+    #[cfg(target_os = "linux")]
+    fn session_not_found() -> keyring::Error {
+        keyring::Error::PlatformFailure(Box::new(dbus_secret_service::Error::Dbus(
+            dbus::Error::new_custom(
+                "org.freedesktop.DBus.Error.UnknownObject",
+                "Can't find session /org/freedesktop/secrets/session/1279",
+            ),
+        )))
+    }
+
     /// A keyring call that answers with the given outcomes in turn and counts its calls.
     fn scripted_call<T>(
         outcomes: Vec<keyring::Result<T>>,
@@ -2423,7 +2441,11 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_read_write_or_delete_whose_session_failed_is_made_again() {
-        for failure in [session_decrypt_failure, session_key_refused] {
+        for failure in [
+            session_decrypt_failure,
+            session_key_refused,
+            session_not_found,
+        ] {
             let (read, calls) = scripted_call(vec![Err(failure()), Ok("secret".to_string())]);
             assert_eq!(read_secret(read).unwrap().as_deref(), Some("secret"));
             assert_eq!(call_count(&calls), 2);

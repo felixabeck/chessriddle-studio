@@ -99,7 +99,9 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mocks.navigate,
 }));
 
-const t = (key: string) => key;
+// A context names its variant, as in the catalogue.
+const t = (key: string, options?: { context?: string }) =>
+  options?.context ? `${key}_${options.context}` : key;
 vi.mock("react-i18next", async (original) => ({
   ...(await original<typeof import("react-i18next")>()),
   useTranslation: () => ({ t, i18n: { language: "en" } }),
@@ -1233,6 +1235,24 @@ describe("FileCard", () => {
     });
     expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/" });
     expect(mocks.writeGame).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { type: "repertoire" as const, variant: "_chapter" },
+    { type: "game" as const, variant: "" },
+  ])("a $type file names its games with the catalogue variant '$variant'", async (file) => {
+    mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
+    const selected = { ...sampleFileA, metadata: { ...sampleFileA.metadata, type: file.type } };
+    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={selected} />, root);
+    const labels = [...container.querySelectorAll("button")].map((button) => button.textContent);
+    expect(labels).toContain(`Common.OpenGame${file.variant}`);
+    expect(labels).toContain(`Databases.NewGame${file.variant}`);
+    expect(container.textContent).toContain(`Files.GameCountSuffix${file.variant}`);
+    const newGame = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === `Databases.NewGame${file.variant}`,
+    );
+    await act(async () => newGame!.click());
+    expect(getDefaultStore().get(tabsAtom)[0]?.name).toBe(`Databases.NewGame${file.variant}`);
   });
 
   test("New game reports a creation failure without navigation or a write", async () => {

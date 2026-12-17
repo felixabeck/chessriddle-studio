@@ -63,6 +63,7 @@ const mocks = vi.hoisted(() => ({
   /** `coverageByPosition`: what they were computed from (side, threshold, the tree's moves). */
   byPosition: { spy: null as null | ReturnType<typeof vi.fn> },
   findNextGap: vi.fn(),
+  openFile: vi.fn(),
   progress: {
     item: null as null | { progress: number; finished: boolean; phase?: "searchIndex" },
     ids: [] as (string | null | undefined)[],
@@ -81,6 +82,7 @@ vi.mock("@/components/files/repertoireColor", () => ({
   repertoireFileColor: mocks.repertoireFileColor,
   repertoireSharedColor: mocks.repertoireFileColor,
 }));
+vi.mock("@/utils/openFile", () => ({ openFile: mocks.openFile }));
 vi.mock("@/utils/db", () => ({ searchPosition: mocks.searchPosition }));
 vi.mock("@/utils/sound", () => ({ playSound: mocks.playSound }));
 vi.mock("@/platform/native", async () => ({
@@ -2963,7 +2965,7 @@ test("a tree tab's Folders view is the lines list: from the view switch or Lines
 
 test.each([
   { origin: "repertoireTree", numGames: 1, views: ["Tree", "Games", "Folders"] },
-  { origin: "file", numGames: 2, views: ["Tree", "Games"] },
+  { origin: "file", numGames: 2, views: ["ThisChapter", "Games"] },
   { origin: "file", numGames: 1, views: [] },
 ] as const)("a $origin tab of $numGames game(s) offers the views $views", async (tab) => {
   const shownFile = {
@@ -2987,6 +2989,33 @@ test.each([
   expect(
     [...host.querySelectorAll("[data-repertoire-view] label")].map((label) => label.textContent),
   ).toEqual(tab.views.map((view) => `Repertoire.View.${view}`));
+  // Only the tab of one of several chapters needs a way to the repertoire.
+  expect(host.querySelectorAll("[data-back-to-repertoire]")).toHaveLength(
+    tab.origin === "file" && tab.numGames > 1 ? 1 : 0,
+  );
+});
+
+test("the button with the repertoire's name opens the repertoire's own tab", async () => {
+  const file = {
+    type: "file" as const,
+    handle: { id: { id: "back" }, kind: "fileWorkspace" as const },
+    name: "Caro Kann.pgn",
+    numGames: 2,
+    metadata: { type: "repertoire" as const, tags: [] },
+    lastModified: 1,
+  };
+  await renderRepertoireInfo(defaultTree(), "back", undefined, undefined, {
+    kind: "file",
+    file,
+    gameNumber: 1,
+  });
+  await flush();
+  const back = host.querySelector<HTMLButtonElement>("[data-back-to-repertoire]")!;
+  expect(back.textContent).toBe("Caro Kann");
+  mocks.openFile.mockReset().mockResolvedValue("tree-tab");
+  await act(async () => back.click());
+  // Without a game number a repertoire file opens, or shows, its tree tab.
+  expect(mocks.openFile).toHaveBeenCalledExactlyOnceWith(file, expect.any(Function));
 });
 
 test("the Games view of a game's tab reads the document at the tab's checked revision", async () => {

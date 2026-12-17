@@ -104,7 +104,7 @@ test("create repertoire from pasted multi-game PGN as Black keeps both own repli
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
 
     await expect(dialog).toHaveCount(0);
-    await expect(page.locator(".mantine-Notification-root")).toContainText("2 games");
+    await expect(page.locator(".mantine-Notification-root")).toContainText("2 chapters");
     await expect(page.locator(".cg-wrap.orientation-black").first()).toBeVisible();
     // The new repertoire opens as its tree: both games merged, both own replies kept.
     expect((await activeWorkspaceTab(page))?.gameOrigin).toMatchObject({
@@ -216,7 +216,7 @@ test("Import dialog Save to collection as Repertoire sets chosen colour without 
     await dialog.getByRole("button", { name: "Import", exact: true }).click();
 
     await expect(dialog).toHaveCount(0);
-    await expect(page.locator(".mantine-Notification-root")).toContainText("1 game");
+    await expect(page.locator(".mantine-Notification-root")).toContainText("1 chapter");
     await expect(page.locator(".cg-wrap.orientation-black").first()).toBeVisible();
 
     const invocations = await page.evaluate(() => window.__E2E_TAURI__.invocations());
@@ -370,7 +370,7 @@ test("import PGN into open repertoire without reference DB adds each game as its
 
     await expect(dialog).toHaveCount(0);
     const notification = page.locator(".mantine-Notification-root");
-    await expect(notification).toContainText("1 game added to “White Rep”");
+    await expect(notification).toContainText("1 chapter added to “White Rep”");
     await notification.locator(".mantine-Notification-closeButton").click();
     await expect(notification).toHaveCount(0);
 

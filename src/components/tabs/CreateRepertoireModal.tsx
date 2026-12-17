@@ -121,7 +121,7 @@ export default function CreateRepertoireModal({
         if (!isMounted()) return;
 
         if (result.isErr) {
-          setError(createFileErrorMessage(result.error, "create", t));
+          setError(createFileErrorMessage(result.error, "create", t, { repertoire: true }));
           return;
         }
 
@@ -139,7 +139,7 @@ export default function CreateRepertoireModal({
         setError(
           stage === "open"
             ? workspaceErrorMessage(err, normalizeError(err).message, t)
-            : createFileErrorMessage(err, stage, t),
+            : createFileErrorMessage(err, stage, t, { repertoire: true }),
         );
       }
     });

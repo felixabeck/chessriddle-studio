@@ -244,6 +244,7 @@ export default function GameSelectorAccordion({
         message: t("Files.RemoveGameStale", {
           defaultValue:
             "The file changed, so no game was removed. Refresh the game list before deleting.",
+          context: repertoire ? "chapter" : undefined,
         }),
       });
     };
@@ -267,7 +268,9 @@ export default function GameSelectorAccordion({
       originalCount,
       setTabs,
       getTabs: () => jotaiStore.get(tabsAtom),
-      unavailableMessage: t("FileFreshness.GameNoLongerInFile"),
+      unavailableMessage: t("FileFreshness.GameNoLongerInFile", {
+        context: repertoire ? "chapter" : undefined,
+      }),
       optimisticOwner: ownerId,
       prepare: () => {
         const optimistic = updateOwnerCount(ownerId, fileKey, originalCount, predictedCount);
@@ -307,6 +310,7 @@ export default function GameSelectorAccordion({
           message: t("Files.RemoveGameBlocked", {
             defaultValue: "Save or close {{tab}} first: it holds unsaved changes to this game.",
             tab: outcome.tab.name,
+            context: repertoire ? "chapter" : undefined,
           }),
         });
         return;
@@ -326,7 +330,7 @@ export default function GameSelectorAccordion({
         notifications.show({
           color: "danger",
           title: t("Common.Error"),
-          message: pgnBatchRefusalMessage(outcome.refusal, t),
+          message: pgnBatchRefusalMessage(outcome.refusal, t, { repertoire }),
         });
         return;
       case "uncertain":
@@ -368,7 +372,7 @@ export default function GameSelectorAccordion({
           </Accordion.Control>
           {addGame && (
             <IconAction
-              label={t("Board.Action.AddGame")}
+              label={t("Board.Action.AddGame", { context: repertoire ? "chapter" : undefined })}
               size="sm"
               variant="subtle"
               mr="xs"

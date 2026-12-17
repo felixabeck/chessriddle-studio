@@ -86,12 +86,14 @@ vi.mock("react-i18next", async () => {
   const { default: catalogue } = await import("@/translation/en-US.json");
   return {
     useTranslation: () => ({
-      t: (key: string, options?: { defaultValue?: string; list?: string }) =>
-        key === "Common.NameAlreadyUsed"
-          ? catalogue.translation["Common.NameAlreadyUsed"]
-          : // The games a summary names come with their key.
-            (options?.defaultValue ??
-            (options?.list !== undefined ? `${key}: ${options.list}` : key)),
+      t: (key: string, options?: { defaultValue?: string; list?: string; context?: string }) =>
+        options?.context
+          ? `${key}_${options.context}`
+          : key === "Common.NameAlreadyUsed"
+            ? catalogue.translation["Common.NameAlreadyUsed"]
+            : // The games a summary names come with their key.
+              (options?.defaultValue ??
+              (options?.list !== undefined ? `${key}: ${options.list}` : key)),
     }),
   };
 });
@@ -786,7 +788,7 @@ test("a game the new file's scan refuses is named inline and nothing is opened",
 
   expect(fixtures.openFile).not.toHaveBeenCalled();
   expect(setOpened).not.toHaveBeenCalled();
-  expect(container.textContent).toContain("has a line that is too long");
+  expect(container.textContent).toContain("Files.PgnBatch.LineTooLong_chapter");
 });
 
 test("a game's own colour is kept; only a game without one takes the chosen colour", async () => {

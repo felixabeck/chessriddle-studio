@@ -136,17 +136,18 @@ describe("a command made in Read", () => {
   });
 
   test.each([
-    ["the game or its file is gone", "unavailable", undefined, "FileFreshness.Unavailable"],
+    ["the game or its file is gone", "unavailable", undefined, "FileFreshness.Unavailable_tree"],
     [
       "the file holds content Studio cannot keep",
       "conflict",
       "lossy-source",
-      "FileFreshness.LossySource",
+      "FileFreshness.LossySource_chapter",
     ],
   ] as const)(
     "names the reason when the save is refused because %s",
     async (_case, state, conflictReason, key) => {
-      vi.spyOn(i18n, "t").mockImplementation(((k: string) => k) as never);
+      vi.spyOn(i18n, "t").mockImplementation(((k: string, options?: { context?: string }) =>
+        options?.context ? `${k}_${options.context}` : k) as never);
       saves.saveToFile.mockImplementation(async () => {
         setFileFreshness(TAB, state, conflictReason ? { conflictReason } : {});
         return "conflict";

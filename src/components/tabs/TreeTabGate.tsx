@@ -279,12 +279,14 @@ export default function TreeTabGate({
         state={state}
         errorMessage={errorMessage}
         onRetry={() => setRetryCount((count) => count + 1)}
+        subject="tree"
       />,
     );
   }
   return wrapper(
     <GateRecovery
       conflict={state === "conflict"}
+      subject="tree"
       appendAttempted={appendAttempted}
       errorMessage={errorMessage}
       disabled={pendingAction !== null}

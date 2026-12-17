@@ -28,6 +28,7 @@ import {
   subscribeAddGame,
   isDraftGameOrigin,
   isFileBackedTab,
+  isRepertoireTab,
   isTreeTab,
   matchesFileGameTab,
   serializeStoreTree,
@@ -327,6 +328,7 @@ function FileBackedGate({
   const tabId = tab.value;
   const origin = tab.gameOrigin;
   const handle = origin.file.handle;
+  const repertoire = isRepertoireTab(tab);
   const fileKey = fileWorkspaceKey(handle);
   const gameNumber = origin.gameNumber;
   const store = useContext(TreeStateContext)!;
@@ -422,7 +424,9 @@ function FileBackedGate({
         }
         if (!current.present && current.stamp !== capturedStamp) {
           setFileFreshness(tabId, "unavailable");
-          setPanelError(t("FileFreshness.GameNoLongerInFile"));
+          setPanelError(
+            t("FileFreshness.GameNoLongerInFile", { context: repertoire ? "chapter" : undefined }),
+          );
           return;
         }
         if (current.stamp === latestTree.sourceStamp) {
@@ -442,7 +446,9 @@ function FileBackedGate({
           return;
         }
         if (!sameGameIdentity(beforeReplace.headers, tree.headers)) {
-          const message = t("FileFreshness.GameReplaced");
+          const message = t("FileFreshness.GameReplaced", {
+            context: repertoire ? "chapter" : undefined,
+          });
           setFileFreshness(tabId, "unavailable", { gameReplaced: true, errorMessage: message });
           setPanelError(message);
           return;
@@ -455,7 +461,11 @@ function FileBackedGate({
         if (isUnavailableFileError(normalized)) {
           setFileFreshness(tabId, "unavailable");
           if (normalized.backendCategory === "invalid-input") {
-            setPanelError(t("FileFreshness.GameNoLongerInFile"));
+            setPanelError(
+              t("FileFreshness.GameNoLongerInFile", {
+                context: repertoire ? "chapter" : undefined,
+              }),
+            );
           }
           return;
         }
@@ -475,6 +485,7 @@ function FileBackedGate({
     actionIsCurrent,
     installDiskTree,
     setPanelError,
+    repertoire,
     t,
   ]);
 
@@ -486,13 +497,17 @@ function FileBackedGate({
         workspace,
         getTab,
         updateTab,
-        uncertainMessage: t("FileFreshness.AddGameMayHaveBeenAdded"),
-        changedMessage: t("FileFreshness.AddGameChanged"),
+        uncertainMessage: t("FileFreshness.AddGameMayHaveBeenAdded", {
+          context: repertoire ? "chapter" : undefined,
+        }),
+        changedMessage: t("FileFreshness.AddGameChanged", {
+          context: repertoire ? "chapter" : undefined,
+        }),
         onError: (error) => {
           if (viewMountedRef.current) notifyUnlessCancelled(t("Common.Error"), error);
         },
       }),
-    [workspace, getTab, updateTab, store, t, viewMountedRef],
+    [workspace, getTab, updateTab, store, repertoire, t, viewMountedRef],
   );
 
   const reloadFromDisk = useCallback(async (): Promise<boolean> => {
@@ -502,7 +517,9 @@ function FileBackedGate({
         if (!actionIsCurrent(signal)) return false;
         if (!loaded.present && gameNumber < origin.file.numGames) {
           setFileFreshness(tabId, "unavailable");
-          setPanelError(t("FileFreshness.GameNoLongerInFile"));
+          setPanelError(
+            t("FileFreshness.GameNoLongerInFile", { context: repertoire ? "chapter" : undefined }),
+          );
           return false;
         }
         installDiskTree(loaded.tree, loaded.revision);
@@ -528,6 +545,7 @@ function FileBackedGate({
     tabId,
     installDiskTree,
     setPanelError,
+    repertoire,
     t,
   ]);
 
@@ -564,6 +582,7 @@ function FileBackedGate({
         state={state}
         errorMessage={errorMessage}
         onRetry={() => setRetryCount((count) => count + 1)}
+        subject={repertoire ? "chapter" : undefined}
       />,
     );
   }
@@ -573,6 +592,7 @@ function FileBackedGate({
       conflict={state === "conflict"}
       lossySource={freshness.conflictReason === "lossy-source"}
       gameReplaced={freshness.gameReplaced}
+      subject={repertoire ? "chapter" : undefined}
       appendAttempted={appendAttempted}
       errorMessage={errorMessage}
       disabled={pendingAction !== null}

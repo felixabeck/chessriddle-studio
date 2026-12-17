@@ -20,6 +20,13 @@ vi.mock("@/utils/fileGameWrite", () => ({
   firstBlockedFileGame: mocks.firstBlockedFileGame,
 }));
 
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, options?: { context?: string; defaultValue?: string }) =>
+      options?.context ? `${key}_${options.context}` : (options?.defaultValue ?? key),
+  }),
+}));
+
 installMatchMediaStub();
 installResizeObserverStub();
 
@@ -242,7 +249,7 @@ describe("RepertoireColorNotice", () => {
     expect(mocks.writeGamesOrientation).not.toHaveBeenCalled();
     expect(onColored).not.toHaveBeenCalled();
     expect(document.querySelector("[data-repertoire-color-error]")?.textContent).toBe(
-      "Files.LineSection.UnsavedTab",
+      "Files.LineSection.UnsavedTab_chapter",
     );
   });
 });

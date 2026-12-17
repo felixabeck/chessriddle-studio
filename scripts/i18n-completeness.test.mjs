@@ -59,4 +59,23 @@ describe("i18n completeness gate", () => {
       "pl-PL:Common.Count_few: placeholder/tag contract differs from en-US:Common.Count_other",
     );
   });
+
+  test("keeps the plural forms of a context variant beside those of its base key", () => {
+    const catalogues = Object.fromEntries(
+      supportedLocales.map((locale) => {
+        const forms = new Intl.PluralRules(locale).resolvedOptions().pluralCategories;
+        const keys = ["Files.Remove", "Files.Remove_chapter"].flatMap((base) =>
+          forms.map((form) => [`${base}_${form}`, `${locale === "en-US" ? "" : "x"} {{count}}`]),
+        );
+        return [locale, { translation: Object.fromEntries(keys) }];
+      }),
+    );
+
+    expect(checkCatalogues(catalogues)).toEqual([]);
+
+    delete catalogues["pl-PL"].translation["Files.Remove_chapter_few"];
+    expect(checkCatalogues(catalogues)).toEqual([
+      "pl-PL:Files.Remove_chapter_few: missing translation",
+    ]);
+  });
 });

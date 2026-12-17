@@ -34,7 +34,7 @@ vi.mock("@/hooks/useDatabaseList", () => ({
 }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: vi.fn() } }));
 // One `t` for every render, as react-i18next gives within a language.
-const translate = (key: string) => key;
+const translate = vi.fn((key: string) => key);
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: translate }) }));
 vi.mock("@mantine/core", () => ({
   Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
@@ -187,6 +187,7 @@ test("a tree tab with unsaved changes enters the conflict state over a changed f
   expect(treeStore.getState().root).toBe(edited);
   expect(treeStore.getState().dirty).toBe(true);
   expect(host.textContent).toContain("FileFreshness.ReloadFromDisk");
+  expect(translate).toHaveBeenCalledWith("FileFreshness.Changed", { context: "tree" });
 });
 
 test("an uncertain write that landed verifies the tab and saves it under the file's stamp", async () => {

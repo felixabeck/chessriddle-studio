@@ -225,7 +225,9 @@ function ConfirmChangesModal({
           </Button>
           <Button onClick={() => void save()} disabled={savePending}>
             {preserveChanges
-              ? t("Tab.SaveAndAddGame")
+              ? t("Tab.SaveAndAddGame", {
+                  context: isRepertoireTab(targetTab) ? "chapter" : undefined,
+                })
               : replacesWithPaste
                 ? t("Tab.SaveAndReplace")
                 : startsNewAnalysis

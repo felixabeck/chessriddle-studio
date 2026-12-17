@@ -103,8 +103,8 @@ describe("a new game already named in the Info panel", () => {
     // The New game tab title is the translated default, as NewGameButton creates it.
     beforeAll(() => initializeI18n());
 
-    test("takes that name when it is saved unchanged", () => {
-        const draft = tab("New game", { kind: "fileDraft", file: file("repertoire") });
+    test.each(["New chapter", "New game"])("a tab titled %s takes that name", (title) => {
+        const draft = tab(title, { kind: "fileDraft", file: file("repertoire") });
         expect(apply(draft, { white: "Two Knights" }, { white: "Two Knights" }).tab.name).toBe(
             "Two Knights",
         );

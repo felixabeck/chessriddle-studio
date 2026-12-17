@@ -126,6 +126,7 @@ export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
               onClose={() => setHistoryOpen(false)}
               source={{ kind: "file", file: selected.handle }}
               name={selected.name}
+              repertoire={selected.metadata.type === "repertoire"}
               copyDestination={(version) => ({
                 kind: "file",
                 workspace,

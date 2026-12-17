@@ -78,7 +78,8 @@ type ListRow =
 const NO_CARDS: ReadonlyMap<TreeNode, readonly string[]> = new Map();
 
 /**
- * "Lines from here" and a tree tab's Folders view (f-20261212-06): every line below the current
+ * "Lines from here" and a tree tab's Lines view (f-20261212-06; the interface calls the folders
+ * "groups"): every line below the current
  * position as one row (`linesFrom`), grouped by folder (Main first), virtualised. Each folder
  * shows its lines, how many are learned and due, and trains its card positions. Rows are chosen
  * with a click, Shift+click or Space, moved to a folder or deleted together in one undoable edit;
@@ -296,6 +297,11 @@ export function RepertoireLinesList({
         </Text>
       ) : (
         <>
+          {folderNames(root).length === 0 && (
+            <Text fz="xs" c="dimmed" px="xs" data-groups-hint>
+              {t("Board.Repertoire.Folders.Hint")}
+            </Text>
+          )}
           <Group justify="space-between" wrap="nowrap" px="xs">
             <Checkbox
               size="xs"

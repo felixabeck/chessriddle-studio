@@ -230,7 +230,7 @@ test("repertoire-single-tree: Add lines to a repertoire adds the board as a new 
 
     await submit.click();
     await expect(page.getByText("Lines added", { exact: true })).toBeVisible();
-    await expect(page.getByText(`Added to “${treeFile.name}” as game 2.`)).toBeVisible();
+    await expect(page.getByText(`Added to “${treeFile.name}” as chapter 2.`)).toBeVisible();
     await expect(dialog).toHaveCount(0);
 
     // One native write appends the board as a game of its own; no game is rewritten.
@@ -689,14 +689,19 @@ test("repertoire-single-tree: two lines become a folder in Folders, saved at onc
     ).toHaveText("3");
     await repertoireTab.click();
 
-    // Folders lists the two lines below 1... e5, both in Main.
-    await page.locator("[data-repertoire-view]").getByText("Folders", { exact: true }).click();
+    // Lines lists the two lines below 1... e5, both in Main.
+    await page.locator("[data-repertoire-view]").getByText("Lines", { exact: true }).click();
     const list = page.locator("[data-repertoire-lines]");
     const folder = (name: string) => list.locator(`[data-folder-header="${name}"]`);
     await expect(list.locator("[data-line-row]")).toHaveCount(2);
     await expect(list.locator("[data-folder-header]")).toHaveCount(1);
     await expect(folder("").locator("[data-folder-lines]")).toHaveText("2 lines");
     await expect(folder("").locator("[data-folder-learned]")).toHaveText("0 learned");
+    // Until the first group exists, a note says what lines and groups are.
+    await expect(list.locator("[data-groups-hint]")).toBeVisible();
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await list.screenshot({ path: test.info().outputPath("lines-view-without-groups.png") });
 
     // Both lines go into a new folder: one command, saved at once in Read.
     await folder("").locator("[data-folder-select]").check();
@@ -899,20 +904,20 @@ test("repertoire-single-tree: model games imported with a PGN are ticked in Game
             },
         },
     );
-    await expect(page.getByText("2 games added to", { exact: false })).toBeVisible();
+    await expect(page.getByText("2 chapters added to", { exact: false })).toBeVisible();
 
     // Games: tick the two model games and remove them after a confirmation naming the count.
-    await page.locator("[data-repertoire-view]").getByText("Games", { exact: true }).click();
+    await page.locator("[data-repertoire-view]").getByText("Chapters", { exact: true }).click();
     await expect(page.locator("#topRight [data-line-index]")).toHaveCount(3, { timeout: 10_000 });
-    await page.getByRole("checkbox", { name: "Select game 2", exact: true }).check();
-    await page.getByRole("checkbox", { name: "Select game 3", exact: true }).check();
+    await page.getByRole("checkbox", { name: "Select chapter 2", exact: true }).check();
+    await page.getByRole("checkbox", { name: "Select chapter 3", exact: true }).check();
     await expect(page.locator("[data-games-selection]")).toHaveAttribute(
         "data-games-selection",
         "2",
     );
     await page.getByRole("button", { name: "Remove", exact: true }).click();
-    const confirm = page.getByRole("dialog", { name: "Remove 2 games" });
-    await expect(confirm).toContainText("Remove these 2 games from the file?");
+    const confirm = page.getByRole("dialog", { name: "Remove 2 chapters" });
+    await expect(confirm).toContainText("Remove these 2 chapters from the file?");
     await confirm.getByRole("button", { name: "Delete", exact: true }).click();
 
     // One native write removes both, pinned to the revision the rows were read at.
@@ -966,7 +971,7 @@ test("repertoire-single-tree: a file of three games opens as one tree, lists the
 
     // Games: the black game is not part of the white tree, and says why.
     await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
-    await page.locator("[data-repertoire-view]").getByText("Games", { exact: true }).click();
+    await page.locator("[data-repertoire-view]").getByText("Chapters", { exact: true }).click();
     // The game's own row says it is not part of the tree and why (f-20261212-07).
     const outside = page.locator("#topRight [data-outside-game]");
     await expect(outside).toHaveCount(1);
@@ -1052,7 +1057,7 @@ test("repertoire-single-tree: a tree tab follows its file on disk: unsaved chang
     const treeless = page.locator("[data-tree-unavailable]");
     const expectTreeless = async () => {
         await expect(treeless).toContainText(
-            "This repertoire is too large to show as one tree. Its games are listed below.",
+            "This repertoire is too large to show as one tree. Its chapters are listed below.",
             { timeout: 8_000 },
         );
         await expect(
@@ -1080,11 +1085,13 @@ test("repertoire-single-tree: Games lists the games with the board's position, a
     const listed = () =>
         rows.evaluateAll((items) => items.map((item) => item.getAttribute("data-line-index")));
     await panel.getByRole("tab", { name: "Repertoire", exact: true }).click();
-    await page.locator("[data-repertoire-view]").getByText("Games", { exact: true }).click();
+    await page.locator("[data-repertoire-view]").getByText("Chapters", { exact: true }).click();
     await expect(rows).toHaveCount(3);
 
     // The card opened 1. e4: the games with it are game 1 and the black game outside the tree.
-    await panel.getByRole("switch", { name: "Only games with this position", exact: true }).click();
+    await panel
+        .getByRole("switch", { name: "Only chapters with this position", exact: true })
+        .click();
     await expect.poll(listed).toEqual(["0", "2"]);
     // Read shows the moves up to the current one, so the board steps on with the arrow keys.
     await notation.getByRole("button", { name: "e4", exact: true }).click();
@@ -1102,7 +1109,10 @@ test("repertoire-single-tree: Games lists the games with the board's position, a
         "data-repertoire-view",
         "games",
     );
-    await expect(page.locator("[data-repertoire-view] label")).toHaveText(["Tree", "Games"]);
+    await expect(page.locator("[data-repertoire-view] label")).toHaveText([
+        "This chapter",
+        "Chapters",
+    ]);
     await expect.poll(listed).toEqual(["0", "2"]);
     await expect(panel.locator('[data-line-index="2"] [aria-current="true"]')).toHaveCount(1);
     await page.mouse.move(0, 0);
@@ -1119,5 +1129,17 @@ test("repertoire-single-tree: Games lists the games with the board's position, a
         .toMatchObject({ kind: "file", gameNumber: 0 });
     expect(await page.locator("[data-tab-id]").count()).toBe(tabs);
     await expect.poll(listed).toEqual(["0", "2"]);
+
+    // The button with the repertoire's name goes back to the tree tab that is still open.
+    await page.getByRole("button", { name: `Back to ${threeGames.name}`, exact: true }).click();
+    await expect
+        .poll(async () => (await activeWorkspaceTab(page))?.gameOrigin)
+        .toMatchObject({ kind: "repertoireTree" });
+    expect(await page.locator("[data-tab-id]").count()).toBe(tabs);
+    await expect(page.locator("[data-repertoire-view] label")).toHaveText([
+        "Tree",
+        "Chapters",
+        "Lines",
+    ]);
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

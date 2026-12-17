@@ -149,7 +149,7 @@ test("saved-layouts: per-kind presets, kind isolation, save/replace, menus, shor
 
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, repertoireFile.name);
-    await page.getByRole("button", { name: "Open game", exact: true }).click();
+    await page.getByRole("button", { name: "Open chapter", exact: true }).click();
     await expect(page).toHaveURL("/");
 
     await expect(page.locator('[data-panel-area="database"]')).toBeVisible();

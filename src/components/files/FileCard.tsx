@@ -199,6 +199,7 @@ function FileCard({
           title: t("Common.Error"),
           message: t("Files.LineSection.UnsavedTab", {
             defaultValue: "Save or close this game's open tab first.",
+            context: selected.metadata.type === "repertoire" ? "chapter" : undefined,
           }),
         });
         throw new Error("unsaved tab");
@@ -246,7 +247,7 @@ function FileCard({
         throw error;
       }
     },
-    [page, previewIdentity, reloadGames, selected.handle, t, tabs],
+    [page, previewIdentity, reloadGames, selected.handle, selected.metadata.type, t, tabs],
   );
   const onMoveLines: MoveLines = async (movement, revision) => {
     try {
@@ -353,6 +354,7 @@ function FileCard({
       pending={gameOpen.pending}
       disabled={previewOmitted || selected.numGames <= 0 || page >= selected.numGames}
       fullWidth={narrow}
+      repertoire={selected.metadata.type === "repertoire"}
     />
   );
   const newGame = !omitNewGame && (
@@ -360,6 +362,7 @@ function FileCard({
       origin={{ kind: "fileDraft", file: selected }}
       explanation={t("Files.NewGame.Desc", {
         defaultValue: "Enter a new game move by move and save it to this file.",
+        context: selected.metadata.type === "repertoire" ? "chapter" : undefined,
       })}
       fullWidth={narrow}
     />
@@ -374,6 +377,7 @@ function FileCard({
       {t("Files.GameCountSuffix", {
         count: selected.numGames,
         number: formatNumber(selected.numGames),
+        context: selected.metadata.type === "repertoire" ? "chapter" : undefined,
       })}
     </Text>
   );

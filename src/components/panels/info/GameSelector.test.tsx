@@ -326,7 +326,7 @@ test("a reload retains rows and scroll until an atomic swap and stale page reads
 test.each([
   { repertoire: true, black: "6...Dc7", name: "Dragon", idea: "6...Dc7" },
   { repertoire: true, black: "?", name: "Dragon", idea: undefined },
-  { repertoire: true, black: "?", white: "?", name: "Unbenannte Variante", idea: undefined },
+  { repertoire: true, black: "?", white: "?", name: "Unbenanntes Kapitel", idea: undefined },
 ])(
   "repertoire rows show a line name and optional dimmed idea for %j",
   async ({ repertoire, black, white, name, idea }) => {

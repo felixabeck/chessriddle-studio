@@ -83,7 +83,7 @@ export function RepertoireColorNotice({
     if (!target || pending) return;
     setError(null);
     if (firstBlockedFileGame(atoms.get(tabsAtom), target.file.handle, target.games) !== null) {
-      setError(t("Files.LineSection.UnsavedTab"));
+      setError(t("Files.LineSection.UnsavedTab", { context: "chapter" }));
       return;
     }
     setPending(true);

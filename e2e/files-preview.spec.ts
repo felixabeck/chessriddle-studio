@@ -82,7 +82,10 @@ async function openDragFile(
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, file.name);
-    const list = page.getByRole("list", { name: "Games", exact: true });
+    const list = page.getByRole("list", {
+        name: repertoire ? "Chapters" : "Games",
+        exact: true,
+    });
     const second = list.locator('[data-line-index="1"] [role="button"]');
     if (repertoire) await expectLineTitle(second, "White 2", "Black 2");
     else await expect(second).toHaveText(/White 2 - Black 2/);

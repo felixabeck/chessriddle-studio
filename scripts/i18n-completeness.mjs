@@ -53,7 +53,8 @@ function expectedKeysForLocale(referenceKeys, locale) {
   const categories = new Intl.PluralRules(locale).resolvedOptions().pluralCategories;
   for (const base of pluralBases) {
     for (const key of [...expected])
-      if (key.startsWith(`${base}_`) && pluralSuffix.test(key)) expected.delete(key);
+      // The family's own forms only: `Key_chapter_one` is a form of `Key_chapter`, not of `Key`.
+      if (pluralSuffix.test(key) && pluralBase(key) === base) expected.delete(key);
     for (const category of categories) expected.add(`${base}_${category}`);
   }
   return expected;

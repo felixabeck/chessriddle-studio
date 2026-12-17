@@ -21,6 +21,7 @@ export function VersionHistoryModal({
   onClose,
   source,
   name,
+  repertoire = false,
   copyDestination,
   onChanged,
 }: {
@@ -30,6 +31,8 @@ export function VersionHistoryModal({
   source: Extract<VersionSource, { kind: "file" } | { kind: "database" }>;
   /** The file's display name. */
   name: string;
+  /** A repertoire's games are called chapters. */
+  repertoire?: boolean;
   /** Where "Restore as copy" puts the copy of `version`. */
   copyDestination: (version: FileVersion) => CopyDestination;
   /** Runs after a restore or copy changed the Library. */
@@ -267,6 +270,7 @@ export function VersionHistoryModal({
                       defaultValue: "Games: {{games}} · {{size}}",
                       games: formatNumber(version.gameCount),
                       size: formatBytes(version.size),
+                      context: repertoire ? "chapter" : undefined,
                     })}
                     {version.hasPractice
                       ? ` · ${t("VersionHistory.WithPractice", { defaultValue: "with practice progress" })}`

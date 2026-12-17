@@ -15,8 +15,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Repertoires
 
-- Find the games of a repertoire that hold the position on the board: turn on "Only games with this position" above the list in the Repertoire tab's Games view. Variations and other move orders count, the list follows the board as you move, and a game you open from it opens at that position.
-- Go through a repertoire's games in one tab. A game of a repertoire with several games has the Games view in its own Repertoire tab, with the open game highlighted: click another game to show it in the same tab. A game opened from the Games view keeps that list in front.
+- A repertoire's parts are now called chapters, because they are collections of lines rather than games: the Repertoire tab switches between Tree, Chapters and Lines, and a repertoire in the Library counts its chapters and offers "Open chapter" and "New chapter". Real games stay games.
+- The Folders view is now called Lines, and you sort lines into groups, so they cannot be confused with the folders in the Library. Folders you already made are your groups. Until you make the first one, a short note explains what lines and groups are.
+- A chapter's tab has a button with the repertoire's name that goes back to the whole repertoire, and its first view is now called "This chapter".
+- Find the chapters of a repertoire that hold the position on the board: turn on "Only chapters with this position" above the list in the Repertoire tab's Chapters view. Variations and other move orders count, the list follows the board as you move, and a chapter you open from it opens at that position.
+- Go through a repertoire's chapters in one tab. A chapter of a repertoire with several chapters has the Chapters view in its own Repertoire tab, with the open chapter highlighted: click another chapter to show it in the same tab. A chapter opened from the Chapters view keeps that list in front.
 
 ### Board
 

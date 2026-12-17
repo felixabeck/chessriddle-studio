@@ -204,7 +204,11 @@ export default function GameSelector({
                 if (game.omission === "tooLarge") {
                   return [
                     next + index,
-                    { name: t("Files.GameTooLarge"), omission: game.omission, identity },
+                    {
+                      name: t("Files.GameTooLarge"),
+                      omission: game.omission,
+                      identity,
+                    },
                   ] as const;
                 }
                 try {
@@ -225,7 +229,11 @@ export default function GameSelector({
                   }
                   return [
                     next + index,
-                    { name: t("Files.GameUnreadable"), omission: "unreadable", identity },
+                    {
+                      name: t("Files.GameUnreadable"),
+                      omission: "unreadable",
+                      identity,
+                    },
                   ] as const;
                 }
               }),
@@ -493,7 +501,7 @@ export default function GameSelector({
       <Box
         ref={listRef}
         role="list"
-        aria-label={t("Common.Games")}
+        aria-label={t("Common.Games", { context: repertoire ? "chapter" : undefined })}
         style={{
           height: totalSize,
           width: "100%",
@@ -579,7 +587,7 @@ export default function GameSelector({
           data-games-selection={count}
         >
           <Text fz="sm" truncate>
-            {t("Files.SelectedGames", { count })}
+            {t("Files.SelectedGames", { count, context: repertoire ? "chapter" : undefined })}
           </Text>
           <Group gap="xs" wrap="nowrap">
             <Button size="compact-xs" variant="subtle" onClick={clearSelection}>
@@ -599,8 +607,14 @@ export default function GameSelector({
       )}
       {deleteGames && (
         <ConfirmModal
-          title={t("Files.RemoveGames", { count: pendingDelete?.length ?? 0 })}
-          description={t("Files.RemoveGamesConfirm", { count: pendingDelete?.length ?? 0 })}
+          title={t("Files.RemoveGames", {
+            count: pendingDelete?.length ?? 0,
+            context: repertoire ? "chapter" : undefined,
+          })}
+          description={t("Files.RemoveGamesConfirm", {
+            count: pendingDelete?.length ?? 0,
+            context: repertoire ? "chapter" : undefined,
+          })}
           opened={pendingDelete !== null}
           onClose={() => setPendingDelete(null)}
           onConfirm={async () => {
@@ -707,8 +721,10 @@ function GameRow({
     >
       {deleteGames && (
         <ConfirmModal
-          title={t("Files.RemoveGame")}
-          description={t("Files.RemoveGameConfirm")}
+          title={t("Files.RemoveGame", { context: repertoire ? "chapter" : undefined })}
+          description={t("Files.RemoveGameConfirm", {
+            context: repertoire ? "chapter" : undefined,
+          })}
           opened={deleteModal}
           onClose={() => {
             toggleDelete(false);
@@ -745,7 +761,10 @@ function GameRow({
             ml="xs"
             checked={selected}
             disabled={!deletable}
-            aria-label={t("Files.SelectGame", { number: index + 1 })}
+            aria-label={t("Files.SelectGame", {
+              number: index + 1,
+              context: repertoire ? "chapter" : undefined,
+            })}
             onChange={() => onSelect?.(index, false)}
           />
         )}
@@ -791,7 +810,7 @@ function GameRow({
         </Group>
         {deleteGames && (
           <IconAction
-            label={t("Files.RemoveGame")}
+            label={t("Files.RemoveGame", { context: repertoire ? "chapter" : undefined })}
             disabled={!deletable}
             onClick={() => {
               if (!deletable) return;

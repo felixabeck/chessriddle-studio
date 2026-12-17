@@ -141,7 +141,7 @@ export function RepertoireGamesView({
         originalCount: file.numGames,
         setTabs,
         getTabs: () => workspace.get(tabsAtom),
-        unavailableMessage: t("FileFreshness.GameNoLongerInFile"),
+        unavailableMessage: t("FileFreshness.GameNoLongerInFile", { context: "chapter" }),
       });
     } catch (error) {
       // Nothing was replaced: the failure is named, as other file writes name theirs.
@@ -159,10 +159,10 @@ export function RepertoireGamesView({
       case "busy":
       case "abandoned":
         refreshStale();
-        fail(t("Files.RemoveGameStale"));
+        fail(t("Files.RemoveGameStale", { context: "chapter" }));
         return;
       case "refused":
-        fail(pgnBatchRefusalMessage(outcome.refusal, t));
+        fail(pgnBatchRefusalMessage(outcome.refusal, t, { repertoire: true }));
         return;
       case "uncertain":
         setGames(new Map());
@@ -206,7 +206,7 @@ export function RepertoireGamesView({
           </Text>
         ) : filtering && !shown ? (
           <Text fz="sm" c="dimmed" px="sm" role="status">
-            {t("Common.LoadingGames")}
+            {t("Common.LoadingGames", { context: "chapter" })}
           </Text>
         ) : shown?.length === 0 ? (
           <Text fz="sm" c="dimmed" px="sm" role="status" data-repertoire-games-empty>

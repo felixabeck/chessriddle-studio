@@ -496,6 +496,7 @@ test("lines are grouped by folder, Main first, each folder with its figures", as
   ]);
   await renderList(store, { statuses, folders: true });
   expect(headers()).toEqual(["", "Sicilian"]);
+  expect(host.querySelector("[data-groups-hint]")).toBeNull();
   expect(host.querySelector("[data-repertoire-list-back]")).toBeNull();
   expect(header("").textContent).toContain("Board.Repertoire.Folders.Main");
   expect(header("").querySelector("[data-folder-lines]")?.textContent).toContain('"count":3');
@@ -524,6 +525,10 @@ test("moving two lines to a new folder is one command, saved once in Read, and t
   const unwatch = watchReadCommands(store, "tab-1", { getTab: () => tab, updateTab: vi.fn() });
   const setFolderMarks = vi.spyOn(store.getState(), "setFolderMarks");
   const draw = await renderList(store, { statuses: new Map(), folders: true });
+  // Until the first group exists, the list says what lines and groups are.
+  expect(host.querySelector("[data-groups-hint]")?.textContent).toBe(
+    "Board.Repertoire.Folders.Hint",
+  );
   await click(row("Nf3"));
   await click(row("Bc4"));
   await click(host.querySelector("[data-lines-move]")!);

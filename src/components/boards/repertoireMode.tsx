@@ -129,12 +129,13 @@ async function saveReadCommand(
   return { kind: "taken-back", error: reason };
 }
 
-/** Why a save refused without an error, from the freshness state the refusal set. */
+/** Why a tree tab's save refused without an error, from the freshness state the refusal set. */
 function refusalReason(tabId: string): Error {
   const freshness = getFileFreshness(tabId);
-  if (freshness.state === "unavailable") return new Error(i18n.t("FileFreshness.Unavailable"));
+  if (freshness.state === "unavailable")
+    return new Error(i18n.t("FileFreshness.Unavailable", { context: "tree" }));
   if (freshness.conflictReason === "lossy-source")
-    return new Error(i18n.t("FileFreshness.LossySource"));
+    return new Error(i18n.t("FileFreshness.LossySource", { context: "chapter" }));
   return new Error(i18n.t("Repertoire.Mode.FileChanged"));
 }
 

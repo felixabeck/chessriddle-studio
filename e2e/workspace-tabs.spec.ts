@@ -649,7 +649,7 @@ test("workspace-tabs: closing the last tab of an opened repertoire file leaves n
     await page.goto("/library");
     await page.getByRole("button", { name: /choose folder/i }).click();
     await selectFilesTreeRow(page, repertoireFile.name);
-    await page.getByRole("button", { name: "Open game", exact: true }).click();
+    await page.getByRole("button", { name: "Open chapter", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
     // A repertoire board opens on its Repertoire panel.
     await expect(
@@ -767,7 +767,7 @@ for (const surface of [
         );
         await page.getByRole("button", { name: "Choose folder", exact: true }).click();
         await selectFilesTreeRow(page, repertoireFile.name);
-        await page.getByRole("button", { name: "Open game", exact: true }).click();
+        await page.getByRole("button", { name: "Open chapter", exact: true }).click();
         // A repertoire board opens on its Repertoire panel.
         await expect(
             page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }),
@@ -1013,7 +1013,7 @@ test("workspace-tabs: Train reaches Start Practice by wheel, focus, and pointer 
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, repertoireFile.name);
-    await page.getByRole("button", { name: "Open game", exact: true }).click();
+    await page.getByRole("button", { name: "Open chapter", exact: true }).click();
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
     const train = page.getByRole("tabpanel", { name: "Practice", exact: true });
     const start = train.getByRole("button", { name: /Start Practice/ });
@@ -1163,7 +1163,7 @@ test("workspace-tabs: an uncolored chapter's color notice keeps Start Practice r
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, repertoireFile.name);
-    await page.getByRole("button", { name: "Open game", exact: true }).click();
+    await page.getByRole("button", { name: "Open chapter", exact: true }).click();
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
     const train = page.getByRole("tabpanel", { name: "Practice", exact: true });
     await expect(train.getByRole("button", { name: "Train as White", exact: true })).toBeVisible();
@@ -1230,7 +1230,7 @@ test("workspace-tabs: incorrect practice reveals the existing answer and its rev
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, repertoireFile.name);
-    await page.getByRole("button", { name: "Open game", exact: true }).click();
+    await page.getByRole("button", { name: "Open chapter", exact: true }).click();
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
     const start = page.getByRole("button", { name: /Start Practice/ });
     await expect(start).toBeEnabled();
@@ -1421,7 +1421,7 @@ test("workspace-tabs: successful Italian marked-start coverage with a missing co
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, repertoireFile.name);
-    await page.getByRole("button", { name: "Open game", exact: true }).click();
+    await page.getByRole("button", { name: "Open chapter", exact: true }).click();
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
     await page.locator("#topRight").getByRole("tab", { name: "Repertoire", exact: true }).click();
     const build = page.getByRole("tabpanel", { name: "Repertoire", exact: true });
@@ -1591,7 +1591,7 @@ test("workspace-tabs: real transposed practice card selects and reveals the exis
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, repertoireFile.name);
-    await page.getByRole("button", { name: "Open game", exact: true }).click();
+    await page.getByRole("button", { name: "Open chapter", exact: true }).click();
     await page.getByRole("tab", { name: "Practice", exact: true }).click();
     const full = page.getByRole("button", { name: /Practice full repertoire/i });
     await expect(full).toBeVisible();

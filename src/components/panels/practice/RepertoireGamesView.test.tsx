@@ -329,7 +329,7 @@ test("rows read at two revisions are refused as stale without a write", async ()
   await act(async () => buttonByText("Common.Delete").click());
   expect(mocks.applyPgnBatch).not.toHaveBeenCalled();
   expect(mocks.notify).toHaveBeenCalledWith(
-    expect.objectContaining({ message: "Files.RemoveGameStale" }),
+    expect.objectContaining({ message: "Files.RemoveGameStale chapter" }),
   );
   expect(getFileFreshness(TREE_TAB).state).toBe("unverified");
 });
@@ -398,7 +398,7 @@ test("a stale delete resets the rows and checks the verified tab again", async (
   await act(async () => buttonByText("Files.RemoveSelected").click());
   await act(async () => buttonByText("Common.Delete").click());
   expect(mocks.notify).toHaveBeenCalledWith(
-    expect.objectContaining({ message: "Files.RemoveGameStale" }),
+    expect.objectContaining({ message: "Files.RemoveGameStale chapter" }),
   );
   expect(getFileFreshness(TREE_TAB).state).toBe("unverified");
   await act(async () => {});
@@ -429,6 +429,7 @@ test("a game the native command refuses is named", async () => {
   await act(async () => buttonByText("Common.Delete").click());
   const message = mocks.notify.mock.calls.at(-1)?.[0]?.message as string;
   expect(message.startsWith("Files.PgnBatch.")).toBe(true);
+  expect(message).toContain("chapter");
   expect(message).toContain("2");
 });
 
@@ -710,7 +711,7 @@ test("the cut list waits for the document of the revision its rows are read at",
   setFileFreshness(TREE_TAB, "verified", { verifiedRevision: "r2" });
   await renderBeside(AFTER_E4);
   expect(listed()).toEqual([]);
-  expect(host!.textContent).toContain("Common.LoadingGames");
+  expect(host!.textContent).toContain("Common.LoadingGames chapter");
   await act(async () => setFileFreshness(TREE_TAB, "verified", { verifiedRevision: "r1" }));
   expect(listed()).toEqual([0, 2]);
 });

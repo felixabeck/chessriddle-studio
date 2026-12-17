@@ -75,6 +75,7 @@ export function createFileErrorMessage(
     error: unknown,
     stage: CreateFileStage,
     t: TFunction,
+    { repertoire = false }: { repertoire?: boolean } = {},
 ): string {
     if (normalizeError(error).category === "cancelled") return "";
     if (stage === "collection")
@@ -89,7 +90,7 @@ export function createFileErrorMessage(
         });
     // A game the scan refused is named before the name and size refusals that share its category.
     const batch = normalizeError(error).pgnBatch;
-    if (batch) return pgnBatchRefusalMessage(batch, t);
+    if (batch) return pgnBatchRefusalMessage(batch, t, { repertoire });
     if (normalizeError(error).backendCategory === "invalid-input")
         return t("Files.Refusal.InvalidName", {
             defaultValue:
@@ -100,31 +101,39 @@ export function createFileErrorMessage(
 
 /**
  * Why a batch of games was not written (f-20261212-08): the game it names, counted from 1 in the
- * games written, and what is wrong with it.
+ * games written, and what is wrong with it. A repertoire's games are called chapters.
  */
-export function pgnBatchRefusalMessage(refusal: PgnBatchRefusal, t: TFunction): string {
+export function pgnBatchRefusalMessage(
+    refusal: PgnBatchRefusal,
+    t: TFunction,
+    { repertoire = false }: { repertoire?: boolean } = {},
+): string {
     const number = refusal.game + 1;
     switch (refusal.reason) {
         case "stale":
             return t("Files.PgnBatch.Stale", {
                 defaultValue: "Game {{number}} changed on disk. Nothing was written.",
                 number,
+                context: repertoire ? "chapter" : undefined,
             });
         case "tooLarge":
             return t("Files.PgnBatch.TooLarge", {
                 defaultValue: "Game {{number}} is larger than a game may be. Nothing was written.",
                 number,
+                context: repertoire ? "chapter" : undefined,
             });
         case "lineTooLong":
             return t("Files.PgnBatch.LineTooLong", {
                 defaultValue: "Game {{number}} has a line that is too long. Nothing was written.",
                 number,
+                context: repertoire ? "chapter" : undefined,
             });
         case "unclosedComment":
             return t("Files.PgnBatch.UnclosedComment", {
                 defaultValue:
                     "Game {{number}} has a comment that is never closed. Nothing was written.",
                 number,
+                context: repertoire ? "chapter" : undefined,
             });
         case "severalGames":
         case "notOneGame":
@@ -133,6 +142,7 @@ export function pgnBatchRefusalMessage(refusal: PgnBatchRefusal, t: TFunction): 
                 defaultValue:
                     "Game {{number}} would not be read back as one game. Nothing was written.",
                 number,
+                context: repertoire ? "chapter" : undefined,
             });
     }
 }

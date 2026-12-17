@@ -149,7 +149,9 @@ export async function saveTreeTab({
                         append: plan.append,
                     });
                 },
-                unavailableMessage: i18n.t("FileFreshness.GameNoLongerInFile"),
+                unavailableMessage: i18n.t("FileFreshness.GameNoLongerInFile", {
+                    context: "chapter",
+                }),
                 writer: tabId,
             });
             // A file open in flight: nothing was written, the next edit or save tries again.
@@ -174,7 +176,9 @@ export async function saveTreeTab({
             }
             // A game the batch refused is named, as Combine and Create from PGN name it.
             if (normalized.pgnBatch) {
-                return failed(pgnBatchRefusalMessage(normalized.pgnBatch, i18n.t));
+                return failed(
+                    pgnBatchRefusalMessage(normalized.pgnBatch, i18n.t, { repertoire: true }),
+                );
             }
             return { status: "failed", error: normalized };
         }

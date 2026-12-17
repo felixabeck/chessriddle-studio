@@ -396,4 +396,12 @@ test.each([
         pgnBatch: { game: 2, reason },
     });
     expect(createFileErrorMessage(refused, "create", translator.t)).toBe(message);
+    // In a repertoire the same refusal names a chapter.
+    const inRepertoire = { repertoire: true };
+    expect(createFileErrorMessage(refused, "create", translator.t, inRepertoire)).toBe(
+        pgnBatchRefusalMessage({ game: 2, reason }, translator.t, inRepertoire),
+    );
+    expect(pgnBatchRefusalMessage({ game: 2, reason }, translator.t, inRepertoire)).toContain(
+        "Chapter 3",
+    );
 });

@@ -60,7 +60,7 @@ function repertoireCommands(fileRevision: string = savedWrite.revision) {
  * Waits until the app's 2 s file revision poll has read the bound file twice — a second read
  * starts only after the first one's outcome was applied — and asserts the tab still shows its
  * board. A stale revision would reconcile the tab against the fixture game and replace the board
- * with the "different game" panel, but only on a run slow enough to reach the poll.
+ * with the "different chapter" panel, but only on a run slow enough to reach the poll.
  */
 async function expectBoundTabSurvivesRevisionPoll(page: Page) {
     const revisionReads = () =>
@@ -71,9 +71,9 @@ async function expectBoundTabSurvivesRevisionPoll(page: Page) {
                     .filter((item) => item.command === "file_revision").length,
         );
     await expect.poll(revisionReads, { timeout: 8_000 }).toBeGreaterThan(1);
-    await expect(page.getByText("The file now has a different game at this position.")).toHaveCount(
-        0,
-    );
+    await expect(
+        page.getByText("The file now has a different chapter at this position."),
+    ).toHaveCount(0);
     await expect(page.locator("cg-board").first()).toBeVisible();
 }
 
@@ -88,7 +88,7 @@ test("Library New game opens a fileDraft, asks for the line name and appends on 
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, repertoireFile.name);
-    const newGame = page.getByRole("button", { name: "New game", exact: true });
+    const newGame = page.getByRole("button", { name: "New chapter", exact: true });
     await expect(newGame).toBeEnabled();
     await newGame.scrollIntoViewIfNeeded();
     await assertNothingClipped(page.locator("main"));
@@ -116,12 +116,12 @@ test("Library New game opens a fileDraft, asks for the line name and appends on 
     await playBoardMove(page, page.locator("cg-board").first(), "e2", "e4");
     expect(await writes()).toHaveLength(0);
     // An unnamed line shows a muted title that opens the same naming dialog.
-    await expect(page.getByRole("button", { name: "Untitled line", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Untitled chapter", exact: true })).toBeVisible();
     await page.getByRole("button", { name: /^Save PGN/ }).click();
-    const naming = page.getByRole("dialog", { name: "Save line", exact: true });
-    await expect(naming.getByRole("textbox", { name: "Line name", exact: true })).toBeFocused();
+    const naming = page.getByRole("dialog", { name: "Save chapter", exact: true });
+    await expect(naming.getByRole("textbox", { name: "Chapter name", exact: true })).toBeFocused();
     expect(await writes()).toHaveLength(0);
-    await naming.getByRole("textbox", { name: "Line name", exact: true }).fill("Two Knights");
+    await naming.getByRole("textbox", { name: "Chapter name", exact: true }).fill("Two Knights");
     await naming.getByRole("textbox", { name: "Idea", exact: true }).fill("3...Bg4");
     await assertNothingClipped(naming);
     await assertAccessible();
@@ -216,7 +216,7 @@ test("Save a copy targeting the tab's own file updates the existing game in plac
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, repertoireFile.name);
-    await page.getByRole("button", { name: "Open game", exact: true }).click();
+    await page.getByRole("button", { name: "Open chapter", exact: true }).click();
     await expect(page).toHaveURL("/");
     await expect
         .poll(async () => (await activeWorkspaceTab(page))?.gameOrigin)

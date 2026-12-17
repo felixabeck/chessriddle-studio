@@ -199,9 +199,9 @@ test("library-drag: a file dragged onto a database is added to it", async ({
 });
 
 /** Opens the three-game file with its second game previewed and returns the third line. */
-async function thirdLine(page: Page) {
+async function thirdLine(page: Page, listName = "Games") {
     await selectFilesTreeRow(page, file.name);
-    const list = page.getByRole("list", { name: "Games", exact: true });
+    const list = page.getByRole("list", { name: listName, exact: true });
     const second = list.locator('[data-line-index="1"] [role="button"]');
     await second.click();
     await expect(second).toHaveAttribute("aria-current", "true");
@@ -220,7 +220,8 @@ for (const type of ["game", "repertoire"] as const) {
             gameCount: games.length,
             commands: threeGameCommands(),
         });
-        await dragTo(page, await thirdLine(page), databaseRow, linePreview);
+        const third = await thirdLine(page, type === "repertoire" ? "Chapters" : "Games");
+        await dragTo(page, third, databaseRow, linePreview);
         await expect(databaseRow).toHaveAttribute("data-drop-highlight", "");
         await expect(page.locator("[data-line-drop-marker]:visible")).toHaveCount(0);
         await page.mouse.up();

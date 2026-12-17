@@ -94,7 +94,7 @@ function appendFailureMessage(
         case "busy":
             return t("Repertoire.Append.Error.Busy");
         case "refused":
-            return pgnBatchRefusalMessage(outcome.refusal, t);
+            return pgnBatchRefusalMessage(outcome.refusal, t, { repertoire: true });
         case "uncertain":
             return durabilityUncertainMessage(t);
         case "bound":
@@ -243,7 +243,7 @@ function createRefusal(
     return {
         status: "refused",
         stage: "create",
-        message: createFileErrorMessage(error, fileStage, t),
+        message: createFileErrorMessage(error, fileStage, t, { repertoire: true }),
         error,
     };
 }
@@ -289,7 +289,7 @@ export async function submitCreateRepertoireFromPgn({
         outcome = await runAbortable(request);
     } catch (error) {
         if (errorUnlessCancelled(error) === null) return;
-        const message = createFileErrorMessage(error, "create", t);
+        const message = createFileErrorMessage(error, "create", t, { repertoire: true });
         if (!isMounted()) {
             notifyUnlessCancelled(t("Common.Error"), error, "files", message);
             return;

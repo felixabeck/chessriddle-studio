@@ -235,15 +235,26 @@ export function GateFrame({
   );
 }
 
+/**
+ * What a gated tab shows when it is no plain game. Texts about the tab name the chapter or the
+ * repertoire; texts about one stored game say chapter for either (`subject ? "chapter"`). Each `t`
+ * call spells its contexts out: the catalogue extractor reads literals only and deletes the
+ * variants of a bare `context: subject`.
+ */
+type GateSubject = "chapter" | "tree";
+
 /** While the file is checked, does not answer, or a game is being added. */
 export function GateWaiting({
   state,
   errorMessage,
   onRetry,
+  subject,
 }: {
   state: "appending" | "unverified" | "overdue";
   errorMessage: string | null;
   onRetry: () => void;
+  /** What the tab shows when it is no plain game: a repertoire's chapter, or its whole tree. */
+  subject?: GateSubject;
 }) {
   const { t } = useTranslation();
   return (
@@ -251,10 +262,18 @@ export function GateWaiting({
       {state === "appending" ? (
         <>
           <Loader />
-          <Text>{t("FileFreshness.AddingGame")}</Text>
+          <Text>
+            {t("FileFreshness.AddingGame", {
+              context: subject ? "chapter" : undefined,
+            })}
+          </Text>
         </>
       ) : state === "overdue" ? (
-        <Text>{t("FileFreshness.FileNotResponding")}</Text>
+        <Text>
+          {t("FileFreshness.FileNotResponding", {
+            context: subject === "chapter" ? "chapter" : subject === "tree" ? "tree" : undefined,
+          })}
+        </Text>
       ) : errorMessage ? (
         <>
           <Text>{errorMessage}</Text>
@@ -283,6 +302,7 @@ export function GateRecovery({
   onReload,
   onSaveAsNew,
   onClose,
+  subject,
 }: {
   conflict: boolean;
   lossySource?: boolean;
@@ -293,6 +313,8 @@ export function GateRecovery({
   onReload: () => void;
   onSaveAsNew: () => void;
   onClose: () => void;
+  /** What the tab shows when it is no plain game: a repertoire's chapter, or its whole tree. */
+  subject?: GateSubject;
 }) {
   const { t } = useTranslation();
   return (
@@ -303,9 +325,15 @@ export function GateRecovery({
             ? t("FileFreshness.LossySource", {
                 defaultValue:
                   "The game in the file contains moves or comments ChessRiddle Studio cannot keep. Saving over it would delete them. You can save your version as a new game.",
+                context: subject ? "chapter" : undefined,
               })
-            : t("FileFreshness.Changed")
-          : t("FileFreshness.Unavailable")}
+            : t("FileFreshness.Changed", {
+                context:
+                  subject === "chapter" ? "chapter" : subject === "tree" ? "tree" : undefined,
+              })
+          : t("FileFreshness.Unavailable", {
+              context: subject === "chapter" ? "chapter" : subject === "tree" ? "tree" : undefined,
+            })}
       </Text>
       {appendAttempted && <Text c="dimmed">{t("FileFreshness.AppendMayHaveBeenAdded")}</Text>}
       {errorMessage && <Text className={classes.error}>{errorMessage}</Text>}
@@ -317,7 +345,9 @@ export function GateRecovery({
         )}
         {!conflict && !appendAttempted && gameReplaced && (
           <Button color="gold" onClick={onReload} disabled={disabled}>
-            {t("FileFreshness.OpenReplacingGame")}
+            {t("FileFreshness.OpenReplacingGame", {
+              context: subject ? "chapter" : undefined,
+            })}
           </Button>
         )}
         <Button color="gold" onClick={onSaveAsNew} disabled={disabled || appendAttempted}>

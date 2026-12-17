@@ -16,6 +16,7 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
   ChevronRight,
@@ -28,7 +29,7 @@ import {
   Play,
   SlidersHorizontal,
 } from "lucide-react";
-import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import {
   lazy,
   Suspense,
@@ -61,6 +62,7 @@ import {
   practiceStartRequestFamily,
   repertoireOtherMovesOpenAtom,
   repertoireViewFamily,
+  tabsAtom,
   type RepertoireView as RepertoireViewName,
 } from "@/state/atoms";
 import { selectStripTab } from "@/state/stripTab";
@@ -88,7 +90,15 @@ import {
   type PositionStatisticsStatus,
 } from "./usePracticeStatistics";
 import { useDueFigures } from "./useDueFigures";
-import { getTabDestinationFile, getTabStoredFile, isFileBackedTab, isTreeTab } from "@/utils/tabs";
+import {
+  getTabDestinationFile,
+  getTabStoredFile,
+  isFileBackedTab,
+  isTreeTab,
+  runTabCreation,
+} from "@/utils/tabs";
+import { openFile } from "@/utils/openFile";
+import { stripPgnExtension } from "@/utils/tabFiles";
 import { useFileFreshness } from "@/state/fileFreshness";
 import type { FileMetadata } from "@/components/files/file";
 import { fileDeckKey } from "@/state/practiceStorage";
@@ -137,22 +147,27 @@ function RepertoireInfo() {
   const { t } = useTranslation();
   const [currentTab] = useOwnerTab();
   const [chosenView, setView] = useAtom(useTabAtom(repertoireViewFamily));
-  // A repertoire's tree tab switches between its tree, its games (f-20261212-08, O9) and its
-  // folders (f-20261212-06, O10).
-  // The tab of one of several games keeps the list of them, to go through the games in one tab.
+  // A repertoire's tree tab switches between its tree, its chapters (the games of its file,
+  // f-20261212-08, O9) and its lines in their groups (the folder marks, f-20261212-06, O10).
+  // The tab of one of several chapters keeps the list of them, to go through them in one tab, and
+  // the way back to the repertoire.
   const treeTab = isTreeTab(currentTab);
-  const gameTab = isFileBackedTab(currentTab) && currentTab.gameOrigin.file.numGames > 1;
-  if (!treeTab && !gameTab) return <RepertoireTreeInfo />;
+  const chapterTab = isFileBackedTab(currentTab) && currentTab.gameOrigin.file.numGames > 1;
+  if (!treeTab && !chapterTab) return <RepertoireTreeInfo />;
   const view = treeTab || chosenView === "games" ? chosenView : "tree";
   return (
     <Stack h="100%" gap={0}>
-      <Group px="sm" pt="sm">
+      <Group px="sm" pt="sm" gap="xs">
+        {chapterTab && <BackToRepertoire file={currentTab.gameOrigin.file} />}
         <SegmentedControl
           size="xs"
           value={view}
           onChange={(value) => setView(isRepertoireView(value) ? value : "tree")}
           data={[
-            { value: "tree", label: t("Repertoire.View.Tree") },
+            {
+              value: "tree",
+              label: treeTab ? t("Repertoire.View.Tree") : t("Repertoire.View.ThisChapter"),
+            },
             { value: "games", label: t("Repertoire.View.Games") },
             ...(treeTab ? [{ value: "folders", label: t("Repertoire.View.Folders") }] : []),
           ]}
@@ -164,13 +179,39 @@ function RepertoireInfo() {
           <BoardGames
             file={currentTab.gameOrigin.file}
             tabId={currentTab.value}
-            openGame={gameTab ? currentTab.gameOrigin.gameNumber : undefined}
+            openGame={chapterTab ? currentTab.gameOrigin.gameNumber : undefined}
           />
         ) : (
           <RepertoireTreeInfo />
         )}
       </Box>
     </Stack>
+  );
+}
+
+/** In a chapter's tab: shows the repertoire's own tab, opened again when it was closed. */
+function BackToRepertoire({ file }: { file: FileMetadata }) {
+  const { t } = useTranslation();
+  const setTabs = useSetAtom(tabsAtom);
+  const name = stripPgnExtension(file.name);
+  return (
+    <Button
+      size="xs"
+      variant="subtle"
+      maw="100%"
+      leftSection={<ArrowLeft size="0.875rem" />}
+      aria-label={t("Repertoire.View.BackTo", { name })}
+      data-tooltip={t("Repertoire.View.BackTo", { name })}
+      onClick={() =>
+        void runTabCreation({
+          create: () => openFile(file, setTabs),
+          onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
+        })
+      }
+      data-back-to-repertoire
+    >
+      {name}
+    </Button>
   );
 }
 

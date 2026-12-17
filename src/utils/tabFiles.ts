@@ -1,5 +1,5 @@
 /**
- * Which file a tab's game belongs to. A leaf module: state atoms read these helpers, and
+ * Which file a tab's game belongs to, and how that file's name is shown. A leaf module: state atoms read these helpers, and
  * `@/utils/tabs` (which imports the atoms) re-exports them, so importing them never closes a cycle.
  */
 import type { FileMetadata } from "@/components/files/file";
@@ -42,4 +42,9 @@ export function isRepertoireTab(tab?: Tab | null): boolean {
 
 export function getTabGameNumber(tab?: Tab | null): number {
     return isFileBackedTab(tab) ? tab.gameOrigin.gameNumber : 0;
+}
+
+/** A PGN file's name as it is shown: without its `.pgn` extension. */
+export function stripPgnExtension(name: string): string {
+    return name.replace(/\.pgn$/i, "");
 }

@@ -869,6 +869,19 @@ test.each([
   expect(host.querySelector('[data-testid="board-and-panels"]')).toBeNull();
 });
 
+test("the panel over a chapter of a repertoire speaks of a chapter", async () => {
+  const repertoire: FileMetadata = { ...file, metadata: { type: "repertoire", tags: [] } };
+  await setup({
+    tab: { ...fileTab, gameOrigin: { kind: "file", file: repertoire, gameNumber: 0 } },
+    treeStamp: null,
+    readResult: () => stampedGame(emptyStamp, "", false),
+  });
+
+  await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("conflict"));
+
+  expect(mocks.translate).toHaveBeenCalledWith("FileFreshness.Changed", { context: "chapter" });
+});
+
 test("a deleted game is unavailable, while a matching empty slot remains verified", async () => {
   mocks.readFileGame.mockResolvedValueOnce(stampedGame(emptyStamp, "", false));
   await setup({ treeStamp: emptyStamp });

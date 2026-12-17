@@ -82,7 +82,7 @@ export function ImportIntoRepertoireModal({
               games: () => trees,
               setTabs,
               getTabs: () => workspace.get(tabsAtom),
-              unavailableMessage: t("FileFreshness.GameNoLongerInFile"),
+              unavailableMessage: t("FileFreshness.GameNoLongerInFile", { context: "chapter" }),
               signal,
             }),
           t,

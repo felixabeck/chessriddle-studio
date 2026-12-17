@@ -59,11 +59,14 @@ export function OpenGameButton({
   pending = false,
   disabled = false,
   fullWidth = false,
+  repertoire = false,
 }: {
   onOpen: () => void | Promise<void>;
   pending?: boolean;
   disabled?: boolean;
   fullWidth?: boolean;
+  /** A repertoire's games are called chapters. */
+  repertoire?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -84,7 +87,10 @@ export function OpenGameButton({
         root: { ...wrappingButton.root, flexShrink: 0 },
       }}
     >
-      {t("Common.OpenGame", { defaultValue: "Open game" })}
+      {t("Common.OpenGame", {
+        defaultValue: "Open game",
+        context: repertoire ? "chapter" : undefined,
+      })}
     </Button>
   );
 }

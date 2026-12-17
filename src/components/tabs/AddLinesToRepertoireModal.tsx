@@ -100,7 +100,7 @@ export default function AddLinesToRepertoireModal({
               games: (document) => [boardAsRepertoireGame(board, document)],
               setTabs,
               getTabs: () => atoms.get(tabsAtom),
-              unavailableMessage: t("FileFreshness.GameNoLongerInFile"),
+              unavailableMessage: t("FileFreshness.GameNoLongerInFile", { context: "chapter" }),
               signal,
             }),
           t,

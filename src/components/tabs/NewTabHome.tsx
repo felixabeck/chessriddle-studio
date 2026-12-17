@@ -32,6 +32,7 @@ import {
   tabsAtom,
 } from "@/state/atoms";
 import { gameSignature } from "@/utils/databaseGame";
+import { stripPgnExtension } from "@/utils/tabFiles";
 import { runTabCreation, type Tab } from "@/utils/tabs";
 import { openFile } from "@/utils/openFile";
 import { pickBook } from "@/utils/openBook";
@@ -91,10 +92,6 @@ function rowFileType(row: HomeRow): FileType {
       ? row.file.metadata.type
       : row.file.type
     : "game";
-}
-
-function stripPgnExtension(name: string): string {
-  return name.replace(/\.pgn$/i, "");
 }
 
 const recentFileDateFormat = "YYYY-MM-DD HH:mm";
