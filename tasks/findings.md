@@ -34957,3 +34957,17 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Handled 2026-12-17 (coach-background push):** regenerated with `pnpm bindings:generate` in 70a38af82; one comment line differs. The push gates of this repair run with `--bindings`, which a change to any exported Rust type needs, its doc comments included.
 * **Proof:** `pnpm bindings:check` in the push gates; agy review-correctness, review-root-cause and review-ipc-contract APPROVED.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"b348861e4c11722280c549c76cb38640c1a3f34894093b4b10366fde7ccc511d","header_sha256":"84a874593ff7e5fab9fa8c8a1eeafe6f3a413cef12847efd6cbab4d654efedc4","header_status":"handled","input_sha256":"29e6534022f1a59f94598af61d40f98e315b87b75cb14459e6b940f2c9fed825","kind":"mutation-receipt","operation":"6edfdf9deb113c61264b37c9729e78e1d7015133f3ab868fb9f64eead928554f","options":{"section":null},"request_id_sha256":null,"results":["f-20261217-04"],"target":"f-20261217-04","v":1} -->
+
+---
+
+## 2026-12-17 — filed through the inbox spool
+
+### `a_test_thread_retires_the_idle_entries_of_the_repositories_it_built` failed once in the full native suite: the idle pool outlived its 10 s deadline
+
+* **ID:** f-20261217-05 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-17, `pnpm gates:push` of the training sessions build
+* **Where:** `src-tauri/src/db/repository.rs:5079`, `retirement_tests`; `retire_idle_entries` behind the test-only thread-local from 30aad6498.
+* **Failure scenario:** the push gate's whole `--bins` suite (a changed `main.rs`) ended with 5830 passed and this one failed after 294 s: "an idle pool outlived the thread that built its repository". The gate stops the push and the whole suite has to run again. The same build passed `db::repository::` six of six times alone (178 tests each).
+* **Spotted outside diff:** the push changes no database code.
+* **Open question:** whether the pool was only late on a loaded machine (load average about 16), or whether `retire_idle_entries` skipped the entry at thread exit because it was not idle or found no retirement capacity, in which case no deadline is long enough.
