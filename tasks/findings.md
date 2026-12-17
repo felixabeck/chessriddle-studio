@@ -34876,3 +34876,21 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 **Proof:** the new renderer test fails with the plain line-break join and passes with the fix; native tests cover save unchanged, undo, a store without the column and an old undo snapshot. Reviewed by agy lenses.
 **Rejected:** judging every part by its length, because a whole line of exactly 16 KiB gives the same parts as a split one. Text already broken by an earlier save is not repaired: its line breaks cannot be told from the player's own.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"442c02a532b4d550759d2b3600806a2ac7470327c6f282a8542727216dd03a44","header_sha256":"04ccf0c409e66295392ec0e92fe295a7626e2621c3401ddbac6e07d2f6c423cf","header_status":"handled","input_sha256":"c7a7083b7f579a0f16e76dffc0aa0e3f70d825a0b22815a0cea43c5c35f9da76","kind":"mutation-receipt","operation":"bb8caa387cf9de32b19d838c2ce378dacf0da2c6ab934c2212aed57ee6c851e7","options":{"section":null},"request_id_sha256":null,"results":["f-20261216-08"],"target":"f-20261216-08","v":1} -->
+
+---
+
+## 2026-12-17 — filed through the inbox spool
+
+### The macOS test job lost its hosted runner twice on one commit, so the single allowed rerun did not settle CI
+
+* **ID:** f-20261217-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Impact class:** tooling
+* **CI run:** 49925913375
+* **Where:** `.github/workflows/test.yml` (`rust-macos-test`)
+* **Related:** f-20261128-19 (handled, d-20261207-08). That decision's reversal path names this case: "if a lost runner recurs on the second attempt of the same SHA", restore the telemetry from git and re-open the classification.
+* **Defect:** On 2d873ebdd02eb4c55879a0e5f2e1ec28845d01a6 both attempts ended with "The hosted runner lost communication with the server". Attempt 1 (2026-12-16T22:55:09Z to 23:42:10Z) was lost in `Run Rust tests`. Attempt 2 (23:43:31Z to 2026-12-17T00:28:31Z) was lost in `Cache Rust build artifacts`, before any test started. The other nine jobs succeeded.
+* **Failure scenario:** A frontend-only push is green everywhere else, the macOS runner is lost twice, and the pushed commit can neither be confirmed nor installed. Here the install came only from a later green commit.
+* **Evidence against the diff as cause:** the pushed range changes no Rust source, and the descendant a02266bd2574e386ab731e146470a5abae1fa175 passed `rust-macos-test` in run 49932912994.
+* **Open question:** The second loss came before any test ran, so a cause in the test suite cannot explain it. Decide between the telemetry d-20261207-08 names and a wider rerun exception that covers a loss in a setup or cache step.
+* **Found by:** Claude Code interactive session, push of the GPT-6.3 Astra default
