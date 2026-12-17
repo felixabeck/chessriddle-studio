@@ -34899,3 +34899,19 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 * **Handled 2026-12-17 (drain session 1cd3f81b, inline):** 812cb7b1b widens the lost-runner exception in `.claude/skills/push/SKILL.md` §4 under d-20261217-04: any step, both macOS jobs, at most two reruns per commit, with a red third attempt or a second time-limit cut of `rust-macos-test` taking the red-job path. The telemetry stays deleted: the runner is also lost before any test starts and in jobs that run no tests, so the suite is not the common cause. Rejected: moving back to the ARM pool, which still refused release jobs on 2026-12-03 and 2026-12-16. Review: correctness and root-cause on Grok, r1=1 r2=0 adopted. The rule is text followed by the pushing session and has not yet met a live double loss.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"dcf678842577c0cade622ba5dfe7313b1661aef22f28c2676444fd60367d7b3c","header_sha256":"0647b4c630b6abe31cf041b428216fd8a4ee4b7b8e985803266b108788841b9a","header_status":"handled","input_sha256":"80c781130166031031ab47151b845ff6acfd25ae81fceb6ffbe171fa2e066faf","kind":"mutation-receipt","operation":"cf56033bb6eece95f34086acd6bbb8068928539a5a593951837bf5911721a1ea","options":{"section":null},"request_id_sha256":null,"results":["f-20261217-01"],"target":"f-20261217-01","v":1} -->
+
+---
+
+## 2026-12-17 — filed through the inbox spool
+
+### Scheduled Mutation run 50011418359: workspace-storage and tree-path dry-run fail on the TZ-stubbed conversation-list test
+
+* **ID:** f-20261217-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-17, `pnpm ci:remote:check` before the entrance-move push
+* **CI run:** 50011418359
+* **Repair owner:** 642e8942-bdf9-4409-866f-0e61141aaf99 on tuxedo-atlas, 2026-12-17T09:01:42Z
+* **Where:** `src/components/assistant/SavedConversationsMenu.test.tsx:368` (`vi.stubEnv("TZ", "America/New_York")`), added by 7e920a278.
+* **Failure scenario:** both jobs stop in Stryker's initial test run with `a list loaded before the menu is shown again does not break it west of UTC`, `expected 1970 to be 1969`. GitHub runners are UTC and Stryker's worker threads keep the process timezone, so the stub has no effect. The Test workflow stays green because Vitest forks honour it. `pnpm ci:remote:check` refuses every code push while the jobs are red.
+* **Related:** f-20261212-02 (the same cause in another test).
+* **Proof:** the test passes in Vitest's thread pool under `TZ=UTC` and goes red there when the menu's clock starts at 0.
