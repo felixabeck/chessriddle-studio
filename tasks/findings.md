@@ -34925,7 +34925,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### `pnpm verify:app --endgame-training` fails on every run: promotions are sent as `a7a8queen`, and the shown-move step no longer completes
 
-* **ID:** f-20261217-03 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261217-03 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-17, real-app check after the visualization puzzles (build training-puzzle-types)
 * **Where:** `scripts/verify-app.mjs`, `practiceMoveUci` and scenario steps EG2 and EG3
@@ -34934,3 +34934,9 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Open question:** whether EG3 waits for a button the thrown verdict does not always offer (`thrown.correctMove`), or cannot reach it in the panel.
 * **Correction (2026-12-17, same session):** the unmodified script ran five times on that build, and EG2 failed in all five, at least three of them with the UCI message. With `makeUci` EG3 failed in four of four runs; the "Show a correct move" timeout was read in one of them.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"86bfe457ae477607c49a0f58d9a2625d685814f7a15d80a4a73961c2e9cd0334","input_sha256":"d16c7b0216579e5f3adcee62f84d5c077059d2961db78a5e740c231680d88906","kind":"mutation-receipt","operation":"9919e0dc5aa320c5d90743726495c6f2a5e61b37171d3eacc8556de5e037451c","options":{"section":null},"request_id_sha256":null,"results":["f-20261217-03"],"target":"f-20261217-03","v":1} -->
+
+* **Done (2026-12-17):** d6d40255b replaces `practiceMoveUci` with chessops' `makeUci` in every flow. EG2 now asks for a new position until the start itself allows a move that throws the win, and EG3 plays the pawn or a position not reached before where every move wins; the first legal move had shuffled the king.
+* **Answer to the open question:** the verdict did not offer the button. A captured failure showed phase "thrown" without a correct move, because every winning move repeated the position a third time.
+* **Product defect behind it, fixed in fb64d5629:** `Judge::correct_move` ranked a winning pawn move by the distance after it, so "Show a correct move" could send the king back and forth into that state. With the script change alone 17 of 20 real-app runs passed, with the ranking fix 25 of 25. Two Rust tests failed before the fix and pass after it.
+* **Rejected:** a unit test for the UCI text of a promotion, because it would only test chessops.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"ea6a57dbef49dfa483ff6ca8bceac5388d14b59f8920fc3b9ef25c49a7c28bcb","header_sha256":"916d607114199980d058c89c89ae9801399047cc57433922784f6bcf49c421e6","header_status":"handled","input_sha256":"2b072dfe022e0119caa8612db2ec495177fa94bdd83a0b75711172659f9dd253","kind":"mutation-receipt","operation":"3a61bbdb3b07c4345f0675fb8c6cf9b11d68e70bc9a1fb40b935190d36fe1533","options":{"section":null},"request_id_sha256":null,"results":["f-20261217-03"],"target":"f-20261217-03","v":1} -->
