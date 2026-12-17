@@ -365,7 +365,18 @@ test("Escape while a name is being saved keeps the field for its failure", async
 });
 
 test("a list loaded before the menu is shown again does not break it west of UTC", async () => {
-  vi.stubEnv("TZ", "America/New_York");
+  // A runtime TZ change is ignored in worker threads (Stryker's runner), so the local calendar
+  // fields are read five hours west of UTC instead.
+  const west = (date: Date) => new Date(date.getTime() - 5 * 60 * 60 * 1000);
+  const year = vi.spyOn(Date.prototype, "getFullYear").mockImplementation(function (this: Date) {
+    return west(this).getUTCFullYear();
+  });
+  const month = vi.spyOn(Date.prototype, "getMonth").mockImplementation(function (this: Date) {
+    return west(this).getUTCMonth();
+  });
+  const day = vi.spyOn(Date.prototype, "getDate").mockImplementation(function (this: Date) {
+    return west(this).getUTCDate();
+  });
   try {
     expect(new Date(0).getFullYear()).toBe(1969);
     const store = storeWithCurrent();
@@ -376,7 +387,7 @@ test("a list loaded before the menu is shown again does not break it west of UTC
     await mount(store);
     expect(openButton()).not.toBeNull();
   } finally {
-    vi.unstubAllEnvs();
+    for (const field of [year, month, day]) field.mockRestore();
   }
 });
 
