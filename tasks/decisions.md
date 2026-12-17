@@ -21066,3 +21066,13 @@ Former private decision identifier: d-20261029-14
 * **Reversal path:** Each point is local to the files above; the record's fields are optional and can be ignored.
 * **Decided by:** Claude Code (Opus 5.5), build training-puzzle-types, full auto on Felix's order of 2026-12-17 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"4207cc37531c940a5e6f0922b532654c508a7f6946ae9306a78b82dd533ba415","input_sha256":"cb78efe0251434f8a778526de1d5dd064d077b44df74658879925de451f8dc58","kind":"mutation-receipt","operation":"6d1e4cd07ffd4f797f56f8eb4a04dd52a35b30034d833a3821849183bf9305b3","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-05"],"target":"decisions-ledger","v":1} -->
+
+### d-20261217-06 — What total bundle ceiling do the visualization puzzles need?
+
+* **Question:** The three modes, their panel and their texts (21 strings in each of 16 catalogues, five Guide lines in 15 languages) bring the total to 4,224,250 B, above the ceiling of 4,220,000 B (`d-20261217-02`).
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,230,000 B; keep Entry and largest lazy as they are. Base `7145e887e`, built in a detached worktree: 747,082 B Entry, 732,087 B largest lazy (`src/routes/index.lazy.tsx`), 4,208,742 B total; candidate: 749,592 B Entry, 736,362 B largest lazy, 4,224,250 B total (gzip, `pnpm build-vite`, production `buildBundleReport`, byte-identical `package.json`, `pnpm-lock.yaml` and `vite.config.ts`). Deltas: +2,510 B Entry, +4,275 B largest lazy, +15,508 B total; no library was added. Total margin: 5,750 B (the next multiple of 10,000 B leaving at least 5,000 B).
+* **Rejected:** Cutting texts or languages: the Guide lines are the only explanation of how each mode is solved.
+* **Reason:** The growth is the feature's own interface and its text in every language. Reversal path: restore the total of 4,220,000 B once the modes leave.
+* **Decided by:** Claude Code (Opus 5.5), build training-puzzle-types, full auto on Felix's order of 2026-12-17 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"617fd9a9c5f3fbc72375d695fe230e1619395bc8ee18f6efbd7f4cca169b997c","input_sha256":"9ff00b81c64c102aea32e9379e8c5b33392113fc860adb48ab91fd16dfbfc496","kind":"mutation-receipt","operation":"1badf2ab2ce54de1facc3812196f3f8d6b1e5ca52394b74ae41215c68307c8a9","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-06"],"target":"decisions-ledger","v":1} -->
