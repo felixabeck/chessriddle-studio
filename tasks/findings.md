@@ -34918,3 +34918,17 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Handled 2026-12-17 (entrance-move push):** removed the TZ stub and shifted `Date.prototype` `getFullYear`/`getMonth`/`getDate` five hours west for the test. Commit "test(coach): read the local calendar west of UTC without a TZ stub".
 * **Proof:** under `TZ=UTC` 13/13 passed in Vitest's thread and fork pools; with the menu's clock started at 0 the test fails with `RangeError: Invalid calendar date: 1969-12-31`. Grok review-correctness, review-root-cause and review-tests APPROVED. The next scheduled sweep is the CI confirmation.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"21e173bdbb695ae6f0d44e2db9e60336fda528ce92e7ccd75e8858ada40a9f85","header_sha256":"7bb47c0d9b58cc0a6f95815fd2ea1e4b658c1a513ff0400ff212f1dbaff091b0","header_status":"handled","input_sha256":"b57d5d24dbbf904ac135a52214aae85a44c5609e084c3cf0e068163d928bc754","kind":"mutation-receipt","operation":"f3ba03c84d26d2e9208059a32d145d97e263f345720f790cfc4b7e121f97f51b","options":{"section":null},"request_id_sha256":null,"results":["f-20261217-02"],"target":"f-20261217-02","v":1} -->
+
+---
+
+## 2026-12-17 — filed through the inbox spool
+
+### `pnpm verify:app --endgame-training` fails on every run: promotions are sent as `a7a8queen`, and the shown-move step no longer completes
+
+* **ID:** f-20261217-03 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-17, real-app check after the visualization puzzles (build training-puzzle-types)
+* **Where:** `scripts/verify-app.mjs`, `practiceMoveUci` and scenario steps EG2 and EG3
+* **Failure scenario:** seven of seven unmodified runs on the build of 2d4fed5ff failed or would fail the scenario. `practiceMoveUci` appends the chessops role name, so probing a promotion answers "Invalid input: a move is not UCI". With `makeUci` from chessops in its place EG2 passed in three of three recorded runs, and EG3 then failed each time with "timed out waiting for Show a correct move".
+* **Not a regression of that build:** the installed app of c60a34491, built before it, fails EG2 in the same scenario ("thrown verdict text missing").
+* **Open question:** whether EG3 waits for a button the thrown verdict does not always offer (`thrown.correctMove`), or cannot reach it in the panel.
