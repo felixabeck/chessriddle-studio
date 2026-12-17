@@ -77,6 +77,8 @@ test("summary counts finished attempts and rated deltas across consumers and res
             positional_rating: null,
             visualization_rating: null,
             evaluation_rating: null,
+            best_find_square_score: null,
+            best_name_square_score: null,
         },
         durability_uncertain: false,
     });
@@ -91,6 +93,8 @@ test("summary counts finished attempts and rated deltas across consumers and res
             positional_rating: null,
             visualization_rating: null,
             evaluation_rating: null,
+            best_find_square_score: null,
+            best_name_square_score: null,
         },
         durability_uncertain: false,
     });
@@ -200,6 +204,8 @@ test.each(["rejected", "unreadable", "raw"] as const)(
                 positional_rating: null,
                 visualization_rating: null,
                 evaluation_rating: null,
+                best_find_square_score: null,
+                best_name_square_score: null,
             },
             durability_uncertain: false,
         });
@@ -231,6 +237,8 @@ test("the first known handle after a failed profile read keeps finished attempts
             positional_rating: null,
             visualization_rating: null,
             evaluation_rating: null,
+            best_find_square_score: null,
+            best_name_square_score: null,
         },
         durability_uncertain: false,
     });
@@ -253,6 +261,8 @@ test("the first known handle after a failed profile read keeps finished attempts
             positional_rating: null,
             visualization_rating: null,
             evaluation_rating: null,
+            best_find_square_score: null,
+            best_name_square_score: null,
         },
         durability_uncertain: false,
     });
@@ -287,6 +297,8 @@ test.each(["disconnect", "replacement"])(
                     positional_rating: null,
                     visualization_rating: null,
                     evaluation_rating: null,
+                    best_find_square_score: null,
+                    best_name_square_score: null,
                 },
                 durability_uncertain: false,
             });

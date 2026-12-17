@@ -6,11 +6,13 @@ import { useTabAtom, WorkspaceTabScope } from "@/state/tabScope";
 import { useAnalysisTabLayoutKind } from "@/state/boardLayoutKind";
 import BoardTabLayout from "./BoardTabLayout";
 import { getTabTreeKey, isRepertoireTab, type Tab } from "@/utils/tabs";
+import { isTreelessTrainer } from "@/state/workspaceTypes";
 import BoardAnalysis from "../boards/BoardAnalysis";
 import BoardGame from "../boards/BoardGame";
 import { TreeStateContext, TreeStateProvider } from "../common/TreeStateContext";
 import MistakePractice from "../panels/analysis/MistakePractice";
 import Puzzles from "../puzzles/Puzzles";
+import CoordinatesTraining from "../coordinates/CoordinatesTraining";
 import EndgameTraining from "../endgames/EndgameTraining";
 import NewTabHome from "./NewTabHome";
 import FileFreshnessGate from "./FileFreshnessGate";
@@ -54,12 +56,16 @@ function TabSwitch({ tab, closeTab }: { tab: Tab; closeTab: (tabId: string) => v
       </WorkspaceTabScope>
     );
   }
-  // The endgame trainer keeps no stored tree: no tree store, no recovery gate.
-  if (tab.type === "endgames") {
+  // These trainers keep no stored tree: no tree store, no recovery gate.
+  if (isTreelessTrainer(tab)) {
     return (
       <WorkspaceTabScope tabId={tab.value}>
         <BoardTabLayout>
-          <EndgameTraining id={tab.value} />
+          {tab.type === "coordinates" ? (
+            <CoordinatesTraining id={tab.value} />
+          ) : (
+            <EndgameTraining id={tab.value} />
+          )}
         </BoardTabLayout>
       </WorkspaceTabScope>
     );

@@ -193,6 +193,7 @@ fn the_options_say_what_is_free_and_what_is_not() {
         "Needs Gold on the website: Riddle Streak,",
         "Only on the website, not in Studio: Riddle Streak",
         "For prices and the exact limits send the player to chessriddle.com; you do not know them.",
+        "## Coordinates\n",
         "## Outside Studio",
     ] {
         assert!(OPTIONS.contains(fact), "missing: {fact}");

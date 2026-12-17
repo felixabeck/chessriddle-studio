@@ -175,7 +175,7 @@ const currentTabSchema = z.object({
     name: z.string(),
     value: z.string(),
     treeKey: z.string().uuid().optional(),
-    type: z.enum(["new", "play", "analysis", "puzzles", "endgames"]),
+    type: z.enum(["new", "play", "analysis", "puzzles", "endgames", "coordinates"]),
     puzzleSource: z.enum(["chessriddle", "offline", "lessons"]).optional().catch(undefined),
     /** Lesson training's group; absent or `null` = all groups. */
     lessonGroup: z
@@ -308,12 +308,17 @@ export function getTabTreeKey(tab: Tab): string {
     return tab.treeKey ?? tab.value;
 }
 
+/** The trainers that keep nothing of an exercise: neither a stored tree nor one to copy or repair. */
+export function isTreelessTrainer(tab: Pick<Tab, "type">): boolean {
+    return tab.type === "endgames" || tab.type === "coordinates";
+}
+
 /**
- * Whether a tab keeps a stored game tree. The New Tab page and the endgame trainer do not: they
+ * Whether a tab keeps a stored game tree. The New Tab page and the treeless trainers do not: they
  * close without a discard question and never block quitting.
  */
 export function tabOwnsTree(tab: Pick<Tab, "type">): boolean {
-    return tab.type !== "new" && tab.type !== "endgames";
+    return tab.type !== "new" && !isTreelessTrainer(tab);
 }
 
 export function newWorkspaceId(reservedIds: Iterable<string> = []) {

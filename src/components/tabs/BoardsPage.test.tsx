@@ -297,6 +297,9 @@ vi.mock("../common/IconAction", () => ({
   },
 }));
 vi.mock("../puzzles/Puzzles", () => ({ default: () => <div data-testid="puzzles-child" /> }));
+vi.mock("../coordinates/CoordinatesTraining", () => ({
+  default: ({ id }: { id: string }) => <div data-testid="coordinates-child">{id}</div>,
+}));
 vi.mock("../endgames/EndgameTraining", () => ({
   default: ({ id }: { id: string }) => <div data-testid="endgames-child">{id}</div>,
 }));
@@ -1552,15 +1555,18 @@ test("mistake practice stands in place of the board only for the game it was sta
   }
 });
 
-test("an endgames tab renders its trainer without a tree store or recovery gate", async () => {
-  store.set(tabsAtom, [{ ...fixtures.tabs[0]!, type: "endgames" }]);
-  await renderPage();
-  await vi.waitFor(() =>
-    expect(container.querySelector('[data-testid="endgames-child"]')).not.toBeNull(),
-  );
-  expect(fixtures.providerStores.size).toBe(0);
-  expect(fixtures.createTreeStore).not.toHaveBeenCalled();
-});
+test.each(["endgames", "coordinates"] as const)(
+  "%s: the tab renders its trainer without a tree store or recovery gate",
+  async (type) => {
+    store.set(tabsAtom, [{ ...fixtures.tabs[0]!, type }]);
+    await renderPage();
+    await vi.waitFor(() =>
+      expect(container.querySelector(`[data-testid="${type}-child"]`)).not.toBeNull(),
+    );
+    expect(fixtures.providerStores.size).toBe(0);
+    expect(fixtures.createTreeStore).not.toHaveBeenCalled();
+  },
+);
 
 test("BoardsPage passes kind prop reacting to isRepertoireTab, preparation opening, and preparation replacement", async () => {
   const repTab: TabFixture = {

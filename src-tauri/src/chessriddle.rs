@@ -2,9 +2,10 @@
 
 use crate::{
     chessriddle_training::{
-        self as training, TrainingClassification, TrainingClassifyRequest, TrainingHintRequest,
-        TrainingNextRequest, TrainingPuzzle, TrainingSettings, TrainingSettingsChange,
-        TrainingSource, TrainingSubmission, TrainingVerdict,
+        self as training, CoordinatesSaved, CoordinatesSubmission, TrainingClassification,
+        TrainingClassifyRequest, TrainingHintRequest, TrainingNextRequest, TrainingPuzzle,
+        TrainingSettings, TrainingSettingsChange, TrainingSource, TrainingSubmission,
+        TrainingVerdict,
     },
     credentials::{ChessRiddleAccountHandle, ChessRiddleAccountMetadata, ChessRiddleCredentials},
     error::Error,
@@ -212,6 +213,10 @@ pub(crate) struct AccountProfile {
     /// The one rating of pre-moves, pieceless and opening blunder puzzles.
     pub visualization_rating: Option<f64>,
     pub evaluation_rating: Option<f64>,
+    /// The best score of a 30-second coordinates round that asked to find squares.
+    pub best_find_square_score: Option<u32>,
+    /// The same for rounds that asked to name squares.
+    pub best_name_square_score: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
@@ -353,6 +358,10 @@ struct UserResponse {
     visualization_rating: Option<serde_json::Value>,
     #[serde(default)]
     evaluation_rating: Option<serde_json::Value>,
+    #[serde(default)]
+    best_find_square_score: Option<serde_json::Value>,
+    #[serde(default)]
+    best_name_square_score: Option<serde_json::Value>,
 }
 
 fn finite_rating(value: Option<&serde_json::Value>) -> Option<f64> {
@@ -360,6 +369,15 @@ fn finite_rating(value: Option<&serde_json::Value>) -> Option<f64> {
         .and_then(serde_json::Value::as_f64)
         .filter(|value| value.is_finite())
 }
+
+/// A best score of the account; the server's 0 means that no round counted yet.
+fn best_score(value: Option<&serde_json::Value>) -> Option<u32> {
+    value
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|value| *value > 0)
+}
+
 #[derive(Deserialize)]
 struct Permissions {
     tier: Plan,
@@ -427,6 +445,7 @@ enum Action {
     Submit(TrainingSubmission),
     Hint(TrainingHintRequest),
     Classify(TrainingClassifyRequest),
+    SubmitCoordinates(CoordinatesSubmission),
     OpenUpgrade(BrowserOpener),
     Status,
     IsConnected,
@@ -459,6 +478,7 @@ enum Reply {
     Verdict(TrainingVerdict),
     HintSquare(Option<String>),
     Classification(TrainingClassification),
+    CoordinatesSaved(CoordinatesSaved),
     Opened,
     Status(AccountStatus),
     Connected(bool),
@@ -958,6 +978,8 @@ impl Worker {
                 positional_rating,
                 visualization_rating,
                 evaluation_rating,
+                best_find_square_score: best_score(profile.best_find_square_score.as_ref()),
+                best_name_square_score: best_score(profile.best_name_square_score.as_ref()),
             },
             durability_uncertain: session.durability_uncertain,
         })
@@ -1091,6 +1113,19 @@ impl Worker {
             return Err(training::server_error(status, &response));
         }
         training::classification(&response, &request).map(Reply::Classification)
+    }
+
+    /// Saves a finished coordinates round. The server stores a repeated round once, by its id.
+    async fn submit_coordinates(
+        &mut self,
+        request: CoordinatesSubmission,
+    ) -> Result<Reply, AccountError> {
+        let body = training::coordinates_body(&request)?;
+        let url = self.endpoints.api(training::COORDINATES_SUBMIT_ROUTE);
+        let (status, response) = self
+            .authenticated(self.http.clone(), |http| http.post(&url).json(&body))
+            .await?;
+        training::coordinates_saved(status, &response).map(Reply::CoordinatesSaved)
     }
 
     async fn connect(&mut self, opener: BrowserOpener) -> Result<AccountStatus, AccountError> {
@@ -1254,6 +1289,7 @@ impl Worker {
             Action::Submit(request) => self.submit(request).await,
             Action::Hint(request) => self.hint(request).await,
             Action::Classify(request) => self.classify(request).await,
+            Action::SubmitCoordinates(request) => self.submit_coordinates(request).await,
             Action::OpenUpgrade(opener) => {
                 self.endpoints.open_link(
                     &format!("{}/subscription", self.endpoints.web_origin),
@@ -1394,6 +1430,21 @@ pub(crate) async fn chessriddle_training_classify(
 ) -> Result<TrainingClassification, AccountError> {
     match owner(&state)?.request(Action::Classify(request)).await? {
         Reply::Classification(value) => Ok(value),
+        _ => Err(AccountError::Server),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chessriddle_coordinates_submit(
+    state: tauri::State<'_, crate::AppState>,
+    request: CoordinatesSubmission,
+) -> Result<CoordinatesSaved, AccountError> {
+    match owner(&state)?
+        .request(Action::SubmitCoordinates(request))
+        .await?
+    {
+        Reply::CoordinatesSaved(value) => Ok(value),
         _ => Err(AccountError::Server),
     }
 }
@@ -1637,6 +1688,8 @@ mod tests {
         hint_status: AtomicU16,
         hint_bodies: Mutex<Vec<serde_json::Value>>,
         classify_bodies: Mutex<Vec<serde_json::Value>>,
+        coordinates_status: AtomicU16,
+        coordinates_bodies: Mutex<Vec<serde_json::Value>>,
         credentials: Arc<ChessRiddleCredentials>,
     }
 
@@ -1937,6 +1990,8 @@ mod tests {
             body["positional_rating"] = serde_json::json!(rating - 100.0);
             body["visualization_rating"] = serde_json::json!(rating - 200.0);
             body["evaluation_rating"] = serde_json::json!(rating - 300.0);
+            body["best_find_square_score"] = serde_json::json!(23);
+            body["best_name_square_score"] = serde_json::json!(0);
         }
         (
             if state
@@ -1979,6 +2034,27 @@ mod tests {
             .into_response()
     }
 
+    async fn coordinates_submit(
+        State(state): State<Arc<ServerState>>,
+        headers: HeaderMap,
+        Json(body): Json<serde_json::Value>,
+    ) -> axum::response::Response {
+        attribution(&headers);
+        assert!(headers.contains_key("Authorization"));
+        state.coordinates_bodies.lock().unwrap().push(body);
+        let status = state.coordinates_status.load(Ordering::SeqCst);
+        let answer = match status {
+            200 | 201 => serde_json::json!({
+                "id": 1, "mode": "findSquare", "score": 23,
+                "created_at": "2026-12-17T10:00:00Z", "is_new_record": status == 201,
+            }),
+            _ => serde_json::json!({
+                "error": {"code": "FORBIDDEN", "details": {"reason": "desktop_route_forbidden"}},
+            }),
+        };
+        (StatusCode::from_u16(status).unwrap(), Json(answer)).into_response()
+    }
+
     struct Fixture {
         endpoints: Endpoints,
         state: Arc<ServerState>,
@@ -2011,6 +2087,8 @@ mod tests {
                 hint_status: AtomicU16::new(HINT_SQUARE),
                 hint_bodies: Mutex::new(Vec::new()),
                 classify_bodies: Mutex::new(Vec::new()),
+                coordinates_status: AtomicU16::new(201),
+                coordinates_bodies: Mutex::new(Vec::new()),
                 credentials,
             });
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2036,6 +2114,7 @@ mod tests {
                 )
                 .route("/api/v1/puzzles/1/hint", post(training_hint))
                 .route("/api/v1/puzzles/1/classify", post(training_classify))
+                .route("/api/v1/coordinates/submit", post(coordinates_submit))
                 .with_state(state.clone());
             let (shutdown, stopped) = oneshot::channel();
             let task = tokio::spawn(async move {
@@ -2140,12 +2219,16 @@ mod tests {
         assert_eq!(account.positional_rating, Some(1450.0));
         assert_eq!(account.visualization_rating, Some(1350.0));
         assert_eq!(account.evaluation_rating, Some(1250.0));
+        assert_eq!(account.best_find_square_score, Some(23));
+        // The server's 0 says that no round counted yet.
+        assert_eq!(account.best_name_square_score, None);
         *fixture.state.profile_rating.lock().unwrap() = None;
         let account = connected(owner.request(Action::Status).await.unwrap());
         assert_eq!(account.tactic_rating, None);
         assert_eq!(account.positional_rating, None);
         assert_eq!(account.visualization_rating, None);
         assert_eq!(account.evaluation_rating, None);
+        assert_eq!(account.best_find_square_score, None);
         assert_eq!(fixture.state.profiles.load(Ordering::SeqCst), 2);
         fixture.stop().await;
     }
@@ -2644,6 +2727,47 @@ mod tests {
             Err(AccountError::InvalidRequest)
         ));
         assert_eq!(fixture.state.hint_bodies.lock().unwrap().len(), sent);
+        fixture.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_coordinates_round_is_saved_on_the_account() {
+        let (_temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
+        credentials
+            .store("user".into(), "initial-refresh".into())
+            .await
+            .unwrap();
+        let fixture = Fixture::new(credentials);
+        let owner = fixture.owner();
+        let request = || CoordinatesSubmission {
+            mode: training::CoordinatesMode::FindSquare,
+            score: 23,
+            attempt_id: "550e8400-e29b-41d4-a716-446655440000".into(),
+            finished_at: 1_765_620_000_000.0,
+        };
+        for (status, expected) in [
+            (201, Ok(true)),
+            (200, Ok(false)),
+            (403, Err(AccountError::UpdateRequired)),
+        ] {
+            fixture
+                .state
+                .coordinates_status
+                .store(status, Ordering::SeqCst);
+            let reply = owner
+                .request(Action::SubmitCoordinates(request()))
+                .await
+                .map(|reply| match reply {
+                    Reply::CoordinatesSaved(saved) => saved.new_record,
+                    _ => panic!("a round answered with another reply"),
+                });
+            assert_eq!(reply, expected, "{status}");
+        }
+        let expected = serde_json::to_value(training::coordinates_body(&request()).unwrap());
+        assert_eq!(
+            fixture.state.coordinates_bodies.lock().unwrap().as_slice(),
+            vec![expected.unwrap(); 3]
+        );
         fixture.stop().await;
     }
 

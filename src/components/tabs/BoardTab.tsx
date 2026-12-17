@@ -10,6 +10,7 @@ import type { DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
 import {
   AnalysisIcon,
   PuzzlesIcon,
+  CoordinatesIcon,
   EndgamesIcon,
   GameIcon,
   DatabaseIcon,
@@ -115,6 +116,9 @@ export function BoardTabIcon({ tab }: { tab: Tab }) {
   }
   if (tab.type === "endgames") {
     return <EndgamesIcon size="0.875rem" />;
+  }
+  if (tab.type === "coordinates") {
+    return <CoordinatesIcon size="0.875rem" />;
   }
   if (tab.type === "play") {
     return <GameIcon size="0.875rem" />;

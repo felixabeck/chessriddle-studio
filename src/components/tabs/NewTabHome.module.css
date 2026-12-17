@@ -17,7 +17,8 @@
   row-gap: var(--mantine-spacing-md);
 }
 .actions {
-  column-gap: calc(2 * var(--mantine-spacing-md));
+  /* With the buttons' own gap just small enough for one English row at 1440px. */
+  column-gap: calc(2 * var(--mantine-spacing-sm));
 }
 .actions > div {
   min-width: 0;

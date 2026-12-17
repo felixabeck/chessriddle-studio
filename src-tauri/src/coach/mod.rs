@@ -15,6 +15,7 @@ pub(crate) mod chat_completions;
 pub(crate) mod chatgpt;
 pub(crate) mod connections;
 pub(crate) mod conversation;
+pub(crate) mod coordinates_rounds;
 pub(crate) mod document_pictures;
 pub(crate) mod document_text;
 pub(crate) mod driver;

@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Separadores e página Novo separador
 summary: Abra, alterne, reordene, mude o nome, duplique e feche separadores, e comece tarefas na página Novo separador.
-source: 9035dfc0553ffeb6
+source: f327efa6305bacd9
 ---
 
 A barra de navegação no topo contém o menu da aplicação, uma ligação fixa para [[page:library]] ({{label:SideBar.Library}}), os separadores de página abertos ([[page:accounts]], [[page:engines]], [[page:settings]]), os seus separadores de tabuleiro e os botões {{label:Navigation.Feedback}} e {{label:Navigation.Assistant}}.
@@ -14,6 +14,7 @@ Em [[page:new-tab]], os botões de ação iniciam um fluxo de trabalho no separa
 - {{label:Home.Card.AnalysisBoard.Title}}: abrir um tabuleiro de análise vazio.
 - {{label:Home.Card.Puzzle.Title}}: abrir o treino de problemas.
 - {{label:Home.Card.Endgames.Title}}: treinar finais teóricos contra o Studio.
+- {{label:Coordinates.Title}}: Aprenda os nomes das casas.
 - {{label:Home.Card.NewRepertoire.Title}}: criar um novo ficheiro de repertório de aberturas.
 - {{label:Home.Card.ImportGame.Button}}: importar um ficheiro PGN, PGN colado, uma ligação de partida em linha ou uma FEN.
 

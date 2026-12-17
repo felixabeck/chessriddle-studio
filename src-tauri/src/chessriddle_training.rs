@@ -10,6 +10,11 @@ use shakmaty::{
 };
 use specta::Type;
 
+mod coordinates;
+pub(crate) use coordinates::{
+    coordinates_body, coordinates_saved, CoordinatesMode, CoordinatesSaved, CoordinatesSubmission,
+    COORDINATES_SUBMIT_ROUTE,
+};
 mod explanation;
 pub(crate) use explanation::{website_language, TrainingExplanation};
 
@@ -556,7 +561,7 @@ pub(crate) struct TrainingGame {
     pub ply: u16,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum TrainingSide {
     White,

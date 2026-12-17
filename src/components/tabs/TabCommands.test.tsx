@@ -428,20 +428,21 @@ test("select, duplicate, rename, reorder and new tab are callable without Boards
   await vi.waitFor(() => expect(fixtures.navigate).toHaveBeenCalledWith({ to: "/" }));
 });
 
-test("duplicating an endgames tab seeds no tree", async () => {
-  store.set(
-    tabsAtom,
-    store
-      .get(tabsAtom)
-      .map((tab) => (tab.value === "current" ? { ...tab, type: "endgames" } : tab)),
-  );
-  await renderOwner();
-  await act(async () => latest!.duplicateTab("current"));
-  expect(store.get(tabsAtom)).toHaveLength(3);
-  expect(store.get(tabsAtom)[2]).toMatchObject({ type: "endgames" });
-  expect(fixtures.cloneDurable).not.toHaveBeenCalled();
-  expect(fixtures.seed).not.toHaveBeenCalled();
-});
+test.each(["endgames", "coordinates"] as const)(
+  "duplicating a %s tab seeds no tree",
+  async (type) => {
+    store.set(
+      tabsAtom,
+      store.get(tabsAtom).map((tab) => (tab.value === "current" ? { ...tab, type } : tab)),
+    );
+    await renderOwner();
+    await act(async () => latest!.duplicateTab("current"));
+    expect(store.get(tabsAtom)).toHaveLength(3);
+    expect(store.get(tabsAtom)[2]).toMatchObject({ type });
+    expect(fixtures.cloneDurable).not.toHaveBeenCalled();
+    expect(fixtures.seed).not.toHaveBeenCalled();
+  },
+);
 
 test("duplicating a repertoire tree tab makes an analysis of its own (f-20261212-08)", async () => {
   const file = {
@@ -478,7 +479,7 @@ test("duplicating a repertoire tree tab makes an analysis of its own (f-20261212
   );
 });
 
-test.each(["new", "endgames"] as const)(
+test.each(["new", "endgames", "coordinates"] as const)(
   "closing a %s tab over unreadable storage creates no tree and closes",
   async (type) => {
     fixtures.tabs = [

@@ -1804,3 +1804,12 @@ finding ids and date.
 - **Ruled out:** Strategy Riddle Streak and the guided second attempt.
 - **Decided by the implementing session (not Felix's words):** the explanation stands in its own card above the engine, not inside the Variation Tree as on the website, because that card has no height left after a verdict. Belarusian, Norwegian and Ukrainian read the English text, because the website has none in those languages. The note above Mistakes is gone: Studio now has every type's mistakes.
 - **Date:** 2026-12-17.
+
+## 2026-12-17 — Coordinates training comes to Studio as its own tab
+
+- **Question:** Where does the website's coordinates trainer live in Studio, and does it need a ChessRiddle account?
+- **Choice (Felix, 2026-12-17, accepting the recommendation):** Its own tab, opened from the New Tab page beside Endgames, free, offline and without an account. The rules are the website's. With a connected account, 30-second rounds count for the website's personal records. Finished rounds are recorded for the Coach.
+- **Felix's words (verbatim, 2026-12-17):** "Implement coordinates training in Studio. We are already on the way to implement all the puzzle types from the Chess World website into Studio." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** A mode in the ChessRiddle menu, which would need an account and stand among rating, hint and submit controls that do not apply.
+- **Decided by the implementing session (not Felix's words):** the choices are remembered, the result stands in the panel instead of a pop-up, and the panel shows the personal best. Leaving the tab throws a timed round away and ends one without a limit. A round nobody answered is neither saved nor recorded. A board setting that names every square is shown as names at the edge here, because it would give every answer away. Technical record: `d-20261217-13`.
+- **Date:** 2026-12-17.

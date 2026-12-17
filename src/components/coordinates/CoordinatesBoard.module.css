@@ -1,0 +1,83 @@
+.area {
+  width: 100%;
+  height: 100%;
+  container-type: size;
+}
+
+/* The board takes the width, or the height the names leave; the names stand right under it. */
+.stack {
+  --choices-height: calc(5.5rem + var(--mantine-spacing-xs));
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-sm);
+  width: min(100cqw, 100cqh);
+}
+
+.stack[data-naming] {
+  width: min(100cqw, calc(100cqh - var(--choices-height) - var(--mantine-spacing-sm)));
+}
+
+.board {
+  display: flex;
+}
+
+.squares {
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.squares[data-clickable] {
+  cursor: pointer;
+}
+
+.squares :global(square.coordinate-asked) {
+  background-color: color-mix(in srgb, var(--mantine-color-green-6) 65%, transparent);
+  box-shadow: inset 0 0 0 4px var(--mantine-color-green-9);
+}
+
+.squares :global(square.coordinate-solution) {
+  box-shadow: inset 0 0 0 4px var(--mantine-color-red-7);
+}
+
+.squares :global(square.coordinate-right) {
+  background-color: color-mix(in srgb, var(--mantine-color-green-6) 65%, transparent);
+}
+
+.squares :global(square.coordinate-wrong) {
+  background-color: color-mix(in srgb, var(--mantine-color-red-6) 65%, transparent);
+}
+
+/* The name to find stands over the board and lets every click through. */
+.name {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.name > span {
+  padding: 0.5rem 1.5rem;
+  border-radius: var(--mantine-radius-md);
+  background: rgba(0, 0, 0, 0.72);
+  color: var(--mantine-color-white);
+  font-size: 3rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.name[data-wrong] > span {
+  background: color-mix(in srgb, var(--mantine-color-red-9) 88%, transparent);
+}
+
+/* Always as high as two rows of names, so that the board keeps its size between rounds. */
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: 2.75rem;
+  gap: var(--mantine-spacing-xs);
+  height: var(--choices-height);
+}

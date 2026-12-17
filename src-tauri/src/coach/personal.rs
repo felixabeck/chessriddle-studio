@@ -8013,6 +8013,7 @@ pub(crate) mod tests {
                 at: 1_765_620_000_000.0,
                 verdict: None,
                 puzzle: None,
+                round: None,
             }],
         )
         .await

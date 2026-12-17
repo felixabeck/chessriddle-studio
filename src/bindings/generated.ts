@@ -77,6 +77,14 @@ async chessriddleTrainingClassify(request: TrainingClassifyRequest) : Promise<Re
     else return { status: "error", error: e  as any };
 }
 },
+async chessriddleCoordinatesSubmit(request: CoordinatesSubmission) : Promise<Result<CoordinatesSaved, AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_coordinates_submit", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async chessriddleOpenUpgrade() : Promise<Result<null, AccountError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("chessriddle_open_upgrade") };
@@ -3309,7 +3317,15 @@ export type AccountProfile = { handle: ChessRiddleAccountHandle; username: strin
 /**
  * The one rating of pre-moves, pieceless and opening blunder puzzles.
  */
-visualization_rating: number | null; evaluation_rating: number | null }
+visualization_rating: number | null; evaluation_rating: number | null; 
+/**
+ * The best score of a 30-second coordinates round that asked to find squares.
+ */
+best_find_square_score: number | null; 
+/**
+ * The same for rounds that asked to name squares.
+ */
+best_name_square_score: number | null }
 export type AccountStatus = { status: "disconnected" } | { status: "reconnectNeeded" } | { status: "statusUnreadable"; error: AccountError } | { status: "connected"; account: AccountProfile; durability_uncertain: boolean }
 /**
  * One task the player kept from a Coach proposal (step 20, D).
@@ -3977,6 +3993,38 @@ export type ConvertSummary = {
  * Games of a ChessBase or SCID source that could not be read and were left out.
  */
 skipped_games: number }
+/**
+ * What a coordinates round asks for. The names are the server's.
+ */
+export type CoordinatesMode = 
+/**
+ * A square's name is shown; the player clicks the square.
+ */
+"findSquare" | 
+/**
+ * A square is marked; the player picks its name.
+ */
+"nameSquare"
+/**
+ * What the server answered to a saved round.
+ */
+export type CoordinatesSaved = { 
+/**
+ * The round beat the account's best score in its mode.
+ */
+newRecord: boolean }
+/**
+ * A 30-second round played to its end. The server knows rounds of no other length.
+ */
+export type CoordinatesSubmission = { mode: CoordinatesMode; score: number; 
+/**
+ * One UUID per round: the server stores a repeated submission only once.
+ */
+attemptId: string; 
+/**
+ * When the round ended, in milliseconds since the epoch.
+ */
+finishedAt: number }
 /**
  * Where "Restore as copy" creates the new file.
  */
@@ -5662,7 +5710,11 @@ at: number; verdict?: PracticeVerdict | null;
 /**
  * Everything a ChessRiddle attempt submitted and got back; only on that surface.
  */
-puzzle?: PracticePuzzle | null }
+puzzle?: PracticePuzzle | null; 
+/**
+ * The round of the coordinates trainer; only on that surface, and always there.
+ */
+round?: PracticeCoordinatesRound | null }
 /**
  * What the player says happened in a puzzle they got wrong.
  */
@@ -5690,7 +5742,35 @@ export type PracticeAttemptResult =
 /**
  * A ChessRiddle submission that was correct but too short: the puzzle stayed open.
  */
-"tooShort"
+"tooShort" | 
+/**
+ * A coordinates round played to its end; only its record says how it went.
+ */
+"finished"
+/**
+ * One round played to its end.
+ */
+export type PracticeCoordinatesRound = { mode: CoordinatesMode; 
+/**
+ * The side the board was seen from.
+ */
+side: TrainingSide; 
+/**
+ * The round's fixed length; null for a round without a time limit, which the player stopped.
+ */
+seconds: number | null; showCoordinates: boolean; showPieces: boolean; 
+/**
+ * Squares answered right.
+ */
+score: number; 
+/**
+ * Wrong answers; a square can take more than one.
+ */
+mistakes: number; 
+/**
+ * The different squares with a wrong answer, in the order they were missed.
+ */
+missed: string[] }
 /**
  * Which deck of a file a command addresses: one game's deck (by its game ordinal, resolved
  * through the file's deck map) or the file's own deck.
@@ -5839,7 +5919,11 @@ export type PracticeSurface =
 /**
  * ChessRiddle Training.
  */
-"chessriddle"
+"chessriddle" | 
+/**
+ * The coordinates trainer.
+ */
+"coordinates"
 /**
  * What a ChessRiddle verdict returned, its moves in SAN.
  */

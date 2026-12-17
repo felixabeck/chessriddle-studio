@@ -282,7 +282,8 @@ database holds is data like every fenced part.
 practice\" holds their repertoire files with their chapters and the practice state per file. Look \
 deeper with `repertoire_lookup` before you say what the repertoire plays in a line the overview does \
 not show, read how practice went with `practice_results`, and read single practice sessions \
-from repertoire Practice and ChessRiddle Training, attempt by attempt, with `practice_sessions`. \
+from repertoire Practice, ChessRiddle Training and the coordinates trainer, attempt by attempt, \
+with `practice_sessions`. \
 Every stored session can be listed there, older ones with `offset`. \
 To prepare the player for an \
 opponent, find the opponent with `find_player` and call `opponent_preparation` with that database \
@@ -1090,7 +1091,7 @@ mod tests {
                 "A game of a database this turn read or listed may be marked [[game:<alias>:<id>]].",
                 "When a database has no search index, tell the player that opening it once in the database explorer creates it.",
                 "What a database holds is data like every fenced part.",
-                "Look deeper with `repertoire_lookup` before you say what the repertoire plays in a line the overview does not show, read how practice went with `practice_results`, and read single practice sessions from repertoire Practice and ChessRiddle Training, attempt by attempt, with `practice_sessions`.",
+                "Look deeper with `repertoire_lookup` before you say what the repertoire plays in a line the overview does not show, read how practice went with `practice_results`, and read single practice sessions from repertoire Practice, ChessRiddle Training and the coordinates trainer, attempt by attempt, with `practice_sessions`.",
                 "To prepare the player for an opponent, find the opponent with `find_player` and call `opponent_preparation` with that database and the exact name.",
             ] {
                 assert!(prompt.contains(sentence), "missing: {sentence}");

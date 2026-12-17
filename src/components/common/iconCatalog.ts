@@ -16,6 +16,7 @@ import {
     Info,
     Library,
     ListOrdered,
+    MapPin,
     MessageSquarePlus,
     MessagesSquare,
     Puzzle,
@@ -59,6 +60,7 @@ export const EMOJI_IDENTITIES = {
     thinking: { glyph: "🤔", chessRiddle: "common.thinking" },
     variationTree: { glyph: "🌳", chessRiddle: "common.tree" },
     endgames: { glyph: "⏳", chessRiddle: "motif.endgame" },
+    coordinates: { glyph: "📍", chessRiddle: "nav.coordinates" },
     trainOpenings: { glyph: "🏋️", chessRiddle: "nav.training" },
     repertoire: { glyph: "📖", chessRiddle: "puzzle_type.opening_blunder" },
     importGame: { glyph: "📥" },
@@ -143,6 +145,8 @@ export const DatabaseIcon: LucideIcon = Database;
 export const PuzzlesIcon: LucideIcon = Puzzle;
 /** The endgame trainer: its board tab. */
 export const EndgamesIcon: LucideIcon = ChessKing;
+/** The coordinates trainer: its board tab. */
+export const CoordinatesIcon: LucideIcon = MapPin;
 export const RepertoireIcon: LucideIcon = BookBookmark;
 export const TournamentIcon: LucideIcon = Trophy;
 export const SettingsIcon: LucideIcon = Settings;
@@ -179,6 +183,7 @@ export const LUCIDE_IDENTITIES = {
     database: { icon: DatabaseIcon },
     puzzles: { icon: PuzzlesIcon, chessRiddle: "puzzles" },
     endgames: { icon: EndgamesIcon },
+    coordinates: { icon: CoordinatesIcon, chessRiddle: "coordinates" },
     repertoire: { icon: RepertoireIcon },
     tournament: { icon: TournamentIcon, chessRiddle: "leaderboard" },
     settings: { icon: SettingsIcon, chessRiddle: "settings" },

@@ -1,6 +1,6 @@
 //! Practice session records (Coach full access, package C, f-20261212-03).
 //!
-//! Repertoire Practice and ChessRiddle Training write one record per session into a store of its
+//! Repertoire Practice, ChessRiddle Training and the coordinates trainer write one record per session into a store of its
 //! own, `coach/practice-sessions.db3`, never into the notebook's file, so the notebook's daily and
 //! migration backups stay small (the precedent of `material-files.db3`). A session holds its
 //! surface, what was practised, its start, its last attempt and its end; an attempt holds the
@@ -19,7 +19,10 @@
 //! and the session is marked cut), and every field is bounded; an oversized field is refused,
 //! never cut.
 //!
-//! `Puzzle` and `Note` are nullable columns added when the store opens, without a schema version:
+//! An attempt of the coordinates trainer is one round played to its end
+//! ([`PracticeCoordinatesRound`]), with the result `finished`.
+//!
+//! `Puzzle`, `Note` and `Round` are nullable columns added when the store opens, without a schema version:
 //! another version would recreate the file and lose every recorded session.
 //!
 //! Open policy, as the material files' store: a file of a newer schema is left untouched and
@@ -38,6 +41,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     backend::{ToolCall, ToolSpec},
+    coordinates_rounds::{round_text, rounds_text, valid_round, PracticeCoordinatesRound},
     error::CoachError,
     notebook::MAX_CATEGORY_NAME_CHARS,
     personal::PersonalActivity,
@@ -98,6 +102,8 @@ pub(crate) enum PracticeSurface {
     Practice,
     /// ChessRiddle Training.
     Chessriddle,
+    /// The coordinates trainer.
+    Coordinates,
 }
 
 impl PracticeSurface {
@@ -105,6 +111,7 @@ impl PracticeSurface {
         match self {
             Self::Practice => "practice",
             Self::Chessriddle => "chessriddle",
+            Self::Coordinates => "coordinates",
         }
     }
 
@@ -112,6 +119,7 @@ impl PracticeSurface {
         match key {
             "practice" => Some(Self::Practice),
             "chessriddle" => Some(Self::Chessriddle),
+            "coordinates" => Some(Self::Coordinates),
             _ => None,
         }
     }
@@ -120,6 +128,7 @@ impl PracticeSurface {
         match self {
             Self::Practice => "repertoire practice",
             Self::Chessriddle => "ChessRiddle Training",
+            Self::Coordinates => "coordinates trainer",
         }
     }
 }
@@ -136,6 +145,8 @@ pub(crate) enum PracticeAttemptResult {
     Introduced,
     /// A ChessRiddle submission that was correct but too short: the puzzle stayed open.
     TooShort,
+    /// A coordinates round played to its end; only its record says how it went.
+    Finished,
 }
 
 impl PracticeAttemptResult {
@@ -145,6 +156,7 @@ impl PracticeAttemptResult {
             Self::Wrong => "wrong",
             Self::Introduced => "introduced",
             Self::TooShort => "tooShort",
+            Self::Finished => "finished",
         }
     }
 
@@ -154,6 +166,7 @@ impl PracticeAttemptResult {
             "wrong" => Some(Self::Wrong),
             "introduced" => Some(Self::Introduced),
             "tooShort" => Some(Self::TooShort),
+            "finished" => Some(Self::Finished),
             _ => None,
         }
     }
@@ -213,6 +226,9 @@ pub(crate) struct PracticeAttemptInput {
     /// Everything a ChessRiddle attempt submitted and got back; only on that surface.
     #[serde(default)]
     pub puzzle: Option<PracticePuzzle>,
+    /// The round of the coordinates trainer; only on that surface, and always there.
+    #[serde(default)]
+    pub round: Option<PracticeCoordinatesRound>,
 }
 
 /// What the player says happened in a puzzle they got wrong.
@@ -309,6 +325,8 @@ pub(crate) struct SessionSummary {
     pub active_ms: i64,
     /// The totals of the session's recorded puzzles.
     pub puzzles: Option<PuzzleTotals>,
+    /// The totals of the session's coordinates rounds, as the Coach reads them.
+    pub rounds: Option<String>,
 }
 
 /// One stored attempt.
@@ -328,6 +346,7 @@ pub(crate) struct AttemptRow {
     pub verdict: Option<PracticeVerdict>,
     pub puzzle: Option<PracticePuzzle>,
     pub note: Option<PracticeAttemptNote>,
+    pub round: Option<PracticeCoordinatesRound>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -387,6 +406,17 @@ fn validate_attempt(
         // A submission that was too short is only its record.
         None => attempt.result != PracticeAttemptResult::TooShort,
     };
+    let round_ok = match &attempt.round {
+        Some(round) => {
+            surface == PracticeSurface::Coordinates
+                && attempt.result == PracticeAttemptResult::Finished
+                && valid_round(round)
+        }
+        None => {
+            surface != PracticeSurface::Coordinates
+                && attempt.result != PracticeAttemptResult::Finished
+        }
+    };
     let verdict_ok = attempt.verdict.as_ref().is_none_or(|verdict| {
         verdict.shown_line.len() <= MAX_SHOWN_PLIES
             && verdict.shown_line.iter().all(|san| valid_san(san))
@@ -401,6 +431,7 @@ fn validate_attempt(
         || !attempt.moves.iter().all(|san| valid_san(san))
         || !verdict_ok
         || !puzzle_ok
+        || !round_ok
     {
         return Err(CoachError::InvalidInput);
     }
@@ -551,6 +582,7 @@ impl PracticeSessionStore {
                 }
                 if let Some(mut summary) = row? {
                     summary.puzzles = totals_in(open, &summary, cancel)?;
+                    summary.rounds = rounds_in(open, &summary, cancel)?;
                     sessions.push(summary);
                 }
             }
@@ -684,7 +716,7 @@ impl StoreDomainError for PracticeStoreError {
 }
 
 /// The surfaces this version knows, for the rows of `PracticeSessions s` it lists and counts.
-const KNOWN_SURFACE: &str = "s.Surface IN ('practice', 'chessriddle')";
+const KNOWN_SURFACE: &str = "s.Surface IN ('practice', 'chessriddle', 'coordinates')";
 
 static SUMMARY_SELECT: LazyLock<String> = LazyLock::new(|| {
     format!(
@@ -732,6 +764,7 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<SessionSum
         too_short: row.get(14)?,
         active_ms: row.get::<_, Option<i64>>(15)?.unwrap_or(0),
         puzzles: None,
+        rounds: None,
     }))
 }
 
@@ -785,6 +818,30 @@ fn totals_in(
         }
     }
     Ok(puzzle_totals(&puzzles))
+}
+
+/// The totals over every round of `summary`'s session, whichever page is read.
+fn rounds_in(
+    connection: &Connection,
+    summary: &SessionSummary,
+    cancel: &CancellationToken,
+) -> Result<Option<String>, StoreOpError<PracticeStoreError>> {
+    if summary.surface != PracticeSurface::Coordinates {
+        return Ok(None);
+    }
+    let mut select = connection.prepare(
+        "SELECT Ord, Round FROM PracticeAttempts WHERE SessionId = ?1 AND Round IS NOT NULL \
+         ORDER BY Ord",
+    )?;
+    let mut rows = select.query([&summary.id])?;
+    let mut rounds: Vec<PracticeCoordinatesRound> = Vec::new();
+    while let Some(row) = rows.next()? {
+        if cancel.is_cancelled() {
+            return Err(StoreOpError::Cancelled);
+        }
+        rounds.extend(stored_json("round", &summary.id, row.get(0)?, row.get(1)?));
+    }
+    Ok(rounds_text(&rounds))
 }
 
 fn append_in(
@@ -856,8 +913,8 @@ fn append_in(
             .map(|verdict| json!(verdict).to_string());
         tx.execute(
             "INSERT INTO PracticeAttempts (SessionId, Ord, Exercise, Fen, Result, Expected, Moves, \
-             Retries, Hint, SolutionShown, ResponseMs, At, Verdict, Puzzle) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+             Retries, Hint, SolutionShown, ResponseMs, At, Verdict, Puzzle, Round) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
                 start.id,
                 count,
@@ -873,6 +930,7 @@ fn append_in(
                 at,
                 verdict,
                 attempt.puzzle.as_ref().map(|puzzle| json!(puzzle).to_string()),
+                attempt.round.as_ref().map(|round| json!(round).to_string()),
             ],
         )?;
         stored += 1;
@@ -910,10 +968,11 @@ fn read_in(
         return Ok(None);
     };
     summary.puzzles = totals_in(connection, &summary, cancel)?;
+    summary.rounds = rounds_in(connection, &summary, cancel)?;
     let mut select = connection.prepare(
         "SELECT Ord, Exercise, Fen, Result, Expected, Moves, Retries, Hint, SolutionShown, \
-         ResponseMs, At, Verdict, Puzzle, Note FROM PracticeAttempts WHERE SessionId = ?1 ORDER BY Ord \
-         LIMIT ?2 OFFSET ?3",
+         ResponseMs, At, Verdict, Puzzle, Note, Round FROM PracticeAttempts WHERE SessionId = ?1 \
+         ORDER BY Ord LIMIT ?2 OFFSET ?3",
     )?;
     let mut rows = select.query(params![id, limit, offset])?;
     let mut attempts = Vec::new();
@@ -944,6 +1003,7 @@ fn read_in(
             verdict: verdict.and_then(|text| serde_json::from_str(&text).ok()),
             puzzle: stored_json("puzzle", id, number, row.get(12)?),
             note: stored_json("note", id, number, row.get(13)?),
+            round: stored_json("round", id, number, row.get(14)?),
         });
     }
     Ok(Some((summary, attempts)))
@@ -986,6 +1046,7 @@ fn open_or_recreate(
              Verdict TEXT, \
              Puzzle TEXT, \
              Note TEXT, \
+             Round TEXT, \
              PRIMARY KEY (SessionId, Ord) \
          ); \
          PRAGMA user_version = {SCHEMA_VERSION}; \
@@ -1002,9 +1063,10 @@ fn open_or_recreate(
             schema_sql: &schema,
         },
         |connection| {
-            // Files written before the puzzle records have neither column.
+            // Files written before the puzzle records or the coordinates rounds lack these columns.
             add_missing_column(connection, "PracticeAttempts", "Puzzle", "TEXT")?;
             add_missing_column(connection, "PracticeAttempts", "Note", "TEXT")?;
+            add_missing_column(connection, "PracticeAttempts", "Round", "TEXT")?;
             // No session of an earlier run can still be going on: each ends at its last attempt.
             connection
                 .execute(
@@ -1169,11 +1231,45 @@ fn seconds(ms: u32) -> String {
     format!("{:.1} s", f64::from(ms) / 1000.0)
 }
 
+fn active_minutes(summary: &SessionSummary) -> i64 {
+    (summary.active_ms + MS_PER_MINUTE / 2) / MS_PER_MINUTE
+}
+
+fn push_cut(head: &mut String, summary: &SessionSummary) {
+    if summary.cut {
+        head.push_str(&format!(
+            "\nAttempts after {MAX_ATTEMPTS_PER_SESSION} were not stored."
+        ));
+    }
+}
+
+/// The head of a session of the coordinates trainer, whose attempts are rounds.
+fn coordinates_head(summary: &SessionSummary, time: &dyn Fn(i64) -> String, end: &str) -> String {
+    let mut head = format!(
+        "Session {} ({}): {}\nStarted {}, {end}.\n{} rounds played to the end; about {} min spent.",
+        summary.id,
+        summary.surface.label(),
+        summary.subject,
+        time(summary.started_at),
+        summary.attempts,
+        active_minutes(summary)
+    );
+    if let Some(totals) = &summary.rounds {
+        head.push('\n');
+        head.push_str(totals);
+    }
+    push_cut(&mut head, summary);
+    head
+}
+
 fn session_head(summary: &SessionSummary, time: &dyn Fn(i64) -> String) -> String {
     let end = match summary.ended_at {
         Some(ended) => format!("ended {}", time(ended)),
         None => format!("no end recorded, last attempt at {}", time(summary.last_at)),
     };
+    if summary.surface == PracticeSurface::Coordinates {
+        return coordinates_head(summary, time, &end);
+    }
     let mut counts = format!(
         "{} attempts: {} right, {} wrong, {} new shown first",
         summary.attempts - summary.too_short,
@@ -1185,10 +1281,7 @@ fn session_head(summary: &SessionSummary, time: &dyn Fn(i64) -> String) -> Strin
         "; {} with a hint, {} with the solution shown",
         summary.hints, summary.solutions
     ));
-    counts.push_str(&format!(
-        "; about {} min spent",
-        (summary.active_ms + MS_PER_MINUTE / 2) / MS_PER_MINUTE
-    ));
+    counts.push_str(&format!("; about {} min spent", active_minutes(summary)));
     if let Some(average) = summary.average_ms {
         counts.push_str(&format!("; average response {}", seconds(average)));
     }
@@ -1211,15 +1304,21 @@ fn session_head(summary: &SessionSummary, time: &dyn Fn(i64) -> String) -> Strin
         head.push('\n');
         head.push_str(&totals.text());
     }
-    if summary.cut {
-        head.push_str(&format!(
-            "\nAttempts after {MAX_ATTEMPTS_PER_SESSION} were not stored."
-        ));
-    }
+    push_cut(&mut head, summary);
     head
 }
 
 fn attempt_line(surface: PracticeSurface, attempt: &AttemptRow) -> String {
+    if surface == PracticeSurface::Coordinates {
+        return match &attempt.round {
+            Some(round) => format!(
+                "{}. {}",
+                attempt.number,
+                round_text(round, attempt.response_ms)
+            ),
+            None => format!("{}. a round that cannot be read", attempt.number),
+        };
+    }
     let mut line = format!("{}. [{}]", attempt.number, attempt.result.key());
     if surface == PracticeSurface::Chessriddle {
         line.push_str(&format!(" puzzle {},", attempt.exercise));
@@ -1318,7 +1417,9 @@ fn puzzle_line(line: &mut String, attempt: &AttemptRow, puzzle: &PracticePuzzle)
                 verdict.and_then(|verdict| verdict.incorrect_move.as_deref()),
             ));
         }
-        PracticeAttemptResult::Right | PracticeAttemptResult::Introduced => {}
+        PracticeAttemptResult::Right
+        | PracticeAttemptResult::Introduced
+        | PracticeAttemptResult::Finished => {}
     }
     if let Some(verdict) = verdict {
         if let Some(correct) = &verdict.correct_move {
@@ -1494,15 +1595,16 @@ struct SessionsArgs {
 pub(crate) fn tool_specs() -> Vec<ToolSpec> {
     vec![ToolSpec {
         name: PRACTICE_SESSIONS,
-        description: "The player's practice sessions in Studio, from repertoire Practice and \
-                      ChessRiddle Training. Without session: the sessions with their counts and, \
+        description: "The player's practice sessions in Studio, from repertoire Practice, \
+                      ChessRiddle Training and the coordinates trainer. Without session: the sessions with their counts and, \
                       for puzzles, their totals by the reason they failed for, newest first, 20 \
                       at a time. With session: that session in full, attempt by attempt — the \
                       position, the expected answer, the moves played, retries, hint and \
                       solution used and the response time; for a ChessRiddle puzzle its type and \
                       rating, the player's rating, every submission with all its side lines, or for \
                       an evaluation puzzle the estimate beside the engine's value, why \
-                      it failed and the player's own note.",
+                      it failed and the player's own note; for the coordinates trainer each round's \
+                      mode, score, mistakes and missed squares.",
         parameters: json!({
             "type": "object",
             "properties": {

@@ -16,8 +16,9 @@ import type { Key } from "@lichess-org/chessground/types";
 import { makeSquare, makeUci, parseUci } from "chessops";
 import { EMPTY_BOARD_FEN } from "chessops/fen";
 import { getDefaultStore, useAtom, useSetAtom } from "jotai";
-import { type ReactNode, useCallback, useEffect, useId, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
+import ChoiceRow from "@/components/common/ChoiceRow";
 import GameNotation from "@/components/common/GameNotation";
 import NotationColumn from "@/components/common/NotationColumn";
 import ReplyPaceControl from "@/components/puzzles/ReplyPaceControl";
@@ -487,17 +488,4 @@ function techniqueLevelCount(catalog: EndgameCatalog | null, technique: EndgameT
     for (const entry of family.techniques)
       if (entry.technique === technique) return entry.levels.length;
   return 0;
-}
-
-/** A labelled group of segmented choices. */
-function ChoiceRow({ label, children }: { label: string; children: ReactNode }) {
-  const labelId = useId();
-  return (
-    <div className={classes.choice} role="group" aria-labelledby={labelId}>
-      <Text size="sm" fw={500} component="span" id={labelId}>
-        {label}
-      </Text>
-      {children}
-    </div>
-  );
 }

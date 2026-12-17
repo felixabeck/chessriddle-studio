@@ -167,11 +167,14 @@ test("dirty origin-none play and puzzle tabs do not block", () => {
     ).toEqual([]);
 });
 
-test("an endgames tab owns no tree and never blocks, even over unreadable storage", () => {
-    const id = uuid();
-    sessionStorage.setItem(id, "not a tree");
-    expect(scanBlockingTabs([tab({ value: id, type: "endgames" })])).toEqual([]);
-});
+test.each(["endgames", "coordinates"] as const)(
+    "%s: the tab owns no tree and never blocks, even over unreadable storage",
+    (type) => {
+        const id = uuid();
+        sessionStorage.setItem(id, "not a tree");
+        expect(scanBlockingTabs([tab({ value: id, type })])).toEqual([]);
+    },
+);
 
 test("an unreadable origin-none play tab blocks", () => {
     const id = uuid();

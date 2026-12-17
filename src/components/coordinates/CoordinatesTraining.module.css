@@ -1,0 +1,60 @@
+.panelContainer {
+  height: 100%;
+}
+
+.panel {
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--mantine-spacing-md);
+  padding-block: var(--mantine-spacing-xs);
+}
+
+/* Score and time side by side: the two numbers a player glances at. */
+.figures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--mantine-spacing-sm);
+  margin: 0;
+  text-align: center;
+}
+
+.figures dt {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.figures dd {
+  margin: 0;
+  font-size: 2.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.figures dd[data-ending] {
+  color: var(--mantine-color-error);
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: var(--mantine-spacing-sm);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  text-align: center;
+}
+
+.score {
+  font-size: 3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+}

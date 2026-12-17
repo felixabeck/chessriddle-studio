@@ -490,6 +490,8 @@ test("a late submit verdict leaves the new account's summary unchanged", async (
             positional_rating: null,
             visualization_rating: null,
             evaluation_rating: null,
+            best_find_square_score: null,
+            best_name_square_score: null,
         },
         durability_uncertain: false,
     });

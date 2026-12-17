@@ -35,6 +35,7 @@ const GUIDE_TOPIC_CONCEPTS: Record<string, EmojiId> = {
     repertoires: "repertoire",
     puzzles: "puzzles",
     endgames: "endgames",
+    coordinates: "coordinates",
     coach: "coach",
     "coach-notebook": "coachNotebook",
     "coach-training": "coachTraining",

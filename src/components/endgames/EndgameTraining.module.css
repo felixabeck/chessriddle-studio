@@ -61,12 +61,6 @@
   gap: var(--mantine-spacing-xs);
 }
 
-.choice {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .exercise {
   display: flex;
   flex-direction: column;

@@ -33,7 +33,7 @@ import { pageTabsAtom, type PageTab } from "@/state/pageTabs";
 import { restorePuzzleSession } from "@/state/puzzleSession";
 import { clearSettingsScroll } from "@/state/settingsNavigation";
 import { tabStorage } from "@/state/store/tabStorage";
-import { tabOwnsTree } from "@/state/workspaceTypes";
+import { isTreelessTrainer, tabOwnsTree } from "@/state/workspaceTypes";
 import {
   closeTreeStore,
   getOrCreateTreeStore,
@@ -594,8 +594,8 @@ export function TabCommandsProvider({ children }: { children: ReactNode }) {
             tab: isTreeTab(tab) ? { ...tab, gameOrigin: { kind: "none" } } : { ...tab },
             setTabs,
             seed: (id) => {
-              // The endgame trainer keeps no tree, so its duplicate starts empty.
-              if (tab.type === "endgames") return;
+              // A treeless trainer's duplicate starts empty.
+              if (isTreelessTrainer(tab)) return;
               if (tab.type === "puzzles") {
                 const tree =
                   tabStorage.readForClone(getTabTreeKey(tab), tab.treeKey !== undefined) ??

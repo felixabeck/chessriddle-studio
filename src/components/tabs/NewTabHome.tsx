@@ -627,6 +627,20 @@ export default function NewTabHome({ id }: { id: string }) {
         },
       },
       {
+        icon: <Emoji glyph={emojiOf("coordinates")} size="1.125rem" />,
+        description: t("Home.Card.Coordinates.Desc"),
+        label: t("Coordinates.Title"),
+        onClick: () => {
+          setTabs((prev: Tab[]) =>
+            prev.map((tab) =>
+              tab.value === id && tab.type === "new"
+                ? { ...tab, name: t("Coordinates.Title"), type: "coordinates" }
+                : tab,
+            ),
+          );
+        },
+      },
+      {
         icon: <Emoji glyph={emojiOf("trainOpenings")} size="1.125rem" />,
         description: t("Home.Card.TrainOpenings.Desc"),
         label: t("Home.Card.TrainOpenings.Title"),
@@ -692,9 +706,9 @@ export default function NewTabHome({ id }: { id: string }) {
       />
       <CreateRepertoireModal opened={openRepertoireModal} setOpened={setOpenRepertoireModal} />
       <Box className={classes.home}>
-        <Group gap="md" className={classes.actions} data-home-actions>
+        <Group gap="sm" className={classes.actions} data-home-actions>
           {actionGroups.map((group, index) => (
-            <Group gap="md" key={index}>
+            <Group gap="sm" key={index}>
               {group.map((action) => {
                 const button = (
                   <Button

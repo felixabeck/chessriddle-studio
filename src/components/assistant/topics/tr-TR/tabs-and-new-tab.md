@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Sekmeler ve Yeni sekme sayfası
 summary: Sekmeleri açma, sekmeler arasında geçiş yapma, sıralama, yeniden adlandırma, çoğaltma, kapatma ve Yeni sekme sayfasından çalışmaya başlama.
-source: 9035dfc0553ffeb6
+source: f327efa6305bacd9
 ---
 
 Üst gezinme satırında uygulama menüsü, [[page:library]] ({{label:SideBar.Library}}) için sabitlenmiş bir bağlantı, açık sayfa sekmeleri ([[page:accounts]], [[page:engines]], [[page:settings]]), tahta sekmeleriniz ile {{label:Navigation.Feedback}} ve {{label:Navigation.Assistant}} düğmeleri yer alır.
@@ -14,6 +14,7 @@ Yeni bir sekme açmak için sekme şeridindeki {{label:Tab.NewTab}} (artı) dü�
 - {{label:Home.Card.AnalysisBoard.Title}}: boş bir analiz tahtası açın.
 - {{label:Home.Card.Puzzle.Title}}: bulmaca antrenmanını açın.
 - {{label:Home.Card.Endgames.Title}}: Studio'ya karşı teorik oyunsonları çalışın.
+- {{label:Coordinates.Title}}: Karelerin adlarını öğrenin.
 - {{label:Home.Card.NewRepertoire.Title}}: yeni bir açılış repertuvarı dosyası oluşturun.
 - {{label:Home.Card.ImportGame.Button}}: bir PGN dosyası, yapıştırılan PGN metni, çevrimiçi oyun bağlantısı veya FEN konumu içe aktarın.
 

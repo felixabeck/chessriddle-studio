@@ -9,6 +9,7 @@ import { reportPersistError } from "./persistError";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import {
     getTabTreeKey,
+    isTreelessTrainer,
     newWorkspaceId,
     storedTabSchema,
     tabSchema,
@@ -188,8 +189,8 @@ function planWorkspaceRepair(
         }
 
         const migratedId = newWorkspaceId([...reserved, ...ids, ...treeKeys]);
-        // The endgame trainer keeps no tree to carry to the repaired id.
-        if (tab.type !== "endgames")
+        // A treeless trainer has no tree to carry to the repaired id.
+        if (!isTreelessTrainer(tab))
             cloneTargets.push({
                 sourceId,
                 logicalId: tab.value,

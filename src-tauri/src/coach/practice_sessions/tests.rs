@@ -6,7 +6,8 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::{
     chessriddle_training::{
-        EvaluationVerdict, TrainingFeedback, TrainingPuzzleType, TrainingTreeNode, TrainingVerdict,
+        CoordinatesMode, EvaluationVerdict, TrainingFeedback, TrainingPuzzleType, TrainingSide,
+        TrainingTreeNode, TrainingVerdict,
     },
     coach::backend::ToolCall,
     infra::path_authority::AppDataDir,
@@ -52,6 +53,7 @@ fn right(at: f64) -> PracticeAttemptInput {
         at,
         verdict: None,
         puzzle: None,
+        round: None,
     }
 }
 
@@ -70,6 +72,7 @@ fn wrong_reveal_retry(at: f64) -> PracticeAttemptInput {
         at,
         verdict: None,
         puzzle: None,
+        round: None,
     }
 }
 
@@ -93,6 +96,7 @@ fn puzzle(at: f64) -> PracticeAttemptInput {
             correct_move: Some("O-O".into()),
         }),
         puzzle: None,
+        round: None,
     }
 }
 
@@ -723,6 +727,7 @@ fn recorded(at: f64, number: i32) -> PracticeAttemptInput {
             revealed: false,
             opening: None,
         }),
+        round: None,
     }
 }
 
@@ -873,6 +878,7 @@ async fn a_record_that_does_not_hold_together_is_refused() {
         changed(T0, 7, |attempt, _| attempt.exercise = "no number".into()),
         PracticeAttemptInput {
             puzzle: None,
+            round: None,
             ..too_short(T0, 7)
         },
     ];
@@ -1122,6 +1128,7 @@ fn a_list_page_stops_before_a_session_that_does_not_fit() {
         average_ms: None,
         active_ms: 0,
         puzzles: None,
+        rounds: None,
     };
     let sessions = [session("a"), session("b"), session("c")];
     let (text, tail) = format_list(&sessions, 5, 8, &time, 900);
@@ -1134,4 +1141,128 @@ fn a_list_page_stops_before_a_session_that_does_not_fit() {
         tail.as_deref(),
         Some("(1 older sessions follow; list them with practice_sessions { offset: 7 }.)")
     );
+}
+
+fn coordinates(id: &str) -> PracticeSessionStart {
+    PracticeSessionStart {
+        id: id.into(),
+        surface: PracticeSurface::Coordinates,
+        subject: "Coordinates".into(),
+    }
+}
+
+fn finished_round(at: f64, score: u32) -> PracticeAttemptInput {
+    PracticeAttemptInput {
+        exercise: "findSquare".into(),
+        fen: START.into(),
+        result: PracticeAttemptResult::Finished,
+        expected: None,
+        moves: vec![],
+        retries: 0,
+        hint: false,
+        solution_shown: false,
+        response_ms: 30_000,
+        at,
+        verdict: None,
+        puzzle: None,
+        round: Some(PracticeCoordinatesRound {
+            mode: CoordinatesMode::FindSquare,
+            side: TrainingSide::White,
+            seconds: Some(30),
+            show_coordinates: false,
+            show_pieces: true,
+            score,
+            mistakes: 1,
+            missed: vec!["f6".into()],
+        }),
+    }
+}
+
+#[tokio::test]
+async fn coordinates_rounds_are_kept_and_read_as_rounds() {
+    let (store, _dir) = store();
+    append_session(
+        &store,
+        coordinates("c1"),
+        vec![
+            finished_round(T0 + 30_000.0, 18),
+            finished_round(T0 + 70_000.0, 21),
+        ],
+    )
+    .await
+    .unwrap();
+    let cancel = CancellationToken::new();
+    let (summary, attempts) = store
+        .read("c1".into(), 0, 10, &cancel)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.started_at, T0 as i64);
+    let (text, tail) = format_session(&summary, &attempts, 0, &|_| "T".into(), 10_000);
+    assert_eq!(
+        text,
+        "Session c1 (coordinates trainer): Coordinates\nStarted T, no end recorded, last attempt \
+         at T.\n2 rounds played to the end; about 1 min spent.\n30-second rounds of Find: 2, best \
+         score 21, average 19.5. Squares missed in most rounds: f6 (2).\nAttempts:\n1. Find (the \
+         name is given, the player clicks the square), 30 s, from White's side, coordinates \
+         hidden, pieces shown: 18 right, 1 wrong answers; missed f6\n2. Find (the name is given, \
+         the player clicks the square), 30 s, from White's side, coordinates hidden, pieces shown: \
+         21 right, 1 wrong answers; missed f6"
+    );
+    assert_eq!(tail, None);
+    let (listed, total) = store.list(0, 20, &cancel).await.unwrap();
+    assert_eq!((listed.len(), total), (1, 1));
+    assert!(listed[0].rounds.is_some());
+}
+
+#[tokio::test]
+async fn a_round_belongs_to_the_coordinates_trainer_and_to_nothing_else() {
+    let (store, _dir) = store();
+    let without = PracticeAttemptInput {
+        round: None,
+        ..finished_round(T0, 3)
+    };
+    let as_answer = PracticeAttemptInput {
+        result: PracticeAttemptResult::Right,
+        ..finished_round(T0, 3)
+    };
+    let mut off_board = finished_round(T0, 3);
+    off_board.round.as_mut().unwrap().missed = vec!["z9".into()];
+    for (session, attempt) in [
+        (practice("p"), finished_round(T0, 3)),
+        (riddle("r"), finished_round(T0, 3)),
+        (practice("p"), without.clone()),
+        (coordinates("c"), without),
+        (coordinates("c"), right(T0)),
+        (coordinates("c"), as_answer),
+        (coordinates("c"), off_board),
+    ] {
+        assert_eq!(
+            append_session(&store, session, vec![attempt]).await,
+            Err(CoachError::InvalidInput)
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_store_from_before_the_rounds_takes_them_and_keeps_its_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let app_data = || AppDataDir::for_test(dir.path());
+    let before = PracticeSessionStore::for_test(app_data());
+    append_session(&before, practice("old"), vec![right(T0)])
+        .await
+        .unwrap();
+    before.shutdown().await;
+    let file = dir.path().join("coach").join(STORE_FILE_NAME);
+    Connection::open(&file)
+        .unwrap()
+        .execute_batch("ALTER TABLE PracticeAttempts DROP COLUMN Round")
+        .unwrap();
+    let after = PracticeSessionStore::for_test(app_data());
+    append_session(&after, coordinates("new"), vec![finished_round(T0, 5)])
+        .await
+        .unwrap();
+    let (listed, _) = after.list(0, 20, &CancellationToken::new()).await.unwrap();
+    let ids: Vec<&str> = listed.iter().map(|session| session.id.as_str()).collect();
+    assert_eq!(ids, ["new", "old"]);
 }

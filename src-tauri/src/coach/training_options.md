@@ -39,6 +39,9 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
 ## Endgames
 The Endgames tab (New Tab, "Endgames"): theoretical endgames against Studio, checked move by move with endgame tables. Win as the attacker or hold the draw as the defender, in several levels. Free, without an account and offline after at most one download. The player sees the results there; you, the Coach, cannot read them.
 
+## Coordinates
+The Coordinates tab (New Tab, "Coordinates"): learn the names of the squares. In Find the player clicks the square whose name is shown; in Name the player picks the name of a marked square. Rounds of 30 seconds or without a limit, from either side, with or without the board's coordinates and pieces. Free, offline and without an account; with a connected ChessRiddle account, 30-second rounds count for the personal record there. You, the Coach, can read every finished round with `practice_sessions`.
+
 ## Openings
 Practice in the Repertoire tab, or "Train openings" in the New Tab: the moves of the player's own repertoire files, repeated at growing intervals. Free and offline. You, the Coach, can read the results with `practice_results` and `practice_sessions`.
 

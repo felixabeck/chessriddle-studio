@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     chessriddleMistakeCount: vi.fn(),
     chessriddleTrainingSubmit: vi.fn(),
     chessriddleTrainingHint: vi.fn(),
+    chessriddleCoordinatesSubmit: vi.fn(),
     chessriddleTrainingClassify: vi.fn(),
     chessriddleOpenUpgrade: vi.fn(),
     chessriddleTrainingSettings: vi.fn(),
@@ -259,6 +260,7 @@ test.each([
     "chessriddleMistakeCount",
     "chessriddleTrainingSubmit",
     "chessriddleTrainingHint",
+    "chessriddleCoordinatesSubmit",
     "chessriddleTrainingClassify",
     "chessriddleOpenUpgrade",
     "chessriddleTrainingSettings",
@@ -301,6 +303,13 @@ test.each([
                     opening: null,
                     evaluationGuess: null,
                     language: "en-US",
+                });
+            case "chessriddleCoordinatesSubmit":
+                return tauri.chessriddleCoordinatesSubmit({
+                    mode: "findSquare",
+                    score: 1,
+                    attemptId: "00000000-0000-4000-8000-000000000001",
+                    finishedAt: 0,
                 });
             case "chessriddleTrainingHint":
                 return tauri.chessriddleTrainingHint({
@@ -1278,6 +1287,7 @@ vi.mock("@/bindings/generated", () => ({
         chessriddleMistakeCount: mocks.chessriddleMistakeCount,
         chessriddleTrainingSubmit: mocks.chessriddleTrainingSubmit,
         chessriddleTrainingHint: mocks.chessriddleTrainingHint,
+        chessriddleCoordinatesSubmit: mocks.chessriddleCoordinatesSubmit,
         chessriddleTrainingClassify: mocks.chessriddleTrainingClassify,
         chessriddleOpenUpgrade: mocks.chessriddleOpenUpgrade,
         chessriddleTrainingSettings: mocks.chessriddleTrainingSettings,
