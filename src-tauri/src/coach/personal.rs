@@ -9,7 +9,7 @@
 //! waits for any in-flight store operation after the driver returns, and emits
 //! [`PersonalTurnEvent`].
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -56,6 +56,7 @@ use super::{
     scoresheet_photo_store::{photo_dir_opener, PhotoDirOpener},
     stats::Statistics,
     tools::{self, ToolActivity, ToolSource},
+    training_options::{self, TrainingOptionsTool},
     training_write_tools::{self, TrainingWriteTools},
     turn,
     turn_usage::{self, ConversationContext, MeteredBackend, TurnEnding, TurnUsage},
@@ -63,6 +64,7 @@ use super::{
     MAX_TURN_PLIES,
 };
 use crate::{
+    chessriddle::AccountOwner,
     credentials::CoachConnectionHandle,
     engine::EngineOption,
     infra::path_authority::{DatabaseHandle, EngineHandle},
@@ -377,6 +379,8 @@ pub(crate) enum PersonalActivitySource {
     PreparingOpponent,
     /// The Coach reads the practice results (`practice_results`).
     ReadingPractice,
+    /// The Coach reads what the player can train with (`training_options`).
+    ReadingTrainingOptions,
     /// Studio asks for the answer again because a line in it is not legal (board part only); the
     /// answer shown so far stays until the checked one replaces it.
     CheckingAnswer,
@@ -448,6 +452,11 @@ impl PersonalActivity {
     /// The Coach reads the practice results.
     pub(crate) fn reading_practice() -> Self {
         Self::with_text(PersonalActivitySource::ReadingPractice, None)
+    }
+
+    /// The Coach reads what the player can train with.
+    pub(crate) fn reading_training_options() -> Self {
+        Self::with_text(PersonalActivitySource::ReadingTrainingOptions, None)
     }
 
     /// The answer is asked for again because a line in it is not legal.
@@ -1385,6 +1394,8 @@ struct PersonalExecutor<'a, 'b> {
     bridge: BridgeTools<'a>,
     /// `practice_sessions`, in every personal turn (f-20261212-03).
     practice: PracticeSessionTools,
+    /// `training_options`, in every personal turn.
+    training_options: TrainingOptionsTool,
     board: Option<(&'a PersonalBoardRequest, PersonalBoardTools<'a, 'b>)>,
     /// `write_game_notes` and `undo_changes`, in every personal turn (area 1).
     game_notes: NoteWriteTools<'a>,
@@ -1430,6 +1441,9 @@ impl PersonalExecutor<'_, '_> {
             return result;
         }
         if let Some(result) = self.practice.execute(call, on_activity).await {
+            return result;
+        }
+        if let Some(result) = self.training_options.execute(call, on_activity).await {
             return result;
         }
         if let Some((request, board)) = self.board.as_mut() {
@@ -1485,6 +1499,9 @@ pub(crate) struct TurnContext {
     /// The practice session records; `None` answers `practice_sessions` unavailable and refuses a
     /// feedback turn (f-20261212-03).
     practice_sessions: Option<Arc<PracticeSessionStore>>,
+    /// The ChessRiddle account's owner; `None` answers `training_options` without the account's
+    /// state.
+    chessriddle: Option<Arc<OnceLock<AccountOwner>>>,
     /// Where the pictures of lessons are stored; `None` saves no lesson from a picture.
     lesson_photos: Option<PhotoDirOpener>,
 }
@@ -1512,6 +1529,12 @@ impl TurnContext {
     /// The turn reads the practice session records from `store`.
     pub(crate) fn with_practice_sessions(mut self, store: Arc<PracticeSessionStore>) -> Self {
         self.practice_sessions = Some(store);
+        self
+    }
+
+    /// The turn asks `account` whether a ChessRiddle account is connected.
+    pub(crate) fn with_chessriddle(mut self, account: Arc<OnceLock<AccountOwner>>) -> Self {
+        self.chessriddle = Some(account);
         self
     }
 
@@ -1791,6 +1814,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     tool_list.extend(personal_databases::tool_specs());
     tool_list.extend(personal_bridge::tool_specs());
     tool_list.extend(practice_sessions::tool_specs());
+    tool_list.extend(training_options::tool_specs());
     if board.is_some() {
         tool_list.extend(tools::specs_with_game_moves(with_statistics));
     }
@@ -1882,6 +1906,11 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         bridge: BridgeTools::new(&lookup, context.tool_bridge.clone(), cancellation.clone()),
         practice: PracticeSessionTools::new(
             context.practice_sessions.clone(),
+            turn_id.to_owned(),
+            cancellation.clone(),
+        ),
+        training_options: TrainingOptionsTool::new(
+            context.chessriddle.clone(),
             turn_id.to_owned(),
             cancellation.clone(),
         ),
@@ -2085,6 +2114,7 @@ impl<R: tauri::Runtime> UpdateEmitter for AppEmitter<'_, R> {
                 | PersonalActivitySource::ReadingRepertoire
                 | PersonalActivitySource::PreparingOpponent
                 | PersonalActivitySource::ReadingPractice
+                | PersonalActivitySource::ReadingTrainingOptions
                 | PersonalActivitySource::CheckingAnswer => None,
             },
         }
@@ -2258,7 +2288,9 @@ fn native_context<R: tauri::Runtime>(
         context = context.with_tool_bridge(bridge);
     }
     if let Some(state) = tauri::Manager::try_state::<crate::AppState>(app) {
-        context = context.with_practice_sessions(Arc::clone(&state.practice_sessions));
+        context = context
+            .with_practice_sessions(Arc::clone(&state.practice_sessions))
+            .with_chessriddle(Arc::clone(&state.chessriddle));
     }
     context
 }
@@ -7459,6 +7491,17 @@ pub(crate) mod tests {
         assert!(context.lesson_photos.is_some());
     }
 
+    /// Without it `training_options` answers every question in the app with "not known".
+    #[test]
+    fn a_turn_in_the_app_can_ask_for_the_chessriddle_account() {
+        let app = tauri::test::mock_app();
+        let state = crate::AppState::default();
+        let account = Arc::clone(&state.chessriddle);
+        tauri::Manager::manage(app.handle(), state);
+        let context = native_context(app.handle(), "t", None, None);
+        assert!(Arc::ptr_eq(context.chessriddle.as_ref().unwrap(), &account));
+    }
+
     #[test]
     fn a_board_activity_carries_its_line_and_a_board_answer_its_segments() {
         let app = tauri::test::mock_app();
@@ -7827,6 +7870,57 @@ pub(crate) mod tests {
         }
     }
 
+    /// An ordinary turn offers `training_options` and answers the call from the turn's context.
+    #[tokio::test]
+    async fn a_turn_answers_training_options() {
+        let (store, _dir) = test_notebook();
+        let backend = ScriptedBackend::new(vec![
+            Ok(Round {
+                tool_calls: vec![ToolCall {
+                    id: "call-1".into(),
+                    name: training_options::TRAINING_OPTIONS.into(),
+                    arguments: "{}".into(),
+                    extra_content: None,
+                }],
+                ..Default::default()
+            }),
+            Ok(Round {
+                text: "Start with what you already use.".into(),
+                ..Default::default()
+            }),
+        ]);
+        let (_account_dir, account) = training_options::tests::account(
+            Arc::new(crate::credentials::MemoryCredentialStore::default()),
+            true,
+        )
+        .await;
+        let context = TurnContext::new(None).with_chessriddle(account);
+        let outcome = run_turn_with_board_tools(
+            "turn-options",
+            &backend,
+            &store,
+            &Arc::new(ReviewCache::new()),
+            &unavailable_material_files(),
+            &base_request("How should I train tactics?"),
+            None,
+            NaiveDate::from_ymd_opt(2026, 12, 17).unwrap(),
+            &context,
+            &mut RecordedSink::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+        assert!(backend.seen_tools.lock().unwrap()[0].contains(&training_options::TRAINING_OPTIONS));
+        let messages = backend.seen_messages.lock().unwrap();
+        let result = format!("{:?}", messages[1].last().unwrap());
+        assert!(result.contains("training_options_result"), "{result}");
+        assert!(
+            result.contains("ChessRiddle account: connected."),
+            "{result}"
+        );
+        assert!(result.contains("### Offline databases"), "{result}");
+    }
+
     /// f-20261212-03: a practice feedback turn carries its session as a fenced part before the
     /// question, gets the feedback rules and offers `practice_sessions`.
     #[tokio::test]
@@ -7892,6 +7986,7 @@ pub(crate) mod tests {
         assert!(
             backend.seen_tools.lock().unwrap()[0].contains(&practice_sessions::PRACTICE_SESSIONS)
         );
+        assert!(backend.seen_tools.lock().unwrap()[0].contains(&training_options::TRAINING_OPTIONS));
         let messages = backend.seen_messages.lock().unwrap();
         let first_user = messages[0]
             .iter()

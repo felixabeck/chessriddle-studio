@@ -9,7 +9,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Coach now sees your ChessRiddle Training in full: every line you submitted with all its side lines, submissions that were right but too short, why a puzzle failed, the puzzle's rating and yours, its type and your guess, and the difficulty you asked for. It also gets totals for each session, such as how often you missed the opponent's best defence, and can look at all 200 stored sessions. This applies to puzzles you solve from now on; earlier ones keep what was stored then.
 - When the Coach talks about one of those puzzles, click its number to open it on an analysis board, with everything you submitted, the correct move, the solution and the reason it was judged as it was.
 - After a wrong puzzle you can tell the Coach what happened: "What happened?" beside "Feedback from the Coach" takes a kind of mistake from your notebook, a few words of your own, or both. It is optional and appears once the Coach is set up.
-- The Coach's notice names this new data, so every connection asks you once more.
+- The Coach knows the ways you can train in Studio: the offline puzzles, ChessRiddle and its modes, endgames, repertoire practice and your own lessons. It can explain how ChessRiddle judges an answer and suggest what fits your goal, starting from what you already use.
+- The Coach's notice names the puzzle data above and that the Coach looks up whether a ChessRiddle account is connected, so every connection asks you once more.
 - With a ChatGPT sign-in, the AI features start with GPT-6.3 Astra at Medium effort, the Coach included. If your account does not have Astra yet, they start with GPT-6.2 Sol. A model or effort you chose yourself stays.
 - Saving an attached text file no longer adds line breaks inside very long paragraphs (more than about 16,000 characters without a line break).
 

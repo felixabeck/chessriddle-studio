@@ -382,6 +382,8 @@ function formatRunningActivity(
         : t("PersonalCoach.PreparingOpponent");
     case "readingPractice":
       return t("PersonalCoach.ReadingPractice");
+    case "readingTrainingOptions":
+      return t("PersonalCoach.ReadingTrainingOptions");
     case "checkingAnswer":
       return t("PersonalCoach.CheckingAnswer");
   }

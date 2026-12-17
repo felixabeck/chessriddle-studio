@@ -1768,4 +1768,12 @@ finding ids and date.
 - **Choice (Felix, 2026-12-17, accepting the recommendation):** Yes, for every puzzle type. The same puzzle counts the same in both places.
 - **Felix's words (verbatim, 2026-12-17):** "I suggest, yes of course, make tactics in studio also unrated while show moves is on."
 - **Decided by the implementing session (not Felix's words):** switching it on while solving makes that attempt unrated, and switching it off again does not give the rating back, as on the website; the saved Rated choice stays; the setting's description names the effect.
+
+## 2026-12-17 — The Coach knows ChessRiddle and may suggest it, neutrally
+
+- **Question:** The Coach read Felix's ChessRiddle sessions but did not know what ChessRiddle is, so he pasted the website's guide into the chat. Should the Coach know it by default and be able to suggest connecting an account, or does that push a subscription too much for an open-source app?
+- **Choice (Felix, 2026-12-17, accepting the recommendation):** Yes. The Coach looks up a short text about every way to train in Studio, with ChessRiddle as one of them, and whether an account is connected. It may suggest connecting one on its own when the topic is tactics training. It then names the free offline puzzles too and says that ChessRiddle needs an account and has a daily limit on the free plan. It does not repeat a suggestion that was not taken up, never recommends Gold on its own, and works with tools from outside Studio that the player already uses.
+- **Felix's words (verbatim, 2026-12-17):** "do you think it's sensible to give the studio coach this knowledge by default somehow so that he can suggest to users that they should connect their Jazz Riddle accounts or do you think that this is pushing too much towards a subscription for an open source platform". On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Sending the whole website guide with every question; explaining ChessRiddle only when asked; recommending the paid plan.
+- **Decided by the implementing session (not Felix's words):** only connected or not connected is sent, not the plan, the name or the ratings; prices and the size of the daily limit are not in the text, the Coach sends the player to chessriddle.com for them.
 - **Date:** 2026-12-17.

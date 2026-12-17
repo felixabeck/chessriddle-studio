@@ -22,7 +22,8 @@ const V15_KEY = "personal-coach-notice-accepted-v15";
 const V16_KEY = "personal-coach-notice-accepted-v16";
 const V17_KEY = "personal-coach-notice-accepted-v17";
 const V18_KEY = "personal-coach-notice-accepted-v18";
-const NEW_KEY = "personal-coach-notice-accepted-v19";
+const V19_KEY = "personal-coach-notice-accepted-v19";
+const NEW_KEY = "personal-coach-notice-accepted-v20";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -65,6 +66,8 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         localStorage.setItem(V17_KEY, JSON.stringify(["conn-1"]));
         // Accepted under the diagrams text: asked once more for the puzzle records and notes.
         localStorage.setItem(V18_KEY, JSON.stringify(["conn-1"]));
+        // Accepted under the puzzle-records text: asked once more for the account's connection.
+        localStorage.setItem(V19_KEY, JSON.stringify(["conn-1"]));
         const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
             await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(NEW_KEY);
@@ -174,6 +177,12 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         expect(noticeText()).toContain("Your practice sessions in repertoire Practice");
     });
 
+    test("the notice names the look-up of the ChessRiddle account's connection", () => {
+        expect(enUS.translation["PersonalCoach.Notice.LookUp.TrainingOptions"]).toBe(
+            "Whether a ChessRiddle account is connected, when your question is about how to train",
+        );
+    });
+
     test("the notice names the pictures attached to a question, sent with it only", () => {
         expect(enUS.translation["PersonalCoach.Notice.EveryQuestion.Pictures"]).toBe(
             "Pictures you attach to a question, with that question only",
@@ -258,6 +267,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         V16_KEY,
         V17_KEY,
         V18_KEY,
+        V19_KEY,
     ];
 
     /** Every earlier key's stored string, to prove the helpers never write or remove one. */
@@ -278,7 +288,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         } = await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
-        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(19);
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(20);
     });
 
     test("without any earlier key nothing has changed", async () => {

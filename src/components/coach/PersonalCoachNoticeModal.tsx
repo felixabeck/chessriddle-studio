@@ -72,6 +72,7 @@ export function PersonalCoachNoticeModal({
               t("PersonalCoach.Notice.LookUp.Games"),
               t("PersonalCoach.Notice.LookUp.Repertoire"),
               t("PersonalCoach.Notice.LookUp.PracticeSessions"),
+              t("PersonalCoach.Notice.LookUp.TrainingOptions"),
               t("PersonalCoach.Notice.LookUp.Databases"),
               t("PersonalCoach.Notice.LookUp.File"),
             ]}

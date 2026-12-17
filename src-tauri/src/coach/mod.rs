@@ -71,6 +71,7 @@ pub(crate) mod stats;
 pub(crate) mod test_server;
 pub(crate) mod tools;
 pub(crate) mod tracking_sheet_import;
+pub(crate) mod training_options;
 pub(crate) mod training_write_tools;
 pub(crate) mod turn;
 pub(crate) mod turn_usage;

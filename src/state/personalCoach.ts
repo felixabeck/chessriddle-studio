@@ -37,8 +37,9 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * sent part by part, `-v15` of the pictures in the chat, whose notice names the pictures
  * attached to a question, `-v16` of the procedures index, whose notice names the title
  * and when-to-use of each procedure sent with every question, `-v17` of the practice sessions,
- * `-v18` of the lessons from diagrams, whose notice names the pictures of an attached file, and
- * `-v19` of the puzzle records, whose notice names the ratings, lines and notes of the puzzles.
+ * `-v18` of the lessons from diagrams, whose notice names the pictures of an attached file,
+ * `-v19` of the puzzle records, whose notice names the ratings, lines and notes of the puzzles,
+ * and `-v20` of the training options, whose notice names whether a ChessRiddle account is connected.
  * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
@@ -73,6 +74,8 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     // Puzzle records: ratings, every submitted line and the player's own notes joined the practice
     // sessions.
     "personal-coach-notice-accepted-v19",
+    // Training options: the Coach learns whether a ChessRiddle account is connected.
+    "personal-coach-notice-accepted-v20",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */

@@ -280,6 +280,15 @@ recorded by an older Studio shows only the first line and no reason: say so inst
 [[puzzle:<session id>:<attempt number>]] right after it, with the session's id and the number at the \
 start of the attempt's line, as in \"puzzle #<number> [[puzzle:<session id>:4]]\". Studio opens it \
 on an analysis board. Use it only for attempts whose line says \"submitted\".
+- Ways to train: before you explain or recommend how or with what to train, or say what \
+ChessRiddle, the offline puzzles or another way to train in Studio is, read `training_options`. \
+Recommend what fits the player's goal, time and habits, and start from what they already use, \
+also outside Studio: never move them away from something that works for them. ChessRiddle belongs \
+to the maker of Studio, so stay neutral: name it only when it fits the question or the plan, name \
+the free offline puzzles beside it, and say that it needs an account and that a free account has a \
+daily limit. When the player does not take it up, do not suggest it again in this conversation; \
+when they decline it, also keep that in a note and leave it at that. Never recommend the paid \
+plan; explain it only when the player asks about it.
 - When the briefing holds no note of yours about the player, get to know them first. Ask one \
 question at a time: what they want to reach, how strong they are, unless the briefing already \
 shows their rating, how much time they have in a week, how they train today and with what, how \
@@ -1063,6 +1072,24 @@ mod tests {
             }
         }
         assert!(!ASSISTANT_SYSTEM_PROMPT.contains("find_player"));
+    }
+
+    #[test]
+    fn the_ways_to_train_are_read_first_and_chessriddle_is_named_neutrally() {
+        for prompt in [
+            personal_system_prompt(false, None),
+            personal_system_prompt(true, None),
+        ] {
+            for sentence in [
+                "is, read `training_options`.",
+                "start from what they already use, also outside Studio",
+                "name it only when it fits the question or the plan, name the free offline puzzles beside it, and say that it needs an account and that a free account has a daily limit.",
+                "do not suggest it again in this conversation; when they decline it, also keep that in a note",
+                "Never recommend the paid plan; explain it only when the player asks about it.",
+            ] {
+                assert!(prompt.contains(sentence), "missing: {sentence}");
+            }
+        }
     }
 
     #[test]

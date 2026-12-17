@@ -5148,6 +5148,10 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  */
 "readingPractice" | 
 /**
+ * The Coach reads what the player can train with (`training_options`).
+ */
+"readingTrainingOptions" | 
+/**
  * Studio asks for the answer again because a line in it is not legal (board part only); the
  * answer shown so far stays until the checked one replaces it.
  */
