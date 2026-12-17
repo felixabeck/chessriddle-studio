@@ -1786,3 +1786,12 @@ finding ids and date.
 - **Ruled out:** A second timer only for Evaluation; Evaluation Streak, which belongs to Riddle Streak on the website.
 - **Decided by the implementing session (not Felix's words):** a shown solution stores no estimate for the Coach, because the number is only where the bar stood; the note above Mistakes now names only the two modes whose mistakes Studio does not have.
 - **Date:** 2026-12-17.
+
+## 2026-12-17 — The Coach writes the chess background with the player
+
+- **Question:** The Coach could only copy the player's whole message into the chess background, so dictated answers and pasted technical texts filled it up. Should it compose the text itself, and what needs the player's approval?
+- **Choice (Felix, 2026-12-17, accepting the recommendation):** The Coach composes the background from what the player says and shows a new or rewritten one as a draft. After approval exactly that draft is saved, copied from the Coach's answer instead of written again. New facts go into the section they belong to, directly and with undo. Replacing, changing or removing saved text needs the player's approval, and a text the player edited in the meantime is not overwritten. A message is stored word for word only on request.
+- **Felix's words (verbatim, 2026-12-17):** "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** A separate biography page; the Coach writing the approved text a second time; rewriting the whole text for one new fact.
+- **Decided by the implementing session (not Felix's words):** the hint under the field in 16 languages, and that an edit counts as an addition when it still holds the old passage word for word. Technical record: d-20261217-10.
+- **Date:** 2026-12-17.

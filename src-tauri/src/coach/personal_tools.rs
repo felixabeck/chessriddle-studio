@@ -18,7 +18,7 @@ use shakmaty::Color;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    backend::{ToolCall, ToolSpec},
+    backend::{ToolCall, ToolSpec, MAX_TOOL_ARGUMENT_BYTES},
     conversation::Exchange,
     error::CoachError,
     game_note_game::{NoteGame, NoteGameError},
@@ -37,8 +37,8 @@ use super::{
         },
         parse_calendar_date,
         profile::{
-            validate_profile_text, BackgroundMode, BackgroundSave, ProfileField,
-            MAX_BACKGROUND_CHARS, MAX_PROFILE_FIELD_CHARS,
+            background_version, validate_profile_text, BackgroundSave, BackgroundWrite,
+            ProfileField, MAX_BACKGROUND_CHARS, MAX_PROFILE_FIELD_CHARS,
         },
         replay_lesson_line, truncate_chars, validate_lesson_position_fen, CoachChangeEntryInput,
         CoachCreateMaterialInput, CoachEntryOutcome, CoachEntryRefusal, CoachLessonFields,
@@ -88,8 +88,8 @@ pub(crate) const CREATE_MATERIAL: &str = "create_material";
 const MATERIALS_RESULT_TAG: &str = "materials_result";
 /// Most bytes of background text one `read_background` call returns (step 21, B).
 pub(crate) const MAX_BACKGROUND_READ_BYTES: usize = 20 * 1024;
-/// Most characters of a `create_material` anchor (step 21, C).
-pub(crate) const MAX_MATERIAL_ANCHOR_CHARS: usize = 200;
+/// Most characters of an anchor that names a passage by its first or last words (step 21, C).
+pub(crate) const MAX_ANCHOR_CHARS: usize = 200;
 /// Most days after today a proposed task may fall on (nine weeks).
 pub(crate) const MAX_PROPOSED_TASK_DAYS_AHEAD: u64 = 62;
 /// Most minutes of one proposed task.
@@ -462,18 +462,58 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: SAVE_BACKGROUND,
-            description: "Save the player's message of this turn, exactly as they wrote it, as \
-                          their chess background: the long account of their chess they want you \
-                          to keep, such as answers to a questionnaire, a self-assessment, their \
-                          history, training and goals. Read it later with read_background. You \
-                          do not retype the text: the message is copied. At most once per turn.",
+            description: "Write the player's chess background: the curated account of their \
+                          chess, in the first person. mode replace: the text becomes the whole \
+                          background; over a saved one it needs version and player_agreed. mode \
+                          edit: body takes the place of one passage of the saved background, \
+                          which is how new information goes into the section it belongs to. \
+                          mode append: the text becomes a new last section. For replace and \
+                          append, text says where the text comes from: passage copies a draft \
+                          from your own answer exactly as the player approved it; composed takes \
+                          body; whole_message copies a message word for word, only when the \
+                          player asked for that. undo_changes takes a write back.",
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "mode": {
                         "type": "string",
-                        "enum": ["replace", "append"],
-                        "description": "replace: the message supersedes the saved background; append: the message adds to it."
+                        "enum": ["replace", "append", "edit"],
+                        "description": "replace the whole background, append a section, or edit one passage."
+                    },
+                    "text": {
+                        "type": "string",
+                        "enum": ["passage", "composed", "whole_message"],
+                        "description": "Needed with replace and append. passage: from begins_with to ends_with in a message of the running conversation, such as the draft in your last answer. composed: body, for text that is in no message. whole_message: a whole message, this turn's player message unless message names an earlier one."
+                    },
+                    "from": {
+                        "type": "string",
+                        "enum": ["player", "coach"],
+                        "description": "Optional with passage and whole_message: search only that speaker's messages, newest first. Use coach for your own draft."
+                    },
+                    "message": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "With whole_message: 0-based count back from the newest matching message."
+                    },
+                    "begins_with": {
+                        "type": "string",
+                        "description": "The first words of the passage, copied exactly and found once (1 to 200 characters): in the message with text passage, in the saved background with mode edit."
+                    },
+                    "ends_with": {
+                        "type": "string",
+                        "description": "The last words of the passage, copied exactly and found once (1 to 200 characters)."
+                    },
+                    "body": {
+                        "type": "string",
+                        "description": format!("With text composed or mode edit: the text you wrote, plain text in paragraphs without Markdown marks. The whole background holds at most {MAX_BACKGROUND_CHARS} characters.")
+                    },
+                    "version": {
+                        "type": "integer",
+                        "description": "With replace over a saved background: the version read_background gave when you read the text your draft is based on. Leave it out when none is saved."
+                    },
+                    "player_agreed": {
+                        "type": "boolean",
+                        "description": "true only after the player approved exactly this text or change in this conversation. Needed to replace a saved background, and for an edit that changes or removes saved text; an edit whose body still holds the passage word for word only adds and does not need it."
                     }
                 },
                 "required": ["mode"],
@@ -483,8 +523,9 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: READ_BACKGROUND,
             description: "Read the player's chess background, the long account of their chess \
-                          they gave you, from a character offset. Returns up to 20 KiB of text, \
-                          the total number of characters, and next_offset when more remains.",
+                          you keep with them, from a character offset. Returns up to 20 KiB of \
+                          text, its version (which save_background takes to replace it), the \
+                          total number of characters, and next_offset when more remains.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -939,6 +980,31 @@ struct UpdateProfileArgs {
 #[serde(deny_unknown_fields)]
 struct SaveBackgroundArgs {
     mode: BackgroundMode,
+    #[serde(default)]
+    text: Option<TextSource>,
+    #[serde(default)]
+    from: Option<CopySpeaker>,
+    #[serde(default)]
+    message: Option<u32>,
+    #[serde(default)]
+    begins_with: Option<String>,
+    #[serde(default)]
+    ends_with: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    version: Option<i64>,
+    #[serde(default)]
+    player_agreed: bool,
+}
+
+/// What `save_background` does with its text.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum BackgroundMode {
+    Replace,
+    Append,
+    Edit,
 }
 
 #[derive(Deserialize)]
@@ -971,7 +1037,7 @@ struct CreateMaterialArgs {
     #[serde(default)]
     note: Option<String>,
     #[serde(default)]
-    text: Option<MaterialTextSource>,
+    text: Option<TextSource>,
     #[serde(default)]
     from: Option<CopySpeaker>,
     #[serde(default)]
@@ -984,11 +1050,11 @@ struct CreateMaterialArgs {
     body: Option<String>,
 }
 
-/// Where a Coach material's text comes from: a message of the running conversation, whole or
+/// Where a text the Coach saves (a material's file, the chess background) comes from: a message of the running conversation, whole or
 /// between two anchors, or text the Coach composed (step 21, C; package A).
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum MaterialTextSource {
+pub(crate) enum TextSource {
     WholeMessage,
     Passage,
     Composed,
@@ -1040,34 +1106,36 @@ fn filtered_copy_messages(
         .collect()
 }
 
-fn check_material_anchor(anchor: &str) -> Result<(), String> {
+fn check_anchor(anchor: &str) -> Result<(), String> {
     let chars = anchor.chars().count();
-    if chars == 0 || chars > MAX_MATERIAL_ANCHOR_CHARS {
+    if chars == 0 || chars > MAX_ANCHOR_CHARS {
         Err(format!(
-            "each anchor holds 1 to {MAX_MATERIAL_ANCHOR_CHARS} characters"
+            "each anchor holds 1 to {MAX_ANCHOR_CHARS} characters"
         ))
     } else {
         Ok(())
     }
 }
 
-/// The passage of `message` from the start of `begins_with` to the end of `ends_with` (step 21,
-/// C). Each anchor must occur exactly once; `ends_with` must start at or after the start of
-/// `begins_with` and end at or after its end. The error is the refusal's reason.
-pub(crate) fn passage_between<'a>(
-    message: &'a str,
+/// Where in `text` the passage from the start of `begins_with` to the end of `ends_with` stands
+/// (step 21, C). Each anchor must occur exactly once; `ends_with` must start at or after the start
+/// of `begins_with` and end at or after its end. The error is the refusal's reason, which calls
+/// the text `place`.
+pub(crate) fn passage_range(
+    text: &str,
     begins_with: &str,
     ends_with: &str,
-) -> Result<&'a str, String> {
-    check_material_anchor(begins_with)?;
-    check_material_anchor(ends_with)?;
+    place: &str,
+) -> Result<std::ops::Range<usize>, String> {
+    check_anchor(begins_with)?;
+    check_anchor(ends_with)?;
     let only = |anchor: &str, name: &str| -> Result<usize, String> {
-        let mut found = message.match_indices(anchor).map(|(index, _)| index);
+        let mut found = text.match_indices(anchor).map(|(index, _)| index);
         match (found.next(), found.next()) {
             (Some(index), None) => Ok(index),
-            (None, _) => Err(format!("{name} is not in the message")),
+            (None, _) => Err(format!("{name} is not in {place}")),
             (Some(_), Some(_)) => Err(format!(
-                "{name} occurs more than once in the message; give more words"
+                "{name} occurs more than once in {place}; give more words"
             )),
         }
     };
@@ -1077,17 +1145,28 @@ pub(crate) fn passage_between<'a>(
     if end_start < start || end < start + begins_with.len() {
         return Err("ends_with must come after begins_with".to_owned());
     }
-    Ok(&message[start..end])
+    Ok(start..end)
 }
 
-fn composed_body(body: Option<&str>) -> Result<String, String> {
+/// The passage of `message` between two anchors ([`passage_range`]).
+pub(crate) fn passage_between<'a>(
+    message: &'a str,
+    begins_with: &str,
+    ends_with: &str,
+) -> Result<&'a str, String> {
+    passage_range(message, begins_with, ends_with, "the message").map(|range| &message[range])
+}
+
+/// Text the Coach composed, at most `max_bytes` long.
+fn composed_body(body: Option<&str>, max_bytes: usize) -> Result<String, String> {
     let Some(body) = body else {
         return Err(error_result("Refused: text composed needs body."));
     };
-    if body.is_empty() || body.len() > MAX_BODY_BYTES || body.contains('\0') {
-        return Err(error_result(
-            "Refused: composed text must be 1 to 16 KiB and contain no NUL characters.",
-        ));
+    if body.is_empty() || body.len() > max_bytes || body.contains('\0') {
+        return Err(error_result(&format!(
+            "Refused: composed text must be 1 to {} KiB and contain no NUL characters.",
+            max_bytes / 1024
+        )));
     }
     nonempty_text(body)
 }
@@ -1147,7 +1226,7 @@ fn passage_from_messages(
             "Refused: text passage needs begins_with and ends_with.",
         ));
     };
-    if let Err(reason) = check_material_anchor(begins_with).and(check_material_anchor(ends_with)) {
+    if let Err(reason) = check_anchor(begins_with).and(check_anchor(ends_with)) {
         return Err(error_result(&format!("Refused: {reason}.")));
     }
     let filtered = filtered_copy_messages(messages, from);
@@ -1178,7 +1257,7 @@ fn passage_from_messages(
 }
 
 fn unused_text_field_refusal(
-    source: Option<MaterialTextSource>,
+    source: Option<TextSource>,
     from: Option<CopySpeaker>,
     message: Option<u32>,
     begins_with: Option<&str>,
@@ -1190,11 +1269,11 @@ fn unused_text_field_refusal(
     let has_body = body.is_some();
     let reason = match source {
         None if has_copy || has_body => "from, message, begins_with, ends_with and body need text",
-        Some(MaterialTextSource::Composed) if has_copy => "composed text uses body only",
-        Some(MaterialTextSource::Passage) if has_body || message.is_some() => {
+        Some(TextSource::Composed) if has_copy => "composed text uses body only",
+        Some(TextSource::Passage) if has_body || message.is_some() => {
             "passage uses begins_with and ends_with"
         }
-        Some(MaterialTextSource::WholeMessage)
+        Some(TextSource::WholeMessage)
             if has_body || begins_with.is_some() || ends_with.is_some() =>
         {
             "whole_message does not take body or anchors"
@@ -1208,13 +1287,49 @@ fn unused_text_field_refusal(
 /// `Ok(None)` leaves the file unchanged, `Err` is the refusal the model reads.
 pub(crate) fn material_text(
     messages: &[CopyableMessage],
-    source: Option<MaterialTextSource>,
+    source: Option<TextSource>,
     from: Option<CopySpeaker>,
     message: Option<u32>,
     begins_with: Option<&str>,
     ends_with: Option<&str>,
     body: Option<&str>,
 ) -> Result<Option<String>, String> {
+    let selection = TextSelection {
+        source,
+        from,
+        message,
+        begins_with,
+        ends_with,
+        body,
+    };
+    selected_text(messages, selection, MAX_BODY_BYTES)
+}
+
+/// The arguments with which a tool names the text to save.
+struct TextSelection<'a> {
+    source: Option<TextSource>,
+    from: Option<CopySpeaker>,
+    message: Option<u32>,
+    begins_with: Option<&'a str>,
+    ends_with: Option<&'a str>,
+    body: Option<&'a str>,
+}
+
+/// The text a `selection` names, in which a composed body holds at most `max_composed_bytes`;
+/// `Ok(None)` when it names none, `Err` is the refusal the model reads.
+fn selected_text(
+    messages: &[CopyableMessage],
+    selection: TextSelection<'_>,
+    max_composed_bytes: usize,
+) -> Result<Option<String>, String> {
+    let TextSelection {
+        source,
+        from,
+        message,
+        begins_with,
+        ends_with,
+        body,
+    } = selection;
     if let Some(refusal) =
         unused_text_field_refusal(source, from, message, begins_with, ends_with, body)
     {
@@ -1222,11 +1337,9 @@ pub(crate) fn material_text(
     }
     match source {
         None => Ok(None),
-        Some(MaterialTextSource::Composed) => composed_body(body).map(Some),
-        Some(MaterialTextSource::WholeMessage) => {
-            whole_message_text(messages, from, message).map(Some)
-        }
-        Some(MaterialTextSource::Passage) => {
+        Some(TextSource::Composed) => composed_body(body, max_composed_bytes).map(Some),
+        Some(TextSource::WholeMessage) => whole_message_text(messages, from, message).map(Some),
+        Some(TextSource::Passage) => {
             passage_from_messages(messages, from, begins_with, ends_with).map(Some)
         }
     }
@@ -1255,6 +1368,74 @@ pub(crate) fn resolve_area(
             )))
         }
     }
+}
+
+/// The background write `save_background`'s arguments ask for; `Err` is the refusal the model
+/// reads.
+fn background_write(
+    messages: &[CopyableMessage],
+    args: SaveBackgroundArgs,
+) -> Result<BackgroundWrite, String> {
+    if matches!(args.mode, BackgroundMode::Edit) {
+        if !matches!(args.text, None | Some(TextSource::Composed))
+            || args.from.is_some()
+            || args.message.is_some()
+        {
+            return Err(error_result(
+                "Refused: mode edit takes begins_with, ends_with, body and player_agreed only.",
+            ));
+        }
+        let (Some(begins_with), Some(ends_with), Some(text)) =
+            (args.begins_with, args.ends_with, args.body)
+        else {
+            return Err(error_result(
+                "Refused: mode edit needs begins_with, ends_with and body.",
+            ));
+        };
+        return Ok(BackgroundWrite::Edit {
+            begins_with,
+            ends_with,
+            text,
+            player_agreed: args.player_agreed,
+        });
+    }
+    let selection = TextSelection {
+        source: args.text,
+        from: args.from,
+        message: args.message,
+        begins_with: args.begins_with.as_deref(),
+        ends_with: args.ends_with.as_deref(),
+        body: args.body.as_deref(),
+    };
+    // The store bounds the text in characters; a body never exceeds a call's arguments.
+    let Some(text) = selected_text(messages, selection, MAX_TOOL_ARGUMENT_BYTES)? else {
+        return Err(error_result(
+            "Refused: modes replace and append need text: 'passage', 'composed' or 'whole_message'.",
+        ));
+    };
+    Ok(match args.mode {
+        BackgroundMode::Append => BackgroundWrite::Append { text },
+        _ => BackgroundWrite::Replace {
+            text,
+            version: args.version,
+            player_agreed: args.player_agreed,
+        },
+    })
+}
+
+/// How a `read_background` result names the version it read.
+const BACKGROUND_VERSION_LINE: &str = "Version ";
+
+/// The version a `read_background` result names, for the look-up record: the text itself is not
+/// kept, but a draft approved some answers later is saved against the version it was based on.
+/// The line stands before the player's text, so text that looks like it is never read.
+pub(crate) fn read_background_version(result: &str) -> Option<i64> {
+    result
+        .lines()
+        .nth(1)?
+        .strip_prefix(BACKGROUND_VERSION_LINE)?
+        .parse()
+        .ok()
 }
 
 /// The background from the character `offset`, at most [`MAX_BACKGROUND_READ_BYTES`] bytes cut at
@@ -1726,9 +1907,6 @@ pub(crate) struct PersonalTools {
     /// The files attached to materials, for the `materials` tool's `file` mark (F8).
     files: Arc<MaterialFileStore>,
     turn_id: String,
-    /// The player's message of this turn, which `save_background` copies; `None` where a turn
-    /// has none to save.
-    question: Option<String>,
     /// Newest-first copyable messages of the running conversation.
     copy_messages: Vec<CopyableMessage>,
     /// The turn's local date, which a task proposal's days are checked against.
@@ -1755,7 +1933,6 @@ impl PersonalTools {
             notebook,
             files,
             turn_id,
-            question: None,
             copy_messages: Vec::new(),
             today: chrono::Local::now().date_naive(),
             plan_proposal: None,
@@ -1801,20 +1978,13 @@ impl PersonalTools {
         self
     }
 
-    /// The player's message of this turn, for `save_background`. When no copyable list was set,
-    /// this turn's question is also the only copyable message.
-    pub(crate) fn with_question(mut self, question: String) -> Self {
-        if self.copy_messages.is_empty() {
-            self.copy_messages = vec![CopyableMessage {
-                speaker: CopySpeaker::Player,
-                text: question.clone(),
-            }];
-        }
-        self.question = Some(question);
-        self
+    /// This turn's question as the only copyable message.
+    #[cfg(test)]
+    pub(crate) fn with_question(self, question: String) -> Self {
+        self.with_copy_messages(copyable_messages(&question, &[]))
     }
 
-    /// The newest-first copyable messages `create_material` searches.
+    /// The newest-first copyable messages `create_material` and `save_background` search.
     pub(crate) fn with_copy_messages(mut self, messages: Vec<CopyableMessage>) -> Self {
         self.copy_messages = messages;
         self
@@ -2897,37 +3067,50 @@ impl PersonalTools {
     ) -> Result<String, CoachError> {
         let Ok(args) = serde_json::from_str::<SaveBackgroundArgs>(arguments) else {
             return Ok(error_result(
-                "Invalid arguments: expected { mode: 'replace' | 'append' }.",
+                "Invalid arguments: expected { mode: 'replace' | 'append' | 'edit', text?: 'passage' | 'composed' | 'whole_message', from?: 'player' | 'coach', message?: integer, begins_with?, ends_with?, body?, version?: integer, player_agreed?: boolean }.",
             ));
         };
-        let Some(question) = self.question.clone() else {
-            return Ok(error_result(
-                "Refused: this turn has no message of the player to save.",
-            ));
+        let write = match background_write(&self.copy_messages, args) {
+            Ok(write) => write,
+            Err(refusal) => return Ok(refusal),
         };
         let field = ProfileField::Background;
         on_activity(PersonalActivity::noting(Some(field.label())));
         match self
             .notebook
-            .coach_save_background(self.turn_id.clone(), args.mode, question)
+            .coach_save_background(self.turn_id.clone(), write)
             .await
         {
-            Ok(BackgroundSave::Saved { chars }) => Ok(json!({
+            Ok(BackgroundSave::Saved { chars, version }) => Ok(json!({
                 "status": "saved",
                 "field": field.as_str(),
                 "characters": chars,
+                "version": version,
             })
             .to_string()),
-            Ok(BackgroundSave::AlreadySaved) => Ok(error_result(
-                "Refused: the background was already saved in this turn.",
+            Ok(BackgroundSave::AlreadyThere) => Ok(error_result(
+                "Refused: the background already holds this text. Nothing was changed.",
             )),
+            Ok(BackgroundSave::NeedsAgreement) => Ok(error_result(
+                "Refused: this replaces or removes saved text. Show the player the new text and \
+                 save it with player_agreed after they approved it. Nothing was changed.",
+            )),
+            Ok(BackgroundSave::NotTheReadVersion) => Ok(error_result(
+                "Refused: version is missing, or the background changed since you read that \
+                 version. Nothing was changed. Read it again with read_background, bring what is \
+                 new in it into your draft, and show the player the draft again if it changed.",
+            )),
+            Ok(BackgroundSave::NoSuchPassage(reason)) => Ok(error_result(&format!(
+                "Refused: {reason}. Nothing was changed."
+            ))),
             Ok(BackgroundSave::TooLong { chars }) => Ok(error_result(&format!(
                 "Refused: the background would hold {chars} characters, more than \
-                 {MAX_BACKGROUND_CHARS}. Nothing was saved. Tell the player, who can shorten it on \
-                 the Profile page or save this message with mode 'replace'."
+                 {MAX_BACKGROUND_CHARS}. Nothing was changed. Offer the player a shorter, \
+                 consolidated version."
             ))),
             Ok(BackgroundSave::Empty) => Ok(error_result(
-                "Refused: the player's message holds no text to save.",
+                "Refused: the background would hold no text. Nothing was changed. The player can \
+                 clear it on the Profile page.",
             )),
             Err(NotebookError::InvalidInput) => Ok(error_result(
                 "Refused: the background could not be saved as given.",
@@ -2966,7 +3149,11 @@ impl PersonalTools {
                 args.offset
             )));
         };
-        let mut body = format!("Characters {} of {total}", args.offset);
+        let mut body = format!(
+            "{BACKGROUND_VERSION_LINE}{}\nCharacters {} of {total}",
+            background_version(&background),
+            args.offset
+        );
         if let Some(next) = next_offset {
             body.push_str(&format!("; more from next_offset {next}"));
         }
@@ -3502,7 +3689,7 @@ mod tests {
         );
         let err = material_text(
             &messages,
-            Some(MaterialTextSource::Passage),
+            Some(TextSource::Passage),
             Some(CopySpeaker::Player),
             None,
             Some("foo"),
@@ -3514,7 +3701,7 @@ mod tests {
         assert_eq!(
             material_text(
                 &messages,
-                Some(MaterialTextSource::Passage),
+                Some(TextSource::Passage),
                 Some(CopySpeaker::Player),
                 None,
                 Some("unique foo"),
@@ -3527,7 +3714,7 @@ mod tests {
         );
         let empty_anchor = material_text(
             &messages,
-            Some(MaterialTextSource::Passage),
+            Some(TextSource::Passage),
             Some(CopySpeaker::Player),
             None,
             Some(""),
@@ -3541,7 +3728,7 @@ mod tests {
         );
         let long_anchor = material_text(
             &messages,
-            Some(MaterialTextSource::Passage),
+            Some(TextSource::Passage),
             Some(CopySpeaker::Player),
             None,
             Some(&"x".repeat(201)),
@@ -3568,7 +3755,7 @@ mod tests {
         assert_eq!(
             material_text(
                 &messages,
-                Some(MaterialTextSource::WholeMessage),
+                Some(TextSource::WholeMessage),
                 Some(CopySpeaker::Player),
                 Some(2),
                 None,
@@ -3581,7 +3768,7 @@ mod tests {
         );
         let coach = material_text(
             &messages,
-            Some(MaterialTextSource::WholeMessage),
+            Some(TextSource::WholeMessage),
             Some(CopySpeaker::Coach),
             None,
             None,
@@ -3593,7 +3780,7 @@ mod tests {
         assert_eq!(
             material_text(
                 &messages,
-                Some(MaterialTextSource::WholeMessage),
+                Some(TextSource::WholeMessage),
                 Some(CopySpeaker::Coach),
                 Some(0),
                 None,
@@ -3606,7 +3793,7 @@ mod tests {
         );
         let missing = material_text(
             &messages,
-            Some(MaterialTextSource::WholeMessage),
+            Some(TextSource::WholeMessage),
             Some(CopySpeaker::Coach),
             Some(9),
             None,
@@ -3618,7 +3805,7 @@ mod tests {
         assert_eq!(
             material_text(
                 &messages,
-                Some(MaterialTextSource::Passage),
+                Some(TextSource::Passage),
                 Some(CopySpeaker::Coach),
                 None,
                 Some("c-mid"),
@@ -3631,7 +3818,7 @@ mod tests {
         );
         let empty_coach = material_text(
             &copyable_messages("now", &[]),
-            Some(MaterialTextSource::Passage),
+            Some(TextSource::Passage),
             Some(CopySpeaker::Coach),
             None,
             Some("now"),
@@ -3645,7 +3832,7 @@ mod tests {
         );
         let split = material_text(
             &messages,
-            Some(MaterialTextSource::Passage),
+            Some(TextSource::Passage),
             None,
             None,
             Some("p-new"),
@@ -3656,7 +3843,7 @@ mod tests {
         assert!(split.contains("not in the same message"), "{split}");
         let ends_missing = material_text(
             &messages,
-            Some(MaterialTextSource::Passage),
+            Some(TextSource::Passage),
             Some(CopySpeaker::Player),
             None,
             Some("p-new"),
@@ -3676,7 +3863,7 @@ mod tests {
         assert_eq!(
             material_text(
                 &[],
-                Some(MaterialTextSource::Composed),
+                Some(TextSource::Composed),
                 None,
                 None,
                 None,
@@ -3690,7 +3877,7 @@ mod tests {
         let over = "x".repeat(MAX_BODY_BYTES + 1);
         let err = material_text(
             &[],
-            Some(MaterialTextSource::Composed),
+            Some(TextSource::Composed),
             None,
             None,
             None,
@@ -3707,7 +3894,7 @@ mod tests {
         ] {
             let err = material_text(
                 &[],
-                Some(MaterialTextSource::Composed),
+                Some(TextSource::Composed),
                 None,
                 None,
                 None,
@@ -3720,7 +3907,7 @@ mod tests {
         for (source, from, message, begins, ends, body, needle) in [
             (None, None, None, None, None, Some("takeaway"), "need text"),
             (
-                Some(MaterialTextSource::Passage),
+                Some(TextSource::Passage),
                 None,
                 Some(2),
                 Some("a"),
@@ -3729,7 +3916,7 @@ mod tests {
                 "begins_with and ends_with",
             ),
             (
-                Some(MaterialTextSource::Composed),
+                Some(TextSource::Composed),
                 Some(CopySpeaker::Player),
                 None,
                 None,
@@ -3738,7 +3925,7 @@ mod tests {
                 "composed text uses body only",
             ),
             (
-                Some(MaterialTextSource::WholeMessage),
+                Some(TextSource::WholeMessage),
                 None,
                 None,
                 Some("a"),

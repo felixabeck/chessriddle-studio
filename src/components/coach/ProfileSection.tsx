@@ -123,7 +123,7 @@ function fieldsOfView(view: CoachProfileView): readonly ProfileField[] {
  * What the Coach knows about the player (step 21), one tab per part: six short fields in the player's own words that
  * the Coach keeps current with `update_profile` and reads with every question, the Coach's notes,
  * the procedures the player wants followed, and the chess background (step 19, E), which the Coach
- * saves from a long message with `save_background` and reads with `read_background` when a
+ * writes with the player through `save_background` and reads with `read_background` when a
  * question needs it, and the Coach's newest changes. The drafts live here, not in a tab, so a tab
  * change keeps them; a tab whose text was not saved carries a mark. Each field is
  * saved when it loses focus; a field over its limit is not saved and says so; `revision` reloads

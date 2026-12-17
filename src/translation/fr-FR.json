@@ -1404,7 +1404,7 @@
     "Coach.Plan.Notice.Title": "Vous utilisez votre forfait ChatGPT",
     "Coach.Plan.Using": "Forfait ChatGPT utilisé",
     "Coach.Profile.AboutTab": "À propos de vous",
-    "Coach.Profile.BackgroundHint": "Tout sur vos échecs, une fois : vos réponses à un questionnaire, votre parcours, votre entraînement et vos objectifs. Le Coach le lit quand une question en a besoin et garde l'essentiel dans votre profil et ses notes. Si vous envoyez un tel texte dans le chat, le Coach peut l'enregistrer ici.",
+    "Coach.Profile.BackgroundHint": "Tout sur vos échecs, une fois : vos réponses à un questionnaire, votre parcours, votre entraînement et vos objectifs. Le Coach le lit quand une question en a besoin et garde l'essentiel dans votre profil et ses notes. Parlez de vos échecs au Coach dans le chat : il écrit ce texte avec vous, vous montre le brouillon et l'enregistre ici quand vous êtes d'accord.",
     "Coach.Profile.CoachNotesIntro": "Le Coach tient ces notes sur vous de lui-même : vos objectifs, ce que vous avez convenu ensemble et les tendances de vos parties. Il les lit à chaque question. Vous pouvez les modifier, les archiver ou les supprimer et annuler chacune de ses modifications.",
     "Coach.Profile.CoachNotesTitle": "Les notes du Coach",
     "Coach.Profile.Conflict": "Ce champ a été modifié pendant que vous l'éditiez, par exemple par le Coach. Rien n'a été enregistré.",

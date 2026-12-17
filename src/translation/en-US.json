@@ -1348,7 +1348,7 @@
     "Coach.Plan.Notice.Title": "You're using your ChatGPT plan",
     "Coach.Plan.Using": "Using ChatGPT plan",
     "Coach.Profile.AboutTab": "About you",
-    "Coach.Profile.BackgroundHint": "Everything about your chess, once: your answers to a questionnaire, how you got here, your training and your goals. The Coach reads it when a question needs it and keeps what matters most in your profile and its notes. When you send such a text in the chat, the Coach can save it here.",
+    "Coach.Profile.BackgroundHint": "Everything about your chess, once: your answers to a questionnaire, how you got here, your training and your goals. The Coach reads it when a question needs it and keeps what matters most in your profile and its notes. Tell the Coach about your chess in the chat: it writes this text with you, shows you the draft and saves it here when you agree.",
     "Coach.Profile.CoachNotesIntro": "The Coach keeps these notes about you on its own: your goals, agreements between you and patterns in your games. It reads them with every question. You can edit, archive or delete them and undo each of its changes.",
     "Coach.Profile.CoachNotesTitle": "The Coach's notes",
     "Coach.Profile.Conflict": "This field was changed while you were editing it, for example by the Coach. Nothing was saved.",

@@ -1292,7 +1292,7 @@
     "Coach.Plan.Notice.Title": "您正在使用您的 ChatGPT 套餐",
     "Coach.Plan.Using": "正在使用 ChatGPT 套餐",
     "Coach.Profile.AboutTab": "关于你",
-    "Coach.Profile.BackgroundHint": "关于你的国际象棋的一切，写一次即可：你对问卷的回答、你的经历、你的训练和目标。教练在问题需要时读取它，并把最重要的内容记在你的个人资料和它的笔记中。你在聊天中发送这样的文字时，教练可以把它保存在这里。",
+    "Coach.Profile.BackgroundHint": "关于你的国际象棋的一切，写一次即可：你对问卷的回答、你的经历、你的训练和目标。教练在问题需要时读取它，并把最重要的内容记在你的个人资料和它的笔记中。在聊天中向教练讲述你的国际象棋经历：它会和你一起写这段文字，给你看草稿，并在你同意后保存在这里。",
     "Coach.Profile.CoachNotesIntro": "教练会主动记录这些关于你的笔记：你的目标、你们之间的约定和你对局中的规律。每次提问时它都会读取。你可以编辑、归档或删除它们，并撤销它的每次更改。",
     "Coach.Profile.CoachNotesTitle": "教练的笔记",
     "Coach.Profile.Conflict": "在你编辑期间，此字段已被更改（例如被 Coach）。未保存任何内容。",

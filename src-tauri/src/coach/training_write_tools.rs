@@ -34,7 +34,7 @@ use super::{
     personal::PersonalActivity,
     personal_tools::{
         bound_tool_result, error_result, material_text, parse_status, resolve_area, CopySpeaker,
-        CopyableMessage, MaterialTextSource,
+        CopyableMessage, TextSource,
     },
 };
 
@@ -493,7 +493,7 @@ struct MaterialArgs {
     #[serde(default)]
     note_mode: Option<String>,
     #[serde(default)]
-    text: Option<MaterialTextSource>,
+    text: Option<TextSource>,
     #[serde(default)]
     from: Option<CopySpeaker>,
     #[serde(default)]

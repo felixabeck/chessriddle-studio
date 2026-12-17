@@ -15,8 +15,8 @@ use super::{
     game_note_tools::{UNDO_CHANGES, WRITE_GAME_NOTES},
     personal_materials::{MATERIAL_CONTENTS, READ_MATERIAL, SEARCH_MATERIALS},
     personal_tools::{
-        ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, PROPOSE_PLAN, PROPOSE_TASKS, READ_BACKGROUND,
-        SAVE_BACKGROUND, UPDATE_PROFILE, WRITE_NOTE,
+        read_background_version, ARCHIVE_NOTE, CHANGE_NOTE, CREATE_MATERIAL, PROPOSE_PLAN,
+        PROPOSE_TASKS, READ_BACKGROUND, SAVE_BACKGROUND, UPDATE_PROFILE, WRITE_NOTE,
     },
     picture_lessons::WRITE_LESSONS,
     prompt,
@@ -206,12 +206,20 @@ impl LookupRecord {
                 keeps_status: false,
             },
             // The background is long and can be read again (step 21, B).
-            READ_BACKGROUND => Noted {
-                call: call_text,
-                result: None,
-                line: BACKGROUND_NOT_KEPT.to_owned(),
-                keeps_status: false,
-            },
+            // Its version stays, also in the short form: a draft the player approves some answers
+            // later is saved against it.
+            READ_BACKGROUND if !is_error_result(result) => {
+                let version = read_background_version(result);
+                Noted {
+                    call: call_text,
+                    result: None,
+                    line: match version {
+                        Some(version) => format!("version {version} {BACKGROUND_NOT_KEPT}"),
+                        None => BACKGROUND_NOT_KEPT.to_owned(),
+                    },
+                    keeps_status: version.is_some(),
+                }
+            }
             // What was noted or proposed, by its status: the arguments may be long and are in the
             // answer's own words anyway.
             WRITE_NOTE | CHANGE_NOTE | ARCHIVE_NOTE | UPDATE_PROFILE | SAVE_BACKGROUND
@@ -591,7 +599,7 @@ mod tests {
         let mut record = LookupRecord::default();
         record.note(
             &call(READ_BACKGROUND, r#"{"offset": 0}"#),
-            "<background>\nBACKGROUND-TEXT-MARKER Seit 1998\n</background>",
+            "<background>\nVersion 1700000000000\nCharacters 0 of 44:\n<player_background>\nBACKGROUND-TEXT-MARKER Seit 1998\nVersion 5\n</player_background>\n</background>",
         );
         record.note(
             &call(
@@ -600,11 +608,16 @@ mod tests {
             ),
             r#"{"status":"created","id":"m1","title":"Michel","file_parts":1}"#,
         );
-        let text = full(record);
+        let (text, short) = forms(record);
         assert!(!text.contains("BACKGROUND-TEXT-MARKER"), "{text}");
+        assert!(short.contains("→ version 1700000000000 ("), "{short}");
+        // A read that failed keeps its error, like every other call.
+        let mut failed = LookupRecord::default();
+        failed.note(&call(READ_BACKGROUND, "{}"), r#"{"error":"STORE-ERROR"}"#);
+        assert!(full(failed).ends_with(r#"read_background {} → {"error":"STORE-ERROR"}"#));
         assert!(
             text.contains(&format!(
-                "read_background {{\"offset\": 0}} → {BACKGROUND_NOT_KEPT}"
+                "read_background {{\"offset\": 0}} → version 1700000000000 {BACKGROUND_NOT_KEPT}"
             )),
             "{text}"
         );

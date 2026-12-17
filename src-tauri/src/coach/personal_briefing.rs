@@ -302,7 +302,7 @@ pub(crate) fn format_background_line(
     profile: Option<&PlayerProfile>,
     local_day: &dyn Fn(f64) -> Option<NaiveDate>,
 ) -> String {
-    const HEADING: &str = "The player's chess background, in their own words:";
+    const HEADING: &str = "The player's chess background:";
     let Some(profile) = profile else {
         return format!("{HEADING} {STORE_UNREADABLE_LINE}");
     };

@@ -6,6 +6,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Coach
 
+- The Coach now writes your chess background with you. Tell it about your chess in the chat, dictated or typed, over as many conversations as you like: it keeps what matters, shows you a draft and saves exactly that text when you agree. Later it adds new facts to the section they belong to. Before, it could only store your whole message.
+- The Coach replaces or removes saved background text only after you agreed, and never over a change you made in the meantime. You can undo everything it writes there.
 - The Coach now sees your ChessRiddle Training in full: every line you submitted with all its side lines, submissions that were right but too short, why a puzzle failed, the puzzle's rating and yours, its type and your guess, and the difficulty you asked for. It also gets totals for each session, such as how often you missed the opponent's best defence, and can look at all 200 stored sessions. This applies to puzzles you solve from now on; earlier ones keep what was stored then.
 - When the Coach talks about one of those puzzles, click its number to open it on an analysis board, with everything you submitted, the correct move, the solution and the reason it was judged as it was.
 - After a wrong puzzle you can tell the Coach what happened: "What happened?" beside "Feedback from the Coach" takes a kind of mistake from your notebook, a few words of your own, or both. It is optional and appears once the Coach is set up.
