@@ -329,7 +329,10 @@ test.each(shippedCatalogues())(
   },
 );
 
-async function renderSource(puzzleSource?: "chessriddle" | "offline" | "lessons") {
+async function renderSource(
+  puzzleSource?: "chessriddle" | "offline" | "lessons",
+  { entranceDue = false } = {},
+) {
   const atoms = createStore();
   atoms.set(tabsAtom, [
     {
@@ -341,6 +344,8 @@ async function renderSource(puzzleSource?: "chessriddle" | "offline" | "lessons"
     },
   ]);
   await renderPuzzles({ atoms });
+  // A loaded puzzle waits at the start position; most tests begin once its entrance move is played.
+  if (!entranceDue) await act(async () => sessions.playEntrance("puzzles-test"));
   return atoms;
 }
 async function clickTraining(key: string) {
@@ -1099,6 +1104,7 @@ test("a mixed puzzle asks for its type first and hides hint, solution and move c
   mocks.chessriddleTrainingNext.mockResolvedValue(maskedTrainingPuzzle);
   await renderSource("chessriddle");
   await act(async () => sessions.next("puzzles-test", "tactics", "mixed"));
+  await act(async () => sessions.playEntrance("puzzles-test"));
   const card = () => document.querySelector("[data-training-tree]")!;
   expect(card().querySelector("[data-training-classify]")?.textContent).toContain(
     "Training.Classify.Question",
@@ -1171,6 +1177,7 @@ test("a second move in a positional puzzle shows the one-move notice", async () 
   mocks.chessriddleTrainingNext.mockResolvedValue(positionalTrainingPuzzle);
   await renderSource("chessriddle");
   await act(async () => sessions.next("puzzles-test", "tactics", "positional"));
+  await act(async () => sessions.playEntrance("puzzles-test"));
   await act(async () => sessions.append("puzzles-test", "e7e5"));
   await act(async () => sessions.append("puzzles-test", "g1f3"));
   expect(document.body.textContent).toContain("Training.OneDecisionMove");
@@ -1464,9 +1471,9 @@ test("the board keeps the puzzle position while solving unless Show moves is on"
   await humanMove("g1", "f3");
   expect(depth()).toBe(2);
   expect(boards()[0]).toBe(trainingPuzzle.decisionFen);
-  // Before the entrance move the board shows that position alone, as with Show moves on.
+  // The same still board shows the position before the entrance move.
   await act(async () => sessions.step("puzzles-test", "first"));
-  expect(boards()).toEqual([INITIAL_FEN]);
+  expect(boards()).toEqual([INITIAL_FEN, INITIAL_FEN]);
   await act(async () => sessions.step("puzzles-test", "last"));
   expect(boards()).toHaveLength(2);
   // The board stays still while the answer is being checked.
@@ -1497,6 +1504,7 @@ test("the board keeps the puzzle position while solving unless Show moves is on"
   // After the verdict the board follows the line again.
   expect(boards()).toHaveLength(1);
   await act(async () => sessions.next("puzzles-test"));
+  await act(async () => sessions.playEntrance("puzzles-test"));
   await act(async () => sessions.append("puzzles-test", "e7e5"));
   expect(boards()).toHaveLength(2);
   await act(async () => trainingSettings.change({ showMoves: true }));
@@ -1508,6 +1516,102 @@ test("the board keeps the puzzle position while solving unless Show moves is on"
   expect(boards()).toHaveLength(1);
   expect(boards()[0]).toContain("4p3");
   expect(document.querySelector("[data-puzzle-input-layer]")).toBeNull();
+});
+
+test.each([false, true])(
+  "the entrance move is played on the board that showed the start position, showMoves=%s",
+  async (showMoves) => {
+    vi.useFakeTimers();
+    try {
+      mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+      mocks.chessriddleTrainingSettings.mockResolvedValue({
+        ...defaultTrainingSettings,
+        showMoves,
+      });
+      await renderSource("chessriddle", { entranceDue: true });
+      // The first board in the document is the visible one.
+      const board = () => document.querySelector('[data-testid="actual-puzzle-board"]');
+      const shown = board();
+      expect(shown?.getAttribute("data-fen")).toBe(INITIAL_FEN);
+      expect(mocks.board?.movable?.color).toBeUndefined();
+      await act(async () => vi.advanceTimersByTime(999));
+      expect(shown?.getAttribute("data-fen")).toBe(INITIAL_FEN);
+      await act(async () => vi.advanceTimersByTime(1));
+      // The same element: a new board would show the piece on its square without a slide.
+      expect(board()).toBe(shown);
+      expect(shown?.getAttribute("data-fen")).toBe(trainingPuzzle.decisionFen);
+      expect(mocks.board?.movable?.color).toBe("black");
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+test("leaving the tab stops a due entrance move; coming back waits the full pause again", async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+    mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+    const atoms = await renderSource("chessriddle", { entranceDue: true });
+    await act(async () => vi.advanceTimersByTime(600));
+    await act(async () => root.render(null));
+    await act(async () => vi.advanceTimersByTime(5000));
+    expect(sessions.get("puzzles-test")?.entrancePending).toBe(true);
+    await renderPuzzles({ atoms });
+    await act(async () => vi.advanceTimersByTime(999));
+    expect(sessions.get("puzzles-test")?.entrancePending).toBe(true);
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(sessions.get("puzzles-test")?.entrancePending).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an account that hides the entrance move shows no trace of it until the verdict", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue({
+    ...defaultTrainingSettings,
+    showMoves: true,
+    showEntranceMove: false,
+  });
+  mocks.chessriddleTrainingSubmit.mockResolvedValue({
+    isCorrect: true,
+    tooShort: false,
+    rated: true,
+    ratingChange: 8,
+    playerRating: 1508,
+    feedback: { code: "correct" },
+    correctVariation: ["e7e5", "g1f3", "b8c6"],
+  });
+  await renderSource("chessriddle", { entranceDue: true });
+  const row = () => document.querySelector("[data-training-entrance]");
+  expect(mocks.board?.fen).toBe(trainingPuzzle.decisionFen);
+  expect(mocks.board?.lastMove).toBeUndefined();
+  expect(row()).toBeNull();
+  // The solver's own move keeps its highlight.
+  await act(async () => sessions.append("puzzles-test", "e7e5"));
+  expect(mocks.board?.lastMove).toEqual(["e7", "e5"]);
+  await act(async () => sessions.submit("puzzles-test", true));
+  await act(async () => sessions.toDecision("puzzles-test"));
+  expect(row()).not.toBeNull();
+  expect(mocks.board?.lastMove).toEqual(["e2", "e4"]);
+});
+
+test("hiding the entrance move on the website leaves the start position without its sound", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+  await renderSource("chessriddle", { entranceDue: true });
+  expect(sessions.get("puzzles-test")?.entrancePending).toBe(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue({
+    ...defaultTrainingSettings,
+    showEntranceMove: false,
+  });
+  mocks.playSound.mockClear();
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await vi.waitFor(() => expect(sessions.get("puzzles-test")?.atStart).toBe(false));
+  expect(mocks.playSound).not.toHaveBeenCalled();
 });
 
 test("opening the training tab rereads settings that were already loaded", async () => {

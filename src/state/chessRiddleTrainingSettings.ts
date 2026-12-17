@@ -15,6 +15,8 @@ export const defaultTrainingSettings: TrainingSettings = {
     ratedDefault: true,
     // The website's default: the board stays still while solving.
     showMoves: false,
+    // The website's default: the opponent's move into the puzzle is shown.
+    showEntranceMove: true,
     // The website's default positional share of mixed puzzles.
     positionalPercentage: POSITIONAL_PERCENTAGE.default,
 };

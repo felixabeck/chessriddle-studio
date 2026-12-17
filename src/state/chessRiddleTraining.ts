@@ -26,6 +26,7 @@ import {
     type PracticeSessionRecorder,
 } from "@/utils/coach/practiceSessionRecorder";
 import type { TreeNode } from "@/utils/treeReducer";
+import { playMoveSound } from "@/utils/moveSound";
 import { walkUciLine } from "@/utils/uciLine";
 import {
     MAX_TRAINING_SUBMISSION_PLIES,
@@ -64,6 +65,20 @@ export function trainingHidesLine(phase: TrainingSession["phase"], showMoves: bo
     return (phase === "solving" || phase === "submitting") && !showMoves;
 }
 
+/**
+ * Whether the entrance move is hidden from the solver: the account setting "Show Opponent's Last
+ * Move" is off and the attempt is not final. A line that was only too short is not final.
+ */
+export function trainingHidesEntrance(
+    phase: TrainingSession["phase"],
+    showEntranceMove: boolean,
+): boolean {
+    return !showEntranceMove && phase !== "verdict";
+}
+
+/** Away from the start position; an entrance move still due is then no longer played. */
+const LEFT_START = { atStart: false, entrancePending: false } as const;
+
 /** The server's answer to a mixed puzzle's type guess; its first guess wins. */
 export type TrainingClassificationResult = {
     classifiedAs: TrainingPuzzleType;
@@ -96,6 +111,11 @@ export type TrainingSession = {
     difficulty: number | null;
     /** The board shows the position before the opponent's entrance move; the tree is at its root. */
     atStart: boolean;
+    /**
+     * The puzzle has just loaded at the start position and its entrance move is still to be played
+     * (`playEntrance`). Never set without `atStart`.
+     */
+    entrancePending: boolean;
     /** The server's hint for the position `fen`; `square` is null when it had none. */
     hint: { fen: string; square: string | null } | null;
     hintPending: boolean;
@@ -303,7 +323,7 @@ export function createChessRiddleTrainingSessions(
                     timedOutMistakeIds: [],
                     motif: null,
                     difficulty: null,
-                    atStart: false,
+                    ...LEFT_START,
                     hint: null,
                     hintPending: false,
                     hintError: null,
@@ -499,7 +519,7 @@ export function createChessRiddleTrainingSessions(
             error: null,
             failedOperation: null,
             frozenSubmission: null,
-            atStart: false,
+            ...LEFT_START,
             hint: null,
             hintPending: false,
             hintError: null,
@@ -543,9 +563,7 @@ export function createChessRiddleTrainingSessions(
                 entry.unsubscribeTree = store.subscribe(() =>
                     publish(
                         entry,
-                        entry.state.atStart && store.getState().position.length
-                            ? { atStart: false }
-                            : {},
+                        entry.state.atStart && store.getState().position.length ? LEFT_START : {},
                     ),
                 );
             }
@@ -557,6 +575,11 @@ export function createChessRiddleTrainingSessions(
                 treeStore,
                 phase: puzzle ? "solving" : "empty",
                 elapsedStart: puzzle ? now() : null,
+                // The puzzle opens before the opponent's move, as on the website, unless the
+                // account hides that move.
+                ...(puzzle && effective.showEntranceMove
+                    ? { atStart: true, entrancePending: true }
+                    : LEFT_START),
             });
         } catch (cause) {
             if (current(tabId, entry, identity)) failure(entry, "next", cause);
@@ -589,7 +612,7 @@ export function createChessRiddleTrainingSessions(
             error: null,
             failedOperation: null,
             frozenSubmission: request,
-            atStart: false,
+            ...LEFT_START,
             hint: null,
             hintPending: false,
             hintError: null,
@@ -661,6 +684,16 @@ export function createChessRiddleTrainingSessions(
         };
         await send(tabId, entry, request);
     };
+    const hidesEntrance = (entry: Entry) =>
+        trainingHidesEntrance(entry.state.phase, settings.get().values.showEntranceMove);
+    /** Takes the board off the start position; an entrance move still due is played with its sound. */
+    const leaveStart = (entry: Entry) => {
+        const { atStart, entrancePending, puzzle } = entry.state;
+        if (!atStart) return;
+        if (entrancePending && puzzle && !hidesEntrance(entry))
+            playMoveSound(walkUciLine(puzzle.preEntranceFen, [puzzle.entranceMove])[1].san);
+        publish(entry, LEFT_START);
+    };
     const canSubmit = (tabId: string) => {
         const state = get(tabId);
         const tree = state?.treeStore?.getState();
@@ -718,6 +751,11 @@ export function createChessRiddleTrainingSessions(
         available,
         next,
         submit,
+        /** Plays the entrance move of a puzzle that has just loaded, unless it was played already. */
+        playEntrance(tabId: string) {
+            const entry = entries.get(tabId);
+            if (entry?.state.entrancePending) leaveStart(entry);
+        },
         canSubmit,
         canChangeRated,
         /** Sets this puzzle's rating choice and remembers it as the account's default. */
@@ -855,13 +893,13 @@ export function createChessRiddleTrainingSessions(
             const tree = entry?.state.treeStore?.getState();
             if (!entry || !tree) return;
             if (entry.state.atStart) {
-                if (action === "next" || action === "last") publish(entry, { atStart: false });
+                if (action === "next" || action === "last") leaveStart(entry);
                 if (action === "last") tree.goToBranchEnd();
                 return;
             }
             if (action === "first" || (action === "previous" && tree.position.length === 0)) {
                 tree.goToStart();
-                publish(entry, { atStart: true });
+                if (!hidesEntrance(entry)) publish(entry, { atStart: true });
             } else if (action === "previous") tree.goToPrevious();
             else if (action === "next") tree.goToNext();
             else tree.goToBranchEnd();
@@ -871,7 +909,7 @@ export function createChessRiddleTrainingSessions(
             const entry = entries.get(tabId);
             if (!entry) return;
             entry.state.treeStore?.getState().goToStart();
-            if (entry.state.atStart) publish(entry, { atStart: false });
+            leaveStart(entry);
         },
         /** Asks the server for the source square of the best move in the current position. */
         async hint(tabId: string) {

@@ -13,6 +13,7 @@ import { ChessRiddleAccountCard } from "@/components/home/ChessRiddleAccountCard
 import {
   chessRiddleTrainingSessions as sessions,
   trainingFetchMode,
+  trainingHidesEntrance,
   trainingHidesLine,
 } from "@/state/chessRiddleTraining";
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
@@ -39,6 +40,9 @@ import { difficultyOptions, motifLabel } from "./trainingLabels";
 import TrainingError, { trainingErrorMessage } from "./TrainingError";
 import { useTrainingSession, useTrainingTree } from "./useTrainingSession";
 import classes from "./ChessRiddleTraining.module.css";
+
+/** The website's pause at the start position before the entrance move is played. */
+const ENTRANCE_DELAY_MS = 1000;
 
 export default function ChessRiddleTraining({
   id,
@@ -82,7 +86,7 @@ export default function ChessRiddleTraining({
   const atoms = useAtomStore();
   const coachUsable = useAtomValue(assistantAvailableAtom);
   const keys = useAtomValue(keyMapAtom);
-  const { puzzle, phase, verdict, treeStore, atStart, hint } = state;
+  const { puzzle, phase, verdict, treeStore, atStart, entrancePending, hint } = state;
   const tree = useTrainingTree(treeStore);
   const node = tree?.currentNode();
   useEffect(() => {
@@ -103,19 +107,32 @@ export default function ChessRiddleTraining({
     return () => window.removeEventListener("focus", refresh);
   }, []);
   const solving = phase === "solving";
+  // Leaving the tab stops this pause; coming back shows the start position for a full pause again.
+  useEffect(() => {
+    if (!entrancePending) return;
+    const timer = setTimeout(() => sessions.playEntrance(id), ENTRANCE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [id, entrancePending]);
+  const hidesEntrance = trainingHidesEntrance(phase, settings.values.showEntranceMove);
+  // Turned off on the website while the start position is shown: on to the puzzle position.
+  useEffect(() => {
+    if (hidesEntrance && atStart) sessions.toDecision(id);
+  }, [id, hidesEntrance, atStart]);
   const position = atStart
     ? puzzle && positionFromFen(puzzle.preEntranceFen)[0]
     : node && positionFromFen(node.fen)[0];
-  // The moves are entered in the Variation Tree while the board keeps the puzzle position.
+  // The moves are entered in the Variation Tree while the board keeps the puzzle position. The
+  // same board shows the start position, so that the entrance move slides on it.
   const stillPosition =
-    trainingHidesLine(phase, settings.values.showMoves) && !atStart && puzzle
-      ? positionFromFen(puzzle.decisionFen)[0]
+    trainingHidesLine(phase, settings.values.showMoves) && puzzle
+      ? positionFromFen(atStart ? puzzle.preEntranceFen : puzzle.decisionFen)[0]
       : null;
+  const entranceMove = puzzle && !hidesEntrance ? parseUci(puzzle.entranceMove) : undefined;
   const lastMove = atStart
     ? undefined
-    : stillPosition && puzzle
-      ? parseUci(puzzle.entranceMove)
-      : (node?.move ?? (puzzle ? parseUci(puzzle.entranceMove) : undefined));
+    : stillPosition
+      ? entranceMove
+      : (node?.move ?? entranceMove);
   // After the verdict the board is free for analysis, as on the website.
   const canPlay = (solving || phase === "verdict") && !atStart;
   // The hint belongs to the position it was asked for and is gone once the position changes.
@@ -329,7 +346,12 @@ export default function ChessRiddleTraining({
                 onOpenWebsite={() => setWebsitePending(true)}
               />
               {websiteError && <TrainingError id={id} error={websiteError} />}
-              <VariationTreeCard id={id} state={state} status={status} />
+              <VariationTreeCard
+                id={id}
+                state={state}
+                hidesEntrance={hidesEntrance}
+                status={status}
+              />
               <TrainingActionDock
                 solving={solving && !!puzzle}
                 canHint={!atStart}

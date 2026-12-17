@@ -25,6 +25,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Training
 
+- A ChessRiddle puzzle now opens before the opponent's last move. After a second the move is played on the board, as on chessriddle.com. Press the key for the next move to play it at once.
+- Studio follows "Show Opponent's Last Move" from your chessriddle.com settings. With it off, a puzzle starts at the position to solve and the opponent's move stays hidden until the result.
 - The switch between ChessRiddle, offline databases and your lessons keeps normal corners when a narrow panel stacks it. It turned into an oval that cut off the selected option.
 - In ChessRiddle puzzles with "Show moves" off, the board marks the king that is really in check. When Black was in check, it marked the white king.
 

@@ -25,10 +25,13 @@ import classes from "./VariationTreeCard.module.css";
 export default function VariationTreeCard({
   id,
   state,
+  hidesEntrance,
   status,
 }: {
   id: string;
   state: TrainingSession;
+  /** The account hides the entrance move while solving: no row for it and no step before it. */
+  hidesEntrance: boolean;
   /** Loading, errors and solving notices, above the notation. */
   status: ReactNode;
 }) {
@@ -121,18 +124,20 @@ export default function VariationTreeCard({
         {puzzle && tree && treeStore && entrance && (
           <>
             {/* "Start" and the entrance move lead the line, as on the website. */}
-            <div className={classes.entranceRow} data-training-entrance>
-              <span className={notationClasses.moveNumber}>{entrance.number}</span>
-              <EntranceCell current={atStart} onClick={() => sessions.step(id, "first")}>
-                {t("Training.Start")}
-              </EntranceCell>
-              <EntranceCell
-                current={!atStart && tree.position.length === 0}
-                onClick={() => sessions.toDecision(id)}
-              >
-                {formatSan(entrance.san)}
-              </EntranceCell>
-            </div>
+            {!hidesEntrance && (
+              <div className={classes.entranceRow} data-training-entrance>
+                <span className={notationClasses.moveNumber}>{entrance.number}</span>
+                <EntranceCell current={atStart} onClick={() => sessions.step(id, "first")}>
+                  {t("Training.Start")}
+                </EntranceCell>
+                <EntranceCell
+                  current={!atStart && tree.position.length === 0}
+                  onClick={() => sessions.toDecision(id)}
+                >
+                  {formatSan(entrance.san)}
+                </EntranceCell>
+              </div>
+            )}
             {empty && !puzzle.kind ? (
               <ClassifyPrompt />
             ) : empty && state.classification ? (
@@ -175,7 +180,7 @@ export default function VariationTreeCard({
       </Stack>
       {puzzle && tree && (
         <LineNavigation
-          atFirst={atStart}
+          atFirst={atStart || (hidesEntrance && tree.position.length === 0)}
           atLast={!atStart && !node?.children.length}
           onStep={(step) => sessions.step(id, step)}
         >

@@ -317,6 +317,7 @@ test.each([
                         timerDuration: 300,
                         ratedDefault: true,
                         showMoves: false,
+                        showEntranceMove: true,
                         positionalPercentage: 50,
                     },
                     fields: ["showMoves"],

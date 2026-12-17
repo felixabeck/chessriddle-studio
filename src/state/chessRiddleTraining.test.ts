@@ -95,7 +95,7 @@ function fixture(
         append: vi.fn().mockImplementation(async () => recorder.append.mock.calls.length),
         end: vi.fn(),
     };
-    const sessions = createChessRiddleTrainingSessions(
+    const created = createChessRiddleTrainingSessions(
         api,
         () => clock,
         () => `00000000-0000-4000-8000-${String(++key).padStart(12, "0")}`,
@@ -104,11 +104,21 @@ function fixture(
         recorder,
         () => 1_765_620_000_000,
     );
-    sessions.ensure("tab");
+    created.ensure("tab");
+    // A loaded puzzle waits at the start position; most tests begin once its entrance move is played.
+    const sessions: typeof created = {
+        ...created,
+        next: async (tabId, ...rest) => {
+            await created.next(tabId, ...rest);
+            created.playEntrance(tabId);
+        },
+    };
     return {
         api,
         recorder,
         sessions,
+        /** Loads a puzzle and leaves its entrance move due. */
+        load: created.next,
         settings,
         summary,
         tick: () => {
@@ -940,13 +950,113 @@ test("Start shows the position before the entrance move and any move away leaves
     sessions.step("tab", "first");
     sessions.toDecision("tab");
     expect(sessions.get("tab")?.atStart).toBe(false);
-    // A submission and the next puzzle never start at the start position.
+    // A submission leaves the start position, and so does the next puzzle's entrance move.
     sessions.step("tab", "first");
     await sessions.submit("tab", true);
     expect(sessions.get("tab")?.atStart).toBe(false);
     sessions.step("tab", "first");
     await sessions.next("tab");
     expect(sessions.get("tab")?.atStart).toBe(false);
+});
+
+/** An account that hides the opponent's move into the puzzle. */
+const hiddenEntrance = () => ({
+    chessriddleTrainingSettings: vi
+        .fn()
+        .mockResolvedValue({ ...defaultTrainingSettings, showEntranceMove: false }),
+    chessriddleSaveTrainingSettings: vi.fn(),
+    chessriddleTrainingMotifs: vi.fn().mockResolvedValue([]),
+});
+
+test("a puzzle loads at the start position and its entrance move is played once, with its sound", async () => {
+    const { sessions, load } = fixture();
+    const start = () => {
+        const { atStart, entrancePending } = sessions.get("tab")!;
+        return { atStart, entrancePending };
+    };
+    vi.mocked(playSound).mockClear();
+    await load("tab");
+    expect(start()).toEqual({ atStart: true, entrancePending: true });
+    // No move is taken before the entrance move.
+    sessions.append("tab", "e7e5");
+    expect(sessions.get("tab")?.treeStore?.getState().root.children).toHaveLength(0);
+    expect(playSound).not.toHaveBeenCalled();
+    sessions.playEntrance("tab");
+    expect(start()).toEqual({ atStart: false, entrancePending: false });
+    expect(playSound).toHaveBeenCalledExactlyOnceWith(false, false);
+    // Going back to the start position is the solver's own step: nothing is due there.
+    sessions.step("tab", "first");
+    expect(start()).toEqual({ atStart: true, entrancePending: false });
+    sessions.playEntrance("tab");
+    expect(start()).toEqual({ atStart: true, entrancePending: false });
+    sessions.step("tab", "next");
+    expect(start()).toEqual({ atStart: false, entrancePending: false });
+    expect(playSound).toHaveBeenCalledOnce();
+});
+
+test("the entrance move sounds as the capture with check it is", async () => {
+    const { sessions, api, load } = fixture();
+    api.chessriddleTrainingNext.mockResolvedValue({
+        ...puzzle,
+        preEntranceFen: "4k3/4p3/8/8/8/8/4R3/4K3 w - - 0 1",
+        entranceMove: "e2e7",
+        decisionFen: "4k3/4R3/8/8/8/8/8/4K3 b - - 0 1",
+    });
+    await load("tab");
+    vi.mocked(playSound).mockClear();
+    sessions.playEntrance("tab");
+    expect(playSound).toHaveBeenCalledExactlyOnceWith(true, true);
+});
+
+test.each(["next", "last", "entrance"] as const)(
+    "%s plays a due entrance move at once",
+    async (action) => {
+        const { sessions, load } = fixture();
+        await load("tab");
+        vi.mocked(playSound).mockClear();
+        if (action === "entrance") sessions.toDecision("tab");
+        else sessions.step("tab", action);
+        expect(sessions.get("tab")).toMatchObject({ atStart: false, entrancePending: false });
+        expect(playSound).toHaveBeenCalledOnce();
+    },
+);
+
+test("Show solution and another puzzle drop a due entrance move silently", async () => {
+    const { sessions, api, load } = fixture();
+    await load("tab");
+    vi.mocked(playSound).mockClear();
+    await sessions.submit("tab", true);
+    expect(sessions.get("tab")).toMatchObject({ atStart: false, entrancePending: false });
+    await load("tab");
+    const pending = deferred<TrainingPuzzle | null>();
+    api.chessriddleTrainingNext.mockReturnValueOnce(pending.promise);
+    const loading = load("tab");
+    expect(sessions.get("tab")).toMatchObject({ atStart: false, entrancePending: false });
+    sessions.playEntrance("tab");
+    pending.resolve(null);
+    await loading;
+    expect(sessions.get("tab")).toMatchObject({
+        phase: "empty",
+        atStart: false,
+        entrancePending: false,
+    });
+    expect(playSound).not.toHaveBeenCalled();
+});
+
+test("an account that hides the entrance move starts at the decision position, with no step before it until the verdict", async () => {
+    const { sessions, load } = fixture(hiddenEntrance());
+    vi.mocked(playSound).mockClear();
+    await load("tab");
+    expect(sessions.get("tab")).toMatchObject({ atStart: false, entrancePending: false });
+    sessions.append("tab", "e7e5");
+    sessions.step("tab", "first");
+    expect(sessions.get("tab")?.treeStore?.getState().position).toEqual([]);
+    sessions.step("tab", "previous");
+    expect(sessions.get("tab")?.atStart).toBe(false);
+    await sessions.submit("tab", true);
+    sessions.step("tab", "first");
+    expect(sessions.get("tab")?.atStart).toBe(true);
+    expect(playSound).not.toHaveBeenCalled();
 });
 
 test("a hint asks for the current position's line and marks the attempt as hinted", async () => {

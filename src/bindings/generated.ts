@@ -6356,7 +6356,7 @@ export type TrainingSessionNoteListResult = { notes: TrainingSessionNote[]; tota
  * the website changed since Studio read it.
  */
 export type TrainingSettingField = "difficulty" | "motif" | "showTimer" | "showMoveCounter" | "timerMode" | "timerDuration" | "ratedDefault" | "showMoves" | "positionalPercentage"
-export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number; ratedDefault: boolean; showMoves: boolean; positionalPercentage: number }
+export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number; ratedDefault: boolean; showMoves: boolean; showEntranceMove: boolean; positionalPercentage: number }
 /**
  * A save: the settings as the renderer holds them and the fields the user changed.
  */

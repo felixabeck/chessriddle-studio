@@ -13,7 +13,7 @@ import {
     activeWorkspaceTab,
     closeSelectedWorkspaceTab,
     expect,
-    playOrientedBoardMove,
+    playOrientedBoardMove as playBoardMove,
     preserveStorageForReload,
     scrollbarFreeScreenshot,
     splitTextWords,
@@ -57,6 +57,7 @@ const settings: TrainingSettings = {
     ratedDefault: true,
     // The board follows the entered moves in these scenarios; the still board has its own test.
     showMoves: true,
+    showEntranceMove: true,
     positionalPercentage: 50,
 };
 const commands: NonNullable<MockScenario["commands"]> = {
@@ -89,6 +90,21 @@ const connectedCommands = {
         },
     },
 };
+
+/** Waits until a loaded puzzle has left its start position and the entrance move has slid in. */
+async function waitForEntrance(page: Page) {
+    // The row's first button is "Start" in every language.
+    const start = page.locator("[data-training-entrance] button").first();
+    if ((await start.count()) > 0) await expect(start).not.toHaveAttribute("aria-current", "true");
+    await expect(page.locator("#left piece.anim")).toHaveCount(0);
+}
+
+/** A board move; on a puzzle that has just loaded it waits for the entrance move first. */
+async function playOrientedBoardMove(page: Page, board: Locator, from: string, to: string) {
+    await expect(board).toBeVisible();
+    await waitForEntrance(page);
+    await playBoardMove(page, board, from, to);
+}
 
 for (const locale of ["en-US", "de-DE"] as const) {
     const text = locale === "de-DE" ? de.translation : en.translation;
@@ -764,6 +780,70 @@ test("with Show moves off the board keeps the puzzle position until the verdict"
     await expect(page.locator("#left cg-board")).toHaveCount(1);
 });
 
+for (const showMoves of [true, false]) {
+    test(`a puzzle opens before the opponent's move, which then slides in, Show moves ${showMoves}`, async ({
+        page,
+        mockScenario,
+    }) => {
+        await mockScenario({
+            commands: {
+                ...connectedCommands,
+                chessriddle_training_settings: { result: { ...settings, showMoves } },
+            },
+        });
+        await page.goto("/");
+        // Chessground marks a piece with `anim` only while it slides.
+        await page.evaluate(() => {
+            new MutationObserver(() => {
+                if (document.querySelector("#left piece.white.pawn.anim"))
+                    document.documentElement.dataset.entranceSlid = "true";
+            }).observe(document.body, {
+                subtree: true,
+                childList: true,
+                attributes: true,
+                attributeFilter: ["class"],
+            });
+        });
+        await page.getByRole("button", { name: "Puzzles", exact: true }).click();
+        const row = page.locator("[data-training-entrance]");
+        const visibleBoard = page.locator("#left cg-board").first();
+        await expect(row.getByRole("button", { name: "Start", exact: true })).toHaveAttribute(
+            "aria-current",
+            "true",
+        );
+        await expect(visibleBoard.locator("square.last-move:visible")).toHaveCount(0);
+        await expect(row.getByRole("button", { name: "e4" })).toHaveAttribute(
+            "aria-current",
+            "true",
+        );
+        await expect(visibleBoard.locator("square.last-move:visible")).toHaveCount(2);
+        await expect(page.locator("html")).toHaveAttribute("data-entrance-slid", "true");
+    });
+}
+
+test("an account that hides the opponent's move starts at the puzzle position without a trace of it", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({
+        commands: {
+            ...connectedCommands,
+            chessriddle_training_settings: { result: { ...settings, showEntranceMove: false } },
+        },
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Puzzles", exact: true }).click();
+    const panel = page.locator("[data-training-panel]");
+    const board = page.locator("#left cg-board");
+    await expect(board).toBeVisible();
+    await expect(page.locator("[data-training-entrance]")).toHaveCount(0);
+    await expect(board.locator("square.last-move:visible")).toHaveCount(0);
+    await playOrientedBoardMove(page, board, "e7", "e5");
+    await expect(board.locator("square.last-move:visible")).toHaveCount(2);
+    await panel.getByRole("button", { name: "Show solution", exact: true }).click();
+    await expect(page.locator("[data-training-entrance]")).toBeVisible();
+});
+
 /** Width of the strip around a board that holds its border and outside coordinates (1rem). */
 const BOARD_STRIP_PX = 16;
 
@@ -1117,6 +1197,8 @@ for (const layout of ["desktop", "scaled"] as const) {
         await expect(page.getByRole("timer")).toHaveText("10:00");
         await page.clock.runFor(1000);
         await expect(page.getByRole("timer")).toHaveText("9:59");
+        // That second played the entrance move; its slide ends within the same shown second.
+        await page.clock.runFor(500);
         await page.getByRole("timer").scrollIntoViewIfNeeded();
         await assertNoHorizontalOverflow();
         await captureTraining(page, page, `en-US-${layout}-timer.png`);
@@ -1140,6 +1222,7 @@ async function captureTraining(
             catalogue["Training.Settings.AllMotifs"],
         );
     }
+    await waitForEntrance(page);
     await page.mouse.move(0, 0);
     // Park the pointer off the row so no tab shows its hover state or tooltip in the capture.
     await expect(page.locator("[data-tab-strip]")).toBeVisible();

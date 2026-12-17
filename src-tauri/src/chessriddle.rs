@@ -2166,6 +2166,7 @@ mod tests {
             timer_duration: 180,
             rated_default: false,
             show_moves: true,
+            show_entrance_move: true,
             positional_percentage: 50,
         };
         let mut invalid_settings = Vec::new();
@@ -2780,6 +2781,7 @@ mod tests {
                     timer_duration: 300,
                     rated_default: true,
                     show_moves: false,
+                    show_entrance_move: true,
                     positional_percentage: 50,
                 },
                 fields: vec![TrainingSettingField::ShowMoves],

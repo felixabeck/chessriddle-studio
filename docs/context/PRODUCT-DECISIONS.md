@@ -1736,3 +1736,11 @@ finding ids and date.
 - **Ruled out:** Confirming every diagram before it is saved; a separate import wizard for documents; pictures of PDF files for now.
 - **Decided by the implementing session (not Felix's words):** lessons are written in the language the player asks for, else in that of their existing lessons, else in that of the conversation; every lesson keeps the original picture; a lesson may start one move before the diagram when the diagram shows the captioned move already played; the same position is not saved twice; at most 60 new lessons and 40 newly read pictures per answer; a document attached before this change has to be attached once more, because its pictures were not kept.
 - **Date:** 2026-12-16.
+
+## 2026-12-17 — A ChessRiddle puzzle plays the opponent's move on the board
+
+- **Question:** Studio opened a ChessRiddle puzzle after the opponent's move and only highlighted it. Should it show the position before the move and then play it, as the website does? And should Studio follow the website's setting "Show Opponent's Last Move"?
+- **Choice (Felix, 2026-12-17, accepting the recommendation):** Yes to both. The puzzle opens at the start position, one second later the move slides in with its sound and highlight, once per puzzle. The board takes no moves meanwhile, and "next move" plays it at once. The slide follows Studio's animation speed. With the account setting off, the puzzle starts at the position to solve, and the move has no animation, sound, highlight or row until the result. Offline puzzle databases stay as they are.
+- **Felix's words (verbatim, 2026-12-17):** "on the website, when I load a puzzle, at first I see the starting position and then shortly after I see the animation of the entrance move. I would like to have the same thing in studio." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Decided by the implementing session (not Felix's words):** the setting is changed on the website only, Studio has no switch for it. Leaving the tab during the second stops it, and coming back starts it again.
+- **Date:** 2026-12-17.

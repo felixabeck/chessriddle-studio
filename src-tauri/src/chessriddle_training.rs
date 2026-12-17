@@ -104,6 +104,9 @@ pub(crate) struct TrainingSettings {
     // The website's `show_moves_on_board`: whether the board plays the entered moves while
     // solving, or keeps the puzzle position still until the verdict.
     pub show_moves: bool,
+    // The website's `show_entrance_move`: whether a solver sees the opponent's move into the
+    // puzzle. Read only: it is changed on the website, so it has no `TrainingSettingField`.
+    pub show_entrance_move: bool,
     // The website's `positional_percentage`: the positional share of mixed puzzles.
     pub positional_percentage: u8,
 }
@@ -251,6 +254,8 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
         #[serde(default)]
         show_moves_on_board: serde_json::Value,
         #[serde(default)]
+        show_entrance_move: serde_json::Value,
+        #[serde(default)]
         positional_percentage: serde_json::Value,
     }
     let wire: Wire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
@@ -286,6 +291,8 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
         rated_default: wire.is_rated_default.as_bool().unwrap_or(true),
         // The website's default: the board stays still while solving.
         show_moves: wire.show_moves_on_board.as_bool().unwrap_or(false),
+        // The website's default: the entrance move is shown.
+        show_entrance_move: wire.show_entrance_move.as_bool().unwrap_or(true),
         // The server snaps a stored share to the step and clamps it to the mixed range.
         positional_percentage: wire.positional_percentage.as_i64().map_or(
             DEFAULT_POSITIONAL_PERCENTAGE,
@@ -1116,6 +1123,13 @@ mod tests {
         assert_eq!(dto.body().unwrap().as_object().unwrap().len(), 9);
         assert!(dto.rated_default);
         assert!(!dto.show_moves);
+        // Shown unless the account turned it off on the website; Studio never writes it.
+        assert!(dto.show_entrance_move);
+        let mut hidden = valid.clone();
+        hidden["show_entrance_move"] = json!(false);
+        let hidden = settings(&serde_json::to_vec(&hidden).unwrap()).unwrap();
+        assert!(!hidden.show_entrance_move);
+        assert!(hidden.body().unwrap().get("show_entrance_move").is_none());
         assert_eq!(dto.body().unwrap()["show_moves_on_board"], false);
         let mut moves = valid.clone();
         moves["show_moves_on_board"] = json!(true);
@@ -1139,7 +1153,7 @@ mod tests {
                 .as_object()
                 .unwrap()
                 .len(),
-            9
+            10
         );
         for (field, bad) in [
             ("puzzle_difficulty_offset", json!(42)),
