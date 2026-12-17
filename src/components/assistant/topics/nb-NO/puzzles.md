@@ -2,7 +2,7 @@
 id: puzzles
 title: Sjakknøtter og taktikktrening
 summary: Løs taktikkoppgaver med nettbasert ChessRiddle-trening eller frakoblede oppgavedatabaser.
-source: f2f290acd8a30c9a
+source: fd42778eb5fdddb1
 ---
 
 For å begynne å løse oppgaver åpner du [[page:new-tab]] og klikker {{label:Home.Card.Puzzle.Title}}.
@@ -17,6 +17,7 @@ Når ChessRiddle-trening er tilgjengelig, kan du bytte mellom {{label:Puzzle.Sou
   - {{label:Training.Pieceless}}: Brettet er tomt, og panelet lister opp brikkene. {{label:Training.ShowPieces}} viser dem.
   - {{label:Training.OpeningBlunder}}: Ett trekk i listen {{label:Training.OpeningMoves}} var en feil av motstanderen. Velg det, og skriv så inn gjendrivelsen. Med {{label:Training.ShowOpeningMoves}} følger brettet listen.
   - Å vise brikkene eller trekkene, eller å be om et hint, gjør at forsøket ikke påvirker ratingen.
+- I {{label:Training.Evaluation.Mode}} spiller du ingen trekk. Anslå motorens evaluering fra -5 til +5 med stolpen ved siden av brettet eller tallet i panelet. Pluss er bedre for Hvit. Anslaget kan avvike med 40 % av den virkelige verdien, og alltid med 0,7 bønder. {{label:Training.Settings.ShowMoves}} påvirker ikke ratingen her.
 - Utfør trekkene for begge sider på brettet og send inn løsningen din.
 - Med en KI-tilkobling lar {{label:Training.CoachFeedback}} treneren se på oppgavene i den pågående økten din. Treneren ser hver variant du sendte inn, og hvorfor en oppgave gikk galt. Etter en feil oppgave tar {{label:Training.Note.Title}} ved siden av imot et kort notat til treneren, hvis du vil. Når treneren nevner en av oppgavene dine, klikker du på nummeret for å åpne den på et analysebrett.
 - Klikk {{label:Training.Settings.Title}} for å velge {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} og {{label:Training.Settings.TimerMode}}.

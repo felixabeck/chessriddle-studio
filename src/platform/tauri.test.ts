@@ -299,6 +299,7 @@ test.each([
                     kind: "tactic",
                     classifiedAs: null,
                     opening: null,
+                    evaluationGuess: null,
                 });
             case "chessriddleTrainingHint":
                 return tauri.chessriddleTrainingHint({

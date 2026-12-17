@@ -165,3 +165,25 @@ test("a newer click and an unmounted panel drop a late answer", async () => {
   expect(mocks.createTab).not.toHaveBeenCalled();
   root = createRoot(document.createElement("div"));
 });
+
+test("an evaluation puzzle opens its position with the estimate and the engine's value", async () => {
+  mocks.coachPracticePuzzle.mockResolvedValue({
+    ...record,
+    puzzle: {
+      ...record.puzzle,
+      kind: "evaluation",
+      tree: { move: "", children: [] },
+      verdict: {
+        ...record.puzzle.verdict,
+        feedback: { code: "incorrect" },
+        evaluation: { guess: 1, actual: 5, uncapped: 7.3, lower: 3, upper: 5, depth: 26 },
+      },
+    },
+  });
+  await act(async () => hook.open(link));
+  const { root: start } = mocks.createTab.mock.calls[0][0].initialTree;
+  expect(start.children).toEqual([]);
+  expect(start.comment).toContain("Training.Evaluation.YourGuess: +1.0");
+  expect(start.comment).toContain("Training.Evaluation.Actual: +7.3");
+  expect(start.comment).toContain('Training.Evaluation.ScaleEnd{"graded":"+5.0"}');
+});

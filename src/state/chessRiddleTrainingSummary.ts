@@ -4,12 +4,12 @@ import { tauri } from "@/platform/tauri";
 import { visualizationType } from "@/utils/trainingVisualization";
 
 /** The ratings of the account, as the website keeps them apart. */
-export type TrainingRating = "tactic" | "positional" | "visualization";
+export type TrainingRating = "tactic" | "positional" | "visualization" | "evaluation";
 
 /** The rating a puzzle type counts for; the tactic rating while the type is still hidden. */
 export function trainingRating(kind: TrainingPuzzleType | null): TrainingRating {
     if (visualizationType(kind)) return "visualization";
-    return kind === "positional" ? "positional" : "tactic";
+    return kind === "positional" || kind === "evaluation" ? kind : "tactic";
 }
 
 export type RatingSummary = {
@@ -30,6 +30,7 @@ const noRatings = (): Record<TrainingRating, number | null> => ({
     tactic: null,
     positional: null,
     visualization: null,
+    evaluation: null,
 });
 export function createTrainingSummaryStore(account: typeof tauri.chessriddleAccount) {
     const empty = (): Summary => ({
@@ -40,6 +41,7 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
             tactic: emptyRating(),
             positional: emptyRating(),
             visualization: emptyRating(),
+            evaluation: emptyRating(),
         },
         error: null,
         loading: false,
@@ -73,6 +75,7 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
                 tactic: status.account.tactic_rating ?? null,
                 positional: status.account.positional_rating ?? null,
                 visualization: status.account.visualization_rating ?? null,
+                evaluation: status.account.evaluation_rating ?? null,
             };
             state = {
                 ...state,
@@ -84,6 +87,7 @@ export function createTrainingSummaryStore(account: typeof tauri.chessriddleAcco
                         ...state.ratings.visualization,
                         rating: shown("visualization"),
                     },
+                    evaluation: { ...state.ratings.evaluation, rating: shown("evaluation") },
                 },
                 error: null,
             };

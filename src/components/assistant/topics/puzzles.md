@@ -16,6 +16,7 @@ When ChessRiddle training is available, you can switch between {{label:Puzzle.So
   - {{label:Training.Pieceless}}: the board is empty and the panel lists the pieces. {{label:Training.ShowPieces}} shows them.
   - {{label:Training.OpeningBlunder}}: one move in the {{label:Training.OpeningMoves}} list was a mistake by your opponent. Select it, then enter the refutation. {{label:Training.ShowOpeningMoves}} lets the board follow the list.
   - Showing the pieces or moves, or asking for a hint, makes the attempt unrated.
+- In {{label:Training.Evaluation.Mode}}, you play no moves. Estimate the engine's evaluation from -5 to +5 with the bar beside the board or the number in the panel. Plus is better for White. Your estimate may be off by 40% of the real value, and always by 0.7 pawns. {{label:Training.Settings.ShowMoves}} does not affect the rating here.
 - Enter moves for both sides on the board, then submit your line.
 - With an AI connection, {{label:Training.CoachFeedback}} lets the Coach look at the puzzles of your current run. It sees every line you submitted and why a puzzle failed. After a wrong puzzle, {{label:Training.Note.Title}} next to it takes a short note for it, if you like. When the Coach names one of your puzzles, click its number to open it on an analysis board.
 - Click {{label:Training.Settings.Title}} to choose {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}}, and {{label:Training.Settings.TimerMode}}.

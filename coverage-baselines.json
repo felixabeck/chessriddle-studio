@@ -180,6 +180,7 @@
           "src/utils/puzzles.ts",
           "src/utils/signedCatalog.ts",
           "src/utils/solutionMarks.ts",
+          "src/utils/trainingEvaluation.ts",
           "src/utils/trainingVisualization.ts",
           "src/utils/uciLine.ts"
         ]

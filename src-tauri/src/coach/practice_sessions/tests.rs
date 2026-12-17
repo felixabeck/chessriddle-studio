@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::{
     chessriddle_training::{
-        TrainingFeedback, TrainingPuzzleType, TrainingTreeNode, TrainingVerdict,
+        EvaluationVerdict, TrainingFeedback, TrainingPuzzleType, TrainingTreeNode, TrainingVerdict,
     },
     coach::backend::ToolCall,
     infra::path_authority::AppDataDir,
@@ -716,6 +716,7 @@ fn recorded(at: f64, number: i32) -> PracticeAttemptInput {
                 incorrect_move: Some("f1b5".into()),
                 correct_move: Some("f1c4".into()),
                 incorrect_move_path: Some(vec![0]),
+                evaluation: None,
             },
             pre_moves: None,
             revealed: false,
@@ -816,6 +817,42 @@ async fn a_too_short_submission_is_its_own_row_and_counted_apart() {
     let page = run_tool(&tools(&store), json!({ "session": "r1", "offset": 2 })).await;
     assert!(page.contains("1 right after one"), "{page}");
     assert!(!page.contains("\n2. [right]"), "{page}");
+}
+
+#[tokio::test]
+async fn an_estimate_reaches_the_coach_as_a_comparison() {
+    let (store, _dir) = store();
+    let estimate = changed(T0, 7, |attempt, puzzle| {
+        attempt.moves = Vec::new();
+        attempt.verdict = None;
+        puzzle.kind = TrainingPuzzleType::Evaluation;
+        puzzle.tree = node("", vec![]);
+        puzzle.verdict.feedback = TrainingFeedback::Incorrect;
+        puzzle.verdict.correct_variation = Vec::new();
+        puzzle.verdict.incorrect_move = None;
+        puzzle.verdict.correct_move = None;
+        puzzle.verdict.incorrect_move_path = None;
+        puzzle.verdict.evaluation = Some(EvaluationVerdict {
+            guess: Some(0.5),
+            actual: -1.2,
+            uncapped: None,
+            lower: -1.9,
+            upper: -0.5,
+            depth: Some(26),
+        });
+    });
+    append_session(&store, riddle("r1"), vec![estimate])
+        .await
+        .unwrap();
+    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    for expected in [
+        "; estimated +0.5, Stockfish at depth 26 -1.2 (",
+        "reason: position estimated too good for White",
+        "1 positions estimated, on average 1.70 pawns off",
+    ] {
+        assert!(text.contains(expected), "{expected}: {text}");
+    }
+    assert!(!text.contains("nothing submitted"), "{text}");
 }
 
 #[tokio::test]

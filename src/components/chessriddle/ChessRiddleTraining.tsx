@@ -33,7 +33,9 @@ import { uciLineTree } from "@/utils/uciLine";
 import { createTab, runTabCreation } from "@/utils/tabs";
 import { formatKeymap } from "@/utils/formatKeymap";
 import TrainingActionDock from "./TrainingActionDock";
+import EvaluationBar from "./EvaluationBar";
 import TrainingEngineCard from "./TrainingEngineCard";
+import TrainingEvaluationCard from "./TrainingEvaluationCard";
 import TrainingNote from "./TrainingNote";
 import TrainingSettings from "./TrainingSettings";
 import TrainingTopBar from "./TrainingTopBar";
@@ -99,13 +101,19 @@ export default function ChessRiddleTraining({
     state.failedOperation !== "availability" && requiresChessRiddleConnection(state.error);
   // The area under the training column, as on the website: the engine with the verdict, before it
   // what a visualization puzzle gives instead of its position, or what the next one is asked for
-  // with. Where neither has anything to show, the Variation Tree takes the height.
+  // with, or an evaluation puzzle's answer. Where none has anything to show, the Variation Tree
+  // takes the height.
   const engineTree = phase === "verdict" ? treeStore : null;
-  const visualization =
+  const panelKind =
     phase === "verdict" || phase === "empty" || needsAccount || !state.available
       ? null
-      : visualizationType(puzzle ? puzzle.kind : filterMode);
-  useHiddenNotationArea(!engineTree && !visualization);
+      : puzzle
+        ? puzzle.kind
+        : filterMode;
+  const visualization = visualizationType(panelKind);
+  const showsEvaluationCard = panelKind === "evaluation";
+  const isEvaluation = puzzle?.kind === "evaluation";
+  useHiddenNotationArea(!engineTree && !visualization && !showsEvaluationCard);
   useEffect(() => {
     if (state.available && state.phase === "idle") {
       void sessions.next(id);
@@ -130,7 +138,7 @@ export default function ChessRiddleTraining({
     const timer = setTimeout(() => sessions.playEntrance(id), ENTRANCE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [id, entrancePending]);
-  const hidesEntrance = trainingHidesEntrance(phase, settings.values.showEntranceMove);
+  const hidesEntrance = trainingHidesEntrance(puzzle, phase, settings.values.showEntranceMove);
   // Turned off on the website while the start position is shown: on to the puzzle position.
   useEffect(() => {
     if (hidesEntrance && atStart) sessions.toDecision(id);
@@ -145,12 +153,12 @@ export default function ChessRiddleTraining({
   // same board shows the start position, so that the entrance move slides on it.
   const still = trainingStillBoard(state, settings.values);
   const entranceMove =
-    puzzle && puzzle.kind !== "openingBlunder" && !hidesEntrance
+    puzzle?.entranceMove && puzzle.kind !== "openingBlunder" && !hidesEntrance
       ? parseUci(puzzle.entranceMove)
       : undefined;
   const lastMove = atStart ? undefined : ((openingStep ?? node)?.move ?? entranceMove);
   // After the verdict the board is free for analysis, as on the website.
-  const canPlay = (solving || phase === "verdict") && !atStart;
+  const canPlay = ((solving && !isEvaluation) || phase === "verdict") && !atStart;
   // The hint belongs to the position it was asked for and is gone once the position changes.
   const hintHere = solving && !atStart && hint !== null && hint.fen === node?.fen ? hint : null;
   const submit = () => {
@@ -328,6 +336,17 @@ export default function ChessRiddleTraining({
             orientation={puzzle.sideToMove}
             lastMove={lastMove}
             still={still}
+            aside={
+              isEvaluation && (
+                <EvaluationBar
+                  value={state.evaluationGuess}
+                  orientation={puzzle.sideToMove}
+                  disabled={!solving}
+                  verdict={verdict?.evaluation ?? null}
+                  onChange={(value) => sessions.estimate(id, value)}
+                />
+              )
+            }
             canPlay={canPlay}
             onMove={(move) =>
               solving ? sessions.append(id, makeUci(move)) : sessions.explore(id, makeUci(move))
@@ -382,9 +401,13 @@ export default function ChessRiddleTraining({
               />
               <TrainingActionDock
                 solving={solving && !!puzzle}
+                offersHint={!isEvaluation}
                 canHint={!atStart}
                 hintPending={state.hintPending}
                 canSubmit={sessions.canSubmit(id)}
+                submitLabel={
+                  isEvaluation ? t("Training.Evaluation.Submit") : t("Training.SubmitSolution")
+                }
                 next={actions.includes("next")}
                 retry={actions.includes("retry")}
                 onHint={() => void sessions.hint(id)}
@@ -508,6 +531,15 @@ export default function ChessRiddleTraining({
             state={state}
             values={settings.values}
             settingsReady={settings.status === "ready"}
+          />
+        </Portal>
+      )}
+      {showsEvaluationCard && (
+        <Portal target="#bottomRight" style={{ height: "100%" }}>
+          <TrainingEvaluationCard
+            value={state.evaluationGuess}
+            disabled={!solving}
+            onChange={(value) => sessions.estimate(id, value)}
           />
         </Portal>
       )}

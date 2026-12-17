@@ -1777,3 +1777,12 @@ finding ids and date.
 - **Ruled out:** Sending the whole website guide with every question; explaining ChessRiddle only when asked; recommending the paid plan.
 - **Decided by the implementing session (not Felix's words):** only connected or not connected is sent, not the plan, the name or the ratings; prices and the size of the daily limit are not in the text, the Coach sends the player to chessriddle.com for them.
 - **Date:** 2026-12-17.
+
+## 2026-12-17 — Evaluation puzzles come to Studio
+
+- **Question:** How are the website's Evaluation puzzles answered in Studio, and do Show moves, the timer and the website's written explanations apply to them?
+- **Choice (Felix, 2026-12-17, accepting the recommendation):** As on the website: a bar from -5 to +5 beside the board, the number with its wording in the panel under the training column, Show solution and Submit but no hint. After the answer the estimate stands beside the engine's value with the accepted range, the bar marks both, and the engine takes the panel's place. Evaluation stays rated while "Show moves" is on, because no moves are entered; this narrows the entry "ChessRiddle puzzles are unrated while Show moves is on" to puzzles answered with moves. Studio's one training timer is used. The written explanations come later, for all types together with Conversion and Resistance.
+- **Felix's words (verbatim, 2026-12-17):** "Build Evaluation the same way: reuse what the Studio puzzle page already has, match the website's rules, show the mode's own panel under the training column until the answer is submitted, record the attempts for the Coach from the start, and include the backend change without deploying it." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** A second timer only for Evaluation; Evaluation Streak, which belongs to Riddle Streak on the website.
+- **Decided by the implementing session (not Felix's words):** a shown solution stores no estimate for the Coach, because the number is only where the bar stood; the note above Mistakes now names only the two modes whose mistakes Studio does not have.
+- **Date:** 2026-12-17.

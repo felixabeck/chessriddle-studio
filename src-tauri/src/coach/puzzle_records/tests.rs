@@ -30,6 +30,7 @@ fn verdict(feedback: TrainingFeedback, path: Option<Vec<i32>>) -> TrainingVerdic
         incorrect_move: None,
         correct_move: None,
         incorrect_move_path: path,
+        evaluation: None,
     }
 }
 
@@ -200,6 +201,127 @@ fn a_wrong_type_guess_is_named_and_counted() {
         "Puzzles: 0 right at the first submission, 0 right after one that was too short; not \
          right: 1 only the puzzle type guessed wrong; average puzzle rating 1500; puzzle type \
          guessed wrong 1 of 1 times."
+    );
+}
+
+fn evaluation_puzzle(guess: Option<f64>, actual: f64, uncapped: Option<f64>) -> PracticePuzzle {
+    let (lower, upper) = crate::chessriddle_training::accepted_evaluations(actual);
+    let mut puzzle = puzzle(TrainingFeedback::Incorrect, None);
+    puzzle.kind = TrainingPuzzleType::Evaluation;
+    puzzle.classified_as = None;
+    puzzle.tree = node("", vec![]);
+    puzzle.verdict.evaluation = Some(EvaluationVerdict {
+        guess,
+        actual,
+        uncapped,
+        lower,
+        upper,
+        depth: Some(26),
+    });
+    puzzle
+}
+
+#[test]
+fn an_estimate_is_told_beside_the_engine_with_its_direction() {
+    let missed = evaluation_puzzle(Some(0.5), -1.2, None);
+    assert!(valid_puzzle(&missed, START, false));
+    assert_eq!(
+        facts_text(&missed, START),
+        "evaluation (estimate the engine's evaluation), puzzle rating 1500, unrated"
+    );
+    assert_eq!(
+        evaluation_text(missed.verdict.evaluation.as_ref().unwrap()),
+        "estimated +0.5, Stockfish at depth 26 -1.2 (pawns, + is better for White; accepted -1.9 \
+         to -0.5)"
+    );
+    assert_eq!(
+        reason_text(START, &missed, false, None),
+        "reason: position estimated too good for White"
+    );
+    assert_eq!(
+        reason_text(START, &evaluation_puzzle(Some(1.0), 3.0, None), false, None),
+        "reason: position estimated too good for Black"
+    );
+    let capped = evaluation_puzzle(None, 5.0, Some(7.3));
+    assert_eq!(
+        evaluation_text(capped.verdict.evaluation.as_ref().unwrap()),
+        "no estimate submitted, Stockfish at depth 26 +7.3, graded as +5.0, the end of the scale \
+         (pawns, + is better for White; accepted +3.0 to +5.0)"
+    );
+    assert_eq!(
+        reason_text(START, &capped, true, None),
+        "reason: solution shown"
+    );
+}
+
+#[test]
+fn only_an_evaluation_puzzle_is_answered_with_a_number() {
+    let valid = evaluation_puzzle(Some(0.5), 1.0, None);
+    let changed = |change: &dyn Fn(&mut PracticePuzzle)| {
+        let mut puzzle = valid.clone();
+        change(&mut puzzle);
+        puzzle
+    };
+    for refused in [
+        changed(&|puzzle| puzzle.kind = TrainingPuzzleType::Tactic),
+        changed(&|puzzle| puzzle.verdict.evaluation = None),
+        changed(&|puzzle| puzzle.tree = node("e2e4", vec![])),
+        changed(&|puzzle| puzzle.verdict.evaluation.as_mut().unwrap().guess = Some(0.55)),
+        // Only a shown solution has no estimate.
+        changed(&|puzzle| puzzle.verdict.evaluation.as_mut().unwrap().guess = None),
+        changed(&|puzzle| puzzle.verdict.evaluation.as_mut().unwrap().upper = 5.1),
+        changed(&|puzzle| puzzle.verdict.evaluation.as_mut().unwrap().actual = f64::NAN),
+    ] {
+        assert!(!valid_puzzle(&refused, START, false), "{refused:?}");
+    }
+    let shown = evaluation_puzzle(None, 1.0, None);
+    assert!(valid_puzzle(&shown, START, true));
+    assert!(!valid_puzzle(&valid, START, true));
+    // Records from before evaluation puzzles have no such field.
+    let mut stored = serde_json::to_value(puzzle(TrainingFeedback::Incorrect, None)).unwrap();
+    stored["verdict"]
+        .as_object_mut()
+        .unwrap()
+        .remove("evaluation");
+    let read: PracticePuzzle = serde_json::from_value(stored).unwrap();
+    assert_eq!(read.verdict.evaluation, None);
+}
+
+#[test]
+fn the_totals_say_in_which_direction_estimates_miss() {
+    let row = |number: u32, puzzle, result, solution_shown| PuzzleRow {
+        exercise: format!("tactics#{number}"),
+        result,
+        solution_shown,
+        puzzle,
+    };
+    let totals = puzzle_totals(&[
+        row(
+            1,
+            evaluation_puzzle(Some(2.0), 0.5, None),
+            PracticeAttemptResult::Wrong,
+            false,
+        ),
+        row(
+            2,
+            evaluation_puzzle(Some(0.8), 1.0, None),
+            PracticeAttemptResult::Right,
+            false,
+        ),
+        row(
+            3,
+            evaluation_puzzle(None, 5.0, None),
+            PracticeAttemptResult::Wrong,
+            true,
+        ),
+    ])
+    .unwrap();
+    assert_eq!(
+        totals.text(),
+        "Puzzles: 1 right at the first submission, 0 right after one that was too short; not \
+         right: 1 solution shown, 1 position estimated too good for White; average puzzle rating \
+         1500; 2 positions estimated, on average 0.85 pawns off, with a mean error of +0.65 (+ is \
+         too good for White)."
     );
 }
 

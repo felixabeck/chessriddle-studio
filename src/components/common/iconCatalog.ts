@@ -52,6 +52,7 @@ export const EMOJI_IDENTITIES = {
     preMoves: { glyph: "⏩", chessRiddle: "puzzle_type.pre_moves" },
     pieceless: { glyph: "👻", chessRiddle: "puzzle_type.pieceless" },
     openingBlunder: { glyph: "📖", chessRiddle: "puzzle_type.opening_blunder" },
+    evaluation: { glyph: "🎚️", chessRiddle: "puzzle_type.evaluation" },
     thinking: { glyph: "🤔", chessRiddle: "common.thinking" },
     variationTree: { glyph: "🌳", chessRiddle: "common.tree" },
     endgames: { glyph: "⏳", chessRiddle: "motif.endgame" },

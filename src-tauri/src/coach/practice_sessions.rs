@@ -43,8 +43,8 @@ use super::{
     personal::PersonalActivity,
     personal_tools::{bound_tool_result_with_tail, coded_error_result, MAX_TOOL_RESULT_BYTES},
     puzzle_records::{
-        facts_text, puzzle_id, puzzle_totals, reason_text, tree_text, valid_puzzle,
-        PersonalPuzzleLink, PracticePuzzle, PuzzleRow, PuzzleTotals,
+        evaluation_text, facts_text, puzzle_id, puzzle_totals, reason_text, tree_text,
+        valid_puzzle, PersonalPuzzleLink, PracticePuzzle, PuzzleRow, PuzzleTotals,
     },
     sqlite_store::{
         add_missing_column, map_store_run, open_or_recreate_store, valid_renderer_time,
@@ -1286,11 +1286,16 @@ fn puzzle_line(line: &mut String, attempt: &AttemptRow, puzzle: &PracticePuzzle)
         facts_text(puzzle, &attempt.fen),
         attempt.fen
     ));
-    let tree = tree_text(&attempt.fen, &puzzle.tree);
-    if tree.is_empty() {
-        line.push_str("; nothing submitted");
+    if let Some(evaluation) = &puzzle.verdict.evaluation {
+        line.push_str("; ");
+        line.push_str(&evaluation_text(evaluation));
     } else {
-        line.push_str(&format!("; submitted {tree}"));
+        let tree = tree_text(&attempt.fen, &puzzle.tree);
+        if tree.is_empty() {
+            line.push_str("; nothing submitted");
+        } else {
+            line.push_str(&format!("; submitted {tree}"));
+        }
     }
     if attempt.hint {
         line.push_str("; hint used");
@@ -1495,7 +1500,8 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                       at a time. With session: that session in full, attempt by attempt — the \
                       position, the expected answer, the moves played, retries, hint and \
                       solution used and the response time; for a ChessRiddle puzzle its type and \
-                      rating, the player's rating, every submission with all its side lines, why \
+                      rating, the player's rating, every submission with all its side lines, or for \
+                      an evaluation puzzle the estimate beside the engine's value, why \
                       it failed and the player's own note.",
         parameters: json!({
             "type": "object",

@@ -14,9 +14,11 @@ import classes from "./TrainingActionDock.module.css";
  */
 export default function TrainingActionDock({
   solving,
+  offersHint = true,
   canHint,
   hintPending,
   canSubmit,
+  submitLabel,
   next,
   retry,
   onHint,
@@ -27,9 +29,12 @@ export default function TrainingActionDock({
   classify,
 }: {
   solving: boolean;
+  /** An evaluation puzzle has no move a hint could point at. */
+  offersHint?: boolean;
   canHint: boolean;
   hintPending: boolean;
   canSubmit: boolean;
+  submitLabel: string;
   next: boolean;
   retry: boolean;
   onHint: () => void;
@@ -49,17 +54,19 @@ export default function TrainingActionDock({
           {/* Hint and Show solution wait for a mixed puzzle's type, as on the website. */}
           {!classify && (
             <>
-              <IconAction
-                variant="default"
-                size="xl"
-                radius="xl"
-                label={t("Training.Hint")}
-                disabled={!canHint}
-                pending={hintPending}
-                onClick={onHint}
-              >
-                <Lightbulb size={18} />
-              </IconAction>
+              {offersHint && (
+                <IconAction
+                  variant="default"
+                  size="xl"
+                  radius="xl"
+                  label={t("Training.Hint")}
+                  disabled={!canHint}
+                  pending={hintPending}
+                  onClick={onHint}
+                >
+                  <Lightbulb size={18} />
+                </IconAction>
+              )}
               <IconAction
                 variant="default"
                 size="xl"
@@ -99,7 +106,7 @@ export default function TrainingActionDock({
               disabled={!canSubmit}
               onClick={onSubmit}
             >
-              {t("Training.SubmitSolution")}
+              {submitLabel}
             </Button>
           )}
         </>

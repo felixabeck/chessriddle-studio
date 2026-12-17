@@ -137,7 +137,7 @@ fn platform() -> Result<&'static str, AccountError> {
     crate::feedback::client_platform_label(std::env::consts::OS).ok_or(AccountError::Unavailable)
 }
 
-const DESKTOP_TRAINING_PROTOCOL: &str = "3";
+const DESKTOP_TRAINING_PROTOCOL: &str = "4";
 
 fn http_client() -> Result<reqwest::Client, AccountError> {
     attributed_client(false)
@@ -153,8 +153,8 @@ fn attributed_client(submit: bool) -> Result<reqwest::Client, AccountError> {
         "x-client-platform",
         reqwest::header::HeaderValue::from_static(platform()?),
     );
-    // Declares the puzzle types this build solves: tactics, positional puzzles and, from protocol 3,
-    // pre-moves, pieceless and opening blunder. Without it the server keeps a desktop client on
+    // Declares the puzzle types this build solves: tactics, positional puzzles, from protocol 3
+    // pre-moves, pieceless and opening blunder, and from protocol 4 evaluation. Without it the server keeps a desktop client on
     // tactics, as released builds before it expect.
     headers.insert(
         "x-desktop-training-protocol",
@@ -210,6 +210,7 @@ pub(crate) struct AccountProfile {
     pub positional_rating: Option<f64>,
     /// The one rating of pre-moves, pieceless and opening blunder puzzles.
     pub visualization_rating: Option<f64>,
+    pub evaluation_rating: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
@@ -349,6 +350,8 @@ struct UserResponse {
     positional_rating: Option<serde_json::Value>,
     #[serde(default)]
     visualization_rating: Option<serde_json::Value>,
+    #[serde(default)]
+    evaluation_rating: Option<serde_json::Value>,
 }
 
 fn finite_rating(value: Option<&serde_json::Value>) -> Option<f64> {
@@ -944,6 +947,7 @@ impl Worker {
         let tactic_rating = finite_rating(profile.tactic_rating.as_ref());
         let positional_rating = finite_rating(profile.positional_rating.as_ref());
         let visualization_rating = finite_rating(profile.visualization_rating.as_ref());
+        let evaluation_rating = finite_rating(profile.evaluation_rating.as_ref());
         Ok(AccountStatus::Connected {
             account: AccountProfile {
                 handle: account.handle.clone(),
@@ -952,6 +956,7 @@ impl Worker {
                 tactic_rating,
                 positional_rating,
                 visualization_rating,
+                evaluation_rating,
             },
             durability_uncertain: session.durability_uncertain,
         })
@@ -1031,9 +1036,7 @@ impl Worker {
 
     async fn submit(&mut self, request: TrainingSubmission) -> Result<Reply, AccountError> {
         let body = training::submit_body(&request)?;
-        let url = self
-            .endpoints
-            .api(&format!("/puzzles/{}/submit", request.puzzle_id));
+        let url = self.endpoints.api(&request.route());
         let (status, response) = self
             .authenticated(self.submit_http.clone()?, |http| {
                 http.post(&url)
@@ -1045,8 +1048,7 @@ impl Worker {
         if status != 201 {
             return Err(training::server_error(status, &response));
         }
-        training::verdict(&response, request.solution_fen(), request.solution_shown)
-            .map(Reply::Verdict)
+        request.verdict(&response).map(Reply::Verdict)
     }
 
     /// The server may search with its engine off the stored line, so this takes the submit client.
@@ -1646,7 +1648,7 @@ mod tests {
         attribution(headers);
         assert_eq!(headers.get("X-Puzzle-Payload-Protocol-Max").unwrap(), "2");
         // Without it the server keeps this build on tactics.
-        assert_eq!(headers.get("X-Desktop-Training-Protocol").unwrap(), "3");
+        assert_eq!(headers.get("X-Desktop-Training-Protocol").unwrap(), "4");
         assert!(headers
             .get("Authorization")
             .unwrap()
@@ -1701,6 +1703,7 @@ mod tests {
             kind: TrainingPuzzleType::Tactic,
             classified_as: None,
             opening: None,
+            evaluation_guess: None,
         }
     }
 
@@ -1832,6 +1835,29 @@ mod tests {
     const HINT_SQUARE: u16 = 0;
     const HINT_NONE: u16 = 1;
 
+    /// Answers only the exact body the website's evaluation route takes.
+    async fn evaluation_submit(
+        headers: HeaderMap,
+        Json(body): Json<serde_json::Value>,
+    ) -> (StatusCode, Json<serde_json::Value>) {
+        training_headers(&headers);
+        uuid::Uuid::parse_str(headers.get("Idempotency-Key").unwrap().to_str().unwrap()).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "eval_guess": 1.2, "time_taken_ms": 1, "is_rated": false, "is_revealed": false
+            })
+        );
+        (
+            StatusCode::CREATED,
+            Json(serde_json::json!({
+                "is_correct": true, "actual_eval": 1.77, "uncapped_eval": 1.77, "top_moves": [],
+                "rating_change": 0, "puzzle_rating": 1500, "error": 0.57, "engine_depth": 26,
+                "rated": false
+            })),
+        )
+    }
+
     async fn training_hint(
         State(state): State<Arc<ServerState>>,
         headers: HeaderMap,
@@ -1898,6 +1924,7 @@ mod tests {
             body["tactic_rating"] = serde_json::json!(rating);
             body["positional_rating"] = serde_json::json!(rating - 100.0);
             body["visualization_rating"] = serde_json::json!(rating - 200.0);
+            body["evaluation_rating"] = serde_json::json!(rating - 300.0);
         }
         (
             if state
@@ -1991,6 +2018,10 @@ mod tests {
                 .route("/api/v1/puzzles/mistakes/next", get(training_next))
                 .route("/api/v1/puzzles/mistakes/count", get(training_count))
                 .route("/api/v1/puzzles/1/submit", post(training_submit))
+                .route(
+                    "/api/v1/puzzles/evaluation/1/submit",
+                    post(evaluation_submit),
+                )
                 .route("/api/v1/puzzles/1/hint", post(training_hint))
                 .route("/api/v1/puzzles/1/classify", post(training_classify))
                 .with_state(state.clone());
@@ -2060,7 +2091,12 @@ mod tests {
             (Some(serde_json::json!("NaN")), None),
             (Some(serde_json::json!("Infinity")), None),
         ] {
-            for field in ["tactic_rating", "positional_rating", "visualization_rating"] {
+            for field in [
+                "tactic_rating",
+                "positional_rating",
+                "visualization_rating",
+                "evaluation_rating",
+            ] {
                 let mut wire = serde_json::json!({"username":"Player","permissions":{"tier":"gold"},"secret":"hidden"});
                 if let Some(rating) = rating.clone() {
                     wire[field] = rating;
@@ -2069,7 +2105,8 @@ mod tests {
                 let read = match field {
                     "tactic_rating" => &profile.tactic_rating,
                     "positional_rating" => &profile.positional_rating,
-                    _ => &profile.visualization_rating,
+                    "visualization_rating" => &profile.visualization_rating,
+                    _ => &profile.evaluation_rating,
                 };
                 assert_eq!(finite_rating(read.as_ref()), expected, "{field}");
                 assert_eq!(profile.username.as_deref(), Some("Player"));
@@ -2090,11 +2127,13 @@ mod tests {
         assert_eq!(account.tactic_rating, Some(1550.0));
         assert_eq!(account.positional_rating, Some(1450.0));
         assert_eq!(account.visualization_rating, Some(1350.0));
+        assert_eq!(account.evaluation_rating, Some(1250.0));
         *fixture.state.profile_rating.lock().unwrap() = None;
         let account = connected(owner.request(Action::Status).await.unwrap());
         assert_eq!(account.tactic_rating, None);
         assert_eq!(account.positional_rating, None);
         assert_eq!(account.visualization_rating, None);
+        assert_eq!(account.evaluation_rating, None);
         assert_eq!(fixture.state.profiles.load(Ordering::SeqCst), 2);
         fixture.stop().await;
     }
@@ -2617,6 +2656,40 @@ mod tests {
             })
         ));
         assert!(fixture.state.training_queries.lock().unwrap().is_empty());
+        fixture.stop().await;
+    }
+
+    #[tokio::test]
+    async fn an_estimate_goes_to_the_evaluation_route() {
+        let (_temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
+        credentials
+            .store("user".into(), "initial-refresh".into())
+            .await
+            .unwrap();
+        let fixture = Fixture::new(credentials);
+        let reply = fixture
+            .owner()
+            .request(Action::Submit(TrainingSubmission {
+                tree: training::TrainingTreeNode {
+                    r#move: String::new(),
+                    children: vec![],
+                },
+                elapsed_ms: 1,
+                rated: false,
+                solution_shown: false,
+                motif: None,
+                kind: TrainingPuzzleType::Evaluation,
+                evaluation_guess: Some(1.2),
+                ..training_submission()
+            }))
+            .await
+            .unwrap();
+        let Reply::Verdict(verdict) = reply else {
+            panic!("expected a verdict");
+        };
+        let evaluation = verdict.evaluation.unwrap();
+        assert_eq!((evaluation.lower, evaluation.upper), (1.1, 2.5));
+        assert_eq!(fixture.state.training_submissions.load(Ordering::SeqCst), 0);
         fixture.stop().await;
     }
 

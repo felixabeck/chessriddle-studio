@@ -25,10 +25,12 @@ const ratings = (
     tactic: ReturnType<typeof rated>,
     positional = rated(null),
     visualization = rated(null),
+    evaluation = rated(null),
 ) => ({
     tactic,
     positional,
     visualization,
+    evaluation,
 });
 test("summary counts finished attempts and rated deltas across consumers and resets with account identity", async () => {
     const api = vi.fn().mockResolvedValue({
@@ -74,6 +76,7 @@ test("summary counts finished attempts and rated deltas across consumers and res
             tactic_rating: 1400,
             positional_rating: null,
             visualization_rating: null,
+            evaluation_rating: null,
         },
         durability_uncertain: false,
     });
@@ -87,6 +90,7 @@ test("summary counts finished attempts and rated deltas across consumers and res
             tactic_rating: 1700,
             positional_rating: null,
             visualization_rating: null,
+            evaluation_rating: null,
         },
         durability_uncertain: false,
     });
@@ -157,6 +161,21 @@ test("the three visualization types share one rating, which the profile seeds", 
     expect(store.get().ratings).toEqual(ratings(rated(1500), rated(null), rated(1223, 13, 3)));
 });
 
+test("evaluation puzzles have a rating of their own, which the profile seeds", async () => {
+    const store = createTrainingSummaryStore(
+        vi.fn().mockResolvedValue({
+            status: "connected",
+            account: { handle: "one", tactic_rating: 1500, evaluation_rating: 1430 },
+            durability_uncertain: false,
+        }),
+    );
+    await store.load();
+    store.record({ ...verdict, ratingChange: -6, playerRating: 1424 }, "evaluation");
+    expect(store.get().ratings).toEqual(
+        ratings(rated(1500), rated(null), rated(null), rated(1424, -6, 1)),
+    );
+});
+
 test.each(["rejected", "unreadable", "raw"] as const)(
     "a %s profile read retains a typed error and a later load retries successfully",
     async (failure) => {
@@ -180,6 +199,7 @@ test.each(["rejected", "unreadable", "raw"] as const)(
                 tactic_rating: 1550,
                 positional_rating: null,
                 visualization_rating: null,
+                evaluation_rating: null,
             },
             durability_uncertain: false,
         });
@@ -210,6 +230,7 @@ test("the first known handle after a failed profile read keeps finished attempts
             tactic_rating: 1400,
             positional_rating: null,
             visualization_rating: null,
+            evaluation_rating: null,
         },
         durability_uncertain: false,
     });
@@ -231,6 +252,7 @@ test("the first known handle after a failed profile read keeps finished attempts
             tactic_rating: 1700,
             positional_rating: null,
             visualization_rating: null,
+            evaluation_rating: null,
         },
         durability_uncertain: false,
     });
@@ -264,6 +286,7 @@ test.each(["disconnect", "replacement"])(
                     tactic_rating: 1700,
                     positional_rating: null,
                     visualization_rating: null,
+                    evaluation_rating: null,
                 },
                 durability_uncertain: false,
             });

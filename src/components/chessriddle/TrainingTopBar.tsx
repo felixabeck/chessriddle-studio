@@ -121,7 +121,7 @@ export default function TrainingTopBar({
         </Menu.Dropdown>
       </Menu>
       {/* A mixed puzzle's length is part of its type, so it shows only after the guess. */}
-      {effective.showMoveCounter && puzzle?.kind && tree && (
+      {effective.showMoveCounter && puzzle?.kind && puzzle.kind !== "evaluation" && tree && (
         <span
           className={classes.chip}
           aria-label={t("Training.MoveCount", {

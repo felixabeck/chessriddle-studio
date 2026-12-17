@@ -28,6 +28,7 @@ import {
 } from "@/utils/coach/practiceSessionRecorder";
 import type { TreeNode } from "@/utils/treeReducer";
 import { playMoveSound } from "@/utils/moveSound";
+import { snapEvaluation } from "@/utils/trainingEvaluation";
 import { walkUciLine } from "@/utils/uciLine";
 import {
     MAX_TRAINING_SUBMISSION_PLIES,
@@ -73,7 +74,8 @@ export function trainingFetchMode(source: TrainingSource, mode: TrainingMode): T
  * website's Show moves off that is the puzzle position, and before the entrance move the start
  * position. Pre-moves keeps the position before the
  * announced moves, Pieceless an empty board until the pieces are shown, and an opening blunder the
- * initial position or, with its opening shown, the browsed one.
+ * initial position or, with its opening shown, the browsed one. An evaluation puzzle takes no moves,
+ * so its board is the position itself.
  */
 export function trainingStillBoard(
     state: TrainingSession,
@@ -83,16 +85,18 @@ export function trainingStillBoard(
     >,
 ): { fen: string; lastMove?: Move } | null {
     const { puzzle, phase, game, opening } = state;
-    if (!puzzle) return null;
+    if (!puzzle || puzzle.kind === "evaluation") return null;
     const type = visualizationType(puzzle.kind);
     if (!type) {
         if ((phase !== "solving" && phase !== "submitting") || settings.showMoves) return null;
         if (state.atStart) return { fen: puzzle.preEntranceFen };
         return {
             fen: puzzle.decisionFen,
-            lastMove: trainingHidesEntrance(phase, settings.showEntranceMove)
-                ? undefined
-                : parseUci(puzzle.entranceMove),
+            lastMove:
+                trainingHidesEntrance(puzzle, phase, settings.showEntranceMove) ||
+                !puzzle.entranceMove
+                    ? undefined
+                    : parseUci(puzzle.entranceMove),
         };
     }
     if (phase === "verdict") return null;
@@ -125,14 +129,15 @@ function submissionKey(tree: TrainingSubmission["tree"], selectedPly: number | n
 }
 
 /**
- * Whether the entrance move is hidden from the solver: the account setting "Show Opponent's Last
- * Move" is off and the attempt is not final. A line that was only too short is not final.
+ * Whether the solver sees no entrance move: the account setting "Show Opponent's Last Move" is off
+ * and the attempt is not final, or the puzzle has none. A line that was only too short is not final.
  */
 export function trainingHidesEntrance(
+    puzzle: TrainingPuzzle | null,
     phase: TrainingSession["phase"],
     showEntranceMove: boolean,
 ): boolean {
-    return !showEntranceMove && phase !== "verdict";
+    return puzzle?.entranceMove === null || (!showEntranceMove && phase !== "verdict");
 }
 
 /** Away from the start position; an entrance move still due is then no longer played. */
@@ -164,6 +169,8 @@ export type TrainingSession = {
     opening: { selected: number; origin: number; limit: number } | null;
     /** A move entered after another half-move than the line's, until the user confirms it. */
     replacement: string | null;
+    /** The estimate of an evaluation puzzle in pawns from White's side; the scale starts at 0. */
+    evaluationGuess: number;
     /** The pieces of a pieceless puzzle are on the board now. */
     piecesShown: boolean;
     /** What the puzzle hides was shown on the board at some time while solving it. */
@@ -382,13 +389,14 @@ const retryable = new Set<AccountError>([
     "engineUnavailable",
 ]);
 
-const noVisualization = {
+const freshAnswer = {
     game: null,
     opening: null,
     replacement: null,
     piecesShown: false,
     revealed: false,
     unratedOnly: false,
+    evaluationGuess: 0,
 } satisfies Partial<TrainingSession>;
 
 /** Memory is owned by tabs, independently of their mounted views. No puzzle reaches storage. */
@@ -414,7 +422,7 @@ export function createChessRiddleTrainingSessions(
                     upgradeError: null,
                     puzzle: null,
                     treeStore: null,
-                    ...noVisualization,
+                    ...freshAnswer,
                     inputNotice: null,
                     rejectedTree: null,
                     phase: "idle",
@@ -530,12 +538,12 @@ export function createChessRiddleTrainingSessions(
     };
     /**
      * What the account's settings show on the board costs the rating, also when it is switched off
-     * again: Show moves for every puzzle, as on the website, and the opening's positions for an
-     * opening blunder.
+     * again: Show moves for every puzzle that is answered with moves, as on the website, and the
+     * opening's positions for an opening blunder.
      */
     const applyShownMoves = (entry: Entry) => {
         const { puzzle, phase, revealed, unratedOnly } = entry.state;
-        if (!puzzle || phase !== "solving") return;
+        if (!puzzle || puzzle.kind === "evaluation" || phase !== "solving") return;
         const { showMoves, showOpeningMoves } = settings.get().values;
         const shown = puzzle.kind === "openingBlunder" && (showMoves || showOpeningMoves);
         if ((!shown || revealed) && (!showMoves || unratedOnly)) return;
@@ -668,7 +676,7 @@ export function createChessRiddleTrainingSessions(
             phase: "loading",
             puzzle: null,
             treeStore: null,
-            ...noVisualization,
+            ...freshAnswer,
             inputNotice: null,
             rejectedTree: null,
             verdict: null,
@@ -758,7 +766,9 @@ export function createChessRiddleTrainingSessions(
                 elapsedStart: puzzle ? now() : null,
                 // The puzzle opens before the opponent's move, as on the website, unless the
                 // account hides that move. A visualization puzzle's board shows no move into it.
-                ...(puzzle && effective.showEntranceMove && !visualizationType(puzzle.kind)
+                ...(puzzle?.entranceMove &&
+                effective.showEntranceMove &&
+                !visualizationType(puzzle.kind)
                     ? { atStart: true, entrancePending: true }
                     : LEFT_START),
             });
@@ -867,6 +877,7 @@ export function createChessRiddleTrainingSessions(
             kind: puzzle.kind,
             classifiedAs: entry.state.classification?.classifiedAs ?? null,
             opening: opening ? { selectedPly, solutionFen: puzzle.decisionFen } : null,
+            evaluationGuess: puzzle.kind === "evaluation" ? entry.state.evaluationGuess : null,
         });
         entry.coachCopy = {
             request,
@@ -885,18 +896,24 @@ export function createChessRiddleTrainingSessions(
         await send(tabId, entry, request);
     };
     const hidesEntrance = (entry: Entry) =>
-        trainingHidesEntrance(entry.state.phase, settings.get().values.showEntranceMove);
+        trainingHidesEntrance(
+            entry.state.puzzle,
+            entry.state.phase,
+            settings.get().values.showEntranceMove,
+        );
     /** Takes the board off the start position; an entrance move still due is played with its sound. */
     const leaveStart = (entry: Entry) => {
         const { atStart, entrancePending, puzzle } = entry.state;
         if (!atStart) return;
-        if (entrancePending && puzzle && !hidesEntrance(entry))
+        if (entrancePending && puzzle?.entranceMove && !hidesEntrance(entry))
             playMoveSound(walkUciLine(puzzle.preEntranceFen, [puzzle.entranceMove])[1].san);
         publish(entry, LEFT_START);
     };
     const canSubmit = (tabId: string) => {
         const state = get(tabId);
         const tree = state?.treeStore?.getState();
+        // An estimate can always be sent, the untouched 0.0 too, as on the website.
+        if (state?.puzzle?.kind === "evaluation") return state.phase === "solving";
         return (
             !!state &&
             state.phase === "solving" &&
@@ -926,7 +943,8 @@ export function createChessRiddleTrainingSessions(
         if (!entry || entry.state.phase !== "solving" || !entry.state.puzzle || entry.state.atStart)
             return;
         const tree = entry.state.treeStore?.getState();
-        if (!tree) return;
+        // An evaluation puzzle is answered with a number; its board is free after the verdict.
+        if (!tree || entry.state.puzzle.kind === "evaluation") return;
         if (!entry.state.puzzle.kind) {
             publish(entry, { inputNotice: "classifyFirst" });
             return;
@@ -1052,6 +1070,15 @@ export function createChessRiddleTrainingSessions(
             clearLine(entry);
             append(tabId, replacement);
         },
+        /** Sets the estimate of an evaluation puzzle, on its scale. */
+        estimate(tabId: string, value: number) {
+            const entry = entries.get(tabId);
+            if (entry?.state.phase !== "solving" || entry.state.puzzle?.kind !== "evaluation")
+                return;
+            const evaluationGuess = snapEvaluation(value);
+            if (evaluationGuess !== entry.state.evaluationGuess)
+                publish(entry, { evaluationGuess });
+        },
         /** Shows or hides the pieces of a pieceless puzzle; having seen them costs the rating. */
         showPieces(tabId: string, piecesShown: boolean) {
             const entry = entries.get(tabId);
@@ -1168,6 +1195,8 @@ export function createChessRiddleTrainingSessions(
             const tree = treeStore?.getState();
             if (!entry || !puzzle?.kind || !tree || phase !== "solving" || atStart || hintPending)
                 return;
+            // There is no move to point at, and the website offers no hint either.
+            if (puzzle.kind === "evaluation") return;
             if (puzzle.kind === "openingBlunder") {
                 // Studio names the blunder itself, so the attempt is sent as unrated.
                 publish(entry, { hintUsed: true, rated: false, unratedOnly: true });

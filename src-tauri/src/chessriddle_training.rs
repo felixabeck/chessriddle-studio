@@ -44,6 +44,11 @@ const OPENING_MOVES: SettingRange = SettingRange::new(4, 20, 8);
 // The longest game line kept with a puzzle. An opening is shown to at most `OPENING_MOVES.max`.
 pub(crate) const MAX_TRAINING_GAME_PLIES: usize = 600;
 const MAX_OPENING_PLIES: usize = OPENING_MOVES.max as usize * 2;
+// Mirrors the server's scale of an evaluation answer, in pawns and tenths of a pawn.
+pub(crate) const MAX_EVALUATION: f64 = 5.0;
+const EVALUATION_STEPS_PER_PAWN: f64 = 10.0;
+// Two evaluations closer than this are the same one; the server rounds them to 0.01.
+const SAME_EVALUATION: f64 = 1e-9;
 // One-decision puzzles (positional) are the entrance move plus exactly one solver move.
 const ONE_DECISION_PV_TOKENS: usize = 2;
 
@@ -88,11 +93,12 @@ pub(crate) enum TrainingMode {
     PreMoves,
     Pieceless,
     OpeningBlunder,
+    Evaluation,
 }
 
 impl TrainingMode {
-    /// The server's next-puzzle route. The visualization modes have routes of their own; the
-    /// others share one and name themselves in its `mode` parameter.
+    /// The server's next-puzzle route. The visualization modes and evaluation have routes of their
+    /// own; the others share one and name themselves in its `mode` parameter.
     pub(crate) fn route(self) -> (&'static str, Option<&'static str>) {
         match self {
             Self::Tactic => ("/puzzles/next", Some("tactic")),
@@ -101,6 +107,7 @@ impl TrainingMode {
             Self::PreMoves => ("/puzzles/pre-moves/next", None),
             Self::Pieceless => ("/puzzles/pieceless/next", None),
             Self::OpeningBlunder => ("/puzzles/opening-blunder/next", None),
+            Self::Evaluation => ("/puzzles/evaluation/next", None),
         }
     }
 }
@@ -115,6 +122,7 @@ pub(crate) enum TrainingPuzzleType {
     PreMoves,
     Pieceless,
     OpeningBlunder,
+    Evaluation,
 }
 
 impl TrainingPuzzleType {
@@ -123,7 +131,7 @@ impl TrainingPuzzleType {
         match self {
             Self::Tactic => Some("TACTIC"),
             Self::Positional => Some("POSITIONAL"),
-            Self::PreMoves | Self::Pieceless | Self::OpeningBlunder => None,
+            Self::PreMoves | Self::Pieceless | Self::OpeningBlunder | Self::Evaluation => None,
         }
     }
 
@@ -488,17 +496,20 @@ pub(crate) fn motifs(body: &[u8]) -> Result<Vec<String>, AccountError> {
 pub(crate) struct TrainingPuzzle {
     pub id: i32,
     pub source: TrainingSource,
+    // The position before the opponent's entrance move; the decision position without one.
     pub pre_entrance_fen: String,
-    pub entrance_move: String,
+    // Only an evaluation puzzle has none: the position itself is the question.
+    pub entrance_move: Option<String>,
     pub decision_fen: String,
     pub side_to_move: TrainingSide,
-    /// Missing for a masked mixed puzzle: the server withholds its rating until it is classified.
+    // Missing for a masked mixed puzzle: the server withholds its rating until it is classified.
     pub puzzle_rating: Option<f64>,
-    /// `0` for a masked mixed puzzle, whose solution length is withheld too.
+    // `0` for a masked mixed puzzle, whose solution length is withheld too, and for an evaluation
+    // puzzle, which is solved without moves.
     pub solution_ply_count: u8,
-    /// Missing until a mixed puzzle is classified.
+    // Missing until a mixed puzzle is classified.
     pub kind: Option<TrainingPuzzleType>,
-    /// The game around a pre-moves or opening blunder puzzle; none for the other types.
+    // The game around a pre-moves or opening blunder puzzle; none for the other types.
     pub game: Option<TrainingGame>,
 }
 
@@ -532,6 +543,7 @@ struct PuzzleWire {
     pre_moves_puzzle: Option<VisualizationWire>,
     pieceless_puzzle: Option<VisualizationWire>,
     opening_blunder_puzzle: Option<VisualizationWire>,
+    evaluation_puzzle: Option<EvaluationWire>,
 }
 
 #[derive(Deserialize)]
@@ -558,6 +570,13 @@ struct VisualizationWire {
     game_moves: Option<String>,
     full_game_moves: Option<String>,
     puzzle_ply: Option<u16>,
+}
+
+/// An evaluation puzzle's position is the one to judge.
+#[derive(Deserialize)]
+struct EvaluationWire {
+    rating: f64,
+    fen_position: String,
 }
 
 /// The website's masked mixed serve: the position and the entrance move, nothing about the type.
@@ -739,15 +758,43 @@ fn training_puzzle(
         id,
         source,
         pre_entrance_fen: fen,
-        entrance_move: entrance.to_string(),
+        entrance_move: Some(entrance.to_string()),
         decision_fen: Fen::from_position(pos.clone(), EnPassantMode::Legal).to_string(),
-        side_to_move: match pos.turn() {
-            Color::White => TrainingSide::White,
-            Color::Black => TrainingSide::Black,
-        },
+        side_to_move: side_to_move(&pos),
         puzzle_rating: rating,
         solution_ply_count: solution.len().min(MAX_TRAINING_SUBMISSION_PLIES) as u8,
         kind,
+        game: None,
+    })
+}
+
+fn side_to_move(pos: &Chess) -> TrainingSide {
+    match pos.turn() {
+        Color::White => TrainingSide::White,
+        Color::Black => TrainingSide::Black,
+    }
+}
+
+fn evaluation_puzzle(
+    id: i32,
+    source: TrainingSource,
+    wire: EvaluationWire,
+) -> Result<TrainingPuzzle, AccountError> {
+    if !wire.rating.is_finite() {
+        return Err(AccountError::Server);
+    }
+    let pos = position(&wire.fen_position)?;
+    let fen = Fen::from_position(pos.clone(), EnPassantMode::Legal).to_string();
+    Ok(TrainingPuzzle {
+        id,
+        source,
+        pre_entrance_fen: fen.clone(),
+        entrance_move: None,
+        decision_fen: fen,
+        side_to_move: side_to_move(&pos),
+        puzzle_rating: Some(wire.rating),
+        solution_ply_count: 0,
+        kind: Some(TrainingPuzzleType::Evaluation),
         game: None,
     })
 }
@@ -819,6 +866,11 @@ fn puzzle_object(
             source,
             wire.opening_blunder_puzzle.ok_or(AccountError::Server)?,
         ),
+        "EVALUATION" => evaluation_puzzle(
+            id,
+            source,
+            wire.evaluation_puzzle.ok_or(AccountError::Server)?,
+        ),
         "MIXED" if masked => {
             let mixed = wire.mixed_puzzle.ok_or(AccountError::Server)?;
             let entrance = mixed.entrance_move.ok_or(AccountError::Server)?;
@@ -875,6 +927,11 @@ pub(crate) fn puzzle(
                 _,
                 TrainingMode::OpeningBlunder,
                 Some(TrainingPuzzleType::OpeningBlunder)
+            )
+            | (
+                _,
+                TrainingMode::Evaluation,
+                Some(TrainingPuzzleType::Evaluation)
             )
     );
     if !accepted {
@@ -966,6 +1023,9 @@ pub(crate) struct TrainingSubmission {
     pub classified_as: Option<TrainingPuzzleType>,
     /// The answer's place in the opening; only an opening blunder has one, and always.
     pub opening: Option<TrainingOpeningAnswer>,
+    // The estimated evaluation in pawns from White's side, in whole tenths; only an evaluation
+    // puzzle has one, and always: it is answered with a number and an empty tree.
+    pub evaluation_guess: Option<f64>,
 }
 
 /// Which move of an opening was named as the blunder. `TrainingSubmission::decision_fen` is then the
@@ -985,6 +1045,24 @@ impl TrainingSubmission {
         self.opening
             .as_ref()
             .map_or(&self.decision_fen, |opening| &opening.solution_fen)
+    }
+
+    /// Where the answer is sent.
+    pub(crate) fn route(&self) -> String {
+        match self.kind {
+            TrainingPuzzleType::Evaluation => {
+                format!("/puzzles/evaluation/{}/submit", self.puzzle_id)
+            }
+            _ => format!("/puzzles/{}/submit", self.puzzle_id),
+        }
+    }
+
+    /// The server's answer to this submission.
+    pub(crate) fn verdict(&self, body: &[u8]) -> Result<TrainingVerdict, AccountError> {
+        match self.evaluation_guess {
+            Some(guess) => evaluation_verdict(body, (!self.solution_shown).then_some(guess)),
+            None => verdict(body, self.solution_fen(), self.solution_shown),
+        }
     }
 
     /// An opening answer belongs to an opening blunder and names a move once a line is entered.
@@ -1009,7 +1087,23 @@ pub(crate) struct TrainingTreeNode {
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct SubmitBody {
+#[serde(untagged)]
+pub(crate) enum SubmitBody {
+    Line(LineBody),
+    Evaluation(EvaluationBody),
+}
+
+/// An evaluation puzzle's answer; the server refuses any other field.
+#[derive(Debug, Serialize)]
+pub(crate) struct EvaluationBody {
+    eval_guess: f64,
+    time_taken_ms: u32,
+    is_rated: bool,
+    is_revealed: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct LineBody {
     variation_tree: TrainingTreeNode,
     time_taken_ms: u32,
     is_rated: bool,
@@ -1070,6 +1164,12 @@ pub(crate) fn canonical_tree(
     validate(tree, pos, 1, &mut 0)
 }
 
+/// Whether `value` is an answer the server's scale has: a whole tenth of a pawn within its ends.
+pub(crate) fn valid_evaluation_guess(value: f64) -> bool {
+    let steps = value * EVALUATION_STEPS_PER_PAWN;
+    value.abs() <= MAX_EVALUATION && (steps - steps.round()).abs() < SAME_EVALUATION
+}
+
 pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, AccountError> {
     validate_filters(request.source, None, request.motif.as_deref())?;
     if request.puzzle_id <= 0
@@ -1080,8 +1180,28 @@ pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, Ac
         // A one-decision puzzle takes exactly one move (product decision p-20260817-01).
         || (request.kind == TrainingPuzzleType::Positional && !request.tree.children.is_empty())
         || !request.valid_opening()
+        || request.evaluation_guess.is_some() != (request.kind == TrainingPuzzleType::Evaluation)
     {
         return Err(AccountError::InvalidRequest);
+    }
+    let is_rated =
+        request.rated && request.source == TrainingSource::Tactics && !request.solution_shown;
+    if let Some(guess) = request.evaluation_guess {
+        if !valid_evaluation_guess(guess)
+            || !request.tree.r#move.is_empty()
+            || !request.tree.children.is_empty()
+            || request.classified_as.is_some()
+            || request.motif.is_some()
+            || position(&request.decision_fen).is_err()
+        {
+            return Err(AccountError::InvalidRequest);
+        }
+        return Ok(SubmitBody::Evaluation(EvaluationBody {
+            eval_guess: guess,
+            time_taken_ms: request.elapsed_ms,
+            is_rated,
+            is_revealed: request.solution_shown,
+        }));
     }
     let classified_as = request
         .classified_as
@@ -1089,12 +1209,10 @@ pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, Ac
         .transpose()?;
     let variation_tree =
         canonical_tree(&request.tree, &request.decision_fen, request.solution_shown)?;
-    Ok(SubmitBody {
+    Ok(SubmitBody::Line(LineBody {
         variation_tree,
         time_taken_ms: request.elapsed_ms,
-        is_rated: request.rated
-            && request.source == TrainingSource::Tactics
-            && !request.solution_shown,
+        is_rated,
         solution_shown: request.solution_shown,
         motif: request.motif.clone(),
         classified_as,
@@ -1102,7 +1220,7 @@ pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, Ac
             .opening
             .as_ref()
             .and_then(|opening| opening.selected_ply),
-    })
+    }))
 }
 
 /// A hint for the position reached by `moves` (UCI) from the puzzle's decision position.
@@ -1315,6 +1433,98 @@ pub(crate) struct TrainingVerdict {
     pub incorrect_move: Option<String>,
     pub correct_move: Option<String>,
     pub incorrect_move_path: Option<Vec<i32>>,
+    // The numbers of an evaluation puzzle; none for the other types and in older records.
+    #[serde(default)]
+    pub evaluation: Option<EvaluationVerdict>,
+}
+
+/// How an estimate compares with the engine, in pawns from White's side.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct EvaluationVerdict {
+    // None with a shown solution: the number sent with it is only where the slider stood.
+    pub guess: Option<f64>,
+    // What the guess was graded against, never beyond the ends of the scale.
+    pub actual: f64,
+    // The engine's real value where it lies beyond the scale.
+    pub uncapped: Option<f64>,
+    // The accepted range, both ends included.
+    pub lower: f64,
+    pub upper: f64,
+    // Stockfish's search depth behind the value.
+    pub depth: Option<u32>,
+}
+
+/// The estimates accepted for `actual`, as the server's `compute_evaluation_bounds` grades them and
+/// the website shows them: 40 % of the value but at least 0.7 pawns to either side, each end rounded
+/// to a tenth with ties outward, within the ends of the scale.
+pub(crate) fn accepted_evaluations(actual: f64) -> (f64, f64) {
+    // Whole millionths of a pawn decide the ties free of float noise.
+    const UNITS: f64 = 1e6;
+    const STEP: i64 = 100_000;
+    let tolerance = (actual.abs() * 0.4).max(0.7);
+    let units = |value: f64| (value * UNITS).round() as i64;
+    let lower = -(STEP / 2 - units(actual - tolerance)).div_euclid(STEP);
+    let upper = (units(actual + tolerance) + STEP / 2).div_euclid(STEP);
+    let pawns = |steps: i64| {
+        (steps as f64 / EVALUATION_STEPS_PER_PAWN).clamp(-MAX_EVALUATION, MAX_EVALUATION)
+    };
+    (pawns(lower), pawns(upper))
+}
+
+/// The verdict on an evaluation puzzle. It is already stored, so what Studio only shows beside the
+/// numbers is dropped when it is unusable.
+fn evaluation_verdict(body: &[u8], guess: Option<f64>) -> Result<TrainingVerdict, AccountError> {
+    #[derive(Deserialize)]
+    struct Wire {
+        is_correct: bool,
+        actual_eval: f64,
+        #[serde(default)]
+        uncapped_eval: serde_json::Value,
+        rating_change: f64,
+        player_rating: Option<f64>,
+        puzzle_rating: f64,
+        rated: Option<bool>,
+        #[serde(default)]
+        rating_pending: bool,
+        #[serde(default)]
+        engine_depth: serde_json::Value,
+    }
+    let wire: Wire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
+    let actual = wire.actual_eval;
+    let (lower, upper) = accepted_evaluations(actual);
+    Ok(TrainingVerdict {
+        is_correct: wire.is_correct,
+        too_short: false,
+        rating_change: wire.rating_change,
+        player_rating: wire.player_rating,
+        puzzle_rating: wire.puzzle_rating,
+        rated: wire.rated.unwrap_or(false),
+        rating_pending: wire.rating_pending,
+        feedback: if wire.is_correct {
+            TrainingFeedback::Correct
+        } else {
+            TrainingFeedback::Incorrect
+        },
+        correct_variation: Vec::new(),
+        incorrect_move: None,
+        correct_move: None,
+        incorrect_move_path: None,
+        evaluation: Some(EvaluationVerdict {
+            guess,
+            actual,
+            uncapped: wire
+                .uncapped_eval
+                .as_f64()
+                .filter(|value| (value - actual).abs() > SAME_EVALUATION),
+            lower,
+            upper,
+            depth: wire
+                .engine_depth
+                .as_u64()
+                .and_then(|depth| u32::try_from(depth).ok()),
+        }),
+    })
 }
 
 #[derive(Deserialize)]
@@ -1391,6 +1601,7 @@ pub(crate) fn verdict(
                     })))
             .then_some(path)
         }),
+        evaluation: None,
     })
 }
 
@@ -1704,6 +1915,13 @@ mod tests {
         })
     }
 
+    fn line_body(request: &TrainingSubmission) -> LineBody {
+        match submit_body(request).unwrap() {
+            SubmitBody::Line(body) => body,
+            SubmitBody::Evaluation(_) => panic!("expected a line"),
+        }
+    }
+
     fn request() -> TrainingSubmission {
         TrainingSubmission {
             puzzle_id: 1,
@@ -1725,6 +1943,7 @@ mod tests {
             kind: TrainingPuzzleType::Tactic,
             classified_as: None,
             opening: None,
+            evaluation_guess: None,
         }
     }
 
@@ -1750,12 +1969,12 @@ mod tests {
         request.solution_shown = false;
         assert!(submit_body(&request).is_err());
         request.tree = chain(&["e7e5"]);
-        assert!(submit_body(&request).unwrap().is_rated);
+        assert!(line_body(&request).is_rated);
         request.rated = false;
-        assert!(!submit_body(&request).unwrap().is_rated);
+        assert!(!line_body(&request).is_rated);
         request.rated = true;
         request.source = TrainingSource::Mistakes;
-        assert!(!submit_body(&request).unwrap().is_rated);
+        assert!(!line_body(&request).is_rated);
         for token in ["0000", "e7e5q", "Nf3", "a9a1"] {
             request.tree = chain(&[token]);
             assert!(submit_body(&request).is_err());
@@ -1850,10 +2069,7 @@ mod tests {
                 let mut request = request();
                 request.decision_fen = fen.into();
                 request.tree = chain(&[gesture]);
-                assert_eq!(
-                    submit_body(&request).unwrap().variation_tree.r#move,
-                    standard
-                );
+                assert_eq!(line_body(&request).variation_tree.r#move, standard);
             }
         }
     }
@@ -1866,7 +2082,7 @@ mod tests {
         assert!(submit_body(&request).is_ok());
         request.tree.children = vec![chain(&["e1h1"])];
         assert_eq!(
-            submit_body(&request).unwrap().variation_tree.children[0].r#move,
+            line_body(&request).variation_tree.children[0].r#move,
             "e1g1"
         );
         for gestures in [["e1g1", "e1h1"], ["e1h1", "e1g1"]] {
@@ -2021,7 +2237,7 @@ mod tests {
         assert_eq!(dto.kind, Some(TrainingPuzzleType::Positional));
         assert_eq!(dto.puzzle_rating, Some(1610.0));
         assert_eq!(dto.solution_ply_count, 1);
-        assert_eq!(dto.entrance_move, "e2e4");
+        assert_eq!(dto.entrance_move.as_deref(), Some("e2e4"));
         assert!(!serde_json::to_string(&dto).unwrap().contains("c7c5"));
         // A one-decision puzzle is the entrance move plus exactly one move.
         let mut long = positional_wire();
@@ -2123,7 +2339,9 @@ mod tests {
 
     #[test]
     fn next_filters_belong_to_their_mode() {
-        use TrainingMode::{Mixed, OpeningBlunder, Pieceless, Positional, PreMoves, Tactic};
+        use TrainingMode::{
+            Evaluation, Mixed, OpeningBlunder, Pieceless, Positional, PreMoves, Tactic,
+        };
         use TrainingSource::{Mistakes, Tactics};
         type Filters = (Option<&'static str>, Option<u8>, Option<u8>, Option<u8>);
         let built = |source, mode, (motif, share, pieces, opening): Filters| TrainingNextRequest {
@@ -2143,6 +2361,7 @@ mod tests {
             (Tactics, Pieceless, (None, None, Some(10), None)),
             (Tactics, OpeningBlunder, (None, None, None, Some(4))),
             (Tactics, OpeningBlunder, (None, None, None, Some(20))),
+            (Tactics, Evaluation, (None, None, None, None)),
             (Mistakes, Tactic, (None, None, None, None)),
         ] {
             let request = built(source, mode, filters);
@@ -2151,6 +2370,7 @@ mod tests {
         for (source, mode, filters) in [
             (Tactics, Positional, (Some("fork"), None, None, None)),
             (Tactics, PreMoves, (Some("fork"), None, None, None)),
+            (Tactics, Evaluation, (Some("fork"), None, None, None)),
             (Tactics, Mixed, (Some("fork"), Some(50), None, None)),
             (Tactics, Mixed, (None, None, None, None)),
             (Tactics, Tactic, (None, Some(50), None, None)),
@@ -2181,7 +2401,7 @@ mod tests {
 
     #[test]
     fn each_mode_asks_its_own_route() {
-        use TrainingMode::{Mixed, OpeningBlunder, Pieceless, PreMoves, Tactic};
+        use TrainingMode::{Evaluation, Mixed, OpeningBlunder, Pieceless, PreMoves, Tactic};
         let spelled = |request: &TrainingNextRequest| {
             let (route, query) = request.query();
             let query: Vec<String> = query.iter().map(|(k, v)| format!("{k}={v}")).collect();
@@ -2204,6 +2424,10 @@ mod tests {
                 ..tactics(Mixed)
             }),
             "/puzzles/next?mode=mixed&difficulty=250&positional_percentage=30&masked=true"
+        );
+        assert_eq!(
+            spelled(&tactics(Evaluation)),
+            "/puzzles/evaluation/next?difficulty=250"
         );
         assert_eq!(
             spelled(&tactics(PreMoves)),
@@ -2267,7 +2491,7 @@ mod tests {
             .unwrap();
         assert_eq!(puzzle.kind, Some(TrainingPuzzleType::PreMoves));
         assert_eq!(puzzle.puzzle_rating, Some(1480.0));
-        assert_eq!(puzzle.entrance_move, "g8f6");
+        assert_eq!(puzzle.entrance_move.as_deref(), Some("g8f6"));
         assert_eq!(puzzle.solution_ply_count, 3);
         assert!(matches!(puzzle.side_to_move, TrainingSide::White));
         let game = puzzle.game.unwrap();
@@ -2329,7 +2553,7 @@ mod tests {
         };
         let puzzle = served_as("b").unwrap().unwrap();
         assert!(matches!(puzzle.side_to_move, TrainingSide::Black));
-        assert_eq!(puzzle.entrance_move, "g2g4");
+        assert_eq!(puzzle.entrance_move.as_deref(), Some("g2g4"));
         assert_eq!(puzzle.game.unwrap().ply, 3);
         // The same pieces with the other side to move are another position.
         assert!(matches!(served_as("w"), Err(AccountError::Server)));
@@ -2360,7 +2584,7 @@ mod tests {
         let puzzle = served(&opening_wire(), TrainingMode::OpeningBlunder)
             .unwrap()
             .unwrap();
-        assert_eq!(puzzle.entrance_move, "f7f6");
+        assert_eq!(puzzle.entrance_move.as_deref(), Some("f7f6"));
         assert_eq!(
             puzzle.pre_entrance_fen,
             "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"
@@ -2477,6 +2701,149 @@ mod tests {
         assert_eq!(
             classify_body(&classify_request(TrainingPuzzleType::PreMoves)),
             Err(AccountError::InvalidRequest)
+        );
+    }
+
+    #[test]
+    fn an_evaluation_puzzle_is_the_position_itself() {
+        let wire = json!({"id": 21, "puzzle_type": "EVALUATION", "evaluation_puzzle": {
+            "fen_position": AFTER_F6, "rating": 1490, "rating_deviation": 80,
+            "move_number": 3, "game_url": "https://lichess.org/abc"
+        }});
+        let puzzle = served(&wire, TrainingMode::Evaluation).unwrap().unwrap();
+        assert_eq!(puzzle.kind, Some(TrainingPuzzleType::Evaluation));
+        assert_eq!(puzzle.entrance_move, None);
+        assert_eq!(puzzle.decision_fen, AFTER_F6);
+        assert_eq!(puzzle.pre_entrance_fen, AFTER_F6);
+        assert_eq!(puzzle.puzzle_rating, Some(1490.0));
+        assert_eq!(puzzle.solution_ply_count, 0);
+        assert!(served(&wire, TrainingMode::Tactic).is_err());
+        assert!(served(&positional_wire(), TrainingMode::Evaluation).is_err());
+        let mut broken = wire.clone();
+        broken["evaluation_puzzle"]["fen_position"] = json!("nonsense");
+        assert!(served(&broken, TrainingMode::Evaluation).is_err());
+    }
+
+    #[test]
+    fn an_estimate_is_a_tenth_on_the_scale_and_belongs_to_an_evaluation_puzzle() {
+        let estimate = |guess| TrainingSubmission {
+            tree: chain(&[""]),
+            kind: TrainingPuzzleType::Evaluation,
+            evaluation_guess: guess,
+            ..request()
+        };
+        let body = |request: &TrainingSubmission| {
+            submit_body(request).map(|body| serde_json::to_value(body).unwrap())
+        };
+        assert_eq!(
+            body(&estimate(Some(-0.3))).unwrap(),
+            json!({
+                "eval_guess": -0.3, "time_taken_ms": 30000, "is_rated": true, "is_revealed": false
+            })
+        );
+        let shown = TrainingSubmission {
+            solution_shown: true,
+            ..estimate(Some(0.0))
+        };
+        let shown = body(&shown).unwrap();
+        assert_eq!(
+            (&shown["is_rated"], &shown["is_revealed"]),
+            (&json!(false), &json!(true))
+        );
+        let mistake = TrainingSubmission {
+            source: TrainingSource::Mistakes,
+            ..estimate(Some(5.0))
+        };
+        assert_eq!(body(&mistake).unwrap()["is_rated"], json!(false));
+        for refused in [
+            estimate(None),
+            estimate(Some(5.1)),
+            estimate(Some(0.25)),
+            estimate(Some(f64::NAN)),
+            TrainingSubmission {
+                tree: chain(&["e7e5"]),
+                ..estimate(Some(1.0))
+            },
+            TrainingSubmission {
+                evaluation_guess: Some(1.0),
+                ..request()
+            },
+        ] {
+            assert_eq!(
+                body(&refused),
+                Err(AccountError::InvalidRequest),
+                "{refused:?}"
+            );
+        }
+    }
+
+    /// The server's own examples (`compute_evaluation_bounds`, ChessRiddle p-20261028-04).
+    #[test]
+    fn the_accepted_range_is_the_one_the_server_grades() {
+        for (actual, range) in [
+            (1.77, (1.1, 2.5)),
+            (-1.77, (-2.5, -1.1)),
+            (0.0, (-0.7, 0.7)),
+            // Ties round outward on both sides of zero.
+            (0.25, (-0.5, 1.0)),
+            (1.05, (0.3, 1.8)),
+            (-1.05, (-1.8, -0.3)),
+            (2.0, (1.2, 2.8)),
+            (5.0, (3.0, 5.0)),
+            (-5.0, (-5.0, -3.0)),
+        ] {
+            assert_eq!(accepted_evaluations(actual), range, "{actual}");
+        }
+    }
+
+    #[test]
+    fn a_stored_estimate_survives_unusable_details() {
+        let wire = |uncapped: Value, depth: Value| {
+            serde_json::to_vec(&json!({
+                "is_correct": false, "actual_eval": 5.0, "uncapped_eval": uncapped,
+                "top_moves": [], "rating_change": -9, "player_rating": 1491,
+                "puzzle_rating": 1500, "rated": true, "error": 4.0, "engine_depth": depth
+            }))
+            .unwrap()
+        };
+        let read = |uncapped, depth| {
+            TrainingSubmission {
+                kind: TrainingPuzzleType::Evaluation,
+                evaluation_guess: Some(1.0),
+                ..request()
+            }
+            .verdict(&wire(uncapped, depth))
+            .unwrap()
+        };
+        let capped = read(json!(7.31), json!(26));
+        assert_eq!(capped.rating_change, -9.0);
+        assert!(!capped.too_short && capped.rated);
+        assert_eq!(
+            capped.evaluation,
+            Some(EvaluationVerdict {
+                guess: Some(1.0),
+                actual: 5.0,
+                uncapped: Some(7.31),
+                lower: 3.0,
+                upper: 5.0,
+                depth: Some(26),
+            })
+        );
+        let bare = read(json!("much"), json!(-1)).evaluation.unwrap();
+        assert_eq!((bare.uncapped, bare.depth), (None, None));
+        let shown = TrainingSubmission {
+            kind: TrainingPuzzleType::Evaluation,
+            evaluation_guess: Some(0.0),
+            solution_shown: true,
+            ..request()
+        }
+        .verdict(&wire(json!(null), json!(26)))
+        .unwrap();
+        assert_eq!(shown.evaluation.unwrap().guess, None);
+        // The same value twice is no value beyond the scale.
+        assert_eq!(
+            read(json!(5.0), json!(26)).evaluation.unwrap().uncapped,
+            None
         );
     }
 
@@ -2770,6 +3137,7 @@ mod tests {
             [
                 "correctMove",
                 "correctVariation",
+                "evaluation",
                 "feedback",
                 "incorrectMove",
                 "incorrectMovePath",

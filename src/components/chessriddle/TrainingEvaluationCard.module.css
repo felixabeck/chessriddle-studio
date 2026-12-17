@@ -1,0 +1,88 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  min-height: 0;
+  padding: var(--mantine-spacing-sm);
+  overflow-y: auto;
+}
+
+.field {
+  flex-shrink: 0;
+  align-self: center;
+  width: 8rem;
+}
+
+/* Above the global input style, whose class is as specific. */
+.field .input {
+  height: 3rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.disclosure {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 6px;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.disclosure:hover {
+  color: var(--mantine-color-text);
+}
+
+.disclosure svg {
+  transition: transform 150ms ease;
+}
+
+.disclosure svg[data-open] {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disclosure svg {
+    transition: none;
+  }
+}
+
+.ranges table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.ranges td {
+  padding-block: 6px;
+  border-bottom: 1px solid var(--cf-border);
+  font-weight: 600;
+  vertical-align: top;
+}
+
+.ranges td.equal {
+  text-align: center;
+}
+
+.ranges td span {
+  display: block;
+  color: var(--mantine-color-dimmed);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.ranges table + p {
+  margin-top: var(--mantine-spacing-xs);
+}

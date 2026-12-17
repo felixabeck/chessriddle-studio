@@ -2,7 +2,7 @@
 id: puzzles
 title: 谜题与战术训练
 summary: 使用 ChessRiddle 在线训练或离线谜题数据库解答战术题。
-source: f2f290acd8a30c9a
+source: fd42778eb5fdddb1
 ---
 
 要开始解题，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.Puzzle.Title}}。
@@ -17,6 +17,7 @@ source: f2f290acd8a30c9a
   - {{label:Training.Pieceless}}：棋盘是空的，面板列出棋子。{{label:Training.ShowPieces}} 会显示它们。
   - {{label:Training.OpeningBlunder}}：{{label:Training.OpeningMoves}} 列表中有一步是对手的错误。先选中它，再输入反驳着法。开启 {{label:Training.ShowOpeningMoves}} 后，棋盘会跟随列表。
   - 显示棋子或着法，或请求提示，都会使本次尝试不计分。
+- 在{{label:Training.Evaluation.Mode}}中不走子。用棋盘旁的评估条或面板中的数字，从 -5 到 +5 估计引擎的评估。正值对白方有利。你的估计可以与实际值相差 40%，且至少允许相差 0.7 兵。{{label:Training.Settings.ShowMoves}} 在这里不影响等级分。
 - 在棋盘上输入双方的着法，然后提交您的解答。
 - 有 AI 连接时，{{label:Training.CoachFeedback}} 让教练查看你当前这一轮的题目。教练能看到你提交的每个变例以及题目做错的原因。做错题目后，如果愿意，可以在旁边的 {{label:Training.Note.Title}} 中给教练写一条简短备注。当教练提到你的某道题目时，点击题号即可在分析棋盘上打开它。
 - 点击 {{label:Training.Settings.Title}} 选择 {{label:Training.Settings.Difficulty}}、{{label:Training.Settings.Motif}}、{{label:Training.Settings.ShowSolutionLength}}、{{label:Training.Settings.ShowTimer}} 和 {{label:Training.Settings.TimerMode}}。

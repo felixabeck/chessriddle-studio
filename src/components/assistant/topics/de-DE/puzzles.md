@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles und Taktiktraining
 summary: Löse Taktikaufgaben mit dem Online-Training von ChessRiddle oder mit lokalen Puzzledatenbanken.
-source: f2f290acd8a30c9a
+source: fd42778eb5fdddb1
 ---
 
 Um Puzzles zu lösen, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Puzzle.Title}}.
@@ -17,6 +17,7 @@ Wenn das ChessRiddle-Training verfügbar ist, kannst du oben im Puzzle-Panel mit
   - {{label:Training.Pieceless}}: Das Brett ist leer, der Bereich nennt die Figuren. {{label:Training.ShowPieces}} blendet sie ein.
   - {{label:Training.OpeningBlunder}}: Ein Zug in der Liste {{label:Training.OpeningMoves}} war ein Fehler deines Gegners. Wähle ihn aus und gib dann die Widerlegung ein. Mit {{label:Training.ShowOpeningMoves}} folgt das Brett der Liste.
   - Wer Figuren oder Züge einblendet oder einen Hinweis holt, spielt den Versuch ungewertet.
+- In {{label:Training.Evaluation.Mode}} spielst du keine Züge. Schätze die Bewertung der Engine von -5 bis +5, mit dem Balken neben dem Brett oder der Zahl im Panel. Plus ist besser für Weiß. Deine Schätzung darf um 40 % des echten Werts abweichen, mindestens aber um 0,7 Bauern. {{label:Training.Settings.ShowMoves}} hat hier keinen Einfluss auf die Wertung.
 - Spiele die Züge für beide Seiten auf dem Brett und sende deine Variante ab.
 - Mit einer KI-Verbindung schaut sich der Coach über {{label:Training.CoachFeedback}} die Aufgaben deines laufenden Durchgangs an. Er sieht jede Variante, die du eingereicht hast, und warum eine Aufgabe falsch war. Nach einer falschen Aufgabe nimmt {{label:Training.Note.Title}} daneben eine kurze Notiz für ihn auf, wenn du möchtest. Nennt der Coach eine deiner Aufgaben, öffnet ein Klick auf ihre Nummer sie auf einem Analysebrett.
 - Klicke auf {{label:Training.Settings.Title}}, um {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} und {{label:Training.Settings.TimerMode}} einzustellen.

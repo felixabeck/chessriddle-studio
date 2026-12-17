@@ -22,13 +22,15 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
   - Pre-moves: the last moves are only listed, and the board still shows the position before them.
   - Pieceless: the board is empty and the pieces are listed.
   - Opening blunder: find the opponent's mistake in a list of opening moves, then refute it.
-- Pre-moves, Pieceless and Opening blunder train visualization. Tactics, positional play and visualization each have a rating of their own.
+  - Evaluation: no moves; the player estimates the engine's evaluation of a position as a number from -5 to +5. This trains judging a position.
+- Pre-moves, Pieceless and Opening blunder train visualization. Tactics, positional play, visualization and evaluation each have a rating of their own.
 - How an answer is judged: an engine compares each move with the best one.
   - In a tactic the first own move may be up to 1.0 pawn worse than the best move, the second up to 1.5 and later ones up to 2.0. A positional move may be up to 0.5 pawns worse.
   - A move that still leaves a clearly winning position (+4 or better) or forces mate counts, even when a better one exists.
   - At least one branch must follow the opponent's best defence to the end. A weak reply of the opponent in the submitted line does not prove the solution.
   - A correct line that stops too early is not wrong: the player is asked to go on.
-- Only on the website, not in Studio: Evaluation (estimate the engine's evaluation), Conversion (keep a won position won), Resistance (defend a worse position), Riddle Streak, training plans, puzzle collections, friend duels and arenas.
+  - An estimate may be off by 40% of the engine's value, and by 0.7 pawns at least.
+- Only on the website, not in Studio: Conversion (keep a won position won), Resistance (defend a worse position), Riddle Streak, training plans, puzzle collections, friend duels and arenas.
 - Needs Gold on the website: Riddle Streak, training plans of one's own, creating puzzle collections and creating arenas. For prices and the exact limits send the player to chessriddle.com; you do not know them.
 
 ## Endgames

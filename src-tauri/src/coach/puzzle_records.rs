@@ -21,9 +21,10 @@ use super::{
     },
 };
 use crate::chessriddle_training::{
-    canonical_tree, game_position, same_position, TrainingFeedback, TrainingGame,
-    TrainingPuzzleType, TrainingTreeNode, TrainingVerdict, MAX_FEEDBACK_MOVES,
-    MAX_FEEDBACK_SAN_LENGTH, MAX_TRAINING_GAME_PLIES, MAX_TRAINING_SUBMISSION_PLIES,
+    canonical_tree, game_position, same_position, valid_evaluation_guess, EvaluationVerdict,
+    TrainingFeedback, TrainingGame, TrainingPuzzleType, TrainingTreeNode, TrainingVerdict,
+    MAX_EVALUATION, MAX_FEEDBACK_MOVES, MAX_FEEDBACK_SAN_LENGTH, MAX_TRAINING_GAME_PLIES,
+    MAX_TRAINING_SUBMISSION_PLIES,
 };
 
 /// What a puzzle mark's inside starts with: `[[puzzle:<session>:<attempt>]]`.
@@ -118,12 +119,32 @@ impl PracticeOpening {
     }
 }
 
-/// Whether `puzzle` is one the store keeps: a legal tree from `fen` and a bounded verdict.
+/// Whether `puzzle` holds the answer its type takes: an evaluation puzzle a number with its
+/// comparison and no moves, every other one a legal tree from `fen`.
+fn valid_answer(puzzle: &PracticePuzzle, fen: &str, solution_shown: bool) -> bool {
+    let Some(evaluation) = &puzzle.verdict.evaluation else {
+        return puzzle.kind != TrainingPuzzleType::Evaluation
+            && canonical_tree(&puzzle.tree, fen, solution_shown).is_ok();
+    };
+    let on_scale = |value: f64| value.abs() <= MAX_EVALUATION;
+    puzzle.kind == TrainingPuzzleType::Evaluation
+        && puzzle.tree.r#move.is_empty()
+        && puzzle.tree.children.is_empty()
+        && position(fen).is_some()
+        && evaluation.guess.is_none() == solution_shown
+        && evaluation.guess.is_none_or(valid_evaluation_guess)
+        && evaluation.actual.is_finite()
+        && evaluation.uncapped.is_none_or(f64::is_finite)
+        && on_scale(evaluation.lower)
+        && on_scale(evaluation.upper)
+}
+
+/// Whether `puzzle` is one the store keeps: an answer of its type and a bounded verdict.
 pub(crate) fn valid_puzzle(puzzle: &PracticePuzzle, fen: &str, solution_shown: bool) -> bool {
     let verdict = &puzzle.verdict;
     let token = |token: &String| token.len() <= MAX_UCI_BYTES && token.is_ascii();
     let san = |san: &String| san.len() <= MAX_FEEDBACK_SAN_LENGTH && san.is_ascii();
-    canonical_tree(&puzzle.tree, fen, solution_shown).is_ok()
+    valid_answer(puzzle, fen, solution_shown)
         && match &puzzle.opening {
             Some(opening) => {
                 puzzle.kind == TrainingPuzzleType::OpeningBlunder && opening.leads_to(fen)
@@ -195,6 +216,8 @@ pub(crate) enum PuzzleReason {
     OwnKingMated,
     WrongFirstMove,
     WrongLaterMove,
+    TooGoodForWhite,
+    TooGoodForBlack,
     Other,
 }
 
@@ -202,6 +225,16 @@ impl PuzzleReason {
     fn of(solution_shown: bool, verdict: &TrainingVerdict) -> Self {
         if solution_shown {
             return Self::SolutionShown;
+        }
+        if let Some(evaluation) = &verdict.evaluation {
+            return if evaluation
+                .guess
+                .is_some_and(|guess| guess > evaluation.actual)
+            {
+                Self::TooGoodForWhite
+            } else {
+                Self::TooGoodForBlack
+            };
         }
         match &verdict.feedback {
             TrainingFeedback::Misclassified => Self::WrongType,
@@ -231,6 +264,8 @@ impl PuzzleReason {
             Self::OwnKingMated => "own king mated",
             Self::WrongFirstMove => "own first move wrong",
             Self::WrongLaterMove => "own later move wrong",
+            Self::TooGoodForWhite => "position estimated too good for White",
+            Self::TooGoodForBlack => "position estimated too good for Black",
             Self::Other => "other",
         }
     }
@@ -338,6 +373,7 @@ pub(crate) fn facts_text(puzzle: &PracticePuzzle, fen: &str) -> String {
         TrainingPuzzleType::OpeningBlunder => {
             "opening blunder (find the mistake in an opening and refute it)"
         }
+        TrainingPuzzleType::Evaluation => "evaluation (estimate the engine's evaluation)",
     };
     let mut text = kind(puzzle.kind).to_owned();
     if let Some(count) = puzzle.pre_moves {
@@ -377,6 +413,29 @@ pub(crate) fn facts_text(puzzle: &PracticePuzzle, fen: &str) -> String {
         ", unrated"
     });
     text
+}
+
+/// The estimate of an evaluation puzzle beside the engine's value, in pawns from White's side.
+pub(crate) fn evaluation_text(evaluation: &EvaluationVerdict) -> String {
+    let estimate = evaluation.guess.map_or_else(
+        || "no estimate submitted".to_owned(),
+        |guess| format!("estimated {guess:+.1}"),
+    );
+    let engine = match evaluation.uncapped {
+        Some(real) => format!(
+            "{real:+.1}, graded as {:+.1}, the end of the scale",
+            evaluation.actual
+        ),
+        None => format!("{:+.1}", evaluation.actual),
+    };
+    let depth = evaluation
+        .depth
+        .map_or_else(String::new, |depth| format!(" at depth {depth}"));
+    format!(
+        "{estimate}, Stockfish{depth} {engine} (pawns, + is better for White; accepted {:+.1} to \
+         {:+.1})",
+        evaluation.lower, evaluation.upper
+    )
 }
 
 /// Why the attempt failed, with what the server names, and which move of the tree was wrong.
@@ -452,13 +511,23 @@ pub(crate) struct PuzzleTotals {
     average_difference: Option<i64>,
     guesses: u32,
     wrong_guesses: u32,
+    estimates: Option<EstimateTotals>,
+}
+
+/// How the estimates of a session's evaluation puzzles missed, in hundredths of a pawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct EstimateTotals {
+    count: usize,
+    average_distance: i64,
+    /// Above zero where the positions were on average estimated too good for White.
+    average_error: i64,
 }
 
 /// The totals over the rows of one session in their order; `None` without a judged puzzle.
 pub(crate) fn puzzle_totals(rows: &[PuzzleRow]) -> Option<PuzzleTotals> {
     let mut totals = PuzzleTotals::default();
     let mut short: HashSet<&str> = HashSet::new();
-    let (mut ratings, mut differences) = (Vec::new(), Vec::new());
+    let (mut ratings, mut differences, mut errors) = (Vec::new(), Vec::new(), Vec::new());
     for row in rows {
         let after_short = match row.result {
             PracticeAttemptResult::TooShort => {
@@ -482,6 +551,13 @@ pub(crate) fn puzzle_totals(rows: &[PuzzleRow]) -> Option<PuzzleTotals> {
             totals.guesses += 1;
             totals.wrong_guesses += u32::from(guess != puzzle.kind);
         }
+        if let Some(evaluation) = &puzzle.verdict.evaluation {
+            errors.extend(
+                evaluation
+                    .guess
+                    .map(|guess| (guess - evaluation.actual) * 100.0),
+            );
+        }
         ratings.push(puzzle.verdict.puzzle_rating);
         if let Some(before) = puzzle.player_rating_before {
             differences.push(puzzle.verdict.puzzle_rating - before);
@@ -494,6 +570,11 @@ pub(crate) fn puzzle_totals(rows: &[PuzzleRow]) -> Option<PuzzleTotals> {
     }
     totals.average_rating = average(&ratings);
     totals.average_difference = (!differences.is_empty()).then(|| average(&differences));
+    totals.estimates = (!errors.is_empty()).then(|| EstimateTotals {
+        count: errors.len(),
+        average_distance: average(&errors.iter().map(|error| error.abs()).collect::<Vec<_>>()),
+        average_error: average(&errors),
+    });
     Some(totals)
 }
 
@@ -521,6 +602,16 @@ impl PuzzleTotals {
             text.push_str(&format!(
                 "; puzzle type guessed wrong {} of {} times",
                 self.wrong_guesses, self.guesses
+            ));
+        }
+        if let Some(estimates) = self.estimates {
+            let pawns = |hundredths: i64| hundredths as f64 / 100.0;
+            text.push_str(&format!(
+                "; {} positions estimated, on average {:.2} pawns off, with a mean error of {:+.2} \
+                 (+ is too good for White)",
+                estimates.count,
+                pawns(estimates.average_distance),
+                pawns(estimates.average_error)
             ));
         }
         text.push('.');

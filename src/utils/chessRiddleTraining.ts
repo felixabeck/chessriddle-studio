@@ -22,10 +22,13 @@ export const MAX_TRAINING_DURATION_MS = 86_400_000;
 // Mirrors the native exclusion bound from the server contract.
 export const MAX_TRAINING_EXCLUSIONS = 50;
 
-/** Replay the opponent's entrance, anchored to the supplied root position. */
+/**
+ * Replay the opponent's entrance, anchored to the supplied root position. An evaluation puzzle has
+ * none and starts at its position.
+ */
 export function trainingDecision(puzzle: TrainingPuzzle): Chess {
     const pos = position(puzzle.preEntranceFen);
-    pos.play(move(pos, puzzle.entranceMove));
+    if (puzzle.entranceMove) pos.play(move(pos, puzzle.entranceMove));
     const expected = position(puzzle.decisionFen);
     if (
         getBoardState(makeFen(pos.toSetup())) !== getBoardState(makeFen(expected.toSetup())) ||

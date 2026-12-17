@@ -202,6 +202,7 @@
         "src/utils/engines.ts",
         "src/utils/engineInstall.ts",
         "src/utils/chessRiddleTraining.ts",
+        "src/utils/trainingEvaluation.ts",
         "src/utils/trainingVisualization.ts",
         "src/utils/uciLine.ts",
         "src/utils/solutionMarks.ts",

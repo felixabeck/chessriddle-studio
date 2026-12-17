@@ -3309,7 +3309,7 @@ export type AccountProfile = { handle: ChessRiddleAccountHandle; username: strin
 /**
  * The one rating of pre-moves, pieceless and opening blunder puzzles.
  */
-visualization_rating: number | null }
+visualization_rating: number | null; evaluation_rating: number | null }
 export type AccountStatus = { status: "disconnected" } | { status: "reconnectNeeded" } | { status: "statusUnreadable"; error: AccountError } | { status: "connected"; account: AccountProfile; durability_uncertain: boolean }
 /**
  * One task the player kept from a Coach proposal (step 20, D).
@@ -4233,6 +4233,10 @@ export type EngineTerminalSnapshot = { kind: EngineFailureKind; exitStatus: Engi
 export type ErrorCategory = "io" | "parsing" | "platform" | "network" | "chess-data" | "database" | "invalid-input" | "stale-game" | "missing-resource" | "conflict" | "resource-limit" | "authentication" | "credential" | "cancellation" | "durability" | "partial-removal" | "operation-and-cleanup" | "engine-timeout" | "engine-position-rejected" | "engine-retired" | "engine-failure" | "permission" | "puzzle-themes-unavailable" | "not-indexed"
 export type ErrorPayload = { tag: ErrorPayloadTag; category: ErrorCategory; message: string; rootFailure?: RootFailure | null; engineFailure?: EngineTerminalSnapshot | null; remoteHttpRejection?: RemoteHttpRejection | null; nameTaken?: boolean | null; folderNotEmpty?: boolean | null; crossDevice?: boolean | null; databaseAdmission?: boolean | null; databaseBusy?: boolean | null; databaseDiskFull?: boolean | null; chessBaseDatabase?: boolean | null; databaseImport?: DatabaseImportFailure | null; openingBook?: OpeningBookFailure | null; progressGeneration?: string | null; folderSwitch?: FolderSwitchFailure | null; pgnBatch?: PgnBatchRefusal | null }
 export type ErrorPayloadTag = "backend-error" | "engine-failure" | "folder-switch"
+/**
+ * How an estimate compares with the engine, in pawns from White's side.
+ */
+export type EvaluationVerdict = { guess: number | null; actual: number; uncapped: number | null; lower: number; upper: number; depth: number | null }
 export type Event = { id: number; name: string | null; start_date: string | null; end_date: string | null; site: string | null; player_count: number; game_count: number; avg_elo: number | null; 
 /**
  * Edition year; 0 when the event's games carry no year.
@@ -6355,7 +6359,7 @@ export type TrainingMinutesSummaryQuery = { startDate: string; endDate: string }
 /**
  * The website's puzzle modes for the ChessRiddle source. Mistakes always use `Tactic`.
  */
-export type TrainingMode = "tactic" | "positional" | "mixed" | "preMoves" | "pieceless" | "openingBlunder"
+export type TrainingMode = "tactic" | "positional" | "mixed" | "preMoves" | "pieceless" | "openingBlunder" | "evaluation"
 /**
  * A request for the next puzzle.
  */
@@ -6395,28 +6399,12 @@ selectedPly: number | null;
 solutionFen: string }
 export type TrainingPlan = { goal: string; note: string; firstWeekday: number; areas: TrainingArea[]; weeklyQuestions: TrainingReviewQuestion[]; monthlyQuestions: TrainingReviewQuestion[]; createdAt: number; updatedAt: number }
 export type TrainingPlanState = { plan: TrainingPlan | null; setupDismissed: boolean }
-export type TrainingPuzzle = { id: number; source: TrainingSource; preEntranceFen: string; entranceMove: string; decisionFen: string; sideToMove: TrainingSide; 
-/**
- * Missing for a masked mixed puzzle: the server withholds its rating until it is classified.
- */
-puzzleRating: number | null; 
-/**
- * `0` for a masked mixed puzzle, whose solution length is withheld too.
- */
-solutionPlyCount: number; 
-/**
- * Missing until a mixed puzzle is classified.
- */
-kind: TrainingPuzzleType | null; 
-/**
- * The game around a pre-moves or opening blunder puzzle; none for the other types.
- */
-game: TrainingGame | null }
+export type TrainingPuzzle = { id: number; source: TrainingSource; preEntranceFen: string; entranceMove: string | null; decisionFen: string; sideToMove: TrainingSide; puzzleRating: number | null; solutionPlyCount: number; kind: TrainingPuzzleType | null; game: TrainingGame | null }
 /**
  * A puzzle's type, and a type guess. A mixed puzzle has none until it is classified; a guess is
  * only ever tactic or positional.
  */
-export type TrainingPuzzleType = "tactic" | "positional" | "preMoves" | "pieceless" | "openingBlunder"
+export type TrainingPuzzleType = "tactic" | "positional" | "preMoves" | "pieceless" | "openingBlunder" | "evaluation"
 export type TrainingReview = { id: string; periodKind: TrainingReviewPeriodKind; startDate: string; endDate: string; answers: TrainingReviewAnswer[]; ratings: TrainingReviewRatingLine[]; factsJson: string | null; createdAt: number; updatedAt: number }
 export type TrainingReviewAnswer = { question: string; answer: string; 
 /**
@@ -6466,7 +6454,7 @@ classifiedAs: TrainingPuzzleType | null;
 /**
  * The answer's place in the opening; only an opening blunder has one, and always.
  */
-opening: TrainingOpeningAnswer | null }
+opening: TrainingOpeningAnswer | null; evaluationGuess: number | null }
 /**
  * One task on one day.
  */
@@ -6480,7 +6468,7 @@ seriesId: string | null;
  */
 coachWritten: boolean; createdAt: number; updatedAt: number }
 export type TrainingTreeNode = { move: string; children: TrainingTreeNode[] }
-export type TrainingVerdict = { isCorrect: boolean; tooShort: boolean; ratingChange: number; playerRating: number | null; puzzleRating: number; rated: boolean; ratingPending: boolean; feedback: TrainingFeedback; correctVariation: string[]; incorrectMove: string | null; correctMove: string | null; incorrectMovePath: number[] | null }
+export type TrainingVerdict = { isCorrect: boolean; tooShort: boolean; ratingChange: number; playerRating: number | null; puzzleRating: number; rated: boolean; ratingPending: boolean; feedback: TrainingFeedback; correctVariation: string[]; incorrectMove: string | null; correctMove: string | null; incorrectMovePath: number[] | null; evaluation?: EvaluationVerdict | null }
 export type TrashCursor = { seconds: bigint; item: string }
 export type TrashItemId = string
 /**

@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles y entrenamiento táctico
 summary: Resuelve táctica con el entrenamiento en línea de ChessRiddle o con bases de datos de puzles sin conexión.
-source: f2f290acd8a30c9a
+source: fd42778eb5fdddb1
 ---
 
 Para empezar a resolver puzles, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Puzzle.Title}}.
@@ -17,6 +17,7 @@ Cuando el entrenamiento de ChessRiddle esté disponible, puedes cambiar entre {{
   - {{label:Training.Pieceless}}: el tablero está vacío y el panel enumera las piezas. {{label:Training.ShowPieces}} las muestra.
   - {{label:Training.OpeningBlunder}}: una jugada de la lista {{label:Training.OpeningMoves}} fue un error de tu rival. Selecciónala y luego introduce la refutación. Con {{label:Training.ShowOpeningMoves}}, el tablero sigue la lista.
   - Mostrar las piezas o las jugadas, o pedir una pista, hace que el intento no puntúe.
+- En {{label:Training.Evaluation.Mode}} no juegas ningún movimiento. Estima la evaluación del motor de -5 a +5 con la barra junto al tablero o con el número del panel. Más es mejor para las blancas. Tu estimación puede desviarse un 40 % del valor real, y siempre 0,7 peones. {{label:Training.Settings.ShowMoves}} no afecta aquí a la puntuación.
 - Introduce las jugadas para ambos bandos en el tablero y envía tu línea.
 - Con una conexión de IA, {{label:Training.CoachFeedback}} permite que el Coach examine los problemas de tu serie actual. Ve cada variante que enviaste y por qué falló un problema. Después de un problema fallado, {{label:Training.Note.Title}} justo al lado admite una nota breve para él, si quieres. Cuando el Coach nombra uno de tus problemas, haz clic en su número para abrirlo en un tablero de análisis.
 - Haz clic en {{label:Training.Settings.Title}} para elegir {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} y {{label:Training.Settings.TimerMode}}.

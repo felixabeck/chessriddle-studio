@@ -142,6 +142,8 @@ test.each([
     { role: "button", key: "ArrowLeft", nested: false, handled: false },
     // VariationChooserCard's focusable listbox is driven by MoveControls' arrow hotkeys.
     { role: "listbox", key: "ArrowDown", nested: false, handled: false },
+    // An evaluation puzzle's bar alone also moves by a page.
+    { role: "slider", key: "PageUp", nested: true, handled: false },
 ])("$key on $role is handled=$handled", ({ role, key, nested, handled }) => {
     const widget = document.createElement(role === "button" ? "button" : "div");
     if (role !== "button") widget.setAttribute("role", role);
@@ -184,4 +186,17 @@ test("withKeyboardOwnership does not call the handler for ArrowLeft on a slider"
     press("ArrowLeft", { target: slider });
 
     expect(handler).not.toHaveBeenCalled();
+});
+
+test("an evaluation puzzle's bar keeps the page keys from the game hotkeys", () => {
+    const bar = document.createElement("div");
+    bar.setAttribute("data-evaluation-slider", "");
+    host.append(bar);
+    const event = new KeyboardEvent("keydown", { key: "PageDown", bubbles: true });
+    let handled = false;
+    bar.addEventListener("keydown", (press) => {
+        handled = isKeyHandledByFocusedWidget(press);
+    });
+    bar.dispatchEvent(event);
+    expect(handled).toBe(true);
 });

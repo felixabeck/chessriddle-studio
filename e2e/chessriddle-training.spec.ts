@@ -10,6 +10,8 @@ import en from "../src/translation/en-US.json" with { type: "json" };
 import de from "../src/translation/de-DE.json" with { type: "json" };
 import { deserializeStorageValue } from "../src/state/store/debouncedStorage";
 import {
+    evaluationPuzzle,
+    missedEstimate,
     openingBlunderPuzzle,
     piecelessPuzzle,
     preMovesPuzzle,
@@ -2423,7 +2425,7 @@ for (const layout of ["desktop", "window"] as const) {
 // ---- Pre-moves, Pieceless and Opening blunder ----
 
 /** Opens ChessRiddle Training on `served`, in its own mode, with the website's still board. */
-async function openVisualization(
+async function openOwnMode(
     page: Page,
     mockScenario: (scenario: MockScenario) => Promise<void>,
     served: TrainingPuzzle,
@@ -2448,6 +2450,7 @@ async function openVisualization(
                         plan: "gold",
                         tactic_rating: 1500,
                         visualization_rating: 1210,
+                        evaluation_rating: 1430,
                     },
                     durability_uncertain: false,
                 },
@@ -2470,6 +2473,11 @@ async function openVisualization(
     // A tactic has nothing to show under the training column before its verdict.
     await expect(page.locator("#bottomRight")).toBeHidden();
     await chooseTrainingMode(page, mode);
+}
+/** Opens one of the three visualization modes and its panel. */
+async function openVisualization(...args: Parameters<typeof openOwnMode>) {
+    const [page, , served] = args;
+    await openOwnMode(...args);
     const card = page.locator("#bottomRight [data-training-visualization]");
     await expect(card).toBeVisible();
     await expect(card).toHaveAttribute("data-training-visualization", served.kind!);
@@ -2712,4 +2720,105 @@ test("narrow: a visualization panel stacks under the training column", async ({
     await expect(card).toBeVisible();
     await assertNoHorizontalOverflow();
     await captureTraining(page, card, "en-US-narrow-opening-blunder.png", false);
+});
+
+// ---- Evaluation ----
+
+test("Evaluation is answered with the bar or the number and compared with the engine", async ({
+    page,
+    mockScenario,
+}) => {
+    const t = en.translation;
+    await openOwnMode(
+        page,
+        mockScenario,
+        evaluationPuzzle,
+        t["Training.Evaluation.Mode"],
+        {
+            isCorrect: false,
+            ratingChange: -9,
+            playerRating: 1421,
+            feedback: { code: "incorrect" },
+            correctVariation: [],
+            evaluation: missedEstimate,
+        },
+        { showMoves: true },
+    );
+    const panel = page.locator("[data-training-panel]");
+    const card = page.locator("#bottomRight [data-training-evaluation]");
+    const bar = page.getByRole("slider", { name: t["Training.Evaluation.Guess"], exact: true });
+    const field = card.getByRole("textbox", { name: t["Training.Evaluation.Value"] });
+    await expect(card).toBeVisible();
+    await expect(page.locator("[data-training-rating]")).toContainText("1430");
+    await expect(panel.getByRole("radio", { name: "Rated", exact: true })).toBeChecked();
+    await expect(panel.getByRole("button", { name: t["Training.Hint"], exact: true })).toHaveCount(
+        0,
+    );
+    // The bar is as high as the board and stays inside its column.
+    const board = (await page.locator("#left cg-board").first().boundingBox())!;
+    const column = (await page.locator("#left").boundingBox())!;
+    const barBox = (await page.locator("[data-training-evaluation-bar]").boundingBox())!;
+    expect(barBox.x).toBeGreaterThanOrEqual(board.x + board.width);
+    expect(barBox.x + barBox.width).toBeLessThanOrEqual(column.x + column.width + 1);
+    expect(Math.abs(barBox.height - board.height)).toBeLessThanOrEqual(40);
+    // Black is at the bottom: up is better for Black.
+    await bar.focus();
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("PageUp");
+    await expect(field).toHaveValue("-1.1");
+    await expect(card.locator("[data-evaluation-words]")).toHaveText(
+        t["Training.Evaluation.BlackBetter"],
+    );
+    await field.fill("-0,4");
+    await expect(bar).toHaveAttribute("aria-valuenow", "-0.4");
+    await captureTraining(page, page, "en-US-desktop-evaluation.png");
+    await card.getByRole("button", { name: t["Training.Evaluation.Ranges"] }).click();
+    await expect(card.getByRole("table")).toBeVisible();
+    await captureTraining(page, card, "en-US-desktop-evaluation-ranges.png", false);
+    expect(await page.evaluate(() => localStorage.getItem("training-evaluation-ranges-open"))).toBe(
+        "true",
+    );
+    // Enter in the field takes the number over, the next one submits it.
+    await field.focus();
+    await page.keyboard.press("Enter");
+    await expect(field).toBeVisible();
+    await page.keyboard.press("Enter");
+    const result = page.locator("[data-training-evaluation-result]");
+    await expect(result).toContainText("-0.4");
+    await expect(result).toContainText("+1.8");
+    await expect(result).toContainText("Accepted range: +1.1 to +2.5");
+    await expect(card).toHaveCount(0);
+    await expect(page.locator("#bottomRight [data-training-engine]")).toBeVisible();
+    await captureTraining(page, page, "en-US-desktop-evaluation-answer.png");
+    expect(await submittedRequests(page)).toEqual([
+        {
+            request: expect.objectContaining({
+                kind: "evaluation",
+                tree: { move: "", children: [] },
+                evaluationGuess: -0.4,
+                rated: true,
+                solutionShown: false,
+            }),
+        },
+    ]);
+});
+
+test("narrow: the evaluation bar stays beside the board without overflow", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await openOwnMode(
+        page,
+        mockScenario,
+        evaluationPuzzle,
+        en.translation["Training.Evaluation.Mode"],
+        {},
+    );
+    await page.setViewportSize({ width: 360, height: 800 });
+    const board = page.locator("#left");
+    await board.scrollIntoViewIfNeeded();
+    await expect(page.locator("[data-training-evaluation-bar]")).toBeVisible();
+    await assertNoHorizontalOverflow();
+    await captureTraining(page, board, "en-US-narrow-evaluation.png", false);
 });

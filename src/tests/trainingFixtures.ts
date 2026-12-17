@@ -1,4 +1,4 @@
-import type { TrainingNextRequest, TrainingPuzzle } from "@/bindings";
+import type { EvaluationVerdict, TrainingNextRequest, TrainingPuzzle } from "@/bindings";
 import { trainingGameSteps } from "@/utils/trainingVisualization";
 
 /** A next request without the settings of the visualization modes. */
@@ -65,4 +65,28 @@ export const piecelessPuzzle: TrainingPuzzle = {
     solutionPlyCount: 1,
     kind: "pieceless",
     game: null,
+};
+
+/** Black to move in an open game; nothing led into it. */
+export const evaluationPuzzle: TrainingPuzzle = {
+    id: 34,
+    source: "tactics",
+    preEntranceFen: "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+    entranceMove: null,
+    decisionFen: "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+    sideToMove: "black",
+    puzzleRating: 1520,
+    solutionPlyCount: 0,
+    kind: "evaluation",
+    game: null,
+};
+
+/** An estimate of -0.4 where the engine says +1.8. */
+export const missedEstimate: EvaluationVerdict = {
+    guess: -0.4,
+    actual: 1.8,
+    uncapped: null,
+    lower: 1.1,
+    upper: 2.5,
+    depth: 26,
 };

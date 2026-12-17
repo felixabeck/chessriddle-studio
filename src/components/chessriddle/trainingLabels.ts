@@ -1,8 +1,14 @@
 import type { TFunction } from "i18next";
-import type { TrainingFeedback, TrainingMode, TrainingPuzzleType } from "@/bindings";
+import type {
+    EvaluationVerdict,
+    TrainingFeedback,
+    TrainingMode,
+    TrainingPuzzleType,
+} from "@/bindings";
 import { formatThemeLabel } from "@/utils/format";
 import { emojiOf } from "@/components/common/iconCatalog";
 import { numberedMove } from "@/utils/trainingVisualization";
+import { evaluationWord, formatEvaluation } from "@/utils/trainingEvaluation";
 import { DIFFICULTY_GLYPHS } from "./motifCatalog";
 
 /** The website's glyph for each puzzle type: its mode, its panel, and a mixed puzzle's answer. */
@@ -12,6 +18,7 @@ export const TYPE_GLYPHS: Record<TrainingPuzzleType, string> = {
     preMoves: emojiOf("preMoves"),
     pieceless: emojiOf("pieceless"),
     openingBlunder: emojiOf("openingBlunder"),
+    evaluation: emojiOf("evaluation"),
 };
 
 /** The ChessRiddle source's modes, in the website's order. */
@@ -29,7 +36,50 @@ export function trainingModes(
             label: t("Training.OpeningBlunder"),
             glyph: TYPE_GLYPHS.openingBlunder,
         },
+        {
+            mode: "evaluation",
+            label: t("Training.Evaluation.Mode"),
+            glyph: TYPE_GLYPHS.evaluation,
+        },
     ];
+}
+
+/** An evaluation in the website's words; the sign of `value` decides whose advantage it is. */
+export function evaluationLabel(value: number, t: TFunction): string {
+    const white = value > 0;
+    switch (evaluationWord(value)) {
+        case "equal":
+            return t("Training.Evaluation.Equal");
+        case "slightlyBetter":
+            return white
+                ? t("Training.Evaluation.WhiteSlightlyBetter")
+                : t("Training.Evaluation.BlackSlightlyBetter");
+        case "better":
+            return white
+                ? t("Training.Evaluation.WhiteBetter")
+                : t("Training.Evaluation.BlackBetter");
+        case "clearlyBetter":
+            return white
+                ? t("Training.Evaluation.WhiteClearlyBetter")
+                : t("Training.Evaluation.BlackClearlyBetter");
+        case "decisive":
+            return white
+                ? t("Training.Evaluation.WhiteDecisive")
+                : t("Training.Evaluation.BlackDecisive");
+    }
+}
+
+/** The engine's value of an evaluation puzzle; beyond the scale the real one leads. */
+export function actualEvaluation(
+    { actual, uncapped }: Pick<EvaluationVerdict, "actual" | "uncapped">,
+    t: TFunction,
+): { value: string; note: string | null } {
+    return uncapped === null
+        ? { value: formatEvaluation(actual), note: null }
+        : {
+              value: formatEvaluation(uncapped),
+              note: t("Training.Evaluation.ScaleEnd", { graded: formatEvaluation(actual) }),
+          };
 }
 
 export function motifLabel(name: string, t: TFunction): string {

@@ -2,6 +2,7 @@ import { Paper, Stack, Text } from "@mantine/core";
 import { ArrowDownRight, ArrowUpRight, CircleCheckBig, CircleX, Undo2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import type { EvaluationVerdict } from "@/bindings";
 import GameNotation from "@/components/common/GameNotation";
 import { NotationSolutionMarksContext } from "@/components/common/CompleteMoveCell";
 import moveCellClasses from "@/components/common/MoveCell.module.css";
@@ -13,12 +14,13 @@ import IconAction from "@/components/common/IconAction";
 import { emojiOf } from "@/components/common/iconCatalog";
 import type { TrainingSession } from "@/state/chessRiddleTraining";
 import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
+import { formatEvaluation } from "@/utils/trainingEvaluation";
 import { visualizationType } from "@/utils/trainingVisualization";
 import { walkUciLine } from "@/utils/uciLine";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import TrainingCardHeader from "./TrainingCardHeader";
 import { LineNavigation, SideToMovePill } from "./TrainingTreeParts";
-import { trainingFeedbackMessage, TYPE_GLYPHS } from "./trainingLabels";
+import { actualEvaluation, trainingFeedbackMessage, TYPE_GLYPHS } from "./trainingLabels";
 import { useTrainingTree } from "./useTrainingSession";
 import classes from "./VariationTreeCard.module.css";
 
@@ -42,7 +44,7 @@ export default function VariationTreeCard({
   // The opponent's move into the puzzle, shown after "Start" as on the website.
   const entrance = useMemo(() => {
     // An opening blunder has no entrance: which move led to its position is the question.
-    if (!puzzle || puzzle.kind === "openingBlunder") return null;
+    if (!puzzle?.entranceMove || puzzle.kind === "openingBlunder") return null;
     const [before, after] = walkUciLine(puzzle.preEntranceFen, [puzzle.entranceMove]);
     return {
       number: `${before.fullmoves}${before.turn === "white" ? "." : "..."}`,
@@ -53,6 +55,8 @@ export default function VariationTreeCard({
   const node = tree?.currentNode();
   const solving = phase === "solving";
   const solved = phase === "verdict" ? state.verdict : null;
+  // An evaluation puzzle is answered without moves: only its verdict opens the notation.
+  const awaitsEstimate = puzzle?.kind === "evaluation" && !solved;
   const empty = solving && tree !== undefined && tree.root.children.length === 0;
   return (
     <Paper
@@ -104,6 +108,7 @@ export default function VariationTreeCard({
                 )
               );
             })()}
+            {solved.evaluation && <EvaluationResult verdict={solved.evaluation} />}
             <Text size="sm" c="dimmed" data-training-result-details>
               {[
                 !solved.rated && t("Training.Unrated"),
@@ -140,7 +145,11 @@ export default function VariationTreeCard({
                 </EntranceCell>
               </div>
             )}
-            {empty && !puzzle.kind ? (
+            {awaitsEstimate ? (
+              <PromptRow title={t("Training.Evaluation.Question")} data-training-empty>
+                {t("Training.Evaluation.Prompt")}
+              </PromptRow>
+            ) : empty && !puzzle.kind ? (
               <PromptRow title={t("Training.Classify.Question")} data-training-classify>
                 {t("Training.Classify.Prompt")}
               </PromptRow>
@@ -195,7 +204,7 @@ export default function VariationTreeCard({
           </>
         )}
       </Stack>
-      {puzzle && tree && (
+      {puzzle && tree && !awaitsEstimate && (
         <LineNavigation
           atFirst={
             opening
@@ -223,6 +232,40 @@ export default function VariationTreeCard({
         </LineNavigation>
       )}
     </Paper>
+  );
+}
+
+/** The website's comparison of an estimate: both numbers, the accepted range and the engine's depth. */
+function EvaluationResult({ verdict }: { verdict: EvaluationVerdict }) {
+  const { t } = useTranslation();
+  const actual = actualEvaluation(verdict, t);
+  return (
+    <div data-training-evaluation-result>
+      <dl className={classes.comparison}>
+        {verdict.guess !== null && (
+          <div>
+            <dt>{t("Training.Evaluation.YourGuess")}</dt>
+            <dd>{formatEvaluation(verdict.guess)}</dd>
+          </div>
+        )}
+        <div>
+          <dt>{t("Training.Evaluation.Actual")}</dt>
+          <dd>{actual.value}</dd>
+        </div>
+      </dl>
+      <Text size="sm">
+        {[
+          actual.note,
+          t("Training.Evaluation.AcceptedRange", {
+            lower: formatEvaluation(verdict.lower),
+            upper: formatEvaluation(verdict.upper),
+          }),
+          verdict.depth !== null && t("Training.Evaluation.Depth", { depth: verdict.depth }),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </Text>
+    </div>
   );
 }
 

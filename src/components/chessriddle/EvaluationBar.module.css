@@ -1,0 +1,119 @@
+.root {
+  display: flex;
+  gap: 2px;
+  /* Room for the handle at both ends of the scale. */
+  padding-block: 10px;
+}
+
+.track {
+  position: relative;
+  width: 1.75rem;
+  border: 1px solid var(--cf-border-strong);
+  border-radius: var(--mantine-radius-xl);
+  background: var(--cf-eval-bar-light);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.track[aria-disabled],
+.track[data-answered] {
+  cursor: default;
+}
+
+/* Black's share, from the end of the bar that is Black's on the board. */
+.fill {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  border-radius: var(--mantine-radius-xl) var(--mantine-radius-xl) 0 0;
+  background: var(--cf-eval-bar-dark);
+}
+
+.track[data-flipped] .fill {
+  top: auto;
+  bottom: 0;
+  border-radius: 0 0 var(--mantine-radius-xl) var(--mantine-radius-xl);
+}
+
+.zero,
+.range,
+.actual {
+  position: absolute;
+  right: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.zero {
+  top: 50%;
+  height: 1px;
+  background: var(--mantine-color-danger-6);
+}
+
+.range {
+  border-block: 2px solid var(--mantine-color-success-6);
+  background: color-mix(in srgb, var(--mantine-color-success-6) 40%, transparent);
+}
+
+.actual {
+  height: 2px;
+  background: var(--mantine-color-success-6);
+  transform: translateY(-50%);
+}
+
+.actual::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 2px solid var(--cf-eval-bar-light);
+  background: var(--mantine-color-success-6);
+  box-shadow: 0 0 0 1px var(--cf-eval-bar-dark);
+  content: "";
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.handle {
+  position: absolute;
+  left: 50%;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 2px solid var(--cf-eval-bar-light);
+  border-radius: 50%;
+  background: var(--cf-primary);
+  box-shadow: 0 0 0 1px var(--cf-eval-bar-dark);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.scale {
+  position: relative;
+  width: 1.75rem;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.tick {
+  position: absolute;
+  left: 0;
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  transform: translateY(-50%);
+}
+
+.tick::before {
+  width: 4px;
+  height: 1px;
+  background: currentColor;
+  content: "";
+}
+
+.tick[data-labelled]::before {
+  width: 8px;
+}

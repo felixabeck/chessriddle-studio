@@ -25,6 +25,8 @@ import {
 import { createTrainingSummaryStore } from "./chessRiddleTrainingSummary";
 import { playSound } from "@/utils/sound";
 import {
+    evaluationPuzzle,
+    missedEstimate,
     nextRequest,
     openingBlunderPuzzle,
     piecelessPuzzle,
@@ -482,6 +484,7 @@ test("a late submit verdict leaves the new account's summary unchanged", async (
             tactic_rating: 1700,
             positional_rating: null,
             visualization_rating: null,
+            evaluation_rating: null,
         },
         durability_uncertain: false,
     });
@@ -2354,4 +2357,108 @@ test("a failed submission keeps the hidden position hidden", async () => {
     expect(state().opening).toMatchObject({ selected: 4 });
     await sessions.retry("tab");
     expect(state().phase).toBe("verdict");
+});
+
+test("an evaluation puzzle takes a number on its scale and no moves until the verdict", async () => {
+    vi.mocked(playSound).mockClear();
+    const { sessions, api, state, tree, still } = await visualization(evaluationPuzzle, {
+        showEntranceMove: true,
+    });
+    expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith(
+        nextRequest("tactics", "evaluation", [], 0, null, null),
+    );
+    expect(state()).toMatchObject({ atStart: false, entrancePending: false, evaluationGuess: 0 });
+    expect(still()).toBeNull();
+    sessions.append("tab", "a7a6");
+    sessions.step("tab", "first");
+    await sessions.hint("tab");
+    expect(tree().root.children).toEqual([]);
+    expect(state()).toMatchObject({ atStart: false, hintUsed: false });
+    expect(api.chessriddleTrainingHint).not.toHaveBeenCalled();
+    sessions.estimate("tab", -0.44);
+    expect(state().evaluationGuess).toBe(-0.4);
+    sessions.estimate("tab", 12);
+    expect(state().evaluationGuess).toBe(5);
+    sessions.estimate("tab", -0.4);
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+        ...verdict,
+        isCorrect: false,
+        correctVariation: [],
+        evaluation: missedEstimate,
+    });
+    await sessions.submit("tab");
+    expect(api.chessriddleTrainingSubmit.mock.calls[0][0]).toMatchObject({
+        kind: "evaluation",
+        tree: { move: "", children: [] },
+        evaluationGuess: -0.4,
+        solutionShown: false,
+        opening: null,
+        rated: true,
+    });
+    expect(state()).toMatchObject({ phase: "verdict", verdict: { evaluation: missedEstimate } });
+    sessions.estimate("tab", 1);
+    expect(state().evaluationGuess).toBe(-0.4);
+    // The start position before an opponent's move does not exist here.
+    sessions.step("tab", "first");
+    expect(state().atStart).toBe(false);
+    sessions.explore("tab", "a7a6");
+    expect(tree().root.children).toHaveLength(1);
+    expect(playSound).toHaveBeenCalledTimes(1);
+});
+
+test("the untouched estimate can be sent, and the next puzzle starts at zero again", async () => {
+    const { sessions, api, state } = await visualization(evaluationPuzzle);
+    expect(sessions.canSubmit("tab")).toBe(true);
+    await sessions.submit("tab");
+    expect(api.chessriddleTrainingSubmit.mock.calls[0][0].evaluationGuess).toBe(0);
+    await sessions.next("tab");
+    sessions.estimate("tab", 2);
+    await sessions.next("tab");
+    expect(state().evaluationGuess).toBe(0);
+});
+
+test("Show moves leaves an evaluation puzzle rated, whenever it is switched on", async () => {
+    const { sessions, api, settings, state } = await visualization(evaluationPuzzle, {
+        showMoves: true,
+    });
+    expect(state()).toMatchObject({ rated: true, unratedOnly: false });
+    settings.change({ showMoves: false });
+    settings.change({ showMoves: true });
+    await sessions.submit("tab");
+    expect(api.chessriddleTrainingSubmit.mock.calls[0][0]).toMatchObject({ rated: true });
+});
+
+test("a failed estimate is sent again unchanged, with its key", async () => {
+    const { sessions, api, state } = await visualization(evaluationPuzzle);
+    sessions.estimate("tab", 1.5);
+    api.chessriddleTrainingSubmit.mockRejectedValueOnce("network");
+    await sessions.submit("tab");
+    sessions.estimate("tab", 3);
+    expect(state()).toMatchObject({ phase: "error", evaluationGuess: 1.5 });
+    await sessions.retry("tab");
+    const [first, second] = api.chessriddleTrainingSubmit.mock.calls;
+    expect(second[0]).toEqual(first[0]);
+});
+
+test("the Coach's record of an estimate holds its comparison and no moves", async () => {
+    const { sessions, api, recorder } = await visualization(evaluationPuzzle);
+    sessions.estimate("tab", -0.4);
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+        ...verdict,
+        isCorrect: false,
+        correctVariation: [],
+        evaluation: missedEstimate,
+    });
+    await sessions.submit("tab");
+    expect(recorder.append.mock.calls[0][1]).toMatchObject({
+        result: "wrong",
+        moves: [],
+        fen: evaluationPuzzle.decisionFen,
+        puzzle: {
+            kind: "evaluation",
+            tree: { move: "", children: [] },
+            verdict: { evaluation: missedEstimate },
+        },
+        verdict: { correct: false, shownLine: [], correctMove: null },
+    });
 });

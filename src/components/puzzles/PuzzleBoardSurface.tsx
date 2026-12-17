@@ -5,6 +5,7 @@ import type { Chess, Color, Move } from "chessops";
 import { chessgroundDests, chessgroundMove } from "chessops/compat";
 import { makeFen } from "chessops/fen";
 import { useAtomValue } from "jotai";
+import type { ReactNode } from "react";
 import { Chessground } from "@/chessground/Chessground";
 import BoardFrame from "@/components/boards/BoardFrame";
 import BoardSurround from "@/components/boards/BoardSurround";
@@ -26,6 +27,7 @@ export default function PuzzleBoardSurface({
   drawable,
   still = null,
   withVariationChooser = false,
+  aside,
 }: {
   position: Chess | null;
   fen?: string;
@@ -41,6 +43,8 @@ export default function PuzzleBoardSurface({
    */
   still?: { fen: string; lastMove?: Move } | null;
   withVariationChooser?: boolean;
+  /** Stands beside the board, as high as it; the board gives up the width. */
+  aside?: ReactNode;
 }) {
   const { ref, height } = useElementSize();
   const reset = useForceUpdate();
@@ -90,42 +94,50 @@ export default function PuzzleBoardSurface({
       check={!still && moveHighlight && position?.isCheck()}
     />
   );
+  const board = (
+    <BoardFrame style={{ maxWidth: height }} withVariationChooser={withVariationChooser}>
+      <Box className={classes.chessboard}>
+        <PromotionModal
+          pendingMove={drop.pendingMove}
+          cancelMove={drop.cancelMove}
+          confirmMove={drop.confirmMove}
+          turn={turn}
+          orientation={orientation}
+        />
+        <BoardSurround orientation={orientation} />
+        {still && (
+          <Chessground
+            animation={{ enabled: true }}
+            {...coordinatesOnBoard(coordinates)}
+            orientation={orientation}
+            viewOnly
+            lastMove={moveHighlight && still.lastMove ? chessgroundMove(still.lastMove) : undefined}
+            // The side to move decides which king is marked as checked.
+            turnColor={still.fen.split(" ")[1] === "b" ? "black" : "white"}
+            fen={still.fen}
+            check={moveHighlight && positionFromFen(still.fen)[0]?.isCheck()}
+          />
+        )}
+        {still ? (
+          <Box className={surfaceClasses.inputLayer} data-puzzle-input-layer>
+            {input}
+          </Box>
+        ) : (
+          input
+        )}
+      </Box>
+    </BoardFrame>
+  );
   return (
     <Box w="100%" h="100%" ref={ref}>
-      <BoardFrame style={{ maxWidth: height }} withVariationChooser={withVariationChooser}>
-        <Box className={classes.chessboard}>
-          <PromotionModal
-            pendingMove={drop.pendingMove}
-            cancelMove={drop.cancelMove}
-            confirmMove={drop.confirmMove}
-            turn={turn}
-            orientation={orientation}
-          />
-          <BoardSurround orientation={orientation} />
-          {still && (
-            <Chessground
-              animation={{ enabled: true }}
-              {...coordinatesOnBoard(coordinates)}
-              orientation={orientation}
-              viewOnly
-              lastMove={
-                moveHighlight && still.lastMove ? chessgroundMove(still.lastMove) : undefined
-              }
-              // The side to move decides which king is marked as checked.
-              turnColor={still.fen.split(" ")[1] === "b" ? "black" : "white"}
-              fen={still.fen}
-              check={moveHighlight && positionFromFen(still.fen)[0]?.isCheck()}
-            />
-          )}
-          {still ? (
-            <Box className={surfaceClasses.inputLayer} data-puzzle-input-layer>
-              {input}
-            </Box>
-          ) : (
-            input
-          )}
-        </Box>
-      </BoardFrame>
+      {aside ? (
+        <div className={surfaceClasses.row}>
+          {board}
+          {aside}
+        </div>
+      ) : (
+        board
+      )}
     </Box>
   );
 }

@@ -28,6 +28,7 @@ const connected: AccountStatus = {
     tactic_rating: 1500,
     positional_rating: null,
     visualization_rating: null,
+    evaluation_rating: null,
   },
   durability_uncertain: false,
 };

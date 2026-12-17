@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzle e allenamento tattico
 summary: Risolvi esercizi tattici con l’allenamento online di ChessRiddle oppure con i database di puzzle offline.
-source: f2f290acd8a30c9a
+source: fd42778eb5fdddb1
 ---
 
 Per iniziare a risolvere puzzle, apri [[page:new-tab]] e fai clic su {{label:Home.Card.Puzzle.Title}}.
@@ -17,6 +17,7 @@ Quando l’allenamento ChessRiddle è disponibile, puoi passare tra {{label:Puzz
   - {{label:Training.Pieceless}}: la scacchiera è vuota e il pannello elenca i pezzi. {{label:Training.ShowPieces}} li mostra.
   - {{label:Training.OpeningBlunder}}: una mossa nell’elenco {{label:Training.OpeningMoves}} è stata un errore del tuo avversario. Selezionala, poi inserisci la confutazione. Con {{label:Training.ShowOpeningMoves}} la scacchiera segue l’elenco.
   - Mostrare i pezzi o le mosse, o chiedere un suggerimento, rende il tentativo non classificato.
+- In {{label:Training.Evaluation.Mode}} non giochi mosse. Stima la valutazione del motore da -5 a +5 con la barra accanto alla scacchiera o con il numero nel pannello. Più è meglio per il Bianco. La tua stima può scostarsi del 40% dal valore reale, e sempre di 0,7 pedoni. {{label:Training.Settings.ShowMoves}} qui non influisce sul punteggio.
 - Inserisci le mosse per entrambi i colori sulla scacchiera, poi invia la tua sequenza.
 - Con una connessione IA, {{label:Training.CoachFeedback}} permette al Coach di esaminare i problemi della tua serie attuale. Vede ogni variante che hai inviato e perché un problema è andato storto. Dopo un problema sbagliato, {{label:Training.Note.Title}} lì accanto accetta una breve nota per lui, se vuoi. Quando il Coach nomina uno dei tuoi problemi, fai clic sul suo numero per aprirlo su una scacchiera di analisi.
 - Fai clic su {{label:Training.Settings.Title}} per scegliere {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} e {{label:Training.Settings.TimerMode}}.

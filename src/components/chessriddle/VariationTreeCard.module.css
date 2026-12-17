@@ -185,3 +185,23 @@
   margin-left: auto;
   align-self: center;
 }
+
+/* An evaluation puzzle's estimate beside the engine's value. */
+.comparison {
+  display: flex;
+  gap: var(--mantine-spacing-lg);
+  margin: 0;
+}
+
+.comparison dt {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.comparison dd {
+  margin: 0;
+  font-size: var(--mantine-font-size-xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}

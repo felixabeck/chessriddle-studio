@@ -14,3 +14,10 @@
 .inputLayer :global(cg-board piece:not(.dragging)) {
   opacity: 0;
 }
+
+/* The row is as high as the board in it, and so is what stands beside the board. */
+.row {
+  display: flex;
+  gap: var(--mantine-spacing-xs);
+  align-items: stretch;
+}

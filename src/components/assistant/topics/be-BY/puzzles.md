@@ -2,7 +2,7 @@
 id: puzzles
 title: Галаваломкі і тактычная трэніроўка
 summary: Рашэнне тактычных задач з дапамогай анлайн-трэніроўкі ChessRiddle або аўтаномных баз задач.
-source: f2f290acd8a30c9a
+source: fd42778eb5fdddb1
 ---
 
 Каб пачаць рашаць галаваломкі, адкрыйце [[page:new-tab]] і націсніце {{label:Home.Card.Puzzle.Title}}.
@@ -17,6 +17,7 @@ source: f2f290acd8a30c9a
   - {{label:Training.Pieceless}}: дошка пустая, а панэль пералічвае фігуры. {{label:Training.ShowPieces}} выводзіць іх на дошку.
   - {{label:Training.OpeningBlunder}}: адзін ход у спісе {{label:Training.OpeningMoves}} быў памылкай саперніка. Выберыце яго, потым увядзіце абвяржэнне. З {{label:Training.ShowOpeningMoves}} дошка ідзе за спісам.
   - Калі паказаць фігуры або хады ці ўзяць падказку, спроба не ўплывае на рэйтынг.
+- У рэжыме {{label:Training.Evaluation.Mode}} хады не ўводзяцца. Мяркуй ацэнку рухавіка ад -5 да +5 з дапамогай шкалы побач з дошкай або ліку на панэлі. Плюс лепшы для белых. Твая ацэнка можа адрознівацца на 40 % ад сапраўднай і заўсёды на 0,7 пешкі. {{label:Training.Settings.ShowMoves}} тут не ўплывае на рэйтынг.
 - Увядзіце хады за абодва бакі на дошцы, а затым адпраўце сваё рашэнне.
 - З падключэннем ШІ {{label:Training.CoachFeedback}} дазваляе трэнеру паглядзець задачы вашай бягучай серыі. Ён бачыць кожны адпраўлены варыянт і чаму задача не вырашана. Пасля няправільнай задачы {{label:Training.Note.Title}} побач прымае кароткую нататку для яго, калі хочаце. Калі трэнер называе адну з вашых задач, націсніце на яе нумар, каб адкрыць яе на дошцы аналізу.
 - Націсніце {{label:Training.Settings.Title}}, каб выбраць {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} і {{label:Training.Settings.TimerMode}}.
