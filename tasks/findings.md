@@ -34906,7 +34906,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### Scheduled Mutation run 50011418359: workspace-storage and tree-path dry-run fail on the TZ-stubbed conversation-list test
 
-* **ID:** f-20261217-02 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261217-02 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-17, `pnpm ci:remote:check` before the entrance-move push
 * **CI run:** 50011418359
@@ -34915,3 +34915,6 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Failure scenario:** both jobs stop in Stryker's initial test run with `a list loaded before the menu is shown again does not break it west of UTC`, `expected 1970 to be 1969`. GitHub runners are UTC and Stryker's worker threads keep the process timezone, so the stub has no effect. The Test workflow stays green because Vitest forks honour it. `pnpm ci:remote:check` refuses every code push while the jobs are red.
 * **Related:** f-20261212-02 (the same cause in another test).
 * **Proof:** the test passes in Vitest's thread pool under `TZ=UTC` and goes red there when the menu's clock starts at 0.
+* **Handled 2026-12-17 (entrance-move push):** removed the TZ stub and shifted `Date.prototype` `getFullYear`/`getMonth`/`getDate` five hours west for the test. Commit "test(coach): read the local calendar west of UTC without a TZ stub".
+* **Proof:** under `TZ=UTC` 13/13 passed in Vitest's thread and fork pools; with the menu's clock started at 0 the test fails with `RangeError: Invalid calendar date: 1969-12-31`. Grok review-correctness, review-root-cause and review-tests APPROVED. The next scheduled sweep is the CI confirmation.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"21e173bdbb695ae6f0d44e2db9e60336fda528ce92e7ccd75e8858ada40a9f85","header_sha256":"7bb47c0d9b58cc0a6f95815fd2ea1e4b658c1a513ff0400ff212f1dbaff091b0","header_status":"handled","input_sha256":"b57d5d24dbbf904ac135a52214aae85a44c5609e084c3cf0e068163d928bc754","kind":"mutation-receipt","operation":"f3ba03c84d26d2e9208059a32d145d97e263f345720f790cfc4b7e121f97f51b","options":{"section":null},"request_id_sha256":null,"results":["f-20261217-02"],"target":"f-20261217-02","v":1} -->
