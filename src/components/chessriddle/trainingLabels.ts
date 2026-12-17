@@ -144,6 +144,8 @@ export function trainingFeedbackMessage(
             return t("Training.Feedback.OpponentResponseMissing");
         case "lineTooShort":
             return t("Training.Feedback.LineTooShort");
+        case "misclassified":
+            return t("Training.Feedback.Misclassified");
     }
 }
 

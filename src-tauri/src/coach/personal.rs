@@ -51,7 +51,7 @@ use super::{
     personal_tools::{self, copyable_messages, PersonalTools},
     picture_lessons::{self, PictureLessonTools},
     practice_sessions::{self, PracticeSessionStore, PracticeSessionTools},
-    prompt,
+    prompt, puzzle_records,
     review_cache::{BoardGameIdentity, ReviewCache, ReviewCacheError},
     scoresheet_photo_store::{photo_dir_opener, PhotoDirOpener},
     stats::Statistics,
@@ -1990,6 +1990,22 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         turn_id,
         cancellation,
         &turn_games,
+    )
+    .await
+    {
+        Ok(segments) => segments,
+        Err(personal_game_links::LinkingCancelled) => {
+            return TurnOutcome::Failed {
+                error: CoachError::Cancelled,
+                text,
+            }
+        }
+    };
+    let segments = match puzzle_records::link_puzzles(
+        segments,
+        context.practice_sessions.as_ref(),
+        turn_id,
+        cancellation,
     )
     .await
     {
@@ -7838,6 +7854,7 @@ pub(crate) mod tests {
                 response_ms: 5300,
                 at: 1_765_620_000_000.0,
                 verdict: None,
+                puzzle: None,
             }],
         )
         .await
@@ -11630,6 +11647,53 @@ pub(crate) mod tests {
                 ] if before == "As against Elena " && middle == ", play " && san == &["Nf3"]
                     && after == ". Not  or ."
             ));
+        }
+
+        #[tokio::test]
+        async fn an_answer_links_a_recorded_puzzle_with_and_without_a_board() {
+            let (cache, dir) = seeded_cache().await;
+            let sessions = crate::coach::puzzle_records::tests::stored_in(dir.path()).await;
+            let written = "Look at #770261 [[puzzle:s-1:1]], not [[puzzle:s-1:9]].";
+            for board in [false, true] {
+                let backend = ScriptedBackend::new(vec![final_round(written)]);
+                let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+                let context = TurnContext::new(None).with_practice_sessions(Arc::clone(&sessions));
+                let request = if board {
+                    board_request("Which puzzle?", None)
+                } else {
+                    base_request("Which puzzle?")
+                };
+                let outcome = run(
+                    &cache,
+                    &backend,
+                    &request,
+                    board.then_some(PersonalBoardTools {
+                        analyst: &mut analyst,
+                        statistics: None,
+                    }),
+                    &context,
+                    &CancellationToken::new(),
+                )
+                .await;
+                let TurnOutcome::Completed(answer) = outcome else {
+                    panic!("expected a completed turn, got {outcome:?}");
+                };
+                assert_eq!(backend.seen_messages.lock().unwrap().len(), 1, "no repair");
+                assert_eq!(answer.text, written);
+                assert!(
+                    matches!(
+                        answer.segments.as_slice(),
+                        [
+                            PersonalSegment::Text { text: before },
+                            PersonalSegment::Puzzle { puzzle },
+                            PersonalSegment::Text { text: after },
+                        ] if before == "Look at #770261 " && puzzle.puzzle_id == 770261
+                            && puzzle.attempt == 1 && after == ", not ."
+                    ),
+                    "{:?}",
+                    answer.segments
+                );
+            }
         }
 
         #[tokio::test]

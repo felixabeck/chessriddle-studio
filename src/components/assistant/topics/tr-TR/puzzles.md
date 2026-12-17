@@ -2,7 +2,7 @@
 id: puzzles
 title: Bulmacalar ve taktik antrenmanı
 summary: ChessRiddle çevrimiçi antrenmanı veya çevrimdışı bulmaca veritabanları ile taktik çözün.
-source: a30d64e262162498
+source: 0e6e3d2fa47c998e
 ---
 
 Bulmaca çözmeye başlamak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.Puzzle.Title}} öğesine tıklayın.
@@ -13,6 +13,7 @@ ChessRiddle antrenmanı kullanılabilir olduğunda, bulmaca panelinin üst kısm
 - Mod menüsünden {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} veya {{label:Training.Mistakes}} seçin. Pozisyonel bir bulmaca tam olarak tek hamleyle çözülür.
 - {{label:Training.Mixed}} modunda önce bulmacanın taktiksel mi yoksa pozisyonel mi olduğuna karar verin. Yanlış tahmin denemeyi yanlış yapar. Ayarlardaki {{label:Training.Settings.PositionalPercentage}}, karışık bulmacaların ne kadarının pozisyonel olacağını belirler.
 - Tahtada her iki taraf için hamleleri girin ve ardından çözümünüzü gönderin.
+- Bir yapay zekâ bağlantısı varken {{label:Training.CoachFeedback}}, antrenörün geçerli serinizdeki bulmacalara bakmasını sağlar. Antrenör gönderdiğiniz her varyantı ve bir bulmacanın neden yanlış olduğunu görür. Yanlış bir bulmacadan sonra hemen yanındaki {{label:Training.Note.Title}}, isterseniz ona kısa bir not bırakmanızı sağlar. Antrenör bulmacalarınızdan birini andığında, onu bir analiz tahtasında açmak için numarasına tıklayın.
 - {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} ve {{label:Training.Settings.TimerMode}} seçeneklerini belirlemek için {{label:Training.Settings.Title}} düğmesine tıklayın.
 - Antrenman klavye kısayollarını görüntülemek için {{label:Training.Shortcuts.Title}} düğmesine tıklayın (veya `?` tuşuna basın).
 

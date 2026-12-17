@@ -16,7 +16,6 @@ import { INITIAL_FEN } from "chessops/fen";
 import type {
   CoachChangeRecord,
   NotebookError,
-  PersonalGameLink,
   PersonalPlanProposal,
   PersonalSegment,
   TrainingPlan,
@@ -59,6 +58,7 @@ import { ChatQuestion } from "@/components/panels/coach/ChatPictures";
 import { MESSAGE_ATTRIBUTE } from "@/components/panels/coach/transcriptPosition";
 import { CoachText } from "@/components/panels/coach/CoachText";
 import {
+  type CoachAnswerLink,
   CoachFailedLinesNote,
   CoachSegments,
   useCoachGameMoves,
@@ -99,6 +99,8 @@ import {
 import type { TreeStore } from "@/state/store/tree";
 import { personalCoachSetupCardDismissedAtom } from "@/state/personalCoachIntro";
 import { PersonalCoachGameLink } from "./PersonalCoachGameLink";
+import { PersonalCoachPuzzleLink } from "./PersonalCoachPuzzleLink";
+import { puzzleLinkKey, useOpenRecordedPuzzle } from "./useOpenRecordedPuzzle";
 import { PersonalCoachSetupCard } from "./PersonalCoachSetupCard";
 import { streamedSegments, withoutCoachMarks } from "./personalCoachMarks";
 import {
@@ -120,8 +122,8 @@ export type PersonalCoachPanelProps = {
 
 type BoardAnswer = NonNullable<PersonalAnswerMessage["board"]>;
 
-/** Shows a game an answer links to (step 9); one running open for the whole panel. */
-type RenderGameLink = (game: PersonalGameLink, key: number) => ReactNode;
+/** Shows a game or a recorded puzzle an answer links to; one open of each kind runs per panel. */
+type RenderLink = (link: CoachAnswerLink, key: number) => ReactNode;
 
 /**
  * A board answer's lines where they can be inserted, and its moves of the game where they lead:
@@ -131,12 +133,12 @@ function InsertableAnswerSegments({
   segments,
   board,
   store,
-  renderGame,
+  renderLink,
 }: {
   segments: readonly PersonalSegment[];
   board: BoardAnswer;
   store: TreeStore;
-  renderGame: RenderGameLink;
+  renderLink: RenderLink;
 }) {
   const { orientation, insertTarget } = useCoachLineInsert(store, board.fen, board.path);
   const moveTarget = useCoachGameMoves(store);
@@ -146,7 +148,7 @@ function InsertableAnswerSegments({
       fen={board.fen}
       orientation={orientation}
       insertTarget={insertTarget}
-      renderGame={renderGame}
+      renderLink={renderLink}
       moveTarget={moveTarget}
     />
   );
@@ -161,12 +163,12 @@ function AnswerSegments({
   segments,
   board,
   store,
-  renderGame,
+  renderLink,
 }: {
   segments: readonly PersonalSegment[];
   board: BoardAnswer | undefined;
   store: TreeStore | null;
-  renderGame: RenderGameLink;
+  renderLink: RenderLink;
 }) {
   if (board && store) {
     return (
@@ -174,7 +176,7 @@ function AnswerSegments({
         segments={segments}
         board={board}
         store={store}
-        renderGame={renderGame}
+        renderLink={renderLink}
       />
     );
   }
@@ -184,7 +186,7 @@ function AnswerSegments({
       fen={board?.fen ?? INITIAL_FEN}
       orientation="white"
       standalone
-      renderGame={renderGame}
+      renderLink={renderLink}
     />
   );
 }
@@ -207,7 +209,7 @@ const Answer = memo(function Answer({
   newest,
   conversationId,
   boardStore,
-  renderGame,
+  renderLink,
   onOpenChange,
   onChangeUndone,
   onRetryChanges,
@@ -221,7 +223,7 @@ const Answer = memo(function Answer({
   conversationId: string;
   /** The tab's tree store when the body is shown in a board panel; `null` in the dock. */
   boardStore: TreeStore | null;
-  renderGame: RenderGameLink;
+  renderLink: RenderLink;
   onOpenChange: (change: CoachChangeRecord) => void;
   onChangeUndone: (messageId: string, turnId: string | undefined) => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
@@ -241,7 +243,7 @@ const Answer = memo(function Answer({
               segments={message.segments}
               board={message.board}
               store={boardStore}
-              renderGame={renderGame}
+              renderLink={renderLink}
             />
           )
         : message.text.length > 0 && (
@@ -388,11 +390,11 @@ function formatRunningActivity(
 function Running({
   turn,
   boardStore,
-  renderGame,
+  renderLink,
 }: {
   turn: PersonalRunningTurn;
   boardStore: TreeStore | null;
-  renderGame: RenderGameLink;
+  renderLink: RenderLink;
 }) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
@@ -412,7 +414,7 @@ function Running({
           segments={streamedSegments(text, turn.board?.fen)}
           board={turn.board}
           store={boardStore}
-          renderGame={renderGame}
+          renderLink={renderLink}
         />
       )}
     />
@@ -479,7 +481,7 @@ function PersonalTranscript({
   onEditWaiting,
   onRemoveWaiting,
   boardStore,
-  renderGame,
+  renderLink,
   onOpenChange,
   onChangeUndone,
   onRetryChanges,
@@ -493,7 +495,7 @@ function PersonalTranscript({
   onEditWaiting: () => void;
   onRemoveWaiting: () => void;
   boardStore: TreeStore | null;
-  renderGame: RenderGameLink;
+  renderLink: RenderLink;
   onOpenChange: (change: CoachChangeRecord) => void;
   onChangeUndone: (messageId: string, turnId: string | undefined) => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
@@ -518,7 +520,7 @@ function PersonalTranscript({
             newest={index === messages.length - 1 && !running}
             conversationId={conversationId}
             boardStore={boardStore}
-            renderGame={renderGame}
+            renderLink={renderLink}
             onOpenChange={onOpenChange}
             onChangeUndone={onChangeUndone}
             onRetryChanges={onRetryChanges}
@@ -528,7 +530,7 @@ function PersonalTranscript({
         ),
       )}
       {running && !running.orphaned && (
-        <Running turn={running} boardStore={boardStore} renderGame={renderGame} />
+        <Running turn={running} boardStore={boardStore} renderLink={renderLink} />
       )}
       {waiting && (
         <WaitingQuestion waiting={waiting} onEdit={onEditWaiting} onRemove={onRemoveWaiting} />
@@ -546,28 +548,37 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const errors = usePersonalCoachErrorMessages();
   const navigate = useNavigate();
   const { open: openGame, openingKey } = useOpenReviewedGame();
-  const renderGame = useCallback<RenderGameLink>(
-    (game, key) => (
-      <PersonalCoachGameLink
-        key={key}
-        game={game}
-        opening={openingKey === reviewedGameKey(game)}
-        onOpen={(link) =>
-          void openGame({
-            sourceId: link.sourceId,
-            contentId: link.contentId,
-            rowNumberHint: link.rowNumberHint,
-            identity: {
-              kind: "players",
-              players: link.players,
-              dateKey: link.dateKey,
-              analysisKey: link.analysisKey,
-            },
-          })
-        }
-      />
-    ),
-    [openGame, openingKey],
+  const { open: openPuzzle, openingKey: openingPuzzle } = useOpenRecordedPuzzle();
+  const renderLink = useCallback<RenderLink>(
+    (target, key) =>
+      target.type === "puzzle" ? (
+        <PersonalCoachPuzzleLink
+          key={key}
+          puzzle={target.puzzle}
+          opening={openingPuzzle === puzzleLinkKey(target.puzzle)}
+          onOpen={(puzzle) => void openPuzzle(puzzle)}
+        />
+      ) : (
+        <PersonalCoachGameLink
+          key={key}
+          game={target.game}
+          opening={openingKey === reviewedGameKey(target.game)}
+          onOpen={(link) =>
+            void openGame({
+              sourceId: link.sourceId,
+              contentId: link.contentId,
+              rowNumberHint: link.rowNumberHint,
+              identity: {
+                kind: "players",
+                players: link.players,
+                dateKey: link.dateKey,
+                analysisKey: link.analysisKey,
+              },
+            })
+          }
+        />
+      ),
+    [openGame, openingKey, openPuzzle, openingPuzzle],
   );
   const atoms = useAtomStore();
 
@@ -867,7 +878,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                   onEditWaiting={editWaiting}
                   onRemoveWaiting={removeWaiting}
                   boardStore={board?.tree ?? null}
-                  renderGame={renderGame}
+                  renderLink={renderLink}
                   onOpenChange={handleOpenChange}
                   onChangeUndone={handleChangeUndone}
                   onRetryChanges={handleRetryChanges}

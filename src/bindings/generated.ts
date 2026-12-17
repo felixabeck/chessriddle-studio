@@ -680,6 +680,30 @@ async coachPracticeSessionEnd(id: string) : Promise<Result<boolean, CoachError>>
 }
 },
 /**
+ * The recorded puzzle of one attempt, for an analysis board. `notFound` when the attempt is not
+ * stored (any more) or holds no puzzle record.
+ */
+async coachPracticePuzzle(session: string, attempt: number) : Promise<Result<PracticePuzzleRecord, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_practice_puzzle", { session, attempt }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Writes the player's note about a puzzle they got wrong, or removes it (`null`). `notFound` when
+ * the attempt is not stored (any more) or is not such a puzzle.
+ */
+async coachPracticeAttemptNote(session: string, attempt: number, note: PracticeAttemptNote | null) : Promise<Result<null, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_practice_attempt_note", { session, attempt, note }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The saved conversations, the most recently changed first.
  */
 async coachConversationsList() : Promise<Result<SavedConversationEntry[], SavedConversationError>> {
@@ -5257,15 +5281,31 @@ export type PersonalPageKind = "board" | "library" | "coach" | "engines" | "acco
  */
 export type PersonalPlanProposal = { goal: string; note: string; areas: ProposedTrainingArea[]; weeklyQuestions: string[]; monthlyQuestions: string[] }
 /**
+ * A recorded puzzle an answer links to.
+ */
+export type PersonalPuzzleLink = { session: string; 
+/**
+ * The attempt's number in its session, from 1.
+ */
+attempt: number; 
+/**
+ * ChessRiddle's number of the puzzle.
+ */
+puzzleId: number }
+/**
  * One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
- * with a board part), a link to one of the player's games (D8) or a checked move of the board's
- * game (only in a turn with a board part).
+ * with a board part), a link to one of the player's games (D8) or recorded puzzles, or a checked
+ * move of the board's game (only in a turn with a board part).
  */
 export type PersonalSegment = { type: "text"; text: string } | 
 /**
  * A line that is legal from where it starts, in the library's SAN with its engine moves.
  */
 { type: "line"; san: string[]; uci: string[]; startFen: string | null } | { type: "game"; game: PersonalGameLink } | 
+/**
+ * A recorded ChessRiddle puzzle (`puzzle_records.rs`).
+ */
+{ type: "puzzle"; puzzle: PersonalPuzzleLink } | 
 /**
  * A move of the board's game that its main line confirms (`personal_game_moves.rs`).
  */
@@ -5570,7 +5610,11 @@ stored: number;
 /**
  * The session reached its attempt bound; attempts past it were not stored.
  */
-cut: boolean }
+cut: boolean; 
+/**
+ * The number of the last attempt this append stored; null when it stored none.
+ */
+lastNumber: number | null }
 /**
  * One exercise as the player met it.
  */
@@ -5602,7 +5646,19 @@ responseMs: number;
 /**
  * When the attempt ended, in milliseconds since the epoch.
  */
-at: number; verdict?: PracticeVerdict | null }
+at: number; verdict?: PracticeVerdict | null; 
+/**
+ * Everything a ChessRiddle attempt submitted and got back; only on that surface.
+ */
+puzzle?: PracticePuzzle | null }
+/**
+ * What the player says happened in a puzzle they got wrong.
+ */
+export type PracticeAttemptNote = { 
+/**
+ * The kind of mistake by the name it had in the notebook when the note was written.
+ */
+category: string | null; text: string }
 /**
  * How one attempt went.
  */
@@ -5618,7 +5674,11 @@ export type PracticeAttemptResult =
 /**
  * A new card was shown before it was asked.
  */
-"introduced"
+"introduced" | 
+/**
+ * A ChessRiddle submission that was correct but too short: the puzzle stayed open.
+ */
+"tooShort"
 /**
  * Which deck of a file a command addresses: one game's deck (by its game ordinal, resolved
  * through the file's deck map) or the file's own deck.
@@ -5658,6 +5718,34 @@ export type PracticeFileDeckIdentity = { fileId: string }
 export type PracticeFileDeckSource = { ordinal: number; generation: number; revision: number }
 export type PracticeMigrationOutcome = { status: PracticeMigrationStatus; entries: number; positions: number; positionsDigest: string; entriesDigest: string }
 export type PracticeMigrationStatus = "migrated" | "alreadyMigrated" | "superseded"
+/**
+ * A ChessRiddle puzzle as it was submitted and judged.
+ */
+export type PracticePuzzle = { kind: TrainingPuzzleType; 
+/**
+ * The type guess of a mixed puzzle.
+ */
+classifiedAs: TrainingPuzzleType | null; 
+/**
+ * The requested difficulty as a rating offset; null where none is requested (mistakes).
+ */
+difficulty: number | null; 
+/**
+ * The player's rating for this type of puzzle before the attempt; null when unknown.
+ */
+playerRatingBefore: number | null; 
+/**
+ * Everything that was submitted, from the solver's first move.
+ */
+tree: TrainingTreeNode; verdict: TrainingVerdict }
+/**
+ * A recorded puzzle, as the board opens it.
+ */
+export type PracticePuzzleRecord = { puzzleId: number; 
+/**
+ * The position the puzzle asked from.
+ */
+fen: string; puzzle: PracticePuzzle }
 export type PracticeReviewEntry = { id: string; entry: string }
 export type PracticeReviewPage = { entries: PracticeReviewEntry[]; nextCursor: string | null }
 /**
@@ -6168,7 +6256,11 @@ export type TrainingFeedback = { code: "correct" } | { code: "noMistakes" } | { 
  * The line was too short. A submission that may continue stays in solving with its own notice,
  * so a verdict carries this only as the final answer.
  */
-{ code: "lineTooShort" }
+{ code: "lineTooShort" } | 
+/**
+ * The moves were right or only too short; the puzzle's type was guessed wrong.
+ */
+{ code: "misclassified" }
 /**
  * A hint for the position reached by `moves` (UCI) from the puzzle's decision position.
  */

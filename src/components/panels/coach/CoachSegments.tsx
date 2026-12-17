@@ -4,7 +4,7 @@ import { type ReactNode, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
-import type { PersonalGameLink, PersonalSegment } from "@/bindings";
+import type { PersonalGameLink, PersonalPuzzleLink, PersonalSegment } from "@/bindings";
 import type { TreeStore } from "@/state/store/tree";
 import { formatMoveNumber, formatNumberedMove, numberMoves } from "@/utils/format";
 import type { TreeNode } from "@/utils/treeReducer";
@@ -20,6 +20,11 @@ export type CoachGameMove = Extract<PersonalSegment, { type: "gameMove" }>;
 
 /** A checked line of an answer, with the position it starts from when that is not the board's. */
 export type CoachAnswerLine = Extract<PersonalSegment, { type: "line" }>;
+
+/** A link of an answer: a game of the player, or a recorded puzzle. */
+export type CoachAnswerLink =
+  | { type: "game"; game: PersonalGameLink }
+  | { type: "puzzle"; puzzle: PersonalPuzzleLink };
 
 const NO_MOVES: string[] = [];
 
@@ -90,7 +95,7 @@ function CoachGameMoveButton({
  * An answer's prose and checked lines. Each line and each move of the board's game previews. Beside
  * a game a line is offered for insertion where `insertTarget` gives it a target and shown with an
  * unavailable button otherwise; `standalone` (no game around) shows no button. An answer links to
- * the player's games (step 9): `renderGame` shows such a link. A move of the board's game goes to
+ * the player's games (step 9) and recorded puzzles: `renderLink` shows such a link. A move of the board's game goes to
  * the target `moveTarget` gives it.
  */
 export function CoachSegments({
@@ -99,7 +104,7 @@ export function CoachSegments({
   orientation,
   standalone = false,
   insertTarget,
-  renderGame,
+  renderLink,
   moveTarget,
 }: {
   segments: readonly PersonalSegment[];
@@ -113,7 +118,7 @@ export function CoachSegments({
    * game. A lookup, called while rendering.
    */
   insertTarget?: (line: CoachAnswerLine) => (() => void) | undefined;
-  renderGame: (game: PersonalGameLink, key: number) => ReactNode;
+  renderLink: (link: CoachAnswerLink, key: number) => ReactNode;
   /**
    * The click handler that takes the board to a move of its game; `undefined` when the game does
    * not hold the move. A lookup, called while rendering.
@@ -144,7 +149,8 @@ export function CoachSegments({
               />
             );
           case "game":
-            return renderGame(segment.game, index);
+          case "puzzle":
+            return renderLink(segment, index);
           case "gameMove":
             return (
               <CoachGameMoveButton

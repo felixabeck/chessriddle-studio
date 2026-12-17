@@ -35,7 +35,7 @@ function gatedApi() {
             async (session: PracticeSessionStart, attempts: PracticeAttemptInput[]) => {
                 await gate();
                 calls.push(`append ${session.id} ${attempts[0].moves[0]}`);
-                return { stored: 1, cut: false };
+                return { stored: 1, cut: false, lastNumber: 4 };
             },
         ),
         coachPracticeSessionEnd: vi.fn(async (id: string) => {
@@ -65,6 +65,23 @@ describe("practiceSessionRecorder", () => {
         await releaseAll();
         expect(flush).toHaveBeenCalledTimes(1);
         expect(calls).toEqual(["append run e4", "append run d4", "end run"]);
+    });
+
+    test("an append answers the stored attempt's number, and null when nothing was stored", async () => {
+        const api = {
+            coachPracticeSessionAppend: vi
+                .fn()
+                .mockResolvedValueOnce({ stored: 1, cut: false, lastNumber: 3 })
+                .mockResolvedValueOnce({ stored: 0, cut: true, lastNumber: null })
+                .mockRejectedValueOnce(new CoachCommandError("storage")),
+            coachPracticeSessionEnd: vi.fn().mockResolvedValue(true),
+        };
+        const recorder = createPracticeSessionRecorder(api, vi.fn());
+        await expect(
+            Promise.all(
+                ["e4", "d4", "c4"].map((move) => recorder.append(start("s1"), attempt(move))),
+            ),
+        ).resolves.toEqual([3, null, null]);
     });
 
     test("a released or replaced owner is not asked at the end", async () => {

@@ -62,6 +62,10 @@ const segmentSchema = z.discriminatedUnion("type", [
         }),
     }),
     z.object({
+        type: z.literal("puzzle"),
+        puzzle: z.object({ session: z.string(), attempt: z.number(), puzzleId: z.number() }),
+    }),
+    z.object({
         type: z.literal("gameMove"),
         halfMoves: z.number(),
         san: z.string(),

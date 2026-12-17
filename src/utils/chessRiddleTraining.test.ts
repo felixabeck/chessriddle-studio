@@ -1,9 +1,10 @@
 import { makeUci, parseUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
 import { expect, test, vi } from "vitest";
-import type { TrainingPuzzle, TrainingVerdict } from "@/bindings";
+import type { PracticePuzzleRecord, TrainingPuzzle, TrainingVerdict } from "@/bindings";
 import {
     canSubmitTraining,
+    recordedPuzzleTree,
     trainingDecision,
     trainingSubmissionTree,
     trainingLine,
@@ -338,5 +339,75 @@ test("trainingLine is the current branch's moves, castling as the king's destina
         "e1g1",
         "e8d7",
         "f1f8",
+    ]);
+});
+
+const recorded = (verdict: Partial<TrainingVerdict>): PracticePuzzleRecord => ({
+    puzzleId: 770261,
+    fen: puzzle.decisionFen,
+    puzzle: {
+        kind: "tactic",
+        classifiedAs: null,
+        difficulty: 0,
+        playerRatingBefore: 1500,
+        tree: {
+            move: "e7e5",
+            children: [
+                { move: "g1f3", children: [{ move: "b8c6", children: [] }] },
+                { move: "d2d4", children: [{ move: "e5d4", children: [] }] },
+            ],
+        },
+        verdict: {
+            isCorrect: false,
+            tooShort: false,
+            ratingChange: -8,
+            playerRating: 1492,
+            puzzleRating: 1800,
+            rated: true,
+            ratingPending: false,
+            feedback: { code: "opponentDefenseWeak", sans: ["Nf3"] },
+            correctVariation: ["e7e5", "b1c3", "g8f6"],
+            incorrectMove: "g1f3",
+            correctMove: "f1c4",
+            incorrectMovePath: [0],
+            ...verdict,
+        },
+    },
+});
+const words = { start: "start", correctMove: "correct", solution: "solution" };
+/** The tree as nested SAN with comments, to compare whole branches. */
+const outline = (node: TreeNode): unknown[] =>
+    node.children.map((child) => [
+        child.comment ? `${child.san} {${child.comment}}` : child.san,
+        ...outline(child),
+    ]);
+
+test("a recorded puzzle opens with every branch, the correction and the solution", () => {
+    const tree = recordedPuzzleTree(recorded({}), words);
+    expect(tree.root.fen).toBe(puzzle.decisionFen);
+    expect(tree.root.comment).toBe("start");
+    expect(tree.headers.orientation).toBe("black");
+    expect(tree.position).toEqual([]);
+    expect(outline(tree.root)).toEqual([
+        ["e5", ["Nf3", ["Nc6"]], ["d4", ["exd4"]], ["Bc4 {correct}"], ["Nc3 {solution}", ["Nf6"]]],
+    ]);
+    expect(tree.root.children[0].halfMoves).toBe(2);
+});
+
+test("a too short record shows no solution, and a shown solution needs no entered move", () => {
+    const short = recordedPuzzleTree(
+        recorded({
+            tooShort: true,
+            incorrectMove: null,
+            correctMove: null,
+            incorrectMovePath: null,
+        }),
+        words,
+    );
+    expect(outline(short.root)).toEqual([["e5", ["Nf3", ["Nc6"]], ["d4", ["exd4"]]]]);
+    const shown = recorded({ incorrectMove: null, correctMove: null, incorrectMovePath: null });
+    shown.puzzle.tree = { move: "", children: [] };
+    expect(outline(recordedPuzzleTree(shown, words).root)).toEqual([
+        ["e5 {solution}", ["Nc3", ["Nf6"]]],
     ]);
 });

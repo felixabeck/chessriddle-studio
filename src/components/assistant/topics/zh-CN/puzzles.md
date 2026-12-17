@@ -2,7 +2,7 @@
 id: puzzles
 title: 谜题与战术训练
 summary: 使用 ChessRiddle 在线训练或离线谜题数据库解答战术题。
-source: a30d64e262162498
+source: 0e6e3d2fa47c998e
 ---
 
 要开始解题，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.Puzzle.Title}}。
@@ -13,6 +13,7 @@ source: a30d64e262162498
 - 在模式菜单中选择 {{label:Training.Tactics}}、{{label:Training.Positional}}、{{label:Training.Mixed}} 或 {{label:Training.Mistakes}}。局面题恰好走一步棋即可解答。
 - 在 {{label:Training.Mixed}} 中，先判断题目是战术题还是局面题。猜错会使这次尝试判为错误。设置中的 {{label:Training.Settings.PositionalPercentage}} 决定混合题中局面题的比例。
 - 在棋盘上输入双方的着法，然后提交您的解答。
+- 有 AI 连接时，{{label:Training.CoachFeedback}} 让教练查看你当前这一轮的题目。教练能看到你提交的每个变例以及题目做错的原因。做错题目后，如果愿意，可以在旁边的 {{label:Training.Note.Title}} 中给教练写一条简短备注。当教练提到你的某道题目时，点击题号即可在分析棋盘上打开它。
 - 点击 {{label:Training.Settings.Title}} 选择 {{label:Training.Settings.Difficulty}}、{{label:Training.Settings.Motif}}、{{label:Training.Settings.ShowSolutionLength}}、{{label:Training.Settings.ShowTimer}} 和 {{label:Training.Settings.TimerMode}}。
 - 点击 {{label:Training.Shortcuts.Title}}（或按 `?`）查看训练键盘快捷键。
 

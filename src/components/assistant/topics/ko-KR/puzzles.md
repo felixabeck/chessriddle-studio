@@ -2,7 +2,7 @@
 id: puzzles
 title: 퍼즐과 전술 훈련
 summary: ChessRiddle 온라인 훈련 또는 오프라인 퍼즐 데이터베이스로 전술 문제 풀기.
-source: a30d64e262162498
+source: 0e6e3d2fa47c998e
 ---
 
 퍼즐을 풀려면 [[page:new-tab]]을 열고 {{label:Home.Card.Puzzle.Title}}을(를) 클릭하세요.
@@ -13,6 +13,7 @@ ChessRiddle 훈련을 사용할 수 있을 때는 퍼즐 패널 상단의 소스
 - 모드 메뉴에서 {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} 또는 {{label:Training.Mistakes}}를 선택하세요. 포지셔널 퍼즐은 정확히 한 수로 풉니다.
 - {{label:Training.Mixed}}에서는 먼저 퍼즐이 전술적인지 포지셔널인지 결정하세요. 틀린 추측은 시도를 오답으로 만듭니다. 설정의 {{label:Training.Settings.PositionalPercentage}}은(는) 혼합 퍼즐 중 포지셔널 퍼즐의 비율을 정합니다.
 - 보드에서 양쪽의 수를 입력한 뒤 해답을 제출합니다.
+- AI 연결이 있으면 {{label:Training.CoachFeedback}}(으)로 코치가 현재 진행 중인 퍼즐들을 살펴봅니다. 코치는 제출한 모든 변화수와 퍼즐이 틀린 이유를 봅니다. 틀린 퍼즐 뒤에는 바로 옆의 {{label:Training.Note.Title}}에 원한다면 코치에게 짧은 메모를 남길 수 있습니다. 코치가 내 퍼즐을 언급하면 번호를 클릭해 분석 보드에서 여세요.
 - {{label:Training.Settings.Title}}을(를) 클릭해 {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}}, {{label:Training.Settings.TimerMode}}을(를) 선택하세요.
 - 훈련 단축키를 보려면 {{label:Training.Shortcuts.Title}}을(를) 클릭하거나 `?` 키를 누르세요.
 

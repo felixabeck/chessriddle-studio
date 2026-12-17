@@ -2,7 +2,7 @@
 id: puzzles
 title: 戰術謎題與訓練
 summary: 透過 ChessRiddle 線上訓練或離線謎題資料庫進行戰術練習。
-source: a30d64e262162498
+source: 0e6e3d2fa47c998e
 ---
 
 若要開始解題，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.Puzzle.Title}}。
@@ -13,6 +13,7 @@ source: a30d64e262162498
 - 在模式選單中選擇 {{label:Training.Tactics}}、{{label:Training.Positional}}、{{label:Training.Mixed}} 或 {{label:Training.Mistakes}}。局面題恰好走一步棋即可解答。
 - 在 {{label:Training.Mixed}} 中，先判斷題目是戰術題還是局面題。猜錯會使這次嘗試判為錯誤。設定中的 {{label:Training.Settings.PositionalPercentage}} 決定混合題中局面題的比例。
 - 在棋盤上輸入雙方的著法，然後送出您的解答。
+- 有 AI 連線時，{{label:Training.CoachFeedback}} 讓教練查看你目前這一輪的題目。教練能看到你提交的每個變例以及題目做錯的原因。做錯題目後，如果願意，可以在旁邊的 {{label:Training.Note.Title}} 中給教練寫一則簡短備註。當教練提到你的某道題目時，點擊題號即可在分析棋盤上開啟它。
 - 點擊 {{label:Training.Settings.Title}} 選擇 {{label:Training.Settings.Difficulty}}、{{label:Training.Settings.Motif}}、{{label:Training.Settings.ShowSolutionLength}}、{{label:Training.Settings.ShowTimer}} 與 {{label:Training.Settings.TimerMode}}。
 - 點擊 {{label:Training.Shortcuts.Title}}（或按 `?`）檢視訓練鍵盤快捷鍵。
 

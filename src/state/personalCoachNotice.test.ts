@@ -21,7 +21,8 @@ const V14_KEY = "personal-coach-notice-accepted-v14";
 const V15_KEY = "personal-coach-notice-accepted-v15";
 const V16_KEY = "personal-coach-notice-accepted-v16";
 const V17_KEY = "personal-coach-notice-accepted-v17";
-const NEW_KEY = "personal-coach-notice-accepted-v18";
+const V18_KEY = "personal-coach-notice-accepted-v18";
+const NEW_KEY = "personal-coach-notice-accepted-v19";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -62,6 +63,8 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         localStorage.setItem(V16_KEY, JSON.stringify(["conn-1"]));
         // Accepted under the practice-sessions text: asked once more for a document's pictures.
         localStorage.setItem(V17_KEY, JSON.stringify(["conn-1"]));
+        // Accepted under the diagrams text: asked once more for the puzzle records and notes.
+        localStorage.setItem(V18_KEY, JSON.stringify(["conn-1"]));
         const { personalCoachNoticeAcceptedAtom, PERSONAL_COACH_NOTICE_ACCEPTED_KEY } =
             await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(NEW_KEY);
@@ -163,10 +166,10 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
 
     test("the notice names the practice sessions looked up and the one sent for feedback", () => {
         expect(enUS.translation["PersonalCoach.Notice.LookUp.PracticeSessions"]).toBe(
-            "Your practice sessions in repertoire Practice and ChessRiddle Training: the positions, your answers, retries, hints, shown solutions and response times",
+            "Your practice sessions in repertoire Practice and ChessRiddle Training: the positions, your answers, retries, hints, shown solutions and response times. For puzzles also the ratings, every line you submitted and your own notes",
         );
         expect(enUS.translation["PersonalCoach.Notice.OnStart.PracticeFeedback"]).toBe(
-            "Feedback from the Coach: the practice session you send, with its positions, answers, retries, hints, shown solutions and response times",
+            "Feedback from the Coach: the practice session you send, with its positions, answers, retries, hints, shown solutions and response times. For puzzles also the ratings, every line you submitted and your own notes",
         );
         expect(noticeText()).toContain("Your practice sessions in repertoire Practice");
     });
@@ -254,6 +257,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         V15_KEY,
         V16_KEY,
         V17_KEY,
+        V18_KEY,
     ];
 
     /** Every earlier key's stored string, to prove the helpers never write or remove one. */
@@ -274,7 +278,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         } = await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
-        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(18);
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(19);
     });
 
     test("without any earlier key nothing has changed", async () => {

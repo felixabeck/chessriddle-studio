@@ -5,7 +5,8 @@
 //! board's game where that side is to move at that number, and `[[at:25... Qxd4 Rxd4 | Bxf4]]`
 //! after the moves before the bar, which are checked too. Each bracket is resolved by the chess
 //! library; a line that is not legal, or whose start the game does not have, is never shown as a
-//! line. A game mark (`[[game:<id>]]`) and a move mark (`[[move:19...hxg5]]`)
+//! line. A game mark (`[[game:<id>]]`), a puzzle mark (`[[puzzle:<session>:<attempt>]]`) and a
+//! move mark (`[[move:19...hxg5]]`)
 //! are no lines: they stay in the prose exactly as written, for the Coach to resolve, and neither
 //! count toward [`MAX_ANSWER_LINES`] nor fail.
 
@@ -13,6 +14,7 @@ use super::{
     brackets::{self, Bracket},
     lines::{move_tokens, GameLine, GameMoveName, TurnPosition},
     personal_game_moves::{move_number, MOVE_MARK_PREFIX},
+    puzzle_records::PUZZLE_MARK_PREFIX,
 };
 
 /// The most lines one answer may carry as lines; further brackets stay prose.
@@ -157,7 +159,10 @@ impl Answer {
             text,
             |text| Segment::Text { text },
             |written| {
-                if written.starts_with(GAME_MARK_PREFIX) || written.starts_with(MOVE_MARK_PREFIX) {
+                if [GAME_MARK_PREFIX, MOVE_MARK_PREFIX, PUZZLE_MARK_PREFIX]
+                    .iter()
+                    .any(|prefix| written.starts_with(prefix))
+                {
                     return Bracket::AsWritten;
                 }
                 if lines == MAX_ANSWER_LINES {
@@ -416,6 +421,21 @@ mod tests {
             kept.segments,
             [
                 text("You lost to Elena [[game:0123456789ab]], so play "),
+                line(&["Nf3"], &["g1f3"]),
+                text("."),
+            ]
+        );
+        assert!(kept.failed.is_empty());
+    }
+
+    #[test]
+    fn a_puzzle_mark_is_kept_as_written_and_is_no_line() {
+        let written = "Look at puzzle #7 [[puzzle:run-1:4]] again, then play [[Nf3]].";
+        let kept = parse(written, &turn());
+        assert_eq!(
+            kept.segments,
+            [
+                text("Look at puzzle #7 [[puzzle:run-1:4]] again, then play "),
                 line(&["Nf3"], &["g1f3"]),
                 text("."),
             ]

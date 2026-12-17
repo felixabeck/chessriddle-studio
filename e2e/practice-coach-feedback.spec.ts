@@ -48,7 +48,7 @@ function buildCommands() {
         read_game: { pgnGames: chapters },
         file_revision: { result: REVISION },
         lex_pgn: { pgnTokens: { [pgn]: tokens } },
-        coach_practice_session_append: { result: { stored: 1, cut: false } },
+        coach_practice_session_append: { result: { stored: 1, cut: false, lastNumber: 1 } },
         coach_practice_session_end: { result: true },
         coach_available: { result: true },
         coach_connection_handles: { result: ["conn-1"] },
@@ -106,7 +106,7 @@ async function openPractice(page: Page) {
     await page.addInitScript(() => {
         localStorage.setItem("mantine-color-scheme", "light");
         localStorage.setItem("auto-save", "false");
-        localStorage.setItem("personal-coach-notice-accepted-v18", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v19", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),

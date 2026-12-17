@@ -2,7 +2,7 @@
 id: puzzles
 title: Zagadki i trening taktyczny
 summary: Rozwiązuj zadania taktyczne w internetowym treningu ChessRiddle lub z lokalnych baz zagadek offline.
-source: a30d64e262162498
+source: 0e6e3d2fa47c998e
 ---
 
 Aby zacząć rozwiązywać zagadki, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.Puzzle.Title}}.
@@ -13,6 +13,7 @@ Gdy dostępny jest trening ChessRiddle, możesz przełączać się między {{lab
 - Wybierz w menu trybu {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} lub {{label:Training.Mistakes}}. Zadanie pozycyjne rozwiązuje się dokładnie jednym ruchem.
 - W trybie {{label:Training.Mixed}} najpierw zdecyduj, czy zadanie jest taktyczne, czy pozycyjne. Błędna odpowiedź sprawia, że próba jest nieudana. {{label:Training.Settings.PositionalPercentage}} w ustawieniach określa, ile zadań mieszanych jest pozycyjnych.
 - Wykonuj ruchy dla obu stron na szachownicy, a następnie wyślij swój wariant.
+- Gdy masz połączenie z AI, {{label:Training.CoachFeedback}} pozwala trenerowi obejrzeć zagadki z bieżącej serii. Widzi on każdy przesłany wariant i powód, dla którego zagadka się nie udała. Po błędnej zagadce {{label:Training.Note.Title}} tuż obok przyjmuje krótką notatkę dla niego, jeśli chcesz. Gdy trener wymienia jedną z twoich zagadek, kliknij jej numer, aby otworzyć ją na szachownicy analizy.
 - Kliknij {{label:Training.Settings.Title}}, aby wybrać {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} i {{label:Training.Settings.TimerMode}}.
 - Kliknij {{label:Training.Shortcuts.Title}} (lub naciśnij `?`), aby zobaczyć skróty klawiszowe treningu.
 

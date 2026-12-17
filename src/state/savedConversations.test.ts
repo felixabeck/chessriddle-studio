@@ -206,6 +206,10 @@ describe("the stored projection", () => {
                     },
                 },
                 {
+                    type: "puzzle",
+                    puzzle: { session: "run-1", attempt: 4, puzzleId: 770261 },
+                },
+                {
                     type: "gameMove",
                     halfMoves: 45,
                     san: "Qb6",

@@ -30,6 +30,7 @@ import { createTab, runTabCreation } from "@/utils/tabs";
 import { formatKeymap } from "@/utils/formatKeymap";
 import TrainingActionDock from "./TrainingActionDock";
 import TrainingEngineCard from "./TrainingEngineCard";
+import TrainingNote from "./TrainingNote";
 import TrainingSettings from "./TrainingSettings";
 import TrainingTopBar from "./TrainingTopBar";
 import { trainingHotkeyOptions } from "./trainingHotkeys";
@@ -351,24 +352,28 @@ export default function ChessRiddleTraining({
                 }
               />
               {coachUsable && (
-                <Button
-                  variant="light"
-                  size="xs"
-                  data-training-coach-feedback
-                  disabled={!state.coachSession?.attempts}
-                  onClick={() => {
-                    // The run stays open; the Coach gets its attempts so far.
-                    const session = state.coachSession;
-                    if (session)
-                      startPersonalCoachWork(atoms, {
-                        kind: "practiceFeedback",
-                        practiceSession: session.id,
-                        question: t("PersonalCoach.PracticeFeedback.FirstMessage"),
-                      });
-                  }}
-                >
-                  {t("Training.CoachFeedback")}
-                </Button>
+                // One row: the column has no height to spare for another line under the verdict.
+                <Group gap="xs" grow align="stretch">
+                  {state.coachAttempt && <TrainingNote id={id} attempt={state.coachAttempt} />}
+                  <Button
+                    variant="light"
+                    size="xs"
+                    data-training-coach-feedback
+                    disabled={!state.coachSession?.attempts}
+                    onClick={() => {
+                      // The run stays open; the Coach gets its attempts so far.
+                      const session = state.coachSession;
+                      if (session)
+                        startPersonalCoachWork(atoms, {
+                          kind: "practiceFeedback",
+                          practiceSession: session.id,
+                          question: t("PersonalCoach.PracticeFeedback.FirstMessage"),
+                        });
+                    }}
+                  >
+                    {t("Training.CoachFeedback")}
+                  </Button>
+                </Group>
               )}
             </>
           )}

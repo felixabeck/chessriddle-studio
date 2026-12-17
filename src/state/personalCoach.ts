@@ -37,7 +37,8 @@ import { createNoticeAcceptedAtom, noticeAcceptedSchema, withNoticeAccepted } fr
  * sent part by part, `-v15` of the pictures in the chat, whose notice names the pictures
  * attached to a question, `-v16` of the procedures index, whose notice names the title
  * and when-to-use of each procedure sent with every question, `-v17` of the practice sessions,
- * and `-v18` of the lessons from diagrams, whose notice names the pictures of an attached file.
+ * `-v18` of the lessons from diagrams, whose notice names the pictures of an attached file, and
+ * `-v19` of the puzzle records, whose notice names the ratings, lines and notes of the puzzles.
  * The last entry is the current key; a new notice text appends one key here.
  * The earlier keys are read only by `newestEarlierNoticeAcceptance` (step 8b), never written and
  * never removed.
@@ -69,6 +70,9 @@ export const PERSONAL_COACH_NOTICE_KEYS = [
     "personal-coach-notice-accepted-v17",
     // Lessons from diagrams: pictures of an attached document are sent when the Coach reads them.
     "personal-coach-notice-accepted-v18",
+    // Puzzle records: ratings, every submitted line and the player's own notes joined the practice
+    // sessions.
+    "personal-coach-notice-accepted-v19",
 ] as const;
 
 /** The effort the personal Coach uses when the user chose none, if the model offers it (step 19, D). */
@@ -177,7 +181,8 @@ export type PersonalBoardAnswerFields = {
 
 /**
  * The most segments an answer keeps; one with more keeps its words only. Room for all the native
- * side marks in one answer (80 lines, 80 moves of the game, 60 game links) with prose around each.
+ * side marks in one answer (80 lines, 80 moves of the game, 60 game links, 12 puzzle links) with prose
+ * around each.
  */
 export const MAX_PERSONAL_SEGMENTS = 500;
 
@@ -400,7 +405,7 @@ function messageBytes(message: PersonalMessage): number {
 }
 
 /**
- * The words a segment adds when an answer is reduced to its words: a game link adds none, a move
+ * The words a segment adds when an answer is reduced to its words: a link adds none, a move
  * of the board's game its number and move, a line that starts elsewhere in the game its number.
  */
 function segmentWords(segment: PersonalSegment): string {
@@ -413,6 +418,7 @@ function segmentWords(segment: PersonalSegment): string {
                 segment.san.join(" ")
             );
         case "game":
+        case "puzzle":
             return "";
         case "gameMove":
             return `${formatMoveNumber(segment.halfMoves)}${segment.san}`;

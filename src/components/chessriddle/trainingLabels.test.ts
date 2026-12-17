@@ -115,6 +115,7 @@ const feedbackCases: [TrainingFeedback, string[]][] = [
     [{ code: "opponentDefenseWeak", sans: ["Qc7", "Nd4"] }, ["[Qc7]", "[Nd4]"]],
     [{ code: "opponentResponseMissing" }, []],
     [{ code: "lineTooShort" }, []],
+    [{ code: "misclassified" }, []],
 ];
 
 test.each(Object.entries(catalogues))(

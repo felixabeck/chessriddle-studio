@@ -609,7 +609,7 @@ pub(crate) struct TrainingSubmission {
     pub classified_as: Option<TrainingPuzzleType>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, Type)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TrainingTreeNode {
     pub r#move: String,
@@ -627,19 +627,14 @@ pub(crate) struct SubmitBody {
     classified_as: Option<&'static str>,
 }
 
-pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, AccountError> {
-    validate_filters(request.source, None, request.motif.as_deref())?;
-    let pos = position(&request.decision_fen).map_err(|_| AccountError::InvalidRequest)?;
-    if request.puzzle_id <= 0
-        || request.elapsed_ms > MAX_TRAINING_DURATION_MS
-        || request.idempotency_key.len() > 36
-        || uuid::Uuid::parse_str(&request.idempotency_key).is_err()
-        || (request.source == TrainingSource::Mistakes && request.classified_as.is_some())
-        // A one-decision puzzle takes exactly one move (product decision p-20260817-01).
-        || (request.kind == TrainingPuzzleType::Positional && !request.tree.children.is_empty())
-    {
-        return Err(AccountError::InvalidRequest);
-    }
+/// `tree` with canonical moves when it is a submission the server takes from `decision_fen`: legal
+/// moves within its bounds. An empty tree stands only for a shown solution.
+pub(crate) fn canonical_tree(
+    tree: &TrainingTreeNode,
+    decision_fen: &str,
+    solution_shown: bool,
+) -> Result<TrainingTreeNode, AccountError> {
+    let pos = position(decision_fen).map_err(|_| AccountError::InvalidRequest)?;
     fn validate(
         node: &TrainingTreeNode,
         mut pos: Chess,
@@ -672,14 +667,29 @@ pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, Ac
             children,
         })
     }
-    let variation_tree = if request.tree.r#move.is_empty() {
-        if !request.solution_shown || !request.tree.children.is_empty() {
+    if tree.r#move.is_empty() {
+        if !solution_shown || !tree.children.is_empty() {
             return Err(AccountError::InvalidRequest);
         }
-        request.tree.clone()
-    } else {
-        validate(&request.tree, pos, 1, &mut 0)?
-    };
+        return Ok(tree.clone());
+    }
+    validate(tree, pos, 1, &mut 0)
+}
+
+pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, AccountError> {
+    validate_filters(request.source, None, request.motif.as_deref())?;
+    if request.puzzle_id <= 0
+        || request.elapsed_ms > MAX_TRAINING_DURATION_MS
+        || request.idempotency_key.len() > 36
+        || uuid::Uuid::parse_str(&request.idempotency_key).is_err()
+        || (request.source == TrainingSource::Mistakes && request.classified_as.is_some())
+        // A one-decision puzzle takes exactly one move (product decision p-20260817-01).
+        || (request.kind == TrainingPuzzleType::Positional && !request.tree.children.is_empty())
+    {
+        return Err(AccountError::InvalidRequest);
+    }
+    let variation_tree =
+        canonical_tree(&request.tree, &request.decision_fen, request.solution_shown)?;
     Ok(SubmitBody {
         variation_tree,
         time_taken_ms: request.elapsed_ms,
@@ -744,7 +754,7 @@ pub(crate) fn hint_square(body: &[u8]) -> Result<Option<String>, AccountError> {
 }
 
 /// Why the server judged a submission as it did, as the website words it. Moves are English SAN.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
 #[serde(
     tag = "code",
     rename_all = "camelCase",
@@ -771,16 +781,18 @@ pub(crate) enum TrainingFeedback {
     /// The line was too short. A submission that may continue stays in solving with its own notice,
     /// so a verdict carries this only as the final answer.
     LineTooShort,
+    /// The moves were right or only too short; the puzzle's type was guessed wrong.
+    Misclassified,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TrainingDrawDetail {
     pub kind: TrainingDrawKind,
     pub san: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum TrainingDrawKind {
     Stalemate,
@@ -790,8 +802,8 @@ pub(crate) enum TrainingDrawKind {
 }
 
 // Mirrors the server's feedback move bounds (`FeedbackMove`, `MovesFeedbackParams`).
-const MAX_FEEDBACK_SAN_LENGTH: usize = 32;
-const MAX_FEEDBACK_MOVES: usize = 10;
+pub(crate) const MAX_FEEDBACK_SAN_LENGTH: usize = 32;
+pub(crate) const MAX_FEEDBACK_MOVES: usize = 10;
 
 /// One standard-chess SAN move, written back in shakmaty's canonical spelling.
 fn feedback_san(value: &serde_json::Value) -> Option<String> {
@@ -847,11 +859,12 @@ fn feedback(
         }
         "opponent_response_missing" => TrainingFeedback::OpponentResponseMissing,
         "line_too_short" => TrainingFeedback::LineTooShort,
+        "misclassified" => TrainingFeedback::Misclassified,
         _ => return None,
     })
 }
 
-#[derive(Clone, Debug, Serialize, Type)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TrainingVerdict {
     pub is_correct: bool,
@@ -1989,6 +2002,11 @@ mod tests {
                 json!({"code":"lineTooShort"}),
             ),
             (
+                json!({"code":"misclassified","params":{}}),
+                TrainingFeedback::Misclassified,
+                json!({"code":"misclassified"}),
+            ),
+            (
                 json!({"code":"player_mated","params":{}}),
                 TrainingFeedback::PlayerMated,
                 json!({"code":"playerMated"}),
@@ -2037,7 +2055,6 @@ mod tests {
         // Codes Studio does not word, and malformed parameters, keep the plain verdict.
         for descriptor in [
             json!({"code":"hard_cap_exceeded","params":{}}),
-            json!({"code":"misclassified","params":{}}),
             json!({"code":"wrong_position","params":{"actual":3,"selected":4,"move":"e4"}}),
             json!({"code":"opponent_defense_weak","params":{"moves":[]}}),
             json!({"code":"opponent_defense_weak","params":{"moves":["Qc7","<b>"]}}),

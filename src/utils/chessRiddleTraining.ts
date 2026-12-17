@@ -1,11 +1,16 @@
 import { type Chess, makeUci, parseUci } from "chessops";
 import { makeFen } from "chessops/fen";
-import type { TrainingPuzzle, TrainingTreeNode, TrainingVerdict } from "@/bindings";
+import type {
+    PracticePuzzleRecord,
+    TrainingPuzzle,
+    TrainingTreeNode,
+    TrainingVerdict,
+} from "@/bindings";
 import { makeMove } from "@/state/store/tree";
 import { positionFromFen } from "./chessops";
 import { type SolutionMark, type SolutionMarks, solutionMarkKey } from "./solutionMarks";
 import { defaultTree, getBoardState, type TreeNode, type TreeState } from "./treeReducer";
-import { canonicalMove, uciMove as move, uciPosition as position } from "./uciLine";
+import { canonicalMove, uciMove as move, uciNode, uciPosition as position } from "./uciLine";
 
 // Mirrors the native submission bound from the server contract.
 export const MAX_TRAINING_SUBMISSION_PLIES = 7;
@@ -112,7 +117,7 @@ export function verdictWrongMovePath(serverPath: readonly number[]): number[] {
  * move that does not fit the tree leaves those moves unmarked.
  */
 export function trainingVerdictTree(
-    puzzle: TrainingPuzzle,
+    puzzle: Pick<TrainingPuzzle, "decisionFen" | "sideToMove">,
     submittedRoot: TreeNode,
     verdict: TrainingVerdict,
     solutionShown: boolean,
@@ -196,4 +201,42 @@ export function trainingVerdictTree(
     }
     tree.position = [];
     return { tree, marks };
+}
+
+/**
+ * A recorded puzzle as an analysis tree: everything that was submitted, the correction of a wrong
+ * move and the reference solution, with `words` as comments on the start, on the correction and
+ * where the solution leaves the submitted moves. A submission that was only too short gets no
+ * solution: its puzzle may still be open.
+ */
+export function recordedPuzzleTree(
+    { fen, puzzle }: PracticePuzzleRecord,
+    words: { start: string; correctMove: string; solution: string },
+): TreeState {
+    const root = defaultTree(fen).root;
+    const enter = (parent: TreeNode, entered: TrainingTreeNode) => {
+        const child = uciNode(parent.fen, entered.move);
+        parent.children.push(child);
+        entered.children.forEach((next) => enter(child, next));
+    };
+    // With the solution shown, nothing may have been entered.
+    if (puzzle.tree.move) enter(root, puzzle.tree);
+    const { tree, marks } = trainingVerdictTree(
+        { decisionFen: fen, sideToMove: position(fen).turn },
+        root,
+        puzzle.verdict,
+        !puzzle.verdict.tooShort,
+    );
+    tree.root.comment = words.start;
+    const visit = (node: TreeNode, path: number[], entered: boolean) =>
+        node.children.forEach((child, index) => {
+            const childPath = [...path, index];
+            const mark = marks.get(solutionMarkKey(childPath));
+            const added = mark === "correction" || mark === "revealed";
+            if (added && entered)
+                child.comment = mark === "correction" ? words.correctMove : words.solution;
+            visit(child, childPath, !added);
+        });
+    visit(tree.root, [], true);
+    return tree;
 }

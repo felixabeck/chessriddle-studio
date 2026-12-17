@@ -91,7 +91,10 @@ function fixture(
             durability_uncertain: false,
         }),
     );
-    const recorder = { append: vi.fn(), end: vi.fn() };
+    const recorder = {
+        append: vi.fn().mockImplementation(async () => recorder.append.mock.calls.length),
+        end: vi.fn(),
+    };
     const sessions = createChessRiddleTrainingSessions(
         api,
         () => clock,
@@ -1501,6 +1504,18 @@ test("a right verdict keeps the attempt with its SAN line, hint and shown soluti
         solutionShown: true,
         responseMs: 0,
         at: 1_765_620_000_000,
+        puzzle: {
+            kind: "tactic",
+            classifiedAs: null,
+            difficulty: 0,
+            playerRatingBefore: 1508 - 7.6,
+            tree: { move: "b2b1q", children: [] },
+            verdict: {
+                ...verdict,
+                ratingChange: 7.6,
+                correctVariation: ["b2b1q", "e1d2", "b1b2"],
+            },
+        },
         verdict: {
             correct: true,
             ratingChange: 8,
@@ -1568,23 +1583,31 @@ test("a token that does not convert leaves its field empty and the verdict is st
     });
 });
 
-test("a too short submission keeps nothing; attempts of one run share its record", async () => {
+test("a too short submission is kept as its own attempt; attempts of one run share its record", async () => {
     const { api, sessions, recorder } = fixture();
     await sessions.next("tab");
     sessions.append("tab", "e7e5");
     api.chessriddleTrainingSubmit.mockResolvedValueOnce({ ...verdict, tooShort: true });
     await sessions.submit("tab");
-    expect(recorder.append).not.toHaveBeenCalled();
-    expect(sessions.get("tab")?.coachSession).toBeNull();
+    expect(recorder.append.mock.calls[0][1]).toMatchObject({
+        result: "tooShort",
+        verdict: null,
+        puzzle: { tree: { move: "e7e5", children: [] }, verdict: { tooShort: true } },
+    });
+    expect(sessions.get("tab")?.coachAttempt).toBeNull();
     sessions.append("tab", "g1f3");
     sessions.append("tab", "b8c6");
     await sessions.submit("tab");
     await sessions.next("tab");
     fill(sessions);
     await sessions.submit("tab");
-    expect(recorder.append).toHaveBeenCalledTimes(2);
-    expect(recorder.append.mock.calls[1][0].id).toBe(recorder.append.mock.calls[0][0].id);
-    expect(sessions.get("tab")?.coachSession?.attempts).toBe(2);
+    expect(recorder.append.mock.calls.map(([, { result }]) => result)).toEqual([
+        "tooShort",
+        "right",
+        "right",
+    ]);
+    expect(new Set(recorder.append.mock.calls.map(([start]) => start.id)).size).toBe(1);
+    expect(sessions.get("tab")?.coachSession?.attempts).toBe(3);
     expect(recorder.end).not.toHaveBeenCalled();
 });
 
@@ -1711,4 +1734,128 @@ test("the kept attempt is the submission's, even when the tab's tree changed whi
         moves: ["e5", "Nf3", "Nc6"],
         verdict: { incorrectMove: "Nc6", correctMove: "d6" },
     });
+});
+
+test("the record holds every branch, the guess, the difficulty and a solution cut to its bound", async () => {
+    const { api, sessions, recorder, settings } = fixture();
+    await settings.load();
+    settings.change({ difficulty: 250 });
+    api.chessriddleTrainingNext.mockResolvedValueOnce({
+        ...puzzle,
+        kind: null,
+        puzzleRating: null,
+        solutionPlyCount: 0,
+    });
+    api.chessriddleTrainingClassify.mockResolvedValueOnce({
+        classifiedAs: "positional",
+        resolvedType: "tactic",
+        correct: false,
+        puzzle,
+    });
+    await sessions.next("tab", "tactics", "mixed");
+    await sessions.classify("tab", "positional");
+    for (const token of ["e7e5", "g1f3", "b8c6"]) sessions.append("tab", token);
+    sessions.step("tab", "previous");
+    sessions.step("tab", "previous");
+    sessions.append("tab", "d2d4");
+    sessions.append("tab", "e5d4");
+    const shuffle = Array.from({ length: 12 }, () => ["g8f6", "g1f3", "f6g8", "f3g1"]).flat();
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+        ...verdict,
+        correctVariation: shuffle,
+    });
+    await sessions.submit("tab");
+    const { puzzle: record } = recorder.append.mock.calls[0][1];
+    expect(record).toMatchObject({
+        kind: "tactic",
+        classifiedAs: "positional",
+        difficulty: 250,
+        tree: {
+            move: "e7e5",
+            children: [
+                { move: "g1f3", children: [{ move: "b8c6", children: [] }] },
+                { move: "d2d4", children: [{ move: "e5d4", children: [] }] },
+            ],
+        },
+    });
+    expect(record.verdict.correctVariation).toHaveLength(40);
+});
+
+test.each([
+    ["rated", { rated: true, ratingPending: false, playerRating: 1492, ratingChange: -8 }, 1500],
+    ["pending", { rated: true, ratingPending: true, playerRating: null, ratingChange: 0 }, 1500],
+    ["unrated", { rated: false, ratingPending: false, playerRating: null, ratingChange: 0 }, 1500],
+])("the rating before a %s attempt is kept", async (_name, change, before) => {
+    const { api, sessions, recorder } = fixture();
+    await sessions.next("tab");
+    fill(sessions);
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({ ...verdict, ...change });
+    await sessions.submit("tab");
+    expect(recorder.append.mock.calls[0][1].puzzle.playerRatingBefore).toBe(before);
+});
+
+test("an unknown rating is kept as unknown, and mistakes have no requested difficulty", async () => {
+    const { api, sessions, recorder } = fixture();
+    api.chessriddleTrainingNext.mockResolvedValueOnce({
+        ...puzzle,
+        source: "mistakes",
+        kind: "positional",
+        solutionPlyCount: 1,
+    });
+    await sessions.next("tab", "mistakes");
+    sessions.append("tab", "e7e5");
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+        ...verdict,
+        rated: false,
+        playerRating: null,
+    });
+    await sessions.submit("tab");
+    expect(recorder.append.mock.calls[0][1].puzzle).toMatchObject({
+        difficulty: null,
+        playerRatingBefore: null,
+    });
+});
+
+const wrongVerdict: TrainingVerdict = { ...verdict, isCorrect: false };
+
+test("a stored wrong attempt takes a note until the next puzzle; a right one takes none", async () => {
+    const { api, sessions, recorder } = fixture();
+    await sessions.next("tab");
+    fill(sessions);
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce(wrongVerdict);
+    await sessions.submit("tab");
+    const session = recorder.append.mock.calls[0][0].id;
+    await vi.waitFor(() =>
+        expect(sessions.get("tab")?.coachAttempt).toEqual({ session, number: 1, note: null }),
+    );
+    const attempt = sessions.get("tab")!.coachAttempt!;
+    const note = { category: null, text: "I stopped too early" };
+    sessions.noted("tab", { ...attempt, number: 2 }, note);
+    expect(sessions.get("tab")?.coachAttempt?.note).toBeNull();
+    sessions.noted("tab", attempt, note);
+    expect(sessions.get("tab")?.coachAttempt?.note).toEqual(note);
+    await sessions.next("tab");
+    expect(sessions.get("tab")?.coachAttempt).toBeNull();
+    fill(sessions);
+    await sessions.submit("tab");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sessions.get("tab")?.coachAttempt).toBeNull();
+});
+
+test("a late or failed store of the attempt offers no note", async () => {
+    const { api, sessions, recorder } = fixture();
+    api.chessriddleTrainingSubmit.mockResolvedValue(wrongVerdict);
+    const late = deferred<number | null>();
+    recorder.append.mockReturnValueOnce(late.promise).mockResolvedValueOnce(null);
+    await sessions.next("tab");
+    fill(sessions);
+    await sessions.submit("tab");
+    await sessions.next("tab");
+    late.resolve(1);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sessions.get("tab")?.coachAttempt).toBeNull();
+    fill(sessions);
+    await sessions.submit("tab");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sessions.get("tab")).toMatchObject({ phase: "verdict", coachAttempt: null });
 });

@@ -13,18 +13,8 @@ import {
   type MistakeCategoryNameError,
   validateMistakeCategoryName,
 } from "@/utils/coach/notebook";
+import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
-
-export function getDefaultMistakeCategoryNames(
-  t: ReturnType<typeof useTranslation>["t"],
-): string[] {
-  return [
-    t("Coach.Notebook.GameNote.DefaultCategory.OwnCandidateMissed"),
-    t("Coach.Notebook.GameNote.DefaultCategory.OpponentCandidateMissed"),
-    t("Coach.Notebook.GameNote.DefaultCategory.CalculationError"),
-    t("Coach.Notebook.GameNote.DefaultCategory.EvaluationError"),
-  ];
-}
 
 function formatCategoryNameError(
   t: ReturnType<typeof useTranslation>["t"],

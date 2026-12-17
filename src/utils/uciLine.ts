@@ -3,7 +3,7 @@ import { castlingSide } from "chessops/chess";
 import { makeFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import { positionFromFen } from "./chessops";
-import { defaultTree, type TreeState } from "./treeReducer";
+import { defaultTree, type TreeNode, type TreeState } from "./treeReducer";
 
 /** The position of a FEN, or an error: a line is only ever walked from a known start. */
 export function uciPosition(fen: string): Chess {
@@ -43,23 +43,27 @@ export function walkUciLine(fen: string, line: readonly string[]) {
     return steps;
 }
 
+/** The tree node after the UCI move `token` from the position `fen`. */
+export function uciNode(fen: string, token: string): TreeNode {
+    const [, after] = walkUciLine(fen, [token]);
+    return {
+        ...defaultTree(after.fen).root,
+        move: uciMove(uciPosition(fen), token),
+        san: after.san,
+    };
+}
+
 /** A tree whose mainline is the UCI line from `fen`, built locally without the native PGN lexer. */
 export function uciLineTree(
     fen: string,
     line: readonly string[],
     orientation: "white" | "black",
 ): TreeState {
-    const steps = walkUciLine(fen, line);
     const tree = defaultTree(fen);
     tree.headers.orientation = orientation;
     let parent = tree.root;
-    for (let index = 0; index < line.length; index++) {
-        const step = steps[index + 1];
-        const child = {
-            ...defaultTree(step.fen).root,
-            move: uciMove(uciPosition(parent.fen), line[index]),
-            san: step.san,
-        };
+    for (const token of line) {
+        const child = uciNode(parent.fen, token);
         parent.children = [child];
         parent = child;
     }

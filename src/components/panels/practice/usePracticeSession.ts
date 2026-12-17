@@ -203,7 +203,7 @@ export function usePracticeSession({
         if (!shownNew && presentation.moves.length === 0 && !presentation.revealed) return;
         presentation.recorded = true;
         const deck = deckIdentityRef.current;
-        practiceSessionRecorder.append(
+        void practiceSessionRecorder.append(
             { id: record.id, surface: "practice", subject: record.subject },
             {
                 exercise: `${deck.file}#${deck.game}#${presentation.positionKey}`,

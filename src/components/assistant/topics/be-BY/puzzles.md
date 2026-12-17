@@ -2,7 +2,7 @@
 id: puzzles
 title: Галаваломкі і тактычная трэніроўка
 summary: Рашэнне тактычных задач з дапамогай анлайн-трэніроўкі ChessRiddle або аўтаномных баз задач.
-source: a30d64e262162498
+source: 0e6e3d2fa47c998e
 ---
 
 Каб пачаць рашаць галаваломкі, адкрыйце [[page:new-tab]] і націсніце {{label:Home.Card.Puzzle.Title}}.
@@ -13,6 +13,7 @@ source: a30d64e262162498
 - Выберыце ў меню рэжыму {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} або {{label:Training.Mistakes}}. Пазіцыйная задача вырашаецца роўна адным ходам.
 - У рэжыме {{label:Training.Mixed}} спачатку вызначце, тактычная задача ці пазіцыйная. Няправільны адказ робіць спробу няправільнай. {{label:Training.Settings.PositionalPercentage}} у наладах вызначае, колькі змешаных задач будуць пазіцыйнымі.
 - Увядзіце хады за абодва бакі на дошцы, а затым адпраўце сваё рашэнне.
+- З падключэннем ШІ {{label:Training.CoachFeedback}} дазваляе трэнеру паглядзець задачы вашай бягучай серыі. Ён бачыць кожны адпраўлены варыянт і чаму задача не вырашана. Пасля няправільнай задачы {{label:Training.Note.Title}} побач прымае кароткую нататку для яго, калі хочаце. Калі трэнер называе адну з вашых задач, націсніце на яе нумар, каб адкрыць яе на дошцы аналізу.
 - Націсніце {{label:Training.Settings.Title}}, каб выбраць {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} і {{label:Training.Settings.TimerMode}}.
 - Націсніце {{label:Training.Shortcuts.Title}} (або `?`), каб праглядзець спалучэнні клавіш трэніроўкі.
 

@@ -9,6 +9,7 @@
 //! text keeps every mark as written.
 
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -18,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     answer::{Segment, GAME_MARK_PREFIX},
     brackets::{self, Bracket},
+    puzzle_records::PersonalPuzzleLink,
     review_cache::{normalized_game_id, ReviewCache, ReviewCacheError, MAX_GAME_LINK_IDS},
 };
 
@@ -75,8 +77,8 @@ pub(crate) struct PersonalGameLink {
 }
 
 /// One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
-/// with a board part), a link to one of the player's games (D8) or a checked move of the board's
-/// game (only in a turn with a board part).
+/// with a board part), a link to one of the player's games (D8) or recorded puzzles, or a checked
+/// move of the board's game (only in a turn with a board part).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(crate) enum PersonalSegment {
@@ -94,6 +96,10 @@ pub(crate) enum PersonalSegment {
     },
     Game {
         game: PersonalGameLink,
+    },
+    /// A recorded ChessRiddle puzzle (`puzzle_records.rs`).
+    Puzzle {
+        puzzle: PersonalPuzzleLink,
     },
     /// A move of the board's game that its main line confirms (`personal_game_moves.rs`).
     #[serde(rename_all = "camelCase")]
@@ -146,9 +152,14 @@ fn alias_game_key(rest: &str) -> Option<String> {
     Some(format!("{alias}:{id}"))
 }
 
-/// The first [`MAX_ANSWER_GAME_LINKS`] distinct valid identifiers the prose marks, in order.
-fn marked_ids(segments: &[PersonalSegment]) -> Vec<String> {
-    let mut ids: Vec<String> = Vec::new();
+/// The first `most` distinct targets the prose marks, in order, as `target` reads a bracket's inside.
+/// Game and puzzle marks are collected here.
+pub(crate) fn marked_targets<T: PartialEq>(
+    segments: &[PersonalSegment],
+    most: usize,
+    target: impl Fn(&str) -> Option<T>,
+) -> Vec<T> {
+    let mut ids: Vec<T> = Vec::new();
     for segment in segments {
         let PersonalSegment::Text { text } = segment else {
             continue;
@@ -157,8 +168,8 @@ fn marked_ids(segments: &[PersonalSegment]) -> Vec<String> {
             text,
             |_| (),
             |written| {
-                if let Some(id) = marked_id(written) {
-                    if ids.len() < MAX_ANSWER_GAME_LINKS && !ids.contains(&id) {
+                if let Some(id) = target(written) {
+                    if ids.len() < most && !ids.contains(&id) {
                         ids.push(id);
                     }
                 }
@@ -191,26 +202,45 @@ pub(crate) fn rewrite_marks(
     rewritten
 }
 
-/// `segments` with every game mark in their prose replaced: a resolved one becomes a game link
-/// while the answer holds fewer than [`MAX_ANSWER_GAME_LINKS`] of them; every other `game:`
-/// bracket is dropped. Any other bracket stays as written.
-fn with_game_links(
+/// `segments` with every mark of `prefix` in their prose replaced: one whose `target` is in
+/// `targets` becomes `segment` of it while the answer holds fewer than `most` of them; every other
+/// bracket of `prefix` is dropped. Any other bracket stays as written. Game and puzzle marks.
+pub(crate) fn with_links<K: Eq + Hash, T>(
     segments: Vec<PersonalSegment>,
-    targets: &HashMap<String, PersonalGameLink>,
+    prefix: &str,
+    most: usize,
+    target: impl Fn(&str) -> Option<K>,
+    targets: &HashMap<K, T>,
+    segment: impl Fn(&T) -> PersonalSegment,
 ) -> Vec<PersonalSegment> {
     let mut links = 0;
     rewrite_marks(segments, |written| {
-        if !written.starts_with(GAME_MARK_PREFIX) {
+        if !written.starts_with(prefix) {
             return Bracket::AsWritten;
         }
-        match marked_id(written).and_then(|id| targets.get(&id)) {
-            Some(game) if links < MAX_ANSWER_GAME_LINKS => {
+        match target(written).and_then(|key| targets.get(&key)) {
+            Some(found) if links < most => {
                 links += 1;
-                Bracket::Segment(PersonalSegment::Game { game: game.clone() })
+                Bracket::Segment(segment(found))
             }
             _ => Bracket::Dropped,
         }
     })
+}
+
+/// [`with_links`] for game marks.
+fn with_game_links(
+    segments: Vec<PersonalSegment>,
+    targets: &HashMap<String, PersonalGameLink>,
+) -> Vec<PersonalSegment> {
+    with_links(
+        segments,
+        GAME_MARK_PREFIX,
+        MAX_ANSWER_GAME_LINKS,
+        marked_id,
+        targets,
+        |game| PersonalSegment::Game { game: game.clone() },
+    )
 }
 
 /// The turn was cancelled while its game marks were resolved.
@@ -229,7 +259,7 @@ pub(crate) async fn link_games(
     cancellation: &CancellationToken,
     turn_games: &HashMap<String, PersonalGameLink>,
 ) -> Result<Vec<PersonalSegment>, LinkingCancelled> {
-    let ids = marked_ids(&segments);
+    let ids = marked_targets(&segments, MAX_ANSWER_GAME_LINKS, marked_id);
     let mut targets = HashMap::new();
     let mut review_ids = Vec::new();
     for id in ids {
@@ -382,7 +412,7 @@ mod tests {
         let marks: String = (0..MAX_ANSWER_GAME_LINKS + 3)
             .map(|n| format!("[[game:{}]] [[game:{}]] ", id(n), id(n)))
             .collect();
-        let ids = marked_ids(&[text(&marks)]);
+        let ids = marked_targets(&[text(&marks)], MAX_ANSWER_GAME_LINKS, marked_id);
         assert_eq!(ids, (0..MAX_ANSWER_GAME_LINKS).map(id).collect::<Vec<_>>());
 
         // Every id resolved: each repeated mark is a link too, so the twelfth link is reached
@@ -403,7 +433,12 @@ mod tests {
 
     #[test]
     fn invalid_ids_are_not_looked_up() {
-        assert!(marked_ids(&[text("[[game:xyz]] [[game:]] [[Nf3]] [[game:0123]]")]).is_empty());
+        assert!(marked_targets(
+            &[text("[[game:xyz]] [[game:]] [[Nf3]] [[game:0123]]")],
+            MAX_ANSWER_GAME_LINKS,
+            marked_id
+        )
+        .is_empty());
     }
 
     #[test]

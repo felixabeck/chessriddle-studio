@@ -84,6 +84,7 @@ const mocks = vi.hoisted(() => ({
   chessriddleTrainingNext: vi.fn(),
   chessriddleTrainingClassify: vi.fn(),
   chessriddleTrainingSubmit: vi.fn(),
+  coachPracticeSessionAppend: vi.fn(),
   chessriddleMistakeCount: vi.fn(),
   chessriddleOpenWebsite: vi.fn(),
   chessriddleAccount: vi.fn(),
@@ -153,6 +154,7 @@ vi.mock("@/platform/tauri", async () => {
       chessriddleTrainingMotifs: mocks.chessriddleTrainingMotifs,
       chessriddleTrainingNext: mocks.chessriddleTrainingNext,
       chessriddleTrainingClassify: mocks.chessriddleTrainingClassify,
+      coachPracticeSessionAppend: mocks.coachPracticeSessionAppend,
       chessriddleTrainingSubmit: mocks.chessriddleTrainingSubmit,
       chessriddleMistakeCount: mocks.chessriddleMistakeCount,
       chessriddleOpenWebsite: mocks.chessriddleOpenWebsite,
@@ -749,9 +751,16 @@ test("Feedback from the Coach sends the run's attempts so far; leaving for offli
     correctMove: null,
     incorrectMovePath: null,
   });
+  mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
   await clickTraining("Training.ShowSolution");
   const session = sessions.get("puzzles-test")?.coachSession;
   expect(session?.attempts).toBe(1);
+  // The note about the stored attempt stands beside it, and needs the Coach as well.
+  const note = () => document.querySelector("[data-training-note]");
+  await vi.waitFor(() => expect(note()).not.toBeNull());
+  await act(async () => atoms.set(coachOn.atom as PrimitiveAtom<boolean>, false));
+  expect(note()).toBeNull();
+  await act(async () => atoms.set(coachOn.atom as PrimitiveAtom<boolean>, true));
   expect(action()?.disabled).toBe(false);
   await act(async () => action()!.click());
   expect(atoms.get(personalStartRequestAtom)).toMatchObject({

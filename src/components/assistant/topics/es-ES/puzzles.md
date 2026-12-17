@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles y entrenamiento táctico
 summary: Resuelve táctica con el entrenamiento en línea de ChessRiddle o con bases de datos de puzles sin conexión.
-source: a30d64e262162498
+source: 0e6e3d2fa47c998e
 ---
 
 Para empezar a resolver puzles, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Puzzle.Title}}.
@@ -13,6 +13,7 @@ Cuando el entrenamiento de ChessRiddle esté disponible, puedes cambiar entre {{
 - Elige {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} o {{label:Training.Mistakes}} en el menú de modo. Un problema posicional se resuelve con exactamente una jugada.
 - En {{label:Training.Mixed}}, decide primero si el problema es táctico o posicional. Una respuesta incorrecta hace que el intento sea incorrecto. {{label:Training.Settings.PositionalPercentage}} en los ajustes fija cuántos problemas mixtos son posicionales.
 - Introduce las jugadas para ambos bandos en el tablero y envía tu línea.
+- Con una conexión de IA, {{label:Training.CoachFeedback}} permite que el Coach examine los problemas de tu serie actual. Ve cada variante que enviaste y por qué falló un problema. Después de un problema fallado, {{label:Training.Note.Title}} justo al lado admite una nota breve para él, si quieres. Cuando el Coach nombra uno de tus problemas, haz clic en su número para abrirlo en un tablero de análisis.
 - Haz clic en {{label:Training.Settings.Title}} para elegir {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} y {{label:Training.Settings.TimerMode}}.
 - Haz clic en {{label:Training.Shortcuts.Title}} (o pulsa `?`) para ver los atajos de teclado de entrenamiento.
 

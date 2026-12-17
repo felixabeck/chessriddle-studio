@@ -63,6 +63,8 @@ const mocks = vi.hoisted(() => ({
     coachSaveMaterialText: vi.fn(),
     coachPracticeSessionAppend: vi.fn(),
     coachPracticeSessionEnd: vi.fn(),
+    coachPracticePuzzle: vi.fn(),
+    coachPracticeAttemptNote: vi.fn(),
     reviewCacheReconcileSource: vi.fn(),
     reviewCachePruneSources: vi.fn(),
     reviewCacheGetAnalysis: vi.fn(),
@@ -382,6 +384,8 @@ test.each([
     "coachSaveMaterialText",
     "coachPracticeSessionAppend",
     "coachPracticeSessionEnd",
+    "coachPracticePuzzle",
+    "coachPracticeAttemptNote",
 ] as const)("%s uses the closed Coach boundary", async (command) => {
     const { tauri } = await import("./tauri");
     const invoke = async () => {
@@ -466,6 +470,10 @@ test.each([
                 );
             case "coachPracticeSessionEnd":
                 return tauri.coachPracticeSessionEnd("s1");
+            case "coachPracticePuzzle":
+                return tauri.coachPracticePuzzle("s1", 1);
+            case "coachPracticeAttemptNote":
+                return tauri.coachPracticeAttemptNote("s1", 1, null);
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: "reply" });
@@ -1306,6 +1314,8 @@ vi.mock("@/bindings/generated", () => ({
         coachSaveMaterialText: mocks.coachSaveMaterialText,
         coachPracticeSessionAppend: mocks.coachPracticeSessionAppend,
         coachPracticeSessionEnd: mocks.coachPracticeSessionEnd,
+        coachPracticePuzzle: mocks.coachPracticePuzzle,
+        coachPracticeAttemptNote: mocks.coachPracticeAttemptNote,
         coachImportCompare: mocks.coachImportCompare,
         reviewCacheReconcileSource: mocks.reviewCacheReconcileSource,
         reviewCachePruneSources: mocks.reviewCachePruneSources,

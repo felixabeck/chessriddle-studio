@@ -38,6 +38,11 @@ describe("withoutCoachMarks (game marks: step 9; move marks)", () => {
         expect(withoutCoachMarks(`See [[game:${alias}:57216]] now`)).toBe("See  now");
     });
 
+    test("hides a puzzle mark, complete or started", () => {
+        expect(withoutCoachMarks("Look at #7 [[puzzle:run-1:4]] again")).toBe("Look at #7  again");
+        expect(withoutCoachMarks("Look at #7 [[puzzle:run-1")).toBe("Look at #7 ");
+    });
+
     test("keeps what can no longer become a mark", () => {
         expect(withoutCoachMarks("Play [[Nf")).toBe("Play ");
         expect(withoutCoachMarks("Play [")).toBe("Play ");

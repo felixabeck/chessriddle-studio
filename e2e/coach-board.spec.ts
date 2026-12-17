@@ -2,6 +2,7 @@ import type {
     CoachChangeRecord,
     PersonalTurnInput,
     PersonalTurnUpdate,
+    PracticePuzzleRecord,
 } from "../src/bindings/generated";
 import {
     expect,
@@ -112,7 +113,7 @@ function commands() {
 /** Accepts the Coach notice for the mocked connection, selects its model and seeds one engine. */
 async function prepareCoach(page: Page) {
     await page.addInitScript(() => {
-        localStorage.setItem("personal-coach-notice-accepted-v18", JSON.stringify(["conn-1"]));
+        localStorage.setItem("personal-coach-notice-accepted-v19", JSON.stringify(["conn-1"]));
         localStorage.setItem(
             "coach-selection",
             JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
@@ -384,6 +385,90 @@ test("a game link in a board panel's answer opens the game in another tab and le
     await page.locator(`button[data-tab-id="${boardTabId}"]`).click();
     await expect(page.locator("#bottomRight")).toContainText("e4");
     await expect(page.locator("#bottomRight")).not.toContainText("Nf3");
+});
+
+test("a puzzle link in an answer opens the recorded attempt on an analysis board", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    await prepareCoach(page);
+    const linkedAnswer: PersonalTurnUpdate = {
+        type: "completed",
+        text: "Let's look at it again: [[puzzle:run-1:4]].",
+        segments: [
+            { type: "text", text: "Let's look at it again: " },
+            { type: "puzzle", puzzle: { session: "run-1", attempt: 4, puzzleId: 770261 } },
+            { type: "text", text: "." },
+        ],
+        board: { failedLines: 0 },
+    };
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: { results: [linkedAnswer], delay: 300 },
+            notebook_list_coach_changes: { result: [] },
+            coach_practice_puzzle: {
+                result: {
+                    puzzleId: 770261,
+                    fen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                    puzzle: {
+                        kind: "tactic",
+                        classifiedAs: null,
+                        difficulty: 0,
+                        playerRatingBefore: 1500,
+                        tree: {
+                            move: "e7e5",
+                            children: [
+                                { move: "g1f3", children: [{ move: "b8c6", children: [] }] },
+                                { move: "d2d4", children: [{ move: "e5d4", children: [] }] },
+                            ],
+                        },
+                        verdict: {
+                            isCorrect: false,
+                            tooShort: false,
+                            ratingChange: -8,
+                            playerRating: 1492,
+                            puzzleRating: 1800,
+                            rated: true,
+                            ratingPending: false,
+                            feedback: { code: "opponentDefenseWeak", sans: ["Nf3"] },
+                            correctVariation: ["e7e5", "b1c3", "g8f6"],
+                            incorrectMove: "g1f3",
+                            correctMove: "f1c4",
+                            incorrectMovePath: [0],
+                        },
+                    },
+                } satisfies PracticePuzzleRecord,
+            },
+        },
+    });
+    await page.goto("/");
+    const body = await openBoardCoach(page, []);
+    await askCoach(body, "Which puzzle should I look at?");
+    const answer = body.getByTestId("personal-coach-answer");
+    const link = answer.getByRole("button", { name: "Open Puzzle #770261", exact: true });
+    await expect(link).toBeVisible();
+    await expect(answer).not.toContainText("[[");
+    const before = await page.locator("button[data-tab-id]").count();
+    await link.click();
+    await expect(page.locator("button[data-tab-id]")).toHaveCount(before + 1);
+    await expect(page.locator("button[data-tab-id][aria-selected='true']")).toContainText(
+        "Puzzle #770261",
+    );
+    const notation = page.locator("#bottomRight");
+    await expect(notation).toContainText(
+        "Puzzle #770261 · Puzzle rating: 1800 · Incorrect · Nf3 is not the opponent's best defense.",
+    );
+    // Both submitted branches, the correction and the solution.
+    for (const text of ["exd4", "Correct move", "Solution", "c6"])
+        await expect(notation).toContainText(text);
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(notation).toHaveScreenshot("coach-board-recorded-puzzle.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
 });
 
 test("a move of the board's game in an answer puts the board on that move, and the answer can be selected", async ({

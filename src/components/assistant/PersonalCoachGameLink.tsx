@@ -1,9 +1,8 @@
-import { ArrowUpRight } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { PersonalGameLink } from "@/bindings";
 import { formatCalendarDate } from "@/components/coach/coachPageState";
-import classes from "./AssistantTranscript.module.css";
+import { PersonalCoachLink } from "./PersonalCoachLink";
 
 /**
  * A game link's label (step 9, D2): the players and the date the review cache holds, never words
@@ -35,16 +34,12 @@ export function PersonalCoachGameLink({
   const { t, i18n } = useTranslation();
   const label = personalGameLinkLabel(t, game, i18n.language);
   return (
-    <button
-      type="button"
-      className={classes.link}
-      data-testid="personal-coach-game-link"
-      aria-label={t("PersonalCoach.GameLink.Open", { label })}
-      aria-busy={opening || undefined}
-      onClick={() => onOpen(game)}
-    >
-      <span>{label}</span>
-      <ArrowUpRight size="0.8em" aria-hidden />
-    </button>
+    <PersonalCoachLink
+      label={label}
+      ariaLabel={t("PersonalCoach.GameLink.Open", { label })}
+      testId="personal-coach-game-link"
+      opening={opening}
+      onOpen={() => onOpen(game)}
+    />
   );
 }

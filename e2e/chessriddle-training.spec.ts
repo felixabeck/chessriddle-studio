@@ -2213,3 +2213,96 @@ test("Mixed asks for the puzzle type before the first move", async ({ page, mock
         { request: { puzzleId: 2, decisionFen: puzzle.decisionFen, guess: "tactic" } },
     ]);
 });
+
+for (const layout of ["desktop", "window"] as const) {
+    test(`${layout}: "What happened?" keeps a note about a wrong puzzle for the Coach`, async ({
+        page,
+        mockScenario,
+        assertAccessible,
+        assertNoHorizontalOverflow,
+    }) => {
+        await page.setViewportSize(
+            layout === "desktop" ? { width: 1440, height: 900 } : { width: 800, height: 648 },
+        );
+        await mockScenario({
+            commands: {
+                ...connectedCommands,
+                coach_available: { result: true },
+                coach_connection_handles: { result: ["conn-1"] },
+                coach_practice_session_append: {
+                    result: { stored: 1, cut: false, lastNumber: 1 },
+                },
+                coach_practice_attempt_note: { result: null },
+                notebook_list_mistake_categories: {
+                    result: [
+                        { id: "c1", name: "Calculation error", sortOrder: 0 },
+                        { id: "c2", name: "Opponent's candidate move missed", sortOrder: 1 },
+                    ],
+                },
+                chessriddle_training_submit: {
+                    result: {
+                        ...verdict,
+                        isCorrect: false,
+                        ratingChange: -8,
+                        playerRating: 1492,
+                        feedback: { code: "opponentDefenseWeak", sans: ["Nf3"] },
+                        incorrectMove: "g1f3",
+                        correctMove: "f1c4",
+                        incorrectMovePath: [0],
+                    },
+                },
+            },
+        });
+        await openTraining(page);
+        const panel = page.locator("[data-training-panel]");
+        const board = page.locator("#left cg-board");
+        for (const [from, to] of [
+            ["e7", "e5"],
+            ["g1", "f3"],
+            ["b8", "c6"],
+        ] as const)
+            await playOrientedBoardMove(page, board, from, to);
+        await expect(panel.locator("[data-training-note]")).toHaveCount(0);
+        await panel
+            .getByRole("button", { name: en.translation["Training.SubmitSolution"], exact: true })
+            .click();
+        const open = panel.getByRole("button", { name: "What happened?", exact: true });
+        // In the smallest window the column scrolls, the Coach's buttons at its end.
+        await open.scrollIntoViewIfNeeded();
+        await expect(open).toBeInViewport({ ratio: 1 });
+        await page.mouse.move(1, 1);
+        await waitForTransitionsSettled(page);
+        await assertNoHorizontalOverflow();
+        await assertAccessible();
+        await expect(panel).toHaveScreenshot(`chessriddle-training-note-${layout}.png`, {
+            stylePath: scrollbarFreeScreenshot,
+        });
+        await open.click();
+        const dialog = page.getByRole("dialog", { name: "What happened?", exact: true });
+        await dialog.getByLabel("Kind of mistake", { exact: true }).click();
+        await page
+            .getByRole("option", { name: "Opponent's candidate move missed", exact: true })
+            .click();
+        await dialog.getByLabel("In your own words", { exact: true }).fill("I only saw Nf3.");
+        await waitForTransitionsSettled(page);
+        await assertAccessible();
+        await expect(dialog).toHaveScreenshot(`chessriddle-training-note-dialog-${layout}.png`);
+        await dialog.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(dialog).toBeHidden();
+        await expect(
+            panel.getByRole("button", { name: "Edit your note", exact: true }),
+        ).toBeVisible();
+        const [append, note] = await page.evaluate(() =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter((call) => call.command.startsWith("coach_practice"))
+                .map((call) => call.args),
+        );
+        const { session } = append as { session: { id: string } };
+        expect(note).toEqual({
+            session: session.id,
+            attempt: 1,
+            note: { category: "Opponent's candidate move missed", text: "I only saw Nf3." },
+        });
+    });
+}

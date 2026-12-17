@@ -55,6 +55,7 @@ pub(crate) mod picture_lessons;
 pub(crate) mod picture_position;
 pub(crate) mod practice_sessions;
 pub(crate) mod prompt;
+pub(crate) mod puzzle_records;
 pub(crate) mod responses;
 pub(crate) mod review_cache;
 pub(crate) mod saved_conversations;

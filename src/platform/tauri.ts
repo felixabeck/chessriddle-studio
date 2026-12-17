@@ -96,6 +96,8 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachSaveMaterialText", CoachCommandError],
     ["coachPracticeSessionAppend", CoachCommandError],
     ["coachPracticeSessionEnd", CoachCommandError],
+    ["coachPracticePuzzle", CoachCommandError],
+    ["coachPracticeAttemptNote", CoachCommandError],
     ["reviewCacheReconcileSource", ReviewCacheCommandError],
     ["reviewCachePruneSources", ReviewCacheCommandError],
     ["reviewCacheGetAnalysis", ReviewCacheCommandError],

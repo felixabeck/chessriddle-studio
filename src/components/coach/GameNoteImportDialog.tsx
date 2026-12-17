@@ -46,7 +46,7 @@ import {
   useGameImportSources,
 } from "./GameImportSources";
 import { GameNoteImportReview } from "./GameNoteImportReview";
-import { getDefaultMistakeCategoryNames } from "./MistakeCategoriesDialog";
+import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
 import { formatNotebookFailureDetail } from "./NotebookEntryDialog";
 
 /** The run's model calls, one after another (see `createCoachCallQueue`). */

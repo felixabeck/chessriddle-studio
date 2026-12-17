@@ -4,7 +4,13 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::{coach::backend::ToolCall, infra::path_authority::AppDataDir};
+use crate::{
+    chessriddle_training::{
+        TrainingFeedback, TrainingPuzzleType, TrainingTreeNode, TrainingVerdict,
+    },
+    coach::backend::ToolCall,
+    infra::path_authority::AppDataDir,
+};
 
 const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
@@ -45,6 +51,7 @@ fn right(at: f64) -> PracticeAttemptInput {
         response_ms: 2100,
         at,
         verdict: None,
+        puzzle: None,
     }
 }
 
@@ -62,6 +69,7 @@ fn wrong_reveal_retry(at: f64) -> PracticeAttemptInput {
         response_ms: 5300,
         at,
         verdict: None,
+        puzzle: None,
     }
 }
 
@@ -84,6 +92,7 @@ fn puzzle(at: f64) -> PracticeAttemptInput {
             incorrect_move: Some("Rh8+".into()),
             correct_move: Some("O-O".into()),
         }),
+        puzzle: None,
     }
 }
 
@@ -130,7 +139,8 @@ async fn an_append_creates_the_session_and_an_end_closes_it_once() {
         stored,
         PracticeAppendResult {
             stored: 1,
-            cut: false
+            cut: false,
+            last_number: Some(1)
         }
     );
     let stored = append_session(
@@ -265,9 +275,10 @@ async fn an_oversized_or_malformed_field_is_refused_and_nothing_is_stored() {
         Err(CoachError::InvalidInput)
     );
     assert!(store
-        .list(20, &CancellationToken::new())
+        .list(0, 20, &CancellationToken::new())
         .await
         .unwrap()
+        .0
         .is_empty());
 }
 
@@ -285,7 +296,8 @@ async fn attempts_past_the_bound_are_not_stored_and_the_session_says_it_was_cut(
             stored,
             PracticeAppendResult {
                 stored: 50,
-                cut: false
+                cut: false,
+                last_number: Some(batch as u32 * 50 + 50)
             }
         );
     }
@@ -296,7 +308,8 @@ async fn attempts_past_the_bound_are_not_stored_and_the_session_says_it_was_cut(
         stored,
         PracticeAppendResult {
             stored: 0,
-            cut: true
+            cut: true,
+            last_number: None
         }
     );
     let (summary, _) = store
@@ -332,7 +345,8 @@ async fn the_newest_sessions_stay_and_the_oldest_go_with_their_attempts() {
         .await
         .unwrap()
         .is_some());
-    let listed = store.list(20, &cancel).await.unwrap();
+    let (listed, total) = store.list(0, 20, &cancel).await.unwrap();
+    assert_eq!(i64::from(total), MAX_SESSIONS);
     assert_eq!(listed.len(), 20);
     assert_eq!(listed[0].id, format!("s{MAX_SESSIONS}"));
     store.shutdown().await;
@@ -569,6 +583,10 @@ async fn a_newer_store_is_left_untouched_and_answered_unavailable() {
         append_session(&store, practice("s1"), vec![right(T0)]).await,
         Err(CoachError::Unavailable)
     );
+    assert_eq!(
+        recorded_puzzle(&store, "s1".into(), 1).await,
+        Err(CoachError::Unavailable)
+    );
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
@@ -592,9 +610,10 @@ async fn a_damaged_or_older_store_is_created_again_empty() {
     write_db(&store_path(&dir), 0);
     let store = PracticeSessionStore::for_test(AppDataDir::for_test(dir.path()));
     assert!(store
-        .list(20, &CancellationToken::new())
+        .list(0, 20, &CancellationToken::new())
         .await
         .unwrap()
+        .0
         .is_empty());
 }
 
@@ -638,5 +657,413 @@ async fn a_new_card_shown_first_is_counted_apart_and_read_without_a_response_tim
             "\n1. [introduced] FEN {START}; expected e4; played e4\n"
         )),
         "{text}"
+    );
+}
+
+const BLACK_TO_MOVE: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+
+fn node(uci: &str, children: Vec<TrainingTreeNode>) -> TrainingTreeNode {
+    TrainingTreeNode {
+        r#move: uci.into(),
+        children,
+    }
+}
+
+fn recorded(at: f64, number: i32) -> PracticeAttemptInput {
+    PracticeAttemptInput {
+        exercise: format!("tactics#{number}"),
+        fen: BLACK_TO_MOVE.into(),
+        result: PracticeAttemptResult::Wrong,
+        expected: None,
+        moves: vec!["Nc6".into(), "Bb5".into(), "a6".into()],
+        retries: 0,
+        hint: false,
+        solution_shown: false,
+        response_ms: 41_000,
+        at,
+        verdict: Some(PracticeVerdict {
+            correct: false,
+            rating_change: Some(-8),
+            shown_line: vec!["Nc6".into(), "Bc4".into()],
+            incorrect_move: Some("Bb5".into()),
+            correct_move: Some("Bc4".into()),
+        }),
+        puzzle: Some(PracticePuzzle {
+            kind: TrainingPuzzleType::Tactic,
+            classified_as: None,
+            difficulty: Some(250),
+            player_rating_before: Some(1850.4),
+            tree: node(
+                "b8c6",
+                vec![
+                    node("f1b5", vec![node("a7a6", vec![])]),
+                    node("f1c4", vec![node("g8f6", vec![])]),
+                ],
+            ),
+            verdict: TrainingVerdict {
+                is_correct: false,
+                too_short: false,
+                rating_change: -8.0,
+                player_rating: Some(1842.4),
+                puzzle_rating: 2010.0,
+                rated: true,
+                rating_pending: false,
+                feedback: TrainingFeedback::OpponentDefenseWeak {
+                    sans: vec!["Bb5".into()],
+                },
+                correct_variation: vec!["b8c6".into(), "f1c4".into()],
+                incorrect_move: Some("f1b5".into()),
+                correct_move: Some("f1c4".into()),
+                incorrect_move_path: Some(vec![0]),
+            },
+        }),
+    }
+}
+
+fn changed(
+    at: f64,
+    number: i32,
+    change: impl FnOnce(&mut PracticeAttemptInput, &mut PracticePuzzle),
+) -> PracticeAttemptInput {
+    let mut attempt = recorded(at, number);
+    let mut puzzle = attempt.puzzle.take().unwrap();
+    change(&mut attempt, &mut puzzle);
+    attempt.puzzle = Some(puzzle);
+    attempt
+}
+
+fn too_short(at: f64, number: i32) -> PracticeAttemptInput {
+    changed(at, number, |attempt, puzzle| {
+        attempt.result = PracticeAttemptResult::TooShort;
+        attempt.verdict = None;
+        attempt.response_ms = 5_000;
+        puzzle.tree = node("b8c6", vec![]);
+        puzzle.verdict.too_short = true;
+        puzzle.verdict.feedback = TrainingFeedback::LineTooShort;
+        puzzle.verdict.correct_variation = Vec::new();
+        puzzle.verdict.incorrect_move_path = None;
+    })
+}
+
+fn solved(at: f64, number: i32) -> PracticeAttemptInput {
+    changed(at, number, |attempt, puzzle| {
+        attempt.result = PracticeAttemptResult::Right;
+        attempt.verdict = None;
+        puzzle.verdict.is_correct = true;
+        puzzle.verdict.feedback = TrainingFeedback::Correct;
+        puzzle.verdict.incorrect_move_path = None;
+    })
+}
+
+#[tokio::test]
+async fn a_recorded_puzzle_reads_with_every_branch_its_ratings_and_its_reason() {
+    let (store, _dir) = store();
+    append_session(&store, riddle("r1"), vec![recorded(T0, 770261)])
+        .await
+        .unwrap();
+    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    assert!(
+        text.contains(&format!(
+            "1. [wrong] puzzle tactics#770261, tactical, puzzle rating 2010, player's rating \
+             before 1850, requested difficulty +250, rated, FEN {BLACK_TO_MOVE}; submitted \
+             2...Nc6 3.Bb5 (3.Bc4 Nf6) 3...a6; submitted after 41.0 s; reason: weak opponent \
+             defence (Bb5), wrong move 3.Bb5 (half-move 2, White, played for the opponent), right \
+             move Bc4; solution Nc6 Bc4; rating -8\n"
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "\nPuzzles: 0 right at the first submission, 0 right after one that was too short; \
+             not right: 1 weak opponent defence; average puzzle rating 2010 (+160 against the \
+             player's rating before).\n"
+        ),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn a_too_short_submission_is_its_own_row_and_counted_apart() {
+    let (store, _dir) = store();
+    let stored = append_session(&store, riddle("r1"), vec![too_short(T0, 7)])
+        .await
+        .unwrap();
+    assert_eq!(stored.last_number, Some(1));
+    append_session(
+        &store,
+        riddle("r1"),
+        vec![solved(T0 + 9.0, 7), solved(T0 + 10.0, 8)],
+    )
+    .await
+    .unwrap();
+    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    for expected in [
+        "2 attempts: 2 right, 0 wrong, 0 new shown first;",
+        // The short submission's 5 s are no answer time.
+        "average response 41.0 s; 1 more submissions were correct but too short.",
+        "Puzzles: 1 right at the first submission, 1 right after one that was too short; average",
+        "\n1. [tooShort] puzzle tactics#7,",
+        "submitted 2...Nc6; submitted after 5.0 s; correct but too short, the puzzle stayed open\n",
+        "\n2. [right] puzzle tactics#7,",
+    ] {
+        assert!(text.contains(expected), "{expected}: {text}");
+    }
+    // The totals cover the whole session on a later page too.
+    let page = run_tool(&tools(&store), json!({ "session": "r1", "offset": 2 })).await;
+    assert!(page.contains("1 right after one"), "{page}");
+    assert!(!page.contains("\n2. [right]"), "{page}");
+}
+
+#[tokio::test]
+async fn a_record_that_does_not_hold_together_is_refused() {
+    let (store, _dir) = store();
+    let cases = [
+        changed(T0, 7, |_, puzzle| puzzle.tree = node("b8b6", vec![])),
+        changed(T0, 7, |_, puzzle| puzzle.tree = node("", vec![])),
+        changed(T0, 7, |_, puzzle| {
+            puzzle.verdict.correct_variation = vec!["b8c6".into(); MAX_SHOWN_PLIES + 1];
+        }),
+        changed(T0, 7, |_, puzzle| {
+            puzzle.verdict.feedback = TrainingFeedback::IllegalMove {
+                san: "x".repeat(400),
+            };
+        }),
+        changed(T0, 7, |attempt, _| attempt.exercise = "no number".into()),
+        PracticeAttemptInput {
+            puzzle: None,
+            ..too_short(T0, 7)
+        },
+    ];
+    for attempt in cases {
+        assert_eq!(
+            append_session(&store, riddle("r1"), vec![attempt]).await,
+            Err(CoachError::InvalidInput)
+        );
+    }
+    // Repertoire Practice has no puzzles.
+    assert_eq!(
+        append_session(&store, practice("p1"), vec![recorded(T0, 7)]).await,
+        Err(CoachError::InvalidInput)
+    );
+    // With the solution shown, nothing has to be entered.
+    let shown = changed(T0, 7, |attempt, puzzle| {
+        attempt.solution_shown = true;
+        puzzle.tree = node("", vec![]);
+        puzzle.verdict.incorrect_move_path = None;
+    });
+    append_session(&store, riddle("r1"), vec![shown])
+        .await
+        .unwrap();
+    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    assert!(
+        text.contains("; nothing submitted; submitted after 41.0 s; reason: solution shown"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn a_store_from_before_the_records_keeps_its_sessions_and_takes_new_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let store = PracticeSessionStore::for_test(AppDataDir::for_test(dir.path()));
+        append_session(&store, riddle("old"), vec![puzzle(T0)])
+            .await
+            .unwrap();
+        store.shutdown().await;
+    }
+    let connection = rusqlite::Connection::open(store_path(&dir)).unwrap();
+    connection
+        .execute_batch(
+            "ALTER TABLE PracticeAttempts DROP COLUMN Puzzle; \
+             ALTER TABLE PracticeAttempts DROP COLUMN Note;",
+        )
+        .unwrap();
+    drop(connection);
+
+    let store = PracticeSessionStore::for_test(AppDataDir::for_test(dir.path()));
+    append_session(&store, riddle("new"), vec![recorded(T0, 7)])
+        .await
+        .unwrap();
+    let old = run_tool(&tools(&store), json!({ "session": "old" })).await;
+    assert!(old.contains("played Rh8+ Kd7; hint used"), "{old}");
+    assert!(!old.contains("Puzzles:"), "{old}");
+    let new = run_tool(&tools(&store), json!({ "session": "new" })).await;
+    assert!(new.contains("(3.Bc4 Nf6)"), "{new}");
+    // An old attempt holds no record to open.
+    assert_eq!(
+        recorded_puzzle(&store, "old".into(), 1).await,
+        Err(CoachError::NotFound)
+    );
+}
+
+#[tokio::test]
+async fn a_recorded_puzzle_opens_and_its_failures_have_their_codes() {
+    let (store, dir) = store();
+    append_session(&store, riddle("r1"), vec![recorded(T0, 770261)])
+        .await
+        .unwrap();
+    let record = recorded_puzzle(&store, "r1".into(), 1).await.unwrap();
+    assert_eq!(record.puzzle_id, 770261);
+    assert_eq!(record.fen, BLACK_TO_MOVE);
+    assert_eq!(Some(record.puzzle), recorded(T0, 770261).puzzle);
+    for (session, attempt, code) in [
+        ("r1", 2, CoachError::NotFound),
+        ("gone", 1, CoachError::NotFound),
+        ("r1", 0, CoachError::InvalidInput),
+        ("bad id", 1, CoachError::InvalidInput),
+    ] {
+        assert_eq!(
+            recorded_puzzle(&store, session.into(), attempt).await,
+            Err(code)
+        );
+    }
+    let connection = rusqlite::Connection::open(store_path(&dir)).unwrap();
+    connection
+        .execute(
+            "UPDATE PracticeAttempts SET Puzzle = '{}', Note = 'not json'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(
+        recorded_puzzle(&store, "r1".into(), 1).await,
+        Err(CoachError::Storage)
+    );
+    // The session itself still reads, as one without the record.
+    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    assert!(text.contains("; played Nc6 Bb5 a6;"), "{text}");
+    // A note that cannot be read is left out, and the record beside it still reads.
+    connection
+        .execute(
+            "UPDATE PracticeAttempts SET Puzzle = ?1",
+            [json!(recorded(T0, 770261).puzzle).to_string()],
+        )
+        .unwrap();
+    let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
+    assert!(text.contains("(3.Bc4 Nf6)"), "{text}");
+    assert!(!text.contains("own note"), "{text}");
+}
+
+#[tokio::test]
+async fn a_note_is_written_replaced_and_removed_on_a_wrong_puzzle_only() {
+    let (store, _dir) = store();
+    append_session(
+        &store,
+        riddle("r1"),
+        vec![recorded(T0, 7), solved(T0 + 1.0, 8), too_short(T0 + 2.0, 9)],
+    )
+    .await
+    .unwrap();
+    end_session(&store, "r1".into(), T0 as i64 + 10)
+        .await
+        .unwrap();
+    let note = |category: Option<&str>, text: &str| {
+        Some(PracticeAttemptNote {
+            category: category.map(Into::into),
+            text: text.into(),
+        })
+    };
+    let write = |number, note| note_attempt(&store, "r1".into(), number, note);
+    write(1, note(None, "first")).await.unwrap();
+    write(
+        1,
+        note(Some("Calculation error"), "I stopped\nafter 3.Bb5."),
+    )
+    .await
+    .unwrap();
+    let read = || async { run_tool(&tools(&store), json!({ "session": "r1" })).await };
+    let text = read().await;
+    assert!(
+        text.contains("; the player's own note: [Calculation error] I stopped after 3.Bb5.\n"),
+        "{text}"
+    );
+    assert!(!text.contains("first\n"), "{text}");
+    write(1, None).await.unwrap();
+    assert!(!read().await.contains("own note"));
+    for number in [2, 3, 4] {
+        assert_eq!(
+            write(number, note(None, "x")).await,
+            Err(CoachError::NotFound)
+        );
+    }
+    for refused in [
+        note(None, " "),
+        note(Some(""), "x"),
+        note(None, &"x".repeat(501)),
+        note(None, "a\u{7}"),
+    ] {
+        assert_eq!(write(1, refused).await, Err(CoachError::InvalidInput));
+    }
+}
+
+#[tokio::test]
+async fn every_stored_session_can_be_listed() {
+    let (store, _dir) = store();
+    for index in 1..=45 {
+        append_session(
+            &store,
+            riddle(&format!("s{index}")),
+            vec![recorded(T0, index)],
+        )
+        .await
+        .unwrap();
+    }
+    let tools = tools(&store);
+    let mut offset = 0;
+    let mut seen = Vec::new();
+    loop {
+        let page = run_tool(&tools, json!({ "offset": offset })).await;
+        assert!(page.len() <= MAX_TOOL_RESULT_BYTES);
+        assert!(page.contains("not right: 1 weak opponent defence"));
+        let before = seen.len();
+        seen.extend(
+            page.lines()
+                .filter_map(|line| line.strip_prefix("Session "))
+                .map(|line| line.split(' ').next().unwrap().to_owned()),
+        );
+        assert!(seen.len() > before && seen.len() <= before + 20);
+        offset = seen.len();
+        if !page.contains(&format!("practice_sessions {{ offset: {offset} }}")) {
+            break;
+        }
+    }
+    let expected: Vec<String> = (1..=45).rev().map(|index| format!("s{index}")).collect();
+    assert_eq!(seen, expected);
+    let past = run_tool(&tools, json!({ "offset": 45 })).await;
+    assert!(
+        past.contains("invalidArguments") && past.contains("below 45"),
+        "{past}"
+    );
+}
+
+#[test]
+fn a_list_page_stops_before_a_session_that_does_not_fit() {
+    let session = |id: &str| SessionSummary {
+        id: id.into(),
+        surface: PracticeSurface::Practice,
+        subject: "x".repeat(200),
+        started_at: T0 as i64,
+        last_at: T0 as i64,
+        ended_at: None,
+        attempts: 1,
+        cut: false,
+        right: 1,
+        wrong: 0,
+        introduced: 0,
+        too_short: 0,
+        hints: 0,
+        solutions: 0,
+        average_ms: None,
+        puzzles: None,
+    };
+    let sessions = [session("a"), session("b"), session("c")];
+    let (text, tail) = format_list(&sessions, 5, 8, &time, 900);
+    assert!(
+        text.starts_with("Practice sessions 6 to 7 of 8, newest first:\n\nSession a "),
+        "{text}"
+    );
+    assert!(!text.contains("Session c "), "{text}");
+    assert_eq!(
+        tail.as_deref(),
+        Some("(1 older sessions follow; list them with practice_sessions { offset: 7 }.)")
     );
 }

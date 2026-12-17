@@ -40,7 +40,8 @@ import {
   NOTEBOOK_MAX_FOCUS_PRINCIPLES,
   validateGameNoteDraft,
 } from "@/utils/coach/notebook";
-import { getDefaultMistakeCategoryNames, MistakeCategoriesDialog } from "./MistakeCategoriesDialog";
+import { MistakeCategoriesDialog } from "./MistakeCategoriesDialog";
+import { getDefaultMistakeCategoryNames } from "./mistakeCategoryNames";
 import classes from "./GameNoteDialog.module.css";
 import { formatNotebookErrorMessage } from "./NotebookEntryDialog";
 import { editBaseOf, isEditConflict } from "./editBase";

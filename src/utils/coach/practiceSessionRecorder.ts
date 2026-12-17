@@ -78,9 +78,13 @@ export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafel
     };
 
     return {
-        /** Queues one attempt of session `start.id`; the first one creates the session. */
-        append(start: PracticeSessionStart, attempt: PracticeAttemptInput): void {
+        /**
+         * Queues one attempt of session `start.id`; the first one creates the session. Answers the
+         * attempt's number in the session once it is stored, `null` when it was not.
+         */
+        append(start: PracticeSessionStart, attempt: PracticeAttemptInput): Promise<number | null> {
             const entry = entryOf(start);
+            let number: number | null = null;
             entry.chain = entry.chain.then(async () => {
                 try {
                     const result = await api.coachPracticeSessionAppend(entry.start, [attempt]);
@@ -89,10 +93,12 @@ export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafel
                         cut: entry.outcome.cut || result.cut,
                         failed: entry.outcome.failed,
                     };
+                    number = result.lastNumber;
                 } catch (cause) {
                     fail(entry, "append", cause);
                 }
             });
+            return entry.chain.then(() => number);
         },
 
         /**

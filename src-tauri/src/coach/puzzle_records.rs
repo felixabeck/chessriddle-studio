@@ -1,0 +1,487 @@
+//! What a ChessRiddle Training attempt keeps beside its session record, and how the Coach reads it.
+//!
+//! A [`PracticePuzzle`] holds what was submitted (the whole variation tree) and what the server
+//! answered, with the ratings and the requested difficulty around it. `practice_sessions.rs` stores
+//! it; here it is checked on the way in, worded for the Coach, summed up per session, and named by
+//! the marks of an answer (`[[puzzle:<session>:<attempt>]]`).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use shakmaty::{fen::Fen, san::SanPlus, uci::UciMove, CastlingMode, Chess, Color, Position};
+use specta::Type;
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    personal_game_links::{marked_targets, with_links, LinkingCancelled, PersonalSegment},
+    practice_sessions::{
+        is_valid_session_id, PracticeAttemptResult, PracticeSessionStore, PracticeStoreError,
+        MAX_SHOWN_PLIES,
+    },
+};
+use crate::chessriddle_training::{
+    canonical_tree, TrainingFeedback, TrainingPuzzleType, TrainingTreeNode, TrainingVerdict,
+    MAX_FEEDBACK_MOVES, MAX_FEEDBACK_SAN_LENGTH, MAX_TRAINING_SUBMISSION_PLIES,
+};
+
+/// What a puzzle mark's inside starts with: `[[puzzle:<session>:<attempt>]]`.
+pub(crate) const PUZZLE_MARK_PREFIX: &str = "puzzle:";
+/// The most puzzle links one answer shows.
+pub(crate) const MAX_ANSWER_PUZZLE_LINKS: usize = 12;
+/// The most bytes of a submitted tree one attempt's line shows; a longer tree says it was cut.
+pub(crate) const MAX_TREE_TEXT_BYTES: usize = 4 * 1024;
+const MAX_UCI_BYTES: usize = 5;
+
+/// A ChessRiddle puzzle as it was submitted and judged.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PracticePuzzle {
+    pub kind: TrainingPuzzleType,
+    /// The type guess of a mixed puzzle.
+    pub classified_as: Option<TrainingPuzzleType>,
+    /// The requested difficulty as a rating offset; null where none is requested (mistakes).
+    pub difficulty: Option<i32>,
+    /// The player's rating for this type of puzzle before the attempt; null when unknown.
+    pub player_rating_before: Option<f64>,
+    /// Everything that was submitted, from the solver's first move.
+    pub tree: TrainingTreeNode,
+    pub verdict: TrainingVerdict,
+}
+
+/// Whether `puzzle` is one the store keeps: a legal tree from `fen` and a bounded verdict.
+pub(crate) fn valid_puzzle(puzzle: &PracticePuzzle, fen: &str, solution_shown: bool) -> bool {
+    let verdict = &puzzle.verdict;
+    let token = |token: &String| token.len() <= MAX_UCI_BYTES && token.is_ascii();
+    let san = |san: &String| san.len() <= MAX_FEEDBACK_SAN_LENGTH && san.is_ascii();
+    canonical_tree(&puzzle.tree, fen, solution_shown).is_ok()
+        && puzzle.player_rating_before.is_none_or(f64::is_finite)
+        && verdict.puzzle_rating.is_finite()
+        && verdict.rating_change.is_finite()
+        && verdict.player_rating.is_none_or(f64::is_finite)
+        && verdict.correct_variation.len() <= MAX_SHOWN_PLIES
+        && verdict.correct_variation.iter().all(token)
+        && verdict.incorrect_move.iter().all(token)
+        && verdict.correct_move.iter().all(token)
+        && verdict
+            .incorrect_move_path
+            .as_ref()
+            .is_none_or(|path| path.len() < MAX_TRAINING_SUBMISSION_PLIES)
+        && match &verdict.feedback {
+            TrainingFeedback::PlayerMoveNotBest { san: named }
+            | TrainingFeedback::IllegalMove { san: named } => san(named),
+            TrainingFeedback::Draw { detail } => {
+                detail.as_ref().is_none_or(|detail| san(&detail.san))
+            }
+            TrainingFeedback::OpponentDefenseWeak { sans } => {
+                sans.len() <= MAX_FEEDBACK_MOVES && sans.iter().all(san)
+            }
+            _ => true,
+        }
+}
+
+/// The number of a puzzle's exercise `<source>#<id>`.
+pub(crate) fn puzzle_id(exercise: &str) -> Option<i32> {
+    exercise
+        .split_once('#')?
+        .1
+        .parse()
+        .ok()
+        .filter(|id| *id > 0)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Why an attempt failed
+// ---------------------------------------------------------------------------------------------
+
+/// The half-move of the verdict's wrong move, from 1: the server's path counts from the first
+/// submitted move, and `[-1]` is that move itself.
+fn wrong_half_move(verdict: &TrainingVerdict) -> Option<usize> {
+    verdict.incorrect_move_path.as_ref().map(|path| {
+        if path.as_slice() == [-1] {
+            1
+        } else {
+            path.len() + 1
+        }
+    })
+}
+
+/// Why a puzzle was not solved, the one reason the totals count it under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum PuzzleReason {
+    SolutionShown,
+    WrongType,
+    WeakDefence,
+    MissingReply,
+    LineTooShort,
+    Draw,
+    OwnKingMated,
+    WrongFirstMove,
+    WrongLaterMove,
+    Other,
+}
+
+impl PuzzleReason {
+    fn of(solution_shown: bool, verdict: &TrainingVerdict) -> Self {
+        if solution_shown {
+            return Self::SolutionShown;
+        }
+        match &verdict.feedback {
+            TrainingFeedback::Misclassified => Self::WrongType,
+            TrainingFeedback::OpponentDefenseWeak { .. } => Self::WeakDefence,
+            TrainingFeedback::OpponentResponseMissing => Self::MissingReply,
+            TrainingFeedback::LineTooShort => Self::LineTooShort,
+            TrainingFeedback::Draw { .. } => Self::Draw,
+            TrainingFeedback::PlayerMated => Self::OwnKingMated,
+            _ => match wrong_half_move(verdict) {
+                Some(1) => Self::WrongFirstMove,
+                Some(half_move) if half_move % 2 == 1 => Self::WrongLaterMove,
+                _ => Self::Other,
+            },
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::SolutionShown => "solution shown",
+            Self::WrongType => "only the puzzle type guessed wrong",
+            Self::WeakDefence => "weak opponent defence",
+            Self::MissingReply => "an opponent reply missing",
+            Self::LineTooShort => "line too short",
+            Self::Draw => "line leads to a draw",
+            Self::OwnKingMated => "own king mated",
+            Self::WrongFirstMove => "own first move wrong",
+            Self::WrongLaterMove => "own later move wrong",
+            Self::Other => "other",
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The words of one attempt
+// ---------------------------------------------------------------------------------------------
+
+fn position(fen: &str) -> Option<Chess> {
+    Fen::from_ascii(fen.as_bytes())
+        .ok()?
+        .into_position(CastlingMode::Standard)
+        .ok()
+}
+
+fn side_name(side: Color) -> &'static str {
+    match side {
+        Color::White => "White",
+        Color::Black => "Black",
+    }
+}
+
+/// Writes moves with their numbers and side lines, up to a byte bound.
+struct TreeWriter {
+    text: String,
+    cut: bool,
+}
+
+impl TreeWriter {
+    /// Writes `siblings`, the first as the line and the others in parentheses behind its first
+    /// move, then the line's continuation. `numbered` is false only right after White's move.
+    fn line(&mut self, before: &Chess, siblings: &[TrainingTreeNode], numbered: bool) {
+        let Some((first, others)) = siblings.split_first() else {
+            return;
+        };
+        if self.text.len() >= MAX_TREE_TEXT_BYTES {
+            self.cut = true;
+            return;
+        }
+        let mut after = before.clone();
+        let Some(mv) = first
+            .r#move
+            .parse::<UciMove>()
+            .ok()
+            .and_then(|uci| uci.to_move(before).ok())
+        else {
+            return;
+        };
+        if !(self.text.is_empty() || self.text.ends_with('(')) {
+            self.text.push(' ');
+        }
+        match before.turn() {
+            Color::White => self.text.push_str(&format!("{}.", before.fullmoves())),
+            Color::Black if numbered => {
+                self.text.push_str(&format!("{}...", before.fullmoves()));
+            }
+            Color::Black => {}
+        }
+        let san = SanPlus::from_move_and_play_unchecked(&mut after, &mv);
+        self.text.push_str(&san.to_string());
+        for other in others {
+            // With room for the parenthesis itself, so that a cut never leaves an empty one.
+            if self.text.len() + 2 >= MAX_TREE_TEXT_BYTES {
+                self.cut = true;
+                break;
+            }
+            self.text.push_str(" (");
+            self.line(before, std::slice::from_ref(other), true);
+            self.text.push(')');
+        }
+        self.line(&after, &first.children, !others.is_empty());
+    }
+}
+
+/// The submitted tree as numbered moves from `fen`, side lines in parentheses; empty when nothing
+/// was entered.
+pub(crate) fn tree_text(fen: &str, tree: &TrainingTreeNode) -> String {
+    let Some(start) = position(fen) else {
+        return String::new();
+    };
+    if tree.r#move.is_empty() {
+        return String::new();
+    }
+    let mut writer = TreeWriter {
+        text: String::new(),
+        cut: false,
+    };
+    writer.line(&start, std::slice::from_ref(tree), true);
+    if writer.cut {
+        writer
+            .text
+            .push_str(" … (the tree is longer and was cut here)");
+    }
+    writer.text
+}
+
+/// What was asked: type, guess, ratings and difficulty.
+pub(crate) fn facts_text(puzzle: &PracticePuzzle) -> String {
+    let kind = |kind| match kind {
+        TrainingPuzzleType::Tactic => "tactical",
+        TrainingPuzzleType::Positional => "positional",
+    };
+    let mut text = kind(puzzle.kind).to_owned();
+    if let Some(guess) = puzzle.classified_as {
+        text.push_str(&format!(" (player guessed {})", kind(guess)));
+    }
+    text.push_str(&format!(
+        ", puzzle rating {}",
+        puzzle.verdict.puzzle_rating.round()
+    ));
+    if let Some(rating) = puzzle.player_rating_before {
+        text.push_str(&format!(", player's rating before {}", rating.round()));
+    }
+    if let Some(difficulty) = puzzle.difficulty {
+        text.push_str(&format!(", requested difficulty {difficulty:+}"));
+    }
+    text.push_str(if puzzle.verdict.rated {
+        ", rated"
+    } else {
+        ", unrated"
+    });
+    text
+}
+
+/// Why the attempt failed, with what the server names, and which move of the tree was wrong.
+/// `wrong_san` is that move in SAN.
+pub(crate) fn reason_text(
+    fen: &str,
+    puzzle: &PracticePuzzle,
+    solution_shown: bool,
+    wrong_san: Option<&str>,
+) -> String {
+    let verdict = &puzzle.verdict;
+    let mut text = format!(
+        "reason: {}",
+        PuzzleReason::of(solution_shown, verdict).label()
+    );
+    match &verdict.feedback {
+        TrainingFeedback::OpponentDefenseWeak { sans } => {
+            text.push_str(&format!(" ({})", sans.join(", ")));
+        }
+        TrainingFeedback::Draw {
+            detail: Some(detail),
+        } => text.push_str(&format!(" ({})", detail.san)),
+        _ => {}
+    }
+    if let (Some(half_move), Some(start)) = (wrong_half_move(verdict), position(fen)) {
+        let solver = half_move % 2 == 1;
+        let side = if solver { start.turn() } else { !start.turn() };
+        // The move number grows with every move of Black.
+        let black_moves = match start.turn() {
+            Color::White => (half_move - 1) / 2,
+            Color::Black => half_move / 2,
+        };
+        let number = u32::from(start.fullmoves()) as usize + black_moves;
+        let dots = if side == Color::White { "." } else { "..." };
+        text.push_str(&format!(
+            ", wrong move {number}{dots}{} (half-move {half_move}, {}, played for {})",
+            wrong_san.unwrap_or("?"),
+            side_name(side),
+            if solver { "the player" } else { "the opponent" },
+        ));
+    }
+    text
+}
+
+// ---------------------------------------------------------------------------------------------
+// The totals of a session
+// ---------------------------------------------------------------------------------------------
+
+/// One recorded puzzle row, as the totals read it.
+pub(crate) struct PuzzleRow {
+    pub exercise: String,
+    pub result: PracticeAttemptResult,
+    pub solution_shown: bool,
+    pub puzzle: PracticePuzzle,
+}
+
+/// What a session's recorded puzzles add up to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PuzzleTotals {
+    right_at_first: u32,
+    right_after_short: u32,
+    reasons: BTreeMap<PuzzleReason, u32>,
+    average_rating: i64,
+    average_difference: Option<i64>,
+    guesses: u32,
+    wrong_guesses: u32,
+}
+
+/// The totals over the rows of one session in their order; `None` without a judged puzzle.
+pub(crate) fn puzzle_totals(rows: &[PuzzleRow]) -> Option<PuzzleTotals> {
+    let mut totals = PuzzleTotals::default();
+    let mut short: HashSet<&str> = HashSet::new();
+    let (mut ratings, mut differences) = (Vec::new(), Vec::new());
+    for row in rows {
+        let after_short = match row.result {
+            PracticeAttemptResult::TooShort => {
+                short.insert(&row.exercise);
+                continue;
+            }
+            _ => short.remove(row.exercise.as_str()),
+        };
+        let puzzle = &row.puzzle;
+        match (row.result, after_short) {
+            (PracticeAttemptResult::Right, false) => totals.right_at_first += 1,
+            (PracticeAttemptResult::Right, true) => totals.right_after_short += 1,
+            _ => {
+                *totals
+                    .reasons
+                    .entry(PuzzleReason::of(row.solution_shown, &puzzle.verdict))
+                    .or_default() += 1;
+            }
+        }
+        if let Some(guess) = puzzle.classified_as {
+            totals.guesses += 1;
+            totals.wrong_guesses += u32::from(guess != puzzle.kind);
+        }
+        ratings.push(puzzle.verdict.puzzle_rating);
+        if let Some(before) = puzzle.player_rating_before {
+            differences.push(puzzle.verdict.puzzle_rating - before);
+        }
+    }
+    let average =
+        |values: &[f64]| (values.iter().sum::<f64>() / values.len() as f64).round() as i64;
+    if ratings.is_empty() {
+        return None;
+    }
+    totals.average_rating = average(&ratings);
+    totals.average_difference = (!differences.is_empty()).then(|| average(&differences));
+    Some(totals)
+}
+
+impl PuzzleTotals {
+    pub(crate) fn text(&self) -> String {
+        let mut text = format!(
+            "Puzzles: {} right at the first submission, {} right after one that was too short",
+            self.right_at_first, self.right_after_short
+        );
+        if !self.reasons.is_empty() {
+            let reasons: Vec<String> = self
+                .reasons
+                .iter()
+                .map(|(reason, count)| format!("{count} {}", reason.label()))
+                .collect();
+            text.push_str(&format!("; not right: {}", reasons.join(", ")));
+        }
+        text.push_str(&format!("; average puzzle rating {}", self.average_rating));
+        if let Some(difference) = self.average_difference {
+            text.push_str(&format!(
+                " ({difference:+} against the player's rating before)"
+            ));
+        }
+        if self.guesses > 0 {
+            text.push_str(&format!(
+                "; puzzle type guessed wrong {} of {} times",
+                self.wrong_guesses, self.guesses
+            ));
+        }
+        text.push('.');
+        text
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The links of an answer
+// ---------------------------------------------------------------------------------------------
+
+/// A recorded puzzle an answer links to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PersonalPuzzleLink {
+    pub session: String,
+    /// The attempt's number in its session, from 1.
+    pub attempt: u32,
+    /// ChessRiddle's number of the puzzle.
+    pub puzzle_id: i32,
+}
+
+/// The attempt a puzzle mark names, or `None` when the bracket is no valid puzzle mark.
+fn marked_puzzle(written: &str) -> Option<(String, u32)> {
+    let (session, attempt) = written.strip_prefix(PUZZLE_MARK_PREFIX)?.split_once(':')?;
+    let session = session.trim();
+    let attempt = attempt.trim().parse().ok().filter(|attempt| *attempt > 0)?;
+    is_valid_session_id(session).then(|| (session.to_owned(), attempt))
+}
+
+/// Resolves the puzzle marks of a final answer's `segments` against the stored sessions in one
+/// read, as [`super::personal_game_links::link_games`] does for games: a mark that names no
+/// recorded puzzle is dropped, so is every mark when the store cannot be read (logged once), and
+/// only a cancellation ends the turn.
+pub(crate) async fn link_puzzles(
+    segments: Vec<PersonalSegment>,
+    store: Option<&Arc<PracticeSessionStore>>,
+    turn_id: &str,
+    cancellation: &CancellationToken,
+) -> Result<Vec<PersonalSegment>, LinkingCancelled> {
+    let marked = marked_targets(&segments, MAX_ANSWER_PUZZLE_LINKS, marked_puzzle);
+    let mut targets = HashMap::new();
+    if !marked.is_empty() {
+        let found = match store {
+            Some(store) => store.puzzle_links(marked, cancellation).await,
+            None => Err(PracticeStoreError::Unavailable),
+        };
+        match found {
+            Ok(found) => targets.extend(
+                found
+                    .into_iter()
+                    .map(|link| ((link.session.clone(), link.attempt), link)),
+            ),
+            Err(PracticeStoreError::Cancelled) => return Err(LinkingCancelled),
+            Err(error) => {
+                log::warn!(
+                    "personal_coach: puzzle links not resolved (turn_id={turn_id}): {error:?}"
+                );
+            }
+        }
+    }
+    Ok(with_links(
+        segments,
+        PUZZLE_MARK_PREFIX,
+        MAX_ANSWER_PUZZLE_LINKS,
+        marked_puzzle,
+        &targets,
+        |puzzle| PersonalSegment::Puzzle {
+            puzzle: puzzle.clone(),
+        },
+    ))
+}
+
+#[cfg(test)]
+pub(crate) mod tests;
