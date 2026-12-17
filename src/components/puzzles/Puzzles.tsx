@@ -138,11 +138,7 @@ function Puzzles({ id }: { id: string }) {
     />
   );
   return source === "chessriddle" ? (
-    <ChessRiddleTraining
-      id={id}
-      sourceControl={sourceControl}
-      onOffline={() => changeSource("offline")}
-    />
+    <ChessRiddleTraining id={id} lead={sourceControl} onOffline={() => changeSource("offline")} />
   ) : source === "lessons" ? (
     // The view fills the board layout through its own portals, so this one stays empty; only a
     // failed load shows here, top right, with the source switch above its message and Retry.

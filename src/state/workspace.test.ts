@@ -3458,7 +3458,7 @@ test("a database tab's list round-trips, and a restored workspace with a corrupt
     }
 });
 
-test.each(["endgames", "coordinates"] as const)(
+test.each(["endgames", "coordinates", "training"] as const)(
     "a legacy %s tab gets a fresh id and no tree clone",
     (type) => {
         sessionStorage.clear();

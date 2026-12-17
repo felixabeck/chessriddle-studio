@@ -11,11 +11,17 @@ const mocks = vi.hoisted(() => ({
     chessriddleTrainingHint: vi.fn(),
     chessriddleCoordinatesSubmit: vi.fn(),
     chessriddleTrainingClassify: vi.fn(),
-    chessriddleOpenUpgrade: vi.fn(),
+    chessriddleOpenPage: vi.fn(),
     chessriddleTrainingSettings: vi.fn(),
     chessriddleSaveTrainingSettings: vi.fn(),
     chessriddleTrainingMotifs: vi.fn(),
-    chessriddleOpenWebsite: vi.fn(),
+    chessriddleActiveRun: vi.fn(),
+    chessriddleTrainingPlans: vi.fn(),
+    chessriddleStartRun: vi.fn(),
+    chessriddleReadRun: vi.fn(),
+    chessriddleSubmitRun: vi.fn(),
+    chessriddleAbortRun: vi.fn(),
+    chessriddleRunFeedback: vi.fn(),
     librarySyncSnapshot: vi.fn(),
     librarySyncTurnOn: vi.fn(),
     librarySyncTurnOff: vi.fn(),
@@ -262,11 +268,17 @@ test.each([
     "chessriddleTrainingHint",
     "chessriddleCoordinatesSubmit",
     "chessriddleTrainingClassify",
-    "chessriddleOpenUpgrade",
+    "chessriddleOpenPage",
     "chessriddleTrainingSettings",
     "chessriddleSaveTrainingSettings",
     "chessriddleTrainingMotifs",
-    "chessriddleOpenWebsite",
+    "chessriddleActiveRun",
+    "chessriddleTrainingPlans",
+    "chessriddleStartRun",
+    "chessriddleReadRun",
+    "chessriddleSubmitRun",
+    "chessriddleAbortRun",
+    "chessriddleRunFeedback",
 ] as const)("%s uses the closed ChessRiddle boundary", async (command) => {
     const { tauri } = await import("./tauri");
     // Each command has its own public arity. The native mock tests the common adapter.
@@ -284,6 +296,7 @@ test.each([
                     positionalPercentage: null,
                     pieces: null,
                     openingMoves: null,
+                    maxSolution: null,
                 });
             case "chessriddleMistakeCount":
                 return tauri.chessriddleMistakeCount();
@@ -323,8 +336,8 @@ test.each([
                     decisionFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
                     guess: "positional",
                 });
-            case "chessriddleOpenUpgrade":
-                return tauri.chessriddleOpenUpgrade();
+            case "chessriddleOpenPage":
+                return tauri.chessriddleOpenPage({ page: "upgrade" });
             case "chessriddleTrainingSettings":
                 return tauri.chessriddleTrainingSettings();
             case "chessriddleSaveTrainingSettings":
@@ -349,8 +362,40 @@ test.each([
                 });
             case "chessriddleTrainingMotifs":
                 return tauri.chessriddleTrainingMotifs();
-            case "chessriddleOpenWebsite":
-                return tauri.chessriddleOpenWebsite();
+            case "chessriddleActiveRun":
+                return tauri.chessriddleActiveRun();
+            case "chessriddleTrainingPlans":
+                return tauri.chessriddleTrainingPlans();
+            case "chessriddleStartRun":
+                return tauri.chessriddleStartRun(
+                    { kind: "plan", planId: "00000000-0000-4000-8000-000000000001", minutes: 30 },
+                    "00000000-0000-4000-8000-000000000002",
+                );
+            case "chessriddleReadRun":
+                return tauri.chessriddleReadRun(1);
+            case "chessriddleSubmitRun":
+                return tauri.chessriddleSubmitRun({
+                    runId: 1,
+                    sectionIndex: 0,
+                    exerciseIndex: 0,
+                    expectedResults: 0,
+                    item: { kind: "coordinates", score: 1 },
+                    seconds: 30,
+                    sectionComplete: false,
+                    jump: null,
+                    idempotencyKey: "00000000-0000-4000-8000-000000000001",
+                });
+            case "chessriddleAbortRun":
+                return tauri.chessriddleAbortRun(1);
+            case "chessriddleRunFeedback":
+                return tauri.chessriddleRunFeedback(1, {
+                    difficulty: "right",
+                    variety: "right",
+                    warmupLength: "right",
+                    mainLength: "right",
+                    cooldownLength: "right",
+                    comment: "",
+                });
         }
     };
     mocks[command].mockResolvedValue({ status: "ok", data: null });
@@ -364,6 +409,8 @@ test.each([
         "engineTimeout",
         "engineBusy",
         "engineUnavailable",
+        "goldRequired",
+        "notFound",
     ]) {
         mocks[command].mockResolvedValue({ status: "error", error: code });
         await expect(invoke()).rejects.toMatchObject({ name: "ChessRiddleCommandError", code });
@@ -1289,11 +1336,17 @@ vi.mock("@/bindings/generated", () => ({
         chessriddleTrainingHint: mocks.chessriddleTrainingHint,
         chessriddleCoordinatesSubmit: mocks.chessriddleCoordinatesSubmit,
         chessriddleTrainingClassify: mocks.chessriddleTrainingClassify,
-        chessriddleOpenUpgrade: mocks.chessriddleOpenUpgrade,
+        chessriddleOpenPage: mocks.chessriddleOpenPage,
         chessriddleTrainingSettings: mocks.chessriddleTrainingSettings,
         chessriddleSaveTrainingSettings: mocks.chessriddleSaveTrainingSettings,
         chessriddleTrainingMotifs: mocks.chessriddleTrainingMotifs,
-        chessriddleOpenWebsite: mocks.chessriddleOpenWebsite,
+        chessriddleActiveRun: mocks.chessriddleActiveRun,
+        chessriddleTrainingPlans: mocks.chessriddleTrainingPlans,
+        chessriddleStartRun: mocks.chessriddleStartRun,
+        chessriddleReadRun: mocks.chessriddleReadRun,
+        chessriddleSubmitRun: mocks.chessriddleSubmitRun,
+        chessriddleAbortRun: mocks.chessriddleAbortRun,
+        chessriddleRunFeedback: mocks.chessriddleRunFeedback,
         librarySyncSnapshot: mocks.librarySyncSnapshot,
         librarySyncTurnOn: mocks.librarySyncTurnOn,
         librarySyncTurnOff: mocks.librarySyncTurnOff,

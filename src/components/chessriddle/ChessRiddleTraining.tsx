@@ -14,6 +14,7 @@ import { useHiddenNotationArea } from "@/components/tabs/boardNotationVisibility
 import { ChessRiddleAccountCard } from "@/components/home/ChessRiddleAccountCard";
 import {
   chessRiddleTrainingSessions as sessions,
+  exerciseSettings,
   trainingFetchMode,
   trainingHidesEntrance,
   trainingStillBoard,
@@ -24,9 +25,7 @@ import { tabsAtom } from "@/state/atoms";
 import { assistantAvailableAtom } from "@/state/coachAvailability";
 import { startPersonalCoachWork } from "@/state/dockMode";
 import { keyMapAtom } from "@/state/keybinds";
-import { tauri } from "@/platform/tauri";
-import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platform/chessriddle";
-import type { AccountError } from "@/bindings";
+import { requiresChessRiddleConnection } from "@/platform/chessriddle";
 import { explainedAnswer, trainingNeedsConfirmation } from "@/utils/chessRiddleTraining";
 import { numberedMove, visualizationType } from "@/utils/trainingVisualization";
 import { uciLineTree } from "@/utils/uciLine";
@@ -46,26 +45,43 @@ import VariationTreeCard from "./VariationTreeCard";
 import { difficultyOptions, motifLabel } from "./trainingLabels";
 import TrainingError, { trainingErrorMessage } from "./TrainingError";
 import { useTrainingSession, useTrainingTree } from "./useTrainingSession";
+import { useWebsitePage } from "./useWebsitePage";
 import classes from "./ChessRiddleTraining.module.css";
 
 /** The website's pause at the start position before the entrance move is played. */
 const ENTRANCE_DELAY_MS = 1000;
 
+/** What a training session decides instead of the puzzle view: where Next leads, and skipping. */
+export type RunStep = {
+  /** There is no result to go on with, or it is being saved. */
+  nextDisabled: boolean;
+  /** The exercise is skipped already; only saving that is left, so no puzzle may replace it. */
+  skipped: boolean;
+  onNext: () => void;
+  /** Goes on without an exercise that has no puzzle. */
+  onSkip: () => void;
+};
+
 export default function ChessRiddleTraining({
   id,
-  sourceControl,
+  lead,
   onOffline,
+  run,
 }: {
   id: string;
-  sourceControl: ReactNode;
-  onOffline: () => void;
+  /** Stands above the panel: the source switch, or a training session's progress. */
+  lead: ReactNode;
+  onOffline?: () => void;
+  run?: RunStep;
 }) {
   const { t, i18n } = useTranslation();
   const formatSan = useFormatSan();
   const state = useTrainingSession(id);
   const settings = useSyncExternalStore(trainingSettings.subscribe, trainingSettings.get);
   const summary = useSyncExternalStore(trainingSummary.subscribe, trainingSummary.get);
-  const effective = trainingSettings.effective(settings);
+  // An exercise of a training session brings its own filters; nothing of it is saved.
+  const effective = exerciseSettings(trainingSettings.effective(settings), state.exercise);
+  const values = exerciseSettings(settings.values, state.exercise);
   const difficultyLabel =
     difficultyOptions(t).find((option) => option.value === String(effective.difficulty))?.label ??
     "";
@@ -84,12 +100,16 @@ export default function ChessRiddleTraining({
             ),
           })
         : null;
-  const activeFilters = modeFilter ? `${difficultyLabel} · ${modeFilter}` : difficultyLabel;
+  const activeFilters =
+    run && state.source === "mistakes"
+      ? ""
+      : modeFilter
+        ? `${difficultyLabel} · ${modeFilter}`
+        : difficultyLabel;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
-  const [websiteError, setWebsiteError] = useState<AccountError | null>(null);
-  const [websitePending, setWebsitePending] = useState(false);
+  const website = useWebsitePage();
   const setTabs = useSetAtom(tabsAtom);
   const atoms = useAtomStore();
   const coachUsable = useAtomValue(assistantAvailableAtom);
@@ -106,7 +126,7 @@ export default function ChessRiddleTraining({
   // takes the height.
   const engineTree = phase === "verdict" ? treeStore : null;
   const panelKind =
-    phase === "verdict" || phase === "empty" || needsAccount || !state.available
+    phase === "verdict" || phase === "empty" || needsAccount || (!run && !state.available)
       ? null
       : puzzle
         ? puzzle.kind
@@ -115,15 +135,17 @@ export default function ChessRiddleTraining({
   const showsEvaluationCard = panelKind === "evaluation";
   const isEvaluation = puzzle?.kind === "evaluation";
   useHiddenNotationArea(!engineTree && !visualization && !showsEvaluationCard);
+  // A training session asks for its own puzzles and shows no count of the mistakes.
+  const inRun = run !== undefined;
   useEffect(() => {
-    if (state.available && state.phase === "idle") {
+    if (!inRun && state.available && state.phase === "idle") {
       void sessions.next(id);
       void sessions.refreshMistakeCount(id);
     }
-  }, [id, state.available, state.phase]);
+  }, [id, inRun, state.available, state.phase]);
   useEffect(() => {
-    if (phase === "verdict") void sessions.refreshMistakeCount(id);
-  }, [id, phase]);
+    if (!inRun && phase === "verdict") void sessions.refreshMistakeCount(id);
+  }, [id, inRun, phase]);
   // The settings belong to the account: a change made on the website shows up when the user
   // comes back to Studio.
   useEffect(() => {
@@ -152,7 +174,7 @@ export default function ChessRiddleTraining({
   const position = positionFen && positionFromFen(positionFen)[0];
   // The moves are entered in the Variation Tree while the board keeps what the puzzle shows. The
   // same board shows the start position, so that the entrance move slides on it.
-  const still = trainingStillBoard(state, settings.values);
+  const still = trainingStillBoard(state, values);
   const entranceMove =
     puzzle?.entranceMove && puzzle.kind !== "openingBlunder" && !hidesEntrance
       ? parseUci(puzzle.entranceMove)
@@ -169,6 +191,12 @@ export default function ChessRiddleTraining({
   };
   const waiting = phase === "idle" || phase === "loading" || phase === "submitting";
   const actions = sessions.actions(id, state);
+  // Only a training session has an exercise that can stay without a puzzle.
+  const noPuzzle = state.error === "noMatch" || phase === "empty";
+  const skip = noPuzzle ? run?.onSkip : undefined;
+  const anotherPuzzle = () => void sessions.next(id);
+  const next = phase === "verdict" && run ? run.onNext : anotherPuzzle;
+  const nextDisabled = phase === "verdict" && run !== undefined && run.nextDisabled;
   const markEngineAutoStarted = useCallback(() => sessions.markEngineAutoStarted(id), [id]);
   const resume = () => {
     void trainingSettings.load(true).then(() => {
@@ -180,8 +208,10 @@ export default function ChessRiddleTraining({
   useHotkeys(
     "enter,a",
     () => {
-      if (actions.includes("next")) void sessions.next(id);
-      else submit();
+      if (skip) skip();
+      else if (actions.includes("next")) {
+        if (!nextDisabled) next();
+      } else submit();
     },
     shortcutOptions,
   );
@@ -189,25 +219,7 @@ export default function ChessRiddleTraining({
   useHotkeys(keys.NEXT_MOVE.keys, () => sessions.step(id, "next"), shortcutOptions);
   useHotkeys("delete", () => sessions.undo(id), shortcutOptions);
   useHotkeys("?", () => setShortcutsOpen(true), { ...shortcutOptions, ignoreModifiers: true });
-  useEffect(() => {
-    let current = true;
-    if (websitePending)
-      void tauri
-        .chessriddleOpenWebsite()
-        .then(() => {
-          if (current) setWebsiteError(null);
-        })
-        .catch((cause: unknown) => {
-          if (current) setWebsiteError(new ChessRiddleCommandError(cause).code);
-        })
-        .finally(() => {
-          if (current) setWebsitePending(false);
-        });
-    return () => {
-      current = false;
-    };
-  }, [websitePending]);
-  const offlineAction = (
+  const offlineAction = onOffline && (
     <Button variant="subtle" className={classes.offlineAction} onClick={onOffline}>
       {t("Puzzle.Source.UseOffline")}
     </Button>
@@ -271,13 +283,14 @@ export default function ChessRiddleTraining({
         </>
       )}
       {state.available === false && <TrainingError id={id} error="unavailable" />}
-      {state.error && <TrainingError id={id} error={state.error} />}
-      {state.error === "noMatch" && settings.status === "ready" && (
+      {state.error && !skip && <TrainingError id={id} error={state.error} />}
+      {skip && <Text role="status">{t("TrainingRun.NoPuzzle")}</Text>}
+      {!run && state.error === "noMatch" && settings.status === "ready" && (
         <Button onClick={() => setSettingsOpen(true)}>{t("Training.Settings.Title")}</Button>
       )}
       {state.failedOperation === "availability" && offlineAction}
       {state.upgradeError && <TrainingError id={id} error={state.upgradeError} />}
-      {phase === "empty" && <Text role="status">{t("Training.NoMistakes")}</Text>}
+      {phase === "empty" && !skip && <Text role="status">{t("Training.NoMistakes")}</Text>}
       {solving && verdict?.tooShort && (
         <Text role="status" c="warning">
           {t("Training.TooShort")}
@@ -357,7 +370,7 @@ export default function ChessRiddleTraining({
       </Portal>
       <Portal target="#topRight" className={classes.panelContainer}>
         <div className={classes.column} data-training-panel>
-          {sourceControl}
+          {lead}
           {needsAccount ? (
             <Paper withBorder className={classes.panel}>
               <Stack gap="sm" data-training-connect>
@@ -372,7 +385,7 @@ export default function ChessRiddleTraining({
                   {offlineAction}
                 </div>
               </Stack>
-              {websiteError && <TrainingError id={id} error={websiteError} />}
+              {website.error && <TrainingError id={id} error={website.error} />}
             </Paper>
           ) : (
             <>
@@ -383,12 +396,12 @@ export default function ChessRiddleTraining({
                 effective={effective}
                 settingsReady={settings.status === "ready"}
                 activeFilters={activeFilters}
-                websitePending={websitePending}
+                websitePending={website.pending}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onOpenShortcuts={() => setShortcutsOpen(true)}
-                onOpenWebsite={() => setWebsitePending(true)}
+                onOpenWebsite={() => website.open({ page: "home" })}
               />
-              {websiteError && <TrainingError id={id} error={websiteError} />}
+              {website.error && <TrainingError id={id} error={website.error} />}
               <VariationTreeCard
                 id={id}
                 state={state}
@@ -404,13 +417,17 @@ export default function ChessRiddleTraining({
                 submitLabel={
                   isEvaluation ? t("Training.Evaluation.Submit") : t("Training.SubmitSolution")
                 }
-                next={actions.includes("next")}
-                retry={actions.includes("retry")}
+                next={!skip && actions.includes("next")}
+                nextLabel={run ? t("TrainingRun.Next") : t("Training.Next")}
+                nextDisabled={nextDisabled}
+                retry={skip !== undefined || actions.includes("retry")}
+                onSkip={skip}
+                skipped={run?.skipped}
                 onHint={() => void sessions.hint(id)}
                 onShowSolution={() => void sessions.submit(id, true)}
                 onSubmit={submit}
-                onNext={() => void sessions.next(id)}
-                onRetry={() => void sessions.retry(id)}
+                onNext={next}
+                onRetry={skip ? anotherPuzzle : () => void sessions.retry(id)}
                 classify={
                   puzzle && !puzzle.kind
                     ? {
@@ -525,7 +542,7 @@ export default function ChessRiddleTraining({
             id={id}
             type={visualization}
             state={state}
-            values={settings.values}
+            values={values}
             settingsReady={settings.status === "ready"}
           />
         </Portal>

@@ -167,7 +167,7 @@ test("dirty origin-none play and puzzle tabs do not block", () => {
     ).toEqual([]);
 });
 
-test.each(["endgames", "coordinates"] as const)(
+test.each(["endgames", "coordinates", "training"] as const)(
     "%s: the tab owns no tree and never blocks, even over unreadable storage",
     (type) => {
         const id = uuid();

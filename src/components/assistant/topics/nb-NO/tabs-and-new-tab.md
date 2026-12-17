@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Faner og siden Ny fane
 summary: Åpne, bytt, omorganiser, gi nytt navn til, dupliser og lukk faner, og start oppgaver fra siden Ny fane.
-source: f327efa6305bacd9
+source: 5b40115565b0efe8
 ---
 
 Navigasjonsraden øverst inneholder programmenyen, en festet lenke til [[page:library]] ({{label:SideBar.Library}}), eventuelle åpne sidefaner ([[page:accounts]], [[page:engines]], [[page:settings]]), brettfanene dine og knappene {{label:Navigation.Feedback}} og {{label:Navigation.Assistant}}.
@@ -13,6 +13,7 @@ På [[page:new-tab]] starter handlingsknappene en arbeidsflyt i den gjeldende fa
 - {{label:Home.Card.PlayChess.Button}}: spill mot en computer eller et annet menneske.
 - {{label:Home.Card.AnalysisBoard.Title}}: åpne et tomt analysebrett.
 - {{label:Home.Card.Puzzle.Title}}: åpne oppgavetrening.
+- {{label:TrainingRun.Title}}: En veiledet økt med ulike øvelser.
 - {{label:Home.Card.Endgames.Title}}: øv på teoretiske sluttspill mot Studio.
 - {{label:Coordinates.Title}}: Lær navnene på feltene.
 - {{label:Home.Card.NewRepertoire.Title}}: opprett en ny åpningsrepertoarfil.

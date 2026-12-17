@@ -1,5 +1,5 @@
 import { Button, Divider, Paper } from "@mantine/core";
-import { ArrowRight, Eye, Lightbulb, Send } from "lucide-react";
+import { ArrowRight, Eye, Lightbulb, Send, SkipForward } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { TrainingPuzzleType } from "@/bindings";
 import { Emoji } from "@/components/common/Emoji";
@@ -20,7 +20,11 @@ export default function TrainingActionDock({
   canSubmit,
   submitLabel,
   next,
+  nextLabel,
+  nextDisabled = false,
   retry,
+  onSkip,
+  skipped = false,
   onHint,
   onShowSolution,
   onSubmit,
@@ -36,7 +40,12 @@ export default function TrainingActionDock({
   canSubmit: boolean;
   submitLabel: string;
   next: boolean;
+  nextLabel: string;
+  nextDisabled?: boolean;
   retry: boolean;
+  /** A training session goes on without this exercise, for which there is no puzzle. */
+  onSkip?: () => void;
+  skipped?: boolean;
   onHint: () => void;
   onShowSolution: () => void;
   onSubmit: () => void;
@@ -46,7 +55,7 @@ export default function TrainingActionDock({
   classify?: { pending: boolean; onGuess: (type: TrainingPuzzleType) => void };
 }) {
   const { t } = useTranslation();
-  if (!solving && !next && !retry) return null;
+  if (!solving && !next && !retry && !onSkip) return null;
   return (
     <Paper withBorder className={classes.dock} data-training-actions>
       {solving && (
@@ -112,8 +121,27 @@ export default function TrainingActionDock({
         </>
       )}
       {retry && (
-        <Button className={classes.primary} size="md" radius="xl" onClick={onRetry}>
+        <Button
+          className={classes.primary}
+          variant={onSkip ? "default" : undefined}
+          disabled={skipped}
+          size="md"
+          radius="xl"
+          onClick={onRetry}
+        >
           {t("Training.Retry")}
+        </Button>
+      )}
+      {onSkip && (
+        <Button
+          className={classes.primary}
+          size="md"
+          radius="xl"
+          rightSection={<SkipForward size={16} />}
+          disabled={skipped}
+          onClick={onSkip}
+        >
+          {t("TrainingRun.Skip")}
         </Button>
       )}
       {next && (
@@ -122,10 +150,11 @@ export default function TrainingActionDock({
           size="md"
           radius="xl"
           rightSection={<ArrowRight size={16} />}
+          disabled={nextDisabled}
           onClick={onNext}
           data-autofocus
         >
-          {t("Training.Next")}
+          {nextLabel}
         </Button>
       )}
     </Paper>

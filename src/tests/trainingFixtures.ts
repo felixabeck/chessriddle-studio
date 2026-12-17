@@ -24,6 +24,7 @@ export function nextRequest(
         positionalPercentage,
         pieces: null,
         openingMoves: null,
+        maxSolution: null,
     };
 }
 

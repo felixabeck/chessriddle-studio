@@ -1813,3 +1813,12 @@ finding ids and date.
 - **Ruled out:** A mode in the ChessRiddle menu, which would need an account and stand among rating, hint and submit controls that do not apply.
 - **Decided by the implementing session (not Felix's words):** the choices are remembered, the result stands in the panel instead of a pop-up, and the panel shows the personal best. Leaving the tab throws a timed round away and ends one without a limit. A round nobody answered is neither saved nor recorded. A board setting that names every square is shown as names at the edge here, because it would give every answer away. Technical record: `d-20261217-13`.
 - **Date:** 2026-12-17.
+
+## 2026-12-17 — The website's training sessions come to Studio
+
+- **Question:** How much of the website's Training Plan comes to Studio: Quickstart only, or the whole feature?
+- **Choice (Felix, 2026-12-17, accepting the recommendation):** A session player with warm-up, main part and cool-down, Quickstart, and starting the plans saved on the website. Creating, changing and sharing plans stays on the website, with a link. Its own card on the New Tab page, named "Training session", for everyone; a free account sees a short note that it needs Gold, with a link. The summary shows the accuracy per phase, the time, the rating changes and the website's optional feedback form. A session can go on in either place, and Studio asks before a new one ends the open one. The Coach sees a session's exercises together.
+- **Felix's words (verbatim, 2026-12-17):** "Do everything as you recommend. Full auto on a separate worktree. [...] You can do everything autonomously, so this works in the end."
+- **Ruled out:** A plan editor in Studio. The automatic training log (issue #21) comes later.
+- **Decided by the implementing session (not Felix's words):** the website's list of past sessions is not in Studio. The coordinates rounds of a session are a record of their own for the Coach, beside the puzzles, because one record has one kind of exercise. The mode menu, the filters and the offline switch are hidden while a session decides them. Technical record: `d-20261217-15`.
+- **Date:** 2026-12-17.

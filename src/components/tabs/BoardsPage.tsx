@@ -14,6 +14,7 @@ import MistakePractice from "../panels/analysis/MistakePractice";
 import Puzzles from "../puzzles/Puzzles";
 import CoordinatesTraining from "../coordinates/CoordinatesTraining";
 import EndgameTraining from "../endgames/EndgameTraining";
+import TrainingRunTab from "../trainingRun/TrainingRunTab";
 import NewTabHome from "./NewTabHome";
 import FileFreshnessGate from "./FileFreshnessGate";
 import TreeRecoveryGate from "./TreeRecoveryGate";
@@ -63,6 +64,8 @@ function TabSwitch({ tab, closeTab }: { tab: Tab; closeTab: (tabId: string) => v
         <BoardTabLayout>
           {tab.type === "coordinates" ? (
             <CoordinatesTraining id={tab.value} />
+          ) : tab.type === "training" ? (
+            <TrainingRunTab id={tab.value} />
           ) : (
             <EndgameTraining id={tab.value} />
           )}

@@ -132,6 +132,8 @@ export function ChessRiddleAccountCard({ onConnected }: { onConnected?: () => vo
     invalidLink: t("Home.ChessRiddle.Error.Server"),
     browser: t("Home.ChessRiddle.Error.Browser"),
     alreadyConnected: t("Home.ChessRiddle.Error.AlreadyConnected"),
+    goldRequired: t("Home.ChessRiddle.Error.Server"),
+    notFound: t("Home.ChessRiddle.Error.Server"),
   };
 
   if (unavailable || (!status && !error)) return null;

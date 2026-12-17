@@ -17,6 +17,7 @@ pub(crate) use coordinates::{
 };
 mod explanation;
 pub(crate) use explanation::{website_language, TrainingExplanation};
+pub(crate) mod runs;
 
 // Mirrors the server submission contract.
 pub(crate) const MAX_TRAINING_SUBMISSION_PLIES: usize = 7;
@@ -207,6 +208,10 @@ pub(crate) struct TrainingSettings {
     pub opening_moves: u8,
     // The website's `show_opening_blunder_moves`: whether the board plays the browsed opening.
     pub show_opening_moves: bool,
+    // The website's `last_training_config`: the last Quickstart start. Read only, as a start
+    // itself writes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_quickstart: Option<runs::Quickstart>,
 }
 
 /// One account setting. A save names the settings it changes, so it never writes back a value
@@ -314,6 +319,9 @@ pub(crate) struct TrainingNextRequest {
     pub pieces: Option<u8>,
     /// Opening blunder mode only, where it is required: the opening's length in full moves.
     pub opening_moves: Option<u8>,
+    /// The longest solution a training session asks for, in the server's count, which for every
+    /// mode but the opening blunder includes the move into the puzzle.
+    pub max_solution: Option<u8>,
 }
 
 impl TrainingNextRequest {
@@ -328,6 +336,7 @@ impl TrainingNextRequest {
             positional_percentage,
             pieces,
             opening_moves,
+            max_solution,
         } = self;
         validate_filters(*source, *difficulty, motif.as_deref())?;
         let belongs = |value: &Option<u8>, of: TrainingMode, valid: &dyn Fn(u8) -> bool| {
@@ -345,6 +354,11 @@ impl TrainingNextRequest {
             })
             || !belongs(opening_moves, TrainingMode::OpeningBlunder, &|value| {
                 OPENING_MOVES.contains(value)
+            })
+            || max_solution.is_some_and(|tokens| {
+                *source == TrainingSource::Mistakes
+                    || !runs::takes_max_solution(*mode)
+                    || !runs::valid_max_solution(tokens)
             })
             || exclude_ids.len() > MAX_TRAINING_EXCLUSIONS
             || exclude_ids.iter().any(|id| *id <= 0)
@@ -382,6 +396,9 @@ impl TrainingNextRequest {
         }
         if let Some(moves) = self.opening_moves {
             query.push(("max_ply", (u16::from(moves) * 2).to_string()));
+        }
+        if let Some(tokens) = self.max_solution {
+            query.push(("max_pv_length", tokens.to_string()));
         }
         (route, query)
     }
@@ -447,6 +464,8 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
         opening_blunder_max_moves: serde_json::Value,
         #[serde(default)]
         show_opening_blunder_moves: serde_json::Value,
+        #[serde(default)]
+        last_training_config: serde_json::Value,
     }
     let wire: Wire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
     Ok(TrainingSettings {
@@ -499,6 +518,7 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
         pieces: PIECES.read(&wire.pieceless_pieces),
         opening_moves: OPENING_MOVES.read(&wire.opening_blunder_max_moves),
         show_opening_moves: wire.show_opening_blunder_moves.as_bool().unwrap_or(false),
+        last_quickstart: runs::last_quickstart(&wire.last_training_config),
     })
 }
 
@@ -1778,7 +1798,10 @@ pub(crate) fn server_error(status: u16, body: &[u8]) -> AccountError {
         (403, Some("desktop_route_forbidden" | "desktop_settings_field_forbidden")) => {
             Some(AccountError::UpdateRequired)
         }
+        (403, Some("tier_required")) => Some(AccountError::GoldRequired),
         (409, Some("submission_in_progress")) => Some(AccountError::SubmissionInProgress),
+        // The key belongs to another request, so the same one would be refused again.
+        (409, Some("idempotency_key_request_mismatch")) => Some(AccountError::InvalidRequest),
         _ => None,
     };
     if let Some(error) = specific_reason {
@@ -2437,6 +2460,7 @@ mod tests {
             positional_percentage: None,
             pieces: None,
             opening_moves: None,
+            max_solution: None,
         }
     }
 
@@ -2500,6 +2524,39 @@ mod tests {
                 "{request:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_longest_solution_belongs_to_the_modes_that_take_one() {
+        use TrainingMode::{
+            Conversion, Evaluation, Mixed, OpeningBlunder, Pieceless, Positional, PreMoves,
+            Resistance, Tactic,
+        };
+        let asked = |source, mode, tokens| TrainingNextRequest {
+            positional_percentage: (mode == Mixed).then_some(50),
+            pieces: (mode == Pieceless).then_some(4),
+            opening_moves: (mode == OpeningBlunder).then_some(6),
+            max_solution: Some(tokens),
+            ..next(source, mode)
+        };
+        for mode in [Tactic, PreMoves, Pieceless, OpeningBlunder] {
+            let request = asked(TrainingSource::Tactics, mode, 4);
+            assert_eq!(request.validate(), Ok(()), "{mode:?}");
+            let (_, query) = request.query();
+            assert!(query.contains(&("max_pv_length", "4".into())), "{mode:?}");
+            for tokens in [0, 13] {
+                assert!(asked(TrainingSource::Tactics, mode, tokens)
+                    .validate()
+                    .is_err());
+            }
+        }
+        for mode in [Positional, Mixed, Evaluation, Conversion, Resistance] {
+            let refused = asked(TrainingSource::Tactics, mode, 4).validate();
+            assert_eq!(refused, Err(AccountError::InvalidRequest), "{mode:?}");
+        }
+        assert!(asked(TrainingSource::Mistakes, Tactic, 4)
+            .validate()
+            .is_err());
     }
 
     #[test]
@@ -3791,6 +3848,22 @@ mod tests {
                 409,
                 json!({"error":{"code":"CONFLICT","message":"Submission in progress","details":{"reason":"submission_in_progress","retry_after_ms":1000}}}),
                 AccountError::SubmissionInProgress,
+            ),
+            // Refused for good, so nobody sends the same request again by itself.
+            (
+                409,
+                json!({"error":{"code":"CONFLICT","message":"Conflict","details":{"reason":"idempotency_key_request_mismatch"}}}),
+                AccountError::InvalidRequest,
+            ),
+            (
+                409,
+                json!({"error":{"code":"CONFLICT","message":"Conflict","details":{"reason":"training_result_sequence_mismatch"}}}),
+                AccountError::Server,
+            ),
+            (
+                403,
+                json!({"error":{"code":"FORBIDDEN","message":"Forbidden","details":{"reason":"tier_required"}}}),
+                AccountError::GoldRequired,
             ),
             (429, json!({"message":"secret"}), AccountError::RateLimited),
             (

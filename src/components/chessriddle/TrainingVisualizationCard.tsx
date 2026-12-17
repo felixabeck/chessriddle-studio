@@ -42,12 +42,12 @@ export default function TrainingVisualizationCard({
   const { puzzle, game, opening, phase } = state;
   const solving = phase === "solving";
   const fixed = !settingsReady || phase === "submitting";
-  /** A setting the server picks the puzzle by: a mistake was picked already. */
+  /** A setting the server picks the puzzle by: a mistake or an exercise was picked already. */
   const loadsNext = (patch: Partial<TrainingSettings>) => {
     trainingSettings.change(patch);
     void sessions.next(id);
   };
-  const picksPuzzle = state.source === "tactics";
+  const picksPuzzle = state.source === "tactics" && !state.exercise;
   const title = {
     preMoves: t("Training.PreMoves"),
     pieceless: t("Training.Pieces"),
@@ -76,7 +76,7 @@ export default function TrainingVisualizationCard({
             }
           />
         )}
-        {type === "preMoves" && (
+        {type === "preMoves" && !state.exercise && (
           <CountSelect
             label={t("Training.PreMovesCount")}
             value={Math.min(values.preMoves, announced)}

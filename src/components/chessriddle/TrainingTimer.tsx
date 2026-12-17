@@ -2,6 +2,7 @@ import { Text } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TrainingSettings } from "@/bindings";
+import { formatClockInput } from "@/utils/clock";
 
 export default function TrainingTimer({
   start,
@@ -27,7 +28,7 @@ export default function TrainingTimer({
       role="timer"
       aria-label={t("Training.Settings.ShowTimer")}
     >
-      {`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}
+      {formatClockInput(seconds)}
     </Text>
   );
 }

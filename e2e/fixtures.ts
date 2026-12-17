@@ -2113,7 +2113,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         chessriddle_training_available: { result: false },
         chessriddle_training_settings: { error: "updateRequired" },
         chessriddle_training_motifs: { result: [] },
-        chessriddle_open_website: { result: null },
+        chessriddle_open_page: { result: null },
         open_external_url: { result: null },
         print_webview: { result: null },
         library_sync_snapshot: {

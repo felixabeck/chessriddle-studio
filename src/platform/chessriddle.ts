@@ -25,6 +25,8 @@ const accountErrors: Record<AccountError, true> = {
     invalidLink: true,
     browser: true,
     alreadyConnected: true,
+    goldRequired: true,
+    notFound: true,
 };
 
 /** Only the native closed error vocabulary crosses this account boundary. */

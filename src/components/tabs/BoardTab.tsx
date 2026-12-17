@@ -12,6 +12,7 @@ import {
   PuzzlesIcon,
   CoordinatesIcon,
   EndgamesIcon,
+  TrainingSessionIcon,
   GameIcon,
   DatabaseIcon,
 } from "@/components/common/iconCatalog";
@@ -119,6 +120,9 @@ export function BoardTabIcon({ tab }: { tab: Tab }) {
   }
   if (tab.type === "coordinates") {
     return <CoordinatesIcon size="0.875rem" />;
+  }
+  if (tab.type === "training") {
+    return <TrainingSessionIcon size="0.875rem" />;
   }
   if (tab.type === "play") {
     return <GameIcon size="0.875rem" />;

@@ -85,9 +85,65 @@ async chessriddleCoordinatesSubmit(request: CoordinatesSubmission) : Promise<Res
     else return { status: "error", error: e  as any };
 }
 },
-async chessriddleOpenUpgrade() : Promise<Result<null, AccountError>> {
+async chessriddleOpenPage(page: WebsitePage) : Promise<Result<null, AccountError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("chessriddle_open_upgrade") };
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_open_page", { page }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async chessriddleActiveRun() : Promise<Result<TrainingRun | null, AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_active_run") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async chessriddleTrainingPlans() : Promise<Result<RunPlan[], AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_plans") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async chessriddleStartRun(start: RunStart, idempotencyKey: string) : Promise<Result<TrainingRun, AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_start_run", { start, idempotencyKey }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async chessriddleReadRun(runId: number) : Promise<Result<TrainingRun, AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_read_run", { runId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async chessriddleSubmitRun(request: RunSubmission) : Promise<Result<RunPosition, AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_submit_run", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async chessriddleAbortRun(runId: number) : Promise<Result<TrainingRun, AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_abort_run", { runId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async chessriddleRunFeedback(runId: number, feedback: RunFeedback) : Promise<Result<TrainingRun, AccountError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("chessriddle_run_feedback", { runId, feedback }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -149,14 +205,6 @@ async chessriddleSaveTrainingSettings(change: TrainingSettingsChange) : Promise<
 async chessriddleTrainingMotifs() : Promise<Result<string[], AccountError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("chessriddle_training_motifs") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async chessriddleOpenWebsite() : Promise<Result<null, AccountError>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("chessriddle_open_website") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3308,7 +3356,15 @@ scoresheetPhotosDropped: "scoresheet-photos-dropped"
 
 export type AccountCollectionPreparation = { collection: CollectionDescriptor | null; migrationRequired: boolean; destination: PathRef; pendingBatch: FileWorkspaceHandle | null }
 export type AccountCompletion = { id: string; request: AccountImportRequest; progressId: string; attempt: number; outcome: CompletionOutcome<AccountImportResult>; publication: ArtifactPublication | null; committedDatabase: DatabaseHandle | null; deletionPending: boolean; importing: boolean }
-export type AccountError = "noMatch" | "notConnected" | "dailyLimit" | "updateRequired" | "invalidRequest" | "submissionInProgress" | "engineTimeout" | "engineBusy" | "engineUnavailable" | "unavailable" | "busy" | "storage" | "network" | "rateLimited" | "server" | "invalidGrant" | "authentication" | "invalidLink" | "browser" | "alreadyConnected"
+export type AccountError = "noMatch" | "notConnected" | "dailyLimit" | "updateRequired" | "invalidRequest" | "submissionInProgress" | "engineTimeout" | "engineBusy" | "engineUnavailable" | "unavailable" | "busy" | "storage" | "network" | "rateLimited" | "server" | "invalidGrant" | "authentication" | "invalidLink" | "browser" | "alreadyConnected" | 
+/**
+ * The account's plan does not include this.
+ */
+"goldRequired" | 
+/**
+ * The account has no such run or training plan (any more).
+ */
+"notFound"
 export type AccountIdentity = { provider: string; account: string }
 export type AccountImportRequest = { provider: string; account: string; accountHandle: LichessAccountHandle | null; destination: PathRef; pendingBatch: FileWorkspaceHandle | null; sinceMs: bigint | null; target: AccountImportTarget }
 export type AccountImportResult = { collectionNotice: boolean }
@@ -6004,6 +6060,10 @@ export type PuzzleRootHandleKind = "puzzleRoot"
 export type QueryOptions<SortT> = { skipCount: boolean; page?: number | null; pageSize?: number | null; sort: SortT; direction: SortDirection }
 export type QueryResponse<T> = { data: T; count: number | null }
 /**
+ * The Quickstart form. A motif counts only for easy tactics; the server drops any other.
+ */
+export type Quickstart = { minutes: number; focus: RunFocus; difficulty: RunDifficulty; motif: string | null }
+/**
  * The games of one rating band in which both players are rated and the result is known.
  */
 export type RatingBandScore = { 
@@ -6128,6 +6188,85 @@ export type ReviewedWindowQuery = { rulesVersion: number; mode: ReviewedWindowMo
 timeClasses: ReviewTimeClass[]; userSide: ReviewUserSide | null }
 export type ReviewedWindowResult = { rows: ReviewedSummaryRow[]; cut: boolean }
 export type RootFailure = "changed" | "missing" | "unusable" | "permission" | "too-large" | "interrupted-move"
+export type RunDifficulty = "easy" | "normal" | "difficult"
+/**
+ * One puzzle of a run, with its own filters. What is absent follows the account's settings.
+ */
+export type RunExercise = { source: TrainingSource; mode: TrainingMode; difficulty: number; motif: string | null; 
+/**
+ * The longest solution in the server's count, for the modes that take one.
+ */
+maxSolution: number | null; positionalPercentage: number | null; preMoves: number | null; pieces: number | null; openingMoves: number | null }
+export type RunFeedback = { difficulty: RunFeel; variety: RunFeel; warmupLength: RunFeel; mainLength: RunFeel; cooldownLength: RunFeel; comment: string }
+/**
+ * One answer of the feedback form: below, at or above what the player would like.
+ */
+export type RunFeel = 
+/**
+ * Too easy, too repetitive, too short.
+ */
+"low" | "right" | 
+/**
+ * Too hard, too varied, too long.
+ */
+"high"
+export type RunFocus = "tactics" | "visualization"
+export type RunItem = { kind: "puzzle"; source: TrainingSource; mode: TrainingMode; correct: boolean } | 
+/**
+ * There was no puzzle to solve.
+ */
+{ kind: "skipped"; source: TrainingSource; mode: TrainingMode } | { kind: "coordinates"; score: number }
+/**
+ * What ends with a result: nothing, or the run jumps. The server allows one jump at most.
+ */
+export type RunJump = "main" | "cooldown" | "end"
+/**
+ * What a run was started from. A plan's name is the one it had at the start.
+ */
+export type RunOrigin = { kind: "quickstart"; choice: Quickstart } | { kind: "plan"; planId: string; name: string; minutes: number }
+export type RunPhase = "warmup" | "main" | "cooldown"
+/**
+ * A saved plan as the list shows it. Plans are made and changed on the website.
+ */
+export type RunPlan = { id: string; name: string; minimumMinutes: number; 
+/**
+ * The plan has everything a start needs.
+ */
+isComplete: boolean; lastUsedAt: string | null; 
+/**
+ * The share of right answers in percent, over the plan's finished sessions.
+ */
+accuracy: number | null }
+/**
+ * Where the run stands after a result.
+ */
+export type RunPosition = { sectionIndex: number; exerciseIndex: number; results: number; completed: boolean }
+export type RunRatings = { tactic: number | null; positional: number | null; visualization: number | null; evaluation: number | null }
+export type RunResult = { sectionIndex: number | null; phase: RunPhase | null; 
+/**
+ * Null for a coordinates round and a skipped exercise.
+ */
+correct: boolean | null; skipped: boolean; seconds: number }
+export type RunSection = { phase: RunPhase; content: RunSectionContent }
+export type RunSectionContent = 
+/**
+ * Every exercise once.
+ */
+{ kind: "fixed"; exercises: RunExercise[] } | 
+/**
+ * As many exercises as the section's share of the time allows; the last one repeats.
+ */
+{ kind: "timer"; share: number; exercises: RunExercise[] } | { kind: "coordinates"; mode: CoordinatesMode; seconds: number; showCoordinates: boolean; showPieces: boolean }
+export type RunStart = { kind: "quickstart"; choice: Quickstart } | { kind: "plan"; planId: string; minutes: number }
+export type RunStatus = "inProgress" | "completed" | "aborted"
+/**
+ * The result of one exercise. The same request, with the same key, is stored once.
+ */
+export type RunSubmission = { runId: number; sectionIndex: number; exerciseIndex: number; 
+/**
+ * How many results the run had before this one; the server refuses any other number.
+ */
+expectedResults: number; item: RunItem; seconds: number; sectionComplete: boolean; jump: RunJump | null; idempotencyKey: string }
 export type SampleOrder = "elo" | "date"
 export type SaveGameNoteInput = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: SaveGameNoteTakeawayInput[]; 
 /**
@@ -6479,7 +6618,12 @@ pieces: number | null;
 /**
  * Opening blunder mode only, where it is required: the opening's length in full moves.
  */
-openingMoves: number | null }
+openingMoves: number | null; 
+/**
+ * The longest solution a training session asks for, in the server's count, which for every
+ * mode but the opening blunder includes the move into the puzzle.
+ */
+maxSolution: number | null }
 /**
  * Which move of an opening was named as the blunder. `TrainingSubmission::decision_fen` is then the
  * position after that move, where the submitted line starts.
@@ -6519,6 +6663,15 @@ export type TrainingReviewRatingLine = { label: string; value: number;
  * Who entered the value (area 3); absent reads as the player's.
  */
 writer?: NotebookEntryWriter }
+export type TrainingRun = { id: number; status: RunStatus; origin: RunOrigin; sections: RunSection[]; totalMinutes: number; 
+/**
+ * Set for a run whose warm-up and cool-down end by time; null for one that plays every item.
+ */
+warmupMinutes: number | null; cooldownMinutes: number; sectionIndex: number; 
+/**
+ * The server does not count the exercises of a timer section; it stays 0 there.
+ */
+exerciseIndex: number; results: RunResult[]; ratingsBefore: RunRatings | null; ratingsAfter: RunRatings | null; hasFeedback: boolean }
 export type TrainingSessionNote = { id: string; date: string; minutes: number; areaId: string | null; areaName: string | null; materialId: string | null; materialTitle: string | null; text: string; 
 /**
  * The Coach logged this session and the player has not changed it since (area 3).
@@ -6531,7 +6684,7 @@ export type TrainingSessionNoteListResult = { notes: TrainingSessionNote[]; tota
  * the website changed since Studio read it.
  */
 export type TrainingSettingField = "difficulty" | "motif" | "showTimer" | "showMoveCounter" | "timerMode" | "timerDuration" | "ratedDefault" | "showMoves" | "positionalPercentage" | "preMoves" | "pieces" | "openingMoves" | "showOpeningMoves"
-export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number; ratedDefault: boolean; showMoves: boolean; showEntranceMove: boolean; positionalPercentage: number; preMoves: number; pieces: number; openingMoves: number; showOpeningMoves: boolean }
+export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number; ratedDefault: boolean; showMoves: boolean; showEntranceMove: boolean; positionalPercentage: number; preMoves: number; pieces: number; openingMoves: number; showOpeningMoves: boolean; lastQuickstart?: Quickstart | null }
 /**
  * A save: the settings as the renderer holds them and the fields the user changed.
  */
@@ -6694,6 +6847,10 @@ export type VersionSource = { kind: "file"; file: FileWorkspaceHandle } | { kind
  * A file that no longer exists, named by the bucket id Settings listed.
  */
 { kind: "removed"; bucket: string }
+/**
+ * The website's pages Studio opens in the browser.
+ */
+export type WebsitePage = { page: "home" } | { page: "upgrade" } | { page: "trainingPlans" } | { page: "trainingPlan"; planId: string }
 export type WorkPhase = "searchIndex" | "preparing"
 export type WorkspaceChoice<D> = { status: "activated"; descriptor: D } | { status: "pending"; grant: FolderSwitchGrant; displayName: string; itemCount: number }
 export type WorkspaceEntry = { handle: FileWorkspaceHandle; kind: WorkspaceEntryKind; name: string; children: WorkspaceEntry[]; metadata: WorkspaceMetadata | null; readError: ErrorCategory | null; gameCount: number | null; lastModified: bigint }

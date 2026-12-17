@@ -88,7 +88,7 @@ const mocks = vi.hoisted(() => ({
   chessriddleTrainingSubmit: vi.fn(),
   coachPracticeSessionAppend: vi.fn(),
   chessriddleMistakeCount: vi.fn(),
-  chessriddleOpenWebsite: vi.fn(),
+  chessriddleOpenPage: vi.fn(),
   chessriddleAccount: vi.fn(),
   connectChessriddle: vi.fn(),
   getPuzzleWorkspace: vi.fn(),
@@ -159,7 +159,7 @@ vi.mock("@/platform/tauri", async () => {
       coachPracticeSessionAppend: mocks.coachPracticeSessionAppend,
       chessriddleTrainingSubmit: mocks.chessriddleTrainingSubmit,
       chessriddleMistakeCount: mocks.chessriddleMistakeCount,
-      chessriddleOpenWebsite: mocks.chessriddleOpenWebsite,
+      chessriddleOpenPage: mocks.chessriddleOpenPage,
       chessriddleAccount: mocks.chessriddleAccount,
       connectChessriddle: mocks.connectChessriddle,
       getPuzzleWorkspace: mocks.getPuzzleWorkspace,
@@ -920,8 +920,8 @@ test("two mounted training tabs share settings and finished-attempt summaries", 
     root.render(
       <MantineProvider>
         <Provider store={createStore()}>
-          <ChessRiddleTraining id="training-one" sourceControl={null} onOffline={() => {}} />
-          <ChessRiddleTraining id="training-two" sourceControl={null} onOffline={() => {}} />
+          <ChessRiddleTraining id="training-one" lead={null} onOffline={() => {}} />
+          <ChessRiddleTraining id="training-two" lead={null} onOffline={() => {}} />
         </Provider>
       </MantineProvider>,
     ),
@@ -990,21 +990,21 @@ test("the website button invokes the fixed-destination command", async () => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
   await renderSource("chessriddle");
   await clickModeMenu("Training.Website");
-  expect(mocks.chessriddleOpenWebsite).toHaveBeenCalledExactlyOnceWith();
+  expect(mocks.chessriddleOpenPage).toHaveBeenCalledExactlyOnceWith({ page: "home" });
   expect(document.querySelector('[data-training-panel] [role="alert"]')).toBeNull();
 });
 
 test("a refused website command renders its typed error and can be retried", async () => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
-  mocks.chessriddleOpenWebsite.mockRejectedValueOnce("browser");
+  mocks.chessriddleOpenPage.mockRejectedValueOnce("browser");
   await renderSource("chessriddle");
   await clickModeMenu("Training.Website");
-  expect(mocks.chessriddleOpenWebsite).toHaveBeenCalledExactlyOnceWith();
+  expect(mocks.chessriddleOpenPage).toHaveBeenCalledExactlyOnceWith({ page: "home" });
   expect(document.querySelector('[data-training-panel] [role="alert"]')?.textContent).toBe(
     "Training.Error.Browser",
   );
   await clickModeMenu("Training.Website");
-  expect(mocks.chessriddleOpenWebsite).toHaveBeenCalledTimes(2);
+  expect(mocks.chessriddleOpenPage).toHaveBeenCalledTimes(2);
   expect(document.querySelector('[data-training-panel] [role="alert"]')).toBeNull();
 });
 
@@ -3766,7 +3766,7 @@ beforeEach(() => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(false);
   mocks.chessriddleTrainingNext.mockResolvedValue(trainingPuzzle);
   mocks.chessriddleMistakeCount.mockResolvedValue(2);
-  mocks.chessriddleOpenWebsite.mockResolvedValue(undefined);
+  mocks.chessriddleOpenPage.mockResolvedValue(undefined);
   mocks.chessriddleAccount.mockResolvedValue({ status: "disconnected" });
   mocks.connectChessriddle.mockResolvedValue(connectedAccount);
   mocks.board = null;

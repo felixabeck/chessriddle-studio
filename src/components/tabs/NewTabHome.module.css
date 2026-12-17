@@ -17,7 +17,7 @@
   row-gap: var(--mantine-spacing-md);
 }
 .actions {
-  /* With the buttons' own gap just small enough for one English row at 1440px. */
+  /* Between training and files where both fit in one row; else each group has rows of its own. */
   column-gap: calc(2 * var(--mantine-spacing-sm));
 }
 .actions > div {

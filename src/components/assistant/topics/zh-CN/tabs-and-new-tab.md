@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: 标签页与新建标签页页面
 summary: 打开、切换、排序、重命名、复制和关闭标签页，并从新建标签页页面开始工作。
-source: f327efa6305bacd9
+source: 5b40115565b0efe8
 ---
 
 顶部导航栏包含应用程序菜单、固定到 [[page:library]] ({{label:SideBar.Library}}) 的链接、已打开的页面标签（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、棋盘标签页，以及 {{label:Navigation.Feedback}} 和 {{label:Navigation.Assistant}} 按钮。
@@ -13,6 +13,7 @@ source: f327efa6305bacd9
 - {{label:Home.Card.PlayChess.Button}}：与引擎或另一位棋手对弈。
 - {{label:Home.Card.AnalysisBoard.Title}}：打开空白的分析棋盘。
 - {{label:Home.Card.Puzzle.Title}}：进入战术谜题训练。
+- {{label:TrainingRun.Title}}：由多种练习组成的引导式训练。
 - {{label:Home.Card.Endgames.Title}}：与 Studio 对弈，练习理论残局。
 - {{label:Coordinates.Title}}：熟悉格子的名称。
 - {{label:Home.Card.NewRepertoire.Title}}：创建新的开局库文件。

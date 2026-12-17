@@ -175,7 +175,7 @@ const currentTabSchema = z.object({
     name: z.string(),
     value: z.string(),
     treeKey: z.string().uuid().optional(),
-    type: z.enum(["new", "play", "analysis", "puzzles", "endgames", "coordinates"]),
+    type: z.enum(["new", "play", "analysis", "puzzles", "endgames", "coordinates", "training"]),
     puzzleSource: z.enum(["chessriddle", "offline", "lessons"]).optional().catch(undefined),
     /** Lesson training's group; absent or `null` = all groups. */
     lessonGroup: z
@@ -310,7 +310,7 @@ export function getTabTreeKey(tab: Tab): string {
 
 /** The trainers that keep nothing of an exercise: neither a stored tree nor one to copy or repair. */
 export function isTreelessTrainer(tab: Pick<Tab, "type">): boolean {
-    return tab.type === "endgames" || tab.type === "coordinates";
+    return tab.type === "endgames" || tab.type === "coordinates" || tab.type === "training";
 }
 
 /**

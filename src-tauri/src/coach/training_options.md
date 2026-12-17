@@ -33,8 +33,14 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
   - At least one branch must follow the opponent's best defence to the end. A weak reply of the opponent in the submitted line does not prove the solution.
   - A correct line that stops too early is not wrong: the player is asked to go on.
   - An estimate may be off by 40% of the engine's value, and by 0.7 pawns at least.
-- Only on the website, not in Studio: Riddle Streak, training plans, puzzle collections, friend duels and arenas.
-- Needs Gold on the website: Riddle Streak, training plans of one's own, creating puzzle collections and creating arenas. For prices and the exact limits send the player to chessriddle.com; you do not know them.
+- Only on the website, not in Studio: Riddle Streak, puzzle collections, friend duels and arenas.
+- Needs Gold on the website: Riddle Streak, training sessions and plans, creating puzzle collections and creating arenas. For prices and the exact limits send the player to chessriddle.com; you do not know them.
+
+## Training sessions
+The Training session tab (New Tab, "Training session"): one guided session of 20 to 90 minutes with warm-up, main part and cool-down, made of ChessRiddle puzzles of several types and rounds of coordinates.
+- Quickstart builds it from a length, a focus (Tactics or Visualization) and a difficulty. "My plans" starts a plan the player made on chessriddle.com; plans are created and changed only there.
+- Needs a connected ChessRiddle account with Gold. The player can pause a session and go on later, also on the website.
+- You, the Coach, can read its attempts with `practice_sessions`: the puzzles of one session are one practice session whose subject says so, and its coordinates rounds are another one. A session continued after a pause makes a new one. You do not see the session's plan or its summary.
 
 ## Endgames
 The Endgames tab (New Tab, "Endgames"): theoretical endgames against Studio, checked move by move with endgame tables. Win as the attacker or hold the draw as the defender, in several levels. Free, without an account and offline after at most one download. The player sees the results there; you, the Coach, cannot read them.

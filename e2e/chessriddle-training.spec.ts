@@ -79,7 +79,7 @@ const commands: NonNullable<MockScenario["commands"]> = {
     chessriddle_training_next: { result: puzzle },
     chessriddle_mistake_count: { result: 2 },
     chessriddle_training_submit: { result: verdict },
-    chessriddle_open_upgrade: { result: null },
+    chessriddle_open_page: { result: null },
     chessriddle_training_settings: { result: settings },
     chessriddle_training_motifs: { result: ["fork", "pin", "mateIn2"] },
     chessriddle_account: { result: { status: "disconnected" } },
@@ -1473,7 +1473,7 @@ test("unavailable connection keeps the existing offline Puzzles entry and view",
     page,
 }) => {
     await page.goto("/");
-    await expect(page.locator("[data-home-action]")).toHaveCount(9);
+    await expect(page.locator("[data-home-action]")).toHaveCount(10);
     await page.getByRole("button", { name: "Puzzles", exact: true }).click();
     await expect(page.getByPlaceholder("Select database")).toBeVisible();
     await expect(page.getByRole("radio", { name: "ChessRiddle", exact: true })).toHaveCount(0);
@@ -1620,7 +1620,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 });
                 await page.goto("/");
                 const homeActions = page.locator("[data-home-actions]");
-                await expect(homeActions.locator("[data-home-action]")).toHaveCount(9);
+                await expect(homeActions.locator("[data-home-action]")).toHaveCount(10);
                 const trainingButton = homeActions.getByRole("button", {
                     name: text("Home.Card.Puzzle.Title"),
                     exact: true,
@@ -2074,10 +2074,10 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     const upgrade = await page.evaluate(() =>
                         window.__E2E_TAURI__
                             .invocations()
-                            .filter((call) => call.command === "chessriddle_open_upgrade"),
+                            .filter((call) => call.command === "chessriddle_open_page"),
                     );
                     expect(upgrade).toHaveLength(1);
-                    expect(upgrade[0].args).toEqual({});
+                    expect(upgrade[0].args).toEqual({ page: { page: "upgrade" } });
                 } else if (error === "notConnected") {
                     await expect(
                         panel.getByRole("button", {

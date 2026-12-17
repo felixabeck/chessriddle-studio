@@ -1,7 +1,6 @@
 /** The registry of tab-scoped atom families and their release when a tab closes. */
 import type { Atom } from "jotai";
 import { atomFamily } from "jotai/utils";
-import { chessRiddleTrainingSessions } from "../chessRiddleTraining";
 
 const tabDisposers = new Set<(tabId: string) => void>();
 
@@ -64,7 +63,6 @@ export function tabEngineAtomFamily<EngineKey extends string, AtomType extends A
 
 /** Remove every runtime atom whose identity is a closed tab, including per-engine entries. */
 export function disposeTabAtoms(tabId: string) {
-    chessRiddleTrainingSessions.remove(tabId);
     for (const dispose of tabDisposers) dispose(tabId);
     for (const family of tabScopedFamilies) family.dispose(tabId);
 }

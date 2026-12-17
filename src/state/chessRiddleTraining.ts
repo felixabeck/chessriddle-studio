@@ -2,6 +2,7 @@ import type {
     AccountError,
     PracticeAttemptInput,
     PracticeAttemptNote,
+    RunExercise,
     TrainingMode,
     TrainingPuzzle,
     TrainingPuzzleType,
@@ -14,6 +15,7 @@ import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platfo
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import i18n from "@/i18n";
+import { registerTabDisposer } from "./atoms/tabFamilies";
 import { trainingSettings } from "./chessRiddleTrainingSettings";
 import { trainingRating, trainingSummary } from "./chessRiddleTrainingSummary";
 import { createTreeStore, type TreeStore } from "./store/tree";
@@ -62,9 +64,30 @@ type TrainingApi = Pick<
     | "chessriddleTrainingSubmit"
     | "chessriddleTrainingHint"
     | "chessriddleTrainingClassify"
-    | "chessriddleOpenUpgrade"
+    | "chessriddleOpenPage"
 >;
 type Operation = "availability" | "next" | "submit";
+
+/**
+ * The account's settings with the filters of a training session's exercise laid over them. The
+ * exercise decides its difficulty and motif alone; what else it leaves open stays the account's.
+ */
+export function exerciseSettings(
+    values: TrainingSettings,
+    exercise: RunExercise | null,
+): TrainingSettings {
+    if (!exercise) return values;
+    return {
+        ...values,
+        difficulty: exercise.difficulty,
+        motif: exercise.motif,
+        positionalPercentage: exercise.positionalPercentage ?? values.positionalPercentage,
+        preMoves: exercise.preMoves ?? values.preMoves,
+        pieces: exercise.pieces ?? values.pieces,
+        openingMoves: exercise.openingMoves ?? values.openingMoves,
+    };
+}
+
 /** The mode a fetch uses: mistakes always ask in tactic mode, whatever mode the tab remembers. */
 export function trainingFetchMode(source: TrainingSource, mode: TrainingMode): TrainingMode {
     return source === "tactics" ? mode : "tactic";
@@ -155,6 +178,8 @@ export type TrainingSession = {
     source: TrainingSource;
     /** The website's mode of the ChessRiddle source; mistakes ignore it. */
     mode: TrainingMode;
+    /** The exercise of a training session this puzzle is asked for; null in the Puzzles tab. */
+    exercise: RunExercise | null;
     available: boolean | null;
     mistakeCount: number | null;
     mistakeCountError: AccountError | null;
@@ -266,7 +291,9 @@ function mainlinePath(root: TreeNode): number[] {
     return path;
 }
 
-type CoachRecord = { id: string; source: TrainingSource; mode: TrainingMode; attempts: number };
+/** What belongs into one record for the Coach: a source and mode, or a whole training session. */
+type CoachRun = { key: string; subject: string };
+type CoachRecord = CoachRun & { id: string; attempts: number };
 
 /**
  * One ChessRiddle Training attempt as the Coach keeps it, read only from what was submitted and the
@@ -359,6 +386,10 @@ function trainingSubject(source: TrainingSource, mode: TrainingMode): string {
         : "ChessRiddle Training, mistakes";
 }
 
+function trainingRun(source: TrainingSource, mode: TrainingMode): CoachRun {
+    return { key: `${source} ${mode}`, subject: trainingSubject(source, mode) };
+}
+
 type Entry = {
     state: TrainingSession;
     request: symbol | null;
@@ -382,6 +413,8 @@ type Entry = {
      * back after the run ended still lands in the run it belongs to.
      */
     record: CoachRecord | null;
+    /** The training session whose exercises this tab solves; null in the Puzzles tab. */
+    run: CoachRun | null;
 };
 const retryable = new Set<AccountError>([
     "network",
@@ -449,6 +482,7 @@ export function createChessRiddleTrainingSessions(
                     rated: false,
                     engineAutoStarted: false,
                     mode: "tactic",
+                    exercise: null,
                     classification: null,
                     classifyPending: false,
                     classifyError: null,
@@ -466,6 +500,7 @@ export function createChessRiddleTrainingSessions(
                 coachCopy: null,
                 inflight: null,
                 record: null,
+                run: null,
             });
         return entries.get(tabId)!;
     };
@@ -473,6 +508,8 @@ export function createChessRiddleTrainingSessions(
         entry.state = { ...entry.state, ...patch };
         for (const listener of entry.listeners) listener();
     };
+    const valuesOf = (entry: Entry) =>
+        exerciseSettings(settings.get().values, entry.state.exercise);
     const inputRules = (state: TrainingSession) => {
         // A one-decision puzzle takes exactly one move, whatever the move counter shows.
         if (isOneDecision(state.puzzle?.kind)) return { cap: 1, threshold: 1 };
@@ -513,7 +550,7 @@ export function createChessRiddleTrainingSessions(
                 {
                     id: record.id,
                     surface: "chessriddle",
-                    subject: trainingSubject(record.source, record.mode),
+                    subject: record.subject,
                 },
                 trainingAttempt(submitted, verdict, wallClock()),
             );
@@ -664,14 +701,10 @@ export function createChessRiddleTrainingSessions(
         const identity = begin(entry);
         const selectedSource = source ?? entry.state.source;
         const selectedMode = mode ?? entry.state.mode;
-        const record = entry.record;
-        // Another source or mode starts another run for the Coach.
-        if (
-            record &&
-            (record.source !== selectedSource ||
-                record.mode !== trainingFetchMode(selectedSource, selectedMode))
-        )
-            endRecord(entry);
+        const fetchMode = trainingFetchMode(selectedSource, selectedMode);
+        // Another source, mode or training session starts another run for the Coach.
+        const run = entry.run ?? trainingRun(selectedSource, fetchMode);
+        if (entry.record && entry.record.key !== run.key) endRecord(entry);
         disposeTree(entry);
         entry.hintRequest = null;
         entry.classifyRequest = null;
@@ -704,9 +737,9 @@ export function createChessRiddleTrainingSessions(
             await Promise.all([settings.load(), summary.load()]);
             await settings.settled();
             if (!current(tabId, entry, identity)) return;
-            const effective = settings.effective();
+            const { exercise } = entry.state;
             // The source decides first: mistakes always ask in tactic mode and without filters.
-            const fetchMode = trainingFetchMode(selectedSource, selectedMode);
+            const effective = exerciseSettings(settings.effective(), exercise);
             const motif =
                 selectedSource === "tactics" && fetchMode === "tactic" ? effective.motif : null;
             const difficulty = selectedSource === "tactics" ? effective.difficulty : null;
@@ -720,6 +753,7 @@ export function createChessRiddleTrainingSessions(
                 positionalPercentage: fetchMode === "mixed" ? effective.positionalPercentage : null,
                 pieces: fetchMode === "pieceless" ? effective.pieces : null,
                 openingMoves: fetchMode === "openingBlunder" ? effective.openingMoves : null,
+                maxSolution: exercise?.maxSolution ?? null,
             });
             if (!current(tabId, entry, identity)) return;
             if (puzzle) trainingDecision(puzzle);
@@ -741,7 +775,7 @@ export function createChessRiddleTrainingSessions(
                         puzzle.sideToMove,
                     ),
                     undefined,
-                    () => trainingStillBoard(entry.state, settings.get().values) === null,
+                    () => trainingStillBoard(entry.state, valuesOf(entry)) === null,
                 );
                 treeStore = store;
                 entry.unsubscribeTree = store.subscribe(() => {
@@ -795,9 +829,12 @@ export function createChessRiddleTrainingSessions(
         const identity = begin(entry);
         const submitted = entry.coachCopy?.request === request ? entry.coachCopy : null;
         entry.record ??= {
+            ...(entry.run ??
+                trainingRun(
+                    entry.state.source,
+                    trainingFetchMode(entry.state.source, entry.state.mode),
+                )),
             id: uuid(),
-            source: entry.state.source,
-            mode: trainingFetchMode(entry.state.source, entry.state.mode),
             attempts: 0,
         };
         const record = entry.record;
@@ -894,7 +931,7 @@ export function createChessRiddleTrainingSessions(
             playerRating: summary.get().ratings[trainingRating(puzzle.kind)].rating,
             preMoves:
                 puzzle.kind === "preMoves" && game
-                    ? game.length - 1 - announcedFrom(game, settings.get().values.preMoves)
+                    ? game.length - 1 - announcedFrom(game, valuesOf(entry).preMoves)
                     : null,
             revealed: entry.state.revealed,
             game: puzzle.game,
@@ -1009,6 +1046,19 @@ export function createChessRiddleTrainingSessions(
         ensure: (tabId: string, source?: TrainingSource) => ensure(tabId, source).state,
         available,
         next,
+        /**
+         * Asks for the puzzle of a training session's exercise, with the exercise's own filters. The
+         * attempts of one `run` are one record for the Coach. Until `leave`, every further puzzle of
+         * the tab, a retry for example, is asked for the same way.
+         */
+        async serve(tabId: string, exercise: RunExercise, run: CoachRun) {
+            const entry = ensure(tabId);
+            // A submission still in flight belongs to a puzzle the session has left behind.
+            begin(entry);
+            entry.run = run;
+            publish(entry, { exercise, phase: "idle" });
+            await next(tabId, exercise.source, exercise.mode);
+        },
         submit,
         /** Plays the entrance move of a puzzle that has just loaded, unless it was played already. */
         playEntrance(tabId: string) {
@@ -1046,10 +1096,12 @@ export function createChessRiddleTrainingSessions(
             if (entry && shown?.session === attempt.session && shown.number === attempt.number)
                 publish(entry, { coachAttempt: { ...shown, note } });
         },
-        /** The tab left ChessRiddle Training: its run for the Coach ends. */
+        /** The tab left ChessRiddle Training or its training session: the run for the Coach ends. */
         leave(tabId: string) {
             const entry = entries.get(tabId);
-            if (entry) endRecord(entry);
+            if (!entry) return;
+            endRecord(entry);
+            entry.run = null;
         },
         remove(tabId: string) {
             const entry = entries.get(tabId);
@@ -1318,7 +1370,7 @@ export function createChessRiddleTrainingSessions(
             const identity = Symbol("training upgrade");
             entry.upgradeRequest = identity;
             try {
-                await api.chessriddleOpenUpgrade();
+                await api.chessriddleOpenPage({ page: "upgrade" });
                 if (entries.get(tabId) === entry && entry.upgradeRequest === identity)
                     publish(entry, { upgradeError: null });
             } catch (cause) {
@@ -1338,5 +1390,7 @@ export const chessRiddleTrainingSessions = createChessRiddleTrainingSessions({
     chessriddleTrainingSubmit: (request) => tauri.chessriddleTrainingSubmit(request),
     chessriddleTrainingHint: (request) => tauri.chessriddleTrainingHint(request),
     chessriddleTrainingClassify: (request) => tauri.chessriddleTrainingClassify(request),
-    chessriddleOpenUpgrade: () => tauri.chessriddleOpenUpgrade(),
+    chessriddleOpenPage: (page) => tauri.chessriddleOpenPage(page),
 });
+
+registerTabDisposer((tabId) => chessRiddleTrainingSessions.remove(tabId));

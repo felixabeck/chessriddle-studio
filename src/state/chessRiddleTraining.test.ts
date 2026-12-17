@@ -2,7 +2,7 @@ import { trainingSubmissionTree } from "@/utils/chessRiddleTraining";
 import { defaultTree } from "@/utils/treeReducer";
 import { makeUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
-import { expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type {
     TrainingClassification,
     TrainingClassifyRequest,
@@ -16,6 +16,7 @@ import {
     createChessRiddleTrainingSessions,
     chessRiddleTrainingSessions,
     trainingStillBoard,
+    exerciseSettings,
 } from "./chessRiddleTraining";
 import { disposeTabAtoms } from "./atoms";
 import {
@@ -95,7 +96,7 @@ function fixture(
         ),
         chessriddleTrainingClassify:
             vi.fn<(request: TrainingClassifyRequest) => Promise<TrainingClassification>>(),
-        chessriddleOpenUpgrade: vi.fn().mockResolvedValue(undefined),
+        chessriddleOpenPage: vi.fn().mockResolvedValue(undefined),
     };
     let clock = 0;
     let key = 0;
@@ -649,7 +650,7 @@ test("availability, count, upgrade, reveal and empty mistakes have production se
     await sessions.refreshMistakeCount("tab");
     expect(sessions.get("tab")?.mistakeCount).toBe(2);
     await sessions.openUpgrade("tab");
-    expect(api.chessriddleOpenUpgrade).toHaveBeenCalledTimes(1);
+    expect(api.chessriddleOpenPage).toHaveBeenCalledExactlyOnceWith({ page: "upgrade" });
     await sessions.next("tab");
     await sessions.submit("tab", true);
     expect(api.chessriddleTrainingSubmit.mock.calls[0][0]).toMatchObject({
@@ -2579,4 +2580,109 @@ test.each([
         Object.assign(i18n, before);
     }
     expect(api.chessriddleTrainingSubmit.mock.calls[0][0].language).toBe(expected);
+});
+
+describe("the exercises of a training session", () => {
+    const exercise = {
+        source: "tactics",
+        mode: "tactic",
+        difficulty: -250,
+        motif: "fork",
+        maxSolution: 3,
+        positionalPercentage: null,
+        preMoves: null,
+        pieces: null,
+        openingMoves: null,
+    } as const;
+    const run = { key: "run 7", subject: "ChessRiddle training session, saved plan" };
+
+    test("bring their own filters and leave the account's settings alone", async () => {
+        const save = vi.fn();
+        const { sessions, settings, api } = fixture({
+            chessriddleTrainingSettings: vi.fn().mockResolvedValue(defaultTrainingSettings),
+            chessriddleSaveTrainingSettings: save,
+            chessriddleTrainingMotifs: vi.fn().mockResolvedValue(["fork"]),
+        });
+        await sessions.serve("tab", exercise, run);
+        expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith({
+            ...nextRequest("tactics", "tactic", [], -250, "fork", null),
+            maxSolution: 3,
+        });
+        await sessions.serve(
+            "tab",
+            { ...exercise, mode: "mixed", motif: null, positionalPercentage: 70 },
+            run,
+        );
+        expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+            expect.objectContaining({ mode: "mixed", positionalPercentage: 70 }),
+        );
+        await sessions.serve("tab", { ...exercise, mode: "pieceless", pieces: 4 }, run);
+        expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+            expect.objectContaining({ mode: "pieceless", pieces: 4 }),
+        );
+        await sessions.serve("tab", { ...exercise, mode: "openingBlunder", openingMoves: 12 }, run);
+        expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+            expect.objectContaining({ mode: "openingBlunder", openingMoves: 12 }),
+        );
+        expect(save).not.toHaveBeenCalled();
+        expect(settings.get().values.motif).toBeNull();
+    });
+
+    test("decide how many moves a pre-moves puzzle announces", () => {
+        const values = exerciseSettings(defaultTrainingSettings, { ...exercise, preMoves: 5 });
+        expect(values).toMatchObject({ preMoves: 5, difficulty: -250, motif: "fork" });
+        // What the exercise leaves open stays the account's.
+        expect(values.pieces).toBe(defaultTrainingSettings.pieces);
+        expect(exerciseSettings(defaultTrainingSettings, null)).toBe(defaultTrainingSettings);
+    });
+
+    test("a pre-moves puzzle is solved and recorded with the exercise's number of moves", async () => {
+        // The account announces 3 of the 5 half-moves, the exercise only the last one.
+        const { sessions, recorder, api } = fixture();
+        api.chessriddleTrainingNext.mockResolvedValue(preMovesPuzzle);
+        await sessions.serve("tab", { ...exercise, mode: "preMoves", preMoves: 1 }, run);
+        const state = sessions.get("tab")!;
+        const game = trainingGameSteps(preMovesPuzzle.game!.moves);
+        const values = exerciseSettings(defaultTrainingSettings, state.exercise);
+        expect(trainingStillBoard(state, values)!.fen).toBe(game[4].fen);
+        await sessions.submit("tab", true);
+        expect(recorder.append.mock.calls[0][1].puzzle.preMoves).toBe(1);
+    });
+
+    test("are one record for the Coach across modes and sources, until the session is left", async () => {
+        const { sessions, recorder, api } = fixture();
+        const solve = async () => {
+            sessions.playEntrance("tab");
+            fill(sessions);
+            await sessions.submit("tab");
+        };
+        await sessions.serve("tab", exercise, run);
+        await solve();
+        api.chessriddleTrainingNext.mockResolvedValueOnce({ ...puzzle, source: "mistakes" });
+        await sessions.serve("tab", { ...exercise, source: "mistakes" }, run);
+        await solve();
+        const [first, second] = recorder.append.mock.calls.map(([start]) => start);
+        expect(first).toMatchObject({ surface: "chessriddle", subject: run.subject });
+        expect(second.id).toBe(first.id);
+        expect(recorder.end).not.toHaveBeenCalled();
+        sessions.leave("tab");
+        await vi.waitFor(() => expect(recorder.end).toHaveBeenCalledExactlyOnceWith(first.id));
+        // Afterwards the tab records what it trains by itself again.
+        await sessions.next("tab", "tactics", "tactic");
+        await solve();
+        const third = recorder.append.mock.calls[2][0];
+        expect(third.id).not.toBe(first.id);
+        expect(third.subject).toBe("ChessRiddle Training, tactics, tactic mode");
+    });
+
+    test("another session starts another record", async () => {
+        const { sessions, recorder } = fixture();
+        for (const key of ["run 7", "run 8"]) {
+            await sessions.serve("tab", exercise, { ...run, key });
+            sessions.playEntrance("tab");
+            fill(sessions);
+            await sessions.submit("tab");
+        }
+        expect(new Set(recorder.append.mock.calls.map(([start]) => start.id)).size).toBe(2);
+    });
 });

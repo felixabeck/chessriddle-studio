@@ -428,7 +428,7 @@ test("select, duplicate, rename, reorder and new tab are callable without Boards
   await vi.waitFor(() => expect(fixtures.navigate).toHaveBeenCalledWith({ to: "/" }));
 });
 
-test.each(["endgames", "coordinates"] as const)(
+test.each(["endgames", "coordinates", "training"] as const)(
   "duplicating a %s tab seeds no tree",
   async (type) => {
     store.set(
@@ -479,7 +479,7 @@ test("duplicating a repertoire tree tab makes an analysis of its own (f-20261212
   );
 });
 
-test.each(["new", "endgames", "coordinates"] as const)(
+test.each(["new", "endgames", "coordinates", "training"] as const)(
   "closing a %s tab over unreadable storage creates no tree and closes",
   async (type) => {
     fixtures.tabs = [

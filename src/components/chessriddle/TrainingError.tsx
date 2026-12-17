@@ -26,6 +26,8 @@ export function trainingErrorMessage(error: AccountError, t: TFunction): string 
     invalidLink: t("Training.Error.Server"),
     browser: t("Training.Error.Browser"),
     alreadyConnected: t("Training.Error.Server"),
+    goldRequired: t("TrainingRun.Gold"),
+    notFound: t("TrainingRun.NotFound"),
   };
   return messages[error];
 }

@@ -300,6 +300,9 @@ vi.mock("../puzzles/Puzzles", () => ({ default: () => <div data-testid="puzzles-
 vi.mock("../coordinates/CoordinatesTraining", () => ({
   default: ({ id }: { id: string }) => <div data-testid="coordinates-child">{id}</div>,
 }));
+vi.mock("../trainingRun/TrainingRunTab", () => ({
+  default: ({ id }: { id: string }) => <div data-testid="training-child">{id}</div>,
+}));
 vi.mock("../endgames/EndgameTraining", () => ({
   default: ({ id }: { id: string }) => <div data-testid="endgames-child">{id}</div>,
 }));
@@ -1555,7 +1558,7 @@ test("mistake practice stands in place of the board only for the game it was sta
   }
 });
 
-test.each(["endgames", "coordinates"] as const)(
+test.each(["endgames", "coordinates", "training"] as const)(
   "%s: the tab renders its trainer without a tree store or recovery gate",
   async (type) => {
     store.set(tabsAtom, [{ ...fixtures.tabs[0]!, type }]);

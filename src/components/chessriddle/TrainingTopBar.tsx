@@ -51,6 +51,12 @@ export default function TrainingTopBar({
   const modes = trainingModes(t);
   const current = source === "tactics" ? modes.find((item) => item.mode === mode) : undefined;
   const modeLabel = current?.label ?? t("Training.Mistakes");
+  const modeContent = (
+    <>
+      <Emoji glyph={current?.glyph ?? emojiOf("due")} />
+      <span className={classes.modeLabel}>{modeLabel}</span>
+    </>
+  );
   const mistakesLabel =
     state.mistakeCount === null
       ? t("Training.Mistakes")
@@ -71,55 +77,61 @@ export default function TrainingTopBar({
       : t("Training.Session.Title");
   return (
     <Paper withBorder className={classes.bar} data-training-topbar>
-      <Menu
-        position="bottom-start"
-        shadow="md"
-        withinPortal
-        middlewares={FIT_TO_WINDOW}
-        classNames={{ dropdown: classes.menu, itemLabel: classes.menuLabel }}
-      >
-        <Menu.Target>
-          <UnstyledButton
-            className={classes.mode}
-            aria-label={`${t("Training.Mode")}: ${modeLabel}`}
-            data-training-mode
-          >
-            <Emoji glyph={current?.glyph ?? emojiOf("due")} />
-            <span className={classes.modeLabel}>{modeLabel}</span>
-            <ChevronDown size={14} aria-hidden />
-          </UnstyledButton>
-        </Menu.Target>
-        <Menu.Dropdown>
-          {modes.map((item) => (
-            <Menu.Item
-              key={item.mode}
-              leftSection={<Emoji glyph={item.glyph} />}
-              disabled={switchDisabled}
-              aria-current={current === item ? "true" : undefined}
-              onClick={() => void sessions.next(id, "tactics", item.mode)}
-              data-training-mode-item={item.mode}
+      {/* A training session decides the mode of its exercises. */}
+      {state.exercise ? (
+        <span className={classes.chip} data-training-mode>
+          {modeContent}
+        </span>
+      ) : (
+        <Menu
+          position="bottom-start"
+          shadow="md"
+          withinPortal
+          middlewares={FIT_TO_WINDOW}
+          classNames={{ dropdown: classes.menu, itemLabel: classes.menuLabel }}
+        >
+          <Menu.Target>
+            <UnstyledButton
+              className={classes.mode}
+              aria-label={`${t("Training.Mode")}: ${modeLabel}`}
+              data-training-mode
             >
-              {item.label}
+              {modeContent}
+              <ChevronDown size={14} aria-hidden />
+            </UnstyledButton>
+          </Menu.Target>
+          <Menu.Dropdown>
+            {modes.map((item) => (
+              <Menu.Item
+                key={item.mode}
+                leftSection={<Emoji glyph={item.glyph} />}
+                disabled={switchDisabled}
+                aria-current={current === item ? "true" : undefined}
+                onClick={() => void sessions.next(id, "tactics", item.mode)}
+                data-training-mode-item={item.mode}
+              >
+                {item.label}
+              </Menu.Item>
+            ))}
+            <Menu.Item
+              leftSection={<Emoji glyph={emojiOf("due")} />}
+              disabled={switchDisabled}
+              aria-current={source === "mistakes" ? "true" : undefined}
+              onClick={() => void sessions.next(id, "mistakes")}
+            >
+              {mistakesLabel}
             </Menu.Item>
-          ))}
-          <Menu.Item
-            leftSection={<Emoji glyph={emojiOf("due")} />}
-            disabled={switchDisabled}
-            aria-current={source === "mistakes" ? "true" : undefined}
-            onClick={() => void sessions.next(id, "mistakes")}
-          >
-            {mistakesLabel}
-          </Menu.Item>
-          <Menu.Divider />
-          <Menu.Item
-            leftSection={<ExternalLink size={14} />}
-            disabled={websitePending}
-            onClick={onOpenWebsite}
-          >
-            {t("Training.Website")}
-          </Menu.Item>
-        </Menu.Dropdown>
-      </Menu>
+            <Menu.Divider />
+            <Menu.Item
+              leftSection={<ExternalLink size={14} />}
+              disabled={websitePending}
+              onClick={onOpenWebsite}
+            >
+              {t("Training.Website")}
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      )}
       {/* A mixed puzzle's length is part of its type, so it shows only after the guess. */}
       {effective.showMoveCounter && puzzle?.kind && puzzle.kind !== "evaluation" && tree && (
         <span

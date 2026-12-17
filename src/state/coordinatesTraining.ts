@@ -21,7 +21,7 @@ import { type CoordinateSquare, randomSquare, squareChoices } from "./coordinate
 import { createZodStorage } from "./utils";
 
 /** The website keeps and compares the scores of rounds of this length only. */
-const STANDARD_ROUND_SECONDS = 30;
+export const STANDARD_ROUND_SECONDS = 30;
 /** How long the right answer stays in view before the next square. */
 export const REVEAL_MS = 1000;
 /** A new set of names takes no answer for this long, so a double click is not one. */
@@ -31,6 +31,7 @@ export const FLASH_MS = 700;
 /** The wrong clicks after which the square is shown. */
 const CLICKS_BEFORE_REVEAL = 2;
 const CLOCK_INTERVAL_MS = 100;
+const COORDINATES_SUBJECT = "Coordinates";
 /** The longest time one stored attempt can name. */
 const MAX_RECORDED_MS = 86_400_000;
 
@@ -145,6 +146,8 @@ type Entry = {
     saves: number;
     /** The tab's record for the Coach, minted with its first finished round. */
     record: PracticeSessionStart | null;
+    /** What the running round's record is called for the Coach. */
+    subject: string;
 };
 
 type CoordinatesEnvironment = {
@@ -203,6 +206,7 @@ export function createCoordinatesSessions(
                 fresh: {},
                 saves: 0,
                 record: null,
+                subject: COORDINATES_SUBJECT,
             };
             entries.set(tabId, entry);
         }
@@ -289,7 +293,7 @@ export function createCoordinatesSessions(
             },
         });
         if (!played) return;
-        entry.record ??= { id: id(), surface: "coordinates", subject: "Coordinates" };
+        entry.record ??= { id: id(), surface: "coordinates", subject: entry.subject };
         void recorder.append(entry.record, {
             exercise: config.mode,
             fen: coordinatesBoardFen(config.showPieces),
@@ -376,6 +380,10 @@ export function createCoordinatesSessions(
     });
 
     const leave = (entry: Entry) => end(entry, entry.state.round?.config.seconds === null);
+    const endRecord = (entry: Entry) => {
+        if (entry.record) recorder.end(entry.record.id);
+        entry.record = null;
+    };
 
     return {
         get: (tabId: string) => entries.get(tabId)?.state,
@@ -418,9 +426,11 @@ export function createCoordinatesSessions(
                 },
             });
         },
-        start(tabId: string, config: CoordinatesRoundConfig) {
+        /** `subject` names the rounds of a training session for the Coach. */
+        start(tabId: string, config: CoordinatesRoundConfig, subject = COORDINATES_SUBJECT) {
             const entry = ensure(tabId);
             if (entry.state.round) return;
+            entry.subject = subject;
             entry.startedAt = now();
             entry.deadline =
                 config.seconds === null ? null : entry.startedAt + config.seconds * 1000;
@@ -504,11 +514,22 @@ export function createCoordinatesSessions(
             if (waiting.length > 0)
                 publish(entry, { unsaved: [...entry.state.unsaved, ...waiting] });
         },
+        /** Forgets the last result, so that a training session's next round starts fresh. */
+        clearResult(tabId: string) {
+            const entry = ensure(tabId);
+            leave(entry);
+            publish(entry, { result: null });
+        },
+        /** The rounds so far are one finished record for the Coach; the next one opens another. */
+        endRecord(tabId: string) {
+            const entry = entries.get(tabId);
+            if (entry) endRecord(entry);
+        },
         remove(tabId: string) {
             const entry = entries.get(tabId);
             if (!entry) return;
             leave(entry);
-            if (entry.record) recorder.end(entry.record.id);
+            endRecord(entry);
             entry.listeners.clear();
             entries.delete(tabId);
         },

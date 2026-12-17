@@ -2,10 +2,11 @@
 
 use crate::{
     chessriddle_training::{
-        self as training, CoordinatesSaved, CoordinatesSubmission, TrainingClassification,
-        TrainingClassifyRequest, TrainingHintRequest, TrainingNextRequest, TrainingPuzzle,
-        TrainingSettings, TrainingSettingsChange, TrainingSource, TrainingSubmission,
-        TrainingVerdict,
+        self as training,
+        runs::{self, RunFeedback, RunPlan, RunPosition, RunStart, RunSubmission, TrainingRun},
+        CoordinatesSaved, CoordinatesSubmission, TrainingClassification, TrainingClassifyRequest,
+        TrainingHintRequest, TrainingNextRequest, TrainingPuzzle, TrainingSettings,
+        TrainingSettingsChange, TrainingSource, TrainingSubmission, TrainingVerdict,
     },
     credentials::{ChessRiddleAccountHandle, ChessRiddleAccountMetadata, ChessRiddleCredentials},
     error::Error,
@@ -194,6 +195,10 @@ pub(crate) enum AccountError {
     InvalidLink,
     Browser,
     AlreadyConnected,
+    /// The account's plan does not include this.
+    GoldRequired,
+    /// The account has no such run or training plan (any more).
+    NotFound,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -436,17 +441,56 @@ fn token_response(status: u16, body: &[u8]) -> Result<Tokens, AccountError> {
 }
 
 type BrowserOpener = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+
+/// The website's pages Studio opens in the browser.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Type)]
+#[serde(tag = "page", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) enum WebsitePage {
+    Home,
+    Upgrade,
+    TrainingPlans,
+    TrainingPlan {
+        // Spelled out because the exported type does not follow `rename_all_fields`.
+        #[serde(rename = "planId")]
+        plan_id: String,
+    },
+}
+
+impl WebsitePage {
+    fn path(&self) -> Result<String, AccountError> {
+        Ok(match self {
+            Self::Home => "/".into(),
+            Self::Upgrade => "/subscription".into(),
+            Self::TrainingPlans => "/training".into(),
+            Self::TrainingPlan { plan_id } => {
+                format!("/training/plans/{}", runs::wire_uuid(plan_id)?)
+            }
+        })
+    }
+}
+
+/// What Studio asks of the website's training sessions.
+enum RunRequest {
+    Active,
+    Plans,
+    Start { start: RunStart, key: String },
+    Read(i32),
+    Submit(RunSubmission),
+    Abort(i32),
+    Feedback(i32, RunFeedback),
+}
+
 enum Action {
     Next(TrainingNextRequest),
     Settings(Option<TrainingSettingsChange>),
     Motifs,
-    OpenWebsite(BrowserOpener),
+    OpenPage(WebsitePage, BrowserOpener),
     MistakeCount,
     Submit(TrainingSubmission),
     Hint(TrainingHintRequest),
     Classify(TrainingClassifyRequest),
     SubmitCoordinates(CoordinatesSubmission),
-    OpenUpgrade(BrowserOpener),
+    Run(RunRequest),
     Status,
     IsConnected,
     Connect(BrowserOpener),
@@ -479,6 +523,10 @@ enum Reply {
     HintSquare(Option<String>),
     Classification(TrainingClassification),
     CoordinatesSaved(CoordinatesSaved),
+    ActiveRun(Option<TrainingRun>),
+    Plans(Vec<RunPlan>),
+    Run(TrainingRun),
+    RunPosition(RunPosition),
     Opened,
     Status(AccountStatus),
     Connected(bool),
@@ -1128,6 +1176,76 @@ impl Worker {
         training::coordinates_saved(status, &response).map(Reply::CoordinatesSaved)
     }
 
+    /// One request about the account's runs. Every answer may hold a whole run or plan list.
+    async fn run_answer(
+        &mut self,
+        build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> Result<(u16, Vec<u8>), AccountError> {
+        let (status, _, body) = self
+            .authenticated_raw(self.http.clone(), runs::MAX_RUN_RESPONSE_BYTES, build)
+            .await?;
+        match status {
+            200 | 201 | 204 => Ok((status, body)),
+            404 => Err(AccountError::NotFound),
+            _ => Err(training::server_error(status, &body)),
+        }
+    }
+
+    async fn run(&mut self, request: RunRequest) -> Result<Reply, AccountError> {
+        let key = |value: &str| runs::wire_uuid(value).map(|key| key.to_string());
+        match request {
+            RunRequest::Active => {
+                let url = self.endpoints.api(runs::ACTIVE_RUN_ROUTE);
+                let (status, body) = self.run_answer(|http| http.get(&url)).await?;
+                if status == 204 {
+                    return Ok(Reply::ActiveRun(None));
+                }
+                runs::run(&body).map(|run| Reply::ActiveRun(Some(run)))
+            }
+            RunRequest::Plans => {
+                let url = self.endpoints.api(runs::RUN_PLANS_ROUTE);
+                let (_, body) = self.run_answer(|http| http.get(&url)).await?;
+                runs::plans(&body).map(Reply::Plans)
+            }
+            RunRequest::Start { start, key: id } => {
+                let (body, id) = (runs::start_body(&start)?, key(&id)?);
+                let url = self.endpoints.api(runs::RUNS_ROUTE);
+                let (_, answer) = self
+                    .run_answer(|http| http.post(&url).header("Idempotency-Key", &id).json(&body))
+                    .await?;
+                runs::run(&answer).map(Reply::Run)
+            }
+            RunRequest::Read(id) => {
+                let url = self.endpoints.api(&runs::run_route(id, "")?);
+                let (_, body) = self.run_answer(|http| http.get(&url)).await?;
+                runs::run(&body).map(Reply::Run)
+            }
+            RunRequest::Submit(request) => {
+                let (body, id) = (
+                    runs::submission_body(&request)?,
+                    key(&request.idempotency_key)?,
+                );
+                let route = runs::run_route(request.run_id, "/submit")?;
+                let url = self.endpoints.api(&route);
+                let (_, answer) = self
+                    .run_answer(|http| http.post(&url).header("Idempotency-Key", &id).json(&body))
+                    .await?;
+                runs::run_position(&answer).map(Reply::RunPosition)
+            }
+            RunRequest::Abort(id) => {
+                let url = self.endpoints.api(&runs::run_route(id, "/abort")?);
+                let (_, body) = self.run_answer(|http| http.post(&url)).await?;
+                runs::run(&body).map(Reply::Run)
+            }
+            RunRequest::Feedback(id, feedback) => {
+                let body = runs::feedback_body(&feedback)?;
+                let url = self.endpoints.api(&runs::run_route(id, "/feedback")?);
+                let (_, answer) = self.run_answer(|http| http.post(&url).json(&body)).await?;
+                runs::run(&answer).map(Reply::Run)
+            }
+        }
+    }
+
     async fn connect(&mut self, opener: BrowserOpener) -> Result<AccountStatus, AccountError> {
         if self.session.is_some() {
             return Err(AccountError::AlreadyConnected);
@@ -1280,23 +1398,17 @@ impl Worker {
             Action::Next(request) => self.next(request).await,
             Action::Settings(settings) => self.settings(settings).await,
             Action::Motifs => self.motifs().await,
-            Action::OpenWebsite(opener) => {
-                self.endpoints
-                    .open_link(&format!("{}/", self.endpoints.web_origin), opener.as_ref())?;
+            Action::OpenPage(page, opener) => {
+                let link = format!("{}{}", self.endpoints.web_origin, page.path()?);
+                self.endpoints.open_link(&link, opener.as_ref())?;
                 Ok(Reply::Opened)
             }
+            Action::Run(request) => self.run(request).await,
             Action::MistakeCount => self.mistake_count().await,
             Action::Submit(request) => self.submit(request).await,
             Action::Hint(request) => self.hint(request).await,
             Action::Classify(request) => self.classify(request).await,
             Action::SubmitCoordinates(request) => self.submit_coordinates(request).await,
-            Action::OpenUpgrade(opener) => {
-                self.endpoints.open_link(
-                    &format!("{}/subscription", self.endpoints.web_origin),
-                    opener.as_ref(),
-                )?;
-                Ok(Reply::Opened)
-            }
             Action::Status => self.status().await.map(Reply::Status),
             Action::IsConnected => Ok(Reply::Connected(self.session.is_some())),
             Action::Connect(opener) => self.connect(opener).await.map(Reply::Status),
@@ -1496,12 +1608,13 @@ pub(crate) async fn chessriddle_training_motifs(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn chessriddle_open_website(
+pub(crate) async fn chessriddle_open_page(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
+    page: WebsitePage,
 ) -> Result<(), AccountError> {
     match owner(&state)?
-        .request(Action::OpenWebsite(browser_opener(app)))
+        .request(Action::OpenPage(page, browser_opener(app)))
         .await?
     {
         Reply::Opened => Ok(()),
@@ -1511,15 +1624,108 @@ pub(crate) async fn chessriddle_open_website(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn chessriddle_open_upgrade(
-    app: tauri::AppHandle,
+pub(crate) async fn chessriddle_active_run(
     state: tauri::State<'_, crate::AppState>,
-) -> Result<(), AccountError> {
+) -> Result<Option<TrainingRun>, AccountError> {
     match owner(&state)?
-        .request(Action::OpenUpgrade(browser_opener(app)))
+        .request(Action::Run(RunRequest::Active))
         .await?
     {
-        Reply::Opened => Ok(()),
+        Reply::ActiveRun(value) => Ok(value),
+        _ => Err(AccountError::Server),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chessriddle_training_plans(
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<Vec<RunPlan>, AccountError> {
+    match owner(&state)?
+        .request(Action::Run(RunRequest::Plans))
+        .await?
+    {
+        Reply::Plans(value) => Ok(value),
+        _ => Err(AccountError::Server),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chessriddle_start_run(
+    state: tauri::State<'_, crate::AppState>,
+    start: RunStart,
+    idempotency_key: String,
+) -> Result<TrainingRun, AccountError> {
+    match owner(&state)?
+        .request(Action::Run(RunRequest::Start {
+            start,
+            key: idempotency_key,
+        }))
+        .await?
+    {
+        Reply::Run(value) => Ok(value),
+        _ => Err(AccountError::Server),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chessriddle_read_run(
+    state: tauri::State<'_, crate::AppState>,
+    run_id: i32,
+) -> Result<TrainingRun, AccountError> {
+    match owner(&state)?
+        .request(Action::Run(RunRequest::Read(run_id)))
+        .await?
+    {
+        Reply::Run(value) => Ok(value),
+        _ => Err(AccountError::Server),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chessriddle_submit_run(
+    state: tauri::State<'_, crate::AppState>,
+    request: RunSubmission,
+) -> Result<RunPosition, AccountError> {
+    match owner(&state)?
+        .request(Action::Run(RunRequest::Submit(request)))
+        .await?
+    {
+        Reply::RunPosition(value) => Ok(value),
+        _ => Err(AccountError::Server),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chessriddle_abort_run(
+    state: tauri::State<'_, crate::AppState>,
+    run_id: i32,
+) -> Result<TrainingRun, AccountError> {
+    match owner(&state)?
+        .request(Action::Run(RunRequest::Abort(run_id)))
+        .await?
+    {
+        Reply::Run(value) => Ok(value),
+        _ => Err(AccountError::Server),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn chessriddle_run_feedback(
+    state: tauri::State<'_, crate::AppState>,
+    run_id: i32,
+    feedback: RunFeedback,
+) -> Result<TrainingRun, AccountError> {
+    match owner(&state)?
+        .request(Action::Run(RunRequest::Feedback(run_id, feedback)))
+        .await?
+    {
+        Reply::Run(value) => Ok(value),
         _ => Err(AccountError::Server),
     }
 }
@@ -1690,6 +1896,8 @@ mod tests {
         classify_bodies: Mutex<Vec<serde_json::Value>>,
         coordinates_status: AtomicU16,
         coordinates_bodies: Mutex<Vec<serde_json::Value>>,
+        run_status: AtomicU16,
+        run_requests: Mutex<Vec<String>>,
         credentials: Arc<ChessRiddleCredentials>,
     }
 
@@ -1730,6 +1938,7 @@ mod tests {
             positional_percentage: None,
             pieces: None,
             opening_moves: None,
+            max_solution: None,
         })
     }
 
@@ -2055,6 +2264,48 @@ mod tests {
         (StatusCode::from_u16(status).unwrap(), Json(answer)).into_response()
     }
 
+    /// Every route of the website's training sessions; it keeps what was asked, key included.
+    async fn training_runs(
+        State(state): State<Arc<ServerState>>,
+        method: axum::http::Method,
+        uri: axum::http::Uri,
+        headers: HeaderMap,
+        body: String,
+    ) -> axum::response::Response {
+        attribution(&headers);
+        assert!(headers.contains_key("Authorization"));
+        let key = headers
+            .get("Idempotency-Key")
+            .map_or("-", |key| key.to_str().unwrap());
+        let asked = format!("{method} {uri} {key}");
+        state.run_requests.lock().unwrap().push(asked);
+        let path = uri.path();
+        let status = state.run_status.load(Ordering::SeqCst);
+        let answer = match status {
+            204 => return StatusCode::NO_CONTENT.into_response(),
+            403 => serde_json::json!({"error": {"code": "FORBIDDEN",
+                "details": {"reason": "tier_required", "required_tier": "gold"}}}),
+            404 => serde_json::json!({"error": {"code": "NOT_FOUND"}}),
+            409 => serde_json::json!({"error": {"code": "CONFLICT",
+                "details": {"reason": "training_result_sequence_mismatch"}}}),
+            _ if path.ends_with("/plans") => serde_json::json!({"plans": []}),
+            _ if path.ends_with("/submit") => {
+                assert!(serde_json::from_str::<serde_json::Value>(&body)
+                    .unwrap()
+                    .is_object());
+                serde_json::json!({"current_section_index": 1, "current_puzzle_index": 0,
+                    "session_completed": false, "results_count": 2})
+            }
+            _ => {
+                let mut run = runs::tests::run_wire();
+                // Longer than the bound of the other answers.
+                run["comment"] = serde_json::json!("x".repeat(2 * MAX_RESPONSE_BYTES));
+                run
+            }
+        };
+        (StatusCode::from_u16(status).unwrap(), Json(answer)).into_response()
+    }
+
     struct Fixture {
         endpoints: Endpoints,
         state: Arc<ServerState>,
@@ -2089,6 +2340,8 @@ mod tests {
                 classify_bodies: Mutex::new(Vec::new()),
                 coordinates_status: AtomicU16::new(201),
                 coordinates_bodies: Mutex::new(Vec::new()),
+                run_status: AtomicU16::new(200),
+                run_requests: Mutex::new(Vec::new()),
                 credentials,
             });
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2115,6 +2368,7 @@ mod tests {
                 .route("/api/v1/puzzles/1/hint", post(training_hint))
                 .route("/api/v1/puzzles/1/classify", post(training_classify))
                 .route("/api/v1/coordinates/submit", post(coordinates_submit))
+                .route("/api/v1/training/*rest", axum::routing::any(training_runs))
                 .with_state(state.clone());
             let (shutdown, stopped) = oneshot::channel();
             let task = tokio::spawn(async move {
@@ -2257,6 +2511,7 @@ mod tests {
             pieces: 6,
             opening_moves: 8,
             show_opening_moves: false,
+            last_quickstart: None,
         };
         let mut invalid_settings = Vec::new();
         for positional_percentage in [0, 5, 55, 95, 100] {
@@ -2459,6 +2714,7 @@ mod tests {
                     positional_percentage: percentage,
                     pieces: None,
                     opening_moves,
+                    max_solution: None,
                 }))
                 .await
                 .unwrap();
@@ -2519,6 +2775,7 @@ mod tests {
                         positional_percentage: percentage,
                         pieces: None,
                         opening_moves: None,
+                        max_solution: None,
                     }))
                     .await,
                 Err(AccountError::InvalidRequest)
@@ -2541,10 +2798,13 @@ mod tests {
         assert_eq!(fixture.state.training_queries.lock().unwrap().len(), sent);
         let expected = format!("{}/", fixture.endpoints.web_origin);
         owner
-            .request(Action::OpenWebsite(Arc::new(move |url| {
-                assert_eq!(url, expected);
-                Ok(())
-            })))
+            .request(Action::OpenPage(
+                WebsitePage::Home,
+                Arc::new(move |url| {
+                    assert_eq!(url, expected);
+                    Ok(())
+                }),
+            ))
             .await
             .unwrap();
         fixture.stop().await;
@@ -2772,6 +3032,118 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn each_run_request_reaches_its_route_and_a_retry_keeps_its_key() {
+        const KEY: &str = "650e8400-e29b-41d4-a716-446655440000";
+        let (_temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
+        credentials
+            .store("user".into(), "initial-refresh".into())
+            .await
+            .unwrap();
+        let fixture = Fixture::new(credentials);
+        let owner = fixture.owner();
+        let submission = || RunSubmission {
+            run_id: 41,
+            section_index: 0,
+            exercise_index: 1,
+            expected_results: 1,
+            item: runs::RunItem::Coordinates { score: 3 },
+            seconds: 30.0,
+            section_complete: false,
+            jump: None,
+            idempotency_key: KEY.into(),
+        };
+        let start = || RunRequest::Start {
+            start: RunStart::Plan {
+                plan_id: KEY.into(),
+                minutes: 30,
+            },
+            key: KEY.into(),
+        };
+        let feedback = || {
+            let right = runs::RunFeel::Right;
+            RunFeedback {
+                difficulty: right,
+                variety: right,
+                warmup_length: right,
+                main_length: right,
+                cooldown_length: right,
+                comment: String::new(),
+            }
+        };
+        let ask = |request| owner.request(Action::Run(request));
+        assert!(matches!(
+            ask(RunRequest::Active).await,
+            Ok(Reply::ActiveRun(Some(run))) if run.id == 41
+        ));
+        assert!(matches!(ask(RunRequest::Plans).await, Ok(Reply::Plans(_))));
+        assert!(matches!(ask(start()).await, Ok(Reply::Run(_))));
+        assert!(matches!(ask(RunRequest::Read(41)).await, Ok(Reply::Run(_))));
+        for _ in 0..2 {
+            assert!(matches!(
+                ask(RunRequest::Submit(submission())).await,
+                Ok(Reply::RunPosition(position)) if position.results == 2
+            ));
+        }
+        assert!(matches!(
+            ask(RunRequest::Abort(41)).await,
+            Ok(Reply::Run(_))
+        ));
+        assert!(matches!(
+            ask(RunRequest::Feedback(41, feedback())).await,
+            Ok(Reply::Run(_))
+        ));
+        let root = "/api/v1/training";
+        assert_eq!(
+            *fixture.state.run_requests.lock().unwrap(),
+            [
+                format!("GET {root}/sessions/active -"),
+                format!("GET {root}/plans?per_page=100 -"),
+                format!("POST {root}/sessions {KEY}"),
+                format!("GET {root}/sessions/41 -"),
+                format!("POST {root}/sessions/41/submit {KEY}"),
+                format!("POST {root}/sessions/41/submit {KEY}"),
+                format!("POST {root}/sessions/41/abort -"),
+                format!("POST {root}/sessions/41/feedback -"),
+            ]
+        );
+        let answer = |status| {
+            fixture.state.run_status.store(status, Ordering::SeqCst);
+        };
+        answer(204);
+        assert!(matches!(
+            ask(RunRequest::Active).await,
+            Ok(Reply::ActiveRun(None))
+        ));
+        for (status, expected) in [
+            (403, AccountError::GoldRequired),
+            (404, AccountError::NotFound),
+            (409, AccountError::Server),
+        ] {
+            answer(status);
+            let refused = ask(RunRequest::Submit(submission())).await;
+            assert_eq!(refused.err(), Some(expected), "{status}");
+        }
+        fixture.stop().await;
+    }
+
+    #[test]
+    fn only_the_fixed_website_pages_have_a_link() {
+        let plan = |plan_id: &str| WebsitePage::TrainingPlan {
+            plan_id: plan_id.into(),
+        };
+        let id = "550e8400-e29b-41d4-a716-446655440000";
+        for (page, path) in [
+            (WebsitePage::Home, "/".to_owned()),
+            (WebsitePage::Upgrade, "/subscription".to_owned()),
+            (WebsitePage::TrainingPlans, "/training".to_owned()),
+            (plan(id), format!("/training/plans/{id}")),
+        ] {
+            assert_eq!(page.path(), Ok(path));
+        }
+        assert_eq!(plan("../x").path(), Err(AccountError::InvalidRequest));
+    }
+
+    #[tokio::test]
     async fn training_submit_uses_supplied_decision_without_a_previous_fetch() {
         let (_temp, credentials) = credentials(Arc::new(TestStore::default()), false).await;
         credentials
@@ -2951,8 +3323,10 @@ mod tests {
                 solution_shown: true,
                 ..training_submission()
             }),
-            Action::OpenUpgrade(Arc::new(|_| panic!("release opener must not run"))),
-            Action::OpenWebsite(Arc::new(|_| panic!("release opener must not run"))),
+            Action::OpenPage(
+                WebsitePage::Upgrade,
+                Arc::new(|_| panic!("release opener must not run")),
+            ),
             Action::Settings(None),
             Action::Settings(Some(TrainingSettingsChange {
                 settings: TrainingSettings {
@@ -2970,6 +3344,7 @@ mod tests {
                     pieces: 6,
                     opening_moves: 8,
                     show_opening_moves: false,
+                    last_quickstart: None,
                 },
                 fields: vec![TrainingSettingField::ShowMoves],
             })),
@@ -2998,10 +3373,13 @@ mod tests {
         ));
         let expected = format!("{}/subscription", fixture.endpoints.web_origin);
         owner
-            .request(Action::OpenUpgrade(Arc::new(move |url| {
-                assert_eq!(url, expected);
-                Ok(())
-            })))
+            .request(Action::OpenPage(
+                WebsitePage::Upgrade,
+                Arc::new(move |url| {
+                    assert_eq!(url, expected);
+                    Ok(())
+                }),
+            ))
             .await
             .unwrap();
         assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 0);

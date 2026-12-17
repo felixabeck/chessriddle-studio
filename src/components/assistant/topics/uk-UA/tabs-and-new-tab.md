@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Вкладки та сторінка нової вкладки
 summary: Відкриття, перемикання, зміна порядку, перейменування, дублювання та закриття вкладок, а також початок роботи зі сторінки нової вкладки.
-source: f327efa6305bacd9
+source: 5b40115565b0efe8
 ---
 
 Верхній рядок навігації містить меню програми, закріплене посилання на [[page:library]] ({{label:SideBar.Library}}), відкриті вкладки сторінок ([[page:accounts]], [[page:engines]], [[page:settings]]), вкладки дощок, а також кнопки {{label:Navigation.Feedback}} і {{label:Navigation.Assistant}}.
@@ -13,6 +13,7 @@ source: f327efa6305bacd9
 - {{label:Home.Card.PlayChess.Button}}: грати проти рушія або іншої людини.
 - {{label:Home.Card.AnalysisBoard.Title}}: відкрити порожню дошку для аналізу.
 - {{label:Home.Card.Puzzle.Title}}: відкрити тренування задач.
+- {{label:TrainingRun.Title}}: Тренування з різних вправ.
 - {{label:Home.Card.Endgames.Title}}: тренувати теоретичні ендшпілі проти Studio.
 - {{label:Coordinates.Title}}: Вивчіть назви полів.
 - {{label:Home.Card.NewRepertoire.Title}}: створити новий файл дебютного репертуару.

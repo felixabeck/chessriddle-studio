@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Schede e pagina Nuova scheda
 summary: Apri, cambia, riordina, rinomina, duplica e chiudi le schede e avvia le attività dalla pagina Nuova scheda.
-source: f327efa6305bacd9
+source: 5b40115565b0efe8
 ---
 
 La riga di navigazione in alto contiene il menu dell’applicazione, un collegamento fissato a [[page:library]] ({{label:SideBar.Library}}), le eventuali schede di pagina aperte ([[page:accounts]], [[page:engines]], [[page:settings]]), le tue schede scacchiera e i pulsanti {{label:Navigation.Feedback}} e {{label:Navigation.Assistant}}.
@@ -13,6 +13,7 @@ Su [[page:new-tab]], i pulsanti di azione avviano un’attività nella scheda co
 - {{label:Home.Card.PlayChess.Button}}: gioca contro un motore o contro un altro giocatore umano.
 - {{label:Home.Card.AnalysisBoard.Title}}: apri una scacchiera di analisi vuota.
 - {{label:Home.Card.Puzzle.Title}}: apri l’allenamento con i puzzle.
+- {{label:TrainingRun.Title}}: Una sessione guidata di esercizi diversi.
 - {{label:Home.Card.Endgames.Title}}: allenati sui finali teorici contro Studio.
 - {{label:Coordinates.Title}}: Impara i nomi delle case.
 - {{label:Home.Card.NewRepertoire.Title}}: crea un nuovo file di repertorio di apertura.
