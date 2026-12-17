@@ -34971,3 +34971,19 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Failure scenario:** the push gate's whole `--bins` suite (a changed `main.rs`) ended with 5830 passed and this one failed after 294 s: "an idle pool outlived the thread that built its repository". The gate stops the push and the whole suite has to run again. The same build passed `db::repository::` six of six times alone (178 tests each).
 * **Spotted outside diff:** the push changes no database code.
 * **Open question:** whether the pool was only late on a loaded machine (load average about 16), or whether `retire_idle_entries` skipped the entry at thread exit because it was not idle or found no retirement capacity, in which case no deadline is long enough.
+
+---
+
+## 2026-12-17 — filed through the inbox spool
+
+### The Repertoire page change turns the new-game naming dialog snapshot red after 7f34c086d
+
+* **ID:** f-20261217-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-17, Test run of 7f34c086d
+* **Where:** `e2e/new-game-to-file.spec.ts:128` (`file-new-game-name-dialog.png`), pushed range `03837efb3..7f34c086d`.
+* **CI run:** 50162442578
+* **Repair owner:** 17e4d911-54b2-4318-a2f6-8e8fe9af80f5 on tuxedo-atlas, 2026-12-17T23:34:02+01:00
+* **Failure scenario:** `e2e (1/3)` fails on 7f34c086d: the naming dialog snapshot differs by 174 pixels, reproduced in the local e2e container with the same count. The diff is only the "Several replies" button behind the dialog, which faed3d76f moved from beside "Lines from here" into the panel's new "Check your repertoire" section.
+* **Defect:** the Repertoire page change re-recorded the repertoire specs' snapshots but not this older full-page snapshot that shows the Repertoire panel behind the dialog (same class as f-20261206-06).
+* **Proof:** the snapshot re-recorded in the e2e container differs from the old one only at that button; `e2e (1/3)` green on the repair's Test run.
