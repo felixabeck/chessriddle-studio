@@ -34883,7 +34883,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### The macOS test job lost its hosted runner twice on one commit, so the single allowed rerun did not settle CI
 
-* **ID:** f-20261217-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261217-01 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Impact class:** tooling
 * **CI run:** 49925913375
@@ -34894,3 +34894,5 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Evidence against the diff as cause:** the pushed range changes no Rust source, and the descendant a02266bd2574e386ab731e146470a5abae1fa175 passed `rust-macos-test` in run 49932912994.
 * **Open question:** The second loss came before any test ran, so a cause in the test suite cannot explain it. Decide between the telemetry d-20261207-08 names and a wider rerun exception that covers a loss in a setup or cache step.
 * **Found by:** Claude Code interactive session, push of the GPT-6.3 Astra default
+* **Entry revalidated 2026-12-17 (drain session 1cd3f81b): build → inline.** The open question is answered by d-20261217-04 from GitHub's own job records, so no design question remains. The change is one paragraph of `.claude/skills/push/SKILL.md` §4. Proof: the rule's trigger is checked against the recorded failed runs named in d-20261217-04.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"b958fcf74144b9dc8475ce5d05ec19465563c742af1e3f533d872d7657cce2b4","header_sha256":"436ffd7e6dcf2f1edfde81f86797cde7bd7a6e30c004a9b99dadf6e66dedc3b0","header_status":"open","input_sha256":"f3cb19f9c7d1a4ce493f6ab2f5e6675a4896bb8c6c0d888c33eb6731bf13296d","kind":"mutation-receipt","operation":"b0903838df6aa97a096a543a899d51cdff9ebd2afc0b2a0b5755ed2b4d8579e6","options":{"headers":{"Entry":"inline"},"section":null},"request_id_sha256":null,"results":["f-20261217-01"],"target":"f-20261217-01","v":1} -->
