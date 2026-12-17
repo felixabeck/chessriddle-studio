@@ -11677,16 +11677,11 @@ const TIMED_RUN_PGN_QUEENS_GAMBIT = "Queen's Gambit";
 const TIMED_RUN_SELECTED_MINUTES = 10;
 const TIMED_RUN_COUNTDOWN_SECONDS = TIMED_RUN_SELECTED_MINUTES * 60;
 const TIMED_RUN_COUNTDOWN_FLOOR_SECONDS = 8 * 60;
-// Higher weights on the second PGN chapter so TR4 fails if the planner walks file order.
-const TIMED_RUN_LEADING_CHAPTER_WEIGHTS = [0.9, 0.6];
-const TIMED_RUN_TRAILING_CHAPTER_WEIGHTS = [0.3, 0.2];
-const TIMED_RUN_FIRST_SEGMENT = TIMED_RUN_PGN_QUEENS_GAMBIT;
-const TIMED_RUN_SECOND_SEGMENT = TIMED_RUN_PGN_ITALIAN;
-// The practice-session flow's wrong moves: 2. d4 instead of 2. Nf3, then 3. Bb5 and 3. Be2 instead
-// of 3. Bc4 (the second wrong move shows the answer).
-const PRACTICE_SESSION_WRONG = ["d2d4", "f1b5", "f1e2"];
-const PRACTICE_SESSION_WRONG_SAN = ["d4", "Bb5", "Be2"];
-// The second segment's two cards, each missed once and asked again.
+// The practice-session flow's wrong moves: 2. Nf3 instead of 2. c4, then 3. Nf3 and 3. e3 instead
+// of 3. Nc3 (the second wrong move shows the answer).
+const PRACTICE_SESSION_WRONG = ["g1f3", "g1f3", "e2e3"];
+const PRACTICE_SESSION_WRONG_SAN = ["Nf3", "Nf3", "e3"];
+// The second game's two cards, each missed once and asked again.
 const PRACTICE_SESSION_MISSED_CARDS = 2;
 
 function whiteLinePracticePositions(sans) {
@@ -11709,9 +11704,9 @@ function whiteLinePracticePositions(sans) {
 }
 
 /** Empty Start excludes the game root, so the first white ply is not a practice card. */
-function timedRunChapterCards(sans) {
+function timedRunGameCards(sans) {
   const cards = whiteLinePracticePositions(sans).slice(1);
-  if (cards.length === 0) throw new Error("timed-run chapter produced no in-scope white cards");
+  if (cards.length === 0) throw new Error("timed-run game produced no in-scope white cards");
   return cards;
 }
 
@@ -11904,7 +11899,8 @@ async function selectTimedRunMinutes(session, minutes) {
   return selected;
 }
 
-async function answerTimedRunChapter(session, cards, pointerPrefix, waitAfterLast) {
+/** Answers one game's cards right. `countedBefore`: the run's correct answers before this game. */
+async function answerTimedRunGame(session, cards, countedBefore, pointerPrefix, waitAfterLast) {
   for (const [index, position] of cards.entries()) {
     await waitFor(
       `${pointerPrefix} card ${index + 1} to finish replay`,
@@ -11921,7 +11917,7 @@ async function answerTimedRunChapter(session, cards, pointerPrefix, waitAfterLas
       `${pointerPrefix} card ${index + 1} counted correct`,
       async () => {
         const text = await session.execute("return document.body.innerText");
-        return text.includes(`${index + 1} correct`);
+        return text.includes(`${countedBefore + index + 1} correct`);
       },
       { timeoutMs: TIMED_RUN_TIMEOUT_MS },
     );
@@ -12028,11 +12024,11 @@ async function seedDatabaseProfile(
 }
 
 /**
- * Answers the second segment's two cards with mistakes: the first wrong once, then right on the
+ * Answers the second game's two cards with mistakes: the first wrong once, then right on the
  * retry; the second wrong twice, so Practice shows the answer, which is then played. The run then
  * asks both missed cards again, and they are answered right.
  */
-async function answerPracticeSessionChapter(session, cards, waitAfterLast) {
+async function answerPracticeSessionGame(session, cards, countedBefore, waitAfterLast) {
   const [retried, revealed] = cards;
   const bodyText = async () =>
     (await session.execute("return document.body.innerText")).replace(/\s+/g, " ");
@@ -12065,7 +12061,10 @@ async function answerPracticeSessionChapter(session, cards, waitAfterLast) {
   // The run asks both missed cards once more, in the order they were missed.
   for (const [index, card] of [retried, revealed].entries()) {
     if (index > 0)
-      await waitForText(`practice-session again ${index} counted correct`, "1 correct");
+      await waitForText(
+        `practice-session again ${index} counted correct`,
+        `${countedBefore + index} correct`,
+      );
     await waitFor(
       `practice-session card ${index + 1} asked again`,
       async () => {
@@ -12162,12 +12161,8 @@ async function verifyTimedRun(
   screenshotDirectory,
   { practiceSession = false } = {},
 ) {
-  const italianCards = timedRunChapterCards(["e4", "e5", "Nf3", "Nc6", "Bc4"]);
-  italianCards[0].weight = TIMED_RUN_TRAILING_CHAPTER_WEIGHTS[0];
-  italianCards[1].weight = TIMED_RUN_TRAILING_CHAPTER_WEIGHTS[1];
-  const queensCards = timedRunChapterCards(["d4", "d5", "c4", "e6", "Nc3"]);
-  queensCards[0].weight = TIMED_RUN_LEADING_CHAPTER_WEIGHTS[0];
-  queensCards[1].weight = TIMED_RUN_LEADING_CHAPTER_WEIGHTS[1];
+  const italianCards = timedRunGameCards(["e4", "e5", "Nf3", "Nc6", "Bc4"]);
+  const queensCards = timedRunGameCards(["d4", "d5", "c4", "e6", "Nc3"]);
   const dueTotal = italianCards.length + queensCards.length;
   const repertoirePgn =
     fixtureGamePgn(
@@ -12306,7 +12301,7 @@ async function verifyTimedRun(
         },
       );
       const started = await tr(
-        "TR4 Start opens the first segment on Practice/Train with a countdown",
+        "TR4 Start opens the repertoire's tree on Practice with a countdown",
         async () => {
           if (!popover) throw new Error("TR3 popover was not ready");
           const start = await reachableStableCoordinates(
@@ -12319,11 +12314,11 @@ async function verifyTimedRun(
           let lastSnapshot;
           try {
             const page = await waitFor(
-              "first timed-run segment with countdown",
+              "timed-run segment with countdown",
               async () => {
                 const snapshot = await timedRunPageText(session);
                 lastSnapshot = snapshot;
-                return snapshot.tab.includes(TIMED_RUN_FIRST_SEGMENT) &&
+                return snapshot.tab.includes(TIMED_RUN_REPERTOIRE_NAME) &&
                   snapshot.practiceSelected &&
                   snapshot.countdownSeconds !== null
                   ? snapshot
@@ -12339,14 +12334,9 @@ async function verifyTimedRun(
                 `countdown was ${page.countdownSeconds}s, expected a ${TIMED_RUN_SELECTED_MINUTES}-minute run`,
               );
             }
-            await writeFlowScreenshot(
-              "timed-run",
-              screenshotDirectory,
-              "first-segment.png",
-              session,
-            );
+            await writeFlowScreenshot("timed-run", screenshotDirectory, "first-game.png", session);
             console.log(
-              `  .. first segment: ${page.tab}; countdown ${Math.floor(page.countdownSeconds / 60)}:${String(
+              `  .. run opened: ${page.tab}; countdown ${Math.floor(page.countdownSeconds / 60)}:${String(
                 page.countdownSeconds % 60,
               ).padStart(2, "0")}`,
             );
@@ -12358,7 +12348,7 @@ async function verifyTimedRun(
         },
       );
       const decreasing = await tr("TR5 the run countdown is visible and decreasing", async () => {
-        if (!started) throw new Error("TR4 first segment did not open");
+        if (!started) throw new Error("TR4 segment did not open");
         const first = await timedRunPageText(session);
         if (first.countdownSeconds === null) throw new Error("countdown was not visible");
         await waitFor(
@@ -12372,16 +12362,18 @@ async function verifyTimedRun(
           { timeoutMs: 5_000, everyMs: 250 },
         );
       });
-      const switched = await tr(
-        "TR6 answering the first segment switches the run to the second segment",
+      const secondGameAsked = await tr(
+        "TR6 answering the first game's cards goes on to the second game in the same tree",
         async () => {
           if (!decreasing) throw new Error("TR5 countdown did not decrease");
-          await answerTimedRunChapter(session, queensCards, "first-segment", async () => {
+          await answerTimedRunGame(session, italianCards, 0, "first-game", async () => {
             await waitFor(
-              "second timed-run segment after the switch",
+              "the first game's cards counted and the second game asked",
               async () => {
                 const snapshot = await timedRunPageText(session);
-                return snapshot.tab.includes(TIMED_RUN_SECOND_SEGMENT) &&
+                return snapshot.body.includes(
+                  `${queensCards.length} left · ${italianCards.length} correct`,
+                ) &&
                   snapshot.practiceSelected &&
                   snapshot.countdownSeconds !== null
                   ? snapshot
@@ -12390,48 +12382,50 @@ async function verifyTimedRun(
               { timeoutMs: TIMED_RUN_TIMEOUT_MS },
             );
           });
-          await writeFlowScreenshot(
-            "timed-run",
-            screenshotDirectory,
-            "second-segment.png",
-            session,
+          await writeFlowScreenshot("timed-run", screenshotDirectory, "second-game.png", session);
+        },
+      );
+      const finished = await tr("TR7 finishing the second game shows the run summary", async () => {
+        if (!secondGameAsked) throw new Error("TR6 second game was not asked");
+        const waitForSummary = async () => {
+          await waitFor(
+            "timed-run summary",
+            async () => {
+              const snapshot = await timedRunPageText(session);
+              return snapshot.summary && snapshot.summary.positions > 0 ? snapshot : false;
+            },
+            { timeoutMs: TIMED_RUN_TIMEOUT_MS },
           );
-          const page = await timedRunPageText(session);
-          console.log(`  .. second segment: ${page.tab}`);
-        },
-      );
-      const finished = await tr(
-        "TR7 finishing the second segment shows the run summary",
-        async () => {
-          if (!switched) throw new Error("TR6 segment switch did not happen");
-          const waitForSummary = async () => {
-            await waitFor(
-              "timed-run summary",
-              async () => {
-                const snapshot = await timedRunPageText(session);
-                return snapshot.summary && snapshot.summary.positions > 0 ? snapshot : false;
-              },
-              { timeoutMs: TIMED_RUN_TIMEOUT_MS },
-            );
-          };
-          if (practiceSession)
-            await answerPracticeSessionChapter(session, italianCards, waitForSummary);
-          else await answerTimedRunChapter(session, italianCards, "second-segment", waitForSummary);
-          const page = await timedRunPageText(session);
-          if (!page.summary) throw new Error("run summary was not visible");
-          // Practice-session mode: the run counts each missed card as wrong once.
-          const counted = practiceSession
-            ? page.summary.incorrect === PRACTICE_SESSION_MISSED_CARDS
-            : page.summary.correct === dueTotal;
-          // The summary counts presentations: a missed card asked again counts twice.
-          const positions = practiceSession ? dueTotal + PRACTICE_SESSION_MISSED_CARDS : dueTotal;
-          if (page.summary.positions !== positions || !counted) {
-            throw new Error(`unexpected summary: ${JSON.stringify(page.summary)}`);
-          }
-          await writeFlowScreenshot("timed-run", screenshotDirectory, "summary.png", session);
-          console.log(`  .. summary: ${JSON.stringify(page.summary)}`);
-        },
-      );
+        };
+        if (practiceSession)
+          await answerPracticeSessionGame(
+            session,
+            queensCards,
+            italianCards.length,
+            waitForSummary,
+          );
+        else
+          await answerTimedRunGame(
+            session,
+            queensCards,
+            italianCards.length,
+            "second-game",
+            waitForSummary,
+          );
+        const page = await timedRunPageText(session);
+        if (!page.summary) throw new Error("run summary was not visible");
+        // Practice-session mode: the run counts each missed card as wrong once.
+        const counted = practiceSession
+          ? page.summary.incorrect === PRACTICE_SESSION_MISSED_CARDS
+          : page.summary.correct === dueTotal;
+        // The summary counts presentations: a missed card asked again counts twice.
+        const positions = practiceSession ? dueTotal + PRACTICE_SESSION_MISSED_CARDS : dueTotal;
+        if (page.summary.positions !== positions || !counted) {
+          throw new Error(`unexpected summary: ${JSON.stringify(page.summary)}`);
+        }
+        await writeFlowScreenshot("timed-run", screenshotDirectory, "summary.png", session);
+        console.log(`  .. summary: ${JSON.stringify(page.summary)}`);
+      });
       const closed = await closeApplicationThroughTitlebar(session, "timed-run");
       if (!closed.gone || closed.survivors.length > 0) {
         throw new Error(`timed-run processes survived close: ${closed.survivors.join(", ")}`);
@@ -12442,7 +12436,7 @@ async function verifyTimedRun(
           "TR8 the Coach's store holds the run as one ended session with its attempts",
           () => {
             if (!finished) throw new Error("TR7 run did not finish");
-            assertStoredPracticeSession(profileDirectory, [...queensCards, ...italianCards]);
+            assertStoredPracticeSession(profileDirectory, [...italianCards, ...queensCards]);
           },
         );
       }
