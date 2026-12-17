@@ -169,7 +169,7 @@ export type TrainingSession = {
     /** What the puzzle hides was shown on the board at some time while solving it. */
     revealed: boolean;
     /**
-     * This visualization attempt cannot be rated any more: the account's Show moves was on, what
+     * This attempt cannot be rated any more: the account's Show moves was on, what
      * the puzzle hides was shown, or a hint was given.
      */
     unratedOnly: boolean;
@@ -529,15 +529,15 @@ export function createChessRiddleTrainingSessions(
         }
     };
     /**
-     * What the account's settings show of a visualization puzzle costs the rating, also when it is
-     * switched off again: Show moves for all three, the opening's positions for an opening blunder.
+     * What the account's settings show on the board costs the rating, also when it is switched off
+     * again: Show moves for every puzzle, as on the website, and the opening's positions for an
+     * opening blunder.
      */
     const applyShownMoves = (entry: Entry) => {
         const { puzzle, phase, revealed, unratedOnly } = entry.state;
-        const type = visualizationType(puzzle?.kind);
-        if (!type || phase !== "solving") return;
+        if (!puzzle || phase !== "solving") return;
         const { showMoves, showOpeningMoves } = settings.get().values;
-        const shown = type === "openingBlunder" && (showMoves || showOpeningMoves);
+        const shown = puzzle.kind === "openingBlunder" && (showMoves || showOpeningMoves);
         if ((!shown || revealed) && (!showMoves || unratedOnly)) return;
         publish(entry, { rated: false, unratedOnly: true, revealed: revealed || shown });
     };

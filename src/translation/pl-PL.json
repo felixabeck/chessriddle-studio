@@ -4440,7 +4440,7 @@
     "Training.Settings.ReloadNotice": "Zmiana trudności lub motywu wczytuje nowe zadanie.",
     "Training.Settings.Seconds": "{{seconds}} sekund",
     "Training.Settings.ShowMoves": "Pokaż ruchy",
-    "Training.Settings.ShowMovesDescription": "Wyświetl wszystkie ruchy na szachownicy, w tym Twoje rozwiązanie",
+    "Training.Settings.ShowMovesDescription": "Wyświetl wszystkie ruchy na szachownicy, w tym Twoje rozwiązanie. Próby nie wpływają wtedy na ranking.",
     "Training.Settings.ShowSolutionLength": "Pokaż długość rozwiązania",
     "Training.Settings.ShowTimer": "Pokaż zegar",
     "Training.Settings.TimerMode": "Tryb zegara",

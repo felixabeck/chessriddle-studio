@@ -1947,7 +1947,7 @@ async function visualization(served: TrainingPuzzle, values: Partial<TrainingSet
         chessriddleTrainingMotifs: vi.fn().mockResolvedValue([]),
     });
     built.api.chessriddleTrainingNext.mockResolvedValue(served);
-    await built.sessions.next("tab", "tactics", served.kind!);
+    await built.sessions.next("tab", "tactics", served.kind ?? "mixed");
     const state = () => built.sessions.get("tab")!;
     return {
         ...built,
@@ -2150,19 +2150,36 @@ test("showing the opening's positions follows the browsed half-move and costs th
     expect(settings.get().values.ratedDefault).toBe(true);
 });
 
-test.each([preMovesPuzzle, piecelessPuzzle, openingBlunderPuzzle])(
-    "the account's Show moves makes a $kind attempt unrated, and a tactic stays rated",
-    async (served) => {
-        const { sessions, api, state } = await visualization(served, { showMoves: true });
-        expect(state()).toMatchObject({ rated: false, unratedOnly: true });
-        // Only an opening blunder shows more with it than its own switch allows.
-        expect(state().revealed).toBe(served.kind === "openingBlunder");
-        api.chessriddleTrainingNext.mockResolvedValue(puzzle);
-        await sessions.next("tab", "tactics", "tactic");
-        expect(state()).toMatchObject({ rated: true, unratedOnly: false });
-        expect(sessions.canChangeRated("tab")).toBe(true);
-    },
-);
+test.each([
+    ["tactic", puzzle],
+    ["positional", positionalPuzzle],
+    ["unclassified mixed", maskedPuzzle],
+    ["pre-moves", preMovesPuzzle],
+    ["pieceless", piecelessPuzzle],
+    ["opening blunder", openingBlunderPuzzle],
+] as const)("the account's Show moves makes a %s attempt unrated", async (_name, served) => {
+    const { sessions, settings, state } = await visualization(served, { showMoves: true });
+    expect(state()).toMatchObject({ rated: false, unratedOnly: true });
+    // Only an opening blunder shows more with it than its own switch allows.
+    expect(state().revealed).toBe(served.kind === "openingBlunder");
+    // Switched off again it does not give the rating back, and the saved default stays.
+    settings.change({ showMoves: false });
+    expect(state().rated).toBe(false);
+    expect(sessions.canChangeRated("tab")).toBe(false);
+    expect(settings.get().values.ratedDefault).toBe(true);
+    await settings.settled();
+    await sessions.next("tab");
+    expect(state()).toMatchObject({ rated: true, unratedOnly: false });
+});
+
+test("Show moves switched on while solving a tactic takes its rating away", async () => {
+    const { sessions, api, settings, state } = await visualization(puzzle);
+    sessions.append("tab", "e7e5");
+    expect(state().rated).toBe(true);
+    settings.change({ showMoves: true });
+    await sessions.submit("tab");
+    expect(api.chessriddleTrainingSubmit.mock.calls[0][0]).toMatchObject({ rated: false });
+});
 
 test("an opening blunder's hint asks no server and makes the attempt unrated", async () => {
     const { sessions, api, state } = await visualization(openingBlunderPuzzle);

@@ -31,6 +31,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - A ChessRiddle puzzle now opens before the opponent's last move. After a second the move is played on the board, as on chessriddle.com. Press the key for the next move to play it at once.
 - Studio follows "Show Opponent's Last Move" from your chessriddle.com settings. With it off, a puzzle starts at the position to solve and the opponent's move stays hidden until the result.
 - Three new ChessRiddle modes train seeing the board in your head, as on the website. Pre-moves lists the moves that were just played while the board still shows the position before them. Pieceless shows an empty board and a list of the pieces. In Opening blunder you first find the opponent's mistake in an opening, then refute it. All three count for one visualization rating, and the Coach sees them too. They need the next update of chessriddle.com.
+- With "Show moves" on, ChessRiddle puzzles are unrated, as on chessriddle.com. Turn it off to play for rating.
 - The empty engine card under a ChessRiddle puzzle or a lesson is gone while you solve: the variation tree gets its space, and the engine appears once the answer is shown.
 - The Coach now sees when a training session really started, including the time for its first puzzle, and how many minutes you spent on it.
 - The switch between ChessRiddle, offline databases and your lessons keeps normal corners when a narrow panel stacks it. It turned into an oval that cut off the selected option.

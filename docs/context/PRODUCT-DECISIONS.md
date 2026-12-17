@@ -1761,3 +1761,11 @@ finding ids and date.
 - **Ruled out:** "Files" for the chapters, because the Library calls the whole PGN a file; the Lines view in a chapter's tab, because groups sort the lines of the whole repertoire.
 - **Decided by the implementing session (not Felix's words):** the mark in the PGN file, stored view names and translation keys keep their old names, so nothing has to be converted; a repertoire with one chapter has no back button, as it has no view switch there; Ukrainian and Belarusian use "глава", Turkish sections become "kısım" and Chinese sections "分节", so that chapter, section and group are different words.
 - **Date:** 2026-12-17.
+
+## 2026-12-17 — ChessRiddle puzzles are unrated while "Show moves" is on
+
+- **Question:** The website makes every attempt unrated while "Show moves" plays the entered moves on the board. Studio still rated tactics, positional and mixed puzzles. Should Studio follow?
+- **Choice (Felix, 2026-12-17, accepting the recommendation):** Yes, for every puzzle type. The same puzzle counts the same in both places.
+- **Felix's words (verbatim, 2026-12-17):** "I suggest, yes of course, make tactics in studio also unrated while show moves is on."
+- **Decided by the implementing session (not Felix's words):** switching it on while solving makes that attempt unrated, and switching it off again does not give the rating back, as on the website; the saved Rated choice stays; the setting's description names the effect.
+- **Date:** 2026-12-17.
