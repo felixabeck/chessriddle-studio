@@ -164,9 +164,12 @@ test("repertoire-lists: Several replies goes to a position, and a confirmed entr
 }) => {
     await mockScenario({ commands: commands() });
     await openRepertoire(page);
-    // Nothing about several replies shows before the list is opened.
+    // Before the list is opened its row shows only the count.
     await expect(panel(page)).not.toContainText("Show confirmed");
-    await expect(panel(page).locator("[data-open-several-replies]")).toHaveText("Several replies");
+    const repliesRow = panel(page).locator("[data-open-several-replies]");
+    await expect(repliesRow).toContainText("Positions with several moves of yours");
+    // The start and the position after 1. e4 e5.
+    await expect(repliesRow).toContainText(/2$/);
     await panel(page).locator("[data-open-several-replies]").click();
     const list = panel(page).locator("[data-several-replies]");
     const entries = list.locator("[data-replies-entry]");
@@ -186,6 +189,7 @@ test("repertoire-lists: Several replies goes to a position, and a confirmed entr
     // The table shows White's moves after 1. e4 e5.
     await expect(panel(page).locator('[data-repertoire-row="Nf3"]')).toHaveCount(1);
     await expect(panel(page).locator('[data-repertoire-row="Bc4"]')).toHaveCount(1);
+    await expect(repliesRow).toContainText(/1$/);
 
     // After a reload the confirmed entry is still hidden.
     await preserveStorageForReload(page);

@@ -26,28 +26,53 @@ function useTreeStats({ root }: SettledTree, deferred: boolean, store: TreeStore
   );
 }
 
-export function TreeStatsBar({ store }: { store: TreeStore }) {
-  const { t } = useTranslation();
+/** The tree's counts and the jump to its next open variation. */
+export type TreeFigures = {
+  stats: ReturnType<typeof getTreeStats>;
+  /** The counts are for the tree before the last edit. */
+  pending: boolean;
+  /** Only a repertoire marks open variations; it also calls its variations lines. */
+  repertoire: boolean;
+  goToNextOpenVariation: () => void;
+};
+
+export function useTreeFigures(store: TreeStore): TreeFigures {
   const settled = useSettledTree(store);
   // A hook, not a read at render: the React Compiler would cache a plain read per store.
   const deferred = useTreeViewDeferred(store);
   const stats = useTreeStats(settled, deferred, store);
-  const marksOpenVariations = useMarksOpenVariations();
+  const repertoire = useMarksOpenVariations();
   const goToNextOpenVariation = useVariationJump(store);
+  return { stats, pending: settled.pending, repertoire, goToNextOpenVariation };
+}
+
+export function TreeStatsBar({ store }: { store: TreeStore }) {
+  return <TreeStatsLine figures={useTreeFigures(store)} withOpenVariations />;
+}
+
+/** The counts in one line; `withOpenVariations` adds the jump where no other control offers it. */
+export function TreeStatsLine({
+  figures: { stats, pending, repertoire, goToNextOpenVariation },
+  withOpenVariations = false,
+}: {
+  figures: TreeFigures;
+  withOpenVariations?: boolean;
+}) {
+  const { t } = useTranslation();
   const openVariationsLabel = `${t("TreeStats.OpenVariations")}: ${stats.openVariations}`;
   return (
     // While the counts are for the tree before the last edit, they are marked busy.
-    <Group gap="md" aria-busy={settled.pending || undefined}>
+    <Group gap="md" aria-busy={pending || undefined} data-tree-stats>
       <Text fz="xs" c="dimmed">
-        {t("TreeStats.Variations")}: {stats.leafs}
+        {repertoire ? t("Board.Practice.Build.Lines") : t("TreeStats.Variations")}: {stats.leafs}
       </Text>
       <Text fz="xs" c="dimmed">
-        {t("TreeStats.MaxDepth")}: {stats.depth}
+        {repertoire ? t("TreeStats.LongestLine") : t("TreeStats.MaxDepth")}: {stats.depth}
       </Text>
       <Text fz="xs" c="dimmed">
         {t("TreeStats.TotalMoves")}: {stats.total}
       </Text>
-      {marksOpenVariations && (
+      {withOpenVariations && repertoire && (
         <JumpStat
           label={openVariationsLabel}
           count={stats.openVariations}

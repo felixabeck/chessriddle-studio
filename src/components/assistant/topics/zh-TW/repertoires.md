@@ -2,7 +2,7 @@
 id: repertoires
 title: 開局庫
 summary: 建立開局庫、將章節顯示為單一樹狀結構或清單、將變化歸入分組、匯入與加入變化、為局面命名並專注處理其中一部分、依據參考資料庫建構覆蓋範圍、透過間隔重複練習、在同一局面下保留多個己方應著，並追蹤未完成的變例與轉置。 清單顯示某一局面下的變化，以及你有多步己方著法的局面。
-source: 559a589eb0e8d673
+source: 3709da53d3ea160c
 ---
 
 開局庫是類型為「開局庫」的 PGN 檔案，會在分析棋盤上加入 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 分頁。開局庫檔案中的對局稱為章節，例如每個變例一章。開啟開局庫檔案時，其所有章節會合併成一棵樹顯示（見下文）。開局庫的棋盤在 {{label:Board.Tabs.Repertoire}} 中開啟。
@@ -33,9 +33,9 @@ source: 559a589eb0e8d673
 開局庫在同一局面下往往會包含不只一個己方應著，例如準備兩套應對，讓對手無法只針對一種做準備。這很正常：練習時，開局庫在該局面下包含的每一個己方應著都算正確，練習會從您走的那步繼續。第一次見到的局面會教您第一個應著。若想把某步棋作為您不走的變化保留在開局庫中，請把它標為錯著（?、?? 或 ?!）：練習會把它算作錯誤，並且從不考它。
 
 樹上的清單：
-- {{label:Board.Tabs.Repertoire}} 分頁表格下方的 {{label:Board.Repertoire.Lines.Open}} 會列出目前局面下的每個變化，每列一個：從此處編號的著法、其中最深的名稱以及著法數。換序標誌表示該變化以另一種著法順序儲存，或在樹的其他位置繼續。按兩下某個變化或按 Enter，可在新的分析棋盤中開啟它；在那裡的變更不會改變開局庫。
+- 單一章節的 {{label:Board.Tabs.Repertoire}} 分頁中，表格下方的 {{label:Board.Repertoire.Lines.Open}} 會列出目前局面下的每個變化，每列一個：從此處編號的著法、其中最深的名稱以及著法數。換序標誌表示該變化以另一種著法順序儲存，或在樹的其他位置繼續。按兩下某個變化或按 Enter，可在新的分析棋盤中開啟它；在那裡的變更不會改變開局庫。
 - 按一下變化以選取（Shift+按一下選取範圍，或使用 {{label:Board.Repertoire.Lines.SelectAll}}），然後一起刪除。確認框會說明將刪除多少變化和著法；{{label:Settings.Keybinds.Actions.UNDO}} (`Ctrl/Cmd+Z`) 可以將其復原。你也可以這樣刪除示範對局或其他不想留在樹中的變化。
-- {{label:Board.Repertoire.Replies.Open}} 列出你的開局庫中有不只一步己方著法的局面；標記為 ?、?? 或 ?! 的著法不計入。按一下某個局面或其中一步著法即可前往；清單保持開啟，因此你可以在棋譜中修改或刪除著法後繼續。{{label:Board.Repertoire.Replies.Confirm}} 只會在此清單中隱藏項目：你的檔案和練習保持不變，當其著法改變時項目會再次出現。此清單只有在你開啟時才會出現，在其他地方不計任何數。
+- {{label:Board.Repertoire.Replies.Open}} 列出你的開局庫中有不只一步己方著法的局面；標記為 ?、?? 或 ?! 的著法不計入。按一下某個局面或其中一步著法即可前往；清單保持開啟，因此你可以在棋譜中修改或刪除著法後繼續。{{label:Board.Repertoire.Replies.Confirm}} 只會在此清單中隱藏項目：你的檔案和練習保持不變，當其著法改變時項目會再次出現。{{label:Board.Repertoire.Check.Title}} 下的對應列會顯示你尚未確認的局面數。
 
 開局庫的樹與章節：
 - 從 [[page:library]] 或 [[page:new-tab]] 開啟開局庫時會開啟它的樹：每個檔案對應一個分頁，其中所有屬於開局庫棋色的章節都會合併成一棵樹。再次開啟該檔案會回到該分頁。
@@ -57,7 +57,7 @@ source: 559a589eb0e8d673
 - 合併結束後的報告會列出章節數量、沿用的練習進度，以及因屬於另一方棋色或無法使用而被略過的章節。
 
 變化與分組：
-- {{label:Board.Tabs.Repertoire}} 分頁中的 {{label:Repertoire.View.Folders}} 會依分組分節列出目前局面下的變化，例如為每位您備戰的對手建立一個分組。每條變化最初都在 {{label:Board.Repertoire.Folders.Main}} 中；表格下方的 {{label:Board.Repertoire.Lines.Open}} 也會開啟此檢視。在棋盤上走棋後，清單中只會保留新局面下方仍有變化的分組。
+- {{label:Board.Tabs.Repertoire}} 分頁中的 {{label:Repertoire.View.Folders}} 會依分組分節列出目前局面下的變化，例如為每位您備戰的對手建立一個分組。每條變化最初都在 {{label:Board.Repertoire.Folders.Main}} 中。在棋盤上走棋後，清單中只會保留新局面下方仍有變化的分組。
 - 每個分組會顯示其中包含多少條變化、已學會多少條（您訓練的變化中之每個局面都已練習過）以及有多少條到期。點擊分組旁的箭頭可將其收合或展開。
 - 選取變化（按一下、Shift+按一下選取範圍，或勾選分組旁的核取方塊以選取其中所有變化），然後點擊 {{label:Board.Repertoire.Folders.Move}}，即可將它們移到現有分組，或在其中命名一個新的分組；名稱長度為 1 到 80 個字元，且不能為 {{label:Board.Repertoire.Folders.Main}}。移動會立即儲存（在閱讀模式下也是如此），{{label:Settings.Keybinds.Actions.UNDO}} 可將其復原。分組只要包含變化就會存在：移走其中的最後一條變化後，該分組即消失。
 - 分組旁的 {{label:Board.Repertoire.Folders.Train}} 會開啟 {{label:Board.Tabs.Practice}}，並依一般練習規則練習該分組變化中的到期局面與新局面。
@@ -74,7 +74,7 @@ source: 559a589eb0e8d673
 要從任意分析棋盤把變化帶入開局庫，請在棋盤的 {{label:Board.Action.More}} 選單中選擇 {{label:Repertoire.AddLines.Action}}，然後選擇開局庫。棋盤的著法、註解和標記會作為一個新章節加到檔案末尾，使用開局庫的顏色；棋盤保持不變。這些著法像其他章節的著法一樣併入樹中：與開局庫不同的己方應著會放在其旁邊，練習兩者都接受。當開局庫的樹或其最後一個章節在開啟的分頁中有未儲存的變更時，或開局庫會超出其限制時，不寫入任何內容；如果加入期間開局庫發生變化，則不寫入任何內容，你可以再試一次。沒有未儲存變更的已開啟開局庫樹會自動顯示新的變化。
 
 已命名的局面與樹的一部分：
-- 在記譜中的著法上按右鍵並選取 {{label:Notation.Name.NamePosition}}，即可為其到達的局面命名，例如「Najdorf」。{{label:Notation.Name.Rename}} 與 {{label:Notation.Name.Remove}} 可變更或移除名稱。
+- 在記譜中的著法上按右鍵並選取 {{label:Notation.Name.NamePosition}}，即可為其到達的局面命名，例如「Najdorf」。{{label:Notation.Name.Rename}} 與 {{label:Notation.Name.Remove}} 可變更或移除名稱。你也可以走到某個局面，再按一下 {{label:Board.Tabs.Repertoire}} 分頁中的 {{label:Notation.Name.Title}}。
 - {{label:Board.Tabs.Repertoire}} 分頁按樹的順序列出 {{label:Board.Practice.Build.NamedPositions}}，並顯示其變例數和到期卡片，表格中有一欄 {{label:Board.Practice.Build.Lines}}。點擊已命名的局面即可前往並只顯示該部分；其選單中的 {{label:Board.Practice.Build.TrainPart}} 會開啟 {{label:Board.Tabs.Practice}} 並只練習該部分。
 - 拖曳命名局面的把手，即可在同一層級的名稱中按你自己的順序排列；在把手上按空白鍵拿起，用方向鍵移動，再按空白鍵放下。它下面的名稱會隨之移動。順序會立即儲存到檔案中，閱讀模式下也是如此，[[page:library]] 中的卡片也會顯示該順序。未排列的名稱按樹的順序排在已排列的名稱之後。
 - 如果一個已命名的局面在自己的著法上方沒有已命名的局面，它會列在其變例轉入該局面的那個已命名部分下面，因此你在跟隨換序之後新增的名稱會留在你來時的開局下。

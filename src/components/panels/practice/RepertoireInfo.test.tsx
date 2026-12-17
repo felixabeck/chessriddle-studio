@@ -12,6 +12,7 @@ import { deferTreeView, releaseTreeView } from "@/state/deferredTreeView";
 import { tabStorage } from "@/state/store/tabStorage";
 import {
   activeTabAtom,
+  confirmedRepliesAtom,
   coverageMinGamesAtom,
   deckAtomFamily,
   invisibleFamily,
@@ -76,7 +77,13 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ i18n: { language: "en-US" }, t: (key: string) => key }),
+  useTranslation: () => ({
+    i18n: { language: "en-US" },
+    t: (key: string, values?: { move?: string; after?: string }) =>
+      values?.move === undefined
+        ? key
+        : `${key}(${[values.move, values.after].filter(Boolean).join("|")})`,
+  }),
 }));
 vi.mock("@/components/files/repertoireColor", () => ({
   repertoireFileColor: mocks.repertoireFileColor,
@@ -1217,14 +1224,11 @@ test("renders the shared tree-stats row with and without a reference database", 
     repertoireFileOrigin(1),
   );
   const stats = () =>
-    [...host.querySelectorAll("p")]
-      .map((element) => element.textContent)
-      .filter((text) => text?.startsWith("TreeStats."));
+    Array.from(host.querySelectorAll("[data-tree-stats] p"), (element) => element.textContent);
   const expected = [
-    "TreeStats.Variations: 1",
-    "TreeStats.MaxDepth: 2",
+    "Board.Practice.Build.Lines: 1",
+    "TreeStats.LongestLine: 2",
     "TreeStats.TotalMoves: 2",
-    "TreeStats.OpenVariations: 0",
   ];
   expect(stats()).toEqual(expected);
 
@@ -1432,7 +1436,15 @@ test.each([100, 9])(
     expect(result.missingGamesMap.get(start.join(","))).toBe(games >= 10 ? games : 0);
     expect(result.gamesMap.get(start.join(","))).toBe(games);
     expect(
-      actual.findNextGap(state.root, start, "white", result.coverageMap, result.gamesMap, 10),
+      actual.findNextGap(
+        state.root,
+        start,
+        "white",
+        result.coverageMap,
+        result.gamesMap,
+        result.missingGamesMap,
+        10,
+      ),
     ).toBeNull();
     expect(
       actual.findBiggestGap(
@@ -1843,6 +1855,17 @@ test("Build shows lines and due cards per repertoire move and lists the named po
     { kind: "none" },
     deck,
   );
+
+  // One card is due; Practice then opens on all cards, not on the part the notation shows.
+  expect(host.querySelector<HTMLElement>("[data-repertoire-due]")!.dataset.repertoireDue).toBe("1");
+  atoms.set(notationFocusFamily("tab"), {
+    documentId: tree.getState().documentId,
+    tokens: focusTokens(tree.getState().root, [1]),
+  });
+  await act(async () => host.querySelector<HTMLElement>("[data-open-practice]")!.click());
+  expect(atoms.get(tabFamily("tab"))).toBe("practice");
+  expect(atoms.get(notationFocusFamily("tab"))).toBeNull();
+  expect(tree.getState().position).toEqual([]);
 
   const row = (label: string) => {
     const found = [...host.querySelectorAll("button")].find((button) =>
@@ -2613,7 +2636,7 @@ test("on a move played beside the repertoire the lines list numbers its lines fr
   expect(text).not.toMatch(/2\.\.\.[\s\u00a0]Nf3/);
 });
 
-test("the lists open from buttons under the table and go back to it; the table counts no replies", async () => {
+test("the lists open from the panel and go back to it; a confirmed position leaves the count of several replies", async () => {
   const initial = defaultTree();
   initial.root = treeFromLines([
     ["e4", "e5", "Nf3"],
@@ -2624,15 +2647,15 @@ test("the lists open from buttons under the table and go back to it; the table c
   await renderRepertoireInfo(initial, "repertoire-info-lists");
   await flush();
   const pane = () => host.querySelector("[data-repertoire-pane]")!;
-  // Nothing about several replies is shown or counted until the user opens the list.
-  expect(pane().textContent).not.toMatch(/Replies\.(Title|Desc|ShowConfirmed|Empty)/);
+  expect(pane().textContent).not.toMatch(/Replies\.(Desc|ShowConfirmed|Empty)/);
   expect(host.querySelector("[data-several-replies]")).toBeNull();
-  // Its button carries its name only: no count, no badge.
-  expect(host.querySelector("[data-open-several-replies]")?.textContent).toBe(
-    "Board.Repertoire.Replies.Open",
-  );
+  // The start (1. e4, 1. d4) and after 1. e4 e5 (2. Nf3, 2. Bc4).
+  const repliesRow = () => host.querySelector("[data-open-several-replies]")?.textContent;
+  expect(repliesRow()).toBe("Board.Repertoire.Replies.OpenBoard.Repertoire.Check.RepliesDesc2");
 
-  await act(async () => host.querySelector<HTMLElement>("[data-open-lines]")!.click());
+  const openLines = host.querySelector<HTMLElement>("[data-open-lines]")!;
+  expect(openLines.dataset.tooltip).toBe("Board.Repertoire.Lines.OpenHint");
+  await act(async () => openLines.click());
   // The list loads on first use.
   await vi.waitFor(() => expect(host.querySelector("[data-repertoire-lines]")).not.toBeNull());
   expect(host.querySelector("[data-repertoire-table]")).toBeNull();
@@ -2661,8 +2684,187 @@ test("the lists open from buttons under the table and go back to it; the table c
   expect(mocks.playSound).not.toHaveBeenCalled();
   await act(async () => host.querySelector<HTMLElement>('[data-replies-reply="Bc4"]')!.click());
   expect(mocks.playSound).toHaveBeenCalledExactlyOnceWith(false, false);
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-replies-entry="0.0"] [data-replies-confirm]')!.click(),
+  );
   await act(async () => host.querySelector<HTMLElement>("[data-repertoire-list-back]")!.click());
   expect(host.querySelector("[data-several-replies]")).toBeNull();
+  expect(repliesRow()).toBe("Board.Repertoire.Replies.OpenBoard.Repertoire.Check.RepliesDesc1");
+});
+
+test("a gap names the opponent move without an answer and its games; a covered share shows as a number", async () => {
+  const initial = defaultTree();
+  // 1. e4 e5 is answered, 1... c5 is not held, and 1... c6 ends at White's turn.
+  initial.root = treeFromLines([
+    ["e4", "e5", "Nf3"],
+    ["e4", "c6"],
+  ]);
+  initial.headers.orientation = "white";
+  const afterE4 = getBoardState(getNodeAtPath(initial.root, [0]).fen);
+  const afterC6 = getBoardState(getNodeAtPath(initial.root, [0, 1]).fen);
+  const afterE5 = getBoardState(getNodeAtPath(initial.root, [0, 0]).fen);
+  const start = getBoardState(initial.root.fen);
+  const moves: Record<string, [string, number][]> = {
+    [start]: [["e4", 1000]],
+    [afterE4]: [
+      ["d5", 150],
+      ["c5", 500],
+      ["d6", 100],
+      ["e5", 300],
+      ["c6", 200],
+    ],
+    [afterE5]: [["Nf3", 300]],
+    [afterC6]: [["d4", 200]],
+  };
+  mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
+    fens.map((fen) => ({
+      fen,
+      moves: (moves[getBoardState(fen)] ?? []).map(([move, white]) => ({
+        move,
+        white,
+        draw: 0,
+        black: 0,
+      })),
+    })),
+  );
+  const actual = await vi.importActual<typeof import("@/utils/repertoire")>("@/utils/repertoire");
+  mocks.findNextGap.mockImplementation(actual.findNextGap);
+  let tree!: TreeStore;
+  await renderRepertoireInfo(initial, "repertoire-info-gap-names", (value) => {
+    tree = value;
+  });
+  await sendWaiting();
+  await flush();
+  const rows = () =>
+    Array.from(host.querySelectorAll("[data-repertoire-gaps] button"), (row) => row.textContent);
+  expect(rows()).toEqual([
+    "Board.Practice.Build.BiggestGapBoard.Repertoire.Gaps.NoAnswerAfter(1... c5|1. e4) · Common.Games: 500",
+    "Board.Practice.Build.NextGapBoard.Repertoire.Gaps.NoAnswer(1... c6) · Common.Games: 200",
+  ]);
+  // 300 of the 1,250 games after 1. e4 are answered, and the share is never rounded up.
+  expect(
+    host.querySelector('[data-repertoire-row="e4"] [data-move-row-coverage]')?.textContent,
+  ).toBe("24%");
+  await act(async () => host.querySelector<HTMLElement>("[data-repertoire-gaps] button")!.click());
+  expect(tree.getState().position).toEqual([0]);
+  await act(async () => tree.getState().goToStart());
+  await act(async () =>
+    host.querySelectorAll<HTMLElement>("[data-repertoire-gaps] button")[1].click(),
+  );
+  expect(tree.getState().position).toEqual([0, 1]);
+});
+
+test("the next gap has no row of its own when it is the biggest one", async () => {
+  const fixture = await realCoverageFixture();
+  let tree!: TreeStore;
+  await renderRepertoireInfo(fixture.initial, "repertoire-info-one-gap", (value) => {
+    tree = value;
+  });
+  // Without 1. e4 one gap is left, after 1. d4: the biggest and the next.
+  mocks.findNextGap.mockReturnValue([0]);
+  await act(async () => tree.getState().deleteMove([0]));
+  await act(async () => tree.getState().goToStart());
+  await sendWaiting();
+  const rows = Array.from(
+    host.querySelectorAll("[data-repertoire-gaps] button"),
+    (row) => row.textContent,
+  );
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toContain("Board.Practice.Build.BiggestGap");
+});
+
+test("the button under the named positions names the board's position, and the start has none", async () => {
+  const initial = defaultTree();
+  initial.root = treeFromLines([["e4", "e5"]]);
+  initial.headers.orientation = "white";
+  let tree!: TreeStore;
+  await renderRepertoireInfo(initial, "repertoire-info-name-button", (value) => {
+    tree = value;
+  });
+  await flush();
+  const button = () => host.querySelector<HTMLElement>("[data-name-position]");
+  expect(button()).toBeNull();
+  await act(async () => tree.getState().goToMove([0]));
+  await flush();
+  expect(button()!.textContent).toBe("Notation.Name.Title");
+  await act(async () => button()!.click());
+  const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Open");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => input.form!.requestSubmit());
+  await flush();
+  expect(tree.getState().getNode([0])?.positionName).toBe("Open");
+  expect(button()!.textContent).toBe("Notation.Name.RenameTitle");
+});
+
+test.each([
+  [0.004, "<1%"],
+  [0.999, "99%"],
+  [1, "100%"],
+])("a coverage of %s shows as %s", async (share, text) => {
+  const initial = defaultTree();
+  initial.root = treeFromLines([["e4", "e5", "Nf3"]]);
+  initial.headers.orientation = "white";
+  const start = getBoardState(initial.root.fen);
+  const afterE4 = getBoardState(getNodeAtPath(initial.root, [0]).fen);
+  const answered = Math.round(share * 100_000);
+  mocks.searchPositionsCounts.mockImplementation(async (_db: unknown, fens: string[]) =>
+    fens.map((fen) => ({
+      fen,
+      moves: (getBoardState(fen) === start
+        ? [["e4", 100_000] as const]
+        : getBoardState(fen) === afterE4
+          ? [["e5", answered] as const, ["c5", 100_000 - answered] as const]
+          : []
+      ).map(([move, white]) => ({ move, white, draw: 0, black: 0 })),
+    })),
+  );
+  await renderRepertoireInfo(initial, `repertoire-info-coverage-${share}`);
+  await sendWaiting();
+  await flush();
+  expect(
+    host.querySelector('[data-repertoire-row="e4"] [data-move-row-coverage]')?.textContent,
+  ).toBe(text);
+});
+
+test("the check rows are links only while there is something to see", async () => {
+  const initial = defaultTree();
+  initial.root = treeFromLines([["e4", "e5", "Nf3"]]);
+  initial.headers.orientation = "white";
+  let tree!: TreeStore;
+  const atoms = await renderRepertoireInfo(
+    initial,
+    "repertoire-info-check-rows",
+    (value) => {
+      tree = value;
+    },
+    undefined,
+    repertoireFileOrigin(1),
+  );
+  await flush();
+  const replies = () => host.querySelector<HTMLElement>("[data-open-several-replies]")!;
+  const open = () => host.querySelector<HTMLElement>("[data-next-open-variation]")!;
+  expect([replies().tagName, open().tagName]).toEqual(["DIV", "DIV"]);
+  expect(open().textContent).toMatch(/0$/);
+
+  // 2. Bc4 beside 2. Nf3 is both: a second own move and a side line one move long.
+  await act(async () => tree.getState().goToMove([0, 0]));
+  await act(async () => tree.getState().makeMove({ payload: "Bc4" }));
+  await act(async () => tree.getState().goToStart());
+  await flush();
+  expect([replies().tagName, open().tagName]).toEqual(["BUTTON", "BUTTON"]);
+  await act(async () => open().click());
+  expect(tree.getState().position).toEqual([0, 0, 1]);
+
+  // Once confirmed nothing is left to check, but the list can still show it.
+  const { severalReplies } =
+    await vi.importActual<typeof import("@/utils/repertoireLines")>("@/utils/repertoireLines");
+  const [entry] = severalReplies(tree.getState().root, "white");
+  await act(async () => atoms.set(confirmedRepliesAtom, [entry.key]));
+  expect(replies().textContent).toMatch(/0$/);
+  expect(replies().tagName).toBe("BUTTON");
 });
 
 test("an empty tree offers neither list", async () => {
@@ -2827,6 +3029,8 @@ test("in Read on a move beside the repertoire the table lists only the shown pos
   // The tree's own moves at the anchor (1. e4, 1. d4) are not this position's.
   expect(host.querySelector("[data-in-repertoire]")).toBeNull();
   expect(row("e4")).toBeNull();
+  // Nor can the position on the board take a name: the tree does not hold it.
+  expect(host.querySelector("[data-name-position]")).toBeNull();
   await act(async () => row("e5")!.click());
   expect(tree.getState().readLine?.nodes.map((node) => node.san)).toEqual(["c4", "e5"]);
   expect(tree.getState().root).toBe(before);
@@ -2883,7 +3087,7 @@ test("a repertoire's tree tab switches between its tree and its games (f-2026121
   );
 });
 
-test("a tree tab's Folders view is the lines list: from the view switch or Lines from here, over an open list, hidden with the moves", async () => {
+test("a tree tab's Folders view is the lines list: from the view switch, over an open list, hidden with the moves", async () => {
   const file = {
     type: "file" as const,
     handle: { id: { id: "tree-folders" }, kind: "fileWorkspace" as const },
@@ -2951,8 +3155,9 @@ test("a tree tab's Folders view is the lines list: from the view switch or Lines
   await act(async () => tree.getState().goToMove([1]));
   await flush();
   expect(lineCards()).toBe(computed);
-  // "Lines from here" opens the Folders view of the tab.
-  await act(async () => host.querySelector<HTMLElement>("[data-open-lines]")!.click());
+  // The view switch is the one way to the lines: the table offers no second one.
+  expect(host.querySelector("[data-open-lines]")).toBeNull();
+  await act(async () => label("Repertoire.View.Folders").click());
   expect(atoms.get(repertoireViewFamily("tab"))).toBe("folders");
   await vi.waitFor(() => expect(host.querySelector("[data-repertoire-lines]")).not.toBeNull());
   // While the moves are hidden the Folders view shows the placeholder, as the table does.

@@ -13703,7 +13703,7 @@ async function verifyRepertoireScale(profileDirectory, screenshotDirectory) {
 // in a new analysis board, a delete of three selected lines and its one undo (move count and the
 // listed lines), the several-replies list, and that confirming an entry hides it (also after a page
 // reload), leaves the PGN file byte for byte as it was and leaves the practice deck file as it was.
-// In the tree tab "Lines from here" opens the Folders view (f-20261212-06); RL6 moves two lines
+// In the tree tab the Lines view is the Folders view (f-20261212-06); RL6 moves two lines
 // into a new folder on the scale tree: one write, the mark in the file, the folder counted.
 // Transpositions are covered by the unit and e2e tests; the generated tree is not built for them.
 const REPERTOIRE_LISTS_NAME = "verify-repertoire-lists";
@@ -13831,12 +13831,14 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
       label,
       `document.querySelectorAll('[data-line-row]')[${index}]?.querySelector('[data-line-moves]')`,
     );
-  /** In the tree tab the view switch, not a back button, goes from Folders back to the table. */
-  const backToTree = async () => {
-    await clickQuery(
-      "the view switch's Tree",
-      `[...document.querySelectorAll('[data-repertoire-view] label')].find((label) => label.textContent.trim() === 'Tree')`,
+  const clickView = (view) =>
+    clickQuery(
+      `the view switch's ${view}`,
+      `[...document.querySelectorAll('[data-repertoire-view] label')].find((label) => label.textContent.trim() === ${JSON.stringify(view)})`,
     );
+  /** In the tree tab the view switch leads to the lines list and back to the table. */
+  const backToTree = async () => {
+    await clickView("Tree");
     await waitFor("the repertoire's table", () =>
       session.execute(
         "return !!document.querySelector('[data-repertoire-table] [data-in-repertoire]')",
@@ -13856,7 +13858,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
       session.execute(TABLE_LINES_SCRIPT),
     );
     const clicked = Date.now();
-    await clickSelector("the Lines from here button", "[data-open-lines]");
+    await clickView("Lines");
     const shown = await waitFor(
       `the lines list ${place}`,
       async () => {
@@ -13910,7 +13912,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
       },
     );
     const rootList = await rl(
-      "RL2 Lines from here at the root lists every line, windowed and in time",
+      "RL2 the Lines view at the root lists every line, windowed and in time",
       async () => {
         if (!opened) throw new Error("RL1 the repertoire did not open");
         const shown = await checkLinesList("at the root");
@@ -13928,7 +13930,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
       "return JSON.stringify([...document.querySelectorAll('[data-repertoire-table] [data-repertoire-row]')].map((row) => row.dataset.repertoireRow))";
     const workspaceTabs = `return [...document.querySelectorAll("header [role='tablist'] [role='tab']")].map((tab) => ({ name: tab.textContent.trim(), selected: tab.getAttribute('aria-selected') === 'true' }))`;
     const deep = await rl(
-      "RL3 Lines from here three plies deep matches the table there, and a line opens in a new analysis board",
+      "RL3 the Lines view three plies deep matches the table there, and a line opens in a new analysis board",
       async () => {
         if (!rootList) throw new Error("RL2 did not pass");
         await backToTree();
@@ -13999,7 +14001,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
           session.execute(
             "return [...document.querySelectorAll('[data-line-row]')].map((row) => row.innerText)",
           );
-        await clickSelector("the Lines from here button", "[data-open-lines]");
+        await clickView("Lines");
         const listed = await waitFor("the lines list", async () => {
           const now = await state();
           return now.lines && now.rows >= REPERTOIRE_LISTS_DELETED ? now : false;
@@ -14063,7 +14065,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
         await waitFor("the undo saved", readCommandSettled, {
           timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS,
         });
-        await clickSelector("the Lines from here button", "[data-open-lines]");
+        await clickView("Lines");
         await waitFor("every line back", async () => (await state()).count === listed.count);
         const textsAfter = await rowTexts();
         if (JSON.stringify(textsAfter) !== JSON.stringify(textsBefore)) {
@@ -14114,7 +14116,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
         };
         const deckBefore = await settledDeck("before confirming");
         const fileBefore = await readFile(repertoirePath);
-        await clickSelector("the Several replies button", "[data-open-several-replies]");
+        await clickSelector("the several-replies row", "[data-open-several-replies]");
         const before = await waitFor(
           "the several-replies list",
           async () => {
@@ -14181,7 +14183,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
               .catch(() => false)),
           { timeoutMs: REPERTOIRE_LISTS_TIMEOUT_MS },
         );
-        await clickSelector("the Several replies button", "[data-open-several-replies]");
+        await clickSelector("the several-replies row", "[data-open-several-replies]");
         await waitFor(
           "the list after the reload",
           async () => (await state()).confirmedSwitch && (await firstShown()) !== firstEntryPath,
@@ -14199,7 +14201,7 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
             `const head = [...document.querySelectorAll('[data-folder-header]')].find((element) => element.dataset.folderHeader === ${JSON.stringify(folder)}); return head ? head.querySelector('[data-folder-lines]')?.textContent ?? null : null;`,
           );
         const fileBefore = await readFile(repertoirePath, "utf8");
-        // "Lines from here" opens the tree tab's Folders view: every line in Main.
+        // The tree tab's Lines view is the Folders view: every line in Main.
         const shown = await checkLinesList("in Folders");
         if ((await folderLines("")) !== `${shown.count} lines`)
           throw new Error(`Main shows ${await folderLines("")}, the list ${shown.count} lines`);

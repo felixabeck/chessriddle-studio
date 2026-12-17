@@ -71,8 +71,8 @@ test("shows the tree's counts under the shared keys and follows store updates", 
   store.getState().makeMoves({ payload: ["e4", "e5"] });
   await render();
   expect(labels()).toEqual([
-    "TreeStats.Variations: 1",
-    "TreeStats.MaxDepth: 2",
+    "Board.Practice.Build.Lines: 1",
+    "TreeStats.LongestLine: 2",
     "TreeStats.TotalMoves: 2",
     "TreeStats.OpenVariations: 0",
   ]);
@@ -84,8 +84,8 @@ test("shows the tree's counts under the shared keys and follows store updates", 
   });
   // 1.d4 beside 1.e4 e5 is a side line one move long: its count is a control, not a label.
   expect(labels()).toEqual([
-    "TreeStats.Variations: 2",
-    "TreeStats.MaxDepth: 2",
+    "Board.Practice.Build.Lines: 2",
+    "TreeStats.LongestLine: 2",
     "TreeStats.TotalMoves: 3",
   ]);
   expect(host.querySelector("button")?.textContent).toBe("TreeStats.OpenVariations: 1");
@@ -191,8 +191,8 @@ test("a repertoire with several own replies shows only the tree's counts", async
   store.getState().setHeaders({ ...store.getState().headers, orientation: "white", start: [] });
   await render();
   expect(labels()).toEqual([
-    "TreeStats.Variations: 2",
-    "TreeStats.MaxDepth: 3",
+    "Board.Practice.Build.Lines: 2",
+    "TreeStats.LongestLine: 3",
     "TreeStats.TotalMoves: 4",
   ]);
   expect([...host.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
@@ -208,16 +208,16 @@ test("a deferred file install shows zero counts until release shows the installe
   // The install path defers the view precisely so this render skips the tree walk.
   expect(getTreeStats).not.toHaveBeenCalled();
   expect(labels()).toEqual([
-    "TreeStats.Variations: 0",
-    "TreeStats.MaxDepth: 0",
+    "Board.Practice.Build.Lines: 0",
+    "TreeStats.LongestLine: 0",
     "TreeStats.TotalMoves: 0",
     "TreeStats.OpenVariations: 0",
   ]);
 
   await act(async () => releaseTreeView(store));
   expect(labels()).toEqual([
-    "TreeStats.Variations: 1",
-    "TreeStats.MaxDepth: 1",
+    "Board.Practice.Build.Lines: 1",
+    "TreeStats.LongestLine: 1",
     "TreeStats.TotalMoves: 1",
     "TreeStats.OpenVariations: 0",
   ]);

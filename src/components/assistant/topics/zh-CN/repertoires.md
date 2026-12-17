@@ -2,7 +2,7 @@
 id: repertoires
 title: 开局库
 summary: 创建开局库、将章节显示为单棵树或列表、将变化归入分组、导入与添加变化、为局面命名并仅处理其中一部分、对照参考数据库构建覆盖范围、通过间隔重复进行练习、在同一局面下保留多个己方应着，以及跟踪未完成的变例和转置。 列表显示某一局面下的变化，以及你有多步己方着法的局面。
-source: 559a589eb0e8d673
+source: 3709da53d3ea160c
 ---
 
 开局库是类型为“开局库”的 PGN 文件，会在分析棋盘上添加 {{label:Board.Tabs.Repertoire}} 和 {{label:Board.Tabs.Practice}} 选项卡。开局库文件中的对局称为章节，例如每个变例一章。打开开局库文件时，所有章节会合并为一棵树显示（见下文）。开局库的棋盘在 {{label:Board.Tabs.Repertoire}} 中打开。
@@ -33,9 +33,9 @@ source: 559a589eb0e8d673
 开局库在同一局面下往往会包含不止一个己方应着，例如准备两套应对，让对手无法只针对一种做准备。这很正常：练习时，开局库在该局面下包含的每一个己方应着都算正确，练习会从您走的那步继续。第一次见到的局面会教您第一个应着。若想把某步棋作为您不走的变化保留在开局库中，请把它标为错着（?、?? 或 ?!）：练习会把它算作错误，并且从不考它。
 
 树上的列表：
-- {{label:Board.Tabs.Repertoire}} 标签页表格下方的 {{label:Board.Repertoire.Lines.Open}} 会列出当前局面下的每个变化，每行一个：从此处编号的着法、其中最深的名称以及着法数。换序标志表示该变化以另一种着法顺序保存，或在树的其他位置继续。双击某个变化或按 Enter，可在新的分析棋盘中打开它；在那里的更改不会改变开局库。
+- 单个章节的 {{label:Board.Tabs.Repertoire}} 标签页中，表格下方的 {{label:Board.Repertoire.Lines.Open}} 会列出当前局面下的每个变化，每行一个：从此处编号的着法、其中最深的名称以及着法数。换序标志表示该变化以另一种着法顺序保存，或在树的其他位置继续。双击某个变化或按 Enter，可在新的分析棋盘中打开它；在那里的更改不会改变开局库。
 - 单击变化以选中（Shift+单击选择范围，或使用 {{label:Board.Repertoire.Lines.SelectAll}}），然后一起删除。确认框会说明将删除多少变化和着法；{{label:Settings.Keybinds.Actions.UNDO}} (`Ctrl/Cmd+Z`) 可以将其恢复。你也可以这样删除示范对局或其他不想留在树中的变化。
-- {{label:Board.Repertoire.Replies.Open}} 列出你的开局库中有不止一步己方着法的局面；标记为 ?、?? 或 ?! 的着法不计入。单击某个局面或其中一步着法即可前往；列表保持打开，因此你可以在棋谱中修改或删除着法后继续。{{label:Board.Repertoire.Replies.Confirm}} 只会在此列表中隐藏条目：你的文件和练习保持不变，当其着法改变时条目会再次出现。此列表只有在你打开时才会出现，在其他地方不计任何数。
+- {{label:Board.Repertoire.Replies.Open}} 列出你的开局库中有不止一步己方着法的局面；标记为 ?、?? 或 ?! 的着法不计入。单击某个局面或其中一步着法即可前往；列表保持打开，因此你可以在棋谱中修改或删除着法后继续。{{label:Board.Repertoire.Replies.Confirm}} 只会在此列表中隐藏条目：你的文件和练习保持不变，当其着法改变时条目会再次出现。{{label:Board.Repertoire.Check.Title}} 下的对应行会显示你尚未确认的局面数。
 
 开局库的树与章节：
 - 从 [[page:library]] 或 [[page:new-tab]] 打开开局库时会打开它的树：每个文件对应一个标签页，其中所有属于开局库颜色的章节都会合并成一棵树。再次打开该文件会回到该标签页。
@@ -57,7 +57,7 @@ source: 559a589eb0e8d673
 - 合并结束后的报告会给出章节数、沿用的练习进度，以及因属于另一方颜色或无法使用而被跳过的章节。
 
 变化与分组：
-- {{label:Board.Tabs.Repertoire}} 选项卡中的 {{label:Repertoire.View.Folders}} 会按分组分节列出当前局面下的变化，例如为每一位您准备应对的对手建一个分组。每条变化最初都在 {{label:Board.Repertoire.Folders.Main}} 中；表格下方的 {{label:Board.Repertoire.Lines.Open}} 也会打开此视图。在棋盘上走棋后，列表中只会保留新局面下方仍有变化的分组。
+- {{label:Board.Tabs.Repertoire}} 选项卡中的 {{label:Repertoire.View.Folders}} 会按分组分节列出当前局面下的变化，例如为每一位您准备应对的对手建一个分组。每条变化最初都在 {{label:Board.Repertoire.Folders.Main}} 中。在棋盘上走棋后，列表中只会保留新局面下方仍有变化的分组。
 - 每个分组会显示其中包含多少条变化、已学会多少条（您训练的变化中的每个局面都已练习过）以及有多少条到期。点击分组旁的箭头可将其折叠或展开。
 - 选中变化（单击、Shift+单击选择范围，或勾选分组旁的复选框以选中其中所有变化），然后点击 {{label:Board.Repertoire.Folders.Move}}，即可将它们移到已有分组，或在其中命名一个新的分组；名称长度为 1 到 80 个字符，且不能为 {{label:Board.Repertoire.Folders.Main}}。移动会立即保存（在阅读模式下也是如此），{{label:Settings.Keybinds.Actions.UNDO}} 可将其撤回。分组只要包含变化就会存在：移走其中的最后一条变化后，该分组即消失。
 - 分组旁的 {{label:Board.Repertoire.Folders.Train}} 会打开 {{label:Board.Tabs.Practice}}，并按常规练习规则练习该分组变化中的到期局面与新局面。
@@ -74,7 +74,7 @@ source: 559a589eb0e8d673
 要从任意分析棋盘把变化带入开局库，请在棋盘的 {{label:Board.Action.More}} 菜单中选择 {{label:Repertoire.AddLines.Action}}，然后选择开局库。棋盘的着法、注释和标记会作为一个新章节添加到文件末尾，使用开局库的颜色；棋盘保持不变。这些着法像其他章节的着法一样并入树中：与开局库不同的己方应着会放在其旁边，练习两者都接受。当开局库的树或其最后一个章节在打开的标签页中有未保存的更改时，或开局库会超出其限制时，不写入任何内容；如果添加期间开局库发生变化，则不写入任何内容，你可以再试一次。没有未保存更改的已打开开局库树会自动显示新的变化。
 
 已命名的局面与树的一部分：
-- 右键点击记谱中的着法并选择 {{label:Notation.Name.NamePosition}}，可为其到达的局面命名，例如“Najdorf”。{{label:Notation.Name.Rename}} 和 {{label:Notation.Name.Remove}} 可修改或移除名称。
+- 右键点击记谱中的着法并选择 {{label:Notation.Name.NamePosition}}，可为其到达的局面命名，例如“Najdorf”。{{label:Notation.Name.Rename}} 和 {{label:Notation.Name.Remove}} 可修改或移除名称。你也可以走到某个局面，再单击 {{label:Board.Tabs.Repertoire}} 标签页中的 {{label:Notation.Name.Title}}。
 - {{label:Board.Tabs.Repertoire}} 选项卡按树的顺序列出 {{label:Board.Practice.Build.NamedPositions}}，并显示其变例数和到期卡片，表格中有一列 {{label:Board.Practice.Build.Lines}}。点击已命名的局面即可前往并只显示该部分；其菜单中的 {{label:Board.Practice.Build.TrainPart}} 会打开 {{label:Board.Tabs.Practice}} 并只练习该部分。
 - 拖动命名局面的手柄，即可在同一层级的名称中按你自己的顺序排列；在手柄上按空格键拿起，用方向键移动，再按空格键放下。它下面的名称会随之移动。顺序会立即保存到文件中，阅读模式下也是如此，[[page:library]] 中的卡片也会显示该顺序。未排列的名称按树的顺序排在已排列的名称之后。
 - 如果一个已命名的局面在自己的着法上方没有已命名的局面，它会列在其变例转入该局面的那个已命名部分下面，因此你在跟随换序之后添加的名称会留在你来时的开局下。

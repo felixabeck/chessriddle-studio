@@ -20,11 +20,11 @@ const OVERSCAN_ENTRIES = 6;
 const ESTIMATED_ENTRY_HEIGHT = 64;
 
 /**
- * "Several replies": the positions where the repertoire holds more than one own reply
+ * The positions with several own moves: the positions where the repertoire holds more than one own reply
  * (`severalReplies`), shown only while the user has this list open. A click on an entry or on one
  * of its replies moves the board there and the list stays, so the user can edit in the notation
- * and go on. "Confirm" only hides an entry (a stored key outside the PGN); nothing outside this
- * list counts or reads the entries, practice included.
+ * and go on. "Confirm" only hides an entry (a stored key outside the PGN) and takes it out
+ * of the count on the Repertoire panel; practice never reads it.
  */
 export function SeveralRepliesList({
   root,

@@ -8,6 +8,7 @@ import type {
 } from "@/bindings";
 import { tauri } from "@/platform/tauri";
 import { createOpenVariationCheck, type OpenVariationCheck } from "@/state/openVariations";
+import { positionFromFen } from "./chessops";
 import { dateOrderKey } from "./pgnDate";
 import type { Position } from "./practicePosition";
 import { validWeight } from "./practicePosition";
@@ -358,6 +359,18 @@ function heldMoveTargets(stateMoves: Map<string, Map<string, string>>): HeldMove
     };
 }
 
+/** What the coverage knows about one position. */
+export type PositionGap = {
+    coverage: number;
+    /**
+     * Games of the most played opponent move without an answer, or of the position itself when the
+     * user is to move there and holds no reply.
+     */
+    missing: number;
+    /** That opponent move; absent at the user's own turn and without a gap. */
+    missingMove?: string;
+};
+
 /**
  * Compute coverage and missing games for a single `getBoardState` key.
  * Recurses into child keys (which must already be in dbCache and stateMoves).
@@ -370,8 +383,8 @@ function computeCoverageForFen(
     heldTarget: HeldMoveTarget,
     orientation: "white" | "black",
     minGames: number,
-    memo: Map<string, { coverage: number; missing: number }>,
-): { coverage: number; missing: number } {
+    memo: Map<string, PositionGap>,
+): PositionGap {
     const cached = memo.get(boardFen);
     if (cached) return cached;
     // Board-state keys drop the clocks, so a repetition line maps a position back onto one still
@@ -395,7 +408,11 @@ function computeCoverageForFen(
     if (isUserTurn) {
         const childFenMap = stateMoves.get(boardFen);
         if (!childFenMap || childFenMap.size === 0) {
-            const res = { coverage: 0, missing: total };
+            // A line that ends the game (mate, stalemate) needs no reply.
+            const [position] = positionFromFen(boardFen);
+            const res = position?.isEnd()
+                ? { coverage: 1, missing: 0 }
+                : { coverage: 0, missing: total };
             memo.set(boardFen, res);
             return res;
         }
@@ -426,6 +443,7 @@ function computeCoverageForFen(
         }
         let weighted = 0;
         let maxMissing = 0;
+        let missingMove: string | undefined;
         let fullyCovered = true;
         for (const m of significant) {
             const freq = (m.white + m.draw + m.black) / sigTotal;
@@ -446,10 +464,11 @@ function computeCoverageForFen(
                 fullyCovered = false;
                 if (m.white + m.draw + m.black > maxMissing) {
                     maxMissing = m.white + m.draw + m.black;
+                    missingMove = m.move;
                 }
             }
         }
-        const res = { coverage: fullyCovered ? 1 : weighted, missing: maxMissing };
+        const res = { coverage: fullyCovered ? 1 : weighted, missing: maxMissing, missingMove };
         memo.set(boardFen, res);
         return res;
     }
@@ -467,11 +486,13 @@ function buildPathMaps(
     coverageMap: Map<string, number>;
     gamesMap: Map<string, number>;
     missingGamesMap: Map<string, number>;
+    missingMovesMap: Map<string, string>;
     dbMovesMap: TreeStatistics;
 } {
     const coverageMap = new Map<string, number>();
     const gamesMap = new Map<string, number>();
     const missingGamesMap = new Map<string, number>();
+    const missingMovesMap = new Map<string, string>();
     const dbMovesMap: TreeStatistics = new Map();
 
     const startNode = startPath.length > 0 ? getNodeAtPath(root, startPath) : root;
@@ -482,6 +503,7 @@ function buildPathMaps(
             const key = path.join(",");
             coverageMap.set(key, fenData.coverage);
             missingGamesMap.set(key, fenData.missing);
+            if (fenData.missingMove !== undefined) missingMovesMap.set(key, fenData.missingMove);
         }
         const dbData = dbCache.get(boardFen);
         if (dbData) {
@@ -497,18 +519,20 @@ function buildPathMaps(
     }
     walk(startNode, [...startPath]);
 
-    return { coverageMap, gamesMap, missingGamesMap, dbMovesMap };
+    return { coverageMap, gamesMap, missingGamesMap, missingMovesMap, dbMovesMap };
 }
 
 export type TreeCoverage = {
     coverageMap: Map<string, number>;
     gamesMap: Map<string, number>;
     missingGamesMap: Map<string, number>;
+    /** The opponent move behind a path's missing games (`PositionGap.missingMove`). */
+    missingMovesMap: Map<string, string>;
     dbMovesMap: TreeStatistics;
 };
 
 /** Coverage and missing games per board state (`getBoardState`), independent of tree paths. */
-export type PositionCoverage = ReadonlyMap<string, { coverage: number; missing: number }>;
+export type PositionCoverage = ReadonlyMap<string, PositionGap>;
 
 /**
  * The coverage of every position the statistics hold, given the tree's moves per position
@@ -521,7 +545,7 @@ export function coverageByPosition(
     minGames: number,
     stateMoves: Map<string, Map<string, string>>,
 ): PositionCoverage {
-    const memo = new Map<string, { coverage: number; missing: number }>();
+    const memo = new Map<string, PositionGap>();
     const heldTarget = heldMoveTargets(stateMoves);
     for (const fen of dbCache.keys()) {
         computeCoverageForFen(fen, dbCache, stateMoves, heldTarget, userColor, minGames, memo);
@@ -567,12 +591,22 @@ export function coverageFromStatistics(
     );
 }
 
+/**
+ * Whether an answer is missing at this very node: an opponent move nobody answered, or the end of a
+ * line at the user's turn. A node without missing games is no gap, though its coverage is below 1:
+ * its replies are held, and what is open lies further on, also after another move order.
+ */
+function isGapNode(node: TreeNode, userColor: "white" | "black", missing: number): boolean {
+    return missing > 0 && (!isUserToMove(node.halfMoves, userColor) || node.children.length === 0);
+}
+
 export function findNextGap(
     root: TreeNode,
     startPath: number[],
     userColor: "white" | "black",
     coverageMap: Map<string, number>,
     gamesMap: Map<string, number>,
+    missingGamesMap: Map<string, number>,
     minGames: number,
 ): number[] | null {
     const startNode = getNodeAtPath(root, startPath);
@@ -586,24 +620,15 @@ export function findNextGap(
             return null;
         }
 
-        const isUserTurn = isUserToMove(node.halfMoves, userColor);
-
         for (let i = 0; i < node.children.length; i++) {
             const result = findNextInSubtree(node.children[i], [...path, i]);
             if (result) return result;
         }
 
-        if (path.length > startPath.length) {
-            if (isUserTurn && node.children.length === 0) {
-                return path;
-            }
-
-            if (!isUserTurn) {
-                return path;
-            }
-        }
-
-        return null;
+        return path.length > startPath.length &&
+            isGapNode(node, userColor, missingGamesMap.get(pathKey) ?? 0)
+            ? path
+            : null;
     }
 
     return findNextInSubtree(startNode, startPath);
@@ -633,23 +658,17 @@ export function findBiggestGap(
             return;
         }
 
-        const isUserTurn = isUserToMove(node.halfMoves, userColor);
-
         for (let i = 0; i < node.children.length; i++) {
             traverse(node.children[i], [...path, i]);
         }
 
-        if (path.length > startPath.length) {
-            const isGap = !isUserTurn || node.children.length === 0;
-
-            if (isGap) {
-                if (missing > maxMissing) {
-                    maxMissing = missing;
+        if (path.length > startPath.length && isGapNode(node, userColor, missing)) {
+            if (missing > maxMissing) {
+                maxMissing = missing;
+                bestPath = [...path];
+            } else if (missing === maxMissing && bestPath !== null) {
+                if (path.length < bestPath.length) {
                     bestPath = [...path];
-                } else if (missing === maxMissing && bestPath !== null) {
-                    if (path.length < bestPath.length) {
-                        bestPath = [...path];
-                    }
                 }
             }
         }

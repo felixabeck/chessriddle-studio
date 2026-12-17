@@ -1412,7 +1412,17 @@ describe("an opponent move into a position held after another move order", () =>
         expect(result.coverageMap.get("0,1,0")).toBe(1);
         expect(result.missingGamesMap.get("0,1,0")).toBe(0);
         expect(result.coverageMap.get("0")).toBe(1);
-        expect(findNextGap(root, [], "white", result.coverageMap, result.gamesMap, 10)).toBeNull();
+        expect(
+            findNextGap(
+                root,
+                [],
+                "white",
+                result.coverageMap,
+                result.gamesMap,
+                result.missingGamesMap,
+                10,
+            ),
+        ).toBeNull();
         expect(
             findBiggestGap(
                 root,
@@ -1441,11 +1451,40 @@ describe("an opponent move into a position held after another move order", () =>
         // The games are missing at the other order's leaf, not counted again at 2. g3.
         expect(result.missingGamesMap.get("0,1,0")).toBe(0);
         expect(result.coverageMap.get("0")).toBe(0);
+        const nextGap = (from: number[]) =>
+            findNextGap(
+                root,
+                from,
+                "white",
+                result.coverageMap,
+                result.gamesMap,
+                result.missingGamesMap,
+                10,
+            );
         // The gap is the other order's leaf.
-        expect(findNextGap(root, [], "white", result.coverageMap, result.gamesMap, 10)).toEqual([
-            0, 0, 0, 0,
-        ]);
+        expect(nextGap([])).toEqual([0, 0, 0, 0]);
+        // After 1... e6 nothing is missing on the way: 2... d5 is held, what is open lies there.
+        expect(nextGap([0, 1])).toBeNull();
     });
+});
+
+test("a line that ends in mate at the user's turn is covered, not a gap", () => {
+    const root = defaultTree().root;
+    addLine(root, ["f3", "e5", "g4", "Qh4#"]);
+    const statistics: Parameters<typeof coverageFromStatistics>[2] = new Map();
+    for (let node: TreeNode | undefined = root; node; node = node.children[0]) {
+        // The games that ended in the mate count as games of its position.
+        const moves = node.children.map((child) => ({
+            move: child.san!,
+            white: 0,
+            draw: 0,
+            black: 100,
+        }));
+        statistics.set(getBoardState(node.fen), { moves, total: 100 });
+    }
+    const result = coverageFromStatistics(root, "white", statistics, 10, [], treeStateMoves(root));
+    expect(result.coverageMap.get("")).toBe(1);
+    expect(result.missingGamesMap.get("0,0,0,0")).toBe(0);
 });
 
 test("mergePositionStats sums rating bands by band and leaves its sources untouched", () => {

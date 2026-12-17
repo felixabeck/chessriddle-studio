@@ -547,6 +547,7 @@ test("repertoire-focus: the Repertoire panel's table goes to a move, adds a data
     });
     const rootFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
     const e4Fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -";
+    const d4Fen = "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq -";
     const database = { id: { id: "focus-reference" }, kind: "database" } as const;
     await page.addInitScript((database) => {
         localStorage.setItem("reference-database", JSON.stringify(database));
@@ -578,6 +579,7 @@ test("repertoire-focus: the Repertoire panel's table goes to a move, adds a data
                         fen: e4Fen,
                         moves: [stats("e5", 500), stats("c5", 400), stats("e6", 100)],
                     },
+                    { fen: d4Fen, moves: [stats("d5", 60)] },
                 ],
             },
         }),
@@ -620,6 +622,24 @@ test("repertoire-focus: the Repertoire panel's table goes to a move, adds a data
     await expect(table).toHaveScreenshot("repertoire-panel-table.png", {
         stylePath: scrollbarFreeScreenshot,
     });
+
+    // 1... e6 is played in 100 games and not held: the panel names it.
+    const gaps = panel.locator("[data-repertoire-gaps]");
+    await expect(gaps).toContainText("No answer to 1... e6 after 1. e4 · Games: 100");
+    const coverageHead = table.getByText("Your coverage", { exact: true });
+    await coverageHead.hover();
+    await expect(page.getByRole("tooltip")).toContainText("you have an answer to");
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    for (const [part, name] of [
+        ["[data-repertoire-gaps]", "repertoire-panel-gaps.png"],
+        ["[data-repertoire-checks]", "repertoire-panel-checks.png"],
+    ] as const) {
+        await panel.locator(part).scrollIntoViewIfNeeded();
+        await expect(panel.locator(part)).toHaveScreenshot(name, {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
 
     // The threshold is set where the coverage is shown: Essential (200) puts 1.d4 below it.
     await table.getByRole("button", { name: "Coverage threshold", exact: true }).click();

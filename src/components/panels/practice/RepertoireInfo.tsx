@@ -22,12 +22,12 @@ import {
   ChevronRight,
   FileText,
   Flag,
-  GitFork,
   Info,
   ListTree,
   Merge,
   Play,
   SlidersHorizontal,
+  Tag,
 } from "lucide-react";
 import { useAtom, useAtomValue, useSetAtom, useStore as useAtomStore } from "jotai";
 import {
@@ -39,23 +39,32 @@ import {
   useEffect,
   useMemo,
   useState,
+  type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
-import { isTreeViewDeferred, useSettledTree, useTreeView } from "@/state/deferredTreeView";
+import {
+  isTreeViewDeferred,
+  useSettledTree,
+  useTreeView,
+  useTreeViewDeferred,
+} from "@/state/deferredTreeView";
 import { ResultBar } from "@/components/common/ResultBar";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { shownNode } from "@/state/store/shownTree";
-import { TreeStatsBar } from "@/components/common/TreeStatsBar";
+import { TreeStatsLine, useTreeFigures } from "@/components/common/TreeStatsBar";
+import { releasePointerFocus } from "@/components/common/MoveCell";
 import AppPopover from "@/components/common/AppPopover";
 import IconAction from "@/components/common/IconAction";
+import { PracticeIcon } from "@/components/common/iconCatalog";
 import { focusTokens } from "@/components/common/notationRows";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { getStats } from "@/components/files/opening";
 import RepertoireMinGamesSetting from "@/components/settings/RepertoireMinGamesSetting";
 import { SettingLabelContext } from "@/components/settings/SettingsLayout";
 import {
+  confirmedRepliesAtom,
   coverageMinGamesAtom,
   deckAtomFamily,
   invisibleFamily,
@@ -68,7 +77,12 @@ import {
 import { selectStripTab } from "@/state/stripTab";
 import { formatMoveNumber, roundKeepSum } from "@/utils/format";
 import { isPrefix } from "@/utils/misc";
-import { findBiggestGap, findNextGap, type PositionMove } from "@/utils/repertoire";
+import {
+  findBiggestGap,
+  findNextGap,
+  type PositionMove,
+  type TreeCoverage,
+} from "@/utils/repertoire";
 import { collectNamedPositions, siblingGroupPaths } from "@/utils/namedPositionNesting";
 import {
   cardStatuses,
@@ -78,10 +92,11 @@ import {
   type PartCount,
 } from "@/utils/repertoireCounts";
 import { lineCardPositions } from "@/utils/repertoireFolders";
-import { tableMovesAt, transposingMovesAt } from "@/utils/repertoireLines";
+import { severalReplies, tableMovesAt, transposingMovesAt } from "@/utils/repertoireLines";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import { useNotationFocus } from "@/components/boards/useNotationFocus";
 import { NamedPositionList, type NamedPositionEntry } from "./NamedPositionList";
+import type { TreeStore } from "@/state/store/tree";
 import { getBoardState, getNodeAtPath, type TreeNode } from "@/utils/treeReducer";
 import {
   usePositionStatistics,
@@ -140,7 +155,7 @@ type TableRow = PositionMove & {
 
 /**
  * The Repertoire panel of a repertoire board: the opening tree at the current position with the
- * reference database's statistics, the coverage, the gaps and the named positions. While the
+ * reference database's statistics, the coverage, the gaps, the named positions and the checks. While the
  * board's moves are hidden or a drill runs it shows a neutral placeholder.
  */
 function RepertoireInfo() {
@@ -271,7 +286,9 @@ const SHARE_COLUMN_WIDTH = 50;
 const GAMES_COLUMN_WIDTH = 70;
 const RESULTS_COLUMN_WIDTH = 100;
 const LINES_COLUMN_WIDTH = 50;
-const COVERAGE_COLUMN_WIDTH = 100;
+const COVERAGE_COLUMN_WIDTH = 120;
+/** Room for "100%" at any text size. */
+const COVERAGE_TEXT_WIDTH = "2.75em";
 
 function RepertoireView() {
   const { t } = useTranslation();
@@ -326,7 +343,7 @@ function RepertoireView() {
 
   const [currentTab] = useOwnerTab();
   const minGames = useAtomValue(coverageMinGamesAtom);
-  const [repertoireView, setRepertoireView] = useAtom(useTabAtom(repertoireViewFamily));
+  const repertoireView = useAtomValue(useTabAtom(repertoireViewFamily));
 
   // The file's practice deck, read only (the Practice panel is its only writer): the due counts.
   const deckIdentity = tabDeckIdentity(currentTab);
@@ -513,6 +530,7 @@ function RepertoireView() {
             orientation,
             coverageResult.coverageMap,
             coverageResult.gamesMap,
+            coverageResult.missingGamesMap,
             minGames,
           )
         : null,
@@ -535,7 +553,7 @@ function RepertoireView() {
     [root, orientation, coverageResult, startPath, minGames],
   );
 
-  const { focusAt } = useNotationFocus();
+  const { focusAt, clearFocus } = useNotationFocus();
   // "Train this part": focus the part, open Practice and hand it the focus to start once its deck
   // is ready (a one-shot request that the Practice panel takes over).
   const trainPart = useCallback(
@@ -652,9 +670,17 @@ function RepertoireView() {
     );
   }
 
+  // The panel counts the whole tab's cards, so Practice opens without a focused part.
+  const dueCards = showDue ? (partCounts?.get(root)?.due ?? 0) : 0;
+  const openPractice = () => {
+    clearFocus();
+    selectStripTab(atoms, currentTab.value, "practice");
+  };
+
   const importPgnButton = (
     <Button
       variant="default"
+      style={{ alignSelf: "flex-start" }}
       size="xs"
       leftSection={<FileText size={16} />}
       onClick={() => setImportOpen(true)}
@@ -670,6 +696,9 @@ function RepertoireView() {
       partCounts={partCounts}
       showDue={showDue}
       onTrainPart={trainPart}
+      boardNode={documentNode}
+      atStart={position.length === 0}
+      onTrialMove={onTrialMove}
     />
   );
   const colorNotice = <ChapterColorNotice store={store} file={getTabDestinationFile(currentTab)} />;
@@ -760,6 +789,22 @@ function RepertoireView() {
             </Paper>
           )}
           {isEmptyTree && importPgnButton}
+          {dueCards > 0 && (
+            <Group gap="sm" px="xs" justify="space-between" data-repertoire-due={dueCards}>
+              <Text fz="sm" fw={600}>
+                {t("Board.Repertoire.Due", { number: dueCards.toLocaleString() })}
+              </Text>
+              <Button
+                variant="light"
+                size="xs"
+                leftSection={<PracticeIcon size={16} />}
+                onClick={openPractice}
+                data-open-practice
+              >
+                {t("Board.Tabs.Practice")}
+              </Button>
+            </Group>
+          )}
           {isBeforeStart && (
             <Paper p="sm" withBorder>
               <Stack gap="xs">
@@ -791,28 +836,20 @@ function RepertoireView() {
             partCounts={partCounts}
             showDue={showDue}
           />
-          {!isEmptyTree && (
-            <Group gap="xs" data-repertoire-list-buttons>
-              <Button
-                variant="default"
-                size="xs"
-                leftSection={<ListTree size={16} />}
-                // A tree tab's lines are its Folders view; a game tab opens the list in place.
-                onClick={() => (treeTab ? setRepertoireView("folders") : setShownView("lines"))}
-                data-open-lines
-              >
-                {t("Board.Repertoire.Lines.Open")}
-              </Button>
-              <Button
-                variant="default"
-                size="xs"
-                leftSection={<GitFork size={16} />}
-                onClick={() => setShownView("replies")}
-                data-open-several-replies
-              >
-                {t("Board.Repertoire.Replies.Open")}
-              </Button>
-            </Group>
+          {/* A tree tab has its lines behind the view switch above. */}
+          {!isEmptyTree && !treeTab && (
+            <Button
+              variant="default"
+              size="xs"
+              style={{ alignSelf: "flex-start" }}
+              leftSection={<ListTree size={16} />}
+              onClick={() => setShownView("lines")}
+              data-tooltip={t("Board.Repertoire.Lines.OpenHint")}
+              aria-description={t("Board.Repertoire.Lines.OpenHint")}
+              data-open-lines
+            >
+              {t("Board.Repertoire.Lines.Open")}
+            </Button>
           )}
           {absent ? (
             <Alert icon={<Info />} color={selectedReference ? "warning" : undefined}>
@@ -831,6 +868,7 @@ function RepertoireView() {
               onRetry={retryCoverage}
               nextGap={nextGap}
               biggestGap={biggestGap}
+              coverage={coverageResult}
               root={root}
               hasMoves={heldRows.length > 0 || otherRows.length > 0}
               complete={coverageStatus === "success" && coverageMap?.get(startPath.join(",")) === 1}
@@ -859,8 +897,13 @@ function RepertoireView() {
             </Paper>
           )}
           {namedPositions}
-          <TreeStatsBar store={store} />
-          {!isEmptyTree && importPgnButton}
+          <RepertoireFooter
+            store={store}
+            root={root}
+            orientation={orientation}
+            onOpenReplies={() => setShownView("replies")}
+            importButton={isEmptyTree ? null : importPgnButton}
+          />
         </Stack>
       </Box>
       <ImportIntoRepertoireModal opened={importOpen} onClose={() => setImportOpen(false)} />
@@ -977,25 +1020,28 @@ function MovesTable({
           <Group gap="xs" wrap="nowrap">
             {showStatistics && (
               <>
-                <Text fz="xs" c="dimmed" w={SHARE_COLUMN_WIDTH} ta="center">
+                <ColumnHead width={SHARE_COLUMN_WIDTH} hint={t("Board.Repertoire.Columns.Share")}>
                   %
-                </Text>
-                <Text fz="xs" c="dimmed" w={GAMES_COLUMN_WIDTH} ta="center">
+                </ColumnHead>
+                <ColumnHead width={GAMES_COLUMN_WIDTH} hint={t("Board.Repertoire.Columns.Games")}>
                   {t("Common.Games")}
-                </Text>
-                <Text fz="xs" c="dimmed" w={RESULTS_COLUMN_WIDTH} ta="center">
+                </ColumnHead>
+                <ColumnHead
+                  width={RESULTS_COLUMN_WIDTH}
+                  hint={t("Board.Repertoire.Columns.Results")}
+                >
                   {t("Board.Practice.Build.Results")}
-                </Text>
+                </ColumnHead>
               </>
             )}
-            <Text fz="xs" c="dimmed" w={LINES_COLUMN_WIDTH} ta="center">
+            <ColumnHead width={LINES_COLUMN_WIDTH} hint={t("Board.Repertoire.Columns.Lines")}>
               {t("Board.Practice.Build.Lines")}
-            </Text>
+            </ColumnHead>
             {showStatistics && (
               <Group gap={4} w={COVERAGE_COLUMN_WIDTH} justify="center" wrap="nowrap">
-                <Text fz="xs" c="dimmed" ta="center">
+                <ColumnHead hint={t("Board.Repertoire.Columns.Coverage")}>
                   {t("Board.Practice.Build.YourCoverage")}
-                </Text>
+                </ColumnHead>
                 {coverageLoading && <Loader size={10} />}
                 <ThresholdControl />
               </Group>
@@ -1055,6 +1101,47 @@ function MovesTable({
   );
 }
 
+/** A column's heading, explained on hover. */
+function ColumnHead({
+  width,
+  hint,
+  children,
+}: {
+  width?: number;
+  hint: string;
+  children: ReactNode;
+}) {
+  return (
+    <Text
+      fz="xs"
+      c="dimmed"
+      w={width}
+      ta="center"
+      className={classes.columnHead}
+      data-tooltip={hint}
+      aria-description={hint}
+    >
+      {children}
+    </Text>
+  );
+}
+
+/** A section of the panel: its heading and, for a concept of its own, one explaining sentence. */
+function SectionHead({ title, description }: { title: string; description?: string }) {
+  return (
+    <Stack gap={2} px="xs">
+      <Text fz="sm" fw={600}>
+        {title}
+      </Text>
+      {description && (
+        <Text fz="xs" c="dimmed">
+          {description}
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
 function CoverageFeedback({
   status,
   progress,
@@ -1062,6 +1149,7 @@ function CoverageFeedback({
   onRetry,
   nextGap,
   biggestGap,
+  coverage,
   root,
   hasMoves,
   complete,
@@ -1073,6 +1161,7 @@ function CoverageFeedback({
   onRetry: () => void;
   nextGap: number[] | null;
   biggestGap: number[] | null;
+  coverage: TreeCoverage | null;
   root: TreeNode;
   hasMoves: boolean;
   complete: boolean;
@@ -1081,10 +1170,22 @@ function CoverageFeedback({
   const { t } = useTranslation();
   const formatSan = useFormatSan();
   const searchIndexText = useSearchIndexText();
-  const gapLabel = (gap: number[] | null) => {
-    if (!gap) return null;
+  // Names the opponent move without an answer: the one missing after the gap's own move, or, where a
+  // line ends at the user's turn, its last move.
+  const gapText = (gap: number[]) => {
+    const key = gap.join(",");
     const node = getNodeAtPath(root, gap);
-    return node.san ? numberedMoveText(node.halfMoves, node.san, formatSan) : null;
+    const last = node.san ? numberedMoveText(node.halfMoves, node.san, formatSan) : "";
+    const missing = coverage?.missingMovesMap.get(key);
+    const games = coverage?.missingGamesMap.get(key) ?? 0;
+    const text =
+      missing !== undefined
+        ? t("Board.Repertoire.Gaps.NoAnswerAfter", {
+            move: numberedMoveText(node.halfMoves + 1, missing, formatSan),
+            after: last,
+          })
+        : t("Board.Repertoire.Gaps.NoAnswer", { move: last });
+    return `${text} · ${t("Common.Games")}: ${games.toLocaleString()}`;
   };
   if (status === "absent" || status === "pending") return null;
   if (status === "loading") {
@@ -1118,21 +1219,28 @@ function CoverageFeedback({
       <>
         <Divider />
         {updating}
-        <Stack gap={0} aria-busy={refreshing || undefined}>
-          {nextGap && (
-            <GapButton
-              label={t("Board.Practice.Build.NextGap")}
-              detail={gapLabel(nextGap)}
-              onClick={() => goToMove(nextGap)}
-            />
-          )}
-          {biggestGap && (
-            <GapButton
-              label={t("Board.Practice.Build.BiggestGap")}
-              detail={gapLabel(biggestGap)}
-              onClick={() => goToMove(biggestGap)}
-            />
-          )}
+        <Stack gap={4} aria-busy={refreshing || undefined} data-repertoire-gaps>
+          <SectionHead
+            title={t("Board.Repertoire.Gaps.Title")}
+            description={t("Board.Repertoire.Gaps.Desc")}
+          />
+          <Stack gap={0}>
+            {biggestGap && (
+              <PanelRow
+                label={t("Board.Practice.Build.BiggestGap")}
+                detail={gapText(biggestGap)}
+                onClick={() => goToMove(biggestGap)}
+              />
+            )}
+            {/* At the start of the tree the next gap often is the biggest one: one row then. */}
+            {nextGap && nextGap.join(",") !== biggestGap?.join(",") && (
+              <PanelRow
+                label={t("Board.Practice.Build.NextGap")}
+                detail={gapText(nextGap)}
+                onClick={() => goToMove(nextGap)}
+              />
+            )}
+          </Stack>
         </Stack>
       </>
     );
@@ -1220,6 +1328,12 @@ function getCoverageColor(coverage: number): string {
   return "success";
 }
 
+/** "33%"; never "0%" for a part that is covered, nor "100%" for one that is not fully. */
+function coverageText(coverage: number): string {
+  const percent = Math.floor(coverage * 100);
+  return coverage > 0 && percent === 0 ? "<1%" : `${percent}%`;
+}
+
 const MOVE_ROW_LABEL_MIN_PERCENT = 20;
 
 function MoveRow({
@@ -1263,11 +1377,7 @@ function MoveRow({
       onClick={onClick}
       py="sm"
       px="xs"
-      className={classes.moveRow}
-      style={{
-        borderBottom: "1px solid var(--cf-border)",
-        borderRadius: 0,
-      }}
+      className={`${classes.panelRow} ${classes.clickable}`}
       data-repertoire-row={move.san}
       data-in-repertoire={move.inRepertoire || undefined}
       data-tooltip={move.transposed ? t("Notation.Transposition") : undefined}
@@ -1360,13 +1470,25 @@ function MoveRow({
                   </Text>
                 </Tooltip>
               ) : (
-                <Progress
-                  aria-label={t("Board.Practice.Build.YourCoverage")}
-                  value={move.inRepertoire ? Math.max(move.coverage * 100, 3) : 0}
-                  color={coverageColor}
-                  size="sm"
-                  radius="xl"
-                />
+                <Group gap={6} wrap="nowrap">
+                  <Progress
+                    flex={1}
+                    aria-label={t("Board.Practice.Build.YourCoverage")}
+                    value={move.inRepertoire ? Math.max(move.coverage * 100, 3) : 0}
+                    color={coverageColor}
+                    size="sm"
+                    radius="xl"
+                  />
+                  <Text
+                    fz="xs"
+                    c="dimmed"
+                    w={COVERAGE_TEXT_WIDTH}
+                    ta="right"
+                    data-move-row-coverage
+                  >
+                    {coverageText(move.coverage)}
+                  </Text>
+                </Group>
               )}
             </Box>
           )}
@@ -1376,39 +1498,128 @@ function MoveRow({
   );
 }
 
-function GapButton({
+/** A row that leads somewhere: what it is, what it means here, and a count where it has one. */
+function PanelRow({
   label,
   detail,
+  count,
   onClick,
+  ...data
 }: {
   label: string;
-  detail: string | null;
-  onClick: () => void;
+  detail: string;
+  count?: number;
+  /** Absent while there is nothing to go to: the row is then plain text. */
+  onClick?: () => void;
+  "data-open-several-replies"?: boolean;
+  "data-next-open-variation"?: boolean;
 }) {
-  return (
-    <UnstyledButton
-      onClick={onClick}
-      py="sm"
-      px="xs"
-      style={{
-        borderBottom: "1px solid var(--cf-border)",
-        borderRadius: 0,
-      }}
-    >
-      <Group justify="space-between" wrap="nowrap">
+  const content = (
+    <Group justify="space-between" wrap="nowrap">
+      <Stack gap={2} miw={0}>
         <Text fz="sm" fw={500}>
           {label}
         </Text>
-        <Group gap="xs" wrap="nowrap">
-          {detail && (
-            <Text fz="sm" c="dimmed">
-              {detail}
-            </Text>
-          )}
-          <ChevronRight size={16} color="var(--mantine-color-dimmed)" />
-        </Group>
+        <Text fz="xs" c="dimmed">
+          {detail}
+        </Text>
+      </Stack>
+      <Group gap="xs" wrap="nowrap">
+        {count !== undefined && (
+          <Text fz="sm" fw={count > 0 ? 600 : undefined} c={count > 0 ? undefined : "dimmed"}>
+            {count.toLocaleString()}
+          </Text>
+        )}
+        {onClick && <ChevronRight size={16} color="var(--mantine-color-dimmed)" />}
       </Group>
+    </Group>
+  );
+  if (!onClick) {
+    return (
+      <Box py="xs" px="xs" className={classes.panelRow} {...data}>
+        {content}
+      </Box>
+    );
+  }
+  return (
+    <UnstyledButton
+      onClick={(event) => {
+        // The click can move the board; a later key press must not ring this row.
+        releasePointerFocus(event);
+        onClick();
+      }}
+      py="xs"
+      px="xs"
+      className={`${classes.panelRow} ${classes.clickable}`}
+      {...data}
+    >
+      {content}
     </UnstyledButton>
+  );
+}
+
+/**
+ * The end of the panel: what the user may want to look over in the repertoire (positions with
+ * several own moves that are not confirmed yet, and open variations), then the tree's counts beside
+ * the import button.
+ */
+function RepertoireFooter({
+  store,
+  root,
+  orientation,
+  onOpenReplies,
+  importButton,
+}: {
+  store: TreeStore;
+  root: TreeNode;
+  orientation: "white" | "black";
+  onOpenReplies: () => void;
+  importButton: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const figures = useTreeFigures(store);
+  const deferred = useTreeViewDeferred(store);
+  const confirmed = useAtomValue(confirmedRepliesAtom);
+  const replies = useMemo(
+    () => (deferred ? [] : severalReplies(root, orientation)),
+    [deferred, orientation, root],
+  );
+  const unconfirmed = useMemo(() => {
+    const keys = new Set(confirmed);
+    return replies.filter((entry) => !keys.has(entry.key)).length;
+  }, [confirmed, replies]);
+  const { openVariations } = figures.stats;
+  return (
+    <>
+      {root.children.length > 0 && (
+        <Stack gap={4} aria-busy={figures.pending || undefined} data-repertoire-checks>
+          <SectionHead title={t("Board.Repertoire.Check.Title")} />
+          <Stack gap={0}>
+            <PanelRow
+              label={t("Board.Repertoire.Replies.Open")}
+              detail={t("Board.Repertoire.Check.RepliesDesc")}
+              count={unconfirmed}
+              // With every entry confirmed the list still offers to show them.
+              onClick={replies.length > 0 ? onOpenReplies : undefined}
+              data-open-several-replies
+            />
+            {figures.repertoire && (
+              <PanelRow
+                label={t("TreeStats.OpenVariations")}
+                detail={t("Board.Repertoire.Check.OpenVariationsDesc")}
+                count={openVariations}
+                onClick={openVariations > 0 ? figures.goToNextOpenVariation : undefined}
+                data-next-open-variation
+              />
+            )}
+          </Stack>
+        </Stack>
+      )}
+      <Group justify="space-between" gap="sm" px="xs">
+        <TreeStatsLine figures={figures} />
+        {importButton}
+      </Group>
+    </>
   );
 }
 
@@ -1422,6 +1633,9 @@ function NamedPositionsSection({
   partCounts,
   showDue,
   onTrainPart,
+  boardNode,
+  atStart,
+  onTrialMove,
 }: {
   root: TreeNode;
   /** True while `root` and the headers the counts used are the store's. */
@@ -1429,6 +1643,12 @@ function NamedPositionsSection({
   partCounts: Map<TreeNode, PartCount> | null;
   showDue: boolean;
   onTrainPart: (path: number[]) => void;
+  /** The tree's node at the cursor. */
+  boardNode: TreeNode;
+  /** The cursor is on the starting position, which takes no name. */
+  atStart: boolean;
+  /** The board shows a move played beside the repertoire, which no name can be saved on. */
+  onTrialMove: boolean;
 }) {
   const { t } = useTranslation();
   const store = useContext(TreeStateContext)!;
@@ -1462,9 +1682,7 @@ function NamedPositionsSection({
 
   return (
     <Stack gap={4} py="xs" data-named-positions-section>
-      <Text fz="xs" fw={600} px="xs">
-        {t("Board.Practice.Build.NamedPositions")}
-      </Text>
+      <SectionHead title={t("Board.Practice.Build.NamedPositions")} />
       <NamedPositionList
         entries={entries}
         onActivate={(entry) => {
@@ -1490,6 +1708,23 @@ function NamedPositionsSection({
         }}
         reorderDisabled={saving}
       />
+      {!atStart && !onTrialMove && (
+        <Button
+          variant="default"
+          size="xs"
+          mx="xs"
+          style={{ alignSelf: "flex-start" }}
+          leftSection={<Tag size={16} />}
+          onClick={() => {
+            // The button belongs to the settled cursor.
+            const state = store.getState();
+            if (isSettledCurrent() && shownNode(state) === boardNode) naming.open(state.position);
+          }}
+          data-name-position
+        >
+          {boardNode.positionName ? t("Notation.Name.RenameTitle") : t("Notation.Name.Title")}
+        </Button>
+      )}
       {naming.dialog}
     </Stack>
   );
