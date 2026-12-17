@@ -1958,6 +1958,17 @@ async function visualization(served: TrainingPuzzle, values: Partial<TrainingSet
 }
 const opening = trainingGameSteps(openingBlunderPuzzle.game!.moves);
 
+test.each([true, false])(
+    "the still board of a tactic marks the entrance move when the account shows it: %s",
+    async (showEntranceMove) => {
+        const { still } = await visualization(puzzle, { showEntranceMove });
+        expect(still()).toEqual({
+            fen: puzzle.decisionFen,
+            lastMove: showEntranceMove ? { from: 12, to: 28 } : undefined,
+        });
+    },
+);
+
 test.each([preMovesPuzzle, piecelessPuzzle, openingBlunderPuzzle])(
     "a $kind puzzle opens ready to solve: no move slides onto its board",
     async (served) => {

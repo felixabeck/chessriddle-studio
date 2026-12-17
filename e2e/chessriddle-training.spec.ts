@@ -2429,12 +2429,13 @@ async function openVisualization(
     served: TrainingPuzzle,
     mode: string,
     answer: Partial<TrainingVerdict>,
+    values: Partial<TrainingSettings> = {},
 ) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(() => {
         localStorage.setItem("board-animation-speed", JSON.stringify("off"));
     });
-    const own = { ...settings, showMoves: false };
+    const own = { ...settings, showMoves: false, ...values };
     await mockScenario({
         commands: {
             ...connectedCommands,
@@ -2615,6 +2616,8 @@ test("Opening blunder wants the mistake first and then its refutation", async ({
         },
     );
     await expect(card.locator("[data-training-move]")).toHaveCount(11);
+    // No row may name the move that led to the position: it is the blunder.
+    await expect(page.locator("[data-training-entrance]")).toHaveCount(0);
     // Another length is another puzzle.
     await card.getByRole("textbox", { name: en.translation["Training.OpeningLength"] }).click();
     await page.getByRole("option", { name: "7", exact: true }).click();
@@ -2670,6 +2673,26 @@ test("Opening blunder wants the mistake first and then its refutation", async ({
             }),
         },
     ]);
+});
+
+test("with Show moves on, the board follows the opening and does not mark the blunder", async ({
+    page,
+    mockScenario,
+}) => {
+    const { card } = await openVisualization(
+        page,
+        mockScenario,
+        openingBlunderPuzzle,
+        en.translation["Training.OpeningBlunder"],
+        {},
+        { showMoves: true },
+    );
+    const board = page.locator("#left cg-board");
+    await expect(board).toHaveCount(1);
+    await expect(board.locator("piece")).toHaveCount(32);
+    await expect(board.locator("square.last-move")).toHaveCount(0);
+    await card.locator('[data-training-move="4"]').click();
+    await expect(board.locator("square.last-move")).toHaveCount(2);
 });
 
 test("narrow: a visualization panel stacks under the training column", async ({
