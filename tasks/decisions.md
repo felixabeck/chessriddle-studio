@@ -21097,3 +21097,13 @@ Former private decision identifier: d-20261029-14
 * **Reversal path:** The type can be removed from the two enums; stored records keep an optional field.
 * **Decided by:** Claude Code (Opus 5.5), build evaluation-puzzles, full auto on Felix's order of 2026-12-17 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"bf2e98120019bf95234bcb3765601ea62065aac6c0268767ff7e6e84f7cb79ea","input_sha256":"685d7b25dd93b5bd1d0935632490b3e04878e0d27089f82d39e02f147a7d6bb3","kind":"mutation-receipt","operation":"a357886ddd79621f5ffd644f39aa6b109596f00405d738d9c3819664747622c6","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-08"],"target":"decisions-ledger","v":1} -->
+
+### d-20261217-09 — What total bundle ceiling do the Evaluation puzzles need?
+
+* **Question:** The mode, its bar and panel and their texts (24 strings added and 2 reworded in each of 16 catalogues, one Guide line in 15 languages) bring the total to 4,252,637 B, above the ceiling of 4,245,000 B (`d-20261217-07`).
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,260,000 B; keep Entry at 755,000 B and largest lazy at 760,000 B. Base `932fc0907`, built in a detached worktree: 750,489 B Entry, 737,257 B largest lazy (`src/routes/index.lazy.tsx`), 4,238,366 B total; candidate: 751,314 B Entry, 742,029 B largest lazy, 4,252,637 B total (gzip, `pnpm build-vite`, production `buildBundleReport`, byte-identical `package.json`, `pnpm-lock.yaml` and `vite.config.ts`). Deltas: +825 B Entry, +4,772 B largest lazy, +14,271 B total; no library was added. Total margin: 7,363 B.
+* **Rejected:** Cutting texts or languages: the wording of the numbers is what lets a player translate an evaluation.
+* **Reason:** The growth is the feature's own interface and its text in every language. Reversal path: restore 4,245,000 B once the mode leaves.
+* **Decided by:** Claude Code (Opus 5.5), build evaluation-puzzles, full auto on Felix's order of 2026-12-17 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7d0bf0cae3d551fc0e4170a60e6c56759af4afab8fc1c0bf8135f52491335852","input_sha256":"b7e4b55002cb7c64c253e5b721a8856c33abb07357a49ae2330a07952a6cf0fc","kind":"mutation-receipt","operation":"208367de3d85862a90bbb03fd10f649cc23e5347f264f4427ac4109735eac5c3","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-09"],"target":"decisions-ledger","v":1} -->
