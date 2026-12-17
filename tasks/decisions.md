@@ -21191,3 +21191,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix, 2026-12-17: "Since this is the landing page for most viewers, I want this page to be appealing and intuitive"; on the proposal: "Do everything as you recommend". Reversal path: the sections are presentation; the missing move is an optional field.
 * **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-17 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"45527a81f7b6380809f9b29f620f52bf81806b031242723295bf4ded1e5d9872","input_sha256":"fc8431495187e6a92a0f30b7dd62c7325ab1ccef65b98932b9713db36225c195","kind":"mutation-receipt","operation":"e5e5729bfbcfc87d176547d9ad18bb07000b89820696534a21c3bf843502748e","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-17"],"target":"decisions-ledger","v":1} -->
+
+### d-20261217-18 — What total bundle ceiling does the self-explaining Repertoire page need?
+
+* **Question:** The page's new texts and sections bring the total to 4,345,725 B, above the ceiling of 4,345,000 B (`d-20261217-16`).
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,355,000 B; keep Entry at 755,000 B and largest lazy at 775,000 B. Base `03837efb3`, built in a detached worktree: 744,153 B Entry, 765,595 B largest lazy (`src/routes/index.lazy.tsx`), 4,337,845 B total; candidate: 744,477 B Entry, 767,266 B largest lazy, 4,345,725 B total (gzip, `pnpm build-vite`, production `buildBundleReport`, byte-identical `package.json`, `pnpm-lock.yaml` and `vite.config.ts`). Deltas: +324 B Entry, +1,671 B largest lazy, +7,880 B total; no library was added. Total margin: 9,275 B.
+* **Rejected:** Fewer or shorter texts: explaining the page in words is the change itself.
+* **Reason:** Most of the growth is 15 new and 5 reworded strings in each of 16 catalogues, of which a user loads one or two. Reversal path: restore 4,345,000 B once the texts leave.
+* **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-17 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"445ac6c20854dd4369f16d2df384b4d9577ab5b45852f0717949e4236dd00f8c","input_sha256":"422e2d0a619863c476c157a11c5a29bb97c8b8e6654ba695784bfe1a17dab9e8","kind":"mutation-receipt","operation":"4bab7dd656ca6630746d784d448c2e7c24d2e477c56db79e7248c851df4b8b3c","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-18"],"target":"decisions-ledger","v":1} -->
