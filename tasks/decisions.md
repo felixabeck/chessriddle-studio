@@ -21086,3 +21086,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the text itself: a second wording beside the one for real games, in every language. The base left Entry only 244 B. Reversal path: restore 750,000 B and 4,230,000 B once the chapter variants leave.
 * **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-17 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"aeb1375ae8e529e2602e48774829ef8660e9849a6c1f5bc0d8e0c1aaf5601ed8","input_sha256":"91358b188404d521711bc6ef7cf13a7f176f2f491e06f25446d7956fd7a2102f","kind":"mutation-receipt","operation":"18b9f606ab742a931e4a359b20ace4b34c718a13131976c144592c0c1496cee8","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-07"],"target":"decisions-ledger","v":1} -->
+
+### d-20261217-08 — How do Evaluation puzzles fit the line-based training contract, and what does the Coach keep of an estimate?
+
+* **Question:** An evaluation puzzle is answered with a number, not a line, on a server route of its own, and its position has no entrance move. The training contract, the verdict and the Coach's record were built for lines of moves.
+* **Governs:** src-tauri/src/chessriddle_training.rs, src-tauri/src/chessriddle.rs, src-tauri/src/coach/puzzle_records.rs, src/state/chessRiddleTraining.ts, src/utils/trainingEvaluation.ts
+* **Chosen:** (1) One submit command stays; the route and the body follow the puzzle's type, so retry, idempotency key, rating summary and Coach record keep one path. (2) `entranceMove` is null for this type only. (3) The accepted range is computed once in Rust, because the server's answer does not carry it; the interface and the Coach only read it. (4) A shown solution has no estimate in the verdict, although the server's request needs a number. (5) Records from before have no `evaluation` field and stay readable.
+* **Rejected:** A second submit command. A third copy of the range rule in the renderer. Storing the bar's position of a shown solution as if it were an estimate.
+* **Reason:** A second path would need its own retry and recording. An invented 0.0 would distort what the Coach says about the direction of errors.
+* **Reversal path:** The type can be removed from the two enums; stored records keep an optional field.
+* **Decided by:** Claude Code (Opus 5.5), build evaluation-puzzles, full auto on Felix's order of 2026-12-17 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"bf2e98120019bf95234bcb3765601ea62065aac6c0268767ff7e6e84f7cb79ea","input_sha256":"685d7b25dd93b5bd1d0935632490b3e04878e0d27089f82d39e02f147a7d6bb3","kind":"mutation-receipt","operation":"a357886ddd79621f5ffd644f39aa6b109596f00405d738d9c3819664747622c6","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-08"],"target":"decisions-ledger","v":1} -->
