@@ -239,7 +239,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { crc32, deflateSync } from "node:zlib";
-import { Chess, makeSquare } from "chessops";
+import { Chess, makeUci } from "chessops";
 import { makeFen, parseFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
 import { createEmptyCard } from "ts-fsrs";
@@ -778,8 +778,6 @@ export function shownMoveText(text) {
 const practiceStateKey = (fen) => fen.split(" ").slice(0, 4).join(" ");
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const practiceDeckHash = (fileId, game) => sha256(`${fileId}\0${game}`);
-const practiceMoveUci = (move) =>
-  `${makeSquare(move.from)}${makeSquare(move.to)}${move.promotion ?? ""}`;
 
 function practiceLegalMoves(position) {
   const moves = [];
@@ -900,7 +898,7 @@ function practiceMoveUciFromNodes(parent, child) {
     (candidate) => makeSan(parent.position, candidate) === child.san,
   );
   if (!move) throw new Error(`could not resolve fixture move ${child.san}`);
-  return practiceMoveUci(move);
+  return makeUci(move);
 }
 
 function prunePracticeFixtureTree(root, count) {
@@ -11694,7 +11692,7 @@ function whiteLinePracticePositions(sans) {
       cards.push({
         fen: makeFen(position.toSetup()),
         answer: san,
-        uci: practiceMoveUci(move),
+        uci: makeUci(move),
       });
     }
     position.play(move);
@@ -16787,9 +16785,7 @@ async function readEndgamePanel(session) {
 function endgamePosition(fen, moves) {
   const position = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
   for (const uci of moves) {
-    const move = practiceLegalMoves(position).find(
-      (candidate) => practiceMoveUci(candidate) === uci,
-    );
+    const move = practiceLegalMoves(position).find((candidate) => makeUci(candidate) === uci);
     if (!move) throw new Error(`move ${uci} is not legal in the endgame line`);
     position.play(move);
   }
@@ -16820,7 +16816,7 @@ async function confirmEndgamePromotion(session, uci) {
 async function findEndgameMove(session, state, label, kind) {
   const position = endgamePosition(state.fen, state.moves);
   for (const move of practiceLegalMoves(position)) {
-    const uci = practiceMoveUci(move);
+    const uci = makeUci(move);
     const judgement = await invokeIpc(session, `${label}${uci}`, "endgame_judge_move", {
       request: { startFen: state.fen, role: "attacker", moves: [...state.moves, uci] },
     });
@@ -16828,6 +16824,34 @@ async function findEndgameMove(session, state, label, kind) {
   }
   return null;
 }
+
+/**
+ * A move that makes progress where every legal move keeps the win: the pawn first, otherwise a
+ * move to a position the line has not reached. Shuffling instead repeats positions until every
+ * winning move allows a threefold repetition, and the verdict then has no correct move to show.
+ */
+function endgameProgressMove(state) {
+  const position = endgamePosition(state.fen, state.moves);
+  const moves = practiceLegalMoves(position);
+  const keyOf = (reached) => practiceStateKey(makeFen(reached.toSetup()));
+  const visited = new Set();
+  for (let plies = 0; plies < state.moves.length; plies++) {
+    visited.add(keyOf(endgamePosition(state.fen, state.moves.slice(0, plies))));
+  }
+  const isNew = (move) => {
+    const next = position.clone();
+    next.play(move);
+    return !visited.has(keyOf(next));
+  };
+  const move =
+    moves.find((candidate) => position.board.get(candidate.from)?.role === "pawn") ??
+    moves.find(isNew) ??
+    moves[0];
+  return makeUci(move);
+}
+
+/** New positions EG2 asks for at most until a start offers a move that throws the win. */
+const ENDGAME_START_ATTEMPTS = 30;
 
 async function verifyEndgameTraining(screenshotDirectory) {
   let session = null;
@@ -16869,13 +16893,19 @@ async function verifyEndgameTraining(screenshotDirectory) {
         // assertion() answers a boolean: read the panel again.
         let state = await waitForPhase("the exercise", ["playing"]);
         let found = await findEndgameMove(session, state, "__endgameProbe", "thrown");
-        // A start where every move wins: play the first legal move until a mistake is possible.
-        while (!found) {
-          const position = endgamePosition(state.fen, state.moves);
-          await playEndgameMove(session, practiceMoveUci(practiceLegalMoves(position)[0]));
-          state = await waitForJudged("the reply", state, ["playing", "secured"]);
-          if (state.phase === "secured")
-            throw new Error("the exercise was solved before a mistake was possible");
+        // The start is random and in some every move wins. An unplayed position is replaced
+        // without counting as not solved, so EG3's session results stay exact.
+        for (let attempt = 1; !found; attempt++) {
+          if (attempt > ENDGAME_START_ATTEMPTS)
+            throw new Error(
+              `no start in ${ENDGAME_START_ATTEMPTS} new positions allowed a mistake`,
+            );
+          const { fen } = state;
+          await clickButton(session, "New position");
+          state = await waitFor("another start", async () => {
+            const next = await waitForPhase("the new position", ["playing"]);
+            return next.fen !== fen ? next : false;
+          });
           found = await findEndgameMove(session, state, "__endgameProbe", "thrown");
         }
         await playEndgameMove(session, found);
@@ -16909,8 +16939,7 @@ async function verifyEndgameTraining(screenshotDirectory) {
             if (!shown.arrow) throw new Error("Show a correct move drew no arrow");
             await playEndgameMove(session, shown.arrow);
           } else {
-            const position = endgamePosition(state.fen, state.moves);
-            await playEndgameMove(session, practiceMoveUci(practiceLegalMoves(position)[0]));
+            await playEndgameMove(session, endgameProgressMove(state));
           }
           state = await waitForJudged("the judgement", before, ["playing", "secured", "thrown"]);
           if (state.phase === "thrown")
@@ -17556,7 +17585,7 @@ async function verifyEndgameTableSet(profileDirectory, screenshotDirectory) {
       if (!started) throw new Error("ET2 failed");
       const state = await readEndgamePanel(session);
       const position = endgamePosition(state.fen, state.moves);
-      await playEndgameMove(session, practiceMoveUci(practiceLegalMoves(position)[0]));
+      await playEndgameMove(session, makeUci(practiceLegalMoves(position)[0]));
       const judged = await waitFor("the rook judgement", async () => {
         const panel = await readEndgamePanel(session);
         return panel &&
