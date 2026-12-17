@@ -21151,3 +21151,13 @@ Former private decision identifier: d-20261029-14
 * **Reversal path:** Drop the tab type and the command; the column and the surface can stay unread.
 * **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-17 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"6abcaa8211f0f24fdafa1a0d5687dd94a07bd9ed9c28d667559f0d74a8edb926","input_sha256":"719b7a6884c532192af83a9fc1157803696e26ca92ec1530c7629e07508455ea","kind":"mutation-receipt","operation":"2bba42d2eaf003e6134be6cf50a1e5735e80f6f3d3a3b05c985991dcc3ae30ac","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-13"],"target":"decisions-ledger","v":1} -->
+
+### d-20261217-14 — What total bundle ceiling does the coordinates trainer need?
+
+* **Question:** The trainer, its 27 texts in each of 16 catalogues, one notice sentence and a Guide topic in 15 languages bring the total to 4,281,070 B, above the ceiling of 4,260,000 B (`d-20261217-09`).
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,290,000 B; keep Entry at 755,000 B and largest lazy at 760,000 B. Base `5c26a3132`, built in a detached worktree: 751,704 B Entry, 742,687 B largest lazy (`src/routes/index.lazy.tsx`), 4,258,745 B total; candidate: 752,305 B Entry, 749,911 B largest lazy, 4,281,070 B total (gzip, `pnpm build-vite`, production `buildBundleReport`, byte-identical `package.json`, `pnpm-lock.yaml` and `vite.config.ts`). Deltas: +601 B Entry, +7,224 B largest lazy, +22,325 B total; no library was added. Total margin: 8,930 B.
+* **Rejected:** Cutting the Guide topic or languages: it is the only explanation of what the two modes ask, what is saved and when a round is thrown away.
+* **Reason:** The growth is the feature's own interface and its text in every language. Reversal path: restore 4,260,000 B once the trainer leaves.
+* **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-17 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d15ba7e8a7fafcca2c879409dc81f45ac47da2e81614b40961172db27f18022c","input_sha256":"4a33142784979d1c9164a5e041e23bbb4c986d1d62906e5dcd730a85a5c41617","kind":"mutation-receipt","operation":"59e111517d6045a207c06d98af6080057e85aa45f31b23ec7dc56e45bdb6e760","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-14"],"target":"decisions-ledger","v":1} -->
