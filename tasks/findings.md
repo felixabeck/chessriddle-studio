@@ -34978,7 +34978,7 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### The Repertoire page change turns the new-game naming dialog snapshot red after 7f34c086d
 
-* **ID:** f-20261217-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261217-06 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-17, Test run of 7f34c086d
 * **Where:** `e2e/new-game-to-file.spec.ts:128` (`file-new-game-name-dialog.png`), pushed range `03837efb3..7f34c086d`.
@@ -34987,3 +34987,6 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 * **Failure scenario:** `e2e (1/3)` fails on 7f34c086d: the naming dialog snapshot differs by 174 pixels, reproduced in the local e2e container with the same count. The diff is only the "Several replies" button behind the dialog, which faed3d76f moved from beside "Lines from here" into the panel's new "Check your repertoire" section.
 * **Defect:** the Repertoire page change re-recorded the repertoire specs' snapshots but not this older full-page snapshot that shows the Repertoire panel behind the dialog (same class as f-20261206-06).
 * **Proof:** the snapshot re-recorded in the e2e container differs from the old one only at that button; `e2e (1/3)` green on the repair's Test run.
+
+Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e container (`pnpm test:e2e:update -- --project=new-game-to-file`, then 3 passed); the old and new pictures differ only in the former "Several replies" button's box (860, 241, 955, 271). agy correctness and root-cause lenses approved. CI proof: e2e (1/3) on the repair's Test run.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"3822774e45e902c5ba6fa86637d39568031d86b118175ad5cb64b33f01a04039","header_sha256":"1dec630b29aa72fcd8b0ef909e529ccaec5feb0803ea1ebcc306bdb1a3767fea","header_status":"handled","input_sha256":"a27914f38f1288566e0c3c26c752188af2df3fc578fd74f76d708d61c6bdfbe8","kind":"mutation-receipt","operation":"bb5db433ba6248a42acb702dde0b63ff514ef470cc90b1cfb72bd1b48b877517","options":{"section":null},"request_id_sha256":null,"results":["f-20261217-06"],"target":"f-20261217-06","v":1} -->
