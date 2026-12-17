@@ -101,7 +101,7 @@ and cards lg, and switches, segments and badges use full.
 | Tabs | Tinted active pill in default, outline and pills variants; the active label is `--cf-foreground` so it reads at 4.5:1 on the inset list in Dim |
 | Window tabs (navigation row only) | Browser tabs on a `--cf-surface-inset` bar; the current item takes `--cf-background` and merges into the page through a gap in the bar's bottom border; other items are flat and take `--cf-bar-hover` (warm beige) on hover, as do the other controls on the bar. Library and Coach are fixed destinations without a ×, set apart from the closable tabs by a divider; every closable tab (page tabs such as Settings, and workspace tabs) is one `ClosableTab`: the whole tab highlights on hover, × included, the × takes its own translucent pill (18% of the text colour) on hover, and it is dim (55%) on an inactive tab and brighter (80%) on a hovered or shown one; thin dividers between closable tabs disappear beside a hovered or shown tab |
 | Coach section tabs | One `CoachTabs` bar for My games, Profile, Notebook and Training: 36px pills whatever they hold (count, warning icon), the bar ends after its last tab, section actions at the right end of the row; pills are 32px in a container of 24rem or less. My games has the bar only while the page is too narrow for its two columns |
-| SegmentedControl | Inset pill shell, card indicator and gold ring |
+| SegmentedControl | Inset pill shell, card indicator and gold ring; stacked (vertical), the shell takes the lg radius, because a pill would become an oval |
 | Inputs and select triggers | Inset or interactive fill, primary focus border and ring |
 | Combobox, Menu, Popover | Card surface, quiet gold border, rounded selected options; the selected label is `--cf-foreground` so it reads at 4.5:1 on the 10% gold pill in Dim; hovered items and the application-menu button take the `--cf-primary-hover` gold tint, never a gray |
 | Data tables | Hovered rows and sortable headers take the lighter, opaque `--cf-primary-row-hover` gold tint; a selected row keeps its own fill |
@@ -279,6 +279,11 @@ Existing `board-image` selections remain unchanged, all previous choices stay
 available, and the piece-set default remains `staunty`. ChessRiddle's wood grain
 (`wood4-square.png`, soft-light, one tile per square) is on by default and can be
 switched off under Board → Look → Wood Texture (`d-20261031-03`).
+The board border (off by default) and outside coordinates are drawn by `BoardSurround`
+in a 1rem strip: on all sides with a border, left and below without one. A border takes
+the chosen colour, the wood grain when it is on, and black or white labels by contrast;
+inside it the squares keep 2px corners. Small preview boards and printed
+boards show neither; the Settings preview shows both.
 Board corners scale with the board: 3% of its width, capped at the default lg
 radius, so a main board keeps 16px and small previews keep their corner squares.
 Light, Dark and Auto keep their existing behaviour; Dim is the dark variant

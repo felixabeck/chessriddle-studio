@@ -2,7 +2,7 @@
 id: settings
 title: Visão geral das definições
 summary: Encontre e pesquise definições em Tabuleiro, Análise e notação, Treino de repertório, IA, Geral, Som, Atalhos, Ficheiros e pastas, e Avançado.
-source: 93abc6a025ea2804
+source: 9a25cde80d588ba6
 ---
 
 Abra [[page:settings]] ({{label:SideBar.Settings}}) no menu da aplicação (ou prima Cmd+, no macOS). Utilize a barra {{label:Common.Search}} no topo de [[page:settings]] para filtrar todas as definições por título, descrição, grupo ou palavra-chave, e prima Escape para limpar a pesquisa.
@@ -10,7 +10,7 @@ Abra [[page:settings]] ({{label:SideBar.Settings}}) no menu da aplicação (ou p
 As definições estão organizadas em dois grupos da barra lateral, Xadrez e App:
 
 Xadrez:
-- [[settings-category:board]] ({{label:Settings.Board}}): aspeto do tabuleiro e como move as peças, incluindo [[setting:board-image]], [[setting:board-wood-texture]], [[setting:piece-set]], [[setting:piece-size]], [[setting:coordinates]], [[setting:animation-speed]], [[setting:piece-dest]], [[setting:move-highlight]], [[setting:move-highlight-color]], [[setting:move-highlight-opacity]], [[setting:move-method]], [[setting:text-input]], [[setting:auto-promote]], [[setting:flip-board-after-move]], [[setting:arrows]], [[setting:variation-arrows]], [[setting:snap-arrows]], [[setting:consecutive-arrows]] e [[setting:erase-drawables]].
+- [[settings-category:board]] ({{label:Settings.Board}}): aspeto do tabuleiro e como move as peças, incluindo [[setting:board-image]], [[setting:board-wood-texture]], [[setting:piece-set]], [[setting:piece-size]], [[setting:coordinates]], [[setting:board-border]], [[setting:board-border-color]], [[setting:animation-speed]], [[setting:piece-dest]], [[setting:move-highlight]], [[setting:move-highlight-color]], [[setting:move-highlight-opacity]], [[setting:move-method]], [[setting:text-input]], [[setting:auto-promote]], [[setting:flip-board-after-move]], [[setting:arrows]], [[setting:variation-arrows]], [[setting:snap-arrows]], [[setting:consecutive-arrows]] e [[setting:erase-drawables]].
 - [[settings-category:analysis]] ({{label:Settings.Analysis}}): notação, navegação, disposição dos painéis e gravar automaticamente através de [[setting:move-notation]], [[setting:material-display]], [[setting:scroll-moves]], [[setting:choose-variation]], [[setting:preview-board]], [[setting:default-panel-tab]], [[setting:board-layout]] e [[setting:auto-save]].
 - [[settings-category:repertoire]] ({{label:Settings.Repertoire}}): limiar de cobertura do repertório e planeamento da prática através de [[setting:repertoire-depth]], [[setting:practice-grading]] e [[setting:practice-new-per-session]].
 - [[settings-category:coach]] ({{label:Settings.AI}}): gira as ligações de IA do Coach e do Assistant, escolha o modelo com que respondem em [[setting:coach-model]] e escolha o motor local do Coach em [[setting:coach-engine]].

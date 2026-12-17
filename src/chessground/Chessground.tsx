@@ -21,6 +21,7 @@ import {
   lastMoveHighlightOpacityAtom,
   moveMethodAtom,
 } from "@/state/atoms";
+import { WOOD_TEXTURE_IMAGE } from "@/state/boardSurround";
 import { lastMoveHighlightBackground } from "@/state/lastMoveHighlight";
 import { pgnDrawingBrushes } from "@/utils/drawings";
 import { DrawingColorHint } from "./DrawingColorHint";
@@ -341,7 +342,7 @@ export function Chessground({ ref, overlay, ...props }: ChessgroundProps) {
           aspectRatio: 1,
           width: "100%",
           "--board-image": `url('/board/${boardImage}')`,
-          "--board-texture": woodTexture ? "url('/board/wood4-square.png')" : "none",
+          "--board-texture": woodTexture ? WOOD_TEXTURE_IMAGE : "none",
           "--board-coord-color-white": boardCoordColors.white,
           "--board-coord-color-black": boardCoordColors.black,
           "--last-move-color": lastMoveHighlightBackground(lastMoveColor, lastMoveOpacity),

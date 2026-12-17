@@ -66,16 +66,21 @@ export const SETTING_CONTENT_GROUP_EMOJI: Record<SettingContentGroup, string> = 
     gameReview: emojiOf("gameReport"),
 };
 
-/** Last-move highlight colour and opacity nest under the highlight switch. */
-export const LAST_MOVE_HIGHLIGHT_CHILD_IDS = [
-    "move-highlight-color",
-    "move-highlight-opacity",
-] as const;
+/** Settings that nest under a switch and show only while it is on, with that switch. */
+const NESTED_SETTING_SWITCHES = {
+    "board-border-color": "board-border",
+    "move-highlight-color": "move-highlight",
+    "move-highlight-opacity": "move-highlight",
+} as const;
 
-export type LastMoveHighlightChildId = (typeof LAST_MOVE_HIGHLIGHT_CHILD_IDS)[number];
+export type NestedSettingSwitch =
+    (typeof NESTED_SETTING_SWITCHES)[keyof typeof NESTED_SETTING_SWITCHES];
 
-export function isLastMoveHighlightChild(id: string): id is LastMoveHighlightChildId {
-    return (LAST_MOVE_HIGHLIGHT_CHILD_IDS as readonly string[]).includes(id);
+/** The switch a setting nests under, or null for a setting of its own. */
+export function nestedSettingSwitch(id: string): NestedSettingSwitch | null {
+    return Object.hasOwn(NESTED_SETTING_SWITCHES, id)
+        ? NESTED_SETTING_SWITCHES[id as keyof typeof NESTED_SETTING_SWITCHES]
+        : null;
 }
 
 export interface SettingsBuildFacts {
@@ -243,7 +248,25 @@ export function describeSettings(t: SettingsTranslator, facts: SettingsBuildFact
             group: "look",
             title: t("Settings.Coordinates"),
             description: t("Settings.Coordinates.Desc"),
-            keywords: ["coordinates", "a-h", "1-8"],
+            keywords: ["coordinates", "a-h", "1-8", "outside"],
+            shown: true,
+        },
+        {
+            id: "board-border",
+            category: "board",
+            group: "look",
+            title: t("Settings.Appearance.BoardBorder"),
+            description: t("Settings.Appearance.BoardBorder.Desc"),
+            keywords: ["border", "frame", "board"],
+            shown: true,
+        },
+        {
+            id: "board-border-color",
+            category: "board",
+            group: "look",
+            title: t("Settings.Appearance.BoardBorderColor"),
+            description: t("Settings.Appearance.BoardBorderColor.Desc"),
+            keywords: ["border", "frame", "color", "colour"],
             shown: true,
         },
         {

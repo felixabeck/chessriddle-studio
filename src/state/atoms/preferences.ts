@@ -17,9 +17,14 @@ import { soundCollectionSchema, soundVolumeSchema } from "../preferenceSchemas";
 import { PIECE_SCALE_DEFAULT, pieceScaleSchema } from "../pieceScale";
 import { MOVE_NOTATION_TYPES, type MoveNotationType } from "@/utils/moveNotation";
 import {
+    BOARD_BORDER_COLOR_DEFAULT,
+    COORDINATE_MODES,
+    type CoordinateMode,
+} from "../boardSurround";
+import { hexColorSchema } from "../hexColor";
+import {
     LAST_MOVE_HIGHLIGHT_COLOR_DEFAULT,
     LAST_MOVE_HIGHLIGHT_OPACITY_DEFAULT,
-    lastMoveHighlightColorSchema,
     lastMoveHighlightOpacitySchema,
 } from "../lastMoveHighlight";
 import {
@@ -178,7 +183,7 @@ export const moveHighlightAtom = atomWithStorage<boolean>(
 export const lastMoveHighlightColorAtom = atomWithStorage<string>(
     "last-move-highlight-color",
     LAST_MOVE_HIGHLIGHT_COLOR_DEFAULT,
-    createZodStorage(lastMoveHighlightColorSchema, localStorage),
+    createZodStorage(hexColorSchema, localStorage),
 );
 export const lastMoveHighlightOpacityAtom = atomWithStorage<number>(
     "last-move-highlight-opacity",
@@ -282,10 +287,10 @@ export const defaultPanelTabAtom = documentPreferences.atomWithStorage<DefaultPa
     "info",
     createZodStorage(z.enum(DEFAULT_PANEL_TABS), localStorage),
 );
-export const showCoordinatesAtom = documentPreferences.atomWithStorage<"no" | "edge" | "all">(
+export const showCoordinatesAtom = documentPreferences.atomWithStorage<CoordinateMode>(
     "show-coordinates-v2",
     "no",
-    createZodStorage(z.enum(["no", "edge", "all"]), localStorage),
+    createZodStorage(z.enum(COORDINATE_MODES), localStorage),
 );
 export const soundCollectionAtom = documentPreferences.atomWithStorage<string>(
     "sound-collection",
@@ -313,6 +318,18 @@ export const boardWoodTextureAtom = atomWithStorage<boolean>(
     "board-wood-texture",
     true,
     createPreferenceStorage(true),
+);
+// Read before first use, like the coordinates: the border takes room from the board, so a board
+// painted on the default would change its size as soon as the stored choice arrives.
+export const boardBorderAtom = documentPreferences.atomWithStorage<boolean>(
+    "board-border",
+    false,
+    createPreferenceStorage(false),
+);
+export const boardBorderColorAtom = documentPreferences.atomWithStorage<string>(
+    "board-border-color",
+    BOARD_BORDER_COLOR_DEFAULT,
+    createZodStorage(hexColorSchema, localStorage),
 );
 // Mount and remount synchronize with the document owner, never with an absent or stale key.
 const sessionStateAtom = atom<SessionPersistenceSnapshot | null>(null);

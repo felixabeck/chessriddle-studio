@@ -46,6 +46,8 @@ test("the eager preferences share declaration-ordered synchronous document initi
         ["show-coordinates-v2", "all"],
         ["sound-collection", "piano"],
         ["sound-volume", 0.25],
+        ["board-border", true],
+        ["board-border-color", "#2e7d32"],
         ["lichess-all-options", { color: "black", speeds: ["rapid"], ratings: [1800] }],
         ["lichess-master-options", { moves: 12 }],
     ] as const;
@@ -68,6 +70,8 @@ test("the eager preferences share declaration-ordered synchronous document initi
         atoms.showCoordinatesAtom,
         atoms.soundCollectionAtom,
         atoms.soundVolumeAtom,
+        atoms.boardBorderAtom,
+        atoms.boardBorderColorAtom,
         atoms.lichessOptionsAtom,
         atoms.masterOptionsAtom,
     ];

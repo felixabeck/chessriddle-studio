@@ -57,6 +57,7 @@ import {
   matchesReviewFocus,
   reviewFocusFamily,
 } from "@/state/atoms";
+import { coordinatesOnBoard } from "@/state/boardSurround";
 import { keyMapAtom } from "@/state/keybinds";
 import classes from "@/styles/Chessboard.module.css";
 import { nagGlyphs } from "@/utils/annotation";
@@ -75,6 +76,7 @@ import { backgroundHotkeyOptions, boardFocusTarget } from "@/utils/keyboardOwner
 import ShowMaterial from "../common/ShowMaterial";
 import { TreeStateContext, useVariationChooser } from "@/components/common/TreeStateContext";
 import BoardFrame from "@/components/boards/BoardFrame";
+import BoardSurround from "@/components/boards/BoardSurround";
 import {
   childMoveArrow,
   chooserArrows,
@@ -719,6 +721,7 @@ function Board({
                   ))}
                 </div>
 
+                <BoardSurround orientation={orientation} />
                 <Chessground
                   ref={cgRef}
                   overlay={
@@ -737,8 +740,7 @@ function Board({
                   orientation={orientation}
                   fen={boardFen}
                   animation={{ enabled: !editingMode }}
-                  coordinates={showCoordinates !== "no"}
-                  coordinatesOnSquares={showCoordinates === "all"}
+                  {...coordinatesOnBoard(showCoordinates)}
                   movable={{
                     free: editingMode,
                     color: movableColor,

@@ -94,6 +94,8 @@ test("board and analysis rows keep the specified group membership and order", ()
         "piece-set",
         "piece-size",
         "coordinates",
+        "board-border",
+        "board-border-color",
         "animation-speed",
     ]);
     expect(idsFor("board", "highlights")).toEqual([

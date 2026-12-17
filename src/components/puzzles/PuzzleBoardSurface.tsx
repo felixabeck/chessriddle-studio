@@ -7,9 +7,11 @@ import { makeFen } from "chessops/fen";
 import { useAtomValue } from "jotai";
 import { Chessground } from "@/chessground/Chessground";
 import BoardFrame from "@/components/boards/BoardFrame";
+import BoardSurround from "@/components/boards/BoardSurround";
 import PromotionModal from "@/components/boards/PromotionModal";
 import { usePromotionDrop } from "@/components/boards/usePromotionDrop";
 import { moveHighlightAtom, showCoordinatesAtom, showDestsAtom } from "@/state/atoms";
+import { coordinatesOnBoard } from "@/state/boardSurround";
 import classes from "@/styles/Chessboard.module.css";
 import surfaceClasses from "./PuzzleBoardSurface.module.css";
 
@@ -68,8 +70,7 @@ export default function PuzzleBoardSurface({
   const input = (
     <Chessground
       animation={{ enabled: true }}
-      coordinates={!stillPosition && coordinates !== "no"}
-      coordinatesOnSquares={!stillPosition && coordinates === "all"}
+      {...coordinatesOnBoard(stillPosition ? "no" : coordinates)}
       orientation={orientation}
       drawable={{ enabled: true, visible: true, ...drawable }}
       movable={{
@@ -98,11 +99,11 @@ export default function PuzzleBoardSurface({
             turn={turn}
             orientation={orientation}
           />
+          <BoardSurround orientation={orientation} />
           {stillPosition && (
             <Chessground
               animation={{ enabled: true }}
-              coordinates={coordinates !== "no"}
-              coordinatesOnSquares={coordinates === "all"}
+              {...coordinatesOnBoard(coordinates)}
               orientation={orientation}
               viewOnly
               lastMove={moveHighlight && lastMove ? chessgroundMove(lastMove) : undefined}

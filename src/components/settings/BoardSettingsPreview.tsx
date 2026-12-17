@@ -1,8 +1,10 @@
 import type { Key } from "@lichess-org/chessground/types";
 import { Box } from "@mantine/core";
 import { useAtomValue } from "jotai";
+import BoardSurround, { boardSurroundHost } from "@/components/boards/BoardSurround";
 import { Chessground } from "@/chessground/Chessground";
 import { moveHighlightAtom, showCoordinatesAtom, showDestsAtom } from "@/state/atoms";
+import { coordinatesOnBoard } from "@/state/boardSurround";
 import classes from "./SettingsPage.module.css";
 
 /** The opening position after 1.Nf3: the last move and a selectable pawn lie in ranks 1–3. */
@@ -27,24 +29,26 @@ export default function BoardSettingsPreview() {
 
   return (
     <Box
-      className={classes.boardPreview}
+      className={`${classes.boardPreview} ${boardSurroundHost}`}
       data-testid="board-settings-preview"
       data-deliberate-crop
       aria-hidden
     >
-      <Chessground
-        fen={PREVIEW_FEN}
-        orientation="white"
-        turnColor={PREVIEW_TURN}
-        viewOnly
-        coordinates={showCoordinates !== "no"}
-        coordinatesOnSquares={showCoordinates === "all"}
-        lastMove={moveHighlight ? PREVIEW_LAST_MOVE : undefined}
-        selected={PREVIEW_SELECTED}
-        movable={{ color: PREVIEW_TURN, dests: PREVIEW_DESTS, showDests }}
-        premovable={{ enabled: false }}
-        drawable={{ enabled: false, visible: false }}
-      />
+      <Box className={classes.shiftedBoard}>
+        <BoardSurround orientation="white" />
+        <Chessground
+          fen={PREVIEW_FEN}
+          orientation="white"
+          turnColor={PREVIEW_TURN}
+          viewOnly
+          {...coordinatesOnBoard(showCoordinates)}
+          lastMove={moveHighlight ? PREVIEW_LAST_MOVE : undefined}
+          selected={PREVIEW_SELECTED}
+          movable={{ color: PREVIEW_TURN, dests: PREVIEW_DESTS, showDests }}
+          premovable={{ enabled: false }}
+          drawable={{ enabled: false, visible: false }}
+        />
+      </Box>
     </Box>
   );
 }

@@ -8,7 +8,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cancellationError } from "@/platform/tauri";
 import type { StampedGame } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
-import { activeTabAtom, hidePreviewMovesAtom, tabsAtom } from "@/state/atoms";
+import {
+  activeTabAtom,
+  boardBorderAtom,
+  hidePreviewMovesAtom,
+  showCoordinatesAtom,
+  tabsAtom,
+} from "@/state/atoms";
 import { DatabaseLayoutContext } from "@/state/databaseLayout";
 import { getEffectiveGameEnd, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 import { INITIAL_FEN } from "chessops/fen";
@@ -1092,7 +1098,7 @@ describe("GamePreview board sizing", () => {
   });
 });
 
-describe("GamePreview hide-moves preference", () => {
+describe("GamePreview board and hide-moves preferences", () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -1133,6 +1139,14 @@ describe("GamePreview hide-moves preference", () => {
     );
     await vi.waitFor(() => expect(container.querySelector("[data-node]")).not.toBeNull());
   }
+
+  test("the small board takes neither the board border nor outside coordinates", async () => {
+    const store = createStore();
+    store.set(boardBorderAtom, true);
+    store.set(showCoordinatesAtom, "outside");
+    await renderPreview(store, "1. e4 e5");
+    expect(container.querySelector("[data-board-surround]")).toBeNull();
+  });
 
   test("the eye toggles the preference on and hides notation until this game is revealed", async () => {
     const store = createStore();

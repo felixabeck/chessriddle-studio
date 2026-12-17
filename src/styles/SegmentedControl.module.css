@@ -4,6 +4,17 @@
   border-radius: var(--cf-radius-full);
 }
 
+/* Stacked options form a block, not a row: a full pill radius would turn it into an oval and cut
+   the selected option's ring at the corners. */
+.root[data-orientation="vertical"] {
+  border-radius: var(--cf-radius-lg);
+}
+
+.root[data-orientation="vertical"] .indicator,
+.root[data-orientation="vertical"] .label {
+  border-radius: calc(var(--cf-radius-lg) - 4px);
+}
+
 [data-mantine-color-scheme="dark"] .root {
   background: color-mix(in srgb, white 6%, transparent);
   border-color: color-mix(in srgb, var(--cf-border) 40%, transparent);

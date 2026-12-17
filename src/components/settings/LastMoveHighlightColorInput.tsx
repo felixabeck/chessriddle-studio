@@ -1,6 +1,5 @@
-import { Box, ColorInput, Group } from "@mantine/core";
+import { Box, Group } from "@mantine/core";
 import { useAtom, useAtomValue } from "jotai";
-import { useContext, useEffect, useState } from "react";
 import {
   boardImageAtom,
   lastMoveHighlightColorAtom,
@@ -9,9 +8,8 @@ import {
 import {
   LAST_MOVE_HIGHLIGHT_PRESETS,
   lastMoveHighlightBackground,
-  parseLastMoveHighlightColor,
 } from "@/state/lastMoveHighlight";
-import { SettingLabelContext } from "./SettingsLayout";
+import HexColorInput from "./HexColorInput";
 
 const PREVIEW_SQUARE_PX = 24;
 
@@ -37,34 +35,13 @@ function HighlightPreview({ background }: { background: string }) {
 }
 
 export default function LastMoveHighlightColorInput() {
-  const label = useContext(SettingLabelContext);
   const [color, setColor] = useAtom(lastMoveHighlightColorAtom);
   const opacity = useAtomValue(lastMoveHighlightOpacityAtom);
-  // Typed text stays local until it is a complete colour, so a half-typed value never paints the board.
-  const [draft, setDraft] = useState(color);
-
-  useEffect(() => {
-    setDraft(color);
-  }, [color]);
 
   return (
     <Group gap="sm" wrap="nowrap">
       <HighlightPreview background={lastMoveHighlightBackground(color, opacity)} />
-      <ColorInput
-        aria-label={label}
-        format="hex"
-        value={draft}
-        swatches={[...LAST_MOVE_HIGHLIGHT_PRESETS]}
-        swatchesPerRow={LAST_MOVE_HIGHLIGHT_PRESETS.length}
-        withEyeDropper={false}
-        w="10rem"
-        onChange={(next) => {
-          setDraft(next);
-          const parsed = parseLastMoveHighlightColor(next);
-          if (parsed !== null && parsed !== color) setColor(parsed);
-        }}
-        onBlur={() => setDraft(color)}
-      />
+      <HexColorInput color={color} onChange={setColor} presets={LAST_MOVE_HIGHLIGHT_PRESETS} />
     </Group>
   );
 }

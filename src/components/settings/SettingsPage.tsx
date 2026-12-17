@@ -69,10 +69,12 @@ import {
   spellCheckAtom,
   fileWorkspaceAtom,
   fileWorkspaceDisplayNameAtom,
+  boardBorderAtom,
   boardWoodTextureAtom,
   puzzleWorkspaceGenerationAtom,
   restoreOpenTabsAtom,
 } from "@/state/atoms";
+import type { CoordinateMode } from "@/state/boardSurround";
 import { coachEnabledAtom } from "@/state/coach";
 import {
   clearSettingsScrollKey,
@@ -109,6 +111,7 @@ import { CoachConnections } from "./coach/CoachConnections";
 import { CoachEngineSelect } from "./coach/CoachEngineSelect";
 import { CoachModelSetting } from "./coach/CoachModelSetting";
 import KeybindInput from "./KeybindInput";
+import BoardBorderColorInput from "./BoardBorderColorInput";
 import LastMoveHighlightColorInput from "./LastMoveHighlightColorInput";
 import { DrawingKeybinds } from "./DrawingKeybinds";
 import PercentagePreferenceSlider from "./PercentagePreferenceSlider";
@@ -122,7 +125,7 @@ import { groupedKeybindActions, keybindGroupTitle } from "./keybindGroups";
 import { SettingRow } from "./SettingsLayout";
 import {
   describeSettings,
-  isLastMoveHighlightChild,
+  nestedSettingSwitch,
   SETTING_CATEGORY_EMOJI,
   SETTING_CONTENT_GROUP_EMOJI,
   settingCategoryGroupTitle,
@@ -135,6 +138,7 @@ import {
   type SettingContentGroup,
   type SettingDescription,
   type SettingId,
+  type NestedSettingSwitch,
 } from "./settingsDescription";
 import SettingsSelect from "./SettingsSelect";
 import SettingsSwitch from "./SettingsSwitch";
@@ -294,6 +298,7 @@ export default function Page() {
   // A build without the Coach shows nothing of it: no category, no rows, no search results.
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const moveHighlight = useAtomValue(moveHighlightAtom);
+  const boardBorder = useAtomValue(boardBorderAtom);
   const categories = useMemo(() => visibleSettingCategories({ coachEnabled }), [coachEnabled]);
   const categoryGroups = useMemo(
     () => visibleSettingCategoryGroups({ coachEnabled }),
@@ -373,10 +378,11 @@ export default function Page() {
             { label: t("Settings.Coordinates.None"), value: "no" },
             { label: t("Settings.Coordinates.Edge"), value: "edge" },
             { label: t("Settings.Coordinates.All"), value: "all" },
+            { label: t("Settings.Coordinates.Outside"), value: "outside" },
           ]}
           allowDeselect={false}
           value={showCoordinates}
-          onChange={(val) => setShowCoordinates(val as "no" | "edge" | "all")}
+          onChange={(val) => setShowCoordinates(val as CoordinateMode)}
         />
       ),
       "animation-speed": () => (
@@ -503,6 +509,8 @@ export default function Page() {
       ),
       "board-image": () => <BoardSelect />,
       "board-wood-texture": () => <SettingsSwitch atom={boardWoodTextureAtom} />,
+      "board-border": () => <SettingsSwitch atom={boardBorderAtom} />,
+      "board-border-color": () => <BoardBorderColorInput />,
       "repertoire-depth": () => <RepertoireMinGamesSetting />,
       "practice-grading": () => (
         <SettingsSelect
@@ -767,16 +775,22 @@ export default function Page() {
   }, [searchQuery, settings, categoryInfo, t]);
 
   const revealNestedId =
-    highlightedSettingId && isLastMoveHighlightChild(highlightedSettingId)
+    highlightedSettingId && nestedSettingSwitch(highlightedSettingId)
       ? highlightedSettingId
-      : pendingScroll && isLastMoveHighlightChild(pendingScroll.settingId)
+      : pendingScroll && nestedSettingSwitch(pendingScroll.settingId)
         ? pendingScroll.settingId
         : null;
 
+  const nestingSwitchOn: Record<NestedSettingSwitch, boolean> = {
+    "board-border": boardBorder,
+    "move-highlight": moveHighlight,
+  };
+
   const isSettingRowVisible = (setting: SettingDescription) => {
-    if (!isLastMoveHighlightChild(setting.id)) return true;
+    const parent = nestedSettingSwitch(setting.id);
+    if (parent === null) return true;
     if (filteredSettings) return true;
-    if (moveHighlight) return true;
+    if (nestingSwitchOn[parent]) return true;
     return revealNestedId === setting.id;
   };
 
@@ -911,7 +925,7 @@ export default function Page() {
       title={setting.title}
       description={setting.description}
       highlight={highlight}
-      nested={isLastMoveHighlightChild(setting.id)}
+      nested={nestedSettingSwitch(setting.id) !== null}
     >
       {settingControls[setting.id]()}
     </SettingRow>

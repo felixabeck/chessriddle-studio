@@ -64,6 +64,8 @@ vi.mock("@/state/atoms", async () => {
     boardAnimationSpeedAtom: atom("normal"),
     boardImageAtom: atom("chessriddle.svg"),
     boardWoodTextureAtom: atom(false),
+    boardBorderAtom: atom(false),
+    boardBorderColorAtom: atom("#5d4037"),
     lastMoveHighlightColorAtom: atom("#ffff00"),
     lastMoveHighlightOpacityAtom: atom(40),
     moveMethodAtom: atom("both"),

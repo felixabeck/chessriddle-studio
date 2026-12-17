@@ -14,8 +14,14 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Find the games of a repertoire that hold the position on the board: turn on "Only games with this position" above the list in the Repertoire tab's Games view. Variations and other move orders count, the list follows the board as you move, and a game you open from it opens at that position.
 - Go through a repertoire's games in one tab. A game of a repertoire with several games has the Games view in its own Repertoire tab, with the open game highlighted: click another game to show it in the same tab. A game opened from the Games view keeps that list in front.
 
+### Board
+
+- Coordinates can stand outside the board, where no piece covers them: choose "Outside the board" under Settings → Board → Coordinates.
+- Put a border around the board with Settings → Board → Board Border and pick its color. With outside coordinates on, they stand in the border.
+
 ### Training
 
+- The switch between ChessRiddle, offline databases and your lessons keeps normal corners when a narrow panel stacks it. It turned into an oval that cut off the selected option.
 - In ChessRiddle puzzles with "Show moves" off, the board marks the king that is really in check. When Black was in check, it marked the white king.
 
 ## 1.12.0

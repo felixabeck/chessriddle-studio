@@ -91,19 +91,23 @@
   line-height: 1;
 }
 
-/* The Look card's live board: white's first three ranks of a full board. Chessground publishes
-   the painted size, which it rounds down from the box, on this parent; cutting by that size
-   keeps the window on whole ranks at any width. */
+/* The Look card's live board: a window on white's first three ranks of a full board. */
 .boardPreview {
+  /* The window starts at rank 3, so a surround shows at its sides and below, never above. */
+  --board-strip-top: 0px;
   width: min(100%, 30rem);
-  height: calc(var(---cg-height, 0px) * 3 / 8);
   margin: var(--mantine-spacing-xs) auto var(--mantine-spacing-md);
   overflow: hidden;
   border-radius: var(--mantine-radius-sm);
   pointer-events: none;
 }
 
-.boardPreview > :global(.cg-wrap) {
+/* The whole board inside that window, shifted up by five ranks. Chessground publishes the painted
+   size, which it rounds down from the box, on this parent; shifting by that size keeps the window
+   on whole ranks at any width. */
+.shiftedBoard {
+  position: relative;
+  height: var(---cg-height, 0px);
   margin-top: calc(var(---cg-height, 0px) * -5 / 8);
 }
 

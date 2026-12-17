@@ -2,7 +2,7 @@
 id: settings
 title: Panoramica delle impostazioni
 summary: Trova e cerca le impostazioni in Scacchiera, Analisi e notazione, Allenamento del repertorio, IA, Generale, Suono, Scorciatoie, File e cartelle e Avanzate.
-source: 93abc6a025ea2804
+source: 9a25cde80d588ba6
 ---
 
 Apri [[page:settings]] ({{label:SideBar.Settings}}) dal menu dell'applicazione (o premi Cmd+, su macOS). Usa la barra {{label:Common.Search}} in alto in [[page:settings]] per filtrare tutte le impostazioni per titolo, descrizione, gruppo o parola chiave, e premi Escape per svuotare la ricerca.
@@ -10,7 +10,7 @@ Apri [[page:settings]] ({{label:SideBar.Settings}}) dal menu dell'applicazione (
 Le impostazioni sono organizzate in due gruppi della barra laterale, Scacchi e App:
 
 Scacchi:
-- [[settings-category:board]] ({{label:Settings.Board}}): aspetto della scacchiera e come muovi i pezzi, inclusi [[setting:board-image]], [[setting:board-wood-texture]], [[setting:piece-set]], [[setting:piece-size]], [[setting:coordinates]], [[setting:animation-speed]], [[setting:piece-dest]], [[setting:move-highlight]], [[setting:move-highlight-color]], [[setting:move-highlight-opacity]], [[setting:move-method]], [[setting:text-input]], [[setting:auto-promote]], [[setting:flip-board-after-move]], [[setting:arrows]], [[setting:variation-arrows]], [[setting:snap-arrows]], [[setting:consecutive-arrows]] e [[setting:erase-drawables]].
+- [[settings-category:board]] ({{label:Settings.Board}}): aspetto della scacchiera e come muovi i pezzi, inclusi [[setting:board-image]], [[setting:board-wood-texture]], [[setting:piece-set]], [[setting:piece-size]], [[setting:coordinates]], [[setting:board-border]], [[setting:board-border-color]], [[setting:animation-speed]], [[setting:piece-dest]], [[setting:move-highlight]], [[setting:move-highlight-color]], [[setting:move-highlight-opacity]], [[setting:move-method]], [[setting:text-input]], [[setting:auto-promote]], [[setting:flip-board-after-move]], [[setting:arrows]], [[setting:variation-arrows]], [[setting:snap-arrows]], [[setting:consecutive-arrows]] e [[setting:erase-drawables]].
 - [[settings-category:analysis]] ({{label:Settings.Analysis}}): notazione, navigazione, disposizione dei pannelli e salvataggio automatico tramite [[setting:move-notation]], [[setting:material-display]], [[setting:scroll-moves]], [[setting:choose-variation]], [[setting:preview-board]], [[setting:default-panel-tab]], [[setting:board-layout]] e [[setting:auto-save]].
 - [[settings-category:repertoire]] ({{label:Settings.Repertoire}}): soglia di copertura del repertorio e pianificazione della pratica tramite [[setting:repertoire-depth]], [[setting:practice-grading]] e [[setting:practice-new-per-session]].
 - [[settings-category:coach]] ({{label:Settings.AI}}): gestisci le connessioni IA di Coach e Assistant, scegli il modello con cui rispondono in [[setting:coach-model]] e scegli il motore locale del Coach in [[setting:coach-engine]].

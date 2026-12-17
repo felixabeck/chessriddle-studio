@@ -1,11 +1,6 @@
 import { createStore } from "jotai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import {
-    lastMoveHighlightBackground,
-    lastMoveHighlightColorSchema,
-    lastMoveHighlightOpacitySchema,
-    parseLastMoveHighlightColor,
-} from "./lastMoveHighlight";
+import { lastMoveHighlightBackground, lastMoveHighlightOpacitySchema } from "./lastMoveHighlight";
 
 vi.mock("@/platform/native", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/platform/native")>()),
@@ -22,20 +17,6 @@ afterEach(() => {
 });
 
 test.each([
-    ["#ffff00", "#ffff00"],
-    ["#FF9500", "#ff9500"],
-    ["  #0095ff ", "#0095ff"],
-    ["#3A7F5C", "#3a7f5c"],
-    ["#ff9", null],
-    ["#ff95", null],
-    ["ff9500", null],
-    ["#gg9500", null],
-    ["", null],
-])("parses typed colour %j as %j", (typed, expected) => {
-    expect(parseLastMoveHighlightColor(typed)).toBe(expected);
-});
-
-test.each([
     ["#ffff00", 40, "rgba(255, 255, 0, 0.4)"],
     ["#0095ff", 100, "rgba(0, 149, 255, 1)"],
     ["#ff9500", 10, "rgba(255, 149, 0, 0.1)"],
@@ -44,13 +25,11 @@ test.each([
     expect(lastMoveHighlightBackground(color, opacity)).toBe(expected);
 });
 
-test("schemas accept only the stored shape", () => {
-    expect(lastMoveHighlightColorSchema.safeParse(42).success).toBe(false);
+test("the opacity schema accepts only the stored shape", () => {
     expect(lastMoveHighlightOpacitySchema.safeParse(5).success).toBe(false);
     expect(lastMoveHighlightOpacitySchema.safeParse(105).success).toBe(false);
     expect(lastMoveHighlightOpacitySchema.safeParse(42).success).toBe(false);
     expect(lastMoveHighlightOpacitySchema.safeParse(45).success).toBe(true);
-    expect(lastMoveHighlightColorSchema.safeParse("#3a7f5c").success).toBe(true);
 });
 
 test("defaults to yellow at 40 percent when nothing is stored", async () => {

@@ -13,6 +13,10 @@ vi.mock("@/state/atoms", () => ({
   showCoordinatesAtom: "coordinates",
   showDestsAtom: "dests",
 }));
+vi.mock("@/components/boards/BoardSurround", () => ({
+  default: ({ orientation }: any) => <div data-surround={orientation} />,
+  boardSurroundHost: "host",
+}));
 vi.mock("jotai", () => ({
   useAtomValue: (atom: string) => state.values[atom],
 }));
@@ -76,6 +80,13 @@ test("follows the settings when they are switched off or set to every square", (
   const all = render({ moveHighlight: true, coordinates: "all", dests: true });
   expect(all.coordinates).toBe(true);
   expect(all.coordinatesOnSquares).toBe(true);
+});
+
+test("outside coordinates and the border come from the surround, beside the board", () => {
+  const outside = render({ moveHighlight: true, coordinates: "outside", dests: true });
+  expect(outside.coordinates).toBe(false);
+  const surround = host.querySelector('[data-surround="white"]')!;
+  expect(surround.parentElement).toBe(host.querySelector("[data-board]")!.parentElement);
 });
 
 test("is hidden from assistive technology and the last move fits the position", () => {

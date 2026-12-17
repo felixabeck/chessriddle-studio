@@ -764,6 +764,49 @@ test("with Show moves off the board keeps the puzzle position until the verdict"
     await expect(page.locator("#left cg-board")).toHaveCount(1);
 });
 
+/** Width of the strip around a board that holds its border and outside coordinates (1rem). */
+const BOARD_STRIP_PX = 16;
+
+for (const showMoves of [true, false]) {
+    test(`a border with outside coordinates fits the puzzle board and takes moves, Show moves ${showMoves}`, async ({
+        page,
+        mockScenario,
+    }, testInfo) => {
+        await page.addInitScript(() => {
+            localStorage.setItem("board-border", "true");
+            localStorage.setItem("show-coordinates-v2", JSON.stringify("outside"));
+        });
+        await mockScenario({
+            commands: {
+                ...connectedCommands,
+                chessriddle_training_settings: { result: { ...settings, showMoves } },
+            },
+        });
+        await page.goto("/");
+        await page.getByRole("button", { name: "Puzzles", exact: true }).click();
+        const surround = page.locator("#left [data-board-surround='border']");
+        await expect(surround.locator("[data-outside-files] > span").first()).toHaveText("h");
+        // Every board layer (one, or the still board and its input layer) fills the border exactly.
+        const boards = page.locator("#left cg-container");
+        await expect(boards).toHaveCount(showMoves ? 1 : 2);
+        const outer = (await surround.boundingBox())!;
+        for (const layer of await boards.all()) {
+            const inner = (await layer.boundingBox())!;
+            expect(inner.x - outer.x).toBeCloseTo(BOARD_STRIP_PX, 0);
+            expect(inner.y - outer.y).toBeCloseTo(BOARD_STRIP_PX, 0);
+            expect(outer.width - inner.width).toBeCloseTo(2 * BOARD_STRIP_PX, 0);
+            expect(outer.height - inner.height).toBeCloseTo(2 * BOARD_STRIP_PX, 0);
+        }
+        await expect(page.locator("#left coords")).toHaveCount(0);
+        await playOrientedBoardMove(page, page.locator("#left cg-board").last(), "e7", "e5");
+        await expect(page.locator("[data-training-panel]")).toContainText("e5");
+        await testInfo.attach("puzzle-board-surround", {
+            body: await page.screenshot({ path: testInfo.outputPath("puzzle-board-surround.png") }),
+            contentType: "image/png",
+        });
+    });
+}
+
 test("with Show moves off a Black king in check is marked, also after a move", async ({
     page,
     mockScenario,

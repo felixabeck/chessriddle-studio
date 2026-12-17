@@ -10,6 +10,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
+  boardBorderAtom,
   defaultPanelTabAtom,
   fileWorkspaceAtom,
   fileWorkspaceDisplayNameAtom,
@@ -711,7 +712,10 @@ test.each([false, true])(
   "the page shows a row for every setting of the description and none besides (coachEnabled=%s)",
   async (coachEnabled) => {
     coach.enabled = coachEnabled;
-    const { host } = await renderSettingsPage();
+    // Nested settings show only while the switch they belong to is on.
+    const atoms = createStore();
+    atoms.set(boardBorderAtom, true);
+    const { host } = await renderSettingsPage(atoms);
     const expectedIds = describeSettings(translation.identity, {
       platform: import.meta.env.VITE_PLATFORM,
       coachEnabled,
@@ -906,6 +910,18 @@ test("last-move highlight dependents hide when the switch is off and reappear wh
   });
   expect(host.querySelector('[data-setting-id="move-highlight-color"]')).not.toBeNull();
   expect(host.querySelector('[data-setting-id="move-highlight-opacity"]')).not.toBeNull();
+});
+
+test("the border color shows only while the border is on", async () => {
+  const { atoms, host } = await renderSettingsPage();
+  expect(host.querySelector('[data-setting-id="board-border"]')).not.toBeNull();
+  expect(host.querySelector('[data-setting-id="board-border-color"]')).toBeNull();
+
+  await act(async () => {
+    atoms.set(boardBorderAtom, true);
+  });
+  const row = host.querySelector('[data-setting-id="board-border-color"]')!;
+  expect(row.getAttribute("data-dependent")).toBe("true");
 });
 
 test("the board preview opens the Look card, above its first row, and appears nowhere else", async () => {

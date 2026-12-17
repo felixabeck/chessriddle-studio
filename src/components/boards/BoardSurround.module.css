@@ -1,0 +1,68 @@
+/* Keeps room for the surround only while one is drawn. The room is equal in both directions, so a
+   square host keeps a square board. */
+.host {
+  --board-strip: 1rem;
+}
+
+.host:has([data-board-surround="border"]) {
+  padding: var(--board-strip-top, var(--board-strip)) var(--board-strip) var(--board-strip);
+  /* The squares' corners follow the frame around them instead of the app's card corners. */
+  --board-corner-radius: 2px;
+}
+
+.host:has([data-board-surround="coordinates"]) {
+  padding: 0 0 var(--board-strip) var(--board-strip);
+}
+
+.surround {
+  position: absolute;
+  left: calc(var(--board-strip) * -1);
+  width: calc(var(---cg-width, 0px) + var(--board-strip));
+  height: calc(var(---cg-height, 0px) + var(--board-strip));
+  top: 0;
+  pointer-events: none;
+  user-select: none;
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.surround[data-board-surround="border"] {
+  top: calc(var(--board-strip) * -1);
+  width: calc(var(---cg-width, 0px) + var(--board-strip) * 2);
+  height: calc(var(---cg-height, 0px) + var(--board-strip) * 2);
+  border-radius: var(--cf-radius-sm);
+  /* The board's own wood grain, one tile per square, as on the squares (chessgroundColorsOverride). */
+  background-size: calc(var(---cg-width, 0px) / 8) calc(var(---cg-height, 0px) / 8);
+  background-blend-mode: soft-light;
+}
+
+.ranks,
+.files {
+  position: absolute;
+  display: flex;
+}
+
+.ranks {
+  left: 0;
+  bottom: var(--board-strip);
+  width: var(--board-strip);
+  height: var(---cg-height, 0px);
+  flex-direction: column;
+}
+
+.files {
+  left: var(--board-strip);
+  bottom: 0;
+  width: var(---cg-width, 0px);
+  height: var(--board-strip);
+}
+
+.ranks > span,
+.files > span {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
