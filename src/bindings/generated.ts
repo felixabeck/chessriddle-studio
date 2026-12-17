@@ -5854,7 +5854,7 @@ export type PrincipleFocusCount = { principleId: string; kept: number; rated: nu
  */
 export type ProfileField = "style" | "mentalGame" | "timeManagement" | "strengths" | "weaknesses" | "other" | 
 /**
- * The player's chess background (step 19, E): long, verbatim, saved by `save_background`.
+ * The player's chess background (step 19, E): long, saved by `save_background`.
  */
 "background"
 /**
