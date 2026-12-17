@@ -168,7 +168,6 @@ test.each([
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  const stillPosition = positionFromFen(scenario.still)[0]!;
   for (const fen of [scenario.still, scenario.entered]) {
     await act(async () =>
       root!.render(
@@ -176,7 +175,7 @@ test.each([
           <Provider store={createStore()}>
             <PuzzleBoardSurface
               position={positionFromFen(fen)[0]!}
-              stillPosition={stillPosition}
+              still={{ fen: scenario.still }}
               orientation="white"
               canPlay
               onMove={vi.fn()}
@@ -188,4 +187,34 @@ test.each([
     expect(checkSquare(board.stillConfig!)).toBe(scenario.king);
     expect(checkSquare(board.config!)).toBeUndefined();
   }
+});
+
+test("a still board without pieces stays empty and takes a legal move", async () => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  const onMove = vi.fn();
+  const empty = "8/8/8/8/8/8/8/8 b KQkq - 0 1";
+  await act(async () =>
+    root!.render(
+      <MantineProvider>
+        <Provider store={createStore()}>
+          <PuzzleBoardSurface
+            position={positionFromFen(INITIAL_FEN)[0]!}
+            still={{ fen: empty }}
+            orientation="white"
+            canPlay
+            onMove={onMove}
+          />
+        </Provider>
+      </MantineProvider>,
+    ),
+  );
+  expect(board.stillConfig!.fen).toBe(empty);
+  expect(board.stillConfig!.lastMove).toBeUndefined();
+  expect(checkSquare(board.stillConfig!)).toBeUndefined();
+  await act(async () => {
+    board.config!.movable!.events!.after!("e2", "e4", { premove: false });
+  });
+  expect(onMove).toHaveBeenCalledOnce();
 });

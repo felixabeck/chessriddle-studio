@@ -2,7 +2,7 @@
 id: puzzles
 title: 퍼즐과 전술 훈련
 summary: ChessRiddle 온라인 훈련 또는 오프라인 퍼즐 데이터베이스로 전술 문제 풀기.
-source: 0e6e3d2fa47c998e
+source: f2f290acd8a30c9a
 ---
 
 퍼즐을 풀려면 [[page:new-tab]]을 열고 {{label:Home.Card.Puzzle.Title}}을(를) 클릭하세요.
@@ -12,6 +12,11 @@ ChessRiddle 훈련을 사용할 수 있을 때는 퍼즐 패널 상단의 소스
 **{{label:Puzzle.Source.ChessRiddle}}**를 사용하려면 연결된 ChessRiddle 계정이 필요합니다(퍼즐 패널에서 직접 연결하거나 [[page:accounts]]에서 연결 가능):
 - 모드 메뉴에서 {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} 또는 {{label:Training.Mistakes}}를 선택하세요. 포지셔널 퍼즐은 정확히 한 수로 풉니다.
 - {{label:Training.Mixed}}에서는 먼저 퍼즐이 전술적인지 포지셔널인지 결정하세요. 틀린 추측은 시도를 오답으로 만듭니다. 설정의 {{label:Training.Settings.PositionalPercentage}}은(는) 혼합 퍼즐 중 포지셔널 퍼즐의 비율을 정합니다.
+- 세 가지 모드는 머릿속으로 보드를 보는 연습입니다. 필요한 정보는 훈련 열 아래 패널에 있으며, 제출하면 그 자리에 엔진이 나타납니다.
+  - {{label:Training.PreMoves}}: 패널에 방금 둔 수가 나오지만 보드는 그 이전 포지션을 보여 줍니다. 그 수들이 이르는 포지션을 푸세요.
+  - {{label:Training.Pieceless}}: 보드는 비어 있고 패널에 기물이 나열됩니다. {{label:Training.ShowPieces}}를 켜면 기물이 보입니다.
+  - {{label:Training.OpeningBlunder}}: {{label:Training.OpeningMoves}} 목록의 한 수가 상대의 실수입니다. 그 수를 선택한 다음 응징하는 수를 입력하세요. {{label:Training.ShowOpeningMoves}}를 켜면 보드가 목록을 따라갑니다.
+  - 기물이나 수를 표시하거나 힌트를 요청하면 그 시도는 레이팅에 반영되지 않습니다.
 - 보드에서 양쪽의 수를 입력한 뒤 해답을 제출합니다.
 - AI 연결이 있으면 {{label:Training.CoachFeedback}}(으)로 코치가 현재 진행 중인 퍼즐들을 살펴봅니다. 코치는 제출한 모든 변화수와 퍼즐이 틀린 이유를 봅니다. 틀린 퍼즐 뒤에는 바로 옆의 {{label:Training.Note.Title}}에 원한다면 코치에게 짧은 메모를 남길 수 있습니다. 코치가 내 퍼즐을 언급하면 번호를 클릭해 분석 보드에서 여세요.
 - {{label:Training.Settings.Title}}을(를) 클릭해 {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}}, {{label:Training.Settings.TimerMode}}을(를) 선택하세요.

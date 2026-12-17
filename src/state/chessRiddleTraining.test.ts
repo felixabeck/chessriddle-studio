@@ -8,12 +8,14 @@ import type {
     TrainingClassifyRequest,
     TrainingHintRequest,
     TrainingPuzzle,
+    TrainingSettings,
     TrainingSettingsChange,
     TrainingVerdict,
 } from "@/bindings";
 import {
     createChessRiddleTrainingSessions,
     chessRiddleTrainingSessions,
+    trainingStillBoard,
 } from "./chessRiddleTraining";
 import { disposeTabAtoms } from "./atoms";
 import {
@@ -22,6 +24,13 @@ import {
 } from "./chessRiddleTrainingSettings";
 import { createTrainingSummaryStore } from "./chessRiddleTrainingSummary";
 import { playSound } from "@/utils/sound";
+import {
+    nextRequest,
+    openingBlunderPuzzle,
+    piecelessPuzzle,
+    preMovesPuzzle,
+} from "@/tests/trainingFixtures";
+import { openingLimit, trainingGameSteps } from "@/utils/trainingVisualization";
 
 vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 
@@ -35,6 +44,7 @@ const puzzle: TrainingPuzzle = {
     puzzleRating: 1500,
     solutionPlyCount: 3,
     kind: "tactic",
+    game: null,
 };
 const verdict: TrainingVerdict = {
     isCorrect: true,
@@ -147,12 +157,7 @@ test.each([false, true])(
         else catalogue.resolve(["fork"]);
         await first;
         expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-            "tactics",
-            "tactic",
-            [],
-            250,
-            fails ? null : "fork",
-            null,
+            nextRequest("tactics", "tactic", [], 250, fails ? null : "fork", null),
         );
         expect(settings.get().values.motif).toBe("fork");
     },
@@ -184,12 +189,7 @@ test("next waits for a pending save and uses the saved filters", async () => {
     save.resolve(saved);
     await next;
     expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith(
-        "tactics",
-        "tactic",
-        [],
-        500,
-        "pin",
-        null,
+        nextRequest("tactics", "tactic", [], 500, "pin", null),
     );
 });
 
@@ -201,12 +201,7 @@ test("next waits for a failed save's reconciliation and uses the confirmed old f
     reconciliation.resolve(old);
     await next;
     expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith(
-        "tactics",
-        "tactic",
-        [],
-        250,
-        "fork",
-        null,
+        nextRequest("tactics", "tactic", [], 250, "fork", null),
     );
 });
 
@@ -245,12 +240,7 @@ test("two tabs share settings and summary while each submission keeps its reques
     await vi.waitFor(() => expect(settings.get().saving).toBe(false));
     await sessions.next("other");
     expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-        "tactics",
-        "tactic",
-        [],
-        500,
-        "pin",
-        null,
+        nextRequest("tactics", "tactic", [], 500, "pin", null),
     );
     fill(sessions);
     await sessions.submit("tab");
@@ -260,12 +250,7 @@ test("two tabs share settings and summary while each submission keeps its reques
     expect(summary.get().attempts).toBe(1);
     await sessions.next("other", "mistakes");
     expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-        "mistakes",
-        "tactic",
-        [],
-        null,
-        null,
-        null,
+        nextRequest("mistakes", "tactic", [], null, null, null),
     );
 });
 
@@ -307,23 +292,13 @@ test("turning solution length off immediately relaxes the current puzzle's thres
     expect(sessions.get("tab")?.puzzle).toBe(state.puzzle);
     expect(sessions.get("tab")?.elapsedStart).toBe(state.elapsedStart);
     expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith(
-        "tactics",
-        "tactic",
-        [],
-        0,
-        null,
-        null,
+        nextRequest("tactics", "tactic", [], 0, null, null),
     );
     await sessions.submit("tab");
     expect(api.chessriddleTrainingSubmit.mock.calls[0][0].motif).toBeNull();
     await sessions.next("tab");
     expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-        "tactics",
-        "tactic",
-        [],
-        500,
-        "pin",
-        null,
+        nextRequest("tactics", "tactic", [], 500, "pin", null),
     );
 });
 
@@ -506,6 +481,7 @@ test("a late submit verdict leaves the new account's summary unchanged", async (
             plan: "free",
             tactic_rating: 1700,
             positional_rating: null,
+            visualization_rating: null,
         },
         durability_uncertain: false,
     });
@@ -627,12 +603,14 @@ test.each(["tactics", "mistakes"] as const)(
         api.chessriddleTrainingNext.mockResolvedValueOnce({ ...puzzle, id: 2, source });
         await sessions.next("tab");
         expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-            source,
-            "tactic",
-            source === "mistakes" ? [1] : [],
-            source === "tactics" ? 0 : null,
-            null,
-            null,
+            nextRequest(
+                source,
+                "tactic",
+                source === "mistakes" ? [1] : [],
+                source === "tactics" ? 0 : null,
+                null,
+                null,
+            ),
         );
         expect(sessions.get("tab")?.puzzle?.id).toBe(2);
     },
@@ -650,7 +628,7 @@ test("timed-out mistake exclusions drop the oldest id at fifty", async () => {
         Array.from({ length: 50 }, (_, i) => i + 2),
     );
     await sessions.next("tab");
-    expect(api.chessriddleTrainingNext.mock.calls.at(-1)?.[2]).toEqual(
+    expect(api.chessriddleTrainingNext.mock.calls.at(-1)?.[0].excludeIds).toEqual(
         Array.from({ length: 50 }, (_, i) => i + 2),
     );
 });
@@ -1188,6 +1166,8 @@ test("the rated choice locks after the first move and after a hint", async () =>
     await sessions.hint("tab");
     expect(sessions.get("tab")?.hintUsed).toBe(true);
     expect(sessions.canChangeRated("tab")).toBe(false);
+    // Only a visualization puzzle's choice changes by itself; here the server decides.
+    expect(sessions.get("tab")).toMatchObject({ rated: true, unratedOnly: false });
     await sessions.submit("tab", true);
     expect(sessions.canChangeRated("tab")).toBe(false);
 });
@@ -1272,54 +1252,34 @@ test("each mode fetches with its own filters and mistakes never send a remembere
     await settings.load();
     await sessions.next("tab", "tactics", "tactic");
     expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-        "tactics",
-        "tactic",
-        [],
-        250,
-        "fork",
-        null,
+        nextRequest("tactics", "tactic", [], 250, "fork", null),
     );
     api.chessriddleTrainingNext.mockResolvedValueOnce(positionalPuzzle);
     await sessions.next("tab", "tactics", "positional");
     expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-        "tactics",
-        "positional",
-        [],
-        250,
-        null,
-        null,
+        nextRequest("tactics", "positional", [], 250, null, null),
     );
     api.chessriddleTrainingNext.mockResolvedValueOnce(maskedPuzzle);
     await sessions.next("tab", "tactics", "mixed");
     expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-        "tactics",
-        "mixed",
-        [],
-        250,
-        null,
-        30,
+        nextRequest("tactics", "mixed", [], 250, null, 30),
     );
     expect(sessions.get("tab")).toMatchObject({ mode: "mixed", puzzle: maskedPuzzle });
-    const mistakes = ["mistakes", "tactic", [], null, null, null];
+    const mistakes = nextRequest("mistakes", "tactic", [], null, null, null);
     await sessions.next("tab", "mistakes");
-    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(...mistakes);
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(mistakes);
     // "Next" and a retry keep the source and still send no mode for mistakes.
     await sessions.next("tab");
-    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(...mistakes);
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(mistakes);
     api.chessriddleTrainingNext.mockRejectedValueOnce("network");
     await sessions.next("tab");
     await sessions.retry("tab");
-    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(...mistakes);
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(mistakes);
     // Back to the ChessRiddle source, the tab's mode returns.
     api.chessriddleTrainingNext.mockResolvedValueOnce(maskedPuzzle);
     await sessions.next("tab", "tactics");
     expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-        "tactics",
-        "mixed",
-        [],
-        250,
-        null,
-        30,
+        nextRequest("tactics", "mixed", [], 250, null, 30),
     );
 });
 
@@ -1620,6 +1580,9 @@ test("a right verdict keeps the attempt with its SAN line, hint and shown soluti
             difficulty: 0,
             playerRatingBefore: 1508 - 7.6,
             tree: { move: "b2b1q", children: [] },
+            preMoves: null,
+            revealed: false,
+            opening: null,
             verdict: {
                 ...verdict,
                 ratingChange: 7.6,
@@ -1968,4 +1931,399 @@ test("a late or failed store of the attempt offers no note", async () => {
     await sessions.submit("tab");
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sessions.get("tab")).toMatchObject({ phase: "verdict", coachAttempt: null });
+});
+
+// ---- Pre-moves, Pieceless and Opening blunder ----
+
+/** A loaded visualization puzzle of `served`'s own mode, under `values` of the account. */
+async function visualization(served: TrainingPuzzle, values: Partial<TrainingSettings> = {}) {
+    const built = fixture({
+        chessriddleTrainingSettings: vi
+            .fn()
+            .mockResolvedValue({ ...defaultTrainingSettings, ...values }),
+        chessriddleSaveTrainingSettings: vi
+            .fn()
+            .mockImplementation(async ({ settings }: TrainingSettingsChange) => settings),
+        chessriddleTrainingMotifs: vi.fn().mockResolvedValue([]),
+    });
+    built.api.chessriddleTrainingNext.mockResolvedValue(served);
+    await built.sessions.next("tab", "tactics", served.kind!);
+    const state = () => built.sessions.get("tab")!;
+    return {
+        ...built,
+        state,
+        tree: () => state().treeStore!.getState(),
+        still: () => trainingStillBoard(state(), built.settings.get().values),
+    };
+}
+const opening = trainingGameSteps(openingBlunderPuzzle.game!.moves);
+
+test.each([preMovesPuzzle, piecelessPuzzle, openingBlunderPuzzle])(
+    "a $kind puzzle opens ready to solve: no move slides onto its board",
+    async (served) => {
+        vi.mocked(playSound).mockClear();
+        const { sessions, state } = await visualization(served, { showEntranceMove: true });
+        expect(state()).toMatchObject({ atStart: false, entrancePending: false });
+        sessions.playEntrance("tab");
+        expect(playSound).not.toHaveBeenCalled();
+    },
+);
+
+test("each visualization mode asks with its own setting only", async () => {
+    const values = { pieces: 5, openingMoves: 7 };
+    for (const [served, own] of [
+        [preMovesPuzzle, {}],
+        [piecelessPuzzle, { pieces: 5 }],
+        [openingBlunderPuzzle, { openingMoves: 7 }],
+    ] as const) {
+        const { api } = await visualization(served, values);
+        expect(api.chessriddleTrainingNext).toHaveBeenCalledExactlyOnceWith({
+            ...nextRequest("tactics", served.kind!, [], 0, null, null),
+            ...own,
+        });
+    }
+});
+
+test("a pre-moves board stays before the announced moves, whatever is shown or entered", async () => {
+    vi.mocked(playSound).mockClear();
+    const before = trainingGameSteps(preMovesPuzzle.game!.moves);
+    const { sessions, settings, still, state, tree } = await visualization(preMovesPuzzle, {
+        preMoves: 2,
+    });
+    expect(still()?.fen).toBe(before[3].fen);
+    expect(makeUci(still()!.lastMove!)).toBe("g1f3");
+    // Another number of announced moves keeps the puzzle and the entered line.
+    sessions.append("tab", "a7a6");
+    settings.change({ preMoves: 10 });
+    expect(still()).toEqual({ fen: INITIAL_FEN, lastMove: undefined });
+    expect(tree().root.children.map((child) => child.san)).toEqual(["a6"]);
+    settings.change({ showMoves: true });
+    expect(still()?.fen).toBe(INITIAL_FEN);
+    sessions.step("tab", "first");
+    expect(state().atStart).toBe(true);
+    expect(still()?.fen).toBe(INITIAL_FEN);
+    expect(playSound).not.toHaveBeenCalled();
+    await sessions.submit("tab");
+    expect(still()).toBeNull();
+});
+
+test("a pieceless board is empty until the pieces are shown, and follows only Show moves", async () => {
+    const { sessions, settings, still, state } = await visualization(piecelessPuzzle);
+    expect(still()).toEqual({ fen: "8/8/8/8/8/8/8/8 b - - 1 40" });
+    expect(state().rated).toBe(true);
+    sessions.showPieces("tab", true);
+    expect(still()).toEqual({ fen: piecelessPuzzle.decisionFen });
+    expect(state()).toMatchObject({ rated: false, revealed: true, unratedOnly: true });
+    // Hiding them again does not give the rating back.
+    sessions.showPieces("tab", false);
+    expect(still()?.fen).toBe("8/8/8/8/8/8/8/8 b - - 1 40");
+    expect(sessions.canChangeRated("tab")).toBe(false);
+    sessions.setRated("tab", true);
+    expect(state().rated).toBe(false);
+    sessions.showPieces("tab", true);
+    settings.change({ showMoves: true });
+    expect(still()).toBeNull();
+});
+
+test("an opening blunder starts with no choice, and Start takes no move", async () => {
+    const { sessions, state, still, tree } = await visualization(openingBlunderPuzzle);
+    expect(state().opening).toEqual({ selected: 0, origin: 0, limit: 10 });
+    expect(still()).toEqual({ fen: INITIAL_FEN, lastMove: undefined });
+    sessions.append("tab", "e2e4");
+    expect(state().inputNotice).toBe("selectOpeningMove");
+    expect(tree().root.children).toHaveLength(0);
+    expect(sessions.canSubmit("tab")).toBe(false);
+    sessions.browseOpening("tab", 4);
+    expect(state().inputNotice).toBeNull();
+    expect(tree().root.fen).toBe(openingBlunderPuzzle.decisionFen);
+    expect(tree().headers.orientation).toBe("white");
+    sessions.append("tab", "f3e5");
+    expect(tree().root.children.map((child) => child.san)).toEqual(["Nxe5"]);
+    // The board shows none of it.
+    expect(still()?.fen).toBe(INITIAL_FEN);
+    expect(sessions.canSubmit("tab")).toBe(true);
+});
+
+test("the opening's length is fixed when the puzzle loads and never cuts the blunder off", async () => {
+    const { sessions, settings, state } = await visualization(openingBlunderPuzzle, {
+        openingMoves: 4,
+    });
+    expect(state().opening?.limit).toBe(8);
+    settings.change({ openingMoves: 5 });
+    expect(state().opening?.limit).toBe(8);
+    sessions.browseOpening("tab", 9);
+    expect(state().opening?.selected).toBe(0);
+    const late = { ...openingBlunderPuzzle.game!, ply: 4 };
+    expect(openingLimit(late, 1)).toBe(4);
+    expect(openingLimit(late, 20)).toBe(10);
+});
+
+test("the navigation walks the opening and, from the line's start on, the line", async () => {
+    const { sessions, state, tree } = await visualization(openingBlunderPuzzle);
+    sessions.step("tab", "previous");
+    expect(state().opening?.selected).toBe(0);
+    sessions.step("tab", "last");
+    expect(state().opening?.selected).toBe(10);
+    sessions.step("tab", "next");
+    expect(state().opening?.selected).toBe(10);
+    for (let count = 0; count < 6; count++) sessions.step("tab", "previous");
+    expect(state().opening).toEqual({ selected: 4, origin: 4, limit: 10 });
+    for (const token of ["f3e5", "f6e5", "d1h5"]) sessions.append("tab", token);
+    sessions.step("tab", "first");
+    expect(state().opening).toEqual({ selected: 0, origin: 4, limit: 10 });
+    expect(tree().root.children).toHaveLength(1);
+    for (let count = 0; count < 4; count++) sessions.step("tab", "next");
+    expect(state().opening?.selected).toBe(4);
+    expect(tree().position).toEqual([]);
+    sessions.step("tab", "next");
+    expect(tree().position).toEqual([0]);
+    // A line's move picked in the notation brings the opening back to where the line starts.
+    sessions.browseOpening("tab", 7);
+    expect(tree().position).toEqual([]);
+    tree().goToMove([0, 0]);
+    expect(state().opening?.selected).toBe(4);
+    sessions.browseOpening("tab", 7);
+    sessions.step("tab", "last");
+    expect(tree().position).toEqual([0, 0, 0]);
+    expect(state().opening?.selected).toBe(4);
+});
+
+test("a move after another half-move replaces the line only once it is confirmed", async () => {
+    const { sessions, state, tree } = await visualization(openingBlunderPuzzle);
+    sessions.browseOpening("tab", 2);
+    sessions.append("tab", "d2d4");
+    sessions.browseOpening("tab", 4);
+    expect(tree().root.fen).toBe(opening[2].fen);
+    sessions.append("tab", "f3e5");
+    expect(state().replacement).toBe("f3e5");
+    sessions.settleReplacement("tab", false);
+    expect(state().replacement).toBeNull();
+    expect(tree().root.children.map((child) => child.san)).toEqual(["d4"]);
+    sessions.append("tab", "f3e5");
+    sessions.settleReplacement("tab", true);
+    expect(tree().root.fen).toBe(openingBlunderPuzzle.decisionFen);
+    expect(tree().root.children.map((child) => child.san)).toEqual(["Nxe5"]);
+    expect(state().opening).toMatchObject({ selected: 4, origin: 4 });
+});
+
+test("taking the whole line back frees the choice at the browsed half-move", async () => {
+    const { sessions, state, tree } = await visualization(openingBlunderPuzzle);
+    sessions.browseOpening("tab", 2);
+    sessions.append("tab", "d2d4");
+    sessions.browseOpening("tab", 4);
+    sessions.undo("tab", [0]);
+    expect(state().opening).toMatchObject({ selected: 4, origin: 4 });
+    expect(tree().root.fen).toBe(openingBlunderPuzzle.decisionFen);
+    sessions.append("tab", "f3e5");
+    expect(state().replacement).toBeNull();
+    sessions.undo("tab");
+    expect(state().opening).toMatchObject({ selected: 4, origin: 4 });
+    expect(tree().root.children).toHaveLength(0);
+});
+
+test("showing the opening's positions follows the browsed half-move and costs the rating", async () => {
+    const { sessions, settings, state, still } = await visualization(openingBlunderPuzzle);
+    sessions.browseOpening("tab", 3);
+    expect(state().rated).toBe(true);
+    settings.change({ showOpeningMoves: true });
+    expect(still()?.fen).toBe(opening[3].fen);
+    expect(makeUci(still()!.lastMove!)).toBe("g1f3");
+    expect(state()).toMatchObject({ rated: false, revealed: true, unratedOnly: true });
+    settings.change({ showOpeningMoves: false });
+    expect(still()?.fen).toBe(INITIAL_FEN);
+    expect(sessions.canChangeRated("tab")).toBe(false);
+    // Left on, it counts from the next puzzle's first moment; the saved default stays rated.
+    settings.change({ showOpeningMoves: true });
+    await sessions.next("tab");
+    expect(state()).toMatchObject({ rated: false, revealed: true, unratedOnly: true });
+    expect(settings.get().values.ratedDefault).toBe(true);
+});
+
+test.each([preMovesPuzzle, piecelessPuzzle, openingBlunderPuzzle])(
+    "the account's Show moves makes a $kind attempt unrated, and a tactic stays rated",
+    async (served) => {
+        const { sessions, api, state } = await visualization(served, { showMoves: true });
+        expect(state()).toMatchObject({ rated: false, unratedOnly: true });
+        // Only an opening blunder shows more with it than its own switch allows.
+        expect(state().revealed).toBe(served.kind === "openingBlunder");
+        api.chessriddleTrainingNext.mockResolvedValue(puzzle);
+        await sessions.next("tab", "tactics", "tactic");
+        expect(state()).toMatchObject({ rated: true, unratedOnly: false });
+        expect(sessions.canChangeRated("tab")).toBe(true);
+    },
+);
+
+test("an opening blunder's hint asks no server and makes the attempt unrated", async () => {
+    const { sessions, api, state } = await visualization(openingBlunderPuzzle);
+    await sessions.hint("tab");
+    expect(api.chessriddleTrainingHint).not.toHaveBeenCalled();
+    expect(state()).toMatchObject({ hintUsed: true, rated: false, unratedOnly: true });
+});
+
+test.each([preMovesPuzzle, piecelessPuzzle])(
+    "a $kind hint makes the attempt unrated, an empty one does not",
+    async (served) => {
+        const { sessions, api, state } = await visualization(served);
+        api.chessriddleTrainingHint.mockResolvedValueOnce(null);
+        await sessions.hint("tab");
+        expect(state()).toMatchObject({ rated: true, unratedOnly: false });
+        await sessions.hint("tab");
+        expect(state()).toMatchObject({ hintUsed: true, rated: false, unratedOnly: true });
+        expect(sessions.canChangeRated("tab")).toBe(false);
+        // A failed or given-up attempt is judged on its own position, not on the game before it.
+        sessions.append("tab", served === preMovesPuzzle ? "a7a6" : "b2b1q");
+        await sessions.submit("tab");
+        expect(api.chessriddleTrainingSubmit.mock.calls[0][0]).toMatchObject({ rated: false });
+        const tree = state().treeStore!.getState();
+        expect(tree.root.fen).toBe(served.decisionFen);
+        expect(tree.position).toEqual([]);
+        expect(state().solutionMarks).toEqual(new Map([["0", "correct"]]));
+    },
+);
+
+test("a mistake follows the rules of its own type, not of the remembered mode", async () => {
+    const { sessions, api, state, still } = await visualization(preMovesPuzzle);
+    api.chessriddleTrainingNext.mockResolvedValue({ ...openingBlunderPuzzle, source: "mistakes" });
+    await sessions.next("tab", "mistakes");
+    expect(api.chessriddleTrainingNext).toHaveBeenLastCalledWith(
+        nextRequest("mistakes", "tactic", [], null, null, null),
+    );
+    expect(state().mode).toBe("preMoves");
+    expect(state().opening?.selected).toBe(0);
+    expect(still()?.fen).toBe(INITIAL_FEN);
+});
+
+const wrongPosition: TrainingVerdict = {
+    ...verdict,
+    isCorrect: false,
+    ratingChange: -9,
+    playerRating: 1191,
+    feedback: {
+        code: "wrongPosition",
+        actual: 2,
+        selected: 3,
+        moveNumber: 3,
+        black: false,
+        san: "Nxe5",
+    },
+    correctVariation: ["f3e5", "f6e5", "d1h5"],
+    correctMove: "f3e5",
+};
+
+test("the answer names the line's half-move, and the verdict shows the whole opening", async () => {
+    const { sessions, api, recorder, state, tree, summary } =
+        await visualization(openingBlunderPuzzle);
+    sessions.browseOpening("tab", 6);
+    sessions.append("tab", "d2d4");
+    sessions.browseOpening("tab", 1);
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce(wrongPosition);
+    await sessions.submit("tab");
+    expect(api.chessriddleTrainingSubmit.mock.calls[0][0]).toMatchObject({
+        decisionFen: opening[6].fen,
+        tree: { move: "d2d4", children: [] },
+        kind: "openingBlunder",
+        rated: true,
+        opening: { selectedPly: 6, solutionFen: openingBlunderPuzzle.decisionFen },
+    });
+    expect(state()).toMatchObject({ phase: "verdict", opening: null });
+    expect(tree().root.fen).toBe(INITIAL_FEN);
+    expect(tree().position).toEqual([0, 0, 0, 0]);
+    expect(tree().currentNode().fen).toBe(openingBlunderPuzzle.decisionFen);
+    expect(state().solutionMarks).toEqual(new Map([["0,0,0,0,1", "correction"]]));
+    sessions.step("tab", "previous");
+    expect(tree().position).toEqual([0, 0, 0]);
+    sessions.step("tab", "first");
+    expect(state().atStart).toBe(false);
+    expect(recorder.append.mock.calls[0][1]).toMatchObject({
+        fen: opening[6].fen,
+        moves: ["d4"],
+        puzzle: {
+            kind: "openingBlunder",
+            preMoves: null,
+            revealed: false,
+            opening: { game: openingBlunderPuzzle.game, selectedPly: 6 },
+        },
+        // The solution belongs to the blunder's position, not to the chosen one.
+        verdict: { shownLine: ["Nxe5", "fxe5", "Qh5+"] },
+    });
+    // One rating counts for all three types.
+    expect(summary.get().ratings.visualization).toEqual({
+        ratedAttempts: 1,
+        change: -9,
+        rating: 1191,
+    });
+    api.chessriddleTrainingNext.mockResolvedValue(piecelessPuzzle);
+    await sessions.next("tab", "tactics", "pieceless");
+    sessions.append("tab", "b2b1q");
+    await sessions.submit("tab", true);
+    expect(recorder.append.mock.calls[1][1].puzzle.playerRatingBefore).toBe(1508 - 8);
+    expect(summary.get().ratings.visualization.ratedAttempts).toBe(2);
+});
+
+test("the solution shown before any choice names no half-move", async () => {
+    const { sessions, api, recorder, tree } = await visualization(openingBlunderPuzzle);
+    sessions.browseOpening("tab", 2);
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({
+        ...wrongPosition,
+        feedback: { code: "incorrect" },
+        correctMove: null,
+    });
+    await sessions.submit("tab", true);
+    expect(api.chessriddleTrainingSubmit.mock.calls[0][0]).toMatchObject({
+        decisionFen: openingBlunderPuzzle.decisionFen,
+        tree: { move: "", children: [] },
+        opening: { selectedPly: null, solutionFen: openingBlunderPuzzle.decisionFen },
+    });
+    expect(recorder.append.mock.calls[0][1].puzzle.opening.selectedPly).toBeNull();
+    expect(tree().position).toEqual([0, 0, 0, 0]);
+    expect(tree().currentNode().children[0].san).toBe("Nxe5");
+});
+
+test("a too short answer can be sent again from another half-move", async () => {
+    const { sessions, api, state } = await visualization(openingBlunderPuzzle);
+    sessions.browseOpening("tab", 4);
+    sessions.append("tab", "d2d4");
+    api.chessriddleTrainingSubmit.mockResolvedValueOnce({ ...verdict, tooShort: true });
+    await sessions.submit("tab");
+    expect(state().opening).toMatchObject({ origin: 4 });
+    expect(sessions.canSubmit("tab")).toBe(false);
+    sessions.undo("tab", [0]);
+    sessions.browseOpening("tab", 2);
+    sessions.append("tab", "d2d4");
+    expect(sessions.canSubmit("tab")).toBe(true);
+});
+
+test("the Coach's record names the announced moves and shown pieces", async () => {
+    const announced = await visualization(preMovesPuzzle, { preMoves: 10 });
+    announced.sessions.append("tab", "a7a6");
+    await announced.sessions.submit("tab");
+    expect(announced.recorder.append.mock.calls[0][1].puzzle).toMatchObject({
+        // Only as many as the game has.
+        preMoves: 5,
+        revealed: false,
+        opening: null,
+    });
+    const shown = await visualization(piecelessPuzzle);
+    shown.sessions.showPieces("tab", true);
+    shown.sessions.showPieces("tab", false);
+    shown.sessions.append("tab", "b2b1q");
+    await shown.sessions.submit("tab");
+    expect(shown.recorder.append.mock.calls[0][1].puzzle).toMatchObject({
+        preMoves: null,
+        revealed: true,
+    });
+});
+
+test("a failed submission keeps the hidden position hidden", async () => {
+    const { sessions, api, state, still } = await visualization(openingBlunderPuzzle);
+    sessions.browseOpening("tab", 4);
+    sessions.append("tab", "f3e5");
+    api.chessriddleTrainingSubmit.mockRejectedValueOnce("network");
+    await sessions.submit("tab");
+    expect(state().phase).toBe("error");
+    expect(still()?.fen).toBe(INITIAL_FEN);
+    sessions.step("tab", "first");
+    expect(state().opening).toMatchObject({ selected: 4 });
+    await sessions.retry("tab");
+    expect(state().phase).toBe("verdict");
 });

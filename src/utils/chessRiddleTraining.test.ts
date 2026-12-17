@@ -1,9 +1,16 @@
 import { makeUci, parseUci } from "chessops";
 import { INITIAL_FEN } from "chessops/fen";
+import { openingBlunderPuzzle } from "@/tests/trainingFixtures";
 import { expect, test, vi } from "vitest";
-import type { PracticePuzzleRecord, TrainingPuzzle, TrainingVerdict } from "@/bindings";
+import type {
+    PracticePuzzleRecord,
+    TrainingPuzzle,
+    TrainingTreeNode,
+    TrainingVerdict,
+} from "@/bindings";
 import {
     canSubmitTraining,
+    openingVerdictTree,
     recordedPuzzleTree,
     trainingDecision,
     trainingSubmissionTree,
@@ -14,6 +21,7 @@ import {
     trainingVerdictTree,
 } from "./chessRiddleTraining";
 import { createTab } from "./tabs";
+import { trainingGameSteps } from "./trainingVisualization";
 import { uciLineTree, walkUciLine } from "./uciLine";
 import { deserializeStorageValue } from "@/state/store/debouncedStorage";
 import { treeIteratorMainLine, type TreeNode, type TreeState } from "./treeReducer";
@@ -43,6 +51,7 @@ const puzzle: TrainingPuzzle = {
     puzzleRating: 1500,
     solutionPlyCount: 3,
     kind: "tactic",
+    game: null,
 };
 
 test("entrance replay and SAN are anchored to Black and the FEN move number", () => {
@@ -410,4 +419,110 @@ test("a too short record shows no solution, and a shown solution needs no entere
     expect(outline(recordedPuzzleTree(shown, words).root)).toEqual([
         ["e5 {solution}", ["Nc3", ["Nf6"]]],
     ]);
+});
+
+/** An opening blunder's record: the solver named `selectedPly` and entered `line`. */
+function recordedOpening(
+    selectedPly: number | null,
+    line: string[],
+    own: Partial<TrainingVerdict>,
+) {
+    const steps = trainingGameSteps(openingBlunderPuzzle.game!.moves);
+    const record = recorded({
+        feedback: { code: "incorrect" },
+        correctVariation: ["f3e5", "f6e5", "d1h5"],
+        incorrectMove: null,
+        correctMove: null,
+        incorrectMovePath: null,
+        ...own,
+    });
+    record.fen = steps[selectedPly ?? 4].fen;
+    record.puzzle.kind = "openingBlunder";
+    record.puzzle.opening = { game: openingBlunderPuzzle.game!, selectedPly };
+    record.puzzle.tree = line.reduceRight<TrainingTreeNode>(
+        (child, move) => ({ move, children: child.move ? [child] : [] }),
+        { move: "", children: [] },
+    );
+    return record;
+}
+
+test.each([
+    {
+        name: "the right half-move",
+        record: recordedOpening(4, ["f3e5", "g7g6"], { isCorrect: true }),
+        expected: [
+            "e4",
+            ["e5", ["Nf3", ["f6 {start}", ["Nxe5", ["g6"], ["fxe5 {solution}", ["Qh5+"]]]]]],
+        ],
+    },
+    {
+        // 2.Nf3 is the game's own move, so the entered line joins the game there.
+        name: "an earlier half-move",
+        record: recordedOpening(2, ["g1f3", "b8c6"], { correctMove: "f3e5" }),
+        expected: [
+            "e4",
+            ["e5", ["Nf3", ["f6 {start}", ["Nxe5 {solution}", ["fxe5", ["Qh5+"]]]], ["Nc6"]]],
+        ],
+    },
+    {
+        name: "a later half-move",
+        record: recordedOpening(6, ["d2d4"], { correctMove: "f3e5" }),
+        expected: [
+            "e4",
+            [
+                "e5",
+                [
+                    "Nf3",
+                    [
+                        "f6 {start}",
+                        ["Bc4", ["Nc6", ["d4"]]],
+                        ["Nxe5 {solution}", ["fxe5", ["Qh5+"]]],
+                    ],
+                ],
+            ],
+        ],
+    },
+    {
+        name: "no half-move",
+        record: recordedOpening(null, [], {}),
+        expected: ["e4", ["e5", ["Nf3", ["f6 {start}", ["Nxe5 {solution}", ["fxe5", ["Qh5+"]]]]]]],
+    },
+])("a recorded opening blunder opens at the blunder after $name", ({ record, expected }) => {
+    const tree = recordedPuzzleTree(record, words);
+    expect(outline(tree.root)).toEqual([expected]);
+    expect(tree.position).toEqual([0, 0, 0, 0]);
+    expect(tree.headers.orientation).toBe("white");
+    expect(tree.root.comment).toBe("");
+});
+
+test("an opening blunder's marks name the moves of the rebuilt tree", () => {
+    const { game } = openingBlunderPuzzle;
+    const entered = uciLineTree(openingBlunderPuzzle.decisionFen, ["d2d4", "e5d4"], "white").root;
+    const wrong: TrainingVerdict = {
+        ...recorded({}).puzzle.verdict,
+        incorrectMove: "d2d4",
+        correctMove: "f3e5",
+        incorrectMovePath: [-1],
+    };
+    const { marks } = openingVerdictTree({ game: game!, selectedPly: 4 }, entered, wrong, false);
+    expect(marks).toEqual(
+        new Map([
+            ["0,0,0,0,0", "incorrect"],
+            ["0,0,0,0,1", "correction"],
+        ]),
+    );
+    // A line from another half-move was not judged; only the missed refutation is marked.
+    const elsewhere = uciLineTree(
+        trainingGameSteps(game!.moves)[6].fen,
+        ["d2d4", "e5d4"],
+        "white",
+    ).root;
+    const later = openingVerdictTree(
+        { game: game!, selectedPly: 6 },
+        elsewhere,
+        { ...wrong, incorrectMove: null, incorrectMovePath: null },
+        false,
+    );
+    expect(later.marks).toEqual(new Map([["0,0,0,0,1", "correction"]]));
+    expect(later.tree.position).toEqual([0, 0, 0, 0]);
 });

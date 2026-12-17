@@ -27,6 +27,7 @@ const connected: AccountStatus = {
     plan: "gold",
     tactic_rating: 1500,
     positional_rating: null,
+    visualization_rating: null,
   },
   durability_uncertain: false,
 };

@@ -2,7 +2,7 @@
 id: puzzles
 title: 谜题与战术训练
 summary: 使用 ChessRiddle 在线训练或离线谜题数据库解答战术题。
-source: 0e6e3d2fa47c998e
+source: f2f290acd8a30c9a
 ---
 
 要开始解题，请打开 [[page:new-tab]] 并点击 {{label:Home.Card.Puzzle.Title}}。
@@ -12,6 +12,11 @@ source: 0e6e3d2fa47c998e
 **{{label:Puzzle.Source.ChessRiddle}}** 需要已连接的 ChessRiddle 账户（您可以直接在谜题面板中或在 [[page:accounts]] 中连接）：
 - 在模式菜单中选择 {{label:Training.Tactics}}、{{label:Training.Positional}}、{{label:Training.Mixed}} 或 {{label:Training.Mistakes}}。局面题恰好走一步棋即可解答。
 - 在 {{label:Training.Mixed}} 中，先判断题目是战术题还是局面题。猜错会使这次尝试判为错误。设置中的 {{label:Training.Settings.PositionalPercentage}} 决定混合题中局面题的比例。
+- 三种模式训练在脑中看棋盘。所需信息在训练栏下方的面板中；提交后，引擎会出现在那里。
+  - {{label:Training.PreMoves}}：面板列出刚走的着法，但棋盘仍显示这些着法之前的局面。请解答它们所到达的局面。
+  - {{label:Training.Pieceless}}：棋盘是空的，面板列出棋子。{{label:Training.ShowPieces}} 会显示它们。
+  - {{label:Training.OpeningBlunder}}：{{label:Training.OpeningMoves}} 列表中有一步是对手的错误。先选中它，再输入反驳着法。开启 {{label:Training.ShowOpeningMoves}} 后，棋盘会跟随列表。
+  - 显示棋子或着法，或请求提示，都会使本次尝试不计分。
 - 在棋盘上输入双方的着法，然后提交您的解答。
 - 有 AI 连接时，{{label:Training.CoachFeedback}} 让教练查看你当前这一轮的题目。教练能看到你提交的每个变例以及题目做错的原因。做错题目后，如果愿意，可以在旁边的 {{label:Training.Note.Title}} 中给教练写一条简短备注。当教练提到你的某道题目时，点击题号即可在分析棋盘上打开它。
 - 点击 {{label:Training.Settings.Title}} 选择 {{label:Training.Settings.Difficulty}}、{{label:Training.Settings.Motif}}、{{label:Training.Settings.ShowSolutionLength}}、{{label:Training.Settings.ShowTimer}} 和 {{label:Training.Settings.TimerMode}}。

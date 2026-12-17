@@ -21,9 +21,14 @@ const rated = (rating: number | null, change = 0, ratedAttempts = 0) => ({
     change,
     rating,
 });
-const ratings = (tactic: ReturnType<typeof rated>, positional = rated(null)) => ({
+const ratings = (
+    tactic: ReturnType<typeof rated>,
+    positional = rated(null),
+    visualization = rated(null),
+) => ({
     tactic,
     positional,
+    visualization,
 });
 test("summary counts finished attempts and rated deltas across consumers and resets with account identity", async () => {
     const api = vi.fn().mockResolvedValue({
@@ -68,6 +73,7 @@ test("summary counts finished attempts and rated deltas across consumers and res
             plan: "gold",
             tactic_rating: 1400,
             positional_rating: null,
+            visualization_rating: null,
         },
         durability_uncertain: false,
     });
@@ -80,6 +86,7 @@ test("summary counts finished attempts and rated deltas across consumers and res
             plan: "free",
             tactic_rating: 1700,
             positional_rating: null,
+            visualization_rating: null,
         },
         durability_uncertain: false,
     });
@@ -134,6 +141,22 @@ test("a positional verdict changes only the positional rating, which the profile
     });
 });
 
+test("the three visualization types share one rating, which the profile seeds", async () => {
+    const store = createTrainingSummaryStore(
+        vi.fn().mockResolvedValue({
+            status: "connected",
+            account: { handle: "one", tactic_rating: 1500, visualization_rating: 1210 },
+            durability_uncertain: false,
+        }),
+    );
+    await store.load();
+    expect(store.get().ratings).toEqual(ratings(rated(1500), rated(null), rated(1210)));
+    store.record({ ...verdict, ratingChange: 12, playerRating: 1222 }, "preMoves");
+    store.record({ ...verdict, ratingChange: -4, playerRating: 1218 }, "pieceless");
+    store.record({ ...verdict, ratingChange: 5, playerRating: 1223 }, "openingBlunder");
+    expect(store.get().ratings).toEqual(ratings(rated(1500), rated(null), rated(1223, 13, 3)));
+});
+
 test.each(["rejected", "unreadable", "raw"] as const)(
     "a %s profile read retains a typed error and a later load retries successfully",
     async (failure) => {
@@ -156,6 +179,7 @@ test.each(["rejected", "unreadable", "raw"] as const)(
                 plan: "gold",
                 tactic_rating: 1550,
                 positional_rating: null,
+                visualization_rating: null,
             },
             durability_uncertain: false,
         });
@@ -185,6 +209,7 @@ test("the first known handle after a failed profile read keeps finished attempts
             plan: "gold",
             tactic_rating: 1400,
             positional_rating: null,
+            visualization_rating: null,
         },
         durability_uncertain: false,
     });
@@ -205,6 +230,7 @@ test("the first known handle after a failed profile read keeps finished attempts
             plan: "free",
             tactic_rating: 1700,
             positional_rating: null,
+            visualization_rating: null,
         },
         durability_uncertain: false,
     });
@@ -237,6 +263,7 @@ test.each(["disconnect", "replacement"])(
                     plan: "free",
                     tactic_rating: 1700,
                     positional_rating: null,
+                    visualization_rating: null,
                 },
                 durability_uncertain: false,
             });

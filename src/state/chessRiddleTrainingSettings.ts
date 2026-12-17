@@ -5,6 +5,15 @@ import { tauri } from "@/platform/tauri";
 /** Mirrors the server's mixed positional share: 10 to 90 percent in steps of 10, default 50. */
 export const POSITIONAL_PERCENTAGE = { min: 10, max: 90, step: 10, default: 50 } as const;
 
+/** Mirror the server's ranges of the visualization modes: announced half-moves, and pieces. */
+export const PRE_MOVES = { min: 1, max: 10, default: 3 } as const;
+export const PIECES = { min: 4, max: 10, default: 6 } as const;
+/**
+ * The opening's length in full moves as the website offers it. The server also takes 4 and 5, so a
+ * saved length may lie below `min`.
+ */
+export const OFFERED_OPENING_MOVES = { min: 6, max: 20, default: 8 } as const;
+
 export const defaultTrainingSettings: TrainingSettings = {
     difficulty: 0,
     motif: null,
@@ -19,6 +28,10 @@ export const defaultTrainingSettings: TrainingSettings = {
     showEntranceMove: true,
     // The website's default positional share of mixed puzzles.
     positionalPercentage: POSITIONAL_PERCENTAGE.default,
+    preMoves: PRE_MOVES.default,
+    pieces: PIECES.default,
+    openingMoves: OFFERED_OPENING_MOVES.default,
+    showOpeningMoves: false,
 };
 type Api = Pick<
     typeof tauri,

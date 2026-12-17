@@ -1,27 +1,13 @@
-import { Menu, type MenuProps, Text, UnstyledButton } from "@mantine/core";
+import { Menu, Text, UnstyledButton } from "@mantine/core";
 import { BookOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { fitMenuToWindow } from "@/components/common/menuFit";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import type { DepartureGame, RepertoireDeparture } from "@/utils/coach/insights";
 import marks from "./InsightsCard.module.css";
 
-/** Tallest the menu grows when the window has room; a row lists every game that left there. */
-const MENU_MAX_HEIGHT = "24rem";
-
-/**
- * Keeps the whole menu inside the window: it opens on the side with more room and is no taller than
- * that room, scrolling its games, so its first item stays in view at any width or font size.
- */
-const FIT_TO_WINDOW: NonNullable<MenuProps["middlewares"]> = {
-  flip: true,
-  shift: true,
-  size: {
-    padding: 8,
-    apply: ({ availableHeight, elements }) => {
-      elements.floating.style.maxHeight = `min(${MENU_MAX_HEIGHT}, ${Math.max(0, availableHeight)}px)`;
-    },
-  },
-};
+/** A row lists every game that left there, so the menu stays short even where there is room. */
+const FIT_TO_WINDOW = fitMenuToWindow("24rem");
 
 export interface RepertoireDepartureActions {
   /** `reviewedGameKey` of the game being opened, or `null`; every row waits for it. */

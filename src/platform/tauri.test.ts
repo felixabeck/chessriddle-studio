@@ -273,7 +273,16 @@ test.each([
             case "chessriddleTrainingAvailable":
                 return tauri.chessriddleTrainingAvailable();
             case "chessriddleTrainingNext":
-                return tauri.chessriddleTrainingNext("tactics", "tactic", [], 0, null, null);
+                return tauri.chessriddleTrainingNext({
+                    source: "tactics",
+                    mode: "tactic",
+                    excludeIds: [],
+                    difficulty: 0,
+                    motif: null,
+                    positionalPercentage: null,
+                    pieces: null,
+                    openingMoves: null,
+                });
             case "chessriddleMistakeCount":
                 return tauri.chessriddleMistakeCount();
             case "chessriddleTrainingSubmit":
@@ -289,6 +298,7 @@ test.each([
                     motif: null,
                     kind: "tactic",
                     classifiedAs: null,
+                    opening: null,
                 });
             case "chessriddleTrainingHint":
                 return tauri.chessriddleTrainingHint({
@@ -319,6 +329,10 @@ test.each([
                         showMoves: false,
                         showEntranceMove: true,
                         positionalPercentage: 50,
+                        preMoves: 3,
+                        pieces: 6,
+                        openingMoves: 8,
+                        showOpeningMoves: false,
                     },
                     fields: ["showMoves"],
                 });

@@ -1,0 +1,68 @@
+import type { TrainingNextRequest, TrainingPuzzle } from "@/bindings";
+import { trainingGameSteps } from "@/utils/trainingVisualization";
+
+/** A next request without the settings of the visualization modes. */
+export function nextRequest(
+    source: TrainingNextRequest["source"],
+    mode: TrainingNextRequest["mode"],
+    excludeIds: number[],
+    difficulty: number | null,
+    motif: string | null,
+    positionalPercentage: number | null,
+): TrainingNextRequest {
+    return {
+        source,
+        mode,
+        excludeIds,
+        difficulty,
+        motif,
+        positionalPercentage,
+        pieces: null,
+        openingMoves: null,
+    };
+}
+
+const opening = ["e4", "e5", "Nf3", "f6", "Bc4", "Nc6", "O-O", "d6", "d4", "Bg4"];
+const steps = trainingGameSteps(opening);
+
+/** 1.e4 e5 2.Nf3 f6: the blunder is the fourth half-move, refuted by 3.Nxe5. */
+export const openingBlunderPuzzle: TrainingPuzzle = {
+    id: 31,
+    source: "tactics",
+    preEntranceFen: steps[3].fen,
+    entranceMove: "f7f6",
+    decisionFen: steps[4].fen,
+    sideToMove: "white",
+    puzzleRating: 1400,
+    solutionPlyCount: 3,
+    kind: "openingBlunder",
+    game: { moves: opening, ply: 4 },
+};
+
+/** 1.e4 e5 2.Nf3 Nc6 3.Bb5, with Black to answer the bishop's move. */
+export const preMovesPuzzle: TrainingPuzzle = {
+    id: 32,
+    source: "tactics",
+    preEntranceFen: "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+    entranceMove: "f1b5",
+    decisionFen: "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+    sideToMove: "black",
+    puzzleRating: 1450,
+    solutionPlyCount: 1,
+    kind: "preMoves",
+    game: { moves: ["e4", "e5", "Nf3", "Nc6", "Bb5"], ply: 5 },
+};
+
+/** Black to move after Kd2-e1: Ke8, Nc6 and the pawn b2 against Ke1 and Ra7. */
+export const piecelessPuzzle: TrainingPuzzle = {
+    id: 33,
+    source: "tactics",
+    preEntranceFen: "4k3/R7/2n5/8/8/8/1p1K4/8 w - - 0 40",
+    entranceMove: "d2e1",
+    decisionFen: "4k3/R7/2n5/8/8/8/1p6/4K3 b - - 1 40",
+    sideToMove: "black",
+    puzzleRating: 1480,
+    solutionPlyCount: 1,
+    kind: "pieceless",
+    game: null,
+};

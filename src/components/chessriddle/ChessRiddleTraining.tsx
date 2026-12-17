@@ -9,12 +9,14 @@ import { useTranslation } from "react-i18next";
 import AppModal from "@/components/common/AppModal";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import PuzzleBoardSurface from "@/components/puzzles/PuzzleBoardSurface";
+import { useFormatSan } from "@/hooks/useFormatSan";
+import { useHiddenNotationArea } from "@/components/tabs/boardNotationVisibility";
 import { ChessRiddleAccountCard } from "@/components/home/ChessRiddleAccountCard";
 import {
   chessRiddleTrainingSessions as sessions,
   trainingFetchMode,
   trainingHidesEntrance,
-  trainingHidesLine,
+  trainingStillBoard,
 } from "@/state/chessRiddleTraining";
 import { trainingSettings } from "@/state/chessRiddleTrainingSettings";
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
@@ -26,6 +28,7 @@ import { tauri } from "@/platform/tauri";
 import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platform/chessriddle";
 import type { AccountError } from "@/bindings";
 import { trainingNeedsConfirmation } from "@/utils/chessRiddleTraining";
+import { numberedMove, visualizationType } from "@/utils/trainingVisualization";
 import { uciLineTree } from "@/utils/uciLine";
 import { createTab, runTabCreation } from "@/utils/tabs";
 import { formatKeymap } from "@/utils/formatKeymap";
@@ -35,6 +38,7 @@ import TrainingNote from "./TrainingNote";
 import TrainingSettings from "./TrainingSettings";
 import TrainingTopBar from "./TrainingTopBar";
 import { trainingHotkeyOptions } from "./trainingHotkeys";
+import TrainingVisualizationCard from "./TrainingVisualizationCard";
 import VariationTreeCard from "./VariationTreeCard";
 import { difficultyOptions, motifLabel } from "./trainingLabels";
 import TrainingError, { trainingErrorMessage } from "./TrainingError";
@@ -54,6 +58,7 @@ export default function ChessRiddleTraining({
   onOffline: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const formatSan = useFormatSan();
   const state = useTrainingSession(id);
   const settings = useSyncExternalStore(trainingSettings.subscribe, trainingSettings.get);
   const summary = useSyncExternalStore(trainingSummary.subscribe, trainingSummary.get);
@@ -86,9 +91,21 @@ export default function ChessRiddleTraining({
   const atoms = useAtomStore();
   const coachUsable = useAtomValue(assistantAvailableAtom);
   const keys = useAtomValue(keyMapAtom);
-  const { puzzle, phase, verdict, treeStore, atStart, entrancePending, hint } = state;
+  const { puzzle, phase, verdict, treeStore, atStart, entrancePending, hint, game, opening } =
+    state;
   const tree = useTrainingTree(treeStore);
   const node = tree?.currentNode();
+  const needsAccount =
+    state.failedOperation !== "availability" && requiresChessRiddleConnection(state.error);
+  // The area under the training column, as on the website: the engine with the verdict, before it
+  // what a visualization puzzle gives instead of its position, or what the next one is asked for
+  // with. Where neither has anything to show, the Variation Tree takes the height.
+  const engineTree = phase === "verdict" ? treeStore : null;
+  const visualization =
+    phase === "verdict" || phase === "empty" || needsAccount || !state.available
+      ? null
+      : visualizationType(puzzle ? puzzle.kind : filterMode);
+  useHiddenNotationArea(!engineTree && !visualization);
   useEffect(() => {
     if (state.available && state.phase === "idle") {
       void sessions.next(id);
@@ -118,21 +135,20 @@ export default function ChessRiddleTraining({
   useEffect(() => {
     if (hidesEntrance && atStart) sessions.toDecision(id);
   }, [id, hidesEntrance, atStart]);
-  const position = atStart
-    ? puzzle && positionFromFen(puzzle.preEntranceFen)[0]
-    : node && positionFromFen(node.fen)[0];
-  // The moves are entered in the Variation Tree while the board keeps the puzzle position. The
+  // The half-move of an opening blunder's opening the board stands after while the line, if any,
+  // starts after another one or has no move yet.
+  const openingStep =
+    opening && game && !tree?.position.length ? game[opening.selected] : undefined;
+  const positionFen = atStart ? puzzle?.preEntranceFen : (openingStep ?? node)?.fen;
+  const position = positionFen && positionFromFen(positionFen)[0];
+  // The moves are entered in the Variation Tree while the board keeps what the puzzle shows. The
   // same board shows the start position, so that the entrance move slides on it.
-  const stillPosition =
-    trainingHidesLine(phase, settings.values.showMoves) && puzzle
-      ? positionFromFen(atStart ? puzzle.preEntranceFen : puzzle.decisionFen)[0]
-      : null;
-  const entranceMove = puzzle && !hidesEntrance ? parseUci(puzzle.entranceMove) : undefined;
-  const lastMove = atStart
-    ? undefined
-    : stillPosition
-      ? entranceMove
-      : (node?.move ?? entranceMove);
+  const still = trainingStillBoard(state, settings.values);
+  const entranceMove =
+    puzzle && puzzle.kind !== "openingBlunder" && !hidesEntrance
+      ? parseUci(puzzle.entranceMove)
+      : undefined;
+  const lastMove = atStart ? undefined : ((openingStep ?? node)?.move ?? entranceMove);
   // After the verdict the board is free for analysis, as on the website.
   const canPlay = (solving || phase === "verdict") && !atStart;
   // The hint belongs to the position it was asked for and is gone once the position changes.
@@ -145,8 +161,6 @@ export default function ChessRiddleTraining({
   const waiting = phase === "idle" || phase === "loading" || phase === "submitting";
   const actions = sessions.actions(id, state);
   const markEngineAutoStarted = useCallback(() => sessions.markEngineAutoStarted(id), [id]);
-  const needsAccount =
-    state.failedOperation !== "availability" && requiresChessRiddleConnection(state.error);
   const resume = () => {
     void trainingSettings.load(true).then(() => {
       void sessions.next(id);
@@ -273,6 +287,7 @@ export default function ChessRiddleTraining({
               inputLimit: t("Training.InputLimit"),
               oneDecision: t("Training.OneDecisionMove"),
               classifyFirst: t("Training.ClassifyFirst"),
+              selectOpeningMove: t("Training.SelectOpeningMove"),
             }[state.inputNotice]
           }
         </Text>
@@ -280,6 +295,19 @@ export default function ChessRiddleTraining({
       {solving && state.hintUsed && (
         <Text size="sm" c="dimmed" role="status" data-training-hint-used>
           {t("Training.HintUsed")}
+        </Text>
+      )}
+      {solving && state.hintUsed && puzzle?.kind === "openingBlunder" && puzzle.game && (
+        <Text size="sm" role="status" data-training-blunder-hint>
+          {t("Training.OpeningBlunderHint", {
+            move: numberedMove(puzzle.game.ply, formatSan(puzzle.game.moves[puzzle.game.ply - 1])),
+          })}
+        </Text>
+      )}
+      {/* The green square says little on a board that does not show the position. */}
+      {hintHere?.square && visualization && still && still.fen !== puzzle?.decisionFen && (
+        <Text size="sm" role="status" data-training-hint-square>
+          {t("Training.HintSquare", { square: hintHere.square })}
         </Text>
       )}
       {hintHere && hintHere.square === null && (
@@ -299,7 +327,7 @@ export default function ChessRiddleTraining({
             position={position}
             orientation={puzzle.sideToMove}
             lastMove={lastMove}
-            stillPosition={stillPosition}
+            still={still}
             canPlay={canPlay}
             onMove={(move) =>
               solving ? sessions.append(id, makeUci(move)) : sessions.explore(id, makeUci(move))
@@ -425,6 +453,23 @@ export default function ChessRiddleTraining({
         </Stack>
       </AppModal>
       <AppModal
+        opened={state.replacement !== null}
+        onClose={() => sessions.settleReplacement(id, false)}
+        title={t("Training.ReplaceLineTitle")}
+      >
+        <Stack>
+          <Text>{t("Training.ReplaceLineMessage")}</Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => sessions.settleReplacement(id, false)}>
+              {t("Common.Cancel")}
+            </Button>
+            <Button onClick={() => sessions.settleReplacement(id, true)}>
+              {t("Training.ReplaceLineAction")}
+            </Button>
+          </Group>
+        </Stack>
+      </AppModal>
+      <AppModal
         opened={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
         title={t("Training.Shortcuts.Title")}
@@ -455,24 +500,31 @@ export default function ChessRiddleTraining({
           <dd>{t("Training.Shortcuts.HelpAction")}</dd>
         </dl>
       </AppModal>
-      <Portal target="#bottomRight" style={{ height: "100%" }}>
-        <TrainingEngineCard
-          id={id}
-          treeStore={state.treeStore}
-          open={phase === "verdict"}
-          // At Start the board shows the position before the entrance move, which the tree does
-          // not hold.
-          analysing={!atStart}
-          autoStarted={state.engineAutoStarted}
-          onAutoStarted={markEngineAutoStarted}
-          waitingText={
-            phase === "verdict" && state.treeStore !== null
-              ? t("Training.EngineAtStart")
-              : t("Training.EngineWaiting")
-          }
-          onOpenAnalysis={openAnalysis}
-        />
-      </Portal>
+      {visualization && (
+        <Portal target="#bottomRight" style={{ height: "100%" }}>
+          <TrainingVisualizationCard
+            id={id}
+            type={visualization}
+            state={state}
+            values={settings.values}
+            settingsReady={settings.status === "ready"}
+          />
+        </Portal>
+      )}
+      {engineTree && (
+        <Portal target="#bottomRight" style={{ height: "100%" }}>
+          <TrainingEngineCard
+            id={id}
+            treeStore={engineTree}
+            // At Start the board shows the position before the entrance move, which the tree does
+            // not hold.
+            analysing={!atStart}
+            autoStarted={state.engineAutoStarted}
+            onAutoStarted={markEngineAutoStarted}
+            onOpenAnalysis={openAnalysis}
+          />
+        </Portal>
+      )}
     </>
   );
 }

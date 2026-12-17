@@ -21,8 +21,9 @@ use super::{
     },
 };
 use crate::chessriddle_training::{
-    canonical_tree, TrainingFeedback, TrainingPuzzleType, TrainingTreeNode, TrainingVerdict,
-    MAX_FEEDBACK_MOVES, MAX_FEEDBACK_SAN_LENGTH, MAX_TRAINING_SUBMISSION_PLIES,
+    canonical_tree, game_position, same_position, TrainingFeedback, TrainingGame,
+    TrainingPuzzleType, TrainingTreeNode, TrainingVerdict, MAX_FEEDBACK_MOVES,
+    MAX_FEEDBACK_SAN_LENGTH, MAX_TRAINING_GAME_PLIES, MAX_TRAINING_SUBMISSION_PLIES,
 };
 
 /// What a puzzle mark's inside starts with: `[[puzzle:<session>:<attempt>]]`.
@@ -47,6 +48,74 @@ pub(crate) struct PracticePuzzle {
     /// Everything that was submitted, from the solver's first move.
     pub tree: TrainingTreeNode,
     pub verdict: TrainingVerdict,
+    /// How many half-moves were announced before a pre-moves puzzle.
+    #[serde(default)]
+    pub pre_moves: Option<u8>,
+    /// The pieces of a pieceless puzzle, or the opening's positions, were shown while solving.
+    #[serde(default)]
+    pub revealed: bool,
+    /// The opening an opening blunder was looked for in, and the answer to it.
+    #[serde(default)]
+    pub opening: Option<PracticeOpening>,
+}
+
+/// An opening blunder's opening. The attempt's position is the one after `selected_ply`, or after the
+/// blunder (`game.ply`) when no move was named.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PracticeOpening {
+    pub game: TrainingGame,
+    /// The half-move the player named as the blunder, from 1.
+    pub selected_ply: Option<u16>,
+}
+
+impl PracticeOpening {
+    /// The half-move the submitted line starts after.
+    fn answered_ply(&self) -> u16 {
+        self.selected_ply.unwrap_or(self.game.ply)
+    }
+
+    /// Whether both half-moves are in the opening and it leads to the attempt's position.
+    fn leads_to(&self, fen: &str) -> bool {
+        let moves = &self.game.moves;
+        let inside = |ply: u16| (1..=moves.len()).contains(&usize::from(ply));
+        moves.len() <= MAX_TRAINING_GAME_PLIES
+            && inside(self.game.ply)
+            && inside(self.answered_ply())
+            && moves
+                .iter()
+                .all(|san| san.len() <= MAX_FEEDBACK_SAN_LENGTH && san.is_ascii())
+            && game_position(moves, usize::from(self.answered_ply()))
+                .zip(position(fen))
+                .is_some_and(|(reached, asked)| same_position(&reached, &asked))
+            && game_position(moves, usize::from(self.game.ply)).is_some()
+    }
+
+    /// Half-move `ply` with its number, as `4...Nxe4`.
+    fn numbered(&self, ply: u16) -> String {
+        let san = usize::from(ply)
+            .checked_sub(1)
+            .and_then(|index| self.game.moves.get(index))
+            .map_or("?", String::as_str);
+        let dots = if ply % 2 == 1 { "." } else { "..." };
+        format!("{}{dots}{san}", ply.div_ceil(2))
+    }
+
+    /// The opening up to its later half-move of interest, as numbered moves.
+    fn text(&self) -> String {
+        let shown = usize::from(self.answered_ply().max(self.game.ply));
+        let moves = self.game.moves.iter().take(shown).enumerate();
+        moves
+            .map(|(index, san)| {
+                if index % 2 == 0 {
+                    format!("{}.{san}", index / 2 + 1)
+                } else {
+                    san.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
 /// Whether `puzzle` is one the store keeps: a legal tree from `fen` and a bounded verdict.
@@ -55,6 +124,12 @@ pub(crate) fn valid_puzzle(puzzle: &PracticePuzzle, fen: &str, solution_shown: b
     let token = |token: &String| token.len() <= MAX_UCI_BYTES && token.is_ascii();
     let san = |san: &String| san.len() <= MAX_FEEDBACK_SAN_LENGTH && san.is_ascii();
     canonical_tree(&puzzle.tree, fen, solution_shown).is_ok()
+        && match &puzzle.opening {
+            Some(opening) => {
+                puzzle.kind == TrainingPuzzleType::OpeningBlunder && opening.leads_to(fen)
+            }
+            None => puzzle.kind != TrainingPuzzleType::OpeningBlunder,
+        }
         && puzzle.player_rating_before.is_none_or(f64::is_finite)
         && verdict.puzzle_rating.is_finite()
         && verdict.rating_change.is_finite()
@@ -69,7 +144,8 @@ pub(crate) fn valid_puzzle(puzzle: &PracticePuzzle, fen: &str, solution_shown: b
             .is_none_or(|path| path.len() < MAX_TRAINING_SUBMISSION_PLIES)
         && match &verdict.feedback {
             TrainingFeedback::PlayerMoveNotBest { san: named }
-            | TrainingFeedback::IllegalMove { san: named } => san(named),
+            | TrainingFeedback::IllegalMove { san: named }
+            | TrainingFeedback::WrongPosition { san: named, .. } => san(named),
             TrainingFeedback::Draw { detail } => {
                 detail.as_ref().is_none_or(|detail| san(&detail.san))
             }
@@ -111,6 +187,7 @@ fn wrong_half_move(verdict: &TrainingVerdict) -> Option<usize> {
 pub(crate) enum PuzzleReason {
     SolutionShown,
     WrongType,
+    WrongBlunder,
     WeakDefence,
     MissingReply,
     LineTooShort,
@@ -128,6 +205,7 @@ impl PuzzleReason {
         }
         match &verdict.feedback {
             TrainingFeedback::Misclassified => Self::WrongType,
+            TrainingFeedback::WrongPosition { .. } => Self::WrongBlunder,
             TrainingFeedback::OpponentDefenseWeak { .. } => Self::WeakDefence,
             TrainingFeedback::OpponentResponseMissing => Self::MissingReply,
             TrainingFeedback::LineTooShort => Self::LineTooShort,
@@ -145,6 +223,7 @@ impl PuzzleReason {
         match self {
             Self::SolutionShown => "solution shown",
             Self::WrongType => "only the puzzle type guessed wrong",
+            Self::WrongBlunder => "another move of the opening named as the blunder",
             Self::WeakDefence => "weak opponent defence",
             Self::MissingReply => "an opponent reply missing",
             Self::LineTooShort => "line too short",
@@ -249,13 +328,36 @@ pub(crate) fn tree_text(fen: &str, tree: &TrainingTreeNode) -> String {
     writer.text
 }
 
-/// What was asked: type, guess, ratings and difficulty.
-pub(crate) fn facts_text(puzzle: &PracticePuzzle) -> String {
+/// What was asked: type, guess, ratings and difficulty. `fen` is the position the line starts from.
+pub(crate) fn facts_text(puzzle: &PracticePuzzle, fen: &str) -> String {
     let kind = |kind| match kind {
         TrainingPuzzleType::Tactic => "tactical",
         TrainingPuzzleType::Positional => "positional",
+        TrainingPuzzleType::PreMoves => "pre-moves (moves announced, not shown on the board)",
+        TrainingPuzzleType::Pieceless => "pieceless (solved from a list of the pieces)",
+        TrainingPuzzleType::OpeningBlunder => {
+            "opening blunder (find the mistake in an opening and refute it)"
+        }
     };
     let mut text = kind(puzzle.kind).to_owned();
+    if let Some(count) = puzzle.pre_moves {
+        text.push_str(&format!(", {count} half-moves announced"));
+    }
+    if puzzle.kind == TrainingPuzzleType::Pieceless {
+        if let Some(position) = position(fen) {
+            let pieces = position.board().occupied().count();
+            text.push_str(&format!(", {pieces} pieces"));
+        }
+    }
+    if let Some(opening) = &puzzle.opening {
+        text.push_str(&format!(", opening {}", opening.text()));
+    }
+    if puzzle.revealed {
+        text.push_str(match puzzle.kind {
+            TrainingPuzzleType::OpeningBlunder => ", with the opening shown on the board",
+            _ => ", with the pieces shown on the board",
+        });
+    }
     if let Some(guess) = puzzle.classified_as {
         text.push_str(&format!(" (player guessed {})", kind(guess)));
     }
@@ -290,6 +392,15 @@ pub(crate) fn reason_text(
         "reason: {}",
         PuzzleReason::of(solution_shown, verdict).label()
     );
+    if let (TrainingFeedback::WrongPosition { .. }, Some(opening)) =
+        (&verdict.feedback, &puzzle.opening)
+    {
+        text.push_str(&format!(
+            " (named {}, the blunder was {})",
+            opening.numbered(opening.answered_ply()),
+            opening.numbered(opening.game.ply)
+        ));
+    }
     match &verdict.feedback {
         TrainingFeedback::OpponentDefenseWeak { sans } => {
             text.push_str(&format!(" ({})", sans.join(", ")));

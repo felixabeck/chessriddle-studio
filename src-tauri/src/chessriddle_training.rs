@@ -36,8 +36,40 @@ const MIN_POSITIONAL_PERCENTAGE: u8 = 10;
 const MAX_POSITIONAL_PERCENTAGE: u8 = 90;
 const POSITIONAL_PERCENTAGE_STEP: u8 = 10;
 const DEFAULT_POSITIONAL_PERCENTAGE: u8 = 50;
+// Mirrors the server's ranges and defaults of the visualization modes: announced half-moves,
+// pieces on the board, and an opening's length in full moves.
+const PRE_MOVES: SettingRange = SettingRange::new(1, 10, 3);
+const PIECES: SettingRange = SettingRange::new(4, 10, 6);
+const OPENING_MOVES: SettingRange = SettingRange::new(4, 20, 8);
+// The longest game line kept with a puzzle. An opening is shown to at most `OPENING_MOVES.max`.
+pub(crate) const MAX_TRAINING_GAME_PLIES: usize = 600;
+const MAX_OPENING_PLIES: usize = OPENING_MOVES.max as usize * 2;
 // One-decision puzzles (positional) are the entrance move plus exactly one solver move.
 const ONE_DECISION_PV_TOKENS: usize = 2;
+
+/// A whole-number account setting with the server's range and default.
+struct SettingRange {
+    min: u8,
+    max: u8,
+    default: u8,
+}
+
+impl SettingRange {
+    const fn new(min: u8, max: u8, default: u8) -> Self {
+        Self { min, max, default }
+    }
+
+    fn contains(&self, value: u8) -> bool {
+        (self.min..=self.max).contains(&value)
+    }
+
+    /// A stored value inside the range, clamped as the server clamps it; the default without one.
+    fn read(&self, value: &serde_json::Value) -> u8 {
+        value.as_i64().map_or(self.default, |value| {
+            value.clamp(i64::from(self.min), i64::from(self.max)) as u8
+        })
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Type)]
 #[serde(rename_all = "camelCase")]
@@ -53,34 +85,49 @@ pub(crate) enum TrainingMode {
     Tactic,
     Positional,
     Mixed,
+    PreMoves,
+    Pieceless,
+    OpeningBlunder,
 }
 
 impl TrainingMode {
-    pub(crate) fn wire(self) -> &'static str {
+    /// The server's next-puzzle route. The visualization modes have routes of their own; the
+    /// others share one and name themselves in its `mode` parameter.
+    pub(crate) fn route(self) -> (&'static str, Option<&'static str>) {
         match self {
-            Self::Tactic => "tactic",
-            Self::Positional => "positional",
-            Self::Mixed => "mixed",
+            Self::Tactic => ("/puzzles/next", Some("tactic")),
+            Self::Positional => ("/puzzles/next", Some("positional")),
+            Self::Mixed => ("/puzzles/next", Some("mixed")),
+            Self::PreMoves => ("/puzzles/pre-moves/next", None),
+            Self::Pieceless => ("/puzzles/pieceless/next", None),
+            Self::OpeningBlunder => ("/puzzles/opening-blunder/next", None),
         }
     }
 }
 
-/// A puzzle's type, and a type guess. A mixed puzzle has none until it is classified.
+/// A puzzle's type, and a type guess. A mixed puzzle has none until it is classified; a guess is
+/// only ever tactic or positional.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum TrainingPuzzleType {
     Tactic,
     Positional,
+    PreMoves,
+    Pieceless,
+    OpeningBlunder,
 }
 
 impl TrainingPuzzleType {
-    fn wire(self) -> &'static str {
+    /// The server's name of a type guess; `None` for a type a mixed puzzle never has.
+    fn guess_wire(self) -> Option<&'static str> {
         match self {
-            Self::Tactic => "TACTIC",
-            Self::Positional => "POSITIONAL",
+            Self::Tactic => Some("TACTIC"),
+            Self::Positional => Some("POSITIONAL"),
+            Self::PreMoves | Self::Pieceless | Self::OpeningBlunder => None,
         }
     }
 
+    /// The two types a mixed puzzle may have.
     fn from_wire(value: &str) -> Option<Self> {
         match value {
             "TACTIC" => Some(Self::Tactic),
@@ -109,6 +156,14 @@ pub(crate) struct TrainingSettings {
     pub show_entrance_move: bool,
     // The website's `positional_percentage`: the positional share of mixed puzzles.
     pub positional_percentage: u8,
+    // The website's `num_pre_moves`: the half-moves announced before a pre-moves puzzle.
+    pub pre_moves: u8,
+    // The website's `pieceless_pieces`: how many pieces a pieceless puzzle has.
+    pub pieces: u8,
+    // The website's `opening_blunder_max_moves`: an opening blunder's opening in full moves.
+    pub opening_moves: u8,
+    // The website's `show_opening_blunder_moves`: whether the board plays the browsed opening.
+    pub show_opening_moves: bool,
 }
 
 /// One account setting. A save names the settings it changes, so it never writes back a value
@@ -125,6 +180,10 @@ pub(crate) enum TrainingSettingField {
     RatedDefault,
     ShowMoves,
     PositionalPercentage,
+    PreMoves,
+    Pieces,
+    OpeningMoves,
+    ShowOpeningMoves,
 }
 
 impl TrainingSettingField {
@@ -139,6 +198,10 @@ impl TrainingSettingField {
             Self::RatedDefault => "is_rated_default",
             Self::ShowMoves => "show_moves_on_board",
             Self::PositionalPercentage => "positional_percentage",
+            Self::PreMoves => "num_pre_moves",
+            Self::Pieces => "pieceless_pieces",
+            Self::OpeningMoves => "opening_blunder_max_moves",
+            Self::ShowOpeningMoves => "show_opening_blunder_moves",
         }
     }
 }
@@ -191,25 +254,94 @@ fn valid_positional_percentage(value: u8) -> bool {
         && value.is_multiple_of(POSITIONAL_PERCENTAGE_STEP)
 }
 
-/// A next-puzzle request's filters: mistakes take none, a motif belongs to tactic mode, and the
-/// positional share to mixed mode, where it is required.
-pub(crate) fn validate_next(
-    source: TrainingSource,
-    mode: TrainingMode,
-    difficulty: Option<i32>,
-    motif: Option<&str>,
-    positional_percentage: Option<u8>,
-) -> Result<(), AccountError> {
-    validate_filters(source, difficulty, motif)?;
-    let mixed = mode == TrainingMode::Mixed;
-    if (source == TrainingSource::Mistakes && mode != TrainingMode::Tactic)
-        || (motif.is_some() && mode != TrainingMode::Tactic)
-        || positional_percentage.is_some() != mixed
-        || positional_percentage.is_some_and(|value| !valid_positional_percentage(value))
-    {
-        return Err(AccountError::InvalidRequest);
+/// A request for the next puzzle.
+#[derive(Clone, Debug, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct TrainingNextRequest {
+    pub source: TrainingSource,
+    pub mode: TrainingMode,
+    /// Puzzles the mistake queue skips.
+    pub exclude_ids: Vec<i32>,
+    pub difficulty: Option<i32>,
+    /// Tactic mode only.
+    pub motif: Option<String>,
+    /// Mixed mode only, where it is required.
+    pub positional_percentage: Option<u8>,
+    /// Pieceless mode only, where it is required.
+    pub pieces: Option<u8>,
+    /// Opening blunder mode only, where it is required: the opening's length in full moves.
+    pub opening_moves: Option<u8>,
+}
+
+impl TrainingNextRequest {
+    /// Mistakes take no filters, and every mode exactly its own.
+    pub(crate) fn validate(&self) -> Result<(), AccountError> {
+        let Self {
+            source,
+            mode,
+            exclude_ids,
+            difficulty,
+            motif,
+            positional_percentage,
+            pieces,
+            opening_moves,
+        } = self;
+        validate_filters(*source, *difficulty, motif.as_deref())?;
+        let belongs = |value: &Option<u8>, of: TrainingMode, valid: &dyn Fn(u8) -> bool| {
+            value.is_some() == (*mode == of) && value.is_none_or(valid)
+        };
+        if (*source == TrainingSource::Mistakes && *mode != TrainingMode::Tactic)
+            || (motif.is_some() && *mode != TrainingMode::Tactic)
+            || !belongs(
+                positional_percentage,
+                TrainingMode::Mixed,
+                &valid_positional_percentage,
+            )
+            || !belongs(pieces, TrainingMode::Pieceless, &|value| {
+                PIECES.contains(value)
+            })
+            || !belongs(opening_moves, TrainingMode::OpeningBlunder, &|value| {
+                OPENING_MOVES.contains(value)
+            })
+            || exclude_ids.len() > MAX_TRAINING_EXCLUSIONS
+            || exclude_ids.iter().any(|id| *id <= 0)
+        {
+            return Err(AccountError::InvalidRequest);
+        }
+        Ok(())
     }
-    Ok(())
+
+    /// The route and its query. Call it on a validated request.
+    pub(crate) fn query(&self) -> (&'static str, Vec<(&'static str, String)>) {
+        if self.source == TrainingSource::Mistakes {
+            let excluded = self.exclude_ids.iter();
+            return (
+                "/puzzles/mistakes/next",
+                excluded.map(|id| ("exclude_ids", id.to_string())).collect(),
+            );
+        }
+        let (route, mode) = self.mode.route();
+        let mut query = Vec::new();
+        if let Some(mode) = mode {
+            query.push(("mode", mode.to_owned()));
+        }
+        query.push(("difficulty", self.difficulty.unwrap_or(0).to_string()));
+        if let Some(motif) = &self.motif {
+            query.push(("motif", motif.clone()));
+        }
+        // A mixed puzzle is served masked: its type stays hidden until the guess.
+        if let Some(percentage) = self.positional_percentage {
+            query.push(("positional_percentage", percentage.to_string()));
+            query.push(("masked", "true".to_owned()));
+        }
+        if let Some(pieces) = self.pieces {
+            query.push(("pieces", pieces.to_string()));
+        }
+        if let Some(moves) = self.opening_moves {
+            query.push(("max_ply", (u16::from(moves) * 2).to_string()));
+        }
+        (route, query)
+    }
 }
 
 impl TrainingSettings {
@@ -222,6 +354,9 @@ impl TrainingSettings {
         if !matches!(self.timer_mode.as_str(), "up" | "down")
             || !(MIN_TIMER_DURATION..=MAX_TIMER_DURATION).contains(&self.timer_duration)
             || !valid_positional_percentage(self.positional_percentage)
+            || !PRE_MOVES.contains(self.pre_moves)
+            || !PIECES.contains(self.pieces)
+            || !OPENING_MOVES.contains(self.opening_moves)
         {
             return Err(AccountError::InvalidRequest);
         }
@@ -235,6 +370,10 @@ impl TrainingSettings {
             "is_rated_default": self.rated_default,
             "show_moves_on_board": self.show_moves,
             "positional_percentage": self.positional_percentage,
+            "num_pre_moves": self.pre_moves,
+            "pieceless_pieces": self.pieces,
+            "opening_blunder_max_moves": self.opening_moves,
+            "show_opening_blunder_moves": self.show_opening_moves,
         }))
     }
 }
@@ -257,6 +396,14 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
         show_entrance_move: serde_json::Value,
         #[serde(default)]
         positional_percentage: serde_json::Value,
+        #[serde(default)]
+        num_pre_moves: serde_json::Value,
+        #[serde(default)]
+        pieceless_pieces: serde_json::Value,
+        #[serde(default)]
+        opening_blunder_max_moves: serde_json::Value,
+        #[serde(default)]
+        show_opening_blunder_moves: serde_json::Value,
     }
     let wire: Wire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
     Ok(TrainingSettings {
@@ -305,6 +452,10 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
                 ) as u8
             },
         ),
+        pre_moves: PRE_MOVES.read(&wire.num_pre_moves),
+        pieces: PIECES.read(&wire.pieceless_pieces),
+        opening_moves: OPENING_MOVES.read(&wire.opening_blunder_max_moves),
+        show_opening_moves: wire.show_opening_blunder_moves.as_bool().unwrap_or(false),
     })
 }
 
@@ -347,6 +498,21 @@ pub(crate) struct TrainingPuzzle {
     pub solution_ply_count: u8,
     /// Missing until a mixed puzzle is classified.
     pub kind: Option<TrainingPuzzleType>,
+    /// The game around a pre-moves or opening blunder puzzle; none for the other types.
+    pub game: Option<TrainingGame>,
+}
+
+/// A game from the initial position, as a puzzle shows it: before a pre-moves puzzle the moves up
+/// to and including the opponent's entrance move, around an opening blunder the opening, which runs
+/// on past the blunder so that its end gives nothing away.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TrainingGame {
+    /// SAN.
+    pub moves: Vec<String>,
+    /// The half-move the puzzle's decision position stands after, from 1: the entrance move or the
+    /// blunder.
+    pub ply: u16,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Type)]
@@ -363,6 +529,9 @@ struct PuzzleWire {
     tactic_puzzle: Option<TacticWire>,
     positional_puzzle: Option<PositionalWire>,
     mixed_puzzle: Option<MixedWire>,
+    pre_moves_puzzle: Option<VisualizationWire>,
+    pieceless_puzzle: Option<VisualizationWire>,
+    opening_blunder_puzzle: Option<VisualizationWire>,
 }
 
 #[derive(Deserialize)]
@@ -377,6 +546,18 @@ struct PositionalWire {
     positional_rating: f64,
     fen_position: String,
     principal_variation: String,
+}
+
+/// The three visualization types. A pieceless puzzle has no game; an opening blunder's position is
+/// the one after the blunder, and its line starts with the refutation instead of an entrance move.
+#[derive(Deserialize)]
+struct VisualizationWire {
+    rating: f64,
+    fen_position: String,
+    principal_variation: String,
+    game_moves: Option<String>,
+    full_game_moves: Option<String>,
+    puzzle_ply: Option<u16>,
 }
 
 /// The website's masked mixed serve: the position and the entrance move, nothing about the type.
@@ -415,6 +596,126 @@ fn play(pos: &mut Chess, token: &str) -> Result<String, AccountError> {
     Ok(canonical)
 }
 
+/// Plays one SAN move of a game and returns it as shakmaty writes it, with its UCI spelling.
+fn play_san(pos: &mut Chess, token: &str) -> Result<(String, String), AccountError> {
+    let san = SanPlus::from_ascii(token.as_bytes()).map_err(|_| AccountError::Server)?;
+    let mv = san.san.to_move(pos).map_err(|_| AccountError::Server)?;
+    let uci = UciMove::from_standard(&mv).to_string();
+    let san = SanPlus::from_move_and_play_unchecked(pos, &mv).to_string();
+    Ok((san, uci))
+}
+
+/// Whether two positions are the same one: pieces, side to move, castling rights and a legal en
+/// passant capture, as the renderer's `getBoardState` compares them.
+pub(crate) fn same_position(a: &Chess, b: &Chess) -> bool {
+    a.board() == b.board()
+        && a.turn() == b.turn()
+        && a.castles().castling_rights() == b.castles().castling_rights()
+        && a.ep_square(EnPassantMode::Legal) == b.ep_square(EnPassantMode::Legal)
+}
+
+/// The position after the first `ply` moves of a game, all of them legal.
+pub(crate) fn game_position(moves: &[String], ply: usize) -> Option<Chess> {
+    let mut pos = Chess::default();
+    for token in moves.get(..ply)? {
+        play_san(&mut pos, token).ok()?;
+    }
+    Some(pos)
+}
+
+/// A pre-moves puzzle: the game must lead to the position before the entrance move, which ends it.
+fn pre_moves_puzzle(
+    id: i32,
+    source: TrainingSource,
+    wire: VisualizationWire,
+) -> Result<TrainingPuzzle, AccountError> {
+    let game = wire.game_moves.ok_or(AccountError::Server)?;
+    let tokens: Vec<&str> = game.split_whitespace().collect();
+    if tokens.len() >= MAX_TRAINING_GAME_PLIES {
+        return Err(AccountError::Server);
+    }
+    let mut pos = Chess::default();
+    let mut moves = tokens
+        .iter()
+        .map(|token| play_san(&mut pos, token).map(|(san, _)| san))
+        .collect::<Result<Vec<_>, _>>()?;
+    if !same_position(&pos, &position(&wire.fen_position)?) {
+        return Err(AccountError::Server);
+    }
+    let line: Vec<&str> = wire.principal_variation.split_whitespace().collect();
+    if line.len() < 2 {
+        return Err(AccountError::Server);
+    }
+    let entrance = uci(line[0])?
+        .to_move(&pos)
+        .map_err(|_| AccountError::Server)?;
+    moves.push(SanPlus::from_move_and_play_unchecked(&mut pos, &entrance).to_string());
+    let ply = u16::try_from(moves.len()).map_err(|_| AccountError::Server)?;
+    let mut puzzle = training_puzzle(
+        id,
+        source,
+        wire.fen_position,
+        &line,
+        Some(wire.rating),
+        Some(TrainingPuzzleType::PreMoves),
+    )?;
+    puzzle.game = Some(TrainingGame { moves, ply });
+    Ok(puzzle)
+}
+
+/// An opening blunder: the blunder is the move into the puzzle's position, so it takes the place
+/// of the entrance move other puzzles have.
+fn opening_blunder_puzzle(
+    id: i32,
+    source: TrainingSource,
+    wire: VisualizationWire,
+) -> Result<TrainingPuzzle, AccountError> {
+    let ply = wire.puzzle_ply.ok_or(AccountError::Server)?;
+    let blunder = usize::from(ply);
+    let game = wire
+        .full_game_moves
+        .filter(|moves| !moves.trim().is_empty())
+        .or(wire.game_moves)
+        .ok_or(AccountError::Server)?;
+    let mut pos = Chess::default();
+    let mut moves = Vec::new();
+    let mut entrance = None;
+    for token in game.split_whitespace().take(blunder.max(MAX_OPENING_PLIES)) {
+        let before = pos.clone();
+        match play_san(&mut pos, token) {
+            Ok((san, uci)) => {
+                moves.push(san);
+                if moves.len() == blunder {
+                    if !same_position(&pos, &position(&wire.fen_position)?) {
+                        return Err(AccountError::Server);
+                    }
+                    let fen = Fen::from_position(before, EnPassantMode::Legal).to_string();
+                    entrance = Some((fen, uci));
+                }
+            }
+            // The game after the blunder only surrounds it: what is legal of it is shown.
+            Err(_) if moves.len() >= blunder => break,
+            Err(error) => return Err(error),
+        }
+    }
+    let (fen, entrance) = entrance.ok_or(AccountError::Server)?;
+    let mut line = vec![entrance.as_str()];
+    line.extend(wire.principal_variation.split_whitespace());
+    if line.len() < 2 {
+        return Err(AccountError::Server);
+    }
+    let mut puzzle = training_puzzle(
+        id,
+        source,
+        fen,
+        &line,
+        Some(wire.rating),
+        Some(TrainingPuzzleType::OpeningBlunder),
+    )?;
+    puzzle.game = Some(TrainingGame { moves, ply });
+    Ok(puzzle)
+}
+
 /// Builds the DTO from the position before the entrance move. The solution line beyond the
 /// entrance move is used only for its length and is never kept.
 fn training_puzzle(
@@ -447,11 +748,12 @@ fn training_puzzle(
         puzzle_rating: rating,
         solution_ply_count: solution.len().min(MAX_TRAINING_SUBMISSION_PLIES) as u8,
         kind,
+        game: None,
     })
 }
 
-/// One served puzzle object: an unmasked tactic or positional puzzle, or, when `masked` allows it,
-/// a mixed puzzle whose type is still hidden.
+/// One served puzzle object: a puzzle of a known type, or, when `masked` allows it, a mixed puzzle
+/// whose type is still hidden.
 fn puzzle_object(
     wire: PuzzleWire,
     source: TrainingSource,
@@ -492,6 +794,31 @@ fn puzzle_object(
                 Some(TrainingPuzzleType::Positional),
             )
         }
+        "PRE_MOVES" => pre_moves_puzzle(
+            id,
+            source,
+            wire.pre_moves_puzzle.ok_or(AccountError::Server)?,
+        ),
+        "PIECELESS" => {
+            let pieceless = wire.pieceless_puzzle.ok_or(AccountError::Server)?;
+            let line: Vec<&str> = pieceless.principal_variation.split_whitespace().collect();
+            if line.len() < 2 {
+                return Err(AccountError::Server);
+            }
+            training_puzzle(
+                id,
+                source,
+                pieceless.fen_position,
+                &line,
+                Some(pieceless.rating),
+                Some(TrainingPuzzleType::Pieceless),
+            )
+        }
+        "OPENING_BLUNDER" => opening_blunder_puzzle(
+            id,
+            source,
+            wire.opening_blunder_puzzle.ok_or(AccountError::Server)?,
+        ),
         "MIXED" if masked => {
             let mixed = wire.mixed_puzzle.ok_or(AccountError::Server)?;
             let entrance = mixed.entrance_move.ok_or(AccountError::Server)?;
@@ -503,7 +830,7 @@ fn puzzle_object(
 }
 
 /// A next-puzzle answer. Each mode accepts only what it asked for: a mixed request may also get
-/// a puzzle the server already revealed; mistakes contain tactic and positional puzzles.
+/// a puzzle the server already revealed; mistakes contain every type Studio solves.
 pub(crate) fn puzzle(
     body: &[u8],
     source: TrainingSource,
@@ -523,12 +850,31 @@ pub(crate) fn puzzle(
     let accepted = matches!(
         (source, mode, puzzle.kind),
         (TrainingSource::Mistakes, _, Some(_))
-            | (_, TrainingMode::Mixed, _)
+            | (
+                _,
+                TrainingMode::Mixed,
+                None | Some(TrainingPuzzleType::Tactic | TrainingPuzzleType::Positional)
+            )
             | (_, TrainingMode::Tactic, Some(TrainingPuzzleType::Tactic))
             | (
                 _,
                 TrainingMode::Positional,
                 Some(TrainingPuzzleType::Positional)
+            )
+            | (
+                _,
+                TrainingMode::PreMoves,
+                Some(TrainingPuzzleType::PreMoves)
+            )
+            | (
+                _,
+                TrainingMode::Pieceless,
+                Some(TrainingPuzzleType::Pieceless)
+            )
+            | (
+                _,
+                TrainingMode::OpeningBlunder,
+                Some(TrainingPuzzleType::OpeningBlunder)
             )
     );
     if !accepted {
@@ -564,7 +910,11 @@ pub(crate) fn classify_body(
         return Err(AccountError::InvalidRequest);
     }
     position(&request.decision_fen).map_err(|_| AccountError::InvalidRequest)?;
-    Ok(serde_json::json!({ "classified_as": request.guess.wire() }))
+    let guess = request
+        .guess
+        .guess_wire()
+        .ok_or(AccountError::InvalidRequest)?;
+    Ok(serde_json::json!({ "classified_as": guess }))
 }
 
 pub(crate) fn classification(
@@ -614,6 +964,41 @@ pub(crate) struct TrainingSubmission {
     pub kind: TrainingPuzzleType,
     /// The committed type guess of a mixed puzzle.
     pub classified_as: Option<TrainingPuzzleType>,
+    /// The answer's place in the opening; only an opening blunder has one, and always.
+    pub opening: Option<TrainingOpeningAnswer>,
+}
+
+/// Which move of an opening was named as the blunder. `TrainingSubmission::decision_fen` is then the
+/// position after that move, where the submitted line starts.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct TrainingOpeningAnswer {
+    /// The half-move named, from 1; none only when the solution was asked for before any answer.
+    pub selected_ply: Option<u16>,
+    /// The position after the real blunder, which the verdict's solution is read from.
+    pub solution_fen: String,
+}
+
+impl TrainingSubmission {
+    /// The position the verdict's solution starts from.
+    pub(crate) fn solution_fen(&self) -> &str {
+        self.opening
+            .as_ref()
+            .map_or(&self.decision_fen, |opening| &opening.solution_fen)
+    }
+
+    /// An opening answer belongs to an opening blunder and names a move once a line is entered.
+    fn valid_opening(&self) -> bool {
+        let Some(opening) = &self.opening else {
+            return self.kind != TrainingPuzzleType::OpeningBlunder;
+        };
+        self.kind == TrainingPuzzleType::OpeningBlunder
+            && position(&opening.solution_fen).is_ok()
+            && match opening.selected_ply {
+                Some(ply) => (1..=MAX_TRAINING_GAME_PLIES).contains(&usize::from(ply)),
+                None => self.tree.r#move.is_empty(),
+            }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Type)]
@@ -632,6 +1017,8 @@ pub(crate) struct SubmitBody {
     motif: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     classified_as: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selected_ply: Option<u16>,
 }
 
 /// `tree` with canonical moves when it is a submission the server takes from `decision_fen`: legal
@@ -692,9 +1079,14 @@ pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, Ac
         || (request.source == TrainingSource::Mistakes && request.classified_as.is_some())
         // A one-decision puzzle takes exactly one move (product decision p-20260817-01).
         || (request.kind == TrainingPuzzleType::Positional && !request.tree.children.is_empty())
+        || !request.valid_opening()
     {
         return Err(AccountError::InvalidRequest);
     }
+    let classified_as = request
+        .classified_as
+        .map(|guess| guess.guess_wire().ok_or(AccountError::InvalidRequest))
+        .transpose()?;
     let variation_tree =
         canonical_tree(&request.tree, &request.decision_fen, request.solution_shown)?;
     Ok(SubmitBody {
@@ -705,7 +1097,11 @@ pub(crate) fn submit_body(request: &TrainingSubmission) -> Result<SubmitBody, Ac
             && !request.solution_shown,
         solution_shown: request.solution_shown,
         motif: request.motif.clone(),
-        classified_as: request.classified_as.map(TrainingPuzzleType::wire),
+        classified_as,
+        selected_ply: request
+            .opening
+            .as_ref()
+            .and_then(|opening| opening.selected_ply),
     })
 }
 
@@ -790,6 +1186,17 @@ pub(crate) enum TrainingFeedback {
     LineTooShort,
     /// The moves were right or only too short; the puzzle's type was guessed wrong.
     Misclassified,
+    /// Another move of the opening was the blunder; `actual` and `selected` are full moves.
+    /// `san` is the refutation, played as `move_number`, by Black when `black`.
+    WrongPosition {
+        actual: u32,
+        selected: u32,
+        // Spelled out because the exported type does not follow `rename_all_fields`.
+        #[serde(rename = "moveNumber")]
+        move_number: u32,
+        black: bool,
+        san: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Type)]
@@ -820,6 +1227,17 @@ fn feedback_san(value: &serde_json::Value) -> Option<String> {
     }
     let san = SanPlus::from_ascii(text.as_bytes()).ok()?;
     matches!(san.san, San::Normal { .. } | San::Castle(_)).then(|| san.to_string())
+}
+
+/// A move with its number as the server writes it: `6.Nxe5` or `6...Nxe4`.
+fn numbered_move(value: &serde_json::Value) -> Option<(u32, bool, String)> {
+    let (number, rest) = value.as_str()?.split_once('.')?;
+    let san = rest.trim_start_matches('.').trim();
+    Some((
+        number.trim().parse().ok()?,
+        rest.starts_with(".."),
+        feedback_san(&serde_json::Value::from(san))?,
+    ))
 }
 
 /// The descriptor Studio words, or `None` for a code or parameters outside that set.
@@ -867,6 +1285,17 @@ fn feedback(
         "opponent_response_missing" => TrainingFeedback::OpponentResponseMissing,
         "line_too_short" => TrainingFeedback::LineTooShort,
         "misclassified" => TrainingFeedback::Misclassified,
+        "wrong_position" => {
+            let full_move = |name| param(name)?.as_u64().and_then(|n| u32::try_from(n).ok());
+            let (move_number, black, san) = numbered_move(param("move")?)?;
+            TrainingFeedback::WrongPosition {
+                actual: full_move("actual")?,
+                selected: full_move("selected")?,
+                move_number,
+                black,
+                san,
+            }
+        }
         _ => return None,
     })
 }
@@ -908,16 +1337,17 @@ struct VerdictWire {
     incorrect_move_path: Option<serde_json::Value>,
 }
 
-/// `solution_shown` makes the verdict final: ChessRiddle never offers a go-deeper continuation after
+/// `solution_fen` is the position the puzzle's solution starts from. `solution_shown` makes the
+/// verdict final: ChessRiddle never offers a go-deeper continuation after
 /// a reveal, yet its final answer to a correct but too-short revealed line still carries
 /// `is_on_path_too_short` (`go_deeper_eligible` and `final_on_path_too_short` on the server).
 pub(crate) fn verdict(
     body: &[u8],
-    decision_fen: &str,
+    solution_fen: &str,
     solution_shown: bool,
 ) -> Result<TrainingVerdict, AccountError> {
     let wire: VerdictWire = serde_json::from_slice(body).map_err(|_| AccountError::Server)?;
-    let mut pos = position(decision_fen)?;
+    let mut pos = position(solution_fen)?;
     let mut line: Vec<String> = wire
         .correct_variation
         .split_whitespace()
@@ -1095,6 +1525,10 @@ mod tests {
             TrainingSettingField::RatedDefault,
             TrainingSettingField::ShowMoves,
             TrainingSettingField::PositionalPercentage,
+            TrainingSettingField::PreMoves,
+            TrainingSettingField::Pieces,
+            TrainingSettingField::OpeningMoves,
+            TrainingSettingField::ShowOpeningMoves,
         ];
         assert_eq!(
             change(every.to_vec()).body().unwrap(),
@@ -1120,7 +1554,7 @@ mod tests {
         let valid = json!({"puzzle_difficulty_offset":250,"selected_motif":"mateIn2","show_timer":true,"timer_mode":"down","timer_duration":180,"secret":"hidden"});
         let dto = settings(&serde_json::to_vec(&valid).unwrap()).unwrap();
         assert_eq!(dto.difficulty, 250);
-        assert_eq!(dto.body().unwrap().as_object().unwrap().len(), 9);
+        assert_eq!(dto.body().unwrap().as_object().unwrap().len(), 13);
         assert!(dto.rated_default);
         assert!(!dto.show_moves);
         // Shown unless the account turned it off on the website; Studio never writes it.
@@ -1153,7 +1587,7 @@ mod tests {
                 .as_object()
                 .unwrap()
                 .len(),
-            10
+            14
         );
         for (field, bad) in [
             ("puzzle_difficulty_offset", json!(42)),
@@ -1290,6 +1724,7 @@ mod tests {
             motif: None,
             kind: TrainingPuzzleType::Tactic,
             classified_as: None,
+            opening: None,
         }
     }
 
@@ -1514,6 +1949,7 @@ mod tests {
             [
                 "decisionFen",
                 "entranceMove",
+                "game",
                 "id",
                 "kind",
                 "preEntranceFen",
@@ -1672,40 +2108,468 @@ mod tests {
         }
     }
 
+    fn next(source: TrainingSource, mode: TrainingMode) -> TrainingNextRequest {
+        TrainingNextRequest {
+            source,
+            mode,
+            exclude_ids: vec![],
+            difficulty: None,
+            motif: None,
+            positional_percentage: None,
+            pieces: None,
+            opening_moves: None,
+        }
+    }
+
     #[test]
     fn next_filters_belong_to_their_mode() {
-        use TrainingMode::{Mixed, Positional, Tactic};
+        use TrainingMode::{Mixed, OpeningBlunder, Pieceless, Positional, PreMoves, Tactic};
         use TrainingSource::{Mistakes, Tactics};
-        for (source, mode, difficulty, motif, percentage) in [
-            (Tactics, Tactic, Some(0), Some("fork"), None),
-            (Tactics, Positional, Some(250), None, None),
-            (Tactics, Mixed, Some(0), None, Some(10)),
-            (Tactics, Mixed, None, None, Some(90)),
-            (Mistakes, Tactic, None, None, None),
+        type Filters = (Option<&'static str>, Option<u8>, Option<u8>, Option<u8>);
+        let built = |source, mode, (motif, share, pieces, opening): Filters| TrainingNextRequest {
+            motif: motif.map(str::to_owned),
+            positional_percentage: share,
+            pieces,
+            opening_moves: opening,
+            ..next(source, mode)
+        };
+        for (source, mode, filters) in [
+            (Tactics, Tactic, (Some("fork"), None, None, None)),
+            (Tactics, Positional, (None, None, None, None)),
+            (Tactics, Mixed, (None, Some(10), None, None)),
+            (Tactics, Mixed, (None, Some(90), None, None)),
+            (Tactics, PreMoves, (None, None, None, None)),
+            (Tactics, Pieceless, (None, None, Some(4), None)),
+            (Tactics, Pieceless, (None, None, Some(10), None)),
+            (Tactics, OpeningBlunder, (None, None, None, Some(4))),
+            (Tactics, OpeningBlunder, (None, None, None, Some(20))),
+            (Mistakes, Tactic, (None, None, None, None)),
         ] {
+            let request = built(source, mode, filters);
+            assert_eq!(request.validate(), Ok(()), "{request:?}");
+        }
+        for (source, mode, filters) in [
+            (Tactics, Positional, (Some("fork"), None, None, None)),
+            (Tactics, PreMoves, (Some("fork"), None, None, None)),
+            (Tactics, Mixed, (Some("fork"), Some(50), None, None)),
+            (Tactics, Mixed, (None, None, None, None)),
+            (Tactics, Tactic, (None, Some(50), None, None)),
+            (Tactics, Positional, (None, Some(50), None, None)),
+            (Tactics, Mixed, (None, Some(0), None, None)),
+            (Tactics, Mixed, (None, Some(55), None, None)),
+            (Tactics, Mixed, (None, Some(100), None, None)),
+            (Tactics, Pieceless, (None, None, None, None)),
+            (Tactics, Pieceless, (None, None, Some(3), None)),
+            (Tactics, Pieceless, (None, None, Some(11), None)),
+            (Tactics, PreMoves, (None, None, Some(6), None)),
+            (Tactics, OpeningBlunder, (None, None, None, None)),
+            (Tactics, OpeningBlunder, (None, None, None, Some(3))),
+            (Tactics, OpeningBlunder, (None, None, None, Some(21))),
+            (Tactics, Pieceless, (None, None, Some(6), Some(8))),
+            (Mistakes, Positional, (None, None, None, None)),
+            (Mistakes, Mixed, (None, Some(50), None, None)),
+            (Mistakes, Pieceless, (None, None, Some(6), None)),
+        ] {
+            let request = built(source, mode, filters);
             assert_eq!(
-                validate_next(source, mode, difficulty, motif, percentage),
-                Ok(()),
-                "{source:?} {mode:?}"
+                request.validate(),
+                Err(AccountError::InvalidRequest),
+                "{request:?}"
             );
         }
-        for (source, mode, motif, percentage) in [
-            (Tactics, Positional, Some("fork"), None),
-            (Tactics, Mixed, Some("fork"), Some(50)),
-            (Tactics, Mixed, None, None),
-            (Tactics, Tactic, None, Some(50)),
-            (Tactics, Positional, None, Some(50)),
-            (Tactics, Mixed, None, Some(0)),
-            (Tactics, Mixed, None, Some(55)),
-            (Tactics, Mixed, None, Some(100)),
-            (Mistakes, Positional, None, None),
-            (Mistakes, Mixed, None, Some(50)),
+    }
+
+    #[test]
+    fn each_mode_asks_its_own_route() {
+        use TrainingMode::{Mixed, OpeningBlunder, Pieceless, PreMoves, Tactic};
+        let spelled = |request: &TrainingNextRequest| {
+            let (route, query) = request.query();
+            let query: Vec<String> = query.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            format!("{route}?{}", query.join("&"))
+        };
+        let tactics = |mode| TrainingNextRequest {
+            difficulty: Some(250),
+            ..next(TrainingSource::Tactics, mode)
+        };
+        assert_eq!(
+            spelled(&TrainingNextRequest {
+                motif: Some("fork".into()),
+                ..tactics(Tactic)
+            }),
+            "/puzzles/next?mode=tactic&difficulty=250&motif=fork"
+        );
+        assert_eq!(
+            spelled(&TrainingNextRequest {
+                positional_percentage: Some(30),
+                ..tactics(Mixed)
+            }),
+            "/puzzles/next?mode=mixed&difficulty=250&positional_percentage=30&masked=true"
+        );
+        assert_eq!(
+            spelled(&tactics(PreMoves)),
+            "/puzzles/pre-moves/next?difficulty=250"
+        );
+        assert_eq!(
+            spelled(&TrainingNextRequest {
+                pieces: Some(6),
+                ..tactics(Pieceless)
+            }),
+            "/puzzles/pieceless/next?difficulty=250&pieces=6"
+        );
+        assert_eq!(
+            spelled(&TrainingNextRequest {
+                opening_moves: Some(8),
+                ..tactics(OpeningBlunder)
+            }),
+            "/puzzles/opening-blunder/next?difficulty=250&max_ply=16"
+        );
+        assert_eq!(
+            spelled(&TrainingNextRequest {
+                exclude_ids: vec![3, 9],
+                ..next(TrainingSource::Mistakes, Tactic)
+            }),
+            "/puzzles/mistakes/next?exclude_ids=3&exclude_ids=9"
+        );
+    }
+
+    /// 1.e4 e5 2.Nf3 Nc6 3.Bc4, then 3...Nf6 enters the puzzle.
+    fn pre_moves_wire() -> Value {
+        json!({"id": 11, "puzzle_type": "PRE_MOVES", "pre_moves_puzzle": {
+            "fen_position": "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+            "principal_variation": "g8f6 f3g5 d7d5 e4d5",
+            "rating": 1480, "rating_deviation": 90,
+            "game_moves": "e4 e5 Nf3 Nc6 Bc4", "puzzle_ply": 5
+        }})
+    }
+
+    /// 1.e4 e5 2.Nf3 f6 is the blunder; 3.Nxe5 refutes it.
+    fn opening_wire() -> Value {
+        json!({"id": 12, "puzzle_type": "OPENING_BLUNDER", "opening_blunder_puzzle": {
+            "fen_position": "rnbqkbnr/pppp2pp/5p2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3",
+            "principal_variation": "f3e5 f6e5 d1h5",
+            "rating": 1510, "rating_deviation": 90,
+            "game_moves": "e4 e5 Nf3 f6", "full_game_moves": "e4 e5 Nf3 f6 Bc4 Nc6 O-O", "puzzle_ply": 4
+        }})
+    }
+
+    fn served(wire: &Value, mode: TrainingMode) -> Result<Option<TrainingPuzzle>, AccountError> {
+        puzzle(
+            &serde_json::to_vec(wire).unwrap(),
+            TrainingSource::Tactics,
+            mode,
+        )
+    }
+
+    #[test]
+    fn a_pre_moves_puzzle_carries_the_game_up_to_its_entrance_move() {
+        let puzzle = served(&pre_moves_wire(), TrainingMode::PreMoves)
+            .unwrap()
+            .unwrap();
+        assert_eq!(puzzle.kind, Some(TrainingPuzzleType::PreMoves));
+        assert_eq!(puzzle.puzzle_rating, Some(1480.0));
+        assert_eq!(puzzle.entrance_move, "g8f6");
+        assert_eq!(puzzle.solution_ply_count, 3);
+        assert!(matches!(puzzle.side_to_move, TrainingSide::White));
+        let game = puzzle.game.unwrap();
+        assert_eq!(game.moves, ["e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6"]);
+        assert_eq!(game.ply, 6);
+        assert!(same_position(
+            &game_position(&game.moves, 6).unwrap(),
+            &position(&puzzle.decision_fen).unwrap()
+        ));
+        for (field, bad) in [
+            ("game_moves", json!("e4 e5 Nf3 Nc6")),
+            ("game_moves", json!("e4 e5 Nf3 Nc6 Ke3")),
+            ("game_moves", json!(null)),
+            ("principal_variation", json!("g8f6")),
+            // The same pieces, but the served position has no castling rights.
+            (
+                "fen_position",
+                json!("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b - - 3 3"),
+            ),
+            ("principal_variation", json!("g8g5 f3g5")),
+        ] {
+            let mut wire = pre_moves_wire();
+            wire["pre_moves_puzzle"][field] = bad;
+            let answer = served(&wire, TrainingMode::PreMoves);
+            assert!(matches!(answer, Err(AccountError::Server)), "{wire}");
+        }
+    }
+
+    #[test]
+    fn an_en_passant_capture_is_part_of_the_position() {
+        // 1.e4 e6 2.e5 f5: exf6 is legal only with the en passant square.
+        let served_as = |ep: &str| {
+            let mut wire = opening_wire();
+            wire["opening_blunder_puzzle"]["fen_position"] = json!(format!(
+                "rnbqkbnr/pppp2pp/4p3/4Pp2/8/8/PPPP1PPP/RNBQKBNR w KQkq {ep} 0 3"
+            ));
+            wire["opening_blunder_puzzle"]["full_game_moves"] = json!("e4 e6 e5 f5");
+            wire["opening_blunder_puzzle"]["principal_variation"] = json!("e5f6");
+            served(&wire, TrainingMode::OpeningBlunder)
+        };
+        assert!(served_as("f6").is_ok());
+        assert!(matches!(served_as("-"), Err(AccountError::Server)));
+    }
+
+    #[test]
+    fn black_solves_when_white_blundered() {
+        // 1.f3 e5 2.g4 allows 2...Qh4#.
+        let served_as = |side: &str| {
+            let mut wire = opening_wire();
+            wire["opening_blunder_puzzle"]["fen_position"] = json!(format!(
+                "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR {side} KQkq - 0 2"
+            ));
+            wire["opening_blunder_puzzle"]["game_moves"] = json!("f3 e5 g4");
+            wire["opening_blunder_puzzle"]["full_game_moves"] = json!("f3 e5 g4 Nc6 Bg2");
+            wire["opening_blunder_puzzle"]["puzzle_ply"] = json!(3);
+            wire["opening_blunder_puzzle"]["principal_variation"] =
+                json!(if side == "b" { "d8h4" } else { "g1h3" });
+            served(&wire, TrainingMode::OpeningBlunder)
+        };
+        let puzzle = served_as("b").unwrap().unwrap();
+        assert!(matches!(puzzle.side_to_move, TrainingSide::Black));
+        assert_eq!(puzzle.entrance_move, "g2g4");
+        assert_eq!(puzzle.game.unwrap().ply, 3);
+        // The same pieces with the other side to move are another position.
+        assert!(matches!(served_as("w"), Err(AccountError::Server)));
+    }
+
+    #[test]
+    fn a_pieceless_puzzle_is_a_line_puzzle_without_a_game() {
+        let wire = json!({"id": 13, "puzzle_type": "PIECELESS", "pieceless_puzzle": {
+            "fen_position": "4k3/8/8/8/8/8/4q3/R3K2R w KQ - 0 1",
+            "principal_variation": "e1e2 e8e7 a1a7", "rating": 1400, "rating_deviation": 90
+        }});
+        let puzzle = served(&wire, TrainingMode::Pieceless).unwrap().unwrap();
+        assert_eq!(puzzle.kind, Some(TrainingPuzzleType::Pieceless));
+        assert_eq!(puzzle.solution_ply_count, 2);
+        assert_eq!(puzzle.game, None);
+        assert!(matches!(
+            served(&wire, TrainingMode::PreMoves),
+            Err(AccountError::Server)
+        ));
+        assert!(matches!(
+            served(&wire, TrainingMode::Mixed),
+            Err(AccountError::Server)
+        ));
+    }
+
+    #[test]
+    fn an_opening_blunder_enters_with_the_blunder_and_runs_on_past_it() {
+        let puzzle = served(&opening_wire(), TrainingMode::OpeningBlunder)
+            .unwrap()
+            .unwrap();
+        assert_eq!(puzzle.entrance_move, "f7f6");
+        assert_eq!(
+            puzzle.pre_entrance_fen,
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"
+        );
+        assert!(matches!(puzzle.side_to_move, TrainingSide::White));
+        // The line starts with the refutation, so all of it is the solution.
+        assert_eq!(puzzle.solution_ply_count, 3);
+        let game = puzzle.game.unwrap();
+        assert_eq!(game.ply, 4);
+        assert_eq!(game.moves, ["e4", "e5", "Nf3", "f6", "Bc4", "Nc6", "O-O"]);
+
+        // Without the full game the opening ends on the blunder; moves after it that do not
+        // replay are left out.
+        for (full, expected) in [(json!(null), 4), (json!("e4 e5 Nf3 f6 Bc4 Kd4 a3"), 5)] {
+            let mut wire = opening_wire();
+            wire["opening_blunder_puzzle"]["full_game_moves"] = full;
+            let puzzle = served(&wire, TrainingMode::OpeningBlunder)
+                .unwrap()
+                .unwrap();
+            assert_eq!(puzzle.game.unwrap().moves.len(), expected);
+        }
+        // Never more than the longest opening a user may choose.
+        let shuffle = "Nc3 Nc6 Nb1 Nb8 ".repeat(20);
+        let mut long = opening_wire();
+        long["opening_blunder_puzzle"]["full_game_moves"] =
+            json!(format!("e4 e5 Nf3 f6 {shuffle}"));
+        let puzzle = served(&long, TrainingMode::OpeningBlunder)
+            .unwrap()
+            .unwrap();
+        assert_eq!(puzzle.game.unwrap().moves.len(), 40);
+
+        for (field, bad) in [
+            ("puzzle_ply", json!(3)),
+            ("puzzle_ply", json!(0)),
+            ("puzzle_ply", json!(9)),
+            ("puzzle_ply", json!(null)),
+            ("full_game_moves", json!("e4 e5 Ke3 f6")),
+            ("principal_variation", json!("")),
+        ] {
+            let mut wire = opening_wire();
+            wire["opening_blunder_puzzle"][field] = bad;
+            let answer = served(&wire, TrainingMode::OpeningBlunder);
+            assert!(matches!(answer, Err(AccountError::Server)), "{wire}");
+        }
+    }
+
+    const AFTER_NF3: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+    const AFTER_F6: &str = "rnbqkbnr/pppp2pp/5p2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3";
+
+    #[test]
+    fn an_opening_answer_names_its_half_move_and_belongs_to_an_opening_blunder() {
+        let answer = |selected_ply, tree, shown| TrainingSubmission {
+            decision_fen: if selected_ply == Some(3) {
+                AFTER_NF3.into()
+            } else {
+                AFTER_F6.into()
+            },
+            tree,
+            solution_shown: shown,
+            kind: TrainingPuzzleType::OpeningBlunder,
+            opening: Some(TrainingOpeningAnswer {
+                selected_ply,
+                solution_fen: AFTER_F6.into(),
+            }),
+            ..request()
+        };
+        let body = |request: &TrainingSubmission| {
+            submit_body(request).map(|body| serde_json::to_value(body).unwrap())
+        };
+        let right = answer(Some(4), chain(&["f3e5"]), false);
+        assert_eq!(body(&right).unwrap()["selected_ply"], 4);
+        let wrong = answer(Some(3), chain(&["b8c6"]), false);
+        assert_eq!(body(&wrong).unwrap()["selected_ply"], 3);
+        assert_eq!(wrong.solution_fen(), AFTER_F6);
+        let reveal = answer(None, chain(&[""]), true);
+        assert!(body(&reveal).unwrap().get("selected_ply").is_none());
+        assert!(body(&request()).unwrap().get("selected_ply").is_none());
+        assert_eq!(request().solution_fen(), request().decision_fen);
+
+        let bare = TrainingSubmission {
+            opening: None,
+            ..right.clone()
+        };
+        let foreign = TrainingSubmission {
+            opening: right.opening.clone(),
+            ..request()
+        };
+        let unreadable = TrainingSubmission {
+            opening: Some(TrainingOpeningAnswer {
+                selected_ply: Some(4),
+                solution_fen: "nonsense".into(),
+            }),
+            ..right.clone()
+        };
+        for refused in [
+            answer(None, chain(&["f3e5"]), false),
+            answer(Some(0), chain(&["f3e5"]), false),
+            answer(Some(601), chain(&["f3e5"]), false),
+            bare,
+            foreign,
+            unreadable,
         ] {
             assert_eq!(
-                validate_next(source, mode, None, motif, percentage),
+                body(&refused),
                 Err(AccountError::InvalidRequest),
-                "{source:?} {mode:?} {motif:?} {percentage:?}"
+                "{refused:?}"
             );
+        }
+        let guess = TrainingSubmission {
+            classified_as: Some(TrainingPuzzleType::Pieceless),
+            ..request()
+        };
+        assert_eq!(body(&guess), Err(AccountError::InvalidRequest));
+        assert_eq!(
+            classify_body(&classify_request(TrainingPuzzleType::PreMoves)),
+            Err(AccountError::InvalidRequest)
+        );
+    }
+
+    #[test]
+    fn a_wrong_position_names_both_moves_and_the_refutation() {
+        let wire = |params: Value| {
+            serde_json::to_vec(&json!({
+                "is_correct": false, "rating_change": -7, "player_rating": 1500,
+                "puzzle_rating": 1510, "rated": true,
+                "feedback_descriptor": {"code": "wrong_position", "params": params},
+                "correct_variation": "f3e5 f6e5 d1h5", "correct_move_uci": "f3e5"
+            }))
+            .unwrap()
+        };
+        let read = |params| verdict(&wire(params), AFTER_F6, false).unwrap();
+        let judged = read(json!({"actual": 2, "selected": 5, "move": "3.Nxe5"}));
+        assert_eq!(
+            judged.feedback,
+            TrainingFeedback::WrongPosition {
+                actual: 2,
+                selected: 5,
+                move_number: 3,
+                black: false,
+                san: "Nxe5".into()
+            }
+        );
+        // Read from the position after the blunder, not from where the answer started.
+        assert_eq!(judged.correct_variation, ["f3e5", "f6e5", "d1h5"]);
+        assert!(matches!(
+            read(json!({"actual": 2, "selected": 5, "move": "3...Nxe4"})).feedback,
+            TrainingFeedback::WrongPosition { black: true, .. }
+        ));
+        for params in [
+            json!({"actual": 2, "selected": 5, "move": "f3e5"}),
+            json!({"actual": -2, "selected": 5, "move": "3.Nxe5"}),
+            json!({"selected": 5, "move": "3.Nxe5"}),
+            json!({"actual": 2, "selected": 5}),
+        ] {
+            assert_eq!(read(params).feedback, TrainingFeedback::Incorrect);
+        }
+    }
+
+    #[test]
+    fn the_visualization_settings_are_read_in_range_and_saved_under_the_account_names() {
+        let read = |fields: Value| {
+            let mut wire = json!({"puzzle_difficulty_offset":0,"selected_motif":null,"show_timer":false,"timer_mode":"up","timer_duration":300});
+            for (name, value) in fields.as_object().unwrap() {
+                wire[name] = value.clone();
+            }
+            settings(&serde_json::to_vec(&wire).unwrap()).unwrap()
+        };
+        let shown =
+            |s: &TrainingSettings| (s.pre_moves, s.pieces, s.opening_moves, s.show_opening_moves);
+        assert_eq!(shown(&read(json!({}))), (3, 6, 8, false));
+        assert_eq!(
+            shown(&read(
+                json!({"num_pre_moves":0,"pieceless_pieces":16,"opening_blunder_max_moves":1,"show_opening_blunder_moves":null})
+            )),
+            (1, 10, 4, false)
+        );
+        let set = read(
+            json!({"num_pre_moves":5,"pieceless_pieces":7,"opening_blunder_max_moves":12,"show_opening_blunder_moves":true}),
+        );
+        let body = TrainingSettingsChange {
+            settings: set.clone(),
+            fields: vec![
+                TrainingSettingField::PreMoves,
+                TrainingSettingField::Pieces,
+                TrainingSettingField::OpeningMoves,
+                TrainingSettingField::ShowOpeningMoves,
+            ],
+        }
+        .body()
+        .unwrap();
+        assert_eq!(
+            body,
+            json!({"num_pre_moves":5,"pieceless_pieces":7,"opening_blunder_max_moves":12,"show_opening_blunder_moves":true})
+        );
+        for refused in [
+            TrainingSettings {
+                pre_moves: 11,
+                ..set.clone()
+            },
+            TrainingSettings {
+                pieces: 3,
+                ..set.clone()
+            },
+            TrainingSettings {
+                opening_moves: 21,
+                ..set.clone()
+            },
+        ] {
+            assert_eq!(refused.body(), Err(AccountError::InvalidRequest));
         }
     }
 

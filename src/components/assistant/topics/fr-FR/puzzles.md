@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles et entraînement tactique
 summary: Résolvez des exercices tactiques avec l’entraînement en ligne ChessRiddle ou avec des bases de problèmes hors ligne.
-source: 0e6e3d2fa47c998e
+source: f2f290acd8a30c9a
 ---
 
 Pour commencer à résoudre des problèmes, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.Puzzle.Title}}.
@@ -12,6 +12,11 @@ Lorsque l’entraînement ChessRiddle est disponible, vous pouvez basculer entre
 **{{label:Puzzle.Source.ChessRiddle}}** nécessite un compte ChessRiddle connecté (vous pouvez vous connecter directement depuis le panneau de problèmes ou sur [[page:accounts]]) :
 - Choisissez {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} ou {{label:Training.Mistakes}} dans le menu des modes. Un puzzle positionnel se résout en exactement un coup.
 - En {{label:Training.Mixed}}, décidez d'abord si le puzzle est tactique ou positionnel. Une mauvaise réponse rend la tentative incorrecte. {{label:Training.Settings.PositionalPercentage}} dans les réglages fixe la part de puzzles positionnels.
+- Trois modes entraînent à voir l’échiquier de tête. Ce qu’il vous faut se trouve dans le panneau sous la colonne d’entraînement, où le moteur apparaît après la validation.
+  - {{label:Training.PreMoves}} : le panneau énumère les derniers coups joués, mais l’échiquier montre encore la position d’avant. Résolvez la position à laquelle ils mènent.
+  - {{label:Training.Pieceless}} : l’échiquier est vide et le panneau énumère les pièces. {{label:Training.ShowPieces}} les fait apparaître.
+  - {{label:Training.OpeningBlunder}} : un coup de la liste {{label:Training.OpeningMoves}} était une erreur de votre adversaire. Sélectionnez-le, puis entrez la réfutation. Avec {{label:Training.ShowOpeningMoves}}, l’échiquier suit la liste.
+  - Afficher les pièces ou les coups, ou demander un indice, rend la tentative non classée.
 - Jouez les coups pour les deux camps sur l’échiquier, puis validez votre suite.
 - Avec une connexion IA, {{label:Training.CoachFeedback}} permet au Coach d'examiner les puzzles de votre série en cours. Il voit chaque variante que vous avez soumise et pourquoi un puzzle a échoué. Après un puzzle raté, {{label:Training.Note.Title}} juste à côté accepte une courte note à son intention, si vous le souhaitez. Quand le Coach cite un de vos puzzles, cliquez sur son numéro pour l'ouvrir sur un échiquier d'analyse.
 - Cliquez sur {{label:Training.Settings.Title}} pour choisir {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} et {{label:Training.Settings.TimerMode}}.

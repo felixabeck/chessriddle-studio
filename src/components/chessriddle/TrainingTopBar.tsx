@@ -7,11 +7,15 @@ import IconAction from "@/components/common/IconAction";
 import { emojiOf } from "@/components/common/iconCatalog";
 import type { TrainingSession } from "@/state/chessRiddleTraining";
 import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
-import type { trainingSummary } from "@/state/chessRiddleTrainingSummary";
+import { trainingRating, type trainingSummary } from "@/state/chessRiddleTrainingSummary";
 import { trainingDepth } from "@/utils/chessRiddleTraining";
+import { fitMenuToWindow } from "@/components/common/menuFit";
+import { trainingModes } from "./trainingLabels";
 import TrainingTimer from "./TrainingTimer";
 import { useTrainingTree } from "./useTrainingSession";
 import classes from "./TrainingTopBar.module.css";
+
+const FIT_TO_WINDOW = fitMenuToWindow("100vh");
 
 type Summary = ReturnType<typeof trainingSummary.get>;
 
@@ -44,11 +48,7 @@ export default function TrainingTopBar({
   const tree = useTrainingTree(treeStore);
   const solving = phase === "solving";
   // The ChessRiddle source's modes, as the website offers them, then the user's mistakes.
-  const modes = [
-    { mode: "tactic", label: t("Training.Tactics"), glyph: emojiOf("tactics") },
-    { mode: "positional", label: t("Training.Positional"), glyph: emojiOf("positional") },
-    { mode: "mixed", label: t("Training.Mixed"), glyph: emojiOf("mixed") },
-  ] as const;
+  const modes = trainingModes(t);
   const current = source === "tactics" ? modes.find((item) => item.mode === mode) : undefined;
   const modeLabel = current?.label ?? t("Training.Mistakes");
   const mistakesLabel =
@@ -56,10 +56,11 @@ export default function TrainingTopBar({
       ? t("Training.Mistakes")
       : t("Training.MistakesCount", { mistakes: state.mistakeCount });
   const switchDisabled = phase === "submitting" || !state.available;
+  const lockedReason = state.unratedOnly ? t("Training.UnratedByHelp") : t("Training.RatedLocked");
   const ratedLocked = !sessions.canChangeRated(id, state);
-  // The website shows the rating of the puzzle's type: positional for a positional or revealed
-  // positional puzzle, the tactic rating otherwise (also before a mixed puzzle is classified).
-  const typeRating = summary.ratings[puzzle?.kind ?? "tactic"];
+  // The website shows the rating the puzzle's type counts for; before a mixed puzzle is classified
+  // that is the tactic rating.
+  const typeRating = summary.ratings[trainingRating(puzzle?.kind ?? null)];
   const ratingChange =
     typeRating.ratedAttempts > 0
       ? ` (${typeRating.change >= 0 ? "+" : ""}${typeRating.change})`
@@ -74,6 +75,7 @@ export default function TrainingTopBar({
         position="bottom-start"
         shadow="md"
         withinPortal
+        middlewares={FIT_TO_WINDOW}
         classNames={{ dropdown: classes.menu, itemLabel: classes.menuLabel }}
       >
         <Menu.Target>
@@ -132,7 +134,7 @@ export default function TrainingTopBar({
         </span>
       )}
       {source === "tactics" && puzzle && (
-        <Tooltip label={t("Training.RatedLocked")} disabled={!ratedLocked || !solving}>
+        <Tooltip label={lockedReason} disabled={!ratedLocked || !solving}>
           <SegmentedControl
             size="xs"
             radius="xl"

@@ -10,6 +10,11 @@ import en from "../src/translation/en-US.json" with { type: "json" };
 import de from "../src/translation/de-DE.json" with { type: "json" };
 import { deserializeStorageValue } from "../src/state/store/debouncedStorage";
 import {
+    openingBlunderPuzzle,
+    piecelessPuzzle,
+    preMovesPuzzle,
+} from "../src/tests/trainingFixtures";
+import {
     activeWorkspaceTab,
     closeSelectedWorkspaceTab,
     expect,
@@ -32,6 +37,7 @@ const puzzle: TrainingPuzzle = {
     puzzleRating: 1500,
     solutionPlyCount: 3,
     kind: "tactic",
+    game: null,
 };
 const verdict: TrainingVerdict = {
     isCorrect: true,
@@ -59,6 +65,10 @@ const settings: TrainingSettings = {
     showMoves: true,
     showEntranceMove: true,
     positionalPercentage: 50,
+    preMoves: 3,
+    pieces: 6,
+    openingMoves: 8,
+    showOpeningMoves: false,
 };
 const commands: NonNullable<MockScenario["commands"]> = {
     chessriddle_training_available: { result: true },
@@ -331,7 +341,9 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 expect(
                     calls.filter((call) => call.command === "chessriddle_training_next").at(-1)
                         ?.args,
-                ).toMatchObject({ source: "tactics", difficulty: 250, motif: "fork" });
+                ).toMatchObject({
+                    request: { source: "tactics", difficulty: 250, motif: "fork" },
+                });
                 // The motif change loaded a new puzzle, so the first answer already belongs to it.
                 expect(
                     calls.find((call) => call.command === "chessriddle_training_submit")?.args,
@@ -696,14 +708,18 @@ test("keyboard submit, navigation, ignored keys, next and Analyse", async ({
     await expect(settingsDialog).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(settingsDialog).toBeHidden();
-    // The engine card waits while solving, shows the Engines panel after the verdict, and
-    // waits again on the next puzzle.
-    const engineCard = page.locator("#bottomRight [data-training-engine]");
-    await expect(engineCard.locator("[data-training-engine-waiting]")).toBeVisible();
+    // While solving the training column has the whole height; the engine appears with the verdict
+    // and is gone again on the next puzzle.
+    const area = page.locator("#bottomRight");
+    const engineCard = area.locator("[data-training-engine]");
+    const columnHeight = async () => (await panel.boundingBox())!.height;
+    await expect(area).toBeHidden();
+    const solvingHeight = await columnHeight();
     await page.locator("[data-training-panel]").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("Enter");
     await expect(panel.getByText("Correct! Well analysed!", { exact: true })).toBeVisible();
-    await expect(engineCard.locator("[data-training-engine-waiting]")).toHaveCount(0);
+    await expect(area).toBeVisible();
+    expect(await columnHeight()).toBeLessThan(solvingHeight * 0.8);
     await expect(
         engineCard.getByRole("button", { name: "Manage Engines", exact: true }),
     ).toBeVisible();
@@ -711,7 +727,7 @@ test("keyboard submit, navigation, ignored keys, next and Analyse", async ({
     await expect(panel.locator("[data-training-tree]")).toHaveAttribute("data-result", "correct");
     await page.keyboard.press("a");
     await expect(panel.getByText("Black to move", { exact: true })).toBeVisible();
-    await expect(engineCard.locator("[data-training-engine-waiting]")).toBeVisible();
+    await expect(area).toBeHidden();
     await panel.getByRole("button", { name: "Show solution", exact: true }).click();
     await page.getByRole("button", { name: "Open in analysis tab", exact: true }).click();
     expect((await activeWorkspaceTab(page))?.type).toBe("analysis");
@@ -2047,7 +2063,9 @@ for (const locale of ["en-US", "de-DE"] as const) {
                                 .filter((call) => call.command === "chessriddle_training_next")
                                 .at(-1)?.args,
                     );
-                    expect(next).toMatchObject({ source: "mistakes", excludeIds: [puzzle.id] });
+                    expect(next).toMatchObject({
+                        request: { source: "mistakes", excludeIds: [puzzle.id] },
+                    });
                 } else if (error === "dailyLimit") {
                     await captureTraining(page, panel, `${locale}-daily-limit.png`);
                     await panel
@@ -2232,8 +2250,14 @@ test("Positional takes one move and is submitted as a positional puzzle", async 
             ),
     );
     expect(calls.map((call) => call.args)).toEqual([
-        expect.objectContaining({ mode: "tactic" }),
-        expect.objectContaining({ mode: "positional", motif: null, positionalPercentage: null }),
+        { request: expect.objectContaining({ mode: "tactic" }) },
+        {
+            request: expect.objectContaining({
+                mode: "positional",
+                motif: null,
+                positionalPercentage: null,
+            }),
+        },
         {
             request: expect.objectContaining({
                 kind: "positional",
@@ -2291,8 +2315,14 @@ test("Mixed asks for the puzzle type before the first move", async ({ page, mock
             ),
     );
     expect(calls.map((call) => call.args)).toEqual([
-        expect.objectContaining({ mode: "tactic" }),
-        expect.objectContaining({ mode: "mixed", motif: null, positionalPercentage: 50 }),
+        { request: expect.objectContaining({ mode: "tactic" }) },
+        {
+            request: expect.objectContaining({
+                mode: "mixed",
+                motif: null,
+                positionalPercentage: 50,
+            }),
+        },
         { request: { puzzleId: 2, decisionFen: puzzle.decisionFen, guess: "tactic" } },
     ]);
 });
@@ -2389,3 +2419,274 @@ for (const layout of ["desktop", "window"] as const) {
         });
     });
 }
+
+// ---- Pre-moves, Pieceless and Opening blunder ----
+
+/** Opens ChessRiddle Training on `served`, in its own mode, with the website's still board. */
+async function openVisualization(
+    page: Page,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
+    served: TrainingPuzzle,
+    mode: string,
+    answer: Partial<TrainingVerdict>,
+) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => {
+        localStorage.setItem("board-animation-speed", JSON.stringify("off"));
+    });
+    const own = { ...settings, showMoves: false };
+    await mockScenario({
+        commands: {
+            ...connectedCommands,
+            chessriddle_account: {
+                result: {
+                    status: "connected",
+                    account: {
+                        handle: "account",
+                        username: "Alex",
+                        plan: "gold",
+                        tactic_rating: 1500,
+                        visualization_rating: 1210,
+                    },
+                    durability_uncertain: false,
+                },
+            },
+            chessriddle_training_settings: { result: own },
+            chessriddle_save_training_settings: {
+                outcomes: [
+                    { result: { ...own, preMoves: 2, pieces: 5, openingMoves: 7 } },
+                    { result: { ...own, openingMoves: 7, showOpeningMoves: true } },
+                ],
+            },
+            chessriddle_training_next: {
+                outcomes: [{ result: puzzle }, { result: served }, { result: served }],
+            },
+            chessriddle_training_submit: { result: { ...verdict, ...answer } },
+            chessriddle_training_hint: { result: "a7" },
+        },
+    });
+    await openTraining(page);
+    // A tactic has nothing to show under the training column before its verdict.
+    await expect(page.locator("#bottomRight")).toBeHidden();
+    await chooseTrainingMode(page, mode);
+    const card = page.locator("#bottomRight [data-training-visualization]");
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAttribute("data-training-visualization", served.kind!);
+    await expect(page.locator("[data-training-rating]")).toContainText("1210");
+    return {
+        card,
+        panel: page.locator("[data-training-panel]"),
+        still: page.locator("#left cg-board:not([data-puzzle-input-layer] cg-board)"),
+        input: page.locator("#left [data-puzzle-input-layer] cg-board"),
+    };
+}
+/** Submits the entered line: the engine card takes the panel's place. */
+async function submitVisualization(page: Page) {
+    await page
+        .locator("[data-training-panel]")
+        .getByRole("button", { name: en.translation["Training.SubmitSolution"], exact: true })
+        .click();
+    await expect(page.locator("[data-training-verdict]")).toBeVisible();
+    await expect(page.locator("[data-training-visualization]")).toHaveCount(0);
+    await expect(page.locator("#bottomRight [data-training-engine]")).toBeVisible();
+}
+const submittedRequests = (page: Page) =>
+    page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((call) => call.command === "chessriddle_training_submit")
+            .map((call) => call.args),
+    );
+const nextRequests = (page: Page) =>
+    page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((call) => call.command === "chessriddle_training_next")
+            .map((call) => call.args),
+    );
+
+test("Pre-moves lists the announced moves over the position before them", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const { card, still, input } = await openVisualization(
+        page,
+        mockScenario,
+        preMovesPuzzle,
+        en.translation["Training.PreMoves"],
+        { correctVariation: ["a7a6"] },
+    );
+    // The last three half-moves: 2.Nf3 Nc6 3.Bb5, so the knight still stands on g1.
+    await expect(card.locator("[data-training-move-list]")).toHaveText("2.♘f3♘c63.♗b5");
+    await expect(still.locator("piece")).toHaveCount(32);
+    await expect(still.locator("square.last-move")).toHaveCount(2);
+    await assertAccessible();
+    await captureTraining(page, page, "en-US-desktop-pre-moves.png");
+    await card.getByRole("textbox", { name: en.translation["Training.PreMovesCount"] }).click();
+    await page.getByRole("option", { name: "2", exact: true }).click();
+    await expect(card.locator("[data-training-move-list]")).toHaveText("2.…♘c63.♗b5");
+    expect(await nextRequests(page)).toHaveLength(2);
+    // The board does not show the position, so the hint names its square.
+    await page
+        .locator("[data-training-panel]")
+        .getByRole("button", { name: en.translation["Training.Hint"], exact: true })
+        .click();
+    await expect(page.locator("[data-training-hint-square]")).toHaveText(
+        "Hint: move the piece on a7.",
+    );
+    await playOrientedBoardMove(page, input, "a7", "a6");
+    await expect(page.locator("[data-training-tree]")).toContainText("a6");
+    await submitVisualization(page);
+    expect(await submittedRequests(page)).toEqual([
+        {
+            request: expect.objectContaining({
+                kind: "preMoves",
+                decisionFen: preMovesPuzzle.decisionFen,
+                tree: { move: "a7a6", children: [] },
+                opening: null,
+                rated: false,
+            }),
+        },
+    ]);
+});
+
+test("Pieceless hides the pieces until they are shown, which costs the rating", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const { card, still, input, panel } = await openVisualization(
+        page,
+        mockScenario,
+        piecelessPuzzle,
+        en.translation["Training.Pieceless"],
+        { correctVariation: ["b2b1q"] },
+    );
+    await expect(card.locator('[data-training-pieces="white"]')).toHaveText("♔e1, ♖a7");
+    await expect(card.locator('[data-training-pieces="black"]')).toHaveText("♔e8, ♘c6, b2");
+    await expect(still).toBeVisible();
+    await expect(still.locator("piece")).toHaveCount(0);
+    await assertAccessible();
+    await captureTraining(page, page, "en-US-desktop-pieceless.png");
+    // Another number of pieces is another puzzle.
+    await card.getByRole("textbox", { name: en.translation["Training.PiecesCount"] }).click();
+    await page.getByRole("option", { name: "5", exact: true }).click();
+    await expect.poll(async () => (await nextRequests(page)).length).toBe(3);
+    expect((await nextRequests(page)).at(-1)).toMatchObject({
+        request: { mode: "pieceless", pieces: 5, openingMoves: null },
+    });
+    await expect(panel.getByRole("radio", { name: "Rated", exact: true })).toBeChecked();
+    await card.getByRole("switch", { name: en.translation["Training.ShowPieces"] }).click();
+    await expect(still.locator("piece")).toHaveCount(5);
+    await expect(panel.getByRole("radio", { name: "Unrated", exact: true })).toBeChecked();
+    await playOrientedBoardMove(page, input, "c6", "a7");
+    await expect(page.locator("[data-training-tree]")).toContainText("♘xa7");
+    await submitVisualization(page);
+    expect(await submittedRequests(page)).toEqual([
+        { request: expect.objectContaining({ kind: "pieceless", rated: false }) },
+    ]);
+});
+
+test("Opening blunder wants the mistake first and then its refutation", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const { card, still, input, panel } = await openVisualization(
+        page,
+        mockScenario,
+        openingBlunderPuzzle,
+        en.translation["Training.OpeningBlunder"],
+        {
+            isCorrect: false,
+            ratingChange: -9,
+            playerRating: 1201,
+            feedback: {
+                code: "wrongPosition",
+                actual: 2,
+                selected: 3,
+                moveNumber: 3,
+                black: false,
+                san: "Nxe5",
+            },
+            correctVariation: ["f3e5", "f6e5", "d1h5"],
+            correctMove: "f3e5",
+        },
+    );
+    await expect(card.locator("[data-training-move]")).toHaveCount(11);
+    // Another length is another puzzle.
+    await card.getByRole("textbox", { name: en.translation["Training.OpeningLength"] }).click();
+    await page.getByRole("option", { name: "7", exact: true }).click();
+    await expect.poll(async () => (await nextRequests(page)).length).toBe(3);
+    expect((await nextRequests(page)).at(-1)).toMatchObject({
+        request: { mode: "openingBlunder", openingMoves: 7, pieces: null },
+    });
+    await playOrientedBoardMove(page, input, "e2", "e4");
+    await expect(
+        panel.getByText(en.translation["Training.SelectOpeningMove"], { exact: true }),
+    ).toBeVisible();
+    await card.locator('[data-training-move="4"]').click();
+    await playOrientedBoardMove(page, input, "d2", "d4");
+    // The submit button has just turned active and is still fading in.
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await captureTraining(page, page, "en-US-desktop-opening-blunder.png");
+    // The board shows neither the opening nor the line.
+    await expect(still.locator("square.last-move")).toHaveCount(0);
+    // A move after another half-move replaces the line once that is confirmed.
+    await card.locator('[data-training-move="6"]').click();
+    await playOrientedBoardMove(page, input, "e1", "g1");
+    const dialog = page.getByRole("dialog", {
+        name: en.translation["Training.ReplaceLineTitle"],
+    });
+    await dialog
+        .getByRole("button", { name: en.translation["Training.ReplaceLineAction"], exact: true })
+        .click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator("[data-training-tree]")).toContainText("O-O");
+    await expect(page.locator("[data-training-tree]")).not.toContainText("d4");
+    // The hint names the blunder.
+    await panel.getByRole("button", { name: en.translation["Training.Hint"], exact: true }).click();
+    await expect(panel.locator("[data-training-blunder-hint]")).toHaveText(
+        "The blunder was: 2...f6",
+    );
+    // Shown on the board, the opening follows the list and the attempt is unrated.
+    await card.getByRole("switch", { name: en.translation["Training.ShowOpeningMoves"] }).click();
+    await expect(still.locator("square.last-move")).toHaveCount(2);
+    await expect(panel.getByRole("radio", { name: "Unrated", exact: true })).toBeChecked();
+    await submitVisualization(page);
+    await expect(page.locator("[data-training-feedback]")).toHaveText(
+        "Blunder was at move 2, not 3. Solution: 3.♘xe5",
+    );
+    await captureTraining(page, page, "en-US-desktop-opening-blunder-answer.png");
+    expect(await submittedRequests(page)).toEqual([
+        {
+            request: expect.objectContaining({
+                kind: "openingBlunder",
+                tree: { move: "e1g1", children: [] },
+                opening: { selectedPly: 6, solutionFen: openingBlunderPuzzle.decisionFen },
+                rated: false,
+            }),
+        },
+    ]);
+});
+
+test("narrow: a visualization panel stacks under the training column", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    const { card } = await openVisualization(
+        page,
+        mockScenario,
+        openingBlunderPuzzle,
+        en.translation["Training.OpeningBlunder"],
+        {},
+    );
+    await page.setViewportSize({ width: 360, height: 800 });
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toBeVisible();
+    await assertNoHorizontalOverflow();
+    await captureTraining(page, card, "en-US-narrow-opening-blunder.png", false);
+});

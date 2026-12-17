@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzle e allenamento tattico
 summary: Risolvi esercizi tattici con l’allenamento online di ChessRiddle oppure con i database di puzzle offline.
-source: 0e6e3d2fa47c998e
+source: f2f290acd8a30c9a
 ---
 
 Per iniziare a risolvere puzzle, apri [[page:new-tab]] e fai clic su {{label:Home.Card.Puzzle.Title}}.
@@ -12,6 +12,11 @@ Quando l’allenamento ChessRiddle è disponibile, puoi passare tra {{label:Puzz
 **{{label:Puzzle.Source.ChessRiddle}}** richiede un account ChessRiddle collegato (puoi collegarlo direttamente dal pannello dei puzzle o su [[page:accounts]]):
 - Scegli {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} o {{label:Training.Mistakes}} nel menu delle modalità. Un problema posizionale si risolve con esattamente una mossa.
 - In {{label:Training.Mixed}}, decidi prima se il problema è tattico o posizionale. Una risposta sbagliata rende il tentativo errato. {{label:Training.Settings.PositionalPercentage}} nelle impostazioni stabilisce quanti problemi misti sono posizionali.
+- Tre modalità allenano a vedere la scacchiera a mente. Ciò che serve è nel pannello sotto la colonna di allenamento, dove dopo l’invio compare il motore.
+  - {{label:Training.PreMoves}}: il pannello elenca le ultime mosse giocate, ma la scacchiera mostra ancora la posizione precedente. Risolvi la posizione a cui portano.
+  - {{label:Training.Pieceless}}: la scacchiera è vuota e il pannello elenca i pezzi. {{label:Training.ShowPieces}} li mostra.
+  - {{label:Training.OpeningBlunder}}: una mossa nell’elenco {{label:Training.OpeningMoves}} è stata un errore del tuo avversario. Selezionala, poi inserisci la confutazione. Con {{label:Training.ShowOpeningMoves}} la scacchiera segue l’elenco.
+  - Mostrare i pezzi o le mosse, o chiedere un suggerimento, rende il tentativo non classificato.
 - Inserisci le mosse per entrambi i colori sulla scacchiera, poi invia la tua sequenza.
 - Con una connessione IA, {{label:Training.CoachFeedback}} permette al Coach di esaminare i problemi della tua serie attuale. Vede ogni variante che hai inviato e perché un problema è andato storto. Dopo un problema sbagliato, {{label:Training.Note.Title}} lì accanto accetta una breve nota per lui, se vuoi. Quando il Coach nomina uno dei tuoi problemi, fai clic sul suo numero per aprirlo su una scacchiera di analisi.
 - Fai clic su {{label:Training.Settings.Title}} per scegliere {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} e {{label:Training.Settings.TimerMode}}.

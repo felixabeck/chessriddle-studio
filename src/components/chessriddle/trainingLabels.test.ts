@@ -116,6 +116,28 @@ const feedbackCases: [TrainingFeedback, string[]][] = [
     [{ code: "opponentResponseMissing" }, []],
     [{ code: "lineTooShort" }, []],
     [{ code: "misclassified" }, []],
+    [
+        {
+            code: "wrongPosition",
+            actual: 4,
+            selected: 7,
+            moveNumber: 5,
+            black: false,
+            san: "Nxe5",
+        },
+        ["4", "7", "5.[Nxe5]"],
+    ],
+    [
+        {
+            code: "wrongPosition",
+            actual: 4,
+            selected: 4,
+            moveNumber: 4,
+            black: true,
+            san: "Nxe4",
+        },
+        ["4...[Nxe4]"],
+    ],
 ];
 
 test.each(Object.entries(catalogues))(

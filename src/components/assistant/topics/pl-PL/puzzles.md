@@ -2,7 +2,7 @@
 id: puzzles
 title: Zagadki i trening taktyczny
 summary: Rozwiązuj zadania taktyczne w internetowym treningu ChessRiddle lub z lokalnych baz zagadek offline.
-source: 0e6e3d2fa47c998e
+source: f2f290acd8a30c9a
 ---
 
 Aby zacząć rozwiązywać zagadki, otwórz [[page:new-tab]] i kliknij {{label:Home.Card.Puzzle.Title}}.
@@ -12,6 +12,11 @@ Gdy dostępny jest trening ChessRiddle, możesz przełączać się między {{lab
 **{{label:Puzzle.Source.ChessRiddle}}** wymaga połączonego konta ChessRiddle (możesz połączyć je bezpośrednio z panelu zagadek lub w [[page:accounts]]):
 - Wybierz w menu trybu {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} lub {{label:Training.Mistakes}}. Zadanie pozycyjne rozwiązuje się dokładnie jednym ruchem.
 - W trybie {{label:Training.Mixed}} najpierw zdecyduj, czy zadanie jest taktyczne, czy pozycyjne. Błędna odpowiedź sprawia, że próba jest nieudana. {{label:Training.Settings.PositionalPercentage}} w ustawieniach określa, ile zadań mieszanych jest pozycyjnych.
+- Trzy tryby ćwiczą widzenie szachownicy w pamięci. Potrzebne informacje są w panelu pod kolumną treningu, gdzie po wysłaniu pojawia się silnik.
+  - {{label:Training.PreMoves}}: panel podaje ostatnio zagrane ruchy, ale szachownica pokazuje jeszcze pozycję sprzed nich. Rozwiąż pozycję, do której prowadzą.
+  - {{label:Training.Pieceless}}: szachownica jest pusta, a panel wymienia figury. {{label:Training.ShowPieces}} je wyświetla.
+  - {{label:Training.OpeningBlunder}}: jeden ruch na liście {{label:Training.OpeningMoves}} był błędem przeciwnika. Wybierz go, a potem wprowadź obalenie. Z włączonym {{label:Training.ShowOpeningMoves}} szachownica podąża za listą.
+  - Pokazanie figur lub ruchów albo podpowiedź sprawia, że próba nie wpływa na ranking.
 - Wykonuj ruchy dla obu stron na szachownicy, a następnie wyślij swój wariant.
 - Gdy masz połączenie z AI, {{label:Training.CoachFeedback}} pozwala trenerowi obejrzeć zagadki z bieżącej serii. Widzi on każdy przesłany wariant i powód, dla którego zagadka się nie udała. Po błędnej zagadce {{label:Training.Note.Title}} tuż obok przyjmuje krótką notatkę dla niego, jeśli chcesz. Gdy trener wymienia jedną z twoich zagadek, kliknij jej numer, aby otworzyć ją na szachownicy analizy.
 - Kliknij {{label:Training.Settings.Title}}, aby wybrać {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} i {{label:Training.Settings.TimerMode}}.

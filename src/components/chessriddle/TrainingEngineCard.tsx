@@ -14,44 +14,38 @@ import classes from "./TrainingEngineCard.module.css";
 
 /**
  * The engine column of the website's solved view, shared by ChessRiddle training and lesson
- * training: once the answer is shown (`open`), the analysis board's Engines panel runs on the
- * training's tree. Before it, only `waitingText`; leaving that state unmounts the listener, which
- * stops the search.
+ * training: the analysis board's Engines panel runs on the training's tree. It is rendered only once
+ * the answer is shown; until then the area under the training column is hidden or belongs to the
+ * puzzle. Unmounting the card, or stepping to a position the tree does not hold, stops the search.
  */
 export default function TrainingEngineCard({
   id,
   treeStore,
-  open,
   analysing,
   autoStarted,
   onAutoStarted,
-  waitingText,
   onOpenAnalysis,
 }: {
   id: string;
-  treeStore: TreeStore | null;
-  /** The answer is shown; the engine may start. */
-  open: boolean;
+  treeStore: TreeStore;
   /** The board shows a position of `treeStore` (not one before it). */
   analysing: boolean;
   /** The engine already started by itself once in this tab. */
   autoStarted: boolean;
   onAutoStarted: () => void;
-  waitingText: string;
   onOpenAnalysis: (() => void) | null;
 }) {
   const { t } = useTranslation();
   const enableAll = useSetAtom(enableAllFamily(id));
   const engines = useAtomValue(enginesAtom);
   const hasLoadedEngine = engines?.some((engine) => engine.loaded) ?? false;
-  const ready = open && treeStore !== null;
   // One automatic start per tab, counted only once an engine was there to start; afterwards the
   // panel's own play/pause decides.
   useEffect(() => {
-    if (!ready || autoStarted || !hasLoadedEngine) return;
+    if (autoStarted || !hasLoadedEngine) return;
     enableAll(true);
     onAutoStarted();
-  }, [ready, autoStarted, hasLoadedEngine, enableAll, onAutoStarted]);
+  }, [autoStarted, hasLoadedEngine, enableAll, onAutoStarted]);
   return (
     <Paper withBorder className={classes.card} data-training-engine>
       <TrainingCardHeader glyph={emojiOf("engine")} title={t("Common.Engine")}>
@@ -65,7 +59,7 @@ export default function TrainingEngineCard({
           </IconAction>
         )}
       </TrainingCardHeader>
-      {ready && analysing && treeStore ? (
+      {analysing ? (
         <div className={classes.body}>
           <TreeStateProvider store={treeStore}>
             <EvalListener />
@@ -74,7 +68,7 @@ export default function TrainingEngineCard({
         </div>
       ) : (
         <Text size="sm" c="dimmed" className={classes.waiting} data-training-engine-waiting>
-          {waitingText}
+          {t("Training.EngineAtStart")}
         </Text>
       )}
     </Paper>

@@ -2,7 +2,7 @@
 id: puzzles
 title: Sjakknøtter og taktikktrening
 summary: Løs taktikkoppgaver med nettbasert ChessRiddle-trening eller frakoblede oppgavedatabaser.
-source: 0e6e3d2fa47c998e
+source: f2f290acd8a30c9a
 ---
 
 For å begynne å løse oppgaver åpner du [[page:new-tab]] og klikker {{label:Home.Card.Puzzle.Title}}.
@@ -12,6 +12,11 @@ Når ChessRiddle-trening er tilgjengelig, kan du bytte mellom {{label:Puzzle.Sou
 **{{label:Puzzle.Source.ChessRiddle}}** krever en tilkoblet ChessRiddle-konto (du kan koble til direkte fra oppgavepanelet eller på [[page:accounts]]):
 - Velg {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} eller {{label:Training.Mistakes}} i modusmenyen. En posisjonell oppgave løses med nøyaktig ett trekk.
 - I {{label:Training.Mixed}} bestemmer du først om oppgaven er taktisk eller posisjonell. En feil gjetning gjør forsøket feil. {{label:Training.Settings.PositionalPercentage}} i innstillingene bestemmer hvor mange blandede oppgaver som er posisjonelle.
+- Tre moduser trener deg i å se brettet i hodet. Det du trenger, står i panelet under treningskolonnen, der motoren vises etter at du har sendt inn.
+  - {{label:Training.PreMoves}}: Panelet lister opp de siste trekkene, men brettet viser fortsatt stillingen før dem. Løs stillingen de fører til.
+  - {{label:Training.Pieceless}}: Brettet er tomt, og panelet lister opp brikkene. {{label:Training.ShowPieces}} viser dem.
+  - {{label:Training.OpeningBlunder}}: Ett trekk i listen {{label:Training.OpeningMoves}} var en feil av motstanderen. Velg det, og skriv så inn gjendrivelsen. Med {{label:Training.ShowOpeningMoves}} følger brettet listen.
+  - Å vise brikkene eller trekkene, eller å be om et hint, gjør at forsøket ikke påvirker ratingen.
 - Utfør trekkene for begge sider på brettet og send inn løsningen din.
 - Med en KI-tilkobling lar {{label:Training.CoachFeedback}} treneren se på oppgavene i den pågående økten din. Treneren ser hver variant du sendte inn, og hvorfor en oppgave gikk galt. Etter en feil oppgave tar {{label:Training.Note.Title}} ved siden av imot et kort notat til treneren, hvis du vil. Når treneren nevner en av oppgavene dine, klikker du på nummeret for å åpne den på et analysebrett.
 - Klikk {{label:Training.Settings.Title}} for å velge {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} og {{label:Training.Settings.TimerMode}}.

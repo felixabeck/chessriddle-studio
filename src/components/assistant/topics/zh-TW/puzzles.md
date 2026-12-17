@@ -2,7 +2,7 @@
 id: puzzles
 title: 戰術謎題與訓練
 summary: 透過 ChessRiddle 線上訓練或離線謎題資料庫進行戰術練習。
-source: 0e6e3d2fa47c998e
+source: f2f290acd8a30c9a
 ---
 
 若要開始解題，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.Puzzle.Title}}。
@@ -12,6 +12,11 @@ source: 0e6e3d2fa47c998e
 **{{label:Puzzle.Source.ChessRiddle}}** 需要已連線的 ChessRiddle 帳戶（您可以直接從謎題面板或在 [[page:accounts]] 上連線）：
 - 在模式選單中選擇 {{label:Training.Tactics}}、{{label:Training.Positional}}、{{label:Training.Mixed}} 或 {{label:Training.Mistakes}}。局面題恰好走一步棋即可解答。
 - 在 {{label:Training.Mixed}} 中，先判斷題目是戰術題還是局面題。猜錯會使這次嘗試判為錯誤。設定中的 {{label:Training.Settings.PositionalPercentage}} 決定混合題中局面題的比例。
+- 三種模式訓練在腦中看棋盤。所需資訊在訓練欄下方的面板中；送出後，引擎會出現在那裡。
+  - {{label:Training.PreMoves}}：面板列出剛走的著法，但棋盤仍顯示這些著法之前的局面。請解答它們所到達的局面。
+  - {{label:Training.Pieceless}}：棋盤是空的，面板列出棋子。{{label:Training.ShowPieces}} 會顯示它們。
+  - {{label:Training.OpeningBlunder}}：{{label:Training.OpeningMoves}} 清單中有一步是對手的錯誤。先選取它，再輸入反駁著法。開啟 {{label:Training.ShowOpeningMoves}} 後，棋盤會跟隨清單。
+  - 顯示棋子或著法，或請求提示，都會使本次嘗試不計分。
 - 在棋盤上輸入雙方的著法，然後送出您的解答。
 - 有 AI 連線時，{{label:Training.CoachFeedback}} 讓教練查看你目前這一輪的題目。教練能看到你提交的每個變例以及題目做錯的原因。做錯題目後，如果願意，可以在旁邊的 {{label:Training.Note.Title}} 中給教練寫一則簡短備註。當教練提到你的某道題目時，點擊題號即可在分析棋盤上開啟它。
 - 點擊 {{label:Training.Settings.Title}} 選擇 {{label:Training.Settings.Difficulty}}、{{label:Training.Settings.Motif}}、{{label:Training.Settings.ShowSolutionLength}}、{{label:Training.Settings.ShowTimer}} 與 {{label:Training.Settings.TimerMode}}。

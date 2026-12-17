@@ -1,14 +1,36 @@
 import type { TFunction } from "i18next";
-import type { TrainingFeedback } from "@/bindings";
+import type { TrainingFeedback, TrainingMode, TrainingPuzzleType } from "@/bindings";
 import { formatThemeLabel } from "@/utils/format";
 import { emojiOf } from "@/components/common/iconCatalog";
+import { numberedMove } from "@/utils/trainingVisualization";
 import { DIFFICULTY_GLYPHS } from "./motifCatalog";
 
-/** The website's glyph for each puzzle type, on the type answers and the revealed type. */
-export const TYPE_GLYPHS = {
+/** The website's glyph for each puzzle type: its mode, its panel, and a mixed puzzle's answer. */
+export const TYPE_GLYPHS: Record<TrainingPuzzleType, string> = {
     tactic: emojiOf("tactics"),
     positional: emojiOf("positional"),
-} as const;
+    preMoves: emojiOf("preMoves"),
+    pieceless: emojiOf("pieceless"),
+    openingBlunder: emojiOf("openingBlunder"),
+};
+
+/** The ChessRiddle source's modes, in the website's order. */
+export function trainingModes(
+    t: TFunction,
+): { mode: TrainingMode; label: string; glyph: string }[] {
+    return [
+        { mode: "tactic", label: t("Training.Tactics"), glyph: TYPE_GLYPHS.tactic },
+        { mode: "positional", label: t("Training.Positional"), glyph: TYPE_GLYPHS.positional },
+        { mode: "mixed", label: t("Training.Mixed"), glyph: emojiOf("mixed") },
+        { mode: "preMoves", label: t("Training.PreMoves"), glyph: TYPE_GLYPHS.preMoves },
+        { mode: "pieceless", label: t("Training.Pieceless"), glyph: TYPE_GLYPHS.pieceless },
+        {
+            mode: "openingBlunder",
+            label: t("Training.OpeningBlunder"),
+            glyph: TYPE_GLYPHS.openingBlunder,
+        },
+    ];
+}
 
 export function motifLabel(name: string, t: TFunction): string {
     const labels: Record<string, string> = {
@@ -146,7 +168,27 @@ export function trainingFeedbackMessage(
             return t("Training.Feedback.LineTooShort");
         case "misclassified":
             return t("Training.Feedback.Misclassified");
+        case "wrongPosition":
+            return feedback.actual === feedback.selected
+                ? // The other side's half of the same move was named.
+                  t("Training.Feedback.WrongPositionSameMove", {
+                      actual: feedback.actual,
+                      move: refutation(feedback, formatSan),
+                  })
+                : t("Training.Feedback.WrongPosition", {
+                      actual: feedback.actual,
+                      selected: feedback.selected,
+                      move: refutation(feedback, formatSan),
+                  });
     }
+}
+
+function refutation(
+    { moveNumber, black, san }: Extract<TrainingFeedback, { code: "wrongPosition" }>,
+    formatSan: (san: string) => string,
+) {
+    const ply = moveNumber * 2 - (black ? 0 : 1);
+    return numberedMove(ply, formatSan(san));
 }
 
 function listFormat(locale: string) {

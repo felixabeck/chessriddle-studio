@@ -13,6 +13,7 @@ import IconAction from "@/components/common/IconAction";
 import { emojiOf } from "@/components/common/iconCatalog";
 import type { TrainingSession } from "@/state/chessRiddleTraining";
 import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
+import { visualizationType } from "@/utils/trainingVisualization";
 import { walkUciLine } from "@/utils/uciLine";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import TrainingCardHeader from "./TrainingCardHeader";
@@ -37,10 +38,11 @@ export default function VariationTreeCard({
 }) {
   const { t, i18n } = useTranslation();
   const formatSan = useFormatSan();
-  const { puzzle, phase, treeStore, atStart } = state;
+  const { puzzle, phase, treeStore, atStart, opening } = state;
   // The opponent's move into the puzzle, shown after "Start" as on the website.
   const entrance = useMemo(() => {
-    if (!puzzle) return null;
+    // An opening blunder has no entrance: which move led to its position is the question.
+    if (!puzzle || puzzle.kind === "openingBlunder") return null;
     const [before, after] = walkUciLine(puzzle.preEntranceFen, [puzzle.entranceMove]);
     return {
       number: `${before.fullmoves}${before.turn === "white" ? "." : "..."}`,
@@ -121,10 +123,10 @@ export default function VariationTreeCard({
       )}
       <Stack gap="xs" className={classes.body}>
         {status}
-        {puzzle && tree && treeStore && entrance && (
+        {puzzle && tree && treeStore && (
           <>
             {/* "Start" and the entrance move lead the line, as on the website. */}
-            {!hidesEntrance && (
+            {entrance && !hidesEntrance && (
               <div className={classes.entranceRow} data-training-entrance>
                 <span className={notationClasses.moveNumber}>{entrance.number}</span>
                 <EntranceCell current={atStart} onClick={() => sessions.step(id, "first")}>
@@ -139,9 +141,24 @@ export default function VariationTreeCard({
               </div>
             )}
             {empty && !puzzle.kind ? (
-              <ClassifyPrompt />
+              <PromptRow title={t("Training.Classify.Question")} data-training-classify>
+                {t("Training.Classify.Prompt")}
+              </PromptRow>
             ) : empty && state.classification ? (
               <ClassificationResult {...state.classification} />
+            ) : empty && visualizationType(puzzle.kind) ? (
+              <PromptRow
+                title={
+                  opening?.selected === 0
+                    ? t("Training.FindOpeningBlunder")
+                    : t("Training.MakeFirstMove")
+                }
+                data-training-empty
+              >
+                {opening?.selected === 0
+                  ? t("Training.ChooseOpeningBlunder")
+                  : t("Training.EnterBothSides")}
+              </PromptRow>
             ) : empty ? (
               <div className={classes.empty} data-training-empty>
                 <span className={classes.emptyIcon}>
@@ -180,8 +197,17 @@ export default function VariationTreeCard({
       </Stack>
       {puzzle && tree && (
         <LineNavigation
-          atFirst={atStart || (hidesEntrance && tree.position.length === 0)}
-          atLast={!atStart && !node?.children.length}
+          atFirst={
+            opening
+              ? opening.selected === 0
+              : atStart ||
+                ((hidesEntrance || puzzle.kind === "openingBlunder") && tree.position.length === 0)
+          }
+          atLast={
+            opening && (empty || opening.selected !== opening.origin)
+              ? opening.selected === opening.limit
+              : !atStart && !node?.children.length
+          }
           onStep={(step) => sessions.step(id, step)}
         >
           {solving && (
@@ -201,23 +227,31 @@ export default function VariationTreeCard({
 }
 
 /**
- * The website's type question for a mixed puzzle, answered before the first move. The answers
- * are the action dock's buttons; question and answer are one compact row, so they stay readable
- * in the training column's fixed height.
+ * What to do before the first move, as one compact row: it stays readable where the training column
+ * is short. Asks a mixed puzzle's type, whose answers are the action dock's buttons, and introduces
+ * a visualization puzzle, whose panel takes the space below.
  */
-function ClassifyPrompt() {
-  const { t } = useTranslation();
+function PromptRow({
+  title,
+  children,
+  ...marker
+}: {
+  title: string;
+  children: ReactNode;
+  "data-training-classify"?: boolean;
+  "data-training-empty"?: boolean;
+}) {
   return (
-    <div className={classes.typeRow} data-training-classify>
+    <div className={classes.typeRow} {...marker}>
       <span className={classes.emptyIcon}>
         <Emoji glyph={emojiOf("thinking")} size="1.1rem" />
       </span>
       <div>
         <Text size="sm" fw={600}>
-          {t("Training.Classify.Question")}
+          {title}
         </Text>
         <Text size="xs" c="dimmed">
-          {t("Training.Classify.Prompt")}
+          {children}
         </Text>
       </div>
     </div>

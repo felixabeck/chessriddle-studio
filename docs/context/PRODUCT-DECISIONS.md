@@ -1744,3 +1744,12 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-17):** "on the website, when I load a puzzle, at first I see the starting position and then shortly after I see the animation of the entrance move. I would like to have the same thing in studio." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
 - **Decided by the implementing session (not Felix's words):** the setting is changed on the website only, Studio has no switch for it. Leaving the tab during the second stops it, and coming back starts it again.
 - **Date:** 2026-12-17.
+
+## 2026-12-17 — The website's visualization puzzles come to Studio; no empty engine card while solving
+
+- **Question:** Felix wants training-plan sessions in Studio. They need the website's puzzle types first. In which order do they come, and what stands in the place of the engine while a puzzle is being solved?
+- **Choice (Felix, 2026-12-17, accepting the recommendation):** First Pre-moves, Pieceless and Opening blunder together, then Evaluation, then Conversion and Resistance, Coordinates, Quickstart sessions and last the automatic training log (issue #21). Every type is recorded for the Coach from the start, with a proper start time and active time. The area under the training column shows what the puzzle type needs while solving, and the engine only after the answer; where a puzzle needs nothing there, the variation tree takes the space.
+- **Felix's words (verbatim, 2026-12-17):** "before I can do the training plan sessions in Studio, I need to implement all the puzzle types that I have on the website first". On the engine: "In the website it's done so that the engine panel is not visible when you submit because here you can't activate the engine anyway. So this is just an empty panel and only when I submit the puzzle then the engine panel appears. ... it also doesn't make sense to show an empty panel that doesn't do anything in the sub before you submit, right?" On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Training-plan sessions before the puzzle types exist.
+- **Decided by the implementing session (not Felix's words):** lesson training follows the same engine rule; spoken moves, the opening filter, hiding the whole board and the guided second attempt of the website are left out for now. Technical record: `d-20261217-05`.
+- **Date:** 2026-12-17.

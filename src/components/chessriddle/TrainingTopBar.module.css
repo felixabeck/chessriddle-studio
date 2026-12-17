@@ -98,8 +98,9 @@
   }
 }
 
-/* The mode menu never outgrows a narrow window; its longer items wrap. */
+/* The mode menu never outgrows a narrow or low window: its longer items wrap and the list scrolls. */
 .menu {
+  overflow-y: auto;
   max-width: calc(100vw - 2 * var(--mantine-spacing-xs));
 }
 

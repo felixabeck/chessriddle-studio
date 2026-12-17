@@ -2,7 +2,7 @@ import { Button, Group, Loader, Paper, Portal, Stack, Text } from "@mantine/core
 import { type Move, opposite, parseUci } from "chessops";
 import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import { ArrowLeft, ArrowRight, CircleCheck, CircleX, Eye, RotateCcw } from "lucide-react";
-import { useContext, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { continuationBrushes, reviewFocusArrows } from "@/components/boards/continuationArrows";
@@ -15,7 +15,7 @@ import treeClasses from "@/components/chessriddle/VariationTreeCard.module.css";
 import { emojiOf } from "@/components/common/iconCatalog";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import PuzzleBoardSurface from "@/components/puzzles/PuzzleBoardSurface";
-import { BoardNotationVisibilityContext } from "@/components/tabs/boardNotationVisibility";
+import { useHiddenNotationArea } from "@/components/tabs/boardNotationVisibility";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import {
   activeUserReportsAtom,
@@ -54,13 +54,9 @@ export default function MistakePractice({ session }: { session: MistakePracticeS
   const [, setSession] = useAtom(useTabAtom(mistakePracticeFamily));
   const engines = useAtomValue(enginesAtom);
   const reportSettings = useAtomValue(reportSettingsAtom);
-  const setNotationHidden = useContext(BoardNotationVisibilityContext);
 
   // The exercise needs the board and one panel; the notation would show the game's moves.
-  useEffect(() => {
-    setNotationHidden(true);
-    return () => setNotationHidden(false);
-  }, [setNotationHidden]);
+  useHiddenNotationArea(true);
 
   const check = useRef<AbortController | null>(null);
   // A check belongs to this mount. Leaving the tab or the exercise cancels it and gives the try

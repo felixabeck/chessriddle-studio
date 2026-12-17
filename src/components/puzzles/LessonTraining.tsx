@@ -20,6 +20,7 @@ import { emojiOf } from "@/components/common/iconCatalog";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { QualityRatingPanel } from "@/components/panels/practice/QualityRatingPanel";
 import PuzzleBoardSurface from "./PuzzleBoardSurface";
+import { useHiddenNotationArea } from "@/components/tabs/boardNotationVisibility";
 import TrainingCardHeader from "@/components/chessriddle/TrainingCardHeader";
 import TrainingEngineCard from "@/components/chessriddle/TrainingEngineCard";
 import { LineNavigation, SideToMovePill } from "@/components/chessriddle/TrainingTreeParts";
@@ -88,6 +89,9 @@ export default function LessonTraining({
   const node = tree?.currentNode();
   const { phase } = state;
   const revealed = phase === "revealed";
+  // The engine appears with the revealed lesson; before it the area would be empty.
+  const engineTree = revealed ? state.treeStore : null;
+  useHiddenNotationArea(!engineTree);
   const canReveal = sessions.canReveal(state);
   const group = effectiveLessonGroup(state);
 
@@ -361,18 +365,18 @@ export default function LessonTraining({
           )}
         </div>
       </Portal>
-      <Portal target="#bottomRight" style={{ height: "100%" }}>
-        <TrainingEngineCard
-          id={id}
-          treeStore={state.treeStore}
-          open={revealed}
-          analysing
-          autoStarted={state.engineAutoStarted}
-          onAutoStarted={markEngineAutoStarted}
-          waitingText={t("LessonTraining.EngineWaiting")}
-          onOpenAnalysis={openAnalysis}
-        />
-      </Portal>
+      {engineTree && (
+        <Portal target="#bottomRight" style={{ height: "100%" }}>
+          <TrainingEngineCard
+            id={id}
+            treeStore={engineTree}
+            analysing
+            autoStarted={state.engineAutoStarted}
+            onAutoStarted={markEngineAutoStarted}
+            onOpenAnalysis={openAnalysis}
+          />
+        </Portal>
+      )}
     </>
   );
 }

@@ -157,7 +157,8 @@ async fn an_append_creates_the_session_and_an_end_closes_it_once() {
         .unwrap()
         .unwrap();
     assert_eq!(summary.attempts, 2);
-    assert_eq!(summary.started_at, T0 as i64);
+    // The first exercise was shown 2.1 s before its answer.
+    assert_eq!(summary.started_at, T0 as i64 - 2100);
     assert_eq!(summary.last_at, T0 as i64 + 9000);
     assert_eq!(summary.ended_at, None);
     assert_eq!((summary.right, summary.wrong, summary.solutions), (1, 1, 1));
@@ -399,9 +400,9 @@ async fn the_tool_lists_sessions_and_reads_a_practice_session_exactly() {
         .await
         .unwrap();
     let head = "Session s1 (repertoire practice): Sicilian.pgn, chapter 1, due cards\n\
-                Started t0, ended t20.\n\
+                Started t-2, ended t20.\n\
                 2 attempts: 1 right, 1 wrong, 0 new shown first; 0 with a hint, 1 with the \
-                solution shown; average response 3.7 s.";
+                solution shown; about 0 min spent; average response 3.7 s.";
     assert_eq!(
         run_tool(&tools, json!({})).await,
         format!(
@@ -716,6 +717,9 @@ fn recorded(at: f64, number: i32) -> PracticeAttemptInput {
                 correct_move: Some("f1c4".into()),
                 incorrect_move_path: Some(vec![0]),
             },
+            pre_moves: None,
+            revealed: false,
+            opening: None,
         }),
     }
 }
@@ -996,6 +1000,31 @@ async fn a_note_is_written_replaced_and_removed_on_a_wrong_puzzle_only() {
 }
 
 #[tokio::test]
+async fn a_session_starts_when_its_first_exercise_is_shown_and_counts_no_breaks() {
+    let (store, _dir) = store();
+    let start = riddle("active");
+    let minute = 60_000.0;
+    let answered = |at: f64, response_ms| PracticeAttemptInput {
+        response_ms,
+        ..right(at)
+    };
+    // Two minutes on the first exercise, three to the second answer, then an hour away.
+    let attempts = [
+        answered(T0, 120_000),
+        answered(T0 + 3.0 * minute, 30_000),
+        answered(T0 + 63.0 * minute, 20_000),
+    ];
+    append_session(&store, start, attempts.to_vec())
+        .await
+        .unwrap();
+    let (sessions, _) = store.list(0, 20, &CancellationToken::new()).await.unwrap();
+    assert_eq!(sessions[0].started_at, T0 as i64 - 120_000);
+    assert_eq!(sessions[0].active_ms, (2 + 3 + 10) * 60_000);
+    let (text, _) = format_list(&sessions, 0, 1, &time, 4096);
+    assert!(text.contains("; about 15 min spent;"), "{text}");
+}
+
+#[tokio::test]
 async fn every_stored_session_can_be_listed() {
     let (store, _dir) = store();
     for index in 1..=45 {
@@ -1053,6 +1082,7 @@ fn a_list_page_stops_before_a_session_that_does_not_fit() {
         hints: 0,
         solutions: 0,
         average_ms: None,
+        active_ms: 0,
         puzzles: None,
     };
     let sessions = [session("a"), session("b"), session("c")];

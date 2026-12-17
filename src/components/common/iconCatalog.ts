@@ -49,6 +49,9 @@ export const EMOJI_IDENTITIES = {
     tactics: { glyph: "⚔️", chessRiddle: "puzzle_type.tactic" },
     positional: { glyph: "🧭", chessRiddle: "puzzle_type.positional" },
     mixed: { glyph: "🎲", chessRiddle: "puzzle_type.mixed" },
+    preMoves: { glyph: "⏩", chessRiddle: "puzzle_type.pre_moves" },
+    pieceless: { glyph: "👻", chessRiddle: "puzzle_type.pieceless" },
+    openingBlunder: { glyph: "📖", chessRiddle: "puzzle_type.opening_blunder" },
     thinking: { glyph: "🤔", chessRiddle: "common.thinking" },
     variationTree: { glyph: "🌳", chessRiddle: "common.tree" },
     endgames: { glyph: "⏳", chessRiddle: "motif.endgame" },
@@ -108,11 +111,13 @@ export function emojiOf(id: EmojiId): string {
 
 /**
  * Overlaps that predate the one-glyph rule and were kept deliberately (Felix, 2026-11-25). Any other
- * shared glyph fails the catalogue test.
+ * shared glyph fails the catalogue test. The book came with the website's Opening blunder mode, whose
+ * own glyph the repertoire already used.
  */
 export const ACCEPTED_EMOJI_OVERLAPS: readonly { glyph: string; ids: readonly EmojiId[] }[] = [
     { glyph: "🗂️", ids: ["tabsFiles", "allFiles"] },
     { glyph: "♟️", ids: ["board", "game"] },
+    { glyph: "📖", ids: ["openingBlunder", "repertoire"] },
 ];
 
 interface LucideIdentity {

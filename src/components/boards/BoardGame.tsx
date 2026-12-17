@@ -66,7 +66,7 @@ import { getMainlineUcis, isCurrentQueuedGameUpdate } from "./gameSession";
 import { useGameReconciliation, useReconciliationState } from "./useGameReconciliation";
 import { useGameSetup } from "./useGameSetup";
 import { useNativeGameOwnership } from "./useNativeGameOwnership";
-import { BoardNotationVisibilityContext } from "../tabs/boardNotationVisibility";
+import { useHiddenNotationArea } from "../tabs/boardNotationVisibility";
 import {
   recordGameCommandError,
   translateGameCommandError,
@@ -974,12 +974,7 @@ function BoardGame({ tabId: ownerTabId }: { tabId: string }) {
 
   // Before a game from the starting position there are no moves to show, so the set-up form
   // gets the notation's room. Moves to play on from, and the position editor, keep it.
-  const setNotationHidden = useContext(BoardNotationVisibilityContext);
-  const hideNotation = gameState === "settingUp" && !editingMode && root.children.length === 0;
-  useEffect(() => {
-    setNotationHidden(hideNotation);
-  }, [hideNotation, setNotationHidden]);
-  useEffect(() => () => setNotationHidden(false), [setNotationHidden]);
+  useHiddenNotationArea(gameState === "settingUp" && !editingMode && root.children.length === 0);
 
   const timeControlsStartable =
     hasStartableTimeControl(player1Settings) && hasStartableTimeControl(player2Settings);

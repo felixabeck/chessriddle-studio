@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles und Taktiktraining
 summary: Löse Taktikaufgaben mit dem Online-Training von ChessRiddle oder mit lokalen Puzzledatenbanken.
-source: 0e6e3d2fa47c998e
+source: f2f290acd8a30c9a
 ---
 
 Um Puzzles zu lösen, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Puzzle.Title}}.
@@ -12,6 +12,11 @@ Wenn das ChessRiddle-Training verfügbar ist, kannst du oben im Puzzle-Panel mit
 **{{label:Puzzle.Source.ChessRiddle}}** erfordert ein verbundenes ChessRiddle-Konto (du kannst es direkt im Puzzle-Panel oder auf [[page:accounts]] verbinden):
 - Wähle im Modusmenü {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} oder {{label:Training.Mistakes}}. Eine positionelle Aufgabe löst du mit genau einem Zug.
 - In {{label:Training.Mixed}} entscheidest du zuerst, ob die Aufgabe taktisch oder positionell ist. Ein falscher Tipp macht den Versuch falsch. {{label:Training.Settings.PositionalPercentage}} in den Einstellungen legt fest, wie viele gemischte Aufgaben positionell sind.
+- Drei Modi trainieren das Sehen des Bretts im Kopf. Was du dafür brauchst, steht im Bereich unter der Trainingsspalte; nach dem Absenden erscheint dort die Engine.
+  - {{label:Training.PreMoves}}: Der Bereich nennt die zuletzt gespielten Züge, das Brett zeigt aber noch die Stellung davor. Löse die Stellung, zu der sie führen.
+  - {{label:Training.Pieceless}}: Das Brett ist leer, der Bereich nennt die Figuren. {{label:Training.ShowPieces}} blendet sie ein.
+  - {{label:Training.OpeningBlunder}}: Ein Zug in der Liste {{label:Training.OpeningMoves}} war ein Fehler deines Gegners. Wähle ihn aus und gib dann die Widerlegung ein. Mit {{label:Training.ShowOpeningMoves}} folgt das Brett der Liste.
+  - Wer Figuren oder Züge einblendet oder einen Hinweis holt, spielt den Versuch ungewertet.
 - Spiele die Züge für beide Seiten auf dem Brett und sende deine Variante ab.
 - Mit einer KI-Verbindung schaut sich der Coach über {{label:Training.CoachFeedback}} die Aufgaben deines laufenden Durchgangs an. Er sieht jede Variante, die du eingereicht hast, und warum eine Aufgabe falsch war. Nach einer falschen Aufgabe nimmt {{label:Training.Note.Title}} daneben eine kurze Notiz für ihn auf, wenn du möchtest. Nennt der Coach eine deiner Aufgaben, öffnet ein Klick auf ihre Nummer sie auf einem Analysebrett.
 - Klicke auf {{label:Training.Settings.Title}}, um {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} und {{label:Training.Settings.TimerMode}} einzustellen.

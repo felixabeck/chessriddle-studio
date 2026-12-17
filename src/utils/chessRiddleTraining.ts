@@ -1,6 +1,7 @@
 import { type Chess, makeUci, parseUci } from "chessops";
 import { makeFen } from "chessops/fen";
 import type {
+    PracticeOpening,
     PracticePuzzleRecord,
     TrainingPuzzle,
     TrainingTreeNode,
@@ -10,6 +11,7 @@ import { makeMove } from "@/state/store/tree";
 import { positionFromFen } from "./chessops";
 import { type SolutionMark, type SolutionMarks, solutionMarkKey } from "./solutionMarks";
 import { defaultTree, getBoardState, type TreeNode, type TreeState } from "./treeReducer";
+import { trainingGameSteps } from "./trainingVisualization";
 import { canonicalMove, uciMove as move, uciNode, uciPosition as position } from "./uciLine";
 
 // Mirrors the native submission bound from the server contract.
@@ -121,7 +123,7 @@ export function trainingVerdictTree(
     submittedRoot: TreeNode,
     verdict: TrainingVerdict,
     solutionShown: boolean,
-): { tree: TreeState; marks: SolutionMarks } {
+): MarkedTree {
     const tree = defaultTree(puzzle.decisionFen);
     tree.headers.orientation = puzzle.sideToMove;
     tree.root = structuredClone(submittedRoot);
@@ -203,9 +205,82 @@ export function trainingVerdictTree(
     return { tree, marks };
 }
 
+/** The verdict's tree or, for an opening blunder, the opening with everything attached to it. */
+export type MarkedTree = { tree: TreeState; marks: SolutionMarks };
+
+/**
+ * An opening blunder's verdict: the game from its first move up to the later of the blunder and the
+ * chosen half-move, with the submitted line after the chosen half-move and the correction, or the
+ * revealed solution, after the blunder, where the tree opens. A line entered after another move than
+ * the blunder was not checked, so it stays unmarked. A move the game also played joins the game.
+ */
+export function openingVerdictTree(
+    { game, selectedPly }: PracticeOpening,
+    submittedRoot: TreeNode,
+    verdict: TrainingVerdict,
+    solutionShown: boolean,
+): MarkedTree {
+    const steps = trainingGameSteps(game.moves.slice(0, Math.max(game.ply, selectedPly ?? 0)));
+    const solverSide = position(steps[game.ply].fen).turn;
+    const tree = defaultTree(steps[0].fen);
+    tree.headers.orientation = solverSide;
+    let parent = tree.root;
+    for (const step of steps.slice(1)) {
+        const child: TreeNode = { ...defaultTree(step.fen).root, move: step.move, san: step.san };
+        parent.children.push(child);
+        parent = child;
+    }
+    const marks = new Map<string, SolutionMark>();
+    const join = (
+        target: TreeNode,
+        at: number[],
+        source: TreeNode,
+        from: number[],
+        own: SolutionMarks,
+    ) =>
+        source.children.forEach((child, index) => {
+            let place = target.children.findIndex((known) => known.san === child.san);
+            if (place < 0) place = target.children.push({ ...child, children: [] }) - 1;
+            const path = [...at, place];
+            const origin = [...from, index];
+            const value = own.get(solutionMarkKey(origin));
+            if (value) marks.set(solutionMarkKey(path), value);
+            join(target.children[place], path, child, origin, own);
+        });
+    /** Joins `line` to the game after half-move `ply`. */
+    const attach = (ply: number, line: TreeNode, own: SolutionMarks) => {
+        const path = Array.from({ length: ply }, () => 0);
+        let node = tree.root;
+        for (const index of path) node = node.children[index];
+        join(node, path, line, [], own);
+    };
+    const decision = { decisionFen: steps[game.ply].fen, sideToMove: solverSide };
+    const found = selectedPly === game.ply;
+    // Without a half-move nothing was entered, and the solver's tree may stand anywhere.
+    if (!found && selectedPly !== null) attach(selectedPly, submittedRoot, new Map());
+    const judged = trainingVerdictTree(
+        decision,
+        found ? submittedRoot : defaultTree(decision.decisionFen).root,
+        verdict,
+        solutionShown,
+    );
+    attach(game.ply, judged.tree.root, judged.marks);
+    if (!found && !solutionShown && verdict.correctMove) {
+        const { tree: correction } = trainingVerdictTree(
+            decision,
+            defaultTree(decision.decisionFen).root,
+            { ...verdict, correctVariation: [verdict.correctMove] },
+            true,
+        );
+        attach(game.ply, correction.root, new Map([[solutionMarkKey([0]), "correction"]]));
+    }
+    tree.position = Array.from({ length: game.ply }, () => 0);
+    return { tree, marks };
+}
+
 /**
  * A recorded puzzle as an analysis tree: everything that was submitted, the correction of a wrong
- * move and the reference solution, with `words` as comments on the start, on the correction and
+ * move and the reference solution, with `words` as comments where the puzzle starts, on the correction and
  * where the solution leaves the submitted moves. A submission that was only too short gets no
  * solution: its puzzle may still be open.
  */
@@ -221,13 +296,17 @@ export function recordedPuzzleTree(
     };
     // With the solution shown, nothing may have been entered.
     if (puzzle.tree.move) enter(root, puzzle.tree);
-    const { tree, marks } = trainingVerdictTree(
-        { decisionFen: fen, sideToMove: position(fen).turn },
-        root,
-        puzzle.verdict,
-        !puzzle.verdict.tooShort,
-    );
-    tree.root.comment = words.start;
+    const { tree, marks } = puzzle.opening
+        ? openingVerdictTree(puzzle.opening, root, puzzle.verdict, !puzzle.verdict.tooShort)
+        : trainingVerdictTree(
+              { decisionFen: fen, sideToMove: position(fen).turn },
+              root,
+              puzzle.verdict,
+              !puzzle.verdict.tooShort,
+          );
+    let start = tree.root;
+    for (const index of tree.position) start = start.children[index];
+    start.comment = words.start;
     const visit = (node: TreeNode, path: number[], entered: boolean) =>
         node.children.forEach((child, index) => {
             const childPath = [...path, index];

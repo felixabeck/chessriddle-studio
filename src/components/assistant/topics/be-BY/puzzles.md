@@ -2,7 +2,7 @@
 id: puzzles
 title: Галаваломкі і тактычная трэніроўка
 summary: Рашэнне тактычных задач з дапамогай анлайн-трэніроўкі ChessRiddle або аўтаномных баз задач.
-source: 0e6e3d2fa47c998e
+source: f2f290acd8a30c9a
 ---
 
 Каб пачаць рашаць галаваломкі, адкрыйце [[page:new-tab]] і націсніце {{label:Home.Card.Puzzle.Title}}.
@@ -12,6 +12,11 @@ source: 0e6e3d2fa47c998e
 **{{label:Puzzle.Source.ChessRiddle}}** патрабуе падключанага акаўнта ChessRiddle (падключыць яго можна непасрэдна з панэлі задач або на старонцы [[page:accounts]]):
 - Выберыце ў меню рэжыму {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} або {{label:Training.Mistakes}}. Пазіцыйная задача вырашаецца роўна адным ходам.
 - У рэжыме {{label:Training.Mixed}} спачатку вызначце, тактычная задача ці пазіцыйная. Няправільны адказ робіць спробу няправільнай. {{label:Training.Settings.PositionalPercentage}} у наладах вызначае, колькі змешаных задач будуць пазіцыйнымі.
+- Тры рэжымы вучаць бачыць дошку ў думках. Усё патрэбнае — у панэлі пад калонкай трэніроўкі; пасля адпраўкі там з’яўляецца рухавік.
+  - {{label:Training.PreMoves}}: панэль пералічвае апошнія зробленыя хады, але дошка яшчэ паказвае пазіцыю да іх. Рашыце пазіцыю, да якой яны вядуць.
+  - {{label:Training.Pieceless}}: дошка пустая, а панэль пералічвае фігуры. {{label:Training.ShowPieces}} выводзіць іх на дошку.
+  - {{label:Training.OpeningBlunder}}: адзін ход у спісе {{label:Training.OpeningMoves}} быў памылкай саперніка. Выберыце яго, потым увядзіце абвяржэнне. З {{label:Training.ShowOpeningMoves}} дошка ідзе за спісам.
+  - Калі паказаць фігуры або хады ці ўзяць падказку, спроба не ўплывае на рэйтынг.
 - Увядзіце хады за абодва бакі на дошцы, а затым адпраўце сваё рашэнне.
 - З падключэннем ШІ {{label:Training.CoachFeedback}} дазваляе трэнеру паглядзець задачы вашай бягучай серыі. Ён бачыць кожны адпраўлены варыянт і чаму задача не вырашана. Пасля няправільнай задачы {{label:Training.Note.Title}} побач прымае кароткую нататку для яго, калі хочаце. Калі трэнер называе адну з вашых задач, націсніце на яе нумар, каб адкрыць яе на дошцы аналізу.
 - Націсніце {{label:Training.Settings.Title}}, каб выбраць {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} і {{label:Training.Settings.TimerMode}}.

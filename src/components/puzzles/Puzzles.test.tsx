@@ -1,3 +1,4 @@
+import { BoardNotationVisibilityContext } from "@/components/tabs/boardNotationVisibility";
 import { WorkspaceTabScope } from "@/state/tabScope";
 import { MantineProvider } from "@mantine/core";
 import { Provider, createStore, useAtom, type PrimitiveAtom } from "jotai";
@@ -61,6 +62,7 @@ import enUSCatalogue from "@/translation/en-US.json";
 import Puzzles, { leaveLessonTraining } from "./Puzzles";
 import ChessRiddleTraining from "@/components/chessriddle/ChessRiddleTraining";
 import { defaultTrainingSettings } from "@/state/chessRiddleTrainingSettings";
+import { nextRequest } from "@/tests/trainingFixtures";
 import type AddPuzzle from "./AddPuzzle";
 import {
   selectedPuzzleIndex,
@@ -303,6 +305,7 @@ const trainingPuzzle: TrainingPuzzle = {
   puzzleRating: 1500,
   solutionPlyCount: 3,
   kind: "tactic",
+  game: null,
 };
 const connectedAccount = {
   status: "connected",
@@ -329,6 +332,25 @@ test.each(shippedCatalogues())(
   },
 );
 
+const wrongVerdict: TrainingVerdict = {
+  isCorrect: false,
+  tooShort: false,
+  ratingChange: 0,
+  playerRating: null,
+  puzzleRating: 1500,
+  rated: false,
+  ratingPending: false,
+  feedback: { code: "incorrect" },
+  correctVariation: [],
+  incorrectMove: null,
+  correctMove: null,
+  incorrectMovePath: null,
+};
+/** Whether the view hides the area under the training column right now. */
+let areaHidden = false;
+const setAreaHidden = (hidden: boolean) => {
+  areaHidden = hidden;
+};
 async function renderSource(
   puzzleSource?: "chessriddle" | "offline" | "lessons",
   { entranceDue = false } = {},
@@ -527,10 +549,11 @@ async function renderLessons(items: { entry: NotebookEntry; review: null }[]) {
 test("after Reveal a different move is marked, the board is free and the line can be stepped", async () => {
   await renderLessons([{ entry: lessonEntry, review: null }]);
   await act(async () => mocks.board!.movable!.events!.after!("d7", "d5", { premove: false }));
+  expect(areaHidden).toBe(true);
   await act(async () => buttonStartingWith("LessonTraining.Reveal")!.click());
   expect(document.querySelector('[data-lesson-training-same="false"]')).not.toBeNull();
-  // The engine card runs on the revealed line instead of waiting.
-  expect(document.body.textContent).not.toContain("LessonTraining.EngineWaiting");
+  // The engine card runs on the revealed line, and takes no room before it.
+  expect(areaHidden).toBe(false);
   expect(document.querySelector('[data-testid="engines-panel"]')).not.toBeNull();
   const tree = () => lessonSessions.get("puzzles-test")!.treeStore!.getState();
   expect(tree().root.children.map((child) => child.san)).toEqual(["c5", "d5"]);
@@ -641,6 +664,26 @@ test("caught up offers training anyway", async () => {
   expect(lessonSessions.get("puzzles-test")?.phase).toBe("thinking");
 });
 
+test("the area under the training column appears with the engine and goes with the next puzzle", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  await renderSource("chessriddle");
+  const engine = () => document.querySelector("#bottomRight [data-training-engine]");
+  expect(areaHidden).toBe(true);
+  expect(engine()).toBeNull();
+  mocks.chessriddleTrainingSubmit.mockResolvedValue(wrongVerdict);
+  await clickTraining("Training.ShowSolution");
+  expect(areaHidden).toBe(false);
+  expect(engine()).not.toBeNull();
+  await clickTraining("Training.Next");
+  expect(areaHidden).toBe(true);
+  expect(engine()).toBeNull();
+  // Offline puzzles keep their history there.
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('input[value="offline"]')!.click(),
+  );
+  expect(areaHidden).toBe(false);
+});
+
 test("switching from ChessRiddle to the lessons ends the ChessRiddle run", async () => {
   mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
   mocks.notebookLessonTrainingItems.mockResolvedValue({ items: [], groups: [] });
@@ -714,22 +757,7 @@ test("the rendered source control disables during submission and enables after s
   ];
   expect(inputs()).toHaveLength(3);
   expect(inputs().every((node) => node.disabled)).toBe(true);
-  await act(async () =>
-    pending.resolve({
-      isCorrect: false,
-      tooShort: false,
-      ratingChange: 0,
-      playerRating: null,
-      puzzleRating: 1500,
-      rated: false,
-      ratingPending: false,
-      feedback: { code: "incorrect" },
-      correctVariation: [],
-      incorrectMove: null,
-      correctMove: null,
-      incorrectMovePath: null,
-    }),
-  );
+  await act(async () => pending.resolve(wrongVerdict));
   expect(inputs().every((node) => !node.disabled)).toBe(true);
 });
 
@@ -742,20 +770,7 @@ test("Feedback from the Coach sends the run's attempts so far; leaving for offli
   await act(async () => atoms.set(coachOn.atom as PrimitiveAtom<boolean>, true));
   // Nothing kept yet: the action stands but waits for the first attempt.
   expect(action()?.disabled).toBe(true);
-  mocks.chessriddleTrainingSubmit.mockResolvedValue({
-    isCorrect: false,
-    tooShort: false,
-    ratingChange: 0,
-    playerRating: null,
-    puzzleRating: 1500,
-    rated: false,
-    ratingPending: false,
-    feedback: { code: "incorrect" },
-    correctVariation: [],
-    incorrectMove: null,
-    correctMove: null,
-    incorrectMovePath: null,
-  });
+  mocks.chessriddleTrainingSubmit.mockResolvedValue(wrongVerdict);
   mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
   await clickTraining("Training.ShowSolution");
   const session = sessions.get("puzzles-test")?.coachSession;
@@ -1043,17 +1058,12 @@ test("the mode menu offers Positional and Mixed and loads each item's own source
   });
   mocks.chessriddleTrainingMotifs.mockResolvedValue(["fork"]);
   await renderSource("chessriddle");
-  const last = () => mocks.chessriddleTrainingNext.mock.calls.at(-1)?.slice(0, 2);
-  expect(last()).toEqual(["tactics", "tactic"]);
+  const last = () => mocks.chessriddleTrainingNext.mock.calls.at(-1)?.[0];
+  expect(last()).toMatchObject({ source: "tactics", mode: "tactic" });
   mocks.chessriddleTrainingNext.mockResolvedValueOnce(positionalTrainingPuzzle);
   await clickModeMenu("Training.Positional");
   expect(mocks.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-    "tactics",
-    "positional",
-    [],
-    0,
-    null,
-    null,
+    nextRequest("tactics", "positional", [], 0, null, null),
   );
   expect(document.querySelector("[data-training-mode]")?.textContent).toContain(
     "Training.Positional",
@@ -1061,23 +1071,13 @@ test("the mode menu offers Positional and Mixed and loads each item's own source
   mocks.chessriddleTrainingNext.mockResolvedValueOnce(maskedTrainingPuzzle);
   await clickModeMenu("Training.Mixed");
   expect(mocks.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-    "tactics",
-    "mixed",
-    [],
-    0,
-    null,
-    70,
+    nextRequest("tactics", "mixed", [], 0, null, 70),
   );
   await clickModeMenu("Training.Mistakes");
-  expect(last()).toEqual(["mistakes", "tactic"]);
+  expect(last()).toMatchObject({ source: "mistakes", mode: "tactic" });
   await clickModeMenu("Training.Tactics");
   expect(mocks.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-    "tactics",
-    "tactic",
-    [],
-    0,
-    "fork",
-    null,
+    nextRequest("tactics", "tactic", [], 0, "fork", null),
   );
 });
 
@@ -1214,12 +1214,7 @@ test("the settings show the positional share only for Mixed and the motif only f
   );
   await vi.waitFor(() =>
     expect(mocks.chessriddleTrainingNext).toHaveBeenLastCalledWith(
-      "tactics",
-      "mixed",
-      [],
-      0,
-      null,
-      60,
+      nextRequest("tactics", "mixed", [], 0, null, 60),
     ),
   );
 });
@@ -1485,22 +1480,7 @@ test("the board keeps the puzzle position while solving unless Show moves is on"
   await submitting;
   expect(sessions.get("puzzles-test")?.phase).toBe("submitting");
   expect(boards()[0]).toBe(trainingPuzzle.decisionFen);
-  await act(async () =>
-    pending.resolve({
-      isCorrect: false,
-      tooShort: false,
-      ratingChange: 0,
-      playerRating: null,
-      puzzleRating: 1500,
-      rated: false,
-      ratingPending: false,
-      feedback: { code: "incorrect" },
-      correctVariation: [],
-      incorrectMove: null,
-      correctMove: null,
-      incorrectMovePath: null,
-    }),
-  );
+  await act(async () => pending.resolve(wrongVerdict));
   // After the verdict the board follows the line again.
   expect(boards()).toHaveLength(1);
   await act(async () => sessions.next("puzzles-test"));
@@ -3881,7 +3861,9 @@ async function renderPuzzles({
           <WorkspaceTabScope tabId="puzzles-test">
             <TreeStateProvider id="puzzles-test" initial={initial}>
               <CaptureTreeStore />
-              <Puzzles id="puzzles-test" />
+              <BoardNotationVisibilityContext.Provider value={setAreaHidden}>
+                <Puzzles id="puzzles-test" />
+              </BoardNotationVisibilityContext.Provider>
             </TreeStateProvider>
           </WorkspaceTabScope>
         </Provider>

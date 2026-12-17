@@ -5,6 +5,7 @@ import type {
     TrainingMode,
     TrainingPuzzle,
     TrainingPuzzleType,
+    TrainingSettings,
     TrainingSource,
     TrainingSubmission,
     TrainingVerdict,
@@ -13,11 +14,11 @@ import { ChessRiddleCommandError, requiresChessRiddleConnection } from "@/platfo
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { trainingSettings } from "./chessRiddleTrainingSettings";
-import { trainingSummary } from "./chessRiddleTrainingSummary";
+import { trainingRating, trainingSummary } from "./chessRiddleTrainingSummary";
 import { createTreeStore, type TreeStore } from "./store/tree";
 import { defaultTree } from "@/utils/treeReducer";
 import { produce } from "immer";
-import { parseUci } from "chessops";
+import { type Move, parseUci } from "chessops";
 import type { SolutionMarks } from "@/utils/solutionMarks";
 import {
     MAX_RECORDED_MOVES,
@@ -33,6 +34,7 @@ import {
     MAX_TRAINING_DURATION_MS,
     MAX_TRAINING_EXCLUSIONS,
     canSubmitTraining,
+    openingVerdictTree,
     trainingDecision,
     trainingLine,
     trainingMoveNotice,
@@ -40,6 +42,14 @@ import {
     trainingVerdictTree,
     verdictWrongMovePath,
 } from "@/utils/chessRiddleTraining";
+import {
+    type TrainingGameStep,
+    announcedFrom,
+    emptyBoardFen,
+    openingLimit,
+    trainingGameSteps,
+    visualizationType,
+} from "@/utils/trainingVisualization";
 
 type TrainingApi = Pick<
     typeof tauri,
@@ -58,11 +68,60 @@ export function trainingFetchMode(source: TrainingSource, mode: TrainingMode): T
 }
 
 /**
- * With the website's Show moves off, the board keeps the puzzle position while the line is being
- * entered and submitted: nothing moves on it, so the entered moves make no sound either.
+ * What the board keeps showing while the moves are entered beside it, or null where it follows
+ * them; nothing moves on a still board, so the entered moves make no sound either. With the
+ * website's Show moves off that is the puzzle position, and before the entrance move the start
+ * position. Pre-moves keeps the position before the
+ * announced moves, Pieceless an empty board until the pieces are shown, and an opening blunder the
+ * initial position or, with its opening shown, the browsed one.
  */
-export function trainingHidesLine(phase: TrainingSession["phase"], showMoves: boolean): boolean {
-    return (phase === "solving" || phase === "submitting") && !showMoves;
+export function trainingStillBoard(
+    state: TrainingSession,
+    settings: Pick<
+        TrainingSettings,
+        "showMoves" | "showEntranceMove" | "preMoves" | "showOpeningMoves"
+    >,
+): { fen: string; lastMove?: Move } | null {
+    const { puzzle, phase, game, opening } = state;
+    if (!puzzle) return null;
+    const type = visualizationType(puzzle.kind);
+    if (!type) {
+        if ((phase !== "solving" && phase !== "submitting") || settings.showMoves) return null;
+        if (state.atStart) return { fen: puzzle.preEntranceFen };
+        return {
+            fen: puzzle.decisionFen,
+            lastMove: trainingHidesEntrance(phase, settings.showEntranceMove)
+                ? undefined
+                : parseUci(puzzle.entranceMove),
+        };
+    }
+    if (phase === "verdict") return null;
+    const step = (ply: number) => {
+        const { fen, move } = game![ply];
+        return { fen, lastMove: move ?? undefined };
+    };
+    switch (type) {
+        case "preMoves":
+            return step(announcedFrom(game!, settings.preMoves));
+        case "pieceless":
+            if (!state.piecesShown) return { fen: emptyBoardFen(puzzle.decisionFen) };
+            return settings.showMoves ? null : { fen: puzzle.decisionFen };
+        case "openingBlunder":
+            if (settings.showMoves) return null;
+            return step(settings.showOpeningMoves ? opening!.selected : 0);
+    }
+}
+
+/** A tree for the solver's line from `fen`, seen from the solver's side. */
+function solvingTree(fen: string, side: TrainingPuzzle["sideToMove"]) {
+    const tree = defaultTree(fen);
+    tree.headers.orientation = side;
+    return tree;
+}
+
+/** What a submission answers: its moves and, for an opening blunder, where they start. */
+function submissionKey(tree: TrainingSubmission["tree"], selectedPly: number | null): string {
+    return JSON.stringify([tree, selectedPly]);
 }
 
 /**
@@ -95,7 +154,32 @@ export type TrainingSession = {
     upgradeError: AccountError | null;
     puzzle: TrainingPuzzle | null;
     treeStore: TreeStore | null;
-    inputNotice: "oneSolverMove" | "inputLimit" | "oneDecision" | "classifyFirst" | null;
+    /** The positions of the puzzle's game, index 0 the initial one; null where it has no game. */
+    game: TrainingGameStep[] | null;
+    /**
+     * Solving an opening blunder: the half-move shown, the one the line starts after (the tree is
+     * rooted there), and the last one that can be chosen. Both are 0 at Start. Once a line is
+     * entered, only its own half-move is answered, and only another line can replace it.
+     */
+    opening: { selected: number; origin: number; limit: number } | null;
+    /** A move entered after another half-move than the line's, until the user confirms it. */
+    replacement: string | null;
+    /** The pieces of a pieceless puzzle are on the board now. */
+    piecesShown: boolean;
+    /** What the puzzle hides was shown on the board at some time while solving it. */
+    revealed: boolean;
+    /**
+     * This visualization attempt cannot be rated any more: the account's Show moves was on, what
+     * the puzzle hides was shown, or a hint was given.
+     */
+    unratedOnly: boolean;
+    inputNotice:
+        | "oneSolverMove"
+        | "inputLimit"
+        | "oneDecision"
+        | "classifyFirst"
+        | "selectOpeningMove"
+        | null;
     rejectedTree: string | null;
     phase: "idle" | "loading" | "solving" | "submitting" | "verdict" | "error" | "empty";
     elapsedStart: number | null;
@@ -210,6 +294,12 @@ function trainingAttempt(
                     ? verdict.playerRating - verdict.ratingChange
                     : submitted.playerRating,
             tree: request.tree,
+            preMoves: submitted.preMoves,
+            revealed: submitted.revealed,
+            opening:
+                submitted.game && request.opening
+                    ? { game: submitted.game, selectedPly: request.opening.selectedPly }
+                    : null,
             verdict: {
                 ...verdict,
                 correctVariation: verdict.correctVariation.slice(0, MAX_RECORDED_SHOWN_PLIES),
@@ -223,7 +313,7 @@ function trainingAttempt(
                   // The server's change may carry a fraction; the store keeps whole points, as shown.
                   ratingChange: verdict.rated ? Math.round(verdict.ratingChange) : null,
                   shownLine: sanLine(
-                      request.decisionFen,
+                      request.opening?.solutionFen ?? request.decisionFen,
                       verdict.correctVariation,
                       MAX_RECORDED_SHOWN_PLIES,
                   ),
@@ -245,6 +335,10 @@ type CoachCopy = {
     hintUsed: boolean;
     difficulty: number | null;
     playerRating: number | null;
+    /** How many half-moves a pre-moves puzzle announced. */
+    preMoves: number | null;
+    revealed: boolean;
+    game: TrainingPuzzle["game"];
 };
 
 /** What the Coach's record says was practised in a run. */
@@ -288,6 +382,15 @@ const retryable = new Set<AccountError>([
     "engineUnavailable",
 ]);
 
+const noVisualization = {
+    game: null,
+    opening: null,
+    replacement: null,
+    piecesShown: false,
+    revealed: false,
+    unratedOnly: false,
+} satisfies Partial<TrainingSession>;
+
 /** Memory is owned by tabs, independently of their mounted views. No puzzle reaches storage. */
 export function createChessRiddleTrainingSessions(
     api: TrainingApi,
@@ -311,6 +414,7 @@ export function createChessRiddleTrainingSessions(
                     upgradeError: null,
                     puzzle: null,
                     treeStore: null,
+                    ...noVisualization,
                     inputNotice: null,
                     rejectedTree: null,
                     phase: "idle",
@@ -424,6 +528,60 @@ export function createChessRiddleTrainingSessions(
             );
         }
     };
+    /**
+     * What the account's settings show of a visualization puzzle costs the rating, also when it is
+     * switched off again: Show moves for all three, the opening's positions for an opening blunder.
+     */
+    const applyShownMoves = (entry: Entry) => {
+        const { puzzle, phase, revealed, unratedOnly } = entry.state;
+        const type = visualizationType(puzzle?.kind);
+        if (!type || phase !== "solving") return;
+        const { showMoves, showOpeningMoves } = settings.get().values;
+        const shown = type === "openingBlunder" && (showMoves || showOpeningMoves);
+        if ((!shown || revealed) && (!showMoves || unratedOnly)) return;
+        publish(entry, { rated: false, unratedOnly: true, revealed: revealed || shown });
+    };
+    settings.subscribe(() => entries.forEach(applyShownMoves));
+    /**
+     * Shows half-move `ply` of the opening. Without a line the solver's tree starts there; an
+     * entered line keeps its own start.
+     */
+    const browse = (entry: Entry, ply: number) => {
+        const { opening, game, treeStore, puzzle } = entry.state;
+        const tree = treeStore?.getState();
+        if (!opening || !game || !puzzle || !tree || ply < 0 || ply > opening.limit) return;
+        const empty = tree.root.children.length === 0;
+        if (empty) tree.setState(solvingTree(game[ply].fen, puzzle.sideToMove));
+        else tree.goToStart();
+        publish(entry, {
+            opening: { ...opening, selected: ply, origin: empty ? ply : opening.origin },
+            replacement: null,
+            inputNotice: null,
+        });
+    };
+    /** Takes the solver's line away; an opening blunder then starts where the opening stands. */
+    const clearLine = (entry: Entry) => {
+        const { treeStore, puzzle, opening } = entry.state;
+        const tree = treeStore?.getState();
+        if (!tree || !puzzle) return;
+        tree.setState(solvingTree(tree.root.fen, puzzle.sideToMove));
+        if (opening) browse(entry, opening.selected);
+    };
+    /** The line navigation of an opening blunder: the opening and, from its start on, the line. */
+    const stepOpening = (entry: Entry, action: "first" | "previous" | "next" | "last") => {
+        const { opening, treeStore } = entry.state;
+        const tree = treeStore?.getState();
+        if (!opening || !tree) return;
+        const hasLine = tree.root.children.length > 0;
+        if (action === "first") browse(entry, 0);
+        else if (action === "previous") {
+            if (tree.position.length) tree.goToPrevious();
+            else browse(entry, opening.selected - 1);
+        } else if (hasLine && (action === "last" || opening.selected === opening.origin)) {
+            if (action === "last") tree.goToBranchEnd();
+            else tree.goToNext();
+        } else browse(entry, action === "last" ? opening.limit : opening.selected + 1);
+    };
     const current = (tabId: string, entry: Entry, identity: symbol) =>
         entries.get(tabId) === entry && entry.request === identity;
     const begin = (entry: Entry) => {
@@ -510,6 +668,7 @@ export function createChessRiddleTrainingSessions(
             phase: "loading",
             puzzle: null,
             treeStore: null,
+            ...noVisualization,
             inputNotice: null,
             rejectedTree: null,
             verdict: null,
@@ -538,34 +697,54 @@ export function createChessRiddleTrainingSessions(
             const motif =
                 selectedSource === "tactics" && fetchMode === "tactic" ? effective.motif : null;
             const difficulty = selectedSource === "tactics" ? effective.difficulty : null;
-            const puzzle = await api.chessriddleTrainingNext(
-                selectedSource,
-                fetchMode,
-                selectedSource === "mistakes" ? [...entry.state.timedOutMistakeIds] : [],
+            const puzzle = await api.chessriddleTrainingNext({
+                source: selectedSource,
+                mode: fetchMode,
+                excludeIds:
+                    selectedSource === "mistakes" ? [...entry.state.timedOutMistakeIds] : [],
                 difficulty,
                 motif,
-                fetchMode === "mixed" ? effective.positionalPercentage : null,
-            );
+                positionalPercentage: fetchMode === "mixed" ? effective.positionalPercentage : null,
+                pieces: fetchMode === "pieceless" ? effective.pieces : null,
+                openingMoves: fetchMode === "openingBlunder" ? effective.openingMoves : null,
+            });
             if (!current(tabId, entry, identity)) return;
             if (puzzle) trainingDecision(puzzle);
+            const game = puzzle?.game ? trainingGameSteps(puzzle.game.moves) : null;
+            const opening =
+                puzzle?.kind === "openingBlunder" && puzzle.game
+                    ? {
+                          selected: 0,
+                          origin: 0,
+                          limit: openingLimit(puzzle.game, effective.openingMoves),
+                      }
+                    : null;
             let treeStore: TreeStore | null = null;
             if (puzzle) {
-                const tree = defaultTree(puzzle.decisionFen);
-                tree.headers.orientation = puzzle.sideToMove;
                 const store = createTreeStore(
                     undefined,
-                    tree,
+                    solvingTree(
+                        opening && game ? game[0].fen : puzzle.decisionFen,
+                        puzzle.sideToMove,
+                    ),
                     undefined,
-                    () => !trainingHidesLine(entry.state.phase, settings.get().values.showMoves),
+                    () => trainingStillBoard(entry.state, settings.get().values) === null,
                 );
                 treeStore = store;
-                // Any move away from the decision position leaves the start position.
-                entry.unsubscribeTree = store.subscribe(() =>
-                    publish(
-                        entry,
-                        entry.state.atStart && store.getState().position.length ? LEFT_START : {},
-                    ),
-                );
+                entry.unsubscribeTree = store.subscribe(() => {
+                    const inLine = store.getState().position.length > 0;
+                    const { atStart, opening } = entry.state;
+                    publish(entry, {
+                        // Any move away from the decision position leaves the start position.
+                        ...(atStart && inLine && LEFT_START),
+                        // A move of the line is shown, so the opening stands where the line starts.
+                        ...(opening &&
+                            inLine && {
+                                opening: { ...opening, selected: opening.origin },
+                                replacement: null,
+                            }),
+                    });
+                });
             }
             publish(entry, {
                 puzzle,
@@ -573,14 +752,17 @@ export function createChessRiddleTrainingSessions(
                 difficulty,
                 rated: selectedSource === "tactics" && effective.ratedDefault,
                 treeStore,
+                game,
+                opening,
                 phase: puzzle ? "solving" : "empty",
                 elapsedStart: puzzle ? now() : null,
                 // The puzzle opens before the opponent's move, as on the website, unless the
-                // account hides that move.
-                ...(puzzle && effective.showEntranceMove
+                // account hides that move. A visualization puzzle's board shows no move into it.
+                ...(puzzle && effective.showEntranceMove && !visualizationType(puzzle.kind)
                     ? { atStart: true, entrancePending: true }
                     : LEFT_START),
             });
+            applyShownMoves(entry);
         } catch (cause) {
             if (current(tabId, entry, identity)) failure(entry, "next", cause);
         } finally {
@@ -616,6 +798,7 @@ export function createChessRiddleTrainingSessions(
             hint: null,
             hintPending: false,
             hintError: null,
+            replacement: null,
         });
         try {
             const verdict = await api.chessriddleTrainingSubmit(request);
@@ -626,20 +809,29 @@ export function createChessRiddleTrainingSessions(
             if (!current(tabId, entry, identity)) return;
             let solutionMarks: SolutionMarks | null = null;
             if (!verdict.tooShort && entry.state.puzzle && entry.state.treeStore) {
-                const result = trainingVerdictTree(
-                    entry.state.puzzle,
-                    entry.state.treeStore.getState().root,
-                    verdict,
-                    request.solutionShown,
-                );
+                const { puzzle, treeStore } = entry.state;
+                const { root } = treeStore.getState();
+                const result =
+                    puzzle.game && request.opening
+                        ? openingVerdictTree(
+                              { game: puzzle.game, selectedPly: request.opening.selectedPly },
+                              root,
+                              verdict,
+                              request.solutionShown,
+                          )
+                        : trainingVerdictTree(puzzle, root, verdict, request.solutionShown);
                 solutionMarks = result.marks;
-                entry.state.treeStore.getState().setState(result.tree);
+                treeStore.getState().setState(result.tree);
             }
             publish(entry, {
                 verdict,
                 solutionMarks,
-                rejectedTree: verdict.tooShort ? JSON.stringify(request.tree) : null,
+                rejectedTree: verdict.tooShort
+                    ? submissionKey(request.tree, request.opening?.selectedPly ?? null)
+                    : null,
                 phase: verdict.tooShort ? "solving" : "verdict",
+                // The verdict's tree holds the opening itself.
+                opening: verdict.tooShort ? entry.state.opening : null,
                 frozenSubmission: null,
             });
         } catch (cause) {
@@ -654,11 +846,15 @@ export function createChessRiddleTrainingSessions(
         const { puzzle, treeStore, elapsedStart } = entry.state;
         // A mixed puzzle is solved, and its solution shown, only after the type guess.
         if (!treeStore || !puzzle.kind || (!solutionShown && !canSubmit(tabId))) return;
-        const tree = trainingSubmissionTree(treeStore.getState().root);
+        const { root } = treeStore.getState();
+        const tree = trainingSubmissionTree(root);
+        const { game, opening } = entry.state;
+        // The solution can be asked for before any answer: then no half-move was named.
+        const selectedPly = opening && root.children.length ? opening.origin : null;
         const request: TrainingSubmission = Object.freeze({
             puzzleId: puzzle.id,
             source: puzzle.source,
-            decisionFen: puzzle.decisionFen,
+            decisionFen: game && selectedPly !== null ? game[selectedPly].fen : puzzle.decisionFen,
             tree,
             elapsedMs: Math.min(
                 MAX_TRAINING_DURATION_MS,
@@ -670,17 +866,21 @@ export function createChessRiddleTrainingSessions(
             motif: entry.state.motif,
             kind: puzzle.kind,
             classifiedAs: entry.state.classification?.classifiedAs ?? null,
+            opening: opening ? { selectedPly, solutionFen: puzzle.decisionFen } : null,
         });
         entry.coachCopy = {
             request,
-            line: trainingLine({
-                root: treeStore.getState().root,
-                position: mainlinePath(treeStore.getState().root),
-            }),
-            root: treeStore.getState().root,
+            line: trainingLine({ root, position: mainlinePath(root) }),
+            root,
             hintUsed: entry.state.hintUsed,
             difficulty: entry.state.difficulty,
-            playerRating: summary.get().ratings[puzzle.kind].rating,
+            playerRating: summary.get().ratings[trainingRating(puzzle.kind)].rating,
+            preMoves:
+                puzzle.kind === "preMoves" && game
+                    ? game.length - 1 - announcedFrom(game, settings.get().values.preMoves)
+                    : null,
+            revealed: entry.state.revealed,
+            game: puzzle.game,
         };
         await send(tabId, entry, request);
     };
@@ -703,7 +903,8 @@ export function createChessRiddleTrainingSessions(
             !!state.puzzle?.kind &&
             !!tree &&
             canSubmitTraining(tree, inputRules(state).threshold) &&
-            JSON.stringify(trainingSubmissionTree(tree.root)) !== state.rejectedTree
+            submissionKey(trainingSubmissionTree(tree.root), state.opening?.origin ?? null) !==
+                state.rejectedTree
         );
     };
     /** The toggle only applies before the first move and before a hint, as on the website. */
@@ -715,8 +916,42 @@ export function createChessRiddleTrainingSessions(
             state.source === "tactics" &&
             !!state.puzzle?.kind &&
             !state.hintUsed &&
+            !state.unratedOnly &&
             !state.treeStore?.getState().root.children.length
         );
+    };
+    const append = (tabId: string, token: string) => {
+        const entry = entries.get(tabId);
+        // The start position is before the opponent's entrance move: nothing is played there.
+        if (!entry || entry.state.phase !== "solving" || !entry.state.puzzle || entry.state.atStart)
+            return;
+        const tree = entry.state.treeStore?.getState();
+        if (!tree) return;
+        if (!entry.state.puzzle.kind) {
+            publish(entry, { inputNotice: "classifyFirst" });
+            return;
+        }
+        const { opening } = entry.state;
+        if (opening?.selected === 0) {
+            publish(entry, { inputNotice: "selectOpeningMove" });
+            return;
+        }
+        if (opening && opening.selected !== opening.origin) {
+            publish(entry, { replacement: token });
+            return;
+        }
+        const gate = trainingMoveNotice(tree, token, inputRules(entry.state).cap);
+        if (gate.notice) {
+            publish(entry, {
+                // Every refused move of a one-decision puzzle gets the website's one notice.
+                inputNotice: entry.state.puzzle.kind === "positional" ? "oneDecision" : gate.notice,
+            });
+            return;
+        }
+        // A move already in the tree is entered again: it sounds as a new move would.
+        if (gate.existing !== undefined) tree.goToMoveWithSound([...tree.position, gate.existing]);
+        else if (gate.move) tree.makeMove({ payload: gate.move, changeHeaders: false });
+        if (entry.state.inputNotice) publish(entry, { inputNotice: null });
     };
     const retry = async (tabId: string) => {
         const entry = entries.get(tabId);
@@ -801,36 +1036,35 @@ export function createChessRiddleTrainingSessions(
             entries.delete(tabId);
             entry?.listeners.clear();
         },
-        append(tabId: string, token: string) {
+        append,
+        /** Shows half-move `ply` of an opening blunder's opening, 0 for its start. */
+        browseOpening(tabId: string, ply: number) {
             const entry = entries.get(tabId);
-            // The start position is before the opponent's entrance move: nothing is played there.
+            if (entry?.state.phase === "solving") browse(entry, ply);
+        },
+        /** Answers whether the entered line gives way to the move entered after another half-move. */
+        settleReplacement(tabId: string, accept: boolean) {
+            const entry = entries.get(tabId);
+            const { replacement, opening, phase } = entry?.state ?? {};
+            if (!entry || !opening || !replacement || phase !== "solving") return;
+            publish(entry, { replacement: null });
+            if (!accept) return;
+            clearLine(entry);
+            append(tabId, replacement);
+        },
+        /** Shows or hides the pieces of a pieceless puzzle; having seen them costs the rating. */
+        showPieces(tabId: string, piecesShown: boolean) {
+            const entry = entries.get(tabId);
             if (
                 !entry ||
                 entry.state.phase !== "solving" ||
-                !entry.state.puzzle ||
-                entry.state.atStart
+                entry.state.puzzle?.kind !== "pieceless"
             )
                 return;
-            const tree = entry.state.treeStore?.getState();
-            if (!tree) return;
-            if (!entry.state.puzzle.kind) {
-                publish(entry, { inputNotice: "classifyFirst" });
-                return;
-            }
-            const gate = trainingMoveNotice(tree, token, inputRules(entry.state).cap);
-            if (gate.notice) {
-                publish(entry, {
-                    // Every refused move of a one-decision puzzle gets the website's one notice.
-                    inputNotice:
-                        entry.state.puzzle.kind === "positional" ? "oneDecision" : gate.notice,
-                });
-                return;
-            }
-            // A move already in the tree is entered again: it sounds as a new move would.
-            if (gate.existing !== undefined)
-                tree.goToMoveWithSound([...tree.position, gate.existing]);
-            else if (gate.move) tree.makeMove({ payload: gate.move, changeHeaders: false });
-            if (entry.state.inputNotice) publish(entry, { inputNotice: null });
+            publish(entry, {
+                piecesShown,
+                ...(piecesShown && { revealed: true, rated: false, unratedOnly: true }),
+            });
         },
         /** After the verdict the board is free for analysis; moves join the same tree as variations. */
         explore(tabId: string, token: string) {
@@ -848,11 +1082,8 @@ export function createChessRiddleTrainingSessions(
             if (!tree) return;
             const target = path ?? tree.position;
             if (target.length) tree.deleteMove(target);
-            else {
-                const empty = defaultTree(entry.state.puzzle!.decisionFen);
-                empty.headers.orientation = entry.state.puzzle!.sideToMove;
-                tree.setState(empty);
-            }
+            if (!target.length || !entry.state.treeStore?.getState().root.children.length)
+                clearLine(entry);
             publish(entry, { inputNotice: null });
         },
         promote(tabId: string, path: number[]) {
@@ -887,11 +1118,27 @@ export function createChessRiddleTrainingSessions(
             );
             publish(entry, { inputNotice: null });
         },
-        /** "first", and "previous" at the decision position, show the position before the entrance move. */
+        /**
+         * The line navigation. "first", and "previous" at the decision position, show the position
+         * before the entrance move; an opening blunder has none and walks its opening instead.
+         */
         step(tabId: string, action: "first" | "previous" | "next" | "last") {
             const entry = entries.get(tabId);
             const tree = entry?.state.treeStore?.getState();
             if (!entry || !tree) return;
+            if (entry.state.opening) {
+                // A failed submission keeps the answer as it was sent.
+                if (entry.state.phase === "solving") stepOpening(entry, action);
+                return;
+            }
+            // An opening blunder's tree starts with the game itself.
+            if (entry.state.puzzle?.kind === "openingBlunder") {
+                if (action === "first") tree.goToStart();
+                else if (action === "previous") tree.goToPrevious();
+                else if (action === "next") tree.goToNext();
+                else tree.goToBranchEnd();
+                return;
+            }
             if (entry.state.atStart) {
                 if (action === "next" || action === "last") leaveStart(entry);
                 if (action === "last") tree.goToBranchEnd();
@@ -911,13 +1158,21 @@ export function createChessRiddleTrainingSessions(
             entry.state.treeStore?.getState().goToStart();
             leaveStart(entry);
         },
-        /** Asks the server for the source square of the best move in the current position. */
+        /**
+         * Asks the server for the source square of the best move in the current position. An opening
+         * blunder's hint is the blunder itself, which Studio knows.
+         */
         async hint(tabId: string) {
             const entry = entries.get(tabId);
             const { puzzle, treeStore, phase, atStart, hintPending } = entry?.state ?? {};
             const tree = treeStore?.getState();
             if (!entry || !puzzle?.kind || !tree || phase !== "solving" || atStart || hintPending)
                 return;
+            if (puzzle.kind === "openingBlunder") {
+                // Studio names the blunder itself, so the attempt is sent as unrated.
+                publish(entry, { hintUsed: true, rated: false, unratedOnly: true });
+                return;
+            }
             const fen = tree.currentNode().fen;
             const identity = Symbol("training hint");
             entry.hintRequest = identity;
@@ -940,6 +1195,9 @@ export function createChessRiddleTrainingSessions(
                         hint: { fen, square },
                         hintPending: false,
                         hintUsed: entry.state.hintUsed || square !== null,
+                        // The server does not rate it either; the choice shows so at once.
+                        ...(square !== null &&
+                            visualizationType(puzzle.kind) && { rated: false, unratedOnly: true }),
                     });
             } catch (cause) {
                 if (live())
@@ -1029,15 +1287,7 @@ export function createChessRiddleTrainingSessions(
 
 export const chessRiddleTrainingSessions = createChessRiddleTrainingSessions({
     chessriddleTrainingAvailable: () => tauri.chessriddleTrainingAvailable(),
-    chessriddleTrainingNext: (source, mode, excludeIds, difficulty, motif, positionalPercentage) =>
-        tauri.chessriddleTrainingNext(
-            source,
-            mode,
-            excludeIds,
-            difficulty,
-            motif,
-            positionalPercentage,
-        ),
+    chessriddleTrainingNext: (request) => tauri.chessriddleTrainingNext(request),
     chessriddleMistakeCount: () => tauri.chessriddleMistakeCount(),
     chessriddleTrainingSubmit: (request) => tauri.chessriddleTrainingSubmit(request),
     chessriddleTrainingHint: (request) => tauri.chessriddleTrainingHint(request),

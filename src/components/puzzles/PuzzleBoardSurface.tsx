@@ -10,6 +10,7 @@ import BoardFrame from "@/components/boards/BoardFrame";
 import BoardSurround from "@/components/boards/BoardSurround";
 import PromotionModal from "@/components/boards/PromotionModal";
 import { usePromotionDrop } from "@/components/boards/usePromotionDrop";
+import { positionFromFen } from "@/utils/chessops";
 import { moveHighlightAtom, showCoordinatesAtom, showDestsAtom } from "@/state/atoms";
 import { coordinatesOnBoard } from "@/state/boardSurround";
 import classes from "@/styles/Chessboard.module.css";
@@ -23,7 +24,7 @@ export default function PuzzleBoardSurface({
   canPlay,
   onMove,
   drawable,
-  stillPosition,
+  still = null,
   withVariationChooser = false,
 }: {
   position: Chess | null;
@@ -34,10 +35,11 @@ export default function PuzzleBoardSurface({
   onMove: (move: Move) => void | Promise<void>;
   drawable?: Config["drawable"];
   /**
-   * Keeps this position on the board while moves are still entered in `position`: the website's
-   * Show moves turned off. `lastMove` then belongs to this position.
+   * Keeps this board in view while moves are still entered in `position`: the website's Show moves
+   * turned off. It may be a board without pieces, which is no legal position. The highlighted move
+   * is then its own.
    */
-  stillPosition?: Chess | null;
+  still?: { fen: string; lastMove?: Move } | null;
   withVariationChooser?: boolean;
 }) {
   const { ref, height } = useElementSize();
@@ -70,7 +72,7 @@ export default function PuzzleBoardSurface({
   const input = (
     <Chessground
       animation={{ enabled: true }}
-      {...coordinatesOnBoard(stillPosition ? "no" : coordinates)}
+      {...coordinatesOnBoard(still ? "no" : coordinates)}
       orientation={orientation}
       drawable={{ enabled: true, visible: true, ...drawable }}
       movable={{
@@ -82,10 +84,10 @@ export default function PuzzleBoardSurface({
           after: drop.after,
         },
       }}
-      lastMove={!stillPosition && moveHighlight && lastMove ? chessgroundMove(lastMove) : undefined}
+      lastMove={!still && moveHighlight && lastMove ? chessgroundMove(lastMove) : undefined}
       turnColor={turn}
       fen={fen ?? positionFen}
-      check={!stillPosition && moveHighlight && position?.isCheck()}
+      check={!still && moveHighlight && position?.isCheck()}
     />
   );
   return (
@@ -100,19 +102,22 @@ export default function PuzzleBoardSurface({
             orientation={orientation}
           />
           <BoardSurround orientation={orientation} />
-          {stillPosition && (
+          {still && (
             <Chessground
               animation={{ enabled: true }}
               {...coordinatesOnBoard(coordinates)}
               orientation={orientation}
               viewOnly
-              lastMove={moveHighlight && lastMove ? chessgroundMove(lastMove) : undefined}
-              turnColor={stillPosition.turn}
-              fen={makeFen(stillPosition.toSetup())}
-              check={moveHighlight && stillPosition.isCheck()}
+              lastMove={
+                moveHighlight && still.lastMove ? chessgroundMove(still.lastMove) : undefined
+              }
+              // The side to move decides which king is marked as checked.
+              turnColor={still.fen.split(" ")[1] === "b" ? "black" : "white"}
+              fen={still.fen}
+              check={moveHighlight && positionFromFen(still.fen)[0]?.isCheck()}
             />
           )}
-          {stillPosition ? (
+          {still ? (
             <Box className={surfaceClasses.inputLayer} data-puzzle-input-layer>
               {input}
             </Box>

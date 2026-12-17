@@ -11,6 +11,11 @@ When ChessRiddle training is available, you can switch between {{label:Puzzle.So
 **{{label:Puzzle.Source.ChessRiddle}}** requires a connected ChessRiddle account (you can connect directly from the puzzle panel or on [[page:accounts]]):
 - Choose {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} or {{label:Training.Mistakes}} in the mode menu. A positional puzzle takes exactly one move.
 - In {{label:Training.Mixed}}, first decide whether the puzzle is tactical or positional. A wrong guess makes the attempt incorrect. {{label:Training.Settings.PositionalPercentage}} in the settings sets how many mixed puzzles are positional.
+- Three modes train seeing the board in your head. What you need is in the panel under the training column, where the engine appears after you submit.
+  - {{label:Training.PreMoves}}: the panel lists the moves that were just played, but the board still shows the position before them. Solve the position they lead to.
+  - {{label:Training.Pieceless}}: the board is empty and the panel lists the pieces. {{label:Training.ShowPieces}} shows them.
+  - {{label:Training.OpeningBlunder}}: one move in the {{label:Training.OpeningMoves}} list was a mistake by your opponent. Select it, then enter the refutation. {{label:Training.ShowOpeningMoves}} lets the board follow the list.
+  - Showing the pieces or moves, or asking for a hint, makes the attempt unrated.
 - Enter moves for both sides on the board, then submit your line.
 - With an AI connection, {{label:Training.CoachFeedback}} lets the Coach look at the puzzles of your current run. It sees every line you submitted and why a puzzle failed. After a wrong puzzle, {{label:Training.Note.Title}} next to it takes a short note for it, if you like. When the Coach names one of your puzzles, click its number to open it on an analysis board.
 - Click {{label:Training.Settings.Title}} to choose {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}}, and {{label:Training.Settings.TimerMode}}.

@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles y entrenamiento táctico
 summary: Resuelve táctica con el entrenamiento en línea de ChessRiddle o con bases de datos de puzles sin conexión.
-source: 0e6e3d2fa47c998e
+source: f2f290acd8a30c9a
 ---
 
 Para empezar a resolver puzles, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Puzzle.Title}}.
@@ -12,6 +12,11 @@ Cuando el entrenamiento de ChessRiddle esté disponible, puedes cambiar entre {{
 **{{label:Puzzle.Source.ChessRiddle}}** requiere una cuenta conectada de ChessRiddle (puedes conectarla directamente desde el panel de puzles o en [[page:accounts]]):
 - Elige {{label:Training.Tactics}}, {{label:Training.Positional}}, {{label:Training.Mixed}} o {{label:Training.Mistakes}} en el menú de modo. Un problema posicional se resuelve con exactamente una jugada.
 - En {{label:Training.Mixed}}, decide primero si el problema es táctico o posicional. Una respuesta incorrecta hace que el intento sea incorrecto. {{label:Training.Settings.PositionalPercentage}} en los ajustes fija cuántos problemas mixtos son posicionales.
+- Tres modos entrenan a ver el tablero mentalmente. Lo que necesitas está en el panel bajo la columna de entrenamiento, donde aparece el motor después de enviar.
+  - {{label:Training.PreMoves}}: el panel muestra las últimas jugadas, pero el tablero sigue en la posición anterior a ellas. Resuelve la posición a la que llevan.
+  - {{label:Training.Pieceless}}: el tablero está vacío y el panel enumera las piezas. {{label:Training.ShowPieces}} las muestra.
+  - {{label:Training.OpeningBlunder}}: una jugada de la lista {{label:Training.OpeningMoves}} fue un error de tu rival. Selecciónala y luego introduce la refutación. Con {{label:Training.ShowOpeningMoves}}, el tablero sigue la lista.
+  - Mostrar las piezas o las jugadas, o pedir una pista, hace que el intento no puntúe.
 - Introduce las jugadas para ambos bandos en el tablero y envía tu línea.
 - Con una conexión de IA, {{label:Training.CoachFeedback}} permite que el Coach examine los problemas de tu serie actual. Ve cada variante que enviaste y por qué falló un problema. Después de un problema fallado, {{label:Training.Note.Title}} justo al lado admite una nota breve para él, si quieres. Cuando el Coach nombra uno de tus problemas, haz clic en su número para abrirlo en un tablero de análisis.
 - Haz clic en {{label:Training.Settings.Title}} para elegir {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} y {{label:Training.Settings.TimerMode}}.

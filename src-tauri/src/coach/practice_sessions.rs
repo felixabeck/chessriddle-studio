@@ -27,7 +27,7 @@
 //! files and created again empty. When the store opens, every session without an end is closed
 //! at its last attempt: no session of an earlier run of Studio can still be going on.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use chrono::{Local, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -72,6 +72,9 @@ pub(crate) const MAX_MOVES_PLAYED: usize = 10;
 pub(crate) const MAX_SHOWN_PLIES: usize = 40;
 /// The most characters of the player's note about a puzzle.
 const MAX_NOTE_CHARS: usize = 500;
+/// The most of the time between two answers that counts as spent on the session; more is a break.
+const MAX_ACTIVE_GAP_MS: i64 = 10 * MS_PER_MINUTE;
+const MS_PER_MINUTE: i64 = 60_000;
 /// Sessions the tool lists at once without a session id.
 const LISTED_SESSIONS: u32 = 20;
 /// Attempts one full read fetches before the tool bound cuts the text.
@@ -301,6 +304,9 @@ pub(crate) struct SessionSummary {
     pub solutions: u32,
     /// The average response time of the asked attempts, in milliseconds.
     pub average_ms: Option<u32>,
+    /// The time spent on the session: the first response and the time from answer to answer, each
+    /// counted up to `MAX_ACTIVE_GAP_MS`.
+    pub active_ms: i64,
     /// The totals of the session's recorded puzzles.
     pub puzzles: Option<PuzzleTotals>,
 }
@@ -534,7 +540,8 @@ impl PracticeSessionStore {
                 |row| row.get(0),
             )?;
             let mut select = open.prepare(&format!(
-                "{SUMMARY_SELECT} WHERE {KNOWN_SURFACE} ORDER BY s.Seq DESC LIMIT ?1 OFFSET ?2"
+                "{} WHERE {KNOWN_SURFACE} ORDER BY s.Seq DESC LIMIT ?1 OFFSET ?2",
+                *SUMMARY_SELECT
             ))?;
             let rows = select.query_map([limit, offset], row_to_summary)?;
             let mut sessions = Vec::new();
@@ -679,8 +686,9 @@ impl StoreDomainError for PracticeStoreError {
 /// The surfaces this version knows, for the rows of `PracticeSessions s` it lists and counts.
 const KNOWN_SURFACE: &str = "s.Surface IN ('practice', 'chessriddle')";
 
-const SUMMARY_SELECT: &str =
-    "SELECT s.Id, s.Surface, s.Subject, s.StartedAt, s.LastAt, s.EndedAt, \
+static SUMMARY_SELECT: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT s.Id, s.Surface, s.Subject, s.StartedAt, s.LastAt, s.EndedAt, \
      s.Attempts, s.Cut, \
      (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id AND a.Result = 'right'), \
      (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id AND a.Result = 'wrong'), \
@@ -691,8 +699,13 @@ const SUMMARY_SELECT: &str =
      (SELECT AVG(a.ResponseMs) FROM PracticeAttempts a WHERE a.SessionId = s.Id \
          AND a.Result NOT IN ('introduced', 'tooShort')), \
      (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id \
-         AND a.Result = 'tooShort') \
-     FROM PracticeSessions s";
+         AND a.Result = 'tooShort'), \
+     (SELECT SUM(MAX(0, MIN(gap, {MAX_ACTIVE_GAP_MS}))) FROM (SELECT a.At - COALESCE( \
+         LAG(a.At) OVER (ORDER BY a.Ord), a.At - a.ResponseMs) AS gap \
+         FROM PracticeAttempts a WHERE a.SessionId = s.Id)) \
+     FROM PracticeSessions s"
+    )
+});
 
 /// A summary row; `None` for a row whose surface this version does not know.
 fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<SessionSummary>> {
@@ -717,6 +730,7 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<SessionSum
         solutions: row.get(12)?,
         average_ms: average.map(|ms| ms.round() as u32),
         too_short: row.get(14)?,
+        active_ms: row.get::<_, Option<i64>>(15)?.unwrap_or(0),
         puzzles: None,
     }))
 }
@@ -800,7 +814,10 @@ fn append_in(
             count
         }
         None => {
-            let first = attempts.first().map_or(0, |(at, _)| *at);
+            // The session began when its first exercise was shown, not when it was answered.
+            let first = attempts.first().map_or(0, |(at, attempt)| {
+                at.saturating_sub(i64::from(attempt.response_ms)).max(0)
+            });
             let seq: i64 = tx.query_row(
                 "SELECT COALESCE(MAX(Seq), 0) + 1 FROM PracticeSessions",
                 [],
@@ -883,7 +900,7 @@ fn read_in(
 ) -> Result<Option<(SessionSummary, Vec<AttemptRow>)>, StoreOpError<PracticeStoreError>> {
     let summary = connection
         .query_row(
-            &format!("{SUMMARY_SELECT} WHERE s.Id = ?1"),
+            &format!("{} WHERE s.Id = ?1", *SUMMARY_SELECT),
             [id],
             row_to_summary,
         )
@@ -1168,6 +1185,10 @@ fn session_head(summary: &SessionSummary, time: &dyn Fn(i64) -> String) -> Strin
         "; {} with a hint, {} with the solution shown",
         summary.hints, summary.solutions
     ));
+    counts.push_str(&format!(
+        "; about {} min spent",
+        (summary.active_ms + MS_PER_MINUTE / 2) / MS_PER_MINUTE
+    ));
     if let Some(average) = summary.average_ms {
         counts.push_str(&format!("; average response {}", seconds(average)));
     }
@@ -1260,7 +1281,11 @@ fn attempt_line(surface: PracticeSurface, attempt: &AttemptRow) -> String {
 /// The rest of the line of an attempt with a puzzle record: everything that was submitted, the
 /// reason it failed for and what the player says about it.
 fn puzzle_line(line: &mut String, attempt: &AttemptRow, puzzle: &PracticePuzzle) {
-    line.push_str(&format!(" {}, FEN {}", facts_text(puzzle), attempt.fen));
+    line.push_str(&format!(
+        " {}, FEN {}",
+        facts_text(puzzle, &attempt.fen),
+        attempt.fen
+    ));
     let tree = tree_text(&attempt.fen, &puzzle.tree);
     if tree.is_empty() {
         line.push_str("; nothing submitted");

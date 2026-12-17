@@ -65,21 +65,15 @@ function session(patch: Partial<TrainingSession> = {}): TrainingSession {
 }
 /** Stable, as ChessRiddle training's memoised callback is. */
 const onAutoStarted = () => mocks.markEngineAutoStarted("display-tab");
-/** ChessRiddle training's mapping of its session onto the shared card. */
+/** The card for a session in its verdict, the only state ChessRiddle training renders it in. */
 const render = (state: TrainingSession) =>
   h.render(
     <TrainingEngineCard
       id="display-tab"
-      treeStore={state.treeStore}
-      open={state.phase === "verdict"}
+      treeStore={state.treeStore!}
       analysing={!state.atStart}
       autoStarted={state.engineAutoStarted}
       onAutoStarted={onAutoStarted}
-      waitingText={
-        state.phase === "verdict" && state.treeStore !== null
-          ? "Training.EngineAtStart"
-          : "Training.EngineWaiting"
-      }
       onOpenAnalysis={null}
     />,
   );
@@ -112,16 +106,13 @@ test("without a loaded engine nothing latches, and a later engine still starts",
   expect(mocks.markEngineAutoStarted).toHaveBeenCalledOnce();
 });
 
-test("the engine runs only in the verdict and away from Start", async () => {
+test("the engine pauses at Start, which the tree does not hold", async () => {
   await act(async () => h.store.set(enginesAtom, [displayEngine]));
-  await render(session({ phase: "solving", engineAutoStarted: true }));
-  expect(mocks.listeners).toBe(0);
-  expect(h.host.textContent).toContain("Training.EngineWaiting");
   await render(session({ engineAutoStarted: true }));
   expect(mocks.listeners).toBe(1);
   await render(session({ engineAutoStarted: true, atStart: true }));
   expect(mocks.listeners).toBe(0);
   expect(h.host.textContent).toContain("Training.EngineAtStart");
-  await render(session({ phase: "loading", treeStore: null, engineAutoStarted: true }));
-  expect(mocks.listeners).toBe(0);
+  await render(session({ engineAutoStarted: true }));
+  expect(mocks.listeners).toBe(1);
 });

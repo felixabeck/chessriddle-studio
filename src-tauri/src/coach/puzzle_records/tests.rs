@@ -41,6 +41,9 @@ fn puzzle(feedback: TrainingFeedback, path: Option<Vec<i32>>) -> PracticePuzzle 
         player_rating_before: None,
         tree: node("e2e4", Vec::new()),
         verdict: verdict(feedback, path),
+        pre_moves: None,
+        revealed: false,
+        opening: None,
     }
 }
 
@@ -182,7 +185,7 @@ fn the_wrong_move_is_numbered_for_the_side_that_played_it() {
 fn a_wrong_type_guess_is_named_and_counted() {
     let wrong = puzzle(TrainingFeedback::Misclassified, None);
     assert_eq!(
-        facts_text(&wrong),
+        facts_text(&wrong, START),
         "positional (player guessed tactical), puzzle rating 1500, unrated"
     );
     let totals = puzzle_totals(&[PuzzleRow {
@@ -198,6 +201,127 @@ fn a_wrong_type_guess_is_named_and_counted() {
          right: 1 only the puzzle type guessed wrong; average puzzle rating 1500; puzzle type \
          guessed wrong 1 of 1 times."
     );
+}
+
+/// 1.e4 e5 2.Nf3 f6, the blunder, and the game's next move.
+fn opening(selected_ply: Option<u16>) -> PracticeOpening {
+    PracticeOpening {
+        game: TrainingGame {
+            moves: ["e4", "e5", "Nf3", "f6", "Bc4"].map(String::from).to_vec(),
+            ply: 4,
+        },
+        selected_ply,
+    }
+}
+const AFTER_NF3: &str = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+const AFTER_F6: &str = "rnbqkbnr/pppp2pp/5p2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3";
+
+fn opening_puzzle(selected: Option<u16>, tree: TrainingTreeNode) -> PracticePuzzle {
+    PracticePuzzle {
+        kind: TrainingPuzzleType::OpeningBlunder,
+        classified_as: None,
+        tree,
+        opening: Some(opening(selected)),
+        ..puzzle(
+            TrainingFeedback::WrongPosition {
+                actual: 2,
+                selected: 2,
+                move_number: 3,
+                black: false,
+                san: "Nxe5".into(),
+            },
+            None,
+        )
+    }
+}
+
+#[test]
+fn a_wrongly_named_blunder_is_told_with_both_moves() {
+    let wrong = opening_puzzle(Some(3), node("b8c6", vec![]));
+    assert!(valid_puzzle(&wrong, AFTER_NF3, false));
+    assert_eq!(
+        facts_text(&wrong, AFTER_NF3),
+        "opening blunder (find the mistake in an opening and refute it), opening 1.e4 e5 2.Nf3 \
+         f6, puzzle rating 1500, unrated"
+    );
+    assert_eq!(
+        reason_text(AFTER_NF3, &wrong, false, None),
+        "reason: another move of the opening named as the blunder (named 2.Nf3, the blunder was \
+         2...f6)"
+    );
+    // A move after the blunder extends the opening that is told.
+    assert_eq!(opening(Some(5)).text(), "1.e4 e5 2.Nf3 f6 3.Bc4");
+}
+
+#[test]
+fn an_opening_must_lead_to_the_attempts_position() {
+    let right = node("f3e5", vec![]);
+    assert!(valid_puzzle(
+        &opening_puzzle(Some(4), right.clone()),
+        AFTER_F6,
+        false
+    ));
+    // The solution shown before any answer: the position after the blunder itself.
+    assert!(valid_puzzle(
+        &opening_puzzle(None, node("", vec![])),
+        AFTER_F6,
+        true
+    ));
+    assert!(!valid_puzzle(
+        &opening_puzzle(Some(3), right.clone()),
+        AFTER_F6,
+        false
+    ));
+    for selected in [0, 6] {
+        assert!(!valid_puzzle(
+            &opening_puzzle(Some(selected), right.clone()),
+            AFTER_F6,
+            false
+        ));
+    }
+    let mut illegal = opening_puzzle(Some(3), node("b8c6", vec![]));
+    illegal.opening.as_mut().unwrap().game.moves[3] = "Kd4".into();
+    assert!(!valid_puzzle(&illegal, AFTER_NF3, false));
+    let mut bare = opening_puzzle(Some(4), right.clone());
+    bare.opening = None;
+    assert!(!valid_puzzle(&bare, AFTER_F6, false));
+    let mut foreign = opening_puzzle(Some(4), right);
+    foreign.kind = TrainingPuzzleType::Tactic;
+    assert!(!valid_puzzle(&foreign, AFTER_F6, false));
+}
+
+#[test]
+fn announced_moves_pieces_and_a_reveal_are_told() {
+    let seen = |kind, pre_moves, revealed| {
+        let puzzle = PracticePuzzle {
+            kind,
+            classified_as: None,
+            pre_moves,
+            revealed,
+            ..puzzle(TrainingFeedback::Incorrect, None)
+        };
+        facts_text(&puzzle, "4k3/8/8/8/8/8/4q3/R3K2R w KQ - 0 1")
+    };
+    assert_eq!(
+        seen(TrainingPuzzleType::PreMoves, Some(4), false),
+        "pre-moves (moves announced, not shown on the board), 4 half-moves announced, puzzle \
+         rating 1500, unrated"
+    );
+    assert_eq!(
+        seen(TrainingPuzzleType::Pieceless, None, true),
+        "pieceless (solved from a list of the pieces), 5 pieces, with the pieces shown on the \
+         board, puzzle rating 1500, unrated"
+    );
+}
+
+#[test]
+fn a_record_from_before_the_visualization_types_still_loads() {
+    let mut stored = serde_json::to_value(puzzle(TrainingFeedback::Misclassified, None)).unwrap();
+    for field in ["preMoves", "revealed", "opening"] {
+        assert!(stored.as_object_mut().unwrap().remove(field).is_some());
+    }
+    let read: PracticePuzzle = serde_json::from_value(stored).unwrap();
+    assert_eq!(read, puzzle(TrainingFeedback::Misclassified, None));
 }
 
 async fn stored() -> (Arc<PracticeSessionStore>, tempfile::TempDir) {

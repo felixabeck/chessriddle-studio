@@ -180,6 +180,7 @@
           "src/utils/puzzles.ts",
           "src/utils/signedCatalog.ts",
           "src/utils/solutionMarks.ts",
+          "src/utils/trainingVisualization.ts",
           "src/utils/uciLine.ts"
         ]
       },
@@ -220,6 +221,7 @@
           "src/components/common/ToggleButtonGroup.tsx",
           "src/components/common/TooltipHost.tsx",
           "src/components/common/iconCatalog.ts",
+          "src/components/common/menuFit.ts",
           "src/components/common/wrappingButton.ts",
           "src/components/feedback/**",
           "src/components/icons/**",
