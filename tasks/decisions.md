@@ -21388,3 +21388,13 @@ Former private decision identifier: d-20261029-14
 * **Reversal path:** Give the rounds their own record again in `trainingRun.ts` and remove the button; the column can stay unread.
 * **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-18 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"d5497af649fc0e18d5817388826b58231afe8a2ea2c42ca01028e0e8a4359d50","input_sha256":"3f476ff6fa10648e053d75b9cbf0507c6850bce7e89f32f5587ac6eeaf5ac4c4","kind":"mutation-receipt","operation":"0417dc139ba28bf0fc45d539d2909163442b02c4685fe54a7f220feb60c46c3a","options":{"section":null},"request_id_sha256":null,"results":["d-20261218-15"],"target":"decisions-ledger","v":1} -->
+
+### d-20261218-20 — What total bundle ceiling does the tournament cross table need?
+
+* **Question:** The cross table replaces a tournament's leaderboard. On the base it was built on it fitted the total ceiling of 4,410,000 B (`d-20261218-19`). The file panel's actions (`eb2f22b04`) then took the remaining margin, and both together measure 4,410,330 B.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,420,000 B; keep Entry at 755,000 B and largest lazy at 785,000 B. Base `eb2f22b04`: 748,665 B Entry, 783,385 B largest lazy (`src/routes/index.lazy.tsx`), 4,405,893 B total; candidate: 748,683 B Entry, 783,412 B largest lazy, 4,410,330 B total (gzip, `pnpm build-vite`, production `buildBundleReport`, same installed dependencies). Deltas: +18 B Entry, +27 B largest lazy, +4,437 B total; no library was added. Margins: Entry 6,317 B, largest lazy 1,588 B, total 9,670 B.
+* **Rejected:** Trimming 330 B elsewhere: master's own margin is 4,107 B and several sessions are adding translated text, so the next change would meet the same ceiling.
+* **Reason:** About 3.2 kB is the table, its calculation and its styles in the database route, which loads only when a database opens. The rest is its texts in 16 languages and one Guide sentence in 15. It is the function Felix ordered on 2026-12-18. Reversal path: restore 4,410,000 B once the cross table leaves.
+* **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-18 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"35e2323ef885688ee83602954284cf8f341a8f3b52bb79938faae6717c7e09b2","input_sha256":"fba783405efa35708750420adf6c4ce3259e3dc56d45c21785874e6f6344c77e","kind":"mutation-receipt","operation":"d56e3d521bc0866f3b311239396601f812c1b8a4054aa52416eaf06e30788203","options":{"section":null},"request_id_sha256":null,"results":["d-20261218-20"],"target":"decisions-ledger","v":1} -->
