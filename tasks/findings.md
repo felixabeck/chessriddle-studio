@@ -35129,6 +35129,9 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Handled:** 2026-12-18: the importer skips games of variants Studio cannot replay and keeps Chess960 and set-up games (`4c5b7c503`, `is_supported_variant`); a PGN import now tells the user how many games it left out (catalog commit of the same day, `notifySkippedGames`). Test `a_pgn_import_reports_the_games_of_variants_it_leaves_out`.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"2dc66e259e4f2bce0bb91c8729fdb748fc33af81399976739e4a1f47c8475276","header_sha256":"ae6c873fea547314a871f104b2f0dd57e0f2bf80e5cf121ae1c4600cbdba8fbb","header_status":"handled","input_sha256":"7f3203fa7eb0821cef48b65ba535893e7c508d16915bd59184b0e903caac9192","kind":"mutation-receipt","operation":"837201b82d64b187c08963f2bbd8f26c65971d4c8f9100dd233c73ff9608bad7","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-04"],"target":"f-20261218-04","v":1} -->
 
+* **Published commits:** after the rebase the named commits are `bbc7f80fc` (rule, schema, ratings, variants), `bef6e14de` (full merge, dates, Lichess list) and `d5c0e142e` (catalog, skipped-game message).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"a8037b1f116b1b2999b14ca43adbbc80ae50fa70fe820460278675ce70214847","input_sha256":"8ed1f707bac3bf15774fb92681371ebe1f19b5f1146c8db6d90728dbe54b4a9c","kind":"mutation-receipt","operation":"395e3606793eb90c4b45e751d3f12a52c0d88ecffa4e194605a0971d5535fee8","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-04"],"target":"f-20261218-04","v":1} -->
+
 ---
 
 ## 2026-12-18 — filed through the inbox spool
