@@ -35006,3 +35006,6 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Defect:** the screenshot is not stable under full-shard load; what the 22 pixels are has not been seen yet (the CI artifact `frontend-browser-audit-1` of run 50175076749 holds `session-coordinates-diff.png`).
 * **Fix:** read the CI diff image, find what in `#topRight` is still settling at line 196 (only the run clock is masked), and wait for that state or mask it, rather than re-recording.
 * **Proof:** the test passes a targeted repeat with the full shard's worker count, and `e2e (1/3)` is green on the repair's Test run.
+* **CI run:** 50181267855
+* **Repair owner:** 290916c5-3682-4bae-beda-e51386aebf77 on tuxedo-atlas, 2026-12-18T03:21:10Z
+<!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"019bfd33d2e197870d6da4308f317944abe30ce908a2a4002ff41dd83bd10e10","input_sha256":"13f879dd848306e41147bb06f7f40869c9dfdc5d0f52ea3d87275d31d182ef70","kind":"mutation-receipt","operation":"a473fb9931ae58b65fe8b7e1ee5fd33e7b4a65c82bf5bb532bca8a1cad4b4d60","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-01"],"target":"f-20261218-01","v":1} -->
