@@ -2,6 +2,12 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### Databases
+
+- "Lumbra + Lichess" keeps tournaments together when Studio builds it. Where the two sources name a tournament differently, its games used to end up under both names: the Candidates 2026 showed 26 games in one entry and 30 in the other. Now they are in one entry. Groups such as Open and Women stay separate. A copy you already have does not change by itself: delete it and add it again from the Web tab of Add Database.
+
 ## 1.13.0
 
 ### Coach

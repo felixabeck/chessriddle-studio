@@ -614,6 +614,7 @@ pub(super) fn delete_duplicated_games_transaction(
     super::same_game::clean_database(
         db,
         super::same_game::CleanupMode::DuplicatesOnly,
+        None,
         cancellation,
         &mut |_, _| {},
     )?;

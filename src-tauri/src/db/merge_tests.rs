@@ -427,6 +427,66 @@ fn a_merge_joins_editions_that_meet_across_new_year() {
 }
 
 #[test]
+fn an_edition_of_the_same_year_is_no_part_of_the_tournament_a_source_names_differently() {
+    let named = |event: &str, date: &str, players: &[&str]| -> String {
+        let mut text = String::new();
+        for (index, white) in players.iter().enumerate() {
+            for black in &players[index + 1..] {
+                text.push_str(
+                    &game(white, black, date, "1-0", MOVES)
+                        .replace("[Event \"Open\"]", &format!("[Event \"{event}\"]")),
+                );
+            }
+        }
+        text
+    };
+    let spring = ["Alpha, Anna", "Beta, Bert", "Gamma, Carl", "Delta, Dora"];
+    let autumn = [
+        "Kowalski, Emil",
+        "Ostrander, Finn",
+        "Ruiz, Gret",
+        "Tanaka, Hugo",
+    ];
+    let source_autumn = [
+        "Novak, Petr",
+        "Silva, Rui",
+        "Weber, Uwe",
+        "Moreau, Luc",
+        "Haddad, Omar",
+        "Jansen, Piet",
+    ];
+    let case = case(
+        &[
+            named("Club Rapid", "2024.02.10", &spring),
+            named("Club Rapid", "2024.10.10", &autumn),
+        ]
+        .concat(),
+        // The source's autumn edition is the largest, so it takes over an older row.
+        &[
+            named("Spring Rapid", "2024.02.10", &spring),
+            named("Club Rapid", "2024.10.11", &source_autumn),
+        ]
+        .concat(),
+    );
+    merge(&case);
+
+    let db = &mut *target_db(&case);
+    let mut editions = events::table
+        .filter(events::game_count.gt(0))
+        .select((events::name, events::year, events::game_count))
+        .load::<(Option<String>, i32, i32)>(db)
+        .unwrap();
+    editions.sort();
+    assert_eq!(
+        editions,
+        [
+            (Some("Club Rapid".to_owned()), 2024, 6),
+            (Some("Club Rapid".to_owned()), 2024, 21),
+        ]
+    );
+}
+
+#[test]
 fn the_merged_database_names_its_sources_and_carries_no_catalog_release() {
     let case = case(
         &game("A", "B", "2024.01.01", "1-0", MOVES),

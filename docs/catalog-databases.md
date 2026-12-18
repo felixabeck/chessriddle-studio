@@ -22,7 +22,10 @@ after the import, one transaction keeps the selected events (TCEC), strips the `
 the ChessRiddle website's opponent history): it cleans player names (titles, ratings, federation
 codes, a leading comma), drops games with a missing or placeholder player (`NN`, `BYE`, `?`, `*`),
 a set-up start position, no moves, or one player on both sides, and merges the copies of each game,
-filling one copy's gaps from the others. The conversion prints the counts as one
+filling one copy's gaps from the others. When the copies name their tournament
+differently, the games end up under one name (`same_game/pass/tournaments.rs`): the fuller event's, or
+the base database's when it holds at least three quarters of the tournament; groups whose players meet
+only each other stay apart. The conversion prints the counts as one
 `CATALOG_CLEANUP {…}` JSON line; the script checks the database against it and lists the counts in
 the release notes. The same rule runs when Studio builds Lumbra + Lichess on the user's computer,
 and behind "Remove Duplicates".

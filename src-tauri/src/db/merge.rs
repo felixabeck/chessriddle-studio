@@ -145,6 +145,7 @@ pub(crate) fn merge_databases_blocking<R: tauri::Runtime>(
         || Ok(()),
         |db, progress| {
             let mut merge = Merge::default();
+            let mut last_base_game = None;
             for (index, (handle, resolved)) in inputs.iter().enumerate() {
                 let mut source =
                     get_db_or_create(repository, resolved, Some(cancellation), authority, handle)?;
@@ -162,6 +163,7 @@ pub(crate) fn merge_databases_blocking<R: tauri::Runtime>(
                         create_required_indexes(db)?;
                     }
                     merge.load_name_keys(db)?;
+                    last_base_game = games::table.select(diesel::dsl::max(games::id)).first(db)?;
                 } else {
                     let title = source_title.clone().unwrap_or_default();
                     merge.add_source(db, &mut source, &title, cancellation, |_| {
@@ -169,9 +171,17 @@ pub(crate) fn merge_databases_blocking<R: tauri::Runtime>(
                     })?;
                 }
             }
+            // Copying puts all games of one event name and year into one row. The cleanup compares
+            // tournaments, so a name's editions are told apart first.
+            cancellation_check(cancellation)?;
+            super::event_editions::regroup_dirty_names(
+                db,
+                super::event_summaries::RowSource::FullScan,
+            )?;
             let report = super::same_game::clean_database(
                 db,
                 super::same_game::CleanupMode::Build,
+                last_base_game,
                 cancellation,
                 &mut |done, total| progress.cleaning(done, total),
             )?;

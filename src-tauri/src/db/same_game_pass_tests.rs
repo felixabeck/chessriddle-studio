@@ -6,7 +6,7 @@ use pgn_reader::BufferedReader;
 use tokio_util::sync::CancellationToken;
 
 use super::same_game::{clean_database, CleanupMode, CleanupReport};
-use crate::db::schema::{games, players};
+use crate::db::schema::{events, games, players};
 use crate::db::*;
 
 const SHUFFLE: [&str; 4] = ["Nf3", "Nf6", "Ng1", "Ng8"];
@@ -57,7 +57,7 @@ fn import(db: &mut SqliteConnection, text: &str) {
 
 fn run(db: &mut SqliteConnection, mode: CleanupMode) -> CleanupReport {
     db.transaction::<_, Error, _>(|db| {
-        clean_database(db, mode, &CancellationToken::new(), &mut |_, _| {})
+        clean_database(db, mode, None, &CancellationToken::new(), &mut |_, _| {})
     })
     .expect("pass")
 }
@@ -403,6 +403,7 @@ fn a_damaged_move_stream_fails_naming_the_game() {
     let failed = clean_database(
         db,
         CleanupMode::DuplicatesOnly,
+        None,
         &CancellationToken::new(),
         &mut |_, _| {},
     );
@@ -432,7 +433,7 @@ fn cancelling_at_any_step_rolls_everything_back() {
         let before = player_names(db);
         let token = CancellationToken::new();
         let result = db.transaction::<CleanupReport, Error, _>(|db| {
-            clean_database(db, CleanupMode::Build, &token, &mut |done, _| {
+            clean_database(db, CleanupMode::Build, None, &token, &mut |done, _| {
                 if done == step {
                     token.cancel();
                 }
@@ -649,4 +650,338 @@ fn a_merged_game_meets_a_further_copy_through_what_it_took_over() {
 
     assert_eq!(game_count(db), 1, "{report:?}");
     assert_eq!(report.merged_other_ending, 2, "{report:?}");
+}
+
+const ANNA: &str = "Alpha, Anna";
+const BERT: &str = "Beta, Bert";
+const CARL: &str = "Gamma, Carl";
+const DORA: &str = "Delta, Dora";
+const EMIL: &str = "Kowalski, Emil";
+const FINN: &str = "Ostrander, Finn";
+const GRET: &str = "Ruiz, Gret";
+const HUGO: &str = "Tanaka, Hugo";
+
+/// Every game of an all-play-all between `players`.
+fn all_play_all<'a>(players: &[&'a str]) -> Vec<(&'a str, &'a str)> {
+    let mut pairs = Vec::new();
+    for (index, white) in players.iter().enumerate() {
+        for black in &players[index + 1..] {
+            pairs.push((*white, *black));
+        }
+    }
+    pairs
+}
+
+/// The copy of a game that `event` names. A commented copy survives a bare one. Each player has
+/// an own first move with either colour, so no two pairings share their moves.
+fn copy_in(event: &str, (white, black): (&str, &str), commented: bool) -> String {
+    let first_moves = [
+        (ANNA, "a3", "a6"),
+        (BERT, "b3", "b6"),
+        (CARL, "c3", "c6"),
+        (DORA, "d3", "d6"),
+        (EMIL, "e3", "e6"),
+        (FINN, "g3", "g6"),
+        (GRET, "h3", "h6"),
+        (HUGO, "a4", "a5"),
+    ];
+    let of = |player: &str| {
+        *first_moves
+            .iter()
+            .find(|(name, ..)| *name == player)
+            .unwrap()
+    };
+    let (first, reply) = (of(white).1, of(black).2);
+    let mut moves = movetext(44, (first, reply));
+    if commented {
+        moves = moves.replacen(first, &format!("{first} {{from the broadcast}}"), 1);
+    }
+    pgn(
+        &[
+            ("Event", event),
+            ("Date", "2026.03.29"),
+            ("White", white),
+            ("Black", black),
+        ],
+        &moves,
+    )
+}
+
+fn copies(event: &str, pairs: &[(&str, &str)]) -> String {
+    pairs
+        .iter()
+        .map(|pair| copy_in(event, *pair, false))
+        .collect()
+}
+
+/// As [`copies`], every second one commented, so the survivors come from both sources.
+fn broadcast(event: &str, pairs: &[(&str, &str)]) -> String {
+    pairs
+        .iter()
+        .enumerate()
+        .map(|(index, pair)| copy_in(event, *pair, index % 2 == 0))
+        .collect()
+}
+
+/// `(name, games)` of every event that holds a game, by name.
+fn event_sizes(db: &mut SqliteConnection) -> Vec<(String, i64)> {
+    let mut sizes = events::table
+        .inner_join(games::table.on(games::event_id.eq(events::id)))
+        .group_by(events::name)
+        .select((events::name, diesel::dsl::count_star()))
+        .load::<(Option<String>, i64)>(db)
+        .unwrap()
+        .into_iter()
+        .map(|(name, games)| (name.unwrap_or_default(), games))
+        .collect::<Vec<_>>();
+    sizes.sort();
+    sizes
+}
+
+/// The events after cleaning a database of one source.
+fn sizes_after_build(text: &str) -> Vec<(String, i64)> {
+    let db = &mut setup_test_db();
+    import(db, text);
+    run(db, CleanupMode::Build);
+    event_sizes(db)
+}
+
+/// The events after the cleanup that follows copying `base` and then `source`.
+fn sizes_after_merge(base: &str, source: &str) -> (Vec<(String, i64)>, CleanupReport) {
+    let db = &mut setup_test_db();
+    import(db, base);
+    let last_base_game = games::table
+        .select(diesel::dsl::max(games::id))
+        .first::<Option<i32>>(db)
+        .unwrap();
+    import(db, source);
+    let report = db
+        .transaction::<_, Error, _>(|db| {
+            clean_database(
+                db,
+                CleanupMode::Build,
+                last_base_game,
+                &CancellationToken::new(),
+                &mut |_, _| {},
+            )
+        })
+        .expect("pass");
+    (event_sizes(db), report)
+}
+
+fn sizes(expected: &[(&str, i64)]) -> Vec<(String, i64)> {
+    expected
+        .iter()
+        .map(|(name, games)| ((*name).to_owned(), *games))
+        .collect()
+}
+
+#[test]
+fn a_tournament_both_sources_hold_stays_whole_under_the_base_name() {
+    let pairs = all_play_all(&[ANNA, BERT, CARL, DORA, EMIL]);
+    // The base misses the last game; the source's copy of it comes along.
+    let (events, report) = sizes_after_merge(
+        &copies("Candidates Open", &pairs[..9]),
+        &broadcast("FIDE Candidates Tournament", &pairs),
+    );
+    assert_eq!(events, sizes(&[("Candidates Open", 10)]));
+    // Five commented copies survived under the source's name, and one game has no copy.
+    assert_eq!(report.tournament_games_moved, 6, "{report:?}");
+}
+
+#[test]
+fn a_tournament_the_base_holds_only_in_part_takes_the_fuller_name() {
+    let pairs = all_play_all(&[ANNA, BERT, CARL, DORA, EMIL]);
+    let source = broadcast("FIDE Candidates", &pairs);
+    // Seven of ten games are less than three quarters, eight are more.
+    let (events, _) = sizes_after_merge(&copies("Candidates | Open", &pairs[..7]), &source);
+    assert_eq!(events, sizes(&[("FIDE Candidates", 10)]));
+    let (events, _) = sizes_after_merge(&copies("Candidates | Open", &pairs[..8]), &source);
+    assert_eq!(events, sizes(&[("Candidates | Open", 10)]));
+}
+
+#[test]
+fn the_base_name_is_found_through_an_event_between() {
+    let pairs = all_play_all(&[ANNA, BERT, CARL, DORA, EMIL]);
+    // The base's event shares most games with the middle one, which follows the largest.
+    let (events, _) = sizes_after_merge(
+        &copies("Base", &pairs[..8]),
+        &[
+            broadcast("Middle", &pairs[..9]),
+            copies("Largest", &pairs[1..]),
+            copies("Largest", &all_play_all(&[ANNA, FINN])),
+        ]
+        .concat(),
+    );
+    assert_eq!(events, sizes(&[("Base", 11)]));
+}
+
+#[test]
+fn within_one_source_the_fuller_name_wins() {
+    let pairs = all_play_all(&[ANNA, BERT, CARL, DORA, EMIL]);
+    assert_eq!(
+        sizes_after_build(
+            &[
+                copies("Candidates (Rounds 1-8)", &pairs[..8]),
+                broadcast("Candidates", &pairs),
+            ]
+            .concat()
+        ),
+        sizes(&[("Candidates", 10)])
+    );
+}
+
+#[test]
+fn single_broadcast_games_join_their_tournament() {
+    let pairs = all_play_all(&[ANNA, BERT, CARL, DORA]);
+    let rounds: String = pairs
+        .iter()
+        .map(|(white, black)| copy_in(&format!("Round: {white} - {black}"), (*white, *black), true))
+        .collect();
+    assert_eq!(
+        sizes_after_build(&[copies("Masters", &pairs), rounds].concat()),
+        sizes(&[("Masters", 6)])
+    );
+}
+
+#[test]
+fn groups_whose_players_meet_only_each_other_stay_apart() {
+    let open = all_play_all(&[ANNA, BERT, CARL, DORA]);
+    let women = all_play_all(&[EMIL, FINN, GRET, HUGO]);
+    // The second source files both groups, and the open's last game, under one name.
+    let festival = [&open[..], &women[..]].concat();
+    assert_eq!(
+        sizes_after_build(
+            &[
+                copies("Festival | Open", &open[..5]),
+                copies("Festival | Women", &women),
+                broadcast("Festival", &festival),
+            ]
+            .concat()
+        ),
+        sizes(&[
+            ("Festival", 1),
+            ("Festival | Open", 5),
+            ("Festival | Women", 6)
+        ])
+    );
+}
+
+#[test]
+fn board_ranges_whose_players_change_boards_are_one_tournament() {
+    let pairs = all_play_all(&[ANNA, BERT, CARL, DORA, EMIL, FINN]);
+    let (low, high): (Vec<_>, Vec<_>) = pairs
+        .iter()
+        .enumerate()
+        .partition(|(index, _)| index % 2 == 0);
+    let boards = |half: Vec<(usize, &(&'static str, &'static str))>| -> Vec<_> {
+        half.into_iter().map(|(_, pair)| *pair).collect()
+    };
+    assert_eq!(
+        sizes_after_build(
+            &[
+                copies("Open | Boards 1-8", &boards(low)),
+                copies("Open | Boards 9-15", &boards(high)),
+                broadcast("Open 2026", &pairs),
+            ]
+            .concat()
+        ),
+        sizes(&[("Open 2026", 15)])
+    );
+}
+
+#[test]
+fn rounds_of_one_group_are_no_group_of_their_own() {
+    // The players of the four games meet two more times there, so the four are only a part,
+    // although most of the festival goes on without them.
+    let group = all_play_all(&[ANNA, BERT, CARL, DORA]);
+    let festival = [&group[..], &all_play_all(&[EMIL, FINN, GRET, HUGO])[..]].concat();
+    assert_eq!(
+        sizes_after_build(
+            &[
+                copies("Rounds 1-2", &group[..4]),
+                broadcast("Festival", &festival),
+            ]
+            .concat()
+        ),
+        sizes(&[("Festival", 12)])
+    );
+}
+
+#[test]
+fn most_of_a_tournament_is_no_group_of_its_own() {
+    // 16 of the 21 games: more than three quarters, but the other five have the same players.
+    let pairs = all_play_all(&[ANNA, BERT, CARL, DORA, EMIL, FINN, GRET]);
+    assert_eq!(
+        sizes_after_build(
+            &[
+                copies("Masters (part)", &pairs[..16]),
+                broadcast("Masters", &pairs),
+            ]
+            .concat()
+        ),
+        sizes(&[("Masters", 21)])
+    );
+}
+
+#[test]
+fn a_fragment_follows_into_the_group_not_the_event_around_it() {
+    let women = all_play_all(&[EMIL, FINN, GRET, HUGO]);
+    let festival = [&all_play_all(&[ANNA, BERT, CARL, DORA])[..], &women[..]].concat();
+    // Two of the fragment's three games stand in the group and in the festival around it.
+    let fragment = [women[0], women[1], (EMIL, ANNA)];
+    assert_eq!(
+        sizes_after_build(
+            &[
+                copies("Fragment", &fragment),
+                copies("Women", &women),
+                copies("Festival", &festival),
+            ]
+            .concat()
+        ),
+        sizes(&[("Festival", 6), ("Women", 7)])
+    );
+}
+
+#[test]
+fn a_game_without_an_event_takes_its_copys_and_a_second_build_moves_nothing() {
+    let pairs = all_play_all(&[ANNA, BERT, CARL, DORA]);
+    // As many nameless copies as named ones, so only leaving them out keeps the name.
+    let nameless = broadcast("", &pairs).replace("[Event \"\"]\n", "");
+    let db = &mut setup_test_db();
+    import(db, &[nameless, copies("Masters", &pairs)].concat());
+
+    let report = run(db, CleanupMode::Build);
+
+    assert_eq!(event_sizes(db), sizes(&[("Masters", 6)]));
+    assert_eq!(report.tournament_games_moved, 0, "{report:?}");
+    let again = run(db, CleanupMode::Build);
+    assert_eq!(again.games_after, again.games_before, "{again:?}");
+    assert_eq!(again.tournament_games_moved, 0, "{again:?}");
+}
+
+#[test]
+fn a_tournament_that_shares_a_few_games_stays_separate() {
+    let open = all_play_all(&[ANNA, BERT, CARL, DORA, EMIL]);
+    let other = all_play_all(&[ANNA, BERT, FINN, GRET]);
+    // One game, Alpha against Beta, stands under both names.
+    assert_eq!(
+        sizes_after_build(&[copies("Open", &open), copies("Cup", &other)].concat()),
+        sizes(&[("Cup", 5), ("Open", 10)])
+    );
+}
+
+#[test]
+fn removing_duplicates_renames_no_tournament() {
+    let pairs = all_play_all(&[ANNA, BERT, CARL, DORA]);
+    let db = &mut setup_test_db();
+    import(
+        db,
+        &[copies("Mine", &pairs), broadcast("Theirs", &pairs)].concat(),
+    );
+
+    let report = run(db, CleanupMode::DuplicatesOnly);
+
+    assert_eq!(event_sizes(db), sizes(&[("Mine", 3), ("Theirs", 3)]));
+    assert_eq!(report.tournament_games_moved, 0);
 }

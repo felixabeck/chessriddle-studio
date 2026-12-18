@@ -182,6 +182,7 @@ pub(crate) fn finish_catalog_database(
         let report = super::same_game::clean_database(
             db,
             super::same_game::CleanupMode::Build,
+            None,
             cancellation,
             &mut |_, _| {},
         )?;

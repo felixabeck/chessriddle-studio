@@ -34,12 +34,16 @@ use crate::db::encoding::{
 use crate::db::queries::SignatureField;
 use crate::error::Error;
 
+mod tournaments;
+
+use tournaments::{unify_tournaments, MergedEvents};
+
 /// What the pass may do besides removing copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CleanupMode {
     /// Catalog conversion and merge: also cleans player names and drops games that are no use
     /// for preparation (no or a placeholder player, a set-up position, no moves, one player on
-    /// both sides).
+    /// both sides), and keeps tournaments whole whose copies carried different names.
     Build,
     /// "Remove Duplicates": removes copies and nothing else.
     DuplicatesOnly,
@@ -60,6 +64,7 @@ pub(crate) struct CleanupReport {
     pub annotated_copies_kept: u64,
     pub players_renamed: u64,
     pub players_joined: u64,
+    pub tournament_games_moved: u64,
 }
 
 /// Rows read and written per statement where a statement takes a list of ids.
@@ -67,10 +72,11 @@ const ID_CHUNK: usize = 500;
 /// Records processed between two cancellation checks and progress calls.
 const CHECK_INTERVAL: usize = 4096;
 
-/// One game, compact: about 48 bytes, so 15 million games fit in well under a gigabyte.
+/// One game, compact: about 56 bytes, so 15 million games fit in well under a gigabyte.
 #[derive(Clone, Copy)]
 struct Record {
     id: i32,
+    event: i32,
     white: i32,
     black: i32,
     white_fide: i32,
@@ -153,6 +159,8 @@ fn positive(value: Option<i32>) -> Option<i32> {
 struct ScannedGame {
     #[diesel(sql_type = Integer, column_name = "ID")]
     id: i32,
+    #[diesel(sql_type = Integer, column_name = "EventID")]
+    event: i32,
     #[diesel(sql_type = Integer, column_name = "WhiteID")]
     white: i32,
     #[diesel(sql_type = Integer, column_name = "BlackID")]
@@ -579,10 +587,13 @@ fn clean_player_rows(
 }
 
 /// Applies the rule to every game of `db` inside the caller's transaction, then removes the
-/// players, events and sites no game uses any more. `progress` receives (done, total) steps.
+/// players, events and sites no game uses any more. `last_base_game` is the highest game id of a
+/// merge's base database, whose tournament names are preferred. `progress` receives (done, total)
+/// steps.
 pub(crate) fn clean_database(
     db: &mut SqliteConnection,
     mode: CleanupMode,
+    last_base_game: Option<i32>,
     cancellation: &CancellationToken,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<CleanupReport, Error> {
@@ -610,10 +621,11 @@ pub(crate) fn clean_database(
     // Scan: one compact record per usable game.
     let mut records: Vec<Record> = Vec::with_capacity(total_games as usize);
     let mut dropped: Vec<i32> = Vec::new();
+    let mut base_events: HashSet<i32> = HashSet::new();
     {
         let rows = sql_query(
-            "SELECT ID, WhiteID, BlackID, WhiteFideID, BlackFideID, WhiteElo, BlackElo, Date, \
-             FEN, COALESCE(Moves, X'') AS Moves FROM Games ORDER BY ID",
+            "SELECT ID, EventID, WhiteID, BlackID, WhiteFideID, BlackFideID, WhiteElo, BlackElo, \
+             Date, FEN, COALESCE(Moves, X'') AS Moves FROM Games ORDER BY ID",
         )
         .load_iter::<ScannedGame, DefaultLoadingMode>(db)?;
         for (position, row) in rows.enumerate() {
@@ -648,6 +660,7 @@ pub(crate) fn clean_database(
             let opening_end = mainline.len().min(DUPLICATE_MIN_PLIES);
             let mut record = Record {
                 id: game.id,
+                event: game.event,
                 white: game.white,
                 black: game.black,
                 white_fide: positive(game.white_fide).unwrap_or(0),
@@ -660,6 +673,9 @@ pub(crate) fn clean_database(
                 opening: hash_of((start, &mainline[..opening_end])) as u32,
             };
             record.set_date(date);
+            if last_base_game.is_some_and(|last| game.id <= last) {
+                base_events.insert(game.event);
+            }
             records.push(record);
         }
     }
@@ -667,6 +683,7 @@ pub(crate) fn clean_database(
     delete_games(db, &dropped)?;
     drop(dropped);
 
+    let mut merged_events = MergedEvents::default();
     let mut round = 0;
     loop {
         // The first round fills three steps, the second one step; the few after it are short.
@@ -683,12 +700,18 @@ pub(crate) fn clean_database(
             total_games,
             cancellation,
             &mut round_progress,
+            &mut merged_events,
             &mut report,
         )?;
         if !removed {
             break;
         }
         round += 1;
+    }
+
+    if mode == CleanupMode::Build {
+        report.tournament_games_moved =
+            unify_tournaments(db, &records, &merged_events, &base_events, cancellation)?;
     }
 
     crate::db::deletion::delete_orphaned_data(db)?;
@@ -704,8 +727,8 @@ pub(crate) fn clean_database(
 #[derive(Default)]
 struct Changes {
     removed: HashSet<u32>,
-    /// Survivors with the date and sides they now store.
-    survivors: Vec<(u32, Merged)>,
+    /// Survivors with the event, date and sides they now store.
+    survivors: Vec<(u32, i32, Merged)>,
 }
 
 /// One round of both stages over `records`: merges or drops what it finds in the database and in
@@ -720,6 +743,7 @@ fn clean_round(
     total_games: u64,
     cancellation: &CancellationToken,
     progress: &mut dyn FnMut(u64),
+    merged_events: &mut MergedEvents,
     report: &mut CleanupReport,
 ) -> Result<bool, Error> {
     progress(0);
@@ -872,6 +896,7 @@ fn clean_round(
                 names,
                 cancellation,
                 &mut changes,
+                merged_events,
                 report,
             )?;
         }
@@ -883,8 +908,10 @@ fn clean_round(
         .map(|position| records[*position as usize].id)
         .collect();
     delete_games(db, &ids)?;
-    for (position, merged) in &changes.survivors {
-        records[*position as usize].set(merged);
+    for (position, event, merged) in &changes.survivors {
+        let record = &mut records[*position as usize];
+        record.event = *event;
+        record.set(merged);
     }
     let mut position = 0;
     records.retain(|_| {
@@ -1066,6 +1093,7 @@ fn merge_group(
     names: &Names,
     cancellation: &CancellationToken,
     changes: &mut Changes,
+    merged_events: &mut MergedEvents,
     report: &mut CleanupReport,
 ) -> Result<(), Error> {
     // Records are in row-id order, so the list is too.
@@ -1114,9 +1142,13 @@ fn merge_group(
         if absorbed.is_empty() {
             continue;
         }
-        let merged = fill_survivor(db, &survivor.game, &absorbed, names)?;
-        changes.survivors.push((survivor.position, merged));
+        let (event, merged) = fill_survivor(db, &survivor.game, &absorbed, names)?;
+        changes.survivors.push((survivor.position, event, merged));
         for copy in &absorbed {
+            merged_events.absorb(
+                (survivor.game.id, survivor.game.event),
+                (copy.game.id, copy.game.event),
+            );
             if root_of(&copy.position) == root_of(&survivor.position) {
                 report.merged_same_moves += 1;
             } else {
@@ -1152,14 +1184,14 @@ fn photo_games(db: &mut SqliteConnection, ids: &[i32]) -> Result<HashSet<i32>, E
 
 /// Fills what the survivor lacks from the copies it absorbs (the website's `merge_copies`):
 /// result, the most precise date, event, round, ECO, time control, and per side the player row,
-/// FIDE id and rating of the merged side. Its moves stay as they are. Returns the date and sides
-/// now stored.
+/// FIDE id and rating of the merged side. Its moves stay as they are. Returns the event, date
+/// and sides now stored.
 fn fill_survivor(
     db: &mut SqliteConnection,
     survivor: &FullGame,
     absorbed: &[Version],
     names: &Names,
-) -> Result<Merged, Error> {
+) -> Result<(i32, Merged), Error> {
     let ordered: Vec<&FullGame> = std::iter::once(survivor)
         .chain(absorbed.iter().map(|copy| &copy.game))
         .collect();
@@ -1220,5 +1252,5 @@ fn fill_survivor(
     .bind::<Nullable<Integer>, _>(black.elo)
     .bind::<Integer, _>(survivor.id)
     .execute(db)?;
-    Ok(merged)
+    Ok((event, merged))
 }
