@@ -21357,3 +21357,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** A colour is only useful as an engine's mark when it stays with the engine. An older Studio version that reads a list with the new field refuses it as invalid until it is updated again, as with every field added before. Reversal path: revert the commit and strip `color` from the stored list.
 * **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-18 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a2df1f29de2f1db4a0b63b74c9ded80a693b65bb2f225cde38c62266afb65100","input_sha256":"23c9363043bce403f74bd3a3e9aa0b4b289a629b0818d326d6af3c418e5398e6","kind":"mutation-receipt","operation":"83bd1a846fc390f17709ce87d503c4f4da7f995c5c1db3491e27543e30b8811f","options":{"section":null},"request_id_sha256":null,"results":["d-20261218-16"],"target":"decisions-ledger","v":1} -->
+
+### d-20261218-17 — What total bundle ceiling do the engine colours and cloud logos need?
+
+* **Question:** The engine colour picker, the cloud engines' image picker and logos, two new strings in each of the 16 catalogues and one Guide sentence in 15 languages bring the total to 4,390,589 B, above the ceiling of 4,390,000 B (`d-20261218-09`). Master alone measures 4,387,542 B.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,400,000 B; keep Entry at 755,000 B and largest lazy at 785,000 B. Base `cee1afa2a`, built in a detached worktree: 747,813 B Entry, 775,361 B largest lazy (`src/routes/index.lazy.tsx`), 4,387,542 B total; candidate: 748,206 B Entry, 776,135 B largest lazy, 4,390,589 B total (gzip, `pnpm build-vite`, production `buildBundleReport`, same installed dependencies). Deltas: +393 B Entry, +774 B largest lazy, +3,047 B total; no library was added. Margins: Entry 6,794 B, largest lazy 8,865 B, total 9,411 B.
+* **Rejected:** Trimming 589 B elsewhere: master's own margin was 2,458 B, so the next change with translated text would meet the same ceiling.
+* **Reason:** The growth is the required controls and their texts. Reversal path: restore 4,390,000 B once they leave.
+* **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-18 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"46508ccb3e7217fb9f0543afc2650b1ab1e0baffa58ffbfbc01c433bab40a05f","input_sha256":"c8017a88990afea6e4d99e1db89df00e69be5da96d3830e0bd08bcece421809f","kind":"mutation-receipt","operation":"558f860fb5338d4bb274e72f8b802b503fef34f4fd4822094699e1748779c4d8","options":{"section":null},"request_id_sha256":null,"results":["d-20261218-17"],"target":"decisions-ledger","v":1} -->
