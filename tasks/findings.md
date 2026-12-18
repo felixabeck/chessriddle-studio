@@ -35069,3 +35069,19 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Failure scenario:** select any file in the Library, then move the pointer to the file card: the selected row's game count reads at 4.03:1.
 * **Proof:** container e2e log of the rename-chapter worktree (`/tmp/claude-1000/s/976688340646/scratchpad/e2e.log`), axe node `._games_9smcp_166 > span:nth-child(2)`, data `fgColor #666666`, `bgColor #ded8c9`, `contrastRatio 4.03`.
 * **Next step:** give the selected row's count a text colour that reaches 4.5:1 on the selected background in light, dark and Dim (a theme token, not a one-off colour), and add an axe check with the pointer moved off the selected row to the files-preview e2e.
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### `each_run_request_reaches_its_route_and_a_retry_keeps_its_key` hung for 300 s on the Windows CI runner
+
+* **ID:** f-20261218-08 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** bef17d9b-2878-45f2-a2de-314be4ee3335
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-18, `pnpm ci:remote:check` before the f-20261217-05 drain push
+* **CI run:** 50230548380
+* **Where:** `src-tauri/src/chessriddle.rs:3035`, `chessriddle::tests::each_run_request_reaches_its_route_and_a_retry_keeps_its_key` (training sessions, 69696531f).
+* **Failure scenario:** `rust-windows-test` on 3d4776dcf (job 154919276293) ran 4396 tests: 4395 passed and this one hit nextest's 300 s timeout. The pushed commit changes no Rust code (Library folder pane), and the same job was green on 8bfaaaed1 and 2f06c2251, so the hang is intermittent. The `Test` workflow stays red and every push is refused until it is repaired.
+* **Spotted outside diff:** the f-20261217-05 push changes only `src-tauri/src/db/repository.rs` tests.
+* **Open question:** where the test waits without a bound on Windows: an `owner.request` reply that never arrives from the fixture HTTP server (for example the connection or keep-alive behaviour of the loopback server under Windows), a credential refresh in `credentials(...)`, or `fixture.stop()`. The log shows no panic, only the timeout.
