@@ -3021,9 +3021,12 @@ test("accounts-puzzles-engines: explains known settings and reveals experts and 
     await expect(page).toHaveScreenshot("engine-settings-explained-collapsed.png", {
         fullPage: true,
     });
+    // Tall enough for every setting, and set before the click: in a panel that scrolls, the click
+    // and the opening section leave the scroll position to timing.
+    await page.setViewportSize({ width: 1440, height: 2000 });
     await expert.click();
+    await page.mouse.move(0, 0);
     await expect(expert).toHaveAttribute("aria-expanded", "true");
-    await page.setViewportSize({ width: 1440, height: 1900 });
     const limit = page.getByRole("checkbox", {
         name: "Limit strength to an Elo rating",
         exact: true,
@@ -3031,6 +3034,15 @@ test("accounts-puzzles-engines: explains known settings and reveals experts and 
     await expect(limit).toBeVisible();
     await expect(limit).not.toBeChecked();
     await expect(page.getByRole("textbox", { name: "Target Elo", exact: true })).not.toBeVisible();
+    // The section keeps an inline height until it has finished opening.
+    const section = page.locator(`[id="${await expert.getAttribute("aria-controls")}"]`);
+    await expect(section).not.toHaveAttribute("style", /height/);
+    expect(
+        await page
+            .locator(".mantine-ScrollArea-viewport")
+            .filter({ has: expert })
+            .evaluate((panel) => panel.scrollHeight - panel.clientHeight),
+    ).toBe(0);
     await capture("engine-settings-explained-expanded");
     await expect(page).toHaveScreenshot("engine-settings-explained-expanded.png", {
         fullPage: true,
