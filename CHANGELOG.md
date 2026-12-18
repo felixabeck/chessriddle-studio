@@ -2,7 +2,7 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.13.0
 
 ### Coach
 
@@ -23,10 +23,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Folders view is now called Lines, and you sort lines into groups, so they cannot be confused with the folders in the Library. Folders you already made are your groups. Until you make the first one, a short note explains what lines and groups are.
 - A chapter's tab has a button with the repertoire's name that goes back to the whole repertoire, and its first view is now called "This chapter".
 - The start page of a repertoire explains itself. "Gaps in your repertoire" now names the opponent move you have no answer to and how many games it was played in, your coverage shows as a percentage, and the table's headings explain themselves when you point at them.
-- "Go to your next gap" no longer leads to positions where nothing is missing because the answer stands in the repertoire by another move order. A line that ends in checkmate or stalemate no longer counts as a gap either.
+- "Next gap from here" (before: "Go to your next gap") no longer leads to positions where nothing is missing because the answer stands in the repertoire by another move order. A line that ends in checkmate or stalemate no longer counts as a gap either.
 - The same page shows how many positions are due with a button to Practice, lets you name the position on the board with one click, and groups what is worth a second look: positions with several moves of yours, and open variations. The duplicate "Lines from here" button is gone where the Lines view does the same.
 - Find the chapters of a repertoire that hold the position on the board: turn on "Only chapters with this position" above the list in the Repertoire tab's Chapters view. Variations and other move orders count, the list follows the board as you move, and a chapter you open from it opens at that position.
 - Go through a repertoire's chapters in one tab. A chapter of a repertoire with several chapters has the Chapters view in its own Repertoire tab, with the open chapter highlighted: click another chapter to show it in the same tab. A chapter opened from the Chapters view keeps that list in front.
+- Rename a chapter without opening it: right-click it in the Library or in the Chapters view and choose "Rename chapter".
 
 ### Board
 
@@ -34,17 +35,18 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Put a border around the board with Settings → Board → Board Border and pick its color. With outside coordinates on, they stand in the border.
 - The clock field in Annotate is now a small field on one line with its label, so you no longer click into it when you want to write a comment. Entering times works as before.
 - The further symbols in Annotate now follow one another without a half-empty row in between, so they take less space.
+- A marked square now has a rounded-square outline instead of a circle, which crossed the piece standing on it. Printed diagrams show the same mark.
 
 ### Training
 
 - A ChessRiddle puzzle now opens before the opponent's last move. After a second the move is played on the board, as on chessriddle.com. Press the key for the next move to play it at once.
 - Studio follows "Show Opponent's Last Move" from your chessriddle.com settings. With it off, a puzzle starts at the position to solve and the opponent's move stays hidden until the result.
-- Three new ChessRiddle modes train seeing the board in your head, as on the website. Pre-moves lists the moves that were just played while the board still shows the position before them. Pieceless shows an empty board and a list of the pieces. In Opening blunder you first find the opponent's mistake in an opening, then refute it. All three count for one visualization rating, and the Coach sees them too. They need the next update of chessriddle.com.
-- Evaluation is the next ChessRiddle mode: you judge a position with a number from -5 to +5, using the bar beside the board or the field in the panel. The answer shows your estimate beside the engine's, the range that counts and how it lies on the bar, and the board is then free for analysis. It has its own rating, and the Coach sees whether you tend to overrate White or Black. It needs the next update of chessriddle.com.
-- Conversion and Resistance join the ChessRiddle modes. In Conversion you are clearly better and find the move that keeps it that way; in Resistance you are worse and find the toughest defense. Each takes exactly one move. Both count for your positional rating, and your mistakes come back under Mistakes. They need the next update of chessriddle.com.
+- Three new ChessRiddle modes train seeing the board in your head, as on the website. Pre-moves lists the moves that were just played while the board still shows the position before them. Pieceless shows an empty board and a list of the pieces. In Opening blunder you first find the opponent's mistake in an opening, then refute it. All three count for one visualization rating, and the Coach sees them too.
+- Evaluation is the next ChessRiddle mode: you judge a position with a number from -5 to +5, using the bar beside the board or the field in the panel. The answer shows your estimate beside the engine's, the range that counts and how it lies on the bar, and the board is then free for analysis. It has its own rating, and the Coach sees whether you tend to overrate White or Black.
+- Conversion and Resistance join the ChessRiddle modes. In Conversion you are clearly better and find the move that keeps it that way; in Resistance you are worse and find the toughest defense. Each takes exactly one move. Both count for your positional rating, and your mistakes come back under Mistakes.
 - ChessRiddle now explains the solution in words after a Positional, Evaluation, Conversion or Resistance puzzle, where chessriddle.com has a text for it. The explanation stands above the engine in your language, with the moves in your notation. Click its move to see it on the board.
-- New in the Puzzles tab with ChessRiddle selected: Training session, the guided training from chessriddle.com with warm-up, main part and cool-down. Quickstart puts puzzles of several types and coordinates rounds together from a length, a focus and a difficulty; "My plans" starts the plans you made on the website. Pause and go on later, here or on the website: both know the same session. If a result cannot be saved, the session waits, so nothing is lost or counted twice. At the end you see your accuracy in each phase, the time and your rating changes. It needs ChessRiddle Gold and the next update of chessriddle.com. Plans are still created and changed on the website.
-- New on the New Tab page: Coordinates. Find the square whose name is shown, or name a marked square, in rounds of 30 seconds or without a limit, from White's or Black's side, with or without coordinates and pieces. It works offline and without an account. With a connected ChessRiddle account, 30-second rounds count for your personal record there, after the next update of chessriddle.com. The Coach sees your finished rounds and the squares you missed.
+- New in the Puzzles tab with ChessRiddle selected: Training session, the guided training from chessriddle.com with warm-up, main part and cool-down. Quickstart puts puzzles of several types and coordinates rounds together from a length, a focus and a difficulty; "My plans" starts the plans you made on the website. Pause and go on later, here or on the website: both know the same session. If a result cannot be saved, the session waits, so nothing is lost or counted twice. At the end you see your accuracy in each phase, the time and your rating changes. It needs ChessRiddle Gold. Plans are still created and changed on the website.
+- New on the New Tab page: Coordinates. Find the square whose name is shown, or name a marked square, in rounds of 30 seconds or without a limit, from White's or Black's side, with or without coordinates and pieces. It works offline and without an account. With a connected ChessRiddle account, 30-second rounds count for your personal record there. The Coach sees your finished rounds and the squares you missed.
 - With "Show moves" on, ChessRiddle puzzles that you answer with moves are unrated, as on chessriddle.com. Turn it off to play for rating.
 - Where several moves continue a line in a ChessRiddle puzzle, a training session or a revealed lesson, the next-move key and button now let you choose one on the board, as on chessriddle.com. Before, they always followed the first line.
 - The empty engine card under a ChessRiddle puzzle or a lesson is gone while you solve: the variation tree gets its space, and the engine appears once the answer is shown.
@@ -55,6 +57,16 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - In ChessRiddle puzzles with "Show moves" off, the board marks the king that is really in check. When Black was in check, it marked the white king.
 - "Show a correct move" in the Endgames trainer now leads to the win: it shows the winning pawn move when there is one. Before, it could send your king back and forth until the position repeated and there was no correct move left to show.
 - A voice can read Pre-moves, Pieceless and Opening blunder puzzles aloud. Turn it on with the speaker button beside the moves or pieces, then play, pause, go back or forward, or click a move to hear it; the piece or move being read is marked. Five speeds are on offer, and Space plays and pauses. It is the recorded voice of chessriddle.com in English, German, French, Italian, Polish, Portuguese, Russian, Spanish and Turkish; in other languages it speaks English. The switch and the speed are shared with the website.
+- The ChessRiddle mode menu is sorted like the website's, with puzzle modes and visualization modes in their own sections and a check mark at the current mode. Point at a motif in the motif picker to read what it means.
+- The Endgames trainer shows every endgame as a card with its pieces, instead of a drop-down list.
+
+### Library
+
+- Deleting and moving a database is easier to find: every database in the Library has a delete and a move icon in its row, as files do. Its details now go from common to rare, with the tools you seldom need folded away under "Advanced tools".
+- One "New folder" button replaces the two at opposite ends of the top bar and asks whether the folder goes in Files or in Databases. Every button there has an icon.
+- "Link existing collection" is now called "Link to a PGN file" and explains what it does. You find it under "Advanced tools".
+- Select a folder to see what it holds: repertoires with their chapters, other files with their games, and subfolders. Each repertoire shows how many positions are due, with a "Train" button.
+- "Combine into one repertoire…" appears once a folder holds at least two repertoires, and says what it makes.
 
 ### Databases
 
