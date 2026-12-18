@@ -35249,3 +35249,15 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 Repaired in 2824ea19a: the window grows to 2000 px before the click, the test waits for the opened section and asserts that the panel has no overflow (58 at the old size). 12 of 12 repeats green in the e2e container. Reviewed by agy (root-cause, tests).
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ec835a198fbd8490412ec5ff59324be6db3bf43d144c356880b15311b9bed733","header_sha256":"40a249d2ac1761440bad45a282e88dd863748831b63bda64e37d7e927a945d71","header_status":"handled","input_sha256":"f665de195b580b5e8f06b70b4142f6fa91de8678d1ddef5c2f306b3af210df42","kind":"mutation-receipt","operation":"ef7c327c066eddfb92c3b3718468140830ae2244348a341a86f8955776081af7","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-12"],"target":"f-20261218-12","v":1} -->
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### The opening explorer and the Coach read time controls written in minutes as seconds
+* **ID:** f-20261218-13 · **Status:** open · **Area:** db-search · **Root:** time-control-notation · **Entry:** lens · **Blocked:** none
+
+`classify_time_control` (`src-tauri/src/db/time_class.rs`) and its TypeScript mirror `classifyReviewTimeControl` (`src/utils/timeControl.ts`) read `90+30` as 90 seconds plus 30: 1,290 s, so "rapid". Over-the-board databases write minutes.
+
+* **Failure scenario:** in the database "Lumbra + Lichess" filter the board explorer by Classical: its 164,592 games with the tag `90+30` and 17,215 with `60+30` are missing, and show under Rapid instead. `15+10` (34,024 games) and `10+5` (16,312) are 415 s and 210 s, so Blitz instead of Rapid. A tag in words ("Rapid", 95,244 games; "Blitz", 58,319) tells nothing either, so the game counts as classical when its event names no speed. Counts measured 2026-12-18.
+* **Fix direction:** the rule for minute notation and words exists as `statedKind` in `src/components/home/ratingSystems/fide.ts` (the player card, built 2026-12-18). Online games keep seconds ("60+1", "30+0"). The classes are stored in the search index (`SearchGameEntry::time_classes`), so a changed rule needs an index version bump.
