@@ -148,6 +148,10 @@ now does (proof 2 below).
    Last it selects a fixture folder of two repertoire files and checks the folder pane's summary,
    each file's due practice (a seeded card due in the past), its Combine with the explanatory line,
    and that Train opens the due file with the Practice panel shown (`RC11`).
+   `pnpm verify:app --book-reader` opens a generated PDF from the New Tab page's recent books and
+   checks whole pages turned by the wheel, Ctrl+wheel zoom (an event made in the page: the driver's
+   scrolls carry no pressed key), the contents, a search, the same page
+   after a restart, and the position dialog's hint on hover over its disabled action (`BB1`–`BB7`).
 
    Prerequisites, both one-off and named in the failure message if missing:
    `sudo apt install webkit2gtk-driver` (must match the installed

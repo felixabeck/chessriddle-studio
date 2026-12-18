@@ -186,11 +186,11 @@ export function PicturePositionDialog({
           <FreeBoardEditor
             fen={fen}
             onChange={onEdited}
-            piecesHeight="20rem"
             boardTestId={`${testIdPrefix}-board`}
             belowBoard={
-              // The board takes its column's width, which this row sets.
-              <Group gap="xs" w="20rem">
+              // The board takes its column's width, which this row sets. Its height makes the
+              // column as tall as the six rows of pieces beside it, so board and pieces start level.
+              <Group gap="xs" w="20rem" mih="2.75rem" align="flex-start">
                 <Button
                   size="xs"
                   variant="default"

@@ -43,6 +43,23 @@ function scenario(regions: RegionReading[] = []): MockScenario {
             book_open: { result: info },
             book_info: { result: info },
             book_render_page: { result: page },
+            book_render_sharp_page: { result: PAGE_PICTURE },
+            book_contents: {
+                result: [
+                    { level: 1, page: 1, title: "The isolated pawn" },
+                    { level: 2, page: 2, title: "Blockade on d5" },
+                ],
+            },
+            book_search: {
+                result: {
+                    hits: [
+                        { page: 1, areas: [{ x0: 130, y0: 120, x1: 260, y1: 140 }] },
+                        { page: 2, areas: [{ x0: 130, y0: 120, x1: 260, y1: 140 }] },
+                    ],
+                    more: false,
+                    hasText: true,
+                },
+            },
             book_recognize_region: { outcomes: regions.map((result) => ({ result })) },
         },
     };
@@ -94,8 +111,95 @@ test("a book opened from the New Tab page shows beside the board, and its diagra
         .poll(() => whitePawnSquares(page.locator("#left cg-board")))
         .toEqual(["a2", "b2", "c4", "d4", "f2", "g2", "h2"]);
     // The book stays on the tab, at its page, beside the new game.
-    expect((await activeWorkspaceTab(page))?.book).toEqual({ handle: info.handle, page: 1 });
+    expect((await activeWorkspaceTab(page))?.book).toEqual({
+        handle: info.handle,
+        page: 1,
+        view: { fit: "page", zoom: 1 },
+    });
     await expect(panel).toBeVisible();
+});
+
+test("one whole page at a time: the wheel turns pages, Ctrl with the wheel zooms, Fit width lists them", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario(scenario());
+    await openBook(page);
+    const panel = page.getByTestId("book-panel");
+    const pages = panel.locator("[data-book-page]");
+    const number = panel.getByTestId("book-page-number");
+    await expect(pages).toHaveCount(1);
+    const whole = (await pages.boundingBox())!;
+    const room = (await panel.getByTestId("book-pages").boundingBox())!;
+    expect(whole.y).toBeGreaterThanOrEqual(room.y);
+    expect(whole.y + whole.height).toBeLessThanOrEqual(room.y + room.height);
+
+    await page.mouse.move(room.x + room.width / 2, room.y + room.height / 2);
+    await page.mouse.wheel(0, 120);
+    await expect(number).toHaveValue("2");
+    await expect(pages).toHaveAttribute("data-book-page", "2");
+
+    const scale = await page.evaluate(() => window.devicePixelRatio);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -120);
+    await page.mouse.wheel(0, -120);
+    await page.keyboard.up("Control");
+    await expect
+        .poll(async () => (await pages.boundingBox())!.width)
+        .toBeGreaterThan(whole.width * 1.3);
+    expect(await page.evaluate(() => window.devicePixelRatio)).toBe(scale);
+    await waitForTransitionsSettled(page);
+    await expect(panel).toHaveScreenshot("book-zoomed.png");
+
+    await panel.getByRole("button", { name: text["Book.FitWidth"], exact: true }).click();
+    await expect(pages).toHaveCount(2);
+    await expect(number).toHaveValue("2");
+    await page.mouse.move(0, 0);
+    await waitForTransitionsSettled(page);
+    await expect(panel).toHaveScreenshot("book-fit-width.png");
+});
+
+test("contents and search lead to a page, and the New Tab page lists the book where it was left", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario(scenario());
+    await openBook(page);
+    const panel = page.getByTestId("book-panel");
+    const number = panel.getByTestId("book-page-number");
+    await panel.getByRole("button", { name: text["Book.Contents.Title"], exact: true }).click();
+    const contents = page.getByRole("dialog", { name: text["Book.Contents.Title"] });
+    await expect(contents.getByRole("button")).toHaveCount(2);
+    await waitForTransitionsSettled(page);
+    await expect(contents).toHaveScreenshot("book-contents.png");
+    await contents.getByRole("button", { name: /Blockade on d5/ }).click();
+    await expect(number).toHaveValue("2");
+
+    await panel.getByRole("button", { name: text["Book.Search.Open"], exact: true }).click();
+    await panel.getByTestId("book-search-field").fill("pawn");
+    await expect(panel.getByTestId("book-search-status")).toHaveText("2 of 2");
+    await expect(panel.getByTestId("book-mark")).toHaveCount(1);
+    await page.mouse.move(0, 0);
+    await waitForTransitionsSettled(page);
+    await expect(panel).toHaveScreenshot("book-search.png");
+    await panel.getByTestId("book-search-field").press("Enter");
+    await expect(number).toHaveValue("1");
+    // Back to page 2: a book opened for the first time would start at page 1.
+    await panel.getByTestId("book-search-field").press("Enter");
+    await expect(number).toHaveValue("2");
+    await panel.getByTestId("book-search-field").press("Escape");
+    await expect(panel.getByTestId("book-mark")).toHaveCount(0);
+
+    await page.getByRole("button", { name: text["Tab.NewTab"], exact: true }).click();
+    const row = page.locator('[data-kind="book"]');
+    await expect(row).toContainText(info.title);
+    await expect(row).toContainText("Page 2 of 2");
+    await expect(page.locator("[data-home-library]")).toBeVisible();
+    await page.mouse.move(0, 0);
+    await waitForTransitionsSettled(page);
+    await expect(page.locator("[data-home-library]")).toHaveScreenshot("home-recent-book.png");
+    await row.click();
+    await expect(page.getByTestId("book-page-number")).toHaveValue("2");
 });
 
 test("Select diagram reads a drawn box, and says so when the box holds no diagram", async ({

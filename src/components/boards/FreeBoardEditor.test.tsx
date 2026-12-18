@@ -85,6 +85,20 @@ describe("FreeBoardEditor", () => {
     expect(captured.board?.draggable).toEqual({ enabled: true, deleteOnDropOff: true });
   });
 
+  test("the pieces column may grow past its height, so no piece runs into what is below", () => {
+    act(() =>
+      root.render(
+        <MantineProvider env="test">
+          <FreeBoardEditor fen={start} onChange={() => {}} piecesHeight="24rem" />
+        </MantineProvider>,
+      ),
+    );
+    const columns = [...host.querySelectorAll<HTMLElement>("[style]")];
+    const column = columns.find((element) => element.style.flexDirection === "column");
+    expect(column?.style.minHeight).toContain("24rem");
+    expect(column?.style.height).toBe("");
+  });
+
   test("a board change (a move, a removal) is normalised and keeps the side to move", () => {
     show(start);
     act(() => captured.board?.setBoardFen?.("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBN1"));

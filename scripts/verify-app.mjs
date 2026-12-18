@@ -16869,7 +16869,6 @@ async function verifyBookReader(profileDirectory, screenshots) {
         scrollTop: pages.scrollTop,
         status: document.querySelector('[data-testid="book-search-status"]')?.textContent ?? null,
         marks: document.querySelectorAll('[data-testid="book-mark"]').length,
-        devicePixelRatio,
       };`);
   const until = (label, wanted) =>
     waitFor(label, async () => {
@@ -16887,31 +16886,41 @@ async function verifyBookReader(profileDirectory, screenshots) {
     );
     await clickAt(session, row.x, row.y);
   };
-  const wheel = async (deltaY, ctrl = false) => {
+  const wheel = async (deltaY) => {
     const point = await session.execute(`
       const box = document.querySelector('[data-testid="book-pages"]').getBoundingClientRect();
       return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };`);
-    const scroll = {
-      type: "wheel",
-      id: "book-wheel",
+    await session.call("POST", "/actions", {
       actions: [
-        ...(ctrl ? [{ type: "pause", duration: 0 }] : []),
-        { type: "scroll", duration: 0, origin: "viewport", ...point, deltaX: 0, deltaY },
+        {
+          type: "wheel",
+          id: "book-wheel",
+          actions: [
+            { type: "scroll", duration: 0, origin: "viewport", ...point, deltaX: 0, deltaY },
+          ],
+        },
       ],
-    };
-    const key = {
-      type: "key",
-      id: "book-keys",
-      actions: [
-        { type: "keyDown", value: "\uE009" },
-        { type: "pause", duration: 0 },
-        { type: "keyUp", value: "\uE009" },
-      ],
-    };
-    await session.call("POST", "/actions", { actions: ctrl ? [key, scroll] : [scroll] });
+    });
+    // WebKitWebDriver sends a scroll only as a change from the one before, so that one is released.
+    // The release scrolls back at once, which belongs to the same movement and turns no page.
+    await session.call("DELETE", "/actions");
     // Two turns need a pause between them.
     await new Promise((resolve) => setTimeout(resolve, 400));
   };
+  // WebKitWebDriver's scrolls never carry a pressed key, so this event is made in the page.
+  const ctrlWheel = (deltaY) =>
+    session.execute(
+      `
+      const pages = document.querySelector('[data-testid="book-pages"]');
+      const box = pages.getBoundingClientRect();
+      const event = new WheelEvent('wheel', {
+        deltaY: arguments[0], ctrlKey: true, bubbles: true, cancelable: true,
+        clientX: box.left + box.width / 2, clientY: box.top + box.height / 2,
+      });
+      pages.dispatchEvent(event);
+      return event.defaultPrevented;`,
+      [deltaY],
+    );
   const checkStep = (label, action) =>
     flowAssertion("book-reader", screenshots, session)(label, action);
   const expectThat = (condition, detail) => {
@@ -16935,19 +16944,15 @@ async function verifyBookReader(profileDirectory, screenshots) {
       await wheel(-120);
       await onPage("3");
     });
-    await checkStep(
-      "BB3 Ctrl+wheel zooms the page and leaves the window's own scale alone",
-      async () => {
-        const before = await state();
-        await wheel(-120, true);
-        const after = await until("a wider page", (now) => now.width > before.width * 1.1);
-        expectThat(after.pages[0] === "3", after);
-        expectThat(after.devicePixelRatio === before.devicePixelRatio, after);
-        await writeFlowScreenshot("book-reader", screenshots, "BB3.png", session);
-        await clickButton(session, "Fit page", true);
-        await until("the whole page again", (now) => Math.abs(now.width - before.width) < 1);
-      },
-    );
+    await checkStep("BB3 Ctrl+wheel zooms the page and is kept from the webview", async () => {
+      const before = await state();
+      expectThat(await ctrlWheel(-120), "the event was left to the webview");
+      const after = await until("a wider page", (now) => now.width > before.width * 1.1);
+      expectThat(after.pages[0] === "3", after);
+      await writeFlowScreenshot("book-reader", screenshots, "BB3.png", session);
+      await clickButton(session, "Fit page", true);
+      await until("the whole page again", (now) => Math.abs(now.width - before.width) < 1);
+    });
     await checkStep("BB4 the contents lead to a chapter", async () => {
       await clickButton(session, "Contents", true);
       const entry = await reachableStableCoordinates(

@@ -24,7 +24,10 @@ export function FreeBoardEditor({
   orientation?: "white" | "black";
   /** Controls shown under the board. */
   belowBoard?: ReactNode;
-  /** The height of the pieces column, so it lines up with the board. */
+  /**
+   * The least height of the pieces column, so it lines up with the board. The pieces keep their
+   * size at every text size, so the column may be taller, but never runs into what is below.
+   */
   piecesHeight?: string;
   boardTestId?: string;
 }) {
@@ -60,7 +63,7 @@ export function FreeBoardEditor({
         {belowBoard}
       </Stack>
 
-      <Box flex={1} style={{ display: "flex", flexDirection: "column" }} h={piecesHeight}>
+      <Box flex={1} style={{ display: "flex", flexDirection: "column" }} mih={piecesHeight}>
         <PiecesGrid
           boardRef={boardRef}
           fen={fen}
