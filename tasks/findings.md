@@ -35225,3 +35225,20 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
   * Proof: `e2e/game-end.spec.ts` and `e2e/database-files.spec.ts` "reads at 4.5:1" in light, dark and Dim, red without the fix and green with it; `src/styles/theme.test.ts` for the token.
   * Decision: d-20261218-14.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"0434055be5f1973efaed498d09a1d6823dbc1fbf7688999aa0f6f78255bf3da4","header_sha256":"0b44a7761f44b902209bb513a76a11f00af7660c4168372ca5411dc95fd5733a","header_status":"handled","input_sha256":"023c5a56a2e8a7e8c6cab5dccb9d922f487e0d59f994858d1df3e25bda1837b3","kind":"mutation-receipt","operation":"06f074a1eb3ed5e817fdbcc85209bfb62b9b4825ccd5e31a15ee2f094f652cbc","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-10"],"target":"f-20261218-10","v":1} -->
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### The expanded engine settings screenshot depends on a scroll position left to timing
+
+* **ID:** f-20261218-12 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-18, CI after pushing 664d41304 (reported by a peer session)
+* **CI run:** 50341455180
+* **Repair owner:** 53469c1c-ccbe-4017-b096-1df9fe1e5035 on tuxedo-atlas, 2026-12-18T17:12:03Z
+* **Where:** `e2e/accounts-puzzles-engines.spec.ts:2926` (`engine-settings-explained-expanded.png`, 80056 px).
+* **Failure scenario:** `e2e (2/3)` failed on 664d41304, so every push to master is refused. The same test passed locally in the full update and confirm runs. First red run and SHA: 50341455180, `664d41304`.
+* **Defect:** the engine colour row (6fa74087b) made the expanded panel 58 px taller than the test's 1900 px window allows, so the panel can scroll, and the click on "Expert settings" at 900 px left its scroll position to timing. CI's image equals the baseline shifted by 58 px.
+* **Fix:** grow the window to 2000 px before the click, wait for the transitions and assert that the panel has no overflow.
+* **Proof:** 12 of 12 repeats green in the e2e container, the overflow assertion red with 58 at 1900 px, and the next `Test` run's e2e jobs green.
