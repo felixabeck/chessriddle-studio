@@ -3,9 +3,9 @@
 .cell {
   /* Gold fill of the current move, shared by the notation's current move and an unannotated
      previewed engine-line move. Dark and Dim keep this 10% fill and find the cell with an
-     opaque gold ring instead. MoveCell.tsx never sets these inline, so they hold. */
+     opaque gold ring instead. It stays the same under the pointer: a stronger fill pulls the
+     annotation hues below 4.5:1 on an inset block. MoveCell.tsx never sets it inline, so it holds. */
   --move-current-fill: color-mix(in srgb, var(--cf-primary) 10%, transparent);
-  --move-current-hover: color-mix(in srgb, var(--cf-primary) 20%, transparent);
   appearance: none;
   border: 0;
   margin: 0;
@@ -35,6 +35,12 @@
 .cell[data-notation-analysis="true"] {
   --notation-unannotated-move-color: var(--mantine-color-dimmed);
   font-style: italic;
+}
+
+/* `dimmed` misses AA on the hover fill, and on the current move's gold fill over an inset block. */
+.cell:hover,
+.cell[data-notation-analysis="true"][aria-current="true"] {
+  --mantine-color-dimmed: var(--cf-foreground);
 }
 
 /* A side line one move long (DESIGN.md "Notation moves"). The dashed frame is painted over the
@@ -92,10 +98,6 @@
    find the current move through an opaque gold ring instead. */
 [data-mantine-color-scheme="dark"] [data-notation-current="true"] .cell {
   box-shadow: inset 0 0 0 1px var(--cf-primary);
-}
-
-[data-notation-current="true"] .cell:hover {
-  background: var(--move-current-hover);
 }
 
 .cellFullWidth {

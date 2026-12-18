@@ -17,7 +17,6 @@ import {
     preserveStorageForReload,
     moveBackground,
     CURRENT_MOVE_FILL,
-    CURRENT_MOVE_HOVER,
     paintedText,
 } from "./fixtures";
 import type { Locator, Page } from "@playwright/test";
@@ -307,7 +306,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         });
 
         await move("e5!").hover();
-        const current = await moveBackground(move("e5!"), CURRENT_MOVE_HOVER);
+        const current = await moveBackground(move("e5!"), CURRENT_MOVE_FILL);
         expect(current.actual).toBe(current.expected);
     });
 }
@@ -861,7 +860,7 @@ test("engine-gap: engine cards pull out by drag and grip menu, support two windo
     const linePreview = page.getByTestId("engine-line-preview");
     await expect(linePreview.locator("cg-board")).toBeVisible();
     await expect(move).toHaveAttribute("aria-current", "true");
-    const previewed = await moveBackground(move, CURRENT_MOVE_HOVER);
+    const previewed = await moveBackground(move, CURRENT_MOVE_FILL);
     expect(previewed.actual).toBe(previewed.expected);
     const previewBox = (await linePreview.boundingBox())!;
     const viewport = page.viewportSize()!;

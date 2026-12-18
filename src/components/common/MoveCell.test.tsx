@@ -148,9 +148,9 @@ test.each([false, true])(
 
 test.each([
   [[], false, "transparent", "var(--cf-move-hover)"],
-  [[], true, "var(--move-current-fill)", "var(--move-current-hover)"],
+  [[], true, "var(--move-current-fill)", "var(--move-current-fill)"],
   [["!"], false, "transparent", "rgba(#099, 0.1)"],
-  [["!"], true, "var(--move-current-fill)", "var(--move-current-hover)"],
+  [["!"], true, "var(--move-current-fill)", "var(--move-current-fill)"],
 ] as const)(
   "an unannotated move takes the warm palette and an annotated one its colour (%j, current: %s)",
   async (annotations, current, fill, hover) => {

@@ -429,6 +429,23 @@ describe("notation mark colours", () => {
         },
     );
 
+    test.each(["light", "dark", "dim"] as const)(
+        "dimmed secondary text reaches 4.5:1 on the card, page, inset and row hover in %s",
+        (scheme) => {
+            const tokens = chessRiddleTokens[scheme];
+            const value = resolvedScheme(theme, scheme)["--mantine-color-dimmed"];
+            const mixed = value.match(
+                /^color-mix\(in srgb, (hsl\([^)]+\)) (\d+)%, (hsl\([^)]+\))\)$/,
+            );
+            const text = mixed ? mix(hsl(mixed[1]), hsl(mixed[3]), +mixed[2] / 100) : hsl(value);
+            const below = (["card", "background", "surface-inset", "interactive-hover"] as const)
+                .map((name) => [name, contrast(text, hsl(tokens[name]))] as const)
+                .filter(([, ratio]) => ratio < 4.5)
+                .map(([name, ratio]) => `${name}: ${ratio.toFixed(2)}`);
+            expect(below).toEqual([]);
+        },
+    );
+
     test("dimmed secondary text reaches 4.5:1 on the dim card, page, inset and current-move fill", () => {
         const tokens = chessRiddleTokens.dim;
         const value = resolvedScheme(theme, "dim")["--mantine-color-dimmed"];

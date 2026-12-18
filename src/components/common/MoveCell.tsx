@@ -116,7 +116,7 @@ function MoveCell(props: MoveCellProps) {
   // current wrong move or correction keeps its own hue there (MoveCell.module.css).
   if (props.isCurrentVariation) {
     background = "var(--move-current-fill)";
-    hover = "var(--move-current-hover)";
+    hover = background;
   }
 
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {

@@ -801,6 +801,104 @@ test("database-files: the arrow keys step through the player opening tree and it
     await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
 });
 
+for (const scheme of ["light", "dark", "dim"] as const) {
+    test(`database-files: the player opening table reads at 4.5:1 highlighted and under the pointer in ${scheme}`, async ({
+        page,
+        mockScenario,
+    }, testInfo) => {
+        await page.addInitScript((name) => {
+            // The narrowest card at 200% writes every column label into its cell.
+            localStorage.setItem("font-size", "200");
+            localStorage.setItem("mantine-color-scheme", name === "light" ? "light" : "dark");
+            localStorage.setItem(
+                "theme-variant",
+                JSON.stringify(name === "dim" ? "dim" : "default"),
+            );
+        }, scheme);
+        await page.setViewportSize({ width: 320, height: 1000 });
+        const stats = (move: string, recent: { date: string; game_id: number }[]) => ({
+            move,
+            white: 2,
+            draw: 1,
+            black: 1,
+            unknown: 0,
+            last_played: "2026.10.01",
+            rating_bands: [],
+            year_counts: [],
+            recent,
+        });
+        await mockScenario({
+            commands: {
+                ...databaseLayoutCommands,
+                get_progress: { result: null },
+                search_position: {
+                    result: [
+                        [
+                            stats(
+                                "e4",
+                                [101, 102, 103, 104].map((game_id) => ({
+                                    date: "2026.10.01",
+                                    game_id,
+                                })),
+                            ),
+                            stats("d4", []),
+                        ],
+                        [gameOpeningFixture.games[0]],
+                    ],
+                },
+            },
+        });
+        await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+        const html = page.locator("html");
+        await expect(html).toHaveAttribute(
+            "data-mantine-color-scheme",
+            scheme === "light" ? "light" : "dark",
+        );
+        if (scheme === "dim") await expect(html).toHaveAttribute("data-cf-theme-variant", "dim");
+        await page.getByRole("tab", { name: "Players", exact: true }).click();
+        const players = page.getByRole("tabpanel", { name: "Players", exact: true });
+        await players
+            .locator('[data-database-pane="table"] tbody tr')
+            .filter({ hasText: "First White" })
+            .click();
+        const preview = players.locator('[data-database-pane="preview"]');
+        await preview.getByRole("tab", { name: "Openings", exact: true }).click();
+        const tree = preview.locator("[data-player-opening-tree]");
+        const row = tree.locator('[data-opening-move-row="e4"]');
+        const texts = {
+            "column label": row.locator("[data-opening-column-label]").first(),
+            "last played label": row.locator("[data-opening-last-played] > span"),
+            "recent leader": row.locator('[data-recent-leader="true"] [data-opening-recent-count]'),
+        };
+        const below: string[] = [];
+        const measure = async (state: string) => {
+            for (const [name, text] of Object.entries(texts)) {
+                await expect(text).toBeVisible();
+                const paint = await paintedText(text);
+                const ratio = contrastRatio(paint.color, paint.layers);
+                if (ratio < 4.5) below.push(`${name} ${state}: ${ratio.toFixed(2)}`);
+            }
+        };
+        const hovered = () => row.evaluate((element) => element.matches(":hover"));
+        await row.scrollIntoViewIfNeeded();
+        await page.mouse.move(0, 0);
+        await expect.poll(hovered).toBe(false);
+        await measure("at rest");
+        await row.hover();
+        await expect.poll(hovered).toBe(true);
+        await measure("hovered");
+        await tree.locator("[data-opening-board] .cg-wrap").click();
+        await page.keyboard.press("ArrowRight");
+        await expect(row).toHaveAttribute("data-opening-highlighted", "true");
+        await page.mouse.move(0, 0);
+        await expect.poll(hovered).toBe(false);
+        await measure("highlighted");
+        await row.screenshot({ path: testInfo.outputPath(`opening-highlight-${scheme}.png`) });
+        expect(below).toEqual([]);
+        await expect(page.getByText(/Unexpected Tauri IPC command:/)).toHaveCount(0);
+    });
+}
+
 test("database-files: owner inference opens Black and a manual flip survives autosave and reopening from a stale list", async ({
     page,
     mockScenario,

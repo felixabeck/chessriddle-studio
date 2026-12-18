@@ -179,6 +179,11 @@
   font-weight: 600;
 }
 
+/* Dim's gold misses AA as text on the inset table and its hover fill. */
+[data-mantine-color-scheme="dark"][data-cf-theme-variant="dim"] .recentLeader {
+  color: color-mix(in srgb, var(--cf-primary) 65%, white);
+}
+
 .results :global(.mantine-Progress-section) {
   container-type: inline-size;
   container-name: opening-result;
@@ -338,10 +343,16 @@
 }
 
 /* The keyboard highlight in a moves table: a drop-down option's gold fill and its stronger
-   selected ring, so it stays visible on the table's inset surface. */
+   selected ring, so it stays visible on the table's inset surface. Dimmed and gold text miss AA on
+   that fill, so the row's labels and the recent leader, still bold, take the foreground. */
 .row[data-opening-highlighted],
 .row[data-opening-highlighted]:hover {
+  --mantine-color-dimmed: var(--cf-foreground);
   color: var(--cf-foreground);
   background: color-mix(in srgb, var(--cf-primary) 10%, transparent);
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--cf-primary) 50%, transparent);
+}
+
+[data-mantine-color-scheme] .row[data-opening-highlighted] .recentLeader {
+  color: inherit;
 }

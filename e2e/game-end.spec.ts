@@ -151,6 +151,79 @@ for (const colorScheme of ["light", "dark"] as const) {
     }
 }
 
+// After the game end, Nc6 continues the main line and Bc5 starts a side line on the inset surface.
+const analysisSideLineTokens: Token[] = [
+    ...analysisTokens.slice(0, -1),
+    { type: "San", value: "Nc6" },
+    { type: "ParenOpen" },
+    { type: "San", value: "Bc5" },
+    { type: "San", value: "d4" },
+    { type: "Nag", value: "$6" },
+    { type: "ParenClose" },
+    { type: "Outcome", value: "0-1" },
+];
+
+for (const scheme of ["light", "dark", "dim"] as const) {
+    test(`game-end: analysis moves read at 4.5:1 current and under the pointer, ${scheme}`, async ({
+        page,
+        mockScenario,
+    }) => {
+        await mockScenario({
+            commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], {
+                ...pgnFileCommands,
+                lex_pgn: {
+                    pgnTokens: { [filesWorkspaceFixture.pgnGame]: analysisSideLineTokens },
+                },
+            }),
+        });
+        await page.addInitScript((name) => {
+            localStorage.setItem("mantine-color-scheme", name === "light" ? "light" : "dark");
+            localStorage.setItem(
+                "theme-variant",
+                JSON.stringify(name === "dim" ? "dim" : "default"),
+            );
+            localStorage.setItem("letters", JSON.stringify("letters"));
+        }, scheme);
+        await page.goto("/library");
+        await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+        await selectFilesTreeRow(page, filesWorkspaceFixture.pgnFile.name);
+        await page.getByRole("button", { name: "Open game", exact: true }).click();
+        await expect(page).toHaveURL("/");
+        const html = page.locator("html");
+        await expect(html).toHaveAttribute(
+            "data-mantine-color-scheme",
+            scheme === "light" ? "light" : "dark",
+        );
+        if (scheme === "dim") await expect(html).toHaveAttribute("data-cf-theme-variant", "dim");
+        const notation = page.locator("#bottomRight");
+        const below: string[] = [];
+        // Yellow ("?!") is the annotation hue closest to 4.5:1 on the inset surface in light.
+        for (const name of ["Nc6", "Bc5", "d4?!"]) {
+            const move = notation.getByRole("button", { name, exact: true });
+            await expect(move).toHaveAttribute("data-notation-analysis", "true");
+            const measure = async (state: string, hovered: boolean) => {
+                await expect
+                    .poll(() => move.evaluate((element) => element.matches(":hover")))
+                    .toBe(hovered);
+                const paint = await paintedText(move);
+                const ratio = contrastRatio(paint.color, paint.layers);
+                if (ratio < 4.5) below.push(`${name} ${state}: ${ratio.toFixed(2)}`);
+            };
+            await move.hover();
+            await measure("hovered", true);
+            await move.click();
+            await expect(move).toHaveAttribute("aria-current", "true");
+            await measure("current, hovered", true);
+            await page.mouse.move(0, 0);
+            await measure("current", false);
+        }
+        expect(below).toEqual([]);
+        await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(
+            0,
+        );
+    });
+}
+
 const TERMINATION_SUGGESTIONS = [
     ["Normal", "Checkmate, resignation or agreed draw"],
     ["Time forfeit", "A player ran out of time"],

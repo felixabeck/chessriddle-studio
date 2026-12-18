@@ -312,11 +312,12 @@ function schemeVariables(theme: MantineTheme, scheme: ChessRiddleScheme) {
     Object.assign(variables, {
         "--mantine-color-body": tokens.background,
         "--mantine-color-text": tokens.foreground,
-        // The copied muted token stays exact. Secondary text keeps the existing AA intent.
+        // The copied muted token stays exact. Secondary text reads at AA 4.5:1 on the card, the
+        // page, inset blocks and the opaque row hover; a gold-tinted row needs the foreground.
         "--mantine-color-dimmed":
             scheme === "light"
                 ? "hsl(0 0% 40%)"
-                : `color-mix(in srgb, ${tokens["muted-foreground"]} 65%, ${tokens.foreground})`,
+                : `color-mix(in srgb, ${tokens["muted-foreground"]} 62%, ${tokens.foreground})`,
         "--mantine-color-placeholder": "var(--mantine-color-dimmed)",
         "--mantine-color-default": tokens.interactive,
         "--mantine-color-default-hover": tokens["interactive-hover"],
