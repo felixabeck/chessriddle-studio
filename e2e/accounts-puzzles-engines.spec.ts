@@ -919,6 +919,7 @@ const summaryChessComInfo = {
     filename: summaryChessComDatabase.filename,
 };
 const summaryStatistics = {
+    fide_id: null,
     site_stats_data: [
         {
             site: "Lichess",
@@ -931,6 +932,8 @@ const summaryStatistics = {
                     drawn: 2,
                     lost: 1,
                     max_player_elo: 1500,
+                    event_classes: [],
+                    online: false,
                 },
             ],
             colors: [
@@ -961,6 +964,7 @@ const summaryStatistics = {
 };
 
 const homeSummaryPlayerStatisticsFixture = (player: string, won: number) => ({
+    fide_id: null,
     site_stats_data: [
         {
             ...summaryStatistics.site_stats_data[0],
@@ -1441,6 +1445,7 @@ for (const corner of [
 }
 
 const openingStatisticsFixture = (player: string) => ({
+    fide_id: null,
     site_stats_data: [
         {
             ...summaryStatistics.site_stats_data[0],

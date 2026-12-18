@@ -1,9 +1,15 @@
 //! Player statistics: the `get_players_game_info` command and its accumulators.
 
+use super::online_game::is_online_game;
+use super::time_class::{event_name_mask, time_classes_in};
 use super::*;
+use crate::coach::review_cache::ReviewTimeClass;
 
 #[derive(Debug, Clone, Serialize, Type, Default)]
 pub struct PlayerGameInfo {
+    /// The FIDE ID the player's counted games name, when every game that names one names the
+    /// same. Absent without one, and when they differ: the name then covers several players.
+    pub fide_id: Option<i32>,
     pub site_stats_data: Vec<SiteStatsData>,
 }
 
@@ -55,6 +61,12 @@ pub struct DailyStatsData {
     /// The player's highest positive rating among that day's games; `None` when every game of
     /// the day is unrated (rating absent, or stored as 0 from `"-"`/`"0"`).
     pub max_player_elo: Option<i32>,
+    /// The speeds the event's name names (`db::time_class`), such as rapid and blitz for "Rapid &
+    /// Blitz"; empty when it names none. They place a game whose `time_control` says nothing.
+    pub event_classes: Vec<ReviewTimeClass>,
+    /// Whether the games were played online (`db::online_game`), from the stored `Site`
+    /// and `Event`: the group's `site` no longer tells a relayed tournament from a game on Lichess.
+    pub online: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Type, Default)]
@@ -166,6 +178,7 @@ pub(super) fn get_players_game_info_blocking<R: tauri::Runtime>(
     linked_collections::read_snapshot(db, authority, &file, |db| {
         let base_query = games::table
             .inner_join(sites::table.on(games::site_id.eq(sites::id)))
+            .left_join(events::table.on(games::event_id.eq(events::id)))
             .inner_join(players::table.on(players::id.eq(id)))
             .filter(games::white_id.eq(id).or(games::black_id.eq(id)));
 
@@ -218,6 +231,9 @@ pub(super) fn get_players_game_info_blocking<R: tauri::Runtime>(
                 games::id,
                 games::time,
                 games::fen,
+                events::name.nullable(),
+                games::white_fide_id,
+                games::black_fide_id,
             ));
             let rows = sql_query.load_iter::<PlayerStatisticsRow, DefaultLoadingMode>(db)?;
             process_player_statistics_batches(
@@ -281,6 +297,9 @@ pub(super) struct PlayerStatisticsRow {
     pub(super) time: Option<String>,
     /// The stored starting position; `None` is the standard start.
     pub(super) fen: Option<String>,
+    pub(super) event: Option<String>,
+    pub(super) white_fide_id: Option<i32>,
+    pub(super) black_fide_id: Option<i32>,
 }
 
 impl PlayerStatisticsRow {
@@ -294,6 +313,7 @@ impl PlayerStatisticsRow {
             .saturating_add(self.site.as_ref().map_or(0, String::len))
             .saturating_add(self.player.as_ref().map_or(0, String::len))
             .saturating_add(self.fen.as_ref().map_or(0, String::len))
+            .saturating_add(self.event.as_ref().map_or(0, String::len))
     }
 }
 
@@ -310,6 +330,47 @@ pub(super) struct EvaluatedPlayerStatisticsRow {
     opponent_elo: Option<i32>,
     game_id: i32,
     time: Option<String>,
+    event_classes: u8,
+    online: bool,
+    fide_id: Option<i32>,
+}
+
+/// The FIDE ID of a player's games while they are read.
+#[derive(Default)]
+enum SeenFideId {
+    #[default]
+    None,
+    One(i32),
+    /// Two games name different IDs.
+    Several,
+}
+
+impl SeenFideId {
+    fn add(&mut self, fide_id: i32) {
+        *self = match self {
+            Self::None => Self::One(fide_id),
+            Self::One(seen) if *seen == fide_id => return,
+            Self::One(_) | Self::Several => Self::Several,
+        };
+    }
+
+    fn only(&self) -> Option<i32> {
+        match self {
+            Self::One(fide_id) => Some(*fide_id),
+            Self::None | Self::Several => None,
+        }
+    }
+}
+
+/// What one daily record counts together.
+#[derive(PartialEq, Eq, Hash)]
+struct PlayerStatisticsDay {
+    site: String,
+    player: String,
+    time_control: String,
+    date: String,
+    event_classes: u8,
+    online: bool,
 }
 
 #[derive(Default)]
@@ -342,14 +403,14 @@ pub(super) struct PlayerStatisticsColorAccumulator {
     opponent_elo_sum: f64,
 }
 
-/// The result holds one record per distinct (site, player, time_control, date) and per distinct
-/// (site, player, time_control, colour, opening), plus per-colour totals and the latest rating
+/// The result holds one record per distinct `PlayerStatisticsDay` and per distinct (site, player, time_control, colour, opening), plus per-colour totals and the latest rating
 /// per time control. Apart from the Lichess URL normalisation,
 /// site and time_control are kept verbatim, so a database whose games carry per-game Site or
 /// TimeControl strings yields one small record per game. Move blobs are never retained.
 #[derive(Default)]
 pub(super) struct PlayerStatisticsAccumulator {
-    daily: HashMap<(String, String, String, String), PlayerStatisticsDailyAccumulator>,
+    fide_id: SeenFideId,
+    daily: HashMap<PlayerStatisticsDay, PlayerStatisticsDailyAccumulator>,
     openings: HashMap<(String, String, String, bool, String), PlayerStatisticsOutcomeCounts>,
     colors: HashMap<(String, String, String, bool), PlayerStatisticsColorAccumulator>,
     latest: HashMap<(String, String, String), LatestRatingData>,
@@ -369,7 +430,13 @@ impl PlayerStatisticsAccumulator {
             opponent_elo,
             game_id,
             time,
+            event_classes,
+            online,
+            fide_id,
         } = row;
+        if let Some(fide_id) = fide_id {
+            self.fide_id.add(fide_id);
+        }
         let date = pgn_date::canonical(&date).into_owned();
 
         // Only rated games with complete, valid calendar dates participate in chronological
@@ -420,7 +487,14 @@ impl PlayerStatisticsAccumulator {
 
         let daily = self
             .daily
-            .entry((site.clone(), player.clone(), time_control.clone(), date))
+            .entry(PlayerStatisticsDay {
+                site: site.clone(),
+                player: player.clone(),
+                time_control: time_control.clone(),
+                date,
+                event_classes,
+                online,
+            })
             .or_default();
         daily.outcomes.add(&result);
         daily.max_player_elo = daily.max_player_elo.max(player_elo);
@@ -434,15 +508,17 @@ impl PlayerStatisticsAccumulator {
     fn into_player_game_info(self) -> PlayerGameInfo {
         let mut grouped: HashMap<(String, String), SiteStatsData> = HashMap::new();
 
-        for ((site, player, time_control, date), daily) in self.daily {
-            let group = player_statistics_site_group(&mut grouped, &site, &player);
+        for (day, daily) in self.daily {
+            let group = player_statistics_site_group(&mut grouped, &day.site, &day.player);
             group.daily.push(DailyStatsData {
-                date,
-                time_control,
+                date: day.date,
+                time_control: day.time_control,
                 won: daily.outcomes.won,
                 drawn: daily.outcomes.drawn,
                 lost: daily.outcomes.lost,
                 max_player_elo: daily.max_player_elo,
+                event_classes: time_classes_in(day.event_classes),
+                online: day.online,
             });
         }
 
@@ -484,6 +560,8 @@ impl PlayerStatisticsAccumulator {
                 left.time_control
                     .cmp(&right.time_control)
                     .then_with(|| left.date.cmp(&right.date))
+                    .then_with(|| left.event_classes.cmp(&right.event_classes))
+                    .then_with(|| left.online.cmp(&right.online))
             });
             group.openings.sort_unstable_by(|left, right| {
                 left.time_control
@@ -506,7 +584,10 @@ impl PlayerStatisticsAccumulator {
                 .then_with(|| left.player.cmp(&right.player))
         });
 
-        PlayerGameInfo { site_stats_data }
+        PlayerGameInfo {
+            fide_id: self.fide_id.only(),
+            site_stats_data,
+        }
     }
 }
 
@@ -613,6 +694,13 @@ pub(super) fn evaluate_player_statistics_row(
         },
         game_id: row.game_id,
         time: row.time.clone(),
+        event_classes: row.event.as_deref().map_or(0, event_name_mask),
+        online: is_online_game(row.site.as_deref(), row.event.as_deref()),
+        fide_id: if is_white {
+            row.white_fide_id
+        } else {
+            row.black_fide_id
+        },
     }))
 }
 

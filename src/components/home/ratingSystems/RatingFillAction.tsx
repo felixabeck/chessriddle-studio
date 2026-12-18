@@ -13,7 +13,6 @@ import { errorUnlessCancelled, normalizeError } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { normalizePlayerName } from "@/state/playerNameLinks";
 import { databaseHandleKey } from "@/utils/db";
-import { onlinePlatformOfSite } from "@/utils/onlineSite";
 import type { RatingHistory, RatingSystem } from "./index";
 import { ratingForGame } from "./ratingAtGame";
 import { runRatingFillJob, useRatingFillRunning } from "./ratingFillJobs";
@@ -79,7 +78,7 @@ export function ratingFillsFor(
   let skipped = 0;
   let online = 0;
   for (const entry of entries) {
-    if (mode === "replace" && onlinePlatformOfSite(entry.site) !== null) {
+    if (mode === "replace" && entry.online) {
       online += 1;
       continue;
     }

@@ -278,6 +278,7 @@ test("exact account lookup combines every casing variant under session spelling 
   expect(new Set(calls.map((call) => call[0])).size).toBe(3);
   expect(calls.every((call) => call[3].signal === calls[0][3].signal)).toBe(true);
   expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+    fide_id: null,
     site_stats_data: [7, 8, 9].map((id) => ({
       site: "Lichess",
       player: "Magnus",
@@ -478,7 +479,10 @@ test("a later casing variant failure discards that database and preserves its na
   await vi.waitFor(() =>
     expect(container.textContent).toContain("Home.Databases.Incomplete.Title"),
   );
-  expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({ site_stats_data: [sibling] });
+  expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+    fide_id: null,
+    site_stats_data: [sibling],
+  });
   expect(container.textContent).toContain('"won":42');
   expect(container.textContent).not.toContain('"won":7');
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("Magnus Lichess");
@@ -722,6 +726,7 @@ test("merges aggregate records from two databases without dropping duplicate key
   await vi.waitFor(() => expect(mocks.personalCardInfo).toHaveBeenCalled());
 
   expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+    fide_id: null,
     site_stats_data: [firstRecord, secondRecord],
   });
   expect(mocks.personalCardNotice).toHaveBeenLastCalledWith(undefined);
@@ -912,7 +917,10 @@ test("a failed statistics read visibly marks partial statistics and retains only
     expect(container.textContent).toContain("Home.Databases.Incomplete.Title"),
   );
   expect(container.textContent).toContain("Magnus Chess.com");
-  expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({ site_stats_data: [firstRecord] });
+  expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+    fide_id: null,
+    site_stats_data: [firstRecord],
+  });
   expect(mocks.personalCardNotice).toHaveBeenLastCalledWith(expect.anything());
   expect(mocks.logError).toHaveBeenCalledOnce();
   expect(mocks.logError).toHaveBeenCalledWith(
@@ -961,7 +969,10 @@ test.each(["upgrading", "busy"] as const)(
     mocks.getPlayersGameInfo.mockResolvedValue({ site_stats_data: [record] });
     await renderDatabases();
     await vi.waitFor(() =>
-      expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({ site_stats_data: [record] }),
+      expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+        fide_id: null,
+        site_stats_data: [record],
+      }),
     );
     expect(mocks.query_players).toHaveBeenCalledOnce();
     expect(mocks.getPlayersGameInfo).toHaveBeenCalledOnce();
@@ -992,7 +1003,10 @@ test("a metadata failure names its filename beside the healthy statistics withou
     expect(container.textContent).toContain("Home.Databases.Incomplete.Title"),
   );
   expect(container.textContent).toContain("Magnus_chesscom.db3");
-  expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({ site_stats_data: [firstRecord] });
+  expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+    fide_id: null,
+    site_stats_data: [firstRecord],
+  });
   expect(mocks.getPlayersGameInfo).toHaveBeenCalledOnce();
   expect(mocks.logError).not.toHaveBeenCalled();
 });
@@ -1079,6 +1093,7 @@ test("the default player uses the session username when account username casing 
 
   expect(accountDatabase.filename).toBe("Magnus_lichess.db3");
   expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+    fide_id: null,
     site_stats_data: [{ ...record, player: "magnus" }],
   });
   expect(mocks.query_players).toHaveBeenCalledWith(
@@ -1149,7 +1164,7 @@ test.each([false, true])(
       ),
     );
     expect(mocks.personalCardInfo.mock.lastCall?.[0]).toEqual(
-      statisticsFail ? undefined : { site_stats_data: [bobRecord] },
+      statisticsFail ? undefined : { fide_id: null, site_stats_data: [bobRecord] },
     );
     expect(mocks.personalCardNotice.mock.lastCall?.[0]).toBeUndefined();
     expect(container.querySelector("[role='alert']")?.textContent ?? "").toBe(
@@ -1211,7 +1226,10 @@ test("changing session membership refetches the selected player's summary with u
 
   await renderDatabases();
   await vi.waitFor(() => expect(mocks.personalCardInfo).toHaveBeenCalled());
-  expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({ site_stats_data: [bobRecord] });
+  expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+    fide_id: null,
+    site_stats_data: [bobRecord],
+  });
   expect(mocks.getPlayersGameInfo).toHaveBeenCalledOnce();
   expect(mocks.getPlayersGameInfo).toHaveBeenCalledWith(
     expect.any(String),
@@ -1225,6 +1243,7 @@ test("changing session membership refetches the selected player's summary with u
   });
   await vi.waitFor(() =>
     expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+      fide_id: null,
       site_stats_data: [bobRecord, aliceRecord],
     }),
   );
@@ -1273,7 +1292,10 @@ test("a database created after the first listing reaches the selected player on 
   });
 
   await vi.waitFor(() =>
-    expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({ site_stats_data: [record] }),
+    expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+      fide_id: null,
+      site_stats_data: [record],
+    }),
   );
   expect(mocks.getPlayersGameInfo).toHaveBeenCalledWith(
     expect.any(String),
@@ -1407,7 +1429,10 @@ test("a username-less session does not prevent a healthy account summary from lo
   await vi.waitFor(() => expect(mocks.personalCardInfo).toHaveBeenCalled());
 
   expect(container.textContent).toContain("player-card");
-  expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({ site_stats_data: [record] });
+  expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+    fide_id: null,
+    site_stats_data: [record],
+  });
   expect(mocks.query_players).toHaveBeenCalledWith(
     database("db-1").file,
     expect.objectContaining({ name: "Magnus" }),
@@ -1481,6 +1506,7 @@ test.each([false, true])(
     await renderDatabases();
     await vi.waitFor(() =>
       expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+        fide_id: null,
         site_stats_data: failedSibling
           ? [{ ...lichessRecord, player: "felix" }]
           : [{ ...lichessRecord, player: "felix" }, chesscomRecord],
@@ -1611,6 +1637,7 @@ test.each(
 
     await vi.waitFor(() =>
       expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+        fide_id: null,
         site_stats_data: failed ? [peerRecord] : [canonicalRecord, peerRecord],
       }),
     );
@@ -1689,6 +1716,7 @@ test.each([{}, { perfs: { blitz: { games: 2 } } }, { username: "foreign" }])(
     await renderDatabases();
     await vi.waitFor(() =>
       expect(mocks.personalCardInfo).toHaveBeenLastCalledWith({
+        fide_id: null,
         site_stats_data: [{ ...record, player: "magnus" }],
       }),
     );

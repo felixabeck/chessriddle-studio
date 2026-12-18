@@ -129,7 +129,7 @@ test("official ratings: fill missing ratings on the card and the suggestion in E
                             game_id: 101,
                             side: "white",
                             elo: null,
-                            site: null,
+                            online: false,
                             date: "2026.10.01",
                             time_control: null,
                         },
@@ -137,7 +137,7 @@ test("official ratings: fill missing ratings on the card and the suggestion in E
                             game_id: 303,
                             side: "black",
                             elo: null,
-                            site: null,
+                            online: false,
                             date: "2024.02.15",
                             time_control: "5400+30",
                         },
@@ -146,7 +146,7 @@ test("official ratings: fill missing ratings on the card and the suggestion in E
                             game_id: 404,
                             side: "white",
                             elo: null,
-                            site: null,
+                            online: false,
                             date: "2024.03.01",
                             time_control: "180+2",
                         },
@@ -235,7 +235,7 @@ test("official ratings: replace ratings with FIDE on the card", async ({ page, m
                             game_id: 101,
                             side: "white",
                             elo: 1850,
-                            site: "Bad Wiessee",
+                            online: false,
                             date: "2024.02.15",
                             time_control: "5400+30",
                         },
@@ -244,7 +244,7 @@ test("official ratings: replace ratings with FIDE on the card", async ({ page, m
                             game_id: 202,
                             side: "black",
                             elo: 1987,
-                            site: "Bad Wiessee",
+                            online: false,
                             date: "2024.08.01",
                             time_control: null,
                         },
@@ -253,7 +253,7 @@ test("official ratings: replace ratings with FIDE on the card", async ({ page, m
                             game_id: 303,
                             side: "white",
                             elo: 2150,
-                            site: "https://lichess.org/AbCdEfGh",
+                            online: true,
                             date: "2024.02.15",
                             time_control: "5400+30",
                         },
@@ -262,7 +262,7 @@ test("official ratings: replace ratings with FIDE on the card", async ({ page, m
                             game_id: 404,
                             side: "black",
                             elo: 1700,
-                            site: "Bad Wiessee",
+                            online: false,
                             date: "2024.03.01",
                             time_control: "180+2",
                         },
@@ -291,7 +291,7 @@ test("official ratings: replace ratings with FIDE on the card", async ({ page, m
     await expect(confirm).toContainText(
         "1 game keeps its rating because FIDE has no rating for its date or time control.",
     );
-    await expect(confirm).toContainText("1 online game (Lichess, Chess.com) is skipped.");
+    await expect(confirm).toContainText("1 online game is skipped.");
     await expect(confirm).toHaveScreenshot("official-ratings-replace-confirm.png");
     await confirm.getByRole("button", { name: "Replace", exact: true }).click();
     await expect(confirm).toHaveCount(0);
@@ -337,6 +337,8 @@ test("official ratings: the Ratings tab draws the FIDE history with the games as
         drawn: 0,
         lost,
         max_player_elo: elo,
+        event_classes: [],
+        online: false,
     });
     await mockScenario({
         commands: {
@@ -349,6 +351,7 @@ test("official ratings: the Ratings tab draws the FIDE history with the games as
             },
             get_players_game_info: {
                 result: {
+                    fide_id: null,
                     site_stats_data: [
                         {
                             site: "?",
@@ -393,4 +396,99 @@ test("official ratings: the Ratings tab draws the FIDE history with the games as
     await ratings.getByText("Rapid", { exact: true }).click();
     await expect(ratings).toContainText("0 Games");
     await expect(ratings.locator(".recharts-line-dot")).toHaveCount(0);
+});
+
+// The same card without a link. The games name one FIDE ID, so the official history shows at once;
+// the blitz event counts as blitz by its name, and the games played online are a kind of their own
+// with results only. Without an ID the curve is the games' ratings, with a button to the choice.
+test("official ratings: the games' FIDE ID draws the history, and online games stay apart", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.clock.setFixedTime(new Date("2024-12-09T12:00:00Z"));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const day = (date: string, elo: number, rest: Record<string, unknown> = {}) => ({
+        date,
+        time_control: "",
+        won: 1,
+        drawn: 0,
+        lost: 0,
+        max_player_elo: elo,
+        event_classes: [],
+        online: false,
+        ...rest,
+    });
+    const statistics = (fide_id: number | null) => ({
+        fide_id,
+        site_stats_data: [
+            {
+                site: "?",
+                player: "First White",
+                daily: [
+                    day("2023.03.12", 1902),
+                    day("2024.02.15", 1960, { time_control: "90+30" }),
+                    day("2024.05.01", 1850, { event_classes: ["blitz"] }),
+                    day("2024.06.01", 2950, { time_control: "60+1", online: true }),
+                    day("2024.06.02", 2900, { time_control: "60+1", online: true }),
+                ],
+                openings: [],
+                colors: [],
+                latest: [],
+            },
+        ],
+    });
+    const open = async (fideId: number | null) => {
+        await mockScenario({
+            commands: {
+                ...commands,
+                get_public_lichess_json: {
+                    byRequestKind: {
+                        fide: JSON.stringify(candidates[1]),
+                        fide_ratings: JSON.stringify(history),
+                    },
+                },
+                get_players_game_info: { result: statistics(fideId) },
+            },
+        });
+        await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+        await page.getByRole("tab", { name: "Players", exact: true }).click();
+        const players = page.getByRole("tabpanel", { name: "Players", exact: true });
+        await players
+            .locator('[data-database-pane="table"] tbody tr')
+            .filter({ hasText: "First White" })
+            .click();
+        const card = players.locator('[data-database-pane="preview"]');
+        await card.getByRole("tab", { name: "Ratings", exact: true }).click();
+        return { card, ratings: card.getByRole("tabpanel", { name: "Ratings", exact: true }) };
+    };
+
+    const { card, ratings } = await open(4611578);
+    await expect(card.locator("[data-linked-ratings]")).toBeVisible();
+    await expect(ratings).toContainText("FIDE rating");
+    await expect(ratings).toContainText("2 Games");
+    await expect(ratings.locator(".recharts-line-dot")).toHaveCount(2);
+    await ratings.getByText("Online", { exact: true }).click();
+    await expect(ratings).toContainText("2 Games");
+    await expect(ratings.locator("[data-online-ratings-note]")).toBeVisible();
+    await expect(ratings.locator(".recharts-surface")).toHaveCount(0);
+    await assertNoHorizontalOverflow();
+    await expect(card).toHaveScreenshot("official-ratings-online-games.png");
+
+    // The dialog opens on the record the games name, not on the search.
+    await card.locator("[data-linked-ratings]").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: "Change", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Unlink", exact: true })).toHaveCount(0);
+
+    const unnamed = await open(null);
+    await expect(unnamed.card.locator("[data-linked-ratings]")).toHaveCount(0);
+    await expect(unnamed.ratings).toContainText("2 Games");
+    await expect(unnamed.ratings.locator(".recharts-area")).toBeVisible();
+    await assertNoHorizontalOverflow();
+    await expect(unnamed.card).toHaveScreenshot("official-ratings-without-player.png");
+    await unnamed.ratings
+        .getByRole("button", { name: "Show official FIDE rating", exact: true })
+        .click();
+    await expect(page.getByRole("dialog")).toContainText("FIDE Player Info");
 });

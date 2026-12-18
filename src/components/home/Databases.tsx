@@ -315,7 +315,7 @@ function Databases() {
               if (players.data.length === 0) {
                 return null;
               }
-              const info: PlayerGameInfo = { site_stats_data: [] };
+              const info: PlayerGameInfo = { fide_id: null, site_stats_data: [] };
               // Variants form one atomic database contribution. The outer collector owns failures.
               for (const player of players.data) {
                 if (signal.aborted) throw new DOMException("Cancellation", "AbortError");
@@ -482,6 +482,8 @@ function Databases() {
               playerKey={playerKey}
               setPlayerKey={setSelectedKey}
               info={{
+                // The user's own accounts: their games name no FIDE player.
+                fide_id: null,
                 site_stats_data: personalInfo.entries.flatMap((i) => i.info.site_stats_data),
               }}
               openingSources={openingSources(personalInfo.entries)}

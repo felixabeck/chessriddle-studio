@@ -2,7 +2,7 @@
 id: databases
 title: 資料庫、開局探索器、局面搜尋、棋手與賽事
 summary: 新增或下載棋局資料庫、選取參考資料庫、在探索器中搜尋局面，以及瀏覽對局、棋手與賽事。
-source: 4449098836be06f8
+source: 7c4bea4d0a17dbf9
 ---
 
 資料庫與您的 PGN 檔案一同位在 [[page:library]] ({{label:SideBar.Library}}) 中，並儲存於 [[setting:databases-directory]]。
@@ -25,7 +25,7 @@ source: 4449098836be06f8
 - 選取多盤對局：Ctrl/Cmd 點按可加入或移除一盤對局，Shift 點按可選取其間的列，Ctrl/Cmd+A 選取搜尋的全部結果，Escape 清除選取。清單上方的工具列提供{{label:Databases.Selection.Export}}和{{label:Databases.Selection.Copy}}；也可以把所選對局拖到右側開啟的面板中的某個資料庫上。對局依清單顯示的順序寫入。
 - ⋯ 選單（{{label:Databases.Menu.Label}}）中的{{label:Databases.Renumber.Action}}會依{{label:Common.Games}}目前的排序，為資料庫中的所有對局編號 1 到 N。搜尋篩選不適用。對於連結的集合，PGN 檔案會依此順序重寫；如果開啟了版本紀錄，會先將先前的狀態儲存為一個版本。
 - 在 {{label:Databases.Card.Players}} 中選取一位棋手，可檢視 {{label:Home.Personal.Overview}}、{{label:Home.Personal.Ratings}} 與 {{label:Home.Personal.Openings}}（互動式開局樹），以及透過 {{label:Databases.FIDE.Info}} 查看國際棋總（FIDE）資訊。在 {{label:Home.Personal.Openings}} 分頁中使用 {{label:Databases.OpeningTree.Prepare}} 會帶入所選變化、棋色與 {{label:Databases.OpeningTree.Since}} 期間。
-- 要查看棋手的官方 FIDE 等級分，請開啟 {{label:Databases.FIDE.Info}}，用 {{label:Databases.FIDE.ThisIsThePlayer}} 選擇對應的棋手。Studio 會記住這個選擇，在棋手姓名下方顯示目前的 FIDE 等級分，並在 {{label:Databases.FIDE.Info}} 中顯示等級分歷史。用 {{label:Databases.FIDE.Change}} 和 {{label:Databases.FIDE.Unlink}} 更正選擇。
+- 要查看棋手的官方 FIDE 等級分，請開啟 {{label:Databases.FIDE.Info}}，用 {{label:Databases.FIDE.ThisIsThePlayer}} 選擇對應的棋手。Studio 會記住這個選擇，在棋手姓名下方顯示目前的 FIDE 等級分，並在 {{label:Databases.FIDE.Info}} 中顯示等級分歷史。用 {{label:Databases.FIDE.Change}} 和 {{label:Databases.FIDE.Unlink}} 更正選擇。如果棋手的對局只標有一個 FIDE ID，Studio 會直接顯示該棋手的等級分，無需選擇。{{label:Home.Personal.Ratings}} 分別顯示 {{label:Databases.FIDE.Standard}}、{{label:Databases.FIDE.Rapid}} 與 {{label:Databases.FIDE.Blitz}}，線上對局只顯示結果。
 - 對於已連結的棋手，{{label:Board.Tabs.Info}} 和 {{label:Databases.Game.EditData}} 中的對局資訊會在其等級分欄下方顯示對局當月的 FIDE 等級分；用 {{label:Databases.FIDE.UseRating}} 填入。用時決定使用標準棋、快棋還是超快棋等級分。在棋手卡片上，{{label:Databases.FIDE.FillMissing}} 會在顯示對局數量的確認後，把每盤對局當月的 FIDE 等級分填入該棋手所有沒有等級分的對局。
 - 在 {{label:Databases.Settings.Events}} 中依名稱搜尋賽事，並依日期、棋手數、對局數或平均 Elo 排序。 選擇一個賽事即可查看其對局：雙擊對局或按 Enter 開啟，點擊鉛筆（{{label:Databases.Game.EditData}}）或按 F2 編輯對局資訊。 {{label:Databases.Tournament.CrossTable}}分頁顯示棋手之間的對陣和結果；點擊結果即可開啟對局。 在賽事上點擊{{label:Databases.Tournament.ShowInGameList}}會開啟依該賽事篩選的{{label:Common.Games}}。
 

@@ -1504,7 +1504,7 @@ describe("PlayerPreparation", () => {
               <DatabaseViewStateContext.Provider value={viewStore}>
                 <PersonalPlayerCard
                   name={targetPlayer.name ?? ""}
-                  info={{ site_stats_data: [] }}
+                  info={{ fide_id: null, site_stats_data: [] }}
                   isDatabase
                   databasePlayer={{ player: targetPlayer, file: cardDb }}
                 />

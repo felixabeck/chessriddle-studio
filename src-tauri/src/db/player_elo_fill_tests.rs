@@ -350,60 +350,48 @@ fn a_self_game_on_the_page_boundary_stays_on_one_page() {
 }
 
 #[test]
-fn the_all_scope_lists_every_side_with_its_rating_and_site() {
+fn the_all_scope_lists_every_side_with_its_rating_and_whether_it_was_online() {
     let case = Case::new();
     case.connection()
         .batch_execute(
             "INSERT INTO Sites (ID, Name) VALUES (7, 'https://lichess.org/AbCdEfGh'),
-                (8, 'Chess.com'), (9, NULL);
+                (8, 'https://lichess.org/broadcast/norway-chess/round-2/e9EUk35H/Hr1e4YLg'),
+                (9, NULL);
+            INSERT INTO Events (ID, Name) VALUES (70, 'FIDE Online Olympiad'), (71, NULL);
             UPDATE Games SET SiteID = 7 WHERE ID = 1;
             UPDATE Games SET SiteID = 8 WHERE ID = 3;
-            UPDATE Games SET SiteID = 9 WHERE ID = 4;",
+            UPDATE Games SET SiteID = 9, EventID = 71 WHERE ID = 4;
+            UPDATE Games SET EventID = 70 WHERE ID = 6;",
         )
         .unwrap();
     let page = case.scoped_page(1, EloGameScope::All, None).unwrap();
-    let entries: Vec<(i32, EloSide, Option<i32>, Option<&str>)> = page
+    let entries: Vec<(i32, EloSide, Option<i32>, bool)> = page
         .entries
         .iter()
-        .map(|entry| (entry.game_id, entry.side, entry.elo, entry.site.as_deref()))
+        .map(|entry| (entry.game_id, entry.side, entry.elo, entry.online))
         .collect();
-    let base_site: Option<String> = sites::table
-        .find(0)
-        .select(sites::name)
-        .first::<Option<String>>(&mut *case.connection())
-        .optional()
-        .unwrap()
-        .flatten();
-    let base_site = base_site.as_deref();
     assert_eq!(
         entries,
         [
-            (
-                1,
-                EloSide::White,
-                None,
-                Some("https://lichess.org/AbCdEfGh")
-            ),
-            (2, EloSide::Black, None, base_site),
-            (3, EloSide::White, Some(0), Some("Chess.com")),
-            // A site without a name gives no site.
-            (4, EloSide::Black, Some(1750), None),
-            (6, EloSide::White, None, base_site),
-            (6, EloSide::Black, None, base_site),
+            (1, EloSide::White, None, true),
+            (2, EloSide::Black, None, false),
+            // A tournament Lichess relays is played over the board.
+            (3, EloSide::White, Some(0), false),
+            // Neither the site nor the event has a name.
+            (4, EloSide::Black, Some(1750), false),
+            (6, EloSide::White, None, true),
+            (6, EloSide::Black, None, true),
         ]
     );
-    // The missing scope reports the site for the sides it lists.
+    // The missing scope tells it for the sides it lists too.
     let missing = case.page(1, None).unwrap();
-    assert_eq!(
-        missing.entries[0].site.as_deref(),
-        Some("https://lichess.org/AbCdEfGh")
-    );
+    assert!(missing.entries[0].online);
 }
 
 #[test]
-fn a_page_with_more_sites_than_one_lookup_names_every_site() {
+fn a_page_with_more_sites_than_one_lookup_resolves_every_site() {
     let case = Case::new();
-    let count = SITE_LOOKUP_CHUNK as i32 * 2 + 5;
+    let count = NAME_LOOKUP_CHUNK as i32 * 2 + 5;
     {
         let mut db = case.connection();
         let sites: Vec<String> = (0..count)
@@ -430,12 +418,7 @@ fn a_page_with_more_sites_than_one_lookup_names_every_site() {
     }
     let page = case.scoped_page(1, EloGameScope::All, Some(999)).unwrap();
     assert_eq!(page.entries.len(), count as usize);
-    for entry in &page.entries {
-        assert_eq!(
-            entry.site.as_deref(),
-            Some(format!("https://lichess.org/g{}", entry.game_id - 1000).as_str()),
-        );
-    }
+    assert!(page.entries.iter().all(|entry| entry.online));
 }
 
 #[test]

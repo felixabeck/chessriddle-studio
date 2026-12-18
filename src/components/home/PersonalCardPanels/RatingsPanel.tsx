@@ -12,10 +12,11 @@ import {
   YAxis,
 } from "recharts";
 import type { PlayerGameInfo } from "@/bindings";
-import type { RatingSystem } from "@/components/home/ratingSystems";
+import type { RatingKind, RatingSystem } from "@/components/home/ratingSystems";
 import RatingHistoryChart from "@/components/home/ratingSystems/RatingHistoryChart";
 import {
   RatingKindSwitch,
+  usePublishedKinds,
   useShownRatingKind,
 } from "@/components/home/ratingSystems/RatingKindSwitch";
 import { monthStart } from "@/components/home/ratingSystems/ratingsTimeline";
@@ -35,6 +36,9 @@ import filterClasses from "./StatisticsFilters.module.css";
 import TimeControlSelector from "./TimeControlSelector";
 import TimeRangeSlider from "./TimeRangeSlider";
 import WebsiteAccountSelector from "./WebsiteAccountSelector";
+
+/** The kind id of a database player's games played online; no rating system has it. */
+const ONLINE_KIND = "online";
 
 function calculateEarliestDate(dateRange: DateRange, ratingDates: number[]): number {
   const lastDate = ratingDates[ratingDates.length - 1];
@@ -63,10 +67,13 @@ function RatingsPanel({
   info: PlayerGameInfo;
   isDatabase?: boolean;
   /**
-   * The official rating system `playerName` may be linked to. Absent, or without a link or
-   * published history, the curve is the games' ratings as before. With a link:
-   * - `overTheBoard`: its history is the main curve for over-the-board games, which are dots, and
-   *   only the games of the chosen rating kind count.
+   * The official rating system `playerName` may be linked to.
+   * - `overTheBoard`: a switch between the system's rating kinds, and only the games of the chosen
+   *   kind count. With a link, or the ID the games name (`gamesId`), the published history is the
+   *   curve and the games are dots; without either, the curve is the games' ratings and a button
+   *   offers to choose the player. Games played online are a kind of their own with results only:
+   *   their headers hold ratings of different scales. A player with online games alone keeps them
+   *   all on one curve.
    * - `websiteFilter`: online games are another scale, so the system is one more choice in the Website
    *   filter, showing its history alone.
    */
@@ -74,6 +81,9 @@ function RatingsPanel({
     system: RatingSystem;
     playerName: string;
     placement: "overTheBoard" | "websiteFilter";
+    gamesId?: string;
+    /** Opens the choice of the official player. */
+    onChoosePlayer?: () => void;
   };
   /**
    * A database player's online games: ratings of different sites and time controls are different
@@ -100,7 +110,10 @@ function RatingsPanel({
     dates: number[];
   } | null>(null);
 
-  const officialId = useLinkedRatingId(officialRatings?.system, officialRatings?.playerName ?? "");
+  const linkedId = useLinkedRatingId(officialRatings?.system, officialRatings?.playerName ?? "");
+  const overTheBoardSystem =
+    officialRatings?.placement === "overTheBoard" ? officialRatings.system : undefined;
+  const officialId = linkedId ?? (overTheBoardSystem && officialRatings?.gamesId);
   // The Website filter's value for the official rating, offered only once the player is linked.
   const officialWebsite =
     officialRatings?.placement === "websiteFilter" && officialId !== undefined
@@ -115,20 +128,41 @@ function RatingsPanel({
   );
   const officialOnly = officialWebsite !== undefined && website === officialWebsite;
   // The history is requested only where it is shown.
-  const officialSystem =
-    officialRatings?.placement === "overTheBoard" || officialOnly
-      ? officialRatings?.system
-      : undefined;
+  const officialSystem = overTheBoardSystem ?? (officialOnly ? officialRatings?.system : undefined);
   const officialLookup = useRatingHistory(officialSystem, officialId);
   const officialHistory = officialLookup.data;
-  const {
-    kinds: officialKinds,
-    shown: officialKind,
-    choose: chooseOfficialKind,
-  } = useShownRatingKind(officialSystem, officialHistory);
+  const publishedKinds = usePublishedKinds(officialSystem, officialHistory);
+  // The kinds of a database player's games, and whether some were played online.
+  const { playedKinds, playedOnline } = useMemo(() => {
+    const playedKinds = new Set<string>();
+    let playedOnline = false;
+    if (overTheBoardSystem) {
+      for (const day of info.site_stats_data.flatMap((site) => site.daily)) {
+        if (day.online) {
+          playedOnline = true;
+          continue;
+        }
+        for (const kind of overTheBoardSystem.kindsForGame(day.time_control, day.event_classes)) {
+          playedKinds.add(kind);
+        }
+      }
+    }
+    return { playedKinds, playedOnline };
+  }, [info, overTheBoardSystem]);
+  const kinds = useMemo<readonly RatingKind[]>(() => {
+    if (!overTheBoardSystem) return publishedKinds;
+    const offered = overTheBoardSystem.kinds.filter(
+      (kind) => playedKinds.has(kind.id) || publishedKinds.includes(kind),
+    );
+    return playedOnline && offered.length > 0
+      ? [...offered, { id: ONLINE_KIND, label: (t) => t("Databases.OpeningTree.Online") }]
+      : offered;
+  }, [overTheBoardSystem, publishedKinds, playedKinds, playedOnline]);
+  const { shown: shownKind, choose: chooseKind } = useShownRatingKind(kinds);
+  const onlineShown = shownKind?.id === ONLINE_KIND;
   const officialPoints = useMemo(
-    () => (officialKind && officialHistory?.[officialKind.id]) || [],
-    [officialKind, officialHistory],
+    () => (shownKind && officialHistory?.[shownKind.id]) || [],
+    [shownKind, officialHistory],
   );
 
   const dailyStats = useMemo(() => {
@@ -137,11 +171,14 @@ function RatingsPanel({
       account,
       timeControl,
     }).flatMap((site) => site.daily);
-    // Next to an official curve only the games of its kind count, as the system classifies
-    // their time control (FIDE counts a game without one as standard).
-    if (!officialSystem || !officialKind) return days;
-    return days.filter((day) => officialSystem.kindForGame(day.time_control) === officialKind.id);
-  }, [info, website, account, timeControl, officialSystem, officialKind]);
+    if (!overTheBoardSystem || !shownKind) return days;
+    if (onlineShown) return days.filter((day) => day.online);
+    return days.filter(
+      (day) =>
+        !day.online &&
+        overTheBoardSystem.kindsForGame(day.time_control, day.event_classes).includes(shownKind.id),
+    );
+  }, [info, website, account, timeControl, overTheBoardSystem, shownKind, onlineShown]);
 
   const dates = useMemo(() => {
     // Match parseCompleteDailyDate's local-midnight convention.
@@ -245,11 +282,28 @@ function RatingsPanel({
         </div>
       )}
       <RatingKindSwitch
-        kinds={officialKinds}
-        shown={officialKind}
-        onChange={chooseOfficialKind}
+        kinds={kinds}
+        shown={shownKind}
+        onChange={chooseKind}
+        // On a database card nothing stands between the switch and the card's tabs.
+        mt={overTheBoardSystem && "sm"}
         ariaLabel={t("Home.Personal.Ratings.OfficialKind", { system: officialSystem?.label })}
       />
+      {overTheBoardSystem &&
+        officialId === undefined &&
+        playedKinds.size > 0 &&
+        officialRatings?.onChoosePlayer && (
+          <Group justify="center">
+            <Button
+              size="xs"
+              variant="light"
+              onClick={officialRatings.onChoosePlayer}
+              data-choose-official-player
+            >
+              {t("Home.Personal.Ratings.ShowOfficial", { system: overTheBoardSystem.label })}
+            </Button>
+          </Group>
+        )}
       {officialLookup.isLoading && (
         <Text size="sm" c="dimmed" ta="center" data-official-ratings-loading>
           {t("Home.Personal.Ratings.OfficialLoading", { system: officialSystem?.label })}
@@ -281,7 +335,11 @@ function RatingsPanel({
           {summary.games > 0 && (
             <ResultsChart won={summary.won} draw={summary.draw} lost={summary.lost} size="2rem" />
           )}
-          {officialKind && officialPoints.length > 0 ? (
+          {onlineShown ? (
+            <Text size="sm" c="dimmed" ta="center" data-online-ratings-note>
+              {t("Home.Personal.Ratings.OnlineNote")}
+            </Text>
+          ) : officialPoints.length > 0 ? (
             <RatingHistoryChart
               points={officialPoints}
               name={t("Home.Personal.Ratings.Official", { system: officialSystem?.label })}

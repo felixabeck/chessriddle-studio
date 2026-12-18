@@ -24,6 +24,7 @@ import { fideRatingSystem } from "@/components/home/ratingSystems/fide";
 import { ratingForGame } from "@/components/home/ratingSystems/ratingAtGame";
 import {
   RatingKindSwitch,
+  usePublishedKinds,
   useShownRatingKind,
 } from "@/components/home/ratingSystems/RatingKindSwitch";
 import {
@@ -142,7 +143,8 @@ function CurrentRatings({ system, player }: { system: RatingSystem; player: Rate
 function RatingHistorySection({ system, id }: { system: RatingSystem; id: string }) {
   const { t } = useTranslation();
   const { data: history, error, isLoading, mutate } = useRatingHistory(system, id);
-  const { kinds, shown, choose } = useShownRatingKind(system, history);
+  const kinds = usePublishedKinds(system, history);
+  const { shown, choose } = useShownRatingKind(kinds);
   if (!system.history) return null;
   return (
     <Stack gap="xs" data-rating-history>
@@ -193,7 +195,8 @@ function LinkedPlayer({
   id: string;
   name: string;
   onChange: () => void;
-  onUnlink: () => void;
+  /** Absent for a record the games name, which the user did not link. */
+  onUnlink?: () => void;
   /** Game mode: offered once the record has loaded, for the record's own name. */
   gameAction?: GameAction;
 }) {
@@ -230,9 +233,11 @@ function LinkedPlayer({
         <Button variant="default" size="xs" onClick={onChange}>
           {t("Databases.FIDE.Change")}
         </Button>
-        <Button variant="subtle" color="danger" size="xs" onClick={onUnlink}>
-          {t("Databases.FIDE.Unlink")}
-        </Button>
+        {onUnlink && (
+          <Button variant="subtle" color="danger" size="xs" onClick={onUnlink}>
+            {t("Databases.FIDE.Unlink")}
+          </Button>
+        )}
       </Group>
     </Stack>
   );
@@ -524,18 +529,21 @@ function GamePicker({
 /**
  * The official ratings of a player name. A player the user linked shows that record by its ID,
  * with the rating history; an unlinked player shows the candidates for the name, and choosing
- * one stores the link. Nothing is linked without the user's choice. With `game`, the dialog picks
+ * one stores the link. Nothing is linked without the user's choice; `gamesId`, the ID the player's
+ * games name, only shows that record, and choosing another player overrides it. With `game`, the dialog picks
  * the player for that game instead (`GamePicker`).
  */
 function FideInfo({
   opened,
   setOpened,
   name,
+  gamesId,
   game,
 }: {
   opened: boolean;
   setOpened: (opened: boolean) => void;
   name: string;
+  gamesId?: string;
   game?: FideGameTarget;
 }) {
   const { t } = useTranslation();
@@ -543,7 +551,8 @@ function FideInfo({
   const [links, setLinks] = useAtom(playerRatingLinksAtom);
   const linkedId = useLinkedRatingId(system, name);
   const [choosing, setChoosing] = useState(false);
-  const shownId = opened && !choosing && !game ? linkedId : undefined;
+  const recordId = linkedId ?? gamesId;
+  const shownId = opened && !choosing && !game ? recordId : undefined;
 
   function pick(candidate: RatedPlayer) {
     const change = withRatingId(links, name, system.id, candidate.id);
@@ -584,7 +593,11 @@ function FideInfo({
           id={shownId}
           name={name}
           onChange={() => setChoosing(true)}
-          onUnlink={() => setLinks(withoutRatingId(links, name, system.id))}
+          onUnlink={
+            linkedId === undefined
+              ? undefined
+              : () => setLinks(withoutRatingId(links, name, system.id))
+          }
         />
       ) : (
         <CandidateList
@@ -597,7 +610,7 @@ function FideInfo({
               onPick: pick,
             },
           }}
-          onCancel={linkedId ? () => setChoosing(false) : undefined}
+          onCancel={recordId ? () => setChoosing(false) : undefined}
         />
       )}
     </AppModal>

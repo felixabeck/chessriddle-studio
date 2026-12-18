@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import dayjs from "dayjs";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { PlayerGameInfo } from "@/bindings";
+import type { DailyStatsData, PlayerGameInfo } from "@/bindings";
 import type { RatingHistory } from "@/components/home/ratingSystems";
 import { fideRatingSystem } from "@/components/home/ratingSystems/fide";
 import { monthStart } from "@/components/home/ratingSystems/ratingsTimeline";
@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   linkedId: "123" as string | undefined,
   calls: [] as { system: unknown; playerName: string }[],
   historyRequests: [] as unknown[],
+  historyIds: [] as string[],
 }));
 
 vi.mock("react-i18next", () => ({
@@ -35,7 +36,10 @@ vi.mock("@/components/home/ratingSystems/useRatings", () => ({
     return system ? mocks.linkedId : undefined;
   },
   useRatingHistory: (system: unknown, id: string | undefined) => {
-    if (system && id) mocks.historyRequests.push(system);
+    if (system && id) {
+      mocks.historyRequests.push(system);
+      mocks.historyIds.push(id);
+    }
     return system && id ? mocks.lookup : { isLoading: false, mutate: () => {} };
   },
 }));
@@ -49,8 +53,20 @@ vi.mock("@mantine/core", () => {
     Text: ({ children, ...props }: React.HTMLAttributes<HTMLSpanElement>) => (
       <span {...props}>{children}</span>
     ),
-    Button: ({ children, onClick }: { children: React.ReactNode; onClick: () => void }) => (
-      <button data-testid="retry" onClick={onClick}>
+    Button: ({
+      children,
+      onClick,
+      "data-choose-official-player": choosePlayer,
+    }: {
+      children: React.ReactNode;
+      onClick: () => void;
+      "data-choose-official-player"?: boolean;
+    }) => (
+      <button
+        data-testid={choosePlayer ? undefined : "retry"}
+        data-choose-official-player={choosePlayer}
+        onClick={onClick}
+      >
         {children}
       </button>
     ),
@@ -174,6 +190,7 @@ import { officialRatingWebsite } from "./overviewStatistics";
 import RatingsPanel from "./RatingsPanel";
 
 const info: PlayerGameInfo = {
+  fide_id: null,
   site_stats_data: [
     {
       site: "Club",
@@ -183,7 +200,16 @@ const info: PlayerGameInfo = {
       openings: [],
       daily: [
         // No time control: a standard game.
-        { date: "2012.03.10", time_control: "", won: 1, drawn: 0, lost: 0, max_player_elo: 1700 },
+        {
+          date: "2012.03.10",
+          time_control: "",
+          won: 1,
+          drawn: 0,
+          lost: 0,
+          max_player_elo: 1700,
+          event_classes: [],
+          online: false,
+        },
         {
           date: "2012.05.05",
           time_control: "5400+30",
@@ -191,6 +217,8 @@ const info: PlayerGameInfo = {
           drawn: 1,
           lost: 0,
           max_player_elo: 1720,
+          event_classes: [],
+          online: false,
         },
         // 3+2: blitz.
         {
@@ -200,6 +228,8 @@ const info: PlayerGameInfo = {
           drawn: 0,
           lost: 1,
           max_player_elo: 1650,
+          event_classes: [],
+          online: false,
         },
       ],
     },
@@ -224,6 +254,7 @@ beforeEach(() => {
   root = createRoot(container);
   mocks.calls = [];
   mocks.historyRequests = [];
+  mocks.historyIds = [];
   mocks.linkedId = "123";
   mocks.lookup = { data: history, isLoading: false, mutate: vi.fn() };
 });
@@ -233,22 +264,37 @@ afterEach(() => {
   container.remove();
 });
 
-async function render(official: boolean) {
+/** `null` renders the panel without an official rating system. */
+type OfficialOptions = { gamesId?: string; onChoosePlayer?: () => void };
+async function renderPlayer(player: PlayerGameInfo, options: OfficialOptions | null = {}) {
   await act(async () => {
     root.render(
       <RatingsPanel
         playerKey=""
-        info={info}
+        info={player}
         isDatabase
         officialRatings={
-          official
-            ? { system: fideRatingSystem, playerName: "Pressler, Paul", placement: "overTheBoard" }
+          options
+            ? {
+                system: fideRatingSystem,
+                playerName: "Pressler, Paul",
+                placement: "overTheBoard",
+                ...options,
+              }
             : undefined
         }
       />,
     );
   });
 }
+const kindIds = () =>
+  Array.from(container.querySelectorAll("[data-kind]")).map((b) => b.getAttribute("data-kind"));
+const chooseKind = (kind: string) =>
+  act(async () => container.querySelector<HTMLButtonElement>(`[data-kind='${kind}']`)!.click());
+const gameElos = () =>
+  JSON.parse(byTestId("game-chart")!.textContent!).map(
+    (row: { player_elo: number }) => row.player_elo,
+  );
 
 const byTestId = (id: string) => container.querySelector(`[data-testid='${id}']`);
 const officialRows = () =>
@@ -259,7 +305,7 @@ const officialRows = () =>
   }[];
 
 test("a linked player's Ratings tab draws the FIDE standard history with the standard games as dots", async () => {
-  await render(true);
+  await renderPlayer(info);
 
   expect(mocks.calls.at(-1)).toEqual({ system: fideRatingSystem, playerName: "Pressler, Paul" });
   // Only kinds with a published history are offered, standard first.
@@ -278,7 +324,7 @@ test("a linked player's Ratings tab draws the FIDE standard history with the sta
 });
 
 test("switching to blitz shows the blitz history and only the blitz game", async () => {
-  await render(true);
+  await renderPlayer(info);
   await act(async () => {
     container.querySelector<HTMLButtonElement>("[data-kind='blitz']")!.click();
   });
@@ -290,7 +336,7 @@ test("switching to blitz shows the blitz history and only the blitz game", async
 });
 
 test("without a FIDE link the tab plots every game's rating as before", async () => {
-  await render(false);
+  await renderPlayer(info, null);
 
   expect(byTestId("official-chart")).toBeNull();
   expect(byTestId("kinds")).toBeNull();
@@ -302,19 +348,119 @@ test("without a FIDE link the tab plots every game's rating as before", async ()
   expect(byTestId("result-counts")?.textContent).toBe("1:1:1");
 });
 
-test("a database player without a FIDE link sees every game's rating, none filtered by kind", async () => {
+test("a database player without a FIDE link sees the games' ratings one kind at a time", async () => {
   mocks.linkedId = undefined;
-  await render(true);
+  const onChoosePlayer = vi.fn();
+  await renderPlayer(info, { onChoosePlayer });
 
   expect(mocks.calls.at(-1)).toEqual({ system: fideRatingSystem, playerName: "Pressler, Paul" });
   expect(byTestId("official-chart")).toBeNull();
+  expect(kindIds()).toEqual(["standard", "blitz"]);
+  expect(gameElos()).toEqual([1700, 1720]);
+  expect(byTestId("result-counts")?.textContent).toBe("1:1:0");
+
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>("[data-choose-official-player]")!.click(),
+  );
+  expect(onChoosePlayer).toHaveBeenCalledOnce();
+
+  await chooseKind("blitz");
+  expect(gameElos()).toEqual([1650]);
+  expect(byTestId("result-counts")?.textContent).toBe("0:0:1");
+});
+
+const day = (date: string, elo: number, rest: Partial<DailyStatsData> = {}): DailyStatsData => ({
+  date,
+  time_control: "",
+  won: 1,
+  drawn: 0,
+  lost: 0,
+  max_player_elo: elo,
+  event_classes: [],
+  online: false,
+  ...rest,
+});
+const playerWith = (daily: DailyStatsData[]): PlayerGameInfo => ({
+  fide_id: null,
+  site_stats_data: [
+    { site: "Lichess", player: "Pressler, Paul", colors: [], latest: [], openings: [], daily },
+  ],
+});
+
+test("the ID the games name draws the FIDE history without a link, and offers no choice", async () => {
+  mocks.linkedId = undefined;
+  await renderPlayer(info, { gamesId: "1503014", onChoosePlayer: vi.fn() });
+
+  expect(mocks.historyIds.at(-1)).toBe("1503014");
+  expect(byTestId("official-chart")).not.toBeNull();
+  expect(container.querySelector("[data-choose-official-player]")).toBeNull();
+});
+
+test("a played kind FIDE publishes no history for shows the games' ratings", async () => {
+  await renderPlayer(
+    playerWith([day("2012.05.05", 1720), day("2012.06.01", 1690, { event_classes: ["rapid"] })]),
+  );
+
+  expect(kindIds()).toEqual(["standard", "rapid", "blitz"]);
+  expect(byTestId("official-chart")).not.toBeNull();
+  await chooseKind("rapid");
+  expect(byTestId("official-chart")).toBeNull();
+  expect(gameElos()).toEqual([1690]);
+});
+
+test("a link comes before the ID the games name", async () => {
+  await renderPlayer(info, { gamesId: "1503014" });
+  expect(mocks.historyIds.at(-1)).toBe("123");
+});
+
+test("online games leave the curve and its results and show results only", async () => {
+  mocks.linkedId = undefined;
+  await renderPlayer(
+    playerWith([
+      day("2020.10.05", 2863),
+      day("2020.11.20", 3350, { time_control: "60+1", online: true }),
+      day("2020.11.21", 3300, { online: true, won: 0, lost: 2 }),
+    ]),
+  );
+  expect(kindIds()).toEqual(["standard", "online"]);
+  expect(gameElos()).toEqual([2863]);
+  expect(byTestId("result-counts")?.textContent).toBe("1:0:0");
+
+  await chooseKind("online");
+  expect(byTestId("game-chart")).toBeNull();
+  expect(container.querySelector("[data-online-ratings-note]")).not.toBeNull();
+  expect(byTestId("result-counts")?.textContent).toBe("1:0:2");
+});
+
+test("the event's name places a game without a time control", async () => {
+  mocks.linkedId = undefined;
+  await renderPlayer(
+    playerWith([
+      day("2021.12.29", 2892, { event_classes: ["blitz"] }),
+      day("2022.05.01", 2850, { event_classes: ["blitz", "rapid"] }),
+      day("2022.06.01", 2864),
+    ]),
+  );
+  expect(kindIds()).toEqual(["standard", "rapid", "blitz"]);
+  expect(gameElos()).toEqual([2864]);
+  await chooseKind("rapid");
+  expect(gameElos()).toEqual([2850]);
+  await chooseKind("blitz");
+  expect(gameElos()).toEqual([2892, 2850]);
+});
+
+test("a player with online games alone keeps them all on one curve", async () => {
+  mocks.linkedId = undefined;
+  await renderPlayer(
+    playerWith([
+      day("2020.11.20", 2100, { time_control: "60+1", online: true }),
+      day("2020.11.21", 2110, { time_control: "600+0", online: true }),
+    ]),
+    { onChoosePlayer: vi.fn() },
+  );
   expect(byTestId("kinds")).toBeNull();
-  expect(
-    JSON.parse(byTestId("game-chart")!.textContent!).map(
-      (row: { player_elo: number }) => row.player_elo,
-    ),
-  ).toEqual([1700, 1720, 1650]);
-  expect(byTestId("result-counts")?.textContent).toBe("1:1:1");
+  expect(container.querySelector("[data-choose-official-player]")).toBeNull();
+  expect(gameElos()).toEqual([2100, 2110]);
 });
 
 test("All time starts at the first game when it comes before the first FIDE list", async () => {
@@ -323,7 +469,7 @@ test("All time starts at the first game when it comes before the first FIDE list
     isLoading: false,
     mutate: vi.fn(),
   };
-  await render(true);
+  await renderPlayer(info);
 
   const firstGame = new Date(2012, 2, 10).getTime();
   expect(byTestId("rating-dates")!.textContent!.split("|")[0]).toBe(String(firstGame));
@@ -333,7 +479,7 @@ test("All time starts at the first game when it comes before the first FIDE list
 });
 
 test("a preset is a calendar period: the line spans it with the rating then in effect", async () => {
-  await render(true);
+  await renderPlayer(info);
   await act(async () => {
     container.querySelector<HTMLButtonElement>("[data-testid='thirty-days']")!.click();
   });
@@ -349,7 +495,7 @@ test("a preset is a calendar period: the line spans it with the rating then in e
 test("a failed history keeps the games' chart and offers Retry", async () => {
   const mutate = vi.fn();
   mocks.lookup = { error: new Error("offline"), isLoading: false, mutate };
-  await render(true);
+  await renderPlayer(info);
 
   expect(byTestId("official-chart")).toBeNull();
   expect(byTestId("game-chart")).not.toBeNull();
@@ -362,14 +508,14 @@ test("a failed history keeps the games' chart and offers Retry", async () => {
 
 test("while the history loads the games' chart stays and a loading line shows", async () => {
   mocks.lookup = { isLoading: true, mutate: vi.fn() };
-  await render(true);
+  await renderPlayer(info);
 
   expect(container.querySelector("[data-official-ratings-loading]")).not.toBeNull();
   expect(byTestId("game-chart")).not.toBeNull();
 });
 
 test("a narrowed slider clips the FIDE line, the dots and the counts to the window", async () => {
-  await render(true);
+  await renderPlayer(info);
   const from = monthStart("2012-04");
   const to = new Date(2012, 4, 5).getTime();
   const narrow = container.querySelector<HTMLButtonElement>("[data-testid='narrow']")!;
@@ -387,6 +533,7 @@ test("a narrowed slider clips the FIDE line, the dots and the counts to the wind
 
 // The Personal card on Home: online games, another scale, so FIDE is a Website choice of its own.
 const onlineInfo: PlayerGameInfo = {
+  fide_id: null,
   site_stats_data: [
     {
       site: "Lichess",
@@ -403,6 +550,8 @@ const onlineInfo: PlayerGameInfo = {
           drawn: 0,
           lost: 0,
           max_player_elo: 2100,
+          event_classes: [],
+          online: true,
         },
       ],
     },

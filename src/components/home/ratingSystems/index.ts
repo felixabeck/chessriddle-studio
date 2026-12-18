@@ -1,4 +1,5 @@
 import type { TFunction } from "i18next";
+import type { ReviewTimeClass } from "@/bindings";
 import type { MonthlyRating } from "@/utils/lichess/fide";
 import { fideRatingSystem } from "./fide";
 
@@ -43,6 +44,14 @@ export type RatingSystem = {
     history?: (id: string) => Promise<RatingHistory>;
     /** The kind id that applies to a game with this PGN time control (absent or unparseable too). */
     kindForGame: (timeControl: string | undefined) => string;
+    /**
+     * The kind ids a game counts under in statistics: `kindForGame`'s, or those of the speeds its
+     * event's name names when the time control tells none.
+     */
+    kindsForGame: (
+        timeControl: string | undefined,
+        eventClasses: readonly ReviewTimeClass[],
+    ) => readonly string[];
     profileUrl: (id: string) => string;
 };
 

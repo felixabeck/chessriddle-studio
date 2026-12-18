@@ -5397,6 +5397,8 @@ test("database-files: the card's Overview and Ratings switch to a linked opponen
         drawn: 0,
         lost,
         max_player_elo: elo,
+        event_classes: [],
+        online: false,
     });
     const colorRow = (timeControl: string, white: boolean, won: number, lost: number) => ({
         time_control: timeControl,
@@ -5410,6 +5412,7 @@ test("database-files: the card's Overview and Ratings switch to a linked opponen
         opponent_elo_sum: (won + lost) * 2000,
     });
     const onlineStatistics = {
+        fide_id: null,
         site_stats_data: [
             {
                 site: "Lichess",

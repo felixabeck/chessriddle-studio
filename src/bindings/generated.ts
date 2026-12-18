@@ -4144,7 +4144,17 @@ export type DailyStatsData = { date: string; time_control: string; won: number; 
  * The player's highest positive rating among that day's games; `None` when every game of
  * the day is unrated (rating absent, or stored as 0 from `"-"`/`"0"`).
  */
-max_player_elo: number | null }
+max_player_elo: number | null; 
+/**
+ * The speeds the event's name names (`db::time_class`), such as rapid and blitz for "Rapid &
+ * Blitz"; empty when it names none. They place a game whose `time_control` says nothing.
+ */
+event_classes: ReviewTimeClass[]; 
+/**
+ * Whether the games were played online (`db::online_game`), from the stored `Site`
+ * and `Event`: the group's `site` no longer tells a relayed tournament from a game on Lichess.
+ */
+online: boolean }
 export type DatabaseContentFailure = { filename: string; message: string }
 /**
  * Where a new database is created: the Databases root, one of its folders, or a default folder
@@ -5657,9 +5667,9 @@ export type PlayerEloGame = { game_id: number; side: EloSide;
  */
 elo: number | null; 
 /**
- * The game's `Site`, which tells the renderer an online game (`onlinePlatformOfSite`).
+ * Whether the game was played online (`db::online_game`).
  */
-site: string | null; 
+online: boolean; 
 /**
  * The game's date in canonical PGN form (`2026.03.??`), as far as it is known.
  */
@@ -5675,7 +5685,12 @@ next_after: number | null;
  * the read game IDs to other games.
  */
 numbering: string }
-export type PlayerGameInfo = { site_stats_data: SiteStatsData[] }
+export type PlayerGameInfo = { 
+/**
+ * The FIDE ID the player's counted games name, when every game that names one names the
+ * same. Absent without one, and when they differ: the name then covers several players.
+ */
+fide_id: number | null; site_stats_data: SiteStatsData[] }
 export type PlayerNameMatch = "contains" | "exact"
 /**
  * The player's profile: the fields that hold text, the background first, then the short fields in

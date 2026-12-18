@@ -30,6 +30,14 @@ pub(crate) const fn time_class_bit(class: ReviewTimeClass) -> u8 {
 /// The time classes of a game with no time control and no speed in its event name.
 pub(crate) const NO_CLUE_TIME_CLASSES: u8 = time_class_bit(ReviewTimeClass::Classical);
 
+/// The classes in a bit set, in display order.
+pub(crate) fn time_classes_in(mask: u8) -> Vec<ReviewTimeClass> {
+    TIME_CLASSES
+        .into_iter()
+        .filter(|class| mask & time_class_bit(*class) != 0)
+        .collect()
+}
+
 /// The bit set of `classes`.
 pub(crate) fn time_class_mask(classes: &[ReviewTimeClass]) -> u8 {
     classes
@@ -127,7 +135,7 @@ pub(crate) fn classify_time_control(time_control: &str) -> Option<ReviewTimeClas
 }
 
 /// The classes an event's name names, as a bit set; 0 when it names none.
-fn event_name_mask(event_name: &str) -> u8 {
+pub(crate) fn event_name_mask(event_name: &str) -> u8 {
     let name = event_name.to_lowercase();
     EVENT_NAME_WORDS
         .iter()
@@ -297,5 +305,11 @@ mod tests {
         assert_eq!(time_class_mask(&TIME_CLASSES), 0b1111);
         assert_eq!(time_class_mask(&[Rapid, Rapid]), time_class_bit(Rapid));
         assert_eq!(time_class_mask(&[]), 0);
+        assert_eq!(time_classes_in(0b1111), TIME_CLASSES);
+        assert_eq!(
+            time_classes_in(time_class_mask(&[Rapid, Blitz])),
+            [Blitz, Rapid]
+        );
+        assert_eq!(time_classes_in(0), []);
     }
 }

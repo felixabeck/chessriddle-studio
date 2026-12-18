@@ -285,6 +285,7 @@ const canStubTimezone = timezoneStubTakesEffect();
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const duplicatedDailyStatistics: PlayerGameInfo = {
+  fide_id: null,
   site_stats_data: [
     {
       site: "Lichess",
@@ -296,6 +297,8 @@ const duplicatedDailyStatistics: PlayerGameInfo = {
           won: 2,
           drawn: 1,
           lost: 0,
+          event_classes: [],
+          online: false,
           max_player_elo: 2_800,
         },
         {
@@ -304,6 +307,8 @@ const duplicatedDailyStatistics: PlayerGameInfo = {
           won: 0,
           drawn: 0,
           lost: 1,
+          event_classes: [],
+          online: false,
           max_player_elo: 2_810,
         },
       ],
@@ -344,6 +349,8 @@ const duplicatedDailyStatistics: PlayerGameInfo = {
           won: 1,
           drawn: 0,
           lost: 1,
+          event_classes: [],
+          online: false,
           max_player_elo: 2_820,
         },
       ],
@@ -367,6 +374,7 @@ const duplicatedDailyStatistics: PlayerGameInfo = {
 };
 
 const duplicatedOpeningStatistics: PlayerGameInfo = {
+  fide_id: null,
   site_stats_data: [
     {
       site: "Lichess",
@@ -562,6 +570,7 @@ test("Overview sums duplicate daily keys into result totals and month buckets", 
 
 test("Overview year aggregation beyond 36 months preserves each result sum", async () => {
   const info: PlayerGameInfo = {
+    fide_id: null,
     site_stats_data: [
       {
         ...duplicatedDailyStatistics.site_stats_data[0],
@@ -573,6 +582,8 @@ test("Overview year aggregation beyond 36 months preserves each result sum", asy
             drawn: 1,
             lost: 3,
             max_player_elo: 1800,
+            event_classes: [],
+            online: false,
           },
           {
             date: "2022.12.01",
@@ -581,6 +592,8 @@ test("Overview year aggregation beyond 36 months preserves each result sum", asy
             drawn: 4,
             lost: 1,
             max_player_elo: 1800,
+            event_classes: [],
+            online: false,
           },
           {
             date: "2025.01.01",
@@ -589,6 +602,8 @@ test("Overview year aggregation beyond 36 months preserves each result sum", asy
             drawn: 2,
             lost: 1,
             max_player_elo: 1800,
+            event_classes: [],
+            online: false,
           },
         ],
       },
@@ -618,6 +633,7 @@ test("fillMissingMonths preserves result fields and fills every result with zero
 
 async function renderAllWebsitesRapid(Panel: typeof RatingsPanel | typeof OpeningsPanel) {
   const info: PlayerGameInfo = {
+    fide_id: null,
     site_stats_data: ["Chess.com", "Lichess"].map((site, index) => ({
       site,
       player: "Magnus",
@@ -630,6 +646,8 @@ async function renderAllWebsitesRapid(Panel: typeof RatingsPanel | typeof Openin
           won: index === 0 ? 2 : 7,
           drawn: 0,
           lost: 0,
+          event_classes: [],
+          online: false,
           max_player_elo: index === 0 ? 1800 : 2200,
         },
       ],
@@ -669,6 +687,7 @@ test("RatingsPanel filters All websites rapid by each row's site", async () => {
 
 test("RatingsPanel counts an unrated day's games but plots no rating for it", async () => {
   const info: PlayerGameInfo = {
+    fide_id: null,
     site_stats_data: [
       {
         site: "Chess.com",
@@ -684,6 +703,8 @@ test("RatingsPanel counts an unrated day's games but plots no rating for it", as
             drawn: 0,
             lost: 0,
             max_player_elo: 2100,
+            event_classes: [],
+            online: false,
           },
           {
             date: "2026.09.02",
@@ -692,6 +713,8 @@ test("RatingsPanel counts an unrated day's games but plots no rating for it", as
             drawn: 1,
             lost: 2,
             max_player_elo: null,
+            event_classes: [],
+            online: false,
           },
         ],
       },
@@ -729,6 +752,7 @@ test("Ratings sums duplicate daily keys and takes the highest rating for each da
 
 function ratingStatisticsForDates(dates: string[]): PlayerGameInfo {
   return {
+    fide_id: null,
     site_stats_data: [
       {
         ...duplicatedDailyStatistics.site_stats_data[0],
@@ -738,6 +762,8 @@ function ratingStatisticsForDates(dates: string[]): PlayerGameInfo {
           won: 1,
           drawn: 0,
           lost: 0,
+          event_classes: [],
+          online: false,
           max_player_elo: 1800 + index * 100,
         })),
       },
@@ -839,6 +865,7 @@ test("Ratings excludes out-of-range days from the summary and rating series", as
 
 test("Overview and Ratings All-time both count games on incomplete daily dates", async () => {
   const partialDateStatistics: PlayerGameInfo = {
+    fide_id: null,
     site_stats_data: [
       {
         site: "Lichess",
@@ -850,6 +877,8 @@ test("Overview and Ratings All-time both count games on incomplete daily dates",
             won: 2,
             drawn: 0,
             lost: 0,
+            event_classes: [],
+            online: false,
             max_player_elo: 2_700,
           },
           {
@@ -858,6 +887,8 @@ test("Overview and Ratings All-time both count games on incomplete daily dates",
             won: 0,
             drawn: 0,
             lost: 1,
+            event_classes: [],
+            online: false,
             max_player_elo: 2_710,
           },
         ],
@@ -899,6 +930,7 @@ test("Ratings Seven Days excludes incomplete dates that All time includes", asyn
     String(yesterday.getDate()).padStart(2, "0"),
   ].join(".");
   const mixedDateStatistics: PlayerGameInfo = {
+    fide_id: null,
     site_stats_data: [
       {
         site: "Lichess",
@@ -910,6 +942,8 @@ test("Ratings Seven Days excludes incomplete dates that All time includes", asyn
             won: 2,
             drawn: 0,
             lost: 0,
+            event_classes: [],
+            online: false,
             max_player_elo: 2_700,
           },
           {
@@ -918,6 +952,8 @@ test("Ratings Seven Days excludes incomplete dates that All time includes", asyn
             won: 0,
             drawn: 0,
             lost: 1,
+            event_classes: [],
+            online: false,
             max_player_elo: 2_650,
           },
         ],
@@ -959,6 +995,7 @@ test("Ratings manual slider counts incomplete dates only on the full timeline", 
     String(yesterday.getDate()).padStart(2, "0"),
   ].join(".");
   const mixedDateStatistics: PlayerGameInfo = {
+    fide_id: null,
     site_stats_data: [
       {
         site: "Lichess",
@@ -970,6 +1007,8 @@ test("Ratings manual slider counts incomplete dates only on the full timeline", 
             won: 2,
             drawn: 0,
             lost: 0,
+            event_classes: [],
+            online: false,
             max_player_elo: 2_700,
           },
           {
@@ -978,6 +1017,8 @@ test("Ratings manual slider counts incomplete dates only on the full timeline", 
             won: 0,
             drawn: 0,
             lost: 1,
+            event_classes: [],
+            online: false,
             max_player_elo: 2_650,
           },
         ],
@@ -1022,9 +1063,12 @@ test("Ratings preset tabs override a manual range, and new dates reset it", asyn
     won: 1,
     drawn: 0,
     lost: 0,
+    event_classes: [],
+    online: false,
     max_player_elo: 2_600,
   });
   const statistics = (dates: string[]): PlayerGameInfo => ({
+    fide_id: null,
     site_stats_data: [
       {
         site: "Lichess",
@@ -1105,6 +1149,7 @@ test("Openings sums duplicate opening keys and retains each colour's results", a
 });
 
 const mixedResultOverview: PlayerGameInfo = {
+  fide_id: null,
   site_stats_data: [
     {
       site: "Lichess",
@@ -1117,6 +1162,8 @@ const mixedResultOverview: PlayerGameInfo = {
           drawn: 2,
           lost: 2,
           max_player_elo: 1800,
+          event_classes: [],
+          online: false,
         },
       ],
       colors: [
@@ -1222,6 +1269,7 @@ const openingRow = (opening: string, white: boolean, won: number, drawn: number,
   lost,
 });
 const sortableOpenings: PlayerGameInfo = {
+  fide_id: null,
   site_stats_data: [
     {
       site: "Lichess",
@@ -1283,6 +1331,7 @@ test("Openings orders each colour by score with rarely played openings last", as
 });
 
 const sourceInfo = (site: string, timeControls: string[]): PlayerGameInfo => ({
+  fide_id: null,
   site_stats_data: [
     {
       site,
@@ -1463,6 +1512,7 @@ test("the online Overview offers the Website filter only for games from more tha
 
 test("online ratings count only the starting category from the first render", async () => {
   const info: PlayerGameInfo = {
+    fide_id: null,
     site_stats_data: [
       {
         site: "Lichess",
@@ -1475,6 +1525,8 @@ test("online ratings count only the starting category from the first render", as
             drawn: 0,
             lost: 1,
             max_player_elo: 2140,
+            event_classes: [],
+            online: false,
           },
           {
             date: "2026.11.02",
@@ -1483,6 +1535,8 @@ test("online ratings count only the starting category from the first render", as
             drawn: 0,
             lost: 0,
             max_player_elo: 1990,
+            event_classes: [],
+            online: false,
           },
         ],
         openings: [],

@@ -17,6 +17,7 @@ type FideInfoProps = {
   opened: boolean;
   setOpened: (opened: boolean) => void;
   name: string;
+  gamesId?: string;
   game?: import("./FideInfo").FideGameTarget;
 };
 
@@ -225,6 +226,32 @@ test("the open-profile action is one link, not a button nested in a link", async
   expect(action.getAttribute("target")).toBe("_blank");
   expect(action.querySelector("button, a")).toBeNull();
   expect(action.parentElement?.closest("a")).toBeNull();
+});
+
+test("the record the games name opens without a link: Change links another player, no Unlink", async () => {
+  const { FideInfo, SWRConfig, links } = await importFideInfo();
+  mocks.getFidePlayerById.mockImplementation(async (id) => player(`Record ${id}`, Number(id)));
+  mocks.searchFidePlayers.mockResolvedValue([player("Magnus Other", 2)]);
+
+  await renderFideInfo(FideInfo, SWRConfig, {
+    opened: true,
+    setOpened: vi.fn(),
+    name: "Magnus",
+    gamesId: "1",
+  });
+  await vi.waitFor(() => expect(modalText()).toContain("Record 1"));
+  expect(store.get(links.playerRatingLinksAtom)).toEqual([]);
+  expect(button("Databases.FIDE.Unlink")).toBeUndefined();
+
+  await click(button("Databases.FIDE.Change"));
+  await vi.waitFor(() => expect(modalText()).toContain("Magnus Other"));
+  await click(button("Databases.FIDE.ThisIsThePlayer"));
+  await vi.waitFor(() => expect(modalText()).toContain("Record 2"));
+  expect(links.linkedRatingId(store.get(links.playerRatingLinksAtom), "Magnus", "fide")).toBe("2");
+
+  // Unlinking goes back to the record the games name.
+  await click(button("Databases.FIDE.Unlink"));
+  await vi.waitFor(() => expect(modalText()).toContain("Record 1"));
 });
 
 test("a pending linked record renders the loader and loading text, with Change and Unlink", async () => {

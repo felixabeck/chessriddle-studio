@@ -14,6 +14,7 @@ mod export;
 mod game_selection;
 pub(crate) mod import;
 mod merge;
+mod online_game;
 mod player_elo_fill;
 mod player_ratings;
 mod player_statistics;
@@ -11806,6 +11807,145 @@ mod tests {
         assert_eq!(group.latest[0].player_elo, 1900);
     }
 
+    /// One game of the player on 2026.08.09 at `site` in `event`, naming `fide_id` for them.
+    fn insert_player_fide_game(
+        db: &mut SqliteConnection,
+        (player_id, opponent_id): (i32, i32),
+        (site, event): (&str, &str),
+        is_player_white: bool,
+        fide_id: Option<i32>,
+    ) {
+        let event_id = create_event(db, event, None).unwrap().id;
+        let site_id = create_site(db, site).unwrap().id;
+        let game_id = insert_player_statistics_game(
+            db,
+            PlayerStatisticsGame {
+                player_id,
+                opponent_id,
+                event_id,
+                site_id,
+                is_player_white,
+                player_elo: Some(2800),
+                opponent_elo: Some(2700),
+                moves: Vec::new(),
+                date: Some("2026.08.09"),
+                result: Some(if is_player_white { "1-0" } else { "0-1" }),
+                time_control: None,
+                fen: None,
+            },
+        );
+        // The opponent's ID is never the player's.
+        let opponent_fide_id = Some(999);
+        let (white, black) = if is_player_white {
+            (fide_id, opponent_fide_id)
+        } else {
+            (opponent_fide_id, fide_id)
+        };
+        diesel::update(games::table.find(game_id))
+            .set((
+                games::white_fide_id.eq(white),
+                games::black_fide_id.eq(black),
+            ))
+            .execute(db)
+            .unwrap();
+    }
+
+    #[test]
+    fn player_statistics_tell_event_speeds_and_online_games_apart() {
+        let (_dir, app, handle, database) = blocking_database_case();
+        let player_id = {
+            let state = app.state::<AppState>();
+            let mut db = state
+                .database_repository
+                .connection(&test_target(&database), None)
+                .unwrap();
+            let player = create_player(&mut db, "Player").unwrap().id;
+            let opponent = create_player(&mut db, "Opponent").unwrap().id;
+            for headers in [
+                ("https://lichess.org/AbCdEfGh", "Rated game"),
+                (
+                    "https://lichess.org/broadcast/a/round-1/e9EUk35H/Hr1e4YLg",
+                    "Norway Chess",
+                ),
+                (
+                    "https://lichess.org/broadcast/b/round-1/e9EUk35H/Hr1e4YLh",
+                    "Tata Steel Rapid & Blitz",
+                ),
+            ] {
+                insert_player_fide_game(&mut db, (player, opponent), headers, true, None);
+            }
+            player
+        };
+
+        let info = load_player_statistics(&app, handle, player_id);
+        assert_eq!(info.fide_id, None);
+        // One site group and one date, kept apart by speed and by where the game was played.
+        assert_eq!(info.site_stats_data.len(), 1);
+        let days: Vec<_> = info.site_stats_data[0]
+            .daily
+            .iter()
+            .map(|day| (day.event_classes.as_slice(), day.online, day.won))
+            .collect();
+        assert_eq!(
+            days,
+            [
+                (&[][..], false, 1),
+                (&[][..], true, 1),
+                (
+                    &[
+                        crate::coach::review_cache::ReviewTimeClass::Blitz,
+                        crate::coach::review_cache::ReviewTimeClass::Rapid,
+                    ][..],
+                    false,
+                    1
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn player_statistics_name_the_fide_id_only_when_every_game_agrees() {
+        for (ids, expected) in [
+            (
+                &[Some(1_503_014), None, Some(1_503_014)][..],
+                Some(1_503_014),
+            ),
+            (&[Some(1_503_014), Some(4_611_578)][..], None),
+            (
+                &[Some(1_503_014), Some(4_611_578), Some(4_611_578)][..],
+                None,
+            ),
+            (&[None][..], None),
+        ] {
+            let (_dir, app, handle, database) = blocking_database_case();
+            let player_id = {
+                let state = app.state::<AppState>();
+                let mut db = state
+                    .database_repository
+                    .connection(&test_target(&database), None)
+                    .unwrap();
+                let player = create_player(&mut db, "Player").unwrap().id;
+                let opponent = create_player(&mut db, "Opponent").unwrap().id;
+                // White and Black by turns: both sides name the player.
+                for (index, id) in ids.iter().enumerate() {
+                    insert_player_fide_game(
+                        &mut db,
+                        (player, opponent),
+                        ("Bad Wiessee", "Open"),
+                        index % 2 == 0,
+                        *id,
+                    );
+                }
+                player
+            };
+            assert_eq!(
+                load_player_statistics(&app, handle, player_id).fide_id,
+                expected,
+                "{ids:?}"
+            );
+        }
+    }
+
     #[test]
     fn player_statistics_preserve_ratings_results_and_site_metadata() {
         let (_dir, app, handle, database) = blocking_database_case();
@@ -12425,6 +12565,9 @@ mod tests {
             site: None,
             player: None,
             fen: None,
+            event: None,
+            white_fide_id: None,
+            black_fide_id: None,
         }
     }
 

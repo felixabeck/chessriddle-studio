@@ -62,6 +62,7 @@ import TimeRangeSlider from "./TimeRangeSlider";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const info: PlayerGameInfo = {
+  fide_id: null,
   site_stats_data: [
     {
       site: "Lichess",
@@ -73,6 +74,8 @@ const info: PlayerGameInfo = {
           won: 1,
           drawn: 0,
           lost: 0,
+          event_classes: [],
+          online: false,
           max_player_elo: 1500,
         },
       ],

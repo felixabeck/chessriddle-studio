@@ -1,5 +1,5 @@
 //! Filling or replacing a player's ratings: `get_player_elo_games` lists the player's sides of
-//! their games (only the empty ones, or all of them with the current rating and the game's site),
+//! their games (only the empty ones, or all of them with the current rating and whether the game was online),
 //! and `fill_player_elos` writes the ratings the renderer chose for them.
 //!
 //! The renderer decides each rating (the rating system, the game's date and its time control live
@@ -7,6 +7,7 @@
 //! a value only where the rating on the requested player's side still holds the value the renderer
 //! read, so a rating typed or filled meanwhile is never replaced.
 
+use super::online_game::is_online_game;
 use super::*;
 
 /// The most entries one `get_player_elo_games` page holds. A page never splits a game, so
@@ -16,9 +17,9 @@ pub const PLAYER_ELO_PAGE: usize = 5_000;
 /// The most fills one `fill_player_elos` call accepts.
 pub const MAX_ELO_FILLS: usize = 5_000;
 
-/// The most site ids one site-name lookup binds, well under SQLite's bound-parameter limit.
+/// The most ids one site-name or event-name lookup binds, well under SQLite's bound-parameter limit.
 /// Lichess gives every game its own `Site` URL, so one page can name thousands of sites.
-pub(super) const SITE_LOOKUP_CHUNK: usize = 1_000;
+pub(super) const NAME_LOOKUP_CHUNK: usize = 1_000;
 
 /// How many game rows (read) or fills (written) pass between two cancellation checks.
 const CANCELLATION_CHECK_INTERVAL: usize = 1024;
@@ -47,8 +48,8 @@ pub struct PlayerEloGame {
     pub side: EloSide,
     /// The player's rating as stored now; absent when it is empty.
     pub elo: Option<i32>,
-    /// The game's `Site`, which tells the renderer an online game (`onlinePlatformOfSite`).
-    pub site: Option<String>,
+    /// Whether the game was played online (`db::online_game`).
+    pub online: bool,
     /// The game's date in canonical PGN form (`2026.03.??`), as far as it is known.
     pub date: Option<String>,
     pub time_control: Option<String>,
@@ -126,6 +127,7 @@ struct PlayerGameRow {
     date: Option<String>,
     time_control: Option<String>,
     site_id: i32,
+    event_id: i32,
 }
 
 /// The SQL of the page query, driven by the player-id indexes. The `missing` scope checks the
@@ -146,6 +148,23 @@ pub(super) fn player_games_query(
         .into_boxed()
 }
 
+/// The names of the distinct `ids`, read by `load` in chunks of [`NAME_LOOKUP_CHUNK`].
+fn load_names(
+    ids: impl Iterator<Item = i32>,
+    cancellation: &CancellationToken,
+    mut load: impl FnMut(&[i32]) -> QueryResult<Vec<(i32, Option<String>)>>,
+) -> Result<HashMap<i32, Option<String>>, Error> {
+    let mut ids: Vec<i32> = ids.collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut names = HashMap::new();
+    for chunk in ids.chunks(NAME_LOOKUP_CHUNK) {
+        cancellation_check(cancellation)?;
+        names.extend(load(chunk)?);
+    }
+    Ok(names)
+}
+
 pub(super) fn get_player_elo_games_blocking(
     authority: &crate::infra::path_authority::SharedPathAuthority,
     repository: &DatabaseRepository,
@@ -162,8 +181,8 @@ pub(super) fn get_player_elo_games_blocking(
     let db = &mut *database_connection;
     linked_collections::read_snapshot(db, authority, &file, |db| {
         let mut entries = Vec::new();
-        // The site id of each entry, by index, resolved to its name once the rows are read.
-        let mut entry_sites = Vec::new();
+        // The site and event ids of each entry, by index, resolved once the rows are read.
+        let mut entry_headers = Vec::new();
         let mut next_after = None;
         sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
             let rows = player_games_query(player_id, after_game_id.unwrap_or(i32::MIN))
@@ -176,6 +195,7 @@ pub(super) fn get_player_elo_games_blocking(
                     games::date,
                     games::time_control,
                     games::site_id,
+                    games::event_id,
                 ))
                 .load_iter::<PlayerGameRow, DefaultLoadingMode>(db)?;
             for (index, row) in rows.enumerate() {
@@ -200,11 +220,11 @@ pub(super) fn get_player_elo_games_blocking(
                             game_id: row.game_id,
                             side,
                             elo,
-                            site: None,
+                            online: false,
                             date: date.clone(),
                             time_control: row.time_control.clone(),
                         });
-                        entry_sites.push(row.site_id);
+                        entry_headers.push((row.site_id, row.event_id));
                     }
                 }
                 if entries.len() >= PLAYER_ELO_PAGE {
@@ -212,20 +232,31 @@ pub(super) fn get_player_elo_games_blocking(
                     break;
                 }
             }
-            let mut site_ids = entry_sites.clone();
-            site_ids.sort_unstable();
-            site_ids.dedup();
-            let mut site_names = HashMap::new();
-            for chunk in site_ids.chunks(SITE_LOOKUP_CHUNK) {
-                cancellation_check(cancellation)?;
-                let names: Vec<(i32, Option<String>)> = sites::table
-                    .filter(sites::id.eq_any(chunk))
-                    .select((sites::id, sites::name))
-                    .load(db)?;
-                site_names.extend(names);
-            }
-            for (entry, site_id) in entries.iter_mut().zip(entry_sites) {
-                entry.site = site_names.get(&site_id).cloned().flatten();
+            let site_names = load_names(
+                entry_headers.iter().map(|(site, _)| *site),
+                cancellation,
+                |chunk| {
+                    sites::table
+                        .filter(sites::id.eq_any(chunk))
+                        .select((sites::id, sites::name))
+                        .load(db)
+                },
+            )?;
+            let event_names = load_names(
+                entry_headers.iter().map(|(_, event)| *event),
+                cancellation,
+                |chunk| {
+                    events::table
+                        .filter(events::id.eq_any(chunk))
+                        .select((events::id, events::name))
+                        .load(db)
+                },
+            )?;
+            for (entry, (site_id, event_id)) in entries.iter_mut().zip(entry_headers) {
+                entry.online = is_online_game(
+                    site_names.get(&site_id).and_then(Option::as_deref),
+                    event_names.get(&event_id).and_then(Option::as_deref),
+                );
             }
             Ok::<(), Error>(())
         })?;

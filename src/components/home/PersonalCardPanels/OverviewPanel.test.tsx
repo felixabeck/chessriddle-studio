@@ -39,6 +39,7 @@ test("Overview headline real ResultsChart hover labels are Wins and Losses in en
   const i18n = createInstance();
   await i18n.init({ lng: "en-US", resources: { "en-US": enUS }, keySeparator: false });
   const info: PlayerGameInfo = {
+    fide_id: null,
     site_stats_data: [
       {
         site: "Lichess",

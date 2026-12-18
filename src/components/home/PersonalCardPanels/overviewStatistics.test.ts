@@ -47,6 +47,8 @@ function daily(partial: Partial<DailyStatsData> & Pick<DailyStatsData, "date">):
         won: 0,
         drawn: 0,
         lost: 0,
+        event_classes: [],
+        online: false,
         max_player_elo: null,
         ...partial,
     };
@@ -294,6 +296,7 @@ describe("filtering", () => {
         "All websites $selected classifies all four aggregates by their own site",
         ({ selected, timeControls }) => {
             const info = {
+                fide_id: null,
                 site_stats_data: (["Chess.com", "Lichess"] as const).map((website) =>
                     site({
                         site: website,
@@ -352,6 +355,7 @@ describe("filtering", () => {
 
     test("applies website, account and time control once to daily, openings, colors and latest", () => {
         const info = {
+            fide_id: null,
             site_stats_data: [
                 site({
                     site: "Lichess",
@@ -559,6 +563,7 @@ describe("matchingTimeControls", () => {
                 latest: [],
             }) as unknown as SiteStatsData;
         const info = {
+            fide_id: null,
             site_stats_data: [
                 // 480+0 is rapid on Lichess and blitz on Chess.com.
                 site("Lichess", ["480+0", "300+0", "480+0"], ["900+10"]),
@@ -575,6 +580,7 @@ describe("online statistics", () => {
     test("counts every game with a result, both colours and every site", () => {
         expect(
             playerGameCount({
+                fide_id: null,
                 site_stats_data: [
                     site({
                         colors: [
@@ -586,12 +592,13 @@ describe("online statistics", () => {
                 ],
             }),
         ).toBe(8);
-        expect(playerGameCount({ site_stats_data: [] })).toBe(0);
+        expect(playerGameCount({ fide_id: null, site_stats_data: [] })).toBe(0);
     });
 
     test("names the account sites present, Lichess first, and no other site", () => {
         expect(
             statisticsSites({
+                fide_id: null,
                 site_stats_data: [
                     site({ site: "Chess.com" }),
                     site({ site: "Bundesliga" }),
@@ -599,7 +606,9 @@ describe("online statistics", () => {
                 ],
             }),
         ).toEqual(["lichess", "chesscom"]);
-        expect(statisticsSites({ site_stats_data: [site({ site: "Bundesliga" })] })).toEqual([]);
+        expect(
+            statisticsSites({ fide_id: null, site_stats_data: [site({ site: "Bundesliga" })] }),
+        ).toEqual([]);
         expect(websiteOf("lichess")).toBe("Lichess");
         expect(websiteOf("chesscom")).toBe("Chess.com");
     });
@@ -607,6 +616,7 @@ describe("online statistics", () => {
     test("the busiest rating line is the site and category with the most rated games", () => {
         expect(
             busiestRatingLine({
+                fide_id: null,
                 site_stats_data: [
                     site({
                         daily: [
@@ -659,6 +669,7 @@ describe("online statistics", () => {
         ).toEqual({ website: "Lichess", timeControl: "blitz" });
         expect(
             busiestRatingLine({
+                fide_id: null,
                 site_stats_data: [site({ daily: [daily({ date: "2026.11.03", won: 2 })] })],
             }),
         ).toBeNull();

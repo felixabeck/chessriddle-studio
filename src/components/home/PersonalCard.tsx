@@ -128,6 +128,8 @@ function PersonalPlayerCard({
       : activeTab;
 
   const [opened, setOpened] = useState(false);
+  // The ID the player's games name, if any: the official record needs no choice then.
+  const gamesId = info.fide_id === null ? undefined : String(info.fide_id);
   const [source, setSource] = useState<StatisticsSource>("overTheBoard");
   const onlineInfo = online?.kind === "ready" ? online.info : undefined;
   const onlineFilters = useMemo(
@@ -156,7 +158,7 @@ function PersonalPlayerCard({
       withBorder
       style={{ overflow: "hidden", display: "flex", flexDirection: "column" }}
     >
-      <FideInfo key={name} opened={opened} setOpened={setOpened} name={name} />
+      <FideInfo key={name} opened={opened} setOpened={setOpened} name={name} gamesId={gamesId} />
       {headerAction ? (
         // The name takes the free space; the action and the info button wrap beneath it when the
         // card is too narrow for both, so neither is clipped and the name never runs under them.
@@ -203,6 +205,7 @@ function PersonalPlayerCard({
           <LinkedRatingsLine
             system={fideRatingSystem}
             playerName={name}
+            gamesId={gamesId}
             onOpen={() => setOpened(true)}
           />
           {ratingFillSources && ratingFillSources.length > 0 && (
@@ -313,6 +316,8 @@ function PersonalPlayerCard({
                 system: fideRatingSystem,
                 playerName: name,
                 placement: isDatabase ? "overTheBoard" : "websiteFilter",
+                gamesId,
+                onChoosePlayer: () => setOpened(true),
               }}
             />
           )}

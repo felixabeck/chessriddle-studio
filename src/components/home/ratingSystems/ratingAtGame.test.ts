@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fideKindForGame } from "./fide";
+import { fideKindForGame, fideKindsForGame } from "./fide";
 import { gameMonth, ratingAtGameDate, ratingForGame } from "./ratingAtGame";
 
 const history = [
@@ -19,16 +19,57 @@ describe("fideKindForGame", () => {
         ["3600", "standard"],
         ["1800+30", "standard"],
         ["40/5400+30:1800+30", "standard"],
+        // Minutes, as databases write them.
+        ["3+2", "blitz"],
+        ["5+3", "blitz"],
+        ["10+5", "rapid"],
+        ["15+10", "rapid"],
+        ["45+15", "standard"],
+        ["60+30", "standard"],
+        ["90+30", "standard"],
+        ["90 + 30", "standard"],
+        // Seconds all the same: bullet, which FIDE does not rate apart from blitz.
+        ["30+0", "blitz"],
+        ["60+1", "blitz"],
+        ["120+1", "blitz"],
+        ["0+5", "blitz"],
+        ["3 mins +2 secs increment", "blitz"],
+        ["3' + 2''/mv from move 1", "blitz"],
+        ["15 minutes plus 10 second increment per move.", "rapid"],
+        ["25m+10s", "rapid"],
+        ["90min+30sec/move", "standard"],
+        ["40 moves in 90 minutes", "standard"],
+        ["Standard: 60 minutes with 30 seconds increment from move 1", "standard"],
+        ["Blitz", "blitz"],
+        ["Rapid", "rapid"],
+        ["Classical", "standard"],
     ])("%s is %s", (control, kind) => {
         expect(fideKindForGame(control)).toBe(kind);
     });
 
-    test.each([undefined, "", "-", "?", "abc", "90 min"])(
+    test.each([undefined, "", "-", "?", "abc", "G/90; +30"])(
         "a missing or unreadable control (%s) is standard",
         (control) => {
             expect(fideKindForGame(control)).toBe("standard");
         },
     );
+});
+
+describe("fideKindsForGame", () => {
+    test("the time control decides before the event's name", () => {
+        expect(fideKindsForGame("5400+30", ["blitz"])).toEqual(["standard"]);
+        expect(fideKindsForGame("Rapid", ["rapid", "blitz"])).toEqual(["rapid"]);
+    });
+
+    test("without one the event's speeds decide, each once", () => {
+        expect(fideKindsForGame("", ["blitz"])).toEqual(["blitz"]);
+        expect(fideKindsForGame("?", ["bullet", "blitz", "rapid"])).toEqual(["blitz", "rapid"]);
+        expect(fideKindsForGame(undefined, ["classical"])).toEqual(["standard"]);
+    });
+
+    test("without either a game is standard", () => {
+        expect(fideKindsForGame("", [])).toEqual(["standard"]);
+    });
 });
 
 describe("gameMonth", () => {

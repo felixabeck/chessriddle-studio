@@ -87,7 +87,7 @@ test("Accounts retains OpeningsPanel while only the database caller renders the 
                 name="Player"
                 playerKey="lichess:player"
                 setPlayerKey={vi.fn()}
-                info={{ site_stats_data: [] }}
+                info={{ fide_id: null, site_stats_data: [] }}
                 isDatabase={database}
                 databasePlayer={
                   database
@@ -121,6 +121,8 @@ const daily = (date: string, timeControl: string, won: number, elo: number | nul
   won,
   drawn: 0,
   lost: 0,
+  event_classes: [],
+  online: false,
   max_player_elo: elo,
 });
 const colors = (won: number) => [
@@ -137,6 +139,7 @@ const colors = (won: number) => [
   },
 ];
 const boardInfo: PlayerGameInfo = {
+  fide_id: null,
   site_stats_data: [
     {
       site: "Bundesliga",
@@ -149,6 +152,7 @@ const boardInfo: PlayerGameInfo = {
   ],
 };
 const onlineInfo: PlayerGameInfo = {
+  fide_id: null,
   site_stats_data: [
     {
       site: "Lichess",
@@ -579,7 +583,11 @@ async function renderCardFor(name: string) {
       <MantineProvider>
         <SWRConfig value={{ provider: () => new Map() }}>
           <DatabaseViewStateContext.Provider value={viewStore}>
-            <PersonalPlayerCard name={name} info={{ site_stats_data: [] }} isDatabase={false} />
+            <PersonalPlayerCard
+              name={name}
+              info={{ fide_id: null, site_stats_data: [] }}
+              isDatabase={false}
+            />
           </DatabaseViewStateContext.Provider>
         </SWRConfig>
       </MantineProvider>,

@@ -1428,6 +1428,7 @@ export const databaseLayoutCommands: NonNullable<MockScenario["commands"]> = {
     },
     get_players_game_info: {
         result: {
+            fide_id: null,
             site_stats_data: [
                 {
                     site: "?",
@@ -1440,6 +1441,8 @@ export const databaseLayoutCommands: NonNullable<MockScenario["commands"]> = {
                             drawn: 0,
                             lost: 0,
                             max_player_elo: 1500,
+                            event_classes: [],
+                            online: false,
                         },
                     ],
                     openings: [

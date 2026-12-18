@@ -4,22 +4,25 @@ import type { RatingSystem } from "./index";
 import { useLinkedRatingId, useRatedPlayer } from "./useRatings";
 
 /**
- * The linked player's current official ratings under the card's name, such as
+ * The current official ratings of the linked player, or of the one the games name, under the card's name:
  * "FIDE 2823 · Rapid 2801 · Blitz 2860". It stays visible while loading and after a failed
  * lookup, so the dialog with Change and Unlink is always one click away. Nothing is shown for a
- * player without a link.
+ * player without either.
  */
 export function LinkedRatingsLine({
   system,
   playerName,
+  gamesId,
   onOpen,
 }: {
   system: RatingSystem;
   playerName: string;
+  /** The ID the player's games name, shown while the player has no link of their own. */
+  gamesId?: string;
   onOpen: () => void;
 }) {
   const { t } = useTranslation();
-  const id = useLinkedRatingId(system, playerName);
+  const id = useLinkedRatingId(system, playerName) ?? gamesId;
   const { data: player, error } = useRatedPlayer(system, id);
   if (id === undefined) return null;
 

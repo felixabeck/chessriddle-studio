@@ -77,7 +77,7 @@ function entry(game_id: number, overrides: Partial<PlayerEloGame> = {}): PlayerE
     game_id,
     side: "white",
     elo: null,
-    site: "Bad Wiessee",
+    online: false,
     date: "2025.03.01",
     time_control: null,
     ...overrides,
@@ -611,7 +611,7 @@ test("a replacement writes over other ratings, skips online games and keeps game
       entry(1, { elo: 1750 }),
       entry(2, { elo: 0, side: "black" }),
       entry(3, { elo: 1900 }),
-      entry(4, { elo: 1600, site: "Chess.com INT blitz" }),
+      entry(4, { elo: 1600, online: true }),
       entry(5, { elo: 1600, time_control: "180+2" }),
       entry(6),
     ],
@@ -627,9 +627,7 @@ test("a replacement writes over other ratings, skips online games and keeps game
 });
 
 test("the missing mode fills online games like any other", () => {
-  const result = ratingFillsFor(system, history, [
-    entry(1, { site: "https://lichess.org/AbCdEfGh" }),
-  ]);
+  const result = ratingFillsFor(system, history, [entry(1, { online: true })]);
   expect(result.fills).toHaveLength(1);
   expect(result.online).toBe(0);
 });
@@ -639,8 +637,8 @@ test("Replace reads every rated game, names the changes and both skip reasons, a
     entries: [
       entry(1, { elo: 1750 }),
       entry(2, { elo: 1900 }),
-      entry(3, { elo: 1600, site: "https://lichess.org/AbCdEfGh" }),
-      entry(4, { elo: 1500, site: "https://lichess.org/AbCdEfGh" }),
+      entry(3, { elo: 1600, online: true }),
+      entry(4, { elo: 1500, online: true }),
       entry(5, { elo: 1600, date: null }),
     ],
     next_after: null,
@@ -669,10 +667,7 @@ test("Replace reads every rated game, names the changes and both skip reasons, a
 
 test("Replace with nothing to change shows an information instead of a confirmation", async () => {
   mocks.getPlayerEloGames.mockResolvedValue({
-    entries: [
-      entry(1, { elo: 1900 }),
-      entry(2, { elo: 1500, site: "https://lichess.org/AbCdEfGh" }),
-    ],
+    entries: [entry(1, { elo: 1900 }), entry(2, { elo: 1500, online: true })],
     next_after: null,
     numbering: "0",
   });
