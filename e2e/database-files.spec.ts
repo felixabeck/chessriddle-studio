@@ -3691,6 +3691,8 @@ test("database-files: a new local import closes the add dialog and shows its liv
     page,
     mockScenario,
     emitTauriEvent,
+    capture,
+    assertNoHorizontalOverflow,
 }) => {
     await mockScenario({
         commands: {
@@ -3745,6 +3747,26 @@ test("database-files: a new local import closes the add dialog and shows its liv
     const row = page.getByText("Convert: mega.pgn", { exact: true }).locator("../..");
     await expect(row).toHaveText("Convert: mega.pgn120 games • 60.0 games/sCancel");
     await expect(row.getByRole("button", { name: "Cancel: mega.pgn", exact: true })).toBeVisible();
+    // The cleanup after the games are in: its own line and bar, still with Cancel.
+    await emitTauriEvent({
+        event: "convert-progress",
+        payload: {
+            id: progressId,
+            imported_games: 120,
+            elapsed_ms: 3000,
+            source_file_name: null,
+            phase: "cleaning",
+            cleaned_steps: 206,
+            cleanup_steps: 480,
+        },
+    });
+    await expect(row).toContainText("42");
+    await expect(row).not.toContainText("120 games");
+    await expect(row.getByRole("button", { name: "Cancel: mega.pgn", exact: true })).toBeVisible();
+    await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", /^42\.9/);
+    await assertNoHorizontalOverflow();
+    await row.scrollIntoViewIfNeeded();
+    await capture("conversion-cleaning");
 });
 
 test("database-files: concurrent conversions render their own live progress counters", async ({

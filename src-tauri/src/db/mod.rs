@@ -993,7 +993,7 @@ impl Visitor for Importer {
             self.game.round = Some(decode_pgn_text(&value.decode()).into_owned());
         } else if key == b"Date" || key == b"UTCDate" {
             // Event/Site/Date/UTCTime/Result decode value.as_bytes() (raw escaped spelling kept for existing databases; see PgnGame::write). Other text tags decode value.decode().
-            let date = Some(decode_pgn_text(value.as_bytes()).into_owned());
+            let date = Some(pgn_date::from_tag(&decode_pgn_text(value.as_bytes())).into_owned());
             if key == b"Date" {
                 self.date_tag = date;
             } else {
@@ -1233,6 +1233,15 @@ mod lexer {
             .read_game(&mut Importer::new(None))
             .unwrap()
             .unwrap()
+    }
+
+    #[test]
+    fn importer_stores_a_date_in_another_common_spelling_as_a_pgn_date() {
+        for (written, stored) in [("16.08.2025", "2025.08.16"), ("2020-02-19", "2020.02.19")] {
+            let pgn = format!("[Date \"{written}\"]\n[UTCDate \"2001.01.01\"]\n\n1. e4 *");
+            let game = parse_importer_pgn(pgn.as_bytes()).unwrap();
+            assert_eq!(game.date.as_deref(), Some(stored));
+        }
     }
 
     #[test]

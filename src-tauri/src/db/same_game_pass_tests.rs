@@ -329,7 +329,7 @@ fn stage_two_merges_a_cut_copy_within_three_days_and_not_at_four() {
 }
 
 #[test]
-fn annotated_copies_merge_only_when_identical_and_never_lose_moves() {
+fn annotated_copies_that_differ_stay_and_never_lose_moves() {
     let db = &mut setup_test_db();
     // 24 annotated plies, a prefix of the 44 plain ones: stage 2 joins them as a cut copy.
     let plain = movetext(44, ("c4", "e5"));
@@ -424,8 +424,9 @@ fn cancelling_at_any_step_rolls_everything_back() {
         ),
     ]
     .concat();
-    // Scan, stage 1, stage 2 and merging start at 0, 3, 6 and 9 of 12 steps.
-    for step in [0, 3, 6, 9] {
+    // Scan, stage 1, stage 2 and merging start at 0, 3, 6 and 9 of 15 steps; the stages of the
+    // second round, which finds nothing more, at 12, 13 and 14.
+    for step in [0, 3, 6, 9, 12, 13, 14] {
         let db = &mut setup_test_db();
         import(db, &text);
         let before = player_names(db);
@@ -475,4 +476,177 @@ fn the_survivor_keeps_its_own_result_ratings_and_time_control() {
     assert_eq!(game.result.as_deref(), Some("1-0"));
     assert_eq!((game.white_elo, game.black_elo), (Some(2750), Some(2700)));
     assert_eq!(game.time_control.as_deref(), Some("900"));
+}
+
+/// The stored game as movetext, comments, NAGs and variations included.
+fn stored_movetext(db: &mut SqliteConnection, id: i32) -> String {
+    let moves: Vec<u8> = games::table
+        .find(id)
+        .select(games::moves)
+        .first(db)
+        .unwrap();
+    decode_game_to_movetext(&moves, Default::default()).unwrap()
+}
+
+#[test]
+fn the_most_annotated_copy_absorbs_copies_whose_annotations_it_has() {
+    let db = &mut setup_test_db();
+    let line = movetext(44, ("c4", "e5"));
+    // Lumbra's copy carries the symbols, the broadcast's the same symbols and their comments.
+    let symbols = line.replacen("1. c4 e5 2. Nf3", "1. c4 e5 $6 2. Nf3 $4", 1);
+    let comments = line.replacen(
+        "1. c4 e5 2. Nf3",
+        "1. c4 e5 $6 { Inaccuracy. c5 was best. } 2. Nf3 $4 { Blunder. g3 was best. } ( 2. g3 )",
+        1,
+    );
+    let game = |moves: &str| pgn(&tags("Gamma, Gil", "Delta, Dan", "2024.02.02"), moves);
+    import(db, &[game(&symbols), game(&line), game(&comments)].concat());
+    let richest = stored_movetext(db, 3);
+
+    let report = run(db, CleanupMode::Build);
+
+    assert_eq!(report.merged_same_moves, 2, "{report:?}");
+    assert_eq!(report.annotated_copies_kept, 0, "{report:?}");
+    assert_eq!(game_count(db), 1);
+    assert_eq!(stored_movetext(db, 3), richest, "its moves are untouched");
+
+    // Another symbol, comment or variation, or one at another move, is something of its own.
+    for other in [
+        line.replacen("1. c4 e5", "1. c4 e5 $2", 1),
+        line.replacen("1. c4 e5", "1. c4 e5 { Reversed }", 1),
+        line.replacen("1. c4 e5 2. Nf3", "1. c4 e5 2. Nf3 ( 2. Nc3 )", 1),
+        line.replacen("1. c4 e5", "1. c4 $6 e5", 1),
+    ] {
+        import(db, &game(&other));
+        run(db, CleanupMode::DuplicatesOnly);
+        assert_eq!(game_count(db), 2, "{other}");
+        diesel::delete(games::table.filter(games::id.ne(3)))
+            .execute(db)
+            .unwrap();
+    }
+}
+
+#[test]
+fn annotations_inside_a_variation_belong_to_the_variation() {
+    let db = &mut setup_test_db();
+    let line = movetext(44, ("c4", "e5"));
+    // A nested variation with a comment and a symbol, then a main-line comment after it.
+    let rich = line.replacen(
+        "1. c4 e5 2. Nf3 Nf6",
+        "1. c4 e5 2. Nf3 ( 2. g3 $4 { Fianchetto } ( 2. Nc3 { English } 2... Nf6 ) 2... Nf6 ) 2... Nf6 { Four plies }",
+        1,
+    );
+    let after = line.replacen(
+        "1. c4 e5 2. Nf3 Nf6",
+        "1. c4 e5 2. Nf3 Nf6 { Four plies }",
+        1,
+    );
+    let game = |moves: &str| pgn(&tags("Gamma, Gil", "Delta, Dan", "2024.02.02"), moves);
+    import(db, &[game(&rich), game(&after)].concat());
+    run(db, CleanupMode::DuplicatesOnly);
+    assert_eq!(game_count(db), 1, "the later comment keeps its ply");
+
+    // The variation's comment, symbol or inner line on the main line is not the variation's.
+    for other in [
+        line.replacen("1. c4 e5 2. Nf3", "1. c4 e5 2. Nf3 { Fianchetto }", 1),
+        line.replacen("1. c4 e5 2. Nf3", "1. c4 e5 2. Nf3 $4", 1),
+        line.replacen(
+            "1. c4 e5 2. Nf3",
+            "1. c4 e5 2. Nf3 ( 2. Nc3 { English } 2... Nf6 )",
+            1,
+        ),
+    ] {
+        import(db, &game(&other));
+        run(db, CleanupMode::DuplicatesOnly);
+        assert_eq!(game_count(db), 2, "{other}");
+        diesel::delete(games::table.filter(games::id.ne(1)))
+            .execute(db)
+            .unwrap();
+    }
+}
+
+#[test]
+fn of_two_equally_annotated_copies_the_longer_one_absorbs_the_cut_one() {
+    let db = &mut setup_test_db();
+    let annotated = |plies| {
+        let moves = movetext(plies, ("c4", "e5")).replacen("1. c4 e5", "1. c4 e5 $6", 1);
+        pgn(&tags("Gamma, Gil", "Delta, Dan", "2024.02.02"), &moves)
+    };
+    import(db, &[annotated(24), annotated(44)].concat());
+
+    let report = run(db, CleanupMode::DuplicatesOnly);
+
+    assert_eq!(report.merged_other_ending, 1, "{report:?}");
+    let left: Vec<Option<i32>> = games::table.select(games::ply_count).load(db).unwrap();
+    assert_eq!(left, [Some(44)]);
+}
+
+#[test]
+fn a_copy_that_only_a_merge_lets_the_rule_see_is_merged_in_the_same_pass() {
+    let db = &mut setup_test_db();
+    let game = |black: &str, date: &str, id: Option<&str>, plies, first| {
+        let mut tags = tags("Kim, Lee", black, date);
+        tags.extend(id.map(|id| ("WhiteFideId", id)));
+        tags.push(("WhiteElo", "2500"));
+        pgn(&tags, &movetext(plies, first))
+    };
+    // "Kim, Lee" is FIDE player 11 in 19 games and a namesake, player 22, in one game stored
+    // twice. While both copies count, 19 of 21 is under the 95 % that links the name to 11.
+    let dates: Vec<String> = (2005..2023).map(|year| format!("{year}.01.01")).collect();
+    let mut text: String = dates
+        .iter()
+        .map(|date| game("Park, Su", date, Some("11"), 24, ("e4", "e5")))
+        .collect();
+    text += &game("Stone, Sam", "2024.02.01", Some("22"), 60, ("d4", "d5"));
+    text += &game("Stone, Sam", "2024.02.01", Some("22"), 30, ("d4", "d5"));
+    // The cut copy names no id: only the link tells that it is player 11's game.
+    text += &game("Beta, Bert", "2024.03.01", Some("11"), 60, ("c4", "c5"));
+    text += &game("Beta, Bert", "2024.03.01", None, 30, ("c4", "c5"));
+    import(db, &text);
+
+    let report = run(db, CleanupMode::DuplicatesOnly);
+
+    assert_eq!(report.merged_other_ending, 2, "{report:?}");
+    assert_eq!(game_count(db), 20);
+    let again = run(db, CleanupMode::DuplicatesOnly);
+    assert_eq!(again.games_after, 20, "{again:?}");
+}
+
+#[test]
+fn a_merged_game_meets_a_further_copy_through_what_it_took_over() {
+    let db = &mut setup_test_db();
+    let game = |black, id: Option<&'static str>, date, moves: &str| {
+        let mut tags = tags("Kim, Lee", black, date);
+        tags.extend(id.map(|id| ("BlackFideId", id)));
+        tags.push(("BlackElo", "2400"));
+        pgn(&tags, moves)
+    };
+    let other_ending = format!("{} 23. Nc3 Nc6", movetext(44, ("d4", "d5")));
+    import(
+        db,
+        &[
+            // The full game without an id; the cut copy three days earlier gives it id 22.
+            game(
+                "Beta, Bert",
+                None,
+                "2024.05.07",
+                &movetext(60, ("d4", "d5")),
+            ),
+            game(
+                "Beta, Bert",
+                Some("22"),
+                "2024.05.04",
+                &movetext(30, ("d4", "d5")),
+            ),
+            // Player 22 under another name: no copy of the cut game (six days), and of the full
+            // one only by the id that game has after the first merge.
+            game("Gamma, Gustav", Some("22"), "2024.05.10", &other_ending),
+        ]
+        .concat(),
+    );
+
+    let report = run(db, CleanupMode::DuplicatesOnly);
+
+    assert_eq!(game_count(db), 1, "{report:?}");
+    assert_eq!(report.merged_other_ending, 2, "{report:?}");
 }

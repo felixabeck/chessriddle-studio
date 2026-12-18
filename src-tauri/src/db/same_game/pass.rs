@@ -5,10 +5,12 @@
 //! As the website's offline build: stage 1 groups games with one start position and an identical
 //! main line, and learns from them which names belong to which FIDE id; stage 2 groups what is
 //! left by start position, linked players and the first 20 plies, for copies that were cut short
-//! or end wrongly. Memory is one compact record per game; move streams are read again only for
+//! or end wrongly. A merged game can know more than its copies did (a FIDE id, a full date) and so
+//! meet further copies: both stages repeat over the merged records until a round removes nothing,
+//! which is what a second pass would find. Memory is one compact record per game; move streams are read again only for
 //! groups with more than one member.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use diesel::{
@@ -25,7 +27,10 @@ use super::{
     settled_player_name, sort_name, Copy, EvidenceSide, Groups, IdentityEvidence, PlayerLinker,
     SidePlayer, DUPLICATE_MIN_PLIES,
 };
-use crate::db::encoding::try_iter_mainline_move_bytes_cancellable;
+use crate::db::encoding::{
+    read_comment, skip_nag, try_iter_mainline_move_bytes_cancellable, COMMENT_MARKER, NAG_MARKER,
+    VARIATION_END_MARKER, VARIATION_START_MARKER,
+};
 use crate::db::queries::SignatureField;
 use crate::error::Error;
 
@@ -92,6 +97,27 @@ impl Record {
         })
     }
 
+    fn set_date(&mut self, date: Option<(i64, i64)>) {
+        self.first_day = date
+            .and_then(|(first, _)| i32::try_from(first).ok())
+            .unwrap_or(i32::MIN);
+        self.span = date
+            .map(|(first, last)| u16::try_from(last - first).unwrap_or(u16::MAX))
+            .unwrap_or(0);
+    }
+
+    /// Takes over what a merge stored in the survivor's row; its moves did not change.
+    fn set(&mut self, merged: &Merged) {
+        self.set_date(merged.date);
+        let fide = |side: &Side| side.fide.and_then(|id| i32::try_from(id).ok()).unwrap_or(0);
+        self.white = merged.white.player;
+        self.white_fide = fide(&merged.white);
+        self.white_elo = stored_elo(merged.white.elo);
+        self.black = merged.black.player;
+        self.black_fide = fide(&merged.black);
+        self.black_elo = stored_elo(merged.black.elo);
+    }
+
     fn side(&self, white: bool) -> Side {
         let (player, fide_id, rating) = if white {
             (self.white, self.white_fide, self.white_elo)
@@ -104,6 +130,13 @@ impl Record {
             elo: (rating > 0).then_some(i32::from(rating)),
         }
     }
+}
+
+/// A rating as a record holds it: 0 without one.
+fn stored_elo(elo: Option<i32>) -> u16 {
+    positive(elo)
+        .and_then(|elo| u16::try_from(elo).ok())
+        .unwrap_or(0)
 }
 
 fn year_of(date: Option<(i64, i64)>) -> Option<i32> {
@@ -559,8 +592,8 @@ pub(crate) fn clean_database(
         .count
         .max(0) as u64;
     report.games_before = total_games;
-    // Four steps per game: scan, stage 1, stage 2, merge.
-    let total_steps = total_games.saturating_mul(4).max(1);
+    // Five steps per game: scan, the first round's stage 1, stage 2 and merging, further rounds.
+    let total_steps = total_games.saturating_mul(5).max(1);
 
     let mut players: Vec<(i32, String)> = sql_query("SELECT ID, Name FROM Players WHERE ID != 0")
         .load::<NamedPlayer>(db)?
@@ -613,34 +646,91 @@ pub(crate) fn clean_database(
             }
             let date = date_interval(game.date.as_deref());
             let opening_end = mainline.len().min(DUPLICATE_MIN_PLIES);
-            records.push(Record {
+            let mut record = Record {
                 id: game.id,
                 white: game.white,
                 black: game.black,
                 white_fide: positive(game.white_fide).unwrap_or(0),
                 black_fide: positive(game.black_fide).unwrap_or(0),
-                white_elo: positive(game.white_elo)
-                    .and_then(|elo| u16::try_from(elo).ok())
-                    .unwrap_or(0),
-                black_elo: positive(game.black_elo)
-                    .and_then(|elo| u16::try_from(elo).ok())
-                    .unwrap_or(0),
-                first_day: date
-                    .and_then(|(first, _)| i32::try_from(first).ok())
-                    .unwrap_or(i32::MIN),
-                span: date
-                    .map(|(first, last)| u16::try_from(last - first).unwrap_or(u16::MAX))
-                    .unwrap_or(0),
+                white_elo: stored_elo(game.white_elo),
+                black_elo: stored_elo(game.black_elo),
+                first_day: i32::MIN,
+                span: 0,
                 line: hash_of((start, &mainline)),
                 opening: hash_of((start, &mainline[..opening_end])) as u32,
-            });
+            };
+            record.set_date(date);
+            records.push(record);
         }
     }
 
+    delete_games(db, &dropped)?;
+    drop(dropped);
+
+    let mut round = 0;
+    loop {
+        // The first round fills three steps, the second one step; the few after it are short.
+        let mut round_progress = |done: u64| match round {
+            0 => progress(total_games + done, total_steps),
+            1 => progress(total_games * 4 + done / 3, total_steps),
+            _ => {}
+        };
+        let removed = clean_round(
+            db,
+            &mut records,
+            &names,
+            mode,
+            total_games,
+            cancellation,
+            &mut round_progress,
+            &mut report,
+        )?;
+        if !removed {
+            break;
+        }
+        round += 1;
+    }
+
+    crate::db::deletion::delete_orphaned_data(db)?;
+    report.games_after = sql_query("SELECT COUNT(*) AS count FROM Games")
+        .get_result::<CountRow>(db)?
+        .count
+        .max(0) as u64;
+    progress(total_steps, total_steps);
+    Ok(report)
+}
+
+/// What one round changes, by record position.
+#[derive(Default)]
+struct Changes {
+    removed: HashSet<u32>,
+    /// Survivors with the date and sides they now store.
+    survivors: Vec<(u32, Merged)>,
+}
+
+/// One round of both stages over `records`: merges or drops what it finds in the database and in
+/// `records` alike. Returns whether it removed a game. `progress` receives up to three steps per
+/// game of the database.
+#[allow(clippy::too_many_arguments)] // The pass's shared state.
+fn clean_round(
+    db: &mut SqliteConnection,
+    records: &mut Vec<Record>,
+    names: &Names,
+    mode: CleanupMode,
+    total_games: u64,
+    cancellation: &CancellationToken,
+    progress: &mut dyn FnMut(u64),
+    report: &mut CleanupReport,
+) -> Result<bool, Error> {
+    progress(0);
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
+    // Only the last round says which annotated copies stay.
+    report.annotated_copies_kept = 0;
     let mut groups = Groups::new(records.len());
 
     // Stage 1: identical main lines from one start position.
-    progress(total_games, total_steps);
     {
         let mut order: Vec<u32> = (0..records.len() as u32).collect();
         order.sort_unstable_by_key(|position| records[*position as usize].line);
@@ -650,9 +740,9 @@ pub(crate) fn clean_database(
         {
             join_copies(
                 db,
-                &records,
+                records,
                 same_line,
-                &names,
+                names,
                 cancellation,
                 &mut groups,
                 &StageOne::default(),
@@ -660,11 +750,11 @@ pub(crate) fn clean_database(
             let before = done;
             done += same_line.len();
             if before / CHECK_INTERVAL != done / CHECK_INTERVAL {
-                progress(total_games + done as u64, total_steps);
+                progress(done as u64);
             }
         }
     }
-    let stage_one = StageOne::collect(&records, &mut groups, &names);
+    let stage_one = StageOne::collect(records, &mut groups, names);
 
     // Stage 2: start position, linked players and the first 20 plies. A game whose two sides
     // link to one player is self-play; one whose sides are one player without the links (father
@@ -673,15 +763,15 @@ pub(crate) fn clean_database(
     let mut same_names: Vec<u32> = Vec::new();
     let mut stage_two: Vec<(u64, u32)> = Vec::new();
     {
-        let linker = player_linker(&records, &groups, &stage_one, &names);
+        let linker = player_linker(records, &groups, &stage_one, names);
         let linked_key = |side: &Side, year: Option<i32>| -> (i64, u32) {
-            match linker.link(&side.evidence(&names), year) {
+            match linker.link(&side.evidence(names), year) {
                 Some(fide_id) => (fide_id, u32::MAX),
-                None => side.key(&names),
+                None => side.key(names),
             }
         };
         for root in (0..records.len() as u32).filter(|position| groups.is_root(*position)) {
-            let game = stage_one.game(&records, root);
+            let game = stage_one.game(records, root);
             let year = year_of(game.date);
             let (white, black) = (linked_key(&game.white, year), linked_key(&game.black, year));
             if mode == CleanupMode::Build {
@@ -689,24 +779,24 @@ pub(crate) fn clean_database(
                     self_play.push(root);
                     continue;
                 }
-                if game.white.key(&names) == game.black.key(&names) {
+                if game.white.key(names) == game.black.key(names) {
                     same_names.push(root);
                 }
             }
-            let record = &records[root as usize];
+            let record = records[root as usize];
             stage_two.push((hash_of((record.opening, white, black)), root));
         }
     }
-    progress(total_games * 2, total_steps);
+    progress(total_games);
     stage_two.sort_unstable();
     let mut done = 0;
     for same_players in stage_two.chunk_by(|a, b| a.0 == b.0) {
         let roots: Vec<u32> = same_players.iter().map(|(_, root)| *root).collect();
         join_copies(
             db,
-            &records,
+            records,
             &roots,
-            &names,
+            names,
             cancellation,
             &mut groups,
             &stage_one,
@@ -714,17 +804,17 @@ pub(crate) fn clean_database(
         let before = done;
         done += roots.len();
         if before / CHECK_INTERVAL != done / CHECK_INTERVAL {
-            progress(total_games * 2 + done as u64, total_steps);
+            progress(total_games + done as u64);
         }
     }
     drop(stage_two);
 
     // Self-play games never reached stage 2, so their group is the stage-1 one.
-    let mut deleted: Vec<i32> = dropped;
+    let mut changes = Changes::default();
     for root in &self_play {
         let list = stage_one.list(*root);
         report.dropped_same_player += list.len() as u64;
-        deleted.extend(list.iter().map(|position| records[*position as usize].id));
+        changes.removed.extend(list);
     }
     let self_play: HashSet<u32> = self_play.into_iter().collect();
 
@@ -746,7 +836,11 @@ pub(crate) fn clean_database(
         }
     }
     drop(stage_one);
-    progress(total_games * 3, total_steps);
+    progress(total_games * 2);
+    // Also without a group to merge: the last round has none.
+    if cancellation.is_cancelled() {
+        return Err(Error::Cancellation);
+    }
     let group_count = final_groups.len() as u64;
     for (finished, (root, rest)) in final_groups.into_iter().enumerate() {
         if cancellation.is_cancelled() {
@@ -754,7 +848,7 @@ pub(crate) fn clean_database(
         }
         if finished % CHECK_INTERVAL == 0 {
             let share = total_games * finished as u64 / group_count;
-            progress(total_games * 3 + share, total_steps);
+            progress(total_games * 2 + share);
         }
         if self_play.contains(&root) {
             continue;
@@ -762,35 +856,42 @@ pub(crate) fn clean_database(
         let list: Vec<u32> = std::iter::once(root).chain(rest).collect();
         if mode == CleanupMode::Build {
             // The website's second self-play check, on the merged sides of the final group.
-            let merged = merged_records(&records, &list, &names);
-            if merged.white.key(&names) == merged.black.key(&names) {
+            let merged = merged_records(records, &list, names);
+            if merged.white.key(names) == merged.black.key(names) {
                 report.dropped_same_player += list.len() as u64;
-                deleted.extend(list.iter().map(|position| records[*position as usize].id));
+                changes.removed.extend(list);
                 continue;
             }
         }
         if list.len() > 1 {
             merge_group(
                 db,
-                &records,
+                records,
                 &list,
                 &stage_one_root,
-                &names,
+                names,
                 cancellation,
-                &mut deleted,
-                &mut report,
+                &mut changes,
+                report,
             )?;
         }
     }
 
-    delete_games(db, &deleted)?;
-    crate::db::deletion::delete_orphaned_data(db)?;
-    report.games_after = sql_query("SELECT COUNT(*) AS count FROM Games")
-        .get_result::<CountRow>(db)?
-        .count
-        .max(0) as u64;
-    progress(total_steps, total_steps);
-    Ok(report)
+    let ids: Vec<i32> = changes
+        .removed
+        .iter()
+        .map(|position| records[*position as usize].id)
+        .collect();
+    delete_games(db, &ids)?;
+    for (position, merged) in &changes.survivors {
+        records[*position as usize].set(merged);
+    }
+    let mut position = 0;
+    records.retain(|_| {
+        position += 1;
+        !changes.removed.contains(&(position - 1))
+    });
+    Ok(!changes.removed.is_empty())
 }
 
 /// What the stage-1 games say about which name belongs to which FIDE id.
@@ -841,11 +942,11 @@ fn join_copies(
     groups: &mut Groups,
     stage_one: &StageOne,
 ) -> Result<(), Error> {
-    if positions.len() < 2 {
-        return Ok(());
-    }
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
+    }
+    if positions.len() < 2 {
+        return Ok(());
     }
     let ids: Vec<i32> = positions.iter().map(|p| records[*p as usize].id).collect();
     let games = load_full_games(db, &ids)?;
@@ -905,8 +1006,57 @@ fn present(value: &Option<String>) -> bool {
         .is_some_and(|value| !value.trim().is_empty())
 }
 
+/// One copy while its group is merged.
+struct Version {
+    /// Its record.
+    position: u32,
+    game: FullGame,
+    /// Length of the main line.
+    plies: usize,
+    annotations: BTreeSet<(usize, Vec<u8>)>,
+}
+
+/// What a stored move stream holds besides its main line: every comment, NAG and whole variation
+/// as stored, with the ply it stands at.
+fn annotations_of(moves: &[u8]) -> Result<BTreeSet<(usize, Vec<u8>)>, Error> {
+    let mut found = BTreeSet::new();
+    let (mut ply, mut cursor, mut depth, mut variation_start) = (0, 0, 0usize, 0);
+    while cursor < moves.len() {
+        let start = cursor;
+        cursor += 1;
+        match moves[start] {
+            VARIATION_START_MARKER => {
+                if depth == 0 {
+                    variation_start = start;
+                }
+                depth += 1;
+            }
+            VARIATION_END_MARKER => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    found.insert((ply, moves[variation_start..cursor].to_vec()));
+                }
+            }
+            marker @ (COMMENT_MARKER | NAG_MARKER) => {
+                if marker == COMMENT_MARKER {
+                    read_comment(moves, &mut cursor)?;
+                } else {
+                    skip_nag(moves, &mut cursor)?;
+                }
+                if depth == 0 {
+                    found.insert((ply, moves[start..cursor].to_vec()));
+                }
+            }
+            _ if depth == 0 => ply += 1,
+            _ => {}
+        }
+    }
+    Ok(found)
+}
+
 /// Merges one final group: chooses survivors, fills them from the copies they absorb, and
-/// queues the absorbed copies for deletion.
+/// queues the absorbed copies for removal. Nothing a copy says is lost: a survivor absorbs only
+/// copies whose main line is no longer than its own and whose annotations it has as well.
 #[allow(clippy::too_many_arguments)] // The pass's shared state for one group.
 fn merge_group(
     db: &mut SqliteConnection,
@@ -915,89 +1065,69 @@ fn merge_group(
     stage_one_root: &HashMap<u32, u32>,
     names: &Names,
     cancellation: &CancellationToken,
-    deleted: &mut Vec<i32>,
+    changes: &mut Changes,
     report: &mut CleanupReport,
 ) -> Result<(), Error> {
+    // Records are in row-id order, so the list is too.
     let ids: Vec<i32> = list.iter().map(|p| records[*p as usize].id).collect();
-    let games = load_full_games(db, &ids)?;
+    let mut games = load_full_games(db, &ids)?;
     let photos = photo_games(db, &ids)?;
-    let position_of: HashMap<i32, u32> = list
-        .iter()
-        .map(|position| (records[*position as usize].id, *position))
-        .collect();
-    let mut remaining: Vec<(FullGame, Vec<u8>)> = Vec::with_capacity(games.len());
-    let mut sorted_ids = ids.clone();
-    sorted_ids.sort_unstable();
-    for id in sorted_ids {
-        if let Some(game) = games.get(&id) {
-            let mainline = mainline_of(&game.moves, id, cancellation)?;
-            remaining.push((game.clone(), mainline));
+    let root_of = |position: &u32| *stage_one_root.get(position).unwrap_or(position);
+    let mut remaining: Vec<Version> = Vec::with_capacity(ids.len());
+    for (position, id) in list.iter().zip(&ids) {
+        if let Some(game) = games.remove(id) {
+            let plies = mainline_of(&game.moves, *id, cancellation)?.len();
+            let annotations = annotations_of(&game.moves)?;
+            remaining.push(Version {
+                position: *position,
+                game,
+                plies,
+                annotations,
+            });
         }
     }
-    let annotated = |game: &FullGame, mainline: &[u8]| game.moves.len() != mainline.len();
-    let mut survivors: Vec<(FullGame, Vec<u8>)> = Vec::new();
-    while remaining.len() > 1 {
-        // The survivor: a photo copy, else an annotated copy, else the longest main line.
-        let survivor = remaining
-            .iter()
-            .position(|(game, _)| photos.contains(&game.id))
-            .or_else(|| {
-                remaining
-                    .iter()
-                    .position(|(game, mainline)| annotated(game, mainline))
-            })
-            .unwrap_or_else(|| {
-                let mut best = 0;
-                for (position, (_, mainline)) in remaining.iter().enumerate() {
-                    if mainline.len() > remaining[best].1.len() {
-                        best = position;
-                    }
-                }
-                best
-            });
-        let (survivor_game, survivor_line) = remaining[survivor].clone();
-        let mut absorbed: Vec<(FullGame, Vec<u8>)> = Vec::new();
-        let mut kept: Vec<(FullGame, Vec<u8>)> = Vec::new();
-        for (position, (game, mainline)) in remaining.into_iter().enumerate() {
-            if position == survivor {
-                continue;
-            }
-            let fits = mainline.len() <= survivor_line.len()
-                && (!annotated(&game, &mainline) || game.moves == survivor_game.moves);
-            if fits {
-                absorbed.push((game, mainline));
-            } else {
-                kept.push((game, mainline));
+    let (mut kept, mut annotated_kept) = (0, 0);
+    while !remaining.is_empty() {
+        // The survivor: a photo copy, else the most annotated one, else the longest main line;
+        // the lowest row id on a tie.
+        let rank = |version: &Version| {
+            (
+                photos.contains(&version.game.id),
+                version.annotations.len(),
+                version.plies,
+            )
+        };
+        let mut best = 0;
+        for position in 1..remaining.len() {
+            if rank(&remaining[position]) > rank(&remaining[best]) {
+                best = position;
             }
         }
-        survivors.push((survivor_game.clone(), survivor_line.clone()));
-        remaining = kept;
+        let survivor = remaining.remove(best);
+        let (absorbed, others): (Vec<Version>, Vec<Version>) =
+            remaining.into_iter().partition(|copy| {
+                copy.plies <= survivor.plies && copy.annotations.is_subset(&survivor.annotations)
+            });
+        remaining = others;
+        kept += 1;
+        annotated_kept += u64::from(!survivor.annotations.is_empty());
         if absorbed.is_empty() {
             continue;
         }
-        fill_survivor(db, &survivor_game, &absorbed, names)?;
-        let survivor_root = position_of
-            .get(&survivor_game.id)
-            .map(|position| stage_one_root.get(position).unwrap_or(position));
-        for (game, _) in &absorbed {
-            let root = position_of
-                .get(&game.id)
-                .map(|position| stage_one_root.get(position).unwrap_or(position));
-            if root == survivor_root {
+        let merged = fill_survivor(db, &survivor.game, &absorbed, names)?;
+        changes.survivors.push((survivor.position, merged));
+        for copy in &absorbed {
+            if root_of(&copy.position) == root_of(&survivor.position) {
                 report.merged_same_moves += 1;
             } else {
                 report.merged_other_ending += 1;
             }
-            deleted.push(game.id);
+            changes.removed.insert(copy.position);
         }
     }
-    // Rows the group keeps: more than one means annotated versions stayed apart.
-    survivors.extend(remaining);
-    if survivors.len() > 1 {
-        report.annotated_copies_kept += survivors
-            .iter()
-            .filter(|(game, mainline)| annotated(game, mainline))
-            .count() as u64;
+    // More than one row left: annotated versions that each say something of their own.
+    if kept > 1 {
+        report.annotated_copies_kept += annotated_kept;
     }
     Ok(())
 }
@@ -1022,15 +1152,16 @@ fn photo_games(db: &mut SqliteConnection, ids: &[i32]) -> Result<HashSet<i32>, E
 
 /// Fills what the survivor lacks from the copies it absorbs (the website's `merge_copies`):
 /// result, the most precise date, event, round, ECO, time control, and per side the player row,
-/// FIDE id and rating of the merged side. Its moves stay as they are.
+/// FIDE id and rating of the merged side. Its moves stay as they are. Returns the date and sides
+/// now stored.
 fn fill_survivor(
     db: &mut SqliteConnection,
     survivor: &FullGame,
-    absorbed: &[(FullGame, Vec<u8>)],
+    absorbed: &[Version],
     names: &Names,
-) -> Result<(), Error> {
+) -> Result<Merged, Error> {
     let ordered: Vec<&FullGame> = std::iter::once(survivor)
-        .chain(absorbed.iter().map(|(game, _)| game))
+        .chain(absorbed.iter().map(|copy| &copy.game))
         .collect();
     let result = ordered
         .iter()
@@ -1062,7 +1193,14 @@ fn fill_survivor(
         let sides: Vec<Side> = ordered.iter().map(|game| game.side(white)).collect();
         merge_side(&sides, names)
     };
-    let (white, black) = (side(true), side(false));
+    let (mut white, mut black) = (side(true), side(false));
+    white.elo = white.elo.or(survivor.white_elo);
+    black.elo = black.elo.or(survivor.black_elo);
+    let merged = Merged {
+        date: date_interval(date.as_deref()),
+        white,
+        black,
+    };
     sql_query(
         "UPDATE Games SET Result = ?, Date = ?, EventID = ?, Round = ?, ECO = ?, \
          TimeControl = ?, WhiteID = ?, WhiteFideID = ?, WhiteElo = ?, BlackID = ?, \
@@ -1076,11 +1214,11 @@ fn fill_survivor(
     .bind::<Nullable<Text>, _>(time_control)
     .bind::<Integer, _>(white.player)
     .bind::<Nullable<Integer>, _>(white.fide.and_then(|id| i32::try_from(id).ok()))
-    .bind::<Nullable<Integer>, _>(white.elo.or(survivor.white_elo))
+    .bind::<Nullable<Integer>, _>(white.elo)
     .bind::<Integer, _>(black.player)
     .bind::<Nullable<Integer>, _>(black.fide.and_then(|id| i32::try_from(id).ok()))
-    .bind::<Nullable<Integer>, _>(black.elo.or(survivor.black_elo))
+    .bind::<Nullable<Integer>, _>(black.elo)
     .bind::<Integer, _>(survivor.id)
     .execute(db)?;
-    Ok(())
+    Ok(merged)
 }

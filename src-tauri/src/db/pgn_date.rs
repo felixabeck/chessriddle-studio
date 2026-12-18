@@ -45,6 +45,32 @@ pub(super) fn is_canonical(date: &str) -> bool {
         })
 }
 
+/// A date tag as Studio stores it. Files also write dates as `2020-02-19`, `2020/2/19` or
+/// `16.08.2025`, which date filters, sorting and the same-game rule cannot read: those become PGN
+/// dates. Everything else stays as written, also `03/04/2022`, which can be March or April.
+pub(super) fn from_tag(date: &str) -> Cow<'_, str> {
+    let parts: Vec<&str> = date.trim().split(['.', '-', '/']).collect();
+    let [first, month, last] = parts[..] else {
+        return Cow::Borrowed(date);
+    };
+    let (year, day) = if first.len() == 4 && !date.contains('.') {
+        (first, last)
+    } else if last.len() == 4 && !date.contains(['-', '/']) {
+        (last, first)
+    } else {
+        return Cow::Borrowed(date);
+    };
+    let within = |part: &str, high: u32| {
+        (1..=2).contains(&part.len())
+            && part.bytes().all(|byte| byte.is_ascii_digit())
+            && part.parse().is_ok_and(|value| (1..=high).contains(&value))
+    };
+    if !year.bytes().all(|byte| byte.is_ascii_digit()) || !within(month, 12) || !within(day, 31) {
+        return Cow::Borrowed(date);
+    }
+    Cow::Owned(format!("{year}.{month:0>2}.{day:0>2}"))
+}
+
 /// Canonicalises a PGN date and returns it when it matches `[0-9?]{4}.[0-9?]{2}.[0-9?]{2}`.
 pub(super) fn parse_canonical(date: &str) -> Option<Cow<'_, str>> {
     let normalized = canonical(date);
@@ -131,6 +157,31 @@ mod tests {
             "26.11.15",
         ] {
             assert!(!is_complete(date), "{date:?}");
+        }
+    }
+
+    #[test]
+    fn from_tag_reads_the_common_spellings_and_leaves_the_rest() {
+        for (input, expected) in [
+            ("2020-02-19", "2020.02.19"),
+            ("2020/2/9", "2020.02.09"),
+            ("16.08.2025", "2025.08.16"),
+            ("6.8.2025", "2025.08.06"),
+            ("2025.08.16", "2025.08.16"),
+            ("2025.8.16", "2025.8.16"),
+            ("2025.??.??", "2025.??.??"),
+            ("2025-??-??", "2025-??-??"),
+            ("03/04/2022", "03/04/2022"),
+            ("16.13.2025", "16.13.2025"),
+            ("2025-08-32", "2025-08-32"),
+            ("12.10.12", "12.10.12"),
+            ("NaN-NaN-NaN", "NaN-NaN-NaN"),
+            ("????-02-19", "????-02-19"),
+            ("16.08.abcd", "16.08.abcd"),
+            ("øøøø.øø.øø", "øøøø.øø.øø"),
+            ("", ""),
+        ] {
+            assert_eq!(from_tag(input), expected, "{input:?}");
         }
     }
 

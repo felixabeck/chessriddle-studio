@@ -4951,7 +4951,8 @@ mod native_tests {
                 .unwrap()
         };
         assert_eq!(annotators(), [Some("Nunn, John".to_owned())]);
-        // The index as version 2.6.0 left it: current for its file, without the tag.
+        // The index as version 2.6.0 left it: current for its file, without the tag (and without
+        // what 2.8.0 added).
         fixture
             .service
             .repository
@@ -4959,6 +4960,14 @@ mod native_tests {
             .unwrap()
             .batch_execute(
                 "DROP INDEX games_annotator_idx;
+                 DROP TRIGGER player_elo_insert;
+                 DROP TRIGGER player_elo_delete;
+                 DROP TRIGGER player_elo_update;
+                 DROP TABLE PlayerEloDirty;
+                 DROP INDEX players_sort_name_idx;
+                 ALTER TABLE Players DROP COLUMN SortName;
+                 ALTER TABLE Games DROP COLUMN WhiteFideID;
+                 ALTER TABLE Games DROP COLUMN BlackFideID;
                  ALTER TABLE Games DROP COLUMN Annotator;
                  UPDATE Info SET Value='2.6.0' WHERE Name='Version';",
             )

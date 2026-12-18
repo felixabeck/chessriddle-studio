@@ -112,7 +112,9 @@ case "$SOURCE" in
     newest="$(head -n 1 "$WORK/src/list.txt" | sed -n 's/.*lichess_db_broadcast_\([0-9-]*\)\.pgn\.zst$/\1/p')"
     [ "$newest" = "$MONTH" ] || die "newest month in list.txt is $newest, not $MONTH"
     PGNS=()
-    # list.txt is newest first; import oldest first.
+    # list.txt is newest first; import oldest first. Upstream ends it without a newline, and tac
+    # would then join the last two lines and drop the oldest month (f-20261218-07).
+    [ -z "$(tail -c 1 "$WORK/src/list.txt")" ] || echo >> "$WORK/src/list.txt"
     while read -r url; do
       file="$WORK/src/$(basename "$url")"
       fetch "$url" "$file"
@@ -120,6 +122,8 @@ case "$SOURCE" in
       PGNS+=("$file")
       sleep 2
     done < <(tac "$WORK/src/list.txt")
+    months="$(grep -c . "$WORK/src/list.txt")"
+    [ "${#PGNS[@]}" -eq "$months" ] || die "list.txt names $months months, got ${#PGNS[@]} files"
     ;;
   tcec)
     TITLE="TCEC Engine Games"

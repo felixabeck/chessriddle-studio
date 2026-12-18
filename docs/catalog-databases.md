@@ -71,9 +71,10 @@ the repository (e.g. `~/.cache/lumbra-catalog/$R`), `$W` the checkout.
    CATALOG_PGN="$D/pgn/LumbrasGigabase_OTB_Complete.pgn" CATALOG_DB="$D/LumbrasGigabase-$R.db3" CATALOG_TITLE="Lumbra's Gigabase" CATALOG_RELEASE="$R" CATALOG_DESCRIPTION="…" CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3 agent-gate cargo test --bins catalog_conversion -- --ignored --exact db::catalog_conversion::catalog_conversion --nocapture
    ```
 
-   `CATALOG_RELEASE` is written to the `Info` row `CatalogRelease`; the Add database card compares it
-   with the catalog's `credit.release` to offer installed copies an update. It must equal the
-   `credit.release` you put in the catalog.
+   `CATALOG_RELEASE` is the build id (`YYYY-MM` or `YYYY-MM.N`, see "Re-issuing a release"). It is
+   written to the `Info` row `CatalogRelease`; the Add database card compares it with the catalog
+   entry's build id (`credit.release`, with `.edition` when set) to offer installed copies an
+   update, so both must name the same build.
 4. **Finish and check the file.** The conversion leaves the database in WAL mode, with a large
    `-wal` beside it (observed 2026-12: 4 GB), and a local `.integrity` cache. Delete the `.integrity` file, then fold the WAL in and make it one file:
    `sqlite3 "$D/LumbrasGigabase-$R.db3" "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;"`
