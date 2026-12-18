@@ -3083,6 +3083,15 @@ test("the voice steps through the pieces and marks the one it reads", async ({
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
     await expect(card.locator("[data-spoken]")).toHaveText("♖a7");
+    // The keys belong to the voice alone: the board does not go back to the start position.
+    await page.keyboard.press("ArrowLeft");
+    await expect(card.locator("[data-spoken]")).toHaveText("♔e1");
+    await expect(page.locator("[data-training-entrance] button").first()).not.toHaveAttribute(
+        "aria-current",
+        "true",
+    );
+    await page.keyboard.press("ArrowRight");
+    await expect(card.locator("[data-spoken]")).toHaveText("♖a7");
     expect(await spokenTexts(page)).toEqual(
         expect.arrayContaining(["White", "king e1", "rook a7"]),
     );
@@ -3093,46 +3102,73 @@ test("the voice steps through the pieces and marks the one it reads", async ({
     await expect(page.locator("[data-training-tree]")).toContainText("♘xa7");
     await page.keyboard.press("ArrowLeft");
     await expect(card.locator("[data-spoken]")).toHaveText("♖a7");
+    // With two replies, the next key offers the choice, and Space waits while it is open.
+    await page.keyboard.press("ArrowRight");
+    for (const square of ["e2", "d2"]) {
+        await playOrientedBoardMove(page, input, "e1", square);
+        await expect(page.locator("[data-training-tree]")).toContainText(`♔${square}`);
+        await page.keyboard.press("ArrowLeft");
+    }
+    await page.keyboard.press("ArrowRight");
+    const choice = page.getByRole("listbox", { name: t["Common.MoveControls.ChooseVariation"] });
+    await expect(choice).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(controls.getByRole("button", { name: t["Training.Voice.Play"] })).toBeVisible();
+    await expect(choice).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(choice).toHaveCount(0);
+    await page.keyboard.press("Space");
+    await expect(card.locator("[data-spoken]")).not.toHaveText("♖a7");
     await card.getByRole("button", { name: t["Training.Voice.TurnOff"] }).click();
     await expect(controls).toHaveCount(0);
     await expect(card.locator("[data-spoken]")).toHaveCount(0);
 });
 
-test("the voice reads a clicked pre-move, and Space plays and pauses", async ({
-    page,
-    mockScenario,
-}) => {
-    const t = en.translation;
-    const { card, still } = await openVisualization(
+// All five moves start with the game, yet offer no "Start"; three start after its second half-move.
+for (const preMoves of [5, 3])
+    test(`the voice reads a clicked pre-move of ${preMoves}, and Space plays and pauses`, async ({
         page,
         mockScenario,
-        preMovesPuzzle,
-        t["Training.PreMoves"],
-        {},
-        // All five moves of the game: the list starts with the game, but has no "Start".
-        { preMoves: 5 },
-        {
-            ...voiceCommands,
-            chessriddle_save_training_settings: {
-                result: { ...settings, showMoves: false, preMoves: 5, voiceOutput: true },
+    }) => {
+        const t = en.translation;
+        const { card, still } = await openVisualization(
+            page,
+            mockScenario,
+            preMovesPuzzle,
+            t["Training.PreMoves"],
+            {},
+            { preMoves },
+            {
+                ...voiceCommands,
+                chessriddle_save_training_settings: {
+                    result: { ...settings, showMoves: false, preMoves, voiceOutput: true },
+                },
             },
-        },
-    );
-    await expect(card.locator("[data-training-move]")).toHaveCount(0);
-    await card.getByRole("button", { name: t["Training.Voice.TurnOn"] }).click();
-    await expect(card.locator("[data-training-move]")).toHaveCount(5);
-    await card.locator('[data-training-move="3"]').click();
-    const current = card.locator('[data-training-move][aria-current="true"]');
-    await expect(current).toHaveText("♘f3");
-    expect(await spokenTexts(page)).toContain("knight f3");
-    // The board keeps the position before the announced moves.
-    await expect(still.locator("square.last-move")).toHaveCount(0);
-    await page.keyboard.press("Space");
-    await expect(card.getByRole("button", { name: t["Training.Voice.Pause"] })).toBeVisible();
-    await expect(current).toHaveText("♘c6");
-    await page.keyboard.press("Space");
-    await expect(card.getByRole("button", { name: t["Training.Voice.Play"] })).toBeVisible();
-});
+        );
+        await expect(card.locator("[data-training-move]")).toHaveCount(0);
+        await card.getByRole("button", { name: t["Training.Voice.TurnOn"] }).click();
+        await expect(card.locator("[data-training-move]")).toHaveCount(preMoves);
+        const board = () =>
+            still
+                .locator("piece, square")
+                .evaluateAll((nodes) =>
+                    nodes
+                        .map((node) => `${node.className} ${(node as HTMLElement).style.transform}`)
+                        .sort(),
+                );
+        const before = await board();
+        await card.locator('[data-training-move="3"]').click();
+        const current = card.locator('[data-training-move][aria-current="true"]');
+        await expect(current).toHaveText("♘f3");
+        expect(await spokenTexts(page)).toContain("knight f3");
+        // The board keeps the position before the announced moves.
+        expect(await board()).toEqual(before);
+        await page.keyboard.press("Space");
+        await expect(card.getByRole("button", { name: t["Training.Voice.Pause"] })).toBeVisible();
+        await expect(current).toHaveText("♘c6");
+        await page.keyboard.press("Space");
+        await expect(card.getByRole("button", { name: t["Training.Voice.Play"] })).toBeVisible();
+    });
 
 test("the voice reads a clicked opening move and moves the selection along", async ({
     page,

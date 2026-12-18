@@ -39,3 +39,22 @@ test("Space presses a button reached with the keyboard, and nothing else", () =>
     // Space does not follow a link.
     expect(leavesAlone("a", " ", true)).toBe(false);
 });
+
+test("an open choice owns Enter only, not Space on a button", () => {
+    const button = document.body.appendChild(document.createElement("button"));
+    vi.spyOn(button, "matches").mockReturnValue(true);
+    const ignored = (key: string) => {
+        let result: boolean | undefined;
+        button.addEventListener(
+            "keydown",
+            (event) => {
+                result = trainingHotkeyOptions(undefined, true).ignoreEventWhen(event);
+            },
+            { once: true },
+        );
+        button.dispatchEvent(new KeyboardEvent("keydown", { key }));
+        return result;
+    };
+    expect(ignored("Enter")).toBe(false);
+    expect(ignored(" ")).toBe(true);
+});

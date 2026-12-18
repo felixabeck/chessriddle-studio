@@ -33,7 +33,7 @@ export function trainingHotkeyOptions(
             event.ctrlKey ||
             event.metaKey ||
             event.altKey ||
-            (!ownsEnter && pressesFocusedControl(event)) ||
+            (!(ownsEnter && event.key === "Enter") && pressesFocusedControl(event)) ||
             (alsoIgnore?.(event) ?? false) ||
             document.querySelector('[aria-modal="true"]') !== null ||
             isHotkeySuppressed(event, null) ||

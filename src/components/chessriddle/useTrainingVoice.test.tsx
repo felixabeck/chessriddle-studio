@@ -103,6 +103,25 @@ test("playing reads every announced move at the website's pace and ends with the
   expect(voice!.index).toBe(1);
 });
 
+test("half the speed leaves twice the time between two announcements", async () => {
+  await render(base, { ...on, voiceSpeed: 50 });
+  await act(async () => voice!.togglePlaying());
+  await finish();
+  await wait(ANNOUNCEMENT_INTERVAL_MS * 2 - 1);
+  expect(spoken()).toHaveLength(1);
+  await wait(1);
+  expect(spoken()).toHaveLength(2);
+});
+
+test("leaving the tab ends the reading", async () => {
+  await render(base);
+  await act(async () => voice!.togglePlaying());
+  await act(async () => root.render(null));
+  expect(stops[0]).toHaveBeenCalled();
+  await wait(ANNOUNCEMENT_INTERVAL_MS * 2);
+  expect(spoken()).toHaveLength(1);
+});
+
 test("a chosen announcement is spoken alone, and the speed changes the next one", async () => {
   await render(base);
   await act(async () => voice!.goTo(2));
@@ -132,6 +151,17 @@ test("a language without recordings is read in English", async () => {
   await act(async () => voice!.goTo(2));
   expect(mocks.speak.mock.lastCall![0]).toMatchObject({ text: "king e1", locale: "en" });
   expect(voice!.englishFallback).toBe(true);
+});
+
+test("another language starts over, also where the words are the same", async () => {
+  const pawns = { ...base, game: trainingGameSteps(["e4", "e5"]) } as TrainingSession;
+  await render(pawns);
+  await act(async () => voice!.togglePlaying());
+  expect(voice!.index).toBe(1);
+  mocks.language = "de-DE";
+  await render({ ...pawns });
+  expect(stops[0]).toHaveBeenCalled();
+  expect(voice).toMatchObject({ index: 0, playing: false });
 });
 
 test("an opening blunder is read along its own selection", async () => {

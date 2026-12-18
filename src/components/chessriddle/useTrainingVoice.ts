@@ -80,7 +80,7 @@ export function useTrainingVoice(
     const available = state.phase === "solving" && items.length > 0;
     const enabled = available && values.voiceOutput;
     // Other announcements start from the beginning: another puzzle, number of moves or language.
-    const key = JSON.stringify([puzzle?.id, items]);
+    const key = JSON.stringify([puzzle?.id, locale, items]);
     const [cursor, setCursor] = useState({ key, index: 0 });
     const [playing, setPlaying] = useState(false);
     const [failed, setFailed] = useState<SpeechFailure | null>(null);
