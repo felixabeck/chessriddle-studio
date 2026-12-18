@@ -20,7 +20,7 @@ import { visualizationType } from "@/utils/trainingVisualization";
 import { walkUciLine } from "@/utils/uciLine";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import TrainingCardHeader from "./TrainingCardHeader";
-import { LineNavigation, SideToMovePill } from "./TrainingTreeParts";
+import { LineNavigation, type LineStep, SideToMovePill } from "./TrainingTreeParts";
 import { actualEvaluation, trainingFeedbackMessage, TYPE_GLYPHS } from "./trainingLabels";
 import { useTrainingTree } from "./useTrainingSession";
 import classes from "./VariationTreeCard.module.css";
@@ -31,6 +31,7 @@ export default function VariationTreeCard({
   state,
   hidesEntrance,
   status,
+  onStep,
 }: {
   id: string;
   state: TrainingSession;
@@ -38,6 +39,7 @@ export default function VariationTreeCard({
   hidesEntrance: boolean;
   /** Loading, errors and solving notices, above the notation. */
   status: ReactNode;
+  onStep: (step: LineStep) => void;
 }) {
   const { t, i18n } = useTranslation();
   const formatSan = useFormatSan();
@@ -135,7 +137,7 @@ export default function VariationTreeCard({
             {entrance && !hidesEntrance && (
               <div className={classes.entranceRow} data-training-entrance>
                 <span className={notationClasses.moveNumber}>{entrance.number}</span>
-                <EntranceCell current={atStart} onClick={() => sessions.step(id, "first")}>
+                <EntranceCell current={atStart} onClick={() => onStep("first")}>
                   {t("Training.Start")}
                 </EntranceCell>
                 <EntranceCell
@@ -231,7 +233,7 @@ export default function VariationTreeCard({
               ? opening.selected === opening.limit
               : !atStart && !node?.children.length
           }
-          onStep={(step) => sessions.step(id, step)}
+          onStep={onStep}
         >
           {solving && (
             <IconAction

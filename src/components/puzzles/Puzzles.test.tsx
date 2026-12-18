@@ -33,6 +33,7 @@ import { defaultPuzzleDatabaseProgressId } from "@/utils/db";
 import { defaultTree, getBoardState, getNodeAtPath, type TreeState } from "@/utils/treeReducer";
 import {
   puzzleTimerFamily,
+  chooseVariationAtom,
   eraseDrawablesOnClickAtom,
   jumpToNextPuzzleAtom,
   puzzleRatingRangeAtom,
@@ -53,6 +54,7 @@ import { replyPaceAtom, type ReplyPace } from "@/state/replyPace";
 import * as puzzleSessions from "@/state/puzzleSession";
 import { TauriCommandError } from "@/platform/tauri";
 import { NotebookCommandError } from "@/platform/coach";
+import { press } from "@/tests/keyboard";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installInlineComputedStyleStub } from "@/tests/computedStyle";
 import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
@@ -531,10 +533,11 @@ test("leaving lesson training ends its session; coming back loads again", async 
   expect(mocks.notebookLessonTrainingItems).toHaveBeenCalledTimes(2);
 });
 
-async function fireKey(key: string, code: string) {
+async function fireKey(key: string, code: string, options: KeyboardEventInit = {}) {
+  const init = { key, code, bubbles: true, ...options };
   await act(async () => {
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key, code, bubbles: true }));
-    document.body.dispatchEvent(new KeyboardEvent("keyup", { key, code, bubbles: true }));
+    document.body.dispatchEvent(new KeyboardEvent("keydown", init));
+    document.body.dispatchEvent(new KeyboardEvent("keyup", init));
   });
 }
 function buttonStartingWith(label: string) {
@@ -579,6 +582,28 @@ test("after Reveal a different move is marked, the board is free and the line ca
   await act(async () => tree().goToMove([1]));
   await act(async () => step("Training.LastPosition").click());
   expect(tree().position).toEqual([1, 0]);
+});
+
+test("a revealed lesson offers the choice at a branch, and Enter plays it", async () => {
+  await renderLessons([{ entry: lessonEntry, review: null }]);
+  await act(async () => mocks.board!.movable!.events!.after!("d7", "d5", { premove: false }));
+  press("ArrowRight");
+  expect(chooserShapes()).toEqual([]);
+  await act(async () => buttonStartingWith("LessonTraining.Reveal")!.click());
+  const tree = () => lessonSessions.get("puzzles-test")!.treeStore!.getState();
+  await act(async () => tree().goToStart());
+  press("ArrowRight");
+  expect(chooserShapes()).toEqual(["c7c5", "d7d5"]);
+  for (const grade of ["1", "2", "3", "4"]) await fireKey(grade, `Digit${grade}`);
+  expect(mocks.notebookRecordLessonReview).not.toHaveBeenCalled();
+  press("ArrowDown");
+  press("Enter", { target: keyboardFocused("[data-lesson-training-rating] button") });
+  expect(tree().position).toEqual([1]);
+  await clickTraining("Training.PreviousPosition");
+  await clickTraining("Training.NextPosition");
+  expect(chooserShapes()).toEqual(["c7c5", "d7d5"]);
+  await clickTraining("Training.NextPosition");
+  expect(tree().position).toEqual([0]);
 });
 
 test("releasing a left lesson session keeps it when the tab came back meanwhile", async () => {
@@ -1426,6 +1451,155 @@ test("training shortcuts respect bindings, disabled submit, fields, dialogs, mod
       "Training.Shortcuts.Title",
     ),
   );
+});
+
+/** The first match, as a control that was reached with the keyboard. */
+function keyboardFocused(selector: string) {
+  const control = document.querySelector<HTMLElement>(selector)!;
+  const matches = control.matches.bind(control);
+  vi.spyOn(control, "matches").mockImplementation(
+    (query) => query === ":focus-visible" || matches(query),
+  );
+  return control;
+}
+
+/** The moves the open variation chooser points at on the board, the selected one first. */
+const chooserShapes = () =>
+  (mocks.board?.drawable?.autoShapes ?? [])
+    .filter((shape) => shape.brush?.startsWith("continuation"))
+    .sort((a) => (a.brush === "continuationSelected" ? -1 : 1))
+    .map((shape) => `${shape.orig}${shape.dest}`);
+
+/** 1... e5 with two replies, Nf3 and d4, and the board back after 1... e5. */
+async function enterTwoReplies() {
+  await act(async () => sessions.append("puzzles-test", "e7e5"));
+  for (const reply of ["g1f3", "d2d4"]) {
+    await act(async () => sessions.append("puzzles-test", reply));
+    await act(async () => sessions.step("puzzles-test", "previous"));
+  }
+}
+
+test.each(["solving", "verdict"] as const)(
+  "at a branch the next move is chosen by key or button, phase %s",
+  async (phase) => {
+    mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+    mocks.chessriddleTrainingSettings.mockResolvedValue({
+      ...defaultTrainingSettings,
+      showMoves: true,
+    });
+    mocks.chessriddleTrainingSubmit.mockResolvedValue(wrongVerdict);
+    await renderSource("chessriddle");
+    await enterTwoReplies();
+    if (phase === "verdict") await act(async () => sessions.submit("puzzles-test", true));
+    expect(sessions.get("puzzles-test")?.phase).toBe(phase);
+    const tree = () => sessions.get("puzzles-test")!.treeStore!.getState();
+    await act(async () => tree().goToMove([0]));
+    const submits = mocks.chessriddleTrainingSubmit.mock.calls.length;
+    const loads = mocks.chessriddleTrainingNext.mock.calls.length;
+
+    press("ArrowRight");
+    expect(tree().position).toEqual([0]);
+    expect(chooserShapes()).toEqual(["g1f3", "d2d4"]);
+    // The choice stops at both ends of the list.
+    press("ArrowUp");
+    expect(chooserShapes()[0]).toBe("g1f3");
+    press("ArrowDown");
+    press("ArrowDown");
+    expect(chooserShapes()[0]).toBe("d2d4");
+    // Keys of the training wait until the choice is made.
+    press("a");
+    press("Delete");
+    expect(tree().root.children[0].children).toHaveLength(2);
+    press("Enter");
+    expect(tree().position).toEqual([0, 1]);
+    expect(chooserShapes()).toEqual([]);
+    expect(mocks.chessriddleTrainingSubmit).toHaveBeenCalledTimes(submits);
+    expect(mocks.chessriddleTrainingNext).toHaveBeenCalledTimes(loads);
+
+    press("ArrowLeft");
+    for (const key of ["ArrowLeft", "Escape"]) {
+      press("ArrowRight");
+      expect(chooserShapes()).toHaveLength(2);
+      press(key);
+      expect(chooserShapes()).toEqual([]);
+      expect(tree().position).toEqual([0]);
+    }
+    await clickTraining("Training.NextPosition");
+    expect(chooserShapes()).toHaveLength(2);
+    await clickTraining("Training.NextPosition");
+    expect(tree().position).toEqual([0, 0]);
+
+    // After the verdict the solver's own move can branch as well. The start position has the same
+    // tree position as the puzzle's, and no choice of its own.
+    if (phase === "solving") return;
+    await act(async () => tree().goToStart());
+    await act(async () => sessions.explore("puzzles-test", "c7c5"));
+    press("ArrowLeft");
+    press("ArrowRight");
+    expect(chooserShapes()).toEqual(["e7e5", "c7c5"]);
+    await clickTraining("Training.FirstPosition");
+    expect(sessions.get("puzzles-test")?.atStart).toBe(true);
+    expect(chooserShapes()).toEqual([]);
+  },
+);
+
+test("Enter plays the choice even from a button the keyboard has focused", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue({
+    ...defaultTrainingSettings,
+    showMoves: true,
+  });
+  await renderSource("chessriddle");
+  await enterTwoReplies();
+  const button = keyboardFocused("[data-training-actions] button");
+  press("ArrowRight");
+  expect(chooserShapes()).toHaveLength(2);
+  expect(press("Enter", { target: button }).defaultPrevented).toBe(true);
+  expect(sessions.get("puzzles-test")!.treeStore!.getState().position).toEqual([0, 0]);
+});
+
+test("submitting closes an open choice, and the help key waits for it", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue({
+    ...defaultTrainingSettings,
+    showMoves: true,
+  });
+  const pending = deferred<TrainingVerdict>();
+  mocks.chessriddleTrainingSubmit.mockReturnValueOnce(pending.promise);
+  await renderSource("chessriddle");
+  await enterTwoReplies();
+  press("ArrowRight");
+  expect(chooserShapes()).toHaveLength(2);
+  await fireKey("?", "Slash", { shiftKey: true });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => void sessions.submit("puzzles-test", true));
+  expect(sessions.get("puzzles-test")?.phase).toBe("submitting");
+  expect(chooserShapes()).toEqual([]);
+  await act(async () => pending.resolve(wrongVerdict));
+});
+
+test("a board that keeps the puzzle position shows no arrows of the choice", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  mocks.chessriddleTrainingSettings.mockResolvedValue(defaultTrainingSettings);
+  await renderSource("chessriddle");
+  await enterTwoReplies();
+  const tree = () => sessions.get("puzzles-test")!.treeStore!.getState();
+  press("ArrowRight");
+  expect(tree().position).toEqual([0]);
+  expect(chooserShapes()).toEqual([]);
+  press("ArrowDown");
+  press("ArrowRight");
+  expect(tree().position).toEqual([0, 1]);
+});
+
+test("with the choice at branches turned off, the next move follows the first line", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  const atoms = await renderSource("chessriddle");
+  await act(async () => atoms.set(chooseVariationAtom, false));
+  await enterTwoReplies();
+  press("ArrowRight");
+  expect(sessions.get("puzzles-test")!.treeStore!.getState().position).toEqual([0, 0]);
+  await act(async () => atoms.set(chooseVariationAtom, true));
 });
 
 test("the Rated choice saves the account default, locks after the first move and is hidden for mistakes", async () => {

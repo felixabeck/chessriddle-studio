@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { createTreeStore, getOrCreateTreeStore, type TreeStore } from "@/state/store/tree";
 import {
@@ -14,6 +14,20 @@ export const VariationChooserContext = createContext<VariationChooserStore | nul
 export function useVariationChooser() {
   const store = useContext(VariationChooserContext)!;
   return useStore(store);
+}
+
+/** A variation chooser for `tree`, closed whenever the tree leaves the position it was opened at. */
+export function useVariationChooserStore(tree: TreeStore | null): VariationChooserStore {
+  const [chooser] = useState(createVariationChooserStore);
+  useEffect(() => {
+    if (!tree) return;
+    const unsubscribe = subscribeVariationChooser(tree, chooser);
+    return () => {
+      unsubscribe();
+      chooser.getState().close();
+    };
+  }, [tree, chooser]);
+  return chooser;
 }
 
 export function TreeStateProvider({
@@ -36,17 +50,7 @@ export function TreeStateProvider({
       : createTreeStore(undefined, initial);
   }
   const store = externalStore ?? storeRef.current!;
-  const chooserRef = useRef<VariationChooserStore | null>(null);
-  if (chooserRef.current === null) chooserRef.current = createVariationChooserStore();
-  const chooser = chooserRef.current;
-
-  useEffect(() => {
-    const unsubscribe = subscribeVariationChooser(store, chooser);
-    return () => {
-      unsubscribe();
-      chooser.getState().close();
-    };
-  }, [store, chooser]);
+  const chooser = useVariationChooserStore(store);
 
   return (
     <TreeStateContext.Provider value={store}>

@@ -18,7 +18,7 @@ import i18n from "@/i18n";
 import { registerTabDisposer } from "./atoms/tabFamilies";
 import { trainingSettings } from "./chessRiddleTrainingSettings";
 import { trainingRating, trainingSummary } from "./chessRiddleTrainingSummary";
-import { createTreeStore, type TreeStore } from "./store/tree";
+import { createTreeStore, nextContinuation, type TreeStore } from "./store/tree";
 import { defaultTree } from "@/utils/treeReducer";
 import { produce } from "immer";
 import { type Move, parseUci } from "chessops";
@@ -1246,6 +1246,18 @@ export function createChessRiddleTrainingSessions(
             } else if (action === "previous") tree.goToPrevious();
             else if (action === "next") tree.goToNext();
             else tree.goToBranchEnd();
+        },
+        /**
+         * The moves "next" chooses from. None where `step` does not go along the entered line: at
+         * the start position, and while an opening blunder's opening is shown.
+         */
+        nextMoves(tabId: string): TreeNode[] {
+            const state = entries.get(tabId)?.state;
+            const tree = state?.treeStore?.getState();
+            if (!state || !tree || state.atStart) return [];
+            const { opening, phase } = state;
+            if (opening && (phase !== "solving" || opening.selected !== opening.origin)) return [];
+            return nextContinuation(tree)?.children ?? [];
         },
         /** The decision position, from the start position or from anywhere in the entered line. */
         toDecision(tabId: string) {

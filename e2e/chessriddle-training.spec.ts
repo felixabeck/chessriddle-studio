@@ -892,6 +892,85 @@ test("with Show moves off the board keeps the puzzle position until the verdict"
 });
 
 for (const showMoves of [true, false]) {
+    test(`several next moves are offered on the board, Show moves ${showMoves}`, async ({
+        page,
+        mockScenario,
+        assertAccessible,
+    }) => {
+        await mockScenario({
+            commands: {
+                ...connectedCommands,
+                chessriddle_training_settings: { result: { ...settings, showMoves } },
+            },
+        });
+        await page.goto("/");
+        await page.getByRole("button", { name: "Puzzles", exact: true }).click();
+        const panel = page.locator("[data-training-panel]");
+        const board = page.locator(
+            showMoves ? "#left cg-board" : "#left [data-puzzle-input-layer] cg-board",
+        );
+        const current = page.locator('[data-training-tree] [data-notation-current="true"] button');
+        const back = panel.getByRole("button", {
+            name: en.translation["Training.PreviousPosition"],
+            exact: true,
+        });
+        const forward = panel.getByRole("button", {
+            name: en.translation["Training.NextPosition"],
+            exact: true,
+        });
+        await playOrientedBoardMove(page, board, "e7", "e5");
+        // Several replies of the opponent to one move.
+        for (const [from, to] of [
+            ["d2", "d4"],
+            ["f2", "f4"],
+            ["c2", "c4"],
+        ]) {
+            await expect(current).toHaveText("e5");
+            await playOrientedBoardMove(page, board, from, to);
+            await expect(current).toHaveText(to);
+            await back.click();
+        }
+        const chooser = page.getByRole("listbox", {
+            name: en.translation["Common.MoveControls.ChooseVariation"],
+        });
+        await forward.click();
+        await expect(chooser.getByRole("option")).toHaveText(["2. d4", "2. f4", "2. c4"]);
+        await page.keyboard.press("ArrowDown");
+        await expect(chooser.getByRole("option", { selected: true })).toHaveText("2. f4");
+        // Only a board that follows the line points at the moves.
+        await expect(page.locator("#left svg.cg-shapes line")).toHaveCount(showMoves ? 3 : 0);
+        await assertAccessible();
+        await captureTraining(
+            page,
+            page,
+            `en-US-desktop-variation-chooser${showMoves ? "" : "-still-board"}.png`,
+        );
+        await page.keyboard.press("Enter");
+        await expect(chooser).toHaveCount(0);
+        await expect(current).toHaveText("f4");
+        expect(await submittedRequests(page)).toEqual([]);
+        await page.keyboard.press("ArrowLeft");
+        await page.keyboard.press("ArrowRight");
+        await chooser.getByRole("option", { name: "2. c4" }).click();
+        await expect(current).toHaveText("c4");
+        // With the result, Enter on the focused "next puzzle" button still plays the choice.
+        await panel.getByRole("button", { name: "Show solution", exact: true }).click();
+        const next = panel.locator("[data-training-actions]").getByRole("button").first();
+        await expect(page.locator("#bottomRight [data-training-engine]")).toBeVisible();
+        await page.locator("[data-training-tree]").getByRole("button", { name: "e5" }).click();
+        await expect(current).toContainText("e5");
+        const loads = (await nextRequests(page)).length;
+        await next.focus();
+        await page.keyboard.press("ArrowRight");
+        await expect(chooser).toBeVisible();
+        await page.keyboard.press("Enter");
+        await expect(chooser).toHaveCount(0);
+        await expect(current).not.toContainText("e5");
+        expect(await nextRequests(page)).toHaveLength(loads);
+    });
+}
+
+for (const showMoves of [true, false]) {
     test(`a puzzle opens before the opponent's move, which then slides in, Show moves ${showMoves}`, async ({
         page,
         mockScenario,

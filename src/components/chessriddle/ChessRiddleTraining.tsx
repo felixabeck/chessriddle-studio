@@ -8,6 +8,8 @@ import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import AppModal from "@/components/common/AppModal";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
+import { chooserArrows, continuationBrushes } from "@/components/boards/continuationArrows";
+import { TreeStateContext, VariationChooserContext } from "@/components/common/TreeStateContext";
 import PuzzleBoardSurface from "@/components/puzzles/PuzzleBoardSurface";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useHiddenNotationArea } from "@/components/tabs/boardNotationVisibility";
@@ -45,6 +47,7 @@ import VariationTreeCard from "./VariationTreeCard";
 import { difficultyOptions, motifLabel } from "./trainingLabels";
 import TrainingError, { trainingErrorMessage } from "./TrainingError";
 import { useTrainingSession, useTrainingTree } from "./useTrainingSession";
+import { useTrainingVariationChooser } from "./useTrainingVariationChooser";
 import { useWebsitePage } from "./useWebsitePage";
 import classes from "./ChessRiddleTraining.module.css";
 
@@ -204,21 +207,33 @@ export default function ChessRiddleTraining({
       void sessions.refreshMistakeCount(id);
     });
   };
-  const shortcutOptions = trainingHotkeyOptions(() => settingsOpen || shortcutsOpen);
+  const dialogOpen = () => settingsOpen || shortcutsOpen;
+  const shortcutOptions = trainingHotkeyOptions(dialogOpen);
+  const { chooser, choice, onStep, play } = useTrainingVariationChooser({
+    treeStore,
+    scope: `${phase} ${atStart} ${opening?.selected}`,
+    nextMoves: () => sessions.nextMoves(id),
+    step: (action) => sessions.step(id, action),
+    shortcutOptions,
+  });
+  // An open chooser takes the keys, as on the website: Enter plays its move and never submits.
   useHotkeys(
     "enter,a",
-    () => {
-      if (skip) skip();
+    (event) => {
+      if (choice) {
+        if (event.key === "Enter") play();
+      } else if (skip) skip();
       else if (actions.includes("next")) {
         if (!nextDisabled) next();
       } else submit();
     },
-    shortcutOptions,
+    trainingHotkeyOptions(dialogOpen, choice !== null),
   );
-  useHotkeys(keys.PREVIOUS_MOVE.keys, () => sessions.step(id, "previous"), shortcutOptions);
-  useHotkeys(keys.NEXT_MOVE.keys, () => sessions.step(id, "next"), shortcutOptions);
-  useHotkeys("delete", () => sessions.undo(id), shortcutOptions);
-  useHotkeys("?", () => setShortcutsOpen(true), { ...shortcutOptions, ignoreModifiers: true });
+  useHotkeys("delete", () => !choice && sessions.undo(id), shortcutOptions);
+  useHotkeys("?", () => !choice && setShortcutsOpen(true), {
+    ...shortcutOptions,
+    ignoreModifiers: true,
+  });
   const offlineAction = onOffline && (
     <Button variant="subtle" className={classes.offlineAction} onClick={onOffline}>
       {t("Puzzle.Source.UseOffline")}
@@ -345,34 +360,42 @@ export default function ChessRiddleTraining({
   return (
     <>
       <Portal target="#left" style={{ height: "100%" }}>
-        {position && puzzle && (
-          <PuzzleBoardSurface
-            position={position}
-            orientation={puzzle.sideToMove}
-            lastMove={lastMove}
-            still={still}
-            aside={
-              isEvaluation && (
-                <EvaluationBar
-                  value={state.evaluationGuess}
-                  orientation={puzzle.sideToMove}
-                  disabled={!solving}
-                  verdict={verdict?.evaluation ?? null}
-                  onChange={(value) => sessions.estimate(id, value)}
-                />
-              )
-            }
-            canPlay={canPlay}
-            onMove={(move) =>
-              solving ? sessions.append(id, makeUci(move)) : sessions.explore(id, makeUci(move))
-            }
-            drawable={{
-              autoShapes: hintHere?.square
-                ? [{ orig: hintHere.square as Key, brush: "green" }]
-                : [],
-            }}
-          />
-        )}
+        <TreeStateContext.Provider value={treeStore}>
+          <VariationChooserContext.Provider value={chooser}>
+            {position && puzzle && (
+              <PuzzleBoardSurface
+                position={position}
+                orientation={puzzle.sideToMove}
+                lastMove={lastMove}
+                still={still}
+                aside={
+                  isEvaluation && (
+                    <EvaluationBar
+                      value={state.evaluationGuess}
+                      orientation={puzzle.sideToMove}
+                      disabled={!solving}
+                      verdict={verdict?.evaluation ?? null}
+                      onChange={(value) => sessions.estimate(id, value)}
+                    />
+                  )
+                }
+                canPlay={canPlay}
+                onMove={(move) =>
+                  solving ? sessions.append(id, makeUci(move)) : sessions.explore(id, makeUci(move))
+                }
+                drawable={{
+                  // A board that keeps the puzzle position shows nothing of the entered moves.
+                  autoShapes: [
+                    ...(hintHere?.square ? [{ orig: hintHere.square as Key, brush: "green" }] : []),
+                    ...(still ? [] : chooserArrows(choice)),
+                  ],
+                  brushes: continuationBrushes,
+                }}
+                withVariationChooser
+              />
+            )}
+          </VariationChooserContext.Provider>
+        </TreeStateContext.Provider>
       </Portal>
       <Portal target="#topRight">
         <div className={classes.column} data-training-panel>
@@ -414,6 +437,7 @@ export default function ChessRiddleTraining({
                 state={state}
                 hidesEntrance={hidesEntrance}
                 status={status}
+                onStep={onStep}
               />
               <TrainingActionDock
                 solving={solving && !!puzzle}

@@ -4,7 +4,7 @@ import { trainingHotkeyOptions } from "./trainingHotkeys";
 afterEach(() => document.body.replaceChildren());
 
 /** Whether the training leaves `key` alone when it is pressed on a focused element. */
-function leavesAlone(tag: string, key: string, focusVisible: boolean) {
+function leavesAlone(tag: string, key: string, focusVisible: boolean, ownsEnter = false) {
     const element = document.body.appendChild(document.createElement(tag));
     const matches = element.matches.bind(element);
     vi.spyOn(element, "matches").mockImplementation((selector) =>
@@ -12,7 +12,7 @@ function leavesAlone(tag: string, key: string, focusVisible: boolean) {
     );
     let ignored: boolean | undefined;
     element.addEventListener("keydown", (event) => {
-        ignored = trainingHotkeyOptions().ignoreEventWhen(event);
+        ignored = trainingHotkeyOptions(undefined, ownsEnter).ignoreEventWhen(event);
     });
     element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
     return ignored;
@@ -23,6 +23,10 @@ test.each(["button", "a"])("Enter presses a %s reached with the keyboard", (tag)
     // A clicked one keeps the focus as well, and there Enter is the training's.
     expect(leavesAlone(tag, "Enter", false)).toBe(false);
     expect(leavesAlone(tag, "a", true)).toBe(false);
+});
+
+test("Enter is the training's on every control while an open chooser owns it", () => {
+    expect(leavesAlone("button", "Enter", true, true)).toBe(false);
 });
 
 test("Enter anywhere else is the training's", () => {

@@ -16,9 +16,14 @@ function pressesFocusedControl({ key, target }: KeyboardEvent): boolean {
  * react-hotkeys-hook options shared by the trainings: a key is left
  * alone while it repeats or carries a modifier, while a dialog is open or owns it, while the
  * engine panel's line preview (and its sliders) has it, or while a focused widget handles it.
- * `alsoIgnore` adds the training's own reasons, such as its open settings.
+ * `alsoIgnore` adds the training's own reasons, such as its open settings. `ownsEnter` is true
+ * while Enter belongs to the training whatever control has the focus, as in an open variation
+ * chooser.
  */
-export function trainingHotkeyOptions(alsoIgnore?: (event: KeyboardEvent) => boolean) {
+export function trainingHotkeyOptions(
+    alsoIgnore?: (event: KeyboardEvent) => boolean,
+    ownsEnter = false,
+) {
     return {
         preventDefault: true,
         ignoreEventWhen: (event: KeyboardEvent) =>
@@ -26,7 +31,7 @@ export function trainingHotkeyOptions(alsoIgnore?: (event: KeyboardEvent) => boo
             event.ctrlKey ||
             event.metaKey ||
             event.altKey ||
-            pressesFocusedControl(event) ||
+            (!ownsEnter && pressesFocusedControl(event)) ||
             (alsoIgnore?.(event) ?? false) ||
             document.querySelector('[aria-modal="true"]') !== null ||
             isHotkeySuppressed(event, null) ||

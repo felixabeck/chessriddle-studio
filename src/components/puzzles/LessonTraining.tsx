@@ -1,7 +1,7 @@
 import { Button, Group, Loader, Paper, Portal, Select, Stack, Text } from "@mantine/core";
 import { makeSan } from "chessops/san";
 import { makeUci, parseUci } from "chessops";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useSetAtom } from "jotai";
 import { Eye } from "lucide-react";
 import {
   type ReactNode,
@@ -15,8 +15,13 @@ import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { PlainMarkupBody } from "@/components/assistant/guide/GuideTopicBody";
 import GameNotation from "@/components/common/GameNotation";
-import { TreeStateProvider } from "@/components/common/TreeStateContext";
+import {
+  TreeStateContext,
+  TreeStateProvider,
+  VariationChooserContext,
+} from "@/components/common/TreeStateContext";
 import { emojiOf } from "@/components/common/iconCatalog";
+import { chooserArrows, continuationBrushes } from "@/components/boards/continuationArrows";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { QualityRatingPanel } from "@/components/panels/practice/QualityRatingPanel";
 import PuzzleBoardSurface from "./PuzzleBoardSurface";
@@ -25,6 +30,7 @@ import TrainingCardHeader from "@/components/chessriddle/TrainingCardHeader";
 import TrainingEngineCard from "@/components/chessriddle/TrainingEngineCard";
 import { LineNavigation, SideToMovePill } from "@/components/chessriddle/TrainingTreeParts";
 import { useTrainingTree } from "@/components/chessriddle/useTrainingSession";
+import { useTrainingVariationChooser } from "@/components/chessriddle/useTrainingVariationChooser";
 import trainingClasses from "@/components/chessriddle/ChessRiddleTraining.module.css";
 import dockClasses from "@/components/chessriddle/TrainingActionDock.module.css";
 import treeClasses from "@/components/chessriddle/VariationTreeCard.module.css";
@@ -32,7 +38,7 @@ import { useFormatSan } from "@/hooks/useFormatSan";
 import { tabsAtom } from "@/state/atoms";
 import { formatNotebookErrorMessage } from "@/components/coach/NotebookEntryDialog";
 import { trainingHotkeyOptions } from "@/components/chessriddle/trainingHotkeys";
-import { keyMapAtom } from "@/state/keybinds";
+import { nextContinuation } from "@/state/store/tree";
 import {
   effectiveLessonGroup,
   initialLessonSession,
@@ -68,7 +74,6 @@ export default function LessonTraining({
   const formatSan = useFormatSan();
   const { updateTab, getTab } = useTabActions();
   const setTabs = useSetAtom(tabsAtom);
-  const keys = useAtomValue(keyMapAtom);
   const subscribe = useCallback((listener: () => void) => sessions.subscribe(id, listener), [id]);
   const snapshot = useCallback(() => sessions.get(id), [id]);
   const state = useSyncExternalStore(subscribe, snapshot) ?? fallbackSession;
@@ -145,21 +150,32 @@ export default function LessonTraining({
       : null;
 
   const shortcutOptions = trainingHotkeyOptions();
-  const rating = { ...shortcutOptions, enabled: revealed && !state.saving };
-  useHotkeys("enter", () => sessions.reveal(id), { ...shortcutOptions, enabled: canReveal });
+  const { chooser, choice, onStep, play } = useTrainingVariationChooser({
+    treeStore: state.treeStore,
+    scope: phase,
+    nextMoves: () =>
+      (state.treeStore && nextContinuation(state.treeStore.getState())?.children) ?? [],
+    step: (action) => {
+      const store = state.treeStore?.getState();
+      if (!store) return;
+      if (action === "first") store.goToStart();
+      else if (action === "previous") store.goToPrevious();
+      else if (action === "next") store.goToNext();
+      else store.goToBranchEnd();
+    },
+    shortcutOptions,
+    enabled: revealed,
+  });
+  const rating = { ...shortcutOptions, enabled: revealed && !state.saving && choice === null };
+  useHotkeys("enter", () => (choice ? play() : sessions.reveal(id)), {
+    ...trainingHotkeyOptions(undefined, choice !== null),
+    enabled: canReveal || choice !== null,
+  });
   // One binding per grade: the key that fired names the grade, whatever character it types.
   useHotkeys("1", () => rate(1), rating);
   useHotkeys("2", () => rate(2), rating);
   useHotkeys("3", () => rate(3), rating);
   useHotkeys("4", () => rate(4), rating);
-  useHotkeys(keys.PREVIOUS_MOVE.keys, () => state.treeStore?.getState().goToPrevious(), {
-    ...shortcutOptions,
-    enabled: revealed,
-  });
-  useHotkeys(keys.NEXT_MOVE.keys, () => state.treeStore?.getState().goToNext(), {
-    ...shortcutOptions,
-    enabled: revealed,
-  });
 
   const nextDue =
     state.nextDue === null
@@ -172,18 +188,24 @@ export default function LessonTraining({
   return (
     <>
       <Portal target="#left" style={{ height: "100%" }}>
-        {board && (
-          <PuzzleBoardSurface
-            position={board.position}
-            orientation={orientation}
-            lastMove={board.lastMove}
-            canPlay={canPlay}
-            onMove={(move) => {
-              if (revealed) state.treeStore?.getState().makeMove({ payload: move });
-              else sessions.enter(id, makeUci(move));
-            }}
-          />
-        )}
+        <TreeStateContext.Provider value={state.treeStore}>
+          <VariationChooserContext.Provider value={chooser}>
+            {board && (
+              <PuzzleBoardSurface
+                position={board.position}
+                orientation={orientation}
+                lastMove={board.lastMove}
+                canPlay={canPlay}
+                onMove={(move) => {
+                  if (revealed) state.treeStore?.getState().makeMove({ payload: move });
+                  else sessions.enter(id, makeUci(move));
+                }}
+                drawable={{ autoShapes: chooserArrows(choice), brushes: continuationBrushes }}
+                withVariationChooser
+              />
+            )}
+          </VariationChooserContext.Provider>
+        </TreeStateContext.Provider>
       </Portal>
       <Portal target="#topRight">
         <div className={trainingClasses.column} data-lesson-training>
@@ -324,14 +346,7 @@ export default function LessonTraining({
               <LineNavigation
                 atFirst={tree.position.length === 0}
                 atLast={!node?.children.length}
-                onStep={(step) => {
-                  const store = state.treeStore?.getState();
-                  if (!store) return;
-                  if (step === "first") store.goToStart();
-                  else if (step === "previous") store.goToPrevious();
-                  else if (step === "next") store.goToNext();
-                  else store.goToBranchEnd();
-                }}
+                onStep={onStep}
               />
             )}
           </Paper>

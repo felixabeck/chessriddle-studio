@@ -2081,6 +2081,38 @@ test("the opening's length is fixed when the puzzle loads and never cuts the blu
     expect(openingLimit(late, 20)).toBe(10);
 });
 
+test("next offers the line's moves only where it goes along the line", async () => {
+    const { sessions, tree } = await visualization(openingBlunderPuzzle);
+    const offered = () => sessions.nextMoves("tab").map((move) => move.san);
+    sessions.step("tab", "last");
+    for (let count = 0; count < 6; count++) sessions.step("tab", "previous");
+    for (const reply of ["f6e5", "d8e7"]) {
+        tree().goToStart();
+        sessions.append("tab", "f3e5");
+        sessions.append("tab", reply);
+    }
+    tree().goToPrevious();
+    expect(offered()).toEqual(["fxe5", "Qe7"]);
+    tree().goToStart();
+    expect(offered()).toEqual(["Nxe5"]);
+    // The opening's own moves follow from any other half-move.
+    sessions.browseOpening("tab", 3);
+    expect(offered()).toEqual([]);
+    sessions.browseOpening("tab", 4);
+    expect(offered()).toEqual(["Nxe5"]);
+    expect(sessions.nextMoves("unknown")).toEqual([]);
+});
+
+test("the start position offers none of the moves that follow the puzzle position", async () => {
+    const { sessions, state, tree } = await visualization(puzzle);
+    sessions.append("tab", "e7e5");
+    tree().goToStart();
+    expect(sessions.nextMoves("tab").map((move) => move.san)).toEqual(["e5"]);
+    sessions.step("tab", "first");
+    expect(state().atStart).toBe(true);
+    expect(sessions.nextMoves("tab")).toEqual([]);
+});
+
 test("the navigation walks the opening and, from the line's start on, the line", async () => {
     const { sessions, state, tree } = await visualization(openingBlunderPuzzle);
     sessions.step("tab", "previous");

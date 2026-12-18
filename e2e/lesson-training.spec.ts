@@ -116,6 +116,23 @@ test("lesson training: hidden title, one move, reveal, self-rating", async ({
         mask: [page.getByRole("button", { name: /^(Again|Hard|Good|Easy)/ })],
     });
 
+    // A second reply makes a branch: the next move is then chosen on the board.
+    const lineStep = (key: "PreviousPosition" | "NextPosition") =>
+        card.getByRole("button", { name: text[`Training.${key}`], exact: true });
+    const current = card.locator('[data-notation-current="true"] button');
+    await card.getByRole("button", { name: "c5" }).click();
+    await playOrientedBoardMove(page, board, "d2", "d4");
+    await expect(current).toHaveText("d4");
+    await lineStep("PreviousPosition").click();
+    await lineStep("NextPosition").click();
+    const chooser = page.getByRole("listbox", {
+        name: text["Common.MoveControls.ChooseVariation"],
+    });
+    await expect(chooser.getByRole("option")).toHaveCount(2);
+    await chooser.getByRole("option", { name: "2. d4" }).click();
+    await expect(chooser).toHaveCount(0);
+    await expect(current).toHaveText("d4");
+
     await page.getByRole("button", { name: new RegExp(`^${text["Board.Practice.Good"]}`) }).click();
     await expect(page.locator("[data-lesson-training-caught-up]")).toBeVisible();
     const calls = await page.evaluate(() => window.__E2E_TAURI__.invocations());
