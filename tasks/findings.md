@@ -35026,7 +35026,7 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 ### Training panels' `.panelContainer` class never reaches `#topRight`, so their container rules are inert
 
-* **ID:** f-20261218-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261218-03 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code 2026-12-18, building the Endgames family cards (build/endgame-family-cards-20261218)
 * **Where:** `<Portal target="#topRight" className={classes.panelContainer}>` in `src/components/chessriddle/ChessRiddleTraining.tsx:371`, `src/components/coordinates/CoordinatesTraining.tsx:101`, `src/components/panels/analysis/MistakePractice.tsx:193`, `src/components/puzzles/LessonTraining.tsx:188` (and `src/components/endgames/EndgameTraining.tsx:161`, whose new card grid no longer depends on it).
@@ -35034,6 +35034,10 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Defect:** the container and height rules that these panels' CSS expects on `#topRight` are not applied.
 * **Fix:** put the class on an element the panel renders itself (a wrapper inside the Portal), or give the rules their own named container, then check each panel's narrow layout.
 * **Proof:** a real-app or e2e run with a narrow `#topRight` (≤22rem) shows ChessRiddle training's narrow layout (smaller padding, stacked secondary actions).
+* **Handled 2026-12-18:** the container now sits on `.column` in `ChessRiddleTraining.module.css`, the element ChessRiddle training, lesson training and mistake practice render inside `#topRight`. Before, their `@container` rules and `cqi` sizes measured `.boardLayout`, the whole board area. The inert `.panelContainer` class is gone from all five panels; `#topRight` already has `height: 100%` from `.portalTarget`. Coordinates has no container rules, and Endgames keeps its own named container.
+* **Proof:** `narrowTrainingPanelBesideBoard` (`e2e/fixtures.ts`) narrows the panel below 22rem while the board stays beside it. Tests for all three panels fail without the fix. 19 snapshots moved, all narrow, small-window or 200%-font views.
+* **Rejected:** a wrapper element inside each Portal, because `.column` already is that element.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"169c627e68654b6616cd22950963340fd6ddb0f1310fed62352638306af19130","header_sha256":"35de974071c11cac655b8f39e1b70d227fa3a90febdcc3111e84533e9185d6b5","header_status":"handled","input_sha256":"5658050963a192216d142f53b75acee71d84ceaf62652928a4392bec9e642ecd","kind":"mutation-receipt","operation":"723873cc5cb92bb28028167decfa0c183b23240f09fe1b0dc828667fbe2c9d51","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-03"],"target":"f-20261218-03","v":1} -->
 
 ---
 
