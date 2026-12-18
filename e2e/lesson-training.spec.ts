@@ -1,6 +1,12 @@
 import type { LessonReview, NotebookEntry } from "../src/bindings/generated";
 import en from "../src/translation/en-US.json" with { type: "json" };
-import { expect, playOrientedBoardMove, test, waitForTransitionsSettled } from "./fixtures";
+import {
+    expect,
+    narrowTrainingPanelBesideBoard,
+    playOrientedBoardMove,
+    test,
+    waitForTransitionsSettled,
+} from "./fixtures";
 
 const text = en.translation;
 
@@ -75,6 +81,12 @@ test("lesson training: hidden title, one move, reveal, self-rating", async ({
     await assertNoHorizontalOverflow();
     await waitForTransitionsSettled(page);
     await expect(page).toHaveScreenshot("lesson-training-thinking.png");
+    const revealIcon = reveal.locator(".mantine-Button-section");
+    await expect(revealIcon).toBeVisible();
+    await narrowTrainingPanelBesideBoard(page, page.locator("[data-lesson-training]"));
+    await expect(revealIcon).toBeHidden();
+    await assertNoHorizontalOverflow();
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     const board = page.locator("#left cg-board");
     await playOrientedBoardMove(page, board, "c7", "c5");

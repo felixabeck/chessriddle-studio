@@ -3150,3 +3150,20 @@ export async function gameContentId(game: {
     ]);
     return crypto.createHash("sha256").update(payload).digest("hex");
 }
+
+/** The training panels' narrow layout starts at 22rem, at the default 16px root font. */
+const NARROW_TRAINING_PANEL_PX = 22 * 16;
+
+/**
+ * Narrows the window until the training panel is below its narrow limit while the board still
+ * stands beside it, so the whole board area is wider than that limit.
+ */
+export async function narrowTrainingPanelBesideBoard(page: Page, panel: Locator) {
+    await page.setViewportSize({ width: 700, height: 900 });
+    const layout = page.locator('[data-board-layout="mosaic"]');
+    await expect(layout).toBeVisible();
+    const width = (locator: Locator) =>
+        locator.evaluate((node) => node.getBoundingClientRect().width);
+    await expect.poll(() => width(panel)).toBeLessThan(NARROW_TRAINING_PANEL_PX);
+    expect(await width(layout)).toBeGreaterThan(NARROW_TRAINING_PANEL_PX);
+}

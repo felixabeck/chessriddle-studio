@@ -368,7 +368,7 @@ export default function ChessRiddleTraining({
           />
         )}
       </Portal>
-      <Portal target="#topRight" className={classes.panelContainer}>
+      <Portal target="#topRight">
         <div className={classes.column} data-training-panel>
           {lead}
           {needsAccount ? (

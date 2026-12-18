@@ -1,7 +1,3 @@
-.panelContainer {
-  height: 100%;
-}
-
 /* A training session's progress above the panel, which takes the rest of the height. */
 .column {
   display: flex;

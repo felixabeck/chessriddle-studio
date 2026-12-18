@@ -22,6 +22,7 @@ import {
     activeWorkspaceTab,
     closeSelectedWorkspaceTab,
     expect,
+    narrowTrainingPanelBesideBoard,
     playOrientedBoardMove as playBoardMove,
     preserveStorageForReload,
     scrollbarFreeScreenshot,
@@ -1557,6 +1558,57 @@ test("offline puzzles wait for the chosen reply speed, set in the puzzle setting
     // The notation draws the knight as a figurine, so the reply reads as "f3".
     await expect(notation).not.toContainText("f3");
     await expect(notation).toContainText("f3", { timeout: 5000 });
+});
+
+test("a narrow panel beside the board uses the narrow layout, a wide one does not", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockScenario({
+        commands: {
+            ...commands,
+            chessriddle_training_next: {
+                outcomes: [{ error: "notConnected" }],
+                result: puzzle,
+            },
+        },
+    });
+    await page.goto("/");
+    await page
+        .locator("[data-home-actions]")
+        .getByRole("button", { name: en.translation["Home.Card.Puzzle.Title"], exact: true })
+        .click();
+    const panel = page.locator("[data-training-panel]");
+    const secondaryActions = page.locator("[data-training-secondary-actions]");
+    const actions = panel.locator(secondaryActions);
+    await expect(actions).toHaveCSS("flex-direction", "row");
+    const connectCard = panel.locator(":scope > *").filter({ has: secondaryActions });
+    await expect(connectCard).toHaveCSS("padding-left", "16px");
+    await narrowTrainingPanelBesideBoard(page, panel);
+    await expect(actions).toHaveCSS("flex-direction", "column");
+    await expect(connectCard).toHaveCSS("padding-left", "10px");
+    await assertControlLabelsFit(panel);
+    await assertNoHorizontalOverflow();
+
+    // The puzzle itself: the dock drops its button icon, the Rated switch takes its own line.
+    await actions
+        .getByRole("button", { name: en.translation["Training.TryAgain"], exact: true })
+        .click();
+    const submitIcon = panel.locator("[data-training-actions] .mantine-Button-section");
+    await expect(submitIcon).toHaveCount(1);
+    await expect(submitIcon).toBeHidden();
+    const rated = panel.getByRole("radiogroup", {
+        name: en.translation["Training.RatedChoice"],
+        exact: true,
+    });
+    await expect(rated).toHaveCSS("flex-basis", "100%");
+    await assertControlLabelsFit(panel);
+    await assertNoHorizontalOverflow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(submitIcon).toBeVisible();
+    await expect(rated).toHaveCSS("flex-basis", "auto");
 });
 
 test("unavailable connection keeps the existing offline Puzzles entry and view", async ({

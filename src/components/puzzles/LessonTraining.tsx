@@ -185,7 +185,7 @@ export default function LessonTraining({
           />
         )}
       </Portal>
-      <Portal target="#topRight" className={trainingClasses.panelContainer}>
+      <Portal target="#topRight">
         <div className={trainingClasses.column} data-lesson-training>
           {sourceControl}
           <Paper withBorder className={classes.topBar} data-lesson-training-top>

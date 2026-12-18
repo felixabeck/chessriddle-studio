@@ -190,7 +190,7 @@ export default function MistakePractice({ session }: { session: MistakePracticeS
           />
         )}
       </Portal>
-      <Portal target="#topRight" className={trainingClasses.panelContainer}>
+      <Portal target="#topRight">
         <div className={trainingClasses.column} data-testid="mistake-practice">
           <Paper withBorder className={treeClasses.card}>
             <TrainingCardHeader glyph={emojiOf("due")} title={t("MistakePractice.Title")}>

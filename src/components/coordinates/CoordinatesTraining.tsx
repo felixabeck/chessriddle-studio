@@ -101,7 +101,7 @@ export default function CoordinatesTraining({ id, run }: { id: string; run?: Run
           onChoose={(choice) => sessions.choose(id, choice)}
         />
       </Portal>
-      <Portal target="#topRight" className={classes.panelContainer}>
+      <Portal target="#topRight">
         <div className={classes.column}>
           {run?.lead}
           <Paper

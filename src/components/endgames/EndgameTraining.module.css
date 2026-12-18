@@ -1,8 +1,3 @@
-.panelContainer {
-  height: 100%;
-  container-type: inline-size;
-}
-
 .panel {
   height: 100%;
   overflow-y: auto;
@@ -117,8 +112,7 @@
 }
 
 /* A narrow panel keeps two cards per row rather than one, so the six stay short. The selection is
-   its own container: Mantine's Portal drops className on an existing target, so .panelContainer
-   never reaches #topRight. */
+   its own container. */
 @container endgame-selection (max-width: 24rem) {
   .families {
     grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));

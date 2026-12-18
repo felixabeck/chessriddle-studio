@@ -161,7 +161,7 @@ export default function EndgameTraining({ id }: { id: string }) {
           drawable={{ autoShapes: arrowShapes }}
         />
       </Portal>
-      <Portal target="#topRight" className={classes.panelContainer}>
+      <Portal target="#topRight">
         <Paper
           withBorder
           className={classes.panel}

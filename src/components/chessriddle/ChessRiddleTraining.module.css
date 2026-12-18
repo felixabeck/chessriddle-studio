@@ -1,10 +1,7 @@
-.panelContainer {
-  height: 100%;
-  container-type: inline-size;
-}
-
-/* The website's right column: source switch, top bar, Variation Tree (growing), action dock. */
+/* The website's right column: source switch, top bar, Variation Tree (growing), action dock.
+   The column is the container its narrow rules measure: a Portal drops className on #topRight. */
 .column {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--mantine-spacing-xs);

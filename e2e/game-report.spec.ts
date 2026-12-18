@@ -6,6 +6,7 @@ import {
     filesWorkspaceFixture,
     gameReportCommands,
     gotoPreservingStorage,
+    narrowTrainingPanelBesideBoard,
     paintedText,
     pgnFileCommands,
     scrollbarFreeScreenshot,
@@ -500,7 +501,17 @@ test("game report: practice mistakes finds a better move on the position before 
             { stylePath: scrollbarFreeScreenshot },
         );
 
-    await practice.getByRole("button", { name: "Next", exact: true }).click();
+    const nextButton = practice.getByRole("button", { name: "Next", exact: true });
+    if (test.info().project.name === "game-report") {
+        const viewport = page.viewportSize()!;
+        const nextIcon = nextButton.locator(".mantine-Button-section");
+        await expect(nextIcon).toBeVisible();
+        await narrowTrainingPanelBesideBoard(page, practice);
+        await expect(nextIcon).toBeHidden();
+        await assertNoHorizontalOverflow();
+        await page.setViewportSize(viewport);
+    }
+    await nextButton.click();
     await expect(practice.getByTestId("mistake-practice-summary")).toHaveText(
         "You found a better move in 1 of 1 positions.",
     );
