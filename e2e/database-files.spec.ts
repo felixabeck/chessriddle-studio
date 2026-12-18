@@ -42,6 +42,18 @@ import { createEmptyCard } from "ts-fsrs";
  * the window: at a narrow width and large text the popover once ran past the window's edge, and
  * the click missed its off-screen button (CI run 49477777173).
  */
+/**
+ * Opens a database's Advanced tools and waits until the fold has finished growing: a control
+ * clicked while it still grows is scrolled to a position that depends on the animation's timing.
+ */
+async function openAdvancedTools(page: Page) {
+    const toggle = page.getByRole("button", { name: "Advanced tools", exact: true });
+    await toggle.click();
+    const fold = page.locator(`[id="${await toggle.getAttribute("aria-controls")}"]`);
+    // Mantine's Collapse drops its inline height once the opening transition has ended.
+    await expect(fold).not.toHaveAttribute("style", /height/);
+}
+
 async function addFoundPlayer(page: Page, find: Locator, name: string, button: string) {
     await find.getByRole("textbox", { name: "Player name", exact: true }).fill(name);
     const add = find.getByRole("button", { name: button, exact: true });
@@ -2510,7 +2522,7 @@ for (const surface of [
         await page.goto("/library");
         await page.getByRole("button", { name: "Choose folder", exact: true }).click();
         await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
-        await page.getByRole("button", { name: "Advanced tools", exact: true }).click();
+        await openAdvancedTools(page);
         await page.getByRole("button", { name: "Link to a PGN file", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Link to a PGN file", exact: true });
         await dialog.getByRole("textbox", { name: "Source PGN", exact: true }).click();
@@ -2611,7 +2623,7 @@ for (const surface of [
         await page.goto("/library");
         await page.getByRole("button", { name: "Choose folder", exact: true }).click();
         await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
-        await page.getByRole("button", { name: "Advanced tools", exact: true }).click();
+        await openAdvancedTools(page);
         await page.getByRole("button", { name: "Link to a PGN file", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Link to a PGN file", exact: true });
         await expect(dialog).toContainText("Original versions are preserved before linking");
