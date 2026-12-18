@@ -46,8 +46,11 @@ export function SideToMoveControl({
   const side = turnFromFen(fen);
   const keepsChoice =
     choiceWithoutFen && chosenSide !== undefined && onChosenSideChange !== undefined;
-  const sideLabel = (color: Color, name: string) =>
-    selection ? <SideLabel color={color} label={name} /> : name;
+  const option = (value: Color, name: string) => ({
+    value,
+    label: selection ? <SideLabel color={value} label={name} /> : name,
+  });
+  const options = [option("white", t("Fen.White")), option("black", t("Fen.Black"))];
   return (
     <Stack gap={4}>
       <Text id={labelId} size="sm" fw={500}>
@@ -69,10 +72,7 @@ export function SideToMoveControl({
           if (side === undefined || color === side) return;
           onChange(swapMove(fen.trim(), color));
         }}
-        data={[
-          { value: "white", label: sideLabel("white", t("Fen.White")) },
-          { value: "black", label: sideLabel("black", t("Fen.Black")) },
-        ]}
+        data={options}
         disabled={disabled || (!selection && side === undefined && !keepsChoice)}
         aria-labelledby={labelId}
         data-testid={testId}
