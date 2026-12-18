@@ -35195,3 +35195,19 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Handled 2026-12-18 (repair push):** both baselines are re-recorded in `d9e8e0df1`. Every moved pixel lies in the Annotate panel of the preset picture and behind the dialog's transparent bottom-right corner.
 * **Proof:** both specs 4/4 in the e2e container; agy review-correctness, review-root-cause and review-tests APPROVED. CI on the repair push is the confirmation.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"c1e1a7ad5498429f1afb34b7d594136f874c97fff64e2049639d4b9c7d198841","header_sha256":"9634975b1f432de08191a5e20573838ccbc72b3e50a33cf4f92df4ee69857184","header_status":"handled","input_sha256":"c4b0d0702364df8efb294af658b572ebb98946590be0e1f7e8a42867ac1245c8","kind":"mutation-receipt","operation":"538422b17a93d7800cd8e45af7b577d95eda5b6be4f0d671e646aa8ae95db574","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-11"],"target":"f-20261218-11","v":1} -->
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### Dimmed text on two other gold-tinted inset rows misses AA contrast (4.16:1 light, 4.11:1 dark)
+
+* **ID:** f-20261218-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** a513e562-2db3-4718-8c4e-1525668f063a
+* **Impact class:** ux
+* **Found by:** review-root-cause lens on the f-20261218-05 fix, 2026-12-18
+* **Spotted outside diff:** yes, same pattern as f-20261218-05 in components that fix does not touch.
+* **Where:** `src/components/databases/PlayerOpeningTree.module.css` (`.row[data-opening-highlighted]`, with `.compactColumnLabel` and `.compactRecencyLabel`), and `src/components/common/MoveCell.module.css` (`.cell[data-notation-analysis="true"]` when its row is `data-notation-current`, inside `.sideLine` of `GameNotation.module.css`).
+* **Defect:** both paint 10% `--cf-primary` over `--cf-surface-inset` while text keeps `--mantine-color-dimmed`. Calculated from the theme tokens: 4.16:1 in light and 4.11:1 in dark, where AA needs 4.5:1. Not yet measured in a rendered page.
+* **Failure scenario:** (1) On a narrow player card, move the keyboard highlight through the opening moves table: the highlighted row's small column labels read at about 4.16:1 in light. (2) Step to an unannotated move after the game end inside a side line: the current move's text has the same contrast.
+* **Next step:** confirm both in the container e2e with `paintedText` and `contrastRatio`, then use the foreground token for dimmed text on those tinted rows, as `.item[aria-selected="true"] > .row` in `src/components/files/DirectoryTree.module.css` does.
