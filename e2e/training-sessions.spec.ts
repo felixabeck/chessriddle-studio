@@ -132,6 +132,19 @@ async function openTab(page: Page, name = text["TrainingRun.Title"]) {
     return panel;
 }
 
+/** Masks the run bar's clock text and progress bar, which follow the wall clock that a loaded
+ * shard advances further before a screenshot. Even with tabular numerals some times render a
+ * pixel wider ("0:21"), and a mask covers its element's box, so the clock's box is made to fill
+ * the row's free space: the mask no longer depends on the text. Playwright measures masks before
+ * it applies a screenshot's `style`, so the rule goes on the page. */
+async function maskRunTime(page: Page) {
+    await page.addStyleTag({ content: "[data-training-run-clock] { flex: 1 1 auto; }" });
+    const bar = page.locator("[data-training-run-bar]");
+    return {
+        mask: [bar.locator("[data-training-run-clock]"), bar.locator(".mantine-Progress-root")],
+    };
+}
+
 const calls = (page: Page, command: string) =>
     page.evaluate(
         (name) =>
@@ -172,7 +185,7 @@ test("a Quickstart session from the setup to its summary, through a failed save"
     // The board in view is empty; the one that takes the moves lies over it, invisible.
     const shown = page.locator("#left cg-board:not([data-puzzle-input-layer] cg-board)");
     await expect(shown.locator("piece")).toHaveCount(0);
-    const clock = { mask: [bar.locator("[data-training-run-clock]")] };
+    const clock = await maskRunTime(page);
     await waitForTransitionsSettled(page);
     await expect(page).toHaveScreenshot("session-puzzle.png", clock);
 
@@ -269,9 +282,7 @@ test.describe("German in a small window", () => {
         await expect(page.locator("[data-training-run-problem]")).toBeVisible();
         await assertNoHorizontalOverflow();
         await waitForTransitionsSettled(page);
-        await expect(page).toHaveScreenshot("small-not-saved.png", {
-            mask: [page.locator("[data-training-run-clock]")],
-        });
+        await expect(page).toHaveScreenshot("small-not-saved.png", await maskRunTime(page));
         await page.getByRole("button", { name: german["TrainingRun.EndWithout"] }).click();
         await expect(page.locator("[data-training-run-status]")).toBeVisible();
         await assertNoHorizontalOverflow();
