@@ -34964,13 +34964,18 @@ Handled in 89db07c32 (drain, Claude Code Opus 5.5; lenses on agy). Option 1 of t
 
 ### `a_test_thread_retires_the_idle_entries_of_the_repositories_it_built` failed once in the full native suite: the idle pool outlived its 10 s deadline
 
-* **ID:** f-20261217-05 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261217-05 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-17, `pnpm gates:push` of the training sessions build
 * **Where:** `src-tauri/src/db/repository.rs:5079`, `retirement_tests`; `retire_idle_entries` behind the test-only thread-local from 30aad6498.
 * **Failure scenario:** the push gate's whole `--bins` suite (a changed `main.rs`) ended with 5830 passed and this one failed after 294 s: "an idle pool outlived the thread that built its repository". The gate stops the push and the whole suite has to run again. The same build passed `db::repository::` six of six times alone (178 tests each).
 * **Spotted outside diff:** the push changes no database code.
 * **Open question:** whether the pool was only late on a loaded machine (load average about 16), or whether `retire_idle_entries` skipped the entry at thread exit because it was not idle or found no retirement capacity, in which case no deadline is long enough.
+* **Handled 2026-12-18 (drain, Claude Code), commit 12c6961c8.** Answer to the open question: the entry was skipped, not late. `EntryKey::matches_predecessor` also matches on a shared parent directory, and the test's idle and busy databases share one temp directory. When the busy pool's r2d2 worker was still inside `BoundConnectionManager::connect` holding its `_admission` (a second establishment the acquisition loop can request when it sees the AcquireEvent before r2d2 pushes the connection), `retirement_reserved` was true for the idle entry, and the test-only `retire_idle_entries` `continue`d past it once and for all, while `entry_until` and `retire_entry` wait. Found by the round-1 `review-correctness` lens; 3680 isolated stress runs (load average up to 74, beside two concurrent `db::` suites) never hit the window.
+* **Fix:** `retire_idle_entries` now retries an entry held back by a reservation or full retirement capacity every `RETIRE_CANCELLATION_POLL` up to `RETIRE_WAIT_TIMEOUT`. The existing test checks right after `join` that only the busy entry remains (a skip fails at once with the open paths). Two regression tests hold a sibling admission and full retirement capacity across the thread exit and check the entry stays open while held.
+* **Proof:** `cargo test --bins db::repository::` 180/180. Reverting the wait fails the sibling-admission test; dropping the capacity branch's `held_back` fails the capacity test; deleting the reservation guard fails the in-hold check. `pnpm checks:pre-review` green.
+* **Rejected:** raising the release deadline to `CONNECTION_BUSY_TIMEOUT_MS + 10 s` (round 1): the `review-root-cause` lens showed no lock holder could drive that busy wait, and a skipped retirement is not cured by any deadline.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"d5de0e7a6dff0546a9975830616eb12694eb70e0f7c2d6ec39b4848bfde12bb2","header_sha256":"308d56da12a4df562d00b527bbf393d02c29d43b0780883d3aa3941879153620","header_status":"handled","input_sha256":"092c8b78be7f2b66091d4eb656dec78c2895e334c258bf84fb2ce2a95cadb7d1","kind":"mutation-receipt","operation":"5f92162982da8e3bf4344482c5b9ce768e68d1aac7669b48d5bb65e1b201158c","options":{"section":null},"request_id_sha256":null,"results":["f-20261217-05"],"target":"f-20261217-05","v":1} -->
 
 ---
 
