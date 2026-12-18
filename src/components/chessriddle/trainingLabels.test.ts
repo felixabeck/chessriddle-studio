@@ -4,6 +4,7 @@ import type { TrainingFeedback } from "@/bindings";
 import {
     difficultyOptions,
     motifCategoryLabels,
+    motifDescription,
     motifLabel,
     trainingFeedbackMessage,
 } from "./trainingLabels";
@@ -78,7 +79,7 @@ test("copied motif categories and icons include safe unknown-key fallbacks", () 
     }
 });
 test.each(Object.entries(catalogues))(
-    "all 62 motif names resolve without fallback in %s",
+    "all 62 motif names and descriptions resolve without fallback in %s",
     async (_path, catalogue) => {
         const instance = createInstance();
         await instance.init({
@@ -95,8 +96,15 @@ test.each(Object.entries(catalogues))(
             const label = motifLabel(name, instance.t);
             expect(label).toBe(catalogue.translation[`Training.Motif.${name}`]);
             expect(label).not.toContain("Training.Motif.");
+            const description = motifDescription(name, instance.t);
+            expect(description).toBe(catalogue.translation[`Training.MotifDescription.${name}`]);
+            expect(description).toMatch(/\S/);
         }
         expect(motifLabel("futureMotif42", instance.t)).toBe("Future Motif 42");
+        for (const name of ["futureMotif42", "constructor"]) {
+            expect(motifDescription(name, instance.t)).toBeNull();
+            expect(motifLabel(name, instance.t)).toEqual(expect.any(String));
+        }
     },
 );
 

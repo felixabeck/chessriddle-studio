@@ -23,35 +23,49 @@ export const TYPE_GLYPHS: Record<TrainingPuzzleType, string> = {
     resistance: emojiOf("resistance"),
 };
 
-/** The ChessRiddle source's modes, in the website's order. */
-export function trainingModes(
+/** The ChessRiddle source's modes in the website's two sections, in the website's order. */
+export function trainingModeSections(
     t: TFunction,
-): { mode: TrainingMode; label: string; glyph: string }[] {
+): { label: string; modes: { mode: TrainingMode; label: string; glyph: string }[] }[] {
     return [
-        { mode: "tactic", label: t("Training.Tactics"), glyph: TYPE_GLYPHS.tactic },
-        { mode: "positional", label: t("Training.Positional"), glyph: TYPE_GLYPHS.positional },
-        { mode: "mixed", label: t("Training.Mixed"), glyph: emojiOf("mixed") },
-        { mode: "preMoves", label: t("Training.PreMoves"), glyph: TYPE_GLYPHS.preMoves },
-        { mode: "pieceless", label: t("Training.Pieceless"), glyph: TYPE_GLYPHS.pieceless },
         {
-            mode: "openingBlunder",
-            label: t("Training.OpeningBlunder"),
-            glyph: TYPE_GLYPHS.openingBlunder,
+            label: t("Training.PuzzleModes"),
+            modes: [
+                { mode: "tactic", label: t("Training.Tactics"), glyph: TYPE_GLYPHS.tactic },
+                { mode: "mixed", label: t("Training.Mixed"), glyph: emojiOf("mixed") },
+                {
+                    mode: "positional",
+                    label: t("Training.Positional"),
+                    glyph: TYPE_GLYPHS.positional,
+                },
+                {
+                    mode: "evaluation",
+                    label: t("Training.Evaluation.Mode"),
+                    glyph: TYPE_GLYPHS.evaluation,
+                },
+                {
+                    mode: "conversion",
+                    label: t("Training.Conversion.Mode"),
+                    glyph: TYPE_GLYPHS.conversion,
+                },
+                {
+                    mode: "resistance",
+                    label: t("Training.Resistance.Mode"),
+                    glyph: TYPE_GLYPHS.resistance,
+                },
+            ],
         },
         {
-            mode: "evaluation",
-            label: t("Training.Evaluation.Mode"),
-            glyph: TYPE_GLYPHS.evaluation,
-        },
-        {
-            mode: "conversion",
-            label: t("Training.Conversion.Mode"),
-            glyph: TYPE_GLYPHS.conversion,
-        },
-        {
-            mode: "resistance",
-            label: t("Training.Resistance.Mode"),
-            glyph: TYPE_GLYPHS.resistance,
+            label: t("Training.VisualizationModes"),
+            modes: [
+                { mode: "preMoves", label: t("Training.PreMoves"), glyph: TYPE_GLYPHS.preMoves },
+                { mode: "pieceless", label: t("Training.Pieceless"), glyph: TYPE_GLYPHS.pieceless },
+                {
+                    mode: "openingBlunder",
+                    label: t("Training.OpeningBlunder"),
+                    glyph: TYPE_GLYPHS.openingBlunder,
+                },
+            ],
         },
     ];
 }
@@ -159,7 +173,76 @@ export function motifLabel(name: string, t: TFunction): string {
         advantage: t("Training.Motif.advantage"),
         equality: t("Training.Motif.equality"),
     };
-    return labels[name] ?? formatThemeLabel(name);
+    return Object.hasOwn(labels, name) ? labels[name] : formatThemeLabel(name);
+}
+
+/** What the motif means, in the website's words; null for a motif Studio does not know yet. */
+export function motifDescription(name: string, t: TFunction): string | null {
+    const descriptions: Record<string, string> = {
+        fork: t("Training.MotifDescription.fork"),
+        pin: t("Training.MotifDescription.pin"),
+        skewer: t("Training.MotifDescription.skewer"),
+        sacrifice: t("Training.MotifDescription.sacrifice"),
+        discoveredAttack: t("Training.MotifDescription.discoveredAttack"),
+        deflection: t("Training.MotifDescription.deflection"),
+        interference: t("Training.MotifDescription.interference"),
+        attraction: t("Training.MotifDescription.attraction"),
+        hangingPiece: t("Training.MotifDescription.hangingPiece"),
+        quietMove: t("Training.MotifDescription.quietMove"),
+        doubleBishopMate: t("Training.MotifDescription.doubleBishopMate"),
+        doubleCheck: t("Training.MotifDescription.doubleCheck"),
+        xRayAttack: t("Training.MotifDescription.xRayAttack"),
+        zugzwang: t("Training.MotifDescription.zugzwang"),
+        trappedPiece: t("Training.MotifDescription.trappedPiece"),
+        clearance: t("Training.MotifDescription.clearance"),
+        defensiveMove: t("Training.MotifDescription.defensiveMove"),
+        intermezzo: t("Training.MotifDescription.intermezzo"),
+        capturingDefender: t("Training.MotifDescription.capturingDefender"),
+        attackingF2F7: t("Training.MotifDescription.attackingF2F7"),
+        mate: t("Training.MotifDescription.mate"),
+        mateIn1: t("Training.MotifDescription.mateIn1"),
+        mateIn2: t("Training.MotifDescription.mateIn2"),
+        mateIn3: t("Training.MotifDescription.mateIn3"),
+        mateIn4: t("Training.MotifDescription.mateIn4"),
+        mateIn5: t("Training.MotifDescription.mateIn5"),
+        smotheredMate: t("Training.MotifDescription.smotheredMate"),
+        backRankMate: t("Training.MotifDescription.backRankMate"),
+        bodenMate: t("Training.MotifDescription.bodenMate"),
+        hookMate: t("Training.MotifDescription.hookMate"),
+        anastasiaMate: t("Training.MotifDescription.anastasiaMate"),
+        arabianMate: t("Training.MotifDescription.arabianMate"),
+        dovetailMate: t("Training.MotifDescription.dovetailMate"),
+        killBoxMate: t("Training.MotifDescription.killBoxMate"),
+        vukovicMate: t("Training.MotifDescription.vukovicMate"),
+        bishopEndgame: t("Training.MotifDescription.bishopEndgame"),
+        knightEndgame: t("Training.MotifDescription.knightEndgame"),
+        pawnEndgame: t("Training.MotifDescription.pawnEndgame"),
+        rookEndgame: t("Training.MotifDescription.rookEndgame"),
+        queenEndgame: t("Training.MotifDescription.queenEndgame"),
+        queenRookEndgame: t("Training.MotifDescription.queenRookEndgame"),
+        opening: t("Training.MotifDescription.opening"),
+        middlegame: t("Training.MotifDescription.middlegame"),
+        endgame: t("Training.MotifDescription.endgame"),
+        kingsideAttack: t("Training.MotifDescription.kingsideAttack"),
+        queensideAttack: t("Training.MotifDescription.queensideAttack"),
+        exposedKing: t("Training.MotifDescription.exposedKing"),
+        advancedPawn: t("Training.MotifDescription.advancedPawn"),
+        promotion: t("Training.MotifDescription.promotion"),
+        underPromotion: t("Training.MotifDescription.underPromotion"),
+        castling: t("Training.MotifDescription.castling"),
+        enPassant: t("Training.MotifDescription.enPassant"),
+        short: t("Training.MotifDescription.short"),
+        long: t("Training.MotifDescription.long"),
+        veryLong: t("Training.MotifDescription.veryLong"),
+        oneMove: t("Training.MotifDescription.oneMove"),
+        master: t("Training.MotifDescription.master"),
+        masterVsMaster: t("Training.MotifDescription.masterVsMaster"),
+        superGM: t("Training.MotifDescription.superGM"),
+        crushing: t("Training.MotifDescription.crushing"),
+        advantage: t("Training.MotifDescription.advantage"),
+        equality: t("Training.MotifDescription.equality"),
+    };
+    return Object.hasOwn(descriptions, name) ? descriptions[name] : null;
 }
 
 export function difficultyOptions(t: TFunction) {

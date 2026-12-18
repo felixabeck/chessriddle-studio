@@ -1,5 +1,6 @@
 import { Menu, Paper, SegmentedControl, Tooltip, UnstyledButton } from "@mantine/core";
-import { ChevronDown, ExternalLink, Keyboard, Settings, Star } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, Keyboard, Settings, Star } from "lucide-react";
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import type { TrainingSettings } from "@/bindings";
 import { Emoji } from "@/components/common/Emoji";
@@ -10,7 +11,7 @@ import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTrai
 import { trainingRating, type trainingSummary } from "@/state/chessRiddleTrainingSummary";
 import { trainingDepth } from "@/utils/chessRiddleTraining";
 import { fitMenuToWindow } from "@/components/common/menuFit";
-import { trainingModes } from "./trainingLabels";
+import { trainingModeSections } from "./trainingLabels";
 import TrainingTimer from "./TrainingTimer";
 import { useTrainingTree } from "./useTrainingSession";
 import classes from "./TrainingTopBar.module.css";
@@ -48,8 +49,11 @@ export default function TrainingTopBar({
   const tree = useTrainingTree(treeStore);
   const solving = phase === "solving";
   // The ChessRiddle source's modes, as the website offers them, then the user's mistakes.
-  const modes = trainingModes(t);
-  const current = source === "tactics" ? modes.find((item) => item.mode === mode) : undefined;
+  const sections = trainingModeSections(t);
+  const current =
+    source === "tactics"
+      ? sections.flatMap((section) => section.modes).find((item) => item.mode === mode)
+      : undefined;
   const modeLabel = current?.label ?? t("Training.Mistakes");
   const modeContent = (
     <>
@@ -101,22 +105,33 @@ export default function TrainingTopBar({
             </UnstyledButton>
           </Menu.Target>
           <Menu.Dropdown>
-            {modes.map((item) => (
-              <Menu.Item
-                key={item.mode}
-                leftSection={<Emoji glyph={item.glyph} />}
-                disabled={switchDisabled}
-                aria-current={current === item ? "true" : undefined}
-                onClick={() => void sessions.next(id, "tactics", item.mode)}
-                data-training-mode-item={item.mode}
-              >
-                {item.label}
-              </Menu.Item>
+            {sections.map((section) => (
+              <Fragment key={section.label}>
+                <div role="group" aria-label={section.label}>
+                  <Menu.Label fw={600}>{section.label}</Menu.Label>
+                  {section.modes.map((item) => (
+                    <Menu.Item
+                      key={item.mode}
+                      aria-current={current === item ? "true" : undefined}
+                      leftSection={<Emoji glyph={item.glyph} />}
+                      rightSection={current === item && <Check size={14} aria-hidden />}
+                      disabled={switchDisabled}
+                      onClick={() => void sessions.next(id, "tactics", item.mode)}
+                      data-training-mode-item={item.mode}
+                    >
+                      {item.label}
+                    </Menu.Item>
+                  ))}
+                </div>
+                <Menu.Divider />
+              </Fragment>
             ))}
+            {/* A source of puzzles, not a mode: it brings back puzzles of every type. */}
             <Menu.Item
-              leftSection={<Emoji glyph={emojiOf("due")} />}
-              disabled={switchDisabled}
               aria-current={source === "mistakes" ? "true" : undefined}
+              leftSection={<Emoji glyph={emojiOf("due")} />}
+              rightSection={source === "mistakes" && <Check size={14} aria-hidden />}
+              disabled={switchDisabled}
               onClick={() => void sessions.next(id, "mistakes")}
             >
               {mistakesLabel}

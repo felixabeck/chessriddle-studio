@@ -22,6 +22,8 @@
   color: var(--menu-item-color, var(--cf-foreground));
 }
 
+/* Menu.Item always has the role menuitem, which takes aria-current and not aria-checked. */
+.item[aria-current="true"],
 .item[aria-selected="true"],
 .item[aria-checked="true"],
 .item:global(.mantine-datatable-page-size-selector-active) {

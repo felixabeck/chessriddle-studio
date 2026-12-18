@@ -220,17 +220,22 @@ for (const locale of ["en-US", "de-DE"] as const) {
                         ),
                     )
                     .toBe(true);
-                for (const radio of await categories.getByRole("radio").all()) {
-                    await expect(radio).toBeVisible();
-                    await expect(radio).toBeInViewport({ ratio: 1 });
+                // The radios themselves have no size; their labels are what is seen and clicked.
+                const categoryLabels = categories.locator("label");
+                await expect(categoryLabels).toHaveCount(7);
+                await expect(categories.locator("svg")).toHaveCount(0);
+                for (const label of await categoryLabels.all()) {
+                    await expect(label).toBeVisible();
+                    await expect(label).toBeInViewport({ ratio: 1 });
                 }
                 const other = categories.getByRole("radio", {
                     name: text["Training.Settings.Categories.Other"],
                     exact: true,
                 });
-                await expect(other).toBeVisible();
                 await captureTraining(page, motifs, `${locale}-${layout}-motifs.png`, false);
-                await other.click();
+                await categories
+                    .getByText(text["Training.Settings.Categories.Other"], { exact: true })
+                    .click();
                 await expect(other).toBeChecked();
                 await expect(
                     motifs.getByRole("button", { name: "Future Motif 42", exact: true }),
@@ -261,9 +266,30 @@ for (const locale of ["en-US", "de-DE"] as const) {
                         exact: true,
                     }),
                 ).toHaveCount(0);
-                await motifs
-                    .getByRole("button", { name: text["Training.Motif.fork"], exact: true })
-                    .click();
+                const fork = motifs.getByRole("button", {
+                    name: text["Training.Motif.fork"],
+                    exact: true,
+                });
+                await fork.hover();
+                const tooltip = page.getByRole("tooltip");
+                await expect(tooltip).toHaveText(text["Training.MotifDescription.fork"]);
+                // In front of the picker it explains, not behind it.
+                await expect
+                    .poll(() =>
+                        tooltip.evaluate((node) => {
+                            node.style.pointerEvents = "auto";
+                            const box = node.getBoundingClientRect();
+                            return node.contains(
+                                document.elementFromPoint(
+                                    box.x + box.width / 2,
+                                    box.y + box.height / 2,
+                                ),
+                            );
+                        }),
+                    )
+                    .toBe(true);
+                await tooltip.evaluate((node) => (node.style.pointerEvents = ""));
+                await fork.click();
                 await expect(
                     dialog.getByRole("button", {
                         name: `${text["Training.Settings.Motif"]} ${text["Training.Motif.fork"]}`,
@@ -354,6 +380,70 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 ).toMatchObject({ request: { motif: "fork" } });
             });
         }
+    });
+}
+
+for (const [locale, text] of [
+    ["en-US", en.translation],
+    ["de-DE", de.translation],
+] as const) {
+    test.describe(`${locale} mode menu`, () => {
+        test.use({ appLocale: locale });
+        test("groups the modes as on the website and marks the current one", async ({
+            page,
+            mockScenario,
+            assertNoHorizontalOverflow,
+        }) => {
+            await mockScenario({ commands: connectedCommands });
+            await page.goto("/");
+            await page
+                .getByRole("button", { name: text["Home.Card.Puzzle.Title"], exact: true })
+                .click();
+            await page.locator("button[data-training-mode]").click();
+            const menu = page.getByRole("menu");
+            await expect(
+                menu
+                    .getByRole("group", { name: text["Training.PuzzleModes"], exact: true })
+                    .locator("[data-training-mode-item] .mantine-Menu-itemLabel"),
+            ).toHaveText([
+                text["Training.Tactics"],
+                text["Training.Mixed"],
+                text["Training.Positional"],
+                text["Training.Evaluation.Mode"],
+                text["Training.Conversion.Mode"],
+                text["Training.Resistance.Mode"],
+            ]);
+            await expect(
+                menu
+                    .getByRole("group", { name: text["Training.VisualizationModes"], exact: true })
+                    .locator("[data-training-mode-item] .mantine-Menu-itemLabel"),
+            ).toHaveText([
+                text["Training.PreMoves"],
+                text["Training.Pieceless"],
+                text["Training.OpeningBlunder"],
+            ]);
+            await expect(menu.locator('[role="menuitem"][aria-current="true"]')).toHaveText(
+                new RegExp(text["Training.Tactics"]),
+            );
+            const marked = menu.locator('[role="menuitem"][aria-current="true"]');
+            await expect(marked.locator(".mantine-Menu-itemSection svg")).toHaveCount(1);
+            await expect(menu.locator(".mantine-Menu-label")).toHaveText([
+                text["Training.PuzzleModes"],
+                text["Training.VisualizationModes"],
+            ]);
+            // After the nine modes: Mistakes, then the link to the website.
+            const items = menu.getByRole("menuitem");
+            await expect(items).toHaveCount(11);
+            await expect(items.nth(9)).toContainText(text["Training.Mistakes"]);
+            await expect(items.last()).toHaveText(text["Training.Website"]);
+            await captureTraining(page, menu, `${locale}-desktop-modes.png`, false);
+            await assertNoHorizontalOverflow();
+            await items.nth(9).click();
+            await page.locator("button[data-training-mode]").click();
+            await expect(marked).toHaveCount(1);
+            await expect(marked).toContainText(text["Training.Mistakes"]);
+            await expect(marked.locator(".mantine-Menu-itemSection svg")).toHaveCount(1);
+        });
     });
 }
 

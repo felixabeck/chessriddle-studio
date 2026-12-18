@@ -1,20 +1,19 @@
 import {
   Button,
-  Group,
   Input,
-  Radio,
   ScrollArea,
+  SegmentedControl,
   SimpleGrid,
   Stack,
   Text,
-  Tooltip,
+  UnstyledButton,
 } from "@mantine/core";
 import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import AppPopover from "@/components/common/AppPopover";
-import { motifCategoryLabels, motifLabel } from "./trainingLabels";
-import { ALL_MOTIFS_ICON, CATEGORY_ORDER, CATEGORY_PATHS, motifMeta } from "./motifCatalog";
+import { motifCategoryLabels, motifDescription, motifLabel } from "./trainingLabels";
+import { ALL_MOTIFS_ICON, CATEGORY_ORDER, motifMeta } from "./motifCatalog";
 import classes from "./MotifPicker.module.css";
 
 /** One motif, or all of them, from a panel with the website's categories. */
@@ -45,27 +44,23 @@ export default function MotifPicker({
     setOpened(false);
   };
   const option = (name: string | null) => {
-    const label = name ? motifLabel(name, t) : allLabel;
+    const hint = name ? motifDescription(name, t) : null;
     return (
-      <Tooltip key={name ?? "all"} label={label}>
-        <Button
-          variant={value === name ? "light" : "subtle"}
-          aria-pressed={value === name}
-          onClick={() => choose(name)}
-          h="auto"
-          p="xs"
-          styles={{ label: { whiteSpace: "normal", width: "100%" } }}
-        >
-          <Stack gap={4} align="center" w="100%">
-            <Text component="span" size="lg" aria-hidden>
-              {name ? motifMeta(name).icon : ALL_MOTIFS_ICON}
-            </Text>
-            <Text component="span" size="xs" className={classes.motifLabel}>
-              {label}
-            </Text>
-          </Stack>
-        </Button>
-      </Tooltip>
+      <UnstyledButton
+        key={name ?? "all"}
+        className={classes.motif}
+        aria-pressed={value === name}
+        aria-description={hint ?? undefined}
+        data-tooltip={hint ?? undefined}
+        onClick={() => choose(name)}
+      >
+        <span className={classes.motifIcon} aria-hidden>
+          {name ? motifMeta(name).icon : ALL_MOTIFS_ICON}
+        </span>
+        <Text component="span" size="xs" className={classes.motifLabel}>
+          {name ? motifLabel(name, t) : allLabel}
+        </Text>
+      </UnstyledButton>
     );
   };
   return (
@@ -73,7 +68,7 @@ export default function MotifPicker({
       <AppPopover
         opened={opened && !disabled}
         onChange={setOpened}
-        width="min(560px, calc(100vw - 32px))"
+        width="min(640px, calc(100vw - 32px))"
         position="bottom-start"
         returnFocus
       >
@@ -97,41 +92,20 @@ export default function MotifPicker({
         </AppPopover.Target>
         <AppPopover.Dropdown role="dialog" aria-labelledby={labelId}>
           <Stack gap="sm">
-            <Radio.Group
+            <SegmentedControl
+              size="xs"
+              className={classes.categories}
+              classNames={{ control: classes.category }}
               value={activeCategory}
               onChange={setCategory}
-              label={t("Training.Settings.Motif")}
-              styles={{ label: { display: "none" } }}
-            >
-              <Group gap={6}>
-                {(["all", ...available] as const).map((item) => (
-                  <Radio.Card
-                    key={item}
-                    value={item}
-                    radius="sm"
-                    className={classes.category}
-                    tabIndex={activeCategory === item ? 0 : -1}
-                  >
-                    <Group gap={4} wrap="nowrap">
-                      {item !== "all" && (
-                        <svg
-                          width={16}
-                          height={16}
-                          viewBox="0 0 24 24"
-                          fill="currentColor"
-                          aria-hidden
-                        >
-                          <path d={CATEGORY_PATHS[item]} />
-                        </svg>
-                      )}
-                      <span>{labels[item]}</span>
-                    </Group>
-                  </Radio.Card>
-                ))}
-              </Group>
-            </Radio.Group>
+              aria-labelledby={labelId}
+              data={(["all", ...available] as const).map((item) => ({
+                value: item,
+                label: labels[item],
+              }))}
+            />
             <ScrollArea.Autosize mah={280} type="auto" offsetScrollbars>
-              <SimpleGrid cols={{ base: 3, xs: 5 }} spacing="xs">
+              <SimpleGrid cols={{ base: 3, xs: 5 }} spacing={4}>
                 {activeCategory === "all" && option(null)}
                 {motifs
                   .filter(

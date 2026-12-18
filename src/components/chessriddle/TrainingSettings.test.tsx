@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   state: {
     status: "ready",
     values: {} as typeof defaultTrainingSettings,
-    motifs: ["fork", "pin"],
+    motifs: ["fork", "pin", "futureMotif42"],
     error: null,
     motifError: null,
     saveError: null,
@@ -139,4 +139,30 @@ test("Show moves saves the account setting without a new puzzle", async () => {
   await act(async () => showMoves.click());
   expect(mocks.change).toHaveBeenCalledExactlyOnceWith({ showMoves: true });
   expect(mocks.next).not.toHaveBeenCalled();
+});
+
+test("a motif explains itself, a category filters the motifs, the chosen one is marked", async () => {
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click(),
+  );
+  const motifs = () => [...document.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")];
+  await vi.waitFor(() => expect(motifs()).toHaveLength(4));
+  const fork = motifs().find((button) => button.textContent?.includes("Training.Motif.fork"))!;
+  expect(fork.getAttribute("data-tooltip")).toBe("Training.MotifDescription.fork");
+  expect(fork.getAttribute("aria-description")).toBe("Training.MotifDescription.fork");
+  expect(motifs().filter((button) => button.getAttribute("aria-pressed") === "true")).toEqual([
+    fork,
+  ]);
+  // "All motifs" says what it does, and a motif Studio does not know has no explanation.
+  for (const button of [motifs()[0], motifs()[3]]) {
+    expect(button.hasAttribute("data-tooltip")).toBe(false);
+    expect(button.hasAttribute("aria-description")).toBe(false);
+  }
+  const categories = [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+  expect(categories.map((radio) => radio.value)).toEqual(["all", "tactics", "other"]);
+  await act(async () => categories[1].click());
+  expect(motifs().map((button) => button.textContent)).toEqual([
+    expect.stringContaining("Training.Motif.fork"),
+    expect.stringContaining("Training.Motif.pin"),
+  ]);
 });
