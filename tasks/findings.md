@@ -35084,7 +35084,7 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 ### `each_run_request_reaches_its_route_and_a_retry_keeps_its_key` hung for 300 s on the Windows CI runner
 
-* **ID:** f-20261218-08 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261218-08 · **Status:** handled · **Area:** oauth-credentials · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** bef17d9b-2878-45f2-a2de-314be4ee3335
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-18, `pnpm ci:remote:check` before the f-20261217-05 drain push
@@ -35097,7 +35097,11 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Reproduced on the old code (Linux):** with one silent connection open, `stop()` had not returned after 5 s. With 12 ordinary session requests per fixture and no silent connection added, `stop()` missed a 2 s bound in 1 of 400 fixtures.
 * **Scope:** test code only, three files; nothing depends on the server's end after `stop()`. Production waits on the same kind of server are bounded (`oauth_pkce::shutdown_listener`, the sound server's shutdown budget).
 * **Proof:** the module tests, repeated runs of the failing test, and `rust-windows-test` in CI. Lens: `review-tests`.
-<!-- ledger-meta {"command":"set-header","effect_lines":4,"effect_sha256":"79419608add99bf3961caf9552184b59f693b8298e0b25f5a4d21e90879bcd95","header_sha256":"9e37611bcb8c8d7f723771ba5b03ef1b2f345bee460cb213ed0abe07a419ed39","header_status":"open","input_sha256":"28726f4f7a0fba461b8da84cca4df3e4915df3c20f4f2530e4288f0980187541","kind":"mutation-receipt","operation":"0405ed3b683426c02b6becbffcfcf71ad07b4dd175fe20fdc5bcad14c8adb6cf","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261218-08"],"target":"f-20261218-08","v":1} -->
+<!-- ledger-meta {"command":"set-header","effect_lines":4,"effect_sha256":"79419608add99bf3961caf9552184b59f693b8298e0b25f5a4d21e90879bcd95","header_sha256":"295aaecd93be9200bc11321840a575bca3ca548b2c4c69104ff717ddbc59e812","header_status":"handled","input_sha256":"28726f4f7a0fba461b8da84cca4df3e4915df3c20f4f2530e4288f0980187541","kind":"mutation-receipt","operation":"0405ed3b683426c02b6becbffcfcf71ad07b4dd175fe20fdc5bcad14c8adb6cf","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261218-08"],"target":"f-20261218-08","v":1} -->
+
+* **Handled:** 2026-12-18 in `9e4994fa1`. The test waited in `fixture.stop()` for hyper's graceful shutdown while its own HTTP client still held an unused connection open. The `chessriddle.rs` and `oauth_pkce.rs` fixtures now use `coach::test_server::serve`, whose drop only signals the shutdown, and every `stop()` is gone. Proof: 52 module tests green, the failing test 400 of 400 repeats green on Linux; the cause reproduced on the old code as noted above.
+* **Rejected:** a bounded wait in `stop()`, because nothing uses the server's end and it would add seconds to a run that hits the race. Dropping the owner before `stop()` in each test, because the next test would forget it. A regression test on `TestServer::drop` (asked for by the tests lens), because the drop is synchronous and such a test stays green when a fixture gets its own waiting `stop()` back.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"81d758ef48518fd8a1147800ac06da342db135e8ac3e2239c5f994d5bd2b1178","header_sha256":"295aaecd93be9200bc11321840a575bca3ca548b2c4c69104ff717ddbc59e812","header_status":"handled","input_sha256":"452aca2111c4f0643417a0b9162385ff8d1d6dfb104a48ec64747f5523415c26","kind":"mutation-receipt","operation":"a45ed24084ab4dad1abc8e3332462b7b9ce500fcdeaee0be2366eba3d24f4dae","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-08"],"target":"f-20261218-08","v":1} -->
 
 ---
 
