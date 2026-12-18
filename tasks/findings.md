@@ -35232,7 +35232,7 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 ### The expanded engine settings screenshot depends on a scroll position left to timing
 
-* **ID:** f-20261218-12 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261218-12 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-18, CI after pushing 664d41304 (reported by a peer session)
 * **CI run:** 50341455180
@@ -35242,3 +35242,6 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Defect:** the engine colour row (6fa74087b) made the expanded panel 58 px taller than the test's 1900 px window allows, so the panel can scroll, and the click on "Expert settings" at 900 px left its scroll position to timing. CI's image equals the baseline shifted by 58 px.
 * **Fix:** grow the window to 2000 px before the click, wait for the transitions and assert that the panel has no overflow.
 * **Proof:** 12 of 12 repeats green in the e2e container, the overflow assertion red with 58 at 1900 px, and the next `Test` run's e2e jobs green.
+
+Repaired in 2824ea19a: the window grows to 2000 px before the click, the test waits for the opened section and asserts that the panel has no overflow (58 at the old size). 12 of 12 repeats green in the e2e container. Reviewed by agy (root-cause, tests).
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ec835a198fbd8490412ec5ff59324be6db3bf43d144c356880b15311b9bed733","header_sha256":"40a249d2ac1761440bad45a282e88dd863748831b63bda64e37d7e927a945d71","header_status":"handled","input_sha256":"f665de195b580b5e8f06b70b4142f6fa91de8678d1ddef5c2f306b3af210df42","kind":"mutation-receipt","operation":"ef7c327c066eddfb92c3b3718468140830ae2244348a341a86f8955776081af7","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-12"],"target":"f-20261218-12","v":1} -->
