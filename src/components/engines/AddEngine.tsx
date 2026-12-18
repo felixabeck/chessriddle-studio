@@ -6,15 +6,15 @@ import {
   Group,
   Loader,
   Paper,
-  ScrollArea,
   SimpleGrid,
-  Tabs,
+  Stack,
   Text,
+  Title,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, ArrowLeft, FolderOpen } from "lucide-react";
 import { useAtom, useStore } from "jotai";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { cancelDownloadJob, useDownloadJob } from "@/hooks/downloadJobs";
@@ -52,6 +52,8 @@ function AddEngine({
   const { os } = usePlatform();
 
   const { defaultEngines, error, isLoading } = useDefaultEngines(os, opened);
+  // The catalog page lists every way to add an engine; the file form replaces it until Back.
+  const [view, setView] = useState<"catalog" | "file">("catalog");
 
   const form = useForm<LocalEngine>({
     initialValues: {
@@ -68,26 +70,66 @@ function AddEngine({
     validate: createEngineFormValidation(engines, t),
   });
 
+  // Leaving the file form unmounts it, which abandons its picked attachments, so its values and
+  // errors go too: the next visit starts from an empty form with a fresh id.
+  const leaveFileForm = () => {
+    form.reset();
+    form.setFieldValue("id", crypto.randomUUID());
+    setView("catalog");
+  };
+
   return (
     <AppModal
       opened={opened}
-      onClose={() => setOpened(false)}
+      onClose={() => {
+        setOpened(false);
+        leaveFileForm();
+      }}
       title={t("Engines.Add.Title")}
       size="80%"
     >
-      <Tabs defaultValue="download">
-        <Tabs.List>
-          <Tabs.Tab value="download">{t("Common.Download")}</Tabs.Tab>
-          <Tabs.Tab value="cloud">{t("Engines.Add.Cloud")}</Tabs.Tab>
-          <Tabs.Tab value="local">{t("Common.Local")}</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="download" pt="xs">
-          {isLoading && (
-            <Center>
-              <Loader />
-            </Center>
-          )}
-          <ScrollArea.Autosize mah={720} offsetScrollbars>
+      {view === "file" ? (
+        <Stack gap="xs">
+          <Group>
+            <Button
+              variant="subtle"
+              size="xs"
+              leftSection={<ArrowLeft size="1rem" />}
+              onClick={leaveFileForm}
+            >
+              {t("Common.Back")}
+            </Button>
+          </Group>
+          <EngineForm
+            submitLabel={t("Common.Add")}
+            form={form}
+            onSubmit={async (values: LocalEngine) => {
+              const receipt = await setEngines((prev) => [
+                ...prev,
+                {
+                  ...values,
+                  id: crypto.randomUUID(),
+                },
+              ]);
+              return receipt;
+            }}
+            onSaved={() => {
+              setOpened(false);
+              leaveFileForm();
+            }}
+          />
+        </Stack>
+      ) : (
+        <Stack gap="lg">
+          <AddEngineSection
+            title={t("Common.Download")}
+            description={t("Engines.Add.Download.Desc")}
+          >
+            {isLoading && (
+              <Center>
+                <Loader />
+              </Center>
+            )}
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
               {defaultEngines?.map((engine) => {
                 const card = manifestEngineInstallCard(engines, engine);
@@ -110,52 +152,68 @@ function AddEngine({
                 </Alert>
               )}
             </SimpleGrid>
-          </ScrollArea.Autosize>
-        </Tabs.Panel>
-        <Tabs.Panel value="cloud" pt="xs">
-          <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
-            <CloudCard
-              engine={{
-                id: crypto.randomUUID(),
-                name: "ChessDB",
-                type: "chessdb",
-                url: "https://chessdb.cn",
-              }}
-              note={t("Engines.Add.Cloud.ChessDB.Note")}
-            />
-            <CloudCard
-              engine={{
-                id: crypto.randomUUID(),
-                name: "Lichess Cloud",
-                type: "lichess",
-                url: "https://lichess.org",
-              }}
-              note={t("Engines.Add.Cloud.Lichess.Note")}
-            />
-          </SimpleGrid>
-        </Tabs.Panel>
-        <Tabs.Panel value="local" pt="xs">
-          <EngineForm
-            submitLabel={t("Common.Add")}
-            form={form}
-            onSubmit={async (values: LocalEngine) => {
-              const receipt = await setEngines((prev) => [
-                ...prev,
-                {
-                  ...values,
+          </AddEngineSection>
+          <AddEngineSection
+            title={t("Engines.Add.Cloud")}
+            description={t("Engines.Add.Cloud.Desc")}
+          >
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
+              <CloudCard
+                engine={{
                   id: crypto.randomUUID(),
-                },
-              ]);
-              return receipt;
-            }}
-            onSaved={() => {
-              form.setFieldValue("id", crypto.randomUUID());
-              setOpened(false);
-            }}
-          />
-        </Tabs.Panel>
-      </Tabs>
+                  name: "ChessDB",
+                  type: "chessdb",
+                  url: "https://chessdb.cn",
+                }}
+                note={t("Engines.Add.Cloud.ChessDB.Note")}
+              />
+              <CloudCard
+                engine={{
+                  id: crypto.randomUUID(),
+                  name: "Lichess Cloud",
+                  type: "lichess",
+                  url: "https://lichess.org",
+                }}
+                note={t("Engines.Add.Cloud.Lichess.Note")}
+              />
+            </SimpleGrid>
+          </AddEngineSection>
+          <AddEngineSection title={t("Engines.Add.Own")} description={t("Engines.Add.Own.Desc")}>
+            <Group>
+              <Button
+                variant="default"
+                leftSection={<FolderOpen size="1rem" />}
+                onClick={() => setView("file")}
+              >
+                {t("Engines.Add.FromFile")}
+              </Button>
+            </Group>
+          </AddEngineSection>
+        </Stack>
+      )}
     </AppModal>
+  );
+}
+
+function AddEngineSection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <Stack gap="xs" component="section">
+      <Box>
+        <Title order={4}>{title}</Title>
+        <Text size="sm" c="dimmed">
+          {description}
+        </Text>
+      </Box>
+      {children}
+    </Stack>
   );
 }
 
@@ -173,9 +231,9 @@ function CloudCard({ engine, note }: { engine: RemoteEngine; note: string }) {
     };
   }, []);
   return (
-    <Paper withBorder radius="md" p={0} key={engine.name}>
-      <Group wrap="nowrap" gap={0} grow>
-        <Box p="sm" flex={1}>
+    <Paper withBorder radius="md" p={0} h="100%" display="flex" key={engine.name}>
+      <Group wrap="nowrap" gap={0} grow align="stretch" flex={1}>
+        <Box p="sm" flex={1} display="flex" style={{ flexDirection: "column" }}>
           <Text tt="uppercase" c="dimmed" fw={700} size="xs">
             {t("Common.Engine")}
           </Text>
@@ -189,9 +247,9 @@ function CloudCard({ engine, note }: { engine: RemoteEngine; note: string }) {
             {note}
           </Text>
           <Button
+            mt="auto"
             disabled={pending || (engines ?? []).find((e) => e.type === engine.type) !== undefined}
             fullWidth
-            size="xs"
             onClick={() => {
               if (admission.current) return;
               admission.current = true;

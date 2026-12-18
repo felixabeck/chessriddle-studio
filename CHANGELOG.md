@@ -50,6 +50,12 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - In ChessRiddle puzzles with "Show moves" off, the board marks the king that is really in check. When Black was in check, it marked the white king.
 - "Show a correct move" in the Endgames trainer now leads to the win: it shows the winning pawn move when there is one. Before, it could send your king back and forth until the position repeated and there was no correct move left to show.
 
+### Engines
+
+- Add Engine shows every option on one page: engines to download, cloud engines, and your own engine file, each with a short line on what it is for. "Add engine from file…" opens the form for an engine on your computer.
+- Every engine card now says what the engine is good for, and the Install buttons of a row line up.
+- RubiChess is no longer offered. A copy you already installed keeps working.
+
 ## 1.12.0
 
 This release makes it easier to come from ChessBase or SCID: Studio imports their databases directly, reads ChessBase opening books and finds games by what happens on the board. There is one Coach now, which keeps your conversations, knows a whole game and turns the diagrams of a document into lessons. You can play against Maia, an opponent that moves like a human, and practice the mistakes of a game right after its report.

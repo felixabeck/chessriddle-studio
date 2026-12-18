@@ -2,7 +2,7 @@
 id: engines
 title: Шахматные движки и панель анализа
 summary: Установка и добавление локальных и облачных движков, настройка параметров UCI и живой анализ на доске.
-source: 7385c580abd2b8a2
+source: 088c5408d7f58436
 ---
 
 Управляйте шахматными движками на странице [[page:engines]] ({{label:SideBar.Engines}}).
@@ -10,7 +10,7 @@ source: 7385c580abd2b8a2
 Чтобы добавить движок, нажмите {{label:Common.AddNew}} на странице [[page:engines]], чтобы открыть окно {{label:Engines.Add.Title}}:
 - {{label:Common.Download}}: установить готовый движок (например, Stockfish) из каталога с помощью {{label:Common.Install}}. Maia играет как человек с выбранным вами рейтингом. Leela Chess Zero предлагается для Windows и требует видеокарту NVIDIA.
 - {{label:Engines.Add.Cloud}}: добавить онлайн-движки анализа (ChessDB или Lichess Cloud) с помощью {{label:Common.Add}}.
-- {{label:Common.Local}}: подключить исполняемый файл UCI-движка, уже находящийся на вашем компьютере.
+- {{label:Engines.Add.FromFile}}: подключить исполняемый файл UCI-движка, уже находящийся на вашем компьютере.
 
 Выберите любой движок на странице [[page:engines]], чтобы настроить его. Для локальных движков можно изменить общие сведения, задать параметры UCI по умолчанию (например, Threads, Hash и MultiPV), подключить файлы ресурсов, такие как таблицы эндшпилей Syzygy, нажать {{label:Engines.Settings.Reset}} для возврата значений по умолчанию, {{label:Common.Duplicate}} для копирования конфигурации или {{label:Common.Remove}} для удаления. Для облачных движков можно изменить название и {{label:Engines.Settings.NumOfLines}}.
 

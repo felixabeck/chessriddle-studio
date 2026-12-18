@@ -1,7 +1,7 @@
 # Refreshing a catalog database (Lumbra's Gigabase, Lichess broadcasts, TCEC, Ajedrez Data, Lichess puzzles)
 
 Every catalog download comes from our own GitHub data release or from the author's official
-release (Stockfish, RubiChess and Leela on GitHub; Maia is our own build), never from the En Croissant server (Felix,
+release (Stockfish and Leela on GitHub; Maia is our own build), never from the En Croissant server (Felix,
 2026-12-02; a test in `src/utils/db.test.ts` refuses an `encroissant.org` link).
 
 `bash scripts/refresh-catalog-database.sh <lumbra|lichess|tcec|ajcorr> <YYYY-MM> <work dir>` runs every

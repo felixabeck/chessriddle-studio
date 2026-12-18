@@ -147,7 +147,14 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 vi.mock("../common/AppModal", () => ({
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  default: ({ children, onClose }: { children: React.ReactNode; onClose: () => void }) => (
+    <div>
+      <button type="button" onClick={onClose}>
+        Common.Close
+      </button>
+      {children}
+    </div>
+  ),
 }));
 vi.mock("../common/ProgressButton", async (original) => {
   const { mockProgressButton } = await import("@/tests/progressButtonTestHarness");
@@ -207,14 +214,10 @@ vi.mock("@mantine/core", () => ({
   Loader: () => null,
   Paper: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Progress: ({ value }: { value: number }) => <output data-progress>{value}</output>,
-  ScrollArea: { Autosize: ({ children }: { children: React.ReactNode }) => <div>{children}</div> },
   SimpleGrid: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Tabs: Object.assign(({ children }: { children: React.ReactNode }) => <div>{children}</div>, {
-    List: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    Tab: ({ children }: { children: React.ReactNode }) => <button type="button">{children}</button>,
-    Panel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  }),
+  Stack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  Title: ({ children }: { children: React.ReactNode }) => <h4>{children}</h4>,
 }));
 vi.mock("lucide-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("lucide-react")>()),
@@ -223,6 +226,16 @@ vi.mock("lucide-react", async (importOriginal) => ({
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+function buttonByText(text: string): HTMLButtonElement {
+  const button = [...host.querySelectorAll("button")].find((item) => item.textContent === text);
+  if (!button) throw new Error(`no button ${text}`);
+  return button;
+}
+
+async function openFileForm() {
+  await act(async () => buttonByText("Engines.Add.FromFile").click());
+}
 
 let host: HTMLDivElement;
 let root: Root;
@@ -294,6 +307,12 @@ test.each([
     hidden: "HumanLike",
   },
   { note: "humanLike", elo: undefined, shown: ["Engines.Catalog.Note.HumanLike"], hidden: "ELO" },
+  {
+    note: "strongest",
+    elo: 3635,
+    shown: ["Engines.Catalog.Note.Strongest", "3635 ELO"],
+    hidden: "NeedsNvidia",
+  },
 ] as const)(
   "a catalog card shows its note and only a known rating: $note",
   async ({ note, elo, shown, hidden }) => {
@@ -315,6 +334,44 @@ test.each([
     expect(host.textContent).not.toContain(hidden);
   },
 );
+
+test("one page shows the download, cloud and own-engine sections without the file form", async () => {
+  await act(async () => root.render(<AddEngine opened setOpened={() => undefined} />));
+  const headings = [...host.querySelectorAll("h4")].map((heading) => heading.textContent);
+  expect(headings).toEqual(["Common.Download", "Engines.Add.Cloud", "Engines.Add.Own"]);
+  expect(host.textContent).toContain("Engines.Add.Download.Desc");
+  expect(host.textContent).toContain("Engines.Add.Cloud.Desc");
+  expect(host.textContent).toContain("Engines.Add.Own.Desc");
+  expect(host.querySelector("form")).toBeNull();
+});
+
+test("the file form replaces the sections until Back, and closing returns to the sections", async () => {
+  const setOpened = vi.fn();
+  await act(async () => root.render(<AddEngine opened setOpened={setOpened} />));
+  await openFileForm();
+  expect(host.querySelector("form")).not.toBeNull();
+  expect(host.querySelectorAll("h4")).toHaveLength(0);
+  const firstId = mocks.form!.values.id;
+  await act(async () => mocks.form!.setValues({ name: "Typed", filename: "typed" }));
+  await act(async () => mocks.form!.setFieldError("name", "stale"));
+
+  await act(async () => buttonByText("Common.Back").click());
+  expect(host.querySelector("form")).toBeNull();
+  expect(host.querySelectorAll("h4")).toHaveLength(3);
+
+  // Back unmounted the form and abandoned its attachments, so it comes back empty with a new id.
+  await openFileForm();
+  expect(mocks.form!.values).toMatchObject({ name: "", filename: "" });
+  expect(mocks.form!.errors).toEqual({});
+  expect(mocks.form!.values.id).not.toBe(firstId);
+
+  await act(async () => mocks.form!.setValues({ name: "Typed again" }));
+  await act(async () => buttonByText("Common.Close").click());
+  expect(setOpened).toHaveBeenCalledWith(false);
+  expect(host.querySelector("form")).toBeNull();
+  await openFileForm();
+  expect(mocks.form!.values.name).toBe("");
+});
 
 test("each cloud engine says what it is good for and none is added by itself", async () => {
   await act(async () => root.render(<AddEngine opened setOpened={() => undefined} />));
@@ -357,6 +414,7 @@ test("a running engine download with no local job renders Cancel and calls nativ
 test("renders translated validation errors from actual local form validation", async () => {
   mocks.engines = [{ id: "existing", type: "local", name: "Stockfish" }];
   await act(async () => root.render(<AddEngine opened setOpened={() => undefined} />));
+  await openFileForm();
 
   const form = host.querySelector("form")!;
   await act(async () => {
@@ -659,6 +717,7 @@ test("local add closes only for the receipt returned by its exact write", async 
     .mockResolvedValueOnce({ saved: false, synchronized: false })
     .mockResolvedValueOnce({ saved: true, synchronized: true });
   await act(async () => root.render(<AddEngine opened setOpened={setOpened} />));
+  await openFileForm();
   const local = {
     type: "local",
     id: "draft",
@@ -677,6 +736,9 @@ test("local add closes only for the receipt returned by its exact write", async 
     await mocks.submitLocal?.(local);
   });
   expect(setOpened).not.toHaveBeenCalled();
-  mocks.localSaved?.();
+  await act(async () => mocks.localSaved?.());
   expect(setOpened).toHaveBeenCalledWith(false);
+  // A saved engine returns the dialog to its sections for the next time it opens.
+  expect(host.querySelector("form")).toBeNull();
+  expect(host.querySelectorAll("h4")).toHaveLength(3);
 });

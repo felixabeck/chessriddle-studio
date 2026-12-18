@@ -2,7 +2,7 @@
 id: engines
 title: Satranç motorları ve analiz paneli
 summary: Yerel ve bulut motorları yükleme veya ekleme, UCI seçeneklerini yapılandırma ve tahta üzerinde canlı analiz kullanma.
-source: 7385c580abd2b8a2
+source: 088c5408d7f58436
 ---
 
 Satranç motorlarınızı [[page:engines]] ({{label:SideBar.Engines}}) sayfasından yönetin.
@@ -10,7 +10,7 @@ Satranç motorlarınızı [[page:engines]] ({{label:SideBar.Engines}}) sayfasın
 Motor eklemek için [[page:engines]] sayfasında {{label:Common.AddNew}} düğmesine tıklayarak {{label:Engines.Add.Title}} penceresini açın:
 - {{label:Common.Download}}: katalogdan önceden yapılandırılmış bir motoru (örneğin Stockfish) {{label:Common.Install}} ile yükleyin. Maia, seçtiğiniz reytingdeki bir insan gibi oynar. Windows için sunulan Leela Chess Zero, NVIDIA ekran kartı gerektirir.
 - {{label:Engines.Add.Cloud}}: çevrimiçi analiz motorlarını (ChessDB veya Lichess Cloud) {{label:Common.Add}} ile ekleyin.
-- {{label:Common.Local}}: bilgisayarınızda zaten bulunan bir UCI motoru yürütülebilir dosyasını kaydedin.
+- {{label:Engines.Add.FromFile}}: bilgisayarınızda zaten bulunan bir UCI motoru yürütülebilir dosyasını kaydedin.
 
 Yapılandırmak için [[page:engines]] sayfasında herhangi bir motoru seçin. Yerel motorlar için genel ayrıntıları düzenleyebilir, varsayılan UCI seçeneklerini (Threads, Hash ve MultiPV gibi) ayarlayabilir, Syzygy oyunsonu tabloları gibi kaynak dosyalar ekleyebilir, varsayılanlara dönmek için {{label:Engines.Settings.Reset}}, yapılandırmayı kopyalamak için {{label:Common.Duplicate}} veya kaldırmak için {{label:Common.Remove}} düğmelerine tıklayabilirsiniz. Bulut motorları için adı ve {{label:Engines.Settings.NumOfLines}} ayarını düzenleyebilirsiniz.
 

@@ -2,7 +2,7 @@
 id: engines
 title: Шахматныя рухавікі і панэль аналізу
 summary: Усталяванне і даданне лакальных і хмарных рухавікоў, налада параметраў UCI і жывы аналіз на дошцы.
-source: 7385c580abd2b8a2
+source: 088c5408d7f58436
 ---
 
 Кіруйце сваімі шахматнымі рухавікамі на старонцы [[page:engines]] ({{label:SideBar.Engines}}).
@@ -10,7 +10,7 @@ source: 7385c580abd2b8a2
 Каб дадаць рухавік, націсніце {{label:Common.AddNew}} на старонцы [[page:engines]], каб адкрыць {{label:Engines.Add.Title}}:
 - {{label:Common.Download}}: усталяваць папярэдне наладжаны рухавік (напрыклад, Stockfish) з каталога з дапамогай {{label:Common.Install}}. Maia гуляе як чалавек з абраным вамі рэйтынгам. Leela Chess Zero прапануецца для Windows і патрабуе відэакарту NVIDIA.
 - {{label:Engines.Add.Cloud}}: дадаць анлайн-рухавікі аналізу (ChessDB або Lichess Cloud) праз {{label:Common.Add}}.
-- {{label:Common.Local}}: зарэгістраваць выканальны файл UCI-рухавіка, які ўжо ёсць на вашым камп’ютары.
+- {{label:Engines.Add.FromFile}}: зарэгістраваць выканальны файл UCI-рухавіка, які ўжо ёсць на вашым камп’ютары.
 
 Выберыце любы рухавік на старонцы [[page:engines]], каб наладзіць яго. Для лакальных рухавікоў можна рэдагаваць агульныя звесткі, задаваць параметры UCI па змаўчанні (напрыклад, Threads, Hash і MultiPV), далучаць файлы рэсурсаў, такія як табліцы Syzygy, націскаць {{label:Engines.Settings.Reset}} для скіду да стандартных значэнняў, {{label:Common.Duplicate}} для капіявання канфігурацыі або {{label:Common.Remove}} для выдалення. Для хмарных рухавікоў можна змяняць назву і {{label:Engines.Settings.NumOfLines}}.
 

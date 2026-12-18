@@ -2,7 +2,7 @@
 id: engines
 title: Silniki szachowe i panel analizy
 summary: Instaluj lub dodawaj silniki lokalne i w chmurze, konfiguruj opcje UCI oraz korzystaj z analizy na żywo na szachownicy.
-source: 7385c580abd2b8a2
+source: 088c5408d7f58436
 ---
 
 Zarządzaj swoimi silnikami szachowymi w [[page:engines]] ({{label:SideBar.Engines}}).
@@ -10,7 +10,7 @@ Zarządzaj swoimi silnikami szachowymi w [[page:engines]] ({{label:SideBar.Engin
 Aby dodać silnik, kliknij {{label:Common.AddNew}} w [[page:engines]], aby otworzyć {{label:Engines.Add.Title}}:
 - {{label:Common.Download}}: zainstaluj wstępnie skonfigurowany silnik (np. Stockfish) z katalogu za pomocą {{label:Common.Install}}. Maia gra jak człowiek o wybranym przez ciebie rankingu. Leela Chess Zero, dostępna dla Windows, wymaga karty graficznej NVIDIA.
 - {{label:Engines.Add.Cloud}}: dodaj internetowe silniki analizy (ChessDB lub Lichess Cloud) za pomocą {{label:Common.Add}}.
-- {{label:Common.Local}}: zarejestruj plik wykonywalny silnika UCI znajdujący się już na Twoim komputerze.
+- {{label:Engines.Add.FromFile}}: zarejestruj plik wykonywalny silnika UCI znajdujący się już na Twoim komputerze.
 
 Wybierz dowolny silnik w [[page:engines]], aby go skonfigurować. W przypadku silników lokalnych możesz edytować ogólne dane, ustawiać domyślne opcje UCI (takie jak Threads, Hash i MultiPV), dołączać pliki zasobów takie jak bazy końcówek Syzygy, kliknąć {{label:Engines.Settings.Reset}}, aby przywrócić wartości domyślne, {{label:Common.Duplicate}}, aby skopiować konfigurację, lub {{label:Common.Remove}}, aby usunąć silnik. W przypadku silników w chmurze możesz edytować nazwę i {{label:Engines.Settings.NumOfLines}}.
 

@@ -282,7 +282,7 @@ export const defaultEngineManifestSchema = z
         ]),
         bmi2: z.boolean(),
         // What a player should know before installing it; the card shows a translated sentence.
-        note: z.enum(["humanLike", "needsNvidia"]).optional(),
+        note: z.enum(["humanLike", "needsNvidia", "strongest"]).optional(),
     })
     .passthrough();
 

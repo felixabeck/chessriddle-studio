@@ -3275,10 +3275,12 @@ test("accounts-puzzles-engines: engine and catalogue cards keep the shared gap",
     await expect(
         engineDialog.getByRole("button", { name: "Install", exact: true }).first(),
     ).toBeVisible();
-    await expectCardGap(engineDialog.locator(".mantine-SimpleGrid-root:visible"), 3);
-    await engineDialog.getByRole("tab", { name: "Cloud", exact: true }).click();
+    // One page: the download grid first, the cloud grid below it.
+    const engineGrids = engineDialog.locator(".mantine-SimpleGrid-root:visible");
+    await expect(engineGrids).toHaveCount(2);
+    await expectCardGap(engineGrids.first(), 3);
     await expect(engineDialog.getByText("Lichess Cloud")).toBeVisible();
-    await expectCardGap(engineDialog.locator(".mantine-SimpleGrid-root:visible"), 3);
+    await expectCardGap(engineGrids.nth(1), 3);
     await engineDialog.getByRole("button", { name: "Close" }).click();
 
     await page.goto("/library");
@@ -3311,14 +3313,32 @@ test("accounts-puzzles-engines: add engine download catalog", async ({
     await page.goto("/engines");
     await page.getByRole("button", { name: "Add New", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add Engine", exact: true });
-    await expect(dialog.getByRole("tab", { name: "Download", exact: true })).toHaveAttribute(
-        "aria-selected",
-        "true",
-    );
+    for (const name of ["Download", "Cloud", "Your own engine"])
+        await expect(dialog.getByRole("heading", { name, exact: true })).toBeVisible();
     await expect(
         dialog.getByRole("button", { name: "Install", exact: true }).first(),
     ).toBeVisible();
     await expect(dialog).toHaveScreenshot("engine-add-catalog.png");
+    // The action of every card in a row sits at the same height, whatever the text above it:
+    // the first card of each grid gets 60px more content, and the row's actions must still line up.
+    for (const grid of [
+        dialog.locator(".mantine-SimpleGrid-root").first(),
+        dialog.locator(".mantine-SimpleGrid-root").nth(1),
+    ]) {
+        const row = await grid.evaluate((element) => {
+            const filler = document.createElement("div");
+            filler.style.height = "60px";
+            element.children[0].querySelector("p")!.after(filler);
+            const cards = Array.from(element.children, (card) => ({
+                top: Math.round(card.getBoundingClientRect().top),
+                action: Math.round(card.querySelector("button")!.getBoundingClientRect().top),
+            }));
+            filler.remove();
+            return cards.filter((card) => card.top === cards[0].top).map((card) => card.action);
+        });
+        expect(row.length).toBeGreaterThan(1);
+        expect(new Set(row).size).toBe(1);
+    }
 
     const transferCommands = {
         is_bmi2_compatible: { result: false },
@@ -3655,7 +3675,7 @@ test("accounts-puzzles-engines: local engine validation is visible before any na
     await page.goto("/engines");
     await page.getByRole("button", { name: "Add New", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add Engine", exact: true });
-    await dialog.getByRole("tab", { name: "Local", exact: true }).click();
+    await dialog.getByRole("button", { name: "Add engine from file…", exact: true }).click();
     await dialog.getByRole("button", { name: "Add", exact: true }).click();
     await expect(dialog.getByText("Name is required", { exact: true })).toBeVisible();
     await expect(dialog.getByText("Path is required", { exact: true })).toBeVisible();

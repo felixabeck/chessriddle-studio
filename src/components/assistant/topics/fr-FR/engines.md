@@ -2,7 +2,7 @@
 id: engines
 title: Moteurs d’échecs et panneau d’analyse
 summary: Installez ou ajoutez des moteurs locaux et cloud, configurez les options UCI et utilisez l’analyse en direct sur l’échiquier.
-source: 7385c580abd2b8a2
+source: 088c5408d7f58436
 ---
 
 Gérez vos moteurs d’échecs sur [[page:engines]] ({{label:SideBar.Engines}}).
@@ -10,7 +10,7 @@ Gérez vos moteurs d’échecs sur [[page:engines]] ({{label:SideBar.Engines}}).
 Pour ajouter un moteur, cliquez sur {{label:Common.AddNew}} sur [[page:engines]] afin d’ouvrir {{label:Engines.Add.Title}} :
 - {{label:Common.Download}} : installez un moteur préconfiguré (comme Stockfish) depuis le catalogue avec {{label:Common.Install}}. Maia joue comme un humain du classement que vous choisissez. Leela Chess Zero, proposé sous Windows, nécessite une carte graphique NVIDIA.
 - {{label:Engines.Add.Cloud}} : ajoutez des moteurs d’analyse en ligne (ChessDB ou Lichess Cloud) avec {{label:Common.Add}}.
-- {{label:Common.Local}} : enregistrez un exécutable de moteur UCI déjà présent sur votre ordinateur.
+- {{label:Engines.Add.FromFile}} : enregistrez un exécutable de moteur UCI déjà présent sur votre ordinateur.
 
 Sélectionnez n’importe quel moteur sur [[page:engines]] pour le configurer. Pour les moteurs locaux, vous pouvez modifier les informations générales, définir les options UCI par défaut (telles que Threads, Hash et MultiPV), joindre des fichiers de ressources comme des tables de finales Syzygy, cliquer sur {{label:Engines.Settings.Reset}} pour rétablir les valeurs par défaut, {{label:Common.Duplicate}} pour copier la configuration ou {{label:Common.Remove}} pour le supprimer. Pour les moteurs cloud, vous pouvez modifier le nom et {{label:Engines.Settings.NumOfLines}}.
 

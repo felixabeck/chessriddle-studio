@@ -2,7 +2,7 @@
 id: engines
 title: Motores de ajedrez y el panel de análisis
 summary: Instala o añade motores locales y en la nube, configura opciones UCI y usa el análisis en vivo en el tablero.
-source: 7385c580abd2b8a2
+source: 088c5408d7f58436
 ---
 
 Gestiona tus motores de ajedrez en [[page:engines]] ({{label:SideBar.Engines}}).
@@ -10,7 +10,7 @@ Gestiona tus motores de ajedrez en [[page:engines]] ({{label:SideBar.Engines}}).
 Para añadir un motor, haz clic en {{label:Common.AddNew}} en [[page:engines]] para abrir {{label:Engines.Add.Title}}:
 - {{label:Common.Download}}: instala un motor preconfigurado (como Stockfish) desde el catálogo con {{label:Common.Install}}. Maia juega como una persona con el nivel que elijas. Leela Chess Zero, disponible para Windows, necesita una tarjeta gráfica NVIDIA.
 - {{label:Engines.Add.Cloud}}: añade motores de análisis en línea (ChessDB o Lichess Cloud) con {{label:Common.Add}}.
-- {{label:Common.Local}}: registra un binario de motor UCI que ya tengas en tu ordenador.
+- {{label:Engines.Add.FromFile}}: registra un binario de motor UCI que ya tengas en tu ordenador.
 
 Selecciona cualquier motor en [[page:engines]] para configurarlo. En los motores locales puedes editar los detalles generales, definir opciones UCI predeterminadas (como Threads, Hash y MultiPV), adjuntar archivos de recursos como tablas de finales Syzygy, hacer clic en {{label:Engines.Settings.Reset}} para restaurar los valores predeterminados, {{label:Common.Duplicate}} para copiar la configuración o {{label:Common.Remove}} para quitarlo. En los motores en la nube puedes editar el nombre y {{label:Engines.Settings.NumOfLines}}.
 

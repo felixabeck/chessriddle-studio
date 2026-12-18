@@ -9,6 +9,7 @@
         "downloadLink": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-windows-x86-64-universal.zip",
         "path": "stockfish/stockfish-windows-x86-64-universal.exe",
         "elo": 3635,
+        "note": "strongest",
         "downloadSize": 81431614,
         "sha256": "3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7",
         "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjpJmRsVDd5bBGajLKH1ZO5bk5DvJt6gGsEBzT6P4kId/mFIbhvCUAKEBkSjwLr3JXtw+maqEWij5RHd9lfnIFgU=\ntrusted comment: timestamp:1789770908\tfile:payload-3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7.txt\neskTKYvIdBTdS+jKqPEUkC+fF+fiAepOOaz6sWSSMRO3ZfpnwqKZz7vlRjCo7Mc/7zC6NZPlOaNrV2l3seRUCA==\n"
@@ -23,6 +24,7 @@
         "downloadLink": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-windows-x86-64-universal.zip",
         "path": "stockfish/stockfish-windows-x86-64-universal.exe",
         "elo": 3635,
+        "note": "strongest",
         "downloadSize": 81431614,
         "sha256": "3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7",
         "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjpJmRsVDd5bBGajLKH1ZO5bk5DvJt6gGsEBzT6P4kId/mFIbhvCUAKEBkSjwLr3JXtw+maqEWij5RHd9lfnIFgU=\ntrusted comment: timestamp:1789770908\tfile:payload-3c8bf1f9ea66a09350a40df4f632288285ac206d99f33ab5842c408fc30b48a7.txt\neskTKYvIdBTdS+jKqPEUkC+fF+fiAepOOaz6sWSSMRO3ZfpnwqKZz7vlRjCo7Mc/7zC6NZPlOaNrV2l3seRUCA==\n"
@@ -37,6 +39,7 @@
         "downloadLink": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-macos-universal.tar.gz",
         "path": "stockfish/stockfish-macos-universal",
         "elo": 3635,
+        "note": "strongest",
         "downloadSize": 82323876,
         "sha256": "a1f0e3bcc5a6927a11fe6fc8e54a779754645f3c2bae2cf13420fd1957adaa77",
         "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjqTRLtZ5ujToeHmIIg5iRX30ps/nDHmwHsBfMO2bvf7AYo7FJmCvf62uzVNSgkXp45U31eo5eCbws2QRquytkwg=\ntrusted comment: timestamp:1789770909\tfile:payload-a1f0e3bcc5a6927a11fe6fc8e54a779754645f3c2bae2cf13420fd1957adaa77.txt\nwUmI6/Y0H8Q8SrtBOOno+jih/9gJO+NNj7Rp1U8faJAV00loOa8+7x4rHdn3YzvJHPe9Rmt7CaKGUYgy5yMZCA==\n"
@@ -51,6 +54,7 @@
         "downloadLink": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-macos-universal.tar.gz",
         "path": "stockfish/stockfish-macos-universal",
         "elo": 3635,
+        "note": "strongest",
         "downloadSize": 82323876,
         "sha256": "a1f0e3bcc5a6927a11fe6fc8e54a779754645f3c2bae2cf13420fd1957adaa77",
         "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjqTRLtZ5ujToeHmIIg5iRX30ps/nDHmwHsBfMO2bvf7AYo7FJmCvf62uzVNSgkXp45U31eo5eCbws2QRquytkwg=\ntrusted comment: timestamp:1789770909\tfile:payload-a1f0e3bcc5a6927a11fe6fc8e54a779754645f3c2bae2cf13420fd1957adaa77.txt\nwUmI6/Y0H8Q8SrtBOOno+jih/9gJO+NNj7Rp1U8faJAV00loOa8+7x4rHdn3YzvJHPe9Rmt7CaKGUYgy5yMZCA==\n"
@@ -65,6 +69,7 @@
         "downloadLink": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-x86-64-universal.tar.gz",
         "path": "stockfish/stockfish-linux-x86-64-universal",
         "elo": 3635,
+        "note": "strongest",
         "downloadSize": 81388977,
         "sha256": "9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f",
         "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjtMKlxRxJ2OjaCaNgOeFkLKHpYtdl4GaIL3pBqq88FUinNK003ymdto9zpla4N51DjzHP9/5dlyOCPzK8JQ9cAw=\ntrusted comment: timestamp:1789770909\tfile:payload-9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f.txt\np4EwsNLmBAvnQcKd/PkZJrYYm9FAOyrO22C3mlEgCB4Su/wq01GokZPx0lLxwfyHyQx826yTpBAcJgumEEDjAw==\n"
@@ -79,65 +84,10 @@
         "downloadLink": "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-x86-64-universal.tar.gz",
         "path": "stockfish/stockfish-linux-x86-64-universal",
         "elo": 3635,
+        "note": "strongest",
         "downloadSize": 81388977,
         "sha256": "9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f",
         "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjtMKlxRxJ2OjaCaNgOeFkLKHpYtdl4GaIL3pBqq88FUinNK003ymdto9zpla4N51DjzHP9/5dlyOCPzK8JQ9cAw=\ntrusted comment: timestamp:1789770909\tfile:payload-9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f.txt\np4EwsNLmBAvnQcKd/PkZJrYYm9FAOyrO22C3mlEgCB4Su/wq01GokZPx0lLxwfyHyQx826yTpBAcJgumEEDjAw==\n"
-    },
-    {
-        "type": "local",
-        "name": "RubiChess",
-        "version": "20240817",
-        "os": "windows",
-        "bmi2": true,
-        "image": "/engines/rubichess.png",
-        "downloadLink": "https://github.com/Matthies/RubiChess/releases/download/20240817/RubiChess-20240817.zip",
-        "path": "RubiChess-20240817/windows/RubiChess-20240817_x86-64-avx2.exe",
-        "elo": 3600,
-        "downloadSize": 31417660,
-        "sha256": "03f613173cdd34998d8a01e972d8348791d11369c1506e96cc33467a1666bf86",
-        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjiPO9mwOTFGtn1yXOpQX5r+D0Y5xOPuTUKMZewHsfo5eoRbL5DYAP7XrOVokxm5bKRBEum6Pn+ZF+A315q0PMgs=\ntrusted comment: timestamp:1789770909\tfile:payload-03f613173cdd34998d8a01e972d8348791d11369c1506e96cc33467a1666bf86.txt\n0MfAKiDrRjzq0Dphk8UMU5xKfKaydNF4BWAtyjak92CXrh/Ru83MnS2WZcSsIaOd+Eie5+LiNNz0UzjKVwDhDA==\n"
-    },
-    {
-        "type": "local",
-        "name": "RubiChess",
-        "version": "20240817",
-        "os": "windows",
-        "bmi2": false,
-        "image": "/engines/rubichess.png",
-        "downloadLink": "https://github.com/Matthies/RubiChess/releases/download/20240817/RubiChess-20240817.zip",
-        "path": "RubiChess-20240817/windows/RubiChess-20240817_x86-64-modern.exe",
-        "elo": 3600,
-        "downloadSize": 31417660,
-        "sha256": "03f613173cdd34998d8a01e972d8348791d11369c1506e96cc33467a1666bf86",
-        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjiPO9mwOTFGtn1yXOpQX5r+D0Y5xOPuTUKMZewHsfo5eoRbL5DYAP7XrOVokxm5bKRBEum6Pn+ZF+A315q0PMgs=\ntrusted comment: timestamp:1789770909\tfile:payload-03f613173cdd34998d8a01e972d8348791d11369c1506e96cc33467a1666bf86.txt\n0MfAKiDrRjzq0Dphk8UMU5xKfKaydNF4BWAtyjak92CXrh/Ru83MnS2WZcSsIaOd+Eie5+LiNNz0UzjKVwDhDA==\n"
-    },
-    {
-        "type": "local",
-        "name": "RubiChess",
-        "version": "20240817",
-        "os": "linux",
-        "bmi2": true,
-        "image": "/engines/rubichess.png",
-        "downloadLink": "https://github.com/Matthies/RubiChess/releases/download/20240817/RubiChess-20240817.zip",
-        "path": "RubiChess-20240817/linux/RubiChess-20240817_x86-64-avx2",
-        "elo": 3600,
-        "downloadSize": 31417660,
-        "sha256": "03f613173cdd34998d8a01e972d8348791d11369c1506e96cc33467a1666bf86",
-        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjiPO9mwOTFGtn1yXOpQX5r+D0Y5xOPuTUKMZewHsfo5eoRbL5DYAP7XrOVokxm5bKRBEum6Pn+ZF+A315q0PMgs=\ntrusted comment: timestamp:1789770909\tfile:payload-03f613173cdd34998d8a01e972d8348791d11369c1506e96cc33467a1666bf86.txt\n0MfAKiDrRjzq0Dphk8UMU5xKfKaydNF4BWAtyjak92CXrh/Ru83MnS2WZcSsIaOd+Eie5+LiNNz0UzjKVwDhDA==\n"
-    },
-    {
-        "type": "local",
-        "name": "RubiChess",
-        "version": "20240817",
-        "os": "linux",
-        "bmi2": false,
-        "image": "/engines/rubichess.png",
-        "downloadLink": "https://github.com/Matthies/RubiChess/releases/download/20240817/RubiChess-20240817.zip",
-        "path": "RubiChess-20240817/linux/RubiChess-20240817_x86-64-modern",
-        "elo": 3600,
-        "downloadSize": 31417660,
-        "sha256": "03f613173cdd34998d8a01e972d8348791d11369c1506e96cc33467a1666bf86",
-        "signature": "untrusted comment: signature from tauri secret key\nRUTseHvqA5TNjiPO9mwOTFGtn1yXOpQX5r+D0Y5xOPuTUKMZewHsfo5eoRbL5DYAP7XrOVokxm5bKRBEum6Pn+ZF+A315q0PMgs=\ntrusted comment: timestamp:1789770909\tfile:payload-03f613173cdd34998d8a01e972d8348791d11369c1506e96cc33467a1666bf86.txt\n0MfAKiDrRjzq0Dphk8UMU5xKfKaydNF4BWAtyjak92CXrh/Ru83MnS2WZcSsIaOd+Eie5+LiNNz0UzjKVwDhDA==\n"
     },
     {
         "type": "local",

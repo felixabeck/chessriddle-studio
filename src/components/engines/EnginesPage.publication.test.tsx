@@ -231,7 +231,7 @@ test("actual local Add creates one registration and immutable id from repeated s
     host.querySelector<HTMLButtonElement>('button[aria-label="Add New"]')!.click(),
   );
   const dialog = document.querySelector('[role="dialog"]')!;
-  await act(async () => button("Local", dialog).click());
+  await act(async () => button("Add engine from file…", dialog).click());
   await act(async () =>
     dialog.querySelector<HTMLButtonElement>("button.mantine-Input-input")!.click(),
   );
@@ -268,7 +268,7 @@ test("actual local Add admits one repeated form submission and permits deliberat
     host.querySelector<HTMLButtonElement>('button[aria-label="Add New"]')!.click(),
   );
   const dialog = document.querySelector('[role="dialog"]')!;
-  await act(async () => button("Local", dialog).click());
+  await act(async () => button("Add engine from file…", dialog).click());
   await act(async () =>
     dialog.querySelector<HTMLButtonElement>("button.mantine-Input-input")!.click(),
   );
@@ -655,14 +655,12 @@ test("cloud admission is bounded during delayed save and refused admission permi
     host.querySelector<HTMLButtonElement>('button[aria-label="Add New"]')!.click(),
   );
   const dialog = document.querySelector('[role="dialog"]')!;
-  await act(async () =>
-    [...dialog.querySelectorAll<HTMLButtonElement>('button[role="tab"]')]
-      .find((node) => node.textContent === "Cloud")!
-      .click(),
-  );
-  const add = [...dialog.querySelectorAll<HTMLButtonElement>("button")].filter(
+  // ChessDB, then Lichess Cloud: the cloud cards are the page's only "Add" buttons.
+  const cloudAdds = [...dialog.querySelectorAll<HTMLButtonElement>("button")].filter(
     (node) => node.textContent === "Add",
-  )[1];
+  );
+  expect(cloudAdds).toHaveLength(2);
+  const add = cloudAdds[1];
   let reject!: (error: Error) => void;
   mocks.reconcile.mockImplementationOnce(
     () =>
