@@ -40,6 +40,10 @@
         {
           "path": "src/state/atoms.ts",
           "reason": "Re-export barrel over src/state/atoms/*; no runtime statements."
+        },
+        {
+          "path": "src/components/panels/book/bookPagesView.ts",
+          "reason": "Types only; no runtime statements."
         }
       ]
     }
