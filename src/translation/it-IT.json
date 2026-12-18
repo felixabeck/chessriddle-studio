@@ -2657,6 +2657,8 @@
     "Engines.SaveError": "Impossibile salvare l'elenco dei motori.",
     "Engines.Selection.None": "Nessun motore installato. <addEngineLink>Aggiungi</addEngineLink> un motore.",
     "Engines.Settings.AdvancedSettings": "Impostazioni avanzate",
+    "Engines.Settings.ColorDescription": "Contrassegna la scheda del motore e le sue frecce sulla scacchiera.",
+    "Engines.Settings.ColorPink": "Rosa",
     "Engines.Settings.EditJSON": "Modifica JSON",
     "Engines.Settings.ExpertSettings_one": "Impostazioni esperte ({{count}})",
     "Engines.Settings.ExpertSettings_many": "Impostazioni esperte ({{count}})",

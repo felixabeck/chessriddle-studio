@@ -2453,6 +2453,8 @@
     "Engines.SaveError": "無法儲存引擎列表。",
     "Engines.Selection.None": "未安装任何引擎，请先<addEngineLink>添加一个引擎</addEngineLink>！",
     "Engines.Settings.AdvancedSettings": "進階設定",
+    "Engines.Settings.ColorDescription": "用於標記引擎卡片及其在棋盤上的箭頭。",
+    "Engines.Settings.ColorPink": "粉紅色",
     "Engines.Settings.EditJSON": "編輯 JSON",
     "Engines.Settings.ExpertSettings_other": "專家設定 ({{count}})",
     "Engines.Settings.NoEngine": "未選取引擎",

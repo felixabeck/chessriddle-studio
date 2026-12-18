@@ -197,14 +197,12 @@ function FilePositionIndexSync() {
 /** A pulled-out engine window: one plain bordered tile whose scrolling body hosts `BestMoves`. */
 function EngineWindowCard({
   engine,
-  colorIndex,
   onReturn,
   onDragStart,
   onSuppressClick,
   onStartPlacing,
 }: {
   engine: Engine;
-  colorIndex: number;
   onReturn: () => void;
   onDragStart: (event: ReactPointerEvent<HTMLElement>) => void;
   onSuppressClick: (event: ReactMouseEvent) => void;
@@ -227,7 +225,6 @@ function EngineWindowCard({
       onScroll={notifyAnalysisPanelScroll}
     >
       <BestMoves
-        id={colorIndex}
         engine={engine}
         fen={rootFen}
         moves={moves}
@@ -998,14 +995,12 @@ function BoardAnalysis() {
       )}
       {[...shownEngineAreas].map((engineArea) => {
         const engineId = engineIdFromArea(engineArea);
-        const colorIndex = loadedEngines.findIndex((e) => e.id === engineId);
-        if (colorIndex === -1) return null;
-        const engine = loadedEngines[colorIndex];
+        const engine = loadedEngines.find((e) => e.id === engineId);
+        if (!engine) return null;
         return (
           <Portal key={engineArea} target={getAreaTarget(engineArea)} style={{ height: "100%" }}>
             <EngineWindowCard
               engine={engine}
-              colorIndex={colorIndex}
               onReturn={() => returnEngine(engineArea)}
               onDragStart={(e) => beginDrag(engineArea, e)}
               onSuppressClick={consumeSuppressedClick}

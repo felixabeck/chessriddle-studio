@@ -2,7 +2,7 @@
 id: engines
 title: Silniki szachowe i panel analizy
 summary: Instaluj lub dodawaj silniki lokalne i w chmurze, konfiguruj opcje UCI oraz korzystaj z analizy na żywo na szachownicy.
-source: 3fb08a687f0bc9af
+source: f6e407f96cfbd209
 ---
 
 Zarządzaj swoimi silnikami szachowymi w [[page:engines]] ({{label:SideBar.Engines}}).
@@ -12,7 +12,7 @@ Aby dodać silnik, kliknij {{label:Common.AddNew}} w [[page:engines]], aby otwor
 - {{label:Engines.Add.Cloud}}: dodaj internetowe silniki analizy (ChessDB lub Lichess Cloud) za pomocą {{label:Common.Add}}.
 - {{label:Engines.Add.FromFile}}: zarejestruj plik wykonywalny silnika UCI znajdujący się już na Twoim komputerze.
 
-Wybierz dowolny silnik w [[page:engines]], aby go skonfigurować. W przypadku silników lokalnych możesz edytować ogólne dane, ustawiać domyślne opcje UCI (takie jak Threads, Hash i MultiPV), dołączać pliki zasobów takie jak bazy końcówek Syzygy, kliknąć {{label:Engines.Settings.Reset}}, aby przywrócić wartości domyślne, {{label:Common.Duplicate}}, aby skopiować konfigurację, lub {{label:Common.Remove}}, aby usunąć silnik. W przypadku silników w chmurze możesz edytować nazwę i {{label:Engines.Settings.NumOfLines}}.
+Wybierz dowolny silnik w [[page:engines]], aby go skonfigurować. W przypadku silników lokalnych możesz edytować ogólne dane, ustawiać domyślne opcje UCI (takie jak Threads, Hash i MultiPV), dołączać pliki zasobów takie jak bazy końcówek Syzygy, kliknąć {{label:Engines.Settings.Reset}}, aby przywrócić wartości domyślne, {{label:Common.Duplicate}}, aby skopiować konfigurację, lub {{label:Common.Remove}}, aby usunąć silnik. W przypadku silników w chmurze możesz edytować nazwę i {{label:Engines.Settings.NumOfLines}}. Dla każdego silnika możesz w polu {{label:Settings.Drawing.Color}} wybrać kolor jego karty i strzałek na szachownicy, a klikając jego obraz, wybrać inny.
 
 Na tablicy analizy otwórz kartę {{label:Board.Tabs.Analysis}}:
 - Kliknij {{label:Board.Analysis.SelectEngines}}, aby wybrać zainstalowane silniki wczytane do panelu, lub {{label:Board.Analysis.ManageEngines}}, aby przejść do [[page:engines]].

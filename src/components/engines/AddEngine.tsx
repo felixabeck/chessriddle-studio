@@ -30,6 +30,7 @@ import {
 } from "@/utils/engines";
 import { usePlatform } from "@/utils/files";
 import CatalogEngineCard from "./CatalogEngineCard";
+import { EngineDefaultIcon } from "./EngineDefaultIcon";
 import EngineForm from "./EngineForm";
 import { createEngineFormValidation } from "./engineFormValidation";
 import {
@@ -232,8 +233,11 @@ function CloudCard({ engine, note }: { engine: RemoteEngine; note: string }) {
   }, []);
   return (
     <Paper withBorder radius="md" p={0} h="100%" display="flex" key={engine.name}>
-      <Group wrap="nowrap" gap={0} grow align="stretch" flex={1}>
-        <Box p="sm" flex={1} display="flex" style={{ flexDirection: "column" }}>
+      <Group wrap="nowrap" gap={0} align="stretch" flex={1}>
+        <Center w="3.25rem" px="xs" style={{ flexShrink: 0 }}>
+          <EngineDefaultIcon engine={engine} size="2rem" />
+        </Center>
+        <Box p="sm" flex={1} miw={0} display="flex" style={{ flexDirection: "column" }}>
           <Text tt="uppercase" c="dimmed" fw={700} size="xs">
             {t("Common.Engine")}
           </Text>

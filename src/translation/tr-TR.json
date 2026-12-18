@@ -2555,6 +2555,8 @@
     "Engines.SaveError": "Motor listesi kaydedilemedi.",
     "Engines.Selection.None": "Yüklü motor yok. Önce <addEngineLink>bir motor ekleyin</addEngineLink>.",
     "Engines.Settings.AdvancedSettings": "Gelişmiş ayarlar",
+    "Engines.Settings.ColorDescription": "Motorun kartını ve tahtadaki oklarını işaretler.",
+    "Engines.Settings.ColorPink": "Pembe",
     "Engines.Settings.EditJSON": "JSON olarak düzenle",
     "Engines.Settings.ExpertSettings_one": "Uzman ayarları ({{count}})",
     "Engines.Settings.ExpertSettings_other": "Uzman ayarları ({{count}})",

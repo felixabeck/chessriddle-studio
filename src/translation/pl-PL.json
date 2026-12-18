@@ -2759,6 +2759,8 @@
     "Engines.SaveError": "Nie udało się zapisać listy silników.",
     "Engines.Selection.None": "Nie zainstalowano żadnych silników. Najpierw <addEngineLink>dodaj silnik</addEngineLink>.",
     "Engines.Settings.AdvancedSettings": "Zaawansowane ustawienia",
+    "Engines.Settings.ColorDescription": "Oznacza kartę silnika i jego strzałki na szachownicy.",
+    "Engines.Settings.ColorPink": "Różowy",
     "Engines.Settings.EditJSON": "Edytuj JSON",
     "Engines.Settings.ExpertSettings_one": "Ustawienia eksperckie ({{count}})",
     "Engines.Settings.ExpertSettings_few": "Ustawienia eksperckie ({{count}})",

@@ -37,6 +37,20 @@ test("field and named-option intents merge immutable current records with upgrad
     expect(engine.settings).toHaveLength(1);
 });
 
+test("a cloud engine takes a name and a colour but no local-only field", () => {
+    const cloud = {
+        type: "lichess" as const,
+        id: "cloud",
+        name: "Lichess Cloud",
+        url: "https://lichess.org",
+    };
+    expect(applyEngineEdit(cloud, { kind: "field", field: "color", value: "pink" })).toEqual({
+        ...cloud,
+        color: "pink",
+    });
+    expect(applyEngineEdit(cloud, { kind: "field", field: "version", value: "2" })).toBe(cloud);
+});
+
 test("draft acknowledgements retain only newest input and failure cannot poison another field", () => {
     const draft = new EngineEditDraft();
     const old = { kind: "field", field: "name", value: "Old" } as const;

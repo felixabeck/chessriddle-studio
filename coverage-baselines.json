@@ -177,6 +177,7 @@
           "src/components/trainingRun/**",
           "src/utils/chessRiddleTraining.ts",
           "src/utils/chessdb/**",
+          "src/utils/engineColors.ts",
           "src/utils/engineInstall.ts",
           "src/utils/engines.ts",
           "src/utils/moveSpeech.ts",

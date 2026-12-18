@@ -72,13 +72,10 @@ function AnalysisPanel() {
   );
 
   const listedEngines = useMemo(
-    () =>
-      loadedEngines
-        .map((engine, loadedIndex) => ({ engine, loadedIndex }))
-        .filter(({ engine }) => !shownEngineAreas.has(engineAreaId(engine.id))),
+    () => loadedEngines.filter((engine) => !shownEngineAreas.has(engineAreaId(engine.id))),
     [loadedEngines, shownEngineAreas],
   );
-  const listedIds = useMemo(() => listedEngines.map(({ engine }) => engine.id), [listedEngines]);
+  const listedIds = useMemo(() => listedEngines.map((engine) => engine.id), [listedEngines]);
 
   const reorderListed = useCallback(
     (fromListedIndex: number, toListedIndex: number) => {
@@ -134,7 +131,7 @@ function AnalysisPanel() {
         <Stack gap="xs" mr="xs">
           {listedEngines.length > 0 ? (
             <Stack ref={listRef} w="100%" gap="xs">
-              {listedEngines.map(({ engine, loadedIndex }, listedIndex) => {
+              {listedEngines.map((engine, listedIndex) => {
                 const area = engineAreaId(engine.id);
                 const canShowAsArea = arrangingAvailable && canTakeOutEngine(area);
                 return (
@@ -145,7 +142,6 @@ function AnalysisPanel() {
                     data-engine-card-id={engine.id}
                   >
                     <BestMoves
-                      id={loadedIndex}
                       engine={engine}
                       fen={rootFen}
                       moves={moves}

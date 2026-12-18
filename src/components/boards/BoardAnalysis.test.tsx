@@ -425,14 +425,12 @@ vi.mock("../panels/analysis/ReportPanel", () => ({
 }));
 vi.mock("../panels/analysis/BestMoves", () => ({
   default: ({
-    id,
     engine,
     mode,
     moves,
     onReturn,
     onStartPlacing,
   }: {
-    id: number;
     engine: Engine;
     mode?: string;
     moves?: string[];
@@ -442,7 +440,6 @@ vi.mock("../panels/analysis/BestMoves", () => ({
     <div
       data-testid="mock-engine-card"
       data-engine-id={engine.id}
-      data-color-index={id}
       data-mode={mode}
       data-moves={moves?.join(",")}
     >
@@ -1459,7 +1456,7 @@ describe("BoardAnalysis", () => {
     expect(card()?.getAttribute("data-moves")).toBe("e2e4,c7c5");
   });
 
-  test("pulled-out engine window renders once in its own tile without PanelArea header, preserves loaded-order color index, and returns via ×", async () => {
+  test("pulled-out engine window renders once in its own tile without PanelArea header and returns via ×", async () => {
     const first = { ...displayEngine, id: "first", name: "Alpha", loaded: true };
     const second = {
       ...displayEngine,
@@ -1484,7 +1481,6 @@ describe("BoardAnalysis", () => {
     expect(portal.querySelectorAll('[aria-label="Board.Area.ReturnToEngines"]')).toHaveLength(1);
     const card = portal.querySelector('[data-testid="mock-engine-card"]')!;
     expect(card.getAttribute("data-engine-id")).toBe(second.id);
-    expect(card.getAttribute("data-color-index")).toBe("1");
     expect(card.getAttribute("data-mode")).toBe("window");
 
     await act(async () => {

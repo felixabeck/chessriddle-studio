@@ -2657,6 +2657,8 @@
     "Engines.SaveError": "Não foi possível guardar a lista de motores.",
     "Engines.Selection.None": "Não há motores instalados. Primeiro, <addEngineLink>adicione um motor</addEngineLink>.",
     "Engines.Settings.AdvancedSettings": "Definições avançadas",
+    "Engines.Settings.ColorDescription": "Marca o cartão do motor e as suas setas no tabuleiro.",
+    "Engines.Settings.ColorPink": "Rosa",
     "Engines.Settings.EditJSON": "Editar JSON",
     "Engines.Settings.ExpertSettings_one": "Definições para especialistas ({{count}})",
     "Engines.Settings.ExpertSettings_many": "Definições para especialistas ({{count}})",

@@ -2759,6 +2759,8 @@
     "Engines.SaveError": "Не ўдалося захаваць спіс рухавікоў.",
     "Engines.Selection.None": "Няма ўсталяваных рухавікоў. Спачатку <addEngineLink>дадайце рухавік</addEngineLink>.",
     "Engines.Settings.AdvancedSettings": "Пашыраныя налады",
+    "Engines.Settings.ColorDescription": "Пазначае картку рухавіка і яго стрэлкі на дошцы.",
+    "Engines.Settings.ColorPink": "Ружовы",
     "Engines.Settings.EditJSON": "Рэдагаваць JSON",
     "Engines.Settings.ExpertSettings_one": "Экспертныя налады ({{count}})",
     "Engines.Settings.ExpertSettings_few": "Экспертныя налады ({{count}})",

@@ -346,8 +346,13 @@ test("real atom append waits for pending storage hydration", async () => {
         expect(hydrated).toHaveLength(2);
         expect(hydrated.map(({ name }) => name)).toEqual(["Stockfish", "Twin"]);
         expect(hydrated[1].id).not.toBe(engine.id);
-        expect(decodeOwnerValue(localStorage.getItem("engines")!)).toEqual([...hydrated, added]);
-        expect(store.get(enginesAtom)).toEqual([...hydrated, added]);
+        const saved = [
+            { ...hydrated[0], color: "blue" },
+            { ...hydrated[1], color: "green" },
+            { ...added, color: "yellow" },
+        ];
+        expect(decodeOwnerValue(localStorage.getItem("engines")!)).toEqual(saved);
+        expect(store.get(enginesAtom)).toEqual(saved);
     } finally {
         unsubscribe();
     }
@@ -443,7 +448,13 @@ test("restricted local removal stays omitted through refused persistence and lat
     const { createStore } = await import("jotai");
     const { enginesAtom } = await import("./atoms");
     const store = createStore();
-    const remote = { type: "chessdb" as const, id: "remote", name: "Cloud", url: "https://x" };
+    const remote = {
+        type: "chessdb" as const,
+        id: "remote",
+        name: "Cloud",
+        url: "https://x",
+        color: "green" as const,
+    };
     await store.set(enginesAtom, [engine, remote]);
     const bytes = localStorage.getItem("engines");
     let reject!: (error: Error) => void;
@@ -513,7 +524,7 @@ test("catalog atom publication waits for its one durable save and serializes wit
     expect(store.get(enginesAtom)).toEqual([]);
     releasePrepare();
     expect((await saved).saved).toBe(true);
-    expect(store.get(enginesAtom)).toEqual([{ ...engine, legacyAssessment: null }]);
+    expect(store.get(enginesAtom)).toEqual([{ ...engine, legacyAssessment: null, color: "blue" }]);
     await vi.waitFor(() => expect(releaseOrdinary).toEqual(expect.any(Function)));
     expect(writes.mock.calls.filter(([key]) => key === "engines")).toHaveLength(1);
     releaseOrdinary();
@@ -1118,7 +1129,7 @@ test.each(["decode", "hydrate"] as const)(
         expect(receipt).toMatchObject({ saved: true, synchronized: true });
         const saved = decodeEngineOwnerValue(decodeCompressedOrJson(seeded.readRaw("engines")!));
         expect(saved).toEqual({
-            value: [{ ...engine, legacyAssessment: null }],
+            value: [{ ...engine, legacyAssessment: null, color: "blue" }],
             receipts: mode === "hydrate" ? seeded.receipts : {},
         });
         expect(run.store.get(run.atoms.enginesAtom)).toEqual(saved?.value);
@@ -1172,7 +1183,7 @@ test.each([{ version: 2 }, { version: 1, future: true }])(
         expect(receipt).toMatchObject({ saved: true, synchronized: true });
         expect(
             decodeEngineOwnerValue(decodeCompressedOrJson(localStorage.getItem("engines")!)),
-        ).toEqual({ value: [{ ...engine, legacyAssessment: null }], receipts: {} });
+        ).toEqual({ value: [{ ...engine, legacyAssessment: null, color: "blue" }], receipts: {} });
         expect(mocks.report).not.toHaveBeenCalled();
     },
 );

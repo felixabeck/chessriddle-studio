@@ -2,7 +2,7 @@
 id: engines
 title: Satranç motorları ve analiz paneli
 summary: Yerel ve bulut motorları yükleme veya ekleme, UCI seçeneklerini yapılandırma ve tahta üzerinde canlı analiz kullanma.
-source: 3fb08a687f0bc9af
+source: f6e407f96cfbd209
 ---
 
 Satranç motorlarınızı [[page:engines]] ({{label:SideBar.Engines}}) sayfasından yönetin.
@@ -12,7 +12,7 @@ Motor eklemek için [[page:engines]] sayfasında {{label:Common.AddNew}} düğme
 - {{label:Engines.Add.Cloud}}: çevrimiçi analiz motorlarını (ChessDB veya Lichess Cloud) {{label:Common.Add}} ile ekleyin.
 - {{label:Engines.Add.FromFile}}: bilgisayarınızda zaten bulunan bir UCI motoru yürütülebilir dosyasını kaydedin.
 
-Yapılandırmak için [[page:engines]] sayfasında herhangi bir motoru seçin. Yerel motorlar için genel ayrıntıları düzenleyebilir, varsayılan UCI seçeneklerini (Threads, Hash ve MultiPV gibi) ayarlayabilir, Syzygy oyunsonu tabloları gibi kaynak dosyalar ekleyebilir, varsayılanlara dönmek için {{label:Engines.Settings.Reset}}, yapılandırmayı kopyalamak için {{label:Common.Duplicate}} veya kaldırmak için {{label:Common.Remove}} düğmelerine tıklayabilirsiniz. Bulut motorları için adı ve {{label:Engines.Settings.NumOfLines}} ayarını düzenleyebilirsiniz.
+Yapılandırmak için [[page:engines]] sayfasında herhangi bir motoru seçin. Yerel motorlar için genel ayrıntıları düzenleyebilir, varsayılan UCI seçeneklerini (Threads, Hash ve MultiPV gibi) ayarlayabilir, Syzygy oyunsonu tabloları gibi kaynak dosyalar ekleyebilir, varsayılanlara dönmek için {{label:Engines.Settings.Reset}}, yapılandırmayı kopyalamak için {{label:Common.Duplicate}} veya kaldırmak için {{label:Common.Remove}} düğmelerine tıklayabilirsiniz. Bulut motorları için adı ve {{label:Engines.Settings.NumOfLines}} ayarını düzenleyebilirsiniz. Her motor için {{label:Settings.Drawing.Color}} altında kartının ve tahtadaki oklarının rengini seçebilir, resmine tıklayarak başka bir resim seçebilirsiniz.
 
 Analiz tahtasında {{label:Board.Tabs.Analysis}} sekmesini açın:
 - Panelde hangi yüklü motorların çalıştırılacağını seçmek için {{label:Board.Analysis.SelectEngines}} düğmesine veya [[page:engines]] sayfasına geçmek için {{label:Board.Analysis.ManageEngines}} düğmesine tıklayın.

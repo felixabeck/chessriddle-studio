@@ -287,10 +287,12 @@ test.each(["selection", "link"])(
   },
 );
 
-test("cloud engines retain their cloud fallback without catalog resolution", async () => {
+test("cloud engines show their service's logo without catalog resolution", async () => {
   records = [{ type: "lichess", id: "cloud", name: "Cloud", url: "https://lichess.org" }];
   await render();
-  expect(card().querySelector("img")).toBeNull();
-  expect(card().querySelector(".lucide-cloud")).not.toBeNull();
+  expect(card().querySelector('svg[aria-label="Lichess"]')).not.toBeNull();
+  records = [{ type: "chessdb", id: "cloud", name: "Cloud", url: "https://chessdb.cn" }];
+  await render();
+  expect(card().querySelector("img")?.getAttribute("src")).toBe("/engines/chessdb.svg");
   expect(mocks.verify).not.toHaveBeenCalled();
 });

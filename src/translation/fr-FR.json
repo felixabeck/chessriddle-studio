@@ -2657,6 +2657,8 @@
     "Engines.SaveError": "La liste des moteurs n'a pas pu être enregistrée.",
     "Engines.Selection.None": "Aucun moteur n'est installé. Veuillez d'abord <addEngineLink>ajouter un moteur</addEngineLink>.",
     "Engines.Settings.AdvancedSettings": "Paramètres avancés",
+    "Engines.Settings.ColorDescription": "Marque la carte du moteur et ses flèches sur l'échiquier.",
+    "Engines.Settings.ColorPink": "Rose",
     "Engines.Settings.EditJSON": "Editer JSON",
     "Engines.Settings.ExpertSettings_one": "Paramètres experts ({{count}})",
     "Engines.Settings.ExpertSettings_many": "Paramètres experts ({{count}})",

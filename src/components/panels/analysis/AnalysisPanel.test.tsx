@@ -42,14 +42,12 @@ vi.mock("./BestMoves", () => ({
     return (
       <span
         data-engine-id={props.engine.id}
-        data-color-index={props.id}
         data-can-move-up={String(Boolean(props.canMoveUp))}
         data-can-move-down={String(Boolean(props.canMoveDown))}
         data-can-show-as-area={String(Boolean(props.canShowAsArea))}
       />
     );
   },
-  arrowColors: [{ strong: "blue" }, { strong: "green" }, { strong: "red" }, { strong: "yellow" }],
 }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -143,10 +141,11 @@ test("real-store reorder intent cannot resurrect a queued removal or overwrite n
   });
   await vi.waitFor(() =>
     expect(h.store.get(enginesAtom)).toEqual([
-      { ...unloaded, legacyAssessment: null },
-      { ...third, legacyAssessment: null },
-      { ...second, name: "Updated", version: "new", legacyAssessment: null },
-      { ...added, legacyAssessment: null },
+      // Every engine keeps the colour it had before the removal and the reorder.
+      { ...unloaded, legacyAssessment: null, color: "green" },
+      { ...third, legacyAssessment: null, color: "cyan" },
+      { ...second, name: "Updated", version: "new", legacyAssessment: null, color: "yellow" },
+      { ...added, legacyAssessment: null, color: "pink" },
     ]),
   );
 });
@@ -194,14 +193,14 @@ test("an engine card analyses the shown line, moves played beside a repertoire i
   expect(card.halfMoves).toBe(2);
 });
 
-test("pulled-out engines are omitted from the panel, remaining engines keep their loaded-order index, and all-out shows hint and hides start-all", async () => {
+test("pulled-out engines are omitted from the panel, remaining engines stay listed, and all-out shows hint and hides start-all", async () => {
   installResizeObserverStub();
   h = engineDisplayHarness();
   const first = { ...displayEngine, id: "first", loaded: true };
   const second = { ...displayEngine, id: "second", loaded: true };
   await h.store.set(enginesAtom, [first, second]);
 
-  // First engine pulled out -> only second is listed, keeping its loaded-order index 1.
+  // First engine pulled out -> only second is listed.
   await h.render(
     <BoardArrangementContext.Provider
       value={makeArrangementCtx({ shownEngineAreas: new Set([engineAreaId("first")]) })}
@@ -213,7 +212,6 @@ test("pulled-out engines are omitted from the panel, remaining engines keep thei
   );
   const listed = [...h.host.querySelectorAll("[data-engine-id]")];
   expect(listed.map((el) => el.getAttribute("data-engine-id"))).toEqual(["second"]);
-  expect(listed[0].getAttribute("data-color-index")).toBe("1");
   expect(
     h.host.querySelector('button[aria-label="Board.Analysis.EnableAllEngines"]'),
   ).not.toBeNull();

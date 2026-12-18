@@ -77,13 +77,6 @@ vi.mock("@/components/boards/BoardBar", () => ({
 }));
 vi.mock("@/components/boards/EvalBar", () => ({ default: () => null }));
 vi.mock("@/components/boards/MoveInput", () => ({ default: () => null }));
-vi.mock("@/components/panels/analysis/BestMoves", () => ({
-  arrowColors: [
-    { strong: "blue", pale: "paleBlue" },
-    { strong: "green", pale: "paleGreen" },
-    { strong: "red", pale: "paleRed" },
-  ],
-}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -217,15 +210,41 @@ test("engine arrows require this tab's enabled loaded engine at the cached index
 
   act(() => atoms.set(engineSettings(first.id), (settings) => ({ ...settings, enabled: true })));
   expect(boardConfig.drawable!.autoShapes!.map((shape) => shape.brush)).toEqual([
-    "green",
-    "paleGreen",
+    "yellow",
+    "paleYellow",
   ]);
 
   act(() => {
     atoms.set(engineSettings(first.id), (settings) => ({ ...settings, enabled: false }));
     atoms.set(engineSettings(second.id), (settings) => ({ ...settings, enabled: true }));
   });
-  expect(boardConfig.drawable!.autoShapes!.map((shape) => shape.brush)).toEqual(["red", "paleRed"]);
+  expect(boardConfig.drawable!.autoShapes!.map((shape) => shape.brush)).toEqual([
+    "cyan",
+    "paleCyan",
+  ]);
+});
+
+test("engine arrows take the engine's own colour, also for the fifth and later engines", () => {
+  engine.enabled = true;
+  engine.indices = [0, 5];
+  const atoms = render(defaultTree());
+  const engines = Array.from({ length: 6 }, (_, index) => ({
+    ...loadedEngine,
+    id: `engine-${index}`,
+    ...(index === 0 && { color: "pink" as const }),
+    ...(index === 5 && { color: "orange" as const }),
+  }));
+  act(() => {
+    atoms.set(enginesAtom, engines);
+    atoms.set(engineSettings("engine-0"), (settings) => ({ ...settings, enabled: true }));
+  });
+  const brushes = () => boardConfig.drawable!.autoShapes!.map((shape) => shape.brush);
+  expect(brushes()).toEqual(["enginePink", "paleEnginePink"]);
+  act(() => {
+    atoms.set(engineSettings("engine-0"), (settings) => ({ ...settings, enabled: false }));
+    atoms.set(engineSettings("engine-5"), (settings) => ({ ...settings, enabled: true }));
+  });
+  expect(brushes()).toEqual(["orange", "paleOrange"]);
 });
 
 test("hidden notation suppresses variation arrows", () => {

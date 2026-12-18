@@ -1,6 +1,6 @@
 import classes from "./LichessLogo.module.css";
 
-function LichessLogo({ size = 30 }: { size?: number }) {
+function LichessLogo({ size = 30 }: { size?: number | string }) {
   return (
     <svg
       viewBox="0 0 50 50"

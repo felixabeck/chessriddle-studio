@@ -52,6 +52,7 @@ import AssessmentSymbol from "./AssessmentSymbol";
 import classes from "./BestMoves.module.css";
 import EngineLogsModal from "./EngineLogsModal";
 import EngineSettingsForm from "./EngineSettingsForm";
+import { ENGINE_COLORS, engineColorVar, resolveEngineColors } from "@/utils/engineColors";
 import { EngineSwitchMenu } from "./EngineSwitchMenu";
 import LinesSlider, { LINE_COUNT_OPTIONS, LinesSelect } from "./LinesSlider";
 import { ThreatBadge } from "./ThreatBadge";
@@ -59,16 +60,7 @@ import { engineFailureMessage } from "./engineFailure";
 import { useDisplayedEngineLines } from "./useDisplayedEngineLines";
 import { useTabEngineSettings } from "./useTabEngineSettings";
 
-export const arrowColors = [
-  { strong: "blue", pale: "paleBlue" },
-  { strong: "green", pale: "paleGreen" },
-  { strong: "red", pale: "paleRed" },
-  { strong: "yellow", pale: "yellow" }, // there's no paleYellow in chessground
-];
-
 interface BestMovesProps {
-  /** Index in the loaded-engine order (determines arrow colour and status stripe). */
-  id: number;
   engine: Engine;
   fen: string;
   moves: string[];
@@ -93,7 +85,6 @@ interface BestMovesProps {
 }
 
 function BestMovesComponent({
-  id,
   engine,
   fen,
   moves,
@@ -117,6 +108,7 @@ function BestMovesComponent({
   const engineProgress = useAtomValue(engineProgressFamily({ engine: engine.id, tab: ownerTabId }));
   const [, setRetry] = useAtom(engineRetryFamily({ engine: engine.id, tab: ownerTabId }));
   const engines = useAtomValue(enginesAtom);
+  const color = resolveEngineColors(engines ?? [engine]).get(engine.id) ?? ENGINE_COLORS[0];
   const [expanded, setExpanded] = useAtom(useTabAtom(expandedEnginesFamily));
   const { settings, setSettings } = useTabEngineSettings(engine);
 
@@ -222,7 +214,7 @@ function BestMovesComponent({
           settings.enabled && !isGameOver && !failure
             ? threat
               ? "var(--cf-destructive)"
-              : `var(--mantine-color-${id < 4 ? arrowColors[id].strong : theme.primaryColor}-6)`
+              : engineColorVar(color)
             : "var(--cf-border-strong)",
       }}
     >
@@ -512,7 +504,6 @@ function BestMovesComponent({
 
 export default memo(BestMovesComponent, (prev, next) => {
   return (
-    prev.id === next.id &&
     prev.engine === next.engine &&
     prev.fen === next.fen &&
     equal(prev.moves, next.moves) &&

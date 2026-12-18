@@ -2,7 +2,7 @@
 id: engines
 title: Шахматные движки и панель анализа
 summary: Установка и добавление локальных и облачных движков, настройка параметров UCI и живой анализ на доске.
-source: 3fb08a687f0bc9af
+source: f6e407f96cfbd209
 ---
 
 Управляйте шахматными движками на странице [[page:engines]] ({{label:SideBar.Engines}}).
@@ -12,7 +12,7 @@ source: 3fb08a687f0bc9af
 - {{label:Engines.Add.Cloud}}: добавить онлайн-движки анализа (ChessDB или Lichess Cloud) с помощью {{label:Common.Add}}.
 - {{label:Engines.Add.FromFile}}: подключить исполняемый файл UCI-движка, уже находящийся на вашем компьютере.
 
-Выберите любой движок на странице [[page:engines]], чтобы настроить его. Для локальных движков можно изменить общие сведения, задать параметры UCI по умолчанию (например, Threads, Hash и MultiPV), подключить файлы ресурсов, такие как таблицы эндшпилей Syzygy, нажать {{label:Engines.Settings.Reset}} для возврата значений по умолчанию, {{label:Common.Duplicate}} для копирования конфигурации или {{label:Common.Remove}} для удаления. Для облачных движков можно изменить название и {{label:Engines.Settings.NumOfLines}}.
+Выберите любой движок на странице [[page:engines]], чтобы настроить его. Для локальных движков можно изменить общие сведения, задать параметры UCI по умолчанию (например, Threads, Hash и MultiPV), подключить файлы ресурсов, такие как таблицы эндшпилей Syzygy, нажать {{label:Engines.Settings.Reset}} для возврата значений по умолчанию, {{label:Common.Duplicate}} для копирования конфигурации или {{label:Common.Remove}} для удаления. Для облачных движков можно изменить название и {{label:Engines.Settings.NumOfLines}}. Для каждого движка в поле {{label:Settings.Drawing.Color}} можно выбрать цвет его карточки и стрелок на доске, а щёлкнув по его изображению, выбрать другое.
 
 На доске анализа откройте вкладку {{label:Board.Tabs.Analysis}}:
 - Нажмите {{label:Board.Analysis.SelectEngines}}, чтобы выбрать, какие установленные движки загрузить в панель, или {{label:Board.Analysis.ManageEngines}}, чтобы перейти на [[page:engines]].

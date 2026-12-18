@@ -2759,6 +2759,8 @@
     "Engines.SaveError": "Не удалось сохранить список движков.",
     "Engines.Selection.None": "Нет установленных движков. Сначала <addEngineLink>добавьте движок</addEngineLink>.",
     "Engines.Settings.AdvancedSettings": "Дополнительные настройки",
+    "Engines.Settings.ColorDescription": "Отмечает карточку движка и его стрелки на доске.",
+    "Engines.Settings.ColorPink": "Розовый",
     "Engines.Settings.EditJSON": "Редактировать JSON",
     "Engines.Settings.ExpertSettings_one": "Экспертные настройки ({{count}})",
     "Engines.Settings.ExpertSettings_few": "Экспертные настройки ({{count}})",

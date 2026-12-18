@@ -66,4 +66,6 @@ For contributing to this project please refer to the [Contributing guide](./CONT
 
 This software is licensed under GPL-3.0 License.
 
+The Lichess logo (`src/components/home/LichessLogo.tsx`) is by sadsnake1 and may only be used to refer to lichess.org; here it marks Lichess accounts and the Lichess Cloud engine. The ChessDB icon (`public/engines/chessdb.svg`) comes from the [ChessDB repository](https://github.com/noobpwnftw/chessdb) (Unlicense).
+
 The Alpha chess piece set (`public/pieces/alpha.css`), designed by Eric Bentzen, is not covered by the GPL. Felix Beck holds a lifelong licence from the designer to use it in ChessRiddle Studio. Reselling the design or images based on it is not permitted. Outside ChessRiddle Studio, the designer's own terms apply: free for personal, non-commercial use.

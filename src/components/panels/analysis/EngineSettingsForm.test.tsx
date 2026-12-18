@@ -186,7 +186,7 @@ test.each([
   { type: "chessdb", remote: false },
   { type: "lichess", remote: true },
 ] as const)(
-  "a $type cloud engine (remote=$remote) keeps lines and sync but offers no engine page or kill action",
+  "a $type cloud engine (remote=$remote) keeps lines and sync and opens its engine page, with no kill action",
   async ({ type, remote }) => {
     await render(
       vi.fn(),
@@ -197,8 +197,8 @@ test.each([
 
     expect(host.querySelector('[aria-label="Engines.Settings.NumOfLines"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="Board.Analysis.SyncGlobally"]')).not.toBeNull();
-    // Its Engines page holds only the name, these lines and removal: nothing to open.
-    expect(host.querySelector('[aria-label="Engines.Settings.OpenEngineSettings"]')).toBeNull();
+    // Its name, colour and picture are on the Engines page.
+    expect(host.querySelector('[aria-label="Engines.Settings.OpenEngineSettings"]')).not.toBeNull();
     expect(host.querySelector('[aria-label="Board.Analysis.KillEngine"]')).toBeNull();
   },
 );

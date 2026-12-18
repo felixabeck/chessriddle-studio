@@ -2759,6 +2759,8 @@
     "Engines.SaveError": "Не вдалося зберегти список рушіїв.",
     "Engines.Selection.None": "Немає встановлених рушіїв. Спочатку <addEngineLink>додайте рушій</addEngineLink>.",
     "Engines.Settings.AdvancedSettings": "Додаткові налаштування",
+    "Engines.Settings.ColorDescription": "Позначає картку рушія та його стрілки на дошці.",
+    "Engines.Settings.ColorPink": "Рожевий",
     "Engines.Settings.EditJSON": "Редагувати JSON",
     "Engines.Settings.ExpertSettings_one": "Експертні налаштування ({{count}})",
     "Engines.Settings.ExpertSettings_few": "Експертні налаштування ({{count}})",

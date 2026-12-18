@@ -2555,6 +2555,8 @@
     "Engines.SaveError": "The engine list could not be saved.",
     "Engines.Selection.None": "No engines installed. Please <addEngineLink>Add an engine</addEngineLink> first.",
     "Engines.Settings.AdvancedSettings": "Advanced settings",
+    "Engines.Settings.ColorDescription": "Marks the engine's card and its arrows on the board.",
+    "Engines.Settings.ColorPink": "Pink",
     "Engines.Settings.EditJSON": "Edit JSON",
     "Engines.Settings.ExpertSettings_one": "Expert settings ({{count}})",
     "Engines.Settings.ExpertSettings_other": "Expert settings ({{count}})",

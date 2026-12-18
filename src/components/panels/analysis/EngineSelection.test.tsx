@@ -58,7 +58,6 @@ vi.mock("@mantine/core", () => ({
 }));
 vi.mock("lucide-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("lucide-react")>()),
-  Cloud: () => null,
   Brain: () => null,
 }));
 vi.mock("@/components/common/LocalImage", () => ({ default: () => null }));

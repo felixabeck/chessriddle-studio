@@ -222,11 +222,11 @@ vi.mock("@mantine/core", () => ({
   Title: ({ children }: { children: React.ReactNode }) => <h1>{children}</h1>,
   UnstyledButton: ({ children }: { children: React.ReactNode }) => <button>{children}</button>,
 }));
+vi.mock("./EngineColorPicker", () => ({ EngineColorPicker: () => null }));
 vi.mock("lucide-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("lucide-react")>()),
   ChevronDown: () => null,
   ChevronRight: () => null,
-  Cloud: () => <svg aria-label="cloud" />,
   Copy: () => null,
   Brain: () => <svg aria-label="cpu" />,
   Folder: () => null,
@@ -284,6 +284,7 @@ const setAtomEngines = vi.fn(async (update: TestUpdate) => {
 vi.mock("jotai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("jotai")>()),
   useAtom: () => [atomEngines, setAtomEngines],
+  useSetAtom: () => setAtomEngines,
   useStore: () => ({ get: () => atomEngines }),
 }));
 

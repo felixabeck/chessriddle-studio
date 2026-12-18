@@ -2,7 +2,7 @@
 id: engines
 title: Moteurs d’échecs et panneau d’analyse
 summary: Installez ou ajoutez des moteurs locaux et cloud, configurez les options UCI et utilisez l’analyse en direct sur l’échiquier.
-source: 3fb08a687f0bc9af
+source: f6e407f96cfbd209
 ---
 
 Gérez vos moteurs d’échecs sur [[page:engines]] ({{label:SideBar.Engines}}).
@@ -12,7 +12,7 @@ Pour ajouter un moteur, cliquez sur {{label:Common.AddNew}} sur [[page:engines]]
 - {{label:Engines.Add.Cloud}} : ajoutez des moteurs d’analyse en ligne (ChessDB ou Lichess Cloud) avec {{label:Common.Add}}.
 - {{label:Engines.Add.FromFile}} : enregistrez un exécutable de moteur UCI déjà présent sur votre ordinateur.
 
-Sélectionnez n’importe quel moteur sur [[page:engines]] pour le configurer. Pour les moteurs locaux, vous pouvez modifier les informations générales, définir les options UCI par défaut (telles que Threads, Hash et MultiPV), joindre des fichiers de ressources comme des tables de finales Syzygy, cliquer sur {{label:Engines.Settings.Reset}} pour rétablir les valeurs par défaut, {{label:Common.Duplicate}} pour copier la configuration ou {{label:Common.Remove}} pour le supprimer. Pour les moteurs cloud, vous pouvez modifier le nom et {{label:Engines.Settings.NumOfLines}}.
+Sélectionnez n’importe quel moteur sur [[page:engines]] pour le configurer. Pour les moteurs locaux, vous pouvez modifier les informations générales, définir les options UCI par défaut (telles que Threads, Hash et MultiPV), joindre des fichiers de ressources comme des tables de finales Syzygy, cliquer sur {{label:Engines.Settings.Reset}} pour rétablir les valeurs par défaut, {{label:Common.Duplicate}} pour copier la configuration ou {{label:Common.Remove}} pour le supprimer. Pour les moteurs cloud, vous pouvez modifier le nom et {{label:Engines.Settings.NumOfLines}}. Pour chaque moteur, vous pouvez choisir sous {{label:Settings.Drawing.Color}} la couleur de sa carte et de ses flèches sur l'échiquier, et cliquer sur son image pour en choisir une autre.
 
 Sur l’échiquier d’analyse, ouvrez l’onglet {{label:Board.Tabs.Analysis}} :
 - Cliquez sur {{label:Board.Analysis.SelectEngines}} pour choisir les moteurs installés chargés dans le panneau, ou sur {{label:Board.Analysis.ManageEngines}} pour aller sur [[page:engines]].

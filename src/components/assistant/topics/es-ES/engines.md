@@ -2,7 +2,7 @@
 id: engines
 title: Motores de ajedrez y el panel de análisis
 summary: Instala o añade motores locales y en la nube, configura opciones UCI y usa el análisis en vivo en el tablero.
-source: 3fb08a687f0bc9af
+source: f6e407f96cfbd209
 ---
 
 Gestiona tus motores de ajedrez en [[page:engines]] ({{label:SideBar.Engines}}).
@@ -12,7 +12,7 @@ Para añadir un motor, haz clic en {{label:Common.AddNew}} en [[page:engines]] p
 - {{label:Engines.Add.Cloud}}: añade motores de análisis en línea (ChessDB o Lichess Cloud) con {{label:Common.Add}}.
 - {{label:Engines.Add.FromFile}}: registra un binario de motor UCI que ya tengas en tu ordenador.
 
-Selecciona cualquier motor en [[page:engines]] para configurarlo. En los motores locales puedes editar los detalles generales, definir opciones UCI predeterminadas (como Threads, Hash y MultiPV), adjuntar archivos de recursos como tablas de finales Syzygy, hacer clic en {{label:Engines.Settings.Reset}} para restaurar los valores predeterminados, {{label:Common.Duplicate}} para copiar la configuración o {{label:Common.Remove}} para quitarlo. En los motores en la nube puedes editar el nombre y {{label:Engines.Settings.NumOfLines}}.
+Selecciona cualquier motor en [[page:engines]] para configurarlo. En los motores locales puedes editar los detalles generales, definir opciones UCI predeterminadas (como Threads, Hash y MultiPV), adjuntar archivos de recursos como tablas de finales Syzygy, hacer clic en {{label:Engines.Settings.Reset}} para restaurar los valores predeterminados, {{label:Common.Duplicate}} para copiar la configuración o {{label:Common.Remove}} para quitarlo. En los motores en la nube puedes editar el nombre y {{label:Engines.Settings.NumOfLines}}. Para cada motor puedes elegir en {{label:Settings.Drawing.Color}} el color de su tarjeta y de sus flechas en el tablero, y hacer clic en su imagen para elegir otra.
 
 En el tablero de análisis, abre la pestaña {{label:Board.Tabs.Analysis}}:
 - Haz clic en {{label:Board.Analysis.SelectEngines}} para elegir qué motores instalados se cargan en el panel, o en {{label:Board.Analysis.ManageEngines}} para ir a [[page:engines]].

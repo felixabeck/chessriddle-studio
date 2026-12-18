@@ -201,6 +201,7 @@
         "src/components/trainingRun/**",
         "src/components/puzzles/**",
         "src/utils/chessdb/**",
+        "src/utils/engineColors.ts",
         "src/utils/engines.ts",
         "src/utils/engineInstall.ts",
         "src/utils/chessRiddleTraining.ts",

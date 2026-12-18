@@ -2,7 +2,7 @@
 id: engines
 title: Шахові рушії та панель аналізу
 summary: Встановлення й додавання локальних та хмарних рушіїв, налаштування параметрів UCI і живий аналіз на дошці.
-source: 3fb08a687f0bc9af
+source: f6e407f96cfbd209
 ---
 
 Керуйте своїми шаховими рушіями на сторінці [[page:engines]] ({{label:SideBar.Engines}}).
@@ -12,7 +12,7 @@ source: 3fb08a687f0bc9af
 - {{label:Engines.Add.Cloud}}: додати онлайн-рушії аналізу (ChessDB або Lichess Cloud) через {{label:Common.Add}}.
 - {{label:Engines.Add.FromFile}}: зареєструвати виконуваний файл UCI-рушія, що вже є на вашому комп’ютері.
 
-Виберіть будь-який рушій на сторінці [[page:engines]], щоб налаштувати його. Для локальних рушіїв можна редагувати загальні відомості, задавати типові параметри UCI (наприклад, Threads, Hash і MultiPV), підключати файли ресурсів на кшталт таблиць Syzygy, натискати {{label:Engines.Settings.Reset}} для повернення до типових значень, {{label:Common.Duplicate}} для копіювання конфігурації або {{label:Common.Remove}} для видалення. Для хмарних рушіїв можна змінювати назву та {{label:Engines.Settings.NumOfLines}}.
+Виберіть будь-який рушій на сторінці [[page:engines]], щоб налаштувати його. Для локальних рушіїв можна редагувати загальні відомості, задавати типові параметри UCI (наприклад, Threads, Hash і MultiPV), підключати файли ресурсів на кшталт таблиць Syzygy, натискати {{label:Engines.Settings.Reset}} для повернення до типових значень, {{label:Common.Duplicate}} для копіювання конфігурації або {{label:Common.Remove}} для видалення. Для хмарних рушіїв можна змінювати назву та {{label:Engines.Settings.NumOfLines}}. Для кожного рушія в полі {{label:Settings.Drawing.Color}} можна вибрати колір його картки та стрілок на дошці, а клацнувши його зображення, вибрати інше.
 
 На дошці аналізу відкрийте вкладку {{label:Board.Tabs.Analysis}}:
 - Натисніть {{label:Board.Analysis.SelectEngines}}, щоб вибрати, які встановлені рушії завантажити в панель, або {{label:Board.Analysis.ManageEngines}}, щоб перейти на [[page:engines]].

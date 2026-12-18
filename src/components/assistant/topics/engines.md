@@ -11,7 +11,7 @@ To add an engine, click {{label:Common.AddNew}} on [[page:engines]] to open {{la
 - {{label:Engines.Add.Cloud}}: add online analysis engines (ChessDB or Lichess Cloud) with {{label:Common.Add}}.
 - {{label:Engines.Add.FromFile}}: register a UCI engine binary already on your computer.
 
-Select any engine on [[page:engines]] to configure it. For local engines you can edit general details, set default UCI options (such as Threads, Hash, and MultiPV), attach resource files like Syzygy tablebases, click {{label:Engines.Settings.Reset}} to restore defaults, {{label:Common.Duplicate}} to copy the configuration, or {{label:Common.Remove}} to remove it. For cloud engines you can edit the name and {{label:Engines.Settings.NumOfLines}}.
+Select any engine on [[page:engines]] to configure it. For local engines you can edit general details, set default UCI options (such as Threads, Hash, and MultiPV), attach resource files like Syzygy tablebases, click {{label:Engines.Settings.Reset}} to restore defaults, {{label:Common.Duplicate}} to copy the configuration, or {{label:Common.Remove}} to remove it. For cloud engines you can edit the name and {{label:Engines.Settings.NumOfLines}}. For every engine you can pick the {{label:Settings.Drawing.Color}} of its card and its arrows on the board, and click its picture to choose another one.
 
 On the analysis board, open the {{label:Board.Tabs.Analysis}} tab:
 - Click {{label:Board.Analysis.SelectEngines}} to choose which installed engines are loaded in the panel, or {{label:Board.Analysis.ManageEngines}} to jump to [[page:engines]].

@@ -2555,6 +2555,8 @@
     "Engines.SaveError": "Die Engineliste konnte nicht gespeichert werden.",
     "Engines.Selection.None": "Keine Engines installiert. Bitte <addEngineLink>füge zuerst eine Engine hinzu</addEngineLink>.",
     "Engines.Settings.AdvancedSettings": "Erweiterte Einstellungen",
+    "Engines.Settings.ColorDescription": "Markiert die Karte der Engine und ihre Pfeile auf dem Brett.",
+    "Engines.Settings.ColorPink": "Rosa",
     "Engines.Settings.EditJSON": "JSON bearbeiten",
     "Engines.Settings.ExpertSettings_one": "Experteneinstellungen ({{count}})",
     "Engines.Settings.ExpertSettings_other": "Experteneinstellungen ({{count}})",

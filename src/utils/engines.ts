@@ -1,3 +1,4 @@
+import { engineColorSchema } from "@/utils/engineColors";
 import { tauri } from "@/platform/tauri";
 import type { Platform } from "@/platform/native";
 import { CatalogVerificationError, loadSignedCatalog } from "@/utils/signedCatalog";
@@ -193,6 +194,7 @@ export const localEngineSchema = z.object({
     handle: engineHandleSchema,
     filename: z.string().min(1),
     imageHandle: engineImageHandleSchema.nullish(),
+    color: engineColorSchema.nullish(),
     elo: z.number().nullish(),
     downloadSize: z.number().nullish(),
     downloadLink: z.string().nullish(),
@@ -303,6 +305,7 @@ const remoteEngineSchema = z.object({
     name: z.string(),
     url: z.string(),
     imageHandle: engineImageHandleSchema.nullish(),
+    color: engineColorSchema.nullish(),
     loaded: z.boolean().nullish(),
     enabled: z.boolean().nullish(),
     go: goModeSchema.nullish(),

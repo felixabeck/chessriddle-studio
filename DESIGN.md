@@ -124,6 +124,8 @@ Mantine's built-in named palettes remain default except the explicitly warm `dar
 scale. New `danger`, `success`, `warning`, `info` palettes carry chrome feedback.
 `warning` is distinct from the warm brown `chart-4` used by warning badges, and
 info badges use `chart-1` while the info palette derives from `chart-6`.
+Each engine keeps one colour for its card and its arrows (`ENGINE_COLORS` in `src/utils/engineColors.ts`); red marks the
+threat and is never an engine colour. A cloud engine without a picture shows its service's logo, never a generic cloud.
 Engine arrow hues, NAG annotation colours, drawing brushes, premove/check overlays
 and existing per-board coordinate colours retain their board meaning. A glyph or label drawn on a
 mark's filled hue (the board badge and the active Annotate button) takes
@@ -257,7 +259,6 @@ and meaning. Entries marked closest by meaning have no exact reference slot.
 | Paste text into a notes import | `ClipboardPaste` | Closest by meaning |
 | Directory, open directory and move file | `Folder`, `FolderOpen`, `FolderSymlink` | Closest by meaning |
 | Database and empty database list | `Database`, `DatabaseX` | Closest by meaning |
-| Cloud engine | `Cloud` | Closest by meaning |
 | External FIDE profile | `ExternalLink` | `web/src/components/puzzle/SourceGameLink.tsx:17` |
 | Advanced filters and log filter | `EllipsisVertical`, `ListFilter` | Closest by meaning |
 | Pattern filters of the game list (structures, endgames, game events, castling) | `Shapes` | Closest by meaning |

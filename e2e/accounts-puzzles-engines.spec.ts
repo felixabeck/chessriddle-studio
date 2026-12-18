@@ -2884,6 +2884,45 @@ for (const [outcome, reason] of [
     });
 }
 
+test("accounts-puzzles-engines: a cloud engine shows its logo and takes a color", async ({
+    page,
+    mockScenario,
+    capture,
+}) => {
+    await page.addInitScript(() => {
+        localStorage.setItem("font-size", "100");
+        if (localStorage.getItem("engines")) return;
+        localStorage.setItem(
+            "engines",
+            JSON.stringify([
+                { type: "chessdb", id: "cdb", name: "ChessDB", url: "https://chessdb.cn" },
+                { type: "lichess", id: "cloud", name: "Lichess Cloud", url: "https://lichess.org" },
+            ]),
+        );
+    });
+    await mockScenario({});
+    await page.goto("/engines?selected=1");
+    await expect(page.getByRole("radio", { name: "Green", exact: true })).toBeChecked();
+    const saved = () => page.evaluate(() => localStorage.getItem("engines"));
+    const before = await saved();
+    await page.getByRole("radio", { name: "Pink", exact: true }).click();
+    await expect(page.getByRole("radio", { name: "Pink", exact: true })).toBeChecked();
+    // The swatch changes at once; the reload must wait for the saved list.
+    await expect.poll(saved).not.toBe(before);
+    await preserveStorageForReload(page);
+    await expect(page.getByRole("radio", { name: "Pink", exact: true })).toBeChecked();
+    await expect(page.getByRole("button", { name: "Select image", exact: true })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await capture("engine-settings-cloud");
+    await expect(page).toHaveScreenshot("engine-settings-cloud.png", { fullPage: true });
+    await page.setViewportSize({ width: 320, height: 1100 });
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await capture("engine-settings-cloud-320px");
+    await expect(page).toHaveScreenshot("engine-settings-cloud-320px.png", { fullPage: true });
+});
+
 test("accounts-puzzles-engines: explains known settings and reveals experts and target Elo", async ({
     page,
     mockScenario,

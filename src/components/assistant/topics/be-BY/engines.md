@@ -2,7 +2,7 @@
 id: engines
 title: Шахматныя рухавікі і панэль аналізу
 summary: Усталяванне і даданне лакальных і хмарных рухавікоў, налада параметраў UCI і жывы аналіз на дошцы.
-source: 3fb08a687f0bc9af
+source: f6e407f96cfbd209
 ---
 
 Кіруйце сваімі шахматнымі рухавікамі на старонцы [[page:engines]] ({{label:SideBar.Engines}}).
@@ -12,7 +12,7 @@ source: 3fb08a687f0bc9af
 - {{label:Engines.Add.Cloud}}: дадаць анлайн-рухавікі аналізу (ChessDB або Lichess Cloud) праз {{label:Common.Add}}.
 - {{label:Engines.Add.FromFile}}: зарэгістраваць выканальны файл UCI-рухавіка, які ўжо ёсць на вашым камп’ютары.
 
-Выберыце любы рухавік на старонцы [[page:engines]], каб наладзіць яго. Для лакальных рухавікоў можна рэдагаваць агульныя звесткі, задаваць параметры UCI па змаўчанні (напрыклад, Threads, Hash і MultiPV), далучаць файлы рэсурсаў, такія як табліцы Syzygy, націскаць {{label:Engines.Settings.Reset}} для скіду да стандартных значэнняў, {{label:Common.Duplicate}} для капіявання канфігурацыі або {{label:Common.Remove}} для выдалення. Для хмарных рухавікоў можна змяняць назву і {{label:Engines.Settings.NumOfLines}}.
+Выберыце любы рухавік на старонцы [[page:engines]], каб наладзіць яго. Для лакальных рухавікоў можна рэдагаваць агульныя звесткі, задаваць параметры UCI па змаўчанні (напрыклад, Threads, Hash і MultiPV), далучаць файлы рэсурсаў, такія як табліцы Syzygy, націскаць {{label:Engines.Settings.Reset}} для скіду да стандартных значэнняў, {{label:Common.Duplicate}} для капіявання канфігурацыі або {{label:Common.Remove}} для выдалення. Для хмарных рухавікоў можна змяняць назву і {{label:Engines.Settings.NumOfLines}}. Для кожнага рухавіка можна выбраць {{label:Settings.Drawing.Color}} яго карткі і стрэлак на дошцы, а націснуўшы на яго выяву, выбраць іншую.
 
 На дошцы аналізу адкрыйце ўкладку {{label:Board.Tabs.Analysis}}:
 - Націсніце {{label:Board.Analysis.SelectEngines}}, каб выбраць, якія ўсталяваныя рухавікі загрузіць у панэль, або {{label:Board.Analysis.ManageEngines}}, каб перайсці на [[page:engines]].

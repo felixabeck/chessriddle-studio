@@ -23,17 +23,18 @@ import { useToggle } from "@mantine/hooks";
 import AppModal from "../common/AppModal";
 import { AlertCircle, ChevronDown, ChevronRight, Copy, Folder, ImagePlus } from "lucide-react";
 import { useAtom, useStore } from "jotai";
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { match, P } from "ts-pattern";
 import DraftNumberInput from "@/components/common/DraftNumberInput";
-import { IconAction } from "@/components/common/IconAction";
 import { notifyUnlessCancelled, runUnlessCancelled } from "@/components/files/notifyError";
 import { enginesAtom } from "@/state/atoms";
 import type { EngineOwnerSaveReceipt } from "@/state/engineOwnerStorage";
 import { useEngineEditDraft } from "./engineEditDraft";
 import { useEngineConfig } from "./useEngineConfig";
-import { EngineAttachmentDraft, replaceEngineById } from "./engineAttachments";
+import { type EngineAttachmentDraft, replaceEngineById } from "./engineAttachments";
+import { EngineColorPicker } from "./EngineColorPicker";
+import { useEngineAttachments } from "./useEngineAttachments";
 import {
   isEngineResourceFileOptionName,
   isEngineResourcePathOptionName,
@@ -50,7 +51,7 @@ import ConfirmModal from "../common/ConfirmModal";
 import GoModeInput from "../common/GoModeInput";
 import { searchLimitHelp } from "../common/searchLimitHelp";
 import UpgradeEngineModal from "./UpgradeEngineModal";
-import EnginePortrait from "./EnginePortrait";
+import { EnginePortraitPicker } from "./EnginePortraitPicker";
 import { getEngineOptionPresentation } from "./engineOptionCatalog";
 import classes from "./EnginesPage.module.css";
 
@@ -66,7 +67,6 @@ export default function EngineSettings({
   compact: boolean;
 }) {
   const { t } = useTranslation();
-  const errorTitle = t("Common.Error");
   const [upgradeOpened, setUpgradeOpened] = useState(false);
   const [expertOpened, setExpertOpened] = useState(false);
   const optionsId = useId();
@@ -83,38 +83,9 @@ export default function EngineSettings({
     };
   }, [engine.id, selected]);
   const targetId = engine.id;
-  const attachmentDraft = useRef(new EngineAttachmentDraft());
-  useEffect(() => {
-    const draft = new EngineAttachmentDraft();
-    attachmentDraft.current = draft;
-    return () => {
-      void draft.close().catch((error) => notifyUnlessCancelled(errorTitle, error));
-    };
-  }, [errorTitle, targetId]);
+  const { attachmentDraft, saveAttachment, changeImage } = useEngineAttachments(engine);
   const { data: options, error: configError } = useEngineConfig(engine);
   const configFailure = configError === undefined ? null : errorUnlessCancelled(configError);
-
-  const saveAttachment = useCallback(
-    async (
-      draft: EngineAttachmentDraft,
-      update: (current: LocalEngine) => LocalEngine,
-      isDraftCurrent: () => boolean,
-    ) => {
-      const submittedAttachments = draft.submission();
-      let applied = false;
-      const receipt = await setEngines((prev) =>
-        prev.map((item) => {
-          if (item.id !== targetId || item.type !== "local" || !isDraftCurrent()) return item;
-          applied = true;
-          return update(item);
-        }),
-      );
-      if (!applied) return false;
-      await draft.adopt(receipt, submittedAttachments);
-      return true;
-    },
-    [setEngines, targetId],
-  );
 
   const defaultsAttempt = useRef<unknown>(null);
   useEffect(() => {
@@ -144,19 +115,6 @@ export default function EngineSettings({
           },
         };
       }) || [];
-
-  function changeImage() {
-    void runUnlessCancelled(t("Common.Error"), async () => {
-      const draft = attachmentDraft.current;
-      const imageHandle = await draft.issue(
-        "image",
-        () => tauri.issueEngineImage(),
-        (accepted, isCurrent) =>
-          saveAttachment(draft, (current) => ({ ...current, imageHandle: accepted }), isCurrent),
-      );
-      return imageHandle;
-    });
-  }
 
   function setSetting(
     name: string,
@@ -477,28 +435,15 @@ export default function EngineSettings({
                 }
               />
             </Group>
+            <EngineColorPicker
+              engine={displayed}
+              onChange={(value) => submit({ kind: "field", field: "color", value })}
+            />
           </Stack>
           <Center className={classes.portrait} w={compact ? "100%" : undefined}>
-            <EnginePortrait
-              engine={engine}
-              imageProps={{ mah: "10rem", maw: "100%", fit: "contain" }}
-              selectImage={{ label: t("Engines.Settings.SelectImage"), onClick: changeImage }}
-              fallback={
-                <IconAction
-                  label={t("Engines.Settings.SelectImage")}
-                  size="10rem"
-                  variant="subtle"
-                  styles={{
-                    root: {
-                      border: "1px dashed",
-                    },
-                  }}
-                  onClick={changeImage}
-                >
-                  <ImagePlus size="2.5rem" />
-                </IconAction>
-              }
-            />
+            <EnginePortraitPicker engine={engine} onSelect={changeImage}>
+              <ImagePlus size="2.5rem" />
+            </EnginePortraitPicker>
           </Center>
         </Group>
         <Divider variant="dashed" label={t("Engines.Settings.SearchSettings")} />
@@ -573,7 +518,12 @@ export default function EngineSettings({
                     if (index < 0) return current;
                     const source = current[index];
                     const copy = [...current];
-                    copy.splice(index + 1, 0, { ...source, id, name: `${source.name} (Copy)` });
+                    copy.splice(index + 1, 0, {
+                      ...source,
+                      id,
+                      name: `${source.name} (Copy)`,
+                      color: undefined,
+                    });
                     inserted = true;
                     return copy;
                   });

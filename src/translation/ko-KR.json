@@ -2453,6 +2453,8 @@
     "Engines.SaveError": "엔진 목록을 저장할 수 없습니다.",
     "Engines.Selection.None": "설치된 엔진이 없습니다. 먼저 <addEngineLink>엔진 추가</addEngineLink>를 눌러주세요.",
     "Engines.Settings.AdvancedSettings": "고급 설정",
+    "Engines.Settings.ColorDescription": "엔진 카드와 보드 위 화살표를 표시하는 색입니다.",
+    "Engines.Settings.ColorPink": "분홍",
     "Engines.Settings.EditJSON": "JSON 편집",
     "Engines.Settings.ExpertSettings_other": "전문가 설정 ({{count}})",
     "Engines.Settings.NoEngine": "선택된 엔진 없음",

@@ -149,7 +149,6 @@ vi.mock("../common/ShowMaterial", async (importOriginal) => {
 vi.mock("../common/IconAction", () => ({ default: () => null }));
 const fideInfo = vi.hoisted(() => vi.fn((_props: ComponentProps<typeof FideInfo>) => null));
 vi.mock("../common/FideInfo", () => ({ default: fideInfo }));
-vi.mock("../panels/analysis/BestMoves", () => ({ arrowColors: [] }));
 
 let host: HTMLDivElement;
 let root: Root;

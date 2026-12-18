@@ -4,10 +4,12 @@ import { useTranslation } from "react-i18next";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { enginesAtom } from "@/state/atoms";
 import type { Engine, LocalEngine } from "@/utils/engines";
+import type { EngineColor } from "@/utils/engineColors";
 import type { EngineOption } from "@/bindings";
 
 export type EngineEditIntent =
     | { kind: "field"; field: "name"; value: string }
+    | { kind: "field"; field: "color"; value: EngineColor }
     | { kind: "field"; field: "version"; value: string }
     | { kind: "field"; field: "elo"; value: number | undefined }
     | { kind: "field"; field: "go"; value: LocalEngine["go"] }
@@ -18,7 +20,8 @@ export type EngineEditIntent =
 /** Applies only the accepted fields to the latest record. Missing identities stay missing. */
 export function applyEngineEdit(engine: Engine, intent: EngineEditIntent): Engine {
     if (intent.kind === "field") {
-        if (intent.field !== "name" && engine.type !== "local") return engine;
+        const shared = intent.field === "name" || intent.field === "color";
+        if (!shared && engine.type !== "local") return engine;
         return { ...engine, [intent.field]: intent.value };
     }
     if (intent.kind === "reset") return { ...engine, settings: intent.settings };

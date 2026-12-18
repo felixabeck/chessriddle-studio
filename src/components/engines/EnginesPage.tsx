@@ -15,7 +15,7 @@ import {
   Title,
 } from "@mantine/core";
 import InstallStockfishButton from "./InstallStockfishButton";
-import { Cloud, Plus, Search } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { EngineIcon } from "@/components/common/iconCatalog";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useStore } from "jotai";
@@ -34,7 +34,11 @@ import GenericCard from "../common/GenericCard";
 import OpenFolderButton from "../common/OpenFolderButton";
 import LinesSlider from "../panels/analysis/LinesSlider";
 import AddEngine from "./AddEngine";
+import { EngineColorPicker } from "./EngineColorPicker";
+import { EngineDefaultIcon } from "./EngineDefaultIcon";
 import EnginePortrait from "./EnginePortrait";
+import { EnginePortraitPicker } from "./EnginePortraitPicker";
+import { useEngineAttachments } from "./useEngineAttachments";
 import classes from "./EnginesPage.module.css";
 import EngineSettings from "./EngineSettings";
 
@@ -230,6 +234,7 @@ function CloudSettings({
   const { t } = useTranslation();
   const [, save] = useAtom(enginesAtom);
   const { displayed, submit } = useEngineEditDraft(engine);
+  const { changeImage } = useEngineAttachments(engine);
   const store = useStore();
   const alive = useRef(true);
   useEffect(() => {
@@ -242,12 +247,26 @@ function CloudSettings({
     <ScrollArea h={compact ? "auto" : "100%"} scrollbars="y" offsetScrollbars="present">
       <Stack>
         <Divider variant="dashed" label={t("Common.GeneralSettings")} />
-        <TextInput
-          w={compact ? "100%" : "50%"}
-          label={t("Common.Name")}
-          value={displayed.name}
-          onChange={(e) => submit({ kind: "field", field: "name", value: e.currentTarget.value })}
-        />
+        <Group grow={!compact} align="start" wrap="nowrap" className={classes.general}>
+          <Stack miw={0} w={compact ? "100%" : undefined}>
+            <TextInput
+              label={t("Common.Name")}
+              value={displayed.name}
+              onChange={(e) =>
+                submit({ kind: "field", field: "name", value: e.currentTarget.value })
+              }
+            />
+            <EngineColorPicker
+              engine={displayed}
+              onChange={(value) => submit({ kind: "field", field: "color", value })}
+            />
+          </Stack>
+          <Center className={classes.portrait} w={compact ? "100%" : undefined}>
+            <EnginePortraitPicker engine={engine} onSelect={changeImage}>
+              <EngineDefaultIcon engine={engine} size="5rem" />
+            </EnginePortraitPicker>
+          </Center>
+        </Group>
         <Divider variant="dashed" label={t("Engines.Settings.AdvancedSettings")} />
         <Stack w={compact ? "100%" : "50%"} className={classes.cloudLines}>
           <Text fw="bold">{t("Engines.Settings.NumOfLines")}</Text>
@@ -311,7 +330,7 @@ export function EngineName({ engine, compact = false }: { engine: Engine; compac
       <EnginePortrait
         engine={engine}
         imageProps={{ h: "2.5rem", fit: "contain", flex: 0 }}
-        fallback={engine.type !== "local" ? <Cloud size="2.5rem" /> : <EngineIcon size="2.5rem" />}
+        fallback={<EngineDefaultIcon engine={engine} size="2.5rem" />}
       />
       <Stack gap={0} miw={0}>
         <Text

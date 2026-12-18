@@ -1848,3 +1848,11 @@ finding ids and date.
 - **Ruled out:** System voices (the website's decision of 2026-10-02: everyone hears the same voice). Shipping the recordings with the app (about 50 MB per language).
 - **Decided by the implementing session (not Felix's words):** one voice per language, the one the website plays by default, without a choice between male and female in English. The arrow keys step through the voice's list until the first move is entered, and the first entered move ends the reading. The voice uses the volume of the move sounds, or full volume where those are muted. Technical record: `d-20261218-12`.
 - **Date:** 2026-12-18.
+
+## 2026-12-18 — Every engine keeps its own color, and cloud engines have pictures
+
+- **Question:** How are the colors of the engine cards set, can the user change them, and why do cloud engines have no picture?
+- **Choice (Felix, 2026-12-18, accepting the recommendation):** Each engine keeps its own color when the engines are reordered, and the user changes it in the engine's settings. Red is never assigned to an engine, so it always means the threat. Cloud engines get the same image picker as local ones; Lichess Cloud and ChessDB show their logos by default where the logo terms allow it.
+- **Felix's words (verbatim, 2026-12-18):** "How are those colors for the engine set? Can I somehow change this? And why is there no photo for the cloud engines? No avatar. Is this on purpose?" On the recommendation: "Do everything as you recommend. Full auto on a separate worktree." On the pictures: "check if there are pictures available that we can directly use for those."
+- **Decided by the implementing session (not Felix's words):** six colors to choose from, red and purple left out; engines beyond the fourth draw arrows too; the gear on a cloud engine's card links to its settings on the Engines page. The ChessDB picture is the general piece its site uses as its icon.
+- **Date:** 2026-12-18.

@@ -67,9 +67,10 @@ const engine: LocalEngine = {
   version: "18",
   filename: "stockfish",
   handle: { id: { id: "same-path" }, kind: "engine" },
+  color: "blue",
   settings: [],
 };
-const twin: LocalEngine = { ...engine, id: "twin" };
+const twin: LocalEngine = { ...engine, id: "twin", color: "green" };
 const store = getDefaultStore();
 let host: HTMLDivElement;
 let root: Root;
@@ -589,6 +590,8 @@ test("duplicate refusal preserves selection and a saved duplicate selects its im
   expect(created.id).not.toBe(engine.id);
   expect(created.id).not.toBe(twin.id);
   expect(created.name).toBe("Stockfish (Copy)");
+  // The copy is told apart from its source by a colour of its own.
+  expect(store.get(enginesAtom)!.map(({ color }) => color)).toEqual(["blue", "yellow", "green"]);
 });
 
 test("duplicate completion after navigation cannot steal selection", async () => {
@@ -816,4 +819,52 @@ test("refused defaults are attempted once and Reset settles its options through 
       { type: "string", name: "Threads", value: "1" },
     ]),
   );
+});
+
+test("a local engine takes a picked colour", async () => {
+  await mount();
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Orange"]')!.click(),
+  );
+  await vi.waitFor(() =>
+    expect(store.get(enginesAtom)!.map(({ color }) => color)).toEqual(["orange", "green"]),
+  );
+});
+
+test("a cloud engine takes a picked colour and a picked image, and keeps both after a reload", async () => {
+  const cloud: Engine = {
+    type: "lichess",
+    id: "cloud",
+    name: "Lichess Cloud",
+    url: "https://lichess.org",
+  };
+  await mount([cloud, engine]);
+  const colors = () => [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+  expect(colors().map((node) => node.getAttribute("aria-label"))).toEqual([
+    "Blue",
+    "Green",
+    "Yellow",
+    "Cyan",
+    "Pink",
+    "Orange",
+  ]);
+  // Blue belongs to the other engine, so the cloud engine shows the next free colour.
+  expect(colors()[1].getAttribute("aria-checked")).toBe("true");
+  await act(async () => colors()[4].click());
+  await vi.waitFor(() => expect(store.get(enginesAtom)?.[0].color).toBe("pink"));
+  expect(colors()[4].getAttribute("aria-checked")).toBe("true");
+  expect(store.get(enginesAtom)?.[1].color).toBe("blue");
+
+  const image = { id: { id: "cloud-image" }, kind: "engineImage" };
+  mocks.image.mockResolvedValueOnce(image);
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('button[aria-label="Select image"]')!.click(),
+  );
+  await vi.waitFor(() => expect(store.get(enginesAtom)?.[0].imageHandle).toEqual(image));
+  const { createEngineOwnerStorage, enginesSchema } = await import("@/state/engineOwnerStorage");
+  const hydrated = await createEngineOwnerStorage("engines", enginesSchema, []).getItem(
+    "engines",
+    [],
+  );
+  expect(hydrated[0]).toMatchObject({ color: "pink", imageHandle: image });
 });

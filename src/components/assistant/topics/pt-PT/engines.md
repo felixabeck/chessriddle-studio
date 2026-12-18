@@ -2,7 +2,7 @@
 id: engines
 title: Motores de xadrez e o painel de análise
 summary: Instale ou adicione motores locais e na nuvem, configure opções UCI e utilize a análise em direto no tabuleiro.
-source: 3fb08a687f0bc9af
+source: f6e407f96cfbd209
 ---
 
 Faça a gestão dos seus motores de xadrez em [[page:engines]] ({{label:SideBar.Engines}}).
@@ -12,7 +12,7 @@ Para adicionar um motor, clique em {{label:Common.AddNew}} em [[page:engines]] p
 - {{label:Engines.Add.Cloud}}: adicione motores de análise em linha (ChessDB ou Lichess Cloud) com {{label:Common.Add}}.
 - {{label:Engines.Add.FromFile}}: registe um executável de motor UCI que já tenha no computador.
 
-Selecione qualquer motor em [[page:engines]] para o configurar. Nos motores locais pode editar os detalhes gerais, definir opções UCI predefinidas (como Threads, Hash e MultiPV), associar ficheiros de recursos como tabelas de finais Syzygy, clicar em {{label:Engines.Settings.Reset}} para repor os valores predefinidos, {{label:Common.Duplicate}} para copiar a configuração ou {{label:Common.Remove}} para o remover. Nos motores na nuvem pode editar o nome e {{label:Engines.Settings.NumOfLines}}.
+Selecione qualquer motor em [[page:engines]] para o configurar. Nos motores locais pode editar os detalhes gerais, definir opções UCI predefinidas (como Threads, Hash e MultiPV), associar ficheiros de recursos como tabelas de finais Syzygy, clicar em {{label:Engines.Settings.Reset}} para repor os valores predefinidos, {{label:Common.Duplicate}} para copiar a configuração ou {{label:Common.Remove}} para o remover. Nos motores na nuvem pode editar o nome e {{label:Engines.Settings.NumOfLines}}. Para cada motor pode escolher em {{label:Settings.Drawing.Color}} a cor do cartão e das setas no tabuleiro, e clicar na imagem para escolher outra.
 
 No tabuleiro de análise, abra o separador {{label:Board.Tabs.Analysis}}:
 - Clique em {{label:Board.Analysis.SelectEngines}} para escolher quais os motores instalados carregados no painel, ou em {{label:Board.Analysis.ManageEngines}} para ir para [[page:engines]].

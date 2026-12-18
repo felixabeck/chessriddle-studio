@@ -2,6 +2,7 @@
 import { atom } from "jotai";
 import { atomWithStorage, unwrap } from "jotai/utils";
 import { z } from "zod";
+import { stampEngineColors } from "@/utils/engineColors";
 import type { Engine } from "@/utils/engines";
 import {
     createEngineOwnerStorage,
@@ -149,7 +150,8 @@ export const enginesAtom = createEngineOwnerAtom(
               ? update(current)
               : update,
     {
-        normalize: stampLegacyAssessments,
+        normalize: (current, next) =>
+            stampEngineColors(current, stampLegacyAssessments(current, next)),
         // Permanent retirement keeps its session-only omission even on refusal.
         publishOnRefusal: isEngineRemoval,
     },

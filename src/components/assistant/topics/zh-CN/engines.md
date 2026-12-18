@@ -2,7 +2,7 @@
 id: engines
 title: 国际象棋引擎与分析面板
 summary: 安装或添加本地与云端引擎、配置 UCI 选项，并在棋盘上使用实时分析。
-source: 3fb08a687f0bc9af
+source: f6e407f96cfbd209
 ---
 
 在 [[page:engines]] ({{label:SideBar.Engines}}) 页面管理您的国际象棋引擎。
@@ -12,7 +12,7 @@ source: 3fb08a687f0bc9af
 - {{label:Engines.Add.Cloud}}：使用 {{label:Common.Add}} 添加在线分析引擎（ChessDB 或 Lichess Cloud）。
 - {{label:Engines.Add.FromFile}}：注册电脑上已有的 UCI 引擎可执行文件。
 
-在 [[page:engines]] 中选择任意引擎进行配置。对于本地引擎，您可以编辑基本信息、设置默认 UCI 选项（如 Threads、Hash 和 MultiPV）、附加资源文件（如 Syzygy 残局库），点击 {{label:Engines.Settings.Reset}} 恢复默认值、{{label:Common.Duplicate}} 复制配置或 {{label:Common.Remove}} 移除引擎。对于云端引擎，您可以编辑名称和 {{label:Engines.Settings.NumOfLines}}。
+在 [[page:engines]] 中选择任意引擎进行配置。对于本地引擎，您可以编辑基本信息、设置默认 UCI 选项（如 Threads、Hash 和 MultiPV）、附加资源文件（如 Syzygy 残局库），点击 {{label:Engines.Settings.Reset}} 恢复默认值、{{label:Common.Duplicate}} 复制配置或 {{label:Common.Remove}} 移除引擎。对于云端引擎，您可以编辑名称和 {{label:Engines.Settings.NumOfLines}}。对于每个引擎，您都可以在{{label:Settings.Drawing.Color}}中选择其卡片和棋盘箭头的颜色，并点击其图像来更换图像。
 
 在分析棋盘上，打开 {{label:Board.Tabs.Analysis}} 标签页：
 - 点击 {{label:Board.Analysis.SelectEngines}} 选择要加载到面板中的已安装引擎，或点击 {{label:Board.Analysis.ManageEngines}} 跳转到 [[page:engines]]。

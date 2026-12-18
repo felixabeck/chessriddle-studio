@@ -85,7 +85,7 @@ import {
 } from "@/components/boards/continuationArrows";
 import { FidePlayerDialogs } from "../common/FidePlayerDialogs";
 import { lineTitleOf } from "@/utils/lineTitle";
-import { arrowColors } from "../panels/analysis/BestMoves";
+import { ENGINE_ARROW_BRUSHES, resolveEngineColors } from "@/utils/engineColors";
 import AnnotationHint from "./AnnotationHint";
 import IconAction from "../common/IconAction";
 import { accessibleBoardGrid, accessibleSquareLabel, boardColorLabel } from "./boardAccessibility";
@@ -220,22 +220,21 @@ function Board({
   const arrows = useAtomValue(
     useMemo(() => createBestMovesAtom(tabId, rootFen, moves), [tabId, rootFen, moves]),
   );
-  const enabledEngines = useAtomValue(
+  // The arrow brushes of each loaded engine, in the order of `arrows`; null while it is paused.
+  const engineBrushes = useAtomValue(
     useMemo(
       () =>
-        atom((get) =>
-          (get(enginesAtom) ?? [])
+        atom((get) => {
+          const engines = get(enginesAtom) ?? [];
+          const colors = resolveEngineColors(engines);
+          return engines
             .filter((engine) => engine.loaded)
-            .map(
-              (engine) =>
-                get(
-                  tabEngineSettingsFamily({
-                    tab: tabId,
-                    engineId: engine.id,
-                  }),
-                ).enabled,
-            ),
-        ),
+            .map(({ id }) =>
+              get(tabEngineSettingsFamily({ tab: tabId, engineId: id })).enabled
+                ? ENGINE_ARROW_BRUSHES[colors.get(id)!]
+                : null,
+            );
+        }),
       [tabId],
     ),
   );
@@ -371,7 +370,8 @@ function Board({
     if (showArrows && evalOpen && arrows.size > 0 && pos) {
       const entries = Array.from(arrows.entries()).sort((a, b) => a[0] - b[0]);
       for (const [i, moves] of entries) {
-        if (i < 4 && enabledEngines[i]) {
+        const brushes = engineBrushes[i];
+        if (brushes) {
           const bestWinChance = moves[0].winChance;
           for (const [j, { pv, winChance }] of moves.entries()) {
             const posClone = pos.clone();
@@ -405,7 +405,7 @@ function Board({
                   shapes.push({
                     orig: from,
                     dest: to,
-                    brush: j === 0 ? arrowColors[i].strong : arrowColors[i].pale,
+                    brush: j === 0 ? brushes.strong : brushes.pale,
                     modifiers: {
                       lineWidth: brushSize,
                     },
@@ -445,7 +445,7 @@ function Board({
     showArrows,
     evalOpen,
     arrows,
-    enabledEngines,
+    engineBrushes,
     showConsecutiveArrows,
     showVariationArrows,
     currentNode.children,

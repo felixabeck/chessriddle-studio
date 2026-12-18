@@ -7,6 +7,7 @@ import { parseSan } from "chessops/san";
 import type { VariationChoice } from "@/state/store/variationChooser";
 import type { TreeNode } from "@/utils/treeReducer";
 import { pgnDrawingBrushes } from "@/utils/drawings";
+import { addedEngineBrushes } from "@/utils/engineColors";
 
 export const REVIEW_PLAYED_BRUSH = "reviewPlayed";
 export const REVIEW_BETTER_BRUSH = "reviewBetter";
@@ -14,6 +15,7 @@ export const REVIEW_BETTER_BRUSH = "reviewBetter";
 export const continuationBrushes: DrawBrushes = {
     ...defaults().drawable.brushes,
     ...pgnDrawingBrushes,
+    ...addedEngineBrushes,
     variation: { key: "v", color: "#9b59b6", opacity: 0.8, lineWidth: 10 },
     continuationSelected: { key: "cs", color: "#9b59b6", opacity: 1, lineWidth: 11 },
     continuationOther: { key: "co", color: "#9b59b6", opacity: 0.25, lineWidth: 7.5 },

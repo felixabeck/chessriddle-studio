@@ -68,6 +68,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Engines
 
+- Every engine keeps its own color for its card and its arrows on the board, however you reorder your engines. Choose it on the Engines page. Red now always means the threat, and engines beyond the fourth show their arrows too.
+- Lichess Cloud and ChessDB show their logos, and you can choose your own picture for a cloud engine as well.
 - Add Engine shows every option on one page: engines to download, cloud engines, and your own engine file, each with a short line on what it is for. "Add engine from file…" opens the form for an engine on your computer.
 - Every engine card now says what the engine is good for, and the Install buttons of a row line up.
 - Switch the engine of a pulled-out engine window in place: click its name and pick another of your engines. It takes over the window and keeps analysing if the window was running; the previous engine goes back to the Engines panel. Two engines that both have a window trade places.

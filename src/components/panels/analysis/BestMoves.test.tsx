@@ -95,14 +95,7 @@ beforeEach(() => {
 function LivePanel() {
   const engine = useAtomValue(enginesAtom)?.[0];
   return engine ? (
-    <BestMoves
-      id={0}
-      engine={engine}
-      fen={INITIAL_FEN}
-      moves={[]}
-      halfMoves={0}
-      orientation="white"
-    />
+    <BestMoves engine={engine} fen={INITIAL_FEN} moves={[]} halfMoves={0} orientation="white" />
   ) : null;
 }
 
@@ -420,14 +413,7 @@ const panel = (
   halfMoves = moves.length,
   engine: Engine = displayEngine,
 ) => (
-  <BestMoves
-    id={0}
-    engine={engine}
-    fen={fen}
-    moves={moves}
-    halfMoves={halfMoves}
-    orientation="white"
-  />
+  <BestMoves engine={engine} fen={fen} moves={moves} halfMoves={halfMoves} orientation="white" />
 );
 
 function terminal(moves: string[] = [], engine: Engine = displayEngine) {
@@ -491,6 +477,33 @@ test("unavailable threat uses the shipped empty state and idles every loading af
   await h.render(panel());
   expect(h.host.querySelector("[data-fen]")).not.toBeNull();
   expect(h.host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("65");
+});
+
+test("the card shows its engine's own colour wherever the engine stands in the list", async () => {
+  const other = { ...displayEngine, id: "other" };
+  const own = { ...displayEngine, color: "pink" as const };
+  const stripe = () =>
+    h.host
+      .querySelector<HTMLElement>("[style*='--cf-engine-status']")!
+      .style.getPropertyValue("--cf-engine-status");
+  await h.store.set(enginesAtom, [other, own]);
+  await h.render(panel([], INITIAL_FEN, 0, own));
+  expect(stripe()).toBe("var(--mantine-color-pink-6)");
+  await act(async () => {
+    await h.store.set(enginesAtom, [own, other]);
+  });
+  expect(stripe()).toBe("var(--mantine-color-pink-6)");
+  // A record without a stored colour shows the one the whole list gives it, as the board does.
+  await act(async () => {
+    await h.store.set(enginesAtom, []);
+    await h.store.set(enginesAtom, [other, displayEngine]);
+  });
+  await h.render(panel());
+  expect(stripe()).toBe("var(--mantine-color-green-6)");
+  // The saved list outlives this test.
+  await act(async () => {
+    await h.store.set(enginesAtom, []);
+  });
 });
 
 test("threat mode labels the card and switches its accent to the threat colour", async () => {
@@ -783,7 +796,6 @@ test.each([
   await h.store.set(enginesAtom, [displayEngine, other].slice(0, row.engines));
   await h.render(
     <BestMoves
-      id={0}
       engine={displayEngine}
       fen={INITIAL_FEN}
       moves={[]}
@@ -896,11 +908,11 @@ test("a Lichess position without a cloud evaluation shows its own empty-state li
 });
 
 test.each([
-  { type: "local", opensEnginePage: true },
-  { type: "chessdb", opensEnginePage: false },
+  { type: "local", hasLogs: true },
+  { type: "chessdb", hasLogs: false },
 ] as const)(
-  "the panel's Settings gear opens the inline form, which links the Engines page only for a $type engine with more there",
-  async ({ type, opensEnginePage }) => {
+  "the panel's Settings gear opens the inline form, which links the Engines page for a $type engine",
+  async ({ type, hasLogs }) => {
     const engine: Engine =
       type === "local"
         ? displayEngine
@@ -915,11 +927,11 @@ test.each([
     expect(gear.getAttribute("aria-pressed")).toBe("true");
     expect(h.host.querySelector('[aria-label="Engines.Settings.AdvancedSettings"]')).toBeNull();
     expect(
-      h.host.querySelector('[aria-label="Engines.Settings.OpenEngineSettings"]') !== null,
-    ).toBe(opensEnginePage);
+      h.host.querySelector('[aria-label="Engines.Settings.OpenEngineSettings"]'),
+    ).not.toBeNull();
     expect(
       [...h.host.querySelectorAll("button")].some((b) => b.textContent === "Board.Analysis.Logs"),
-    ).toBe(opensEnginePage);
+    ).toBe(hasLogs);
   },
 );
 
@@ -1043,7 +1055,6 @@ test("settings gear opens settings form under the top row, and × appears only i
   // Window mode: exactly one grip, one engine name, and one × button.
   await h.render(
     <BestMoves
-      id={1}
       engine={displayEngine}
       fen={INITIAL_FEN}
       moves={[]}
@@ -1100,7 +1111,6 @@ test("panel-mode grip menu disables end move items, invokes onMoveDown, and gate
   // First card with canShowAsArea=true: Move up disabled, Move down enabled, Show as its own area present.
   await h.render(
     <BestMoves
-      id={0}
       engine={displayEngine}
       fen={INITIAL_FEN}
       moves={[]}
@@ -1126,7 +1136,6 @@ test("panel-mode grip menu disables end move items, invokes onMoveDown, and gate
   // Last card with canShowAsArea=false: Move up enabled, Move down disabled, Show as its own area absent.
   await h.render(
     <BestMoves
-      id={0}
       engine={displayEngine}
       fen={INITIAL_FEN}
       moves={[]}
@@ -1156,7 +1165,6 @@ test("BestMoves renders through PanelHeader with engine area id, aria labels, an
   // Window mode: header is [data-panel-header], title drag starts arrange, leading and actions do not.
   await h.render(
     <BestMoves
-      id={0}
       engine={displayEngine}
       fen={INITIAL_FEN}
       moves={[]}
@@ -1219,7 +1227,6 @@ test("BestMoves renders through PanelHeader with engine area id, aria labels, an
   onDragStart.mockClear();
   await h.render(
     <BestMoves
-      id={0}
       engine={displayEngine}
       fen={INITIAL_FEN}
       moves={[]}

@@ -137,9 +137,9 @@ function EngineSettingsForm({
       {!minimal && (
         <Group>
           <SyncSettings settings={settings} engineId={engine.id} setSettings={setSettings} />
-          {/* Cloud engines have nothing on the Engines page beyond this form. */}
-          {engine.type === "local" && (
-            <Group gap={0}>
+          <Group gap={0}>
+            {/* A cloud engine has no process to stop. */}
+            {engine.type === "local" && (
               <IconAction
                 label={t("Board.Analysis.KillEngine")}
                 variant="default"
@@ -157,9 +157,9 @@ function EngineSettingsForm({
               >
                 <Square size="1rem" />
               </IconAction>
-              <OpenEngineSettings engineId={engine.id} />
-            </Group>
-          )}
+            )}
+            <OpenEngineSettings engineId={engine.id} />
+          </Group>
         </Group>
       )}
     </Stack>

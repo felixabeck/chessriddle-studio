@@ -2,7 +2,7 @@
 id: engines
 title: Motori scacchistici e pannello di analisi
 summary: Installa o aggiungi motori locali e cloud, configura le opzioni UCI e usa l’analisi in tempo reale sulla scacchiera.
-source: 3fb08a687f0bc9af
+source: f6e407f96cfbd209
 ---
 
 Gestisci i tuoi motori scacchistici su [[page:engines]] ({{label:SideBar.Engines}}).
@@ -12,7 +12,7 @@ Per aggiungere un motore, fai clic su {{label:Common.AddNew}} su [[page:engines]
 - {{label:Engines.Add.Cloud}}: aggiungi motori di analisi online (ChessDB o Lichess Cloud) con {{label:Common.Add}}.
 - {{label:Engines.Add.FromFile}}: registra un file eseguibile UCI già presente sul tuo computer.
 
-Seleziona un motore su [[page:engines]] per configurarlo. Per i motori locali puoi modificare i dettagli generali, impostare le opzioni UCI predefinite (come Threads, Hash e MultiPV), collegare file di risorse come le tablebase Syzygy, fare clic su {{label:Engines.Settings.Reset}} per ripristinare i valori predefiniti, {{label:Common.Duplicate}} per copiare la configurazione o {{label:Common.Remove}} per rimuoverlo. Per i motori cloud puoi modificare il nome e {{label:Engines.Settings.NumOfLines}}.
+Seleziona un motore su [[page:engines]] per configurarlo. Per i motori locali puoi modificare i dettagli generali, impostare le opzioni UCI predefinite (come Threads, Hash e MultiPV), collegare file di risorse come le tablebase Syzygy, fare clic su {{label:Engines.Settings.Reset}} per ripristinare i valori predefiniti, {{label:Common.Duplicate}} per copiare la configurazione o {{label:Common.Remove}} per rimuoverlo. Per i motori cloud puoi modificare il nome e {{label:Engines.Settings.NumOfLines}}. Per ogni motore puoi scegliere in {{label:Settings.Drawing.Color}} il colore della scheda e delle frecce sulla scacchiera, e fare clic sull'immagine per sceglierne un'altra.
 
 Sulla scacchiera di analisi, apri la scheda {{label:Board.Tabs.Analysis}}:
 - Fai clic su {{label:Board.Analysis.SelectEngines}} per scegliere quali motori installati caricare nel pannello, oppure su {{label:Board.Analysis.ManageEngines}} per passare a [[page:engines]].

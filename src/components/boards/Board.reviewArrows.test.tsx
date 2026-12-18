@@ -10,7 +10,7 @@ import {
   REVIEW_BETTER_BRUSH,
   REVIEW_PLAYED_BRUSH,
 } from "@/components/boards/continuationArrows";
-import { arrowColors } from "@/components/panels/analysis/BestMoves";
+import { ENGINE_ARROW_BRUSHES } from "@/utils/engineColors";
 import { tauri } from "@/platform/tauri";
 import {
   disposeTabAtoms,
@@ -124,7 +124,7 @@ test("review brushes exist and differ from each other and from engine/continuati
   expect(played.key).not.toBe(better.key);
 
   const otherNames = new Set([
-    ...arrowColors.flatMap((c) => [c.strong, c.pale]),
+    ...Object.values(ENGINE_ARROW_BRUSHES).flatMap((c) => [c.strong, c.pale]),
     "variation",
     "continuationSelected",
     "continuationOther",

@@ -2,7 +2,7 @@
 id: engines
 title: Schach-Engines und das Analysepanel
 summary: Lokale und Cloud-Engines installieren oder hinzufügen, UCI-Optionen konfigurieren und Live-Analyse auf dem Brett nutzen.
-source: 3fb08a687f0bc9af
+source: f6e407f96cfbd209
 ---
 
 Verwalte deine Schach-Engines auf [[page:engines]] ({{label:SideBar.Engines}}).
@@ -12,7 +12,7 @@ Um eine Engine hinzuzufügen, klicke auf [[page:engines]] auf {{label:Common.Add
 - {{label:Engines.Add.Cloud}}: Online-Analyse-Engines (ChessDB oder Lichess Cloud) mit {{label:Common.Add}} hinzufügen.
 - {{label:Engines.Add.FromFile}}: Eine bereits auf deinem Computer vorhandene UCI-Engine-Datei einbinden.
 
-Wähle eine Engine auf [[page:engines]] aus, um sie einzurichten. Bei lokalen Engines kannst du allgemeine Angaben bearbeiten, Standard-UCI-Optionen (wie Threads, Hash und MultiPV) festlegen, Ressourcendateien wie Syzygy-Endspieldatenbanken anhängen, mit {{label:Engines.Settings.Reset}} die Standardwerte wiederherstellen, mit {{label:Common.Duplicate}} die Konfiguration kopieren oder sie mit {{label:Common.Remove}} entfernen. Bei Cloud-Engines kannst du den Namen und {{label:Engines.Settings.NumOfLines}} anpassen.
+Wähle eine Engine auf [[page:engines]] aus, um sie einzurichten. Bei lokalen Engines kannst du allgemeine Angaben bearbeiten, Standard-UCI-Optionen (wie Threads, Hash und MultiPV) festlegen, Ressourcendateien wie Syzygy-Endspieldatenbanken anhängen, mit {{label:Engines.Settings.Reset}} die Standardwerte wiederherstellen, mit {{label:Common.Duplicate}} die Konfiguration kopieren oder sie mit {{label:Common.Remove}} entfernen. Bei Cloud-Engines kannst du den Namen und {{label:Engines.Settings.NumOfLines}} anpassen. Für jede Engine kannst du unter {{label:Settings.Drawing.Color}} die Farbe ihrer Karte und ihrer Pfeile auf dem Brett wählen und mit einem Klick auf ihr Bild ein anderes aussuchen.
 
 Öffne auf dem Analysebrett den Tab {{label:Board.Tabs.Analysis}}:
 - Klicke auf {{label:Board.Analysis.SelectEngines}}, um festzulegen, welche installierten Engines im Panel geladen werden, oder auf {{label:Board.Analysis.ManageEngines}}, um zu [[page:engines]] zu springen.
