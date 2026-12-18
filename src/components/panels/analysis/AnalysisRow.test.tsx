@@ -187,20 +187,18 @@ test("copies the engine line in English SAN", async () => {
   expect(writeText).toHaveBeenCalledExactlyOnceWith("Stockfish +0.34 e4 e5 Nf3 Nc6 Bb5");
 });
 
+const chances = { white: 1.87, draw: 96.4, black: 1.73 };
 test.each([
-  ["! (30-11)", "49.92", "!", "49.9%"],
-  ["? (12-7)", "0", "?", "0.0%"],
-  ["!! (30-11)", "100", "!!", "100.0%"],
-  ["* (5-3)", " 49.92 ", "*", "49.9%"],
-  ["!?123", undefined, "!?", null],
-  ["(30-11)", "invalid", null, null],
-  ["30-11", "", null, null],
-  ["", " ", null, null],
-  ["book", "49.92oops", null, null],
-  [" !", "Infinity", null, null],
+  ["! (30-11)", chances, "!"],
+  ["!! (30-11)", chances, "!!"],
+  ["!?123", undefined, "!?"],
+  ["(30-11)", undefined, null],
+  ["", undefined, null],
+  ["book", undefined, null],
+  [" !", undefined, null],
 ] as const)(
-  "ChessDB phase 2 shows the mark and finite win rate with raw note on hover: %s / %s",
-  async (note, winrate, mark, rate) => {
+  "ChessDB shows the mark in the row and all three chances only on hover: %s",
+  async (note, chances, mark) => {
     await act(async () =>
       root.render(
         <AnalysisRow
@@ -212,13 +210,16 @@ test.each([
           threat={false}
           fen="4k3/8/8/8/8/8/8/4K3 b - - 0 1"
           orientation="white"
-          chessdb={{ note, winrate }}
+          chessdb={{ note, chances }}
         />,
       ),
     );
-    const annotation = host.querySelector("[title]");
-    expect(annotation?.getAttribute("title")).toBe(note);
-    expect(annotation?.textContent).toBe(["+0.34", mark, rate].filter(Boolean).join(""));
+    expect(host.querySelector("[title]")?.getAttribute("title") ?? null).toBe(
+      chances
+        ? "Board.Analysis.Tablebase.WhiteWins 1.9% · Board.Analysis.Tablebase.Draw 96.4% · Board.Analysis.Tablebase.BlackWins 1.7%"
+        : null,
+    );
+    expect(host.textContent).toBe(["+0.34", mark].filter(Boolean).join(""));
   },
 );
 
@@ -253,7 +254,7 @@ test("inert previous rows ignore insertion, hover preview, context and expansion
       threat={false}
       fen={INITIAL_FEN}
       orientation="white"
-      chessdb={{ note: "!! (30-11)", winrate: "100" }}
+      chessdb={{ note: "!! (30-11)" }}
       inert={inert}
     />
   );
@@ -291,7 +292,7 @@ test("inert previous rows ignore insertion, hover preview, context and expansion
   expect(inertRow.style.opacity).toBe("");
   expect(inertRow.getAttribute("style") ?? "").not.toContain("opacity");
   const dimmed = [...inertRow.querySelectorAll<HTMLElement>('[c="dimmed"]')];
-  expect(dimmed.map((el) => el.textContent)).toEqual(["!!", "100.0%"]);
+  expect(dimmed.map((el) => el.textContent)).toEqual(["!!"]);
   for (const el of dimmed) {
     expect(el.style.color).toBe("var(--mantine-color-dimmed)");
     expect(el.style.opacity).toBe("");

@@ -1,28 +1,20 @@
 import { Center, Checkbox, Group, Paper, ScrollArea, Stack, Text } from "@mantine/core";
-import { Cloud } from "lucide-react";
-import { EngineIcon } from "@/components/common/iconCatalog";
 import { Link } from "@tanstack/react-router";
 import { useAtom } from "jotai";
 import { memo } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import EnginePortrait from "@/components/engines/EnginePortrait";
 import InstallStockfishButton from "@/components/engines/InstallStockfishButton";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { enginesAtom } from "@/state/atoms";
 import type { Engine } from "@/utils/engines";
+import { EngineListIcon } from "./EngineListIcon";
 
 function EngineBox({ engine, toggleLoaded }: { engine: Engine; toggleLoaded: () => void }) {
   return (
     <Paper withBorder p="sm" w="100%" h="3rem" onClick={toggleLoaded} style={{ cursor: "pointer" }}>
       <Group wrap="nowrap">
         <Checkbox aria-label={engine.name} checked={!!engine.loaded} onChange={() => {}} />
-        <EnginePortrait
-          engine={engine}
-          imageProps={{ w: "1.5rem" }}
-          fallback={
-            engine.type !== "local" ? <Cloud size="1.5rem" /> : <EngineIcon size="1.5rem" />
-          }
-        />
+        <EngineListIcon engine={engine} size="1.5rem" />
         <Text lineClamp={1} fz="sm">
           {engine.name}
         </Text>

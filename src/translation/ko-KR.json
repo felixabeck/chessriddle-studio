@@ -209,6 +209,7 @@
     "Board.Analysis.ShowAsOwnArea": "별도 영역으로 표시",
     "Board.Analysis.ShowVariations": "더 나은 수순 추가",
     "Board.Analysis.ShowVariations.Desc": "실수마다 엔진의 더 나은 수순을 변화로 추가합니다.",
+    "Board.Analysis.SwitchEngine": "{{engine}}: 엔진 바꾸기",
     "Board.Analysis.SyncGlobally": "전역 동기화",
     "Board.Analysis.Tablebase": "테이블베이스",
     "Board.Analysis.Tablebase.BlackWins": "흑 승",

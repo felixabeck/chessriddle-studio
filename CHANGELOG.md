@@ -68,6 +68,9 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - Add Engine shows every option on one page: engines to download, cloud engines, and your own engine file, each with a short line on what it is for. "Add engine from file…" opens the form for an engine on your computer.
 - Every engine card now says what the engine is good for, and the Install buttons of a row line up.
+- Switch the engine of a pulled-out engine window in place: click its name and pick another of your engines. It takes over the window and keeps analysing if the window was running; the previous engine goes back to the Engines panel. Two engines that both have a window trade places.
+- ChessDB no longer shows a depth. The number was the length of its stored line and said nothing about how deeply a move was examined.
+- ChessDB's lines no longer show a lone win percentage, which looked alarming in a drawn position. Point at the evaluation to see the chances of White, a draw and Black.
 - RubiChess is no longer offered. A copy you already installed keeps working.
 
 ## 1.12.0

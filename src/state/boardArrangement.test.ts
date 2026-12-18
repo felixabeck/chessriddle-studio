@@ -29,6 +29,7 @@ import {
     resolveArrangementEngines,
     type RetiredEngineValues,
     returnEngineArea,
+    switchEngineArea,
     returnPanelArea,
     shownArrangement,
     validateMosaicTree,
@@ -1667,5 +1668,36 @@ describe("applyRetiredEngineCarryOver", () => {
                 emptyRetiredEngine({ detachedEngine: JSON.stringify("e5") }),
             ),
         ).toEqual({ arrangement: atCap, hasRetiredKeys: true, changed: false });
+    });
+});
+
+describe("switchEngineArea", () => {
+    const [a, b, c] = ["a", "b", "c"].map(engineAreaId);
+    const tree = (first: BoardAreaId, second: BoardAreaId): BoardArrangement => ({
+        direction: "row",
+        first: { direction: "column", first: "left", second: first, splitPercentage: 70 },
+        second: { direction: "column", first: "topRight", second, splitPercentage: 40 },
+        splitPercentage: 55,
+    });
+
+    test("another engine takes over the place and every split stays", () => {
+        expect(switchEngineArea(tree(a, "bottomRight"), a, b, false)).toEqual(
+            tree(b, "bottomRight"),
+        );
+    });
+
+    test("two shown engines trade places", () => {
+        expect(switchEngineArea(tree(a, b), a, b, true)).toEqual(tree(b, a));
+    });
+
+    test("an engine that kept a hidden place leaves it, so only one window stays", () => {
+        const next = switchEngineArea(tree(a, b), a, b, false);
+        expect(arrangementLeaves(next)).toEqual(["left", b, "topRight"]);
+    });
+
+    test("nothing changes for the same engine or a window that is gone", () => {
+        const arrangement = tree(a, b);
+        expect(switchEngineArea(arrangement, a, a, true)).toBe(arrangement);
+        expect(switchEngineArea(arrangement, c, b, true)).toBe(arrangement);
     });
 });

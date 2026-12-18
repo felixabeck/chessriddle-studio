@@ -53,26 +53,28 @@ function AnalysisRow({
     .join(" ");
 
   const mark = chessdb?.note.match(/^[^\p{L}\p{N}\s()]+/u)?.[0];
-  const winrate = chessdb?.winrate?.trim() ? Number(chessdb.winrate) : Number.NaN;
+  const chances = chessdb?.chances;
+  const chancesLabel =
+    chances &&
+    [
+      `${t("Board.Analysis.Tablebase.WhiteWins")} ${chances.white.toFixed(1)}%`,
+      `${t("Board.Analysis.Tablebase.Draw")} ${chances.draw.toFixed(1)}%`,
+      `${t("Board.Analysis.Tablebase.BlackWins")} ${chances.black.toFixed(1)}%`,
+    ].join(" · ");
   const scoreBubble = (
     <EngineScoreBubble engineId={engineId} size="sm" score={score} inert={inert} />
   );
 
   return (
     <Table.Tr ref={ref} className={classes.line} inert={inert} style={{ verticalAlign: "top" }}>
-      <Table.Td width={chessdb ? undefined : 62}>
+      <Table.Td width={chessdb ? 92 : 62}>
         {chessdb ? (
-          <Tooltip label={chessdb.note}>
+          <Tooltip label={chancesLabel} disabled={!chancesLabel}>
             <Flex align="center" gap="xs" wrap="nowrap">
               {scoreBubble}
               {mark && (
                 <Text fw={700} c={inert ? "dimmed" : undefined}>
                   {mark}
-                </Text>
-              )}
-              {Number.isFinite(winrate) && (
-                <Text size="sm" c={inert ? "dimmed" : undefined}>
-                  {winrate.toFixed(1)}%
                 </Text>
               )}
             </Flex>

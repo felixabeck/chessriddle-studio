@@ -8,8 +8,10 @@ let transport: ReturnType<typeof vi.fn>;
 const roots = ["e2e4", "d2d4", "g1f3", "c2c4", "b1c3"];
 const replies = ["e7e5", "d7d5", "g8f6", "c7c5", "b8c6"];
 
+const rates = { winrate: "1.73", drawrate: "96.40", lossrate: "1.87" };
+
 function move(uci: string, score = 35) {
-    return { uci, san: "ignored", score, rank: 2, note: "! (30-11)", winrate: "49.92" };
+    return { uci, san: "ignored", score, rank: 2, note: "! (30-11)", ...rates };
 }
 
 function pv(uci = "e7e5", depth = 42) {
@@ -77,7 +79,7 @@ function fullResponses(url: URL) {
     return pv(replies[index], 42 + index);
 }
 
-test("every displayed move has its own child continuation and depth, root score and annotations", async () => {
+test("every displayed move has its own child continuation, root score and annotations", async () => {
     respond(fullResponses);
     const result = lines(await lookup(5));
     expect(requests("queryall")).toHaveLength(1);
@@ -88,10 +90,11 @@ test("every displayed move has its own child continuation and depth, root score 
     for (const [i, line] of result.entries()) {
         expect(line).toMatchObject({
             uciMoves: [roots[i], replies[i]],
-            depth: 42 + i,
+            // The reply's "depth" is the length of its line, never a search depth.
+            depth: 0,
             multipv: i + 1,
             score: { value: { type: "cp", value: 35 - i } },
-            chessdb: { note: "! (30-11)", winrate: "49.92" },
+            chessdb: { note: "! (30-11)", chances: { white: 1.73, draw: 96.4, black: 1.87 } },
         });
         expect(line.sanMoves).toHaveLength(2);
     }
@@ -113,7 +116,7 @@ test.each(["unknown", "nobestmove", "network", "malformed"])(
             uciMoves: ["e2e4"],
             sanMoves: ["e4"],
         });
-        expect(lines(await lookup())[0].depth).toBe(0);
+        expect(lines(await lookup())[0].uciMoves).toEqual(["e2e4"]);
         expect(requests("queryall")).toHaveLength(1);
         expect(requests("querypv")).toHaveLength(2);
     },
@@ -128,7 +131,6 @@ test("illegal PV moves truncate both UCI and SAN at the same move", async () => 
     expect(lines(await lookup())[0]).toMatchObject({
         uciMoves: ["e2e4", "e7e5"],
         sanMoves: ["e4", "e5"],
-        depth: 42,
     });
 });
 
@@ -148,7 +150,7 @@ test.each(["unknown", "empty"])(
         expect(requests("querypv")).toHaveLength(0);
         expect(requests("queue")).toHaveLength(1);
         respond(fullResponses);
-        expect(lines(await lookup())[0].depth).toBe(42);
+        expect(lines(await lookup())[0].uciMoves).toHaveLength(2);
     },
 );
 
@@ -226,7 +228,7 @@ test("MultiPV 1 then 5 reuses the move list and fetches only missing child PVs",
     expect(lines(await lookup())).toHaveLength(1);
     const result = lines(await lookup(5));
     expect(result).toHaveLength(5);
-    expect(result.every((line) => line.uciMoves.length === 2 && line.depth > 0)).toBe(true);
+    expect(result.every((line) => line.uciMoves.length === 2)).toBe(true);
     expect(requests("queryall")).toHaveLength(1);
     expect(requests("querypv")).toHaveLength(5);
 });
@@ -247,7 +249,7 @@ test("concurrent MultiPV 1 and 5 deduplicate the root and overlapping child requ
     const [small, large] = await Promise.all([first, larger]);
     expect(lines(small)).toHaveLength(1);
     expect(lines(large)).toHaveLength(5);
-    expect(lines(large).every((line) => line.uciMoves.length === 2 && line.depth > 0)).toBe(true);
+    expect(lines(large).every((line) => line.uciMoves.length === 2)).toBe(true);
     expect(requests("querypv")).toHaveLength(5);
 });
 
@@ -378,4 +380,38 @@ test("pending requests are bounded, shared at capacity, and released after failu
     await Promise.all([...pending, duplicate]);
     respond(() => ({ status: "unknown" }));
     expect(await lookup(1, boards[0])).toEqual({ type: "not-in-database" });
+});
+
+test("the chances are seen from White when Black is to move", async () => {
+    respond((url) =>
+        url.searchParams.get("action") === "queryall"
+            ? { status: "ok", moves: [move("e7e5")] }
+            : { status: "unknown" },
+    );
+    const outcome = await api.getBestMoves(
+        "tab",
+        { t: "Infinite" },
+        { fen: INITIAL_FEN, moves: ["e2e4"], extraOptions: [] },
+    );
+    expect(lines(outcome)[0].chessdb?.chances).toEqual({ white: 1.87, draw: 96.4, black: 1.73 });
+});
+
+test.each([
+    { drawrate: undefined },
+    { winrate: "" },
+    { winrate: " " },
+    { lossrate: "1.87oops" },
+    { winrate: "Infinity" },
+    { drawrate: "101" },
+    { drawrate: "-1" },
+])("unusable chances %j are left out as a whole", async (broken) => {
+    respond((url) =>
+        url.searchParams.get("action") === "queryall"
+            ? { status: "ok", moves: [{ ...move("e2e4"), ...broken }] }
+            : { status: "unknown" },
+    );
+    expect(lines(await lookup())[0].chessdb).toEqual({
+        note: "! (30-11)",
+        chances: undefined,
+    });
 });

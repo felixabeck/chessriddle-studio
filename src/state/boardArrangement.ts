@@ -359,6 +359,31 @@ export function returnEngineArea(
     return removed ?? arrangement;
 }
 
+/**
+ * Puts the engine `to` where the engine `from` stands, at the same size. When `to` is shown in a
+ * tile of its own, the two trade places. Otherwise `from` leaves the tree, and so does any place
+ * `to` still held while it was hidden, so that loading it does not open a second tile.
+ */
+export function switchEngineArea(
+    arrangement: BoardArrangement,
+    from: EngineAreaId,
+    to: EngineAreaId,
+    toIsShown: boolean,
+): BoardArrangement {
+    const engineAreas = arrangementEngineAreas(arrangement);
+    if (from === to || !engineAreas.includes(from)) return arrangement;
+    if (!engineAreas.includes(to)) return replaceLeaf(arrangement, from, to);
+    if (!toIsShown) return replaceLeaf(returnEngineArea(arrangement, to), from, to);
+    const trade = (node: BoardArrangement): BoardArrangement => {
+        if (typeof node !== "string") {
+            return { ...node, first: trade(node.first), second: trade(node.second) };
+        }
+        if (node === from) return to;
+        return node === to ? from : node;
+    };
+    return trade(arrangement);
+}
+
 export interface EnginePresence {
     id: string;
     loaded?: boolean | null;

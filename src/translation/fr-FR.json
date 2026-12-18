@@ -211,6 +211,7 @@
     "Board.Analysis.ShowAsOwnArea": "Afficher comme zone distincte",
     "Board.Analysis.ShowVariations": "Ajouter de meilleures lignes",
     "Board.Analysis.ShowVariations.Desc": "Après chaque erreur, ajoute la meilleure ligne du moteur comme variante.",
+    "Board.Analysis.SwitchEngine": "{{engine}} : changer de moteur",
     "Board.Analysis.SyncGlobally": "Synchronisation globale",
     "Board.Analysis.Tablebase": "Table de finales",
     "Board.Analysis.Tablebase.BlackWins": "Victoire des noirs",

@@ -2,7 +2,7 @@
 id: engines
 title: Шахматныя рухавікі і панэль аналізу
 summary: Усталяванне і даданне лакальных і хмарных рухавікоў, налада параметраў UCI і жывы аналіз на дошцы.
-source: 088c5408d7f58436
+source: 3fb08a687f0bc9af
 ---
 
 Кіруйце сваімі шахматнымі рухавікамі на старонцы [[page:engines]] ({{label:SideBar.Engines}}).
@@ -19,7 +19,7 @@ source: 088c5408d7f58436
 - Націсніце {{label:Board.Analysis.EnableEngine}} або {{label:Board.Analysis.DisableEngine}} на картцы рухавіка, каб запусціць ці прыпыніць аналіз, або выкарыстоўвайце {{label:Board.Analysis.EnableAllEngines}} у ніжнім радку.
 - Націсніце {{label:Board.Analysis.CheckThreat}} (або спалучэнне клавіш {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}), каб прааналізаваць пагрозу саперніка.
 - Выберыце ад 1 да 5 ліній на картцы або націсніце {{label:Board.Analysis.EngineSettings}}, каб наладзіць параметры для бягучай укладкі, напрыклад ліміт пошуку і опцыі UCI.
-- Перацягніце картку рухавіка за шасцікропкавы маркер ({{label:Board.Analysis.ReorderEngine}}), каб змяніць парадак або вынесці яе на дошку як асобнае акно, ці націсніце на маркер для перамяшчэння з клавіятуры. Націсніце {{label:Board.Area.ReturnToEngines}} або перацягніце акно назад на панэль укладак (ці загаловак {{label:Board.Tabs.Analysis}}), каб вярнуць яго.
+- Перацягніце картку рухавіка за шасцікропкавы маркер ({{label:Board.Analysis.ReorderEngine}}), каб змяніць парадак або вынесці яе на дошку як асобнае акно, ці націсніце на маркер для перамяшчэння з клавіятуры. Націсніце {{label:Board.Area.ReturnToEngines}} або перацягніце акно назад на панэль укладак (ці загаловак {{label:Board.Tabs.Analysis}}), каб вярнуць яго. Націсніце на назву рухавіка ў яго акне, каб паставіць на тое ж месца іншы свой рухавік.
 - Калі рухавік дае збой, націсніце {{label:Board.Analysis.Logs}} побач з {{label:Board.Analysis.RetryEngine}}, каб праглядзець яго UCI-абмен. Для працуючага рухавіка тая ж кнопка ёсць у {{label:Board.Analysis.EngineSettings}} на яго картцы.
 
 Кіруйце стрэлкамі рухавіка на дошцы з дапамогай [[setting:arrows]] ({{label:Settings.Arrows}}). Лакальныя рухавікі захоўваюцца ў папцы, вызначанай у [[setting:engines-directory]].

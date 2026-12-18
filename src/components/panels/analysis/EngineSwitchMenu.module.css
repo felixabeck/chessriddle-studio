@@ -1,0 +1,45 @@
+/* Only the name shortens in a narrow window; the arrow that marks the menu stays. */
+.target {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  border-radius: var(--mantine-radius-sm);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+}
+
+.target:hover {
+  background: var(--cf-interactive-hover);
+}
+
+.target:focus-visible {
+  outline: 2px solid var(--cf-ring);
+  outline-offset: 2px;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex-shrink: 0;
+}
+
+.menu {
+  max-width: min(20rem, calc(100vw - 2 * var(--mantine-spacing-xs)));
+  overflow-y: auto;
+}
+
+.icon {
+  display: flex;
+}
+
+.menuLabel {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

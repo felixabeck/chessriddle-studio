@@ -13,6 +13,8 @@ import classes from "./PanelArea.module.css";
 export interface PanelHeaderProps {
   area?: BoardAreaId;
   title: string;
+  /** Shown in place of the plain title text; it must shrink like the title does. */
+  titleControl?: ReactNode;
   icon?: ReactNode;
   leading?: ReactNode;
   status?: ReactNode;
@@ -36,6 +38,7 @@ export interface PanelHeaderProps {
 export default function PanelHeader({
   area,
   title,
+  titleControl,
   icon,
   leading,
   status,
@@ -101,9 +104,11 @@ export default function PanelHeader({
           {icon}
         </span>
       )}
-      <Text fw={600} fz="sm" truncate className={classes.title}>
-        {title}
-      </Text>
+      {titleControl ?? (
+        <Text fw={600} fz="sm" truncate className={classes.title}>
+          {title}
+        </Text>
+      )}
       {status && (
         <Group gap={6} wrap="nowrap" className={classes.status}>
           {status}

@@ -211,6 +211,7 @@
     "Board.Analysis.ShowAsOwnArea": "Mostrar como área própria",
     "Board.Analysis.ShowVariations": "Adicionar melhores linhas",
     "Board.Analysis.ShowVariations.Desc": "Depois de cada erro, adiciona a melhor linha do motor como variante.",
+    "Board.Analysis.SwitchEngine": "{{engine}}: mudar de motor",
     "Board.Analysis.SyncGlobally": "Sincronizar globalmente",
     "Board.Analysis.Tablebase": "Base de finais",
     "Board.Analysis.Tablebase.BlackWins": "As pretas vencem",

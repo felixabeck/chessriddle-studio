@@ -736,7 +736,10 @@ test.each([
         ? displayEngine
         : { type, id: displayEngine.id, name: type, url: "", loaded: true };
     const lines: ChessDBLine[] = [
-      { ...displayLines[0], chessdb: { note: "! (30-11)", winrate: "49.92" } },
+      {
+        ...displayLines[0],
+        chessdb: { note: "! (30-11)", chances: { white: 2, draw: 96, black: 2 } },
+      },
       { ...displayLines[0], multipv: 2, chessdb: { note: "? (12-7)" } },
     ];
     await h.remember(lines);
@@ -755,6 +758,43 @@ test.each([
     expect(h.host.textContent).not.toContain("n/s");
   },
 );
+
+test("a line without a search depth keeps the assessment and shows no depth", async () => {
+  await h.remember([{ ...displayLines[0], depth: 0 }]);
+  await h.render(
+    panel([], INITIAL_FEN, 0, {
+      type: "chessdb",
+      id: displayEngine.id,
+      name: "ChessDB",
+      url: "",
+      loaded: true,
+    }),
+  );
+  expect(h.host.textContent).toContain("⩲");
+  expect(h.host.innerHTML).not.toContain("GoMode.Depth");
+});
+
+test.each([
+  { mode: "window", engines: 2, menu: true },
+  { mode: "window", engines: 1, menu: false },
+  { mode: "panel", engines: 2, menu: false },
+] as const)("with $engines engines, a $mode card offers the switch: $menu", async (row) => {
+  const other = { ...displayEngine, id: "other-engine", name: "Other" };
+  await h.store.set(enginesAtom, [displayEngine, other].slice(0, row.engines));
+  await h.render(
+    <BestMoves
+      id={0}
+      engine={displayEngine}
+      fen={INITIAL_FEN}
+      moves={[]}
+      halfMoves={0}
+      orientation="white"
+      mode={row.mode}
+    />,
+  );
+  expect(h.host.querySelector("[data-engine-switch]") !== null).toBe(row.menu);
+  expect(h.host.textContent).toContain("Stockfish");
+});
 
 const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
   "../../../translation/*.json",

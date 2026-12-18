@@ -672,6 +672,87 @@ test("board-arrange: Report tab lives in the strip and pulls out as its own area
     await expect(analysisArea.locator('[data-engine-card-id="arrange-engine-1"]')).toBeVisible();
 });
 
+test("board-arrange: the name of an engine window switches its engine in place", async ({
+    page,
+    mockScenario,
+    capture,
+}) => {
+    await mockScenario({});
+    const engine = (id: string, name: string) => ({ id, name, handleId: "e2e-engine-handle" });
+    await seedAnalysisEngines(page, [
+        engine("switch-1", "Switch Stockfish"),
+        engine("switch-2", "Switch Leela"),
+        engine("switch-3", "Switch Maia"),
+    ]);
+    await openAnalysisBoard(page);
+
+    const tabsArea = page.locator("#topRight");
+    const card = (id: string) => tabsArea.locator(`[data-engine-card-id="${id}"]`);
+    const engineWindow = (id: string) => page.locator(`[data-engine-window="${id}"]`);
+    const placingDialog = page.getByTestId("board-arrange-placing");
+    const pullOut = async (id: string, side: string) => {
+        await tabsArea.locator(`[data-arrange-grip="engine:${id}"]`).click();
+        await page.getByRole("menuitem", { name: "Show as its own area", exact: true }).click();
+        await placingDialog.getByRole("button", { name: side, exact: true }).click();
+        await expect(engineWindow(id)).toBeVisible();
+    };
+    const name = (engineName: string) =>
+        page.getByRole("button", { name: `${engineName}: switch engine`, exact: true });
+    const item = (engineName: string) =>
+        page.getByRole("menuitem", { name: engineName, exact: true });
+
+    await tabsArea.getByRole("tab", { name: "Analysis", exact: true }).click();
+    // Inside the panel the name stays plain text: the engines are listed there already.
+    await expect(name("Switch Stockfish")).toHaveCount(0);
+    await pullOut("switch-1", "Below the board");
+    await engineWindow("switch-1")
+        .getByRole("button", { name: "Enable engine", exact: true })
+        .click();
+    const place = await engineWindow("switch-1").boundingBox();
+
+    // Dragging by the name still moves the window and opens no menu on release.
+    const nameBox = (await name("Switch Stockfish").boundingBox())!;
+    await page.mouse.move(nameBox.x + 10, nameBox.y + nameBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(nameBox.x + 60, nameBox.y + 8, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    expect(await engineWindow("switch-1").boundingBox()).toEqual(place);
+
+    await name("Switch Stockfish").click();
+    await expect(page.getByRole("menuitem")).toHaveText([
+        "Switch Stockfish",
+        "Switch Leela",
+        "Switch Maia",
+    ]);
+    await expect(page.locator(".mantine-Menu-dropdown")).toHaveCSS("opacity", "1");
+    await capture("engine-window-switch-menu");
+    await item("Switch Leela").click();
+    await expect(engineWindow("switch-2")).toBeVisible();
+    await expect(engineWindow("switch-1")).toHaveCount(0);
+    expect(await engineWindow("switch-2").boundingBox()).toEqual(place);
+    // After a mouse pick the keyboard belongs to the board again.
+    await expect(page.locator("[data-board-focus-target]")).toBeFocused();
+    // The window was running, so its new engine runs, and the previous one waits in the panel.
+    await expect(
+        engineWindow("switch-2").getByRole("button", { name: "Disable engine", exact: true }),
+    ).toBeVisible();
+    await expect(
+        card("switch-1").getByRole("button", { name: "Enable engine", exact: true }),
+    ).toBeVisible();
+
+    // Two windows trade places.
+    await pullOut("switch-1", "Right of Switch Leela");
+    const left = (await engineWindow("switch-2").boundingBox())!;
+    const right = (await engineWindow("switch-1").boundingBox())!;
+    await focusByKeyboard(name("Switch Leela"));
+    await page.keyboard.press("Enter");
+    await item("Switch Stockfish").press("Enter");
+    await expect.poll(() => engineWindow("switch-1").boundingBox()).toEqual(left);
+    await expect.poll(() => engineWindow("switch-2").boundingBox()).toEqual(right);
+    await expect(name("Switch Stockfish")).toBeFocused();
+});
+
 test("board-arrange: Photo panel pulls out, hides on non-review tabs while keeping its place, and returns on ×", async ({
     page,
     mockScenario,

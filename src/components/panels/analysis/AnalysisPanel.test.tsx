@@ -74,6 +74,7 @@ function makeArrangementCtx(
     canTakeOutEngine: () => true,
     returnPanel: vi.fn(),
     returnEngine: vi.fn(),
+    switchEngine: vi.fn(),
     registerReturnListener: vi.fn(),
     beginDrag: vi.fn(),
     consumeSuppressedClick: vi.fn(),

@@ -212,6 +212,7 @@
     "Board.Analysis.ShowAsOwnArea": "Pokaż jako osobny obszar",
     "Board.Analysis.ShowVariations": "Dodawaj lepsze warianty",
     "Board.Analysis.ShowVariations.Desc": "Po każdym błędzie dodaje lepszy wariant silnika.",
+    "Board.Analysis.SwitchEngine": "{{engine}}: zmień silnik",
     "Board.Analysis.SyncGlobally": "Synchronizuj globalnie",
     "Board.Analysis.Tablebase": "Baza końcówek",
     "Board.Analysis.Tablebase.BlackWins": "Czarne wygrywają",

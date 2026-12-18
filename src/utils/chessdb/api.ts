@@ -1,4 +1,4 @@
-import { parseUci } from "chessops";
+import { type Color, parseUci } from "chessops";
 import { makeFen } from "chessops/fen";
 import { z } from "zod";
 import type { BestMoves, EngineOptions, GoMode, ScoreValue } from "@/bindings";
@@ -11,8 +11,11 @@ import { LruCache } from "../lruCache";
 
 const endpoint = "https://www.chessdb.cn/cdb.php";
 
+/** Chances in percent, seen from White like every score in the app. */
+export type ChessDBChances = { white: number; draw: number; black: number };
+
 export type ChessDBLine = BestMoves & {
-    chessdb?: { note: string; winrate?: string };
+    chessdb?: { note: string; chances?: ChessDBChances };
 };
 
 export type ChessDBOutcome = [number, ChessDBLine[]] | { type: "not-in-database" } | null;
@@ -23,7 +26,10 @@ const chessDbMoveSchema = z.object({
     score: z.number(),
     rank: z.number(),
     note: z.string(),
+    // Percentages for the side to move, sent as text.
     winrate: z.string().optional(),
+    drawrate: z.string().optional(),
+    lossrate: z.string().optional(),
 });
 const statusSchema = z.object({ status: z.string() }).passthrough();
 const nonOkSchema = z.object({ status: z.string().refine((status) => status !== "ok") });
@@ -33,7 +39,6 @@ const allOkSchema = z.object({
 });
 const bestOkSchema = z.object({
     status: z.literal("ok"),
-    depth: z.number(),
     score: z.number(),
     pv: z.array(z.string()),
     pvSAN: z.array(z.string()),
@@ -129,7 +134,6 @@ export async function getBestMoves(
         response.moves.slice(0, multipv).map(async (move, i): Promise<ChessDBLine> => {
             const child = pos.clone();
             const { uciMoves, sanMoves } = replayUciMoves(child, [move.uci]);
-            let depth = 0;
             if (uciMoves.length > 0) {
                 const childFen = makeFen(child.toSetup());
                 try {
@@ -142,7 +146,6 @@ export async function getBestMoves(
                         (value) => "pv" in value,
                     );
                     if ("pv" in pv) {
-                        depth = pv.depth;
                         const continuation = replayUciMoves(child, pv.pv);
                         uciMoves.push(...continuation.uciMoves);
                         sanMoves.push(...continuation.sanMoves);
@@ -157,16 +160,33 @@ export async function getBestMoves(
                     wdl: null,
                 },
                 nodes: 0n,
-                depth,
+                // ChessDB searches nothing. Its PV "depth" is only the length of the stored line.
+                depth: 0,
                 multipv: i + 1,
                 nps: 0n,
                 sanMoves,
                 uciMoves,
-                chessdb: { note: move.note, winrate: move.winrate },
+                chessdb: { note: move.note, chances: chessDbChances(move, pos.turn) },
             };
         }),
     );
     return [100, lines.filter((line) => line.uciMoves.length > 0)];
+}
+
+function percentage(value: string | undefined): number | null {
+    const number = value?.trim() ? Number(value) : Number.NaN;
+    return number >= 0 && number <= 100 ? number : null;
+}
+
+function chessDbChances(
+    move: z.infer<typeof chessDbMoveSchema>,
+    turn: Color,
+): ChessDBChances | undefined {
+    const win = percentage(move.winrate);
+    const draw = percentage(move.drawrate);
+    const loss = percentage(move.lossrate);
+    if (win === null || draw === null || loss === null) return undefined;
+    return turn === "white" ? { white: win, draw, black: loss } : { white: loss, draw, black: win };
 }
 
 function chessDBevalToScore(score: number): ScoreValue {

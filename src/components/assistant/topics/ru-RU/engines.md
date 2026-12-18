@@ -2,7 +2,7 @@
 id: engines
 title: Шахматные движки и панель анализа
 summary: Установка и добавление локальных и облачных движков, настройка параметров UCI и живой анализ на доске.
-source: 088c5408d7f58436
+source: 3fb08a687f0bc9af
 ---
 
 Управляйте шахматными движками на странице [[page:engines]] ({{label:SideBar.Engines}}).
@@ -19,7 +19,7 @@ source: 088c5408d7f58436
 - Нажмите {{label:Board.Analysis.EnableEngine}} или {{label:Board.Analysis.DisableEngine}} на карточке движка для запуска или паузы анализа, либо используйте {{label:Board.Analysis.EnableAllEngines}} в нижней строке.
 - Нажмите {{label:Board.Analysis.CheckThreat}} (или сочетание клавиш {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}), чтобы проанализировать угрозу соперника.
 - Выберите от 1 до 5 линий на карточке или нажмите {{label:Board.Analysis.EngineSettings}}, чтобы задать настройки текущей вкладки, например лимит поиска и параметры UCI.
-- Перетащите карточку движка за ручку из шести точек ({{label:Board.Analysis.ReorderEngine}}), чтобы изменить порядок или вынести её на доску отдельным окном, либо нажмите на ручку для перемещения с клавиатуры. Нажмите {{label:Board.Area.ReturnToEngines}} или перетащите окно обратно на список вкладок (или заголовок {{label:Board.Tabs.Analysis}}), чтобы вернуть его.
+- Перетащите карточку движка за ручку из шести точек ({{label:Board.Analysis.ReorderEngine}}), чтобы изменить порядок или вынести её на доску отдельным окном, либо нажмите на ручку для перемещения с клавиатуры. Нажмите {{label:Board.Area.ReturnToEngines}} или перетащите окно обратно на список вкладок (или заголовок {{label:Board.Tabs.Analysis}}), чтобы вернуть его. Нажмите на название движка в его окне, чтобы поставить на то же место другой свой движок.
 - Если движок дал сбой, нажмите {{label:Board.Analysis.Logs}} рядом с {{label:Board.Analysis.RetryEngine}}, чтобы посмотреть его обмен по UCI. У работающего движка та же кнопка находится в {{label:Board.Analysis.EngineSettings}} на его карточке.
 
 Управляйте стрелками движка на доске в настройке [[setting:arrows]] ({{label:Settings.Arrows}}). Локальные движки хранятся в папке, указанной в [[setting:engines-directory]].

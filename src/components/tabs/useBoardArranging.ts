@@ -72,6 +72,7 @@ type PendingFocus =
     | { kind: "grip"; area: BoardAreaId }
     | { kind: "tab"; panel: PanelAreaId }
     | { kind: "engineReturn"; area: EngineAreaId }
+    | { kind: "engineSwitch"; area: EngineAreaId }
     | null;
 
 function readTileRects(
@@ -351,6 +352,10 @@ export function useBoardArranging({
             Array.from(root.querySelectorAll<HTMLElement>('[role="tab"][data-panel-tab]')).find(
                 (el) => el.dataset.panelTab === panel && !el.closest("[hidden]"),
             ) ?? null;
+        const findSwitch = (root: ParentNode, area: EngineAreaId) =>
+            Array.from(root.querySelectorAll<HTMLElement>("[data-engine-switch]")).find(
+                (el) => el.dataset.engineSwitch === area && !el.closest("[hidden]"),
+            ) ?? null;
         const tryFocus = (allowFallback: boolean) => {
             const root = layoutRef.current ?? document;
             // Match dataset directly rather than interpolating area ids (which may contain `:`) into a CSS selector.
@@ -359,6 +364,8 @@ export function useBoardArranging({
                 target = findGrip(root, pending.area);
             } else if (pending.kind === "tab") {
                 target = findTab(root, pending.panel);
+            } else if (pending.kind === "engineSwitch") {
+                target = findSwitch(root, pending.area);
             } else {
                 target = findGrip(root, pending.area);
                 if (!target && allowFallback) {
@@ -682,6 +689,11 @@ export function useBoardArranging({
         pendingFocusRef.current = { kind: "engineReturn", area };
     }, []);
 
+    /** Schedules focus on the name button of the engine window that took over a place. */
+    const scheduleEngineSwitchFocus = useCallback((area: EngineAreaId) => {
+        pendingFocusRef.current = { kind: "engineSwitch", area };
+    }, []);
+
     const applyPlacingTarget = useCallback(
         (target: ArrangeTarget) => {
             if (!placingRequest) return;
@@ -714,6 +726,7 @@ export function useBoardArranging({
         startPlacing,
         applyPlacingTarget,
         scheduleEngineReturnFocus,
+        scheduleEngineSwitchFocus,
         cancelPlacing: useCallback(() => cancelArranging(true), [cancelArranging]),
     };
 }

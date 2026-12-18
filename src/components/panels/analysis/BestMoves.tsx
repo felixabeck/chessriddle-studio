@@ -52,6 +52,7 @@ import AssessmentSymbol from "./AssessmentSymbol";
 import classes from "./BestMoves.module.css";
 import EngineLogsModal from "./EngineLogsModal";
 import EngineSettingsForm from "./EngineSettingsForm";
+import { EngineSwitchMenu } from "./EngineSwitchMenu";
 import LinesSlider, { LINE_COUNT_OPTIONS, LinesSelect } from "./LinesSlider";
 import { ThreatBadge } from "./ThreatBadge";
 import { engineFailureMessage } from "./engineFailure";
@@ -177,6 +178,9 @@ function BestMovesComponent({
   const isWindow = mode === "window";
   const showLoading = loading && settings.enabled && !isGameOver && !error;
   const hasVariations = !isGameOver && Boolean(engineVariations && engineVariations.length > 0);
+  // ChessDB looks positions up instead of searching them, so its lines carry no depth.
+  const depth = engineVariations?.[0]?.depth ?? 0;
+  const depthText = depth > 0 ? `${t("GoMode.Depth")} ${depth}` : undefined;
   const headerStatus =
     threat || showLoading || hasVariations ? (
       <>
@@ -191,15 +195,19 @@ function BestMovesComponent({
             gap={4}
             wrap="nowrap"
             className={classes.stats}
-            data-tooltip={`${t("GoMode.Depth")} ${engineVariations[0].depth}`}
-            aria-description={`${t("GoMode.Depth")} ${engineVariations[0].depth}`}
+            data-tooltip={depthText}
+            aria-description={depthText}
           >
-            <Text fz="xs" fw={700} tt="uppercase" c="dimmed" className={classes.depthLabel}>
-              {t("GoMode.Depth")}
-            </Text>
-            <Text fz="sm" fw={700} c={dimmed ? "dimmed" : undefined}>
-              {engineVariations[0].depth}
-            </Text>
+            {depthText && (
+              <>
+                <Text fz="xs" fw={700} tt="uppercase" c="dimmed" className={classes.depthLabel}>
+                  {t("GoMode.Depth")}
+                </Text>
+                <Text fz="sm" fw={700} c={dimmed ? "dimmed" : undefined}>
+                  {depth}
+                </Text>
+              </>
+            )}
             <AssessmentSymbol score={engineVariations[0].score.value} fz="sm" />
           </Group>
         )}
@@ -221,6 +229,11 @@ function BestMovesComponent({
       <PanelHeader
         area={engineArea}
         title={engine.name}
+        titleControl={
+          isWindow && engines && engines.length > 1 ? (
+            <EngineSwitchMenu engine={engine} engines={engines} />
+          ) : undefined
+        }
         arrangeable={isWindow}
         onDragStart={isWindow ? onDragStart : undefined}
         onSuppressClick={isWindow ? onSuppressClick : undefined}

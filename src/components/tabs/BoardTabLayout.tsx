@@ -41,6 +41,7 @@ import {
   returnPanelArea,
   shownArrangement,
   type StaticBoardAreaId,
+  switchEngineArea,
 } from "@/state/boardArrangement";
 import { enginesAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coach";
@@ -93,6 +94,8 @@ export interface BoardArrangementContextValue {
   returnPanel: (panel: PanelAreaId) => void;
   /** Returns a pulled-out engine area back to the Engines panel. */
   returnEngine: (area: EngineAreaId) => void;
+  /** Puts engine `to` where the pulled-out engine `from` is; two shown engines trade places. */
+  switchEngine: (from: EngineAreaId, to: EngineAreaId, toIsShown: boolean) => void;
   /** Registers a listener invoked whenever a panel area returns to the tab strip. */
   registerReturnListener: (listener: ((panel: PanelAreaId) => void) | null) => void;
   /** Starts a pointer-capture drag for `area` (with optional reorder slots for engine cards). */
@@ -122,6 +125,7 @@ export const BoardArrangementContext = createContext<BoardArrangementContextValu
   canTakeOutEngine: () => false,
   returnPanel: () => undefined,
   returnEngine: () => undefined,
+  switchEngine: () => undefined,
   registerReturnListener: () => undefined,
   beginDrag: () => undefined,
   consumeSuppressedClick: () => undefined,
@@ -360,13 +364,21 @@ export default function BoardTabLayout({
     onReturnEngine: returnEngineLeaf,
   });
 
-  const { scheduleEngineReturnFocus } = arranging;
+  const { scheduleEngineReturnFocus, scheduleEngineSwitchFocus } = arranging;
   const returnEngine = useCallback(
     (area: EngineAreaId) => {
       scheduleEngineReturnFocus(area);
       returnEngineLeaf(area);
     },
     [scheduleEngineReturnFocus, returnEngineLeaf],
+  );
+
+  const switchEngine = useCallback(
+    (from: EngineAreaId, to: EngineAreaId, toIsShown: boolean) => {
+      scheduleEngineSwitchFocus(to);
+      setStoredArrangement((stored) => switchEngineArea(stored, from, to, toIsShown));
+    },
+    [scheduleEngineSwitchFocus, setStoredArrangement],
   );
 
   const resolveEngineName = useCallback(
@@ -395,6 +407,7 @@ export default function BoardTabLayout({
       canTakeOutEngine: canTakeOutEngineHere,
       returnPanel,
       returnEngine,
+      switchEngine,
       registerReturnListener,
       beginDrag: arranging.beginDrag,
       consumeSuppressedClick: arranging.consumeSuppressedClick,
@@ -411,6 +424,7 @@ export default function BoardTabLayout({
       canTakeOutEngineHere,
       returnPanel,
       returnEngine,
+      switchEngine,
       registerReturnListener,
       arranging.beginDrag,
       arranging.consumeSuppressedClick,

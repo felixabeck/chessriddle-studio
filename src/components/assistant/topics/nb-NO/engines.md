@@ -2,7 +2,7 @@
 id: engines
 title: Sjakkcomputere og analysepanelet
 summary: Installer eller legg til lokale motorer og skymotorer, konfigurer UCI-valg og bruk sanntidsanalyse på brettet.
-source: 088c5408d7f58436
+source: 3fb08a687f0bc9af
 ---
 
 Administrer sjakkmotorene dine på [[page:engines]] ({{label:SideBar.Engines}}).
@@ -19,7 +19,7 @@ På analysebrettet åpner du fanen {{label:Board.Tabs.Analysis}}:
 - Klikk {{label:Board.Analysis.EnableEngine}} eller {{label:Board.Analysis.DisableEngine}} på et motorkort for å starte eller pause analysen, eller bruk {{label:Board.Analysis.EnableAllEngines}} på den nederste raden.
 - Klikk {{label:Board.Analysis.CheckThreat}} (eller trykk hurtigtasten {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}) for å analysere motstanderens trussel.
 - Bruk linjevelgeren på et kort for å velge 1 til 5 linjer, eller klikk {{label:Board.Analysis.EngineSettings}} for å justere innstillinger per fane som søkegrense og UCI-valg.
-- Dra et motorkort i sekspunktsgrepet ({{label:Board.Analysis.ReorderEngine}}) for å endre rekkefølgen eller trekke det ut på brettet som et eget vindu, eller klikk på grepet for å flytte det med tastaturet. Klikk {{label:Board.Area.ReturnToEngines}} eller dra vinduet tilbake over fanelisten (eller topplinjen til {{label:Board.Tabs.Analysis}}) for å sende det tilbake.
+- Dra et motorkort i sekspunktsgrepet ({{label:Board.Analysis.ReorderEngine}}) for å endre rekkefølgen eller trekke det ut på brettet som et eget vindu, eller klikk på grepet for å flytte det med tastaturet. Klikk {{label:Board.Area.ReturnToEngines}} eller dra vinduet tilbake over fanelisten (eller topplinjen til {{label:Board.Tabs.Analysis}}) for å sende det tilbake. Klikk på motorens navn i vinduet for å sette en annen av motorene dine på samme plass.
 - Når en motor feiler, klikker du {{label:Board.Analysis.Logs}} ved siden av {{label:Board.Analysis.RetryEngine}} for å se motorens UCI-kommunikasjon. For en motor som kjører, finner du samme knapp under {{label:Board.Analysis.EngineSettings}} på kortet.
 
 Styr motorpiler på brettet med [[setting:arrows]] ({{label:Settings.Arrows}}). Lokale motorer lagres i mappen som er valgt i [[setting:engines-directory]].

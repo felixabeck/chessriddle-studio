@@ -2,7 +2,7 @@
 id: engines
 title: Motori scacchistici e pannello di analisi
 summary: Installa o aggiungi motori locali e cloud, configura le opzioni UCI e usa l’analisi in tempo reale sulla scacchiera.
-source: 088c5408d7f58436
+source: 3fb08a687f0bc9af
 ---
 
 Gestisci i tuoi motori scacchistici su [[page:engines]] ({{label:SideBar.Engines}}).
@@ -19,7 +19,7 @@ Sulla scacchiera di analisi, apri la scheda {{label:Board.Tabs.Analysis}}:
 - Fai clic su {{label:Board.Analysis.EnableEngine}} o {{label:Board.Analysis.DisableEngine}} sulla scheda di un motore per avviare o mettere in pausa l’analisi, oppure usa {{label:Board.Analysis.EnableAllEngines}} nella riga inferiore.
 - Fai clic su {{label:Board.Analysis.CheckThreat}} (o premi la scorciatoia {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}) per analizzare la minaccia dell’avversario.
 - Usa il selettore delle linee sulla scheda per scegliere da 1 a 5 linee, oppure fai clic su {{label:Board.Analysis.EngineSettings}} per regolare le impostazioni per scheda come il limite di ricerca e le opzioni UCI.
-- Trascina una scheda motore dalla sua impugnatura a sei punti ({{label:Board.Analysis.ReorderEngine}}) per riordinarla o portarla sulla scacchiera come finestra propria, oppure fai clic sull’impugnatura per spostarla da tastiera. Fai clic su {{label:Board.Area.ReturnToEngines}} o trascina la finestra sulla barra delle schede (o sull’intestazione di {{label:Board.Tabs.Analysis}}) per riportarla indietro.
+- Trascina una scheda motore dalla sua impugnatura a sei punti ({{label:Board.Analysis.ReorderEngine}}) per riordinarla o portarla sulla scacchiera come finestra propria, oppure fai clic sull’impugnatura per spostarla da tastiera. Fai clic su {{label:Board.Area.ReturnToEngines}} o trascina la finestra sulla barra delle schede (o sull’intestazione di {{label:Board.Tabs.Analysis}}) per riportarla indietro. Fai clic sul nome del motore nella sua finestra per mettere un altro dei tuoi motori allo stesso posto.
 - Se un motore si interrompe, fai clic su {{label:Board.Analysis.Logs}} accanto a {{label:Board.Analysis.RetryEngine}} per consultare la sua comunicazione UCI. Per un motore in funzione, lo stesso pulsante si trova in {{label:Board.Analysis.EngineSettings}} sulla sua scheda.
 
 Controlla le frecce del motore sulla scacchiera con [[setting:arrows]] ({{label:Settings.Arrows}}). I motori locali sono archiviati nella cartella impostata in [[setting:engines-directory]].

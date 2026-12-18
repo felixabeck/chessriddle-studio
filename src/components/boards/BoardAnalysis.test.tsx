@@ -828,6 +828,7 @@ describe("BoardAnalysis", () => {
       canTakeOutEngine: () => true,
       returnPanel: wrappedReturnPanel,
       returnEngine: vi.fn(),
+      switchEngine: vi.fn(),
       registerReturnListener: vi.fn((listener) => {
         registeredReturnListener = listener;
       }),

@@ -212,6 +212,7 @@
     "Board.Analysis.ShowAsOwnArea": "Показати як окрему область",
     "Board.Analysis.ShowVariations": "Додавати кращі лінії",
     "Board.Analysis.ShowVariations.Desc": "Після кожної помилки додає кращу лінію рушія як варіант.",
+    "Board.Analysis.SwitchEngine": "{{engine}}: змінити рушій",
     "Board.Analysis.SyncGlobally": "Синхронізувати глобально",
     "Board.Analysis.Tablebase": "Таблична база",
     "Board.Analysis.Tablebase.BlackWins": "Виграють чорні",

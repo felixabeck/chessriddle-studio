@@ -140,6 +140,7 @@ function Panels({ shownAreas }: { shownAreas: ReadonlySet<PanelAreaId> }) {
         canTakeOutEngine: () => false,
         returnPanel: () => undefined,
         returnEngine: () => undefined,
+        switchEngine: () => undefined,
         registerReturnListener: () => undefined,
         beginDrag: () => undefined,
         consumeSuppressedClick: () => undefined,

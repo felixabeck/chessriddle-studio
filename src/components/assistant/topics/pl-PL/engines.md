@@ -2,7 +2,7 @@
 id: engines
 title: Silniki szachowe i panel analizy
 summary: Instaluj lub dodawaj silniki lokalne i w chmurze, konfiguruj opcje UCI oraz korzystaj z analizy na żywo na szachownicy.
-source: 088c5408d7f58436
+source: 3fb08a687f0bc9af
 ---
 
 Zarządzaj swoimi silnikami szachowymi w [[page:engines]] ({{label:SideBar.Engines}}).
@@ -19,7 +19,7 @@ Na tablicy analizy otwórz kartę {{label:Board.Tabs.Analysis}}:
 - Kliknij {{label:Board.Analysis.EnableEngine}} lub {{label:Board.Analysis.DisableEngine}} na karcie silnika, aby uruchomić lub wstrzymać analizę, albo użyj {{label:Board.Analysis.EnableAllEngines}} w dolnym wierszu.
 - Kliknij {{label:Board.Analysis.CheckThreat}} (lub naciśnij skrót {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}), aby przeanalizować groźbę przeciwnika.
 - Użyj przełącznika liczby linii na karcie, aby wybrać od 1 do 5 linii, lub kliknij {{label:Board.Analysis.EngineSettings}}, aby dostosować ustawienia karty, takie jak limit przeszukiwania i opcje UCI.
-- Przeciągnij kartę silnika za sześciopunktowy uchwyt ({{label:Board.Analysis.ReorderEngine}}), aby zmienić jej kolejność lub wyciągnąć ją na szachownicę jako osobne okno, albo kliknij uchwyt, aby przenieść ją klawiaturą. Kliknij {{label:Board.Area.ReturnToEngines}} lub przeciągnij okno z powrotem nad pasek kart (albo nagłówek {{label:Board.Tabs.Analysis}}), aby je przywrócić.
+- Przeciągnij kartę silnika za sześciopunktowy uchwyt ({{label:Board.Analysis.ReorderEngine}}), aby zmienić jej kolejność lub wyciągnąć ją na szachownicę jako osobne okno, albo kliknij uchwyt, aby przenieść ją klawiaturą. Kliknij {{label:Board.Area.ReturnToEngines}} lub przeciągnij okno z powrotem nad pasek kart (albo nagłówek {{label:Board.Tabs.Analysis}}), aby je przywrócić. Kliknij nazwę silnika w jego oknie, aby umieścić w tym samym miejscu inny ze swoich silników.
 - Gdy silnik ulegnie awarii, kliknij {{label:Board.Analysis.Logs}} obok {{label:Board.Analysis.RetryEngine}}, aby sprawdzić jego komunikację UCI. W przypadku działającego silnika ten sam przycisk znajduje się w {{label:Board.Analysis.EngineSettings}} na jego karcie.
 
 Steruj strzałkami silnika na szachownicy za pomocą [[setting:arrows]] ({{label:Settings.Arrows}}). Lokalne silniki są przechowywane w katalogu ustawionym w [[setting:engines-directory]].

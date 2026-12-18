@@ -212,6 +212,7 @@
     "Board.Analysis.ShowAsOwnArea": "Показать как отдельную область",
     "Board.Analysis.ShowVariations": "Добавлять лучшие линии",
     "Board.Analysis.ShowVariations.Desc": "После каждой ошибки добавляет лучшую линию движка как вариант.",
+    "Board.Analysis.SwitchEngine": "{{engine}}: сменить движок",
     "Board.Analysis.SyncGlobally": "Синхронизировать глобально",
     "Board.Analysis.Tablebase": "Табличная база",
     "Board.Analysis.Tablebase.BlackWins": "Выигрыш чёрных",

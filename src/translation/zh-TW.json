@@ -209,6 +209,7 @@
     "Board.Analysis.ShowAsOwnArea": "顯示為獨立區域",
     "Board.Analysis.ShowVariations": "加入更好的變化",
     "Board.Analysis.ShowVariations.Desc": "每次失誤後，把引擎的更好變化加入為分支。",
+    "Board.Analysis.SwitchEngine": "{{engine}}：切換引擎",
     "Board.Analysis.SyncGlobally": "全域同步",
     "Board.Analysis.Tablebase": "殘局資料庫",
     "Board.Analysis.Tablebase.BlackWins": "黑方勝",

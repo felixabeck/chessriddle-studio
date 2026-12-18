@@ -2,7 +2,7 @@
 id: engines
 title: Schach-Engines und das Analysepanel
 summary: Lokale und Cloud-Engines installieren oder hinzufügen, UCI-Optionen konfigurieren und Live-Analyse auf dem Brett nutzen.
-source: 088c5408d7f58436
+source: 3fb08a687f0bc9af
 ---
 
 Verwalte deine Schach-Engines auf [[page:engines]] ({{label:SideBar.Engines}}).
@@ -19,7 +19,7 @@ Wähle eine Engine auf [[page:engines]] aus, um sie einzurichten. Bei lokalen En
 - Klicke auf einer Engine-Karte auf {{label:Board.Analysis.EnableEngine}} oder {{label:Board.Analysis.DisableEngine}}, um die Analyse zu starten oder zu pausieren, oder nutze {{label:Board.Analysis.EnableAllEngines}} in der unteren Zeile.
 - Klicke auf {{label:Board.Analysis.CheckThreat}} (oder drücke das Tastenkürzel {{label:Settings.Keybinds.Actions.TOGGLE_THREAT_MODE}}), um die gegnerische Drohung zu analysieren.
 - Wähle über die Variantenauswahl auf der Karte 1 bis 5 Varianten oder klicke auf {{label:Board.Analysis.EngineSettings}}, um tab-spezifische Einstellungen wie Suchlimit und UCI-Optionen anzupassen.
-- Ziehe eine Engine-Karte an ihrem Sechs-Punkte-Griff ({{label:Board.Analysis.ReorderEngine}}), um sie neu zu ordnen oder als eigenes Fenster auf das Brett zu ziehen, oder klicke auf den Griff, um sie per Tastatur zu verschieben. Klicke auf {{label:Board.Area.ReturnToEngines}} oder ziehe das Fenster zurück auf die Tab-Leiste (oder die Kopfzeile von {{label:Board.Tabs.Analysis}}), um es zurückzugeben.
+- Ziehe eine Engine-Karte an ihrem Sechs-Punkte-Griff ({{label:Board.Analysis.ReorderEngine}}), um sie neu zu ordnen oder als eigenes Fenster auf das Brett zu ziehen, oder klicke auf den Griff, um sie per Tastatur zu verschieben. Klicke auf {{label:Board.Area.ReturnToEngines}} oder ziehe das Fenster zurück auf die Tab-Leiste (oder die Kopfzeile von {{label:Board.Tabs.Analysis}}), um es zurückzugeben. Klicke im Fenster auf den Namen der Engine, um eine andere deiner Engines an dieselbe Stelle zu setzen.
 - Wenn eine Engine ausfällt, klicke neben {{label:Board.Analysis.RetryEngine}} auf {{label:Board.Analysis.Logs}}, um ihre UCI-Kommunikation anzusehen. Bei einer laufenden Engine findest du denselben Button unter {{label:Board.Analysis.EngineSettings}} auf ihrer Karte.
 
 Steuere Engine-Pfeile auf dem Brett unter [[setting:arrows]] ({{label:Settings.Arrows}}). Lokale Engines werden in dem unter [[setting:engines-directory]] festgelegten Ordner gespeichert.

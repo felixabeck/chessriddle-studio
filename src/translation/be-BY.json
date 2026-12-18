@@ -212,6 +212,7 @@
     "Board.Analysis.ShowAsOwnArea": "Паказаць як асобную вобласць",
     "Board.Analysis.ShowVariations": "Дадаваць лепшыя лініі",
     "Board.Analysis.ShowVariations.Desc": "Пасля кожнай памылкі дадае лепшую лінію рухавіка як варыянт.",
+    "Board.Analysis.SwitchEngine": "{{engine}}: змяніць рухавік",
     "Board.Analysis.SyncGlobally": "Сінхранізаваць глабальна",
     "Board.Analysis.Tablebase": "Таблічная база",
     "Board.Analysis.Tablebase.BlackWins": "Чорныя перамагаюць",

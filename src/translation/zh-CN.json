@@ -209,6 +209,7 @@
     "Board.Analysis.ShowAsOwnArea": "显示为独立区域",
     "Board.Analysis.ShowVariations": "添加更好的变化",
     "Board.Analysis.ShowVariations.Desc": "每次失误后，把引擎的更好变化添加为分支。",
+    "Board.Analysis.SwitchEngine": "{{engine}}：切换引擎",
     "Board.Analysis.SyncGlobally": "全局同步",
     "Board.Analysis.Tablebase": "残局库",
     "Board.Analysis.Tablebase.BlackWins": "黑胜",

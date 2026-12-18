@@ -11,7 +11,9 @@ const lines = [
         score: 24,
         rank: 2,
         note: "! (30-11)",
-        winrate: "49.9",
+        winrate: "2.1",
+        drawrate: "96.4",
+        lossrate: "1.5",
         childFen: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
         pv: ["e7e5", "g1f3", "b8c6"],
         pvSAN: ["e5", "Nf3", "Nc6"],
@@ -23,7 +25,9 @@ const lines = [
         score: 18,
         rank: 2,
         note: "* (28-9)",
-        winrate: "49.5",
+        winrate: "1.9",
+        drawrate: "96.5",
+        lossrate: "1.6",
         childFen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
         pv: ["d7d5", "c2c4", "e7e6"],
         pvSAN: ["d5", "c4", "e6"],
@@ -35,7 +39,9 @@ const lines = [
         score: 12,
         rank: 1,
         note: "? (26-7)",
-        winrate: "49.1",
+        winrate: "1.7",
+        drawrate: "96.6",
+        lossrate: "1.7",
         childFen: "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1",
         pv: ["g8f6", "c2c4", "e7e6"],
         pvSAN: ["Nf6", "c4", "e6"],
@@ -88,14 +94,10 @@ for (const known of [true, false]) {
                 json = known
                     ? {
                           status: "ok",
-                          moves: lines.map(({ uci, san, score, rank, note, winrate }) => ({
-                              uci,
-                              san,
-                              score,
-                              rank,
-                              note,
-                              winrate,
-                          })),
+                          moves: lines.map(
+                              ({ childFen: _, pv: _pv, pvSAN: _san, depth: _depth, ...move }) =>
+                                  move,
+                          ),
                       }
                     : { status: "unknown" };
             } else if (action === "querypv") {
@@ -130,6 +132,7 @@ for (const known of [true, false]) {
                 has: page.getByRole("button", { name: "Expand analysis", exact: true }),
             });
             await expect(rows).toHaveCount(3);
+            await expect(card).not.toContainText(/depth/i);
             for (const [index, line] of lines.entries()) {
                 const row = rows.nth(index);
                 for (const move of [line.san, ...line.pvSAN]) {
@@ -138,11 +141,13 @@ for (const known of [true, false]) {
                     ).toBeVisible();
                 }
                 await expect(row.getByText(line.note[0], { exact: true })).toBeVisible();
-                const winrate = row.getByText(`${line.winrate}%`, { exact: true });
-                await expect(winrate).toBeVisible();
-                await winrate.hover();
+                await expect(row).not.toContainText("%");
+                await row.getByText(line.note[0], { exact: true }).hover();
                 await expect(
-                    page.getByRole("tooltip", { name: line.note, exact: true }),
+                    page.getByRole("tooltip", {
+                        name: `White wins ${line.winrate}% · Draw ${line.drawrate}% · Black wins ${line.lossrate}%`,
+                        exact: true,
+                    }),
                 ).toBeVisible();
             }
             const pvs = requests.filter((url) => url.searchParams.get("action") === "querypv");

@@ -210,6 +210,7 @@
     "Board.Analysis.ShowAsOwnArea": "Kendi alanı olarak göster",
     "Board.Analysis.ShowVariations": "Daha iyi varyantlar ekle",
     "Board.Analysis.ShowVariations.Desc": "Her hatadan sonra motorun daha iyi varyantını ekler.",
+    "Board.Analysis.SwitchEngine": "{{engine}}: motoru değiştir",
     "Board.Analysis.SyncGlobally": "Global olarak senkron et",
     "Board.Analysis.Tablebase": "Oyunsonu tablosu",
     "Board.Analysis.Tablebase.BlackWins": "Siyah kazanır",

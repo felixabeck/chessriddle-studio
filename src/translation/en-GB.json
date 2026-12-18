@@ -210,6 +210,7 @@
     "Board.Analysis.ShowAsOwnArea": "Show as its own area",
     "Board.Analysis.ShowVariations": "Add better lines",
     "Board.Analysis.ShowVariations.Desc": "After each mistake, adds the engine's better line as a variation.",
+    "Board.Analysis.SwitchEngine": "{{engine}}: switch engine",
     "Board.Analysis.SyncGlobally": "Sync globally",
     "Board.Analysis.Tablebase": "Tablebase",
     "Board.Analysis.Tablebase.BlackWins": "Black wins",

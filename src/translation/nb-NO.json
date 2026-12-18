@@ -210,6 +210,7 @@
     "Board.Analysis.ShowAsOwnArea": "Vis som eget område",
     "Board.Analysis.ShowVariations": "Legg til bedre varianter",
     "Board.Analysis.ShowVariations.Desc": "Etter hver feil legger den til motorens bedre variant.",
+    "Board.Analysis.SwitchEngine": "{{engine}}: bytt motor",
     "Board.Analysis.SyncGlobally": "Synkroniser globalt",
     "Board.Analysis.Tablebase": "Sluttspilldatabase",
     "Board.Analysis.Tablebase.BlackWins": "Svart vinner",
