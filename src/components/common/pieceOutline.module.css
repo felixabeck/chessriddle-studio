@@ -1,0 +1,10 @@
+/* Black pieces would sink into the dark card, so a group of them gets a thin outline there. The
+   outline is sharp (zero blur) and traced around the whole group: on overlapping pieces, a soft
+   per-piece glow spilled over the neighbour and veiled the row. Offsets stay whole pixels:
+   WebKitGTK truncates a drop-shadow's fractional offset, so 0.75px drew no outline in the app
+   while Chromium showed it. */
+[data-mantine-color-scheme="dark"] .blackPieces {
+  --outline: var(--cf-muted-foreground);
+  filter: drop-shadow(1px 0 0 var(--outline)) drop-shadow(-1px 0 0 var(--outline))
+    drop-shadow(0 1px 0 var(--outline)) drop-shadow(0 -1px 0 var(--outline));
+}

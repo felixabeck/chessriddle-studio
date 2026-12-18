@@ -1822,3 +1822,12 @@ finding ids and date.
 - **Ruled out:** A plan editor in Studio. The automatic training log (issue #21) comes later.
 - **Decided by the implementing session (not Felix's words):** the website's list of past sessions is not in Studio. The coordinates rounds of a session are a record of their own for the Coach, beside the puzzles, because one record has one kind of exercise. The mode menu, the filters and the offline switch are hidden while a session decides them. Technical record: `d-20261217-15`.
 - **Date:** 2026-12-17.
+
+## 2026-12-18 — The endgames are cards that show their pieces
+
+- **Question:** How does the Endgames panel make the choice of endgame clear at a glance?
+- **Choice (Felix, 2026-12-18, accepting the recommendation):** The drop-down becomes a grid of cards that is always in view, one per endgame. Each card shows the endgame's material in the board's own piece set, kings included (for example White king, rook and pawn against Black king and rook), with the name in smaller text below. The stronger side is always drawn White and on the left, so the cards stay put when the role or colour changes; the Role and Color choices below say which side the trainee plays.
+- **Felix's words (verbatim, 2026-12-18):** "Should we maybe make this selector a bit easier to understand at one glance if we print the pieces somehow or make this a bigger window, a bigger panel and then show for example on the white side a king, a rook and a pawn and on the black side only a king and a rook to clearly show what pieces play against each other". On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Cards whose colours follow the chosen role and colour (they would change under the trainee's eyes), and a larger drop-down (it still hides five of six endgames behind a click).
+- **Decided by the implementing session (not Felix's words):** the arrow keys move between the cards; on any radio card (also the motif choice in Training) the arrows no longer reach the move hotkeys.
+- **Date:** 2026-12-18.

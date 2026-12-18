@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import outline from "./pieceOutline.module.css";
 import ShowMaterial from "./ShowMaterial";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -118,21 +119,22 @@ test.each([undefined, "white", "black"] as const)(
   },
 );
 
-test("each kind's overlapping pieces share one group carrying their colour, the dark-mode outline's target", async () => {
+test("each kind's overlapping pieces share one group carrying their colour; Black groups carry the dark-mode outline", async () => {
   await render({ fen: KNIGHT_AND_PAWN_FOR_BISHOP, mode: "all" });
   // One outline around each kind's pieces: a per-piece outline spilled over the overlapped neighbour.
   const kinds = Array.from(host.querySelectorAll<HTMLElement>("[data-material-color]")).map(
     (kind) => ({
       color: kind.dataset.materialColor,
+      outlined: kind.classList.contains(outline.blackPieces),
       pieces: Array.from(kind.children).map(
         (piece) => (piece as HTMLElement).dataset.materialPiece,
       ),
     }),
   );
   expect(kinds).toEqual([
-    { color: "black", pieces: ["black-pawn"] },
-    { color: "black", pieces: ["black-bishop"] },
-    { color: "white", pieces: ["white-pawn", "white-pawn"] },
-    { color: "white", pieces: ["white-knight"] },
+    { color: "black", outlined: true, pieces: ["black-pawn"] },
+    { color: "black", outlined: true, pieces: ["black-bishop"] },
+    { color: "white", outlined: false, pieces: ["white-pawn", "white-pawn"] },
+    { color: "white", outlined: false, pieces: ["white-knight"] },
   ]);
 });

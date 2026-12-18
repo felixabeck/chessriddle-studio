@@ -23,6 +23,7 @@ import {
     type PasswordInput,
     type Popover,
     type Progress,
+    type RadioCard,
     type RangeSlider,
     type SegmentedControl,
     type Select,
@@ -54,6 +55,7 @@ import progressClasses from "./Progress.module.css";
 import accordionClasses from "./Accordion.module.css";
 import modalClasses from "./Modal.module.css";
 import notificationClasses from "./Notification.module.css";
+import radioCardClasses from "./RadioCard.module.css";
 
 /** Copied from ChessRiddle's executable globals.css. Keep values here, not at call sites. */
 const light = {
@@ -583,6 +585,9 @@ export function createAppTheme({
             Tabs: { classNames: tabsClasses } satisfies Parameters<typeof Tabs.extend>[0],
             SegmentedControl: { classNames: segmentedControlClasses } satisfies Parameters<
                 typeof SegmentedControl.extend
+            >[0],
+            RadioCard: { classNames: { card: radioCardClasses.card } } satisfies Parameters<
+                typeof RadioCard.extend
             >[0],
             Input: {
                 classNames: inputClassNames,

@@ -376,7 +376,7 @@ describe("notation mark colours", () => {
         ["src/styles/Accordion.module.css", ".control[data-active]"],
         ["src/styles/Combobox.module.css", ".option[data-combobox-active]"],
         ["src/styles/Menu.module.css", '.item[aria-selected="true"]'],
-        ["src/components/chessriddle/MotifPicker.module.css", "&[data-checked]"],
+        ["src/styles/RadioCard.module.css", "&[data-checked]"],
     ] as const)("selected pill in %s sets color to --cf-foreground", (file, selector) => {
         const body = cssRuleBody(readCss(file), selector);
         expect(body).toMatch(/^\s*color:\s*var\(--cf-foreground\);/m);

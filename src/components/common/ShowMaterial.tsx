@@ -3,7 +3,7 @@ import { type Color, opposite } from "chessops";
 import PieceComponent from "@/components/common/Piece";
 import type { MaterialDisplay } from "@/state/atoms";
 import { getMaterialDiff, MATERIAL_ROLES } from "@/utils/chess";
-import classes from "@/components/common/ShowMaterial.module.css";
+import outline from "@/components/common/pieceOutline.module.css";
 
 const PIECE_SIZE = "1.5rem";
 /** Repeated pieces of one kind overlap, so a row of pawns stays compact. */
@@ -51,7 +51,7 @@ export default function ShowMaterial({
             key={role}
             gap={0}
             wrap="nowrap"
-            className={classes.kind}
+            className={pieceColor === "black" ? outline.blackPieces : undefined}
             data-material-color={pieceColor}
           >
             {Array.from({ length: count }, (_, index) => (

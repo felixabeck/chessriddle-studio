@@ -140,6 +140,10 @@ test.each([
     { role: "separator", key: "ArrowDown", nested: false, handled: false },
     { role: "separator", key: "Delete", nested: false, handled: false },
     { role: "button", key: "ArrowLeft", nested: false, handled: false },
+    // A radio card moves its group's choice with the arrows, so the move hotkeys stay out.
+    { role: "radio", key: "ArrowRight", nested: true, handled: true },
+    { role: "radio", key: "ArrowUp", nested: false, handled: true },
+    { role: "radio", key: "Home", nested: false, handled: false },
     // VariationChooserCard's focusable listbox is driven by MoveControls' arrow hotkeys.
     { role: "listbox", key: "ArrowDown", nested: false, handled: false },
     // An evaluation puzzle's bar alone also moves by a page.

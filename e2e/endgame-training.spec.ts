@@ -33,6 +33,25 @@ const catalog: EndgameCatalog = {
             tables: "ready",
             techniques: [{ technique: "bishopKnightMate", role: "attacker", levels: [10, 10, 10] }],
         },
+        // More families show the cards as a grid; the table-set tests add the sixth, the rook one.
+        {
+            family: "queenPawn",
+            tableSet: "builtin",
+            tables: "ready",
+            techniques: [{ technique: "queenPawnWin", role: "attacker", levels: [10, 10, 10] }],
+        },
+        {
+            family: "rookPawn",
+            tableSet: "builtin",
+            tables: "ready",
+            techniques: [{ technique: "rookPawnWin", role: "attacker", levels: [10, 10, 10] }],
+        },
+        {
+            family: "queenRook",
+            tableSet: "builtin",
+            tables: "ready",
+            techniques: [{ technique: "queenRookWin", role: "attacker", levels: [10, 10, 10] }],
+        },
     ],
 };
 
@@ -79,9 +98,18 @@ test("the Endgames tab picks a position, stops a thrown move, takes it back and 
 
     const panel = page.locator("[data-endgame-panel]");
     const selection = panel.locator("[data-endgame-selection]");
-    await expect(selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true })).toHaveValue(
-        text["Endgames.Family.KingPawnKing"],
-    );
+    const families = selection.getByRole("radiogroup", {
+        name: text["Endgames.FamilyLabel"],
+        exact: true,
+    });
+    await expect(
+        families.getByRole("radio", { name: text["Endgames.Family.KingPawnKing"], exact: true }),
+    ).toBeChecked();
+    // Each card shows the endgame's material: the stronger side in White, the other in Black.
+    const kingPawnKing = families.locator('[data-endgame-family="kingPawnKing"]');
+    await expect(kingPawnKing.locator('[data-endgame-family-side="white"] > div')).toHaveCount(2);
+    await expect(kingPawnKing.locator('[data-endgame-family-side="black"] > div')).toHaveCount(1);
+    await expect(families.getByRole("radio")).toHaveCount(catalog.families.length);
     // The tab opens with a position for the stored selection: the board is never left empty.
     await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
     await expect(page.locator("#left cg-board piece")).toHaveCount(3);
@@ -89,13 +117,15 @@ test("the Endgames tab picks a position, stops a thrown move, takes it back and 
         { family: "kingPawnKing", role: "attacker", technique: null, level: null, colour: "white" },
     ]);
     // The bishop and knight mate has no defender role.
-    await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
-    await page.getByRole("option", { name: text["Endgames.Family.BishopKnightMate"] }).click();
+    await selection
+        .getByRole("radio", { name: text["Endgames.Family.BishopKnightMate"], exact: true })
+        .click();
     await expect(
         selection.getByRole("radio", { name: text["Endgames.Defender"], exact: true }),
     ).toBeDisabled();
-    await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
-    await page.getByRole("option", { name: text["Endgames.Family.KingPawnKing"] }).click();
+    await selection
+        .getByRole("radio", { name: text["Endgames.Family.KingPawnKing"], exact: true })
+        .click();
     // An unplayed position is replaced at once by one of the chosen level.
     await selection.getByText(text["Endgames.Level.Hard"], { exact: true }).click();
     await expect
@@ -214,6 +244,31 @@ test("a changed selection loads a position at once, and asks first once a positi
     // The level declined in the last position is asked for again in this one.
     await selection.getByText(text["Endgames.Level.Easy"], { exact: true }).click();
     await expect(offer).toContainText(text["Endgames.SwitchQuestion"]);
+
+    // On a focused card the arrows move between the endgames and leave the position alone. (Tab
+    // first: the board takes back focus that did not come from the keyboard.)
+    const blackKing = () =>
+        page
+            .locator("#left cg-board piece.black.king")
+            .evaluate((piece) => (piece as HTMLElement & { cgKey: string }).cgKey);
+    expect(await blackKing()).toBe("d7");
+    await page.keyboard.press("Tab");
+    await selection
+        .getByRole("radio", { name: text["Endgames.Family.KingPawnKing"], exact: true })
+        .focus();
+    await page.keyboard.press("ArrowRight");
+    const bishopKnight = selection.getByRole("radio", {
+        name: text["Endgames.Family.BishopKnightMate"],
+        exact: true,
+    });
+    await expect(bishopKnight).toBeChecked();
+    await expect(bishopKnight).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(
+        selection.getByRole("radio", { name: text["Endgames.Family.KingPawnKing"], exact: true }),
+    ).toBeChecked();
+    expect(await blackKing()).toBe("d7");
+    await expect(panel).toHaveAttribute("data-endgame-moves", "e1d2 e8d7");
 });
 
 test("switching to an endgame whose tables are missing shows their download and replaces the unplayed position after it", async ({
@@ -255,8 +310,9 @@ test("switching to an endgame whose tables are missing shows their download and 
     const selection = panel.locator("[data-endgame-selection]");
     await expect(panel).toHaveAttribute("data-endgame-phase", "playing");
 
-    await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
-    await page.getByRole("option", { name: text["Endgames.Family.RookPawnRook"] }).click();
+    await selection
+        .getByRole("radio", { name: text["Endgames.Family.RookPawnRook"], exact: true })
+        .click();
     const card = panel.locator('[data-endgame-table-set="krpkr"]');
     await expect(card).toBeVisible();
     // Without the tables nothing is asked for: the pawn position stays.
@@ -531,8 +587,9 @@ test("a table-set catalog that fails verification offers no download", async ({
     await page.getByRole("button", { name: text["Home.Card.Endgames.Title"], exact: true }).click();
     const panel = page.locator("[data-endgame-panel]");
     const selection = panel.locator("[data-endgame-selection]");
-    await selection.getByLabel(text["Endgames.FamilyLabel"], { exact: true }).click();
-    await page.getByRole("option", { name: text["Endgames.Family.RookPawnRook"] }).click();
+    await selection
+        .getByRole("radio", { name: text["Endgames.Family.RookPawnRook"], exact: true })
+        .click();
     await expect(panel.locator("[data-endgame-table-set-error]")).toHaveText(
         text["Endgames.TableSet.CatalogUnverified"],
     );

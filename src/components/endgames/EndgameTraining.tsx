@@ -41,10 +41,10 @@ import { createTab, runTabCreation } from "@/utils/tabs";
 import { uciLineTree } from "@/utils/uciLine";
 import type { EndgameCatalog, EndgameSelection, EndgameTechnique } from "@/bindings";
 import classes from "./EndgameTraining.module.css";
+import EndgameFamilyPicker from "./EndgameFamilyPicker";
 import TableSetCard from "./TableSetCard";
 import {
   failureMessage,
-  familyLabel,
   levelNames,
   securedMessage,
   techniqueLabel,
@@ -315,17 +315,10 @@ export default function EndgameTraining({ id }: { id: string }) {
 
             {catalog && selection && (
               <div className={classes.selection} data-endgame-selection>
-                <Select
-                  label={t("Endgames.FamilyLabel")}
-                  allowDeselect={false}
+                <EndgameFamilyPicker
+                  families={catalog.families.map((entry) => entry.family)}
                   value={selection.family}
-                  data={catalog.families.map((entry) => ({
-                    value: entry.family,
-                    label: familyLabel(entry.family, t),
-                  }))}
-                  onChange={(value) =>
-                    value && update({ family: value, technique: null, level: null })
-                  }
+                  onChange={(value) => update({ family: value, technique: null, level: null })}
                 />
                 <ChoiceRow label={t("Endgames.RoleLabel")}>
                   <SegmentedControl

@@ -16777,7 +16777,7 @@ async function readEndgamePanel(session) {
        fen: panel.dataset.endgameFen ?? null,
        moves: (panel.dataset.endgameMoves ?? "").split(" ").filter(Boolean),
        arrow: panel.dataset.endgameArrow ?? null,
-       family: panel.querySelector('[data-endgame-selection] input')?.value ?? null,
+       family: panel.querySelector('[data-endgame-family][aria-checked="true"]')?.dataset.endgameFamily ?? null,
        text: panel.innerText,
      };`,
   );
@@ -16874,7 +16874,7 @@ async function verifyEndgameTraining(screenshotDirectory) {
         await clickButton(session, "Endgames");
         await waitFor("endgame catalogue", async () => {
           const state = await readEndgamePanel(session);
-          return state?.family === "King and pawn against king" ? state : false;
+          return state?.family === "kingPawnKing" ? state : false;
         });
         // The board is never left empty: the opened tab sets up its first position itself.
         const state = await waitForPhase("an exercise to play", ["playing"]);
@@ -17115,21 +17115,15 @@ function endgameFlowTools(currentSession, screenshotDirectory) {
   };
 }
 
-/** Chooses an endgame family in the Endgames panel's select. */
+/** Chooses an endgame family (its id, such as `rookPawnRook`) on the Endgames panel's cards. */
 async function selectEndgameFamily(session, family) {
-  const input = await reachableStableCoordinates(
+  const card = await reachableStableCoordinates(
     session,
-    "the endgame family select",
-    `document.querySelector('[data-endgame-selection] input')`,
-  );
-  await clickAt(session, input.x, input.y);
-  const option = await reachableStableCoordinates(
-    session,
-    `the ${family} option`,
-    `[...document.querySelectorAll('[role="option"]')].find((item) => item.textContent.trim() === arguments[0])`,
+    `the ${family} card`,
+    `document.querySelector('[data-endgame-selection] [data-endgame-family="' + arguments[0] + '"]')`,
     [family],
   );
-  await clickAt(session, option.x, option.y);
+  await clickAt(session, card.x, card.y);
 }
 
 /** Chooses a reply speed ("Instant", "Normal", "Slow") in the Endgames panel. */
@@ -17265,10 +17259,10 @@ async function verifyEndgameTabSwitch(profileDirectory, screenshotDirectory) {
       await clickButton(session, "Endgames");
       await waitForPhase("an exercise to play", ["playing"]);
       if (!rook) return;
-      await selectEndgameFamily(session, "Rook and pawn against rook");
+      await selectEndgameFamily(session, "rookPawnRook");
       await waitFor("a rook exercise", async () => {
         const state = await readEndgamePanel(session);
-        return state?.phase === "playing" && state.family === "Rook and pawn against rook";
+        return state?.phase === "playing" && state.family === "rookPawnRook";
       });
     });
 
@@ -17538,7 +17532,7 @@ async function verifyEndgameTableSet(profileDirectory, screenshotDirectory) {
         if (!startupOk) throw new Error("ET0 renderer startup failed");
         if (existsSync(setFile)) throw new Error(`${setFile} exists before the download`);
         await clickButton(session, "Endgames");
-        await selectEndgameFamily(session, "Rook and pawn against rook");
+        await selectEndgameFamily(session, "rookPawnRook");
         await waitFor("the table-set card", () =>
           session.execute(
             `const card = document.querySelector('[data-endgame-table-set="krpkr"]');

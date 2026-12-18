@@ -43,6 +43,8 @@ const KEY_HANDLING_WIDGETS: { selector: string; keys: readonly string[] }[] = [
     // a named position's drag grip (NamedPositionList.tsx): Space lifts and drops, the arrows
     // move, Escape cancels
     { selector: "[data-named-position-grip]", keys: [...ARROW_KEYS, " ", "Escape"] },
+    // a radio card (Mantine Radio.Card, e.g. the Endgames family cards): the arrows move the choice
+    { selector: '[role="radio"]', keys: ARROW_KEYS },
 ];
 
 /** True when the event target is inside a widget that handles this key itself (keydown targets the focused element). */

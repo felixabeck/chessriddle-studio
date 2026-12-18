@@ -8,26 +8,4 @@
   padding: 4px 8px;
   font-size: var(--mantine-font-size-xs);
   font-weight: 500;
-  color: var(--cf-foreground);
-  background: var(--cf-interactive);
-  border-color: var(--cf-border);
-
-  &[data-checked] {
-    /* Gold text on the 10% gold pill in Dim is below 4.5:1. The tinted fill and gold
-       border keep the checked cue; the label uses foreground so it stays at 4.5:1. */
-    color: var(--cf-foreground);
-    background: color-mix(in srgb, var(--cf-primary) 10%, var(--cf-interactive));
-    border-color: var(--cf-primary);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--cf-ring);
-    outline-offset: 2px;
-  }
-
-  @media (hover: hover) {
-    &:hover {
-      background: var(--cf-interactive-hover);
-    }
-  }
 }

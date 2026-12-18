@@ -43,6 +43,7 @@
 }
 
 .selection {
+  container: endgame-selection / inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--mantine-spacing-xs);
@@ -102,4 +103,52 @@
   padding: var(--mantine-spacing-sm);
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-sm);
+}
+
+/* The endgames as cards, always in view: each shows its material, then its name. */
+.familyLabel {
+  margin-bottom: 4px;
+}
+
+.families {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--mantine-spacing-xs);
+}
+
+/* A narrow panel keeps two cards per row rather than one, so the six stay short. The selection is
+   its own container: Mantine's Portal drops className on an existing target, so .panelContainer
+   never reaches #topRight. */
+@container endgame-selection (max-width: 24rem) {
+  .families {
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  }
+}
+
+.family {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+}
+
+.material {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pieces {
+  display: flex;
+}
+
+.materialSeparator {
+  color: var(--cf-muted-foreground);
+}
+
+.familyName {
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  line-height: 1.3;
 }

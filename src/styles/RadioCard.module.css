@@ -1,0 +1,26 @@
+/* Every radio card (Mantine Radio.Card): a pressable surface whose checked state is a gold border on
+   a gold-tinted fill. Size and layout stay with each picker. */
+.card {
+  color: var(--cf-foreground);
+  background: var(--cf-interactive);
+  border-color: var(--cf-border);
+
+  &[data-checked] {
+    /* Gold text on the 10% gold pill in Dim is below 4.5:1. The tinted fill and gold
+       border keep the checked cue; the label uses foreground so it stays at 4.5:1. */
+    color: var(--cf-foreground);
+    background: color-mix(in srgb, var(--cf-primary) 10%, var(--cf-interactive));
+    border-color: var(--cf-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--cf-ring);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    &:not([data-checked]):hover {
+      background: var(--cf-interactive-hover);
+    }
+  }
+}
