@@ -35153,3 +35153,21 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 * **Published commits:** after the rebase the named commits are `bbc7f80fc` (rule, schema, ratings, variants), `bef6e14de` (full merge, dates, Lichess list) and `d5c0e142e` (catalog, skipped-game message).
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"a8037b1f116b1b2999b14ca43adbbc80ae50fa70fe820460278675ce70214847","input_sha256":"8ed1f707bac3bf15774fb92681371ebe1f19b5f1146c8db6d90728dbe54b4a9c","kind":"mutation-receipt","operation":"fa3b026495192297c955c676a1ba5aa3b3c8ca1dfee791c816c08a6cbe0eac0e","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-07"],"target":"f-20261218-07","v":1} -->
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### rust-windows-test runs into nextest's 23-minute global timeout on a slow hosted runner
+
+* **ID:** f-20261218-09 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** d2d563ab-8f9b-4338-96ca-4a89a1955c66
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-18, waiting for CI after pushing f-20261218-03 (renderer and e2e only)
+* **CI run:** 50271858078
+* **Repair owner:** d2d563ab-8f9b-4338-96ca-4a89a1955c66 on tuxedo-atlas, 2026-12-18T10:44:44Z
+* **Where:** `src-tauri/.config/nextest.toml:4` (`global-timeout = "23m"`) and the "Run Rust tests" step of `rust-windows-test` in `.github/workflows/test.yml` (`timeout-minutes: 24`).
+* **Failure scenario:** the job on `fac810d31` was cancelled "due to global timeout" after 1381.6 s: 3854 of 4399 tests run, all 3854 passed, 545 not run. No test failed and no test hung. The 22 completed master runs before it took 855 s to 1373 s on the same suite; `0e1c21ee7` passed with 7 s to spare. First red run and SHA: 50271858078, `fac810d31`.
+* **Defect:** the limit (1380 s) lies inside the runtime spread of the hosted Windows runners, so a slow runner turns master red and blocks every push.
+* **Fix:** raise the global timeout and the step bound above the slowest projected run (about 1580 s for the whole suite at this run's speed) and keep the job bound above the sum of the step bounds. The per-test `slow-timeout` still ends a hung test after 5 minutes.
+* **Proof:** the next `Test` run's `rust-windows-test` is green.
