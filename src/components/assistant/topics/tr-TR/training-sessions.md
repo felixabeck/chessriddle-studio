@@ -2,7 +2,7 @@
 id: training-sessions
 title: Antrenman oturumları
 summary: Isınma, ana bölüm ve soğumadan oluşan yönlendirmeli bir ChessRiddle oturumu.
-source: 471bac55464751ff
+source: 01ebafbab04b56bf
 ---
 
 Bir antrenman oturumu farklı alıştırmaları art arda sıralar: çeşitli türlerde bulmacalar ve koordinat turları. [[page:new-tab]] sayfasını açın, {{label:Home.Card.Puzzle.Title}} düğmesine tıklayın ve {{label:Puzzle.Source.ChessRiddle}} seçiliyken panelin üstündeki {{label:TrainingRun.Title}} düğmesine tıklayın. Oturum kendi sekmesinde açılır, böylece bulmacanız olduğu gibi kalır. Dar bir panelde düğme yalnızca 📋 simgesini gösterir. [[page:accounts]] altında bağlı bir ChessRiddle hesabı ve ChessRiddle Gold gerekir.
@@ -14,4 +14,4 @@ Bir antrenman oturumu farklı alıştırmaları art arda sıralar: çeşitli tü
 - {{label:TrainingRun.Pause}} oturumu açık bırakır. {{label:TrainingRun.Resume}} ile burada, başka bir bilgisayarda veya chessriddle.com'da devam edin. Aynı anda yalnızca bir açık oturumunuz olabilir.
 - {{label:TrainingRun.End}} oturumu kalıcı olarak kapatır ve özeti gösterir.
 
-Alıştırmanın üstündeki çubuk aşamayı ve süreyi gösterir. Özet, her aşamadaki doğruluğunuzu, süreyi ve puan değişimlerinizi gösterir. Koç bir oturumun bulmacalarını tek bir çalışma olarak, koordinat turlarını ise ayrı okuyabilir.
+Alıştırmanın üstündeki çubuk aşamayı ve süreyi gösterir. Özet, her aşamadaki doğruluğunuzu, süreyi ve puan değişimlerinizi gösterir. Koç kuruluysa özetteki {{label:Training.CoachFeedback}} ile oturumun tamamını inceler: bulmacaları, koordinat turlarını, planı ve puan değişimlerinizi.

@@ -16,6 +16,7 @@ import { useAtom } from "jotai";
 import { type ReactNode, useCallback, useEffect, useSyncExternalStore } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
+import type { PracticeSessionStart } from "@/bindings";
 import ChoiceRow from "@/components/common/ChoiceRow";
 import { EmojiLabel } from "@/components/common/Emoji";
 import { emojiOf } from "@/components/common/iconCatalog";
@@ -51,8 +52,8 @@ function useCoordinatesSession(id: string) {
 /** A round as an exercise of a training session, which decides everything but the side. */
 export type RunRound = {
   config: Omit<CoordinatesRoundConfig, "side">;
-  /** What the Coach's record of the round is called. */
-  subject: string;
+  /** The session's record for the Coach, which the round becomes part of. */
+  record: PracticeSessionStart;
   /** The session's progress, above the panel. */
   lead: ReactNode;
   nextDisabled: boolean;
@@ -72,7 +73,7 @@ export default function CoordinatesTraining({ id, run }: { id: string; run?: Run
   const config = round?.config ?? chosen;
   const best = session.best[config.mode];
   const update = (patch: Partial<CoordinatesSettings>) => setSettings({ ...settings, ...patch });
-  const start = () => sessions.start(id, chosen, run?.subject);
+  const start = () => sessions.start(id, chosen, run?.record);
   // In a training session the first round counts; the next exercise follows it.
   const finished = run !== undefined && result !== null;
   const proceed = () => {

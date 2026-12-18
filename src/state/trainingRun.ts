@@ -1,5 +1,7 @@
 import type {
     AccountError,
+    PracticeRun,
+    PracticeSessionStart,
     RunFeedback,
     RunItem,
     RunPosition,
@@ -16,9 +18,16 @@ import {
     advanceRun,
     currentExercise,
     currentSection,
+    phaseTallies,
     resumeRun,
+    runSeconds,
     runTransition,
 } from "@/utils/trainingRun";
+import {
+    type PracticeSessionRecorder,
+    practiceSessionRecorder,
+    runSessionId,
+} from "@/utils/coach/practiceSessionRecorder";
 import { registerTabDisposer } from "./atoms/tabFamilies";
 import { chessRiddleTrainingSessions } from "./chessRiddleTraining";
 import { trainingSummary } from "./chessRiddleTrainingSummary";
@@ -72,6 +81,8 @@ export type TrainingRunTab = {
     endedElsewhere: boolean;
     feedbackSending: boolean;
     feedbackError: AccountError | null;
+    /** The Coach's record of the session in the summary, once the Coach can read all of it. */
+    coachSession: string | null;
 };
 
 type Entry = {
@@ -122,6 +133,7 @@ export function initialTrainingRunTab(): TrainingRunTab {
         endedElsewhere: false,
         feedbackSending: false,
         feedbackError: null,
+        coachSession: null,
     };
 }
 
@@ -142,11 +154,29 @@ const UNCLEAR_ERRORS = new Set<AccountError>(["network", "server"]);
 
 const codeOf = (cause: unknown) => new ChessRiddleCommandError(cause).code;
 
-/** How the Coach's records name a training session. A plan's name is the player's own text. */
-export function runSubject(run: Pick<TrainingRun, "origin">): string {
+/** How the Coach's record names a training session. A plan's name is the player's own text. */
+function runSubject(run: Pick<TrainingRun, "origin">): string {
     if (run.origin.kind === "plan") return "ChessRiddle training session, saved plan";
     const { focus, difficulty, minutes } = run.origin.choice;
     return `ChessRiddle training session, Quickstart, ${focus}, ${difficulty}, ${minutes} minutes`;
+}
+
+/** The Coach's record of a training session: one for its puzzles and its coordinates rounds. */
+export function runRecord(run: Pick<TrainingRun, "id" | "origin">): PracticeSessionStart {
+    return { id: runSessionId(run.id), surface: "chessriddle", subject: runSubject(run) };
+}
+
+/** What the Coach learns about a session that is over, beside its exercises. */
+function runResults(run: TrainingRun): PracticeRun {
+    return {
+        completed: run.status === "completed",
+        plannedMinutes: run.totalMinutes,
+        seconds: runSeconds(run),
+        sections: run.sections,
+        tallies: phaseTallies(run),
+        ratingsBefore: run.ratingsBefore,
+        ratingsAfter: run.ratingsAfter,
+    };
 }
 
 /**
@@ -165,6 +195,7 @@ export function createTrainingRuns(
         typeof coordinatesSessions,
         "get" | "subscribe" | "clearResult" | "endRecord"
     > = coordinatesSessions,
+    recorder: Pick<PracticeSessionRecorder, "describe"> = practiceSessionRecorder,
     account: Pick<typeof trainingSummary, "identity" | "subscribe"> = trainingSummary,
     now: () => number = () => performance.now(),
     uuid: () => string = () => crypto.randomUUID(),
@@ -276,7 +307,11 @@ export function createTrainingRuns(
         }
         const { source, mode } = exercise;
         // Asked first: what the tab showed before is gone once the trainer is followed.
-        void puzzles.serve(tabId, exercise, { key: `run ${run.id}`, subject: runSubject(run) });
+        void puzzles.serve(tabId, exercise, {
+            key: `run ${run.id}`,
+            id: runSessionId(run.id),
+            subject: runSubject(run),
+        });
         entry.unfollow = puzzles.subscribe(tabId, () => {
             const puzzle = puzzles.get(tabId);
             if (puzzle?.phase !== "verdict" || !puzzle.verdict) return;
@@ -303,6 +338,13 @@ export function createTrainingRuns(
             endedElsewhere,
             feedbackSending: false,
             feedbackError: null,
+            coachSession: null,
+        });
+        const { id } = runRecord(run);
+        void recorder.describe(id, runResults(run)).then((kept) => {
+            const { view, run: shown } = entry.state;
+            if (kept && entries.get(tabId) === entry && view === "summary" && shown?.id === run.id)
+                publish(entry, { coachSession: id });
         });
     };
     /** Goes on where the server says the session stands. */

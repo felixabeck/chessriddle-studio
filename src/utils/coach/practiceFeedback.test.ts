@@ -31,6 +31,7 @@ function recorderSettling(outcome: PracticeSessionOutcome | null): PracticeSessi
     return {
         append: vi.fn(),
         end: vi.fn(),
+        describe: vi.fn(),
         holdPending: vi.fn(() => () => undefined),
         settled: vi.fn(async () => outcome),
     };

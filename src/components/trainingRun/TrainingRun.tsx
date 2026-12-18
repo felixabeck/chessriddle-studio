@@ -5,7 +5,7 @@ import ConfirmModal from "@/components/common/ConfirmModal";
 import CoordinatesTraining from "@/components/coordinates/CoordinatesTraining";
 import {
   initialTrainingRunTab,
-  runSubject,
+  runRecord,
   trainingRuns as runs,
   type TrainingRunTab,
 } from "@/state/trainingRun";
@@ -79,7 +79,7 @@ function RunView({ id, state }: { id: string; state: TrainingRunTab }) {
       id={id}
       run={{
         config: { mode, seconds, showCoordinates, showPieces },
-        subject: runSubject(run),
+        record: runRecord(run),
         lead,
         nextDisabled,
         onNext,

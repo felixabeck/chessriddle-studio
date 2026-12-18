@@ -9,7 +9,7 @@
 //! the whole record of what was submitted ([`PracticePuzzle`]) and the player's note about it.
 //!
 //! The renderer is the only writer, through [`coach_practice_session_append`],
-//! [`coach_practice_session_end`] and [`coach_practice_attempt_note`], and opens a recorded puzzle
+//! [`coach_practice_session_run`], [`coach_practice_session_end`] and [`coach_practice_attempt_note`], and opens a recorded puzzle
 //! with [`coach_practice_puzzle`]; the personal Coach reads the records with the
 //! `practice_sessions` tool ([`PracticeSessionTools`]) and a feedback turn carries one session
 //! ([`feedback_packet`]).
@@ -22,7 +22,11 @@
 //! An attempt of the coordinates trainer is one round played to its end
 //! ([`PracticeCoordinatesRound`]), with the result `finished`.
 //!
-//! `Puzzle`, `Note` and `Round` are nullable columns added when the store opens, without a schema version:
+//! A ChessRiddle training session is one session under an id that names it (`run_records.rs`): its
+//! puzzles and its coordinates rounds in their order, with its plan and results in `Run` once it is
+//! over. Only such a session goes on after its end, because a paused training session can be resumed.
+//!
+//! `Puzzle`, `Note`, `Round` and the sessions' `Run` are nullable columns added when the store opens, without a schema version:
 //! another version would recreate the file and lose every recorded session.
 //!
 //! Open policy, as the material files' store: a file of a newer schema is left untouched and
@@ -50,6 +54,7 @@ use super::{
         evaluation_text, facts_text, puzzle_id, puzzle_totals, reason_text, tree_text,
         valid_puzzle, PersonalPuzzleLink, PracticePuzzle, PuzzleRow, PuzzleTotals,
     },
+    run_records::{is_run_session, plan_text, run_text, valid_run, PracticeRun},
     sqlite_store::{
         add_missing_column, map_store_run, open_or_recreate_store, valid_renderer_time,
         CoachSqliteStore, OpenOutcome, StoreDomainError, StoreFileSpec, StoreOpError,
@@ -68,7 +73,7 @@ pub(crate) const MAX_ATTEMPTS_PER_APPEND: usize = 50;
 const MAX_SESSION_ID_CHARS: usize = 64;
 const MAX_SUBJECT_BYTES: usize = 300;
 const MAX_EXERCISE_BYTES: usize = 512;
-const MAX_FEN_BYTES: usize = 100;
+pub(crate) const MAX_FEN_BYTES: usize = 100;
 const MAX_SAN_BYTES: usize = 10;
 /// The most moves played that one attempt keeps, first one first.
 pub(crate) const MAX_MOVES_PLAYED: usize = 10;
@@ -226,7 +231,8 @@ pub(crate) struct PracticeAttemptInput {
     /// Everything a ChessRiddle attempt submitted and got back; only on that surface.
     #[serde(default)]
     pub puzzle: Option<PracticePuzzle>,
-    /// The round of the coordinates trainer; only on that surface, and always there.
+    /// The round of the coordinates trainer: always there on that surface, and on no other one but
+    /// in a training session.
     #[serde(default)]
     pub round: Option<PracticeCoordinatesRound>,
 }
@@ -301,7 +307,7 @@ impl From<PracticeStoreError> for CoachError {
 }
 
 /// One session as the store keeps it, with its counts.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SessionSummary {
     pub id: String,
     pub surface: PracticeSurface,
@@ -327,6 +333,10 @@ pub(crate) struct SessionSummary {
     pub puzzles: Option<PuzzleTotals>,
     /// The totals of the session's coordinates rounds, as the Coach reads them.
     pub rounds: Option<String>,
+    /// Coordinates rounds played to the end, counted in `attempts` too.
+    pub finished: u32,
+    /// The plan and the results of a training session that is over.
+    pub run: Option<PracticeRun>,
 }
 
 /// One stored attempt.
@@ -375,7 +385,10 @@ fn valid_fen(fen: &str) -> bool {
 }
 
 fn validate_start(start: &PracticeSessionStart) -> Result<(), CoachError> {
-    if !is_valid_session_id(&start.id) || !plain_text(&start.subject, MAX_SUBJECT_BYTES) {
+    if !is_valid_session_id(&start.id)
+        || !plain_text(&start.subject, MAX_SUBJECT_BYTES)
+        || (is_run_session(&start.id) && start.surface != PracticeSurface::Chessriddle)
+    {
         return Err(CoachError::InvalidInput);
     }
     Ok(())
@@ -394,9 +407,11 @@ fn valid_note(note: &PracticeAttemptNote) -> bool {
 }
 
 fn validate_attempt(
-    surface: PracticeSurface,
+    start: &PracticeSessionStart,
     attempt: &PracticeAttemptInput,
 ) -> Result<i64, CoachError> {
+    let surface = start.surface;
+    let in_run = is_run_session(&start.id);
     let puzzle_ok = match &attempt.puzzle {
         Some(puzzle) => {
             surface == PracticeSurface::Chessriddle
@@ -408,7 +423,7 @@ fn validate_attempt(
     };
     let round_ok = match &attempt.round {
         Some(round) => {
-            surface == PracticeSurface::Coordinates
+            (surface == PracticeSurface::Coordinates || in_run)
                 && attempt.result == PracticeAttemptResult::Finished
                 && valid_round(round)
         }
@@ -519,8 +534,9 @@ impl PracticeSessionStore {
     }
 
     /// Stores `attempts` in session `start.id`, creating the session on its first append and
-    /// deleting the oldest sessions beyond [`MAX_SESSIONS`]. An ended session, or one of another
-    /// surface, is refused. Attempts past [`MAX_ATTEMPTS_PER_SESSION`] are not stored and the
+    /// deleting the oldest sessions beyond [`MAX_SESSIONS`]. A session of another surface is
+    /// refused, and so is an ended one, unless it is a training session: that one goes on and is
+    /// the newest again. Attempts past [`MAX_ATTEMPTS_PER_SESSION`] are not stored and the
     /// session is marked cut.
     pub(crate) async fn append(
         &self,
@@ -552,6 +568,22 @@ impl PracticeSessionStore {
                 )?;
             }
             Ok(exists)
+        })
+        .await
+    }
+
+    /// Keeps the plan and the results of training session `id`; `false` when none is stored.
+    pub(crate) async fn set_run(
+        &self,
+        id: String,
+        run: PracticeRun,
+    ) -> Result<bool, PracticeStoreError> {
+        self.run("run", move |open, _cancel| {
+            let changed = open.execute(
+                "UPDATE PracticeSessions SET Run = ?2 WHERE Id = ?1",
+                params![id, json!(run).to_string()],
+            )?;
+            Ok(changed > 0)
         })
         .await
     }
@@ -637,7 +669,7 @@ impl PracticeSessionStore {
             let Some((exercise, fen, puzzle)) = row else {
                 return Err(StoreOpError::Domain(PracticeStoreError::NotFound));
             };
-            let Some(puzzle) = stored_json("puzzle", &id, number, Some(puzzle)) else {
+            let Some(puzzle) = stored_json("puzzle", &id, Some(number), Some(puzzle)) else {
                 return Err(StoreOpError::Domain(PracticeStoreError::Storage));
             };
             let Some(puzzle_id) = puzzle_id(&exercise) else {
@@ -729,12 +761,15 @@ static SUMMARY_SELECT: LazyLock<String> = LazyLock::new(|| {
      (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id AND a.Hint = 1), \
      (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id AND a.SolutionShown = 1), \
      (SELECT AVG(a.ResponseMs) FROM PracticeAttempts a WHERE a.SessionId = s.Id \
-         AND a.Result NOT IN ('introduced', 'tooShort')), \
+         AND a.Result NOT IN ('introduced', 'tooShort', 'finished')), \
      (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id \
          AND a.Result = 'tooShort'), \
      (SELECT SUM(MAX(0, MIN(gap, {MAX_ACTIVE_GAP_MS}))) FROM (SELECT a.At - COALESCE( \
          LAG(a.At) OVER (ORDER BY a.Ord), a.At - a.ResponseMs) AS gap \
-         FROM PracticeAttempts a WHERE a.SessionId = s.Id)) \
+         FROM PracticeAttempts a WHERE a.SessionId = s.Id)), \
+     (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id \
+         AND a.Result = 'finished'), \
+     s.Run \
      FROM PracticeSessions s"
     )
 });
@@ -746,8 +781,11 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<SessionSum
         return Ok(None);
     };
     let average: Option<f64> = row.get(13)?;
+    let id: String = row.get(0)?;
     Ok(Some(SessionSummary {
-        id: row.get(0)?,
+        run: stored_json("run", &id, None, row.get(17)?),
+        finished: row.get(16)?,
+        id,
         surface,
         subject: row.get(2)?,
         started_at: row.get(3)?,
@@ -768,18 +806,20 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<SessionSum
     }))
 }
 
-/// A stored JSON column; a text this version cannot read is logged and reads as absent.
+/// A stored JSON column of attempt `number`, or of the session itself without one; a text this
+/// version cannot read is logged and reads as absent.
 fn stored_json<T: serde::de::DeserializeOwned>(
     column: &str,
     session: &str,
-    number: u32,
+    number: Option<u32>,
     text: Option<String>,
 ) -> Option<T> {
     serde_json::from_str(&text?)
         .map_err(|error| {
+            let attempt = number.map_or_else(String::new, |number| format!("attempt {number} of "));
             log::warn!(
-                "practice sessions: the {column} of attempt {number} of session {session} cannot \
-                 be read: {error}"
+                "practice sessions: the {column} of {attempt}session {session} cannot be read: \
+                 {error}"
             );
         })
         .ok()
@@ -807,7 +847,7 @@ fn totals_in(
         let result: String = row.get(2)?;
         if let (Some(result), Some(puzzle)) = (
             PracticeAttemptResult::from_key(&result),
-            stored_json("puzzle", &summary.id, row.get(0)?, row.get(4)?),
+            stored_json("puzzle", &summary.id, Some(row.get(0)?), row.get(4)?),
         ) {
             puzzles.push(PuzzleRow {
                 exercise: row.get(1)?,
@@ -826,7 +866,7 @@ fn rounds_in(
     summary: &SessionSummary,
     cancel: &CancellationToken,
 ) -> Result<Option<String>, StoreOpError<PracticeStoreError>> {
-    if summary.surface != PracticeSurface::Coordinates {
+    if summary.finished == 0 {
         return Ok(None);
     }
     let mut select = connection.prepare(
@@ -839,9 +879,23 @@ fn rounds_in(
         if cancel.is_cancelled() {
             return Err(StoreOpError::Cancelled);
         }
-        rounds.extend(stored_json("round", &summary.id, row.get(0)?, row.get(1)?));
+        rounds.extend(stored_json(
+            "round",
+            &summary.id,
+            Some(row.get(0)?),
+            row.get(1)?,
+        ));
     }
     Ok(rounds_text(&rounds))
+}
+
+/// The place in the order of the sessions after every other one.
+fn next_seq(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.query_row(
+        "SELECT COALESCE(MAX(Seq), 0) + 1 FROM PracticeSessions",
+        [],
+        |row| row.get(0),
+    )
 }
 
 fn append_in(
@@ -865,8 +919,15 @@ fn append_in(
         .optional()?;
     let mut count = match existing {
         Some((surface, ended, count)) => {
-            if surface != start.surface.key() || ended.is_some() {
+            if surface != start.surface.key() || (ended.is_some() && !is_run_session(&start.id)) {
                 return Err(StoreOpError::Domain(PracticeStoreError::Refused));
+            }
+            if ended.is_some() {
+                let seq = next_seq(&tx)?;
+                tx.execute(
+                    "UPDATE PracticeSessions SET EndedAt = NULL, Seq = ?2 WHERE Id = ?1",
+                    params![start.id, seq],
+                )?;
             }
             count
         }
@@ -875,25 +936,23 @@ fn append_in(
             let first = attempts.first().map_or(0, |(at, attempt)| {
                 at.saturating_sub(i64::from(attempt.response_ms)).max(0)
             });
-            let seq: i64 = tx.query_row(
-                "SELECT COALESCE(MAX(Seq), 0) + 1 FROM PracticeSessions",
-                [],
-                |row| row.get(0),
-            )?;
+            let seq = next_seq(&tx)?;
             tx.execute(
                 "INSERT INTO PracticeSessions (Id, Surface, Subject, StartedAt, LastAt, EndedAt, \
                  Attempts, Cut, Seq) VALUES (?1, ?2, ?3, ?4, ?4, NULL, 0, 0, ?5)",
                 params![start.id, start.surface.key(), start.subject, first, seq],
             )?;
             // The newest sessions stay; the attempts of the others go with them.
+            // Counted, not computed from `Seq`: a resumed training session leaves a gap there.
             tx.execute(
-                "DELETE FROM PracticeAttempts WHERE SessionId IN (SELECT Id FROM PracticeSessions \
-                 WHERE Seq <= ?1 - ?2)",
-                params![seq, MAX_SESSIONS],
+                "DELETE FROM PracticeSessions WHERE Id NOT IN (SELECT Id FROM PracticeSessions \
+                 ORDER BY Seq DESC LIMIT ?1)",
+                [MAX_SESSIONS],
             )?;
             tx.execute(
-                "DELETE FROM PracticeSessions WHERE Seq <= ?1 - ?2",
-                params![seq, MAX_SESSIONS],
+                "DELETE FROM PracticeAttempts WHERE SessionId NOT IN \
+                 (SELECT Id FROM PracticeSessions)",
+                [],
             )?;
             0
         }
@@ -1001,9 +1060,9 @@ fn read_in(
             response_ms: row.get(9)?,
             at: row.get(10)?,
             verdict: verdict.and_then(|text| serde_json::from_str(&text).ok()),
-            puzzle: stored_json("puzzle", id, number, row.get(12)?),
-            note: stored_json("note", id, number, row.get(13)?),
-            round: stored_json("round", id, number, row.get(14)?),
+            puzzle: stored_json("puzzle", id, Some(number), row.get(12)?),
+            note: stored_json("note", id, Some(number), row.get(13)?),
+            round: stored_json("round", id, Some(number), row.get(14)?),
         });
     }
     Ok(Some((summary, attempts)))
@@ -1027,7 +1086,8 @@ fn open_or_recreate(
              EndedAt INTEGER, \
              Attempts INTEGER NOT NULL, \
              Cut INTEGER NOT NULL, \
-             Seq INTEGER NOT NULL \
+             Seq INTEGER NOT NULL, \
+             Run TEXT \
          ); \
          CREATE INDEX PracticeSessionsBySeq ON PracticeSessions(Seq); \
          CREATE TABLE PracticeAttempts ( \
@@ -1063,10 +1123,12 @@ fn open_or_recreate(
             schema_sql: &schema,
         },
         |connection| {
-            // Files written before the puzzle records or the coordinates rounds lack these columns.
+            // Files written before the puzzle records, the coordinates rounds or the training
+            // sessions' results lack these columns.
             add_missing_column(connection, "PracticeAttempts", "Puzzle", "TEXT")?;
             add_missing_column(connection, "PracticeAttempts", "Note", "TEXT")?;
             add_missing_column(connection, "PracticeAttempts", "Round", "TEXT")?;
+            add_missing_column(connection, "PracticeSessions", "Run", "TEXT")?;
             // No session of an earlier run can still be going on: each ends at its last attempt.
             connection
                 .execute(
@@ -1108,7 +1170,7 @@ pub(crate) async fn append_session(
     }
     let attempts = attempts
         .into_iter()
-        .map(|attempt| Ok((validate_attempt(session.surface, &attempt)?, attempt)))
+        .map(|attempt| Ok((validate_attempt(&session, &attempt)?, attempt)))
         .collect::<Result<Vec<_>, CoachError>>()?;
     let id = session.id.clone();
     store
@@ -1126,6 +1188,33 @@ pub(crate) async fn coach_practice_session_end(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<bool, CoachError> {
     end_session(&state.practice_sessions, id, now_ms()).await
+}
+
+/// Keeps the plan and the results of a training session that is over, for the Coach. `false` when
+/// nothing of that session is stored, because none of its exercises was solved here.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn coach_practice_session_run(
+    id: String,
+    run: PracticeRun,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<bool, CoachError> {
+    describe_run(&state.practice_sessions, id, run).await
+}
+
+/// See [`coach_practice_session_run`]: validation and the store.
+pub(crate) async fn describe_run(
+    store: &PracticeSessionStore,
+    id: String,
+    run: PracticeRun,
+) -> Result<bool, CoachError> {
+    if !is_valid_session_id(&id) || !is_run_session(&id) || !valid_run(&run) {
+        return Err(CoachError::InvalidInput);
+    }
+    store
+        .set_run(id.clone(), run)
+        .await
+        .map_err(|error| logged(error, "results of", &id))
 }
 
 /// The recorded puzzle of one attempt, for an analysis board. `notFound` when the attempt is not
@@ -1272,7 +1361,7 @@ fn session_head(summary: &SessionSummary, time: &dyn Fn(i64) -> String) -> Strin
     }
     let mut counts = format!(
         "{} attempts: {} right, {} wrong, {} new shown first",
-        summary.attempts - summary.too_short,
+        summary.attempts - summary.too_short - summary.finished,
         summary.right,
         summary.wrong,
         summary.introduced
@@ -1291,6 +1380,12 @@ fn session_head(summary: &SessionSummary, time: &dyn Fn(i64) -> String) -> Strin
             summary.too_short
         ));
     }
+    if summary.finished > 0 {
+        counts.push_str(&format!(
+            "; {} coordinates rounds besides",
+            summary.finished
+        ));
+    }
     let mut head = format!(
         "Session {} ({}): {}\nStarted {}, {}.\n{}.",
         summary.id,
@@ -1304,12 +1399,20 @@ fn session_head(summary: &SessionSummary, time: &dyn Fn(i64) -> String) -> Strin
         head.push('\n');
         head.push_str(&totals.text());
     }
+    if let Some(rounds) = &summary.rounds {
+        head.push('\n');
+        head.push_str(rounds);
+    }
+    if let Some(run) = &summary.run {
+        head.push('\n');
+        head.push_str(&run_text(run));
+    }
     push_cut(&mut head, summary);
     head
 }
 
 fn attempt_line(surface: PracticeSurface, attempt: &AttemptRow) -> String {
-    if surface == PracticeSurface::Coordinates {
+    if attempt.result == PracticeAttemptResult::Finished {
         return match &attempt.round {
             Some(round) => format!(
                 "{}. {}",
@@ -1458,6 +1561,10 @@ pub(crate) fn format_session(
     max_bytes: usize,
 ) -> (String, Option<String>) {
     let mut text = session_head(summary, time);
+    if let Some(run) = &summary.run {
+        text.push('\n');
+        text.push_str(&plan_text(run));
+    }
     text.push_str("\nAttempts:");
     let mut shown = offset;
     for attempt in attempts {
@@ -1602,9 +1709,13 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                       position, the expected answer, the moves played, retries, hint and \
                       solution used and the response time; for a ChessRiddle puzzle its type and \
                       rating, the player's rating, every submission with all its side lines, or for \
-                      an evaluation puzzle the estimate beside the engine's value, why \
+                      an evaluation puzzle the estimate beside the engine's value, the moves a \
+                      pre-moves puzzle announced, why \
                       it failed and the player's own note; for the coordinates trainer each round's \
-                      mode, score, mistakes and missed squares.",
+                      mode, score, mistakes and missed squares. A ChessRiddle training session \
+                      (Quickstart or a saved plan) is one session with its puzzles and coordinates \
+                      rounds in their order, and when it is over with its plan, its results by part \
+                      and the rating changes.",
         parameters: json!({
             "type": "object",
             "properties": {

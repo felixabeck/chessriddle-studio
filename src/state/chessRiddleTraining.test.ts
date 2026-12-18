@@ -1592,6 +1592,7 @@ test("a right verdict keeps the attempt with its SAN line, hint and shown soluti
             playerRatingBefore: 1508 - 7.6,
             tree: { move: "b2b1q", children: [] },
             preMoves: null,
+            announced: null,
             revealed: false,
             opening: null,
             verdict: {
@@ -2312,6 +2313,7 @@ test("the answer names the line's half-move, and the verdict shows the whole ope
         puzzle: {
             kind: "openingBlunder",
             preMoves: null,
+            announced: null,
             revealed: false,
             opening: { game: openingBlunderPuzzle.game, selectedPly: 6 },
         },
@@ -2372,6 +2374,10 @@ test("the Coach's record names the announced moves and shown pieces", async () =
     expect(announced.recorder.append.mock.calls[0][1].puzzle).toMatchObject({
         // Only as many as the game has.
         preMoves: 5,
+        announced: {
+            from: trainingGameSteps([])[0].fen,
+            moves: preMovesPuzzle.game!.moves,
+        },
         revealed: false,
         opening: null,
     });
@@ -2626,7 +2632,7 @@ describe("the exercises of a training session", () => {
         pieces: null,
         openingMoves: null,
     } as const;
-    const run = { key: "run 7", subject: "ChessRiddle training session, saved plan" };
+    const run = { key: "run 7", id: "run-7", subject: "ChessRiddle training session, saved plan" };
 
     test("bring their own filters and leave the account's settings alone", async () => {
         const save = vi.fn();
@@ -2678,7 +2684,10 @@ describe("the exercises of a training session", () => {
         const values = exerciseSettings(defaultTrainingSettings, state.exercise);
         expect(trainingStillBoard(state, values)!.fen).toBe(game[4].fen);
         await sessions.submit("tab", true);
-        expect(recorder.append.mock.calls[0][1].puzzle.preMoves).toBe(1);
+        expect(recorder.append.mock.calls[0][1].puzzle).toMatchObject({
+            preMoves: 1,
+            announced: { from: game[4].fen, moves: [game[5].san] },
+        });
     });
 
     test("are one record for the Coach across modes and sources, until the session is left", async () => {
@@ -2709,12 +2718,15 @@ describe("the exercises of a training session", () => {
 
     test("another session starts another record", async () => {
         const { sessions, recorder } = fixture();
-        for (const key of ["run 7", "run 8"]) {
-            await sessions.serve("tab", exercise, { ...run, key });
+        for (const number of [7, 8]) {
+            const other = { ...run, key: `run ${number}`, id: `run-${number}` };
+            await sessions.serve("tab", exercise, other);
             sessions.playEntrance("tab");
             fill(sessions);
             await sessions.submit("tab");
         }
-        expect(new Set(recorder.append.mock.calls.map(([start]) => start.id)).size).toBe(2);
+        expect(new Set(recorder.append.mock.calls.map(([start]) => start.id))).toEqual(
+            new Set(["run-7", "run-8"]),
+        );
     });
 });

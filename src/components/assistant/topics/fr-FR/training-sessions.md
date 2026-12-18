@@ -2,7 +2,7 @@
 id: training-sessions
 title: Séances d'entraînement
 summary: Une séance guidée de ChessRiddle avec échauffement, partie principale et retour au calme.
-source: 471bac55464751ff
+source: 01ebafbab04b56bf
 ---
 
 Une séance d'entraînement enchaîne plusieurs exercices : des problèmes de différents types et des manches de coordonnées. Ouvrez [[page:new-tab]], cliquez sur {{label:Home.Card.Puzzle.Title}} puis, avec {{label:Puzzle.Source.ChessRiddle}} sélectionné, sur {{label:TrainingRun.Title}} en haut du panneau. La séance s'ouvre dans son propre onglet : votre problème reste tel quel. Dans un panneau étroit, le bouton n'affiche que son icône 📋. Il faut un compte ChessRiddle connecté dans [[page:accounts]] et ChessRiddle Gold.
@@ -14,4 +14,4 @@ Une séance d'entraînement enchaîne plusieurs exercices : des problèmes de di
 - {{label:TrainingRun.Pause}} laisse la séance ouverte. Reprenez-la avec {{label:TrainingRun.Resume}}, ici, sur un autre ordinateur ou sur chessriddle.com. Une seule séance peut être ouverte à la fois.
 - {{label:TrainingRun.End}} ferme la séance définitivement et affiche le résumé.
 
-La barre au-dessus de l'exercice affiche la phase et le temps. Le résumé affiche votre précision dans chaque phase, le temps et les changements de vos classements. Le Coach peut lire les problèmes d'une séance comme un seul ensemble, et les manches de coordonnées à côté.
+La barre au-dessus de l'exercice affiche la phase et le temps. Le résumé affiche votre précision dans chaque phase, le temps et les changements de vos classements. Si le Coach est configuré, {{label:Training.CoachFeedback}} dans le résumé lui fait parcourir toute la séance : les problèmes, les manches de coordonnées, le plan et les changements de vos classements.

@@ -13,4 +13,4 @@ A training session puts several kinds of exercises in a row: puzzles of differen
 - {{label:TrainingRun.Pause}} keeps the session open. Continue it with {{label:TrainingRun.Resume}}, here, on another computer or on chessriddle.com. You can have one open session at a time.
 - {{label:TrainingRun.End}} closes the session for good and shows the summary.
 
-The bar above the exercise shows the phase and the time. The summary shows your accuracy in each phase, the time and the changes of your ratings. The Coach can read the puzzles of a session as one practice session, and the coordinates rounds beside it.
+The bar above the exercise shows the phase and the time. The summary shows your accuracy in each phase, the time and the changes of your ratings. With the Coach set up, {{label:Training.CoachFeedback}} in the summary lets it go through the whole session: the puzzles, the coordinates rounds, the plan and your rating changes.

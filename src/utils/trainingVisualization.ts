@@ -1,7 +1,7 @@
 import type { Color, Move, Role, Square } from "chessops";
 import { makeFen } from "chessops/fen";
 import { parseSan } from "chessops/san";
-import type { TrainingGame, TrainingMode, TrainingPuzzleType } from "@/bindings";
+import type { PracticeAnnounced, TrainingGame, TrainingMode, TrainingPuzzleType } from "@/bindings";
 import { defaultTree } from "./treeReducer";
 import { canonicalMove, uciPosition } from "./uciLine";
 
@@ -43,6 +43,15 @@ export function trainingGameSteps(moves: readonly string[]): TrainingGameStep[] 
 /** The half-move the announced moves of a pre-moves puzzle start after: the last `count` moves. */
 export function announcedFrom(steps: readonly TrainingGameStep[], count: number): number {
     return Math.max(0, steps.length - 1 - count);
+}
+
+/** The announced moves with the position they start from, as the Coach's record keeps them. */
+export function announcedMoves(
+    steps: readonly TrainingGameStep[],
+    count: number,
+): PracticeAnnounced {
+    const from = announcedFrom(steps, count);
+    return { from: steps[from].fen, moves: steps.slice(from + 1).map(({ san }) => san) };
 }
 
 /**

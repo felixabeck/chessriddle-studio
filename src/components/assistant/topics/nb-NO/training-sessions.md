@@ -2,7 +2,7 @@
 id: training-sessions
 title: Treningsøkter
 summary: En veiledet ChessRiddle-økt med oppvarming, hoveddel og nedtrapping.
-source: 471bac55464751ff
+source: 01ebafbab04b56bf
 ---
 
 En treningsøkt setter flere øvelser etter hverandre: oppgaver av ulike typer og runder med koordinater. Åpne [[page:new-tab]], klikk på {{label:Home.Card.Puzzle.Title}}, og klikk på {{label:TrainingRun.Title}} øverst i panelet mens {{label:Puzzle.Source.ChessRiddle}} er valgt. Økten åpnes i en egen fane, så oppgaven din blir stående som den er. I et smalt panel viser knappen bare ikonet 📋. Du trenger en ChessRiddle-konto som er koblet til under [[page:accounts]], og ChessRiddle Gold.
@@ -14,4 +14,4 @@ En treningsøkt setter flere øvelser etter hverandre: oppgaver av ulike typer o
 - {{label:TrainingRun.Pause}} lar økten stå åpen. Fortsett den med {{label:TrainingRun.Resume}}, her, på en annen datamaskin eller på chessriddle.com. Du kan ha én åpen økt om gangen.
 - {{label:TrainingRun.End}} lukker økten for godt og viser sammendraget.
 
-Linjen over øvelsen viser fasen og tiden. Sammendraget viser nøyaktigheten din i hver fase, tiden og endringene i ratingene dine. Coachen kan lese oppgavene i en økt samlet, og koordinatrundene ved siden av.
+Linjen over øvelsen viser fasen og tiden. Sammendraget viser nøyaktigheten din i hver fase, tiden og endringene i ratingene dine. Når Coachen er satt opp, går den gjennom hele økten med {{label:Training.CoachFeedback}} i sammendraget: oppgavene, koordinatrundene, planen og endringene i ratingene dine.

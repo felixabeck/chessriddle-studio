@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { createStore, Provider } from "jotai";
+import { createStore, type PrimitiveAtom, Provider } from "jotai";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   chessriddleCoordinatesSubmit: vi.fn(),
   coachPracticeSessionAppend: vi.fn(),
   coachPracticeSessionEnd: vi.fn(),
+  coachPracticeSessionRun: vi.fn(),
 }));
 vi.mock("@/platform/tauri", async (original) => ({
   ...(await original<typeof import("@/platform/tauri")>()),
@@ -63,8 +64,20 @@ vi.mock("@/chessground/Chessground", () => ({ Chessground: () => <div data-board
 vi.mock("@/components/common/GameNotation", () => ({ default: () => null }));
 vi.mock("@/components/chessriddle/TrainingEngineCard", () => ({ default: () => null }));
 
+const coachOn = vi.hoisted(() => ({ atom: null as unknown, started: vi.fn() }));
+vi.mock("@/state/coachAvailability", async (original) => {
+  const { atom } = await import("jotai");
+  coachOn.atom = atom(false);
+  return { ...(await original<object>()), assistantAvailableAtom: coachOn.atom };
+});
+vi.mock("@/state/dockMode", async (original) => ({
+  ...(await original<object>()),
+  startPersonalCoachWork: coachOn.started,
+}));
+
 const TAB = "run-tab";
 let root: Root;
+let atoms: ReturnType<typeof createStore>;
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -72,6 +85,7 @@ beforeEach(() => {
   installMatchMediaStub();
   installResizeObserverStub();
   localStorage.clear();
+  atoms = createStore();
   trainingSettings.reset();
   trainingSummary.reset();
   mocks.chessriddleActiveRun.mockResolvedValue(null);
@@ -95,6 +109,7 @@ beforeEach(() => {
   mocks.chessriddleTrainingNext.mockResolvedValue(preMovesPuzzle);
   mocks.coachPracticeSessionAppend.mockResolvedValue({ stored: 1, cut: false, lastNumber: 1 });
   mocks.coachPracticeSessionEnd.mockResolvedValue(true);
+  mocks.coachPracticeSessionRun.mockResolvedValue(true);
   const host = document.body.appendChild(document.createElement("div"));
   for (const id of ["left", "topRight", "bottomRight"])
     document.body.appendChild(Object.assign(document.createElement("div"), { id }));
@@ -110,7 +125,7 @@ afterEach(async () => {
 const render = () =>
   act(async () =>
     root.render(
-      <Provider store={createStore()}>
+      <Provider store={atoms}>
         <MantineProvider env="test">
           <TrainingRun id={TAB} />
         </MantineProvider>
@@ -311,6 +326,11 @@ test("a finished round goes on with Next instead of another round", async () => 
       coordinatesSessions.click(TAB, target);
       vi.advanceTimersByTime(61_000);
     });
+    // For the Coach the round belongs to the session, beside its puzzles.
+    expect(mocks.coachPracticeSessionAppend).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "run-7", surface: "chessriddle" }),
+      [expect.objectContaining({ result: "finished" })],
+    );
     const next = $<HTMLButtonElement>("[data-coordinates-start]")!;
     expect(next.textContent).toBe("TrainingRun.Next");
     await click(next);
@@ -490,6 +510,45 @@ test("the summary shows the website's icon on each figure, and none on Skipped o
     ["🎚️", "Training.Evaluation.Mode"],
     ["💬", "TrainingRun.Feedback.Title"],
   ]);
+});
+
+test("the summary offers the whole session to the Coach, but not without a Coach", async () => {
+  mocks.chessriddleAbortRun.mockResolvedValue(trainingRun({ status: "aborted" }));
+  const end = async () => {
+    await play();
+    await click(button("TrainingRun.End"));
+    await click(
+      [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find(
+        (node) => node.textContent === "TrainingRun.End",
+      ),
+    );
+  };
+  await end();
+  expect(mocks.coachPracticeSessionRun).toHaveBeenCalledOnce();
+  expect(button("Training.CoachFeedback")).toBeUndefined();
+  await act(async () => atoms.set(coachOn.atom as PrimitiveAtom<boolean>, true));
+  await click(button("Training.CoachFeedback"));
+  expect(coachOn.started).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+    kind: "practiceFeedback",
+    practiceSession: "run-7",
+    question: "PersonalCoach.PracticeFeedback.FirstMessage",
+  });
+});
+
+test("a session the Coach does not have is not offered to it", async () => {
+  mocks.coachPracticeSessionRun.mockResolvedValue(false);
+  mocks.chessriddleAbortRun.mockResolvedValue(trainingRun({ status: "aborted" }));
+  atoms.set(coachOn.atom as PrimitiveAtom<boolean>, true);
+  await play();
+  await click(button("TrainingRun.End"));
+  await click(
+    [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find(
+      (node) => node.textContent === "TrainingRun.End",
+    ),
+  );
+  expect($('[data-training-run="summary"], [data-training-run-status]')).not.toBeNull();
+  expect(mocks.coachPracticeSessionRun).toHaveBeenCalledOnce();
+  expect($("[data-training-run-coach-feedback]")).toBeNull();
 });
 
 test("feedback that was not sent keeps the answers", async () => {

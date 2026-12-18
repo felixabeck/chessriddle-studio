@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { AccountError, RunPosition, RunResult, TrainingRun } from "@/bindings";
 import { tacticExercise, trainingPlan, trainingRun } from "@/tests/trainingRunFixtures";
-import { createTrainingRuns } from "./trainingRun";
+import { createTrainingRuns, runRecord } from "./trainingRun";
 
 const QUICKSTART = {
     kind: "quickstart",
@@ -68,6 +68,7 @@ function setup() {
         clearResult: vi.fn(() => rounds.show({ result: null })),
         endRecord: vi.fn(),
     };
+    const recorder = { describe: vi.fn().mockResolvedValue(true) };
     let identity = Symbol("account");
     const accountListeners = new Set<() => void>();
     const account = {
@@ -83,6 +84,7 @@ function setup() {
         api as never,
         puzzles as never,
         rounds as never,
+        recorder,
         account,
         () => clock,
         () => `key-${++key}`,
@@ -91,6 +93,7 @@ function setup() {
         api,
         puzzles,
         rounds,
+        recorder,
         runs,
         state: () => runs.get("tab")!,
         setClock: (value: number) => (clock = value),
@@ -133,6 +136,7 @@ test("a start serves the first exercise with its own filters", async () => {
     await started();
     expect(env.puzzles.serve).toHaveBeenCalledExactlyOnceWith("tab", tacticExercise, {
         key: "run 7",
+        id: "run-7",
         subject: "ChessRiddle training session, Quickstart, tactics, easy, 30 minutes",
     });
     expect(env.state()).toMatchObject({ finished: false, starting: false });
@@ -335,6 +339,68 @@ test("the last result leads to the summary, read from the server", async () => {
     expect(env.state()).toMatchObject({ view: "summary", run: done, endedElsewhere: false });
     expect(env.puzzles.leave).toHaveBeenCalled();
     expect(env.rounds.endRecord).toHaveBeenCalled();
+    expect(env.recorder.describe).toHaveBeenCalledExactlyOnceWith(
+        "run-7",
+        expect.objectContaining({ completed: true }),
+    );
+});
+
+test("the Coach's record of a plan's session does not carry the plan's name", () => {
+    const origin = {
+        kind: "plan",
+        planId: trainingPlan.id,
+        name: "My secret",
+        minutes: 35,
+    } as const;
+    expect(runRecord(trainingRun({ origin }))).toEqual({
+        id: "run-7",
+        surface: "chessriddle",
+        subject: "ChessRiddle training session, saved plan",
+    });
+});
+
+test("the Coach gets the plan and the results, and the summary offers it once they are kept", async () => {
+    await started();
+    const kept = deferred<boolean>();
+    env.recorder.describe.mockReturnValue(kept.promise);
+    const after = { tactic: 1508, positional: 1400, visualization: null, evaluation: null };
+    const done = trainingRun({ status: "aborted", results: [solved], ratingsAfter: after });
+    env.api.chessriddleAbortRun.mockResolvedValue(done);
+    await env.runs.end("tab");
+    expect(env.recorder.describe).toHaveBeenCalledExactlyOnceWith("run-7", {
+        completed: false,
+        plannedMinutes: 30,
+        seconds: 12,
+        sections: done.sections,
+        tallies: [
+            { phase: "warmup", correct: 1, total: 1, skipped: 0 },
+            { phase: "main", correct: 0, total: 0, skipped: 0 },
+            { phase: "cooldown", correct: 0, total: 0, skipped: 0 },
+        ],
+        ratingsBefore: done.ratingsBefore,
+        ratingsAfter: after,
+    });
+    expect(env.state()).toMatchObject({ view: "summary", coachSession: null });
+    kept.resolve(true);
+    await vi.waitFor(() => expect(env.state().coachSession).toBe("run-7"));
+});
+
+test("a summary that was left, or a session the Coach does not have, offers nothing", async () => {
+    await started();
+    env.recorder.describe.mockResolvedValue(false);
+    await env.runs.end("tab");
+    await Promise.resolve();
+    expect(env.state()).toMatchObject({ view: "summary", coachSession: null });
+    env.runs.close("tab");
+    await started();
+    const kept = deferred<boolean>();
+    env.recorder.describe.mockReturnValue(kept.promise);
+    await env.runs.end("tab");
+    env.runs.close("tab");
+    kept.resolve(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(env.state()).toMatchObject({ view: "setup", coachSession: null });
 });
 
 test("Pause saves the result first and goes back to the setup", async () => {

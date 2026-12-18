@@ -59,6 +59,7 @@ pub(crate) mod prompt;
 pub(crate) mod puzzle_records;
 pub(crate) mod responses;
 pub(crate) mod review_cache;
+pub(crate) mod run_records;
 pub(crate) mod saved_conversations;
 pub(crate) mod scoresheet;
 pub(crate) mod scoresheet_pdf;

@@ -1,4 +1,4 @@
-import type { PracticeAttemptInput, PracticeSessionStart } from "@/bindings";
+import type { PracticeAttemptInput, PracticeRun, PracticeSessionStart } from "@/bindings";
 import { coachErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
@@ -10,6 +10,12 @@ import { tauri } from "@/platform/tauri";
  */
 export type PracticeSessionOutcome = { stored: number; cut: boolean; failed: boolean };
 
+/**
+ * The record of the website's training session `run`: all its exercises are one practice session,
+ * whichever trainer they use (`is_run_session` in `run_records.rs`).
+ */
+export const runSessionId = (run: number) => `run-${run}`;
+
 /** The most moves one stored attempt keeps (`MAX_MOVES_PLAYED` in `practice_sessions.rs`). */
 export const MAX_RECORDED_MOVES = 10;
 /** The most plies of a shown line one stored attempt keeps (`MAX_SHOWN_PLIES` natively). */
@@ -18,7 +24,10 @@ export const MAX_RECORDED_SHOWN_PLIES = 40;
 /** Settled sessions whose outcome stays readable after their end. */
 export const KEPT_PRACTICE_SESSION_OUTCOMES = 50;
 
-type RecorderApi = Pick<typeof tauri, "coachPracticeSessionAppend" | "coachPracticeSessionEnd">;
+type RecorderApi = Pick<
+    typeof tauri,
+    "coachPracticeSessionAppend" | "coachPracticeSessionEnd" | "coachPracticeSessionRun"
+>;
 
 type Entry = {
     start: PracticeSessionStart;
@@ -35,7 +44,8 @@ type Entry = {
  * (a timed run's segments live in several tabs), so an end always follows the appends queued
  * before it. Practice never waits for a write and never stops because one failed; a failure is
  * logged once per session. After a session's end its chain is released and its outcome stays
- * readable for the newest {@link KEPT_PRACTICE_SESSION_OUTCOMES} sessions.
+ * readable for the newest {@link KEPT_PRACTICE_SESSION_OUTCOMES} sessions. Only a training session
+ * ({@link runSessionId}) takes another append after its end: it goes on when it is resumed.
  */
 export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafely) {
     const live = new Map<string, Entry>();
@@ -49,7 +59,7 @@ export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafel
             entry = {
                 start,
                 chain: Promise.resolve(),
-                outcome: { stored: 0, cut: false, failed: false },
+                outcome: kept.get(start.id) ?? { stored: 0, cut: false, failed: false },
                 logged: false,
             };
             live.set(start.id, entry);
@@ -127,6 +137,27 @@ export function createPracticeSessionRecorder(api: RecorderApi, warn = warnSafel
         },
 
         /**
+         * Keeps the plan and the results of training session `id`, after every write queued before
+         * it. Answers whether the Coach now has that session: `false` when none of its exercises
+         * was stored here, or when the write failed.
+         */
+        describe(id: string, run: PracticeRun): Promise<boolean> {
+            const entry = live.get(id);
+            const written = (entry?.chain ?? Promise.resolve()).then(async () => {
+                try {
+                    return await api.coachPracticeSessionRun(id, run);
+                } catch (cause) {
+                    warn(
+                        `Practice session ${id}: keeping its results failed (${coachErrorCode(cause)})`,
+                    );
+                    return false;
+                }
+            });
+            if (entry) entry.chain = written.then(() => undefined);
+            return written;
+        },
+
+        /**
          * Lets the owner of session `id` hand over its attempt in progress when the session is
          * ended from elsewhere. Returns the release; a newer owner replaces an older one.
          */
@@ -157,4 +188,5 @@ export const practiceSessionRecorder = createPracticeSessionRecorder({
     coachPracticeSessionAppend: (session, attempts) =>
         tauri.coachPracticeSessionAppend(session, attempts),
     coachPracticeSessionEnd: (id) => tauri.coachPracticeSessionEnd(id),
+    coachPracticeSessionRun: (id, run) => tauri.coachPracticeSessionRun(id, run),
 });

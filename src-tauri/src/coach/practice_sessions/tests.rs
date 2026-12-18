@@ -9,7 +9,7 @@ use crate::{
         CoordinatesMode, EvaluationVerdict, TrainingFeedback, TrainingPuzzleType, TrainingSide,
         TrainingTreeNode, TrainingVerdict,
     },
-    coach::backend::ToolCall,
+    coach::{backend::ToolCall, puzzle_records::PracticeAnnounced},
     infra::path_authority::AppDataDir,
 };
 
@@ -724,6 +724,7 @@ fn recorded(at: f64, number: i32) -> PracticeAttemptInput {
                 explanation: None,
             },
             pre_moves: None,
+            announced: None,
             revealed: false,
             opening: None,
         }),
@@ -1129,6 +1130,8 @@ fn a_list_page_stops_before_a_session_that_does_not_fit() {
         active_ms: 0,
         puzzles: None,
         rounds: None,
+        finished: 0,
+        run: None,
     };
     let sessions = [session("a"), session("b"), session("c")];
     let (text, tail) = format_list(&sessions, 5, 8, &time, 900);
@@ -1265,4 +1268,208 @@ async fn a_store_from_before_the_rounds_takes_them_and_keeps_its_sessions() {
     let (listed, _) = after.list(0, 20, &CancellationToken::new()).await.unwrap();
     let ids: Vec<&str> = listed.iter().map(|session| session.id.as_str()).collect();
     assert_eq!(ids, ["new", "old"]);
+}
+
+fn training_session(id: &str) -> PracticeSessionStart {
+    PracticeSessionStart {
+        id: id.into(),
+        surface: PracticeSurface::Chessriddle,
+        subject: "ChessRiddle training session, saved plan".into(),
+    }
+}
+
+#[tokio::test]
+async fn a_training_session_reads_as_one_with_its_rounds_its_results_and_its_plan() {
+    let (store, _dir) = store();
+    let run = crate::coach::run_records::tests::finished_run();
+    assert_eq!(
+        describe_run(&store, "run-7".into(), run.clone()).await,
+        Ok(false),
+        "nothing of the session is stored yet"
+    );
+    append_session(
+        &store,
+        training_session("run-7"),
+        vec![
+            solved(T0, 1),
+            finished_round(T0 + 40_000.0, 18),
+            recorded(T0 + 90_000.0, 2),
+        ],
+    )
+    .await
+    .unwrap();
+    assert_eq!(describe_run(&store, "run-7".into(), run).await, Ok(true));
+    let cancel = CancellationToken::new();
+    let (summary, attempts) = store
+        .read("run-7".into(), 0, 10, &cancel)
+        .await
+        .unwrap()
+        .unwrap();
+    // The round's 30 seconds are no response time.
+    assert_eq!(summary.average_ms, Some(41_000));
+    let (text, _) = format_session(&summary, &attempts, 0, &|_| "T".into(), 20_000);
+    for part in [
+        "2 attempts: 1 right, 1 wrong",
+        "; 1 coordinates rounds besides.",
+        "best score 18",
+        "warm-up 2 of 3 right",
+        "tactics 2244 to 2251 (+7)",
+        "Plan of the session: warm-up: 2 tactical (fork)",
+        "\n2. Find (the name is given",
+        "\n3. [wrong] puzzle tactics#2",
+    ] {
+        assert!(text.contains(part), "{part} in {text}");
+    }
+    let listed = run_tool(&tools(&store), json!({})).await;
+    assert!(listed.contains("warm-up 2 of 3 right"));
+    assert!(
+        !listed.contains("Plan of the session"),
+        "the list stays short"
+    );
+}
+
+#[tokio::test]
+async fn a_resumed_training_session_goes_on_in_its_record_and_is_the_newest_again() {
+    let (store, _dir) = store();
+    let append = |start, at| append_session(&store, start, vec![solved(at, 1)]);
+    append(training_session("run-7"), T0).await.unwrap();
+    end_session(&store, "run-7".into(), T0 as i64 + 1000)
+        .await
+        .unwrap();
+    append(riddle("other"), T0 + 5000.0).await.unwrap();
+    let resumed = append(training_session("run-7"), T0 + 9000.0)
+        .await
+        .unwrap();
+    assert_eq!(resumed.last_number, Some(2));
+    let (listed, total) = store.list(0, 20, &CancellationToken::new()).await.unwrap();
+    let ids: Vec<&str> = listed.iter().map(|session| session.id.as_str()).collect();
+    assert_eq!((ids, total), (vec!["run-7", "other"], 2));
+    assert_eq!(listed[0].ended_at, None);
+}
+
+#[tokio::test]
+async fn the_gap_a_resumed_training_session_leaves_costs_no_stored_session() {
+    let (store, _dir) = store();
+    // Two older sessions first: the gap must lie above the one that has to go.
+    for id in ["s0", "s1"] {
+        append_session(&store, practice(id), vec![right(T0)])
+            .await
+            .unwrap();
+    }
+    append_session(&store, training_session("run-1"), vec![solved(T0, 1)])
+        .await
+        .unwrap();
+    for index in 3..MAX_SESSIONS {
+        append_session(&store, practice(&format!("s{index}")), vec![right(T0)])
+            .await
+            .unwrap();
+    }
+    end_session(&store, "run-1".into(), T0 as i64)
+        .await
+        .unwrap();
+    append_session(&store, training_session("run-1"), vec![solved(T0, 2)])
+        .await
+        .unwrap();
+    append_session(&store, practice("new"), vec![right(T0)])
+        .await
+        .unwrap();
+    let cancel = CancellationToken::new();
+    let (_, total) = store.list(0, 1, &cancel).await.unwrap();
+    assert_eq!(i64::from(total), MAX_SESSIONS);
+    let read = |id: &str| store.read(id.into(), 0, 10, &cancel);
+    assert!(read("s0").await.unwrap().is_none(), "the oldest one went");
+    assert!(read("s1").await.unwrap().is_some(), "and only that one");
+    let (_, kept) = read("run-1").await.unwrap().unwrap();
+    assert_eq!(kept.len(), 2);
+}
+
+#[tokio::test]
+async fn results_belong_to_a_training_session_only() {
+    let (store, _dir) = store();
+    let run = crate::coach::run_records::tests::finished_run();
+    append_session(&store, riddle("r"), vec![solved(T0, 1)])
+        .await
+        .unwrap();
+    assert_eq!(
+        describe_run(&store, "r".into(), run.clone()).await,
+        Err(CoachError::InvalidInput)
+    );
+    let mut bad = run;
+    bad.planned_minutes = u32::MAX;
+    assert_eq!(
+        describe_run(&store, "run-7".into(), bad).await,
+        Err(CoachError::InvalidInput)
+    );
+    let elsewhere = PracticeSessionStart {
+        surface: PracticeSurface::Coordinates,
+        ..training_session("run-7")
+    };
+    assert_eq!(
+        append_session(&store, elsewhere, vec![finished_round(T0, 3)]).await,
+        Err(CoachError::InvalidInput)
+    );
+}
+
+#[tokio::test]
+async fn a_store_from_before_the_training_sessions_keeps_its_sessions_and_takes_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let app_data = || AppDataDir::for_test(dir.path());
+    let before = PracticeSessionStore::for_test(app_data());
+    append_session(&before, training_session("run-7"), vec![solved(T0, 1)])
+        .await
+        .unwrap();
+    before.shutdown().await;
+    Connection::open(dir.path().join("coach").join(STORE_FILE_NAME))
+        .unwrap()
+        .execute_batch("ALTER TABLE PracticeSessions DROP COLUMN Run")
+        .unwrap();
+    let after = PracticeSessionStore::for_test(app_data());
+    let run = crate::coach::run_records::tests::finished_run();
+    assert_eq!(describe_run(&after, "run-7".into(), run).await, Ok(true));
+}
+
+#[tokio::test]
+async fn announced_moves_are_kept_when_they_lead_to_the_puzzle() {
+    let (store, _dir) = store();
+    let with = |moves: &[&str], count| {
+        changed(T0, 5, |_, puzzle| {
+            puzzle.kind = TrainingPuzzleType::PreMoves;
+            puzzle.pre_moves = Some(count);
+            puzzle.announced = Some(PracticeAnnounced {
+                from: AFTER_E4.into(),
+                moves: moves.iter().map(|san| (*san).into()).collect(),
+            });
+        })
+    };
+    append_session(&store, riddle("r"), vec![with(&["e5", "Nf3"], 2)])
+        .await
+        .unwrap();
+    let (summary, attempts) = store
+        .read("r".into(), 0, 10, &CancellationToken::new())
+        .await
+        .unwrap()
+        .unwrap();
+    let (text, _) = format_session(&summary, &attempts, 0, &|_| "T".into(), 20_000);
+    assert!(
+        text.contains(&format!(
+            "2 half-moves announced: 1...e5 2.Nf3 from the shown FEN {AFTER_E4}"
+        )),
+        "{text}"
+    );
+    for refused in [
+        with(&["e5", "Nc3"], 2),
+        with(&["e5", "Ke3"], 2),
+        with(&["e5", "Nf3"], 3),
+        changed(T0, 5, |_, puzzle| {
+            puzzle.announced = Some(PracticeAnnounced {
+                from: BLACK_TO_MOVE.into(),
+                moves: vec![],
+            });
+        }),
+    ] {
+        assert_eq!(
+            append_session(&store, riddle("r"), vec![refused]).await,
+            Err(CoachError::InvalidInput)
+        );
+    }
 }

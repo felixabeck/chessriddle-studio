@@ -233,6 +233,81 @@ test("a Quickstart session from the setup to its summary, through a failed save"
     await expect(page.locator("[data-training-run-thanks]")).toBeVisible();
 });
 
+test("the summary hands the whole session to the Coach", async ({ page, mockScenario }) => {
+    await mockScenario(
+        scenario({
+            coach_available: { result: true },
+            coach_connection_handles: { result: ["conn-1"] },
+            coach_connections: {
+                result: [
+                    {
+                        handle: "conn-1",
+                        kind: "api",
+                        label: "OpenAI",
+                        address: "https://api.openai.com/v1",
+                        hasKey: true,
+                        status: "ready",
+                    },
+                ],
+            },
+            coach_models: {
+                result: {
+                    models: [
+                        {
+                            id: "gpt-test",
+                            name: "GPT Test",
+                            effortLevels: [],
+                            defaultEffort: null,
+                            supportsTools: true,
+                        },
+                    ],
+                    truncated: false,
+                },
+            },
+            coach_practice_session_run: { result: true },
+            coach_practice_session_end: { result: true },
+            review_cache_query_reviewed_window: { result: { rows: [], cut: false } },
+            notebook_list_coach_changes: { result: [] },
+            personal_turn: {
+                results: [
+                    {
+                        type: "completed",
+                        text: "A solid session.",
+                        segments: [{ type: "text", text: "A solid session." }],
+                    },
+                ],
+            },
+        }),
+    );
+    await page.addInitScript(() => {
+        localStorage.setItem("personal-coach-notice-accepted-v22", JSON.stringify(["conn-1"]));
+        localStorage.setItem(
+            "coach-selection",
+            JSON.stringify({ connection: "conn-1", model: "gpt-test", effort: null }),
+        );
+    });
+    const panel = await openTab(page);
+    await panel.locator("[data-training-run-start]").click();
+    await page.getByRole("button", { name: text["Training.ShowSolution"] }).click();
+    await page.getByRole("button", { name: text["TrainingRun.Next"] }).click();
+    const bar = page.locator("[data-training-run-bar]");
+    await bar.getByRole("button", { name: text["TrainingRun.End"] }).click();
+    await page.getByRole("dialog").getByRole("button", { name: text["TrainingRun.End"] }).click();
+    const ask = page.getByRole("button", { name: text["Training.CoachFeedback"] });
+    await expect(ask).toBeVisible();
+    await waitForTransitionsSettled(page);
+    await expect(page.locator("#topRight")).toHaveScreenshot("summary-coach.png");
+    const [appended] = await calls(page, "coach_practice_session_append");
+    expect(appended.session).toMatchObject({ id: "run-7", surface: "chessriddle" });
+    expect(await calls(page, "coach_practice_session_run")).toMatchObject([
+        { id: "run-7", run: { completed: false, plannedMinutes: 30 } },
+    ]);
+    await ask.click();
+    await expect(page.getByText("A solid session.")).toBeVisible();
+    const [turn] = await calls(page, "personal_turn");
+    expect(JSON.stringify(turn)).toContain('"practiceSession":"run-7"');
+});
+
 test("an open session is offered first, and plans start from their list", async ({
     page,
     mockScenario,

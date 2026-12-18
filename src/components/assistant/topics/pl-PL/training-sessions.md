@@ -2,7 +2,7 @@
 id: training-sessions
 title: Sesje treningowe
 summary: Prowadzona sesja ChessRiddle: rozgrzewka, część główna i wyciszenie.
-source: 471bac55464751ff
+source: 01ebafbab04b56bf
 ---
 
 Sesja treningowa układa po kolei różne ćwiczenia: zadania różnych typów i rundy współrzędnych. Otwórz [[page:new-tab]], kliknij {{label:Home.Card.Puzzle.Title}}, a następnie przy wybranym {{label:Puzzle.Source.ChessRiddle}} kliknij {{label:TrainingRun.Title}} u góry panelu. Sesja otwiera się w osobnej karcie, więc twoje zadanie pozostaje bez zmian. W wąskim panelu przycisk pokazuje tylko ikonę 📋. Potrzebne są konto ChessRiddle połączone w [[page:accounts]] oraz ChessRiddle Gold.
@@ -14,4 +14,4 @@ Sesja treningowa układa po kolei różne ćwiczenia: zadania różnych typów i
 - {{label:TrainingRun.Pause}} pozostawia sesję otwartą. Kontynuuj ją przez {{label:TrainingRun.Resume}}, tutaj, na innym komputerze lub na chessriddle.com. Naraz może być otwarta tylko jedna sesja.
 - {{label:TrainingRun.End}} zamyka sesję na dobre i pokazuje podsumowanie.
 
-Pasek nad ćwiczeniem pokazuje etap i czas. Podsumowanie pokazuje celność w każdym etapie, czas i zmiany rankingów. Trener może odczytać zadania sesji jako jeden trening, a rundy współrzędnych obok.
+Pasek nad ćwiczeniem pokazuje etap i czas. Podsumowanie pokazuje celność w każdym etapie, czas i zmiany rankingów. Gdy trener jest skonfigurowany, przycisk {{label:Training.CoachFeedback}} w podsumowaniu pozwala mu omówić całą sesję: zadania, rundy współrzędnych, plan i zmiany rankingów.

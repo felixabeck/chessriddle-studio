@@ -44,6 +44,7 @@ fn puzzle(feedback: TrainingFeedback, path: Option<Vec<i32>>) -> PracticePuzzle 
         tree: node("e2e4", Vec::new()),
         verdict: verdict(feedback, path),
         pre_moves: None,
+        announced: None,
         revealed: false,
         opening: None,
     }

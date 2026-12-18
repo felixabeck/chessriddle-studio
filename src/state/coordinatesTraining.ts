@@ -146,8 +146,8 @@ type Entry = {
     saves: number;
     /** The tab's record for the Coach, minted with its first finished round. */
     record: PracticeSessionStart | null;
-    /** What the running round's record is called for the Coach. */
-    subject: string;
+    /** The training session's record the running round belongs to; null for the tab's own. */
+    runRecord: PracticeSessionStart | null;
 };
 
 type CoordinatesEnvironment = {
@@ -206,7 +206,7 @@ export function createCoordinatesSessions(
                 fresh: {},
                 saves: 0,
                 record: null,
-                subject: COORDINATES_SUBJECT,
+                runRecord: null,
             };
             entries.set(tabId, entry);
         }
@@ -293,7 +293,11 @@ export function createCoordinatesSessions(
             },
         });
         if (!played) return;
-        entry.record ??= { id: id(), surface: "coordinates", subject: entry.subject };
+        entry.record ??= entry.runRecord ?? {
+            id: id(),
+            surface: "coordinates",
+            subject: COORDINATES_SUBJECT,
+        };
         void recorder.append(entry.record, {
             exercise: config.mode,
             fen: coordinatesBoardFen(config.showPieces),
@@ -426,11 +430,15 @@ export function createCoordinatesSessions(
                 },
             });
         },
-        /** `subject` names the rounds of a training session for the Coach. */
-        start(tabId: string, config: CoordinatesRoundConfig, subject = COORDINATES_SUBJECT) {
+        /** A round of a training session goes into that session's `record` for the Coach. */
+        start(
+            tabId: string,
+            config: CoordinatesRoundConfig,
+            record: PracticeSessionStart | null = null,
+        ) {
             const entry = ensure(tabId);
             if (entry.state.round) return;
-            entry.subject = subject;
+            entry.runRecord = record;
             entry.startedAt = now();
             entry.deadline =
                 config.seconds === null ? null : entry.startedAt + config.seconds * 1000;

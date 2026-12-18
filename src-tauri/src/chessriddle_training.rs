@@ -32,7 +32,7 @@ pub(crate) const MAX_TRAINING_EXCLUSIONS: usize = 50;
 const MAX_TRAINING_MOTIFS: usize = 200;
 // The length limit is the server's. ASCII alphanumeric identifiers are Studio's
 // stricter boundary policy.
-const MAX_TRAINING_MOTIF_LENGTH: usize = 50;
+pub(crate) const MAX_TRAINING_MOTIF_LENGTH: usize = 50;
 // Mirrors the server's timer duration range in seconds, for reads and saves.
 const MIN_TIMER_DURATION: u32 = 1;
 const MAX_TIMER_DURATION: u32 = 3600;
@@ -715,7 +715,7 @@ fn play(pos: &mut Chess, token: &str) -> Result<String, AccountError> {
 }
 
 /// Plays one SAN move of a game and returns it as shakmaty writes it, with its UCI spelling.
-fn play_san(pos: &mut Chess, token: &str) -> Result<(String, String), AccountError> {
+pub(crate) fn play_san(pos: &mut Chess, token: &str) -> Result<(String, String), AccountError> {
     let san = SanPlus::from_ascii(token.as_bytes()).map_err(|_| AccountError::Server)?;
     let mv = san.san.to_move(pos).map_err(|_| AccountError::Server)?;
     let uci = UciMove::from_standard(&mv).to_string();

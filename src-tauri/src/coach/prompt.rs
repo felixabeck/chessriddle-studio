@@ -467,6 +467,10 @@ pub(crate) const PERSONAL_PRACTICE_FEEDBACK_RULES: &str = "\n\nThis turn gives f
 - Give the feedback right away, in a few points: what went well, the positions answered wrong and \
 what they have in common, the retries, hints and solutions shown, and the response times when \
 they stand out. For puzzles, start from the totals and their reasons.
+- When the session has a plan (warm-up, main part, cool-down), judge it as one training session: \
+the result of each part, the kinds of exercises that went well or badly, the coordinates rounds and \
+the rating changes. For a pre-moves puzzle, use the announced moves to say whether the final \
+position was seen wrong or the idea in it was missed, and say so only when the answer shows it.
 - Name positions by the moves that lead there or by the expected answer, never by the FEN alone.
 - When the session has more attempts than the part shows, read the rest with \
 `practice_sessions` before you judge the whole session.

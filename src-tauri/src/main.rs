@@ -1940,6 +1940,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::material_file::coach_save_material_text,
             coach::practice_sessions::coach_practice_session_append,
             coach::practice_sessions::coach_practice_session_end,
+            coach::practice_sessions::coach_practice_session_run,
             coach::practice_sessions::coach_practice_puzzle,
             coach::practice_sessions::coach_practice_attempt_note,
             coach::saved_conversations::coach_conversations_list,
@@ -7324,6 +7325,10 @@ mod blocking_offload_scans {
             (
                 "coach_practice_session_end",
                 "marks a practice session ended in the app-owned Coach root; touches no user file",
+            ),
+            (
+                "coach_practice_session_run",
+                "stores a training session's results in the app-owned Coach root; touches no user file",
             ),
             (
                 "coach_practice_puzzle",

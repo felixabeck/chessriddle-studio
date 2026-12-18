@@ -2,7 +2,7 @@
 id: training-sessions
 title: Sessioni di allenamento
 summary: Una sessione guidata di ChessRiddle con riscaldamento, parte principale e defaticamento.
-source: 471bac55464751ff
+source: 01ebafbab04b56bf
 ---
 
 Una sessione di allenamento mette in fila vari esercizi: problemi di tipi diversi e turni di coordinate. Apri [[page:new-tab]], fai clic su {{label:Home.Card.Puzzle.Title}} e, con {{label:Puzzle.Source.ChessRiddle}} selezionato, fai clic su {{label:TrainingRun.Title}} in alto nel pannello. Si apre in una scheda propria, quindi il tuo problema resta com'è. In un pannello stretto il pulsante mostra solo l'icona 📋. Servono un account ChessRiddle collegato in [[page:accounts]] e ChessRiddle Gold.
@@ -14,4 +14,4 @@ Una sessione di allenamento mette in fila vari esercizi: problemi di tipi divers
 - {{label:TrainingRun.Pause}} lascia aperta la sessione. Continuala con {{label:TrainingRun.Resume}}, qui, su un altro computer o su chessriddle.com. Puoi avere una sola sessione aperta alla volta.
 - {{label:TrainingRun.End}} chiude definitivamente la sessione e mostra il riepilogo.
 
-La barra sopra l'esercizio mostra la fase e il tempo. Il riepilogo mostra la precisione in ogni fase, il tempo e le variazioni dei tuoi punteggi. Il Coach può leggere i problemi di una sessione come un'unica pratica, e a parte i turni di coordinate.
+La barra sopra l'esercizio mostra la fase e il tempo. Il riepilogo mostra la precisione in ogni fase, il tempo e le variazioni dei tuoi punteggi. Con il Coach configurato, {{label:Training.CoachFeedback}} nel riepilogo gli fa esaminare l'intera sessione: i problemi, i turni di coordinate, il piano e le variazioni dei tuoi punteggi.

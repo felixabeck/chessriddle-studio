@@ -17,14 +17,14 @@ use super::{
     personal_game_links::{marked_targets, with_links, LinkingCancelled, PersonalSegment},
     practice_sessions::{
         is_valid_session_id, PracticeAttemptResult, PracticeSessionStore, PracticeStoreError,
-        MAX_SHOWN_PLIES,
+        MAX_FEN_BYTES, MAX_SHOWN_PLIES,
     },
 };
 use crate::chessriddle_training::{
-    canonical_tree, game_position, same_position, valid_evaluation_guess, EvaluationVerdict,
-    TrainingFeedback, TrainingGame, TrainingPuzzleType, TrainingTreeNode, TrainingVerdict,
-    MAX_EVALUATION, MAX_FEEDBACK_MOVES, MAX_FEEDBACK_SAN_LENGTH, MAX_TRAINING_GAME_PLIES,
-    MAX_TRAINING_SUBMISSION_PLIES,
+    canonical_tree, game_position, play_san, same_position, valid_evaluation_guess,
+    EvaluationVerdict, TrainingFeedback, TrainingGame, TrainingPuzzleType, TrainingTreeNode,
+    TrainingVerdict, MAX_EVALUATION, MAX_FEEDBACK_MOVES, MAX_FEEDBACK_SAN_LENGTH,
+    MAX_TRAINING_GAME_PLIES, MAX_TRAINING_SUBMISSION_PLIES,
 };
 
 /// What a puzzle mark's inside starts with: `[[puzzle:<session>:<attempt>]]`.
@@ -52,12 +52,66 @@ pub(crate) struct PracticePuzzle {
     /// How many half-moves were announced before a pre-moves puzzle.
     #[serde(default)]
     pub pre_moves: Option<u8>,
+    /// Those half-moves; absent in records from before they were kept.
+    #[serde(default)]
+    pub announced: Option<PracticeAnnounced>,
     /// The pieces of a pieceless puzzle, or the opening's positions, were shown while solving.
     #[serde(default)]
     pub revealed: bool,
     /// The opening an opening blunder was looked for in, and the answer to it.
     #[serde(default)]
     pub opening: Option<PracticeOpening>,
+}
+
+/// The moves a pre-moves puzzle announced, which lead from the position the board showed to the
+/// attempt's position.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PracticeAnnounced {
+    /// The position the board showed, as a FEN.
+    pub from: String,
+    /// SAN.
+    pub moves: Vec<String>,
+}
+
+impl PracticeAnnounced {
+    /// Whether the moves are legal from the shown position and lead to the attempt's.
+    fn leads_to(&self, fen: &str) -> bool {
+        self.moves.len() <= MAX_TRAINING_GAME_PLIES
+            && self.from.len() <= MAX_FEN_BYTES
+            && self
+                .moves
+                .iter()
+                .all(|san| san.len() <= MAX_FEEDBACK_SAN_LENGTH && san.is_ascii())
+            && position(&self.from)
+                .zip(position(fen))
+                .is_some_and(|(mut reached, asked)| {
+                    self.moves
+                        .iter()
+                        .all(|san| play_san(&mut reached, san).is_ok())
+                        && same_position(&reached, &asked)
+                })
+    }
+
+    /// The shown position and the moves with their numbers.
+    fn text(&self) -> String {
+        let Some(shown) = position(&self.from) else {
+            return String::new();
+        };
+        let mut number = shown.fullmoves().get();
+        let mut white = shown.turn() == Color::White;
+        let mut moves = Vec::new();
+        for san in &self.moves {
+            moves.push(match (white, moves.is_empty()) {
+                (true, _) => format!("{number}.{san}"),
+                (false, true) => format!("{number}...{san}"),
+                (false, false) => san.clone(),
+            });
+            number += u32::from(!white);
+            white = !white;
+        }
+        format!(": {} from the shown FEN {}", moves.join(" "), self.from)
+    }
 }
 
 /// An opening blunder's opening. The attempt's position is the one after `selected_ply`, or after the
@@ -151,6 +205,11 @@ pub(crate) fn valid_puzzle(puzzle: &PracticePuzzle, fen: &str, solution_shown: b
             }
             None => puzzle.kind != TrainingPuzzleType::OpeningBlunder,
         }
+        && puzzle.announced.as_ref().is_none_or(|announced| {
+            puzzle.kind == TrainingPuzzleType::PreMoves
+                && puzzle.pre_moves.map(usize::from) == Some(announced.moves.len())
+                && announced.leads_to(fen)
+        })
         && puzzle.player_rating_before.is_none_or(f64::is_finite)
         // Up to several thousand characters the record has no use for.
         && verdict.explanation.is_none()
@@ -386,6 +445,9 @@ pub(crate) fn facts_text(puzzle: &PracticePuzzle, fen: &str) -> String {
     let mut text = kind(puzzle.kind).to_owned();
     if let Some(count) = puzzle.pre_moves {
         text.push_str(&format!(", {count} half-moves announced"));
+        if let Some(announced) = &puzzle.announced {
+            text.push_str(&announced.text());
+        }
     }
     if puzzle.kind == TrainingPuzzleType::Pieceless {
         if let Some(position) = position(fen) {

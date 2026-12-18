@@ -1,5 +1,6 @@
 import type {
     AccountError,
+    PracticeAnnounced,
     PracticeAttemptInput,
     PracticeAttemptNote,
     RunExercise,
@@ -50,6 +51,7 @@ import {
 import {
     type TrainingGameStep,
     announcedFrom,
+    announcedMoves,
     emptyBoardFen,
     openingLimit,
     trainingGameSteps,
@@ -294,6 +296,8 @@ function mainlinePath(root: TreeNode): number[] {
 /** What belongs into one record for the Coach: a source and mode, or a whole training session. */
 type CoachRun = { key: string; subject: string };
 type CoachRecord = CoachRun & { id: string; attempts: number };
+/** A training session's record has an id of its own, so that it can go on after a pause. */
+type SessionRun = CoachRun & { id: string };
 
 /**
  * One ChessRiddle Training attempt as the Coach keeps it, read only from what was submitted and the
@@ -330,7 +334,8 @@ function trainingAttempt(
                     ? verdict.playerRating - verdict.ratingChange
                     : submitted.playerRating,
             tree: request.tree,
-            preMoves: submitted.preMoves,
+            preMoves: submitted.announced?.moves.length ?? null,
+            announced: submitted.announced,
             revealed: submitted.revealed,
             opening:
                 submitted.game && request.opening
@@ -373,8 +378,8 @@ type CoachCopy = {
     hintUsed: boolean;
     difficulty: number | null;
     playerRating: number | null;
-    /** How many half-moves a pre-moves puzzle announced. */
-    preMoves: number | null;
+    /** The half-moves a pre-moves puzzle announced, from the position the board showed. */
+    announced: PracticeAnnounced | null;
     revealed: boolean;
     game: TrainingPuzzle["game"];
 };
@@ -414,7 +419,7 @@ type Entry = {
      */
     record: CoachRecord | null;
     /** The training session whose exercises this tab solves; null in the Puzzles tab. */
-    run: CoachRun | null;
+    run: SessionRun | null;
 };
 const retryable = new Set<AccountError>([
     "network",
@@ -829,12 +834,12 @@ export function createChessRiddleTrainingSessions(
         const identity = begin(entry);
         const submitted = entry.coachCopy?.request === request ? entry.coachCopy : null;
         entry.record ??= {
+            id: uuid(),
             ...(entry.run ??
                 trainingRun(
                     entry.state.source,
                     trainingFetchMode(entry.state.source, entry.state.mode),
                 )),
-            id: uuid(),
             attempts: 0,
         };
         const record = entry.record;
@@ -929,9 +934,9 @@ export function createChessRiddleTrainingSessions(
             hintUsed: entry.state.hintUsed,
             difficulty: entry.state.difficulty,
             playerRating: summary.get().ratings[trainingRating(puzzle.kind)].rating,
-            preMoves:
+            announced:
                 puzzle.kind === "preMoves" && game
-                    ? game.length - 1 - announcedFrom(game, valuesOf(entry).preMoves)
+                    ? announcedMoves(game, valuesOf(entry).preMoves)
                     : null,
             revealed: entry.state.revealed,
             game: puzzle.game,
@@ -1051,7 +1056,7 @@ export function createChessRiddleTrainingSessions(
          * attempts of one `run` are one record for the Coach. Until `leave`, every further puzzle of
          * the tab, a retry for example, is asked for the same way.
          */
-        async serve(tabId: string, exercise: RunExercise, run: CoachRun) {
+        async serve(tabId: string, exercise: RunExercise, run: SessionRun) {
             const entry = ensure(tabId);
             // A submission still in flight belongs to a puzzle the session has left behind.
             begin(entry);

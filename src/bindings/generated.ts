@@ -736,6 +736,18 @@ async coachPracticeSessionEnd(id: string) : Promise<Result<boolean, CoachError>>
 }
 },
 /**
+ * Keeps the plan and the results of a training session that is over, for the Coach. `false` when
+ * nothing of that session is stored, because none of its exercises was solved here.
+ */
+async coachPracticeSessionRun(id: string, run: PracticeRun) : Promise<Result<boolean, CoachError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("coach_practice_session_run", { id, run }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The recorded puzzle of one attempt, for an analysis board. `notFound` when the attempt is not
  * stored (any more) or holds no puzzle record.
  */
@@ -5740,6 +5752,19 @@ rating_bands: RatingBandScore[] }
 export type PositionStatsFilter = { player1?: number | null; player2?: number | null; startDate?: string | null; includeUnknownResults?: boolean | null }
 export type PositionStatsForFen = { fen: string; openings: PositionStats[] }
 /**
+ * The moves a pre-moves puzzle announced, which lead from the position the board showed to the
+ * attempt's position.
+ */
+export type PracticeAnnounced = { 
+/**
+ * The position the board showed, as a FEN.
+ */
+from: string; 
+/**
+ * SAN.
+ */
+moves: string[] }
+/**
  * What an append stored.
  */
 export type PracticeAppendResult = { 
@@ -5792,7 +5817,8 @@ at: number; verdict?: PracticeVerdict | null;
  */
 puzzle?: PracticePuzzle | null; 
 /**
- * The round of the coordinates trainer; only on that surface, and always there.
+ * The round of the coordinates trainer: always there on that surface, and on no other one but
+ * in a training session.
  */
 round?: PracticeCoordinatesRound | null }
 /**
@@ -5924,6 +5950,10 @@ tree: TrainingTreeNode; verdict: TrainingVerdict;
  */
 preMoves?: number | null; 
 /**
+ * Those half-moves; absent in records from before they were kept.
+ */
+announced?: PracticeAnnounced | null; 
+/**
  * The pieces of a pieceless puzzle, or the opening's positions, were shown while solving.
  */
 revealed?: boolean; 
@@ -5969,6 +5999,22 @@ entry: string;
  * Stable id used to recognize retries of the same review entry.
  */
 entryId: string }
+/**
+ * A training session that is over, as its summary shows it.
+ */
+export type PracticeRun = { 
+/**
+ * False when the player ended it early.
+ */
+completed: boolean; plannedMinutes: number; 
+/**
+ * The time spent on exercises.
+ */
+seconds: number; sections: RunSection[]; tallies: PracticeRunTally[]; ratingsBefore: RunRatings | null; ratingsAfter: RunRatings | null }
+/**
+ * The right answers of one phase; a coordinates round and a skipped exercise have no verdict.
+ */
+export type PracticeRunTally = { phase: RunPhase; correct: number; total: number; skipped: number }
 /**
  * The session an append belongs to; the first append creates it.
  */

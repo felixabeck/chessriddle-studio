@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import type { PracticeAttemptInput, PracticeSessionStart } from "@/bindings";
+import type { PracticeAttemptInput, PracticeRun, PracticeSessionStart } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
 import {
     createPracticeSessionRecorder,
@@ -43,6 +43,11 @@ function gatedApi() {
             calls.push(`end ${id}`);
             return true;
         }),
+        coachPracticeSessionRun: vi.fn(async (id: string) => {
+            await gate();
+            calls.push(`run ${id}`);
+            return true;
+        }),
     };
     const releaseAll = async () => {
         for (let round = 0; round < 20; round += 1) {
@@ -55,6 +60,58 @@ function gatedApi() {
 }
 
 describe("practiceSessionRecorder", () => {
+    const results: PracticeRun = {
+        completed: true,
+        plannedMinutes: 20,
+        seconds: 1084,
+        sections: [],
+        tallies: [],
+        ratingsBefore: null,
+        ratingsAfter: null,
+    };
+
+    test("a training session's results follow its attempts, and answer whether they were kept", async () => {
+        const { api, calls, releaseAll } = gatedApi();
+        const recorder = createPracticeSessionRecorder(api, vi.fn());
+        recorder.append(start("run-7"), attempt("e4"));
+        const kept = recorder.describe("run-7", results);
+        recorder.end("run-7");
+        await releaseAll();
+        expect(calls).toEqual(["append run-7 e4", "run run-7", "end run-7"]);
+        await expect(kept).resolves.toBe(true);
+        // Also for a session this window no longer writes.
+        const later = recorder.describe("run-7", results);
+        await releaseAll();
+        await expect(later).resolves.toBe(true);
+    });
+
+    test("results that were not kept are told and logged, and the attempts still count", async () => {
+        const { api, releaseAll } = gatedApi();
+        api.coachPracticeSessionRun.mockRejectedValueOnce("storage");
+        const warn = vi.fn();
+        const recorder = createPracticeSessionRecorder(api, warn);
+        recorder.append(start("run-7"), attempt("e4"));
+        const kept = recorder.describe("run-7", results);
+        await releaseAll();
+        await expect(kept).resolves.toBe(false);
+        expect(warn).toHaveBeenCalledTimes(1);
+        await expect(recorder.settled("run-7")).resolves.toMatchObject({
+            stored: 1,
+            failed: false,
+        });
+    });
+
+    test("a resumed training session keeps counting what was stored before its pause", async () => {
+        const { api, releaseAll } = gatedApi();
+        const recorder = createPracticeSessionRecorder(api, vi.fn());
+        recorder.append(start("run-7"), attempt("e4"));
+        recorder.end("run-7");
+        await releaseAll();
+        recorder.append(start("run-7"), attempt("d4"));
+        await releaseAll();
+        await expect(recorder.settled("run-7")).resolves.toMatchObject({ stored: 2 });
+    });
+
     test("an end from elsewhere writes the owner's attempt in progress before the end", async () => {
         const { api, calls, releaseAll } = gatedApi();
         const recorder = createPracticeSessionRecorder(api, vi.fn());
@@ -75,6 +132,7 @@ describe("practiceSessionRecorder", () => {
                 .mockResolvedValueOnce({ stored: 0, cut: true, lastNumber: null })
                 .mockRejectedValueOnce(new CoachCommandError("storage")),
             coachPracticeSessionEnd: vi.fn().mockResolvedValue(true),
+            coachPracticeSessionRun: vi.fn().mockResolvedValue(true),
         };
         const recorder = createPracticeSessionRecorder(api, vi.fn());
         await expect(
@@ -132,6 +190,7 @@ describe("practiceSessionRecorder", () => {
         const api = {
             coachPracticeSessionAppend: vi.fn().mockRejectedValue(new CoachCommandError("storage")),
             coachPracticeSessionEnd: vi.fn().mockResolvedValue(true),
+            coachPracticeSessionRun: vi.fn().mockResolvedValue(true),
         };
         const recorder = createPracticeSessionRecorder(api, warn);
         recorder.append(start("s1"), attempt("e4"));
@@ -154,6 +213,7 @@ describe("practiceSessionRecorder", () => {
                 .mockResolvedValueOnce({ stored: 1, cut: false })
                 .mockResolvedValueOnce({ stored: 0, cut: true }),
             coachPracticeSessionEnd: vi.fn().mockResolvedValue(true),
+            coachPracticeSessionRun: vi.fn().mockResolvedValue(true),
         };
         const recorder = createPracticeSessionRecorder(api, vi.fn());
         recorder.append(start("s1"), attempt("e4"));
@@ -169,6 +229,7 @@ describe("practiceSessionRecorder", () => {
         const api = {
             coachPracticeSessionAppend: vi.fn().mockResolvedValue({ stored: 1, cut: false }),
             coachPracticeSessionEnd: vi.fn().mockResolvedValue(true),
+            coachPracticeSessionRun: vi.fn().mockResolvedValue(true),
         };
         const recorder = createPracticeSessionRecorder(api, vi.fn());
         recorder.append(start("s1"), attempt("e4"));
@@ -190,6 +251,7 @@ describe("practiceSessionRecorder", () => {
         const api = {
             coachPracticeSessionAppend: vi.fn().mockResolvedValue({ stored: 1, cut: false }),
             coachPracticeSessionEnd: vi.fn().mockResolvedValue(true),
+            coachPracticeSessionRun: vi.fn().mockResolvedValue(true),
         };
         const recorder = createPracticeSessionRecorder(api, vi.fn());
         for (let index = 0; index <= KEPT_PRACTICE_SESSION_OUTCOMES; index += 1) {

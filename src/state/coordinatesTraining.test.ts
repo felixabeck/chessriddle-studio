@@ -460,28 +460,30 @@ describe("the account", () => {
     });
 });
 
-test("a training session names its rounds and ends their record itself", () => {
+test("a training session's rounds go into its record, which it ends itself", () => {
     const { recorder, sessions, round } = setup();
-    const play = (subject?: string) => {
-        sessions.start(TAB, find, subject);
+    const record = {
+        id: "run-7",
+        surface: "chessriddle",
+        subject: "ChessRiddle training session, saved plan",
+    } as const;
+    const play = (into?: typeof record) => {
+        sessions.start(TAB, find, into);
         sessions.click(TAB, round().target);
         vi.advanceTimersByTime(31_000);
     };
-    play("ChessRiddle training session, saved plan");
+    play(record);
     expect(sessions.get(TAB)!.result).not.toBeNull();
     sessions.clearResult(TAB);
     expect(sessions.get(TAB)!.result).toBeNull();
     sessions.endRecord(TAB);
     const [first] = recorder.append.mock.calls[0]!;
-    expect(first).toMatchObject({
-        surface: "coordinates",
-        subject: "ChessRiddle training session, saved plan",
-    });
+    expect(first).toEqual(record);
     expect(recorder.end).toHaveBeenCalledExactlyOnceWith(first.id);
     play();
     const [second] = recorder.append.mock.calls[1]!;
     expect(second.id).not.toBe(first.id);
-    expect(second.subject).toBe("Coordinates");
+    expect(second).toMatchObject({ surface: "coordinates", subject: "Coordinates" });
 });
 
 test("the last choices are there from the first read on", async () => {

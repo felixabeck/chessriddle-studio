@@ -8,6 +8,7 @@ import {
   Textarea,
   Title,
 } from "@mantine/core";
+import { useAtomValue, useStore } from "jotai";
 import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,6 +18,8 @@ import { useWebsitePage } from "@/components/chessriddle/useWebsitePage";
 import ChoiceRow from "@/components/common/ChoiceRow";
 import { EmojiLabel } from "@/components/common/Emoji";
 import { emojiOf } from "@/components/common/iconCatalog";
+import { assistantAvailableAtom } from "@/state/coachAvailability";
+import { startPersonalCoachWork } from "@/state/dockMode";
 import { trainingRuns as runs, type TrainingRunTab } from "@/state/trainingRun";
 import { formatClockInput } from "@/utils/clock";
 import { phaseTallies, runSeconds } from "@/utils/trainingRun";
@@ -46,6 +49,8 @@ export default function RunSummary({
 }) {
   const { t, i18n } = useTranslation();
   const website = useWebsitePage();
+  const atoms = useStore();
+  const coachUsable = useAtomValue(assistantAvailableAtom);
   const { origin } = run;
   const tallies = phaseTallies(run);
   const sum = (of: (tally: (typeof tallies)[number]) => number) =>
@@ -69,6 +74,14 @@ export default function RunSummary({
       ? []
       : [{ rating, after: Math.round(after), change: Math.round(after) - Math.round(before) }];
   });
+  const askCoach = () => {
+    if (state.coachSession)
+      startPersonalCoachWork(atoms, {
+        kind: "practiceFeedback",
+        practiceSession: state.coachSession,
+        question: t("PersonalCoach.PracticeFeedback.FirstMessage"),
+      });
+  };
   const again = () =>
     void runs.start(
       id,
@@ -155,6 +168,11 @@ export default function RunSummary({
             ))}
           </dl>
         </div>
+      )}
+      {coachUsable && state.coachSession && (
+        <Button variant="light" data-training-run-coach-feedback onClick={askCoach}>
+          {t("Training.CoachFeedback")}
+        </Button>
       )}
       <StartProblem state={state} />
       <Group gap="xs" grow>

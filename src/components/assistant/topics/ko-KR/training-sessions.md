@@ -2,7 +2,7 @@
 id: training-sessions
 title: 훈련 세션
 summary: 워밍업, 메인, 쿨다운으로 이어지는 ChessRiddle 안내형 세션입니다.
-source: 471bac55464751ff
+source: 01ebafbab04b56bf
 ---
 
 훈련 세션은 여러 유형의 퍼즐과 좌표 라운드를 차례로 이어서 진행합니다. [[page:new-tab]]을 열고 {{label:Home.Card.Puzzle.Title}}을 클릭한 다음, {{label:Puzzle.Source.ChessRiddle}}을 선택한 상태에서 패널 위쪽의 {{label:TrainingRun.Title}}을 클릭하세요. 별도의 탭에서 열리므로 풀던 퍼즐은 그대로 남습니다. 패널이 좁으면 버튼에 아이콘 📋만 표시됩니다. [[page:accounts]]에서 연결한 ChessRiddle 계정과 ChessRiddle Gold가 필요합니다.
@@ -14,4 +14,4 @@ source: 471bac55464751ff
 - {{label:TrainingRun.Pause}}하면 세션이 열린 채로 남습니다. 여기, 다른 컴퓨터 또는 chessriddle.com에서 {{label:TrainingRun.Resume}}로 계속하세요. 열린 세션은 한 번에 하나만 가능합니다.
 - {{label:TrainingRun.End}}를 누르면 세션이 완전히 끝나고 요약이 표시됩니다.
 
-연습 위의 막대에는 단계와 시간이 표시됩니다. 요약에는 단계별 정확도, 시간, 레이팅 변동이 표시됩니다. 코치는 한 세션의 퍼즐을 하나의 연습으로 읽고, 좌표 라운드는 따로 읽을 수 있습니다.
+연습 위의 막대에는 단계와 시간이 표시됩니다. 요약에는 단계별 정확도, 시간, 레이팅 변동이 표시됩니다. 코치가 설정되어 있으면 요약의 {{label:Training.CoachFeedback}} 버튼으로 코치가 퍼즐, 좌표 라운드, 계획, 레이팅 변동까지 세션 전체를 살펴봅니다.
