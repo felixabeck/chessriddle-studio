@@ -35029,3 +35029,19 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Defect:** the container and height rules that these panels' CSS expects on `#topRight` are not applied.
 * **Fix:** put the class on an element the panel renders itself (a wrapper inside the Portal), or give the rules their own named container, then check each panel's narrow layout.
 * **Proof:** a real-app or e2e run with a narrow `#topRight` (≤22rem) shows ChessRiddle training's narrow layout (smaller padding, stacked secondary actions).
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### The Library migration dialog snapshots depend on the Advanced tools fold's animation
+
+* **ID:** f-20261218-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-18, CI of the Library findable-actions push 8b031971d
+* **CI run:** 50234992432
+* **Repair owner:** 02b90bae-6a2a-425d-bfcf-bf23d28d8031 on tuxedo-atlas, 2026-12-18T06:19:39Z
+* **Where:** `e2e/database-files.spec.ts` "explicit migration surfaces preserve source choices" at desktop and 320-200 (e2e (2/3)), introduced by c0b63cd93, which moved the collection link into the collapsed Advanced tools.
+* **Failure scenario:** the test clicks "Advanced tools" and at once "Link to a PGN file", while Mantine's Collapse still grows. Playwright scrolls the details panel to the button at whatever height the fold has then, so the page behind the dialog is scrolled to a different position in CI (14,996 px differ at desktop, 777 px at 320-200) than in the local container runs that recorded the snapshots. The app itself is correct.
+* **Fix:** wait until the fold has finished opening (Collapse drops its inline height) before clicking inside it, then re-record the four migration-database/-pgn snapshots.
+* **Proof:** the test passes repeatedly (`--repeat-each 3`) in the container with the wait, and CI e2e is green on the repair push.
