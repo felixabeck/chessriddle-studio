@@ -35048,3 +35048,19 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Handled 2026-12-18 (repair push):** both call sites open Advanced tools through `openAdvancedTools` in `e2e/database-files.spec.ts`, which waits until the Collapse drops its inline height (transition end) before anything inside the fold is clicked; the four migration snapshots are re-recorded from that settled state. Commit "test(e2e): wait for the Advanced tools fold before clicking inside it".
 * **Proof:** the migration and Database-choice tests passed 12/12 (`--repeat-each 3`) and, after rebasing onto 703ab9cd7, 8/8 in the e2e container; agy review-correctness, review-root-cause and review-tests APPROVED. CI on the repair push is the confirmation.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"9955de8d15287502c4511fdd2df0156f540620d210843bc5e97562c7e1bb346f","header_sha256":"5bc41945604ffd8408761890c6dd480ac7137d1710a2439b68e13aac4ee8d044","header_status":"handled","input_sha256":"6943855151dafbdbd610ca173f8ec1ef4a3cea1d4632a81b6212fc137f862b2f","kind":"mutation-receipt","operation":"23076eaf46dd636d39e9d413d0bba41b09923e334d5945216bc2038bf6bf22c7","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-06"],"target":"f-20261218-06","v":1} -->
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### The Library tree's selected file shows its game count below AA contrast (4.03:1) once the pointer leaves the row
+
+* **ID:** f-20261218-05 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Impact class:** ux
+* **Found by:** rename-chapter work (Claude Code), new e2e test "files-preview: a chapter is renamed from its right-click menu", 2026-12-18
+* **Where:** the game count of the selected file row in the Library's Files tree (`src/components/files/DirectoryTree.tsx`, `.games` in `src/components/files/DirectoryTree.module.css`), light theme.
+* **Defect:** axe `color-contrast` fails on `._games_… > span:nth-child(2)`: foreground `#666666` on the selected row's background `#ded8c9`, 4.03:1 at 14 px, where AA needs 4.5:1. It shows whenever a file is selected and the pointer is elsewhere, the normal state while working on the card beside the tree. Seen twice in the container run, once with a right-click menu open on the chapter list and once with a dialog open. The existing "a repertoire line shows its section icon" test runs axe right after clicking the row, while the row is still hovered, so it never caught this.
+* **Failure scenario:** select any file in the Library, then move the pointer to the file card: the selected row's game count reads at 4.03:1.
+* **Proof:** container e2e log of the rename-chapter worktree (`/tmp/claude-1000/s/976688340646/scratchpad/e2e.log`), axe node `._games_9smcp_166 > span:nth-child(2)`, data `fgColor #666666`, `bgColor #ded8c9`, `contrastRatio 4.03`.
+* **Next step:** give the selected row's count a text colour that reaches 4.5:1 on the selected background in light, dark and Dim (a theme token, not a one-off colour), and add an axe check with the pointer moved off the selected row to the files-preview e2e.
