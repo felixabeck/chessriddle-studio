@@ -55,14 +55,29 @@ const tokens: Token[] = [
     { type: "Outcome", value: "*" },
 ];
 
-function buildCommands() {
-    const chapters = [{ pgn, stamp: "d".repeat(64), revision: REVISION, present: true }];
+// 1. e4 e5 2. Nf3 with a comment on the move practice teaches.
+const commentedPgn =
+    '[Event "?"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "Repertoire"]\n[Black "?"]\n[Result "*"]\n\n' +
+    "1. e4 e5 2. Nf3 {Attacks the pawn on e5.} *";
+
+const commentedTokens: Token[] = [
+    { type: "Header", value: { tag: "White", value: "Repertoire" } },
+    { type: "Header", value: { tag: "Result", value: "*" } },
+    { type: "San", value: "e4" },
+    { type: "San", value: "e5" },
+    { type: "San", value: "Nf3" },
+    { type: "Comment", value: "Attacks the pawn on e5." },
+    { type: "Outcome", value: "*" },
+];
+
+function buildCommands(text = pgn, lexed = tokens) {
+    const chapters = [{ pgn: text, stamp: "d".repeat(64), revision: REVISION, present: true }];
     return filesWorkspaceCommands([[repertoireFile]], {
         count_pgn_games: { result: 1 },
         read_games: { pgnGames: chapters },
         read_game: { pgnGames: chapters },
         file_revision: { result: REVISION },
-        lex_pgn: { pgnTokens: { [pgn]: tokens } },
+        lex_pgn: { pgnTokens: { [text]: lexed } },
     });
 }
 
@@ -228,5 +243,34 @@ test("repertoire-practice: several own replies all count, and a focused part in 
         page.getByText("You have practiced all positions.", { exact: true }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /Practice Full Repertoire/ })).toBeDisabled();
+    await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
+});
+
+test("repertoire-practice: a commented move waits with a prompt that names its key", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({ commands: buildCommands(commentedPgn, commentedTokens) });
+    await openRepertoirePanel(page);
+    await page.locator("#topRight").getByRole("tab", { name: "Practice", exact: true }).click();
+    await page.getByRole("button", { name: /Start Practice/ }).click();
+    await expect(page.getByText("New move: 2. Nf3", { exact: false })).toBeVisible();
+    await page.keyboard.press("Space");
+
+    const prompt = page.locator("[data-practice-continue]");
+    await expect(prompt).toContainText("Training is paused so you can read the comment.");
+    await expect(prompt.getByRole("button", { name: "Continue", exact: true })).toBeInViewport({
+        ratio: 1,
+    });
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(prompt).toHaveScreenshot("repertoire-practice-continue.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Space goes on: the new move is asked.
+    await page.keyboard.press("Space");
+    await expect(prompt).toHaveCount(0);
+    await expect(page.getByText("Make your move on the board...", { exact: true })).toBeVisible();
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });

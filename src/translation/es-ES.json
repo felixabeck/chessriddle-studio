@@ -501,6 +501,7 @@
     "Board.Practice.CoachFeedbackAlways": "Preguntar siempre al Coach después de una sesión",
     "Board.Practice.ConflictRetryExhausted": "No se pudo guardar la valoración tras varios conflictos.",
     "Board.Practice.Continue": "Continuar",
+    "Board.Practice.ContinueHint": "El entrenamiento está en pausa para que puedas leer el comentario.",
     "Board.Practice.Correct": "¡Correcto!",
     "Board.Practice.Data": "datos de práctica",
     "Board.Practice.DeckDisappeared": "El mazo de práctica desapareció al reintentar la valoración.",

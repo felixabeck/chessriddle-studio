@@ -505,6 +505,7 @@
     "Board.Practice.CoachFeedbackAlways": "Zawsze pytaj trenera po sesji",
     "Board.Practice.ConflictRetryExhausted": "Nie udało się zapisać oceny po powtarzających się konfliktach.",
     "Board.Practice.Continue": "Dalej",
+    "Board.Practice.ContinueHint": "Trening jest wstrzymany, aby można było przeczytać komentarz.",
     "Board.Practice.Correct": "Poprawnie!",
     "Board.Practice.Data": "dane ćwiczeń",
     "Board.Practice.DeckDisappeared": "Talia ćwiczeń zniknęła podczas ponownej próby.",

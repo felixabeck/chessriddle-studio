@@ -497,6 +497,7 @@
     "Board.Practice.CoachFeedbackAlways": "Always ask the Coach after a session",
     "Board.Practice.ConflictRetryExhausted": "Practice rating could not be saved after repeated conflicts.",
     "Board.Practice.Continue": "Continue",
+    "Board.Practice.ContinueHint": "Training is paused so you can read the comment.",
     "Board.Practice.Correct": "Correct!",
     "Board.Practice.Data": "practice data",
     "Board.Practice.DeckDisappeared": "The practice deck disappeared while retrying the rating.",

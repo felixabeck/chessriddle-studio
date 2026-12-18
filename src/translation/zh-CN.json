@@ -493,6 +493,7 @@
     "Board.Practice.CoachFeedbackAlways": "每次练习后都询问教练",
     "Board.Practice.ConflictRetryExhausted": "多次冲突后无法保存练习评分。",
     "Board.Practice.Continue": "继续",
+    "Board.Practice.ContinueHint": "训练已暂停，以便您阅读注释。",
     "Board.Practice.Correct": "正确！",
     "Board.Practice.Data": "练习数据",
     "Board.Practice.DeckDisappeared": "重试评分时练习牌组消失了。",

@@ -493,6 +493,7 @@
     "Board.Practice.CoachFeedbackAlways": "每次練習後都詢問教練",
     "Board.Practice.ConflictRetryExhausted": "多次衝突後無法儲存練習評分。",
     "Board.Practice.Continue": "繼續",
+    "Board.Practice.ContinueHint": "訓練已暫停，以便您閱讀註解。",
     "Board.Practice.Correct": "正确！",
     "Board.Practice.Data": "練習資料",
     "Board.Practice.DeckDisappeared": "重試評分時練習牌組消失了。",

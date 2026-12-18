@@ -497,6 +497,7 @@
     "Board.Practice.CoachFeedbackAlways": "Her oturumdan sonra antrenöre sor",
     "Board.Practice.ConflictRetryExhausted": "Tekrarlanan çakışmalardan sonra çalışma değerlendirmesi kaydedilemedi.",
     "Board.Practice.Continue": "Devam et",
+    "Board.Practice.ContinueHint": "Yorumu okuyabilmeniz için antrenman duraklatıldı.",
     "Board.Practice.Correct": "Doğru!",
     "Board.Practice.Data": "çalışma verileri",
     "Board.Practice.DeckDisappeared": "Değerlendirme yeniden denenirken çalışma destesi kayboldu.",

@@ -497,6 +497,7 @@
     "Board.Practice.CoachFeedbackAlways": "Nach jeder Sitzung den Coach fragen",
     "Board.Practice.ConflictRetryExhausted": "Die Trainingswertung konnte nach wiederholten Konflikten nicht gespeichert werden.",
     "Board.Practice.Continue": "Weiter",
+    "Board.Practice.ContinueHint": "Das Training pausiert, damit du den Kommentar lesen kannst.",
     "Board.Practice.Correct": "Richig",
     "Board.Practice.Data": "Trainingsdaten",
     "Board.Practice.DeckDisappeared": "Das Trainingsdeck ist während des erneuten Speicherversuchs verschwunden.",

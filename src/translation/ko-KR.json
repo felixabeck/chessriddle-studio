@@ -493,6 +493,7 @@
     "Board.Practice.CoachFeedbackAlways": "세션이 끝나면 항상 코치에게 묻기",
     "Board.Practice.ConflictRetryExhausted": "반복된 충돌로 연습 평가를 저장할 수 없습니다.",
     "Board.Practice.Continue": "계속",
+    "Board.Practice.ContinueHint": "설명을 읽을 수 있도록 훈련이 일시 중지되었습니다.",
     "Board.Practice.Correct": "맞아요!",
     "Board.Practice.Data": "연습 데이터",
     "Board.Practice.DeckDisappeared": "평가를 다시 시도하는 동안 연습 덱이 사라졌습니다.",

@@ -5,6 +5,7 @@ import {
   Button,
   Divider,
   Group,
+  Kbd,
   Paper,
   Progress,
   Stack,
@@ -30,6 +31,7 @@ import { useFocusLabel, useNotationFocus } from "@/components/boards/useNotation
 import { resolveFocusPath } from "@/components/common/notationRows";
 import { partCardKeys } from "@/utils/repertoireCounts";
 import { folderCardKeys } from "@/utils/repertoireFolders";
+import { formatKeymap } from "@/utils/formatKeymap";
 import { getBoardState } from "@/utils/treeReducer";
 import {
   notationFocusFamily,
@@ -81,6 +83,13 @@ function sameFocus(left: NotationFocus | null, right: NotationFocus): boolean {
     left.tokens.length === right.tokens.length &&
     left.tokens.every((token, index) => token === right.tokens[index])
   );
+}
+
+const CONTINUE_PROMPT_STYLE = { scrollMarginBlock: "var(--mantine-spacing-sm)" };
+
+/** A small panel scrolls to the Continue prompt: below its edge, the pause looks like a hang. */
+function scrollIntoPanel(prompt: HTMLDivElement | null) {
+  prompt?.scrollIntoView?.({ block: "nearest" });
 }
 
 function PracticePanel() {
@@ -669,9 +678,22 @@ function PracticePanel() {
                   {answerCommented &&
                     !manualPrompt &&
                     (practiceState.phase === "correct" || practiceState.phase === "advancing") && (
-                      <Button variant="light" onClick={advancePresentation}>
-                        {t("Board.Practice.Continue")}
-                      </Button>
+                      <Stack
+                        gap="xs"
+                        ref={scrollIntoPanel}
+                        style={CONTINUE_PROMPT_STYLE}
+                        data-practice-continue
+                      >
+                        <Text fz="sm">{t("Board.Practice.ContinueHint")}</Text>
+                        <Button
+                          fullWidth
+                          onClick={advancePresentation}
+                          aria-keyshortcuts="Space"
+                          rightSection={<Kbd aria-hidden>{formatKeymap("Space")}</Kbd>}
+                        >
+                          {t("Board.Practice.Continue")}
+                        </Button>
+                      </Stack>
                     )}
 
                   <Divider />

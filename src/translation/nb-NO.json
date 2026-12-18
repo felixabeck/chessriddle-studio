@@ -497,6 +497,7 @@
     "Board.Practice.CoachFeedbackAlways": "Spør alltid treneren etter en økt",
     "Board.Practice.ConflictRetryExhausted": "Kunne ikke lagre øvingsvurderingen etter gjentatte konflikter.",
     "Board.Practice.Continue": "Fortsett",
+    "Board.Practice.ContinueHint": "Treningen er satt på pause så du kan lese kommentaren.",
     "Board.Practice.Correct": "Riktig!",
     "Board.Practice.Data": "treningsdata",
     "Board.Practice.DeckDisappeared": "Øvingsstokken forsvant under nytt forsøk.",

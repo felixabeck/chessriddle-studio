@@ -505,6 +505,7 @@
     "Board.Practice.CoachFeedbackAlways": "Заўсёды пытаць трэнера пасля трэніроўкі",
     "Board.Practice.ConflictRetryExhausted": "Не ўдалося захаваць ацэнку трэніроўкі пасля паўторных канфліктаў.",
     "Board.Practice.Continue": "Працягнуць",
+    "Board.Practice.ContinueHint": "Трэніроўка прыпынена, каб вы маглі прачытаць каментарый.",
     "Board.Practice.Correct": "Правільна!",
     "Board.Practice.Data": "даныя трэніровак",
     "Board.Practice.DeckDisappeared": "Калода трэніроўкі знікла падчас паўторнай спробы ацэнкі.",

@@ -501,6 +501,7 @@
     "Board.Practice.CoachFeedbackAlways": "Toujours demander au Coach après une séance",
     "Board.Practice.ConflictRetryExhausted": "La note d’entraînement n’a pas pu être enregistrée après plusieurs conflits.",
     "Board.Practice.Continue": "Continuer",
+    "Board.Practice.ContinueHint": "L'entraînement est en pause pour que vous puissiez lire le commentaire.",
     "Board.Practice.Correct": "Exact !",
     "Board.Practice.Data": "données d'entraînement",
     "Board.Practice.DeckDisappeared": "Le paquet d’entraînement a disparu pendant la nouvelle tentative.",

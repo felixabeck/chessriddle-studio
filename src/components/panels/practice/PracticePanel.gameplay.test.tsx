@@ -45,6 +45,11 @@ const mocks = vi.hoisted(() => ({
     listPracticeDecks: vi.fn(),
   },
 }));
+// The Continue prompt names its key for the platform.
+vi.mock("@/platform/native", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/native")>()),
+  platform: () => "linux",
+}));
 vi.mock("@/platform/tauri", async (original) => {
   const actual = await original<typeof import("@/platform/tauri")>();
   return {
@@ -727,6 +732,11 @@ test("completed learning rebinds in advancing and re-appends once without anothe
   expect(controller()?.canMove).toBe(false);
   await tick(5_000);
   expect(phase()).toBe("advancing");
+  // The pause says why it waits and which key goes on (Felix's report of 2026-12-18).
+  const prompt = document.querySelector("[data-practice-continue]")!;
+  expect(prompt.textContent).toContain("Board.Practice.ContinueHint");
+  expect(prompt.querySelector("kbd")?.textContent).toBe("Space");
+  expect(prompt.querySelector("button")?.getAttribute("aria-keyshortcuts")).toBe("Space");
   await click("Board.Practice.Continue");
   await settleReplay();
   expect(phase()).toBe("waiting");
