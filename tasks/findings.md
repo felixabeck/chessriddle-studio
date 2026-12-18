@@ -35261,3 +35261,15 @@ Repaired in 2824ea19a: the window grows to 2000 px before the click, the test wa
 
 * **Failure scenario:** in the database "Lumbra + Lichess" filter the board explorer by Classical: its 164,592 games with the tag `90+30` and 17,215 with `60+30` are missing, and show under Rapid instead. `15+10` (34,024 games) and `10+5` (16,312) are 415 s and 210 s, so Blitz instead of Rapid. A tag in words ("Rapid", 95,244 games; "Blitz", 58,319) tells nothing either, so the game counts as classical when its event names no speed. Counts measured 2026-12-18.
 * **Fix direction:** the rule for minute notation and words exists as `statedKind` in `src/components/home/ratingSystems/fide.ts` (the player card, built 2026-12-18). Online games keep seconds ("60+1", "30+0"). The classes are stored in the search index (`SearchGameEntry::time_classes`), so a changed rule needs an index version bump.
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### The Coach counts over-the-board tournaments that Lichess or Chess.com relayed as online games
+* **ID:** f-20261218-14 · **Status:** open · **Area:** frontend-state · **Root:** relayed-tournament-site · **Entry:** lens · **Blocked:** none
+
+`onlinePlatformOfSite` (`src/utils/onlineSite.ts`) answers `lichess` for every site that contains `lichess.org`, and `reviewPlatformOfSite` (`src/utils/coach/reviewGameFacts.ts`) stores that as the review's platform.
+
+* **Failure scenario:** a user's own tournament game from a Lichess broadcast (`Site "https://lichess.org/broadcast/<tournament>/<round>/<game>"`) is reviewed for the Coach. It is cached with platform `lichess`, so the Coach's games digest counts it and its over-the-board rating with the user's Lichess games. 359,794 site values in the user's "Lumbra + Lichess" database have this form (measured 2026-12-18).
+* **Fix direction:** the native rule `db::online_game` tells relay pages (`lichess.org/broadcast/`, `lichess.org/study/`, `chess.com/events/`, the bare `https://lichess.org`) from games played there. Cached reviews already hold the wrong platform, so decide whether they are corrected.
