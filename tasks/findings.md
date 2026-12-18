@@ -35132,7 +35132,7 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 ### The hosted Lichess Broadcasts database lacks the archive's first month (2020-01)
 
-* **ID:** f-20261218-07 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261218-07 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (comparing the cleaned build's input with the website's 83 months)
 * **Where:** `scripts/refresh-catalog-database.sh`, the `lichess` case: `done < <(tac "$WORK/src/list.txt")`.
@@ -35142,3 +35142,5 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Open question:** none
 * **Fix:** end the list with a newline before `tac` and stop when the number of files differs from the number of months; re-issue the Lichess file (2026-11.2) with all 83 months.
 * **Found by:** Claude Code session 5b247b0d, build run catalog-same-game-cleanup, 2026-12-18
+* **Handled:** 2026-12-18 in `afaa8d4cb`: the script ends the list with a newline and stops when the number of files differs from the number of months. The re-issued file 2026-11.2 holds all 83 months (1,335,782 games read) and is hosted and in the catalog.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"69241d9cca89537a6ac9df8f56c94b1cacdbb33ba0d36e8267a73f910089b293","header_sha256":"073b36378fab521be71409e4cb9e19d3923d55b53e474d46bdc17699625a2f6d","header_status":"handled","input_sha256":"b9bcabca5b2751a90be359a8eb4334d0c7739bd672e738e32dcad78f5b3adf78","kind":"mutation-receipt","operation":"81bbfbdc5f9a0a7b9c65d1cf6122d4ca5c425784a3ce543d7d20a9d6b5adc712","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-07"],"target":"f-20261218-07","v":1} -->
