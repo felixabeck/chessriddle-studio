@@ -811,6 +811,43 @@ test("files-preview: a repertoire line shows its section icon where it can be fo
     await expect(rows.nth(1).locator('[role="button"]')).not.toHaveAttribute("aria-current");
 });
 
+for (const scheme of ["light", "dark", "dim"] as const) {
+    test(`files-preview: the selected row's game count is readable with the pointer elsewhere in ${scheme}`, async ({
+        page,
+        mockScenario,
+        capture,
+        assertAccessible,
+    }) => {
+        await page.addInitScript((name) => {
+            localStorage.setItem("mantine-color-scheme", name === "light" ? "light" : "dark");
+            localStorage.setItem(
+                "theme-variant",
+                JSON.stringify(name === "dim" ? "dim" : "default"),
+            );
+        }, scheme);
+        await mockScenario({
+            commands: filesWorkspaceCommands([[repertoireFile]], pgnFileCommands),
+        });
+        await page.goto("/library");
+        await page.getByRole("button", { name: /choose folder/i }).click();
+        const row = await selectFilesTreeRow(page, repertoireFile.name);
+        const html = page.locator("html");
+        await expect(html).toHaveAttribute(
+            "data-mantine-color-scheme",
+            scheme === "light" ? "light" : "dark",
+        );
+        if (scheme === "dim") await expect(html).toHaveAttribute("data-cf-theme-variant", "dim");
+        // A hovered row already strengthens its secondary text, so the pointer must leave it first.
+        await page.mouse.move(0, 0);
+        await expect.poll(() => row.evaluate((element) => element.matches(":hover"))).toBe(false);
+        const count = row.getByText(String(repertoireFile.gameCount), { exact: true });
+        const paint = await paintedText(count);
+        expect(contrastRatio(paint.color, paint.layers)).toBeGreaterThanOrEqual(4.5);
+        await assertAccessible();
+        await capture(`files-selected-count-${scheme}`);
+    });
+}
+
 test("files-preview: a section's icon opens its choices inside the window", async ({
     page,
     mockScenario,
@@ -884,9 +921,7 @@ test("files-preview: a chapter is renamed from its right-click menu", async ({
     const name = dialog.getByRole("textbox", { name: "Chapter name" });
     await expect(name).toHaveValue("Weiss");
     await expect(dialog.getByRole("textbox", { name: "Idea" })).toHaveValue("Schwarz");
-    // The Files tree's selected count misses AA contrast whenever the pointer is off it
-    // (f-20261218-05), which is not this dialog's to fix.
-    await assertAccessible({ exclude: ['[data-section="files"]'] });
+    await assertAccessible();
     await capture("files-chapter-rename");
 
     await name.fill("Holländisch mit g3");

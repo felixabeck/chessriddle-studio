@@ -57,6 +57,12 @@
   box-shadow: inset 0 0 0 2px var(--cf-primary);
 }
 
+/* `dimmed` misses AA on the selection's tint in light and dark. Set on the row, not the item, so a database
+   card, which keeps its own surface, also keeps its own text colour. */
+.item[aria-selected="true"] > .row {
+  --mantine-color-dimmed: var(--cf-foreground);
+}
+
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
