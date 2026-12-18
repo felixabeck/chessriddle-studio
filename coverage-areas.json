@@ -97,6 +97,7 @@
         "src/utils/annotation.ts",
         "src/utils/boardFocus.ts",
         "src/utils/book.ts",
+        "src/utils/bookLayout.ts",
         "src/utils/chess.ts",
         "src/utils/chessops.ts",
         "src/utils/clock.ts",
