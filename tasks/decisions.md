@@ -21367,3 +21367,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is the required controls and their texts. Reversal path: restore 4,390,000 B once they leave.
 * **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-18 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"46508ccb3e7217fb9f0543afc2650b1ab1e0baffa58ffbfbc01c433bab40a05f","input_sha256":"c8017a88990afea6e4d99e1db89df00e69be5da96d3830e0bd08bcece421809f","kind":"mutation-receipt","operation":"558f860fb5338d4bb274e72f8b802b503fef34f4fd4822094699e1748779c4d8","options":{"section":null},"request_id_sha256":null,"results":["d-20261218-17"],"target":"decisions-ledger","v":1} -->
+
+### d-20261218-19 — What total bundle ceiling do the engine colours and cloud logos need beside the voice output?
+
+* **Question:** `d-20261218-17` raised the total to 4,400,000 B for the engine colours and cloud logos. Before it reached master, the voice output took the same ceiling (`d-20261218-13`), and master alone now measures 4,398,849 B. With the engine change the total is 4,402,002 B.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,410,000 B; keep Entry at 755,000 B and largest lazy at 785,000 B. Base `5ad67f610`, built in a detached worktree: 748,067 B Entry, 782,236 B largest lazy (`src/routes/index.lazy.tsx`), 4,398,849 B total; candidate: 748,476 B Entry, 783,039 B largest lazy, 4,402,002 B total (gzip, `pnpm build-vite`, production `buildBundleReport`, same installed dependencies). Deltas: +409 B Entry, +803 B largest lazy, +3,153 B total; no library was added. Margins: Entry 6,524 B, largest lazy 1,961 B, total 7,998 B.
+* **Rejected:** Trimming 2,002 B elsewhere: master's own margin is 1,151 B, so the next change with translated text would meet the same ceiling.
+* **Reason:** The growth is the required controls and their texts, unchanged since `d-20261218-17`; only the base moved. This entry supersedes `d-20261218-17`. Reversal path: restore 4,400,000 B once they leave.
+* **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-18 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a946e0bf31199840f1bc184e2771fba5b3a739e5baf4b6da44dff636907b9df9","input_sha256":"ef982a0ae35bee1b93d29ca38e107f7afd12f430d65859cd271a9749dd84110f","kind":"mutation-receipt","operation":"2ec63440bee70991306fb74c1103ed0753c1aa6f3b3a0b0ff8117c7a408b1fce","options":{"section":null},"request_id_sha256":null,"results":["d-20261218-19"],"target":"decisions-ledger","v":1} -->
