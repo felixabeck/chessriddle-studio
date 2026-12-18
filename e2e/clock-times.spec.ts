@@ -188,6 +188,107 @@ test("Annotate clock entry shows board clocks without a tag and Info preset upda
     await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(0);
 });
 
+test("the Annotate clock is one compact line, and its error does not move the comment", async ({
+    page,
+    mockScenario,
+}, testInfo) => {
+    await openClockGame(page, mockScenario);
+    await page.getByRole("tab", { name: "Annotate", exact: true }).click();
+    await page.locator("#bottomRight").getByRole("button", { name: "e4", exact: true }).click();
+
+    await waitForFontsSettled(page);
+    const panel = page.locator("#topRight");
+    const field = panel.getByLabel("Clock", { exact: true });
+    const label = panel.getByText("Clock", { exact: true });
+    const comment = panel.locator(".mantine-RichTextEditor-root");
+    const [fieldBox, labelBox, commentBox] = await Promise.all([
+        field.boundingBox(),
+        label.boundingBox(),
+        comment.boundingBox(),
+    ]);
+    // The label stands beside the field, which stays far narrower than the comment editor.
+    expect(labelBox!.x + labelBox!.width).toBeLessThanOrEqual(fieldBox!.x);
+    expect(
+        Math.abs(labelBox!.y + labelBox!.height / 2 - (fieldBox!.y + fieldBox!.height / 2)),
+    ).toBeLessThan(2);
+    expect(fieldBox!.width).toBeLessThan(commentBox!.width / 3);
+
+    // The longest usual time fits without scrolling inside the field.
+    await field.fill("1:26:00");
+    expect(
+        await field.evaluate((input: HTMLInputElement) => input.scrollWidth - input.clientWidth),
+    ).toBeLessThanOrEqual(0);
+
+    await field.fill("601");
+    await field.press("Enter");
+    const error = panel.getByText("Invalid clock time", { exact: true });
+    await expect(error).toBeVisible();
+    const errorBox = await error.boundingBox();
+    expect(errorBox!.x).toBeGreaterThanOrEqual(fieldBox!.x + fieldBox!.width);
+    expect((await comment.boundingBox())!.y).toBe(commentBox!.y);
+    // The WebKit project checks the geometry only; one project pins the pixels.
+    if (testInfo.project.name === "clock-times") {
+        await expect(panel).toHaveScreenshot("clock-times-annotate-error.png", {
+            stylePath: scrollbarFreeScreenshot,
+        });
+    }
+
+    // As narrow as the slimmest layout column: the error is shortened instead of wrapping.
+    await panel.evaluate((element) => {
+        element.style.width = "210px";
+    });
+    const oneLine = await error.evaluate((element) => ({
+        cut: element.scrollWidth > element.clientWidth,
+        overflow: getComputedStyle(element).overflowX,
+        textOverflow: getComputedStyle(element).textOverflow,
+        height: element.getBoundingClientRect().height,
+        lineHeight: Number.parseFloat(getComputedStyle(element).lineHeight),
+    }));
+    expect(oneLine.cut).toBe(true);
+    expect(oneLine.overflow).toBe("hidden");
+    expect(oneLine.textOverflow).toBe("ellipsis");
+    expect(oneLine.height).toBeCloseTo(oneLine.lineHeight, 0);
+    await expect(error).toHaveAttribute("data-tooltip", "Invalid clock time");
+});
+
+test("the further Annotate symbols fill every row but the last in a narrow panel", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await openClockGame(page, mockScenario);
+    await page.getByRole("tab", { name: "Annotate", exact: true }).click();
+    const panel = page.locator("#topRight");
+    await panel.getByRole("button", { name: "Show more annotation symbols", exact: true }).click();
+
+    const symbols = panel.locator('[class*="symbols"] button');
+    await expect(symbols).toHaveCount(19);
+    // At the start position the symbols are disabled, and no narrower than after a move.
+    await expect(symbols.first()).toBeDisabled();
+    const widthAtStart = (await symbols.first().boundingBox())!.width;
+    await page.locator("#bottomRight").getByRole("button", { name: "e4", exact: true }).click();
+    await expect(symbols.first()).toBeEnabled();
+    expect((await symbols.first().boundingBox())!.width).toBeCloseTo(widthAtStart, 1);
+    await expect(symbols.last()).toBeInViewport({ ratio: 1 });
+    const rows = await symbols.evaluateAll((buttons) => {
+        const counts = new Map<number, number>();
+        for (const button of buttons) {
+            const top = (button as HTMLElement).offsetTop;
+            counts.set(top, (counts.get(top) ?? 0) + 1);
+        }
+        return [...counts.values()];
+    });
+    expect(rows.length).toBeGreaterThan(1);
+    expect(new Set(rows.slice(0, -1)).size).toBe(1);
+    expect(rows.at(-1)!).toBeLessThanOrEqual(rows[0]);
+
+    await page.mouse.move(0, 0);
+    await waitForFontsSettled(page);
+    await expect(panel).toHaveScreenshot("clock-times-annotate-symbols.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+});
+
 test("double-clicking a board clock opens the clock field of that side's last move, which takes minutes:seconds", async ({
     page,
     mockScenario,

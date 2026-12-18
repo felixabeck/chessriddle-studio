@@ -32,6 +32,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - Coordinates can stand outside the board, where no piece covers them: choose "Outside the board" under Settings → Board → Coordinates.
 - Put a border around the board with Settings → Board → Board Border and pick its color. With outside coordinates on, they stand in the border.
+- The clock field in Annotate is now a small field on one line with its label, so you no longer click into it when you want to write a comment. Entering times works as before.
+- The further symbols in Annotate now follow one another without a half-empty row in between, so they take less space.
 
 ### Training
 

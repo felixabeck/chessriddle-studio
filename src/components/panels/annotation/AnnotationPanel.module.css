@@ -1,0 +1,53 @@
+/* The further symbols fill each row before the next one starts, in equal columns. */
+.symbols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2rem, 1fr));
+  gap: var(--mantine-spacing-xs);
+}
+
+/* Not a child selector: a disabled symbol stands in a tooltip wrapper. */
+.symbols button {
+  width: 100%;
+}
+
+/* One quiet line above the comment: label, a field just wide enough for a time, and its error. */
+.clock {
+  /* No fill, so the comment editor stays the panel's main place to type. */
+  --cf-field-fill: transparent;
+  --cf-field-fill-hover: var(--cf-interactive-hover);
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+}
+
+.clockLabel {
+  flex: none;
+  color: var(--mantine-color-dimmed);
+}
+
+.clockLabel::after {
+  content: ":";
+}
+
+.clock .clockField {
+  flex: none;
+  /* The longest usual time, "1:26:00", with the field's own padding and border. */
+  width: calc(4.5em + 2 * var(--mantine-spacing-xs) + 2px);
+  margin-block: 0;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.clockField input {
+  font-variant-numeric: tabular-nums;
+}
+
+.clock .clockError {
+  min-width: 0;
+  /* Mantine's own size is below the 12px floor. */
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.5;
+  /* One line at any panel width, so the comment below never moves; its tooltip has the full text. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

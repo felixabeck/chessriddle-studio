@@ -415,7 +415,7 @@ export default defineConfig({
             // set-up palette's drag run there too. No screenshots in these tests.
             name: "board-pointer-webkit",
             testMatch: /(clock-times|board-keyboard)\.spec\.ts/,
-            grep: /double-clicking a board clock|dragging a palette piece onto the board/,
+            grep: /double-clicking a board clock|one compact line|dragging a palette piece onto the board/,
             use: {
                 ...devices["Desktop Safari"],
                 viewport: { width: 800, height: 720 },

@@ -25,6 +25,7 @@ import { formatClockInput, parseClockInput } from "@/utils/clock";
 import { isPlainEscape } from "@/utils/keyboardOwnership";
 import { getNodeAtPath } from "@/utils/treeReducer";
 import AnnotationEditor from "./AnnotationEditor";
+import classes from "./AnnotationPanel.module.css";
 
 const SymbolButton = memo(function SymbolButton({
   curAnnotations,
@@ -58,8 +59,11 @@ const SymbolButton = memo(function SymbolButton({
 const showMoreSymbolsAtom = atom(false);
 
 const BASIC = ["!!", "!", "!?", "?!", "?", "??"] as const;
-const ADVANTAGE = ["+-", "±", "⩲", "=", "∞", "⩱", "∓", "-+"] as const;
-const EXTRA = ["N", "↑↑", "↑", "→", "⇆", "=∞", "⊕", "∆", "□", "⨀", "⊗"] as const;
+/** Evaluations first, then the other marks, in one run so neither part leaves a half-empty row. */
+const MORE_SYMBOLS = [
+  ...(["+-", "±", "⩲", "=", "∞", "⩱", "∓", "-+"] as const),
+  ...(["N", "↑↑", "↑", "→", "⇆", "=∞", "⊕", "∆", "□", "⨀", "⊗"] as const),
+];
 
 /** Puts the cursor in an enabled clock field with its text selected, ready to be typed over. */
 function focusAndSelect(input: HTMLInputElement | null) {
@@ -158,10 +162,17 @@ function ClockInput() {
       <TextInput
         ref={inputRef}
         size="xs"
+        classNames={{
+          root: classes.clock,
+          label: classes.clockLabel,
+          wrapper: classes.clockField,
+          error: classes.clockError,
+        }}
         label={t("Board.Annotate.Clock")}
         disabled={atRoot}
         value={draft}
         error={error ? t("Board.Annotate.InvalidClock") : undefined}
+        errorProps={{ "data-tooltip": t("Board.Annotate.InvalidClock") }}
         onChange={(event) => {
           setDraft(event.currentTarget.value);
           if (error) setError(false);
@@ -307,26 +318,11 @@ function AnnotationPanel() {
         </Stack>
 
         <Collapse in={showMoreSymbols} px="sm">
-          <Stack mb="md">
-            <Group grow>
-              {ADVANTAGE.map((annotation) => (
-                <SymbolButton
-                  key={annotation}
-                  curAnnotations={annotations}
-                  annotation={annotation}
-                />
-              ))}
-            </Group>
-            <Group grow>
-              {EXTRA.map((annotation) => (
-                <SymbolButton
-                  key={annotation}
-                  curAnnotations={annotations}
-                  annotation={annotation}
-                />
-              ))}
-            </Group>
-          </Stack>
+          <Box className={classes.symbols} mb="md">
+            {MORE_SYMBOLS.map((annotation) => (
+              <SymbolButton key={annotation} curAnnotations={annotations} annotation={annotation} />
+            ))}
+          </Box>
         </Collapse>
 
         <ClockInput />
