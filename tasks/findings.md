@@ -35096,7 +35096,7 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 ### The players list shows no rating for anyone: Players.Elo is never written
 
-* **ID:** f-20261218-02 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261218-02 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** no (found while reading for the catalog same-game cleanup build)
 * **Where:** `src-tauri/src/db/create.sql` (`Players.Elo INTEGER`), read by `src-tauri/src/db/queries.rs` ~2155-2179 (Elo range filter and Elo sort of the players list), written by no code path: no `players::elo` assignment, no `UPDATE Players SET Elo` outside tests. Import (`TempGame::insert_to_db`), the merge (`merge.rs`) and the catalog conversion create players by name only.
@@ -35105,6 +35105,8 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Proof:** screenshot from Felix 2026-12-18 (Players tab of the merged database, Elo column empty); `git grep -n "players::elo\|SET Elo" -- src-tauri/src` shows only the read sites in `queries.rs` and test fixtures.
 * **Fix:** keep `Players.Elo` derived: the rating of the player's most recent game that carries one, refreshed for players whose games changed (dirty set maintained by triggers on Games) inside `refresh_derived_database_data`, and filled for every player on upgrade. Planned in `tasks/plans/2026-12-18-catalog-same-game-cleanup.md`, phase 2.
 * **Found by:** Claude Code (Opus 5.5), build run catalog-same-game-cleanup, 2026-12-18
+* **Handled:** 2026-12-18 in `4c5b7c503`: `Players.Elo` is kept up to date from each player's latest rated game (schema 2.8.0, `src-tauri/src/db/player_ratings.rs`, d-20261218-05). Tests cover edits, new and deleted games, the cleared rating and the Unknown row.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d6f380ef206778863bfe40fec97c72717f6e5a82e54885fd60ab84e6068a8436","header_sha256":"01c66997ce02f12975b1515008b02a0a34ed6b3ce0eab2013e6db0951aa127d2","header_status":"handled","input_sha256":"461a19ee41d193e0f453e69e84871c04091442e51b9870b7b852ac9d1fd9084b","kind":"mutation-receipt","operation":"d6aa9b57002231c1e63868be9f148b41835c81c77e96eb822ade8908040543d5","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-02"],"target":"f-20261218-02","v":1} -->
 
 ---
 
