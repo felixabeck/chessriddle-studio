@@ -15,6 +15,7 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { ChevronDown, ChevronRight, FolderInput, GraduationCap, Merge, Trash2 } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { UnavailableHint } from "@/components/common/UnavailableHint";
 import AppModal from "@/components/common/AppModal";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import { wrappingButton } from "@/components/common/wrappingButton";
@@ -410,7 +411,7 @@ export function RepertoireLinesList({
                           {t("Board.Repertoire.Folders.Due", { count: folder.due })}
                         </Text>
                       )}
-                      <span data-tooltip={blocked ?? undefined} className={classes.train}>
+                      <UnavailableHint reason={blocked} className={classes.train}>
                         <Button
                           size="compact-xs"
                           variant="light"
@@ -425,7 +426,7 @@ export function RepertoireLinesList({
                         >
                           {t("Board.Repertoire.Folders.Train")}
                         </Button>
-                      </span>
+                      </UnavailableHint>
                     </div>
                   );
                 }

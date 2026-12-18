@@ -5,16 +5,19 @@ import { hasCastlingRight, withCastlingRight } from "@/utils/book";
 /**
  * The four castling rights of a position as checkboxes: the Info panel's FEN field and a chess
  * book's diagram dialog. A right whose king or rook cannot castle cannot be set; every change goes
- * back to the holder as a FEN.
+ * back to the holder as a FEN. With `onlyPossible` the rights the position cannot have are left out,
+ * and the whole control when it can have none.
  */
 export function CastlingRightsControl({
   fen,
   onChange,
   disabled = false,
+  onlyPossible = false,
 }: {
   fen: string;
   onChange: (fen: string) => void;
   disabled?: boolean;
+  onlyPossible?: boolean;
 }) {
   const { t } = useTranslation();
   const box = (color: "w" | "b", side: "k" | "q", label: string) => (
@@ -30,18 +33,24 @@ export function CastlingRightsControl({
       disabled={disabled}
     />
   );
+  const shown = (color: "w" | "b", side: "k" | "q") =>
+    !onlyPossible || hasCastlingRight(withCastlingRight(fen, color, side, true), color, side);
+  const sides = (
+    [
+      ["w", t("Fen.White")],
+      ["b", t("Fen.Black")],
+    ] as const
+  ).filter(([color]) => shown(color, "k") || shown(color, "q"));
+  if (sides.length === 0) return null;
   return (
-    <Group>
-      <Stack>
-        <Text size="sm">{t("Fen.White")}</Text>
-        {box("w", "k", "O-O")}
-        {box("w", "q", "O-O-O")}
-      </Stack>
-      <Stack>
-        <Text size="sm">{t("Fen.Black")}</Text>
-        {box("b", "k", "O-O")}
-        {box("b", "q", "O-O-O")}
-      </Stack>
+    <Group align="flex-start">
+      {sides.map(([color, name]) => (
+        <Stack key={color}>
+          <Text size="sm">{name}</Text>
+          {shown(color, "k") && box(color, "k", "O-O")}
+          {shown(color, "q") && box(color, "q", "O-O-O")}
+        </Stack>
+      ))}
     </Group>
   );
 }

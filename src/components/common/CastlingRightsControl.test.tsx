@@ -26,11 +26,11 @@ afterEach(() => {
   host.remove();
 });
 
-function show(fen: string, onChange: (fen: string) => void) {
+function show(fen: string, onChange: (fen: string) => void, onlyPossible = false) {
   act(() =>
     root.render(
       <MantineProvider env="test">
-        <CastlingRightsControl fen={fen} onChange={onChange} />
+        <CastlingRightsControl fen={fen} onChange={onChange} onlyPossible={onlyPossible} />
       </MantineProvider>,
     ),
   );
@@ -43,6 +43,24 @@ describe("the castling rights control", () => {
     const [whiteKingside] = show("r3k2r/8/8/8/8/8/8/R3K2R w - - 0 1", onChange);
     act(() => whiteKingside!.click());
     expect(onChange).toHaveBeenCalledWith("r3k2r/8/8/8/8/8/8/R3K2R w K - 0 1");
+  });
+
+  test("all four rights show unless only the possible ones are asked for", () => {
+    const fen = "4k2r/8/8/8/8/8/8/4K3 w - - 0 1";
+    expect(show(fen, vi.fn())).toHaveLength(4);
+    const onChange = vi.fn();
+    const possible = show(fen, onChange, true);
+    expect(possible).toHaveLength(1);
+    // The side without a right has no heading either.
+    expect(host.textContent).toContain("Fen.Black");
+    expect(host.textContent).not.toContain("Fen.White");
+    act(() => possible[0]!.click());
+    expect(onChange).toHaveBeenCalledWith("4k2r/8/8/8/8/8/8/4K3 w k - 0 1");
+  });
+
+  test("with only the possible rights asked for, a position without any shows no control", () => {
+    expect(show("2k5/8/8/8/4K3/8/8/8 w - - 0 1", vi.fn(), true)).toHaveLength(0);
+    expect(host.textContent).not.toContain("Fen.");
   });
 
   test("a right that cannot be set sends nothing, so the holder keeps its game", () => {

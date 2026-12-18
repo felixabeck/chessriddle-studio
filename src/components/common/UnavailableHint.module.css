@@ -1,0 +1,12 @@
+.hint {
+  display: inline-flex;
+}
+
+.hint[data-tooltip] {
+  cursor: not-allowed;
+}
+
+/* The pointer reaches the wrapper, which carries the hint. */
+.hint[data-tooltip] > :disabled {
+  pointer-events: none;
+}

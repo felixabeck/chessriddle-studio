@@ -255,6 +255,7 @@
         "src/components/common/menuFit.ts",
         "src/components/common/SwitchRow.tsx",
         "src/components/common/TooltipHost.tsx",
+        "src/components/common/UnavailableHint.tsx",
         "src/components/common/LocalImage.tsx",
         "src/components/common/ProgressButton.tsx",
         "src/components/common/SideLabel.tsx",

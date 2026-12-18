@@ -1,3 +1,13 @@
+.pictureColumn {
+  max-width: 20rem;
+}
+
+/* What is missing reads from the left, the actions stay on the right. */
+.reason {
+  flex: 1;
+  min-width: 12rem;
+}
+
 .picture {
   display: block;
   max-width: 20rem;

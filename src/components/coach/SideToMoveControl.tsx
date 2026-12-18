@@ -2,7 +2,9 @@ import { SegmentedControl, Stack, Text } from "@mantine/core";
 import type { Color } from "chessops";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
+import SideLabel from "@/components/common/SideLabel";
 import { swapMove, turnFromFen } from "@/utils/chessops";
+import classes from "./SideToMoveControl.module.css";
 
 /**
  * "Side to move" for a position typed or read into a FEN field. While the text is a FEN it rewrites
@@ -15,7 +17,8 @@ import { swapMove, turnFromFen } from "@/utils/chessops";
  *
  * With `selection` (a chess book's diagram) the control shows only the holder's choice, which may
  * be none yet: no side is preselected, and choosing one calls `selection.onSelect`; `fen` is then
- * only the holder's and is not rewritten here.
+ * only the holder's and is not rewritten here. While none is chosen the control is marked as the
+ * step that is missing.
  */
 export function SideToMoveControl({
   fen,
@@ -35,7 +38,7 @@ export function SideToMoveControl({
   /** Whether the chosen side can be changed while the text is no FEN. */
   choiceWithoutFen?: boolean;
   /** A choice the holder keeps apart from the FEN, unselected (`null`) until the player picks. */
-  selection?: { side: Color | null; onSelect: (side: Color) => void };
+  selection?: { side: Color | null; onSelect: (side: Color) => void; label: string };
   testId?: string;
 }) {
   const { t } = useTranslation();
@@ -43,13 +46,17 @@ export function SideToMoveControl({
   const side = turnFromFen(fen);
   const keepsChoice =
     choiceWithoutFen && chosenSide !== undefined && onChosenSideChange !== undefined;
+  const sideLabel = (color: Color, name: string) =>
+    selection ? <SideLabel color={color} label={name} /> : name;
   return (
     <Stack gap={4}>
       <Text id={labelId} size="sm" fw={500}>
-        {t("Coach.Notebook.Dialog.SideToMove")}
+        {selection?.label ?? t("Coach.Notebook.Dialog.SideToMove")}
       </Text>
       <SegmentedControl
-        size="xs"
+        size={selection ? "sm" : "xs"}
+        className={selection?.side === null ? classes.missing : undefined}
+        data-missing={selection?.side === null || undefined}
         value={selection ? (selection.side ?? "") : (side ?? chosenSide ?? "white")}
         onChange={(value) => {
           const color: Color = value === "black" ? "black" : "white";
@@ -63,8 +70,8 @@ export function SideToMoveControl({
           onChange(swapMove(fen.trim(), color));
         }}
         data={[
-          { value: "white", label: t("Fen.White") },
-          { value: "black", label: t("Fen.Black") },
+          { value: "white", label: sideLabel("white", t("Fen.White")) },
+          { value: "black", label: sideLabel("black", t("Fen.Black")) },
         ]}
         disabled={disabled || (!selection && side === undefined && !keepsChoice)}
         aria-labelledby={labelId}

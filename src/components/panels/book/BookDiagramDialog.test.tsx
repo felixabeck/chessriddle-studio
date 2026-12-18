@@ -169,6 +169,58 @@ describe("the book's diagram dialog", () => {
     expect(onAnalyse).toHaveBeenCalledWith("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1");
   });
 
+  test("the missing side is marked, named beside the action and hinted on every action it holds back", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.coachConnectionHandles.mockResolvedValue([CONNECTION.handle]);
+    mocks.chosenConnection.current = CONNECTION;
+    await show("4k3/8/8/8/8/8/4P3/4K3");
+    const actions = ["book-diagram-analyse", "book-diagram-analyse-moves"].map((id) => query(id)!);
+    const side = query("book-diagram-side")!;
+    expect(side.hasAttribute("data-missing")).toBe(true);
+    expect(document.getElementById(side.getAttribute("aria-labelledby")!)!.textContent).toBe(
+      "Book.Dialog.WhoMoves",
+    );
+    expect(query("book-diagram-choose-side")!.textContent).toBe("Book.Dialog.ChooseSide");
+    for (const action of actions) {
+      // The hint hangs on the enabled wrapper: a disabled button may get no pointer events.
+      expect(action.parentElement!.getAttribute("data-tooltip")).toBe("Book.Dialog.ChooseSide");
+      expect(action.getAttribute("aria-description")).toBe("Book.Dialog.ChooseSide");
+    }
+    await chooseSide("white");
+    expect(query("book-diagram-side")!.hasAttribute("data-missing")).toBe(false);
+    for (const action of actions) {
+      expect(action.parentElement!.hasAttribute("data-tooltip")).toBe(false);
+      expect(action.hasAttribute("aria-description")).toBe(false);
+    }
+  });
+
+  test("a problem takes the reason's place in the line and in the hint", async () => {
+    await show("8/8/8/8/8/8/8/4K3");
+    expect(query("book-diagram-choose-side")).toBeNull();
+    expect(analyse().getAttribute("aria-description")).toBe("Book.Dialog.Problem.Kings");
+    expect(analyse().parentElement!.getAttribute("data-tooltip")).toBe("Book.Dialog.Problem.Kings");
+  });
+
+  test("castling shows only where the kings and rooks allow it", async () => {
+    await show("4k3/8/8/8/8/8/8/4K2R");
+    expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+    act(() => root.unmount());
+    root = createRoot(host);
+    await show("2k5/8/8/8/4K3/8/8/8");
+    expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+  });
+
+  test("the AI reading is a quiet action, and the moves say who reads them", async () => {
+    mocks.coachAvailable.mockResolvedValue(true);
+    mocks.coachConnectionHandles.mockResolvedValue([CONNECTION.handle]);
+    mocks.chosenConnection.current = CONNECTION;
+    await show("4k3/8/8/8/8/8/4P3/4K3");
+    expect(query("book-diagram-read-ai")!.getAttribute("data-variant")).toBe("subtle");
+    expect(query("book-diagram-moves")!.textContent).toContain(
+      'Book.Dialog.MovesReadBy:{"connection":"Vision"}',
+    );
+  });
+
   test("a problem for either side shows at once, a side-dependent one only after the choice", async () => {
     await show("8/8/8/8/8/8/8/4K3");
     expect(query("book-diagram-problem")?.textContent).toBe("Book.Dialog.Problem.Kings");

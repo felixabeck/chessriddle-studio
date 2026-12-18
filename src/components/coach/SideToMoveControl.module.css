@@ -1,0 +1,9 @@
+/* The step still missing: nothing is chosen and the dialog waits for it. */
+.missing {
+  border-color: var(--cf-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cf-primary) 35%, transparent);
+}
+
+.missing label {
+  color: var(--cf-foreground);
+}

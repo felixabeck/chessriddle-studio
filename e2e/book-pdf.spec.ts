@@ -75,6 +75,11 @@ test("a book opened from the New Tab page shows beside the board, and its diagra
     await expect(dialog.getByTestId("book-diagram-choose-side")).toBeVisible();
     const analyse = dialog.getByTestId("book-diagram-analyse");
     await expect(analyse).toBeDisabled();
+    // The disabled action says what is missing when the pointer rests on it.
+    const spot = (await analyse.boundingBox())!;
+    await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2);
+    await expect(page.getByRole("tooltip")).toHaveText(text["Book.Dialog.ChooseSide"]);
+    await expect(dialog).toHaveScreenshot("book-diagram-missing-side.png");
     await dialog
         .getByTestId("book-diagram-side")
         .getByText(text["Fen.White"], { exact: true })

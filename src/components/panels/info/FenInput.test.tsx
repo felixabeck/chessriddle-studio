@@ -68,6 +68,8 @@ test.each([
 
   await renderFenInput(rootFen);
 
+  // All four castling rights stay visible here, also the ones the position cannot have.
+  expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(4);
   expect(tree.getState().root.children).toHaveLength(1);
   expect(tree.getState().root.fen).toBe(rootFen);
   expect(tree.getState().dirty).toBe(dirty);

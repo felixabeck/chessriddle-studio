@@ -9,6 +9,7 @@ import type { CoachError } from "@/bindings";
 import AppModal from "@/components/common/AppModal";
 import { CastlingRightsControl } from "@/components/common/CastlingRightsControl";
 import { FreeBoardEditor } from "@/components/boards/FreeBoardEditor";
+import { UnavailableHint } from "@/components/common/UnavailableHint";
 import { SideToMoveControl } from "@/components/coach/SideToMoveControl";
 import type { useAiRead } from "@/components/coach/useAiRead";
 import { usePictureRead } from "@/components/coach/usePictureRead";
@@ -48,6 +49,8 @@ export type PicturePositionReading = {
   readLabel: (connection: string) => string;
   readingLabel: string;
   noBoardText: string;
+  /** The reading only corrects a position that is already there, so its action stays quiet. */
+  quiet?: boolean;
 };
 
 /** The message for a position problem, each with its literal key so extraction keeps it. */
@@ -87,9 +90,10 @@ function withEnPassant(fen: string, enPassant: string): string {
  * castling rights, turns the board around when the picture shows it from Black's side, and, with
  * an AI connection, can have the picture read with AI. A reading keeps an en-passant square only
  * while it is legal (the confirmed position is checked) and choosing the other side to move
- * clears it. "Analyse" hands the confirmed FEN to the caller. Shared by a chess book's diagram
- * and the pictures of a Coach or Assistant question; `extra` adds the caller's own part (the
- * book's moves reading) with the confirmed position.
+ * clears it. The main action hands the confirmed FEN to the caller; while it is off, what is missing
+ * stands beside it and in its hover hint. Shared by a chess book's diagram and the pictures of a
+ * Coach or Assistant question; `extra` adds the caller's own part (the book's moves reading) with
+ * the confirmed position, or the reason there is none.
  */
 export function PicturePositionDialog({
   title,
@@ -123,7 +127,7 @@ export function PicturePositionDialog({
   analysing: boolean;
   onAnalyse: (fen: string) => void;
   onClose: () => void;
-  extra?: (confirmedFen: string | null) => ReactNode;
+  extra?: (confirmedFen: string | null, unavailable: string | null) => ReactNode;
 }) {
   const { t } = useTranslation();
   const problemText = useProblemText();
@@ -164,6 +168,9 @@ export function PicturePositionDialog({
   const checked = validateLessonPosition(fen);
   const valid = turn !== null && checked.status === "ok" && problem === null;
   const confirmedFen = valid && checked.status === "ok" ? checked.fen : null;
+  // A position no side can have comes first: choosing a side would not help it.
+  const unavailable =
+    problem !== null ? problemText(problem) : turn === null ? chooseSideText : null;
 
   return (
     <AppModal
@@ -196,67 +203,84 @@ export function PicturePositionDialog({
               </Group>
             }
           />
-          <img
-            src={picture}
-            alt={pictureAlt}
-            className={classes.picture}
-            data-testid={`${testIdPrefix}-picture`}
-          />
+          <Stack gap="sm" className={classes.pictureColumn}>
+            <img
+              src={picture}
+              alt={pictureAlt}
+              className={classes.picture}
+              data-testid={`${testIdPrefix}-picture`}
+            />
+            {canUseAi && (
+              <PictureAiReading
+                testIdPrefix={testIdPrefix}
+                picture={picture}
+                sideToMove={turn ?? undefined}
+                analysing={analysing}
+                reading={reading}
+                onRead={(readFen) => {
+                  const readTurn = turnFromFen(readFen) ?? "white";
+                  setTurn(readTurn);
+                  setFen(
+                    withEnPassant(
+                      dialogFen(placementOf(readFen), readTurn, readFen.split(/\s+/)[2] ?? "-"),
+                      enPassantOf(readFen),
+                    ),
+                  );
+                }}
+              />
+            )}
+          </Stack>
         </Group>
         {belowPicture}
         <Group align="flex-start" gap="xl">
           <SideToMoveControl
             fen={fen}
             onChange={setFen}
-            selection={{ side: turn, onSelect: chooseTurn }}
+            selection={{ side: turn, onSelect: chooseTurn, label: t("Book.Dialog.WhoMoves") }}
             testId={`${testIdPrefix}-side`}
           />
-          <CastlingRightsControl fen={fen} onChange={setFen} />
+          <CastlingRightsControl fen={fen} onChange={setFen} onlyPossible />
         </Group>
-        {turn === null && (
-          <Text size="sm" c="dimmed" data-testid={`${testIdPrefix}-choose-side`}>
-            {chooseSideText}
-          </Text>
-        )}
-        {problem !== null && (
-          <Text size="sm" c="danger" role="alert" data-testid={`${testIdPrefix}-problem`}>
-            {problemText(problem)}
-          </Text>
-        )}
-        {canUseAi && (
-          <PictureAiReading
-            testIdPrefix={testIdPrefix}
-            picture={picture}
-            sideToMove={turn ?? undefined}
-            analysing={analysing}
-            reading={reading}
-            onRead={(readFen) => {
-              const readTurn = turnFromFen(readFen) ?? "white";
-              setTurn(readTurn);
-              setFen(
-                withEnPassant(
-                  dialogFen(placementOf(readFen), readTurn, readFen.split(/\s+/)[2] ?? "-"),
-                  enPassantOf(readFen),
-                ),
-              );
-            }}
-          />
-        )}
-        {canUseAi && extra?.(confirmedFen)}
+        {canUseAi && extra?.(confirmedFen, unavailable)}
         <Group justify="flex-end" gap="xs">
+          {problem !== null ? (
+            <Text
+              size="sm"
+              c="danger"
+              role="alert"
+              className={classes.reason}
+              data-testid={`${testIdPrefix}-problem`}
+            >
+              {unavailable}
+            </Text>
+          ) : (
+            unavailable !== null && (
+              <Text
+                size="sm"
+                fw={500}
+                className={classes.reason}
+                data-testid={`${testIdPrefix}-choose-side`}
+              >
+                {unavailable}
+              </Text>
+            )
+          )}
           <Button variant="default" onClick={onClose} disabled={analysing}>
             {t("Common.Cancel")}
           </Button>
-          <Button
-            disabled={!valid || analysing}
-            loading={analysing}
-            onClick={() => {
-              if (confirmedFen !== null) onAnalyse(confirmedFen);
-            }}
-            data-testid={`${testIdPrefix}-analyse`}
-          >
-            {analyseLabel}
-          </Button>
+          <UnavailableHint reason={unavailable}>
+            <Button
+              disabled={!valid || analysing}
+              loading={analysing}
+              aria-description={unavailable ?? undefined}
+              onClick={() => {
+                if (confirmedFen !== null) onAnalyse(confirmedFen);
+              }}
+              data-testid={`${testIdPrefix}-analyse`}
+            >
+              {analyseLabel}
+            </Button>
+          </UnavailableHint>
         </Group>
       </Stack>
     </AppModal>
@@ -378,7 +402,7 @@ function PictureAiReading({
         ) : (
           <Button
             size="xs"
-            variant="default"
+            variant={reading.quiet ? "subtle" : "default"}
             disabled={!canRead}
             onClick={read.requestRead}
             data-testid={`${testIdPrefix}-read-ai`}

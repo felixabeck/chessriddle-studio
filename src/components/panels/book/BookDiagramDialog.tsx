@@ -1,3 +1,4 @@
+import { UnavailableHint } from "@/components/common/UnavailableHint";
 import { Button, Group, Stack, Text } from "@mantine/core";
 import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -45,8 +46,8 @@ export type ReadBookMoves = (
  * "Position from the book": the recognised diagram in the shared picture position dialog, where
  * the player corrects squares, chooses the side to move (none is guessed), sets castling rights,
  * turns the board around when the book printed it from Black's side, and, with an AI connection,
- * can read the diagram with AI instead. "Analyse" hands the confirmed FEN to the panel, which puts
- * it on the board; "Analyse with the book's moves" first has the AI read the book's moves from
+ * can read the diagram with AI instead. The main action hands the confirmed FEN to the panel, which puts
+ * it on the board; the same with the book's moves first has the AI read the book's moves from
  * that position and hands them over instead. The dialog stays open, with its edits, until the
  * panel is done.
  */
@@ -76,6 +77,7 @@ export function BookDiagramDialog({
       readLabel: (connection: string) => t("Book.Dialog.ReadWithAi", { connection }),
       readingLabel: t("Book.Dialog.Reading"),
       noBoardText: t("Book.Dialog.NoBoard"),
+      quiet: true,
     }),
     [messages, notice, t],
   );
@@ -99,9 +101,10 @@ export function BookDiagramDialog({
       analysing={analysing}
       onAnalyse={onAnalyse}
       onClose={onClose}
-      extra={(confirmedFen) => (
+      extra={(confirmedFen, unavailable) => (
         <BookMovesReading
           confirmedFen={confirmedFen}
+          unavailable={unavailable}
           analysing={analysing}
           readMoves={readMoves}
           onRead={onAnalyseMoves}
@@ -127,20 +130,23 @@ function useBookNotice(): PictureReadingNotice {
 }
 
 /**
- * "Analyse with the book's moves": the AI reads the moves the book gives after the diagram from the
+ * The main action with the book's moves: the AI reads the moves the book gives after the diagram from the
  * confirmed position, behind the book's notice, on the window's reading slot, with Stop. Only a
  * reading that succeeds goes on to the board; a failure stays here with its message, and the
- * position stays as it is. Changing the position, or "Analyse" taking it, ends a running reading.
+ * position stays as it is. Changing the position, or the main action taking it, ends a running reading.
  */
 function BookMovesReading({
   confirmedFen,
+  unavailable,
   analysing,
   readMoves,
   onRead,
   notice,
 }: {
-  /** The position as "Analyse" would take it; null while it is not acceptable. */
+  /** The position as the main action would take it; null while it is not acceptable. */
   confirmedFen: string | null;
+  /** Why there is no confirmed position. */
+  unavailable: string | null;
   analysing: boolean;
   readMoves: ReadBookMoves;
   onRead: (moves: BookMoves) => void;
@@ -185,15 +191,23 @@ function BookMovesReading({
         />
       ) : (
         <Group>
-          <Button
-            size="xs"
-            variant="default"
-            disabled={!canRead}
-            onClick={reader.requestRead}
-            data-testid="book-diagram-analyse-moves"
-          >
-            {t("Book.Dialog.AnalyseWithMoves")}
-          </Button>
+          <UnavailableHint reason={unavailable}>
+            <Button
+              size="xs"
+              variant="default"
+              disabled={!canRead}
+              aria-description={unavailable ?? undefined}
+              onClick={reader.requestRead}
+              data-testid="book-diagram-analyse-moves"
+            >
+              {t("Book.Dialog.AnalyseWithMoves")}
+            </Button>
+          </UnavailableHint>
+          {chosen.connection && (
+            <Text size="sm" c="dimmed">
+              {t("Book.Dialog.MovesReadBy", { connection: chosen.connection.label })}
+            </Text>
+          )}
         </Group>
       )}
       <ReadingOutcome reader={reader} notice={notice} errorTestId="book-diagram-moves-error" />

@@ -125,6 +125,8 @@ async function chooseSide(color: "white" | "black") {
 }
 
 async function readWithAi(reading: PositionReading) {
+  // The board starts empty here, so the reading is the main route and keeps its weight.
+  expect(query("chat-picture-position-read-ai")!.getAttribute("data-variant")).toBe("default");
   await click(query("chat-picture-position-read-ai"));
   const accept = [...document.querySelectorAll("button")].find(
     (button) => button.textContent === "Coach.ChatPictures.Notice.Accept",
@@ -164,6 +166,16 @@ afterEach(async () => {
 });
 
 describe("the position of a chat picture", () => {
+  test("says what the board still lacks: first its pieces, then who is to move", async () => {
+    await showDialog();
+    const open = query("chat-picture-position-analyse")!.parentElement!;
+    expect(query("chat-picture-position-side")!.hasAttribute("data-missing")).toBe(true);
+    expect(query("chat-picture-position-problem")).not.toBeNull();
+    expect(open.getAttribute("data-tooltip")).toBe(
+      query("chat-picture-position-problem")!.textContent,
+    );
+  });
+
   test("starts from an empty board and asks the chat picture's own notice, which says the picture is not kept", async () => {
     // An acceptance of the book's notice does not count for a chat picture.
     store.set(bookPictureNoticeAcceptedAtom, [CONNECTION.handle]);
