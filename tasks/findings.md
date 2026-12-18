@@ -35064,7 +35064,7 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 ### The Library tree's selected file shows its game count below AA contrast (4.03:1) once the pointer leaves the row
 
-* **ID:** f-20261218-05 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261218-05 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Impact class:** ux
 * **Found by:** rename-chapter work (Claude Code), new e2e test "files-preview: a chapter is renamed from its right-click menu", 2026-12-18
@@ -35073,6 +35073,10 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Failure scenario:** select any file in the Library, then move the pointer to the file card: the selected row's game count reads at 4.03:1.
 * **Proof:** container e2e log of the rename-chapter worktree (`/tmp/claude-1000/s/976688340646/scratchpad/e2e.log`), axe node `._games_9smcp_166 > span:nth-child(2)`, data `fgColor #666666`, `bgColor #ded8c9`, `contrastRatio 4.03`.
 * **Next step:** give the selected row's count a text colour that reaches 4.5:1 on the selected background in light, dark and Dim (a theme token, not a one-off colour), and add an axe check with the pointer moved off the selected row to the files-preview e2e.
+* **Handled:** 2026-12-18, inline. The hovered tree row already switched its secondary text to the foreground token, the selected row did not, so its count stayed dimmed on the primary tint. `DirectoryTree.module.css` now sets `--mantine-color-dimmed` to `--cf-foreground` on the row of a selected item. Dark had the same miss (3.97:1 calculated), Dim did not.
+* **Proof:** new files-preview e2e in light, dark and Dim selects a file, moves the pointer away, requires 4.5:1 on the count and runs axe. With the CSS reverted, light measured 4.04:1 and the rename-chapter test failed axe `color-contrast`. The rename-chapter test no longer excludes the Files section from axe.
+* **Rejected:** setting the colour on the tree item itself, because it would also recolour selected database cards, which keep their own surface.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"030e4678ea015b6bd006955074fb31a431395083252ad3b8bb9e85547317dd2e","header_sha256":"35f1e02e30507a2379269edfc0da03d7b02c0d7bcdd7a3643e1e457997d84c0b","header_status":"handled","input_sha256":"4d39fea1c4b0dc1bd115b402cbeddbcc175643e42a12ffedce0a3b21ac58e2b7","kind":"mutation-receipt","operation":"397e67344ff0be3ab58396610cd4b7295bddfbeb47f5c28df99ea2099f8cda09","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-05"],"target":"f-20261218-05","v":1} -->
 
 ---
 
