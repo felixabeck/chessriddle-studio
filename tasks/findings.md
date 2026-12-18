@@ -35202,7 +35202,7 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 ### Dimmed text on two other gold-tinted inset rows misses AA contrast (4.16:1 light, 4.11:1 dark)
 
-* **ID:** f-20261218-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261218-10 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** a513e562-2db3-4718-8c4e-1525668f063a
 * **Impact class:** ux
 * **Found by:** review-root-cause lens on the f-20261218-05 fix, 2026-12-18
@@ -35211,3 +35211,8 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Defect:** both paint 10% `--cf-primary` over `--cf-surface-inset` while text keeps `--mantine-color-dimmed`. Calculated from the theme tokens: 4.16:1 in light and 4.11:1 in dark, where AA needs 4.5:1. Not yet measured in a rendered page.
 * **Failure scenario:** (1) On a narrow player card, move the keyboard highlight through the opening moves table: the highlighted row's small column labels read at about 4.16:1 in light. (2) Step to an unannotated move after the game end inside a side line: the current move's text has the same contrast.
 * **Next step:** confirm both in the container e2e with `paintedText` and `contrastRatio`, then use the foreground token for dimmed text on those tinted rows, as `.item[aria-selected="true"] > .row` in `src/components/files/DirectoryTree.module.css` does.
+* **Fixed (2026-12-18):** Confirmed in the container e2e before the fix: a current analysis move in a side line read at 4.16:1 in light and 4.11:1 in dark. The same measurement found the neighbouring states below 4.5:1 and they are fixed with it: hovered analysis moves (4.41 to 3.64), the current move on its 20% gold hover fill (dimmed 3.45, annotated "?!" 4.02 in light), dimmed text on the opaque row hover in dark (4.48) and the opening table's recent leader in Dim and on the highlighted row.
+  * A hovered move and a current analysis move take the foreground for dimmed text; the current move keeps its 10% gold fill under the pointer; the highlighted opening row's labels and recent leader take the foreground; Dim's recent leader is lighter at rest; `--mantine-color-dimmed` mixes 62% instead of 65% muted foreground in dark and Dim, which also covers the other tables that use the row hover fill.
+  * Proof: `e2e/game-end.spec.ts` and `e2e/database-files.spec.ts` "reads at 4.5:1" in light, dark and Dim, red without the fix and green with it; `src/styles/theme.test.ts` for the token.
+  * Decision: d-20261218-14.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"0434055be5f1973efaed498d09a1d6823dbc1fbf7688999aa0f6f78255bf3da4","header_sha256":"0b44a7761f44b902209bb513a76a11f00af7660c4168372ca5411dc95fd5733a","header_status":"handled","input_sha256":"023c5a56a2e8a7e8c6cab5dccb9d922f487e0d59f994858d1df3e25bda1837b3","kind":"mutation-receipt","operation":"06f074a1eb3ed5e817fdbcc85209bfb62b9b4825ccd5e31a15ee2f094f652cbc","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-10"],"target":"f-20261218-10","v":1} -->
