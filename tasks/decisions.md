@@ -21243,3 +21243,14 @@ Former private decision identifier: d-20261029-14
 * **Reason:** The growth is text in 16 catalogues, of which a user loads one or two. Reversal path: restore 4,375,000 B or the then current ceiling once the texts leave.
 * **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-18 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"8a003bf63d7ec51bad162a3af5bfcbe73ec96740b80728a68fa24c29f312f3d9","input_sha256":"ab8c92d07bff03d029f878dba303f13404a4223f93ad6b1350590473b4aede9b","kind":"mutation-receipt","operation":"90e5dd0508e8663fbc9b9bd1228ca068cd0ec91628d75be7531c29c72e6edbbf","options":{"section":null},"request_id_sha256":null,"results":["d-20261218-09"],"target":"decisions-ledger","v":1} -->
+
+### d-20261218-10 — How long may the Windows Rust test job run before its time limits end it?
+
+* **Question:** How long may `rust-windows-test` run before its time limits end it?
+* **Governs:** the finding of Test run 50271858078 (rust-windows-test runs into nextest's 23-minute global timeout on a slow hosted runner)
+* **Chosen:** `global-timeout = "35m"`, test step 36 minutes, job 82 minutes. This replaces only those values of d-20261127-09 and its successors. `slow-timeout` stays 5 minutes, so a hung test is still ended and named.
+* **Rejected:** rerunning the job, because the limit (1380 s) lies inside the normal spread (855 s to 1373 s on 22 green master runs), so it would turn red again; splitting the suite into shards, because the suite fits one job and each shard repeats the 20-minute build bound.
+* **Reason:** Test run 50271858078 was cut off at 1381.6 s with 3854 of 4399 tests run and all passed. At that speed the whole suite needs about 1580 s.
+* **Reversal path:** lower the three values together in `src-tauri/.config/nextest.toml`, `.github/workflows/test.yml` and `scripts/check-tool-version-parity.mjs`.
+* **Decided by:** Claude Code drain session d2d563ab-8f9b-4338-96ca-4a89a1955c66, full auto, 2026-12-18 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"5a38801a471e80ea12f5e183e54349960611ddc7db02bd03b23a9572675fa7fa","input_sha256":"09641c3361555743370cfcc74013f65a068f93c5ebfd72ef4ad843881f617538","kind":"mutation-receipt","operation":"9385741a08ad74b61cf8ac041d83fd664025c2e22178fa8348885287c3399ad1","options":{"section":null},"request_id_sha256":null,"results":["d-20261218-10"],"target":"decisions-ledger","v":1} -->
