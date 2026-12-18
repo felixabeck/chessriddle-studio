@@ -73,7 +73,7 @@ async function fixture() {
         run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
   rust-windows-test:
     runs-on: windows-latest
-    timeout-minutes: 70
+    timeout-minutes: 82
     steps:
       - name: Install Rust toolchain
         shell: bash
@@ -92,7 +92,7 @@ async function fixture() {
         timeout-minutes: 20
         run: cargo nextest list --manifest-path src-tauri/Cargo.toml --all-targets --profile ci --list-type binaries-only --message-format json > "$env:RUNNER_TEMP/rust-test-binaries.json"
       - name: Run Rust tests
-        timeout-minutes: 24
+        timeout-minutes: 36
         run: cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --binaries-metadata "$env:RUNNER_TEMP/rust-test-binaries.json"
   frontend:
     steps:
@@ -136,7 +136,7 @@ async function fixture() {
   await put(
     root,
     "src-tauri/.config/nextest.toml",
-    '[profile.ci]\nslow-timeout = { period = "5m", terminate-after = 1 }\nfail-fast = false\nglobal-timeout = "23m"\n',
+    '[profile.ci]\nslow-timeout = { period = "5m", terminate-after = 1 }\nfail-fast = false\nglobal-timeout = "35m"\n',
   );
   await put(
     root,
@@ -864,7 +864,7 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
     ],
     [
       "empty global-timeout",
-      (text) => text.replace('global-timeout = "23m"', 'global-timeout = ""'),
+      (text) => text.replace('global-timeout = "35m"', 'global-timeout = ""'),
       "src-tauri/.config/nextest.toml: (7d) [profile.ci] must set a non-empty global-timeout duration",
     ],
   ]) {
@@ -875,8 +875,8 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
 
   for (const [label, replacement] of [
     ["missing timeout-minutes", ""],
-    ["non-integer timeout-minutes", "        timeout-minutes: 24.5\n"],
-    ["wrong timeout-minutes", "        timeout-minutes: 25\n"],
+    ["non-integer timeout-minutes", "        timeout-minutes: 36.5\n"],
+    ["wrong timeout-minutes", "        timeout-minutes: 37\n"],
   ]) {
     await t.test(`(7e) ${label}`, (subtest) =>
       mutateCheckedInFileAndRunCli(
@@ -886,10 +886,10 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
           replaceNamedJobText(
             text,
             "rust-windows-test",
-            "        timeout-minutes: 24\n",
+            "        timeout-minutes: 36\n",
             replacement,
           ),
-        ".github/workflows/test.yml: (7e) rust-windows-test nextest step must set timeout-minutes: 24",
+        ".github/workflows/test.yml: (7e) rust-windows-test nextest step must set timeout-minutes: 36",
       ),
     );
   }
@@ -1018,10 +1018,10 @@ test("reports each Rust test-job contract clause through the CLI", async (t) => 
         replaceNamedJobText(
           text,
           "rust-windows-test",
-          "    timeout-minutes: 70\n",
+          "    timeout-minutes: 82\n",
           "    timeout-minutes: 30\n",
         ),
-      ".github/workflows/test.yml: (7h) rust-windows-test must set timeout-minutes: 70",
+      ".github/workflows/test.yml: (7h) rust-windows-test must set timeout-minutes: 82",
     ],
   ]) {
     await t.test(`(${clause}) ${label}`, (subtest) =>

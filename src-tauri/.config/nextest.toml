@@ -1,4 +1,6 @@
 [profile.ci]
 slow-timeout = { period = "5m", terminate-after = 1 }
 fail-fast = false
-global-timeout = "23m"
+# The whole suite took 14 to 23 minutes on hosted Windows runners (Test run 50271858078 was cut off);
+# a hung test is ended by slow-timeout, so this only has to lie above a slow runner.
+global-timeout = "35m"

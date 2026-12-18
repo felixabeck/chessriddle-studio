@@ -85,9 +85,9 @@ jobs:
 
   rust-windows-test:
     runs-on: windows-latest
-    # Above the sum of the bounded steps (install 12 + build 20 + tests 24), so a step bound
+    # Above the sum of the bounded steps (install 12 + build 20 + tests 36), so a step bound
     # always fires first and the job keeps its log (f-20261202-11).
-    timeout-minutes: 70
+    timeout-minutes: 82
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -150,7 +150,7 @@ jobs:
           "CHESSFABLE_VOLUME_MEASUREMENT=$measurement" >> $env:GITHUB_ENV
 
       - name: Run Rust tests
-        timeout-minutes: 24
+        timeout-minutes: 36
         run: cargo nextest run --manifest-path src-tauri/Cargo.toml --profile ci --binaries-metadata "$env:RUNNER_TEMP/rust-test-binaries.json"
 
       - name: Print and check volume measurements
