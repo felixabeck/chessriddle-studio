@@ -15151,10 +15151,11 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
       }
     });
     const folderCreated = await ld(
-      "LD6 New folder in Databases creates a real folder in the database root",
+      "LD6 New folder -> In Databases creates a real folder in the database root",
       async () => {
         if (!listed) throw new Error("LD1 Library fixtures were not listed");
-        await clickButton(session, "New folder in Databases");
+        await clickButton(session, "New folder");
+        await clickButton(session, "In Databases");
         await waitFor("the folder name dialog", () =>
           session.execute(`return !!document.querySelector('[role="dialog"] input');`),
         );

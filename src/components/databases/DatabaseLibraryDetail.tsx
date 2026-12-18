@@ -5,6 +5,7 @@ import { tauri } from "@/platform/tauri";
 import {
   Button,
   Checkbox,
+  Collapse,
   Divider,
   Group,
   Loader,
@@ -15,9 +16,19 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { useDebouncedValue, useToggle } from "@mantine/hooks";
-import { ArrowRight, Camera, Plus } from "lucide-react";
+import {
+  ArrowRight,
+  Camera,
+  ChevronDown,
+  ChevronRight,
+  FolderSymlink,
+  History,
+  Link2,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle, DatabaseInfo } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -73,10 +84,13 @@ export function CoachLookupCheckbox({
 export function DatabaseLibraryDetail({
   library,
   onRequestMove,
+  onLinkCollection,
 }: {
   library: DatabaseLibrary;
   /** Moves the selected database to another folder of the Databases tree. */
   onRequestMove?: () => void;
+  /** Opens the dialog that links this database to a PGN file; absent where linking is unavailable. */
+  onLinkCollection?: () => void;
 }) {
   const { t } = useTranslation();
   const { selectedDatabase } = library;
@@ -200,19 +214,10 @@ export function DatabaseLibraryDetail({
 
       {!library.selectedIsTransient && (
         <>
-          <Divider variant="dashed" label={t("Databases.Settings.AdvancedTools")} />
-
+          {/* Everyday actions first, the database's own management next, rare tools last. */}
           {selectedDatabase.type === "success" && (
-            <AdvancedSettings
-              key={databaseHandleKey(selectedDatabase.file)}
-              selectedDatabase={selectedDatabase}
-              reload={library.revalidateDatabases}
-            />
-          )}
-
-          <Divider variant="dashed" label={t("Databases.Settings.Actions")} />
-          <Group justify="space-between">
-            {selectedDatabase.type === "success" && (
+            <>
+              <Divider variant="dashed" label={t("Databases.Card.Games")} />
               <Group>
                 <NewGameButton
                   origin={{ kind: "databaseDraft", database: selectedDatabase.file }}
@@ -254,25 +259,50 @@ export function DatabaseLibraryDetail({
                   {t("Databases.Settings.ExportPGN")}
                 </Button>
               </Group>
-            )}
+            </>
+          )}
+
+          <Divider variant="dashed" label={t("Databases.Settings.Manage")} />
+          <Group>
             {versioned && (
               <Button
                 {...libraryButtonProps}
                 variant="default"
+                leftSection={<History size="1rem" aria-hidden />}
                 onClick={() => setHistoryOpen(true)}
               >
                 {t("VersionHistory.Open", { defaultValue: "Version history" })}
               </Button>
             )}
             {onRequestMove && (
-              <Button {...libraryButtonProps} variant="default" onClick={onRequestMove}>
+              <Button
+                {...libraryButtonProps}
+                variant="default"
+                leftSection={<FolderSymlink size="1rem" aria-hidden />}
+                onClick={onRequestMove}
+              >
                 {t("Files.Move", { defaultValue: "Move" })}
               </Button>
             )}
-            <Button {...libraryDangerButtonProps} onClick={() => library.requestDelete()}>
+            {/* Always the last button of the row, at its right end. */}
+            <Button
+              {...libraryDangerButtonProps}
+              ml="auto"
+              leftSection={<Trash2 size="1rem" aria-hidden />}
+              onClick={() => library.requestDelete()}
+            >
               {t("Common.Delete")}
             </Button>
           </Group>
+
+          {selectedDatabase.type === "success" && (
+            <AdvancedTools
+              key={databaseHandleKey(selectedDatabase.file)}
+              selectedDatabase={selectedDatabase}
+              reload={library.revalidateDatabases}
+              onLinkCollection={onLinkCollection}
+            />
+          )}
           {versioned && historyOpen && (
             <VersionHistoryModal
               key={`history:${databaseHandleKey(selectedDatabase.file)}`}
@@ -371,17 +401,56 @@ function GeneralSettings({
   );
 }
 
-function AdvancedSettings({
+/** Rarely needed tools, folded away until asked for so they do not crowd the everyday actions. */
+function AdvancedTools({
   selectedDatabase,
   reload,
+  onLinkCollection,
 }: {
   selectedDatabase: DatabaseInfo;
   reload: () => void;
+  onLinkCollection?: () => void;
 }) {
+  const { t } = useTranslation();
+  const [opened, setOpened] = useState(false);
+  const id = useId();
   return (
-    <Stack>
-      <PlayerMerger selectedDatabase={selectedDatabase} reload={reload} />
-      <DuplicateRemover selectedDatabase={selectedDatabase} reload={reload} />
+    <Stack gap="xs">
+      <Button
+        variant="subtle"
+        color="gray"
+        justify="flex-start"
+        style={{ alignSelf: "flex-start" }}
+        leftSection={opened ? <ChevronDown size="1rem" /> : <ChevronRight size="1rem" />}
+        aria-expanded={opened}
+        aria-controls={id}
+        onClick={() => setOpened((old) => !old)}
+      >
+        {t("Databases.Settings.AdvancedTools")}
+      </Button>
+      <Collapse in={opened} id={id}>
+        <Stack>
+          <PlayerMerger selectedDatabase={selectedDatabase} reload={reload} />
+          <DuplicateRemover selectedDatabase={selectedDatabase} reload={reload} />
+          {onLinkCollection && (
+            <Stack>
+              <Text fz="lg" fw="bold">
+                {t("Collections.Migrate")}
+              </Text>
+              <Text fz="sm">{t("Collections.Migrate.Desc")}</Text>
+              <Button
+                {...libraryButtonProps}
+                variant="default"
+                style={{ alignSelf: "flex-start" }}
+                leftSection={<Link2 size="1rem" aria-hidden />}
+                onClick={onLinkCollection}
+              >
+                {t("Collections.Migrate")}
+              </Button>
+            </Stack>
+          )}
+        </Stack>
+      </Collapse>
     </Stack>
   );
 }
@@ -482,7 +551,7 @@ function DuplicateRemover({
       <Text fz="sm">{t("Databases.Settings.BatchDelete.Desc")}</Text>
       <Group>
         <Button
-          {...libraryButtonProps}
+          {...libraryDangerButtonProps}
           loading={loading}
           onClick={() => runCleanup(tauri.deleteDuplicatedGames)}
         >
@@ -490,7 +559,7 @@ function DuplicateRemover({
         </Button>
 
         <Button
-          {...libraryButtonProps}
+          {...libraryDangerButtonProps}
           loading={loading}
           onClick={() => runCleanup(tauri.deleteEmptyGames)}
         >

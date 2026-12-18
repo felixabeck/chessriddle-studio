@@ -2,7 +2,7 @@
 id: library-and-files
 title: Файли та бібліотека
 summary: Налаштування робочої теки, створення й упорядкування файлів PGN, відкриття та збереження партій і робота з кошиком.
-source: f2f94396ca963163
+source: efe0ad7f9cc07217
 ---
 
 Розділ [[page:library]] ({{label:SideBar.Library}}) об’єднує ваші робочі файли PGN (партії, репертуари, турніри, задачі та інші файли) і бази даних партій.
@@ -10,12 +10,12 @@ source: f2f94396ca963163
 Перед створенням файлів виберіть робочу теку. Якщо теку ще не вибрано, натисніть {{label:Files.ChooseFolder}} на сторінці [[page:library]] або налаштуйте [[setting:files-directory]] ({{label:Settings.Directories.Files}}) у [[settings-category:directories]].
 
 На сторінці [[page:library]]:
-- Натисніть {{label:Files.CreateFile}}, щоб створити новий файл PGN, або {{label:Files.CreateFolder}}, щоб упорядкувати файли за підтеками.
+- Натисніть {{label:Files.CreateFile}}, щоб створити новий файл PGN, або {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}, щоб упорядкувати файли за підтеками.
 - Використовуйте поле {{label:Common.Search}} та випадний список {{label:Files.FileType}} для фільтрації за типом файлу або за пунктом {{label:Library.GamesDatabase}}.
 - Виберіть файл, щоб переглянути його партії (попередній перегляд може приховати ходи кнопкою-оком, [[setting:hide-preview-moves]]), відкрити на дошці аналізу або скористатися діями {{label:Files.Rename}}, {{label:Files.Move}} і {{label:Files.Trash}}.
 - {{label:Databases.Settings.ExportPGN}} у попередньому перегляді файлу зберігає точну копію файлу, наприклад репертуар з усіма варіантами, у вибране вами місце.
 - Перетягніть файл PGN або окрему партію на базу даних, щоб скопіювати їх у неї. Перетягніть файли PGN із файлового менеджера на базу даних, щоб імпортувати їх, або в будь-яке інше місце, щоб відкрити їх у вкладках із дошкою.
-- {{label:Library.Folders.NewInDatabases}} створює теку для ваших баз даних. Перетягуйте до неї бази даних і теки або скористайтеся {{label:Files.Move}}. Це справжні теки у вашій теці баз даних. Нові завантаження ваших власних онлайн-партій потрапляють до {{label:Library.Folders.OnlineGames}}, партії суперника — до {{label:Library.Folders.Opponents}}; їх можна перемістити куди завгодно.
+- {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} створює теку для ваших баз даних. Перетягуйте до неї бази даних і теки або скористайтеся {{label:Files.Move}}. Це справжні теки у вашій теці баз даних. Нові завантаження ваших власних онлайн-партій потрапляють до {{label:Library.Folders.OnlineGames}}, партії суперника — до {{label:Library.Folders.Opponents}}; їх можна перемістити куди завгодно.
 
 Під час редагування файлу на дошці аналізу:
 - Зберігайте зміни кнопкою збереження на верхній панелі дошки (з’являється, коли автозбереження вимкнено, недоступне або завершилося помилкою), через {{label:Menu.File}} -> {{label:Common.Save}} або комбінацією клавіш {{label:Settings.Keybinds.Actions.SAVE_FILE}}.

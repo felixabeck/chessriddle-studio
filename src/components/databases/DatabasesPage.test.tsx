@@ -107,6 +107,7 @@ vi.mock("@mantine/core", () => {
     ScrollArea: box,
     SimpleGrid: box,
     Stack: box,
+    Collapse: box,
     Text: box,
     ThemeIcon: box,
     Title: box,
@@ -237,7 +238,9 @@ test.each(["sibling opener", "card double-click"])(
     );
     expect(buttons).toHaveLength(1);
     expect(buttons[0].closest("[data-card]")).toBeNull();
-    expect(buttons[0].parentElement?.parentElement?.textContent).toContain("Available");
+    expect(buttons[0].parentElement?.parentElement?.parentElement?.textContent).toContain(
+      "Available",
+    );
     const cards = [...host.querySelectorAll<HTMLButtonElement>("[data-card]")];
     const successCard = cards.find((card) => card.textContent?.includes("Available"))!;
     const errorCard = cards.find((card) => card.textContent?.includes("broken.db3"))!;

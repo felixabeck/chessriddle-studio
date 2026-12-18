@@ -2,7 +2,7 @@
 id: databases
 title: Database, esploratore, ricerca di posizione, giocatori e tornei
 summary: Aggiungi o scarica database di partite, scegli un database di riferimento, cerca posizioni nell’esploratore e sfoglia partite, giocatori e tornei.
-source: d96230ce0e7bc03d
+source: f07e30e055b560b9
 ---
 
 I database si trovano in [[page:library]] ({{label:SideBar.Library}}) insieme ai tuoi file PGN e sono archiviati in [[setting:databases-directory]].
@@ -15,8 +15,9 @@ Seleziona un database in [[page:library]] per gestirlo:
 - Seleziona {{label:Databases.Settings.ReferenceDatabase}} per renderlo il database di riferimento predefinito per l’esploratore, la creazione del repertorio, le novità del report della partita e il Coach.
 - Seleziona {{label:Databases.Settings.Indexed}} per creare o rimuovere gli indici di ricerca e velocizzare le ricerche.
 - Fai clic su {{label:Databases.Settings.Explore}} per aprire la vista tabellare del database.
-- Sotto {{label:Databases.Settings.Actions}}, usa {{label:Databases.Settings.AddGames}} per accodare file PGN, {{label:Databases.Settings.ExportPGN}} per esportare in PGN oppure {{label:Common.Delete}} per eliminare il database.
-- Sotto {{label:Databases.Settings.AdvancedTools}}, usa {{label:Databases.Settings.MergePlayers}} per unire voci giocatore duplicate, oppure {{label:Databases.Settings.RemoveDup}} e {{label:Databases.Settings.RemoveEmpty}} per ripulire le partite.
+- Sotto {{label:Databases.Card.Games}}, usa {{label:Databases.Settings.AddGames}} per accodare file PGN oppure {{label:Databases.Settings.ExportPGN}} per esportare in PGN.
+- Sotto {{label:Databases.Settings.Manage}}, usa {{label:Files.Move}} per spostare il database in un'altra cartella oppure {{label:Common.Delete}} per eliminarlo. Le stesse due azioni sono icone alla fine di ogni riga di database.
+- Fai clic su {{label:Databases.Settings.AdvancedTools}} per mostrare {{label:Databases.Settings.MergePlayers}}, che unisce voci giocatore duplicate, {{label:Databases.Settings.RemoveDup}} e {{label:Databases.Settings.RemoveEmpty}}, che ripuliscono le partite, e {{label:Collections.Migrate}}, che tiene le partite in un file PGN della tua Libreria e rende il database l'indice di ricerca di quel file.
 
 All’interno della vista tabellare del database, passa tra {{label:Common.Games}}, {{label:Databases.Card.Players}} e {{label:Databases.Settings.Events}}:
 - Cerca e ordina le partite, visualizza un’anteprima (l’anteprima può nascondere le mosse con il pulsante a forma di occhio, [[setting:hide-preview-moves]]) o apri una partita sulla scacchiera di analisi. Fai clic su {{label:Common.MoreOptions}} per altri filtri, tra cui {{label:Databases.Game.Event}} (ogni edizione di un torneo ricorrente compare con il suo anno); quando sono nascosti, un punto sul pulsante indica che uno di essi è impostato. {{label:Databases.Game.SearchByPosition}} apre una scacchiera il cui pannello {{label:Board.Tabs.Database}} mostra le partite di questo database per la posizione che vi imposti o giochi.

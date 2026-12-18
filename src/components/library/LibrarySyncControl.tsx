@@ -1,5 +1,6 @@
 import type { FileWorkspaceHandle, LibrarySyncError, LibrarySyncState } from "@/bindings";
 import { Button, Group } from "@mantine/core";
+import { RefreshCw } from "lucide-react";
 import type { TFunction } from "i18next";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -126,7 +127,13 @@ export function LibrarySyncControl({ workspace }: { workspace: FileWorkspaceHand
 
   return (
     <>
-      <Button miw={0} variant="default" {...libraryButtonProps} onClick={() => setOpened(true)}>
+      <Button
+        miw={0}
+        variant="default"
+        {...libraryButtonProps}
+        leftSection={<RefreshCw size="1rem" aria-hidden />}
+        onClick={() => setOpened(true)}
+      >
         <Group component="span" gap="xs" align="center" wrap="wrap" miw={0}>
           <span>{t("Library.Sync.Action", { defaultValue: "Sync with ChessRiddle" })}</span>
           <LibrarySyncBadge component="span" color={badge.color}>

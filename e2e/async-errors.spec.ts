@@ -210,7 +210,10 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 )
                 .toBe(1);
             await page
-                .getByRole("button", { name: copy["Files.CreateFolder"], exact: true })
+                .getByRole("button", { name: copy["Library.NewFolder"], exact: true })
+                .click();
+            await page
+                .getByRole("menuitem", { name: copy["Library.NewFolder.InFiles"], exact: true })
                 .click();
             const dialog = page.getByRole("dialog", {
                 name: copy["Files.CreateFolder"],
@@ -348,7 +351,18 @@ for (const locale of ["en-US", "de-DE"] as const) {
                         .getByRole("treeitem", { name: pgnFile.name, exact: true })
                         .getByRole("button", { name: copy[trigger], exact: true })
                         .click();
-                else await page.getByRole("button", { name: copy[trigger], exact: true }).click();
+                else if (action === "folder") {
+                    // Create folder sits in the New folder menu, under In Files.
+                    await page
+                        .getByRole("button", { name: copy["Library.NewFolder"], exact: true })
+                        .click();
+                    await page
+                        .getByRole("menuitem", {
+                            name: copy["Library.NewFolder.InFiles"],
+                            exact: true,
+                        })
+                        .click();
+                } else await page.getByRole("button", { name: copy[trigger], exact: true }).click();
                 const dialog = page.getByRole("dialog");
                 const input = dialog.getByRole("textbox", {
                     name: copy["Common.Name"],

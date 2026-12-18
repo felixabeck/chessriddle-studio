@@ -17,7 +17,7 @@ import {
   useMatches,
   VisuallyHidden,
 } from "@mantine/core";
-import { TriangleAlert, ChevronRight, Search } from "lucide-react";
+import { TriangleAlert, ChevronRight, Download, Search, UserSearch } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { useAtom, useAtomValue, useStore } from "jotai";
@@ -313,6 +313,8 @@ export default function LibraryPage() {
               key={databaseHandleKey(item.file)}
               library={databases}
               item={item}
+              // Like the Move button in the details: a linked collection's index does not move.
+              onMove={item.collection ? undefined : () => databaseFolders.requestMove(treeItem)}
             />
           ),
         };
@@ -360,13 +362,17 @@ export default function LibraryPage() {
         wrap="wrap"
         style={{ flexShrink: split ? 0 : undefined }}
       >
-        <FileWorkspaceCreation files={files} />
+        <FileWorkspaceCreation
+          files={files}
+          onNewDatabaseFolder={() => databaseFolders.requestCreate(null)}
+        />
         <Button
           miw={0}
           disabled={databases.conversionInProgress}
           onClick={databases.add}
           {...libraryButtonProps}
           variant="default"
+          leftSection={<Download size="1rem" aria-hidden />}
         >
           {t("Library.AddDatabase", { defaultValue: "Import or download database" })}
         </Button>
@@ -375,20 +381,16 @@ export default function LibraryPage() {
           onClick={() => setAddingOpponent(true)}
           {...libraryButtonProps}
           variant="default"
+          leftSection={<UserSearch size="1rem" aria-hidden />}
         >
           {t("Library.OnlineOpponent", { defaultValue: "Online opponent" })}
         </Button>
-        <Button
-          miw={0}
-          onClick={() => databaseFolders.requestCreate(null)}
-          {...libraryButtonProps}
-          variant="default"
-        >
-          {t("Library.Folders.NewInDatabases", { defaultValue: "New folder in Databases" })}
-        </Button>
-        <Suspense fallback={null}>
-          <LibrarySyncControl workspace={files.workspace} />
-        </Suspense>
+        {/* Sync is about the whole Library, not something to add, so it sits apart at the end. */}
+        <Box ml="auto" miw={0}>
+          <Suspense fallback={null}>
+            <LibrarySyncControl workspace={files.workspace} />
+          </Suspense>
+        </Box>
       </Group>
       <SimpleGrid
         cols={split ? 2 : 1}
@@ -585,19 +587,13 @@ export default function LibraryPage() {
                         });
                       }
                 }
+                onLinkCollection={
+                  linkSupported && files.workspace
+                    ? () =>
+                        setMigrationDatabase(databaseHandleKey(databases.selectedDatabase!.file))
+                    : undefined
+                }
               />
-              {linkSupported &&
-                databases.selectedDatabase.type === "success" &&
-                files.workspace && (
-                  <Button
-                    {...libraryButtonProps}
-                    onClick={() =>
-                      setMigrationDatabase(databaseHandleKey(databases.selectedDatabase!.file))
-                    }
-                  >
-                    {t("Collections.Migrate", { defaultValue: "Link existing collection" })}
-                  </Button>
-                )}
             </Stack>
           ) : (
             <Center mih="12rem">

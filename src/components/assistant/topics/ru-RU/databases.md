@@ -2,7 +2,7 @@
 id: databases
 title: Базы данных, обозреватель, поиск позиций, игроки и турниры
 summary: Добавление и загрузка баз партий, выбор справочной базы, поиск позиций в обозревателе, а также просмотр партий, игроков и турниров.
-source: d96230ce0e7bc03d
+source: f07e30e055b560b9
 ---
 
 Базы данных находятся в [[page:library]] ({{label:SideBar.Library}}) рядом с вашими PGN-файлами и хранятся в каталоге [[setting:databases-directory]].
@@ -15,8 +15,9 @@ source: d96230ce0e7bc03d
 - Отметьте {{label:Databases.Settings.ReferenceDatabase}}, чтобы сделать её справочной базой по умолчанию для обозревателя, конструктора репертуара, новинок в отчёте по партии и Coach.
 - Отметьте {{label:Databases.Settings.Indexed}}, чтобы создать или удалить поисковые индексы для ускорения поиска.
 - Нажмите {{label:Databases.Settings.Explore}}, чтобы открыть табличный просмотр базы данных.
-- В разделе {{label:Databases.Settings.Actions}} используйте {{label:Databases.Settings.AddGames}} для добавления PGN-файлов, {{label:Databases.Settings.ExportPGN}} для экспорта в PGN или {{label:Common.Delete}} для удаления базы.
-- В разделе {{label:Databases.Settings.AdvancedTools}} используйте {{label:Databases.Settings.MergePlayers}} для объединения дублирующихся записей игроков, а также {{label:Databases.Settings.RemoveDup}} и {{label:Databases.Settings.RemoveEmpty}} для очистки партий.
+- В разделе {{label:Databases.Card.Games}} используйте {{label:Databases.Settings.AddGames}} для добавления PGN-файлов или {{label:Databases.Settings.ExportPGN}} для экспорта в PGN.
+- В разделе {{label:Databases.Settings.Manage}} используйте {{label:Files.Move}}, чтобы переместить базу в другую папку, или {{label:Common.Delete}}, чтобы удалить её. Те же два действия есть в виде значков в конце каждой строки базы.
+- Нажмите {{label:Databases.Settings.AdvancedTools}}, чтобы показать {{label:Databases.Settings.MergePlayers}} для объединения дублирующихся записей игроков, {{label:Databases.Settings.RemoveDup}} и {{label:Databases.Settings.RemoveEmpty}} для очистки партий, а также {{label:Collections.Migrate}}: партии тогда хранятся в PGN-файле в Библиотеке, а база становится поисковым индексом этого файла.
 
 В табличном просмотре базы данных переключайтесь между разделами {{label:Common.Games}}, {{label:Databases.Card.Players}} и {{label:Databases.Settings.Events}}:
 - Ищите и сортируйте партии, просматривайте партию в предпросмотре (предпросмотр может скрыть ходы кнопкой-глазом, [[setting:hide-preview-moves]]) или открывайте её на доске анализа. Нажмите {{label:Common.MoreOptions}}, чтобы открыть другие фильтры, в том числе {{label:Databases.Game.Event}} (каждый выпуск регулярного турнира показан со своим годом); когда они свёрнуты, точка на кнопке показывает, что один из них задан. {{label:Databases.Game.SearchByPosition}} открывает доску, на панели {{label:Board.Tabs.Database}} которой видны партии этой базы для позиции, которую вы там расставите или разыграете.

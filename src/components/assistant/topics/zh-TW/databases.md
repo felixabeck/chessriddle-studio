@@ -2,7 +2,7 @@
 id: databases
 title: 資料庫、開局探索器、局面搜尋、棋手與賽事
 summary: 新增或下載棋局資料庫、選取參考資料庫、在探索器中搜尋局面，以及瀏覽對局、棋手與賽事。
-source: d96230ce0e7bc03d
+source: f07e30e055b560b9
 ---
 
 資料庫與您的 PGN 檔案一同位在 [[page:library]] ({{label:SideBar.Library}}) 中，並儲存於 [[setting:databases-directory]]。
@@ -15,8 +15,9 @@ source: d96230ce0e7bc03d
 - 勾選 {{label:Databases.Settings.ReferenceDatabase}}，將其設為探索器、開局庫建立器、對局報告新著與 Coach 的預設參考資料庫。
 - 勾選 {{label:Databases.Settings.Indexed}} 以建立或移除搜尋索引，加快查詢速度。
 - 點擊 {{label:Databases.Settings.Explore}} 開啟資料庫表格檢視。
-- 在 {{label:Databases.Settings.Actions}} 下，使用 {{label:Databases.Settings.AddGames}} 附加 PGN 檔案、使用 {{label:Databases.Settings.ExportPGN}} 匯出為 PGN，或使用 {{label:Common.Delete}} 刪除資料庫。
-- 在 {{label:Databases.Settings.AdvancedTools}} 下，使用 {{label:Databases.Settings.MergePlayers}} 合併重複的棋手項目，或使用 {{label:Databases.Settings.RemoveDup}} 與 {{label:Databases.Settings.RemoveEmpty}} 清理對局。
+- 在 {{label:Databases.Card.Games}} 下，使用 {{label:Databases.Settings.AddGames}} 附加 PGN 檔案，或使用 {{label:Databases.Settings.ExportPGN}} 匯出為 PGN。
+- 在 {{label:Databases.Settings.Manage}} 下，使用 {{label:Files.Move}} 將資料庫移到其他資料夾，或使用 {{label:Common.Delete}} 刪除它。每個資料庫列末端的圖示提供同樣的兩個操作。
+- 點選 {{label:Databases.Settings.AdvancedTools}} 可顯示 {{label:Databases.Settings.MergePlayers}}（合併重複的棋手項目）、{{label:Databases.Settings.RemoveDup}} 與 {{label:Databases.Settings.RemoveEmpty}}（清理對局），以及 {{label:Collections.Migrate}}（將對局存放在資料庫中的 PGN 檔案裡，並讓資料庫成為該檔案的搜尋索引）。
 
 在資料庫表格檢視中，可在 {{label:Common.Games}}、{{label:Databases.Card.Players}} 與 {{label:Databases.Settings.Events}} 之間切換：
 - 搜尋與排序對局、預覽對局（預覽可用眼睛按鈕隱藏著法，[[setting:hide-preview-moves]]），或在分析棋盤上開啟。 點擊{{label:Common.MoreOptions}}可使用更多篩選條件，其中包括{{label:Databases.Game.Event}}（定期舉辦的賽事每一屆都標有年份）；這些條件收起時，按鈕上的圓點表示其中有條件已設定。{{label:Databases.Game.SearchByPosition}}會開啟一個棋盤，其{{label:Board.Tabs.Database}}面板顯示本資料庫中與你在棋盤上擺出或下到的局面相符的對局。

@@ -25,6 +25,8 @@ import { databaseHandleKey } from "@/utils/db";
 import { databaseRowAt } from "./dropTargets";
 
 const mocks = vi.hoisted(() => ({
+  deleteDatabase: vi.fn(async () => undefined),
+  createDatabaseFolder: vi.fn(async () => undefined),
   files: [] as Entry[] | undefined,
   databases: [] as ManagedDatabaseInfo[] | undefined,
   collections: [] as import("@/bindings").CollectionDescriptor[],
@@ -106,6 +108,8 @@ vi.mock("@/platform/tauri", async () => ({
     createWorkspaceDirectory: mocks.createWorkspaceDirectory,
     moveWorkspaceEntry: mocks.moveWorkspaceEntry,
     editDbInfo: mocks.editDbInfo,
+    deleteDatabase: mocks.deleteDatabase,
+    createDatabaseFolder: mocks.createDatabaseFolder,
     clearGames: vi.fn(async () => undefined),
     linkedCollectionsSupported: vi.fn(async () => false),
     collectionForDatabase: vi.fn(
@@ -543,7 +547,9 @@ test("contained database footer actions preserve database selection and never ne
   expect(store.get(referenceDbAtom)).toEqual(database.file);
   expect(rows().map((row) => row.getAttribute("aria-selected"))).toEqual(["false", "true"]);
   await act(async () => favourite.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
-  const footer = open.parentElement!.parentElement!;
+  const footer = [...selection.parentElement!.children].find(
+    (child) => child !== selection && child.contains(open),
+  ) as HTMLElement;
   expect(footer.parentElement).toBe(selection.parentElement);
   await click(footer);
   await act(async () => {
@@ -757,10 +763,17 @@ test.each([false, true])(
     );
     await render();
     await click(rows()[1]);
-    await click(button("Link existing collection"));
+    // Advanced tools start folded away and open on request.
+    expect(button("Advanced tools").getAttribute("aria-expanded")).toBe("false");
+    const fold = document.getElementById(button("Advanced tools").getAttribute("aria-controls")!)!;
+    for (const tool of ["Merge", "Remove Duplicates", "Remove Empty Games", "Link to a PGN file"])
+      expect(fold.contains(button(tool))).toBe(true);
+    await click(button("Advanced tools"));
+    expect(button("Advanced tools").getAttribute("aria-expanded")).toBe("true");
+    await click(button("Link to a PGN file"));
     await click(
       [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
-        (node) => node.textContent === "Link existing collection",
+        (node) => node.textContent === "Link to a PGN file",
       )!,
     );
     expect(mocks.migrateLinkedCollection).toHaveBeenCalledOnce();
@@ -925,6 +938,7 @@ test("error metadata remains selectable with delete and without healthy-only ope
   await click(rows()[1]);
   expect(host.textContent).toContain("Corrupt metadata");
   expect(button("Delete")).toBeDefined();
+  expect(rows()[1].querySelector('button[aria-label="Delete"]')).not.toBeNull();
   expect(button("Add Games")).toBeUndefined();
   expect(button("Open database")).toBeUndefined();
 });
@@ -956,6 +970,8 @@ test.each(["upgrading", "busy"] as const)(
     });
     expect(button("Open database")).toBeUndefined();
     expect(button("Delete")).toBeUndefined();
+    expect(rows()[0].querySelector('button[aria-label="Delete"]')).toBeNull();
+    expect(rows()[0].querySelector('button[aria-label="Move"]')).toBeNull();
     expect(host.textContent).toContain("Transient explanation");
     expect(mocks.navigate).not.toHaveBeenCalled();
     expect(readDatabaseTabs()).toEqual([]);
@@ -1064,6 +1080,56 @@ test("a database row moves only within the Databases tree, never as a PGN file",
   });
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Destination folder");
   expect(mocks.moveWorkspaceEntry).not.toHaveBeenCalled();
+});
+
+test("a database row's delete icon acts on that row like a file row's", async () => {
+  const databaseRow = () => rows()[1];
+  const icon = (label: string) =>
+    databaseRow().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  // Delete selects the row it sits on, so the confirmation removes that database.
+  await click(rows()[0]);
+  await click(icon("Delete"));
+  expect(rows().map((row) => row.getAttribute("aria-selected"))).toEqual(["false", "true"]);
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(mocks.navigate).not.toHaveBeenCalled();
+  await click(button("Cancel"));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(mocks.deleteDatabase).not.toHaveBeenCalled();
+  // Confirming the row's delete removes that database.
+  await click(rows()[0]);
+  await click(icon("Delete"));
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+    (node) => node.textContent === "Delete",
+  )!;
+  await click(confirm);
+  expect(mocks.deleteDatabase).toHaveBeenCalledExactlyOnceWith(database.file);
+});
+
+test("a database row's move icon asks where in the Databases tree it should go", async () => {
+  await click(rows()[1].querySelector<HTMLButtonElement>('button[aria-label="Move"]')!);
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Destination folder");
+  expect(mocks.moveWorkspaceEntry).not.toHaveBeenCalled();
+});
+
+test("without a Files folder, New folder still offers a folder in Databases", async () => {
+  await act(async () => store.set(fileWorkspaceAtom, null));
+  await render();
+  await click(button("New folder"));
+  await vi.waitFor(() => expect(button("In Databases")).toBeDefined());
+  expect(button("In Files").disabled).toBe(true);
+  expect(button("In Databases").disabled).toBe(false);
+});
+
+test("New folder offers a folder in Files and in Databases", async () => {
+  await click(button("New folder"));
+  // The menu opens with a transition, so its items appear a moment later.
+  await vi.waitFor(() => expect(button("In Databases")).toBeDefined());
+  await click(button("In Databases"));
+  // The name dialog creates the folder at the root of Databases, not among the files.
+  await input(document.querySelector<HTMLInputElement>('[role="dialog"] input')!, "Openings");
+  await click(button("Confirm"));
+  expect(mocks.createDatabaseFolder).toHaveBeenCalledExactlyOnceWith(null, "Openings");
+  expect(mocks.createWorkspaceDirectory).not.toHaveBeenCalled();
 });
 
 test("a file dropped on a database is added as Add games would, without the picker", async () => {

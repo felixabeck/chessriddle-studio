@@ -27,7 +27,7 @@ import { pickPgnFile } from "@/utils/files";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import AppModal from "@/components/common/AppModal";
 import { wrappingButton } from "@/components/common/wrappingButton";
-import { libraryButtonProps } from "./presentation";
+import { libraryButtonProps, libraryDangerButtonProps } from "./presentation";
 import NewGameButton from "@/components/boards/NewGameButton";
 import ExplainedAction from "@/components/library/ExplainedAction";
 import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
@@ -188,7 +188,7 @@ export function LinkedCollection({
       />
       <Group wrap="wrap">
         <Button
-          {...libraryButtonProps}
+          {...libraryDangerButtonProps}
           disabled={!ready || pending}
           onClick={() =>
             void run(async () => {
@@ -203,7 +203,7 @@ export function LinkedCollection({
           {t("Databases.Settings.RemoveEmpty")}
         </Button>
         <Button
-          {...libraryButtonProps}
+          {...libraryDangerButtonProps}
           disabled={!ready || pending}
           onClick={() =>
             void run(async () => {

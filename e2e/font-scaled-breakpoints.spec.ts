@@ -713,7 +713,8 @@ for (const scale of [200, 100] as const) {
         await mockScenario({ commands: filesWorkspaceCommands([[]]) });
         await page.goto("/library");
         await page.getByRole("button", { name: "Choose folder", exact: true }).click();
-        await page.getByRole("button", { name: "Create folder", exact: true }).click();
+        await page.getByRole("button", { name: "New folder", exact: true }).click();
+        await page.getByRole("menuitem", { name: "In Files", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Create folder", exact: true });
         await expect(dialog.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
         // At this width only the scaled Files threshold makes the rendered dialog full-screen.

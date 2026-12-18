@@ -2,7 +2,7 @@
 id: databases
 title: Datenbanken, Explorer, Stellungssuche, Spieler und Turniere
 summary: Partiedatenbanken hinzufügen oder herunterladen, Referenzdatenbank wählen, Stellungen im Explorer suchen sowie Partien, Spieler und Turniere durchsuchen.
-source: d96230ce0e7bc03d
+source: f07e30e055b560b9
 ---
 
 Datenbanken befinden sich neben deinen PGN-Dateien in [[page:library]] ({{label:SideBar.Library}}) und werden unter [[setting:databases-directory]] gespeichert.
@@ -15,8 +15,9 @@ Wähle eine Datenbank in [[page:library]] aus, um sie zu verwalten:
 - Aktiviere {{label:Databases.Settings.ReferenceDatabase}}, um sie zur Standard-Referenzdatenbank für den Explorer, den Repertoire-Aufbau, Neuerungen im Partiebericht und den Coach zu machen.
 - Aktiviere {{label:Databases.Settings.Indexed}}, um Suchindizes für schnellere Abfragen anzulegen oder zu entfernen.
 - Klicke auf {{label:Databases.Settings.Explore}}, um die Tabellenansicht der Datenbank zu öffnen.
-- Nutze unter {{label:Databases.Settings.Actions}} die Optionen {{label:Databases.Settings.AddGames}} zum Anhängen von PGN-Dateien, {{label:Databases.Settings.ExportPGN}} für den PGN-Export oder {{label:Common.Delete}}, um die Datenbank zu entfernen.
-- Nutze unter {{label:Databases.Settings.AdvancedTools}} die Funktionen {{label:Databases.Settings.MergePlayers}} zum Zusammenführen doppelter Spielereinträge sowie {{label:Databases.Settings.RemoveDup}} und {{label:Databases.Settings.RemoveEmpty}} zum Bereinigen von Partien.
+- Nutze unter {{label:Databases.Card.Games}} die Optionen {{label:Databases.Settings.AddGames}} zum Anhängen von PGN-Dateien oder {{label:Databases.Settings.ExportPGN}} für den PGN-Export.
+- Nutze unter {{label:Databases.Settings.Manage}} die Optionen {{label:Files.Move}}, um die Datenbank in einen anderen Ordner zu verschieben, oder {{label:Common.Delete}}, um sie zu entfernen. Dieselben zwei Aktionen stehen als Symbole am Ende jeder Datenbankzeile.
+- Klicke auf {{label:Databases.Settings.AdvancedTools}}, um {{label:Databases.Settings.MergePlayers}} zum Zusammenführen doppelter Spielereinträge, {{label:Databases.Settings.RemoveDup}} und {{label:Databases.Settings.RemoveEmpty}} zum Bereinigen von Partien sowie {{label:Collections.Migrate}} anzuzeigen. Damit liegen die Partien in einer PGN-Datei in deiner Bibliothek, und die Datenbank wird zum Suchindex dieser Datei.
 
 Wechsle in der Tabellenansicht der Datenbank zwischen {{label:Common.Games}}, {{label:Databases.Card.Players}} und {{label:Databases.Settings.Events}}:
 - Durchsuche und sortiere Partien, sieh dir eine Vorschau an (die Vorschau kann ihre Züge mit dem Auge-Button ausblenden, [[setting:hide-preview-moves]]) oder öffne sie auf dem Analysebrett. Über {{label:Common.MoreOptions}} erreichst du weitere Filter, darunter {{label:Databases.Game.Event}} (jede Ausgabe eines wiederkehrenden Turniers steht mit ihrem Jahr in der Liste); sind sie eingeklappt, zeigt ein Punkt am Knopf, dass einer davon gesetzt ist. {{label:Databases.Game.SearchByPosition}} öffnet ein Brett, dessen Bereich {{label:Board.Tabs.Database}} die Partien dieser Datenbank zu der Stellung zeigt, die du dort aufbaust oder spielst.

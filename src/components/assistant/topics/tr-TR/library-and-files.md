@@ -2,7 +2,7 @@
 id: library-and-files
 title: Dosyalar ve Kütüphane
 summary: Çalışma alanı klasörü belirleme, PGN dosyaları oluşturup düzenleme, oyun açıp kaydetme ve çöp kutusunu yönetme.
-source: f2f94396ca963163
+source: efe0ad7f9cc07217
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) sayfası çalışma alanı PGN dosyalarınızı (oyunlar, repertuvarlar, turnuvalar, bulmacalar ve diğer dosyalar) ve oyun veritabanlarınızı bir araya getirir.
@@ -10,12 +10,12 @@ source: f2f94396ca963163
 Dosya oluşturmadan önce bir çalışma alanı klasörü seçin. Henüz bir klasör ayarlanmadıysa [[page:library]] sayfasında {{label:Files.ChooseFolder}} düğmesine tıklayın veya [[settings-category:directories]] altında [[setting:files-directory]] ({{label:Settings.Directories.Files}}) ayarını yapılandırın.
 
 [[page:library]] sayfasında:
-- Yeni bir PGN dosyası oluşturmak için {{label:Files.CreateFile}} düğmesine, dosyaları alt klasörlerde düzenlemek için {{label:Files.CreateFolder}} düğmesine tıklayın.
+- Yeni bir PGN dosyası oluşturmak için {{label:Files.CreateFile}} düğmesine, dosyaları alt klasörlerde düzenlemek için {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} düğmesine tıklayın.
 - Dosya türüne veya {{label:Library.GamesDatabase}} seçeneğine göre filtrelemek için {{label:Common.Search}} kutusunu ve {{label:Files.FileType}} açılır listesini kullanın.
 - Oyunlarını önizlemek (önizleme, göz düğmesiyle hamleleri gizleyebilir, [[setting:hide-preview-moves]]), analiz tahtasında açmak veya {{label:Files.Rename}}, {{label:Files.Move}} ve {{label:Files.Trash}} işlemlerini uygulamak için bir dosya seçin.
 - Bir dosyanın önizlemesindeki {{label:Databases.Settings.ExportPGN}}, dosyanın birebir aynı bir kopyasını (örneğin tüm varyantlarıyla bir repertuvarı) seçtiğiniz yere kaydeder.
 - Bir PGN dosyasını veya tek bir oyunu kopyalamak için bir veritabanının üzerine sürükleyin. Dosya yöneticisinden PGN dosyalarını içe aktarmak için bir veritabanının üzerine, tahta sekmeleri olarak açmak için ise başka herhangi bir yere bırakın.
-- {{label:Library.Folders.NewInDatabases}} veritabanlarınız için bir klasör oluşturur. Veritabanlarını ve klasörleri içine sürükleyin ya da {{label:Files.Move}} kullanın. Klasörler, veritabanı klasörünüzdeki gerçek klasörlerdir. Kendi çevrimiçi oyunlarınızın yeni indirmeleri {{label:Library.Folders.OnlineGames}} klasörüne, bir rakibin oyunları {{label:Library.Folders.Opponents}} klasörüne gider; onları istediğiniz yere taşıyabilirsiniz.
+- {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} veritabanlarınız için bir klasör oluşturur. Veritabanlarını ve klasörleri içine sürükleyin ya da {{label:Files.Move}} kullanın. Klasörler, veritabanı klasörünüzdeki gerçek klasörlerdir. Kendi çevrimiçi oyunlarınızın yeni indirmeleri {{label:Library.Folders.OnlineGames}} klasörüne, bir rakibin oyunları {{label:Library.Folders.Opponents}} klasörüne gider; onları istediğiniz yere taşıyabilirsiniz.
 
 Bir dosyayı analiz tahtasında düzenlerken:
 - Değişiklikleri tahtanın üst çubuğundaki kaydet düğmesiyle (otomatik kaydetme kapalıyken, kullanılamıyorken veya başarısız olduğunda gösterilir), {{label:Menu.File}} -> {{label:Common.Save}} yoluyla veya {{label:Settings.Keybinds.Actions.SAVE_FILE}} kısayoluyla kaydedin.

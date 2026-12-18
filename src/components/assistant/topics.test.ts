@@ -616,7 +616,7 @@ describe("help topics", () => {
         // The translations carry the same labels (checked below), so they say it too.
         const topic = englishTopicSources["./topics/library-and-files.md"];
         for (const label of [
-            "Library.Folders.NewInDatabases",
+            "Library.NewFolder.InDatabases",
             "Library.Folders.OnlineGames",
             "Library.Folders.Opponents",
         ]) {

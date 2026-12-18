@@ -102,14 +102,6 @@
   gap: 0.125rem;
 }
 
-.item .delete[data-variant] {
-  color: var(--mantine-color-dimmed);
-}
-
-.item .delete[data-variant]:is(:hover, :focus-visible, :active) {
-  color: var(--cf-destructive);
-}
-
 .readError {
   grid-column: 1 / -1;
 }

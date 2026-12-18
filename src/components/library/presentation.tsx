@@ -1,6 +1,9 @@
 import { wrappingButton } from "@/components/common/wrappingButton";
+import { IconAction } from "@/components/common/IconAction";
 import { Badge, Group, Text, type BadgeProps } from "@mantine/core";
-import type { ReactNode } from "react";
+import { FolderSymlink, Trash2 } from "lucide-react";
+import type { MouseEvent, ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import classes from "./Library.module.css";
 
 export { classes as libraryClasses };
@@ -102,5 +105,50 @@ export function LibraryDatabaseColumns({
       <span>{storage}</span>
       <span>{reference}</span>
     </div>
+  );
+}
+
+/**
+ * A Library row's delete and move icons, in this order, for file and database rows alike.
+ * Each click stays on its icon, so it never also selects, opens or toggles the row.
+ */
+export function LibraryRowActions({
+  onDelete,
+  onMove,
+}: {
+  onDelete: () => void;
+  /** Absent for a row that cannot move. */
+  onMove?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <IconAction
+        label={t("Common.Delete")}
+        color="danger"
+        className={classes.rowDelete}
+        variant="subtle"
+        size="sm"
+        onClick={(event: MouseEvent<HTMLButtonElement>) => {
+          event.stopPropagation();
+          onDelete();
+        }}
+      >
+        <Trash2 size={16} aria-hidden />
+      </IconAction>
+      {onMove && (
+        <IconAction
+          label={t("Files.Move")}
+          variant="subtle"
+          size="sm"
+          onClick={(event: MouseEvent<HTMLButtonElement>) => {
+            event.stopPropagation();
+            onMove();
+          }}
+        >
+          <FolderSymlink size={16} aria-hidden />
+        </IconAction>
+      )}
+    </>
   );
 }

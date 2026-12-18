@@ -2,11 +2,12 @@
    each section is surface-inset (tier 2), database rows lift back to card. */
 .section {
   /* Database row columns, shared by the cards and their captions. The actions
-     column fits the reference star and a default-size Open database button. */
+     column fits the reference star, a default-size Open database button and the
+     delete and move icons. */
   --library-database-icon: 2.25rem;
-  --library-database-games: 6rem;
-  --library-database-storage: 5.5rem;
-  --library-database-actions: 10.5rem;
+  --library-database-games: 5.25rem;
+  --library-database-storage: 4.75rem;
+  --library-database-actions: 13.75rem;
   padding: var(--mantine-spacing-xs) 0;
   border-radius: var(--cf-radius-lg);
   background: var(--cf-surface-inset);
@@ -133,6 +134,15 @@
 .trashRowIcon {
   grid-area: icon;
   display: none;
+}
+
+/* A row's delete icon stays quiet until pointed at, in file, folder and database rows alike. */
+.section .rowDelete[data-variant] {
+  color: var(--mantine-color-dimmed);
+}
+
+.section .rowDelete[data-variant]:is(:hover, :focus-visible, :active) {
+  color: var(--cf-destructive);
 }
 
 .databaseStat {

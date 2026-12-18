@@ -1,29 +1,62 @@
 import { libraryButtonProps } from "@/components/library/presentation";
-import { Button, Stack, Text } from "@mantine/core";
+import { Button, Menu, Stack, Text } from "@mantine/core";
+import { ChevronDown, FilePlus, FolderPlus } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { FileWorkspace } from "./useFileWorkspace";
 
-export function FileWorkspaceCreation({ files }: { files: FileWorkspace }) {
+/**
+ * The Library's create actions: a new file, and one New folder menu for both sections, so the
+ * two kinds of folder sit side by side instead of at opposite ends of the row.
+ */
+export function FileWorkspaceCreation({
+  files,
+  onNewDatabaseFolder,
+}: {
+  files: FileWorkspace;
+  /** Creates a folder at the root of the Databases section. */
+  onNewDatabaseFolder: () => void;
+}) {
   const { t } = useTranslation();
+  // Each item opens a name dialog that focuses its field. The menu returns focus to its button
+  // only when closed without a choice, or it would take the focus back from that field.
+  const [returnFocus, setReturnFocus] = useState(true);
+  const choose = (create: () => void) => {
+    setReturnFocus(false);
+    create();
+  };
   return (
     <>
       <Button
         miw={0}
         {...libraryButtonProps}
+        leftSection={<FilePlus size="1rem" aria-hidden />}
         disabled={!files.workspace}
         onClick={() => files.createFile()}
       >
         {t("Files.CreateFile", { defaultValue: "Create file" })}
       </Button>
-      <Button
-        miw={0}
-        {...libraryButtonProps}
-        disabled={!files.workspace}
-        onClick={() => files.createFolder()}
-        variant="default"
-      >
-        {t("Files.CreateFolder", { defaultValue: "Create folder" })}
-      </Button>
+      <Menu position="bottom-start" returnFocus={returnFocus} onOpen={() => setReturnFocus(true)}>
+        <Menu.Target>
+          <Button
+            miw={0}
+            {...libraryButtonProps}
+            variant="default"
+            leftSection={<FolderPlus size="1rem" aria-hidden />}
+            rightSection={<ChevronDown size="1rem" aria-hidden />}
+          >
+            {t("Library.NewFolder", { defaultValue: "New folder" })}
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Item disabled={!files.workspace} onClick={() => choose(() => files.createFolder())}>
+            {t("Library.NewFolder.InFiles", { defaultValue: "In Files" })}
+          </Menu.Item>
+          <Menu.Item onClick={() => choose(onNewDatabaseFolder)}>
+            {t("Library.NewFolder.InDatabases", { defaultValue: "In Databases" })}
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
     </>
   );
 }

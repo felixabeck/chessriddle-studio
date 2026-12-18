@@ -2510,8 +2510,9 @@ for (const surface of [
         await page.goto("/library");
         await page.getByRole("button", { name: "Choose folder", exact: true }).click();
         await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
-        await page.getByRole("button", { name: "Link existing collection", exact: true }).click();
-        const dialog = page.getByRole("dialog", { name: "Link existing collection", exact: true });
+        await page.getByRole("button", { name: "Advanced tools", exact: true }).click();
+        await page.getByRole("button", { name: "Link to a PGN file", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Link to a PGN file", exact: true });
         await dialog.getByRole("textbox", { name: "Source PGN", exact: true }).click();
         await page
             .getByRole("option", { name: `${file.name} (${file.gameCount})`, exact: true })
@@ -2525,7 +2526,7 @@ for (const surface of [
             },
             collection_for_database: { result: chosen },
         });
-        await dialog.getByRole("button", { name: "Link existing collection", exact: true }).click();
+        await dialog.getByRole("button", { name: "Link to a PGN file", exact: true }).click();
         await expect(dialog).toHaveCount(0);
         const migration = await page.evaluate(() =>
             window.__E2E_TAURI__
@@ -2610,8 +2611,9 @@ for (const surface of [
         await page.goto("/library");
         await page.getByRole("button", { name: "Choose folder", exact: true }).click();
         await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
-        await page.getByRole("button", { name: "Link existing collection", exact: true }).click();
-        const dialog = page.getByRole("dialog", { name: "Link existing collection", exact: true });
+        await page.getByRole("button", { name: "Advanced tools", exact: true }).click();
+        await page.getByRole("button", { name: "Link to a PGN file", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Link to a PGN file", exact: true });
         await expect(dialog).toContainText("Original versions are preserved before linking");
         for (const name of ["Source PGN", "Future authoritative version", "Name"]) {
             const field = dialog.getByRole("textbox", { name, exact: true });
@@ -2635,7 +2637,7 @@ for (const surface of [
             .click();
         await page.getByRole("option", { name: "Use the selected PGN", exact: true }).click();
         await expect(dialog.getByRole("textbox", { name: "Name", exact: true })).toHaveCount(0);
-        for (const name of ["Link existing collection", "Keep independent versions"]) {
+        for (const name of ["Link to a PGN file", "Keep independent versions"]) {
             const action = dialog.getByRole("button", { name, exact: true });
             await action.evaluate((node) =>
                 node.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }),
@@ -3633,9 +3635,10 @@ test("database-files: grants a workspace and creates a folder through typed IPC"
     await page.goto("/library");
 
     await page.getByRole("button", { name: /choose folder/i }).click();
-    await expect(page.getByRole("button", { name: /create folder/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New folder", exact: true })).toBeVisible();
     await expect(page.getByText("Openings")).toHaveCount(0);
-    await page.getByRole("button", { name: /create folder/i }).click();
+    await page.getByRole("button", { name: "New folder", exact: true }).click();
+    await page.getByRole("menuitem", { name: "In Files", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: /create folder/i });
     await expect(dialog.getByLabel(/name/i)).toBeFocused();
     await dialog.getByLabel(/name/i).fill("Openings");
@@ -3911,8 +3914,11 @@ test("database-files: admission conflicts show temporary-use recovery while ordi
         },
     });
     await page.goto("/library");
+    // The details panel's Delete carries its label as text; a row's delete icon does not.
     const detail = page.locator(".mantine-Paper-root").filter({
-        has: page.getByRole("button", { name: "Delete", exact: true }),
+        has: page
+            .getByRole("button", { name: "Delete", exact: true })
+            .filter({ hasText: "Delete" }),
     });
     const admission = "This database is already open under another name";
     const recovery = "It can be opened again after that use ends.";
@@ -3964,7 +3970,9 @@ test("database-files: an unfinished import stays visible with Delete and no refe
     await expect(page.getByRole("button", { name: "Open database", exact: true })).toHaveCount(0);
     await card.dblclick();
     await expect(page).toHaveURL("/library");
-    await expect(page.getByRole("button", { name: "Delete", exact: true })).toBeVisible();
+    await expect(
+        page.getByRole("button", { name: "Delete", exact: true }).filter({ hasText: "Delete" }),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "Explore", exact: true })).toHaveCount(0);
     await assertNoHorizontalOverflow();
     await assertAccessible();

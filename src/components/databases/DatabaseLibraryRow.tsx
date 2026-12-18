@@ -1,4 +1,8 @@
-import { libraryButtonProps, libraryClasses } from "@/components/library/presentation";
+import {
+  libraryButtonProps,
+  libraryClasses,
+  LibraryRowActions,
+} from "@/components/library/presentation";
 import { Box, Button, Group, Loader, Rating, Stack, Text } from "@mantine/core";
 import { DatabaseIcon } from "@/components/common/iconCatalog";
 import { useTranslation } from "react-i18next";
@@ -24,16 +28,33 @@ export function DatabaseLibraryUnreadRow({ item }: { item: DatabaseLibrary["unre
 export function DatabaseLibraryRow({
   library,
   item,
+  onMove,
 }: {
   library: DatabaseLibrary;
   item: NonNullable<DatabaseLibrary["databases"]>[number];
+  /** Moves this database to another folder of the Databases tree; absent when it cannot move. */
+  onMove?: () => void;
 }) {
   const { t } = useTranslation();
-
+  const key = databaseHandleKey(item.file);
+  const transient = item.type === "error" && !!item.transient;
+  // The same icons as a file row. The delete confirmation acts on the selected database,
+  // so the icon selects its own row first.
+  const rowActions = (
+    <Group gap={4} wrap="nowrap">
+      <LibraryRowActions
+        onDelete={() => {
+          library.setSelected(key);
+          library.requestDelete();
+        }}
+        onMove={onMove}
+      />
+    </Group>
+  );
   return (
     <GenericCard
       tabIndex={-1}
-      id={databaseHandleKey(item.file)}
+      id={key}
       isSelected={sameDatabaseHandle(library.selectedDatabase?.file, item.file)}
       setSelected={library.setSelected}
       error={item.type === "error" && !item.transient ? item.error : ""}
@@ -90,27 +111,36 @@ export function DatabaseLibraryRow({
         </div>
       }
       footer={
-        item.type === "success" ? (
+        transient ? undefined : (
           <Group justify="space-between" gap="xs" wrap="wrap">
-            <Rating
-              aria-label={t("Databases.Settings.ReferenceDatabase")}
-              value={sameDatabaseHandle(library.referenceDatabase, item.file) ? 1 : 0}
-              count={1}
-              onChange={() => {
-                library.changeReferenceDatabase(item.file);
-              }}
-            />
-            <Button
-              variant="default"
-              miw={0}
-              {...libraryButtonProps}
-              px="xs"
-              onClick={() => library.openDatabase(item)}
-            >
-              {t("Databases.OpenDatabase", { defaultValue: "Open database" })}
-            </Button>
+            {item.type === "success" && (
+              <Rating
+                aria-label={t("Databases.Settings.ReferenceDatabase")}
+                value={sameDatabaseHandle(library.referenceDatabase, item.file) ? 1 : 0}
+                count={1}
+                onChange={() => {
+                  library.changeReferenceDatabase(item.file);
+                }}
+              />
+            )}
+            {/* On a narrow card the icons wrap below the button rather than squeeze it. */}
+            <Group gap={4} wrap="wrap" justify="flex-end" ml="auto" miw={0}>
+              {item.type === "success" && (
+                <Button
+                  variant="default"
+                  miw={0}
+                  flex="1 1 auto"
+                  {...libraryButtonProps}
+                  px="xs"
+                  onClick={() => library.openDatabase(item)}
+                >
+                  {t("Databases.OpenDatabase", { defaultValue: "Open database" })}
+                </Button>
+              )}
+              {rowActions}
+            </Group>
           </Group>
-        ) : undefined
+        )
       }
     />
   );

@@ -3,6 +3,7 @@ import {
   LibrarySectionHeading,
   LibraryTypeBadge,
   libraryClasses,
+  LibraryRowActions,
 } from "@/components/library/presentation";
 import { Box, Group, Text } from "@mantine/core";
 import {
@@ -511,7 +512,7 @@ export default function DirectoryTree({
                       })
                 }
                 color="danger"
-                className={classes.delete}
+                className={libraryClasses.rowDelete}
                 variant="subtle"
                 size="sm"
                 disabled={!node.empty}
@@ -573,30 +574,10 @@ export default function DirectoryTree({
               )}
             </div>
             <div className={classes.actions}>
-              <IconAction
-                label={t("Common.Delete")}
-                color="danger"
-                className={classes.delete}
-                variant="subtle"
-                size="sm"
-                onClick={(event: MouseEvent<HTMLButtonElement>) => {
-                  event.stopPropagation();
-                  void onRequestDelete(node);
-                }}
-              >
-                <Trash2 size={16} aria-hidden />
-              </IconAction>
-              <IconAction
-                label={t("Files.Move")}
-                variant="subtle"
-                size="sm"
-                onClick={(event: MouseEvent<HTMLButtonElement>) => {
-                  event.stopPropagation();
-                  onRequestMove?.(node);
-                }}
-              >
-                <FolderSymlink size={16} aria-hidden />
-              </IconAction>
+              <LibraryRowActions
+                onDelete={() => void onRequestDelete(node)}
+                onMove={() => onRequestMove?.(node)}
+              />
             </div>
             {node.type === "file" && node.readError && (
               <Text size="sm" c="danger" className={`${classes.readError} wrap-anywhere`}>
@@ -638,7 +619,7 @@ export default function DirectoryTree({
             {visible.slice(0, fileCount).map(render)}
           </Box>
           {/* A tree may own only items (and groups of them), so the heading holds no control:
-              "New folder in Databases" sits in the Library's Add new row. */}
+              New folder -> In Databases sits in the Library's Add new row. */}
           <Box role="presentation" className={libraryClasses.section} data-section="databases">
             <Box data-database-root-drop className={classes.databaseHeading}>
               <LibrarySectionHeading count={visible.length - fileCount} icon={<DatabaseIcon />}>

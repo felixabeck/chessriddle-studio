@@ -64,6 +64,11 @@ vi.mock("@tanstack/react-router", () => ({
     </a>
   ),
 }));
+vi.mock("@/components/common/IconAction", () => ({
+  IconAction: ({ label, onClick }: { label: string; onClick?: () => void }) => (
+    <button type="button" aria-label={label} onClick={onClick} />
+  ),
+}));
 vi.mock("@mantine/core", () => {
   const box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -74,6 +79,7 @@ vi.mock("@mantine/core", () => {
     Loader: () => null,
     Rating: () => null,
     Stack: box,
+    Collapse: box,
     Text: box,
     Tooltip: box,
     Checkbox: () => null,

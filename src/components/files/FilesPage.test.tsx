@@ -186,12 +186,28 @@ vi.mock("@mantine/core", async (importOriginal) => {
     Button: ({
       children,
       loading,
+      leftSection: _leftSection,
+      rightSection: _rightSection,
       ...props
-    }: React.ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean }) => (
+    }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+      loading?: boolean;
+      leftSection?: React.ReactNode;
+      rightSection?: React.ReactNode;
+    }) => (
       <button {...props} disabled={props.disabled || loading}>
         {children}
       </button>
     ),
+    // The menu is always open here, so its items are plain buttons beside the target.
+    Menu: Object.assign(({ children }: { children: React.ReactNode }) => <>{children}</>, {
+      Target: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+      Dropdown: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+      Item: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+        <button type="button" {...props}>
+          {children}
+        </button>
+      ),
+    }),
     Center: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     Input: ({
@@ -417,7 +433,7 @@ function FilesPage() {
   controller = source;
   return (
     <>
-      <FileWorkspaceCreation files={source} />
+      <FileWorkspaceCreation files={source} onNewDatabaseFolder={() => {}} />
       <Input
         aria-label="Common.Search"
         value={search}
@@ -523,7 +539,7 @@ test.each(["file", "folder", "rename", "metadata", "move"] as const)(
     command.mockRejectedValueOnce(commandError("operation-and-cleanup", "private diagnostic"));
     await realWorkspace();
     if (action === "file" || action === "folder")
-      click(action === "file" ? "Create file" : "Create folder");
+      click(action === "file" ? "Create file" : "In Files");
     else {
       click("Select sample file");
       click(action === "rename" ? "Rename" : action === "metadata" ? "Files.EditMetadata" : "Move");
@@ -612,7 +628,7 @@ test("cleanup failed relist keeps its original visible warning and entered name"
     commandError("operation-and-cleanup", "private diagnostic"),
   );
   await realWorkspace();
-  click("Create folder");
+  click("In Files");
   await setDialogName("Keep this name");
   await act(async () => dialogButton("Confirm").click());
   expect(container.querySelector('[role="dialog"]')?.textContent).toContain(cleanupCopy);
@@ -639,7 +655,7 @@ test("cleanup drains an old native listing and late resolution cannot overwrite 
   await act(async () => {
     prior = config.mutate(workspaceListingKey(workspace));
   });
-  click("Create folder");
+  click("In Files");
   await setDialogName("Leftover");
   await act(async () => dialogButton("Confirm").click());
   expect(mocks.listFileWorkspace).toHaveBeenCalledTimes(3);
@@ -668,7 +684,7 @@ test("cleanup reconciles captured A while switched B keeps its own listing and A
     .mockResolvedValue({ entries: [nativeLeftover], unread: [] });
   mocks.createWorkspaceDirectory.mockReturnValueOnce(pendingMutation.promise);
   const { cache, render } = await realWorkspace();
-  click("Create folder");
+  click("In Files");
   await setDialogName("Leftover");
   await act(async () => dialogButton("Confirm").click());
   mocks.workspace = other;
@@ -706,7 +722,7 @@ test("cleanup rejection after switching pending mutation A to B reconciles only 
     .mockResolvedValueOnce({ entries: [nativeLeftover], unread: [] });
   mocks.createWorkspaceDirectory.mockReturnValueOnce(pendingMutation.promise);
   const { cache, render } = await realWorkspace();
-  click("Create folder");
+  click("In Files");
   await setDialogName("A leftover");
   await act(async () => dialogButton("Confirm").click());
   expect(mocks.createWorkspaceDirectory).toHaveBeenCalledExactlyOnceWith(
@@ -771,7 +787,7 @@ function expectDurabilityNotice() {
 
 async function openMutation(action: MutationAction) {
   if (action === "file" || action === "folder")
-    click(action === "file" ? "Create file" : "Create folder");
+    click(action === "file" ? "Create file" : "In Files");
   else {
     click("Select sample file");
     click(action === "rename" ? "Rename" : action === "metadata" ? "Files.EditMetadata" : "Move");
@@ -3011,7 +3027,7 @@ describe("workspace controls", () => {
   });
 
   test("create file and create folder stay reachable", () => {
-    click("Create folder");
+    click("In Files");
     expect(container.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
       "Create folder",
     );

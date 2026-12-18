@@ -2,7 +2,7 @@
 id: databases
 title: Databaser, utforsker, stillingssøk, spillere og turneringer
 summary: Legg til eller last ned partidatabaser, velg en referansedatabase, søk etter stillinger i utforskeren og bla gjennom partier, spillere og turneringer.
-source: d96230ce0e7bc03d
+source: f07e30e055b560b9
 ---
 
 Databaser ligger i [[page:library]] ({{label:SideBar.Library}}) sammen med PGN-filene dine, og lagres i [[setting:databases-directory]].
@@ -15,8 +15,9 @@ Velg en database i [[page:library]] for å administrere den:
 - Kryss av for {{label:Databases.Settings.ReferenceDatabase}} for å gjøre den til standard referansedatabase for utforskeren, repertoarbyggeren, nyheter i partirapporten og Coach.
 - Kryss av for {{label:Databases.Settings.Indexed}} for å opprette eller fjerne søkeindekser for raskere oppslag.
 - Klikk {{label:Databases.Settings.Explore}} for å åpne tabellvisningen av databasen.
-- Under {{label:Databases.Settings.Actions}} kan du bruke {{label:Databases.Settings.AddGames}} til å legge til PGN-filer, {{label:Databases.Settings.ExportPGN}} til å eksportere til PGN, eller {{label:Common.Delete}} for å fjerne databasen.
-- Under {{label:Databases.Settings.AdvancedTools}} kan du bruke {{label:Databases.Settings.MergePlayers}} til å slå sammen dupliserte spilleroppføringer, eller {{label:Databases.Settings.RemoveDup}} og {{label:Databases.Settings.RemoveEmpty}} til å rydde opp i partier.
+- Under {{label:Databases.Card.Games}} kan du bruke {{label:Databases.Settings.AddGames}} til å legge til PGN-filer eller {{label:Databases.Settings.ExportPGN}} til å eksportere til PGN.
+- Under {{label:Databases.Settings.Manage}} kan du bruke {{label:Files.Move}} til å flytte databasen til en annen mappe eller {{label:Common.Delete}} for å fjerne den. De samme to handlingene finnes som ikoner på slutten av hver databaserad.
+- Klikk {{label:Databases.Settings.AdvancedTools}} for å vise {{label:Databases.Settings.MergePlayers}}, som slår sammen dupliserte spilleroppføringer, {{label:Databases.Settings.RemoveDup}} og {{label:Databases.Settings.RemoveEmpty}}, som rydder opp i partier, og {{label:Collections.Migrate}}, som legger partiene i en PGN-fil i biblioteket ditt og gjør databasen til søkeindeksen for den filen.
 
 Inne i tabellvisningen av databasen bytter du mellom {{label:Common.Games}}, {{label:Databases.Card.Players}} og {{label:Databases.Settings.Events}}:
 - Søk og sorter partier, forhåndsvis et parti (forhåndsvisningen kan skjule trekkene med øyeknappen, [[setting:hide-preview-moves]]) eller åpne det på analysebrettet. Klikk {{label:Common.MoreOptions}} for flere filtre, blant dem {{label:Databases.Game.Event}} (hver utgave av en turnering som går igjen, står med årstallet sitt); når de er skjult, viser en prikk på knappen at ett av dem er satt. {{label:Databases.Game.SearchByPosition}} åpner et brett der panelet {{label:Board.Tabs.Database}} viser partiene i denne databasen for stillingen du stiller opp eller spiller der.

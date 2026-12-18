@@ -166,6 +166,7 @@ vi.mock("../common/ProgressButton", () => ({
 }));
 vi.mock("@/components/home/LichessLogo", () => ({ default: () => null }));
 vi.mock("@mantine/core", async () => ({
+  Collapse: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   useMatches: (await import("@/tests/matchMedia")).baseResponsiveValue,
   Autocomplete: ({
     value,
@@ -812,7 +813,12 @@ test.each(["delete", "refresh", "both"])(
     expect(
       Boolean(host.querySelector(`[data-testid='select-${databaseHandleKey(handleA)}']`)),
     ).toBe(failure !== "refresh");
-    expect(Boolean(buttonByText("Common.Delete"))).toBe(failure !== "refresh");
+    // The details panel's Delete, not the delete icon of another database's row.
+    expect(
+      [...host.querySelectorAll("button:not([aria-label])")].some(
+        (button) => button.textContent === "Common.Delete",
+      ),
+    ).toBe(failure !== "refresh");
     expect(buttonByText("Databases.Settings.Explore")).toBeUndefined();
   },
 );
