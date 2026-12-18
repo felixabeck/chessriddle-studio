@@ -35175,3 +35175,20 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Defect:** the limit (1380 s) lies inside the runtime spread of the hosted Windows runners, so a slow runner turns master red and blocks every push.
 * **Fix:** raise the global timeout and the step bound above the slowest projected run (about 1580 s for the whole suite at this run's speed) and keep the job bound above the sum of the step bounds. The per-test `slow-timeout` still ends a hung test after 5 minutes.
 * **Proof:** the next `Test` run's `rust-windows-test` is green.
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### The compact Annotate clock line left two e2e screenshot baselines stale and turned master Test red
+
+* **ID:** f-20261218-11 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-18, CI after pushing 93d318026 (reported by a peer session)
+* **CI run:** 50303888691
+* **Repair owner:** 8d05b6c8-d730-4513-9374-59fa143e1016 on tuxedo-atlas, 2026-12-18T13:57:36Z
+* **Where:** `e2e/saved-layouts.spec.ts:56` (`saved-layouts-repertoire-preset.png`, 1201 px) and `e2e/file-wide-transpositions.spec.ts:137` (`unsaved-changes-dialog.png`, 2 px).
+* **Failure scenario:** `e2e (1/3)` and `e2e (3/3)` fail on 93d318026, so every push to master is refused.
+* **Defect:** the commit re-recorded only the snapshots of the specs that open Annotate by its tab. The repertoire preset shows Annotate as its own panel. The dialog shot includes what stands behind its transparent rounded corner, where the old comment editor shone through. Related: f-20261127-16, f-20261127-18 (same class).
+* **Fix:** re-record the two snapshots; both diffs were read and lie only where the change shows.
+* **Proof:** both specs green in the e2e container and the next `Test` run's e2e jobs green.
