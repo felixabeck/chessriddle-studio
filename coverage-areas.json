@@ -207,6 +207,8 @@
         "src/utils/trainingEvaluation.ts",
         "src/utils/trainingRun.ts",
         "src/utils/trainingVisualization.ts",
+        "src/utils/moveSpeech.ts",
+        "src/utils/voice.ts",
         "src/utils/uciLine.ts",
         "src/utils/solutionMarks.ts",
         "src/utils/puzzles.ts",

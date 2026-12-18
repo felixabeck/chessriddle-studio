@@ -2,7 +2,7 @@
 id: puzzles
 title: Sjakknøtter og taktikktrening
 summary: Løs taktikkoppgaver med nettbasert ChessRiddle-trening eller frakoblede oppgavedatabaser.
-source: 61baa3619f02c92b
+source: b27996448632d869
 ---
 
 For å begynne å løse oppgaver åpner du [[page:new-tab]] og klikker {{label:Home.Card.Puzzle.Title}}.
@@ -16,6 +16,7 @@ Når ChessRiddle-trening er tilgjengelig, kan du bytte mellom {{label:Puzzle.Sou
   - {{label:Training.PreMoves}}: Panelet lister opp de siste trekkene, men brettet viser fortsatt stillingen før dem. Løs stillingen de fører til.
   - {{label:Training.Pieceless}}: Brettet er tomt, og panelet lister opp brikkene. {{label:Training.ShowPieces}} viser dem.
   - {{label:Training.OpeningBlunder}}: Ett trekk i listen {{label:Training.OpeningMoves}} var en feil av motstanderen. Velg det, og skriv så inn gjendrivelsen. Med {{label:Training.ShowOpeningMoves}} følger brettet listen.
+  - Med {{label:Training.Voice.TurnOn}} øverst i panelet leser en stemme opp trekkene eller brikkene. `Mellomrom` starter den og setter den på pause. Til du skriver inn et trekk, går piltastene gjennom listen. Stemmen snakker engelsk.
   - Å vise brikkene eller trekkene, eller å be om et hint, gjør at forsøket ikke påvirker ratingen.
 - I {{label:Training.Evaluation.Mode}} spiller du ingen trekk. Anslå motorens evaluering fra -5 til +5 med stolpen ved siden av brettet eller tallet i panelet. Pluss er bedre for Hvit. Anslaget kan avvike med 40 % av den virkelige verdien, og alltid med 0,7 bønder. {{label:Training.Settings.ShowMoves}} påvirker ikke ratingen her.
 - I {{label:Training.Conversion.Mode}} står du klart bedre, i {{label:Training.Resistance.Mode}} står du dårligere. Finn det sterkeste trekket. Begge krever nøyaktig ett trekk, som kan være opptil 1 bonde dårligere enn det beste, og begge teller for den posisjonelle ratingen din.

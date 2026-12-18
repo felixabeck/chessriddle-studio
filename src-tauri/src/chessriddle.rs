@@ -2481,6 +2481,8 @@ mod tests {
             pieces: 6,
             opening_moves: 8,
             show_opening_moves: false,
+            voice_output: false,
+            voice_speed: 100,
             last_quickstart: None,
         };
         let mut invalid_settings = Vec::new();
@@ -3302,6 +3304,8 @@ mod tests {
                     pieces: 6,
                     opening_moves: 8,
                     show_opening_moves: false,
+                    voice_output: false,
+                    voice_speed: 100,
                     last_quickstart: None,
                 },
                 fields: vec![TrainingSettingField::ShowMoves],

@@ -44,7 +44,8 @@
           "src-tauri/src/fs.rs",
           "src-tauri/src/lexer.rs",
           "src-tauri/src/pgn.rs",
-          "src-tauri/src/sound.rs"
+          "src-tauri/src/sound.rs",
+          "src-tauri/src/voice.rs"
         ]
       },
       {

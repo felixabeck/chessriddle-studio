@@ -1,14 +1,16 @@
 import { isEngineLinePreviewOpen, isHotkeySuppressed } from "@/utils/keyboardOwnership";
 
 /**
- * Enter on a button or link reached with the keyboard is that control's own press. A control that
- * was only clicked keeps the focus too, and there Enter still belongs to the training.
+ * Enter on a button or link, or Space on a button, reached with the keyboard is that control's own
+ * press. A control that was only clicked keeps the focus too, and there the key still belongs to the
+ * training.
  */
 function pressesFocusedControl({ key, target }: KeyboardEvent): boolean {
+    const pressed = key === "Enter" ? "a, button" : key === " " ? "button" : null;
     return (
-        key === "Enter" &&
+        pressed !== null &&
         target instanceof Element &&
-        (target.closest("a, button")?.matches(":focus-visible") ?? false)
+        (target.closest(pressed)?.matches(":focus-visible") ?? false)
     );
 }
 

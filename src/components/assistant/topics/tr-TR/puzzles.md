@@ -2,7 +2,7 @@
 id: puzzles
 title: Bulmacalar ve taktik antrenmanı
 summary: ChessRiddle çevrimiçi antrenmanı veya çevrimdışı bulmaca veritabanları ile taktik çözün.
-source: 61baa3619f02c92b
+source: b27996448632d869
 ---
 
 Bulmaca çözmeye başlamak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.Puzzle.Title}} öğesine tıklayın.
@@ -16,6 +16,7 @@ ChessRiddle antrenmanı kullanılabilir olduğunda, bulmaca panelinin üst kısm
   - {{label:Training.PreMoves}}: panel son oynanan hamleleri listeler, ama tahta hâlâ onlardan önceki pozisyonu gösterir. Vardıkları pozisyonu çözün.
   - {{label:Training.Pieceless}}: tahta boştur ve panel taşları listeler. {{label:Training.ShowPieces}} onları gösterir.
   - {{label:Training.OpeningBlunder}}: {{label:Training.OpeningMoves}} listesindeki bir hamle rakibinizin hatasıydı. Onu seçin, sonra çürütmeyi girin. {{label:Training.ShowOpeningMoves}} açıkken tahta listeyi izler.
+  - Panelin başlığındaki {{label:Training.Voice.TurnOn}} ile bir ses hamleleri veya taşları okur. `Boşluk` tuşu sesi başlatır ve duraklatır. Bir hamle girene kadar ok tuşları listede gezinir.
   - Taşları veya hamleleri göstermek ya da ipucu istemek denemeyi puansız yapar.
 - {{label:Training.Evaluation.Mode}} modunda hamle yapmazsınız. Motorun değerlendirmesini tahtanın yanındaki çubukla veya paneldeki sayıyla -5 ile +5 arasında tahmin edin. Artı, Beyaz için daha iyidir. Tahmininiz gerçek değerden %40, her durumda 0,7 piyon sapabilir. {{label:Training.Settings.ShowMoves}} burada puanı etkilemez.
 - {{label:Training.Conversion.Mode}} modunda açıkça daha iyi, {{label:Training.Resistance.Mode}} modunda daha kötü durumdasınız. En güçlü hamleyi bulun. İkisi de tam olarak bir hamle ister; bu hamle en iyisinden en fazla 1 piyon kötü olabilir. İkisi de konumsal puanınıza sayılır.

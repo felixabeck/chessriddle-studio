@@ -41,3 +41,15 @@
 .side[data-side="black"] {
   background: var(--cf-eval-bar-dark);
 }
+
+/* The look of the current move in a move list (TrainingMoveList.module.css). */
+.piece[data-spoken] {
+  border-radius: var(--mantine-radius-xs);
+  background: color-mix(in srgb, var(--cf-primary) 10%, transparent);
+  box-shadow: 0 0 0 2px var(--cf-primary);
+}
+
+.side[data-spoken] {
+  outline: 2px solid var(--cf-primary);
+  outline-offset: 2px;
+}

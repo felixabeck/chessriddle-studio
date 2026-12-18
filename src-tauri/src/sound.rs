@@ -239,6 +239,7 @@ mod server {
         bind_fn: B,
         server_fn: S,
         sound_dir: AuthorizedDir,
+        voice_dir: Option<Arc<AuthorizedDir>>,
         shutdown_rx: tokio::sync::oneshot::Receiver<()>,
     ) -> Result<(u16, impl std::future::Future<Output = ()>), std::io::Error>
     where
@@ -248,9 +249,16 @@ mod server {
     {
         let (port, listener) = bind_fn()?;
 
-        let app = Router::new()
-            .route("/*path", get(serve_sound))
-            .layer(Extension(Arc::new(sound_dir)));
+        let directory_routes = |path: &str, directory: Arc<AuthorizedDir>| {
+            Router::new()
+                .route(path, get(serve_sound))
+                .layer(Extension(directory))
+        };
+        let mut app = directory_routes("/*path", Arc::new(sound_dir));
+        // The voice output's downloaded recordings; no bundled sound collection has this name.
+        if let Some(voice_dir) = voice_dir {
+            app = app.merge(directory_routes("/voice/*path", voice_dir));
+        }
 
         let server_future = server_fn(listener, app, shutdown_rx)?;
 
@@ -260,6 +268,7 @@ mod server {
 
     pub fn create_sound_server(
         sound_dir: AuthorizedDir,
+        voice_dir: Option<Arc<AuthorizedDir>>,
         shutdown_rx: tokio::sync::oneshot::Receiver<()>,
     ) -> Result<(u16, impl std::future::Future<Output = ()>), std::io::Error> {
         create_sound_server_with_seam(
@@ -285,6 +294,7 @@ mod server {
                 })
             },
             sound_dir,
+            voice_dir,
             shutdown_rx,
         )
     }
@@ -390,6 +400,7 @@ mod tests {
                 })
             },
             sound_dir,
+            None,
             rx,
         )
         .unwrap();
@@ -412,6 +423,7 @@ mod tests {
             },
             |_: (), _, _| -> Result<std::future::Ready<()>, std::io::Error> { unreachable!() },
             sound_dir,
+            None,
             rx,
         );
         let err = match result {
@@ -431,6 +443,7 @@ mod tests {
                 Err(std::io::Error::other("from_tcp failed"))
             },
             sound_dir,
+            None,
             rx,
         );
         let err = match result {
@@ -450,7 +463,7 @@ mod tests {
     fn test_real_sound_server_binds_without_an_ambient_runtime() {
         let (_root, sound_dir) = authorized_sound_dir();
         let (_tx, rx) = tokio::sync::oneshot::channel();
-        let (port, _server_future) = server::create_sound_server(sound_dir, rx)
+        let (port, _server_future) = server::create_sound_server(sound_dir, None, rx)
             .expect("sound server must be constructible outside a Tokio runtime");
         assert_ne!(port, 0);
     }
@@ -465,7 +478,7 @@ mod tests {
             .await
             .unwrap();
         let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
-        let (port, server) = server::create_sound_server(sound_dir, shutdown_rx).unwrap();
+        let (port, server) = server::create_sound_server(sound_dir, None, shutdown_rx).unwrap();
 
         tokio::fs::rename(
             root.path().join("sound"),
@@ -489,6 +502,36 @@ mod tests {
             response.bytes().await.unwrap().as_ref(),
             b"authorized bytes"
         );
+        shutdown_tx.send(()).unwrap();
+        join.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_sound_server_plays_bundled_sounds_and_downloaded_recordings() {
+        let (root, sound_dir) = authorized_sound_dir();
+        let (voice_root, voice_dir) = authorized_sound_dir();
+        std::fs::create_dir(root.path().join("sound/standard")).unwrap();
+        std::fs::write(root.path().join("sound/standard/Move.mp3"), b"move").unwrap();
+        std::fs::write(voice_root.path().join("sound/clip.mp3"), b"knight").unwrap();
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+        let voice_dir = Some(std::sync::Arc::new(voice_dir));
+        let (port, server) =
+            server::create_sound_server(sound_dir, voice_dir, shutdown_rx).unwrap();
+        let join = tokio::spawn(server);
+        for (path, expected) in [
+            ("standard/Move.mp3", Some("move")),
+            ("voice/clip.mp3", Some("knight")),
+            ("clip.mp3", None),
+            ("voice/standard/Move.mp3", None),
+        ] {
+            let response = reqwest::get(format!("http://127.0.0.1:{port}/{path}"))
+                .await
+                .unwrap();
+            assert_eq!(response.status().is_success(), expected.is_some(), "{path}");
+            if let Some(expected) = expected {
+                assert_eq!(response.text().await.unwrap(), expected);
+            }
+        }
         shutdown_tx.send(()).unwrap();
         join.await.unwrap();
     }

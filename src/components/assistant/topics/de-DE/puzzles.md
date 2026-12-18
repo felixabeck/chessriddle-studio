@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles und Taktiktraining
 summary: Löse Taktikaufgaben mit dem Online-Training von ChessRiddle oder mit lokalen Puzzledatenbanken.
-source: 61baa3619f02c92b
+source: b27996448632d869
 ---
 
 Um Puzzles zu lösen, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Puzzle.Title}}.
@@ -16,6 +16,7 @@ Wenn das ChessRiddle-Training verfügbar ist, kannst du oben im Puzzle-Panel mit
   - {{label:Training.PreMoves}}: Der Bereich nennt die zuletzt gespielten Züge, das Brett zeigt aber noch die Stellung davor. Löse die Stellung, zu der sie führen.
   - {{label:Training.Pieceless}}: Das Brett ist leer, der Bereich nennt die Figuren. {{label:Training.ShowPieces}} blendet sie ein.
   - {{label:Training.OpeningBlunder}}: Ein Zug in der Liste {{label:Training.OpeningMoves}} war ein Fehler deines Gegners. Wähle ihn aus und gib dann die Widerlegung ein. Mit {{label:Training.ShowOpeningMoves}} folgt das Brett der Liste.
+  - Mit {{label:Training.Voice.TurnOn}} in der Kopfzeile des Bereichs liest eine Stimme die Züge oder Figuren vor. Die `Leertaste` startet und pausiert sie. Bis du einen Zug eingibst, gehen die Pfeiltasten durch die Liste.
   - Wer Figuren oder Züge einblendet oder einen Hinweis holt, spielt den Versuch ungewertet.
 - In {{label:Training.Evaluation.Mode}} spielst du keine Züge. Schätze die Bewertung der Engine von -5 bis +5, mit dem Balken neben dem Brett oder der Zahl im Panel. Plus ist besser für Weiß. Deine Schätzung darf um 40 % des echten Werts abweichen, mindestens aber um 0,7 Bauern. {{label:Training.Settings.ShowMoves}} hat hier keinen Einfluss auf die Wertung.
 - In {{label:Training.Conversion.Mode}} stehst du klar besser, in {{label:Training.Resistance.Mode}} schlechter. Finde den stärksten Zug. Beide verlangen genau einen Zug, der bis zu 1 Bauern schlechter als der beste sein darf, und beide zählen für deine positionelle Wertung.

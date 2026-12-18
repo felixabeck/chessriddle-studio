@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles et entraînement tactique
 summary: Résolvez des exercices tactiques avec l’entraînement en ligne ChessRiddle ou avec des bases de problèmes hors ligne.
-source: 61baa3619f02c92b
+source: b27996448632d869
 ---
 
 Pour commencer à résoudre des problèmes, ouvrez [[page:new-tab]] et cliquez sur {{label:Home.Card.Puzzle.Title}}.
@@ -16,6 +16,7 @@ Lorsque l’entraînement ChessRiddle est disponible, vous pouvez basculer entre
   - {{label:Training.PreMoves}} : le panneau énumère les derniers coups joués, mais l’échiquier montre encore la position d’avant. Résolvez la position à laquelle ils mènent.
   - {{label:Training.Pieceless}} : l’échiquier est vide et le panneau énumère les pièces. {{label:Training.ShowPieces}} les fait apparaître.
   - {{label:Training.OpeningBlunder}} : un coup de la liste {{label:Training.OpeningMoves}} était une erreur de votre adversaire. Sélectionnez-le, puis entrez la réfutation. Avec {{label:Training.ShowOpeningMoves}}, l’échiquier suit la liste.
+  - Avec {{label:Training.Voice.TurnOn}}, dans l’en-tête du panneau, une voix lit les coups ou les pièces. La touche `Espace` la lance et la met en pause. Tant que vous n’avez pas entré de coup, les flèches parcourent la liste.
   - Afficher les pièces ou les coups, ou demander un indice, rend la tentative non classée.
 - Dans {{label:Training.Evaluation.Mode}}, vous ne jouez aucun coup. Estimez l’évaluation du moteur de -5 à +5 avec la barre à côté de l’échiquier ou le nombre du panneau. Plus est meilleur pour les blancs. Votre estimation peut s’écarter de 40 % de la valeur réelle, et toujours de 0,7 pion. {{label:Training.Settings.ShowMoves}} n’a ici aucun effet sur le classement.
 - Dans {{label:Training.Conversion.Mode}}, vous êtes clairement mieux, dans {{label:Training.Resistance.Mode}}, vous êtes moins bien. Trouvez le coup le plus fort. Les deux demandent exactement un coup, qui peut être jusqu’à 1 pion moins bon que le meilleur, et comptent pour votre classement positionnel.

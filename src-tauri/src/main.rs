@@ -41,6 +41,7 @@ mod sound;
 mod system_appearance;
 mod unsaved_games;
 mod version_history;
+mod voice;
 mod workspace_commands;
 mod workspace_session;
 
@@ -780,6 +781,8 @@ pub struct AppState {
     puzzle_cache: Arc<tokio::sync::Mutex<crate::puzzle::PuzzleCache>>,
     pub http_transport: Arc<dyn crate::infra::net::DownloadTransport>,
     pub(crate) json_http_client: Arc<reqwest::Client>,
+    /// The recordings of the voice output.
+    pub(crate) voice: Arc<crate::voice::VoiceStore>,
     /// Game links accepted from the operating system that the renderer has not taken yet.
     pub(crate) game_links: Arc<infra::game_link::PendingGameLinks>,
     /// Whether the one-shot database atomic-orphan sweep has been scheduled in this process.
@@ -834,6 +837,7 @@ impl AppState {
             puzzle_cache: Arc::new(tokio::sync::Mutex::new(crate::puzzle::PuzzleCache::new())),
             http_transport,
             json_http_client,
+            voice: Arc::default(),
             game_links: Arc::default(),
             database_atomic_orphan_sweep_scheduled: Arc::new(std::sync::atomic::AtomicBool::new(
                 false,
@@ -2158,6 +2162,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             failed_progress_snapshot,
             clear_progress,
             get_sound_server_port,
+            voice::prepare_voice_clips,
             download_chess_com_games,
             get_public_chess_com_json,
             submit_feedback,
@@ -2485,6 +2490,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     log::warn!("stored position statistics are unavailable: {error}");
                 }
             }
+            // Voice output is optional: without its directory only the voice stays silent.
+            let voice_dir = match crate::infra::path_authority::ensure_app_owned_default_dir(
+                &app_data,
+                crate::infra::path_authority::AppOwnedDefaultRoot::VoiceClips,
+            ) {
+                Ok(directory) => {
+                    let directory = Arc::new(directory);
+                    app.state::<AppState>()
+                        .voice
+                        .attach_directory(Arc::clone(&directory));
+                    Some(directory)
+                }
+                Err(error) => {
+                    log::warn!("the voice directory is unavailable: {error}");
+                    None
+                }
+            };
             #[cfg(target_os = "macos")]
             let mut authority = {
                 let launch_root =
@@ -2588,7 +2610,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 // because it is otherwise indistinguishable from a build without sound
                                 // resources — that silence is how the reactor panic in this very call
                                 // reached a release.
-                                match sound::create_sound_server(sound_dir, shutdown_rx) {
+                                match sound::create_sound_server(sound_dir, voice_dir, shutdown_rx)
+                                {
                                     Ok((port, server)) => {
                                         let join = tauri::async_runtime::spawn(server);
                                         (
@@ -7959,6 +7982,11 @@ mod blocking_offload_scans {
             (
                 "get_sound_server_port",
                 "returns in-memory localhost sound server port only",
+            ),
+            // voice.rs
+            (
+                "prepare_voice_clips",
+                "downloads voice recordings into the app-owned voice-clips directory only",
             ),
             // unsaved_games.rs (non-migrating app-data `unsaved-games/` store)
             (

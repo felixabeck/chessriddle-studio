@@ -2671,6 +2671,14 @@ async getSoundServerPort() : Promise<Result<number, ErrorPayload>> {
     else return { status: "error", error: e  as any };
 }
 },
+async prepareVoiceClips(locale: string, text: string) : Promise<Result<VoiceClip[], ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("prepare_voice_clips", { locale, text }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async downloadChessComGames(destination: PathRef, filename: string, player: string, sinceMs: bigint | null, jobId: string) : Promise<Result<ArtifactPublication, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("download_chess_com_games", { destination, filename, player, sinceMs, jobId }) };
@@ -6699,8 +6707,8 @@ export type TrainingSessionNoteListResult = { notes: TrainingSessionNote[]; tota
  * One account setting. A save names the settings it changes, so it never writes back a value
  * the website changed since Studio read it.
  */
-export type TrainingSettingField = "difficulty" | "motif" | "showTimer" | "showMoveCounter" | "timerMode" | "timerDuration" | "ratedDefault" | "showMoves" | "positionalPercentage" | "preMoves" | "pieces" | "openingMoves" | "showOpeningMoves"
-export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number; ratedDefault: boolean; showMoves: boolean; showEntranceMove: boolean; positionalPercentage: number; preMoves: number; pieces: number; openingMoves: number; showOpeningMoves: boolean; lastQuickstart?: Quickstart | null }
+export type TrainingSettingField = "difficulty" | "motif" | "showTimer" | "showMoveCounter" | "timerMode" | "timerDuration" | "ratedDefault" | "showMoves" | "positionalPercentage" | "preMoves" | "pieces" | "openingMoves" | "showOpeningMoves" | "voiceOutput" | "voiceSpeed"
+export type TrainingSettings = { difficulty: number; motif: string | null; showTimer: boolean; showMoveCounter: boolean; timerMode: string; timerDuration: number; ratedDefault: boolean; showMoves: boolean; showEntranceMove: boolean; positionalPercentage: number; preMoves: number; pieces: number; openingMoves: number; showOpeningMoves: boolean; voiceOutput: boolean; voiceSpeed: number; lastQuickstart?: Quickstart | null }
 /**
  * A save: the settings as the renderer holds them and the fields the user changed.
  */
@@ -6863,6 +6871,10 @@ export type VersionSource = { kind: "file"; file: FileWorkspaceHandle } | { kind
  * A file that no longer exists, named by the bucket id Settings listed.
  */
 { kind: "removed"; bucket: string }
+/**
+ * One recording of an announcement: its name on the sound server, and the pause after it.
+ */
+export type VoiceClip = { file: string; gapAfterMs: number }
 /**
  * The website's pages Studio opens in the browser.
  */

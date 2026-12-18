@@ -179,13 +179,15 @@
           "src/utils/chessdb/**",
           "src/utils/engineInstall.ts",
           "src/utils/engines.ts",
+          "src/utils/moveSpeech.ts",
           "src/utils/puzzles.ts",
           "src/utils/signedCatalog.ts",
           "src/utils/solutionMarks.ts",
           "src/utils/trainingEvaluation.ts",
           "src/utils/trainingRun.ts",
           "src/utils/trainingVisualization.ts",
-          "src/utils/uciLine.ts"
+          "src/utils/uciLine.ts",
+          "src/utils/voice.ts"
         ]
       },
       {

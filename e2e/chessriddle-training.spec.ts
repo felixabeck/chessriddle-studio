@@ -74,6 +74,8 @@ const settings: TrainingSettings = {
     pieces: 6,
     openingMoves: 8,
     showOpeningMoves: false,
+    voiceOutput: false,
+    voiceSpeed: 100,
 };
 const commands: NonNullable<MockScenario["commands"]> = {
     chessriddle_training_available: { result: true },
@@ -2767,6 +2769,7 @@ async function openOwnMode(
     mode: string,
     answer: Partial<TrainingVerdict>,
     values: Partial<TrainingSettings> = {},
+    more: MockScenario["commands"] = {},
 ) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(() => {
@@ -2803,6 +2806,7 @@ async function openOwnMode(
             },
             chessriddle_training_submit: { result: { ...verdict, ...answer } },
             chessriddle_training_hint: { result: "a7" },
+            ...more,
         },
     });
     await openTraining(page);
@@ -3037,6 +3041,126 @@ test("with Show moves on, the board follows the opening and does not mark the bl
     await expect(board.locator("square.last-move")).toHaveCount(0);
     await card.locator('[data-training-move="4"]').click();
     await expect(board.locator("square.last-move")).toHaveCount(2);
+});
+
+/** The announcements asked for: the ones spoken, and each next one, downloaded ahead. */
+const spokenTexts = (page: Page) =>
+    page.evaluate(() =>
+        window.__E2E_TAURI__
+            .invocations()
+            .filter((call) => call.command === "prepare_voice_clips")
+            .map((call) => (call.args as { text: string }).text),
+    );
+const voiceCommands: MockScenario["commands"] = {
+    // An announcement without a recording ends at once: these tests need no sound.
+    get_sound_server_port: { result: 1 },
+    prepare_voice_clips: { result: [] },
+    chessriddle_save_training_settings: {
+        outcomes: [true, false].map((voiceOutput) => ({
+            result: { ...settings, showMoves: false, voiceOutput },
+        })),
+    },
+};
+
+test("the voice steps through the pieces and marks the one it reads", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const t = en.translation;
+    const { card, input } = await openVisualization(
+        page,
+        mockScenario,
+        piecelessPuzzle,
+        t["Training.Pieceless"],
+        {},
+        {},
+        voiceCommands,
+    );
+    await card.getByRole("button", { name: t["Training.Voice.TurnOn"] }).click();
+    const controls = card.locator("[data-training-voice]");
+    await controls.getByRole("button", { name: t["Training.Voice.Next"] }).click();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(card.locator("[data-spoken]")).toHaveText("♖a7");
+    expect(await spokenTexts(page)).toEqual(
+        expect.arrayContaining(["White", "king e1", "rook a7"]),
+    );
+    await assertAccessible();
+    await captureTraining(page, page, "en-US-desktop-pieceless-voice.png");
+    // With a move entered, the arrow keys step through the line again.
+    await playOrientedBoardMove(page, input, "c6", "a7");
+    await expect(page.locator("[data-training-tree]")).toContainText("♘xa7");
+    await page.keyboard.press("ArrowLeft");
+    await expect(card.locator("[data-spoken]")).toHaveText("♖a7");
+    await card.getByRole("button", { name: t["Training.Voice.TurnOff"] }).click();
+    await expect(controls).toHaveCount(0);
+    await expect(card.locator("[data-spoken]")).toHaveCount(0);
+});
+
+test("the voice reads a clicked pre-move, and Space plays and pauses", async ({
+    page,
+    mockScenario,
+}) => {
+    const t = en.translation;
+    const { card, still } = await openVisualization(
+        page,
+        mockScenario,
+        preMovesPuzzle,
+        t["Training.PreMoves"],
+        {},
+        // All five moves of the game: the list starts with the game, but has no "Start".
+        { preMoves: 5 },
+        {
+            ...voiceCommands,
+            chessriddle_save_training_settings: {
+                result: { ...settings, showMoves: false, preMoves: 5, voiceOutput: true },
+            },
+        },
+    );
+    await expect(card.locator("[data-training-move]")).toHaveCount(0);
+    await card.getByRole("button", { name: t["Training.Voice.TurnOn"] }).click();
+    await expect(card.locator("[data-training-move]")).toHaveCount(5);
+    await card.locator('[data-training-move="3"]').click();
+    const current = card.locator('[data-training-move][aria-current="true"]');
+    await expect(current).toHaveText("♘f3");
+    expect(await spokenTexts(page)).toContain("knight f3");
+    // The board keeps the position before the announced moves.
+    await expect(still.locator("square.last-move")).toHaveCount(0);
+    await page.keyboard.press("Space");
+    await expect(card.getByRole("button", { name: t["Training.Voice.Pause"] })).toBeVisible();
+    await expect(current).toHaveText("♘c6");
+    await page.keyboard.press("Space");
+    await expect(card.getByRole("button", { name: t["Training.Voice.Play"] })).toBeVisible();
+});
+
+test("the voice reads a clicked opening move and moves the selection along", async ({
+    page,
+    mockScenario,
+}) => {
+    const t = en.translation;
+    const { card } = await openVisualization(
+        page,
+        mockScenario,
+        openingBlunderPuzzle,
+        t["Training.OpeningBlunder"],
+        {},
+        {},
+        voiceCommands,
+    );
+    await card.getByRole("button", { name: t["Training.Voice.TurnOn"] }).click();
+    await card.locator('[data-training-move="3"]').click();
+    expect(await spokenTexts(page)).toContain("knight f3");
+    await page.keyboard.press("ArrowRight");
+    await expect(card.locator('[data-training-move="4"]')).toHaveAttribute("aria-current", "true");
+    expect(await spokenTexts(page)).toContain("f6");
+    // At the end a move key says nothing: the two requests are the click, and the download ahead
+    // once the step back reads the move before it.
+    await card.locator('[data-training-move="10"]').click();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowLeft");
+    await expect(card.locator('[data-training-move="9"]')).toHaveAttribute("aria-current", "true");
+    expect((await spokenTexts(page)).filter((text) => text === "bishop g4")).toHaveLength(2);
 });
 
 test("narrow: a visualization panel stacks under the training column", async ({

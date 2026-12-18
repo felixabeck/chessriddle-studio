@@ -8,18 +8,20 @@ import classes from "./TrainingMoveList.module.css";
 
 /**
  * A scoresheet of plain moves: part of a game that belongs to no tree. `from` is the half-move the
- * list starts after, which numbers it. With `onSelect` the moves, and "Start" before them, are
- * buttons that answer with their half-move in the game.
+ * list starts after, which numbers it. With `onSelect` the moves are buttons that answer with their
+ * half-move in the game; `withStart` also offers "Start" before them.
  */
 export default function TrainingMoveList({
   moves,
   from,
   current,
+  withStart = false,
   onSelect,
 }: {
   moves: readonly string[];
   from: number;
   current?: number;
+  withStart?: boolean;
   onSelect?: (ply: number) => void;
 }) {
   const { t } = useTranslation();
@@ -56,7 +58,7 @@ export default function TrainingMoveList({
   const san = (ply: number) => formatSan(moves[ply - from - 1]);
   return (
     <div className={classes.list} data-training-move-list>
-      {onSelect && <div className={classes.start}>{cell(0, t("Training.Start"))}</div>}
+      {withStart && <div className={classes.start}>{cell(0, t("Training.Start"))}</div>}
       {rows.map((number) => {
         const white = number * 2 - 1;
         return (

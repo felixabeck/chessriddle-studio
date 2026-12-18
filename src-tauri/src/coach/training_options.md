@@ -25,7 +25,7 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
   - Evaluation: no moves; the player estimates the engine's evaluation of a position as a number from -5 to +5. This trains judging a position.
   - Conversion: the player is clearly better and finds the one move that keeps the advantage. This trains winning won positions.
   - Resistance: the player is worse and finds the one move that resists most. This trains defending.
-- Pre-moves, Pieceless and Opening blunder train visualization. Tactics, positional play, visualization and evaluation each have a rating of their own; Conversion and Resistance count for the positional rating.
+- Pre-moves, Pieceless and Opening blunder train visualization. A voice can read their moves or pieces aloud; the speaker button in the panel turns it on. Tactics, positional play, visualization and evaluation each have a rating of their own; Conversion and Resistance count for the positional rating.
 - After a Positional, Evaluation, Conversion or Resistance puzzle Studio may show a written explanation from the website. You do not see it.
 - How an answer is judged: an engine compares each move with the best one.
   - In a tactic the first own move may be up to 1.0 pawn worse than the best move, the second up to 1.5 and later ones up to 2.0. A positional move may be up to 0.5 pawns worse, a move in Conversion or Resistance up to 1.0.

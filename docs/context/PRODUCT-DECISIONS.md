@@ -1839,3 +1839,12 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-18):** "So it might be for many users a wasted space if they don't have a chess riddle account to have such a prominent button here." On the first place for the button: "The space is free only for me, because I have a big screen." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
 - **Ruled out:** Sessions filled with offline puzzles: they lack the visualization exercises and the matching to a rating per puzzle type, and offline puzzles stay like Lichess on purpose. An entry in the mode menu (hard to find). A "Resume" label on the button (the session page already shows an open session).
 - **Date:** 2026-12-18.
+
+## 2026-12-18 — A voice reads the visualization puzzles aloud
+
+- **Question:** How do Pre-moves, Pieceless and Opening blunder get the website's voice output in Studio?
+- **Choice (Felix, 2026-12-18, accepting the recommendation):** The website's recorded ChessRiddle voice, downloaded when needed, not the system's voices. A speaker button in the panel turns it on; then previous, play or pause, next and a speed. Pieceless marks the piece being read, Pre-moves marks the move while the board stays still, and in Opening blunder the selection moves along. It is off until the user turns it on, and the switch and the speed are the ChessRiddle account's. Where the app's language has no recordings, the voice speaks English, with a short note. Space plays and pauses while the voice is on.
+- **Felix's words (verbatim, 2026-12-18):** "I want the voice output for the puzzle modes in studio. For example for Peaceless and for Pre-Move and for Opening Blunder." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** System voices (the website's decision of 2026-10-02: everyone hears the same voice). Shipping the recordings with the app (about 50 MB per language).
+- **Decided by the implementing session (not Felix's words):** one voice per language, the one the website plays by default, without a choice between male and female in English. The arrow keys step through the voice's list until the first move is entered, and the first entered move ends the reading. The voice uses the volume of the move sounds, or full volume where those are muted. Technical record: `d-20261218-12`.
+- **Date:** 2026-12-18.

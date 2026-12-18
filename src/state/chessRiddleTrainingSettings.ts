@@ -14,6 +14,9 @@ export const PIECES = { min: 4, max: 10, default: 6 } as const;
  */
 export const OFFERED_OPENING_MOVES = { min: 6, max: 20, default: 8 } as const;
 
+/** Mirrors the website's speeds of the voice output, in percent of its normal one. */
+export const VOICE_SPEEDS = { offered: [50, 75, 100, 125, 150], default: 100 } as const;
+
 export const defaultTrainingSettings: TrainingSettings = {
     difficulty: 0,
     motif: null,
@@ -32,6 +35,8 @@ export const defaultTrainingSettings: TrainingSettings = {
     pieces: PIECES.default,
     openingMoves: OFFERED_OPENING_MOVES.default,
     showOpeningMoves: false,
+    voiceOutput: false,
+    voiceSpeed: VOICE_SPEEDS.default,
 };
 type Api = Pick<
     typeof tauri,

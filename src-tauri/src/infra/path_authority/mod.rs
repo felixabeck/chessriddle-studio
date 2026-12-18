@@ -2517,6 +2517,8 @@ pub(crate) enum AppOwnedDefaultRoot {
     PositionStatistics,
     /// Downloaded endgame table sets.
     EndgameTables,
+    /// Downloaded recordings of the voice output.
+    VoiceClips,
     #[cfg(target_os = "macos")]
     EngineLaunch,
 }
@@ -2539,6 +2541,7 @@ impl AppOwnedDefaultRoot {
         Self::VersionHistory,
         Self::PositionStatistics,
         Self::EndgameTables,
+        Self::VoiceClips,
         #[cfg(target_os = "macos")]
         Self::EngineLaunch,
     ];
@@ -2560,6 +2563,7 @@ impl AppOwnedDefaultRoot {
             Self::VersionHistory => "version-history",
             Self::PositionStatistics => "position-statistics",
             Self::EndgameTables => "endgame-tables",
+            Self::VoiceClips => "voice-clips",
             #[cfg(target_os = "macos")]
             Self::EngineLaunch => "engine-launch",
         }
@@ -2586,7 +2590,8 @@ impl AppOwnedDefaultRoot {
             | Self::Puzzles
             | Self::Practice
             // Public data, like the puzzle sets.
-            | Self::EndgameTables => None,
+            | Self::EndgameTables
+            | Self::VoiceClips => None,
         }
     }
 }
@@ -6725,6 +6730,7 @@ const APP_OWNED_DEFAULT_ROOT_LEAVES: &[(AppOwnedDefaultRoot, &str)] = &[
         "position-statistics",
     ),
     (AppOwnedDefaultRoot::EndgameTables, "endgame-tables"),
+    (AppOwnedDefaultRoot::VoiceClips, "voice-clips"),
     #[cfg(target_os = "macos")]
     (AppOwnedDefaultRoot::EngineLaunch, "engine-launch"),
 ];

@@ -15,6 +15,7 @@ When ChessRiddle training is available, you can switch between {{label:Puzzle.So
   - {{label:Training.PreMoves}}: the panel lists the moves that were just played, but the board still shows the position before them. Solve the position they lead to.
   - {{label:Training.Pieceless}}: the board is empty and the panel lists the pieces. {{label:Training.ShowPieces}} shows them.
   - {{label:Training.OpeningBlunder}}: one move in the {{label:Training.OpeningMoves}} list was a mistake by your opponent. Select it, then enter the refutation. {{label:Training.ShowOpeningMoves}} lets the board follow the list.
+  - {{label:Training.Voice.TurnOn}} in the panel's header lets a voice read the moves or pieces aloud. `Space` plays and pauses it. Until you enter a move, the arrow keys step through the list.
   - Showing the pieces or moves, or asking for a hint, makes the attempt unrated.
 - In {{label:Training.Evaluation.Mode}}, you play no moves. Estimate the engine's evaluation from -5 to +5 with the bar beside the board or the number in the panel. Plus is better for White. Your estimate may be off by 40% of the real value, and always by 0.7 pawns. {{label:Training.Settings.ShowMoves}} does not affect the rating here.
 - In {{label:Training.Conversion.Mode}} you are clearly better, in {{label:Training.Resistance.Mode}} you are worse. Find the strongest move. Both take exactly one move, which may be up to 1 pawn worse than the best one, and both count for your positional rating.

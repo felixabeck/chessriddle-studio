@@ -50,6 +50,10 @@ const DEFAULT_POSITIONAL_PERCENTAGE: u8 = 50;
 const PRE_MOVES: SettingRange = SettingRange::new(1, 10, 3);
 const PIECES: SettingRange = SettingRange::new(4, 10, 6);
 const OPENING_MOVES: SettingRange = SettingRange::new(4, 20, 8);
+// Mirrors the website's speeds of the voice output in percent of its normal speed, and the value
+// the account stores for that normal speed.
+const VOICE_SPEEDS: [u8; 5] = [50, 75, 100, 125, 150];
+const NORMAL_VOICE_SPEED: f64 = 0.75;
 // The longest game line kept with a puzzle. An opening is shown to at most `OPENING_MOVES.max`.
 pub(crate) const MAX_TRAINING_GAME_PLIES: usize = 600;
 const MAX_OPENING_PLIES: usize = OPENING_MOVES.max as usize * 2;
@@ -208,6 +212,10 @@ pub(crate) struct TrainingSettings {
     pub opening_moves: u8,
     // The website's `show_opening_blunder_moves`: whether the board plays the browsed opening.
     pub show_opening_moves: bool,
+    // The website's `move_announcer_enabled`: whether the visualization modes offer to read aloud.
+    pub voice_output: bool,
+    // The website's `move_announcer_speed` in percent of its normal speed.
+    pub voice_speed: u8,
     // The website's `last_training_config`: the last Quickstart start. Read only, as a start
     // itself writes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -232,6 +240,8 @@ pub(crate) enum TrainingSettingField {
     Pieces,
     OpeningMoves,
     ShowOpeningMoves,
+    VoiceOutput,
+    VoiceSpeed,
 }
 
 impl TrainingSettingField {
@@ -250,6 +260,8 @@ impl TrainingSettingField {
             Self::Pieces => "pieceless_pieces",
             Self::OpeningMoves => "opening_blunder_max_moves",
             Self::ShowOpeningMoves => "show_opening_blunder_moves",
+            Self::VoiceOutput => "move_announcer_enabled",
+            Self::VoiceSpeed => "move_announcer_speed",
         }
     }
 }
@@ -417,6 +429,7 @@ impl TrainingSettings {
             || !PRE_MOVES.contains(self.pre_moves)
             || !PIECES.contains(self.pieces)
             || !OPENING_MOVES.contains(self.opening_moves)
+            || !VOICE_SPEEDS.contains(&self.voice_speed)
         {
             return Err(AccountError::InvalidRequest);
         }
@@ -434,8 +447,24 @@ impl TrainingSettings {
             "pieceless_pieces": self.pieces,
             "opening_blunder_max_moves": self.opening_moves,
             "show_opening_blunder_moves": self.show_opening_moves,
+            "move_announcer_enabled": self.voice_output,
+            "move_announcer_speed": f64::from(self.voice_speed) / 100.0 * NORMAL_VOICE_SPEED,
         }))
     }
+}
+
+/// The offered speed closest to the account's value.
+fn read_voice_speed(value: &serde_json::Value) -> u8 {
+    let percent = value
+        .as_f64()
+        .map_or(100.0, |speed| speed / NORMAL_VOICE_SPEED * 100.0);
+    VOICE_SPEEDS
+        .into_iter()
+        .min_by(|a, b| {
+            let distance = |speed: &u8| (f64::from(*speed) - percent).abs();
+            distance(a).total_cmp(&distance(b))
+        })
+        .unwrap_or(100)
 }
 
 pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
@@ -464,6 +493,10 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
         opening_blunder_max_moves: serde_json::Value,
         #[serde(default)]
         show_opening_blunder_moves: serde_json::Value,
+        #[serde(default)]
+        move_announcer_enabled: serde_json::Value,
+        #[serde(default)]
+        move_announcer_speed: serde_json::Value,
         #[serde(default)]
         last_training_config: serde_json::Value,
     }
@@ -518,6 +551,8 @@ pub(crate) fn settings(body: &[u8]) -> Result<TrainingSettings, AccountError> {
         pieces: PIECES.read(&wire.pieceless_pieces),
         opening_moves: OPENING_MOVES.read(&wire.opening_blunder_max_moves),
         show_opening_moves: wire.show_opening_blunder_moves.as_bool().unwrap_or(false),
+        voice_output: wire.move_announcer_enabled.as_bool().unwrap_or(false),
+        voice_speed: read_voice_speed(&wire.move_announcer_speed),
         last_quickstart: runs::last_quickstart(&wire.last_training_config),
     })
 }
@@ -1865,6 +1900,8 @@ mod tests {
             TrainingSettingField::Pieces,
             TrainingSettingField::OpeningMoves,
             TrainingSettingField::ShowOpeningMoves,
+            TrainingSettingField::VoiceOutput,
+            TrainingSettingField::VoiceSpeed,
         ];
         assert_eq!(
             change(every.to_vec()).body().unwrap(),
@@ -1890,7 +1927,7 @@ mod tests {
         let valid = json!({"puzzle_difficulty_offset":250,"selected_motif":"mateIn2","show_timer":true,"timer_mode":"down","timer_duration":180,"secret":"hidden"});
         let dto = settings(&serde_json::to_vec(&valid).unwrap()).unwrap();
         assert_eq!(dto.difficulty, 250);
-        assert_eq!(dto.body().unwrap().as_object().unwrap().len(), 13);
+        assert_eq!(dto.body().unwrap().as_object().unwrap().len(), 15);
         assert!(dto.rated_default);
         assert!(!dto.show_moves);
         // Shown unless the account turned it off on the website; Studio never writes it.
@@ -1923,7 +1960,7 @@ mod tests {
                 .as_object()
                 .unwrap()
                 .len(),
-            14
+            16
         );
         for (field, bad) in [
             ("puzzle_difficulty_offset", json!(42)),
@@ -3205,6 +3242,55 @@ mod tests {
         ] {
             assert_eq!(refused.body(), Err(AccountError::InvalidRequest));
         }
+    }
+
+    #[test]
+    fn the_voice_settings_are_read_as_an_offered_speed_and_saved_under_the_account_names() {
+        let read = |fields: Value| {
+            let mut wire = json!({"puzzle_difficulty_offset":0,"selected_motif":null,"show_timer":false,"timer_mode":"up","timer_duration":300});
+            for (name, value) in fields.as_object().unwrap() {
+                wire[name] = value.clone();
+            }
+            settings(&serde_json::to_vec(&wire).unwrap()).unwrap()
+        };
+        let voice = |fields| {
+            let settings = read(fields);
+            (settings.voice_output, settings.voice_speed)
+        };
+        assert_eq!(voice(json!({})), (false, 100));
+        assert_eq!(
+            voice(json!({"move_announcer_enabled":true,"move_announcer_speed":0.5})),
+            (true, 75)
+        );
+        // Every speed the website offers comes back exactly as the website stores it.
+        for (speed, percent) in [
+            (0.375, 50),
+            (0.5625, 75),
+            (0.75, 100),
+            (0.9375, 125),
+            (1.125, 150),
+        ] {
+            let set = read(json!({"move_announcer_enabled":true,"move_announcer_speed":speed}));
+            assert_eq!(set.voice_speed, percent);
+            let body = TrainingSettingsChange {
+                settings: set,
+                fields: vec![
+                    TrainingSettingField::VoiceOutput,
+                    TrainingSettingField::VoiceSpeed,
+                ],
+            }
+            .body()
+            .unwrap();
+            assert_eq!(
+                body,
+                json!({"move_announcer_enabled":true,"move_announcer_speed":speed})
+            );
+        }
+        let refused = TrainingSettings {
+            voice_speed: 90,
+            ..read(json!({}))
+        };
+        assert_eq!(refused.body(), Err(AccountError::InvalidRequest));
     }
 
     fn classify_request(guess: TrainingPuzzleType) -> TrainingClassifyRequest {

@@ -357,6 +357,8 @@ test.each([
                         pieces: 6,
                         openingMoves: 8,
                         showOpeningMoves: false,
+                        voiceOutput: false,
+                        voiceSpeed: 100,
                     },
                     fields: ["showMoves"],
                 });

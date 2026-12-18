@@ -2,7 +2,7 @@
 id: puzzles
 title: 戰術謎題與訓練
 summary: 透過 ChessRiddle 線上訓練或離線謎題資料庫進行戰術練習。
-source: 61baa3619f02c92b
+source: b27996448632d869
 ---
 
 若要開始解題，請開啟 [[page:new-tab]] 並點擊 {{label:Home.Card.Puzzle.Title}}。
@@ -16,6 +16,7 @@ source: 61baa3619f02c92b
   - {{label:Training.PreMoves}}：面板列出剛走的著法，但棋盤仍顯示這些著法之前的局面。請解答它們所到達的局面。
   - {{label:Training.Pieceless}}：棋盤是空的，面板列出棋子。{{label:Training.ShowPieces}} 會顯示它們。
   - {{label:Training.OpeningBlunder}}：{{label:Training.OpeningMoves}} 清單中有一步是對手的錯誤。先選取它，再輸入反駁著法。開啟 {{label:Training.ShowOpeningMoves}} 後，棋盤會跟隨清單。
+  - 點選面板標題列中的 {{label:Training.Voice.TurnOn}}，語音會讀出著法或棋子。按`空白鍵`播放或暫停。在你輸入著法之前，方向鍵在清單中移動。語音使用英語。
   - 顯示棋子或著法，或請求提示，都會使本次嘗試不計分。
 - 在{{label:Training.Evaluation.Mode}}中不走子。用棋盤旁的評估條或面板中的數字，從 -5 到 +5 估計引擎的評估。正值對白方有利。你的估計可以與實際值相差 40%，且至少允許相差 0.7 兵。{{label:Training.Settings.ShowMoves}} 在這裡不影響等級分。
 - 在{{label:Training.Conversion.Mode}}中你的局面明顯更好，在{{label:Training.Resistance.Mode}}中你的局面較差。找出最強的一步。兩種模式都只走一步，這一步最多可以比最佳著法差 1 兵，並且都計入你的局面等級分。

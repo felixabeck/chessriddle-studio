@@ -2,7 +2,7 @@
 id: puzzles
 title: 퍼즐과 전술 훈련
 summary: ChessRiddle 온라인 훈련 또는 오프라인 퍼즐 데이터베이스로 전술 문제 풀기.
-source: 61baa3619f02c92b
+source: b27996448632d869
 ---
 
 퍼즐을 풀려면 [[page:new-tab]]을 열고 {{label:Home.Card.Puzzle.Title}}을(를) 클릭하세요.
@@ -16,6 +16,7 @@ ChessRiddle 훈련을 사용할 수 있을 때는 퍼즐 패널 상단의 소스
   - {{label:Training.PreMoves}}: 패널에 방금 둔 수가 나오지만 보드는 그 이전 포지션을 보여 줍니다. 그 수들이 이르는 포지션을 푸세요.
   - {{label:Training.Pieceless}}: 보드는 비어 있고 패널에 기물이 나열됩니다. {{label:Training.ShowPieces}}를 켜면 기물이 보입니다.
   - {{label:Training.OpeningBlunder}}: {{label:Training.OpeningMoves}} 목록의 한 수가 상대의 실수입니다. 그 수를 선택한 다음 응징하는 수를 입력하세요. {{label:Training.ShowOpeningMoves}}를 켜면 보드가 목록을 따라갑니다.
+  - 패널 머리글의 {{label:Training.Voice.TurnOn}}를 누르면 음성이 수나 기물을 읽어 줍니다. `Space` 키로 재생하고 일시 정지합니다. 수를 입력하기 전까지 화살표 키로 목록을 이동합니다. 음성은 영어로 나옵니다.
   - 기물이나 수를 표시하거나 힌트를 요청하면 그 시도는 레이팅에 반영되지 않습니다.
 - {{label:Training.Evaluation.Mode}}에서는 수를 두지 않습니다. 보드 옆의 막대나 패널의 숫자로 엔진 평가를 -5에서 +5까지 추정하세요. 플러스는 백에게 유리합니다. 추정값은 실제 값의 40%까지, 최소 0.7폰까지 벗어나도 됩니다. {{label:Training.Settings.ShowMoves}} 설정은 여기서 레이팅에 영향을 주지 않습니다.
 - {{label:Training.Conversion.Mode}}에서는 내가 분명히 우세하고, {{label:Training.Resistance.Mode}}에서는 불리합니다. 가장 강한 수를 찾으세요. 둘 다 정확히 한 수만 두며, 최선의 수보다 최대 1폰까지 나빠도 됩니다. 둘 다 포지션 레이팅에 반영됩니다.

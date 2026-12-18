@@ -1,6 +1,7 @@
 import { Paper, Select, Switch } from "@mantine/core";
 import { makeSquare } from "chessops";
 import { roleToChar } from "chessops/util";
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import type { TrainingPuzzle, TrainingSettings } from "@/bindings";
 import { useFormatSan } from "@/hooks/useFormatSan";
@@ -17,6 +18,8 @@ import {
 import { announcedFrom, pieceList, type VisualizationType } from "@/utils/trainingVisualization";
 import TrainingCardHeader from "./TrainingCardHeader";
 import TrainingMoveList from "./TrainingMoveList";
+import TrainingVoiceControls, { TrainingVoiceSwitch } from "./TrainingVoiceControls";
+import type { TrainingVoice } from "./useTrainingVoice";
 import { TYPE_GLYPHS } from "./trainingLabels";
 import classes from "./TrainingVisualizationCard.module.css";
 
@@ -31,12 +34,15 @@ export default function TrainingVisualizationCard({
   state,
   values,
   settingsReady,
+  voice,
 }: {
   id: string;
   type: VisualizationType;
   state: TrainingSession;
   values: TrainingSettings;
   settingsReady: boolean;
+  /** Reads the card aloud; null while there is nothing to read. */
+  voice: TrainingVoice | null;
 }) {
   const { t } = useTranslation();
   const { puzzle, game, opening, phase } = state;
@@ -54,9 +60,12 @@ export default function TrainingVisualizationCard({
     openingBlunder: t("Training.OpeningMoves"),
   }[type];
   const announced = game ? game.length - 1 : PRE_MOVES.max;
+  // The half-move the announced moves start after.
+  const announcedAfter = game ? announcedFrom(game, values.preMoves) : 0;
   return (
     <Paper withBorder className={classes.card} data-training-visualization={type}>
       <TrainingCardHeader glyph={TYPE_GLYPHS[type]} title={title}>
+        {voice && <TrainingVoiceSwitch voice={voice} disabled={!settingsReady} />}
         {type === "pieceless" && (
           <Switch
             label={t("Training.ShowPieces")}
@@ -107,20 +116,26 @@ export default function TrainingVisualizationCard({
           />
         )}
       </TrainingCardHeader>
+      {voice?.enabled && <TrainingVoiceControls voice={voice} />}
       <div className={classes.body}>
         {type === "preMoves" && game && (
           <TrainingMoveList
-            from={announcedFrom(game, values.preMoves)}
-            moves={game.slice(announcedFrom(game, values.preMoves) + 1).map((step) => step.san)}
+            from={announcedAfter}
+            moves={game.slice(announcedAfter + 1).map((step) => step.san)}
+            current={voice?.enabled && voice.index > 0 ? announcedAfter + voice.index : undefined}
+            onSelect={voice?.enabled ? (ply) => voice.goTo(ply - announcedAfter) : undefined}
           />
         )}
-        {type === "pieceless" && puzzle && <PieceList puzzle={puzzle} />}
+        {type === "pieceless" && puzzle && (
+          <PieceList puzzle={puzzle} spoken={voice?.enabled ? voice.index : 0} />
+        )}
         {type === "openingBlunder" && game && opening && (
           <TrainingMoveList
             from={0}
             moves={game.slice(1, opening.limit + 1).map((step) => step.san)}
+            withStart
             current={opening.selected}
-            onSelect={(ply) => sessions.browseOpening(id, ply)}
+            onSelect={(ply) => (voice?.enabled ? voice.goTo(ply) : sessions.browseOpening(id, ply))}
           />
         )}
       </div>
@@ -160,26 +175,41 @@ function CountSelect({
   );
 }
 
-/** Both sides' pieces in the reader's notation; a pawn is its square, as in a written move. */
-function PieceList({ puzzle }: { puzzle: TrainingPuzzle }) {
+/**
+ * Both sides' pieces in the reader's notation; a pawn is its square, as in a written move. `spoken`
+ * counts the voice's announcements, in which each side's colour comes before its pieces.
+ */
+function PieceList({ puzzle, spoken }: { puzzle: TrainingPuzzle; spoken: number }) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
   const pieces = pieceList(puzzle.decisionFen);
-  return (["white", "black"] as const).map((side) => (
-    <p key={side} className={classes.pieces} data-training-pieces={side}>
-      <span
-        className={classes.side}
-        data-side={side}
-        role="img"
-        aria-label={side === "white" ? t("Fen.White") : t("Fen.Black")}
-      />
-      {pieces[side]
-        .map(({ role, square }) =>
-          formatSan(
-            `${role === "pawn" ? "" : roleToChar(role).toUpperCase()}${makeSquare(square)}`,
-          ),
-        )
-        .join(", ")}
-    </p>
-  ));
+  return (["white", "black"] as const).map((side) => {
+    const heading = side === "white" ? 1 : pieces.white.length + 2;
+    return (
+      <p key={side} className={classes.pieces} data-training-pieces={side}>
+        <span
+          className={classes.side}
+          data-side={side}
+          data-spoken={spoken === heading || undefined}
+          role="img"
+          aria-label={side === "white" ? t("Fen.White") : t("Fen.Black")}
+        />
+        <span>
+          {pieces[side].map(({ role, square }, index) => (
+            <Fragment key={square}>
+              {index > 0 && ", "}
+              <span
+                className={classes.piece}
+                data-spoken={spoken === heading + index + 1 || undefined}
+              >
+                {formatSan(
+                  `${role === "pawn" ? "" : roleToChar(role).toUpperCase()}${makeSquare(square)}`,
+                )}
+              </span>
+            </Fragment>
+          ))}
+        </span>
+      </p>
+    );
+  });
 }

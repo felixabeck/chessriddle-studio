@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzle e allenamento tattico
 summary: Risolvi esercizi tattici con l’allenamento online di ChessRiddle oppure con i database di puzzle offline.
-source: 61baa3619f02c92b
+source: b27996448632d869
 ---
 
 Per iniziare a risolvere puzzle, apri [[page:new-tab]] e fai clic su {{label:Home.Card.Puzzle.Title}}.
@@ -16,6 +16,7 @@ Quando l’allenamento ChessRiddle è disponibile, puoi passare tra {{label:Puzz
   - {{label:Training.PreMoves}}: il pannello elenca le ultime mosse giocate, ma la scacchiera mostra ancora la posizione precedente. Risolvi la posizione a cui portano.
   - {{label:Training.Pieceless}}: la scacchiera è vuota e il pannello elenca i pezzi. {{label:Training.ShowPieces}} li mostra.
   - {{label:Training.OpeningBlunder}}: una mossa nell’elenco {{label:Training.OpeningMoves}} è stata un errore del tuo avversario. Selezionala, poi inserisci la confutazione. Con {{label:Training.ShowOpeningMoves}} la scacchiera segue l’elenco.
+  - Con {{label:Training.Voice.TurnOn}}, nell’intestazione del pannello, una voce legge le mosse o i pezzi. `Spazio` la avvia e la mette in pausa. Finché non inserisci una mossa, le frecce scorrono l’elenco.
   - Mostrare i pezzi o le mosse, o chiedere un suggerimento, rende il tentativo non classificato.
 - In {{label:Training.Evaluation.Mode}} non giochi mosse. Stima la valutazione del motore da -5 a +5 con la barra accanto alla scacchiera o con il numero nel pannello. Più è meglio per il Bianco. La tua stima può scostarsi del 40% dal valore reale, e sempre di 0,7 pedoni. {{label:Training.Settings.ShowMoves}} qui non influisce sul punteggio.
 - In {{label:Training.Conversion.Mode}} stai chiaramente meglio, in {{label:Training.Resistance.Mode}} stai peggio. Trova la mossa più forte. Entrambe richiedono esattamente una mossa, che può essere fino a 1 pedone peggiore della migliore, e contano per il tuo punteggio posizionale.

@@ -53,6 +53,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The switch between ChessRiddle, offline databases and your lessons keeps normal corners when a narrow panel stacks it. It turned into an oval that cut off the selected option.
 - In ChessRiddle puzzles with "Show moves" off, the board marks the king that is really in check. When Black was in check, it marked the white king.
 - "Show a correct move" in the Endgames trainer now leads to the win: it shows the winning pawn move when there is one. Before, it could send your king back and forth until the position repeated and there was no correct move left to show.
+- A voice can read Pre-moves, Pieceless and Opening blunder puzzles aloud. Turn it on with the speaker button beside the moves or pieces, then play, pause, go back or forward, or click a move to hear it; the piece or move being read is marked. Five speeds are on offer, and Space plays and pauses. It is the recorded voice of chessriddle.com in English, German, French, Italian, Polish, Portuguese, Russian, Spanish and Turkish; in other languages it speaks English. The switch and the speed are shared with the website.
 
 ### Databases
 

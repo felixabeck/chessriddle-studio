@@ -32,3 +32,10 @@ test("Enter is the training's on every control while an open chooser owns it", (
 test("Enter anywhere else is the training's", () => {
     expect(leavesAlone("div", "Enter", true)).toBe(false);
 });
+
+test("Space presses a button reached with the keyboard, and nothing else", () => {
+    expect(leavesAlone("button", " ", true)).toBe(true);
+    expect(leavesAlone("button", " ", false)).toBe(false);
+    // Space does not follow a link.
+    expect(leavesAlone("a", " ", true)).toBe(false);
+});

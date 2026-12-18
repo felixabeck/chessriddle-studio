@@ -55,7 +55,8 @@ function reportPlaybackFailure(collection: string, kind: SoundKind, port: number
     );
 }
 
-async function getSoundServerPort(): Promise<number> {
+/** The loopback server of the bundled sounds and the voice recordings; 0 where there is none. */
+export async function getSoundServerPort(): Promise<number> {
     if (soundServerPort !== null) {
         return soundServerPort;
     }

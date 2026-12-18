@@ -48,6 +48,7 @@ import { difficultyOptions, motifLabel } from "./trainingLabels";
 import TrainingError, { trainingErrorMessage } from "./TrainingError";
 import { useTrainingSession, useTrainingTree } from "./useTrainingSession";
 import { useTrainingVariationChooser } from "./useTrainingVariationChooser";
+import { useTrainingVoice } from "./useTrainingVoice";
 import { useWebsitePage } from "./useWebsitePage";
 import classes from "./ChessRiddleTraining.module.css";
 
@@ -121,6 +122,7 @@ export default function ChessRiddleTraining({
     state;
   const tree = useTrainingTree(treeStore);
   const node = tree?.currentNode();
+  const voice = useTrainingVoice(id, state, values);
   const needsAccount =
     state.failedOperation !== "availability" && requiresChessRiddleConnection(state.error);
   // The area under the training column, as on the website: the engine with the verdict, before it
@@ -215,6 +217,7 @@ export default function ChessRiddleTraining({
     nextMoves: () => sessions.nextMoves(id),
     step: (action) => sessions.step(id, action),
     shortcutOptions,
+    enabled: !voice?.ownsMoveKeys,
   });
   // An open chooser takes the keys, as on the website: Enter plays its move and never submits.
   useHotkeys(
@@ -233,6 +236,14 @@ export default function ChessRiddleTraining({
   useHotkeys("?", () => !choice && setShortcutsOpen(true), {
     ...shortcutOptions,
     ignoreModifiers: true,
+  });
+  // The voice has the move keys until the first move is entered; before it there is no line to step.
+  const voiceKeys = { ...shortcutOptions, enabled: voice?.ownsMoveKeys ?? false };
+  useHotkeys(keys.PREVIOUS_MOVE.keys, () => voice?.goTo(voice.index - 1), voiceKeys);
+  useHotkeys(keys.NEXT_MOVE.keys, () => voice?.goTo(voice.index + 1), voiceKeys);
+  useHotkeys("space", () => !choice && voice?.togglePlaying(), {
+    ...shortcutOptions,
+    enabled: voice?.enabled ?? false,
   });
   const offlineAction = onOffline && (
     <Button variant="subtle" className={classes.offlineAction} onClick={onOffline}>
@@ -549,6 +560,14 @@ export default function ChessRiddleTraining({
             </Group>
           </dt>
           <dd>{t("Training.Shortcuts.SubmitAction")}</dd>
+          {voice?.enabled && (
+            <>
+              <dt>
+                <Kbd>{formatKeymap("Space")}</Kbd>
+              </dt>
+              <dd>{t("Training.Shortcuts.VoiceAction")}</dd>
+            </>
+          )}
           <dt>
             <Kbd>{formatKeymap(keys.PREVIOUS_MOVE.keys)}</Kbd>
           </dt>
@@ -575,6 +594,7 @@ export default function ChessRiddleTraining({
             state={state}
             values={values}
             settingsReady={settings.status === "ready"}
+            voice={voice}
           />
         </Portal>
       )}
