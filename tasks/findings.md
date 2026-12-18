@@ -35121,3 +35121,20 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Proof:** code read at `cee72b952`; measured by the root-cause lens on the 2026-11 Lichess broadcast source files: 4,030 non-standard `[Variant]` games carry no `[FEN]` tag (From Position 3,986, King of the Hill 25, Chess960 18, Fischerandom 1).
 * **Fix:** decide per variant: keep Chess960/From Position games that carry a start FEN (Studio supports them), skip or refuse the others with the importer's existing skipped-game count, so the user sees how many were left out. The catalog conversion's own variant skip (plan 2026-12-18-catalog-same-game-cleanup) is narrower and does not fix ordinary imports.
 * **Found by:** agy root-cause and pgn-index lenses, plan review round 1 of build run catalog-same-game-cleanup, 2026-12-18
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### The hosted Lichess Broadcasts database lacks the archive's first month (2020-01)
+
+* **ID:** f-20261218-07 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (comparing the cleaned build's input with the website's 83 months)
+* **Where:** `scripts/refresh-catalog-database.sh`, the `lichess` case: `done < <(tac "$WORK/src/list.txt")`.
+* **Defect:** upstream's `list.txt` ends without a newline, so `tac` prints its last line joined to the one before (`…2020-01.pgn.zsthttps://…2020-02.pgn.zst`). The script takes the basename, fetches only 2020-02 and never sees 2020-01. Nothing compares the number of files with the number of listed months.
+* **Failure scenario:** every Lichess Broadcasts file built by the script, the hosted 2026-11 release included, misses the 952 games of January 2020 (the Women's World Championship Goryachkina–Ju Wenjun among them), although its description says "every month up to 2026-11".
+* **Proof:** `tac list.txt | head -1` prints the joined line; 82 files converted for 83 listed months; `lichess_db_broadcast_2020-01.pgn.zst` holds 952 `[Event ` lines.
+* **Open question:** none
+* **Fix:** end the list with a newline before `tac` and stop when the number of files differs from the number of months; re-issue the Lichess file (2026-11.2) with all 83 months.
+* **Found by:** Claude Code session 5b247b0d, build run catalog-same-game-cleanup, 2026-12-18
