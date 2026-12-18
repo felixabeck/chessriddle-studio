@@ -31,8 +31,31 @@ index 3d3cd72449d19a96174e1f9399989058f87206c6..e0864694a4519bf11e68614fee5977a7
  }
  function addShape(drawable, cur) {
      const similar = drawable.shapes.find(s => sameEndpoints(s, cur));
+diff --git a/dist/svg.d.ts b/dist/svg.d.ts
+index ec86a2dfc57d7a763acc3f64bf7412a1e5068a5c..11d789d39d63d6bc3a212a53246d7b306a2319cd 100644
+--- a/dist/svg.d.ts
++++ b/dist/svg.d.ts
+@@ -3,6 +3,18 @@ import * as cg from './types.js';
+ export { createElement, setAttributes };
+ export declare function createDefs(): Element;
+ export declare function renderSvg(state: State, els: cg.Elements): void;
++/**
++ * The square mark's rounded-rectangle box around a square's centre, in the units of sizeX and
++ * sizeY, placed for a stroke of the given width (default: the drawn width). Never a negative size.
++ */
++export declare function squareMarkBox(center: cg.NumberPair, sizeX: number, sizeY: number, stroke?: number): {
++    x: number;
++    y: number;
++    width: number;
++    height: number;
++    rx: number;
++    ry: number;
++};
+ declare const createElement: (tagName: string) => SVGElement;
+ declare function setAttributes(el: SVGElement, attrs: {
+     [key: string]: any;
 diff --git a/dist/svg.js b/dist/svg.js
-index ff03f626138095fd6b2d8169874b0f9bd338be2e..1a66e4ee1e7e932a6b4bbdce48e0437e89c4e9b8 100644
+index ff03f626138095fd6b2d8169874b0f9bd338be2e..ca5046d4a9945b8a2bb9f7a4099456f2352c179b 100644
 --- a/dist/svg.js
 +++ b/dist/svg.js
 @@ -1,9 +1,25 @@
@@ -96,17 +119,67 @@ index ff03f626138095fd6b2d8169874b0f9bd338be2e..1a66e4ee1e7e932a6b4bbdce48e0437e
          }
      }
  }
-@@ -139,7 +161,7 @@ function renderShape(state, { shape, current, pendingErase, hash }, brushes, des
+@@ -139,9 +161,9 @@ function renderShape(state, { shape, current, pendingErase, hash }, brushes, des
          const el = setAttributes(createElement('g'), { cgHash: hash });
          svgs.push({ el });
          if (from[0] !== to[0] || from[1] !== to[1])
 -            el.appendChild(renderArrow(shape, brush, from, to, current, isShort(shape.dest, dests), pendingErase));
 +            el.appendChild(renderArrow(planeScope(state, !!shape.below), shape, brush, from, to, current, isShort(shape.dest, dests), pendingErase));
          else
-             el.appendChild(renderCircle(brushes[shape.brush], from, current, bounds, pendingErase));
+-            el.appendChild(renderCircle(brushes[shape.brush], from, current, bounds, pendingErase));
++            el.appendChild(renderSquareMark(brushes[shape.brush], from, current, bounds, pendingErase));
      }
-@@ -170,7 +192,7 @@ function renderCircle(brush, at, current, bounds, pendingErase) {
-         r: radius - widths[1] / 2,
+     if (shape.label) {
+         const label = shape.label;
+@@ -158,19 +180,47 @@ function renderShape(state, { shape, current, pendingErase, hash }, brushes, des
+     }
+     return svgs;
+ }
+-function renderCircle(brush, at, current, bounds, pendingErase) {
+-    const widths = circleWidth(), radius = (bounds.width + bounds.height) / (4 * Math.max(bounds.width, bounds.height));
+-    return setAttributes(createElement('circle'), {
++// ChessRiddle Studio: a marked square gets a rounded-square outline along its edge instead of a
++// circle. Pieces are widest at their base, where a circle crosses the square; the outline stays in
++// the corners, which pieces never reach. The print diagram draws the same outline through
++// squareMarkBox, so both stay alike.
++const squareMarkInset = 1 / 64;
++const squareMarkCornerRadius = 10 / 64;
++/** The outline's stroke width in square units: while drawing, then once drawn. */
++const squareMarkWidth = () => [3 / 64, 4 / 64];
++/**
++ * The outline's box around a square's centre, for a square sizeX wide and sizeY high in the same
++ * units, placed so a stroke of the given width keeps the same outer edge. The board passes the
++ * drawn width, so the thinner stroke while drawing does not move the outline. A square too small
++ * for the inset (a board not laid out yet measures 0 wide) gets an empty box, never a negative
++ * size, which the browser rejects.
++ */
++export function squareMarkBox(center, sizeX, sizeY, stroke = squareMarkWidth()[1]) {
++    const offset = squareMarkInset + stroke / 2;
++    const radius = squareMarkCornerRadius - stroke / 2;
++    return {
++        x: center[0] - sizeX / 2 + offset,
++        y: center[1] - sizeY / 2 + offset,
++        width: Math.max(0, sizeX - 2 * offset),
++        height: Math.max(0, sizeY - 2 * offset),
++        rx: radius,
++        ry: radius,
++    };
++}
++function renderSquareMark(brush, at, current, bounds, pendingErase) {
++    // A square's size in board units, as pos2user scales the board; 0 while the board has no size.
++    const scale = (side, other) => (other > 0 ? Math.min(1, side / other) : 0);
++    const box = squareMarkBox(at, scale(bounds.width, bounds.height), scale(bounds.height, bounds.width));
++    return setAttributes(createElement('rect'), {
++        class: 'cg-square-mark',
+         stroke: brush.color,
+-        'stroke-width': widths[current ? 0 : 1],
++        'stroke-width': squareMarkWidth()[current ? 0 : 1],
+         fill: 'none',
+         opacity: opacity(brush, current, pendingErase),
+-        cx: at[0],
+-        cy: at[1],
+-        r: radius - widths[1] / 2,
++        ...box,
      });
  }
 -function renderArrow(s, brush, from, to, current, shorten, pendingErase) {
@@ -114,7 +187,7 @@ index ff03f626138095fd6b2d8169874b0f9bd338be2e..1a66e4ee1e7e932a6b4bbdce48e0437e
      function renderLine(isHilite) {
          const m = arrowMargin(shorten && !current), dx = to[0] - from[0], dy = to[1] - from[1], angle = Math.atan2(dy, dx), xo = Math.cos(angle) * m, yo = Math.sin(angle) * m;
          const hilite = hiliteOf(s);
-@@ -178,7 +200,7 @@ function renderArrow(s, brush, from, to, current, shorten, pendingErase) {
+@@ -178,7 +228,7 @@ function renderArrow(s, brush, from, to, current, shorten, pendingErase) {
              stroke: isHilite ? hilite.color : brush.color,
              'stroke-width': lineWidth(brush, current) * (isHilite ? 1.14 : 1),
              'stroke-linecap': 'round',
@@ -123,7 +196,7 @@ index ff03f626138095fd6b2d8169874b0f9bd338be2e..1a66e4ee1e7e932a6b4bbdce48e0437e
              opacity: s.modifiers?.hilite && !pendingErase ? 1 : opacity(brush, current, pendingErase),
              x1: from[0],
              y1: from[1],
-@@ -189,16 +211,16 @@ function renderArrow(s, brush, from, to, current, shorten, pendingErase) {
+@@ -189,16 +239,16 @@ function renderArrow(s, brush, from, to, current, shorten, pendingErase) {
      if (!s.modifiers?.hilite)
          return renderLine(false);
      const g = setAttributes(createElement('g'), { opacity: brush.opacity });
@@ -143,3 +216,11 @@ index ff03f626138095fd6b2d8169874b0f9bd338be2e..1a66e4ee1e7e932a6b4bbdce48e0437e
          orient: 'auto',
          overflow: 'visible',
          markerWidth: 4,
+@@ -259,7 +309,6 @@ const makeCustomBrush = (base, modifiers) => !modifiers
+         lineWidth: Math.round(modifiers.lineWidth || base.lineWidth),
+         key: [base.key, modifiers.lineWidth].filter(x => x).join(''),
+     };
+-const circleWidth = () => [3 / 64, 4 / 64];
+ const lineWidth = (brush, current) => ((brush.lineWidth || 10) * (current ? 0.85 : 1)) / 64;
+ function hiliteOf(shape) {
+     const hilite = shape.modifiers?.hilite;

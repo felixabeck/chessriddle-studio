@@ -204,7 +204,7 @@ test("board-wood-texture: arrows from PGN drawings keep finite coordinates when 
 
     const arrows = board.locator("svg.cg-shapes g[cgHash] line");
     await expect(arrows).toHaveCount(6);
-    await expect(board.locator("svg.cg-shapes g[cgHash] circle")).toHaveCount(6);
+    await expect(board.locator("svg.cg-shapes g[cgHash] rect.cg-square-mark")).toHaveCount(6);
     const coordinates = await arrows.evaluateAll((lines) =>
         lines.flatMap((line) =>
             ["x1", "y1", "x2", "y2"].map((name) => Number(line.getAttribute(name))),

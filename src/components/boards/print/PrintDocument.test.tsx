@@ -486,7 +486,7 @@ test("one column needs more pages than two, and page numbers off print no footer
   expect(pages()[0].querySelectorAll("[data-print-column]")).toHaveLength(1);
 });
 
-test("the paper diagram draws the move highlight, a check, an arrow and a ringed square", async () => {
+test("the paper diagram draws the move highlight, a check, an arrow and marked squares", async () => {
   play("e4", "e5", "Qh5", "Nc6", "Qxf7");
   tree.getState().toggleDiagram();
   const annotated = editableRoot();
@@ -495,6 +495,7 @@ test("the paper diagram draws the move highlight, a check, an arrow and a ringed
   node.shapes = [
     { orig: "f7", dest: "e8", brush: "red" },
     { orig: "e8", dest: "e8", brush: "yellow" },
+    { orig: "a1", brush: "green" },
     { orig: "d1" },
   ];
   await render(snapshot({ root: annotated }));
@@ -502,8 +503,29 @@ test("the paper diagram draws the move highlight, a check, an arrow and a ringed
   expect(diagram.querySelectorAll("[data-print-last-move]")).toHaveLength(2);
   expect(diagram.querySelector("[data-print-check]")).not.toBeNull();
   expect(diagram.querySelectorAll("[data-print-arrow]")).toHaveLength(1);
-  // A ringed square from PGN `%csl` (`dest` equal to `orig`); a shape without a brush draws nothing.
-  expect(diagram.querySelectorAll("circle")).toHaveLength(1);
+  // Marked squares from PGN `%csl` (`dest` equal to `orig`) and from a drawing without a
+  // destination; a shape without a brush draws nothing.
+  const marks = [...diagram.querySelectorAll("[data-print-square-mark]")];
+  expect(marks.map((mark) => mark.tagName.toLowerCase())).toEqual(["rect", "rect"]);
+  expect(diagram.querySelectorAll("circle")).toHaveLength(0);
+  // Board units (1 = a square), White at the bottom: e8 is column 4 of row 0, a1 column 0 of
+  // row 7. The outline's outer edge sits 1/64 inside the square with a 10/64 outer corner, and
+  // print keeps the brush's line width (10/64), stronger than the board's.
+  const stroke = 10 / 64;
+  for (const [mark, left, top] of [
+    [marks[0], 4, 0],
+    [marks[1], 0, 7],
+  ] as const) {
+    const [x, y, width, height, rx] = ["x", "y", "width", "height", "rx"].map((name) =>
+      Number(mark.getAttribute(name)),
+    );
+    expect(Number(mark.getAttribute("stroke-width"))).toBeCloseTo(stroke, 10);
+    expect(x - stroke / 2).toBeCloseTo(left + 1 / 64, 10);
+    expect(y - stroke / 2).toBeCloseTo(top + 1 / 64, 10);
+    expect(width + stroke).toBeCloseTo(1 - 2 / 64, 10);
+    expect(height + stroke).toBeCloseTo(1 - 2 / 64, 10);
+    expect(rx + stroke / 2).toBeCloseTo(10 / 64, 10);
+  }
   expect(diagram.querySelectorAll("[data-print-piece]")).toHaveLength(31);
 });
 

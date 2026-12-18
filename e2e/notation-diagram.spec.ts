@@ -63,7 +63,7 @@ for (const tableView of [false, true]) {
         // The marker itself is never shown as text.
         await expect(notation).not.toContainText("[#]");
         await expect(diagram).toContainText("The knight attacks e5.");
-        // One circle and one arrow, drawn on the small board.
+        // One square mark and one arrow, drawn on the small board.
         await expect(board.locator("svg.cg-shapes g[cgHash]")).toHaveCount(2);
         await expect(board.locator("svg.cg-shapes line")).toHaveCount(1);
         await expect(board.locator("coords")).toHaveCount(0);

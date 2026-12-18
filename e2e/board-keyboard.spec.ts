@@ -829,16 +829,16 @@ test("board-keyboard: user marks coexist, toggle individually, persist per node 
     const start = page.getByRole("button", { name: "Go to start", exact: true });
     await start.click();
     const svg = page.locator(".cg-wrap svg.cg-shapes").first();
-    const circles = svg.locator("g[cgHash] circle");
+    const squareMarks = svg.locator("g[cgHash] rect.cg-square-mark");
     const arrows = svg.locator("g[cgHash] line");
     await drawMark(page, board, "c4");
-    await expect(circles).toHaveCount(1);
+    await expect(squareMarks).toHaveCount(1);
     await drawMark(page, board, "d4");
-    await expect(circles).toHaveCount(2);
-    const retainedCircle = await circles.last().getAttribute("cx");
+    await expect(squareMarks).toHaveCount(2);
+    const retainedMark = await squareMarks.last().getAttribute("x");
     await drawMark(page, board, "c4");
-    await expect(circles).toHaveCount(1);
-    await expect(circles).toHaveAttribute("cx", retainedCircle!);
+    await expect(squareMarks).toHaveCount(1);
+    await expect(squareMarks).toHaveAttribute("x", retainedMark!);
     await drawMark(page, board, "a3", "a5");
     await expect(arrows).toHaveCount(1);
     await drawMark(page, board, "b3", "b5");
@@ -847,28 +847,28 @@ test("board-keyboard: user marks coexist, toggle individually, persist per node 
     await drawMark(page, board, "a3", "a5");
     await expect(arrows).toHaveCount(1);
     await expect(arrows).toHaveAttribute("x1", retainedArrow!);
-    await expect(circles).toHaveCount(1);
+    await expect(squareMarks).toHaveCount(1);
     await capture("board-multiple-user-drawings");
 
     await page.getByRole("button", { name: "Next move", exact: true }).click();
-    await expect(circles).toHaveCount(0);
+    await expect(squareMarks).toHaveCount(0);
     await expect(arrows).toHaveCount(0);
     await drawMark(page, board, "f5");
-    await expect(circles).toHaveCount(1);
+    await expect(squareMarks).toHaveCount(1);
     await start.click();
-    await expect(circles).toHaveCount(1);
+    await expect(squareMarks).toHaveCount(1);
     await expect(arrows).toHaveCount(1);
-    await expect(circles).toHaveAttribute("cx", retainedCircle!);
+    await expect(squareMarks).toHaveAttribute("x", retainedMark!);
     await preserveStorageForReload(page);
-    await expect(circles).toHaveCount(1);
+    await expect(squareMarks).toHaveCount(1);
     await expect(arrows).toHaveCount(1);
     await drawMark(page, board, "d4");
-    await expect(circles).toHaveCount(0);
+    await expect(squareMarks).toHaveCount(0);
     await expect(arrows).toHaveCount(1);
     await board.click();
     await expect(arrows).toHaveCount(0);
     await page.getByRole("button", { name: "Next move", exact: true }).click();
-    await expect(circles).toHaveCount(1);
+    await expect(squareMarks).toHaveCount(1);
 });
 
 test("board-keyboard: explicit keep-drawings preference survives left clicks and still permits toggling", async ({
@@ -878,13 +878,13 @@ test("board-keyboard: explicit keep-drawings preference survives left clicks and
     await page.goto("/");
     await page.getByRole("button", { name: /^Analysis Board$/ }).click();
     const board = page.locator("cg-board").first();
-    const circles = page.locator(".cg-wrap svg.cg-shapes g[cgHash] circle");
+    const squareMarks = page.locator(".cg-wrap svg.cg-shapes g[cgHash] rect.cg-square-mark");
     await drawMark(page, board, "c4");
-    await expect(circles).toHaveCount(1);
+    await expect(squareMarks).toHaveCount(1);
     await board.click();
-    await expect(circles).toHaveCount(1);
+    await expect(squareMarks).toHaveCount(1);
     await drawMark(page, board, "c4");
-    await expect(circles).toHaveCount(0);
+    await expect(squareMarks).toHaveCount(0);
 });
 
 test("board-keyboard: PGN imports render six named arrow and square colors despite bad neighbors", async ({
@@ -929,7 +929,7 @@ test("board-keyboard: PGN imports render six named arrow and square colors despi
     await expect(board).toBeVisible();
     const svg = board.locator("svg.cg-shapes");
     await expect(svg.locator("g[cgHash] line")).toHaveCount(6);
-    await expect(svg.locator("g[cgHash] circle")).toHaveCount(6);
+    await expect(svg.locator("g[cgHash] rect.cg-square-mark")).toHaveCount(6);
     const colors = {
         red: "#882020",
         green: "#15781B",
@@ -941,7 +941,7 @@ test("board-keyboard: PGN imports render six named arrow and square colors despi
     const strokes: string[] = [];
     for (const [name, color] of Object.entries(colors)) {
         const arrow = svg.locator(`g[cgHash*=',${name}'] line`);
-        const square = svg.locator(`g[cgHash*=',${name}'] circle`);
+        const square = svg.locator(`g[cgHash*=',${name}'] rect.cg-square-mark`);
         await expect(arrow).toHaveCount(1);
         await expect(square).toHaveCount(1);
         await expect(arrow).toHaveAttribute("stroke", color);
@@ -952,13 +952,13 @@ test("board-keyboard: PGN imports render six named arrow and square colors despi
     await page.mouse.move(0, 0);
     await capture("board-six-color-pgn-drawings");
     await drawMark(page, board.locator("cg-board"), "b5");
-    await expect(svg.locator("g[cgHash] circle")).toHaveCount(5);
-    await expect(svg.locator("g[cgHash*=',green'] circle")).toHaveCount(0);
+    await expect(svg.locator("g[cgHash] rect.cg-square-mark")).toHaveCount(5);
+    await expect(svg.locator("g[cgHash*=',green'] rect.cg-square-mark")).toHaveCount(0);
     await expect(svg.locator("g[cgHash] line")).toHaveCount(6);
     await drawMark(page, board.locator("cg-board"), "b2", "b4");
     await expect(svg.locator("g[cgHash] line")).toHaveCount(5);
     await expect(svg.locator("g[cgHash*=',green'] line")).toHaveCount(0);
-    await expect(svg.locator("g[cgHash] circle")).toHaveCount(5);
+    await expect(svg.locator("g[cgHash] rect.cg-square-mark")).toHaveCount(5);
 });
 
 test("board-keyboard: refuses an excess-material engine game with its localized position message", async ({

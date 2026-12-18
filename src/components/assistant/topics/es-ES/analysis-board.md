@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tablero de análisis, variantes, comentarios y flechas
 summary: Introduce jugadas, edita posiciones, gestiona variantes, escribe comentarios, añade anotaciones y dibuja flechas en el tablero.
-source: 84f09d1e96b5eb17
+source: beef053e67c02284
 ---
 
 Abre un tablero de análisis desde [[page:new-tab]] haciendo clic en {{label:Home.Card.AnalysisBoard.Title}} o abriendo una partida o repertorio guardado desde [[page:library]].
@@ -22,7 +22,7 @@ Jugar una jugada distinta desde una posición anterior crea una variante. Haz cl
 
 Para anotar jugadas y escribir comentarios, abre la pestaña {{label:Board.Tabs.Annotate}}. Haz clic en un símbolo de calidad de jugada (o pulsa las teclas del 1 al 6) para alternar `!!`, `!`, `!?`, `?!`, `?` o `??`, o haz clic en {{label:Annotate.ShowMore}} para ver símbolos de evaluación y posicionales. Debajo de los símbolos, usa el editor de texto enriquecido para escribir comentarios con formato y activar diagramas integrados en el tablero.
 
-Para dibujar flechas y resaltar casillas, haz clic derecho y arrastra sobre el tablero (o haz clic derecho en una casilla para dibujar un círculo). Mantén pulsadas teclas modificadoras para usar otros colores: Mayús para {{label:Settings.Drawing.Red}}, Alt para {{label:Settings.Drawing.Blue}}, Mayús+Alt para {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd en macOS) para {{label:Settings.Drawing.Orange}} y Ctrl+Alt (Cmd+Alt en macOS) para {{label:Settings.Drawing.Cyan}}. Mientras mantienes pulsada una de estas teclas sobre el tablero, un pequeño punto junto al puntero del ratón muestra el color con el que dibujará el clic derecho. Consulta la lista completa de dibujo en [[settings-category:keybinds]].
+Para dibujar flechas y resaltar casillas, haz clic derecho y arrastra sobre el tablero (o haz clic derecho en una casilla para marcarla). Mantén pulsadas teclas modificadoras para usar otros colores: Mayús para {{label:Settings.Drawing.Red}}, Alt para {{label:Settings.Drawing.Blue}}, Mayús+Alt para {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd en macOS) para {{label:Settings.Drawing.Orange}} y Ctrl+Alt (Cmd+Alt en macOS) para {{label:Settings.Drawing.Cyan}}. Mientras mantienes pulsada una de estas teclas sobre el tablero, un pequeño punto junto al puntero del ratón muestra el color con el que dibujará el clic derecho. Consulta la lista completa de dibujo en [[settings-category:keybinds]].
 
 La pestaña {{label:Board.Tabs.Info}} muestra las cabeceras de la partida, el FEN, el texto PGN y estadísticas del árbol, y te permite cambiar entre partidas en un archivo PGN con varias partidas.
 

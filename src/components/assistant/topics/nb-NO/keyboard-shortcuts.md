@@ -2,7 +2,7 @@
 id: keyboard-shortcuts
 title: Tastatursnarveier og tegnemodifikatorer
 summary: Se, tilpass og tilbakestill tastatursnarveier i grupperte tabeller, og lær musemodifikatorene for å tegne piler.
-source: e82fcfca734ca0bd
+source: 68071b6f0cd10d41
 ---
 
 Se og tilpass alle tastatursnarveier i [[settings-category:keybinds]] ({{label:Settings.Keybinds}}) på [[page:settings]]. Snarveiene står i grupper med overskrift. Klikk på en snarvei i en gruppe for å ta opp en ny tastekombinasjon, eller klikk {{label:Common.Reset}} ved overskriften for å gjenopprette alle standardverdier.
@@ -16,4 +16,4 @@ Vanlige standardsnarveier (med Ctrl på Windows/Linux og Cmd på macOS):
 - Fullskjerm: `F11` på Windows/Linux, `Ctrl+Cmd+F` på macOS.
 - Fokusmodus: {{label:Settings.Keybinds.Actions.TOGGLE_FOCUS_MODE}} (`Ctrl/Cmd+Shift+F`) skjuler toppfeltet med fanene og vindusknappene. Flytt pekeren til øvre kant av vinduet for å vise det igjen en liten stund.
 
-Nederst i [[settings-category:keybinds]] står også musmodifikatorene for {{label:Settings.Drawing}} til å tegne fargede piler og sirkler på brettet.
+Nederst i [[settings-category:keybinds]] står også musmodifikatorene for {{label:Settings.Drawing}} til å tegne fargede piler og feltmarkeringer på brettet.

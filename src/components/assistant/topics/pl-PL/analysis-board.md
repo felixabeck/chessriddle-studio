@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tablica analizy, warianty, komentarze i strzałki
 summary: Wprowadzaj ruchy, edytuj pozycje, zarządzaj wariantami, pisz komentarze, dodawaj adnotacje i rysuj strzałki na szachownicy.
-source: 84f09d1e96b5eb17
+source: beef053e67c02284
 ---
 
 Otwórz tablicę analizy z [[page:new-tab]], klikając {{label:Home.Card.AnalysisBoard.Title}}, albo otwierając zapisaną partię lub repertuar z [[page:library]].
@@ -22,7 +22,7 @@ Zagranie innego ruchu z wcześniejszej pozycji tworzy wariant. Kliknij prawym pr
 
 Aby oceniać ruchy i pisać komentarze, otwórz kartę {{label:Board.Tabs.Annotate}}. Kliknij symbol oceny ruchu (lub naciśnij klawisze od 1 do 6), aby przełączyć `!!`, `!`, `!?`, `?!`, `?` lub `??`, albo kliknij {{label:Annotate.ShowMore}}, aby zobaczyć symbole oceny pozycji. Poniżej symboli użyj edytora tekstu sformatowanego do pisania komentarzy i wstawiania diagramów szachownicy w treści.
 
-Aby rysować strzałki i wyróżniać pola, przytrzymaj prawy przycisk myszy i przeciągnij po szachownicy (lub kliknij pole prawym przyciskiem, aby narysować okrąg). Przytrzymaj klawisze modyfikujące, aby zmienić kolor: Shift dla {{label:Settings.Drawing.Red}}, Alt dla {{label:Settings.Drawing.Blue}}, Shift+Alt dla {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd na macOS) dla {{label:Settings.Drawing.Orange}} i Ctrl+Alt (Cmd+Alt na macOS) dla {{label:Settings.Drawing.Cyan}}. Gdy przytrzymujesz jeden z tych klawiszy nad szachownicą, mała kropka obok wskaźnika myszy pokazuje kolor, którym narysuje prawy przycisk. Pełną listę rysowania znajdziesz w [[settings-category:keybinds]].
+Aby rysować strzałki i wyróżniać pola, przytrzymaj prawy przycisk myszy i przeciągnij po szachownicy (lub kliknij pole prawym przyciskiem, aby je zaznaczyć). Przytrzymaj klawisze modyfikujące, aby zmienić kolor: Shift dla {{label:Settings.Drawing.Red}}, Alt dla {{label:Settings.Drawing.Blue}}, Shift+Alt dla {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd na macOS) dla {{label:Settings.Drawing.Orange}} i Ctrl+Alt (Cmd+Alt na macOS) dla {{label:Settings.Drawing.Cyan}}. Gdy przytrzymujesz jeden z tych klawiszy nad szachownicą, mała kropka obok wskaźnika myszy pokazuje kolor, którym narysuje prawy przycisk. Pełną listę rysowania znajdziesz w [[settings-category:keybinds]].
 
 Karta {{label:Board.Tabs.Info}} wyświetla nagłówki partii, FEN, tekst PGN oraz statystyki drzewa i pozwala przełączać się między partiami w pliku PGN zawierającym wiele partii.
 

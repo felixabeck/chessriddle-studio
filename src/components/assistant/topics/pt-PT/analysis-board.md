@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tabuleiro de análise, variantes, comentários e setas
 summary: Introduza lances, edite posições, gira variantes, escreva comentários, adicione anotações e desenhe setas no tabuleiro.
-source: 84f09d1e96b5eb17
+source: beef053e67c02284
 ---
 
 Abra um tabuleiro de análise a partir de [[page:new-tab]] clicando em {{label:Home.Card.AnalysisBoard.Title}}, ou abrindo uma partida ou repertório guardado a partir de [[page:library]].
@@ -22,7 +22,7 @@ Jogar um lance diferente a partir de uma posição anterior cria uma variante. C
 
 Para anotar lances e escrever comentários, abra o separador {{label:Board.Tabs.Annotate}}. Clique num símbolo de qualidade de lance (ou prima as teclas 1 a 6) para alternar `!!`, `!`, `!?`, `?!`, `?` ou `??`, ou clique em {{label:Annotate.ShowMore}} para ver símbolos de avaliação e posicionais. Abaixo dos símbolos, utilize o editor de texto formatado para escrever comentários e alternar diagramas de tabuleiro em linha.
 
-Para desenhar setas e destacar casas, clique com o botão direito do rato e arraste no tabuleiro (ou clique com o botão direito numa casa para desenhar um círculo). Mantenha premidas teclas modificadoras para escolher outras cores: Shift para {{label:Settings.Drawing.Red}}, Alt para {{label:Settings.Drawing.Blue}}, Shift+Alt para {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd no macOS) para {{label:Settings.Drawing.Orange}} e Ctrl+Alt (Cmd+Alt no macOS) para {{label:Settings.Drawing.Cyan}}. Enquanto mantém premida uma destas teclas sobre o tabuleiro, um pequeno ponto junto ao ponteiro do rato mostra a cor com que o clique direito irá desenhar. Consulte a lista completa de desenho em [[settings-category:keybinds]].
+Para desenhar setas e destacar casas, clique com o botão direito do rato e arraste no tabuleiro (ou clique com o botão direito numa casa para a marcar). Mantenha premidas teclas modificadoras para escolher outras cores: Shift para {{label:Settings.Drawing.Red}}, Alt para {{label:Settings.Drawing.Blue}}, Shift+Alt para {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd no macOS) para {{label:Settings.Drawing.Orange}} e Ctrl+Alt (Cmd+Alt no macOS) para {{label:Settings.Drawing.Cyan}}. Enquanto mantém premida uma destas teclas sobre o tabuleiro, um pequeno ponto junto ao ponteiro do rato mostra a cor com que o clique direito irá desenhar. Consulte a lista completa de desenho em [[settings-category:keybinds]].
 
 O separador {{label:Board.Tabs.Info}} mostra os cabeçalhos da partida, a FEN, o texto PGN e as estatísticas da árvore, permitindo também alternar entre partidas num ficheiro PGN com várias partidas.
 

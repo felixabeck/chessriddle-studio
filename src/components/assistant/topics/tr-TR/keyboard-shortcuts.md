@@ -2,7 +2,7 @@
 id: keyboard-shortcuts
 title: Klavye kısayolları ve çizim değiştiricileri
 summary: Gruplu tablolarda klavye kısayollarını görüntüleyin, özelleştirin ve sıfırlayın; ok çizmek için fare değiştiricilerini öğrenin.
-source: e82fcfca734ca0bd
+source: 68071b6f0cd10d41
 ---
 
 Tüm klavye kısayollarını [[page:settings]] üzerindeki [[settings-category:keybinds]] ({{label:Settings.Keybinds}}) içinde görüntüleyin ve özelleştirin. Kısayollar başlıklı gruplarda listelenir. Yeni bir tuş kombinasyonu kaydetmek için bir gruptaki herhangi bir kısayola tıklayın veya tüm varsayılanları geri yüklemek için başlığın yanındaki {{label:Common.Reset}} öğesine tıklayın.
@@ -16,4 +16,4 @@ Yaygın varsayılan kısayollar (Windows/Linux'ta Ctrl ve macOS'ta Cmd kullanıl
 - Tam ekran: Windows/Linux'ta `F11`, macOS'ta `Ctrl+Cmd+F`.
 - Odak modu: {{label:Settings.Keybinds.Actions.TOGGLE_FOCUS_MODE}} (`Ctrl/Cmd+Shift+F`), sekmeleri ve pencere düğmelerini içeren üst çubuğu gizler. Kısa süreliğine yeniden görmek için işaretçiyi pencerenin üst kenarına götürün.
 
-[[settings-category:keybinds]] bölümünün alt kısmında tahta üzerinde renkli oklar ve daireler çizmek için {{label:Settings.Drawing}} fare değiştiricileri de listelenir.
+[[settings-category:keybinds]] bölümünün alt kısmında tahta üzerinde renkli oklar ve kare işaretleri çizmek için {{label:Settings.Drawing}} fare değiştiricileri de listelenir.

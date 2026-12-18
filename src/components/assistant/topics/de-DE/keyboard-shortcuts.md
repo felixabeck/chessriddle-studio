@@ -2,7 +2,7 @@
 id: keyboard-shortcuts
 title: Tastenkürzel und Zeichen-Modifikatoren
 summary: Tastenkürzel in gruppierten Tabellen ansehen, anpassen und zurücksetzen sowie die Maus-Modifikatoren zum Pfeilezeichnen kennenlernen.
-source: e82fcfca734ca0bd
+source: 68071b6f0cd10d41
 ---
 
 Alle Tastenkürzel kannst du unter [[settings-category:keybinds]] ({{label:Settings.Keybinds}}) auf [[page:settings]] einsehen und anpassen. Die Kürzel stehen in betitelten Gruppen. Klicke auf ein Kürzel in einer Gruppe, um eine neue Tastenkombination aufzunehmen, oder klicke auf {{label:Common.Reset}} neben der Überschrift, um alle Standardwerte wiederherzustellen.
@@ -16,4 +16,4 @@ Häufige Standardkürzel (Strg unter Windows/Linux und Cmd unter macOS):
 - Vollbild: `F11` unter Windows/Linux, `Ctrl+Cmd+F` unter macOS.
 - Fokusmodus: {{label:Settings.Keybinds.Actions.TOGGLE_FOCUS_MODE}} (`Ctrl/Cmd+Shift+F`) blendet die Kopfzeile mit den Tabs und Fensterknöpfen aus. Bewege den Mauszeiger an den oberen Fensterrand, um sie kurz wieder einzublenden.
 
-Ganz unten unter [[settings-category:keybinds]] stehen außerdem die Maus-Modifikatoren für {{label:Settings.Drawing}} zum Zeichnen farbiger Pfeile und Kreise auf dem Brett.
+Ganz unten unter [[settings-category:keybinds]] stehen außerdem die Maus-Modifikatoren für {{label:Settings.Drawing}} zum Zeichnen farbiger Pfeile und Feldmarkierungen auf dem Brett.

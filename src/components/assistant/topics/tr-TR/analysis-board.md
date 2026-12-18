@@ -2,7 +2,7 @@
 id: analysis-board
 title: Analiz tahtası, varyasyonlar, yorumlar ve oklar
 summary: Hamle girme, konum düzenleme, varyasyonları yönetme, yorum yazma, açıklama ekleme ve tahta üzerinde oklar çizme.
-source: 84f09d1e96b5eb17
+source: beef053e67c02284
 ---
 
 [[page:new-tab]] üzerinden {{label:Home.Card.AnalysisBoard.Title}} öğesine tıklayarak veya [[page:library]] sayfasından kayıtlı bir oyun ya da repertuvar açarak bir analiz tahtası açın.
@@ -22,7 +22,7 @@ Oyunu PGN olarak kopyalamak için {{label:Board.Action.More}} içinde {{label:Bo
 
 Hamlelere açıklama eklemek ve yorum yazmak için {{label:Board.Tabs.Annotate}} sekmesini açın. `!!`, `!`, `!?`, `?!`, `?` veya `??` sembollerini değiştirmek için bir hamle kalitesi sembolüne tıklayın (ya da 1 ile 6 arasındaki tuşlara basın); değerlendirme ve konumsal semboller için {{label:Annotate.ShowMore}} düğmesine tıklayın. Sembollerin altında biçimlendirilmiş yorumlar yazmak ve satır içi tahta diyagramlarını açıp kapatmak için zengin metin düzenleyicisini kullanın.
 
-Ok çizmek ve kareleri vurgulamak için tahta üzerinde sağ tıklayıp sürükleyin (veya daire çizmek için bir kareye sağ tıklayın). Farklı renkler için değiştirici tuşları basılı tutun: {{label:Settings.Drawing.Red}} için Shift, {{label:Settings.Drawing.Blue}} için Alt, {{label:Settings.Drawing.Yellow}} için Shift+Alt, {{label:Settings.Drawing.Orange}} için Ctrl (macOS'ta Cmd) ve {{label:Settings.Drawing.Cyan}} için Ctrl+Alt (macOS'ta Cmd+Alt). Bu tuşlardan birini tahtanın üzerindeyken basılı tuttuğunuzda, fare imlecinin yanındaki küçük nokta sağ tıklamanın çizeceği rengi gösterir. Çizim listesinin tamamını [[settings-category:keybinds]] bölümünde görebilirsiniz.
+Ok çizmek ve kareleri vurgulamak için tahta üzerinde sağ tıklayıp sürükleyin (veya bir kareyi işaretlemek için kareye sağ tıklayın). Farklı renkler için değiştirici tuşları basılı tutun: {{label:Settings.Drawing.Red}} için Shift, {{label:Settings.Drawing.Blue}} için Alt, {{label:Settings.Drawing.Yellow}} için Shift+Alt, {{label:Settings.Drawing.Orange}} için Ctrl (macOS'ta Cmd) ve {{label:Settings.Drawing.Cyan}} için Ctrl+Alt (macOS'ta Cmd+Alt). Bu tuşlardan birini tahtanın üzerindeyken basılı tuttuğunuzda, fare imlecinin yanındaki küçük nokta sağ tıklamanın çizeceği rengi gösterir. Çizim listesinin tamamını [[settings-category:keybinds]] bölümünde görebilirsiniz.
 
 {{label:Board.Tabs.Info}} sekmesi oyun başlıklarını, FEN'i, PGN metnini ve ağaç istatistiklerini gösterir; ayrıca çok oyunlu bir PGN dosyasındaki oyunlar arasında geçiş yapmanızı sağlar.
 

@@ -2,7 +2,7 @@
 id: keyboard-shortcuts
 title: Atalhos de teclado e modificadores de desenho
 summary: Veja, personalize e reponha atalhos de teclado em tabelas agrupadas e aprenda os modificadores do rato para desenhar setas.
-source: e82fcfca734ca0bd
+source: 68071b6f0cd10d41
 ---
 
 Veja e personalize todos os atalhos de teclado em [[settings-category:keybinds]] ({{label:Settings.Keybinds}}) em [[page:settings]]. Os atalhos aparecem em grupos com título. Clique num atalho de um grupo para gravar uma nova combinação, ou clique em {{label:Common.Reset}} junto ao cabeçalho para restaurar todos os valores predefinidos.
@@ -16,4 +16,4 @@ Atalhos predefinidos comuns (usando Ctrl no Windows/Linux e Cmd no macOS):
 - Ecrã inteiro: `F11` no Windows/Linux, `Ctrl+Cmd+F` no macOS.
 - Modo de foco: {{label:Settings.Keybinds.Actions.TOGGLE_FOCUS_MODE}} (`Ctrl/Cmd+Shift+F`) oculta o cabeçalho com os separadores e os botões da janela. Leve o ponteiro à margem superior da janela para o voltar a ver por momentos.
 
-A parte inferior de [[settings-category:keybinds]] também lista os modificadores do rato para {{label:Settings.Drawing}} ao desenhar setas e círculos coloridos no tabuleiro.
+A parte inferior de [[settings-category:keybinds]] também lista os modificadores do rato para {{label:Settings.Drawing}} ao desenhar setas e marcas de casa coloridas no tabuleiro.

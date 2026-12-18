@@ -2,7 +2,7 @@
 id: analysis-board
 title: Analysebrett, Varianten, Kommentare und Pfeile
 summary: Züge eingeben, Stellungen bearbeiten, Varianten verwalten, Kommentare schreiben, Annotationen setzen und Pfeile auf dem Brett zeichnen.
-source: 84f09d1e96b5eb17
+source: beef053e67c02284
 ---
 
 Öffne ein Analysebrett über [[page:new-tab]] mit einem Klick auf {{label:Home.Card.AnalysisBoard.Title}} oder indem du eine gespeicherte Partie oder ein Repertoire aus [[page:library]] öffnest.
@@ -22,7 +22,7 @@ Wenn du in einer früheren Stellung einen anderen Zug spielst, entsteht eine Var
 
 Um Züge zu bewerten und Kommentare zu schreiben, öffne den Tab {{label:Board.Tabs.Annotate}}. Klicke auf ein Zugbewertungssymbol (oder drücke die Tasten 1 bis 6), um `!!`, `!`, `!?`, `?!`, `?` oder `??` umzuschalten, oder klicke auf {{label:Annotate.ShowMore}} für Stellungs- und Bewertungssymbole. Darunter kannst du mit dem Rich-Text-Editor formatierte Kommentare verfassen und Inline-Brettdiagramme einfügen.
 
-Um Pfeile zu zeichnen und Felder hervorzuheben, ziehe mit gedrückter rechter Maustaste auf dem Brett (oder rechtsklicke ein Feld für einen Kreis). Halte Zusatztasten für weitere Farben gedrückt: Umschalttaste für {{label:Settings.Drawing.Red}}, Alt für {{label:Settings.Drawing.Blue}}, Umschalt+Alt für {{label:Settings.Drawing.Yellow}}, Strg (Cmd unter macOS) für {{label:Settings.Drawing.Orange}} und Strg+Alt (Cmd+Alt unter macOS) für {{label:Settings.Drawing.Cyan}}. Solange du eine dieser Tasten über dem Brett gedrückt hältst, zeigt ein kleiner Punkt neben dem Mauszeiger die Farbe, in der ein Rechtsklick zeichnet. Die vollständige Zeichenliste findest du unter [[settings-category:keybinds]].
+Um Pfeile zu zeichnen und Felder hervorzuheben, ziehe mit gedrückter rechter Maustaste auf dem Brett (oder rechtsklicke ein Feld, um es mit einem Rahmen zu markieren). Halte Zusatztasten für weitere Farben gedrückt: Umschalttaste für {{label:Settings.Drawing.Red}}, Alt für {{label:Settings.Drawing.Blue}}, Umschalt+Alt für {{label:Settings.Drawing.Yellow}}, Strg (Cmd unter macOS) für {{label:Settings.Drawing.Orange}} und Strg+Alt (Cmd+Alt unter macOS) für {{label:Settings.Drawing.Cyan}}. Solange du eine dieser Tasten über dem Brett gedrückt hältst, zeigt ein kleiner Punkt neben dem Mauszeiger die Farbe, in der ein Rechtsklick zeichnet. Die vollständige Zeichenliste findest du unter [[settings-category:keybinds]].
 
 Der Tab {{label:Board.Tabs.Info}} zeigt Partieköpfe, FEN, PGN-Text und Baumstatistiken und lässt dich zwischen Partien einer Mehrpartien-PGN-Datei wechseln.
 

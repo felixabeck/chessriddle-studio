@@ -2,7 +2,7 @@
 id: keyboard-shortcuts
 title: Scorciatoie da tastiera e modificatori di disegno
 summary: Visualizza, personalizza e ripristina le scorciatoie da tastiera in tabelle raggruppate e scopri i modificatori del mouse per disegnare frecce.
-source: e82fcfca734ca0bd
+source: 68071b6f0cd10d41
 ---
 
 Visualizza e personalizza tutte le scorciatoie da tastiera in [[settings-category:keybinds]] ({{label:Settings.Keybinds}}) su [[page:settings]]. Le scorciatoie sono elencate in gruppi con titolo. Fai clic su una scorciatoia in un gruppo per registrare una nuova combinazione, oppure fai clic su {{label:Common.Reset}} accanto all'intestazione per ripristinare tutti i valori predefiniti.
@@ -16,4 +16,4 @@ Scorciatoie predefinite comuni (con Ctrl su Windows/Linux e Cmd su macOS):
 - Schermo intero: `F11` su Windows/Linux, `Ctrl+Cmd+F` su macOS.
 - Modalità concentrazione: {{label:Settings.Keybinds.Actions.TOGGLE_FOCUS_MODE}} (`Ctrl/Cmd+Shift+F`) nasconde l'intestazione con le schede e i pulsanti della finestra. Porta il puntatore sul bordo superiore della finestra per mostrarla di nuovo per un momento.
 
-In fondo a [[settings-category:keybinds]] trovi anche i modificatori del mouse per {{label:Settings.Drawing}} per tracciare frecce e cerchi colorati sulla scacchiera.
+In fondo a [[settings-category:keybinds]] trovi anche i modificatori del mouse per {{label:Settings.Drawing}} per tracciare frecce e caselle evidenziate a colori sulla scacchiera.

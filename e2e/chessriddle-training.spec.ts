@@ -2153,18 +2153,18 @@ test("a hint marks the piece to move, and Show solution reveals the stored line"
     expect(calls.map((call) => call.args)).toEqual([
         { request: { puzzleId: 1, decisionFen: puzzle.decisionFen, moves: ["e7e5"] } },
     ]);
-    const circle = page.locator("#left svg.cg-shapes circle");
-    await expect(circle).toHaveCount(1);
+    const squareMark = page.locator("#left svg.cg-shapes rect.cg-square-mark");
+    await expect(squareMark).toHaveCount(1);
     await captureTraining(page, page, "en-US-desktop-hint.png");
     // The hint belongs to its position: a move takes it off the board.
     await playOrientedBoardMove(page, board, "g1", "f3");
-    await expect(circle).toHaveCount(0);
+    await expect(squareMark).toHaveCount(0);
     // A position without a hint says so; a refused hint shows its error and the puzzle goes on.
     await hint.click();
     await expect(panel.locator("[data-training-no-hint]")).toHaveText(
         en.translation["Training.NoHint"],
     );
-    await expect(circle).toHaveCount(0);
+    await expect(squareMark).toHaveCount(0);
     await hint.click();
     await expect(panel.locator("[data-training-no-hint]")).toHaveCount(0);
     await expect(panel.getByRole("alert")).toBeVisible();
@@ -2181,7 +2181,7 @@ test("a hint marks the piece to move, and Show solution reveals the stored line"
         new RegExp(`^[B♗]b5 ${en.translation["Notation.SolutionMark.Solution"]}$`),
     );
     await expect(panel.locator("[data-training-hint-used]")).toHaveCount(0);
-    await expect(circle).toHaveCount(0);
+    await expect(squareMark).toHaveCount(0);
 });
 
 const positionalPuzzle: TrainingPuzzle = {

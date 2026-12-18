@@ -1023,7 +1023,7 @@ test("files-preview: a right click on the board offers flip, copy PGN and copy F
     expect(
         await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied),
     ).toEqual(["rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"]);
-    await expect(page.locator("svg.cg-shapes g[cgHash] circle")).toHaveCount(0);
+    await expect(page.locator("svg.cg-shapes g[cgHash] rect.cg-square-mark")).toHaveCount(0);
 });
 
 test("files-preview: variation chooser lies inside the preview board at its top edge", async ({
@@ -1096,17 +1096,17 @@ test("files-preview: saved shapes stay beside chooser arrows and follow the chos
     await expect(preview).toBeVisible();
     const svg = preview.locator("svg.cg-shapes");
     const savedArrow = svg.locator("g[cgHash*=',a2,a4,red'] line");
-    const savedSquare = svg.locator("g[cgHash*=',h5,h5,cyan'] circle");
+    const savedSquare = svg.locator("g[cgHash*=',h5,h5,cyan'] rect.cg-square-mark");
     await expect(savedArrow).toHaveAttribute("stroke", "#882020");
     await expect(savedSquare).toHaveAttribute("stroke", "#00bcd4");
     await expect(svg.locator("g[cgHash] line")).toHaveCount(1);
-    await expect(svg.locator("g[cgHash] circle")).toHaveCount(1);
+    await expect(svg.locator("g[cgHash] rect.cg-square-mark")).toHaveCount(1);
 
     await page.getByRole("button", { name: "Next move", exact: true }).click();
     const chooser = page.getByRole("listbox", { name: "Choose a continuation" });
     await expect(chooser.getByRole("option")).toHaveText(["1. e4", "1. d4"]);
     await expect(svg.locator("g[cgHash] line")).toHaveCount(3);
-    await expect(svg.locator("g[cgHash] circle")).toHaveCount(1);
+    await expect(svg.locator("g[cgHash] rect.cg-square-mark")).toHaveCount(1);
     await expect(savedArrow).toHaveAttribute("stroke", "#882020");
     await expect(savedSquare).toHaveAttribute("stroke", "#00bcd4");
     await expect(svg.locator("g[cgHash*=',e2,e4,continuationSelected'] line")).toHaveAttribute(
@@ -1121,7 +1121,7 @@ test("files-preview: saved shapes stay beside chooser arrows and follow the chos
     await chooser.getByRole("option", { name: "1. d4", exact: true }).click();
     await expect(chooser).toBeHidden();
     await expect(svg.locator("g[cgHash] line")).toHaveCount(1);
-    await expect(svg.locator("g[cgHash] circle")).toHaveCount(0);
+    await expect(svg.locator("g[cgHash] rect.cg-square-mark")).toHaveCount(0);
     await expect(svg.locator("g[cgHash*=',f7,f5,orange'] line")).toHaveAttribute(
         "stroke",
         "#ff6600",

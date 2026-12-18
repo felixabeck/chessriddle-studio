@@ -2,7 +2,7 @@
 id: analysis-board
 title: Analysebrett, varianter, kommentarer og piler
 summary: Legg inn trekk, rediger stillinger, håndter varianter, skriv kommentarer, legg til annotasjoner og tegn piler på brettet.
-source: 84f09d1e96b5eb17
+source: beef053e67c02284
 ---
 
 Åpne et analysebrett fra [[page:new-tab]] ved å klikke {{label:Home.Card.AnalysisBoard.Title}}, eller ved å åpne et lagret parti eller repertoar fra [[page:library]].
@@ -22,7 +22,7 @@ For å kopiere partiet som PGN, velg {{label:Board.Action.CopyPgn}} i {{label:Bo
 
 For å annotere trekk og skrive kommentarer åpner du fanen {{label:Board.Tabs.Annotate}}. Klikk et trekkvurderingssymbol (eller trykk tastene 1 til 6) for å slå `!!`, `!`, `!?`, `?!`, `?` eller `??` av/på, eller klikk {{label:Annotate.ShowMore}} for vurderings- og stillingssymboler. Under symbolene bruker du tekstbehandleren til å skrive formaterte kommentarer og slå av/på innebygde brettdiagrammer.
 
-For å tegne piler og markere felter holder du nede høyre museknapp og drar over brettet (eller høyreklikker på et felt for å tegne en sirkel). Hold nede modifikatortaster for ulike farger: Shift for {{label:Settings.Drawing.Red}}, Alt for {{label:Settings.Drawing.Blue}}, Shift+Alt for {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd på macOS) for {{label:Settings.Drawing.Orange}} og Ctrl+Alt (Cmd+Alt på macOS) for {{label:Settings.Drawing.Cyan}}. Mens du holder nede en av disse tastene over brettet, viser en liten prikk ved musepekeren fargen et høyreklikk tegner med. Se hele tegnelisten i [[settings-category:keybinds]].
+For å tegne piler og markere felter holder du nede høyre museknapp og drar over brettet (eller høyreklikker på et felt for å markere det). Hold nede modifikatortaster for ulike farger: Shift for {{label:Settings.Drawing.Red}}, Alt for {{label:Settings.Drawing.Blue}}, Shift+Alt for {{label:Settings.Drawing.Yellow}}, Ctrl (Cmd på macOS) for {{label:Settings.Drawing.Orange}} og Ctrl+Alt (Cmd+Alt på macOS) for {{label:Settings.Drawing.Cyan}}. Mens du holder nede en av disse tastene over brettet, viser en liten prikk ved musepekeren fargen et høyreklikk tegner med. Se hele tegnelisten i [[settings-category:keybinds]].
 
 Fanen {{label:Board.Tabs.Info}} viser partihoder, FEN, PGN-tekst og trestatistikk, og lar deg bytte mellom partier i en PGN-fil med flere partier.
 

@@ -2,7 +2,7 @@
 id: keyboard-shortcuts
 title: Skróty klawiszowe i modyfikatory rysowania
 summary: Przeglądaj, dostosowuj i resetuj skróty klawiszowe w pogrupowanych tabelach oraz poznaj modyfikatory myszy do rysowania strzałek.
-source: e82fcfca734ca0bd
+source: 68071b6f0cd10d41
 ---
 
 Przeglądaj i dostosowuj wszystkie skróty klawiszowe w [[settings-category:keybinds]] ({{label:Settings.Keybinds}}) na [[page:settings]]. Skróty są wymienione w zatytułowanych grupach. Kliknij dowolny skrót w grupie, aby nagrać nową kombinację, albo kliknij {{label:Common.Reset}} obok nagłówka, aby przywrócić wszystkie wartości domyślne.
@@ -16,4 +16,4 @@ Popularne domyślne skróty (z Ctrl w Windows/Linux i Cmd na macOS):
 - Pełny ekran: `F11` w Windows/Linux, `Ctrl+Cmd+F` na macOS.
 - Tryb skupienia: {{label:Settings.Keybinds.Actions.TOGGLE_FOCUS_MODE}} (`Ctrl/Cmd+Shift+F`) ukrywa nagłówek z kartami i przyciskami okna. Przesuń wskaźnik do górnej krawędzi okna, aby na chwilę go pokazać.
 
-Na dole [[settings-category:keybinds]] znajduje się też lista modyfikatorów myszy dla {{label:Settings.Drawing}}, służących do rysowania kolorowych strzałek i okręgów na szachownicy.
+Na dole [[settings-category:keybinds]] znajduje się też lista modyfikatorów myszy dla {{label:Settings.Drawing}}, służących do rysowania kolorowych strzałek i zaznaczeń pól na szachownicy.

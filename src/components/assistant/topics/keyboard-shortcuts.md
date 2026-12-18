@@ -15,4 +15,4 @@ Common default shortcuts (using Ctrl on Windows/Linux and Cmd on macOS):
 - Fullscreen: `F11` on Windows/Linux, `Ctrl+Cmd+F` on macOS.
 - Focus mode: {{label:Settings.Keybinds.Actions.TOGGLE_FOCUS_MODE}} (`Ctrl/Cmd+Shift+F`) hides the header with the tabs and window buttons. Move the pointer to the top edge of the window to show it again for a moment.
 
-The bottom of [[settings-category:keybinds]] also lists the {{label:Settings.Drawing}} mouse modifiers for drawing colored arrows and circles on the board.
+The bottom of [[settings-category:keybinds]] also lists the {{label:Settings.Drawing}} mouse modifiers for drawing colored arrows and square marks on the board.

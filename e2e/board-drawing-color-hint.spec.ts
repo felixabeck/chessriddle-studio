@@ -37,12 +37,12 @@ test("board-drawing-color-hint: the dot shows the colour the right-click then dr
         await page.mouse.down({ button: "right" });
         await expect(dot).toHaveCount(0);
         // Chessground takes the square on the next frame; a release before it draws nothing.
-        const circle = page.locator("svg.cg-shapes circle").last();
-        await expect(circle).toHaveCSS("stroke", rgb);
+        const squareMark = page.locator("svg.cg-shapes rect.cg-square-mark").last();
+        await expect(squareMark).toHaveCSS("stroke", rgb);
         await page.mouse.up({ button: "right" });
         await expect(dot).toHaveAttribute("data-drawing-color-hint", color);
-        await expect(page.locator("svg.cg-shapes circle")).toHaveCount(1);
-        await expect(circle).toHaveCSS("stroke", rgb);
+        await expect(page.locator("svg.cg-shapes rect.cg-square-mark")).toHaveCount(1);
+        await expect(squareMark).toHaveCSS("stroke", rgb);
 
         for (const key of keys) await page.keyboard.up(key);
         await expect(dot).toHaveCount(0);

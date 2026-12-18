@@ -1,5 +1,6 @@
 import type { DrawBrush, DrawShape } from "@lichess-org/chessground/draw";
 import { defaults } from "@lichess-org/chessground/state";
+import { squareMarkBox } from "@lichess-org/chessground/svg";
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
 import { parseFen } from "chessops/fen";
@@ -27,7 +28,7 @@ function cellStyle(square: Square, orientation: Orientation): React.CSSPropertie
   return { left: `${x * 12.5}%`, top: `${y * 12.5}%` };
 }
 
-/** An arrow or a ringed square, as Chessground draws a drawing shape, in board units (1 = a square). */
+/** An arrow or a marked square, as Chessground draws a drawing shape, in board units (1 = a square). */
 function ShapeMark({ shape, orientation }: { shape: DrawShape; orientation: Orientation }) {
   const brush = shape.brush ? BRUSHES[shape.brush] : undefined;
   const orig = parseSquare(shape.orig);
@@ -36,18 +37,18 @@ function ShapeMark({ shape, orientation }: { shape: DrawShape; orientation: Orie
   const from = cell(orig, orientation);
   const color = brush.color;
   const opacity = brush.opacity;
-  // Chessground's line width is in 1/64 of a square.
+  // Chessground's line width is in 1/64 of a square. Print keeps the brush's width for square marks
+  // too, a stronger line than the board's, so a mark still stands out in a small printed diagram.
   const width = brush.lineWidth / 64;
   if (dest === undefined || dest === orig) {
     return (
-      <circle
-        cx={from.x + 0.5}
-        cy={from.y + 0.5}
-        r={0.5 - width / 2}
+      <rect
+        {...squareMarkBox([from.x + 0.5, from.y + 0.5], 1, 1, width)}
         fill="none"
         stroke={color}
         strokeWidth={width}
         opacity={opacity}
+        data-print-square-mark
       />
     );
   }

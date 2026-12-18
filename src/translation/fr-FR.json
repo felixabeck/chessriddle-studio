@@ -3961,7 +3961,7 @@
     "Settings.Drawing.Blue": "Bleu",
     "Settings.Drawing.Color": "Couleur",
     "Settings.Drawing.Cyan": "Cyan",
-    "Settings.Drawing.Desc": "Faites un clic droit et glissez pour dessiner une flèche, ou un clic droit sur une case pour dessiner un cercle. Maintenez une touche de modification pour choisir la couleur. Redessiner la même forme la supprime.",
+    "Settings.Drawing.Desc": "Faites un clic droit et glissez pour dessiner une flèche, ou un clic droit sur une case pour la marquer. Maintenez une touche de modification pour choisir la couleur. Redessiner la même forme la supprime.",
     "Settings.Drawing.Green": "Vert",
     "Settings.Drawing.Mouse": "Souris",
     "Settings.Drawing.Orange": "Orange",

@@ -2,7 +2,7 @@
 id: keyboard-shortcuts
 title: 鍵盤快捷鍵與繪圖修飾鍵
 summary: 在分組表格中檢視、自訂並重設鍵盤快捷鍵，並了解繪製箭頭的滑鼠修飾鍵。
-source: e82fcfca734ca0bd
+source: 68071b6f0cd10d41
 ---
 
 在 [[page:settings]] 的 [[settings-category:keybinds]] ({{label:Settings.Keybinds}}) 中檢視並自訂所有鍵盤快捷鍵。快捷鍵依帶標題的分組列出。點選某組中的任一快捷鍵以錄製新組合，或點選標題旁的 {{label:Common.Reset}} 以還原全部預設值。
@@ -16,4 +16,4 @@ source: e82fcfca734ca0bd
 - 全螢幕：Windows/Linux 為 `F11`，macOS 為 `Ctrl+Cmd+F`。
 - 專注模式：{{label:Settings.Keybinds.Actions.TOGGLE_FOCUS_MODE}} (`Ctrl/Cmd+Shift+F`) 會隱藏包含分頁和視窗按鈕的頂欄。將指標移到視窗頂端邊緣即可暫時再次顯示。
 
-[[settings-category:keybinds]] 的底部也列出了在棋盤上繪製彩色箭頭與圓圈的 {{label:Settings.Drawing}} 滑鼠輔助鍵。
+[[settings-category:keybinds]] 的底部也列出了在棋盤上繪製彩色箭頭與格子標記的 {{label:Settings.Drawing}} 滑鼠輔助鍵。

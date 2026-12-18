@@ -2,7 +2,7 @@
 id: keyboard-shortcuts
 title: Raccourcis clavier et modificateurs de dessin
 summary: Consulter, personnaliser et réinitialiser les raccourcis clavier dans des tableaux groupés, et apprendre les modificateurs de souris pour dessiner des flèches.
-source: e82fcfca734ca0bd
+source: 68071b6f0cd10d41
 ---
 
 Consultez et personnalisez tous les raccourcis clavier dans [[settings-category:keybinds]] ({{label:Settings.Keybinds}}) sur [[page:settings]]. Les raccourcis sont listés dans des groupes titrés. Cliquez sur un raccourci d’un groupe pour enregistrer une nouvelle combinaison, ou cliquez sur {{label:Common.Reset}} à côté du titre pour restaurer toutes les valeurs par défaut.
@@ -16,4 +16,4 @@ Raccourcis par défaut courants (Ctrl sous Windows/Linux et Cmd sur macOS) :
 - Plein écran : `F11` sous Windows/Linux, `Ctrl+Cmd+F` sur macOS.
 - Mode concentration : {{label:Settings.Keybinds.Actions.TOGGLE_FOCUS_MODE}} (`Ctrl/Cmd+Shift+F`) masque l’en-tête avec les onglets et les boutons de la fenêtre. Placez le pointeur sur le bord supérieur de la fenêtre pour l’afficher de nouveau un instant.
 
-Le bas de [[settings-category:keybinds]] répertorie également les modificateurs de souris de {{label:Settings.Drawing}} pour tracer des flèches et des cercles colorés sur l’échiquier.
+Le bas de [[settings-category:keybinds]] répertorie également les modificateurs de souris de {{label:Settings.Drawing}} pour tracer des flèches et des marques de case colorées sur l’échiquier.
