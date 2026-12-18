@@ -230,6 +230,7 @@
           "src/components/common/SwitchRow.tsx",
           "src/components/common/ToggleButtonGroup.tsx",
           "src/components/common/TooltipHost.tsx",
+          "src/components/common/UnavailableHint.tsx",
           "src/components/common/iconCatalog.ts",
           "src/components/common/menuFit.ts",
           "src/components/common/wrappingButton.ts",
