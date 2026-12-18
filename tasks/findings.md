@@ -35089,3 +35089,19 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Failure scenario:** `rust-windows-test` on 3d4776dcf (job 154919276293) ran 4396 tests: 4395 passed and this one hit nextest's 300 s timeout. The pushed commit changes no Rust code (Library folder pane), and the same job was green on 8bfaaaed1 and 2f06c2251, so the hang is intermittent. The `Test` workflow stays red and every push is refused until it is repaired.
 * **Spotted outside diff:** the f-20261217-05 push changes only `src-tauri/src/db/repository.rs` tests.
 * **Open question:** where the test waits without a bound on Windows: an `owner.request` reply that never arrives from the fixture HTTP server (for example the connection or keep-alive behaviour of the loopback server under Windows), a credential refresh in `credentials(...)`, or `fixture.stop()`. The log shows no panic, only the timeout.
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### The players list shows no rating for anyone: Players.Elo is never written
+
+* **ID:** f-20261218-02 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** no (found while reading for the catalog same-game cleanup build)
+* **Where:** `src-tauri/src/db/create.sql` (`Players.Elo INTEGER`), read by `src-tauri/src/db/queries.rs` ~2155-2179 (Elo range filter and Elo sort of the players list), written by no code path: no `players::elo` assignment, no `UPDATE Players SET Elo` outside tests. Import (`TempGame::insert_to_db`), the merge (`merge.rs`) and the catalog conversion create players by name only.
+* **Defect:** every database built by Studio has `Players.Elo` NULL for every player, so the players list's Elo column is empty, its Elo sort does nothing and its Elo filter matches no rated player.
+* **Failure scenario:** Felix opens "Lumbra + Lichess" → Players (880,020 players): the Elo column is blank on every row of every page, and sorting by Elo or setting an Elo range changes nothing useful.
+* **Proof:** screenshot from Felix 2026-12-18 (Players tab of the merged database, Elo column empty); `git grep -n "players::elo\|SET Elo" -- src-tauri/src` shows only the read sites in `queries.rs` and test fixtures.
+* **Fix:** keep `Players.Elo` derived: the rating of the player's most recent game that carries one, refreshed for players whose games changed (dirty set maintained by triggers on Games) inside `refresh_derived_database_data`, and filled for every player on upgrade. Planned in `tasks/plans/2026-12-18-catalog-same-game-cleanup.md`, phase 2.
+* **Found by:** Claude Code (Opus 5.5), build run catalog-same-game-cleanup, 2026-12-18
