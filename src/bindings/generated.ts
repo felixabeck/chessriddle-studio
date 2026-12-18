@@ -2318,6 +2318,17 @@ async setGameOrientation(file: FileWorkspaceHandle, n: number, orientation: Boar
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Renames one game from a game list, without opening it.
+ */
+async setGameNames(file: FileWorkspaceHandle, n: number, names: GameNamesEdit, stamp: string, revision: string) : Promise<Result<WriteStamp, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_game_names", { file, n, names, stamp, revision }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async downloadFile(id: string, url: string, destination: PathRef, filename: string, totalSize: number | null, jobId: string, integrity: ArtifactIntegrity) : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("download_file", { id, url, destination, filename, totalSize, jobId, integrity }) };
@@ -4426,6 +4437,11 @@ clock: bigint | null; whiteTime: bigint | null; blackTime: bigint | null }
 export type GameMoveEvent = { gameId: string; session: bigint; revision: bigint; moves: GameMove[]; fen: string; whiteTime: bigint | null; blackTime: bigint | null }
 export type GameMoveKind = "line" | "section"
 export type GameMoveResult = { changed: boolean; start: number; order: number[] }
+/**
+ * The names a game is listed under: a repertoire chapter's name (White, or Event for a chapter
+ * named only there) and idea (Black), or a game's players and event. An absent name keeps its tag.
+ */
+export type GameNamesEdit = { white: string | null; black: string | null; event: string | null }
 export type GameNote = { analysisKey: string; white: string; black: string; date: string; dateKey: string | null; result: string; event: string; mainlinePlies: number; startFen: string; orientation: BoardOrientation; mainlineSan: string[]; conclusion: string; principleMarks: GameNotePrincipleMark[]; takeaways: GameNoteTakeaway[]; createdAt: number; updatedAt: number; 
 /**
  * Who wrote the note: the Coach until the player saves it (schema 10).

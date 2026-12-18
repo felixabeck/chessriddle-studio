@@ -846,6 +846,64 @@ test("files-preview: a section's icon opens its choices inside the window", asyn
     await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue("mit g3");
 });
 
+test("files-preview: a chapter is renamed from its right-click menu", async ({
+    page,
+    mockScenario,
+    capture,
+    assertAccessible,
+}) => {
+    const file = { ...repertoireFile, metadata: { type: "repertoire" as const, tags: [] } };
+    // The list read the chapter at this identity, and the write answers with the same one.
+    const { stamp, revision } = pgnFileCommands.read_game.result as {
+        stamp: string;
+        revision: string;
+    };
+    await mockScenario({
+        commands: filesWorkspaceCommands([[file]], {
+            ...pgnFileCommands,
+            set_game_names: { result: { stamp, revision } },
+        }),
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: /choose folder/i }).click();
+    await selectFilesTreeRow(page, file.name);
+    const row = page.locator('[data-line-part="line"]').first();
+    await expect(row).toContainText("Weiss");
+    await row.click({ button: "right" });
+    const rename = page.getByRole("menuitem", { name: "Rename chapter", exact: true });
+    await expect(rename).toBeInViewport({ ratio: 1 });
+    await expect(
+        page.getByRole("menuitem", { name: "Start section here", exact: true }),
+    ).toBeVisible();
+    // No axe check while a Mantine menu is open: its dropdown always holds a focus div[tabindex]
+    // that axe's aria-required-children rejects.
+    await capture("files-chapter-menu");
+
+    await rename.click();
+    const dialog = page.getByRole("dialog", { name: "Rename chapter", exact: true });
+    const name = dialog.getByRole("textbox", { name: "Chapter name" });
+    await expect(name).toHaveValue("Weiss");
+    await expect(dialog.getByRole("textbox", { name: "Idea" })).toHaveValue("Schwarz");
+    // The Files tree's selected count misses AA contrast whenever the pointer is off it
+    // (f-20261218-05), which is not this dialog's to fix.
+    await assertAccessible({ exclude: ['[data-section="files"]'] });
+    await capture("files-chapter-rename");
+
+    await name.fill("Holländisch mit g3");
+    await dialog.getByRole("button", { name: "Rename", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const writes = await page.evaluate(() =>
+        window.__E2E_TAURI__.invocations().filter(({ command }) => command === "set_game_names"),
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.args).toMatchObject({
+        n: 0,
+        names: { white: "Holländisch mit g3", black: null, event: null },
+        stamp,
+        revision,
+    });
+});
+
 test("files-preview: the card fills the window and shows the whole board and its controls", async ({
     page,
     mockScenario,

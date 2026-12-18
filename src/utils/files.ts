@@ -12,6 +12,7 @@ import { reconcileWorkspaceListing, type WorkspaceListingCache } from "./workspa
 import type {
     FileWorkspaceDescriptor,
     FileWorkspaceHandle,
+    GameNamesEdit,
     PgnBatch,
     PgnBatchResult,
     WorkspaceFileContent,
@@ -203,6 +204,19 @@ export async function setFileGameSection(
 ): Promise<WriteStamp> {
     return withFileWrite(handle, () =>
         tauri.setGameSection(handle, gameNumber, section, stamp, revision),
+    );
+}
+
+/** Renames one game in place: only its White, Black and Event tags change. */
+export async function setFileGameNames(
+    handle: FileWorkspaceHandle,
+    gameNumber: number,
+    names: GameNamesEdit,
+    stamp: string,
+    revision: string,
+): Promise<WriteStamp> {
+    return withFileWrite(handle, () =>
+        tauri.setGameNames(handle, gameNumber, names, stamp, revision),
     );
 }
 

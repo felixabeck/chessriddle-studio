@@ -1,113 +1,75 @@
 import { Button, Menu, Stack, TextInput } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
-import { useAtomValue } from "jotai";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { FileWorkspaceHandle, WriteStamp } from "@/bindings";
 import AppModal from "@/components/common/AppModal";
 import PointerContextMenu from "@/components/common/PointerContextMenu";
 import { LINE_SECTION_MAX_LENGTH, normalizeLineSection } from "@/components/files/lineSection";
-import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { libraryButtonProps } from "@/components/library/presentation";
-import { normalizeError } from "@/platform/errors";
-import { tabsAtom } from "@/state/atoms";
-import { firstBlockingTabOfFileGame } from "@/utils/fileGameWrite";
 import { readFileGame, setFileGameSection } from "@/utils/files";
+import { STALE_LINE, useLineTagWrite } from "./lineTagWrite";
 
-export type LineSectionTarget = {
+/** A line's context menu, opened at a point: renaming it and, where editable, its section. */
+export type LineMenuTarget = {
   index: number;
   section: string | undefined;
   stamp: string;
   revision: string;
   x: number;
   y: number;
-  /** Starts at the name dialog, for a gesture that already chose what to do. */
+  /** Starts at the section's name dialog, for a gesture that already chose what to do. */
   nameFirst: boolean;
+  /** The menu offers the section items; false where the list shows no sections. */
+  sections: boolean;
 };
 
 type Mode = "menu" | "name" | "removing";
 
+/** A line's context menu, and the section editing it leads to. */
 export default function LineSectionEditor({
   file,
   target,
   onClose,
   onSaved,
   onRefresh,
+  onRename,
 }: {
   file: FileWorkspaceHandle;
-  target: LineSectionTarget;
+  target: LineMenuTarget;
   onClose: () => void;
+  /** Offered first in the menu: renames the line. */
+  onRename?: () => void;
   onSaved: (index: number, section: string | undefined, written: WriteStamp) => void;
   /** The list no longer matches the file. */
   onRefresh: () => void;
 }) {
   const { t } = useTranslation();
-  const tabs = useAtomValue(tabsAtom);
   const [mode, setMode] = useState<Mode>(target.nameFirst ? "name" : "menu");
   const [name, setName] = useState(target.section ?? "");
-  const [pending, setPending] = useState(false);
+  const { pending, write } = useLineTagWrite(file, target.index, { onClose, onRefresh });
 
-  async function save(section: string | null) {
-    // The game's own tab, or the file's tree tab, holding unsaved work (f-20261212-08).
-    const blocking = firstBlockingTabOfFileGame(tabs, file, target.index);
-    if (blocking) {
-      notifications.show({
-        color: "danger",
-        title: t("Common.Error"),
-        message: t("Files.LineSection.UnsavedTabNamed", {
-          defaultValue: "Save or close {{tab}} first: it holds unsaved changes to these games.",
-          tab: blocking.name,
-        }),
-      });
-      onClose();
-      return;
-    }
-
-    setPending(true);
-    try {
-      const game = await readFileGame(file, target.index);
-      if (!game.present || game.omission) {
-        showStale();
-        return;
-      }
-      // Identical lines share a stamp, so the write also pins the revision the list was read at.
-      const written = await setFileGameSection(
-        file,
-        target.index,
-        section,
-        target.stamp,
-        target.revision,
-      );
-      onSaved(target.index, section === null ? undefined : normalizeLineSection(section), written);
-    } catch (error) {
-      const details = normalizeError(error);
-      if (details.backendCategory === "stale-game") {
-        showStale();
-      } else {
-        if (details.category === "applied-despite-error") onRefresh();
-        notifyUnlessCancelled(t("Common.Error"), error);
-      }
-    } finally {
-      setPending(false);
-      onClose();
-    }
-  }
-
-  function showStale() {
-    notifications.show({
-      color: "danger",
-      title: t("Common.Error"),
-      message: t("Files.LineSection.Stale", {
-        defaultValue: "The file changed. Check the list and try again.",
-      }),
-    });
-    onRefresh();
+  function save(section: string | null) {
+    return write(
+      async () => {
+        const game = await readFileGame(file, target.index);
+        if (!game.present || game.omission) return STALE_LINE;
+        // Identical lines share a stamp, so the write also pins the revision the list was read at.
+        return setFileGameSection(file, target.index, section, target.stamp, target.revision);
+      },
+      (written) =>
+        onSaved(
+          target.index,
+          section === null ? undefined : normalizeLineSection(section),
+          written,
+        ),
+    );
   }
 
   if (mode === "menu") {
     return (
       <PointerContextMenu point={target} onClose={onClose} closeOnItemClick={false}>
-        {target.section === undefined ? (
+        {onRename && <Menu.Item onClick={onRename}>{t("GameNameModal.RenameLine")}</Menu.Item>}
+        {!target.sections ? null : target.section === undefined ? (
           <Menu.Item onClick={() => setMode("name")}>
             {t("Files.LineSection.Start", { defaultValue: "Start section here" })}
           </Menu.Item>

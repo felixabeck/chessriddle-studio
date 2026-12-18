@@ -38,6 +38,7 @@ import { collectNamedPositions, type NamedPosition } from "@/utils/namedPosition
 import { getBoardState, type TreeNode } from "@/utils/treeReducer";
 import type { FileMetadata } from "./file";
 import { reorderFileLines, type MoveLines } from "./reorderLines";
+import { markFileTabsFreshness } from "@/state/fileStructureEffects";
 import classes from "./FileCard.module.css";
 
 // Below this card width the preview's move list has no room beside the board, and the action row
@@ -446,6 +447,13 @@ function FileCard({
             total={selected.numGames}
             repertoire={selected.metadata.type === "repertoire"}
             editableSections={selected.metadata.type === "repertoire"}
+            renamable={selected.metadata.type === "repertoire"}
+            // A rename or section write gives the previewed game a new identity, and the file's
+            // open tabs are checked again, as in the Repertoire's Games view.
+            onFileChanged={() => {
+              reloadGames(false);
+              markFileTabsFreshness(workspace.get(tabsAtom), handleKey, "unverified");
+            }}
             onMoveLines={selected.metadata.type === "repertoire" ? onMoveLines : undefined}
             onCopyGame={onCopyGame}
             reloadGeneration={reloadGeneration}

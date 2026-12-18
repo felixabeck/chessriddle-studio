@@ -35,6 +35,18 @@ const mocks = vi.hoisted(() => ({
     | undefined,
   flipResult: undefined as Promise<void> | undefined,
   currentRepertoireDocument: vi.fn(),
+  selector: undefined as
+    | Pick<
+        React.ComponentProps<typeof import("../panels/info/GameSelector").default>,
+        "renamable" | "editableSections" | "onFileChanged"
+      >
+    | undefined,
+  markFileTabsFreshness: vi.fn(),
+}));
+
+vi.mock("@/state/fileStructureEffects", async (original) => ({
+  ...(await original<typeof import("@/state/fileStructureEffects")>()),
+  markFileTabsFreshness: mocks.markFileTabsFreshness,
 }));
 
 vi.mock("@/state/repertoireDocument", async (original) => ({
@@ -155,6 +167,7 @@ vi.mock("../panels/info/GameSelector", async (original) => {
   return {
     default: (props: React.ComponentProps<typeof actual.default>) => {
       mocks.onMoveLines = props.onMoveLines;
+      mocks.selector = props;
       mocks.games = props.games;
       mocks.setGames = props.setGames;
       return mocks.actualSelector ? (
@@ -244,6 +257,38 @@ describe("FileCard", () => {
     await act(async () => root.unmount());
     container.remove();
     vi.restoreAllMocks();
+  });
+
+  test("only a Repertoire's chapters can be renamed from the list", async () => {
+    mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
+    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    expect(mocks.selector).toMatchObject({ renamable: false, editableSections: false });
+    const repertoire = { ...sampleFileA, metadata: { type: "repertoire" as const, tags: [] } };
+    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={repertoire} />, root);
+    expect(mocks.selector).toMatchObject({ renamable: true, editableSections: true });
+  });
+
+  test("a rename or section write from the list reads the preview again and rechecks the file's tabs", async () => {
+    mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
+    const repertoire = { ...sampleFileA, metadata: { type: "repertoire" as const, tags: [] } };
+    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={repertoire} />, root);
+    expect(mocks.readGames).toHaveBeenCalledTimes(1);
+    const tabs = [
+      {
+        value: crypto.randomUUID(),
+        name: "Chapter",
+        type: "analysis" as const,
+        gameOrigin: { kind: "file" as const, file: repertoire, gameNumber: 0 },
+      },
+    ];
+    getDefaultStore().set(tabsAtom, tabs);
+    await act(async () => mocks.selector!.onFileChanged!());
+    expect(mocks.readGames).toHaveBeenCalledTimes(2);
+    expect(mocks.markFileTabsFreshness).toHaveBeenCalledExactlyOnceWith(
+      [expect.objectContaining({ value: tabs[0].value })],
+      fileWorkspaceKey(repertoire.handle),
+      "unverified",
+    );
   });
 
   test("only Repertoire lists receive the production move flow and selection follows its line", async () => {

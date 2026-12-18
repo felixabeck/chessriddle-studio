@@ -33,7 +33,7 @@ function headersWith(values: Partial<GameHeaders>): GameHeaders {
   return { ...defaultTree().headers, ...values };
 }
 
-async function render(headers: GameHeaders, repertoire: boolean) {
+async function render(headers: GameHeaders, repertoire: boolean, pending = false) {
   const onConfirm = vi.fn();
   const onClose = vi.fn();
   await act(async () =>
@@ -47,6 +47,7 @@ async function render(headers: GameHeaders, repertoire: boolean) {
           title="Title"
           confirmLabel="Confirm"
           onConfirm={onConfirm}
+          pending={pending}
         />
       </MantineProvider>,
     ),
@@ -72,6 +73,20 @@ async function type(field: HTMLInputElement, value: string) {
 async function submit() {
   await act(async () => host.querySelector("form")!.requestSubmit());
 }
+
+test("while the names are written the dialog is neither confirmed again nor dismissed", async () => {
+  const { onConfirm, onClose } = await render(headersWith({ white: "Main" }), true, true);
+  expect(host.querySelector('[role="dialog"]')!.getAttribute("data-pending")).toBe("true");
+  expect(host.querySelector('button[aria-label="Common.Close"]')).toBeNull();
+  const buttons = [...host.querySelectorAll("button")];
+  const cancel = buttons.find((button) => button.textContent === "Common.Cancel")!;
+  const confirm = buttons.find((button) => button.textContent?.includes("Confirm"))!;
+  expect(cancel.disabled).toBe(true);
+  expect(confirm.getAttribute("data-loading")).toBe("true");
+  await submit();
+  expect(onConfirm).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+});
 
 test("a repertoire line asks for its name and idea, with the cursor in the name", async () => {
   const { onConfirm } = await render(headersWith({ white: "Main", black: "?" }), true);

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     writeGame: vi.fn(),
     setGameSection: vi.fn(),
     setGameOrientation: vi.fn(),
+    setGameNames: vi.fn(),
     issueFileWorkspace: vi.fn(),
     getDefaultFileWorkspace: vi.fn(),
     parsePGN: vi.fn(),
@@ -58,6 +59,7 @@ import {
     loadFileGame,
     pickPgnFile,
     sameGameIdentity,
+    setFileGameNames,
     setFileGameOrientation,
     writeDefaultFileWorkspace,
     writeFileGame,
@@ -600,72 +602,90 @@ test.each(["success", "rejection"] as const)(
     },
 );
 
-test.each(["success", "rejection"] as const)(
-    "setFileGameOrientation tracks the write through %s and releases it afterward",
-    async (outcome) => {
-        const handle: FileWorkspaceHandle = {
-            id: { id: "files-write-helper-handle" },
-            kind: "fileWorkspace",
-        };
-        const tab: Tab = {
-            value: "files-write-helper",
-            name: "Write helper",
-            type: "analysis",
-            gameOrigin: { kind: "file", file: { handle }, gameNumber: 0 },
-        } as Tab;
-        setFileFreshness(tab.value, "verified", { verifiedRevision: "r1" });
-        const pendingWrite = deferred<WriteStamp>();
-        mocks.setGameOrientation.mockReturnValueOnce(pendingWrite.promise);
-        const fileRevision = vi.fn(async () => "r1");
-        let focus: () => void = () => undefined;
-        const stop = startFileRevisionPoll({
-            getTabs: () => [tab],
-            fileRevision,
-            subscribeFocus: (callback) => {
-                focus = callback;
-                return () => undefined;
-            },
-        });
-
-        try {
-            const write = setFileGameOrientation(handle, 0, "black", "stamp", "r1");
-            const failure = new Error("write failed");
-            const observedWrite = write.then(
-                (result) => ({ status: "resolved" as const, result }),
-                (error: unknown) => ({ status: "rejected" as const, error }),
-            );
-            focus();
-            await flushPromises();
-            expect(mocks.setGameOrientation).toHaveBeenCalledExactlyOnceWith(
-                handle,
-                0,
-                "black",
-                "stamp",
-                "r1",
-            );
-            expect(fileRevision).not.toHaveBeenCalled();
-
-            let expectedOutcome:
-                | { status: "resolved"; result: WriteStamp }
-                | { status: "rejected"; error: Error };
-            if (outcome === "success") {
-                const written = { stamp: "a".repeat(64), revision: "r1" };
-                pendingWrite.resolve(written);
-                expectedOutcome = { status: "resolved", result: written };
-            } else {
-                pendingWrite.reject(failure);
-                expectedOutcome = { status: "rejected", error: failure };
-            }
-            await expect(observedWrite).resolves.toEqual(expectedOutcome);
-            await flushPromises();
-
-            expect(fileRevision).toHaveBeenCalledOnce();
-            expect(getFileFreshness(tab.value).state).toBe("verified");
-        } finally {
-            stop();
-        }
+const renamedNames = { white: "Neu", black: null, event: null };
+const tagWrites = {
+    setFileGameOrientation: {
+        native: () => mocks.setGameOrientation,
+        write: (handle: FileWorkspaceHandle) =>
+            setFileGameOrientation(handle, 0, "black", "stamp", "r1"),
+        value: "black",
     },
-);
+    setFileGameNames: {
+        native: () => mocks.setGameNames,
+        write: (handle: FileWorkspaceHandle) =>
+            setFileGameNames(handle, 0, renamedNames, "stamp", "r1"),
+        value: renamedNames,
+    },
+};
+
+test.each(
+    (["setFileGameOrientation", "setFileGameNames"] as const).flatMap((helper) =>
+        (["success", "rejection"] as const).map((outcome) => [helper, outcome] as const),
+    ),
+)("%s tracks the write through %s and releases it afterward", async (helper, outcome) => {
+    const tagWrite = tagWrites[helper];
+    const handle: FileWorkspaceHandle = {
+        id: { id: "files-write-helper-handle" },
+        kind: "fileWorkspace",
+    };
+    const tab: Tab = {
+        value: "files-write-helper",
+        name: "Write helper",
+        type: "analysis",
+        gameOrigin: { kind: "file", file: { handle }, gameNumber: 0 },
+    } as Tab;
+    setFileFreshness(tab.value, "verified", { verifiedRevision: "r1" });
+    const pendingWrite = deferred<WriteStamp>();
+    tagWrite.native().mockReturnValueOnce(pendingWrite.promise);
+    const fileRevision = vi.fn(async () => "r1");
+    let focus: () => void = () => undefined;
+    const stop = startFileRevisionPoll({
+        getTabs: () => [tab],
+        fileRevision,
+        subscribeFocus: (callback) => {
+            focus = callback;
+            return () => undefined;
+        },
+    });
+
+    try {
+        const write = tagWrite.write(handle);
+        const failure = new Error("write failed");
+        const observedWrite = write.then(
+            (result) => ({ status: "resolved" as const, result }),
+            (error: unknown) => ({ status: "rejected" as const, error }),
+        );
+        focus();
+        await flushPromises();
+        expect(tagWrite.native()).toHaveBeenCalledExactlyOnceWith(
+            handle,
+            0,
+            tagWrite.value,
+            "stamp",
+            "r1",
+        );
+        expect(fileRevision).not.toHaveBeenCalled();
+
+        let expectedOutcome:
+            | { status: "resolved"; result: WriteStamp }
+            | { status: "rejected"; error: Error };
+        if (outcome === "success") {
+            const written = { stamp: "a".repeat(64), revision: "r1" };
+            pendingWrite.resolve(written);
+            expectedOutcome = { status: "resolved", result: written };
+        } else {
+            pendingWrite.reject(failure);
+            expectedOutcome = { status: "rejected", error: failure };
+        }
+        await expect(observedWrite).resolves.toEqual(expectedOutcome);
+        await flushPromises();
+
+        expect(fileRevision).toHaveBeenCalledOnce();
+        expect(getFileFreshness(tab.value).state).toBe("verified");
+    } finally {
+        stop();
+    }
+});
 
 describe("ensureFileWorkspace", () => {
     const handle = { id: { id: "workspace" }, kind: "fileWorkspace" } as const;

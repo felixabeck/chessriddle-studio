@@ -256,6 +256,8 @@ pub(crate) const MAX_LINE_LEN: usize = 1024 * 1024;
 const MAX_PAGE_LEN: usize = 1_000;
 const MAX_PGN_BYTES: usize = 10 * 1024 * 1024;
 const MAX_SECTION_UTF16_UNITS: usize = 80;
+/// Longest game name (White, Black or Event) a rename writes, far beyond any real title.
+const MAX_GAME_NAME_UTF16_UNITS: usize = 255;
 /// Maximum total PGN text bytes returned by one page.
 const MAX_PAGE_BYTES: usize = MAX_PGN_BYTES;
 /// Size of each PGN read and copy chunk.
@@ -1092,19 +1094,50 @@ pub(crate) fn edit_tag_pair(
     Ok(text.into_bytes())
 }
 
+/// Sets an opening tag's value where the tag stands, so the tag order stays as written. A tag the
+/// game lacks, or repeats, goes through [`edit_tag_pair`], which leaves one copy after the others.
+/// `value` is already PGN-escaped.
+fn set_tag_value(pgn: &[u8], name: &str, value: &str) -> Result<Vec<u8>, Error> {
+    let decoded = crate::db::decode_pgn_lines(pgn);
+    let text: &str = &decoded;
+    let matching: Vec<_> = opening_tag_pairs(text)
+        .into_iter()
+        .filter(|tag| &text[tag.name.clone()] == name)
+        .collect();
+    let [only] = matching.as_slice() else {
+        return edit_tag_pair(pgn, name, Some(value.as_bytes()));
+    };
+    let mut edited = text.to_owned();
+    edited.replace_range(only.value.clone(), value);
+    Ok(edited.into_bytes())
+}
+
 fn escaped_section(value: &str) -> Result<String, Error> {
+    escaped_tag_value(value, MAX_SECTION_UTF16_UNITS)
+}
+
+/// A game name as its tag value; an empty name is the PGN unknown marker "?", which the Seven
+/// Tag Roster's White, Black and Event tags carry instead of being left out.
+fn escaped_game_name(value: &str) -> Result<String, Error> {
+    let escaped = escaped_tag_value(value, MAX_GAME_NAME_UTF16_UNITS)?;
+    Ok(if escaped.is_empty() {
+        "?".to_owned()
+    } else {
+        escaped
+    })
+}
+
+/// A tag value with its whitespace runs collapsed to one space, cut to `max_units` UTF-16 units
+/// and PGN-escaped.
+fn escaped_tag_value(value: &str, max_units: usize) -> Result<String, Error> {
     let normalized = value
         .split(tag_whitespace)
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
-    let units: Vec<_> = normalized
-        .encode_utf16()
-        .take(MAX_SECTION_UTF16_UNITS)
-        .collect();
-    let normalized = String::from_utf16(&units).map_err(|_| {
-        Error::InvalidInput("section length limit splits a Unicode character".into())
-    })?;
+    let units: Vec<_> = normalized.encode_utf16().take(max_units).collect();
+    let normalized = String::from_utf16(&units)
+        .map_err(|_| Error::InvalidInput("tag length limit splits a Unicode character".into()))?;
     Ok(normalized
         .chars()
         .flat_map(|character| {
@@ -4523,22 +4556,14 @@ pub async fn set_game_section(
     state: tauri::State<'_, AppState>,
 ) -> Result<WriteStamp, Error> {
     let lease = state.operations.accept("set_game_section")?;
-    refuse_positional_collection_write(&state, &file)?;
-    let resolved = resolve_pgn(
+    edit_game_tags(
         &state,
-        &file,
-        crate::infra::path_authority::PathOperation::WritePgn,
-    )?;
-    let repository = state.pgn_repository.clone();
-    let rebind = PgnCapabilityRebind::new(state.pgn_path_authority.clone(), &file);
-    mutate_game_core(
         lease,
-        resolved,
+        file,
         n,
-        GameEdit::Tag(TagEdit::Section(section)),
-        WriteExpectation::GameAtRevision { stamp, revision },
-        repository,
-        Some(rebind),
+        TagEdit::Section(section),
+        stamp,
+        revision,
     )
     .await
 }
@@ -4554,9 +4579,65 @@ pub async fn set_game_orientation(
     state: tauri::State<'_, AppState>,
 ) -> Result<WriteStamp, Error> {
     let lease = state.operations.accept("set_game_orientation")?;
-    refuse_positional_collection_write(&state, &file)?;
-    let resolved = resolve_pgn(
+    edit_game_tags(
         &state,
+        lease,
+        file,
+        n,
+        TagEdit::Orientation(orientation),
+        stamp,
+        revision,
+    )
+    .await
+}
+
+/// The names a game is listed under: a repertoire chapter's name (White, or Event for a chapter
+/// named only there) and idea (Black), or a game's players and event. An absent name keeps its tag.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, Type)]
+pub struct GameNamesEdit {
+    pub white: Option<String>,
+    pub black: Option<String>,
+    pub event: Option<String>,
+}
+
+/// Renames one game from a game list, without opening it.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_game_names(
+    file: crate::infra::path_authority::FileWorkspaceHandle,
+    n: i32,
+    names: GameNamesEdit,
+    stamp: String,
+    revision: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<WriteStamp, Error> {
+    let lease = state.operations.accept("set_game_names")?;
+    edit_game_tags(
+        &state,
+        lease,
+        file,
+        n,
+        TagEdit::Names(names),
+        stamp,
+        revision,
+    )
+    .await
+}
+
+/// Writes a tag edit to the game the list read at `stamp` and `revision`; any other game or
+/// revision is refused as stale.
+async fn edit_game_tags(
+    state: &AppState,
+    lease: OperationLease,
+    file: crate::infra::path_authority::FileWorkspaceHandle,
+    n: i32,
+    edit: TagEdit,
+    stamp: String,
+    revision: String,
+) -> Result<WriteStamp, Error> {
+    refuse_positional_collection_write(state, &file)?;
+    let resolved = resolve_pgn(
+        state,
         &file,
         crate::infra::path_authority::PathOperation::WritePgn,
     )?;
@@ -4566,7 +4647,7 @@ pub async fn set_game_orientation(
         lease,
         resolved,
         n,
-        GameEdit::Tag(TagEdit::Orientation(orientation)),
+        GameEdit::Tag(edit),
         WriteExpectation::GameAtRevision { stamp, revision },
         repository,
         Some(rebind),
@@ -4582,31 +4663,41 @@ enum GameEdit {
 enum TagEdit {
     Section(Option<String>),
     Orientation(crate::db::BoardOrientation),
+    Names(GameNamesEdit),
 }
 
 impl TagEdit {
-    fn tag_name(&self) -> &'static str {
-        match self {
-            Self::Section(_) => "Section",
-            Self::Orientation(_) => "Orientation",
-        }
-    }
-
     fn operation_name(&self) -> &'static str {
         match self {
             Self::Section(_) => "set_game_section",
             Self::Orientation(_) => "set_game_orientation",
+            Self::Names(_) => "set_game_names",
         }
     }
 
-    fn encoded_value(&self) -> Result<Option<Vec<u8>>, Error> {
+    /// The game's text with this edit applied to its opening tags; moves and comments are kept.
+    fn apply(&self, pgn: &[u8]) -> Result<Vec<u8>, Error> {
         match self {
-            Self::Section(section) => Ok(section
-                .as_deref()
-                .map(escaped_section)
-                .transpose()?
-                .map(String::into_bytes)),
-            Self::Orientation(orientation) => Ok(Some(orientation.as_pgn().as_bytes().to_vec())),
+            Self::Section(section) => {
+                let value = section.as_deref().map(escaped_section).transpose()?;
+                edit_tag_pair(pgn, "Section", value.as_deref().map(str::as_bytes))
+            }
+            Self::Orientation(orientation) => {
+                edit_tag_pair(pgn, "Orientation", Some(orientation.as_pgn().as_bytes()))
+            }
+            Self::Names(names) => {
+                let mut edited = pgn.to_vec();
+                for (tag, name) in [
+                    ("White", &names.white),
+                    ("Black", &names.black),
+                    ("Event", &names.event),
+                ] {
+                    if let Some(name) = name {
+                        edited = set_tag_value(&edited, tag, &escaped_game_name(name)?)?;
+                    }
+                }
+                Ok(edited)
+            }
         }
     }
 }
@@ -4715,8 +4806,7 @@ async fn mutate_game_core(
                 BLOCKING_GATEWAY
                     .spawn_cancellable(cancellation.clone(), move |token| {
                         let bytes = read_range_bytes(&mut source, target, token)?;
-                        let value = tag.encoded_value()?;
-                        let edited = edit_tag_pair(&bytes, tag.tag_name(), value.as_deref())?;
+                        let edited = tag.apply(&bytes)?;
                         if edited.len() > MAX_PGN_BYTES {
                             return Err(Error::ResourceLimit(
                                 "replacement PGN exceeds 10 MiB".into(),
@@ -5673,6 +5763,131 @@ mod tests {
             with_section("[Section \"a\"]\n[Section \"b\"]\n\n*\n", Some("c")),
             "[Section \"c\"]\n\n*\n"
         );
+    }
+
+    fn renamed(pgn: &str, names: GameNamesEdit) -> String {
+        String::from_utf8(TagEdit::Names(names).apply(pgn.as_bytes()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn renaming_edits_name_tags_in_place_and_keeps_the_rest() {
+        let game = "[Event \"Rep\"]\r\n[White \"1.d4 mit g3\"]\r\n[Black \"6.c4\"]\r\n[Section \"S\"]\r\n\r\n1. d4 { [%csl Gd4] keep } f5 *\r\n";
+        let names = |white: Option<&str>, black: Option<&str>, event: Option<&str>| GameNamesEdit {
+            white: white.map(str::to_owned),
+            black: black.map(str::to_owned),
+            event: event.map(str::to_owned),
+        };
+        // Each tag keeps its place, line endings and the moves stay as written.
+        assert_eq!(
+            renamed(game, names(Some("  Dutch \t g3 "), Some("a\"b\\c"), None)),
+            game.replace("1.d4 mit g3", "Dutch g3")
+                .replace("6.c4", "a\\\"b\\\\c")
+        );
+        // An absent name keeps its tag; an empty one is the unknown marker.
+        assert_eq!(
+            renamed(game, names(None, Some("   "), None)),
+            game.replace("\"6.c4\"", "\"?\"")
+        );
+        assert_eq!(renamed(game, GameNamesEdit::default()), game);
+        // A chapter named only by its Event is renamed there.
+        assert_eq!(
+            renamed(game, names(None, None, Some("New"))),
+            game.replace("\"Rep\"", "\"New\"")
+        );
+        // A missing tag is added after the others, a repeated one is left once.
+        assert_eq!(
+            renamed("[Event \"A\"]\n\n1. e4 *\n", names(Some("W"), None, None)),
+            "[Event \"A\"]\n[White \"W\"]\n\n1. e4 *\n"
+        );
+        assert_eq!(
+            renamed(
+                "[White \"a\"]\n[White \"b\"]\n\n1. e4 *\n",
+                names(Some("c"), None, None)
+            ),
+            "[White \"c\"]\n\n1. e4 *\n"
+        );
+        // A tag-like text inside the moves is not a tag.
+        let inside = "[Event \"A\"]\n[White \"x\"]\n\n1. e4 {\n[White \"inside\"]\n} *\n";
+        assert_eq!(
+            renamed(inside, names(Some("y"), None, None)),
+            inside.replacen("\"x\"", "\"y\"", 1)
+        );
+        assert_eq!(
+            escaped_game_name(&"n".repeat(300)).unwrap(),
+            "n".repeat(MAX_GAME_NAME_UTF16_UNITS)
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn rename_mutation_pins_stamp_and_revision() {
+        use crate::infra::path_authority::{PathAuthority, PathOperation};
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("names.pgn");
+        let original = "[Event \"A\"]\n[White \"Old\"]\n[Black \"Idea\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *\n";
+        std::fs::write(&path, original).unwrap();
+        let mut authority =
+            PathAuthority::open(directory.path().join("registry.json"), vec![]).unwrap();
+        let handle = promote_pgn_file(&mut authority, &path);
+        let app = mock_app();
+        let state = app.state::<AppState>();
+        state.pgn_path_authority.install(authority).unwrap();
+        let read = read_game_core(
+            resolve_pgn(&state, &handle, PathOperation::ReadPgn).unwrap(),
+            0,
+            &CancellationToken::new(),
+            &state.pgn_repository,
+        )
+        .await
+        .unwrap();
+        let names = GameNamesEdit {
+            white: Some("New".into()),
+            black: Some("".into()),
+            event: None,
+        };
+        for (n, stamp, revision) in [
+            (0, "wrong".to_owned(), read.revision.clone()),
+            (0, read.stamp.clone(), "wrong".to_owned()),
+            (1, read.stamp.clone(), read.revision.clone()),
+        ] {
+            let result = set_game_names(
+                handle.clone(),
+                n,
+                names.clone(),
+                stamp,
+                revision,
+                app.state(),
+            )
+            .await;
+            assert!(matches!(result, Err(Error::StaleGame)), "{result:?}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        }
+        let written = set_game_names(
+            handle.clone(),
+            0,
+            names,
+            read.stamp,
+            read.revision,
+            app.state(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            original
+                .replace("\"Old\"", "\"New\"")
+                .replace("\"Idea\"", "\"?\"")
+        );
+        let readback = read_game_core(
+            resolve_pgn(&state, &handle, PathOperation::ReadPgn).unwrap(),
+            0,
+            &CancellationToken::new(),
+            &state.pgn_repository,
+        )
+        .await
+        .unwrap();
+        assert_eq!(written.stamp, Some(readback.stamp));
+        assert_eq!(written.revision, Some(readback.revision));
     }
 
     #[cfg(unix)]

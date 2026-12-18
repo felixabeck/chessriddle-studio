@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   applyPgnBatch: vi.fn(),
   deleteGame: vi.fn(),
   setGameSection: vi.fn(),
+  setGameNames: vi.fn(),
   notify: vi.fn(),
   openFile: vi.fn(),
   attachDrag: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock("@/platform/tauri", async (importOriginal) => {
       applyPgnBatch: mocks.applyPgnBatch,
       deleteGame: mocks.deleteGame,
       setGameSection: mocks.setGameSection,
+      setGameNames: mocks.setGameNames,
     },
   };
 });
@@ -384,6 +386,44 @@ test("a section saved in the Games view checks the tab again and shows the rows 
   await act(async () => setFileFreshness(TREE_TAB, "verified", { verifiedRevision: "r2" }));
   await act(async () => {});
   expect(row(0).querySelector('[role="button"]')?.textContent).toContain("Main");
+});
+
+test("a chapter renamed from its right-click menu checks the tab again and shows the new name", async () => {
+  workspace.set(tabsAtom, [treeTab()]);
+  setFileFreshness(TREE_TAB, "verified", { verifiedRevision: "r1" });
+  mocks.readGame.mockResolvedValue(stamped(0));
+  mocks.setGameNames.mockResolvedValue({ stamp: "s0b", revision: "r2" });
+  await render();
+  await act(async () => {
+    row(0).dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }),
+    );
+  });
+  await act(async () => buttonByText("GameNameModal.RenameLine").click());
+  await act(async () => {});
+  // The chapter is named only by its Event, so the name field edits the Event.
+  const name = window.document.body.querySelector<HTMLInputElement>(
+    'input[data-autofocus="true"], input[data-autofocus]',
+  )!;
+  expect(name.value).toBe("Main");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      name,
+      "Hauptlinie",
+    );
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => buttonByText("Files.Rename").click());
+  await act(async () => {});
+  expect(mocks.setGameNames).toHaveBeenCalledExactlyOnceWith(
+    file.handle,
+    0,
+    { white: null, black: null, event: "Hauptlinie" },
+    "s0",
+    "r1",
+  );
+  expect(getFileFreshness(TREE_TAB).state).toBe("unverified");
+  expect(row(0).querySelector('[role="button"]')?.textContent).toContain("Hauptlinie");
 });
 
 test("a stale delete resets the rows and checks the verified tab again", async () => {

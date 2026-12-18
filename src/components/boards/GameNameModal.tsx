@@ -46,7 +46,8 @@ export function GameNameFields({
   );
 }
 
-/** Asks for a game's names before its first save, and renames a line from its title. */
+/** Asks for a game's names before its first save, and renames a line from its title or its
+ * list. */
 export default function GameNameModal({
   opened,
   onClose,
@@ -55,6 +56,7 @@ export default function GameNameModal({
   title,
   confirmLabel,
   onConfirm,
+  pending = false,
 }: {
   opened: boolean;
   onClose: () => void;
@@ -63,26 +65,30 @@ export default function GameNameModal({
   title: string;
   confirmLabel: string;
   onConfirm: (headers: GameHeaders) => void;
+  /** The confirmed names are being written: the dialog can be neither confirmed again nor
+   * dismissed until the write ends. */
+  pending?: boolean;
 }) {
   const { t } = useTranslation();
   // Mounted per opening, so the fields start from the headers at that moment.
   const [names, setNames] = useState(() => initialGameNames(headers));
 
   return (
-    <AppModal opened={opened} onClose={onClose} title={title}>
+    <AppModal opened={opened} onClose={onClose} title={title} pending={pending}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (pending) return;
           onConfirm(withGameNames(headers, names));
         }}
       >
         <Stack>
           <GameNameFields names={names} onChange={setNames} repertoire={repertoire} />
           <Group justify="end">
-            <Button styles={wrappingButton} variant="default" onClick={onClose}>
+            <Button styles={wrappingButton} variant="default" onClick={onClose} disabled={pending}>
               {t("Common.Cancel")}
             </Button>
-            <Button styles={wrappingButton} type="submit">
+            <Button styles={wrappingButton} type="submit" loading={pending}>
               {confirmLabel}
             </Button>
           </Group>

@@ -231,12 +231,13 @@ export function RepertoireGamesView({
             }}
             // Order and sections belong to the whole list, not to a part of it.
             editableSections={!shown}
+            renamable
             onMoveLines={shown ? undefined : onMoveLines}
             reloadGeneration={reloadGeneration}
             deleteGames={deleteGames}
             selectable
-            // A section write, or a file found changed, moves it on: the tab is checked again, as
-            // after a reorder.
+            // A section write, a rename, or a file found changed moves it on: the tab is checked
+            // again, as after a reorder.
             onFileChanged={() =>
               markFileTabsFreshness(
                 workspace.get(tabsAtom),

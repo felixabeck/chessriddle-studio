@@ -121,7 +121,7 @@ use crate::oauth::{
 };
 use crate::pgn::{
     apply_pgn_batch, count_pgn_games, delete_game, export_pgn_file, file_revision, move_games,
-    read_game, read_games, set_game_orientation, set_game_section, write_game,
+    read_game, read_games, set_game_names, set_game_orientation, set_game_section, write_game,
 };
 use crate::practice::{
     acknowledge_practice_orphans, create_practice_file_deck, list_practice_decks,
@@ -2117,6 +2117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             write_game,
             set_game_section,
             set_game_orientation,
+            set_game_names,
             download_file,
             fs::install_engine_workflow,
             fs::pending_engine_completions,
@@ -5007,13 +5008,19 @@ mod blocking_offload_scans {
             (
                 "pub async fn",
                 "set_game_section",
-                "mutate_game_core",
+                "edit_game_tags",
                 "mutate_game_core",
             ),
             (
                 "pub async fn",
                 "set_game_orientation",
+                "edit_game_tags",
                 "mutate_game_core",
+            ),
+            (
+                "pub async fn",
+                "set_game_names",
+                "edit_game_tags",
                 "mutate_game_core",
             ),
         ] {
@@ -7876,6 +7883,10 @@ mod blocking_offload_scans {
             ),
             (
                 "set_game_orientation",
+                "writes non-migrating PGN FileWorkspaceHandle",
+            ),
+            (
+                "set_game_names",
                 "writes non-migrating PGN FileWorkspaceHandle",
             ),
             // version_history/commands.rs

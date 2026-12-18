@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { FileWorkspaceHandle } from "@/bindings";
-import LineSectionEditor, { type LineSectionTarget } from "./LineSectionEditor";
+import LineSectionEditor, { type LineMenuTarget } from "./LineSectionEditor";
 
 const mocks = vi.hoisted(() => ({
   readFileGame: vi.fn(),
@@ -57,7 +57,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const file: FileWorkspaceHandle = { id: { id: "file" }, kind: "fileWorkspace" };
 const pgn = '[Event "A"]\n\n1. e4 *\n';
-const target: LineSectionTarget = {
+const target: LineMenuTarget = {
   index: 3,
   section: undefined,
   stamp: "s1",
@@ -65,6 +65,7 @@ const target: LineSectionTarget = {
   x: 1,
   y: 2,
   nameFirst: false,
+  sections: true,
 };
 
 let host: HTMLDivElement;
@@ -89,7 +90,7 @@ afterEach(() => {
   host.remove();
 });
 
-async function render(value: LineSectionTarget = target) {
+async function render(value: LineMenuTarget = target, onRename?: () => void) {
   await act(async () => {
     root.render(
       <LineSectionEditor
@@ -98,6 +99,7 @@ async function render(value: LineSectionTarget = target) {
         onClose={onClose}
         onSaved={onSaved}
         onRefresh={onRefresh}
+        onRename={onRename}
       />,
     );
   });
@@ -131,6 +133,16 @@ test("a line without a section only offers starting one", async () => {
 test("a line with a section offers renaming and removal", async () => {
   await render({ ...target, section: "" });
   expect(host.textContent).toBe("Files.LineSection.RenameFiles.LineSection.Remove");
+});
+
+test("renaming the chapter comes first, and alone where sections are fixed", async () => {
+  const rename = vi.fn();
+  await render(target, rename);
+  expect(host.textContent).toBe("GameNameModal.RenameLineFiles.LineSection.Start");
+  await clickItem("GameNameModal.RenameLine");
+  expect(rename).toHaveBeenCalledOnce();
+  await render({ ...target, section: "S", sections: false }, rename);
+  expect(host.textContent).toBe("GameNameModal.RenameLine");
 });
 
 test("a gesture that already chose to start a section opens the name dialog directly", async () => {

@@ -134,12 +134,15 @@ vi.mock("./LineSectionEditor", () => ({
     target,
     onSaved,
     onRefresh,
+    onRename,
   }: {
     target: { index: number };
     onSaved: (index: number, section: string | undefined, written: object) => void;
     onRefresh: () => void;
+    onRename?: () => void;
   }) => (
     <div>
+      {onRename && <button data-testid="rename" onClick={onRename} />}
       <div data-testid="section-editor">{JSON.stringify(target)}</div>
       <button
         data-testid="saved"
@@ -152,6 +155,34 @@ vi.mock("./LineSectionEditor", () => ({
       <button data-testid="refresh" onClick={onRefresh} />
     </div>
   ),
+}));
+
+vi.mock("./LineRenameModal", () => ({
+  default: ({
+    target,
+    onSaved,
+    onRefresh,
+  }: {
+    target: { index: number };
+    onSaved: (index: number, headers: object, written: object) => void;
+    onRefresh: () => void;
+  }) => {
+    const headers = { white: "Neuer Name", black: "Idee", event: "?" };
+    return (
+      <div>
+        <div data-testid="rename-modal">{JSON.stringify(target)}</div>
+        <button
+          data-testid="renamed"
+          onClick={() => onSaved(target.index, headers, { stamp: "s2", revision: "r2" })}
+        />
+        <button
+          data-testid="renamed-unconfirmed"
+          onClick={() => onSaved(target.index, headers, { stamp: null, revision: null })}
+        />
+        <button data-testid="rename-refresh" onClick={onRefresh} />
+      </div>
+    );
+  },
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -1261,9 +1292,13 @@ test("keeps an ordinary failure retryable and closes after retry", async () => {
 function SectionHarness({
   initial,
   editableSections,
+  renamable = false,
+  onFileChanged,
 }: {
   initial: [number, GameSelectorRow][];
   editableSections: boolean;
+  renamable?: boolean;
+  onFileChanged?: () => void;
 }) {
   const [games, setGames] = useState(new Map(initial));
   return (
@@ -1275,13 +1310,28 @@ function SectionHarness({
       path={path}
       activePage={0}
       editableSections={editableSections}
+      renamable={renamable}
+      repertoire={renamable}
+      onFileChanged={onFileChanged}
     />
   );
 }
 
-async function renderSections(initial: [number, GameSelectorRow][], editableSections = true) {
+async function renderSections(
+  initial: [number, GameSelectorRow][],
+  editableSections = true,
+  renamable = false,
+  onFileChanged?: () => void,
+) {
   await act(async () => {
-    root.render(<SectionHarness initial={initial} editableSections={editableSections} />);
+    root.render(
+      <SectionHarness
+        initial={initial}
+        editableSections={editableSections}
+        renamable={renamable}
+        onFileChanged={onFileChanged}
+      />,
+    );
   });
 }
 
@@ -1371,6 +1421,7 @@ test("right-clicking a loaded line opens the section editor where allowed", asyn
     x: 40,
     y: 50,
     nameFirst: false,
+    sections: true,
   });
 });
 
@@ -1683,6 +1734,96 @@ async function click(testId: string) {
 function editorTarget() {
   return JSON.parse(host.querySelector('[data-testid="section-editor"]')!.textContent!);
 }
+
+test("a renamable list offers renaming without the section items where sections are fixed", async () => {
+  mocks.visibleIndices = [0];
+  await renderSections([[0, { name: "First", identity }]], false, true);
+  // A filtered list has no section icon, but its rows still open the menu.
+  expect(sectionButton()).toBeNull();
+  await openEditor(0);
+  expect(editorTarget()).toMatchObject({ index: 0, sections: false });
+  expect(host.querySelector('[data-testid="rename"]')).not.toBeNull();
+});
+
+test("a list without renaming or sections opens no menu", async () => {
+  mocks.visibleIndices = [0];
+  await renderSections([[0, { name: "First", identity }]], false, false);
+  await openEditor(0);
+  expect(host.querySelector('[data-testid="section-editor"]')).toBeNull();
+});
+
+test("a renamed chapter shows its new name and idea at once", async () => {
+  mocks.visibleIndices = [0, 1];
+  await renderSections(
+    [
+      [0, { name: "First", identity }],
+      [1, { name: "Second", idea: "Alt", identity }],
+    ],
+    true,
+    true,
+  );
+  await openEditor(1);
+  await click("rename");
+  expect(host.querySelector('[data-testid="section-editor"]')).toBeNull();
+  expect(JSON.parse(host.querySelector('[data-testid="rename-modal"]')!.textContent!)).toEqual({
+    index: 1,
+    stamp: "s1",
+    revision: "r1",
+  });
+  await click("renamed");
+  expect(host.textContent).toContain("Neuer Name");
+  expect(host.textContent).toContain("Idee");
+  expect(host.textContent).not.toContain("Alt");
+  // The other line takes the file's new revision, as after a section write.
+  await openEditor(0);
+  expect(editorTarget()).toMatchObject({ index: 0, stamp: "s1", revision: "r2" });
+});
+
+test.each(["renamed-unconfirmed", "rename-refresh"])(
+  "%s tells the owner and reloads the list from the file",
+  async (button) => {
+    mocks.visibleIndices = [0];
+    mocks.readGames.mockResolvedValue([firstGame]);
+    const fileChanged = vi.fn();
+    await renderSections([[0, { name: "First", identity }]], true, true, fileChanged);
+    await openEditor(0);
+    await click("rename");
+    mocks.readGames.mockClear();
+    await click(button);
+    expect(fileChanged).toHaveBeenCalledOnce();
+    expect(mocks.readGames).toHaveBeenCalled();
+  },
+);
+
+test("a confirmed rename tells the owner the file changed", async () => {
+  mocks.visibleIndices = [0];
+  const fileChanged = vi.fn();
+  await renderSections([[0, { name: "First", identity }]], true, true, fileChanged);
+  await openEditor(0);
+  await click("rename");
+  await click("renamed");
+  expect(fileChanged).toHaveBeenCalledOnce();
+});
+
+test("a plain game list offers no renaming", async () => {
+  mocks.visibleIndices = [0];
+  await act(async () => {
+    root.render(
+      <GameSelector
+        games={new Map([[0, { name: "First", identity }]])}
+        setGames={vi.fn()}
+        setPage={vi.fn()}
+        total={1}
+        path={path}
+        activePage={0}
+        editableSections
+        renamable
+      />,
+    );
+  });
+  await openEditor(0);
+  expect(host.querySelector('[data-testid="rename"]')).toBeNull();
+});
 
 test("a saved section appears at once and every line takes the file's new revision", async () => {
   mocks.visibleIndices = [0, 1];

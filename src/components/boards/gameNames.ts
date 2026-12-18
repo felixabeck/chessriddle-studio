@@ -30,6 +30,16 @@ export function initialGameNames(headers: GameHeaders): GameNames {
     };
 }
 
+/** Longest name a list rename writes, in UTF-16 units: `MAX_GAME_NAME_UTF16_UNITS` in pgn.rs. */
+export const GAME_NAME_MAX_LENGTH = 255;
+
+/** A name as a list rename writes it to the file: whitespace runs collapsed, cut to the limit
+ * without splitting a character (the native side refuses a split one). */
+export function normalizeGameName(value: string): string {
+    const name = value.replace(/\s+/g, " ").trim().slice(0, GAME_NAME_MAX_LENGTH);
+    return /[\uD800-\uDBFF]$/.test(name) ? name.slice(0, -1) : name;
+}
+
 /** The headers with the edited names; an untouched field keeps its original spelling. */
 export function withGameNames(headers: GameHeaders, names: GameNames): GameHeaders {
     const pick = (original: string, edited: string) =>

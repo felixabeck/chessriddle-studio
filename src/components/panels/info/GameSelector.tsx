@@ -7,7 +7,7 @@ import cx from "clsx";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { FileWorkspaceHandle, StampedGame } from "@/bindings";
+import type { FileWorkspaceHandle, StampedGame, WriteStamp } from "@/bindings";
 import ConfirmModal from "@/components/common/ConfirmModal";
 import type { DatabaseDropTarget } from "@/components/library/dropTargets";
 import { IconAction } from "@/components/common/IconAction";
@@ -31,7 +31,8 @@ import {
 import { formatNumber } from "@/utils/format";
 import { getGameName } from "@/utils/treeReducer";
 import classes from "./GameSelector.module.css";
-import LineSectionEditor, { type LineSectionTarget } from "./LineSectionEditor";
+import LineRenameModal from "./LineRenameModal";
+import LineSectionEditor, { type LineMenuTarget } from "./LineSectionEditor";
 import { attachLineDragController, type DraggedLine } from "./lineDragController";
 
 // Opening load count; the requested end index is inclusive.
@@ -110,6 +111,7 @@ export default function GameSelector({
   onFileChanged,
   onActivate,
   editableSections = false,
+  renamable = false,
   revealActivePage = false,
   reloadGeneration = 0,
   onMoveLines,
@@ -139,6 +141,8 @@ export default function GameSelector({
   onFileChanged?: () => void;
   onActivate?: (index: number) => void | Promise<void>;
   editableSections?: boolean;
+  /** A repertoire's chapters can be renamed from a row's context menu. */
+  renamable?: boolean;
   revealActivePage?: boolean;
   onMoveLines?: MoveLines;
   /** Copies a dragged line into the database it was released on (the Library only). */
@@ -150,7 +154,9 @@ export default function GameSelector({
   verifiedRevision?: string;
 }) {
   const { t } = useTranslation();
-  const [sectionTarget, setSectionTarget] = useState<LineSectionTarget | null>(null);
+  const [menuTarget, setMenuTarget] = useState<LineMenuTarget | null>(null);
+  const [renameTarget, setRenameTarget] = useState<FileGameSnapshot | null>(null);
+  const canRename = renamable && repertoire;
   // Selected rows by index, and the row a Shift+click extends from.
   const [selected, setSelected] = useState<ReadonlySet<number>>(() => new Set());
   const selectionAnchor = useRef<number | null>(null);
@@ -487,6 +493,30 @@ export default function GameSelector({
       .sort((a, b) => a - b)
       .map((index) => deletableSnapshot(index, currentRow(games.get(index))))
       .filter((snapshot): snapshot is DeleteGameSnapshot => snapshot !== null);
+  // The list no longer matches the file.
+  const refreshAfterTagWrite = () => {
+    onFileChanged?.();
+    setGames(new Map());
+  };
+  // A section or name written to one line, shown at once.
+  const showTagWrite = (
+    index: number,
+    written: WriteStamp,
+    readRevision: string,
+    edit: (row: GameSelectorRow) => GameSelectorRow,
+  ) => {
+    onFileChanged?.();
+    const confirmed = certainWriteIdentity(written);
+    if (!confirmed) {
+      setGames(new Map());
+      return;
+    }
+    // This write moved the file on by one revision and changed only this line, so rows read at
+    // the edited revision are still current. An older row must stay refused.
+    setGames((previous) =>
+      advanceRowsAfterTagWrite(previous, index, confirmed, readRevision, edit),
+    );
+  };
   const list = (
     <ScrollArea
       viewportRef={parentRef}
@@ -527,7 +557,8 @@ export default function GameSelector({
               activePage={activePage}
               onActivate={onActivate}
               rowHeight={ROW_HEIGHT_PX * (fontSize / 100)}
-              onSectionMenu={editableSections ? setSectionTarget : undefined}
+              onRowMenu={editableSections || canRename ? setMenuTarget : undefined}
+              editableSections={editableSections}
               style={{
                 position: "absolute",
                 top: 0,
@@ -540,33 +571,39 @@ export default function GameSelector({
           );
         })}
       </Box>
-      {sectionTarget && (
+      {menuTarget && (
         <LineSectionEditor
           file={path}
-          target={sectionTarget}
-          onClose={() => setSectionTarget(null)}
-          onRefresh={() => {
-            onFileChanged?.();
-            setGames(new Map());
-          }}
-          onSaved={(index, section, written) => {
-            onFileChanged?.();
-            const confirmed = certainWriteIdentity(written);
-            if (!confirmed) {
-              setGames(new Map());
-              return;
-            }
-            // This write moved the file on by one revision and changed only this line, so rows
-            // read at the edited revision are still current. An older row must stay refused.
-            setGames((previous) =>
-              advanceRowsAfterTagWrite(
-                previous,
-                index,
-                confirmed,
-                sectionTarget.revision,
-                (row) => ({ ...row, section }),
-              ),
-            );
+          target={menuTarget}
+          onClose={() => setMenuTarget(null)}
+          onRename={
+            canRename
+              ? () => {
+                  const { index, stamp, revision } = menuTarget;
+                  setMenuTarget(null);
+                  setRenameTarget({ index, stamp, revision });
+                }
+              : undefined
+          }
+          onRefresh={refreshAfterTagWrite}
+          onSaved={(index, section, written) =>
+            showTagWrite(index, written, menuTarget.revision, (row) => ({ ...row, section }))
+          }
+        />
+      )}
+      {renameTarget && (
+        <LineRenameModal
+          file={path}
+          target={renameTarget}
+          onClose={() => setRenameTarget(null)}
+          onRefresh={refreshAfterTagWrite}
+          onSaved={(index, headers, written) => {
+            const title = lineTitleOf(headers);
+            showTagWrite(index, written, renameTarget.revision, (row) => ({
+              ...row,
+              name: title.name ?? "",
+              idea: title.idea,
+            }));
           }}
         />
       )}
@@ -644,7 +681,8 @@ function GameRow({
   note,
   onActivate,
   rowHeight,
-  onSectionMenu,
+  onRowMenu,
+  editableSections,
   repertoire,
   title,
 }: {
@@ -663,7 +701,9 @@ function GameRow({
   note?: string;
   onActivate?: (index: number) => void | Promise<void>;
   rowHeight: number;
-  onSectionMenu?: (target: LineSectionTarget) => void;
+  /** Opens the row's context menu: renaming and, where editable, its section. */
+  onRowMenu?: (target: LineMenuTarget) => void;
+  editableSections: boolean;
   repertoire: boolean;
   title?: LineTitle;
 }) {
@@ -673,10 +713,10 @@ function GameRow({
   const deletable = deletableSnapshot(index, game);
   const omitted = game?.omission === "tooLarge";
   const identity = game?.identity;
-  const openSectionEditor =
-    onSectionMenu && identity && !game?.omission
+  const openRowMenu =
+    onRowMenu && identity && !game?.omission
       ? (x: number, y: number, nameFirst: boolean) =>
-          onSectionMenu({
+          onRowMenu({
             index,
             section,
             stamp: identity.stamp,
@@ -684,6 +724,7 @@ function GameRow({
             x,
             y,
             nameFirst,
+            sections: editableSections,
           })
       : undefined;
   const activation = gameRowActivation(index, onActivate ?? setPage);
@@ -705,12 +746,12 @@ function GameRow({
       data-line-index={index}
       style={style}
       onContextMenu={
-        openSectionEditor
+        openRowMenu
           ? (event) => {
               event.preventDefault();
               const bounds = event.currentTarget.getBoundingClientRect();
               const keyboard = event.clientX === 0 && event.clientY === 0;
-              openSectionEditor(
+              openRowMenu(
                 keyboard ? bounds.left : event.clientX,
                 keyboard ? bounds.bottom : event.clientY,
                 false,
@@ -826,7 +867,7 @@ function GameRow({
             <Trash2 size={12} />
           </IconAction>
         )}
-        {openSectionEditor && (
+        {openRowMenu && editableSections && (
           <IconAction
             label={
               section === undefined
@@ -835,7 +876,7 @@ function GameRow({
             }
             onClick={(event) => {
               const bounds = event.currentTarget.getBoundingClientRect();
-              openSectionEditor(bounds.left, bounds.bottom, section === undefined);
+              openRowMenu(bounds.left, bounds.bottom, section === undefined);
             }}
             variant="subtle"
             size="sm"
