@@ -35036,7 +35036,7 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 ### The Library migration dialog snapshots depend on the Advanced tools fold's animation
 
-* **ID:** f-20261218-06 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261218-06 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-18, CI of the Library findable-actions push 8b031971d
 * **CI run:** 50234992432
@@ -35045,3 +35045,6 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Failure scenario:** the test clicks "Advanced tools" and at once "Link to a PGN file", while Mantine's Collapse still grows. Playwright scrolls the details panel to the button at whatever height the fold has then, so the page behind the dialog is scrolled to a different position in CI (14,996 px differ at desktop, 777 px at 320-200) than in the local container runs that recorded the snapshots. The app itself is correct.
 * **Fix:** wait until the fold has finished opening (Collapse drops its inline height) before clicking inside it, then re-record the four migration-database/-pgn snapshots.
 * **Proof:** the test passes repeatedly (`--repeat-each 3`) in the container with the wait, and CI e2e is green on the repair push.
+* **Handled 2026-12-18 (repair push):** both call sites open Advanced tools through `openAdvancedTools` in `e2e/database-files.spec.ts`, which waits until the Collapse drops its inline height (transition end) before anything inside the fold is clicked; the four migration snapshots are re-recorded from that settled state. Commit "test(e2e): wait for the Advanced tools fold before clicking inside it".
+* **Proof:** the migration and Database-choice tests passed 12/12 (`--repeat-each 3`) and, after rebasing onto 703ab9cd7, 8/8 in the e2e container; agy review-correctness, review-root-cause and review-tests APPROVED. CI on the repair push is the confirmation.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"9955de8d15287502c4511fdd2df0156f540620d210843bc5e97562c7e1bb346f","header_sha256":"5bc41945604ffd8408761890c6dd480ac7137d1710a2439b68e13aac4ee8d044","header_status":"handled","input_sha256":"6943855151dafbdbd610ca173f8ec1ef4a3cea1d4632a81b6212fc137f862b2f","kind":"mutation-receipt","operation":"23076eaf46dd636d39e9d413d0bba41b09923e334d5945216bc2038bf6bf22c7","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-06"],"target":"f-20261218-06","v":1} -->
