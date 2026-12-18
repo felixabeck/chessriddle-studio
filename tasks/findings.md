@@ -35108,6 +35108,9 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Handled:** 2026-12-18 in `4c5b7c503`: `Players.Elo` is kept up to date from each player's latest rated game (schema 2.8.0, `src-tauri/src/db/player_ratings.rs`, d-20261218-05). Tests cover edits, new and deleted games, the cleared rating and the Unknown row.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d6f380ef206778863bfe40fec97c72717f6e5a82e54885fd60ab84e6068a8436","header_sha256":"01c66997ce02f12975b1515008b02a0a34ed6b3ce0eab2013e6db0951aa127d2","header_status":"handled","input_sha256":"461a19ee41d193e0f453e69e84871c04091442e51b9870b7b852ac9d1fd9084b","kind":"mutation-receipt","operation":"d6aa9b57002231c1e63868be9f148b41835c81c77e96eb822ade8908040543d5","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-02"],"target":"f-20261218-02","v":1} -->
 
+* **Published commits:** after the rebase the named commits are `bbc7f80fc` (rule, schema, ratings, variants), `bef6e14de` (full merge, dates, Lichess list) and `d5c0e142e` (catalog, skipped-game message).
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"a8037b1f116b1b2999b14ca43adbbc80ae50fa70fe820460278675ce70214847","input_sha256":"8ed1f707bac3bf15774fb92681371ebe1f19b5f1146c8db6d90728dbe54b4a9c","kind":"mutation-receipt","operation":"d3d374f0dd3829d6d237e58d412b304a7301df658ad231ab15017f69b9830d2b","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-02"],"target":"f-20261218-02","v":1} -->
+
 ---
 
 ## 2026-12-18 — filed through the inbox spool
