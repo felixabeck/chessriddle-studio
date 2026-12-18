@@ -35,6 +35,7 @@ import {
 } from "./fixtures";
 import { serializeStorageValue } from "../src/state/store/debouncedStorage";
 import type { Locator, Page } from "@playwright/test";
+import { createEmptyCard } from "ts-fsrs";
 
 /**
  * Types a name into Find player and clicks one of its W/B buttons, which first has to lie inside
@@ -200,6 +201,88 @@ async function openingLayout(tree: Locator) {
         headerOverlaps: await openingHeaderOverlaps(tree),
     };
 }
+
+test("database-files: a folder's pane summarises it, lists each repertoire's due practice and offers Combine", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    const repertoire = (id: string, name: string) => ({
+        ...filesWorkspaceFixture.pgnFile,
+        handle: { id: { id }, kind: "fileWorkspace" },
+        name,
+        metadata: { type: "repertoire", tags: [] },
+    });
+    const folder = {
+        ...filesWorkspaceFixture.openingDirectory,
+        name: "Schwarz",
+        children: [
+            repertoire("caro-file", "Schw_Caro Kann"),
+            repertoire("dutch-file", "Schw_Holländisch"),
+        ],
+    };
+    // Every repertoire's deck holds one reviewed card that fell due long ago.
+    await mockScenario({
+        commands: filesWorkspaceCommands([], {
+            list_file_workspace: { result: { entries: [folder], unread: [] } },
+            ...pgnFileCommands,
+            count_pgn_games: { result: 1 },
+            load_practice_deck: {
+                result: {
+                    epoch: "e2e-practice-epoch",
+                    deck: {
+                        positionsDocument: JSON.stringify({
+                            positions: [
+                                {
+                                    fen: "start",
+                                    answer: "e4",
+                                    card: {
+                                        ...createEmptyCard(),
+                                        reps: 1,
+                                        due: new Date("2020-01-01"),
+                                    },
+                                },
+                            ],
+                        }),
+                        revision: 1,
+                        generation: 0,
+                        migrated: true,
+                        unappliedReviews: 0,
+                        orphansAcknowledged: true,
+                    },
+                },
+            },
+        }),
+    });
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await selectFilesTreeRow(page, folder.name);
+    const pane = page.locator("[data-folder-detail]");
+    await expect(pane.getByText("2 repertoires · 2 chapters", { exact: true })).toBeVisible();
+    await expect(
+        pane.getByText("2 positions due across 2 repertoires", { exact: true }),
+    ).toBeVisible();
+    await expect(pane.getByRole("button", { name: "Train Schw_Caro Kann" })).toBeVisible();
+    // Combine is a plain secondary action with its explanation, not the gold primary button.
+    const combine = pane.getByRole("button", { name: "Combine into one repertoire…", exact: true });
+    await expect(combine).toHaveAttribute("data-variant", "default");
+    await expect(pane.getByText(/^Makes one repertoire with one tree/)).toBeVisible();
+    await waitForFontsSettled(page);
+    await assertAccessible();
+    // At 320px the stacked rows make the pane taller than a phone-height window: a tall viewport
+    // keeps the whole pane on screen, so its snapshot shows every row and Combine.
+    for (const [width, height] of [
+        [800, 720],
+        [320, 1600],
+    ] as const) {
+        await page.setViewportSize({ width, height });
+        await pane.scrollIntoViewIfNeeded();
+        await assertNothingClipped(pane);
+        // Every button of the pane: Train on each row and Combine.
+        await assertButtonGlyphsUnclipped(pane);
+        await expect(pane).toHaveScreenshot(`library-folder-pane-${width}.png`);
+    }
+});
 
 test("database-files: player opening recency fits narrow and font-scaled Openings in both themes", async ({
     page,
@@ -1476,7 +1559,7 @@ async function hoverUnselectedMixedRow(page: Page, row: Locator, width: number) 
 
 async function selectMixedDirectory(context: MixedLibraryContext, page: Page) {
     await selectFilesTreeRow(page, filesWorkspaceFixture.openingDirectory.name);
-    await expect(context.detail.getByText("Entries: 0", { exact: true })).toBeVisible();
+    await expect(context.detail.getByText("Empty folder", { exact: true })).toBeVisible();
 }
 
 async function selectMixedFile(context: MixedLibraryContext, page: Page) {

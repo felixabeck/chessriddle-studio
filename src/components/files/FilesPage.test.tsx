@@ -3036,11 +3036,12 @@ describe("selection column", () => {
     expect(container.textContent).not.toContain("No file selected");
   });
 
-  test("a selected folder shows its name and entry count", () => {
+  test("a selected folder shows its name and what it holds", () => {
     click("Select destination folder");
     expect(card()).toBeNull();
     expect(button("Rename")).toBeUndefined();
-    expect(container.textContent).toContain("Entries: {{number}}");
+    // An empty folder says so (this suite renders translation keys, and its Stack drops data-*).
+    expect(container.textContent).toContain("Files.Folder.Empty");
   });
 
   test("a refreshed listing re-derives the selection by handle", async () => {

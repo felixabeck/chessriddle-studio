@@ -14288,7 +14288,8 @@ async function verifyRepertoireLists(profileDirectory, screenshotDirectory) {
 // checks the new file (the White games in file order, a section named after each source file on its
 // first game, Orientation on each, no layout tag, no names, no review marks), that the originals are
 // byte for byte unchanged, the carried deck, the closing report, the new file's Library card (its
-// games), the tree tab's panel, and Add lines from another board.
+// games), the tree tab's panel, and Add lines from another board. Last, a folder of two repertoire
+// files shows its pane: the summary, each file's due practice, Combine, and Train (RC11).
 const COMBINE_TREE_NAME = "White tree";
 const COMBINE_OPEN_GAMES_ID = "verify-combine-open-games-00000000-0000-4000-8000-000000000001";
 const COMBINE_ROOT_ID = "verify-combine-db-root";
@@ -14298,6 +14299,11 @@ const COMBINE_TIMEOUT_MS = 60_000;
 const COMBINE_CARRIED_FEN = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
 const COMBINE_CARRIED_REVIEW = "2026-11-20T10:00:00.000Z";
 const COMBINE_CARRIED_REPS = 4;
+// A folder of two repertoire files for the folder pane (RC11): one card of Caro's first chapter
+// was reviewed and fell due before today, so the pane counts it; Dutch has never been practised.
+const COMBINE_FOLDER_NAME = "Black";
+const COMBINE_FOLDER_CARO_ID = "verify-combine-caro-00000000-0000-4000-8000-000000000002";
+const COMBINE_FOLDER_DUE_FEN = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
 
 function combineChapterPgn(white, moves, extra = "") {
   return `[Event "?"]\n[White "${white}"]\n[Black "?"]\n[Result "*"]\n${extra}\n${moves} *\n`;
@@ -14351,6 +14357,21 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
     );
     originals[path] = await readFile(path);
   }
+  // Files in a folder are not the Library root's: RC1's dialog still lists only the three above.
+  const folderDirectory = join(filesWorkspace, COMBINE_FOLDER_NAME);
+  await mkdir(folderDirectory, { recursive: true });
+  const blackOrientation = '[Orientation "black"]\n';
+  const folderSources = {
+    Caro: combineChapterPgn("Caro-Kann", "1. e4 c6 2. d4 d5", blackOrientation),
+    Dutch: combineChapterPgn("Dutch", "1. d4 f5 2. c4 Nf6", blackOrientation),
+  };
+  for (const [name, text] of Object.entries(folderSources)) {
+    await writeFile(join(folderDirectory, `${name}.pgn`), text);
+    await writeFile(
+      join(folderDirectory, `${name}.info`),
+      JSON.stringify({ type: "repertoire", tags: [] }),
+    );
+  }
   await writeFile(
     join(filesWorkspace, `${COMBINE_REFERENCE_NAME}.pgn`),
     fixtureGamePgn("Combine reference", "Ref White", "Ref Black", "1. e4 e5 2. Nf3 Nc6 *"),
@@ -14379,6 +14400,29 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
     },
   }));
   await writeFile(seededPositionsFile, JSON.stringify(seededEnvelope));
+  const caroPractice = await seedNativePracticeDeck(
+    practiceDirectory,
+    COMBINE_FOLDER_CARO_ID,
+    0,
+    [{ fen: COMBINE_FOLDER_DUE_FEN, answer: "c6" }],
+    1,
+  );
+  const caroPositionsFile = join(
+    practiceDirectory,
+    `${practiceDeckHash(COMBINE_FOLDER_CARO_ID, 0)}-positions.json`,
+  );
+  const caroEnvelope = JSON.parse(await readFile(caroPositionsFile, "utf8"));
+  caroEnvelope.positions = caroPractice.positions.map((position) => ({
+    ...position,
+    card: {
+      ...position.card,
+      reps: 2,
+      state: 2,
+      last_review: "2026-11-01T10:00:00.000Z",
+      due: "2026-11-15T10:00:00.000Z",
+    },
+  }));
+  await writeFile(caroPositionsFile, JSON.stringify(caroEnvelope));
   const seededDeckFiles = new Set(await readdir(practiceDirectory));
 
   await seedDatabaseProfile(profileDirectory, {
@@ -14390,6 +14434,14 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
         COMBINE_OPEN_GAMES_ID,
         "Open games",
         join(filesWorkspace, "Open games.pgn"),
+        "pgnFile",
+        ["readPgn", "writePgn"],
+        false,
+      ),
+      await pathAuthorityEntry(
+        COMBINE_FOLDER_CARO_ID,
+        "Caro",
+        join(folderDirectory, "Caro.pgn"),
         "pgnFile",
         ["readPgn", "writePgn"],
         false,
@@ -14528,7 +14580,9 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
           for (const name of await readdir(practiceDirectory)) {
             if (seededDeckFiles.has(name) || !name.endsWith("-positions.json")) continue;
             const parsed = JSON.parse(await readFile(join(practiceDirectory, name), "utf8"));
-            if (parsed.fileId !== COMBINE_OPEN_GAMES_ID) return parsed;
+            // Not a seeded file's deck: Caro's file deck is written when its card is carried over.
+            if (![COMBINE_OPEN_GAMES_ID, COMBINE_FOLDER_CARO_ID].includes(parsed.fileId))
+              return parsed;
           }
           return false;
         },
@@ -14861,6 +14915,67 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
             throw new Error(`game ${index + 1} of the new repertoire:\n${games[index]}`);
           }
         });
+      },
+    );
+    await rc(
+      "RC11 a folder's pane summarises it, counts each repertoire's due practice, offers Combine for its two files, and Train opens the due repertoire with Practice shown",
+      async () => {
+        await showLibraryOverview(session);
+        const row = await filesRowCoordinates(session, COMBINE_FOLDER_NAME);
+        await clickAt(session, row.x, row.y);
+        const pane = await waitFor(
+          "the folder pane with both due figures",
+          () =>
+            session.execute(`
+            const pane = document.querySelector('[data-folder-detail]');
+            const text = pane ? pane.innerText.replace(/\\s+/g, ' ') : '';
+            return /Loading/.test(text) || !text.includes('Dutch') ? false : text;
+          `),
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        console.log(`  .. repertoire-combine folder pane: ${pane}`);
+        for (const part of [
+          "2 repertoires · 2 chapters",
+          "1 position due across 1 repertoire",
+          "Caro 1 position due Train",
+          "Dutch Nothing due Train",
+          "Combine into one repertoire…",
+          "Your files stay unchanged.",
+        ]) {
+          if (!pane.includes(part)) throw new Error(`the folder pane lacks "${part}": ${pane}`);
+        }
+        await writeFlowScreenshot(
+          "repertoire-combine",
+          screenshotDirectory,
+          "folder-overview.png",
+          session,
+        );
+        const train = await reachableStableCoordinates(
+          session,
+          "Caro's Train button",
+          `document.querySelector('[data-folder-detail] button[aria-label="Train Caro"]')`,
+          [],
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        await clickAt(session, train.x, train.y);
+        // Caro's due card is under the repertoire's colour, so it trains in the tree tab, named
+        // after the file, not in the chapter tab "Caro-Kann" (C6, dueTrainingTarget).
+        await waitFor(
+          "Caro's tree tab with the Practice panel shown",
+          () =>
+            session.execute(`
+            const tab = document.querySelector('header [role="tablist"] [role="tab"][aria-selected="true"]');
+            const panel = [...document.querySelectorAll('#topRight [role="tab"][aria-selected="true"]')];
+            return !!tab && tab.textContent.trim() === 'Caro' && panel.some((element) => element.textContent.trim() === 'Practice');
+          `),
+          { timeoutMs: COMBINE_TIMEOUT_MS },
+        );
+        await writeFlowScreenshot(
+          "repertoire-combine",
+          screenshotDirectory,
+          "folder-train.png",
+          session,
+        );
       },
     );
   } finally {

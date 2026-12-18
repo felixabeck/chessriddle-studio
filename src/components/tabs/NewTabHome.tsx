@@ -56,7 +56,7 @@ import { chessRiddleTrainingSessions as trainingSessions } from "@/state/chessRi
 
 import { useLibraryData } from "@/components/library/useLibraryData";
 import {
-  deckCountable,
+  duePracticeChapterOf,
   dueTotalLabel,
   useLibraryDueCounts,
 } from "@/components/library/useLibraryDueCounts";
@@ -411,17 +411,11 @@ export default function NewTabHome({ id }: { id: string }) {
         const repertoire = counted.metadata.type === "repertoire";
         if (numGames > 1 && !repertoire) setPicker({ request, file: counted });
         else {
-          let index: number | undefined;
-          const deck = due.decks.get(row.key);
-          if (repertoire && filter === "due" && deck && deckCountable(deck)) {
-            const { dueTrainingTargetOf } = await import("@/utils/openTreeTab");
-            // An unreadable document opens the tree tab, whose gate says why.
-            const target = await dueTrainingTargetOf(counted, deck.positions).catch(
-              () => "tree" as const,
-            );
-            if (fileRequest.current !== request || request.controller.signal.aborted) return;
-            if (target !== "tree") index = target;
-          }
+          const index =
+            repertoire && filter === "due"
+              ? await duePracticeChapterOf(counted, due.decks.get(row.key))
+              : undefined;
+          if (fileRequest.current !== request || request.controller.signal.aborted) return;
           await fileOpen.activate({
             file: counted,
             request,

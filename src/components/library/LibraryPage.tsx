@@ -47,10 +47,8 @@ import { enterOnlineOpponent } from "@/components/databases/onlineOpponent";
 import OnlineOpponentDownload from "@/components/databases/OnlineOpponentDownload";
 import { FileWorkspaceCreation, FileWorkspaceStatus } from "@/components/files/FileWorkspaceStatus";
 import { FileTrashNotice, FileTrashView } from "@/components/files/FileTrash";
-import {
-  CombineRepertoireButton,
-  FileWorkspaceDetail,
-} from "@/components/files/FileWorkspaceDetail";
+import { FileWorkspaceDetail } from "@/components/files/FileWorkspaceDetail";
+import { CombineRepertoireButton } from "@/components/files/FolderOverview";
 import { FileWorkspaceDialogs } from "@/components/files/FileWorkspaceDialogs";
 import { databaseHandleKey } from "@/utils/db";
 import { databaseDisplayName } from "@/components/databases/databaseLookup";

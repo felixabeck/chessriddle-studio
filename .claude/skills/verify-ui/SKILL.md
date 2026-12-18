@@ -145,6 +145,9 @@ now does (proof 2 below).
    panel without reply counts, Add lines adding an own reply unmarked, and the Library preview's
    Export to PGN button with a byte-identical copy of the CRLF/BOM file through `export_pgn_file`
    into a Library file, since the button's native Save dialog cannot be driven (`RC1`–`RC9`).
+   Last it selects a fixture folder of two repertoire files and checks the folder pane's summary,
+   each file's due practice (a seeded card due in the past), its Combine with the explanatory line,
+   and that Train opens the due file with the Practice panel shown (`RC11`).
 
    Prerequisites, both one-off and named in the failure message if missing:
    `sudo apt install webkit2gtk-driver` (must match the installed

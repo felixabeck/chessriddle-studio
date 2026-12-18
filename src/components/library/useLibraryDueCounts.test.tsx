@@ -9,6 +9,7 @@ import type { LibraryRow } from "./libraryData";
 import { catalogueI18n, shippedCatalogues } from "@/tests/catalogues";
 import type { SupportedLocale } from "@/i18n";
 import {
+  duePracticeChapterOf,
   dueTotalLabel,
   LIBRARY_DECK_CONCURRENCY,
   projectLibraryDueCounts,
@@ -20,6 +21,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 type DeckParam = { file: string; deck: "file" };
 
 const mocks = vi.hoisted(() => ({
+  dueTrainingTargetOf: vi.fn(),
   family: vi.fn(),
   workspace: null as unknown as PrimitiveAtom<FileWorkspaceHandle | null>,
 }));
@@ -28,6 +30,7 @@ vi.mock("@/state/atoms", async () => {
   mocks.workspace = atom<FileWorkspaceHandle | null>(null);
   return { deckAtomFamily: mocks.family, fileWorkspaceAtom: mocks.workspace };
 });
+vi.mock("@/utils/openTreeTab", () => ({ dueTrainingTargetOf: mocks.dueTrainingTargetOf }));
 vi.mock("@/state/practiceStorage", () => ({
   fileDeckKey: (file: string) => ({ file, deck: "file" }),
 }));
@@ -261,3 +264,35 @@ test.each(shippedCatalogues())(
     }
   },
 );
+
+const practiceFile = {
+  type: "file",
+  name: "Caro",
+  handle: { id: { id: "caro" }, kind: "fileWorkspace" },
+  numGames: 2,
+  metadata: { type: "repertoire", tags: [] },
+  lastModified: 0,
+} as const satisfies import("@/components/files/file").FileMetadata;
+
+test("due practice opens the chapter its due cards name", async () => {
+  const positions = [{ fen: "start", answer: "e4", card: createEmptyCard() }];
+  mocks.dueTrainingTargetOf.mockResolvedValueOnce(1);
+  expect(await duePracticeChapterOf(practiceFile, deck("ready", positions))).toBe(1);
+  expect(mocks.dueTrainingTargetOf).toHaveBeenCalledExactlyOnceWith(practiceFile, positions);
+});
+
+test("due practice opens the tree tab when the cards name it or cannot be placed", async () => {
+  mocks.dueTrainingTargetOf.mockResolvedValueOnce("tree");
+  expect(await duePracticeChapterOf(practiceFile, deck("write-pending"))).toBeUndefined();
+  // A document that cannot be read leaves the choice to the tree tab, whose gate says why.
+  mocks.dueTrainingTargetOf.mockRejectedValueOnce(new Error("unreadable"));
+  expect(await duePracticeChapterOf(practiceFile, deck("ready"))).toBeUndefined();
+});
+
+test("a deck that is not counted opens the tree tab without reading the document", async () => {
+  mocks.dueTrainingTargetOf.mockClear();
+  expect(await duePracticeChapterOf(practiceFile, undefined)).toBeUndefined();
+  for (const status of ["loading", "read-failed", "write-blocked"] as const)
+    expect(await duePracticeChapterOf(practiceFile, deck(status))).toBeUndefined();
+  expect(mocks.dueTrainingTargetOf).not.toHaveBeenCalled();
+});

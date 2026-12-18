@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { deckAtomFamily, fileWorkspaceAtom } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { capabilityKey } from "@/utils/pathCapabilities";
+import type { FileMetadata } from "@/components/files/file";
 import { getStats } from "@/components/files/opening";
 import { useDueFigures } from "@/components/panels/practice/useDueFigures";
 import type { LibraryRow } from "./libraryData";
@@ -57,6 +58,21 @@ export function projectLibraryDueCounts(
             null,
         ),
     };
+}
+
+/**
+ * The chapter a repertoire's due practice opens in (C6, `dueTrainingTarget`), or `undefined` for
+ * its tree tab: also when its deck is not counted (yet) or its document cannot be read whole, so
+ * the tree tab's gate says why.
+ */
+export async function duePracticeChapterOf(
+    file: FileMetadata,
+    deck: PracticeDeckValue | undefined,
+): Promise<number | undefined> {
+    if (!deck || !deckCountable(deck)) return undefined;
+    const { dueTrainingTargetOf } = await import("@/utils/openTreeTab");
+    const target = await dueTrainingTargetOf(file, deck.positions).catch(() => "tree" as const);
+    return target === "tree" ? undefined : target;
 }
 
 /** The due summary line; each count picks its own plural form. */

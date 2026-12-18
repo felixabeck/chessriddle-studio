@@ -173,6 +173,12 @@ const file: Entry = {
   numGames: 2,
   lastModified: 0,
 };
+// Combine needs two repertoire files.
+const secondRepertoire: Entry = {
+  ...file,
+  handle: { ...file.handle, id: { id: "second-repertoire" } },
+  name: "Second repertoire",
+};
 const database: ManagedDatabaseInfo = {
   type: "success",
   file: { id: { id: "same-id" }, kind: "database" },
@@ -275,7 +281,7 @@ test.each(["file", "directory", "database", "missingCollection"] as const)(
     expect(host.querySelector<HTMLInputElement>(".mantine-Select-input")?.value).toBe("Repertoire");
     const detailRestored = {
       file: host.querySelector("[data-file-detail]")?.textContent === file.name,
-      directory: host.textContent?.includes("Entries: {{number}}"),
+      directory: host.querySelector("[data-folder-detail]")?.textContent?.includes("Folder"),
       database: button("Add Games") !== undefined,
       missingCollection: host.querySelector("[data-linked-collection]") !== null,
     }[kind];
@@ -829,7 +835,9 @@ test.each(["files", "databases"])(
 );
 
 test("conversion hides actions and restores the same database selection after completion", async () => {
-  await click(rows()[1]);
+  mocks.files = [file, secondRepertoire];
+  await render();
+  await click(rows()[2]);
   await act(async () =>
     store.set(databaseConversionStateAtom, [
       {
@@ -852,7 +860,7 @@ test("conversion hides actions and restores the same database selection after co
   await render();
   await act(async () => store.set(databaseConversionStateAtom, []));
   expect(button("Add Games")).toBeDefined();
-  expect(rows()[1].getAttribute("aria-selected")).toBe("true");
+  expect(rows()[2].getAttribute("aria-selected")).toBe("true");
 });
 
 test("file creation uses a selected folder, and a database never becomes a file destination", async () => {
@@ -1252,11 +1260,16 @@ test("the Online opponent button sits beside Import or download database with th
 
 test("with nothing selected, the Library root's repertoire files can be combined", async () => {
   expect(host.textContent).toContain("Select a library item");
+  // One repertoire file alone is never offered for combining: it would only be copied.
+  expect(button("Combine into one repertoire…")).toBeUndefined();
+  mocks.files = [file, secondRepertoire];
+  await render();
   const combine = button("Combine into one repertoire…");
   expect(combine).toBeDefined();
+  expect(host.textContent).toContain("Your files stay unchanged.");
   await click(combine!);
   expect(host.querySelector('[data-testid="combine-dialog"]')).not.toBeNull();
   expect(mocks.combine).toHaveBeenLastCalledWith(
-    expect.objectContaining({ files: [file], parent: null, folderName: "" }),
+    expect.objectContaining({ files: [file, secondRepertoire], parent: null, folderName: "" }),
   );
 });
