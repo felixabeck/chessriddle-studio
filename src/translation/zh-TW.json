@@ -678,7 +678,9 @@
     "Book.Error.InvalidInput": "無法傳送圖片。請重新開啟該圖。",
     "Book.Error.MovesUnreadable": "無法讀取此圖之後書中的著法。你可以不帶這些著法分析該局面。",
     "Book.FitPage": "符合頁面",
+    "Book.FitPageDetail": "一次顯示一整頁",
     "Book.FitWidth": "符合寬度",
+    "Book.FitWidthDetail": "捲動瀏覽所有頁面",
     "Book.LoadFailed": "無法載入書籍面板。",
     "Book.Loading": "正在開啟書籍…",
     "Book.LoadingPage": "正在載入第 {{page}} 頁",
@@ -4397,8 +4399,6 @@
     "WorkspaceSession.RestoreFailed": "無法還原上次工作階段中開啟的分頁（{{category}}）。",
     "WorkspaceSession.SeedQuotaFailed": "由於瀏覽器儲存空間已滿，無法還原上次開啟的分頁。已將儲存的工作階段保留在磁碟上。",
     "WorkspaceSession.SkippedTabs_other": "無法還原上次工作階段中的 {{count}} 個分頁。其複本已保留在磁碟上。",
-    "WorkspaceSession.WriteFailed": "無法儲存開啟的分頁以供重新啟動還原（{{category}}）。請儲存您的對局以確保安全。",
-    "Book.FitPageDetail": "一次顯示一整頁",
-    "Book.FitWidthDetail": "捲動瀏覽所有頁面"
+    "WorkspaceSession.WriteFailed": "無法儲存開啟的分頁以供重新啟動還原（{{category}}）。請儲存您的對局以確保安全。"
   }
 }

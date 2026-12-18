@@ -712,7 +712,9 @@
     "Book.Error.InvalidInput": "No se pudo enviar la imagen. Vuelve a abrir el diagrama.",
     "Book.Error.MovesUnreadable": "No se pudieron leer las jugadas del libro tras este diagrama. Puedes analizar la posición sin ellas.",
     "Book.FitPage": "Página completa",
+    "Book.FitPageDetail": "Una página cada vez",
     "Book.FitWidth": "Ancho de página",
+    "Book.FitWidthDetail": "Desplazarse por todas las páginas",
     "Book.LoadFailed": "No se pudo cargar el panel del libro.",
     "Book.Loading": "Abriendo el libro…",
     "Book.LoadingPage": "Cargando la página {{page}}",
@@ -4699,8 +4701,6 @@
     "WorkspaceSession.SkippedTabs_one": "No se pudo restaurar {{count}} pestaña de la sesión anterior. Su copia se conservó en el disco.",
     "WorkspaceSession.SkippedTabs_many": "No se pudieron restaurar {{count}} pestañas de la sesión anterior. Sus copias se conservaron en el disco.",
     "WorkspaceSession.SkippedTabs_other": "No se pudieron restaurar {{count}} pestañas de la sesión anterior. Sus copias se conservaron en el disco.",
-    "WorkspaceSession.WriteFailed": "No se pudieron guardar tus pestañas abiertas para el reinicio ({{category}}). Guarda tus partidas para mantenerlas seguras.",
-    "Book.FitPageDetail": "Una página cada vez",
-    "Book.FitWidthDetail": "Desplazarse por todas las páginas"
+    "WorkspaceSession.WriteFailed": "No se pudieron guardar tus pestañas abiertas para el reinicio ({{category}}). Guarda tus partidas para mantenerlas seguras."
   }
 }

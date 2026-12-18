@@ -729,7 +729,9 @@
     "Book.Error.InvalidInput": "Не ўдалося адправіць выяву. Адкрыйце дыяграму зноў.",
     "Book.Error.MovesUnreadable": "Не ўдалося прачытаць хады з кнігі пасля гэтай дыяграмы. Можна аналізаваць пазіцыю без іх.",
     "Book.FitPage": "Уся старонка",
+    "Book.FitPageDetail": "Па адной старонцы",
     "Book.FitWidth": "Па шырыні",
+    "Book.FitWidthDetail": "Пракручваць усе старонкі",
     "Book.LoadFailed": "Не ўдалося загрузіць панэль кнігі.",
     "Book.Loading": "Кніга адкрываецца…",
     "Book.LoadingPage": "Загрузка старонкі {{page}}",
@@ -4850,8 +4852,6 @@
     "WorkspaceSession.SkippedTabs_few": "Не ўдалося аднавіць {{count}} укладкі з папярэдняга сеансу. Іх копіі захаваны на дыску.",
     "WorkspaceSession.SkippedTabs_many": "Не ўдалося аднавіць {{count}} укладак з папярэдняга сеансу. Іх копіі захаваны на дыску.",
     "WorkspaceSession.SkippedTabs_other": "Не ўдалося аднавіць {{count}} укладак з папярэдняга сеансу. Іх копіі захаваны на дыску.",
-    "WorkspaceSession.WriteFailed": "Не ўдалося захаваць адкрытыя ўкладкі для перазапуску ({{category}}). Захавайце партыі, каб не страціць іх.",
-    "Book.FitPageDetail": "Па адной старонцы",
-    "Book.FitWidthDetail": "Пракручваць усе старонкі"
+    "WorkspaceSession.WriteFailed": "Не ўдалося захаваць адкрытыя ўкладкі для перазапуску ({{category}}). Захавайце партыі, каб не страціць іх."
   }
 }

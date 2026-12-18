@@ -712,7 +712,9 @@
     "Book.Error.InvalidInput": "L'image n'a pas pu être envoyée. Rouvrez le diagramme.",
     "Book.Error.MovesUnreadable": "Les coups du livre après ce diagramme n'ont pas pu être lus. Vous pouvez analyser la position sans eux.",
     "Book.FitPage": "Page entière",
+    "Book.FitPageDetail": "Une page à la fois",
     "Book.FitWidth": "Largeur de page",
+    "Book.FitWidthDetail": "Faire défiler toutes les pages",
     "Book.LoadFailed": "Le panneau du livre n'a pas pu être chargé.",
     "Book.Loading": "Ouverture du livre…",
     "Book.LoadingPage": "Chargement de la page {{page}}",
@@ -4699,8 +4701,6 @@
     "WorkspaceSession.SkippedTabs_one": "{{count}} onglet de la session précédente n’a pas pu être restauré. Sa copie a été conservée sur le disque.",
     "WorkspaceSession.SkippedTabs_many": "{{count}} onglets de la session précédente n’ont pas pu être restaurés. Leurs copies ont été conservées sur le disque.",
     "WorkspaceSession.SkippedTabs_other": "{{count}} onglets de la session précédente n’ont pas pu être restaurés. Leurs copies ont été conservées sur le disque.",
-    "WorkspaceSession.WriteFailed": "Vos onglets ouverts n’ont pas pu être enregistrés pour le redémarrage ({{category}}). Enregistrez vos parties pour les mettre en sécurité.",
-    "Book.FitPageDetail": "Une page à la fois",
-    "Book.FitWidthDetail": "Faire défiler toutes les pages"
+    "WorkspaceSession.WriteFailed": "Vos onglets ouverts n’ont pas pu être enregistrés pour le redémarrage ({{category}}). Enregistrez vos parties pour les mettre en sécurité."
   }
 }

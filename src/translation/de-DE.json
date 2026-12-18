@@ -695,7 +695,9 @@
     "Book.Error.InvalidInput": "Das Bild konnte nicht gesendet werden. Öffne das Diagramm erneut.",
     "Book.Error.MovesUnreadable": "Die Züge nach diesem Diagramm konnten nicht gelesen werden. Du kannst die Stellung ohne sie analysieren.",
     "Book.FitPage": "Ganze Seite",
+    "Book.FitPageDetail": "Eine Seite nach der anderen",
     "Book.FitWidth": "Seitenbreite",
+    "Book.FitWidthDetail": "Durch alle Seiten scrollen",
     "Book.LoadFailed": "Der Buchbereich konnte nicht geladen werden.",
     "Book.Loading": "Das Buch wird geöffnet…",
     "Book.LoadingPage": "Seite {{page}} wird geladen",
@@ -4548,8 +4550,6 @@
     "WorkspaceSession.SeedQuotaFailed": "Offene Tabs aus der vorherigen Sitzung konnten nicht wiederhergestellt werden, da der Browserspeicher voll ist. Die gespeicherte Sitzung wurde auf der Festplatte behalten.",
     "WorkspaceSession.SkippedTabs_one": "{{count}} Tab aus der vorherigen Sitzung konnte nicht wiederhergestellt werden. Seine Kopie wurde auf der Festplatte behalten.",
     "WorkspaceSession.SkippedTabs_other": "{{count}} Tabs aus der vorherigen Sitzung konnten nicht wiederhergestellt werden. Ihre Kopien wurden auf der Festplatte behalten.",
-    "WorkspaceSession.WriteFailed": "Deine offenen Tabs konnten nicht für den Neustart gespeichert werden ({{category}}). Speichere deine Partien, um sie zu sichern.",
-    "Book.FitPageDetail": "Eine Seite nach der anderen",
-    "Book.FitWidthDetail": "Durch alle Seiten scrollen"
+    "WorkspaceSession.WriteFailed": "Deine offenen Tabs konnten nicht für den Neustart gespeichert werden ({{category}}). Speichere deine Partien, um sie zu sichern."
   }
 }

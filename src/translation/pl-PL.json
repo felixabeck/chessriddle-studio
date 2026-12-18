@@ -729,7 +729,9 @@
     "Book.Error.InvalidInput": "Nie udało się wysłać obrazu. Otwórz diagram ponownie.",
     "Book.Error.MovesUnreadable": "Nie udało się odczytać ruchów z książki po tym diagramie. Możesz analizować pozycję bez nich.",
     "Book.FitPage": "Cała strona",
+    "Book.FitPageDetail": "Po jednej stronie",
     "Book.FitWidth": "Szerokość strony",
+    "Book.FitWidthDetail": "Przewijanie wszystkich stron",
     "Book.LoadFailed": "Nie udało się wczytać panelu książki.",
     "Book.Loading": "Otwieranie książki…",
     "Book.LoadingPage": "Wczytywanie strony {{page}}",
@@ -4850,8 +4852,6 @@
     "WorkspaceSession.SkippedTabs_few": "Nie udało się przywrócić {{count}} kart z poprzedniej sesji. Ich kopie zostały zachowane na dysku.",
     "WorkspaceSession.SkippedTabs_many": "Nie udało się przywrócić {{count}} kart z poprzedniej sesji. Ich kopie zostały zachowane na dysku.",
     "WorkspaceSession.SkippedTabs_other": "Nie udało się przywrócić {{count}} kart z poprzedniej sesji. Ich kopie zostały zachowane na dysku.",
-    "WorkspaceSession.WriteFailed": "Nie udało się zapisać otwartych kart przed ponownym uruchomieniem ({{category}}). Zapisz swoje partie, aby je zabezpieczyć.",
-    "Book.FitPageDetail": "Po jednej stronie",
-    "Book.FitWidthDetail": "Przewijanie wszystkich stron"
+    "WorkspaceSession.WriteFailed": "Nie udało się zapisać otwartych kart przed ponownym uruchomieniem ({{category}}). Zapisz swoje partie, aby je zabezpieczyć."
   }
 }

@@ -712,7 +712,9 @@
     "Book.Error.InvalidInput": "Não foi possível enviar a imagem. Abre o diagrama de novo.",
     "Book.Error.MovesUnreadable": "Não foi possível ler os lances do livro após este diagrama. Podes analisar a posição sem eles.",
     "Book.FitPage": "Página inteira",
+    "Book.FitPageDetail": "Uma página de cada vez",
     "Book.FitWidth": "Largura da página",
+    "Book.FitWidthDetail": "Percorrer todas as páginas",
     "Book.LoadFailed": "Não foi possível carregar o painel do livro.",
     "Book.Loading": "A abrir o livro…",
     "Book.LoadingPage": "A carregar a página {{page}}",
@@ -4699,8 +4701,6 @@
     "WorkspaceSession.SkippedTabs_one": "Não foi possível restaurar {{count}} separador da sessão anterior. A sua cópia foi mantida em disco.",
     "WorkspaceSession.SkippedTabs_many": "Não foi possível restaurar {{count}} separadores da sessão anterior. As suas cópias foram mantidas em disco.",
     "WorkspaceSession.SkippedTabs_other": "Não foi possível restaurar {{count}} separadores da sessão anterior. As suas cópias foram mantidas em disco.",
-    "WorkspaceSession.WriteFailed": "Não foi possível guardar os separadores abertos para o reinício ({{category}}). Guarda as tuas partidas para as manter em segurança.",
-    "Book.FitPageDetail": "Uma página de cada vez",
-    "Book.FitWidthDetail": "Percorrer todas as páginas"
+    "WorkspaceSession.WriteFailed": "Não foi possível guardar os separadores abertos para o reinício ({{category}}). Guarda as tuas partidas para as manter em segurança."
   }
 }

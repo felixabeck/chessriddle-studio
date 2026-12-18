@@ -712,7 +712,9 @@
     "Book.Error.InvalidInput": "Non è stato possibile inviare l'immagine. Riapri il diagramma.",
     "Book.Error.MovesUnreadable": "Non è stato possibile leggere le mosse del libro dopo questo diagramma. Puoi analizzare la posizione senza di esse.",
     "Book.FitPage": "Pagina intera",
+    "Book.FitPageDetail": "Una pagina alla volta",
     "Book.FitWidth": "Larghezza pagina",
+    "Book.FitWidthDetail": "Scorri tutte le pagine",
     "Book.LoadFailed": "Impossibile caricare il pannello del libro.",
     "Book.Loading": "Apertura del libro…",
     "Book.LoadingPage": "Caricamento della pagina {{page}}",
@@ -4699,8 +4701,6 @@
     "WorkspaceSession.SkippedTabs_one": "Impossibile ripristinare {{count}} scheda della sessione precedente. La sua copia è stata conservata su disco.",
     "WorkspaceSession.SkippedTabs_many": "Impossibile ripristinare {{count}} schede della sessione precedente. Le loro copie sono state conservate su disco.",
     "WorkspaceSession.SkippedTabs_other": "Impossibile ripristinare {{count}} schede della sessione precedente. Le loro copie sono state conservate su disco.",
-    "WorkspaceSession.WriteFailed": "Impossibile salvare le schede aperte per il riavvio ({{category}}). Salva le tue partite per tenerle al sicuro.",
-    "Book.FitPageDetail": "Una pagina alla volta",
-    "Book.FitWidthDetail": "Scorri tutte le pagine"
+    "WorkspaceSession.WriteFailed": "Impossibile salvare le schede aperte per il riavvio ({{category}}). Salva le tue partite per tenerle al sicuro."
   }
 }

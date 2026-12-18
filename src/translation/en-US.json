@@ -695,7 +695,9 @@
     "Book.Error.InvalidInput": "The picture could not be sent. Open the diagram again.",
     "Book.Error.MovesUnreadable": "The book's moves after this diagram could not be read. You can analyze the position without them.",
     "Book.FitPage": "Fit page",
+    "Book.FitPageDetail": "One whole page at a time",
     "Book.FitWidth": "Fit width",
+    "Book.FitWidthDetail": "Scroll through all pages",
     "Book.LoadFailed": "The book panel could not be loaded.",
     "Book.Loading": "Opening the book…",
     "Book.LoadingPage": "Loading page {{page}}",
@@ -4548,8 +4550,6 @@
     "WorkspaceSession.SeedQuotaFailed": "Previous open tabs could not be restored because browser storage is full. Your saved session was kept on disk.",
     "WorkspaceSession.SkippedTabs_one": "{{count}} tab from the previous session could not be restored. Its copy was kept on disk.",
     "WorkspaceSession.SkippedTabs_other": "{{count}} tabs from the previous session could not be restored. Their copies were kept on disk.",
-    "WorkspaceSession.WriteFailed": "Your open tabs could not be saved for restart ({{category}}). Save your games to keep them safe.",
-    "Book.FitPageDetail": "One whole page at a time",
-    "Book.FitWidthDetail": "Scroll through all pages"
+    "WorkspaceSession.WriteFailed": "Your open tabs could not be saved for restart ({{category}}). Save your games to keep them safe."
   }
 }

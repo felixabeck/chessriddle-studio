@@ -695,7 +695,9 @@
     "Book.Error.InvalidInput": "Resim gönderilemedi. Diyagramı yeniden aç.",
     "Book.Error.MovesUnreadable": "Bu diyagramdan sonraki kitap hamleleri okunamadı. Pozisyonu onlarsız analiz edebilirsin.",
     "Book.FitPage": "Tam sayfa",
+    "Book.FitPageDetail": "Her seferinde bir sayfa",
     "Book.FitWidth": "Sayfa genişliği",
+    "Book.FitWidthDetail": "Tüm sayfalarda kaydır",
     "Book.LoadFailed": "Kitap paneli yüklenemedi.",
     "Book.Loading": "Kitap açılıyor…",
     "Book.LoadingPage": "Sayfa {{page}} yükleniyor",
@@ -4548,8 +4550,6 @@
     "WorkspaceSession.SeedQuotaFailed": "Tarayıcı depolaması dolu olduğu için önceki açık sekmeler geri yüklenemedi. Kayıtlı oturumunuz diskte saklandı.",
     "WorkspaceSession.SkippedTabs_one": "Önceki oturumdan {{count}} sekme geri yüklenemedi. Kopyası diskte saklandı.",
     "WorkspaceSession.SkippedTabs_other": "Önceki oturumdan {{count}} sekme geri yüklenemedi. Kopyaları diskte saklandı.",
-    "WorkspaceSession.WriteFailed": "Açık sekmeleriniz yeniden başlatma için kaydedilemedi ({{category}}). Güvende tutmak için oyunlarınızı kaydedin.",
-    "Book.FitPageDetail": "Her seferinde bir sayfa",
-    "Book.FitWidthDetail": "Tüm sayfalarda kaydır"
+    "WorkspaceSession.WriteFailed": "Açık sekmeleriniz yeniden başlatma için kaydedilemedi ({{category}}). Güvende tutmak için oyunlarınızı kaydedin."
   }
 }
