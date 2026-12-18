@@ -289,6 +289,8 @@ const coachReviewOnly = process.argv.includes("--coach-review");
 const coachNotebookOnly = process.argv.includes("--coach-notebook");
 const scoresheetPasteOnly = process.argv.includes("--scoresheet-paste");
 const boardPasteOnly = process.argv.includes("--board-paste");
+// Chess books seeded as recent ones: the dialog's hint, page turns, zoom, contents, search, restart.
+const bookReaderOnly = process.argv.includes("--book-reader");
 // The Endgames tab against the built-in tables: a thrown move, take-back, shown moves, solved.
 const endgameTrainingOnly = process.argv.includes("--endgame-training");
 // The rook family's table set: its card, the real download from the hosted data release, the set
@@ -16745,6 +16747,307 @@ const BOARD_PASTE_FEN = "4k3/8/8/8/8/8/8/4K3 w - - 0 1";
  * opens a two-game PGN's first game in the same tab, the ⋯ menu entry pastes a FEN, and text
  * that is no chess shows its message and leaves the board alone.
  */
+/** A PDF of text pages, 600 x 800 pt, with an outline entry for each page named in `contents`. */
+function textBookPdf(pages, contents) {
+  const objects = [];
+  const outlineRoot = 4 + 2 * pages.length;
+  objects.push(`<< /Type /Catalog /Pages 2 0 R /Outlines ${outlineRoot} 0 R >>`);
+  const kids = pages.map((_, index) => `${5 + 2 * index} 0 R`).join(" ");
+  objects.push(`<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`);
+  objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  for (const [index, lines] of pages.entries()) {
+    const text = lines.map((line, at) => `1 0 0 1 60 ${730 - 24 * at} Tm (${line}) Tj`).join(" ");
+    const stream = `BT /F1 16 Tf ${text} ET`;
+    objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 3 0 R >> >> /Contents ${4 + 2 * index} 0 R >>`,
+    );
+  }
+  const first = outlineRoot + 1;
+  const last = outlineRoot + contents.length;
+  objects.push(
+    `<< /Type /Outlines /First ${first} 0 R /Last ${last} 0 R /Count ${contents.length} >>`,
+  );
+  for (const [index, { title, page }] of contents.entries()) {
+    const previous = index > 0 ? ` /Prev ${first + index - 1} 0 R` : "";
+    const next = index + 1 < contents.length ? ` /Next ${first + index + 1} 0 R` : "";
+    objects.push(
+      `<< /Title (${title}) /Parent ${outlineRoot} 0 R /Dest [${3 + 2 * page} 0 R /Fit]${previous}${next} >>`,
+    );
+  }
+  let body = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => {
+    const offset = body.length;
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return String(offset).padStart(10, "0");
+  });
+  const xref = body.length;
+  const rows = offsets.map((offset) => `${offset} 00000 n \n`).join("");
+  return Buffer.from(
+    `${body}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${rows}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
+    "latin1",
+  );
+}
+
+/**
+ * The book reader in WebKitGTK. The native picker cannot be driven, so two books are seeded the way
+ * a closed book is kept: an entry of the path registry and one of the recent-books list, which also
+ * proves that the list alone keeps a book's capability through a start.
+ */
+async function verifyBookReader(profileDirectory, screenshots) {
+  const directory = join(profileDirectory, "books");
+  await mkdir(directory, { recursive: true });
+  const textPages = Array.from({ length: 6 }, (_, index) => [
+    `Chapter page ${index + 1}`,
+    index === 4 ? "The Lucena position wins." : "Rook endings need patience.",
+  ]);
+  const books = [
+    { id: "verify-text-book", title: "Verify endings", file: "endings.pdf", page: 2, pageCount: 6 },
+    {
+      id: "verify-diagram-book",
+      title: "Verify diagrams",
+      file: "diagrams.pdf",
+      page: 1,
+      pageCount: 1,
+    },
+  ];
+  await writeFile(
+    join(directory, "endings.pdf"),
+    textBookPdf(textPages, [
+      { title: "Rook endings", page: 1 },
+      { title: "Lucena", page: 5 },
+    ]),
+  );
+  await writeFile(
+    join(directory, "diagrams.pdf"),
+    await readFile(new URL("../src-tauri/src/book/fixtures/book-page.pdf", import.meta.url)),
+  );
+  const seed = await openRestoreSession("book-reader seed");
+  await seedRendererLocalStorage(seed, {
+    "recent-books": JSON.stringify(
+      books.map(({ id, title, page, pageCount }, index) => ({
+        handle: { id: { id }, kind: "pdfBook" },
+        title,
+        page,
+        pageCount,
+        view: { fit: "page", zoom: 1 },
+        lastOpened: Date.now() - index * 1000,
+      })),
+    ),
+  });
+  const closed = await closeApplicationThroughTitlebar(seed, "book-reader seed");
+  await releaseSession(seed, "book-reader seed");
+  if (!closed.gone) throw new Error("the seed application did not close");
+  const registryDirectory = join(profileDirectory, ".config/com.chessriddle.studio");
+  await mkdir(registryDirectory, { recursive: true });
+  await writeFile(
+    join(registryDirectory, "path-authority.json"),
+    JSON.stringify({
+      schema_version: 1,
+      entries: await Promise.all(
+        books.map(({ id, title, file }) =>
+          pathAuthorityEntry(id, title, join(directory, file), "pdfBook", ["pdfBookRead"], false),
+        ),
+      ),
+      pending_artifacts: [],
+      provisional_attachments: [],
+      image_cleanup: [],
+    }),
+  );
+
+  let session = await openRestoreSession("book-reader");
+  const state = () =>
+    session.execute(`
+      const pages = document.querySelector('[data-testid="book-pages"]');
+      if (!pages) return false;
+      const shown = [...pages.querySelectorAll('[data-book-page]')];
+      return {
+        fit: pages.dataset.fit,
+        pages: shown.map((page) => page.dataset.bookPage),
+        width: shown[0]?.getBoundingClientRect().width ?? 0,
+        loaded: shown.every((page) => page.querySelector('img')?.naturalWidth > 0),
+        scrollTop: pages.scrollTop,
+        status: document.querySelector('[data-testid="book-search-status"]')?.textContent ?? null,
+        marks: document.querySelectorAll('[data-testid="book-mark"]').length,
+        devicePixelRatio,
+      };`);
+  const until = (label, wanted) =>
+    waitFor(label, async () => {
+      const now = await state();
+      return now && wanted(now) ? now : false;
+    });
+  const onPage = (page) =>
+    until(`page ${page} drawn`, (now) => now.loaded && now.pages[0] === page);
+  const openRecent = async (title) => {
+    const row = await reachableStableCoordinates(
+      session,
+      `recent book ${title}`,
+      `[...document.querySelectorAll('[data-kind="book"]')].find(node => node.textContent.includes(arguments[0]))`,
+      [title],
+    );
+    await clickAt(session, row.x, row.y);
+  };
+  const wheel = async (deltaY, ctrl = false) => {
+    const point = await session.execute(`
+      const box = document.querySelector('[data-testid="book-pages"]').getBoundingClientRect();
+      return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };`);
+    const scroll = {
+      type: "wheel",
+      id: "book-wheel",
+      actions: [
+        ...(ctrl ? [{ type: "pause", duration: 0 }] : []),
+        { type: "scroll", duration: 0, origin: "viewport", ...point, deltaX: 0, deltaY },
+      ],
+    };
+    const key = {
+      type: "key",
+      id: "book-keys",
+      actions: [
+        { type: "keyDown", value: "\uE009" },
+        { type: "pause", duration: 0 },
+        { type: "keyUp", value: "\uE009" },
+      ],
+    };
+    await session.call("POST", "/actions", { actions: ctrl ? [key, scroll] : [scroll] });
+    // Two turns need a pause between them.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  };
+  const checkStep = (label, action) =>
+    flowAssertion("book-reader", screenshots, session)(label, action);
+  const expectThat = (condition, detail) => {
+    if (!condition) throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  };
+  try {
+    await checkStep(
+      "BB1 a closed book opens from the New Tab list at its page, whole",
+      async () => {
+        await openRecent("Verify endings");
+        const now = await onPage("2");
+        expectThat(now.fit === "page" && now.pages.length === 1, now);
+        await writeFlowScreenshot("book-reader", screenshots, "BB1.png", session);
+      },
+    );
+    await checkStep("BB2 the mouse wheel turns one whole page each notch, both ways", async () => {
+      await wheel(120);
+      await onPage("3");
+      await wheel(120);
+      await onPage("4");
+      await wheel(-120);
+      await onPage("3");
+    });
+    await checkStep(
+      "BB3 Ctrl+wheel zooms the page and leaves the window's own scale alone",
+      async () => {
+        const before = await state();
+        await wheel(-120, true);
+        const after = await until("a wider page", (now) => now.width > before.width * 1.1);
+        expectThat(after.pages[0] === "3", after);
+        expectThat(after.devicePixelRatio === before.devicePixelRatio, after);
+        await writeFlowScreenshot("book-reader", screenshots, "BB3.png", session);
+        await clickButton(session, "Fit page", true);
+        await until("the whole page again", (now) => Math.abs(now.width - before.width) < 1);
+      },
+    );
+    await checkStep("BB4 the contents lead to a chapter", async () => {
+      await clickButton(session, "Contents", true);
+      const entry = await reachableStableCoordinates(
+        session,
+        "contents entry",
+        `[...document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent.startsWith('Lucena'))`,
+      );
+      await writeFlowScreenshot("book-reader", screenshots, "BB4.png", session);
+      await clickAt(session, entry.x, entry.y);
+      await onPage("5");
+    });
+    await checkStep("BB5 a search finds its word, marks it and shows its page", async () => {
+      await clickButton(session, "Previous page", true);
+      await onPage("4");
+      await clickButton(session, "Search in the book", true);
+      await waitFor("the search field", () =>
+        session.execute("return document.activeElement?.dataset.testid === 'book-search-field'"),
+      );
+      await session.call("POST", "/actions", {
+        actions: [
+          {
+            type: "key",
+            id: "book-typing",
+            actions: [..."lucena pos"].flatMap((value) => [
+              { type: "keyDown", value },
+              { type: "keyUp", value },
+            ]),
+          },
+        ],
+      });
+      const now = await until("the hit", (found) => found.status !== null && found.marks > 0);
+      expectThat(now.status === "1 of 1" && now.pages[0] === "5", now);
+      await writeFlowScreenshot("book-reader", screenshots, "BB5.png", session);
+    });
+    await checkStep("BB6 after a restart the book is open at the same page", async () => {
+      const result = await closeApplicationThroughTitlebar(session, "book-reader");
+      await releaseSession(session, "book-reader");
+      expectThat(result.gone, "the application did not close");
+      session = await openRestoreSession("book-reader restart");
+      await onPage("5");
+    });
+    await checkStep(
+      "BB7 the disabled action says on hover what is missing, and works once it is chosen",
+      async () => {
+        await clickNewTab(session);
+        await openRecent("Verify diagrams");
+        await onPage("1");
+        const diagram = await reachableStableCoordinates(
+          session,
+          "the diagram",
+          `document.querySelector('[data-testid="book-diagram"]')`,
+        );
+        await clickAt(session, diagram.x, diagram.y);
+        const action = await reachableStableCoordinates(
+          session,
+          "the disabled action",
+          `document.querySelector('[data-testid="book-diagram-analyse"]')?.parentElement`,
+        );
+        await session.call("POST", "/actions", {
+          actions: [
+            {
+              type: "pointer",
+              id: "book-hover",
+              parameters: { pointerType: "mouse" },
+              actions: [
+                {
+                  type: "pointerMove",
+                  duration: 50,
+                  ...{ x: action.x, y: action.y },
+                  origin: "viewport",
+                },
+              ],
+            },
+          ],
+        });
+        const hint = await waitFor("the hint", () =>
+          session.execute("return document.querySelector('[role=tooltip]')?.textContent || false"),
+        );
+        expectThat(hint === "Choose who is to move, as the book says.", hint);
+        await writeFlowScreenshot("book-reader", screenshots, "BB7-missing.png", session);
+        const white = await reachableStableCoordinates(
+          session,
+          "White",
+          `[...document.querySelectorAll('[data-testid="book-diagram-side"] label')].find(node => node.textContent.includes('White'))`,
+        );
+        await clickAt(session, white.x, white.y);
+        await clickButton(session, "Put on the board");
+        await waitFor("the position on the board", () =>
+          session.execute(
+            `return !document.querySelector('[data-testid="book-diagram-dialog"]') && document.querySelectorAll('cg-board piece.white.pawn').length === 7`,
+          ),
+        );
+        await writeFlowScreenshot("book-reader", screenshots, "BB7-board.png", session);
+      },
+    );
+  } finally {
+    await releaseSession(session, "book-reader");
+  }
+}
+
 async function verifyBoardPaste(appEnvironment, screenshotDirectory) {
   let clipboardOwner = await startWaylandClipboard(
     Buffer.from(BOARD_PASTE_PGN),
@@ -18121,6 +18424,11 @@ async function main() {
       }
     } else if (scoresheetPasteOnly) {
       await verifyScoresheetPaste(profileDirectory, appEnvironment, screenshotDirectory);
+    } else if (bookReaderOnly) {
+      await verifyBookReader(
+        profileDirectory,
+        await flowScreenshotDirectory("book-reader", screenshotDirectory),
+      );
     } else if (boardPasteOnly) {
       await verifyBoardPaste(appEnvironment, screenshotDirectory);
     } else if (endgameTrainingOnly) {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bookPageSchema, bookViewSchema } from "./bookView";
 import { fileMetadataSchema } from "@/components/files/file";
 import {
     databaseHandleSchema,
@@ -149,17 +150,16 @@ const tabExplorerSchema = z
     .strict()
     .refine((value) => Object.keys(value).length > 0);
 
-/** Largest page number a stored book page may name (the native page index is a u32). */
-const MAX_BOOK_PAGE = 4_294_967_295;
-
 /**
- * The chess book open beside a tab's board and the page the player was on (1-based). Strict and
- * non-transforming, so a stored value parses to itself.
+ * The chess book open beside a tab's board, the page the player was on (1-based) and how it is
+ * shown; a tab stored before views existed has none. Strict and non-transforming, so a stored value
+ * parses to itself.
  */
 export const tabBookSchema = z
     .object({
         handle: pdfBookHandleSchema,
-        page: z.number().int().min(1).max(MAX_BOOK_PAGE),
+        page: bookPageSchema,
+        view: bookViewSchema.optional(),
     })
     .strict();
 

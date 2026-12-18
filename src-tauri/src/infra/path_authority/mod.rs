@@ -2352,8 +2352,9 @@ fn owner_families_for_purpose(purpose: EntryPurpose) -> Option<Vec<PathOwnerFami
         EntryPurpose::PuzzleFile => vec![Family::PuzzleDatabase],
         EntryPurpose::EngineExecutable => vec![Family::Engines],
         EntryPurpose::OpeningBook => vec![Family::OpeningBook],
-        // Kept while a persisted board tab names the book (`tab.book`), like a file tab's game.
-        EntryPurpose::PdfBook => vec![Family::SessionWorkspace],
+        // Kept while a persisted board tab names the book (`tab.book`), like a file tab's game, or
+        // the list of recent books does.
+        EntryPurpose::PdfBook => vec![Family::RecentFiles, Family::SessionWorkspace],
         EntryPurpose::EngineResource | EntryPurpose::EngineImage => return None,
     })
 }

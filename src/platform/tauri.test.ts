@@ -56,6 +56,9 @@ const mocks = vi.hoisted(() => ({
     bookOpen: vi.fn(),
     bookInfo: vi.fn(),
     bookRenderPage: vi.fn(),
+    bookRenderSharpPage: vi.fn(),
+    bookContents: vi.fn(),
+    bookSearch: vi.fn(),
     bookRecognizeRegion: vi.fn(),
     coachPickDocument: vi.fn(),
     coachImportPart: vi.fn(),
@@ -1280,6 +1283,9 @@ test("the book commands and the moves reading forward their own arguments, then 
         mocks.bookOpen,
         mocks.bookInfo,
         mocks.bookRenderPage,
+        mocks.bookRenderSharpPage,
+        mocks.bookContents,
+        mocks.bookSearch,
         mocks.bookRecognizeRegion,
     ]) {
         command.mockResolvedValue({ status: "ok", data: null });
@@ -1291,6 +1297,12 @@ test("the book commands and the moves reading forward their own arguments, then 
     expect(mocks.bookInfo).toHaveBeenLastCalledWith(handle, "book-ticket");
     await tauri.bookRenderPage(handle, 7, { signal });
     expect(mocks.bookRenderPage).toHaveBeenLastCalledWith(handle, 7, "book-ticket");
+    await tauri.bookRenderSharpPage(handle, 8, { signal });
+    expect(mocks.bookRenderSharpPage).toHaveBeenLastCalledWith(handle, 8, "book-ticket");
+    await tauri.bookContents(handle, { signal });
+    expect(mocks.bookContents).toHaveBeenLastCalledWith(handle, "book-ticket");
+    await tauri.bookSearch(handle, "rook", { signal });
+    expect(mocks.bookSearch).toHaveBeenLastCalledWith(handle, "rook", "book-ticket");
     await tauri.bookRecognizeRegion(handle, 7, area, { signal });
     expect(mocks.bookRecognizeRegion).toHaveBeenLastCalledWith(handle, 7, area, "book-ticket");
     const input = { connection: "c", model: "m", pages: [], diagram: area, fen: "f" };
@@ -1395,6 +1407,9 @@ vi.mock("@/bindings/generated", () => ({
         bookOpen: mocks.bookOpen,
         bookInfo: mocks.bookInfo,
         bookRenderPage: mocks.bookRenderPage,
+        bookRenderSharpPage: mocks.bookRenderSharpPage,
+        bookContents: mocks.bookContents,
+        bookSearch: mocks.bookSearch,
         bookRecognizeRegion: mocks.bookRecognizeRegion,
         coachPickDocument: mocks.coachPickDocument,
         coachImportPart: mocks.coachImportPart,

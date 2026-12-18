@@ -5,16 +5,21 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { BookInfo, BookPage, PdfBookHandle } from "@/bindings";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import type { BookView } from "@/state/bookView";
 import type { Tab } from "@/utils/tabs";
 
 const mocks = vi.hoisted(() => ({
   bookInfo: vi.fn(),
   bookOpen: vi.fn(),
   bookRenderPage: vi.fn(),
+  bookRenderSharpPage: vi.fn(),
   bookRecognizeRegion: vi.fn(),
+  bookContents: vi.fn(),
+  bookSearch: vi.fn(),
   coachReadBookMoves: vi.fn(),
   parsePGN: vi.fn(),
   dialog: { current: null as null | Record<string, (...args: never[]) => unknown> },
+  box: { width: 402, height: 600 },
   tab: { current: null as Tab | null },
   setTab: vi.fn(),
   replaceTabGame: vi.fn(),
@@ -34,7 +39,10 @@ vi.mock("@/platform/tauri", () => ({
     bookInfo: mocks.bookInfo,
     bookOpen: mocks.bookOpen,
     bookRenderPage: mocks.bookRenderPage,
+    bookRenderSharpPage: mocks.bookRenderSharpPage,
     bookRecognizeRegion: mocks.bookRecognizeRegion,
+    bookContents: mocks.bookContents,
+    bookSearch: mocks.bookSearch,
     coachReadBookMoves: mocks.coachReadBookMoves,
   },
 }));
@@ -50,7 +58,7 @@ vi.mock("@/state/tabScope", () => ({
 
 vi.mock("@mantine/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@mantine/hooks")>()),
-  useElementSize: () => ({ ref: { current: null }, width: 402, height: 600 }),
+  useElementSize: () => ({ ref: { current: null }, ...mocks.box }),
 }));
 
 vi.mock("@/components/tabs/ConfirmChangesModal", () => ({
@@ -93,7 +101,7 @@ const { default: BookPanel } = await import("./BookPanel");
 const { BookReadError } = await import("./BookDiagramDialog");
 const { clearBookPagesForTests } = await import("@/state/bookPages");
 const { TreeStateContext } = await import("@/components/common/TreeStateContext");
-const { tabsAtom } = await import("@/state/atoms");
+const { bookViewAtom, recentBooksAtom, tabsAtom } = await import("@/state/atoms");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
@@ -128,15 +136,22 @@ const treeStore = {
   subscribe: () => () => {},
 };
 
-async function show(stored = 1) {
+/** The list, which most of these tests look at; "one whole page" has its own below. */
+const LIST: BookView = { fit: "width", zoom: 1 };
+
+async function show(stored = 1, view: BookView | null = LIST) {
   mocks.tab.current = {
     name: "Manual",
     value: "tab-1",
     type: "analysis",
     gameOrigin: { kind: "none" },
-    book: { handle, page: stored },
+    book: { handle, page: stored, ...(view ? { view } : {}) },
   };
   store.set(tabsAtom, [mocks.tab.current]);
+  await draw();
+}
+
+async function draw() {
   await act(async () =>
     root.render(
       <Provider store={store}>
@@ -155,6 +170,7 @@ async function show(stored = 1) {
 const query = (testId: string) => document.querySelector(`[data-testid="${testId}"]`);
 
 beforeEach(() => {
+  localStorage.clear();
   store = createStore();
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -165,6 +181,7 @@ beforeEach(() => {
   mocks.bookRenderPage
     .mockReset()
     .mockImplementation(async (_handle: unknown, n: number) => page(n));
+  mocks.bookRenderSharpPage.mockReset().mockResolvedValue("data:image/jpeg;base64,SHARP");
   mocks.bookRecognizeRegion.mockReset();
   mocks.setTab.mockReset().mockReturnValue(true);
   mocks.replaceTabGame.mockReset().mockReturnValue({ kind: "committed", treeKey: "k" });
@@ -192,6 +209,9 @@ afterEach(() => {
 describe("the Book panel", () => {
   test("a book that is gone offers Open again, which rebinds the tab and keeps the page within the new book", async () => {
     mocks.bookInfo.mockRejectedValue(missing);
+    store.set(recentBooksAtom, [
+      { handle, title: "Manual", page: 40, pageCount: 60, view: LIST, lastOpened: 1 },
+    ]);
     await show(40);
     expect(query("book-unavailable")).not.toBeNull();
     mocks.bookOpen.mockResolvedValue({
@@ -203,10 +223,13 @@ describe("the Book panel", () => {
     )!;
     await act(async () => button.click());
     await act(async () => {});
+    // The file picked now takes the place of the one that went away.
+    expect(store.get(recentBooksAtom).map((book) => book.handle.id.id)).toEqual(["book-2"]);
     const update = mocks.setTab.mock.calls[0]![0] as (tab: Tab) => Tab;
     expect(update(mocks.tab.current!).book).toEqual({
       handle: { id: { id: "book-2" }, kind: "pdfBook" },
       page: 12,
+      view: LIST,
     });
   });
 
@@ -410,6 +433,443 @@ describe("the Book panel", () => {
     await act(async () => (query("mock-analyse") as HTMLButtonElement).click());
     await act(async () => mocks.confirm.current!.onDiscard!());
     expect(mocks.replaceTabGame).toHaveBeenCalledTimes(1);
+  });
+
+  describe("how the pages are shown", () => {
+    // The panel's room is 402 × 600 and a page twice as high as wide, so a whole page is 292 × 584.
+    const WHOLE = { width: 292, height: 584 };
+    const pages = () => [...document.querySelectorAll<HTMLElement>("[data-book-page]")];
+    const scroller = () => query("book-pages") as HTMLDivElement;
+    const button = (label: string) =>
+      document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    const book = () => mocks.tab.current!.book!;
+
+    /** The tab as the workspace would keep it, so a turned page and a chosen view come back. */
+    function keepTab() {
+      mocks.setTab.mockImplementation((update: (tab: Tab) => Tab) => {
+        mocks.tab.current = update(mocks.tab.current!);
+        return true;
+      });
+    }
+    let now = 10_000;
+    async function wheel(deltaY: number, init: WheelEventInit = {}, pause = 1000) {
+      now += pause;
+      const event = new WheelEvent("wheel", { deltaY, cancelable: true, bubbles: true, ...init });
+      Object.defineProperty(event, "timeStamp", { value: now });
+      await act(async () => void scroller().dispatchEvent(event));
+      await draw();
+      return event;
+    }
+
+    afterEach(() => {
+      mocks.box = { width: 402, height: 600 };
+    });
+    beforeEach(() => {
+      keepTab();
+      mocks.bookInfo.mockResolvedValue(info(5));
+      Object.defineProperty(window, "devicePixelRatio", { value: 1, configurable: true });
+    });
+
+    test("a book without a view of its own opens as one whole page and keeps that view", async () => {
+      await show(3, null);
+      expect(pages().map((element) => element.dataset.bookPage)).toEqual(["3"]);
+      expect(pages()[0]!.style).toMatchObject({
+        width: `${WHOLE.width}px`,
+        height: `${WHOLE.height}px`,
+      });
+      expect(scroller().style.overflow).toBe("hidden");
+      expect(book()).toEqual({ handle, page: 3, view: { fit: "page", zoom: 1 } });
+    });
+
+    test("a new book starts in the view the player used last", async () => {
+      store.set(bookViewAtom, { fit: "width", zoom: 1.5 });
+      await show(1, null);
+      expect(scroller().dataset.fit).toBe("width");
+      expect(book().view).toEqual({ fit: "width", zoom: 1.5 });
+    });
+
+    test("a notch of the wheel turns one whole page, never past the ends", async () => {
+      await show(4, { fit: "page", zoom: 1 });
+      await wheel(120);
+      expect(book().page).toBe(5);
+      expect(pages().map((element) => element.dataset.bookPage)).toEqual(["5"]);
+      await wheel(120);
+      expect(book().page).toBe(5);
+      await wheel(-120);
+      expect(book().page).toBe(4);
+    });
+
+    test("a page larger than the panel scrolls first and turns at its edge", async () => {
+      await show(2, { fit: "page", zoom: 2 });
+      const element = scroller();
+      expect(element.style.overflow).toBe("auto");
+      Object.defineProperty(element, "clientHeight", { value: 600, configurable: true });
+      Object.defineProperty(element, "scrollHeight", { value: 1184, configurable: true });
+      element.scrollTop = 100;
+      expect((await wheel(120)).defaultPrevented).toBe(false);
+      expect(book().page).toBe(2);
+      element.scrollTop = 584;
+      await wheel(120, {}, 50);
+      expect(book().page).toBe(2);
+      await wheel(120);
+      expect(book().page).toBe(3);
+      expect(element.scrollTop).toBe(0);
+      await wheel(-120);
+      expect(book().page).toBe(2);
+      // Turned back, the page is entered at its end.
+      expect(element.scrollTop).toBe(1184);
+    });
+
+    test("Ctrl or Cmd with the wheel zooms around the pointer and holds the webview's own zoom back", async () => {
+      await show(1, { fit: "page", zoom: 1 });
+      // The page's middle: 55 px of room on the left, 8 px above.
+      const event = await wheel(-120, { ctrlKey: true, clientX: 201, clientY: 300 });
+      expect(event.defaultPrevented).toBe(true);
+      const width = Number.parseFloat(pages()[0]!.style.width);
+      expect(width / WHOLE.width).toBeCloseTo(1.197, 2);
+      // The middle of the larger page is still under the pointer.
+      expect(scroller().scrollTop).toBeCloseTo(8 + width - 300, 0);
+      expect(book().page).toBe(1);
+      await wheel(120, { metaKey: true });
+      expect(pages()[0]!.style.width).toBe(`${WHOLE.width}px`);
+    });
+
+    test("another width of the panel keeps the list at its place in the book", async () => {
+      await show(3);
+      mocks.box = { width: 602, height: 600 };
+      mocks.tab.current = { ...mocks.tab.current! };
+      await draw();
+      // Pages are 600 px wide now, so 1200 px high.
+      expect(scroller().scrollTop).toBe(2 * 1208);
+      expect(book().page).toBe(3);
+    });
+
+    test("a panel made wider does not shift the next zoom off the middle", async () => {
+      await show(1, { fit: "page", zoom: 2 });
+      mocks.box = { width: 1002, height: 600 };
+      mocks.tab.current = { ...mocks.tab.current! };
+      await draw();
+      // The page fits sideways now, so the browser itself goes back to 0.
+      scroller().scrollLeft = 0;
+      await act(async () => button("Book.ZoomIn").click());
+      expect(scroller().scrollLeft).toBe(0);
+    });
+
+    test("a narrower panel keeps the middle of a zoomed page in the middle", async () => {
+      await show(1, { fit: "page", zoom: 2 });
+      const middle = () =>
+        scroller().scrollLeft +
+        mocks.box.width / 2 -
+        8 -
+        Number.parseFloat(pages()[0]!.style.width) / 2;
+      expect(middle()).toBeCloseTo(0, 5);
+      mocks.box = { width: 250, height: 600 };
+      mocks.tab.current = { ...mocks.tab.current! };
+      await draw();
+      expect(pages()[0]!.style.width).toBe("468px");
+      expect(middle()).toBeCloseTo(0, 5);
+    });
+
+    test("+ keeps the middle of the page in the middle", async () => {
+      await show(1, { fit: "page", zoom: 1.5 });
+      await act(async () => button("Book.ZoomIn").click());
+      // 584 px wide with 8 px around it, in a room of 402 px.
+      expect(scroller().scrollLeft).toBe(8 + 292 - 201);
+    });
+
+    test("a wheel past the largest zoom leaves nothing behind for the next change", async () => {
+      await show(1, { fit: "page", zoom: 4 });
+      await wheel(-120, { ctrlKey: true, clientX: 0, clientY: 0 });
+      scroller().scrollLeft = 500;
+      await act(async () => button("Book.ZoomOut").click());
+      // The middle of the view's top, not the pointer's corner, is what stays.
+      const middle = (500 + 201 - 8) / (4 * WHOLE.width);
+      expect(scroller().scrollLeft).toBeCloseTo(8 + middle * 3 * WHOLE.width - 201, 0);
+    });
+
+    test("the list keeps the zoomed point under the pointer", async () => {
+      await show(3);
+      const top = 2 * 808;
+      expect(scroller().scrollTop).toBe(top);
+      await wheel(-120, { ctrlKey: true, clientX: 0, clientY: 400 });
+      const height = Number.parseFloat(pages()[0]!.style.height);
+      expect(height).toBeGreaterThan(900);
+      // Half of page 3 was at the pointer, and still is.
+      expect(scroller().scrollTop).toBeCloseTo(2 * (height + 8) + height / 2 - 400, 0);
+      expect(scroller().style.overflowX).toBe("auto");
+    });
+
+    test("− and + walk the levels and are off at the ends; a fit brings its own size back", async () => {
+      await show(1, { fit: "page", zoom: 3 });
+      await act(async () => button("Book.ZoomIn").click());
+      expect(button("Book.ZoomIn").disabled).toBe(true);
+      await act(async () => button("Book.FitPage").click());
+      expect(pages()[0]!.style.width).toBe(`${WHOLE.width}px`);
+      expect(button("Book.FitPage").getAttribute("aria-pressed")).toBe("true");
+      await act(async () => button("Book.ZoomOut").click());
+      expect(Number.parseFloat(pages()[0]!.style.width)).toBeCloseTo(WHOLE.width * 0.8, 3);
+    });
+
+    test("the page stays the same when the view changes", async () => {
+      await show(3, { fit: "page", zoom: 1 });
+      await act(async () => button("Book.FitWidth").click());
+      await draw();
+      expect(scroller().dataset.fit).toBe("width");
+      expect(scroller().scrollTop).toBe(2 * 808);
+      await act(async () => button("Book.FitPage").click());
+      await draw();
+      expect(pages().map((element) => element.dataset.bookPage)).toEqual(["3"]);
+    });
+
+    test("a zoom is stored when it settles, and at once when the page or the panel goes away", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        await show(1, { fit: "page", zoom: 1 });
+        await act(async () => button("Book.ZoomIn").click());
+        expect(book().view?.zoom).toBe(1);
+        await act(async () => void vi.advanceTimersByTime(300));
+        expect(book().view?.zoom).toBe(1.25);
+        expect(store.get(bookViewAtom)).toEqual({ fit: "page", zoom: 1.25 });
+        await act(async () => button("Book.ZoomIn").click());
+        await act(async () => void window.dispatchEvent(new Event("pagehide")));
+        expect(book().view?.zoom).toBe(1.5);
+        expect(store.get(recentBooksAtom)).toMatchObject([{ view: { fit: "page", zoom: 1.5 } }]);
+        await act(async () => button("Book.ZoomIn").click());
+        act(() => root.unmount());
+        root = createRoot(host);
+        expect(book().view?.zoom).toBe(2);
+        // The recent list too, although the panel never rendered again.
+        expect(store.get(recentBooksAtom)).toMatchObject([{ view: { fit: "page", zoom: 2 } }]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("only a page drawn larger than its picture gets a sharp one, over the ordinary", async () => {
+      await show(1, { fit: "page", zoom: 1 });
+      expect(mocks.bookRenderSharpPage).not.toHaveBeenCalled();
+      act(() => root.unmount());
+      root = createRoot(host);
+      await show(1, { fit: "page", zoom: 4 });
+      expect(mocks.bookRenderSharpPage).toHaveBeenCalledTimes(1);
+      expect(mocks.bookRenderSharpPage.mock.calls[0]!.slice(0, 2)).toEqual([handle, 1]);
+      expect(pages()[0]!.querySelectorAll("img")).toHaveLength(2);
+      expect(query("book-sharp-page")!.getAttribute("src")).toContain("SHARP");
+      // Two pages on, the first page's large picture is let go and asked for again on return.
+      for (const page of [3, 1]) {
+        mocks.tab.current = { ...mocks.tab.current!, book: { ...book(), page } };
+        await draw();
+      }
+      expect(mocks.bookRenderSharpPage.mock.calls.map((call) => call[1])).toEqual([1, 3, 1]);
+    });
+
+    test("a page whose sharp picture fails stays readable and is not asked for again", async () => {
+      mocks.bookRenderSharpPage.mockRejectedValue(missing);
+      await show(1, { fit: "page", zoom: 4 });
+      await draw();
+      expect(mocks.bookRenderSharpPage).toHaveBeenCalledTimes(1);
+      expect(query("book-unavailable")).toBeNull();
+      expect(pages()[0]!.querySelectorAll("img")).toHaveLength(1);
+    });
+  });
+
+  describe("finding the way in the book", () => {
+    const button = (label: string) =>
+      document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    const type = async (text: string) => {
+      const field = query("book-search-field") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          field,
+          text,
+        );
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    const settle = async () => {
+      await act(async () => void vi.advanceTimersByTime(300));
+      await act(async () => {});
+      await draw();
+    };
+    const hit = (page: number) => ({ page, areas: [{ x0: 100, y0: 500, x1: 300, y1: 520 }] });
+    const shownPage = () => document.querySelector<HTMLElement>("[data-book-page]")!.dataset;
+    const status = () => query("book-search-status")?.textContent;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      mocks.bookInfo.mockResolvedValue(info(9));
+      mocks.bookContents.mockReset();
+      mocks.bookSearch.mockReset();
+      mocks.setTab.mockImplementation((update: (tab: Tab) => Tab) => {
+        mocks.tab.current = update(mocks.tab.current!);
+        return true;
+      });
+    });
+    afterEach(() => vi.useRealTimers());
+
+    test("the open book is remembered with its page and view", async () => {
+      await show(3, { fit: "page", zoom: 1 });
+      expect(store.get(recentBooksAtom)).toMatchObject([
+        { handle, title: "Manual", page: 3, pageCount: 9, view: { fit: "page", zoom: 1 } },
+      ]);
+      await act(async () => button("Book.NextPage").click());
+      await draw();
+      expect(store.get(recentBooksAtom)).toMatchObject([{ page: 4 }]);
+    });
+
+    test("a search starts at the page in view, steps through the hits and marks them", async () => {
+      await show(4, { fit: "page", zoom: 1 });
+      await act(async () => button("Book.Search.Open").click());
+      mocks.bookSearch.mockResolvedValue({
+        hits: [hit(2), hit(6), hit(6)],
+        more: false,
+        hasText: true,
+      });
+      await type("rook");
+      expect(mocks.bookSearch).not.toHaveBeenCalled();
+      await settle();
+      expect(mocks.bookSearch.mock.calls[0]!.slice(0, 2)).toEqual([handle, "rook"]);
+      expect(shownPage().bookPage).toBe("6");
+      expect(status()).toBe('Book.Search.Position:{"current":2,"total":3}');
+      const marks = [...document.querySelectorAll<HTMLElement>('[data-testid="book-mark"]')];
+      expect(marks.map((mark) => mark.dataset.current)).toEqual(["true", undefined]);
+      expect(marks[0]!.style.left).toBe("10%");
+      await act(async () => button("Book.Search.Next").click());
+      await act(async () => button("Book.Search.Next").click());
+      await draw();
+      expect(shownPage().bookPage).toBe("2");
+      await act(async () => button("Book.Search.Previous").click());
+      await draw();
+      expect(shownPage().bookPage).toBe("6");
+      const press = (key: string, init: KeyboardEventInit = {}) =>
+        act(async () => {
+          query("book-search-field")!.dispatchEvent(
+            new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }),
+          );
+        });
+      await press("Enter", { shiftKey: true });
+      await draw();
+      expect(status()).toBe('Book.Search.Position:{"current":2,"total":3}');
+      await press("Enter");
+      expect(status()).toBe('Book.Search.Position:{"current":3,"total":3}');
+      await press("Escape");
+      await draw();
+      expect(query("book-search-field")).toBeNull();
+      expect(query("book-mark")).toBeNull();
+    });
+
+    test("a newer text ends the search before it, whose answer is dropped", async () => {
+      await show(1, { fit: "page", zoom: 1 });
+      await act(async () => button("Book.Search.Open").click());
+      const asked: { signal: AbortSignal; resolve: (found: unknown) => void }[] = [];
+      mocks.bookSearch.mockImplementation(
+        (_handle: unknown, _query: string, { signal }: { signal: AbortSignal }) =>
+          new Promise((resolve) => asked.push({ signal, resolve })),
+      );
+      await type("ro");
+      await type("roo");
+      await settle();
+      expect(asked).toHaveLength(1);
+      await type("rook");
+      expect(asked[0]!.signal.aborted).toBe(true);
+      asked[0]!.resolve({ hits: [hit(9)], more: false, hasText: true });
+      await settle();
+      expect(shownPage().bookPage).toBe("1");
+      expect(status()).toBeUndefined();
+      act(() => root.unmount());
+      root = createRoot(host);
+      expect(asked[1]!.signal.aborted).toBe(true);
+    });
+
+    test("says when nothing is found, when the book is a scan, when there is more, and why it failed", async () => {
+      await show(1, { fit: "page", zoom: 1 });
+      await act(async () => button("Book.Search.Open").click());
+      mocks.bookSearch.mockResolvedValueOnce({ hits: [], more: false, hasText: true });
+      await type("aaa");
+      await settle();
+      expect(status()).toBe("Book.Search.NoHits");
+      mocks.bookSearch.mockResolvedValueOnce({ hits: [], more: false, hasText: false });
+      await type("bbb");
+      await settle();
+      expect(status()).toBe("Book.Search.NoText");
+      mocks.bookSearch.mockResolvedValueOnce({ hits: [hit(1)], more: true, hasText: true });
+      await type("ccc");
+      await settle();
+      expect(status()).toContain("Book.Search.PositionOfMore");
+      mocks.bookSearch.mockRejectedValueOnce(new Error("damaged"));
+      await type("ddd");
+      await settle();
+      expect(document.querySelector('[role="search"] [role="alert"]')!.textContent).toContain(
+        "damaged",
+      );
+      mocks.bookSearch.mockRejectedValueOnce(missing);
+      await type("eee");
+      await settle();
+      expect(query("book-unavailable")).not.toBeNull();
+    });
+
+    test("the contents are read once, mark the chapter in view and lead to a page", async () => {
+      await show(4, { fit: "page", zoom: 1 });
+      mocks.bookContents.mockResolvedValue([
+        { level: 1, page: 2, title: "Rook endings" },
+        { level: 2, page: 3, title: "Lucena" },
+        { level: 1, page: 7, title: "Queen endings" },
+      ]);
+      const open = async () => {
+        await act(async () => button("Book.Contents.Title").click());
+        await act(async () => {});
+      };
+      const entries = () => [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+      ];
+      await open();
+      expect(entries().map((entry) => entry.textContent)).toEqual([
+        "Rook endings2",
+        "Lucena3",
+        "Queen endings7",
+      ]);
+      expect(entries().map((entry) => entry.getAttribute("aria-current"))).toEqual([
+        null,
+        "true",
+        null,
+      ]);
+      await act(async () => entries()[2]!.click());
+      await draw();
+      expect(shownPage().bookPage).toBe("7");
+      await open();
+      expect(mocks.bookContents).toHaveBeenCalledTimes(1);
+    });
+
+    test("contents of a book that went away lead to Open again, and closing ends their reading", async () => {
+      await show(1, { fit: "page", zoom: 1 });
+      let signal!: AbortSignal;
+      mocks.bookContents.mockImplementationOnce(
+        (_handle: unknown, options: { signal: AbortSignal }) => {
+          signal = options.signal;
+          return new Promise(() => {});
+        },
+      );
+      await act(async () => button("Book.Contents.Title").click());
+      expect(signal.aborted).toBe(false);
+      await act(async () => button("Book.Contents.Title").click());
+      expect(signal.aborted).toBe(true);
+      mocks.bookContents.mockRejectedValueOnce(missing);
+      await act(async () => button("Book.Contents.Title").click());
+      await act(async () => {});
+      expect(query("book-unavailable")).not.toBeNull();
+    });
+
+    test("a book without contents says so; a failed reading can be repeated", async () => {
+      await show(1, { fit: "page", zoom: 1 });
+      mocks.bookContents.mockRejectedValueOnce(new Error("damaged")).mockResolvedValueOnce([]);
+      await act(async () => button("Book.Contents.Title").click());
+      await act(async () => {});
+      const dialog = () => document.querySelector('[role="dialog"]')!;
+      expect(dialog().textContent).toContain("damaged");
+      await act(async () => dialog().querySelector("button")!.click());
+      await act(async () => {});
+      expect(dialog().textContent).toContain("Book.Contents.Empty");
+    });
   });
 
   describe("the book's moves", () => {

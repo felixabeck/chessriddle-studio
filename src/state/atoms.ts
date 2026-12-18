@@ -10,6 +10,7 @@ export * from "./atoms/tabs";
 export * from "./atoms/directories";
 export * from "./atoms/preferences";
 export * from "./atoms/recentFiles";
+export * from "./atoms/recentBooks";
 export * from "./atoms/database";
 export * from "./atoms/conversion";
 export * from "./atoms/game";

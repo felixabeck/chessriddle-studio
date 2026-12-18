@@ -12,6 +12,7 @@
 pub(crate) mod detect;
 pub(crate) mod helper;
 pub(crate) mod recognize;
+pub(crate) mod search;
 #[cfg(test)]
 mod tests;
 
@@ -51,6 +52,12 @@ pub(crate) struct PageBox {
     pub y0: u16,
     pub x1: u16,
     pub y1: u16,
+}
+
+/// A position along a page edge of `size` in page units, clamped to the page.
+pub(crate) fn page_units(value: f64, size: f64) -> u16 {
+    let units = (value / size * f64::from(PAGE_UNITS)).round();
+    units.clamp(0.0, f64::from(PAGE_UNITS)) as u16
 }
 
 impl PageBox {
@@ -128,6 +135,37 @@ pub(crate) struct BookPage {
 pub(crate) enum RegionReading {
     Diagram { diagram: BookDiagram },
     NoDiagram,
+}
+
+/// One entry of a book's table of contents.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BookContentsEntry {
+    /// 1 for a chapter, up to 3 for what it holds.
+    pub level: u8,
+    pub page: u32,
+    pub title: String,
+}
+
+/// One place a searched text stands in a book.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BookHit {
+    pub page: u32,
+    /// Where it stands on the page, one box per line.
+    pub areas: Vec<PageBox>,
+}
+
+/// What a search in a book found.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BookSearch {
+    /// In page order.
+    pub hits: Vec<BookHit>,
+    /// Whether hits were left out.
+    pub more: bool,
+    /// Whether any page has text to search; a scanned book has none.
+    pub has_text: bool,
 }
 
 /// Limits the book helper children over the process.
@@ -348,6 +386,40 @@ pub(crate) async fn render_page(
         .await
 }
 
+/// Renders one page at [`helper::SHARP_LONG_EDGE`] as a JPEG data URL, without its diagrams: the
+/// picture for a page drawn larger than [`render_page`]'s.
+pub(crate) async fn render_sharp_page(
+    helpers: &BookHelpers,
+    authority: SharedPathAuthority,
+    handle: PdfBookHandle,
+    page: u32,
+    spec: HelperCommandSpec,
+    cancellation: CancellationToken,
+) -> Result<String, Error> {
+    let page = checked_page(page)?;
+    let answer = run_book_request(
+        helpers,
+        authority,
+        handle.path_ref().clone(),
+        Request::Sharp(page),
+        spec,
+        cancellation,
+    )
+    .await?;
+    BLOCKING_GATEWAY
+        .spawn(move || {
+            let jpeg = helper::parse_sharp(&answer).map_err(map_helper_failure)?;
+            crate::coach::scoresheet_photo::process_image_bytes_bounded(
+                &jpeg,
+                helper::SHARP_LONG_EDGE,
+                helper::MAX_SHARP_JPEG_BYTES,
+            )
+            .map(|picture| picture.data_url)
+            .map_err(|_| map_helper_failure(HelperFailure::MalformedOutput))
+        })
+        .await
+}
+
 /// Looks for a diagram inside a box the player drew on a page.
 pub(crate) async fn recognize_region(
     helpers: &BookHelpers,
@@ -379,6 +451,49 @@ pub(crate) async fn recognize_region(
     )
 }
 
+/// Reads the book's table of contents; empty when the PDF has none.
+pub(crate) async fn read_contents(
+    helpers: &BookHelpers,
+    authority: SharedPathAuthority,
+    handle: PdfBookHandle,
+    spec: HelperCommandSpec,
+    cancellation: CancellationToken,
+) -> Result<Vec<BookContentsEntry>, Error> {
+    let answer = run_book_request(
+        helpers,
+        authority,
+        handle.path_ref().clone(),
+        Request::Contents,
+        spec,
+        cancellation,
+    )
+    .await?;
+    helper::parse_contents(&answer).map_err(map_helper_failure)
+}
+
+/// Finds a text on the pages of the book.
+pub(crate) async fn search_book(
+    helpers: &BookHelpers,
+    authority: SharedPathAuthority,
+    handle: PdfBookHandle,
+    query: &str,
+    spec: HelperCommandSpec,
+    cancellation: CancellationToken,
+) -> Result<BookSearch, Error> {
+    let query = search::checked_query(query)
+        .ok_or_else(|| Error::InvalidInput("search text out of range".into()))?;
+    let answer = run_book_request(
+        helpers,
+        authority,
+        handle.path_ref().clone(),
+        Request::Search(query),
+        spec,
+        cancellation,
+    )
+    .await?;
+    helper::parse_search(&answer).map_err(map_helper_failure)
+}
+
 /// The helper command of this executable, as an `Error` for the commands.
 pub(crate) fn production_spec() -> Result<HelperCommandSpec, Error> {
     helper::helper_spec().map_err(map_helper_failure)
@@ -388,15 +503,35 @@ pub(crate) fn production_spec() -> Result<HelperCommandSpec, Error> {
 // Commands
 // ---------------------------------------------------------------------------------------------
 
-/// Claims the call's native-read lease: the renderer's ticket (window cancellation, Stop, exit
-/// drain) or, without one, an accepted read.
-fn lease(
+/// What a book command works with.
+struct BookCall {
+    helpers: Arc<BookHelpers>,
+    authority: SharedPathAuthority,
+    spec: HelperCommandSpec,
+    cancellation: CancellationToken,
+}
+
+/// Runs a book command under the call's native-read lease: the renderer's ticket (window
+/// cancellation, Stop, exit drain) or, without one, an accepted read.
+async fn run_book_command<T, Work>(
     ticket: Option<String>,
     window: &tauri::WebviewWindow,
     state: &crate::AppState,
     label: &'static str,
-) -> Result<crate::infra::operations::OperationLease, Error> {
-    crate::native_read_operation(ticket, window, state, label)
+    work: impl FnOnce(BookCall) -> Work,
+) -> Result<T, Error>
+where
+    T: Send + 'static,
+    Work: std::future::Future<Output = Result<T, Error>> + Send + 'static,
+{
+    let operation = crate::native_read_operation(ticket, window, state, label)?;
+    let call = BookCall {
+        helpers: Arc::clone(&state.book_helpers),
+        authority: state.pgn_path_authority.clone(),
+        spec: production_spec()?,
+        cancellation: operation.token(),
+    };
+    crate::infra::operations::run_native_operation(operation, label, work(call)).await
 }
 
 /// Opens the file picker for a chess book (PDF) and answers the opened book. The lease is claimed
@@ -410,12 +545,7 @@ pub(crate) async fn book_open(
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<BookInfo, Error> {
     use tauri_plugin_dialog::DialogExt;
-    let operation = lease(ticket, &window, &state, "book_open")?;
-    let cancellation = operation.token();
-    let authority = state.pgn_path_authority.clone();
-    let helpers = Arc::clone(&state.book_helpers);
-    let spec = production_spec()?;
-    crate::infra::operations::run_native_operation(operation, "book_open", async move {
+    run_book_command(ticket, &window, &state, "book_open", |call| async move {
         let pick = move || {
             app.dialog()
                 .file()
@@ -426,7 +556,14 @@ pub(crate) async fn book_open(
                         .map_err(|error| Error::native_selection("invalid book selection", error))
                 })
         };
-        open_book(&helpers, authority, pick, spec, cancellation).await
+        open_book(
+            &call.helpers,
+            call.authority,
+            pick,
+            call.spec,
+            call.cancellation,
+        )
+        .await
     })
     .await
 }
@@ -440,13 +577,15 @@ pub(crate) async fn book_info(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<BookInfo, Error> {
-    let operation = lease(ticket, &window, &state, "book_info")?;
-    let cancellation = operation.token();
-    let authority = state.pgn_path_authority.clone();
-    let helpers = Arc::clone(&state.book_helpers);
-    let spec = production_spec()?;
-    crate::infra::operations::run_native_operation(operation, "book_info", async move {
-        read_book_info(&helpers, authority, handle, spec, cancellation).await
+    run_book_command(ticket, &window, &state, "book_info", |call| async move {
+        read_book_info(
+            &call.helpers,
+            call.authority,
+            handle,
+            call.spec,
+            call.cancellation,
+        )
+        .await
     })
     .await
 }
@@ -461,14 +600,53 @@ pub(crate) async fn book_render_page(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<BookPage, Error> {
-    let operation = lease(ticket, &window, &state, "book_render_page")?;
-    let cancellation = operation.token();
-    let authority = state.pgn_path_authority.clone();
-    let helpers = Arc::clone(&state.book_helpers);
-    let spec = production_spec()?;
-    crate::infra::operations::run_native_operation(operation, "book_render_page", async move {
-        render_page(&helpers, authority, handle, page, spec, cancellation).await
-    })
+    run_book_command(
+        ticket,
+        &window,
+        &state,
+        "book_render_page",
+        |call| async move {
+            render_page(
+                &call.helpers,
+                call.authority,
+                handle,
+                page,
+                call.spec,
+                call.cancellation,
+            )
+            .await
+        },
+    )
+    .await
+}
+
+/// Renders one page (1-based) of a book sharply, for a page drawn larger than its ordinary picture.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn book_render_sharp_page(
+    handle: PdfBookHandle,
+    page: u32,
+    ticket: Option<String>,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<String, Error> {
+    run_book_command(
+        ticket,
+        &window,
+        &state,
+        "book_render_sharp_page",
+        |call| async move {
+            render_sharp_page(
+                &call.helpers,
+                call.authority,
+                handle,
+                page,
+                call.spec,
+                call.cancellation,
+            )
+            .await
+        },
+    )
     .await
 }
 
@@ -483,13 +661,75 @@ pub(crate) async fn book_recognize_region(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::AppState>,
 ) -> Result<RegionReading, Error> {
-    let operation = lease(ticket, &window, &state, "book_recognize_region")?;
-    let cancellation = operation.token();
-    let authority = state.pgn_path_authority.clone();
-    let helpers = Arc::clone(&state.book_helpers);
-    let spec = production_spec()?;
-    crate::infra::operations::run_native_operation(operation, "book_recognize_region", async move {
-        recognize_region(&helpers, authority, handle, page, area, spec, cancellation).await
+    run_book_command(
+        ticket,
+        &window,
+        &state,
+        "book_recognize_region",
+        |call| async move {
+            recognize_region(
+                &call.helpers,
+                call.authority,
+                handle,
+                page,
+                area,
+                call.spec,
+                call.cancellation,
+            )
+            .await
+        },
+    )
+    .await
+}
+
+/// Reads a book's table of contents.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn book_contents(
+    handle: PdfBookHandle,
+    ticket: Option<String>,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<Vec<BookContentsEntry>, Error> {
+    run_book_command(
+        ticket,
+        &window,
+        &state,
+        "book_contents",
+        |call| async move {
+            read_contents(
+                &call.helpers,
+                call.authority,
+                handle,
+                call.spec,
+                call.cancellation,
+            )
+            .await
+        },
+    )
+    .await
+}
+
+/// Finds a text on the pages of a book.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn book_search(
+    handle: PdfBookHandle,
+    query: String,
+    ticket: Option<String>,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, crate::AppState>,
+) -> Result<BookSearch, Error> {
+    run_book_command(ticket, &window, &state, "book_search", |call| async move {
+        search_book(
+            &call.helpers,
+            call.authority,
+            handle,
+            &query,
+            call.spec,
+            call.cancellation,
+        )
+        .await
     })
     .await
 }

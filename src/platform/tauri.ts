@@ -330,6 +330,9 @@ type NativeReadCommandName =
     | "bookOpen"
     | "bookInfo"
     | "bookRenderPage"
+    | "bookRenderSharpPage"
+    | "bookContents"
+    | "bookSearch"
     | "bookRecognizeRegion";
 type NativeReadFacade<T> = T extends (
     ...args: [...infer Args, string | null]
@@ -397,6 +400,9 @@ const NATIVE_READ_ARITY: Readonly<Record<NativeReadCommandName, number>> = {
     bookOpen: 0,
     bookInfo: 1,
     bookRenderPage: 2,
+    bookRenderSharpPage: 2,
+    bookContents: 1,
+    bookSearch: 2,
     bookRecognizeRegion: 3,
 };
 

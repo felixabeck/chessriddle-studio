@@ -68,7 +68,7 @@ import {
 } from "@/state/keybinds";
 import { pickPgnFile } from "@/utils/files";
 import { openFile } from "@/utils/openFile";
-import { pickBook } from "@/utils/openBook";
+import { pickBookForTab } from "@/utils/openBook";
 import { installBoardFocusReturn } from "@/utils/boardFocus";
 import { backgroundHotkeyOptions } from "@/utils/keyboardOwnership";
 import { createQuitTabSaver } from "@/state/quitSave";
@@ -248,15 +248,15 @@ function RootShell() {
   );
 
   const openBook = useCallback(async () => {
-    const { info, book } = await pickBook();
+    const { name, book } = await pickBookForTab(jotaiStore);
     await runTabCreation({
-      create: () => createTab({ tab: { name: info.title, type: "analysis", book }, setTabs }),
+      create: () => createTab({ tab: { name, type: "analysis", book }, setTabs }),
       onSuccess: async () => {
         await navigate({ to: "/" });
       },
       onError: (error) => notifyMenuError(error),
     });
-  }, [navigate, notifyMenuError, setTabs]);
+  }, [jotaiStore, navigate, notifyMenuError, setTabs]);
 
   const openCoach = useCallback(() => navigate({ to: "/coach" }), [navigate]);
   const openSettings = useCallback(() => showPageTab("settings"), [showPageTab]);

@@ -7,6 +7,9 @@
  * on record. At most [`MAX_CACHED_PAGES`] pages are kept per tab, dropping those furthest from the
  * page in view; pages further than [`KEEP_LOADING_DISTANCE`] from it stop loading. Closing the tab
  * aborts and drops everything (`registerTabDisposer`). Nothing here is persisted.
+ *
+ * A page drawn larger than its ordinary picture also gets a sharp one. Sharp pictures are large, so
+ * only those [`keepSharpBookPages`] names are kept, and a failed one leaves the ordinary in place.
  */
 import type { BookInfo, BookPage, PdfBookHandle } from "@/bindings";
 import { tauri } from "@/platform/tauri";
@@ -22,9 +25,15 @@ export type BookPageEntry =
     | { status: "ready"; page: BookPage }
     | { status: "failed"; error: unknown };
 
+type SharpEntry =
+    | { status: "loading"; controller: AbortController }
+    | { status: "ready"; picture: string }
+    | { status: "failed" };
+
 interface TabPages {
     handleId: string;
     pages: Map<number, BookPageEntry>;
+    sharp: Map<number, SharpEntry>;
 }
 
 const pagesByTab = new Map<string, TabPages>();
@@ -47,20 +56,24 @@ export function bookPagesVersion(): number {
     return version;
 }
 
-function abortAll(pages: Map<number, BookPageEntry>): void {
-    for (const entry of pages.values()) {
+function abortAll({ pages, sharp }: TabPages): void {
+    for (const entry of [...pages.values(), ...sharp.values()]) {
         if (entry.status === "loading") entry.controller.abort();
     }
 }
 
 /** The tab's pages for this book; a different book empties them first. */
-function pagesFor(tabId: string, handle: PdfBookHandle): Map<number, BookPageEntry> {
+function pagesFor(tabId: string, handle: PdfBookHandle): TabPages {
     const current = pagesByTab.get(tabId);
-    if (current && current.handleId === handle.id.id) return current.pages;
-    if (current) abortAll(current.pages);
-    const fresh: TabPages = { handleId: handle.id.id, pages: new Map() };
+    if (current && current.handleId === handle.id.id) return current;
+    if (current) abortAll(current);
+    const fresh: TabPages = {
+        handleId: handle.id.id,
+        pages: new Map(),
+        sharp: new Map(),
+    };
     pagesByTab.set(tabId, fresh);
-    return fresh.pages;
+    return fresh;
 }
 
 /** The entry of one page, if the tab holds this book. */
@@ -96,7 +109,7 @@ export function requestBookPage(
     page: number,
     { force = false }: { force?: boolean } = {},
 ): void {
-    const pages = pagesFor(tabId, handle);
+    const { pages } = pagesFor(tabId, handle);
     const existing = pages.get(page);
     if (existing && (existing.status !== "failed" || !force)) return;
     const controller = new AbortController();
@@ -122,6 +135,54 @@ export function requestBookPage(
     );
 }
 
+/** The sharp picture of a page, once it is there. */
+export function sharpBookPicture(
+    tabId: string,
+    handle: PdfBookHandle,
+    page: number,
+): string | undefined {
+    const current = pagesByTab.get(tabId);
+    if (!current || current.handleId !== handle.id.id) return undefined;
+    const entry = current.sharp.get(page);
+    return entry?.status === "ready" ? entry.picture : undefined;
+}
+
+/**
+ * Loads the sharp picture of `page` once. A failure is not shown and not repeated: the page stays
+ * readable in its ordinary picture.
+ */
+export function requestSharpBookPage(tabId: string, handle: PdfBookHandle, page: number): void {
+    const { sharp } = pagesFor(tabId, handle);
+    if (sharp.has(page)) return;
+    const controller = new AbortController();
+    const entry: SharpEntry = { status: "loading", controller };
+    sharp.set(page, entry);
+    tauri.bookRenderSharpPage(handle, page, { signal: controller.signal }).then(
+        (picture) => {
+            if (sharp.get(page) !== entry) return;
+            sharp.set(page, { status: "ready", picture });
+            changed();
+        },
+        () => {
+            if (sharp.get(page) === entry) sharp.set(page, { status: "failed" });
+        },
+    );
+}
+
+function dropSharpBookPages({ sharp }: TabPages, keep: (page: number) => boolean): void {
+    for (const [page, entry] of sharp) {
+        if (keep(page)) continue;
+        if (entry.status === "loading") entry.controller.abort();
+        sharp.delete(page);
+    }
+}
+
+/** Keeps the sharp pictures of pages `from` to `to` and drops all others, loading ones included. */
+export function keepSharpBookPages(tabId: string, from: number, to: number): void {
+    const current = pagesByTab.get(tabId);
+    if (current) dropSharpBookPages(current, (page) => page >= from && page <= to);
+}
+
 /** Stops loading the pages further than [`KEEP_LOADING_DISTANCE`] from `around`. */
 export function abortDistantBookPages(tabId: string, around: number): void {
     const current = pagesByTab.get(tabId);
@@ -141,7 +202,7 @@ export function abortDistantBookPages(tabId: string, around: number): void {
 export function disposeBookPages(tabId: string): void {
     const current = pagesByTab.get(tabId);
     if (!current) return;
-    abortAll(current.pages);
+    abortAll(current);
     pagesByTab.delete(tabId);
     changed();
 }
@@ -154,7 +215,7 @@ const rememberedBooks = new Map<string, BookInfo>();
 
 /** Test isolation only. */
 export function clearBookPagesForTests(): void {
-    for (const current of pagesByTab.values()) abortAll(current.pages);
+    for (const current of pagesByTab.values()) abortAll(current);
     pagesByTab.clear();
     rememberedBooks.clear();
     changed();
@@ -184,10 +245,14 @@ export function rememberedBookInfo(handle: PdfBookHandle): BookInfo | undefined 
     return rememberedBooks.get(handle.id.id);
 }
 
-/** Stops every page load of the tab and keeps its rendered pages (the panel was unmounted). */
+/**
+ * Stops every page load of the tab and keeps its rendered pages (the panel was unmounted); the
+ * sharp pictures go, as nothing shows them.
+ */
 export function abortBookPageLoads(tabId: string): void {
     const current = pagesByTab.get(tabId);
     if (!current) return;
+    dropSharpBookPages(current, () => false);
     let removed = false;
     for (const [page, entry] of current.pages) {
         if (entry.status === "loading") {

@@ -1289,6 +1289,39 @@ async bookRenderPage(handle: PdfBookHandle, page: number, ticket: string | null)
 }
 },
 /**
+ * Renders one page (1-based) of a book sharply, for a page drawn larger than its ordinary picture.
+ */
+async bookRenderSharpPage(handle: PdfBookHandle, page: number, ticket: string | null) : Promise<Result<string, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("book_render_sharp_page", { handle, page, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Reads a book's table of contents.
+ */
+async bookContents(handle: PdfBookHandle, ticket: string | null) : Promise<Result<BookContentsEntry[], ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("book_contents", { handle, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Finds a text on the pages of a book.
+ */
+async bookSearch(handle: PdfBookHandle, query: string, ticket: string | null) : Promise<Result<BookSearch, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("book_search", { handle, query, ticket }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Looks for a diagram inside a box the player drew on a page (1-based).
  */
 async bookRecognizeRegion(handle: PdfBookHandle, page: number, area: PageBox, ticket: string | null) : Promise<Result<RegionReading, ErrorPayload>> {
@@ -3558,6 +3591,14 @@ export type BoardOrientation = "white" | "black"
  */
 export type BoardStoredGameInput = { kind: "database"; database: DatabaseHandle; gameId: number } | { kind: "file"; file: FileWorkspaceHandle; gameNumber: number }
 /**
+ * One entry of a book's table of contents.
+ */
+export type BookContentsEntry = { 
+/**
+ * 1 for a chapter, up to 3 for what it holds.
+ */
+level: number; page: number; title: string }
+/**
  * One diagram found on a page.
  */
 export type BookDiagram = { 
@@ -3573,6 +3614,14 @@ placement: string;
  * The lowest certainty over the 64 squares, 0..=1.
  */
 confidence: number }
+/**
+ * One place a searched text stands in a book.
+ */
+export type BookHit = { page: number; 
+/**
+ * Where it stands on the page, one box per line.
+ */
+areas: PageBox[] }
 /**
  * A book as the renderer knows it.
  */
@@ -3659,6 +3708,22 @@ export type BookPage = {
  * The page as a JPEG data URL, long edge 2048 px.
  */
 picture: string; diagrams: BookDiagram[] }
+/**
+ * What a search in a book found.
+ */
+export type BookSearch = { 
+/**
+ * In page order.
+ */
+hits: BookHit[]; 
+/**
+ * Whether hits were left out.
+ */
+more: boolean; 
+/**
+ * Whether any page has text to search; a scanned book has none.
+ */
+hasText: boolean }
 /**
  * A stored game open in a tab with unsaved changes, in conflict, or unreadable: the Coach does
  * not write it. A linked game blocks by its file and position whatever the stamp, and by its

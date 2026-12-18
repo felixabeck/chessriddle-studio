@@ -1993,6 +1993,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             book::book_open,
             book::book_info,
             book::book_render_page,
+            book::book_render_sharp_page,
+            book::book_contents,
+            book::book_search,
             book::book_recognize_region,
             open_engine_workspace,
             open_database_workspace,
@@ -7232,6 +7235,18 @@ mod blocking_offload_scans {
             ),
             (
                 "book_render_page",
+                "reads the tab's PdfBook handle (a user-picked PDF) in the book helper child; no Database/Puzzle/Engine root",
+            ),
+            (
+                "book_render_sharp_page",
+                "reads the tab's PdfBook handle (a user-picked PDF) in the book helper child; no Database/Puzzle/Engine root",
+            ),
+            (
+                "book_contents",
+                "reads the tab's PdfBook handle (a user-picked PDF) in the book helper child; no Database/Puzzle/Engine root",
+            ),
+            (
+                "book_search",
                 "reads the tab's PdfBook handle (a user-picked PDF) in the book helper child; no Database/Puzzle/Engine root",
             ),
             (

@@ -235,7 +235,14 @@ test("a tab's book parses to itself; a corrupt book fails the strict schema and 
     };
     expect(tabSchema.parse(tab)).toEqual(tab);
     expect(storedTabSchema.parse(tab)).toEqual(tab);
+    const viewed = { ...tab, book: { ...book, view: { fit: "page" as const, zoom: 1.25 } } };
+    expect(tabSchema.parse(viewed)).toEqual(viewed);
+    expect(storedTabSchema.parse(viewed)).toEqual(viewed);
     for (const corrupt of [
+        { ...book, view: { fit: "page", zoom: 0.4 } },
+        { ...book, view: { fit: "page", zoom: 4.1 } },
+        { ...book, view: { fit: "height", zoom: 1 } },
+        { ...book, view: { fit: "page", zoom: 1, extra: true } },
         { ...book, page: 0 },
         { ...book, page: 1.5 },
         { ...book, handle: { id: { id: "" }, kind: "pdfBook" } },

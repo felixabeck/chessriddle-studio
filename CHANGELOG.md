@@ -12,6 +12,14 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Games played online have their own "Online" choice with results only, because their ratings come from different scales.
 - Time controls written in minutes, such as "90+30" or "15+10", are now read correctly: "Fill missing ratings" and "Replace ratings with FIDE" took a 90+30 game for rapid. Replacing also no longer skips over-the-board tournaments that Lichess relayed.
 
+### Chess books
+
+- Read a chess book page by page: "Fit page" shows one whole page beside the board, and the mouse wheel turns the pages. "Fit width" keeps the long list of pages. Studio remembers which of the two you used.
+- Zoom a book page with Ctrl (Cmd on a Mac) and the mouse wheel or with the new buttons. A large page is drawn sharply.
+- Your last books stand in the list on the New Tab page with the page you were on. Click one to read on there, also when its tab was closed.
+- Open a book's table of contents, and search for a text in it: Studio marks every place it stands and steps from one to the next. Both need a PDF that has them; a scanned book holds no text to search.
+- Putting a diagram on the board now says what is missing. "Who is to move?" stands out until you choose, and the button "Put on the board" (before: "Analyze") names what it waits for. Reading the diagram with AI is now a small option under the book's picture.
+
 ## 1.13.0
 
 ### Coach

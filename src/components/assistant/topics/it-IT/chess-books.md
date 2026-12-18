@@ -2,11 +2,14 @@
 id: chess-books
 title: Libri di scacchi (PDF)
 summary: Apri un libro di scacchi in PDF accanto alla scacchiera, fai clic su un diagramma per portarne la posizione sulla scacchiera e analizzala.
-source: 622f521b79d6a351
+source: d92cada682162fe9
 ---
 
 Per aprire un libro di scacchi, scegli {{label:Menu.File}} -> {{label:Menu.File.OpenBook}} oppure fai clic su {{label:Home.Card.OpenBook.Button}} in [[page:new-tab]] e scegli un file PDF. Il libro si apre in una scheda di analisi: la scacchiera a sinistra, le pagine nel pannello {{label:Board.Tabs.Book}} a destra. Studio ricorda la pagina in cui eri, anche dopo un riavvio.
 
+- {{label:Book.FitPage}} mostra una pagina intera e la rotellina volta le pagine. {{label:Book.FitWidth}} mostra tutte le pagine in un lungo elenco. Tieni premuto Ctrl (Cmd su Mac) e gira la rotellina per lo zoom, oppure usa i pulsanti con la lente.
+- I tuoi ultimi libri sono nell'elenco di [[page:new-tab]] con la pagina in cui eri, anche sotto {{label:Home.Library.Books}}. Fai clic su uno per riprendere la lettura.
+- {{label:Book.Contents.Title}} apre l'indice del libro e {{label:Book.Search.Open}} vi trova un testo, se il PDF li contiene. Un libro scansionato non contiene testo da cercare.
 - Studio trova da solo i diagrammi di ogni pagina. Passa il puntatore su un diagramma per vederne il contorno e fai clic.
 - Se un diagramma non ha contorno, fai clic su {{label:Book.SelectDiagram}} e disegna un riquadro attorno.
 - Una finestra mostra la posizione riconosciuta. Confrontala con il libro, correggi le case se serve, scegli chi ha la mossa e fai clic su {{label:Book.Dialog.Analyse}}. Se il libro mostra la scacchiera dal lato del Nero, fai prima clic su {{label:Book.Dialog.TurnBoard}}.

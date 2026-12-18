@@ -28,6 +28,7 @@ import {
   recentFileKey,
   lastOpenedAtom,
   type RecentFile,
+  recentBooksAtom,
   recentFilesAtom,
   tabsAtom,
 } from "@/state/atoms";
@@ -35,7 +36,8 @@ import { gameSignature } from "@/utils/databaseGame";
 import { stripPgnExtension } from "@/utils/tabFiles";
 import { runTabCreation, type Tab } from "@/utils/tabs";
 import { openFile } from "@/utils/openFile";
-import { pickBook } from "@/utils/openBook";
+import type { TabBook } from "@/state/workspaceTypes";
+import { bookForTab, pickBookForTab } from "@/utils/openBook";
 import { useGameOpen } from "@/components/common/gameOpen";
 import { useDatabaseGameOpener } from "@/components/common/useOpenDatabaseGame";
 import GameSelector, { type GameSelectorRow } from "@/components/panels/info/GameSelector";
@@ -71,6 +73,9 @@ import {
 import type { OwnGame } from "@/components/library/ownGamesFeed";
 import type { FileMetadata, FileType } from "@/components/files/file";
 import { databaseGameOpenedKey } from "@/state/lastOpened";
+import { ChessBookIcon } from "@/components/common/iconCatalog";
+import { capabilityKey } from "@/utils/pathCapabilities";
+import type { RecentBook } from "@/state/recentBooks";
 import { databaseMetadataFailureMessage, NAME_SEARCH_DEBOUNCE_MS, query_games } from "@/utils/db";
 import { formatRelativeTime } from "@/utils/format";
 
@@ -84,6 +89,14 @@ type HomeRow =
       opened?: number;
       recent?: Extract<RecentFile, { kind: "database" }>;
       own?: OwnGame;
+    }
+  | {
+      kind: "book";
+      key: string;
+      name: string;
+      modified: number;
+      opened: number;
+      book: RecentBook;
     };
 
 function rowFileType(row: HomeRow): FileType {
@@ -129,9 +142,11 @@ function LibraryItemRow({
   const own = row.kind === "game" ? row.own : undefined;
   const gameDate = own?.game.date;
   const name =
-    row.name === "Unknown"
+    row.kind !== "book" && row.name === "Unknown"
       ? `${t("Home.RecentFiles.UntitledGame")} · ${new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(time)}`
-      : stripPgnExtension(row.name);
+      : row.kind === "book"
+        ? row.name
+        : stripPgnExtension(row.name);
   return (
     <UnstyledButton
       className={classes.libraryRow}
@@ -142,7 +157,11 @@ function LibraryItemRow({
       data-library-row
       data-kind={row.kind}
     >
-      <FileIcon type={rowFileType(row)} size={20} className={classes.icon} />
+      {row.kind === "book" ? (
+        <ChessBookIcon size={20} className={classes.icon} />
+      ) : (
+        <FileIcon type={rowFileType(row)} size={20} className={classes.icon} />
+      )}
       <Box className={classes.rowContent}>
         <Group gap={4} wrap="nowrap">
           <Text className={classes.rowName} size="sm" fw={500}>
@@ -198,6 +217,7 @@ export default function NewTabHome({ id }: { id: string }) {
   const [openRepertoireModal, setOpenRepertoireModal] = useState(false);
   const [, setTabs] = useAtom(tabsAtom);
 
+  const recentBooks = useAtomValue(recentBooksAtom);
   const [recentFiles, setRecentFiles] = useAtom(recentFilesAtom);
   const openDatabaseGameTab = useDatabaseGameOpener();
   const updateRecentFiles = useSetAtom(updateRecentFilesAtom);
@@ -392,6 +412,15 @@ export default function NewTabHome({ id }: { id: string }) {
     [setRecentFiles, openDatabaseGameTab, t, id, store],
   );
 
+  // A book that was moved meanwhile opens too: its panel then offers "Open again…" at this page.
+  const openBook = (opened: { name: string; book: TabBook }) => {
+    setTabs((prev: Tab[]) =>
+      prev.map((tab) =>
+        tab.value === id && tab.type === "new" ? { ...tab, ...opened, type: "analysis" } : tab,
+      ),
+    );
+  };
+
   const openRow = async (row: HomeRow) => {
     if (row.kind === "file") {
       const wasCurrent = fileRequest.current?.key === row.key;
@@ -434,6 +463,10 @@ export default function NewTabHome({ id }: { id: string }) {
       return;
     }
     retireRowOpens();
+    if (row.kind === "book") {
+      openBook({ name: row.name, book: bookForTab(store, row.book.handle) });
+      return;
+    }
     const controller = new AbortController();
     opening.current = controller;
     try {
@@ -509,8 +542,18 @@ export default function NewTabHome({ id }: { id: string }) {
     own,
     opened: lastOpened[databaseGameOpenedKey(own.collection.database!, own.game.id)],
   }));
+  const books: HomeRow[] = recentBooks.map((book) => ({
+    kind: "book",
+    key: `book:${capabilityKey(book.handle)}`,
+    name: book.title,
+    modified: 0,
+    opened: book.lastOpened,
+    book,
+  }));
   let rows: HomeRow[];
-  if (filter === "due") {
+  if (filter === "books") {
+    rows = books.filter(matches);
+  } else if (filter === "due") {
     rows = [...due.dueRows]
       .sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || compareLibraryRows(a.file, b.file))
       .map((row) => row.file)
@@ -527,8 +570,8 @@ export default function NewTabHome({ id }: { id: string }) {
     ];
   } else {
     rows = search
-      ? library.rows.filter(matches)
-      : [...library.rows, ...recentGames].sort(compareLibraryRows);
+      ? [...library.rows, ...books].filter(matches)
+      : [...library.rows, ...recentGames, ...books].sort(compareLibraryRows);
     if (search) {
       const seen = new Set(rows.map((row) => row.key));
       for (const row of [...recentGames.filter(matches), ...ownGames]) {
@@ -664,14 +707,7 @@ export default function NewTabHome({ id }: { id: string }) {
         label: t("Home.Card.OpenBook.Button"),
         onClick: async () => {
           try {
-            const { info, book } = await pickBook();
-            setTabs((prev: Tab[]) =>
-              prev.map((tab) =>
-                tab.value === id && tab.type === "new"
-                  ? { ...tab, name: info.title, type: "analysis", book }
-                  : tab,
-              ),
-            );
+            openBook(await pickBookForTab(store));
           } catch (error) {
             notifyUnlessCancelled(t("Common.Error"), error);
           }
@@ -765,6 +801,19 @@ export default function NewTabHome({ id }: { id: string }) {
                   value: "games",
                   label: <EmojiLabel glyph={emojiOf("game")} label={t("Home.Library.Games")} />,
                 },
+                ...(books.length > 0
+                  ? [
+                      {
+                        value: "books",
+                        label: (
+                          <EmojiLabel
+                            glyph={emojiOf("chessBook")}
+                            label={t("Home.Library.Books")}
+                          />
+                        ),
+                      },
+                    ]
+                  : []),
                 {
                   value: "due",
                   label: <EmojiLabel glyph={emojiOf("due")} label={t("Home.Library.Due")} />,
@@ -818,7 +867,12 @@ export default function NewTabHome({ id }: { id: string }) {
                           )
                         : row.kind === "database"
                           ? t("Library.GamesDatabase")
-                          : undefined;
+                          : row.kind === "book"
+                            ? t("Home.Library.BookPage", {
+                                page: row.book.page,
+                                total: row.book.pageCount,
+                              })
+                            : undefined;
                   return (
                     <Box key={row.key}>
                       <LibraryItemRow

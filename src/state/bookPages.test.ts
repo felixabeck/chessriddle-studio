@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { BookInfo, BookPage, PdfBookHandle } from "@/bindings";
 
-const mocks = vi.hoisted(() => ({ bookRenderPage: vi.fn() }));
-vi.mock("@/platform/tauri", () => ({ tauri: { bookRenderPage: mocks.bookRenderPage } }));
+const mocks = vi.hoisted(() => ({ bookRenderPage: vi.fn(), bookRenderSharpPage: vi.fn() }));
+vi.mock("@/platform/tauri", () => ({ tauri: mocks }));
 
 import { disposeTabAtoms } from "@/state/atoms";
 import {
+    keepSharpBookPages,
+    requestSharpBookPage,
+    sharpBookPicture,
     abortBookPageLoads,
     abortDistantBookPages,
     bookPageEntry,
@@ -116,6 +119,43 @@ describe("book pages", () => {
         expect(pending[2]!.signal.aborted).toBe(true);
         expect(bookPageEntry("tab", handle("a"), 1)).toBeUndefined();
         disposeBookPages("missing");
+    });
+
+    test("sharp pictures are kept only near the view and go with the panel, the book and the tab", async () => {
+        const asked: {
+            page: number;
+            signal: AbortSignal;
+            resolve: (picture: string) => void;
+        }[] = [];
+        mocks.bookRenderSharpPage
+            .mockReset()
+            .mockImplementation(
+                (_handle: unknown, page: number, { signal }: { signal: AbortSignal }) =>
+                    new Promise((resolve) => asked.push({ page, signal, resolve })),
+            );
+        for (const page of [1, 2, 3]) requestSharpBookPage("tab", handle("a"), page);
+        requestSharpBookPage("tab", handle("a"), 2);
+        expect(asked).toHaveLength(3);
+        asked[1]!.resolve("two");
+        await flush();
+        expect(sharpBookPicture("tab", handle("a"), 2)).toBe("two");
+        expect(sharpBookPicture("tab", handle("b"), 2)).toBeUndefined();
+
+        keepSharpBookPages("tab", 2, 3);
+        expect(asked[0]!.signal.aborted).toBe(true);
+        expect(asked[2]!.signal.aborted).toBe(false);
+        // An answer that was already on its way is dropped with its page.
+        asked[0]!.resolve("one");
+        await flush();
+        expect(sharpBookPicture("tab", handle("a"), 1)).toBeUndefined();
+
+        abortBookPageLoads("tab");
+        expect(asked[2]!.signal.aborted).toBe(true);
+        expect(sharpBookPicture("tab", handle("a"), 2)).toBeUndefined();
+
+        requestSharpBookPage("tab", handle("a"), 4);
+        disposeTabAtoms("tab");
+        expect(asked[3]!.signal.aborted).toBe(true);
     });
 
     test("book descriptions are remembered, newest kept within the bound", () => {

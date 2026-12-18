@@ -261,6 +261,15 @@ pub(crate) fn process_image_bytes_within(
     bytes: &[u8],
     long_edge: u32,
 ) -> Result<ScoresheetPhoto, CoachError> {
+    process_image_bytes_bounded(bytes, long_edge, MAX_OUTPUT_JPEG_BYTES)
+}
+
+/// [`process_image_bytes_within`] with the bound of the JPEG it answers given.
+pub(crate) fn process_image_bytes_bounded(
+    bytes: &[u8],
+    long_edge: u32,
+    max_output_bytes: usize,
+) -> Result<ScoresheetPhoto, CoachError> {
     if bytes.is_empty() || bytes.len() > MAX_INPUT_FILE_BYTES {
         return Err(CoachError::PhotoUnreadable);
     }
@@ -281,7 +290,7 @@ pub(crate) fn process_image_bytes_within(
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut image = DynamicImage::from_decoder(decoder).map_err(|_| CoachError::PhotoUnreadable)?;
     image.apply_orientation(orientation);
-    encode_processed_image(image, long_edge, MAX_OUTPUT_JPEG_BYTES)
+    encode_processed_image(image, long_edge, max_output_bytes)
 }
 
 /// Processes raw RGBA pixels from the native clipboard through the same scaling and JPEG encoder,
@@ -1082,6 +1091,14 @@ pub(super) mod tests {
         .expect("clipboard picture");
         assert_eq!(long_edge(&clipboard), MAX_PICTURE_LONG_EDGE);
         assert_eq!(decode_data_url(&clipboard).1.dimensions(), (1_024, 512));
+
+        // The caller's byte bound holds: the same picture passes a large one and not a tiny one.
+        let bounded = |max_bytes| process_image_bytes_bounded(&jpeg, MAX_LONG_EDGE, max_bytes);
+        let bytes = decode_data_url(&bounded(MAX_OUTPUT_JPEG_BYTES).unwrap())
+            .0
+            .len();
+        assert!(bounded(bytes).is_ok());
+        assert!(bounded(64).is_err());
 
         // The scoresheet paths stay at 2,048 px: a literal, so the bound cannot move with the
         // constant unnoticed.

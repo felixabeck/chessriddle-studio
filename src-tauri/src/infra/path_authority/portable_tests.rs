@@ -5856,9 +5856,10 @@ fn pdf_book_promotion_refuses_a_file_replaced_after_it_was_read() {
     assert!(authority.persistent.is_empty());
 }
 
-/// A book a stored tab names keeps its capability at startup; one no tab names is revoked.
+/// A book a board tab or the list of recent books names keeps its capability at startup; one that
+/// neither names is revoked, once both could be read.
 #[test]
-fn pdf_books_follow_the_session_workspace_at_startup() {
+fn pdf_books_follow_the_open_tabs_and_the_recent_books_at_startup() {
     let dir = tempfile::tempdir().unwrap();
     let registry = dir.path().join("registry.json");
     let open_path = dir.path().join("open.pdf");
@@ -5886,11 +5887,29 @@ fn pdf_books_follow_the_session_workspace_at_startup() {
             promote(&mut initial, &closed_path),
         )
     };
+    // A tab or the list of recent books may name a book, so neither alone purges one: while the
+    // other could not be read, a book nobody seems to name stays.
+    for family in [
+        PathOwnerFamily::SessionWorkspace,
+        PathOwnerFamily::RecentFiles,
+    ] {
+        let mut authority = PathAuthority::open(registry.clone(), vec![]).unwrap();
+        authority
+            .reconcile_startup_owners(StartupPathOwners {
+                retained_ids: vec![open.id.clone()],
+                trusted_families: vec![family],
+            })
+            .unwrap();
+        assert!(authority.persistent.contains_key(&closed.id.id));
+    }
     let mut authority = PathAuthority::open(registry, vec![]).unwrap();
     authority
         .reconcile_startup_owners(StartupPathOwners {
             retained_ids: vec![open.id.clone()],
-            trusted_families: vec![PathOwnerFamily::SessionWorkspace],
+            trusted_families: vec![
+                PathOwnerFamily::RecentFiles,
+                PathOwnerFamily::SessionWorkspace,
+            ],
         })
         .unwrap();
     assert!(authority.persistent.contains_key(&open.id.id));

@@ -9,9 +9,10 @@ use tokio_util::sync::CancellationToken;
 use super::{
     detect::{find_board_in, find_boards, BoardBox, Integral, MAX_DIAGRAMS_PER_PAGE},
     helper::{self, Request},
-    open_book, placement_of, read_book_info,
+    open_book, placement_of, read_book_info, read_contents,
     recognize::{read_board_classes, BadWeights, Gray, Network},
-    recognize_region, render_page, BookHelpers, PageBox, MAX_BOOK_PAGES,
+    recognize_region, render_page, render_sharp_page, search_book, BookHelpers, PageBox,
+    MAX_BOOK_PAGES,
 };
 use crate::{
     coach::{
@@ -179,6 +180,37 @@ fn malformed_page_answers_fail_the_whole_call() {
             helper::parse_page(&answer),
             Err(HelperFailure::MalformedOutput),
             "{name}"
+        );
+    }
+}
+
+fn data_url_bytes(url: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    let data = url.strip_prefix("data:image/jpeg;base64,").expect("jpeg");
+    base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .expect("base64")
+}
+
+fn long_edge_of(jpeg: &[u8]) -> u32 {
+    let picture = image::load_from_memory(jpeg).expect("picture");
+    picture.width().max(picture.height())
+}
+
+#[test]
+fn a_sharp_page_is_its_jpeg_alone_and_bounded() {
+    assert_eq!(
+        helper::parse_sharp(&page_answer(b"jpeg", &[])[..8]),
+        Ok(b"jpeg".to_vec())
+    );
+    let mut trailing = page_answer(b"jpeg", &[]);
+    trailing.truncate(8);
+    trailing.push(0);
+    let oversized = (helper::MAX_SHARP_JPEG_BYTES as u32 + 1).to_le_bytes();
+    for answer in [&trailing[..], &oversized[..], &[0, 0, 0, 0][..], &[]] {
+        assert_eq!(
+            helper::parse_sharp(answer),
+            Err(HelperFailure::MalformedOutput)
         );
     }
 }
@@ -734,7 +766,36 @@ async fn an_opened_book_reads_again_from_its_handle_pages_and_boxes() {
     .unwrap();
     assert!(matches!(region, super::RegionReading::Diagram { .. }));
 
+    let sharp = render_sharp_page(
+        &library.helpers,
+        library.authority.clone(),
+        opened.handle.clone(),
+        1,
+        spec(),
+        token(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        long_edge_of(&data_url_bytes(&sharp)),
+        helper::SHARP_LONG_EDGE
+    );
+    assert_eq!(long_edge_of(&data_url_bytes(&page.picture)), 2_048);
+
     for page in [0, MAX_BOOK_PAGES as u32 + 1] {
+        let refused = render_sharp_page(
+            &library.helpers,
+            library.authority.clone(),
+            opened.handle.clone(),
+            page,
+            spec(),
+            token(),
+        )
+        .await;
+        assert!(
+            matches!(refused, Err(Error::InvalidInput(_))),
+            "{page}: {refused:?}"
+        );
         let refused = render_page(
             &library.helpers,
             library.authority.clone(),
@@ -949,7 +1010,14 @@ fn requests_round_trip_through_the_childs_reader() {
         x1: 300,
         y1: 400,
     };
-    for request in [Request::Info, Request::Page(7), Request::Region(3, area)] {
+    for request in [
+        Request::Info,
+        Request::Page(7),
+        Request::Sharp(9),
+        Request::Contents,
+        Request::Search("f\u{fc}r die".into()),
+        Request::Region(3, area),
+    ] {
         let bytes = b"%PDF-1.4 body".to_vec();
         let mut wire = helper::request_header_for_test(&request, bytes.len());
         wire.extend_from_slice(&bytes);
@@ -966,4 +1034,285 @@ fn requests_round_trip_through_the_childs_reader() {
     let mut wire = helper::request_header_for_test(&Request::Region(1, bad_box), 1);
     wire.push(b'x');
     assert!(helper::read_request_for_test(&mut wire.as_slice()).is_err());
+    let mut short = helper::request_header_for_test(&Request::Search("x".into()), 1);
+    short.push(b'x');
+    let mut not_text = helper::request_header_for_test(&Request::Search("ab".into()), 1);
+    not_text[3] = 0xFF;
+    not_text.push(b'x');
+    for wire in [short, not_text] {
+        assert!(helper::read_request_for_test(&mut wire.as_slice()).is_err());
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Contents and search
+// ---------------------------------------------------------------------------------------------
+
+/// A text page of `lines`, each at its baseline (PDF points from the bottom) in 12 pt Helvetica.
+fn text_content(lines: &[(f32, &str)]) -> Vec<u8> {
+    let mut out = String::from("BT /F1 12 Tf ");
+    for (y, text) in lines {
+        out.push_str(&format!("1 0 0 1 100 {y} Tm ({text}) Tj "));
+    }
+    out.push_str("ET");
+    out.into_bytes()
+}
+
+/// A 600 x 800 pt book with a page per entry and, if asked, an outline over its first two pages.
+fn text_book(pages: &[Vec<u8>], outline: bool) -> Vec<u8> {
+    let mut builder = PdfBuilder::new();
+    let outline_root = 4 + 2 * pages.len();
+    let outlines = if outline {
+        format!(" /Outlines {outline_root} 0 R")
+    } else {
+        String::new()
+    };
+    builder.add_object(format!("<< /Type /Catalog /Pages 2 0 R{outlines} >>").into_bytes());
+    let kids: Vec<String> = (0..pages.len())
+        .map(|index| format!("{} 0 R", 5 + 2 * index))
+        .collect();
+    builder.add_object(
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            pages.len()
+        )
+        .into_bytes(),
+    );
+    builder.add_object(
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [1 /fi] >> >>".to_vec(),
+    );
+    for (index, content) in pages.iter().enumerate() {
+        let mut stream = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+        stream.extend_from_slice(content);
+        stream.extend_from_slice(b"\nendstream");
+        builder.add_object(stream);
+        builder.add_object(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
+                4 + 2 * index
+            )
+            .into_bytes(),
+        );
+    }
+    if outline {
+        let (chapter, section) = (outline_root + 1, outline_root + 2);
+        builder.add_object(
+            format!("<< /Type /Outlines /First {chapter} 0 R /Last {chapter} 0 R /Count 1 >>")
+                .into_bytes(),
+        );
+        builder.add_object(
+            format!("<< /Title (Rook endings) /Parent {outline_root} 0 R /Dest [5 0 R /Fit] /First {section} 0 R /Last {section} 0 R /Count 1 >>")
+                .into_bytes(),
+        );
+        builder.add_object(
+            format!("<< /Title (Lucena) /Parent {chapter} 0 R /Dest [7 0 R /Fit] >>").into_bytes(),
+        );
+    }
+    builder.finish(1, None)
+}
+
+fn found(pdf: &[u8], query: &str) -> super::BookSearch {
+    let query = super::search::checked_query(query).expect("query");
+    helper::parse_search(&helper::answer(&Request::Search(query), pdf.to_vec()).unwrap()).unwrap()
+}
+
+#[test]
+fn the_contents_name_their_levels_and_one_based_pages() {
+    let pages = [
+        text_content(&[(700.0, "one")]),
+        text_content(&[(700.0, "two")]),
+    ];
+    let read = |pdf| helper::parse_contents(&helper::answer(&Request::Contents, pdf).unwrap());
+    let entry = |level, page, title: &str| super::BookContentsEntry {
+        level,
+        page,
+        title: title.into(),
+    };
+    assert_eq!(
+        read(text_book(&pages, true)).unwrap(),
+        [entry(1, 1, "Rook endings"), entry(2, 2, "Lucena")]
+    );
+    assert_eq!(read(text_book(&pages, false)).unwrap(), []);
+}
+
+#[test]
+fn a_search_finds_text_across_cases_lines_hyphens_and_ligatures() {
+    let pdf = text_book(
+        &[
+            text_content(&[
+                (700.0, "The Lucena  position"),
+                (686.0, "wins with the rook end-"),
+                (672.0, "game technique. King-"),
+                (658.0, "side play and the \\001nal"),
+                (644.0, "check"),
+            ]),
+            text_content(&[(700.0, "LUCENA again")]),
+        ],
+        false,
+    );
+    let pages = |query: &str| -> Vec<u32> {
+        let found = found(&pdf, query);
+        assert!(found.has_text && !found.more);
+        found.hits.iter().map(|hit| hit.page).collect()
+    };
+    assert_eq!(pages("lucena"), [1, 2]);
+    assert_eq!(pages("  Lucena \n position "), [1]);
+    // Over a line's end: as one space, and with or without the hyphen printed there.
+    assert_eq!(pages("position wins"), [1]);
+    assert_eq!(pages("endgame"), [1]);
+    assert_eq!(pages("end-game"), [1]);
+    assert_eq!(pages("king-side"), [1]);
+    assert_eq!(pages("final check"), [1]);
+    assert_eq!(pages("philidor"), [] as [u32; 0]);
+
+    // The boxes lie on the words, one per line: 100 pt of 600 from the left, 100 pt of 800 down.
+    let one = &found(&pdf, "The Lucena").hits[0].areas;
+    assert_eq!(one.len(), 1);
+    assert!((i32::from(one[0].x0) - 167).abs() <= 2, "{one:?}");
+    assert!(one[0].y0 < 125 && one[0].y1 > 125, "{one:?}");
+    assert!(one[0].x1 > 230 && one[0].x1 < 330, "{one:?}");
+    let two = &found(&pdf, "endgame").hits[0].areas;
+    assert_eq!(two.len(), 2);
+    assert!(two[0].y0 < two[1].y0 && two[0].x0 > two[1].x0, "{two:?}");
+}
+
+#[test]
+fn a_search_is_cut_at_its_bound_and_says_so() {
+    let line = "rook ".repeat(10);
+    let lines: Vec<(f32, &str)> = (0..20)
+        .map(|i| (700.0 - 14.0 * i as f32, line.as_str()))
+        .collect();
+    let full = text_book(&[text_content(&lines)], false);
+    let exact = found(&full, "rook");
+    assert_eq!(
+        (exact.hits.len(), exact.more),
+        (super::search::MAX_HITS, false)
+    );
+    let over = text_book(
+        &[text_content(&lines), text_content(&[(700.0, "rook")])],
+        false,
+    );
+    let cut = found(&over, "rook");
+    assert_eq!((cut.hits.len(), cut.more), (super::search::MAX_HITS, true));
+}
+
+#[test]
+fn a_scanned_book_has_no_text_to_search() {
+    let scanned = found(&page_with_a_board_pdf(), "rook");
+    assert!(!scanned.has_text && scanned.hits.is_empty());
+}
+
+#[test]
+fn a_search_in_a_book_of_which_no_page_decodes_fails_instead_of_calling_it_a_scan() {
+    use crate::coach::pdf_text::tests::{test_pdf, TestPage};
+    let damaged = test_pdf(&[TestPage::Damaged, TestPage::Damaged], &[], false);
+    assert!(helper::answer(&Request::Info, damaged.clone()).is_ok());
+    assert!(helper::answer(&Request::Search("rook".into()), damaged).is_err());
+    let partly = test_pdf(
+        &[TestPage::Lines(&["A rook"]), TestPage::Damaged],
+        &[],
+        false,
+    );
+    assert_eq!(found(&partly, "rook").hits.len(), 1);
+}
+
+#[test]
+fn a_query_needs_two_to_a_hundred_characters() {
+    let checked = super::search::checked_query;
+    assert_eq!(checked(" a "), None);
+    assert_eq!(checked(" a  b "), Some("a b".into()));
+    assert!(checked(&"x".repeat(100)).is_some());
+    assert_eq!(checked(&"x".repeat(101)), None);
+}
+
+#[test]
+fn malformed_contents_and_search_answers_fail_the_whole_call() {
+    let entry = |level: u8, page: u32, title: &[u8]| {
+        let mut out = 1u32.to_le_bytes().to_vec();
+        out.push(level);
+        out.extend_from_slice(&page.to_le_bytes());
+        out.extend_from_slice(&(title.len() as u32).to_le_bytes());
+        out.extend_from_slice(title);
+        out
+    };
+    assert!(helper::parse_contents(&entry(1, 1, b"ok")).is_ok());
+    let mut trailing = entry(1, 1, b"ok");
+    trailing.push(0);
+    for answer in [
+        entry(0, 1, b"level"),
+        entry(4, 1, b"level"),
+        entry(1, 0, b"page"),
+        entry(1, MAX_BOOK_PAGES as u32 + 1, b"page"),
+        entry(1, 1, &[0xFF]),
+        2_001u32.to_le_bytes().to_vec(),
+        trailing,
+        Vec::new(),
+    ] {
+        assert_eq!(
+            helper::parse_contents(&answer),
+            Err(HelperFailure::MalformedOutput)
+        );
+    }
+    let hits = |more: u8, page: u32, area: [u16; 4]| {
+        let mut out = vec![more, 1];
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&page.to_le_bytes());
+        out.push(1);
+        for value in area {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out
+    };
+    assert!(helper::parse_search(&hits(1, 1, [1, 2, 3, 4])).is_ok());
+    for answer in [
+        hits(2, 1, [1, 2, 3, 4]),
+        hits(0, 0, [1, 2, 3, 4]),
+        hits(0, 1, [3, 2, 1, 4]),
+        vec![0, 1, 201, 0, 0, 0],
+        Vec::new(),
+    ] {
+        assert_eq!(
+            helper::parse_search(&answer),
+            Err(HelperFailure::MalformedOutput)
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_opened_book_answers_its_contents_and_a_search_through_its_handle() {
+    let library = library();
+    let pages = [
+        text_content(&[(700.0, "Lucena")]),
+        text_content(&[(700.0, "two")]),
+    ];
+    let path = library.write("text.pdf", &text_book(&pages, true));
+    let opened = library.open(path).await.unwrap();
+    let spec = || helper_spec("book");
+    let contents = read_contents(
+        &library.helpers,
+        library.authority.clone(),
+        opened.handle.clone(),
+        spec(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(contents.len(), 2);
+    let search = |query: &'static str| {
+        search_book(
+            &library.helpers,
+            library.authority.clone(),
+            opened.handle.clone(),
+            query,
+            spec(),
+            CancellationToken::new(),
+        )
+    };
+    assert_eq!(search("lucena").await.unwrap().hits.len(), 1);
+    let refused = search("x").await;
+    assert!(
+        matches!(refused, Err(Error::InvalidInput(_))),
+        "{refused:?}"
+    );
 }

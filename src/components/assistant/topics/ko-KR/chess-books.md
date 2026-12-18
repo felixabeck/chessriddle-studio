@@ -2,11 +2,14 @@
 id: chess-books
 title: 체스 책 (PDF)
 summary: 체스 책을 PDF로 보드 옆에 열고, 다이어그램을 클릭해 그 포지션을 보드에 올린 뒤 분석하세요.
-source: 622f521b79d6a351
+source: d92cada682162fe9
 ---
 
 체스 책을 열려면 {{label:Menu.File}} -> {{label:Menu.File.OpenBook}}을 선택하거나 [[page:new-tab]]에서 {{label:Home.Card.OpenBook.Button}}을 클릭한 뒤 PDF 파일을 고르세요. 책은 분석 탭에서 열립니다. 왼쪽에는 보드, 오른쪽 {{label:Board.Tabs.Book}} 패널에는 페이지가 표시됩니다. Studio는 다시 시작한 뒤에도 보던 페이지를 기억합니다.
 
+- {{label:Book.FitPage}}은 한 페이지 전체를 보여 주고 휠로 페이지를 넘깁니다. {{label:Book.FitWidth}}은 모든 페이지를 긴 목록으로 보여 줍니다. Ctrl(Mac에서는 Cmd)을 누른 채 휠을 돌리거나 돋보기 버튼으로 확대하고 축소하세요.
+- 최근에 본 책은 [[page:new-tab]]의 목록에 보던 페이지와 함께 나오며 {{label:Home.Library.Books}}에도 있습니다. 책을 클릭하면 그 자리에서 이어 읽습니다.
+- {{label:Book.Contents.Title}}는 책의 목차를 열고 {{label:Book.Search.Open}}은 책에서 텍스트를 찾습니다. PDF에 해당 정보가 있을 때만 됩니다. 스캔한 책에는 검색할 텍스트가 없습니다.
 - Studio가 각 페이지의 다이어그램을 스스로 찾습니다. 다이어그램 위로 포인터를 옮기면 테두리가 보이며, 클릭하면 열립니다.
 - 테두리가 없는 다이어그램은 {{label:Book.SelectDiagram}}을 클릭하고 그 주위에 상자를 그리세요.
 - 대화 상자에 인식된 포지션이 표시됩니다. 책과 비교하고 필요하면 칸을 고친 다음, 차례를 선택하고 {{label:Book.Dialog.Analyse}}을 클릭하세요. 책이 흑 쪽에서 본 보드를 보여 주면 먼저 {{label:Book.Dialog.TurnBoard}}를 클릭하세요.

@@ -8,6 +8,7 @@ import { explorerFilterOwnersSchema } from "./explorerFilters";
 import { gameListSortOwnersSchema } from "./gameListSort";
 import { parseDatabaseGameOpenedKey, storedLastOpenedOwnersSchema } from "./lastOpened";
 import { decodeCompressedOrJson } from "./store/debouncedStorage";
+import { RECENT_BOOKS_KEY, recentBooksSchema } from "./recentBooks";
 import { PAGE_TABS_STORAGE_KEY } from "./pageTabs";
 import {
     EXPANDED_DIRECTORIES_STORAGE_KEY,
@@ -137,7 +138,13 @@ function collectOriginalSnapshots(local?: Storage, session?: Storage): OriginalO
                 if (game) ids.add(game.database);
             }),
     );
-    trust("recentFiles", recentReadable && lastOpenedReadable);
+    // A recent book opens again without the picker, so its file's capability outlives its tab.
+    const recentBooksReadable = collectOne(
+        readJson(local, RECENT_BOOKS_KEY),
+        recentBooksSchema,
+        (books) => books.forEach((book) => ids.add(pathRefKey(book.handle.id))),
+    );
+    trust("recentFiles", recentReadable && lastOpenedReadable && recentBooksReadable);
     // The explorer's comparison database and saved filters own database ids like the reference
     // does. They share its family, so an unreadable value of any of the three keys withholds the
     // purge of database capabilities.

@@ -63,7 +63,7 @@ pub(crate) const MAX_OUTLINE_ENTRIES: usize = 2_000;
 /// The deepest outline level read.
 pub(crate) const MAX_OUTLINE_DEPTH: u8 = 3;
 /// Bytes of one outline title kept.
-const MAX_OUTLINE_TITLE_BYTES: usize = 1_024;
+pub(crate) const MAX_OUTLINE_TITLE_BYTES: usize = 1_024;
 /// Nodes visited in the catalogue's name tree while resolving one named destination.
 const MAX_NAME_TREE_NODES: usize = 4_096;
 /// Glyphs kept of one page; a page that draws more is read up to here.
@@ -200,18 +200,30 @@ pub(crate) fn extract_pdf_text(bytes: Vec<u8>, max_pages: usize) -> Result<PdfTe
     if damaged > 0 && damaged == out.pages.len() {
         return Err(());
     }
-    let page_ids: HashMap<ObjectIdentifier, u32> = pages
-        .iter()
-        .take(out.pages.len())
-        .enumerate()
-        .filter_map(|(index, page)| Some((page.raw().obj_id()?, u32::try_from(index).ok()?)))
-        .collect();
-    out.outline = read_outline(&pdf, &page_ids);
+    out.outline = read_outline(&pdf, out.pages.len());
     Ok(out)
 }
 
 /// One page's status and text through [`TextDevice`].
 fn read_page<'a>(page: &Page<'a>, cache: &InterpreterCache<'a>) -> PdfPage {
+    match read_page_lines(page, cache) {
+        Ok(lines) => PdfPage {
+            status: PageStatus::Text,
+            text: lines_text(&lines),
+        },
+        Err(status) => PdfPage {
+            status,
+            text: String::new(),
+        },
+    }
+}
+
+/// One page's lines in reading order with the place of every character, or why it has none. Runs
+/// only in a helper child.
+pub(crate) fn read_page_lines<'a>(
+    page: &Page<'a>,
+    cache: &InterpreterCache<'a>,
+) -> Result<Vec<TextLine>, PageStatus> {
     let (width, height) = page.render_dimensions();
     let (width, height) = (f64::from(width), f64::from(height));
     let mut device = TextDevice::default();
@@ -333,18 +345,16 @@ fn place(transform: Affine, glyph: &Glyph<'_>, page: Rect) -> Option<PlacedGlyph
 }
 
 impl TextDevice {
-    /// The page's status and lines (F4).
-    fn finish(self) -> PdfPage {
+    /// The page's lines, or the status of a page without readable text (F4).
+    fn finish(self) -> Result<Vec<TextLine>, PageStatus> {
+        // Without text: a scanned page when it draws an image, otherwise blank.
+        let without_text = if self.images > 0 {
+            PageStatus::Unreadable
+        } else {
+            PageStatus::Blank
+        };
         if self.glyphs.is_empty() {
-            let status = if self.images > 0 {
-                PageStatus::Unreadable
-            } else {
-                PageStatus::Blank
-            };
-            return PdfPage {
-                status,
-                text: String::new(),
-            };
+            return Err(without_text);
         }
         let missing = self
             .glyphs
@@ -352,36 +362,37 @@ impl TextDevice {
             .filter(|glyph| glyph.text.is_none())
             .count();
         if missing * 100 > self.glyphs.len() * UNREADABLE_GLYPH_PERCENT {
-            return PdfPage {
-                status: PageStatus::Unreadable,
-                text: String::new(),
-            };
+            return Err(PageStatus::Unreadable);
         }
-        let images = self.images;
-        let text = page_lines(self.glyphs);
-        if text.trim().is_empty() {
-            // Only white space: a scanned page when it draws an image, otherwise blank.
-            let status = if images > 0 {
-                PageStatus::Unreadable
-            } else {
-                PageStatus::Blank
-            };
-            return PdfPage {
-                status,
-                text: String::new(),
-            };
+        let lines = page_lines(self.glyphs);
+        if lines.is_empty() {
+            return Err(without_text);
         }
-        PdfPage {
-            status: PageStatus::Text,
-            text,
-        }
+        Ok(lines)
     }
 }
 
+/// One character of a line and the span of the glyph it came from, in page space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LineChar {
+    pub(crate) ch: char,
+    pub(crate) x: f64,
+    pub(crate) end_x: f64,
+}
+
+/// One line: its baseline (y grows downwards), its largest font size and its characters, with
+/// single spaces between words and none at the ends.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TextLine {
+    pub(crate) y: f64,
+    pub(crate) size: f64,
+    pub(crate) chars: Vec<LineChar>,
+}
+
 /// Lines from glyphs: the same baseline within a share of the font size makes a line; lines top to
-/// bottom, glyphs left to right; a gap wider than a share of the font size becomes a space; more
-/// than a line's height between two lines becomes an empty line.
-fn page_lines(mut glyphs: Vec<PlacedGlyph>) -> String {
+/// bottom, glyphs left to right; a gap wider than a share of the font size becomes a space. A line
+/// of white space alone is left out.
+fn page_lines(mut glyphs: Vec<PlacedGlyph>) -> Vec<TextLine> {
     glyphs.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
     let mut lines: Vec<(f64, f64, Vec<PlacedGlyph>)> = Vec::new();
     for glyph in glyphs {
@@ -395,47 +406,79 @@ fn page_lines(mut glyphs: Vec<PlacedGlyph>) -> String {
             _ => lines.push((glyph.y, glyph.size, vec![glyph])),
         }
     }
-    let mut out = String::new();
-    let mut previous: Option<(f64, f64)> = None;
-    for (y, size, mut line) in lines {
-        line.sort_by(|a, b| a.x.total_cmp(&b.x));
-        let mut text = String::new();
-        let mut last_end: Option<f64> = None;
-        for glyph in &line {
-            let piece = glyph.text.as_deref().unwrap_or("\u{FFFD}");
-            if let Some(end) = last_end {
-                let gap = glyph.x - end;
-                if gap > WORD_GAP_SHARE * glyph.size
-                    && !text.ends_with(char::is_whitespace)
-                    && !piece.starts_with(char::is_whitespace)
-                {
-                    text.push(' ');
-                }
+    lines
+        .into_iter()
+        .filter_map(|(y, size, mut line)| {
+            line.sort_by(|a, b| a.x.total_cmp(&b.x));
+            let chars = line_chars(&line);
+            (!chars.is_empty()).then_some(TextLine { y, size, chars })
+        })
+        .collect()
+}
+
+/// The characters of a line's glyphs, ordered left to right, with white space made single.
+fn line_chars(line: &[PlacedGlyph]) -> Vec<LineChar> {
+    let mut chars: Vec<LineChar> = Vec::with_capacity(line.len());
+    let mut last_end: Option<f64> = None;
+    for glyph in line {
+        let mut push = |ch: char| {
+            let ch = if ch.is_whitespace() { ' ' } else { ch };
+            // No space at the start or after another one.
+            if ch == ' ' && chars.last().is_none_or(|last| last.ch == ' ') {
+                return;
             }
-            text.push_str(piece);
-            last_end = Some(last_end.map_or(glyph.end_x, |end: f64| end.max(glyph.end_x)));
+            chars.push(LineChar {
+                ch,
+                x: glyph.x,
+                end_x: glyph.end_x,
+            });
+        };
+        if last_end.is_some_and(|end| glyph.x - end > WORD_GAP_SHARE * glyph.size) {
+            push(' ');
         }
-        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        if text.is_empty() {
-            continue;
-        }
-        if let Some((previous_y, previous_size)) = previous {
+        glyph
+            .text
+            .as_deref()
+            .unwrap_or("\u{FFFD}")
+            .chars()
+            .for_each(&mut push);
+        last_end = Some(last_end.map_or(glyph.end_x, |end: f64| end.max(glyph.end_x)));
+    }
+    if chars.last().is_some_and(|last| last.ch == ' ') {
+        chars.pop();
+    }
+    chars
+}
+
+/// The lines as text; more than a line's height between two lines becomes an empty line.
+fn lines_text(lines: &[TextLine]) -> String {
+    let mut out = String::new();
+    let mut previous: Option<&TextLine> = None;
+    for line in lines {
+        if let Some(previous) = previous {
             out.push('\n');
-            if y - previous_y > PARAGRAPH_GAP_SIZES * previous_size.max(size) {
+            if line.y - previous.y > PARAGRAPH_GAP_SIZES * previous.size.max(line.size) {
                 out.push('\n');
             }
         }
-        out.push_str(&text);
-        previous = Some((y, size));
+        out.extend(line.chars.iter().map(|char| char.ch));
+        previous = Some(line);
     }
     out
 }
 
 /// The catalogue's outline: entries to [`MAX_OUTLINE_DEPTH`], at most [`MAX_OUTLINE_ENTRIES`] read
-/// (which also stops a cycle), kept when their destination resolves to a read page: a `Dest`
+/// (which also stops a cycle), kept when their destination is one of the first `pages` pages: a `Dest`
 /// array, a `GoTo` action with a `D` array, or a named destination found in the catalogue's
 /// `Dests` dictionary or, within a bounded walk, its `Names` tree.
-fn read_outline(pdf: &Pdf, page_ids: &HashMap<ObjectIdentifier, u32>) -> Vec<PdfOutlineEntry> {
+pub(crate) fn read_outline(pdf: &Pdf, pages: usize) -> Vec<PdfOutlineEntry> {
+    let page_ids: HashMap<ObjectIdentifier, u32> = pdf
+        .pages()
+        .iter()
+        .take(pages)
+        .enumerate()
+        .filter_map(|(index, page)| Some((page.raw().obj_id()?, u32::try_from(index).ok()?)))
+        .collect();
     let xref = pdf.xref();
     let Some(catalog) = xref.get::<Dict<'_>>(xref.root_id()) else {
         return Vec::new();
@@ -467,7 +510,7 @@ fn read_outline(pdf: &Pdf, page_ids: &HashMap<ObjectIdentifier, u32>) -> Vec<Pdf
             .get::<PdfString<'_>>(b"Title")
             .map(|title| pdf_text_string(title.as_bytes()))
             .unwrap_or_default();
-        let page = destination_page(&item, &catalog, page_ids);
+        let page = destination_page(&item, &catalog, &page_ids);
         if let (Some(page), false) = (page, title.trim().is_empty()) {
             kept.push(PdfOutlineEntry { level, page, title });
         }

@@ -12,7 +12,7 @@ import type { Entry, FileMetadata } from "@/components/files/file";
 import type { DatabaseList } from "@/utils/db";
 import type { OwnGame } from "@/components/library/ownGamesFeed";
 import type { LibraryRow } from "@/components/library/libraryData";
-import { lastOpenedAtom, recentFilesAtom, tabsAtom } from "@/state/atoms";
+import { lastOpenedAtom, recentBooksAtom, recentFilesAtom, tabsAtom } from "@/state/atoms";
 import { databaseGameOpenedKey } from "@/state/lastOpened";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { chessRiddleTrainingSessions as trainingSessions } from "@/state/chessRiddleTraining";
@@ -1543,6 +1543,59 @@ test("Open book turns this tab into an analysis tab with the picked book on its 
   expect(store.get(tabsAtom)[0]).toMatchObject({
     type: "analysis",
     name: "Endgame manual",
-    book: { handle, page: 1 },
+    book: { handle, page: 1, view: { fit: "page", zoom: 1 } },
   });
+});
+
+test("a recent book stands in the list with its page and opens there; its filter exists only with books", async () => {
+  const opened = { kind: "pdfBook" as const, id: { id: "book" } };
+  await render();
+  expect(host.textContent).not.toContain("Home.Library.Books");
+  const entry = {
+    handle: opened,
+    title: "Endgame manual",
+    page: 214,
+    pageCount: 671,
+    view: { fit: "width" as const, zoom: 1.5 },
+    lastOpened: Date.now(),
+  };
+  await act(async () => store.set(recentBooksAtom, [entry]));
+  const row = () => host.querySelector<HTMLButtonElement>('[data-kind="book"]')!;
+  expect(row().textContent).toContain("Endgame manual");
+  expect(row().textContent).toContain('Home.Library.BookPage{"page":214,"total":671}');
+  // The search finds it by its title, and only by that.
+  const search = host.querySelector<HTMLInputElement>('input[aria-label="Home.Library.Search"]')!;
+  const searchFor = (text: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, text);
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  await searchFor("pawn");
+  expect(row()).toBeNull();
+  await searchFor("manual");
+  expect(row()).not.toBeNull();
+  await searchFor("");
+  const filter = host.querySelector<HTMLInputElement>('input[type="radio"][value="books"]')!;
+  await act(async () => filter.click());
+  expect(host.querySelectorAll("[data-library-row]")).toHaveLength(1);
+  await act(async () => row().click());
+  expect(store.get(tabsAtom)[0]).toMatchObject({
+    name: "Endgame manual",
+    type: "analysis",
+    book: { handle: opened, page: 214, view: { fit: "width", zoom: 1.5 } },
+  });
+  expect(mocks.bookOpen).not.toHaveBeenCalled();
+});
+
+test("a book picked again goes on at the page and in the view it was left in", async () => {
+  const handle = { id: { id: "book-cap" }, kind: "pdfBook" as const };
+  const left = { page: 9, view: { fit: "width" as const, zoom: 2 } };
+  store.set(recentBooksAtom, [
+    { handle, title: "Endgame manual", pageCount: 20, lastOpened: 1, ...left },
+  ]);
+  mocks.bookOpen.mockResolvedValue({ handle, title: "Endgame manual", pageRatios: [0.7] });
+  await render();
+  await click("Home.Card.OpenBook.Button");
+  await act(async () => {});
+  expect(store.get(tabsAtom)[0]).toMatchObject({ book: { handle, ...left } });
 });
