@@ -275,6 +275,24 @@ function useReferenceStatisticsQuery(
 }
 
 /**
+ * The reference statistics of given positions (a stable array) for the weights: a demand of its
+ * own. Null until all are held; `failed` while a failed read waits for Retry, `absent` without a
+ * usable reference database.
+ */
+export function useStatisticsOf(
+  fens: readonly string[] | null,
+  documentKey: string | null,
+): { statistics: TreeStatistics | null; failed: boolean; absent: boolean } {
+  const { referenceDb, currencyPending, statisticsIdentity: identity } = useStatisticsReference();
+  const query = useReferenceStatisticsQuery(identity, referenceDb, fens, "tree", documentKey);
+  return {
+    statistics: query.statistics,
+    failed: query.failed,
+    absent: !currencyPending && !referenceDb,
+  };
+}
+
+/**
  * The reference statistics of a file's merged tree, for the Train weights (A9): a demand of its
  * own beside the tab's coverage query, for the merged tree's positions. Null until all are held.
  */
@@ -282,12 +300,11 @@ export function useMergedTreeStatistics(
   mergedRoot: TreeNode | null,
   documentKey: string | null,
 ): TreeStatistics | null {
-  const { referenceDb, statisticsIdentity: identity } = useStatisticsReference();
   const fens = useMemo(
     () => (mergedRoot ? collectStatisticsFens(mergedRoot, []) : null),
     [mergedRoot],
   );
-  return useReferenceStatisticsQuery(identity, referenceDb, fens, "tree", documentKey).statistics;
+  return useStatisticsOf(fens, documentKey).statistics;
 }
 
 export type PositionStatisticsStatus = "absent" | "loading" | "error" | "success";

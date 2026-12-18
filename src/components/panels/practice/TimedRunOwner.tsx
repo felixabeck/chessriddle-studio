@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { warnSafely } from "@/platform/errors";
 import { getFileFreshness, subscribeFileFreshness } from "@/state/fileFreshness";
-import { abortError, subscribeUntil } from "@/state/subscribeUntil";
+import { abortError, isAbortError, subscribeUntil } from "@/state/subscribeUntil";
 import { tabStorage } from "@/state/store/tabStorage";
 import { getTabTreeKey } from "@/state/workspaceTypes";
 import { useTabCommands } from "@/components/tabs/TabCommands";
@@ -19,9 +19,11 @@ import {
   tabsAtom,
   timedRunAtom,
   timedRunLaunchAtom,
+  timedRunWeightsAtom,
   type PracticeSessionEndReport,
   type TimedRun,
   type TimedRunSegment,
+  type TimedRunWeighing,
 } from "@/state/atoms";
 import { selectStripTab } from "@/state/stripTab";
 import { getCachedTreeStore } from "@/state/store/tree";
@@ -29,11 +31,11 @@ import { openFile } from "@/utils/openFile";
 import { findChapterTab, findTreeTab, type SetTabs, type Tab } from "@/utils/tabs";
 import { autoBoardPracticeFeedback } from "@/utils/coach/practiceFeedback";
 import { practiceSessionRecorder } from "@/utils/coach/practiceSessionRecorder";
-import { isAbortError } from "./prepareTimedRun";
 import {
   planNextSegment,
   removeChapterCandidates,
   removeSegmentCandidates,
+  reweighRunCandidates,
   type TrainingTarget,
 } from "./runPlanner";
 
@@ -167,6 +169,7 @@ export default function TimedRunOwner() {
       startedAt: launch.startedAt,
       newTabId: launch.newTabId,
       candidates: launch.candidates,
+      reserve: launch.reserve ?? [],
       chapters: launch.chapters,
       presentedCount: 0,
       correct: 0,
@@ -234,15 +237,27 @@ async function driveRun(options: {
     publish({
       ...run,
       candidates: removeChapterCandidates(run.candidates, file, game),
+      reserve: removeChapterCandidates(run.reserve, file, game),
       currentSegment: null,
       previous: openedTab,
       lastSegmentTabId: run.currentSegment?.tabId ?? run.lastSegmentTabId,
     });
   };
 
+  // Weights counted since the run started order what is left, never the segment being trained.
+  let appliedWeights: TimedRunWeighing["weights"] = null;
+  const applyCountedWeights = () => {
+    const weighing = options.store.get(timedRunWeightsAtom);
+    if (weighing?.launchId !== run.id || !weighing.weights) return;
+    if (weighing.weights === appliedWeights) return;
+    appliedWeights = weighing.weights;
+    publish({ ...run, ...reweighRunCandidates(run, weighing.weights) });
+  };
+
   try {
     let first = true;
     while (owns()) {
+      applyCountedWeights();
       const remainingSeconds = (run.deadline - Date.now()) / 1000;
       const plan = planNextSegment(
         run.candidates,

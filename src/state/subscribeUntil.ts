@@ -3,6 +3,12 @@ export function abortError(): DOMException {
     return new DOMException("Aborted", "AbortError");
 }
 
+export function isAbortError(error: unknown): boolean {
+    return error instanceof DOMException
+        ? error.name === "AbortError"
+        : error instanceof Error && error.name === "AbortError";
+}
+
 /**
  * Waits until `read()` returns a defined value from an external subscription, or rejects when
  * `signal` aborts. Checks `signal.aborted` before subscribing so an already-aborted caller never

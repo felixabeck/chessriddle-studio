@@ -152,6 +152,9 @@ vi.mock("@/state/coachAvailability", async (importOriginal) => {
 });
 vi.mock("@/components/settings/FolderSwitchModal", () => ({ FolderSwitchDialogHost: () => null }));
 vi.mock("@/components/coach/BackgroundReviewHost", () => ({ BackgroundReviewHost: () => null }));
+vi.mock("@/components/panels/practice/TimedRunWeightsHost", () => ({
+  default: () => <div data-testid="timed-run-weights" />,
+}));
 vi.mock("@/components/tabs/useIncomingGameLinks", () => ({
   useIncomingGameLinks: mocks.useIncomingGameLinks,
 }));
@@ -445,6 +448,8 @@ test("the root shell is the one owner of incoming game links", async () => {
   });
   // Mounted below the router and the tab owner, on every render of the shell.
   expect(mocks.useIncomingGameLinks).toHaveBeenCalled();
+  // The count of a timed run outlives the boards page, so the shell mounts it.
+  expect(host.querySelectorAll("[data-testid='timed-run-weights']")).toHaveLength(1);
   expect(host.querySelector("[data-testid='tab-commands-owner']")).not.toBeNull();
   await act(async () => root.unmount());
   host.remove();

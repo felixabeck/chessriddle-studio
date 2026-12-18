@@ -25,7 +25,7 @@ import {
 import DatabaseLoader from "@/components/panels/database/DatabaseLoader";
 import { cardTrainingGames } from "@/components/panels/practice/fileDeckSources";
 import type { TrainingTarget } from "@/components/panels/practice/runPlanner";
-import { isAbortError } from "@/components/panels/practice/prepareTimedRun";
+import { isAbortError } from "@/state/subscribeUntil";
 import { currentRepertoireDocument } from "@/state/repertoireDocument";
 import TrainMinutesControl from "@/components/panels/practice/TrainMinutesControl";
 import {

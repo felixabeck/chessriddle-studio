@@ -190,12 +190,7 @@ type ReadyDocument = Extract<RepertoireDocument, { status: "ready" }>;
  */
 export function cardTrainingGames(document: ReadyDocument): Map<string, TrainingTarget> {
     const games = new Map<string, TrainingTarget>();
-    if (document.tree) {
-        const cards = buildFromSources([
-            { root: document.tree.root, color: document.color, start: [], stable: true },
-        ]);
-        for (const card of cards) games.set(getBoardState(card.fen), "tree");
-    }
+    for (const boardState of mergedTreeCardKeys(document) ?? []) games.set(boardState, "tree");
     for (const game of document.games) {
         if (!game.usable || !game.tree) continue;
         const cards = buildFromSources([
@@ -207,6 +202,17 @@ export function cardTrainingGames(document: ReadyDocument): Map<string, Training
         }
     }
     return games;
+}
+
+/** The merged tree's own cards (user to move), by board state. Null without a merged tree. */
+export function mergedTreeCardKeys(document: ReadyDocument): ReadonlySet<string> | null {
+    if (!document.tree) return null;
+    const { root } = document.tree;
+    return new Set(
+        buildFromSources([{ root, color: document.color, start: [], stable: true }]).map((card) =>
+            getBoardState(card.fen),
+        ),
+    );
 }
 
 /**
@@ -223,11 +229,7 @@ export function mergedTreeReachWeights(
     const root = document.tree.root;
     const weights = computeReachWeights(root, document.color, [], statistics);
     if (!weights) return null;
-    const cards = new Set(
-        buildFromSources([{ root, color: document.color, start: [], stable: true }]).map((card) =>
-            getBoardState(card.fen),
-        ),
-    );
+    const cards = mergedTreeCardKeys(document)!;
     for (const key of [...weights.keys()]) if (!cards.has(key)) weights.delete(key);
     return weights;
 }

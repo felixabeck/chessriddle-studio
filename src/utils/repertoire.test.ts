@@ -42,7 +42,6 @@ import {
     coverageOverTree,
     fetchBatchCounts,
     fetchBatchStatistics,
-    fetchTreesStatistics,
     findBiggestGap,
     findNextGap,
     getTreeStats,
@@ -1280,32 +1279,6 @@ test("mergePositionStats merges 8 + 8 recent entries to the 10 newest using comp
     ]);
     expect(rowA.recent).toHaveLength(8);
     expect(rowB.recent).toHaveLength(8);
-});
-
-test("fetchTreesStatistics issues one searchPositionsCounts call over the union of two trees", async () => {
-    const treeA = openingLine(["e4", "e5"]);
-    const treeB = openingLine(["e4", "c5"]);
-    mocks.searchPositionsCounts.mockImplementation(async (_db, fens: string[]) =>
-        fens.map((fen) => ({ fen, moves: [] })),
-    );
-    await fetchTreesStatistics(
-        [
-            { root: treeA, startPath: [] },
-            { root: treeB, startPath: [] },
-        ],
-        database,
-    );
-    expect(mocks.searchPositionsCounts).toHaveBeenCalledTimes(1);
-    const fens = mocks.searchPositionsCounts.mock.calls[0][1] as string[];
-    expect(fens).toEqual(
-        expect.arrayContaining([
-            getBoardState(treeA.fen),
-            getBoardState(nodeAt(treeA, ["e4"]).fen),
-            getBoardState(nodeAt(treeA, ["e4", "e5"]).fen),
-            getBoardState(nodeAt(treeB, ["e4", "c5"]).fen),
-        ]),
-    );
-    expect(new Set(fens).size).toBe(fens.length);
 });
 
 test("the statistics a tree needs include the path from the root to Start", () => {

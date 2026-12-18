@@ -9,6 +9,7 @@ import { emptyPracticeStats, type PracticeSessionStats } from "../practiceSessio
 import { initializeRendererState } from "./rendererState";
 import { tabAtomFamily } from "./tabFamilies";
 import type { FileMetadata } from "@/components/files/file";
+import type { RepertoireDocument } from "@/state/repertoireDocument";
 import type { TimedRunCandidate, TrainingTarget } from "@/components/panels/practice/runPlanner";
 
 export type { PracticeData } from "../practiceStorage";
@@ -133,6 +134,8 @@ export type TimedRunLaunch = {
     startedAt: number;
     newTabId: string;
     candidates: TimedRunCandidate[];
+    /** New cards beyond "New moves per session", which weights counted later can still move in. */
+    reserve?: TimedRunCandidate[];
     chapters: TimedRunChapter[];
 };
 
@@ -155,6 +158,7 @@ export type TimedRun = {
     startedAt: number;
     newTabId: string;
     candidates: TimedRunCandidate[];
+    reserve: TimedRunCandidate[];
     chapters: TimedRunChapter[];
     presentedCount: number;
     correct: number;
@@ -167,6 +171,25 @@ export type TimedRun = {
 };
 
 export const timedRunAtom = atom<TimedRun | null>(null);
+
+/** A repertoire file whose deck lacks reach weights, with the document they are counted on. */
+export type TimedRunWeightFile = {
+    file: string;
+    document: Extract<RepertoireDocument, { status: "ready" }>;
+};
+
+/** The background count of the reach weights a started run orders by. */
+export type TimedRunWeighing = {
+    /** The run it was started for; only that run takes its order from it. */
+    launchId: string;
+    /** The files still to count or write; empty once all is written. */
+    files: readonly TimedRunWeightFile[];
+    /** Per file and board state, once counted. */
+    weights: ReadonlyMap<string, ReadonlyMap<string, number>> | null;
+};
+
+/** The last started count. It outlives its run, so the decks have the weights next time. */
+export const timedRunWeightsAtom = atom<TimedRunWeighing | null>(null);
 
 /**
  * "Train" on a folder of the Folders view: the folder and the position its lines were listed at.

@@ -215,19 +215,6 @@ export function treeStatisticsFromCounts(results: readonly PositionCountsForFen[
     return cache;
 }
 
-/** One batch statistics request over every tree's reach positions. */
-export async function fetchTreesStatistics(
-    trees: readonly { root: TreeNode; startPath: number[] }[],
-    dbPath: DatabaseHandle,
-    signal?: AbortSignal,
-): Promise<TreeStatistics> {
-    const fens = new Set<string>();
-    for (const tree of trees) {
-        for (const fen of collectStatisticsFens(tree.root, tree.startPath, signal)) fens.add(fen);
-    }
-    return fetchBatchCounts([...fens], dbPath, signal);
-}
-
 function opponentMoveFrequency(parent: TreeNode, child: TreeNode, stats: TreeStatistics): number {
     const replies = parent.children.length;
     const dbData = stats.get(getBoardState(parent.fen));

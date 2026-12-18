@@ -14,6 +14,7 @@ import {
   tabsAtom,
   timedRunAtom,
   timedRunLaunchAtom,
+  timedRunWeightsAtom,
   type TimedRunLaunch,
 } from "@/state/atoms";
 import type { FileMetadata } from "@/components/files/file";
@@ -286,6 +287,101 @@ test("advances to the next chapter after queue exhaustion and skips a failed ope
   // f-20261212-03: the run is one stored session; its finish ends it and may start the feedback.
   expect(recording.end).toHaveBeenCalledWith(run?.id);
   expect(recording.auto).toHaveBeenCalledWith(store, "tab-a", run?.id, expect.any(Function));
+});
+
+/** Three one-card files a, b and c without weights; c is left in the reserve. */
+function unweightedLaunch(): TimedRunLaunch {
+  const unseen = (fileId: string, treeIndex: number) => ({
+    ...dueCandidate(fileId, `${fileId}1`),
+    kind: "unseen" as const,
+    weight: undefined,
+    treeIndex,
+  });
+  return launch({
+    candidates: [unseen("a", 0), unseen("b", 1)],
+    reserve: [unseen("c", 2)],
+    chapters: ["a", "b", "c"].map((id) => ({
+      file: fileWorkspaceKey(metadata(id).handle),
+      game: 0,
+      metadata: metadata(id),
+    })),
+  });
+}
+
+/** c is the most played. */
+function countedWeights(launchId: string) {
+  const weightOf = { a: 0.1, b: 0.2, c: 0.9 };
+  return {
+    launchId,
+    files: [],
+    weights: new Map(
+      Object.entries(weightOf).map(([id, weight]) => [
+        fileWorkspaceKey(metadata(id).handle),
+        new Map([[`${id}1`, weight]]),
+      ]),
+    ),
+  };
+}
+
+function openEveryFile() {
+  harness.openFile.mockImplementation(async (file: FileMetadata) => {
+    const id = file.name[0];
+    admitOpenedTab(`tab-${id}`, id);
+    return `tab-${id}`;
+  });
+}
+
+const openedFiles = () => harness.openFile.mock.calls.map((call) => (call[0] as FileMetadata).name);
+
+test("weights counted during a segment leave it alone and order the next one", async () => {
+  openEveryFile();
+  await renderOwner();
+  await act(async () => store.set(timedRunLaunchAtom, unweightedLaunch()));
+  await flush();
+  const request = store.get(practiceRunRequestFamily("tab-a"));
+  expect(request?.positionKeys).toEqual(["a1"]);
+  await act(async () => store.set(timedRunWeightsAtom, countedWeights("run-1")));
+  await flush();
+  expect(store.get(practiceRunRequestFamily("tab-a"))).toBe(request);
+
+  await endSegment("tab-a", "queue-exhausted");
+  expect(openedFiles()).toEqual(["a.pgn", "c.pgn"]);
+  // c took b's place: the run had one new card left and still has one, not two.
+  await endSegment("tab-c", "queue-exhausted");
+  expect(store.get(timedRunAtom)?.phase).toBe("finished");
+  expect(openedFiles()).toEqual(["a.pgn", "c.pgn"]);
+});
+
+test("a skipped file's reserve does not come back with the counted weights", async () => {
+  harness.openFile.mockImplementation(async (file: FileMetadata) => {
+    const id = file.name[0];
+    if (id === "a") return null;
+    admitOpenedTab(`tab-${id}`, id);
+    return `tab-${id}`;
+  });
+  const base = unweightedLaunch();
+  // a's second new card waits in the reserve and is the most played of all.
+  const second = { ...base.candidates[0], positionKey: "a2", treeIndex: 3 };
+  const weighing = countedWeights("run-1");
+  weighing.weights.set(base.candidates[0].file, new Map([["a2", 1]]));
+  await renderOwner();
+  await act(async () => store.set(timedRunLaunchAtom, { ...base, reserve: [second] }));
+  await flush();
+  expect(store.get(timedRunAtom)?.reserve).toEqual([]);
+  await act(async () => store.set(timedRunWeightsAtom, weighing));
+  await endSegment("tab-b", "queue-exhausted");
+  expect(openedFiles()).toEqual(["a.pgn", "b.pgn"]);
+  expect(store.get(timedRunAtom)?.phase).toBe("finished");
+});
+
+test("another run's weights do not order this one", async () => {
+  openEveryFile();
+  store.set(timedRunWeightsAtom, countedWeights("an-earlier-run"));
+  await renderOwner();
+  await act(async () => store.set(timedRunLaunchAtom, unweightedLaunch()));
+  await flush();
+  await endSegment("tab-a", "queue-exhausted");
+  expect(openedFiles()).toEqual(["a.pgn", "b.pgn"]);
 });
 
 test("a tree segment opens the file without a game number and reuses its open tree tab (C6)", async () => {

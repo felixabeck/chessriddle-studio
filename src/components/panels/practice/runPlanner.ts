@@ -66,11 +66,29 @@ export function sortRunCandidates(due: TimedRunCandidate[], unseen: TimedRunCand
     unseen.sort(compareUnseenCandidates);
 }
 
+/** What a run trains in its order, and the new cards the "New moves per session" cap leaves out. */
+export type RunCandidatePool = {
+    candidates: TimedRunCandidate[];
+    reserve: TimedRunCandidate[];
+};
+
+function rankPool(
+    due: TimedRunCandidate[],
+    unseen: TimedRunCandidate[],
+    newCards: number,
+): RunCandidatePool {
+    sortRunCandidates(due, unseen);
+    return {
+        candidates: [...due, ...unseen.slice(0, newCards)],
+        reserve: unseen.slice(newCards),
+    };
+}
+
 export function collectRunCandidates(
     chapters: readonly TimedRunChapterPositions[],
     now: Date,
     newPerSession: number,
-): TimedRunCandidate[] {
+): RunCandidatePool {
     const due: TimedRunCandidate[] = [];
     const unseen: TimedRunCandidate[] = [];
     for (const chapter of chapters) {
@@ -92,9 +110,29 @@ export function collectRunCandidates(
             }
         });
     }
-    sortRunCandidates(due, unseen);
-    const selectedUnseen = unseen.slice(0, Math.max(0, newPerSession));
-    return [...due, ...selectedUnseen];
+    return rankPool(due, unseen, Math.max(0, newPerSession));
+}
+
+/**
+ * Orders what is left of a run again by weights counted after it started. As many new cards stay
+ * in the run as before; which ones is chosen again from the reserve too.
+ */
+export function reweighRunCandidates(
+    { candidates, reserve }: RunCandidatePool,
+    weights: ReadonlyMap<string, ReadonlyMap<string, number>>,
+): RunCandidatePool {
+    const weighed = (candidate: TimedRunCandidate): TimedRunCandidate => ({
+        ...candidate,
+        weight:
+            validWeight(weights.get(candidate.file)?.get(candidate.positionKey)) ??
+            candidate.weight,
+    });
+    const due = candidates.filter((candidate) => candidate.kind === "due").map(weighed);
+    const unseen = [
+        ...candidates.filter((candidate) => candidate.kind === "unseen"),
+        ...reserve,
+    ].map(weighed);
+    return rankPool(due, unseen, candidates.length - due.length);
 }
 
 /**

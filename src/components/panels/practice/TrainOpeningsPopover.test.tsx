@@ -11,6 +11,7 @@ import {
   practiceTrainMinutesAtom,
   referenceDbAtom,
   timedRunLaunchAtom,
+  timedRunWeightsAtom,
 } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import type { Position } from "@/utils/practicePosition";
@@ -62,7 +63,6 @@ const mocks = vi.hoisted(() => ({
     currencyError: undefined as unknown,
     currencyPending: false,
   },
-  prepare: vi.fn(),
   notify: vi.fn(),
   documents: new Map<string, unknown>(),
   realTraining: false,
@@ -91,9 +91,6 @@ vi.mock("./fileDeckSources", async (importOriginal) => {
 });
 vi.mock("./useReferenceResolution", () => ({
   useReferenceResolution: () => mocks.resolution,
-}));
-vi.mock("./prepareTimedRun", () => ({
-  prepareTimedRunWeights: (...args: unknown[]) => mocks.prepare(...args),
 }));
 vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.notify },
@@ -185,6 +182,29 @@ function dueState(overrides: Partial<TrainOpeningsDue> = {}): TrainOpeningsDue {
   };
 }
 
+/** A file of one white game, 1.e4 e5 2.Nf3 Nc6 3.Bc4, with its two new cards. */
+async function whiteRepertoire(key: string) {
+  const { buildDocument } = await import("@/state/repertoireDocument");
+  const { createTreeStore } = await import("@/state/store/tree");
+  const { buildFromTree } = await import("@/components/files/opening");
+  const builder = createTreeStore();
+  expect(builder.getState().makeMoves({ payload: ["e4", "e5", "Nf3", "Nc6", "Bc4"] }).success).toBe(
+    true,
+  );
+  const state = builder.getState();
+  const tree = { ...state, headers: { ...state.headers, orientation: "white" as const } };
+  const document = buildDocument(
+    "r1",
+    [{ index: 0, stamp: "s0", parsed: { tree, losses: [] } }],
+    null,
+  );
+  const deck: PracticeDeckValue = {
+    ...readyDeck(false),
+    positions: buildFromTree(tree.root, "white", []),
+  };
+  return { row: repertoireRow(key), document, deck };
+}
+
 async function renderPopover(due: TrainOpeningsDue, listingInFlight = false) {
   await act(async () =>
     root.render(
@@ -233,7 +253,6 @@ beforeEach(() => {
   mocks.realTraining = false;
   mocks.resolution.selectedReference = null;
   mocks.resolution.referenceDb = null;
-  mocks.prepare.mockReset();
   mocks.notify.mockReset();
   localStorage.clear();
   sessionStorage.clear();
@@ -422,56 +441,64 @@ test("shows the unavailable line when a selected reference is unusable", async (
   expect(dropdown()?.textContent).not.toContain("Home.TrainOpenings.NoReference");
 });
 
-test("Start writes timedRunLaunchAtom only after preparation deck writes resolve", async () => {
-  const due = dueState();
-  const row = due.rows[0]!.file;
-  store.set(deckAtomFamily(fileDeckKey(row.key)), readyDeck(true));
-  mocks.resolution.selectedReference = { id: { id: "db" }, kind: "database" };
-  mocks.resolution.referenceDb = { id: { id: "db" }, kind: "database" };
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  mocks.prepare.mockImplementation(
-    async (options: {
-      signal: AbortSignal;
-      deps: { writeDeck: (file: string, positions: unknown) => Promise<void> };
-    }) => {
-      await gate;
-      if (options.signal.aborted) return { status: "aborted" };
-      await options.deps.writeDeck(row.key, readyDeck(true).positions);
-      return { status: "ready", statsFailed: false };
-    },
+const reference = { id: { id: "db" }, kind: "database" as const };
+
+test("Start launches at once and hands the files without weights to the background count", async () => {
+  mocks.realTraining = true;
+  const unweighted = await whiteRepertoire("file-a");
+  const weighted = await whiteRepertoire("file-b");
+  weighted.deck.positions = weighted.deck.positions.map((card) => ({ ...card, weight: 0.5 }));
+  const files = [unweighted, weighted];
+  for (const file of files) {
+    mocks.documents.set(file.row.key, file.document);
+    store.set(deckAtomFamily(fileDeckKey(file.row.key)), file.deck);
+  }
+  mocks.resolution.selectedReference = reference;
+  mocks.resolution.referenceDb = reference;
+  store.set(practiceNewPerSessionAtom, 3);
+  await renderPopover(
+    dueState({
+      decks: new Map(files.map((file) => [file.row.key, file.deck])),
+      rows: files.map((file) => ({ file: file.row, count: 0, failed: false })),
+    }),
   );
-  await renderPopover(due);
   await open();
   await clickStart();
-  expect(store.get(timedRunLaunchAtom)).toBeNull();
-  await act(async () => {
-    release();
-    await Promise.resolve();
-    await Promise.resolve();
+  const launched = store.get(timedRunLaunchAtom)!;
+  expect(launched.newTabId).toBe("home");
+  // Two new cards per file: three are in the run, one waits for the count.
+  expect(launched.candidates).toHaveLength(3);
+  expect(launched.reserve).toHaveLength(1);
+  expect(store.get(timedRunWeightsAtom)).toEqual({
+    launchId: launched.id,
+    files: [{ file: unweighted.row.key, document: unweighted.document }],
+    weights: null,
   });
-  const launched = store.get(timedRunLaunchAtom);
-  expect(launched).toMatchObject({ newTabId: "home" });
-  expect(launched?.candidates.length).toBeGreaterThan(0);
 });
 
-test("aborting preparation creates no launch", async () => {
+test("without a reference database nothing is counted and the run starts", async () => {
+  mocks.realTraining = true;
+  const { row, document, deck } = await whiteRepertoire("file-a");
+  mocks.documents.set(row.key, document);
+  store.set(deckAtomFamily(fileDeckKey(row.key)), deck);
+  await renderPopover(dueState({ decks: new Map([[row.key, deck]]) }));
+  await open();
+  await clickStart();
+  expect(store.get(timedRunLaunchAtom)?.candidates).toHaveLength(2);
+  expect(store.get(timedRunWeightsAtom)).toBeNull();
+});
+
+test("closing the popover while the files are read starts nothing", async () => {
   const due = dueState();
   const row = due.rows[0]!.file;
   store.set(deckAtomFamily(fileDeckKey(row.key)), readyDeck(true));
-  mocks.resolution.selectedReference = { id: { id: "db" }, kind: "database" };
-  mocks.resolution.referenceDb = { id: { id: "db" }, kind: "database" };
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  mocks.prepare.mockImplementation(async (options: { signal: AbortSignal }) => {
-    await gate;
-    if (options.signal.aborted) return { status: "aborted" };
-    return { status: "ready", statsFailed: false };
-  });
+  let release!: (document: unknown) => void;
+  mocks.documents.set(
+    row.key,
+    new Promise((resolve) => {
+      release = resolve;
+    }),
+  );
   await renderPopover(due);
   await open();
   await clickStart();
@@ -479,29 +506,19 @@ test("aborting preparation creates no launch", async () => {
     host.querySelector<HTMLButtonElement>("[data-train-openings-trigger]")!.click();
   });
   await act(async () => {
-    release();
+    release({
+      status: "ready",
+      revision: "r1",
+      games: [],
+      complete: true,
+      color: "white",
+      tree: null,
+    });
     await Promise.resolve();
     await Promise.resolve();
   });
   expect(store.get(timedRunLaunchAtom)).toBeNull();
-});
-
-test("a failed statistics request notifies once and still launches", async () => {
-  const due = dueState();
-  const row = due.rows[0]!.file;
-  store.set(deckAtomFamily(fileDeckKey(row.key)), readyDeck(true));
-  mocks.resolution.selectedReference = { id: { id: "db" }, kind: "database" };
-  mocks.resolution.referenceDb = { id: { id: "db" }, kind: "database" };
-  mocks.prepare.mockResolvedValue({
-    status: "ready",
-    statsFailed: true,
-    statsError: new Error("stats down"),
-  });
-  await renderPopover(due);
-  await open();
-  await clickStart();
-  expect(mocks.notify).toHaveBeenCalledTimes(1);
-  expect(store.get(timedRunLaunchAtom)?.candidates.length).toBeGreaterThan(0);
+  expect(store.get(timedRunWeightsAtom)).toBeNull();
 });
 
 test("Start stays enabled for unseen-only chapters and disabled when nothing is eligible", async () => {
@@ -585,40 +602,28 @@ function writeBlocked(positions: Position[]): PracticeDeckValue {
   };
 }
 
-test("a deck whose write fails is left out of the launch", async () => {
+/** Files a and b as the due counts last saw them: a the more played. */
+function twoWeightedFiles() {
+  return dueState({
+    decks: new Map([
+      ["file-a", readyWeighted(E4_FEN, "e5", 0.8)],
+      ["file-b", readyWeighted(D4_FEN, "d5", 0.3)],
+    ]),
+    rows: ["file-a", "file-b"].map((key) => ({
+      file: repertoireRow(key),
+      count: 1,
+      failed: false,
+    })),
+    total: 2,
+  });
+}
+
+test("a deck whose writes are blocked is left out of the launch", async () => {
   const rowA = repertoireRow("file-a");
   const rowB = repertoireRow("file-b");
-  const decks = new Map([
-    [rowA.key, readyWeighted(E4_FEN, "e5", 0.4)],
-    [rowB.key, readyWeighted(D4_FEN, "d5", 0.3)],
-  ]);
-  store.set(deckAtomFamily(fileDeckKey(rowA.key)), readyWeighted(E4_FEN, "e5", 0.4));
+  store.set(deckAtomFamily(fileDeckKey(rowA.key)), writeBlocked([duePosition(E4_FEN, "e5", 0.5)]));
   store.set(deckAtomFamily(fileDeckKey(rowB.key)), readyWeighted(D4_FEN, "d5", 0.3));
-  mocks.resolution.selectedReference = { id: { id: "db" }, kind: "database" };
-  mocks.resolution.referenceDb = { id: { id: "db" }, kind: "database" };
-  mocks.prepare.mockImplementation(
-    async (options: {
-      deps: { writeDeck: (file: string, positions: Position[]) => Promise<void> };
-    }) => {
-      await options.deps.writeDeck(rowA.key, [duePosition(E4_FEN, "e5", 0.5)]);
-      await options.deps.writeDeck(rowB.key, [duePosition(D4_FEN, "d5", 0.6)]);
-      store.set(
-        deckAtomFamily(fileDeckKey(rowA.key)),
-        writeBlocked([duePosition(E4_FEN, "e5", 0.5)]),
-      );
-      return { status: "ready", statsFailed: false };
-    },
-  );
-  await renderPopover(
-    dueState({
-      decks,
-      rows: [
-        { file: rowA, count: 1, failed: false },
-        { file: rowB, count: 1, failed: false },
-      ],
-      total: 2,
-    }),
-  );
+  await renderPopover(twoWeightedFiles());
   await open();
   await clickStart();
   const launched = store.get(timedRunLaunchAtom);
@@ -630,40 +635,14 @@ test("a deck whose write fails is left out of the launch", async () => {
   );
 });
 
-test("the launch order reflects newly written weights", async () => {
-  const rowA = repertoireRow("file-a");
-  const rowB = repertoireRow("file-b");
-  const decks = new Map([
-    [rowA.key, readyWeighted(E4_FEN, "e5", 0.8)],
-    [rowB.key, readyWeighted(D4_FEN, "d5", 0.3)],
-  ]);
-  store.set(deckAtomFamily(fileDeckKey(rowA.key)), readyWeighted(E4_FEN, "e5", 0.8));
-  store.set(deckAtomFamily(fileDeckKey(rowB.key)), readyWeighted(D4_FEN, "d5", 0.3));
-  mocks.resolution.selectedReference = { id: { id: "db" }, kind: "database" };
-  mocks.resolution.referenceDb = { id: { id: "db" }, kind: "database" };
-  mocks.prepare.mockImplementation(
-    async (options: {
-      deps: { writeDeck: (file: string, positions: Position[]) => Promise<void> };
-    }) => {
-      await options.deps.writeDeck(rowA.key, [duePosition(E4_FEN, "e5", 0.2)]);
-      await options.deps.writeDeck(rowB.key, [duePosition(D4_FEN, "d5", 0.9)]);
-      return { status: "ready", statsFailed: false };
-    },
-  );
-  await renderPopover(
-    dueState({
-      decks,
-      rows: [
-        { file: rowA, count: 1, failed: false },
-        { file: rowB, count: 1, failed: false },
-      ],
-      total: 2,
-    }),
-  );
+test("the launch order follows the decks' current weights", async () => {
+  store.set(deckAtomFamily(fileDeckKey("file-a")), readyWeighted(E4_FEN, "e5", 0.2));
+  store.set(deckAtomFamily(fileDeckKey("file-b")), readyWeighted(D4_FEN, "d5", 0.9));
+  await renderPopover(twoWeightedFiles());
   await open();
   await clickStart();
   const launched = store.get(timedRunLaunchAtom);
-  expect(launched?.candidates.map((candidate) => candidate.file)).toEqual([rowB.key, rowA.key]);
+  expect(launched?.candidates.map((candidate) => candidate.file)).toEqual(["file-b", "file-a"]);
   expect(launched?.candidates.map((candidate) => candidate.weight)).toEqual([0.9, 0.2]);
 });
 

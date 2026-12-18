@@ -20,17 +20,18 @@ import {
   practiceNewPerSessionAtom,
   practiceTrainMinutesAtom,
   timedRunLaunchAtom,
+  timedRunWeightsAtom,
   type TimedRunChapter,
+  type TimedRunWeightFile,
 } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { currentRepertoireDocument } from "@/state/repertoireDocument";
 import { cardTrainingGames } from "./fileDeckSources";
-import { prepareTimedRunWeights, type TimedRunPrepareFile } from "./prepareTimedRun";
+import { fileNeedsWeights } from "./weighTimedRun";
 import {
   collectRunCandidates,
   trainingGameChapters,
   type TimedRunChapterPositions,
-  type TrainingTarget,
 } from "./runPlanner";
 import TrainMinutesControl from "./TrainMinutesControl";
 import { useReferenceResolution } from "./useReferenceResolution";
@@ -55,7 +56,7 @@ export function trainOpeningsHasEligible(
     if (!deckCountable(deck)) continue;
     if (
       collectRunCandidates([{ file, game: 0, positions: deck.positions }], now, newPerSession)
-        .length > 0
+        .candidates.length > 0
     )
       return true;
   }
@@ -80,6 +81,7 @@ export default function TrainOpeningsPopover({
   const minutes = useAtomValue(practiceTrainMinutesAtom);
   const newPerSession = useAtomValue(practiceNewPerSessionAtom);
   const setLaunch = useSetAtom(timedRunLaunchAtom);
+  const setWeighing = useSetAtom(timedRunWeightsAtom);
   const resolution = useReferenceResolution();
   const [opened, setOpened] = useState(false);
   const [preparing, setPreparing] = useState(false);
@@ -112,98 +114,59 @@ export default function TrainOpeningsPopover({
     const controller = new AbortController();
     prepRef.current = controller;
     setPreparing(true);
-    const errorTitle = t("Common.Error");
     try {
       // A10: every file's cards are routed to their training game, read from the file's document.
       // A file whose deck step failed, whose document cannot be read or stopped at a bound offers
       // nothing and is counted in the notice.
       const rowsByKey = new Map(due.rows.map((row) => [row.file.key, row.file]));
-      const files: (TimedRunPrepareFile & { trainingGames: Map<string, TrainingTarget> })[] = [];
-      const metadataOf = new Map<string, ReturnType<typeof libraryFileMetadata>>();
+      const snapshotChapters: TimedRunChapter[] = [];
+      const snapshotSources: TimedRunChapterPositions[] = [];
+      const unweighed: TimedRunWeightFile[] = [];
       let skippedFiles = 0;
-      for (const [file, deck] of due.decks) {
+      for (const file of due.decks.keys()) {
         const row = rowsByKey.get(file);
         if (!row) continue;
         const metadata = libraryFileMetadata(row.file);
-        if (!deckCountable(deck)) {
-          skippedFiles += 1;
-          continue;
-        }
         const document = await currentRepertoireDocument(metadata.handle);
         if (controller.signal.aborted) return;
-        if (document.status !== "ready" || !document.complete) {
+        const deck = jotaiStore.get(deckAtomFamily(fileDeckKey(file)));
+        if (!deckCountable(deck) || document.status !== "ready" || !document.complete) {
           skippedFiles += 1;
           continue;
         }
-        metadataOf.set(file, metadata);
-        files.push({
-          file,
-          positions: deck.positions,
-          document,
-          trainingGames: cardTrainingGames(document),
-        });
-      }
-
-      if (resolution.referenceDb) {
-        const prepared = await prepareTimedRunWeights({
-          files,
-          referenceDb: resolution.referenceDb,
-          signal: controller.signal,
-          deps: {
-            writeDeck: async (file, positions) => {
-              await jotaiStore.set(deckAtomFamily(fileDeckKey(file)), { type: "sync", positions });
-            },
-          },
-        });
-        if (prepared.status === "aborted" || controller.signal.aborted) return;
-        if (prepared.statsFailed) {
-          notifyUnlessCancelled(errorTitle, prepared.statsError ?? new Error(errorTitle));
-        }
-      } else if (controller.signal.aborted) {
-        return;
-      }
-
-      const snapshotChapters: TimedRunChapter[] = [];
-      const snapshotSources: TimedRunChapterPositions[] = [];
-      for (const entry of files) {
-        const deck = jotaiStore.get(deckAtomFamily(fileDeckKey(entry.file)));
-        // A deck whose weights could not be written is left out and counted too.
-        if (!deckCountable(deck)) {
-          skippedFiles += 1;
-          continue;
-        }
+        if (fileNeedsWeights(document, deck.positions)) unweighed.push({ file, document });
         for (const chapter of trainingGameChapters(
-          entry.file,
+          file,
           deck.positions,
-          entry.trainingGames,
+          cardTrainingGames(document),
         )) {
           snapshotSources.push(chapter);
-          snapshotChapters.push({
-            file: chapter.file,
-            game: chapter.game,
-            metadata: metadataOf.get(entry.file)!,
-          });
+          snapshotChapters.push({ file: chapter.file, game: chapter.game, metadata });
         }
       }
-      if (controller.signal.aborted) return;
       if (skippedFiles > 0) {
         notifications.show({
           color: "warning",
           message: t("Home.TrainOpenings.FilesSkipped", { count: skippedFiles }),
         });
       }
-      const candidates = collectRunCandidates(snapshotSources, new Date(), newPerSession);
+      const launchId = crypto.randomUUID();
+      // A count can take minutes: the run starts in its order without it and takes it over between
+      // segments (TimedRunWeights).
+      if (resolution.referenceDb && unweighed.length > 0) {
+        setWeighing({ launchId, files: unweighed, weights: null });
+      }
       setLaunch({
-        id: crypto.randomUUID(),
+        id: launchId,
         deadline: Date.now() + minutes * 60 * 1000,
         startedAt: Date.now(),
         newTabId,
-        candidates,
+        ...collectRunCandidates(snapshotSources, new Date(), newPerSession),
         chapters: snapshotChapters,
       });
       setOpened(false);
     } catch (error) {
-      if (!controller.signal.aborted) notifyUnlessCancelled(errorTitle, error);
+      if (!controller.signal.aborted) notifyUnlessCancelled(t("Common.Error"), error);
     } finally {
       if (prepRef.current === controller) {
         prepRef.current = null;

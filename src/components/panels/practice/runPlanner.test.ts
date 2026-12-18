@@ -12,6 +12,7 @@ import {
     planNextSegment,
     removeChapterCandidates,
     removeSegmentCandidates,
+    reweighRunCandidates,
     timedRunPaceSeconds,
     TIMED_RUN_INITIAL_PACE_SECONDS,
     type TimedRunCandidate,
@@ -50,7 +51,7 @@ function candidate(
 
 describe("collectRunCandidates", () => {
     it("orders weighted due first, then unweighted due by earliest date, then unseen by weight", () => {
-        const collected = collectRunCandidates(
+        const { candidates: collected } = collectRunCandidates(
             [
                 {
                     file: "a",
@@ -113,7 +114,7 @@ describe("collectRunCandidates", () => {
     });
 
     it("caps unseen cards for the whole run and ranks missing weights after weighted ones", () => {
-        const collected = collectRunCandidates(
+        const { candidates: collected } = collectRunCandidates(
             [
                 {
                     file: "a",
@@ -157,7 +158,7 @@ describe("collectRunCandidates", () => {
     });
 
     it("ignores out-of-scope cards and future due cards", () => {
-        const collected = collectRunCandidates(
+        const { candidates: collected } = collectRunCandidates(
             [
                 {
                     file: "a",
@@ -183,6 +184,59 @@ describe("collectRunCandidates", () => {
             10,
         );
         expect(collected).toEqual([]);
+    });
+});
+
+describe("reweighRunCandidates", () => {
+    const unseen = (positionKey: string, treeIndex: number, weight?: number) =>
+        candidate({ positionKey, kind: "unseen", treeIndex, weight });
+    const keys = (entries: readonly TimedRunCandidate[]) =>
+        entries.map((entry) => entry.positionKey);
+
+    it("chooses the same number of new cards again, from the reserve too", () => {
+        const next = reweighRunCandidates(
+            {
+                candidates: [
+                    candidate({ positionKey: "due-rare", dueAt: 1 }),
+                    candidate({ positionKey: "due-common", dueAt: 2 }),
+                    unseen("n0", 0),
+                    unseen("n1", 1),
+                ],
+                reserve: [unseen("n2", 2), unseen("n3", 3)],
+            },
+            new Map([
+                [
+                    "a",
+                    new Map([
+                        ["due-rare", 0.1],
+                        ["due-common", 0.9],
+                        ["n0", 0.2],
+                        ["n1", 0.05],
+                        ["n2", 0.01],
+                        ["n3", 0.8],
+                    ]),
+                ],
+            ]),
+        );
+        expect(keys(next.candidates)).toEqual(["due-common", "due-rare", "n3", "n0"]);
+        expect(keys(next.reserve)).toEqual(["n1", "n2"]);
+    });
+
+    it("keeps the weight of a card the count has none for", () => {
+        const next = reweighRunCandidates(
+            { candidates: [unseen("n0", 0), unseen("n1", 1, 0.5)], reserve: [] },
+            new Map([["a", new Map([["n0", 0.6]])]]),
+        );
+        expect(next.candidates.map((entry) => entry.weight)).toEqual([0.6, 0.5]);
+    });
+
+    it("brings no new card back once the run has none left", () => {
+        const next = reweighRunCandidates(
+            { candidates: [candidate({ positionKey: "due" })], reserve: [unseen("n9", 0)] },
+            new Map([["a", new Map([["n9", 1]])]]),
+        );
+        expect(keys(next.candidates)).toEqual(["due"]);
+        expect(keys(next.reserve)).toEqual(["n9"]);
     });
 });
 
@@ -336,7 +390,7 @@ describe("routing a file deck's cards to their training targets (A10, C6)", () =
             ...due([{ ...buildFromTree(game(["d4", "d5"], "black").root, "black", [])[0] }]),
         ];
         const chapters = trainingGameChapters("file", deck, cardTrainingGames(document));
-        const candidates = collectRunCandidates(chapters, NOW, 10);
+        const { candidates } = collectRunCandidates(chapters, NOW, 10);
         const byGame = new Map(
             candidates.map((candidate) => [candidate.positionKey, candidate.game]),
         );

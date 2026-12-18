@@ -36,6 +36,7 @@ import { FolderSwitchDialogHost } from "@/components/settings/FolderSwitchModal"
 import { requestBoardCommand } from "@/components/boards/boardCommands";
 import { showCurrentBoardTabs } from "@/state/boardLayoutKind";
 import { currentBoardTabsHiddenAtom, currentTabAtom, nativeBarAtom, tabsAtom } from "@/state/atoms";
+import TimedRunWeightsHost from "@/components/panels/practice/TimedRunWeightsHost";
 import { BackgroundReviewHost } from "@/components/coach/BackgroundReviewHost";
 import { focusModeAtom } from "@/state/focusMode";
 import { useHeaderReveal } from "@/hooks/useHeaderReveal";
@@ -588,6 +589,7 @@ function RootShell() {
         {coachEnabled && <PersonalCoachTurnListener />}
         {coachEnabled && <SavedConversationsHost />}
         <BackgroundReviewHost jotaiStore={jotaiStore} />
+        <TimedRunWeightsHost />
         <AboutModal opened={aboutOpened} setOpened={setAboutOpened} />
         <ChessBaseGuide />
         <LazyFeedbackModal

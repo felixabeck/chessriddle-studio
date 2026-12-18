@@ -20,6 +20,7 @@ import {
   tabsAtom,
   timedRunAtom,
   timedRunLaunchAtom,
+  timedRunWeightsAtom,
 } from "@/state/atoms";
 import { fileDeckKey, resetPracticeMigrationForTests } from "@/state/practiceStorage";
 import type { RepertoireChapterNode, RepertoireSnapshot } from "@/state/repertoireIndex";
@@ -43,7 +44,6 @@ const harness = vi.hoisted(() => ({
   navigate: vi.fn(),
   notifyUnlessCancelled: vi.fn(),
   notifyShow: vi.fn(),
-  prepareTimedRunWeights: vi.fn(),
   createTabOverride: null as ((...args: unknown[]) => Promise<string | null>) | null,
   documents: new Map<string, unknown>(),
   documentReads: vi.fn<(workspaceKey: string) => void>(),
@@ -145,10 +145,6 @@ vi.mock("@/utils/tabs", async (importOriginal) => {
 vi.mock("@/components/files/notifyError", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/files/notifyError")>()),
   notifyUnlessCancelled: harness.notifyUnlessCancelled,
-}));
-vi.mock("@/components/panels/practice/prepareTimedRun", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/components/panels/practice/prepareTimedRun")>()),
-  prepareTimedRunWeights: harness.prepareTimedRunWeights,
 }));
 vi.mock("@/components/tabs/TabCommands", () => ({
   useTabCommands: () => ({
@@ -541,11 +537,11 @@ describe("PlayerPreparation training run", () => {
     );
     expect(harness.navigate).toHaveBeenCalledWith({ to: "/" });
 
-    // No deck write and no prepareTimedRunWeights call.
+    // No deck write, and no reach weights are counted: a preparation has weights of its own.
     expect(harness.tauri.syncPracticePositions).not.toHaveBeenCalled();
     expect(harness.tauri.recordPracticeReview).not.toHaveBeenCalled();
     expect(harness.tauri.resetPracticeDeck).not.toHaveBeenCalled();
-    expect(harness.prepareTimedRunWeights).not.toHaveBeenCalled();
+    expect(store.get(timedRunWeightsAtom)).toBeNull();
   });
 
   test.each([
