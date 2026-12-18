@@ -2,7 +2,7 @@
 id: library-and-files
 title: Archivos y la Biblioteca
 summary: Configura una carpeta de trabajo, crea y organiza archivos PGN, abre y guarda partidas y gestiona la papelera.
-source: efe0ad7f9cc07217
+source: b6e114e870d1b9b6
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) reúne tus archivos PGN del espacio de trabajo (partidas, repertorios, torneos, puzles y otros archivos) junto con tus bases de datos de partidas.
@@ -12,7 +12,7 @@ Antes de crear archivos, elige una carpeta de trabajo. Si aún no hay ninguna co
 En [[page:library]]:
 - Haz clic en {{label:Files.CreateFile}} para crear un nuevo archivo PGN o en {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}} para organizar los archivos en subcarpetas.
 - Usa el campo {{label:Common.Search}} y el desplegable {{label:Files.FileType}} para filtrar por tipo de archivo o por {{label:Library.GamesDatabase}}.
-- Selecciona un archivo para previsualizar sus partidas (la vista previa puede ocultar las jugadas con el botón del ojo, [[setting:hide-preview-moves]]), abrirlo en el tablero de análisis o usar {{label:Files.Rename}}, {{label:Files.Move}} y {{label:Files.Trash}}.
+- Selecciona un archivo para previsualizar sus partidas (la vista previa puede ocultar las jugadas con el botón del ojo, [[setting:hide-preview-moves]]), abrirlo en el tablero de análisis o usar {{label:Files.Rename}}, {{label:Files.Move}} y {{label:Common.Delete}}.
 - {{label:Databases.Settings.ExportPGN}} en la vista previa de un archivo guarda una copia idéntica del archivo, por ejemplo un repertorio con todas sus variantes, en el lugar que elijas.
 - Arrastra un archivo PGN o una sola partida a una base de datos para copiarlos en ella. Suelta archivos PGN desde el gestor de archivos sobre una base de datos para importarlos, o en cualquier otro sitio para abrirlos como pestañas de tablero.
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} crea una carpeta para tus bases de datos. Arrastra bases de datos y carpetas a ella o usa {{label:Files.Move}}. Las carpetas son carpetas reales dentro de tu carpeta de bases de datos. Las nuevas descargas de tus propias partidas en línea van a {{label:Library.Folders.OnlineGames}} y las partidas de un rival a {{label:Library.Folders.Opponents}}; puedes moverlas a donde quieras.

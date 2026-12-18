@@ -1856,3 +1856,11 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-18):** "How are those colors for the engine set? Can I somehow change this? And why is there no photo for the cloud engines? No avatar. Is this on purpose?" On the recommendation: "Do everything as you recommend. Full auto on a separate worktree." On the pictures: "check if there are pictures available that we can directly use for those."
 - **Decided by the implementing session (not Felix's words):** six colors to choose from, red and purple left out; engines beyond the fourth draw arrows too; the gear on a cloud engine's card links to its settings on the Engines page. The ChessDB picture is the general piece its site uses as its icon.
 - **Date:** 2026-12-18.
+
+## 2026-12-18 — The file panel's actions match the database panel
+
+- **Question:** What are the buttons above a selected Library file for, and should Trash carry the trash icon and the others a hover hint?
+- **Choice (Felix, 2026-12-18, accepting the recommendation):** Rename, Move, Export to PGN and Version history become quiet buttons with icons, so "New chapter" is the only gold button in the panel. "Trash" becomes "Delete" with the trash icon, at the right end of the row. Move, Export to PGN, Version history and Delete explain themselves on hover; Delete says the file goes to the trash and can be restored. Move and Version history in the database panel get the same hints. The text labels stay.
+- **Felix's words (verbatim, 2026-12-18):** "Some of those I don't understand. Some of those, for example the trash. Shouldn't we use the trash icon symbol here that we already use elsewhere? Or should there be a hover tooltip for example for move or for version history?" On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Icons without labels: Version history and Export would be harder to understand.
+- **Date:** 2026-12-18.

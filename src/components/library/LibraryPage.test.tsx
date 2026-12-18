@@ -414,20 +414,22 @@ test("one tree distinguishes equal-name and equal-key file/database identities a
   expect(host.querySelector("[data-file-detail]")?.getAttribute("data-omit-new-game")).toBe(
     "false",
   );
-  expect(button("Trash")).toBeDefined();
+  expect(button("Rename")).toBeDefined();
   await click(rows()[1]);
   expect(host.querySelector("[data-file-detail]")).toBeNull();
-  expect(button("Trash")).toBeUndefined();
+  expect(button("Rename")).toBeUndefined();
   expect(host.querySelector('input[value="Same name"]')).not.toBeNull();
   expect(button("Add Games")).toBeDefined();
   expect(rows().map((row) => row.getAttribute("aria-selected"))).toEqual(["false", "true"]);
 });
 
-test("database detail explains New game versus Add Games on hover", async () => {
+test("database detail explains its actions on hover", async () => {
   await click(rows()[1]);
   for (const [name, explanation] of [
     ["New game", "Enter a new game move by move and save it to this database."],
     ["Add Games", "Import games from a PGN file into this database."],
+    ["Move", "Move this database to another folder."],
+    ["Version history", "See and restore earlier versions of this database."],
   ]) {
     await act(async () => {
       button(name).dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
@@ -668,7 +670,7 @@ test("Database-choice original keeps its selected preview and role without old i
   for (const action of ["Explore", "Rebuild search index", "Add Games", "Export to PGN"])
     expect(button(action)).toBeUndefined();
   expect(host.querySelector('[aria-label="Replacement player name"]')).toBeNull();
-  expect(button("Trash")).toBeDefined();
+  expect(button("Rename")).toBeDefined();
 });
 
 test("keyboard focus traverses both kinds and Enter opens the database by capability", async () => {

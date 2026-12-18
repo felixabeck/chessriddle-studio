@@ -1298,8 +1298,8 @@ test("async-errors: fits a selected PGN file and its card at 320px", async ({
     await assertPageNotClipped(page);
     await assertNothingClipped(fileRow);
 
-    // By text: each tree row also carries an icon-only "Verschieben" button.
-    for (const name of ["Umbenennen", "Verschieben", "Papierkorb"]) {
+    // By text: each tree row also carries icon-only "Verschieben" and "Löschen" buttons.
+    for (const name of ["Umbenennen", "Verschieben", "Löschen"]) {
         await expect(page.locator("button", { hasText: new RegExp(`^${name}$`) })).toBeVisible();
     }
     await expect(page.getByRole("button", { name: "Partie öffnen", exact: true })).toBeVisible();
@@ -1524,7 +1524,11 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 .getByRole("button", { name: copy["Files.ChooseFolder"], exact: true })
                 .click();
             await selectFilesTreeRow(page, pgnFile.name);
-            await page.getByRole("button", { name: copy["Files.Trash"], exact: true }).click();
+            // The file pane's Delete shows its label; the tree rows' Delete is only an icon.
+            await page
+                .getByRole("button", { name: copy["Common.Delete"], exact: true })
+                .filter({ hasText: copy["Common.Delete"] })
+                .click();
             const dialog = page.getByRole("dialog", {
                 name: copy["Files.MoveToTrash"],
                 exact: true,

@@ -265,24 +265,28 @@ export function DatabaseLibraryDetail({
           <Divider variant="dashed" label={t("Databases.Settings.Manage")} />
           <Group>
             {versioned && (
-              <Button
-                {...libraryButtonProps}
-                variant="default"
-                leftSection={<History size="1rem" aria-hidden />}
-                onClick={() => setHistoryOpen(true)}
-              >
-                {t("VersionHistory.Open", { defaultValue: "Version history" })}
-              </Button>
+              <ExplainedAction explanation={t("VersionHistory.Open.DatabaseDesc")}>
+                <Button
+                  {...libraryButtonProps}
+                  variant="default"
+                  leftSection={<History size="1rem" aria-hidden />}
+                  onClick={() => setHistoryOpen(true)}
+                >
+                  {t("VersionHistory.Open", { defaultValue: "Version history" })}
+                </Button>
+              </ExplainedAction>
             )}
             {onRequestMove && (
-              <Button
-                {...libraryButtonProps}
-                variant="default"
-                leftSection={<FolderSymlink size="1rem" aria-hidden />}
-                onClick={onRequestMove}
-              >
-                {t("Files.Move", { defaultValue: "Move" })}
-              </Button>
+              <ExplainedAction explanation={t("Databases.Move.Desc")}>
+                <Button
+                  {...libraryButtonProps}
+                  variant="default"
+                  leftSection={<FolderSymlink size="1rem" aria-hidden />}
+                  onClick={onRequestMove}
+                >
+                  {t("Files.Move", { defaultValue: "Move" })}
+                </Button>
+              </ExplainedAction>
             )}
             {/* Always the last button of the row, at its right end. */}
             <Button

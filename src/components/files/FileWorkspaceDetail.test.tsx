@@ -100,13 +100,25 @@ afterEach(async () => {
 async function render(
   selected: Entry | null,
   data: Entry[],
-  { linkedCollection = false, store = createStore() } = {},
+  {
+    linkedCollection = false,
+    store = createStore(),
+    requestMove = vi.fn(),
+    setDeleteTarget = vi.fn(),
+  } = {},
 ) {
-  const files = { selected, data, workspace: null, linkedCollection } as unknown as FileWorkspace;
+  const files = {
+    selected,
+    data,
+    workspace: null,
+    linkedCollection,
+    requestMove,
+    setDeleteTarget,
+  } as unknown as FileWorkspace;
   await act(async () => {
     root.render(
       <Provider store={store}>
-        <MantineProvider>
+        <MantineProvider env="test">
           <FileWorkspaceDetail files={files} />
         </MantineProvider>
       </Provider>,
@@ -134,6 +146,66 @@ test("Export to PGN exports the selected file against the open tabs at the click
 test("a linked collection's file has no second Export to PGN", async () => {
   await render(games, [games], { linkedCollection: true });
   expect(exportButton()).toBeUndefined();
+});
+
+const actionButtons = () =>
+  [...container.querySelectorAll("button")].filter((button) => button.textContent !== "");
+
+const actionButton = (label: string) =>
+  actionButtons().find((button) => button.textContent === label)!;
+const tooltips = () =>
+  [...document.querySelectorAll('[role="tooltip"]')].map((tip) => tip.textContent);
+async function hover(element: HTMLElement) {
+  // React derives onMouseEnter from mouseover.
+  await act(async () => {
+    element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    element.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+  });
+}
+
+test("the file's actions stay quiet, each with its icon, and end with Delete", async () => {
+  await render(openGames, [openGames]);
+  const icons = [
+    ["Rename", "lucide-pencil"],
+    ["Move", "lucide-folder-symlink"],
+    ["Export to PGN", "lucide-file-output"],
+    ["Version history", "lucide-history"],
+    ["Delete", "lucide-trash-2"],
+  ];
+  expect(actionButtons().map((button) => button.textContent)).toEqual(icons.map(([name]) => name));
+  for (const [name, icon] of icons) {
+    expect(actionButton(name).querySelector("svg")?.classList).toContain(icon);
+    expect(actionButton(name).dataset.variant).toBe("default");
+  }
+});
+
+test.each([
+  ["Move", "Move this file to another folder."],
+  ["Export to PGN", "Save a copy of this file as PGN."],
+  ["Version history", "See and restore earlier versions of this file."],
+  ["Delete", "Moves the file to the trash. You can restore it from there."],
+])("%s explains itself on hover", async (label, explanation) => {
+  await render(openGames, [openGames]);
+  await hover(actionButton(label));
+  await vi.waitFor(() => expect(tooltips()).toEqual([explanation]));
+});
+
+test("Rename needs no explanation", async () => {
+  await render(openGames, [openGames]);
+  await hover(actionButton("Rename"));
+  // The next button's hint proves hints do open here, and that Rename opened none before it.
+  await hover(actionButton("Move"));
+  await vi.waitFor(() => expect(tooltips()).toEqual(["Move this file to another folder."]));
+});
+
+test("Move and Delete act on the selected file", async () => {
+  const requestMove = vi.fn();
+  const setDeleteTarget = vi.fn();
+  await render(openGames, [openGames], { requestMove, setDeleteTarget });
+  await act(async () => actionButton("Move").click());
+  expect(requestMove).toHaveBeenCalledWith(openGames);
+  await act(async () => actionButton("Delete").click());
+  expect(setDeleteTarget).toHaveBeenCalledWith(openGames);
 });
 
 const combineButton = () =>

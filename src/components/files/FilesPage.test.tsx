@@ -208,6 +208,8 @@ vi.mock("@mantine/core", async (importOriginal) => {
         </button>
       ),
     }),
+    // Tooltips need the Mantine provider this suite does without.
+    Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     Center: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     Group: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     Input: ({
@@ -1312,8 +1314,8 @@ async function settle() {
 
 async function completeTrash() {
   click("Select sample file");
-  click("Trash");
-  await act(async () => button("Common.Delete").click());
+  click("Common.Delete");
+  await act(async () => dialogButton("Common.Delete").click());
   expect(mocks.trashWorkspaceEntry).toHaveBeenCalledWith(workspace, entry.handle);
   expect(container.textContent).toContain("Moved sample.pgn to trash.");
 }
@@ -1617,8 +1619,8 @@ describe("trash confirmations", () => {
     );
     click("Delete permanently");
     act(() => {
-      button("Common.Delete").click();
-      button("Common.Delete").click();
+      dialogButton("Common.Delete").click();
+      dialogButton("Common.Delete").click();
     });
     expect(mocks.deleteWorkspaceTrashItem).toHaveBeenCalledTimes(1);
     await act(async () => resolve());
@@ -1633,7 +1635,7 @@ describe("trash confirmations", () => {
       new Error("Partially removed: 1 entries were deleted before failing: child not found"),
     );
     click("Delete permanently");
-    await act(async () => button("Common.Delete").click());
+    await act(async () => dialogButton("Common.Delete").click());
     expect(mocks.mutate).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toContain("Moved sample.pgn to trash.");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -1648,7 +1650,7 @@ describe("trash confirmations", () => {
     mocks.mutate.mockClear();
     mocks.mutate.mockRejectedValueOnce(new Error("list unavailable"));
     click("Delete permanently");
-    await act(async () => button("Common.Delete").click());
+    await act(async () => dialogButton("Common.Delete").click());
     expect(mocks.deleteWorkspaceTrashItem).toHaveBeenCalledTimes(1);
     expect(mocks.mutate).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="dialog"]')).toBeNull();
@@ -1670,7 +1672,7 @@ describe("trash confirmations", () => {
       mocks.deleteWorkspaceTrashItem.mockRejectedValueOnce(commandError(category, message));
       mocks.mutate.mockRejectedValueOnce(new Error("list unavailable"));
       click("Delete permanently");
-      await act(async () => button("Common.Delete").click());
+      await act(async () => dialogButton("Common.Delete").click());
       expect(mocks.mutate).toHaveBeenCalledTimes(1);
       expect(container.textContent).not.toContain("Moved sample.pgn to trash.");
       expect(container.querySelector('[role="alert"]')?.textContent).toContain(
@@ -1889,8 +1891,8 @@ test("trash and restore durability relist and keep their confirmation with the s
     commandError("durability", "Committed but durability uncertain: registry replacement"),
   );
   click("Select sample file");
-  click("Trash");
-  await act(async () => button("Common.Delete").click());
+  click("Common.Delete");
+  await act(async () => dialogButton("Common.Delete").click());
   expect(mocks.mutate).toHaveBeenCalledTimes(1);
   expect(container.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
     "Move to trash",
@@ -1941,7 +1943,7 @@ test.each(["trash", "restore", "purge"] as const)(
   async (action) => {
     if (action === "trash") {
       click("Select sample file");
-      click("Trash");
+      click("Common.Delete");
     } else {
       await completeTrash();
       click(action === "restore" ? "Undo" : "Delete permanently");
@@ -1991,14 +1993,14 @@ test.each(["trash", "restore"] as const)(
       click("Undo");
     } else {
       click("Select sample file");
-      click("Trash");
+      click("Common.Delete");
     }
     const command =
       action === "trash" ? mocks.trashWorkspaceEntry : mocks.restoreWorkspaceTrashItem;
     mocks.mutate.mockClear();
     command.mockRejectedValueOnce(commandError("operation-and-cleanup", "private cleanup failure"));
     mocks.mutate.mockRejectedValueOnce(new Error("list unavailable"));
-    await act(async () => button(action === "trash" ? "Common.Delete" : "Restore").click());
+    await act(async () => dialogButton(action === "trash" ? "Common.Delete" : "Restore").click());
     expect(mocks.mutate).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
     // The dialog says the cleanup did not finish, rather than inviting a blind retry.
@@ -3046,7 +3048,7 @@ describe("selection column", () => {
     const after = container.innerHTML.slice(0, container.innerHTML.indexOf('data-testid="tree"'));
     expect(after).toBe(before);
     expect(card()?.textContent).toBe("sample.pgn");
-    for (const node of [button("Rename"), button("Move"), button("Trash"), card()!]) {
+    for (const node of [button("Rename"), button("Move"), button("Common.Delete"), card()!]) {
       expect(tree().compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     expect(container.textContent).not.toContain("No file selected");

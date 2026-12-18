@@ -1,10 +1,12 @@
 import { libraryButtonProps, libraryDangerButtonProps } from "@/components/library/presentation";
+import ExplainedAction from "@/components/library/ExplainedAction";
 import { versionNameStamp } from "@/components/library/versionTime";
 import VersionHistoryModal from "@/components/library/VersionHistoryModal";
 
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { Box, Button, Center, Group, Stack, Text } from "@mantine/core";
 import { useStore } from "jotai";
+import { FileOutput, FolderSymlink, History, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { tabsAtom } from "@/state/atoms";
 import { useTranslation } from "react-i18next";
@@ -15,6 +17,7 @@ import FileCard from "./FileCard";
 import type { FileWorkspace } from "./useFileWorkspace";
 
 const FILE_CARD_MIN_HEIGHT = "32rem";
+const ACTION_ICON_SIZE = "0.875rem";
 const EMPTY_PANE_MIN_HEIGHT = "12rem";
 
 export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
@@ -32,48 +35,71 @@ export function FileWorkspaceDetail({ files }: { files: FileWorkspace }) {
             <Button
               size="xs"
               {...libraryButtonProps}
+              variant="default"
+              leftSection={<Pencil size={ACTION_ICON_SIZE} aria-hidden />}
               onClick={() => {
                 files.rename();
               }}
             >
               {t("Files.Rename", { defaultValue: "Rename" })}
             </Button>
-            <Button
-              size="xs"
-              {...libraryButtonProps}
-              onClick={() => {
-                files.requestMove(selected);
-              }}
-            >
-              {t("Files.Move", { defaultValue: "Move" })}
-            </Button>
-            {!files.linkedCollection && (
+            <ExplainedAction explanation={t("Files.Move.Desc")}>
               <Button
                 size="xs"
                 {...libraryButtonProps}
-                loading={exporting}
-                onClick={() =>
-                  void exportLibraryFile({
-                    file: selected,
-                    tabs: store.get(tabsAtom),
-                    t,
-                    setLoading: setExporting,
-                  })
-                }
+                variant="default"
+                leftSection={<FolderSymlink size={ACTION_ICON_SIZE} aria-hidden />}
+                onClick={() => {
+                  files.requestMove(selected);
+                }}
               >
-                {t("Databases.Settings.ExportPGN")}
+                {t("Files.Move", { defaultValue: "Move" })}
               </Button>
+            </ExplainedAction>
+            {!files.linkedCollection && (
+              <ExplainedAction explanation={t("Files.ExportPGN.Desc")}>
+                <Button
+                  size="xs"
+                  {...libraryButtonProps}
+                  variant="default"
+                  leftSection={<FileOutput size={ACTION_ICON_SIZE} aria-hidden />}
+                  loading={exporting}
+                  onClick={() =>
+                    void exportLibraryFile({
+                      file: selected,
+                      tabs: store.get(tabsAtom),
+                      t,
+                      setLoading: setExporting,
+                    })
+                  }
+                >
+                  {t("Databases.Settings.ExportPGN")}
+                </Button>
+              </ExplainedAction>
             )}
-            <Button size="xs" {...libraryButtonProps} onClick={() => setHistoryOpen(true)}>
-              {t("VersionHistory.Open", { defaultValue: "Version history" })}
-            </Button>
-            <Button
-              size="xs"
-              {...libraryDangerButtonProps}
-              onClick={() => files.setDeleteTarget(selected)}
-            >
-              {t("Files.Trash", { defaultValue: "Trash" })}
-            </Button>
+            <ExplainedAction explanation={t("VersionHistory.Open.FileDesc")}>
+              <Button
+                size="xs"
+                {...libraryButtonProps}
+                variant="default"
+                leftSection={<History size={ACTION_ICON_SIZE} aria-hidden />}
+                onClick={() => setHistoryOpen(true)}
+              >
+                {t("VersionHistory.Open", { defaultValue: "Version history" })}
+              </Button>
+            </ExplainedAction>
+            {/* Always the last button of the row, at its right end. */}
+            <ExplainedAction explanation={t("Files.Delete.Desc")}>
+              <Button
+                size="xs"
+                {...libraryDangerButtonProps}
+                ml="auto"
+                leftSection={<Trash2 size={ACTION_ICON_SIZE} aria-hidden />}
+                onClick={() => files.setDeleteTarget(selected)}
+              >
+                {t("Common.Delete")}
+              </Button>
+            </ExplainedAction>
           </Group>
           {workspace && historyOpen && (
             <VersionHistoryModal
