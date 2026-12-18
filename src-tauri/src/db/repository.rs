@@ -1043,42 +1043,55 @@ impl Drop for TestThreadRepositories {
 /// Retires every idle entry exactly as an LRU eviction does (`entry_until`): the same idleness
 /// test, the same refusal while an admission waits on it, the same retirement capacity, and the
 /// retirement published before removal, so a connection still being established is fenced off.
+/// Like the eviction, an entry whose retirement is held back — by an admission of a database in
+/// the same directory, or by full retirement capacity — is waited for within `RETIRE_WAIT_TIMEOUT`,
+/// never skipped: the thread exit is its only chance to be retired (f-20261217-05).
 #[cfg(test)]
 fn retire_idle_entries(state: &Mutex<RepositoryState>) {
-    let mut retired = Vec::new();
-    {
-        let Ok(mut state) = state.lock() else {
-            return;
-        };
-        state.prune_retirements();
-        let idle: Vec<EntryKey> = state
-            .entries
-            .iter()
-            .filter(|(_, entry)| Arc::strong_count(entry) == 1 && entry.is_idle())
-            .map(|(key, _)| key.clone())
-            .collect();
-        for key in idle {
-            if state.retired.len() + state.retirement_reservations >= MAX_OPEN_DATABASES {
-                break;
-            }
-            let Some(entry) = state.entries.get(&key).cloned() else {
-                continue;
+    let deadline = Instant::now() + RETIRE_WAIT_TIMEOUT;
+    loop {
+        let mut retired = Vec::new();
+        let mut held_back = false;
+        {
+            let Ok(mut state) = state.lock() else {
+                return;
             };
-            if state.retirement_reserved(&key, &entry.connections) {
-                continue;
+            state.prune_retirements();
+            let idle: Vec<EntryKey> = state
+                .entries
+                .iter()
+                .filter(|(_, entry)| Arc::strong_count(entry) == 1 && entry.is_idle())
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in idle {
+                if state.retired.len() + state.retirement_reservations >= MAX_OPEN_DATABASES {
+                    held_back = true;
+                    break;
+                }
+                let Some(entry) = state.entries.get(&key).cloned() else {
+                    continue;
+                };
+                if state.retirement_reserved(&key, &entry.connections) {
+                    held_back = true;
+                    continue;
+                }
+                let Ok(disposal) = state.publish_retirement(&key, &entry) else {
+                    continue;
+                };
+                let removed = state.entries.remove(&key);
+                retired.push((entry, removed, disposal));
             }
-            let Ok(disposal) = state.publish_retirement(&key, &entry) else {
-                continue;
-            };
-            let removed = state.entries.remove(&key);
-            retired.push((entry, removed, disposal));
         }
-    }
-    // Pools close after the lock is released, in the eviction's order: closing reaches back in.
-    for (entry, removed, disposal) in retired {
-        drop(entry);
-        drop(removed);
-        drop(disposal);
+        // Pools close after the lock is released, in the eviction's order: closing reaches back in.
+        for (entry, removed, disposal) in retired {
+            drop(entry);
+            drop(removed);
+            drop(disposal);
+        }
+        if !held_back || Instant::now() >= deadline {
+            return;
+        }
+        std::thread::sleep(RETIRE_CANCELLATION_POLL);
     }
 }
 
@@ -5074,11 +5087,25 @@ mod retirement_tests {
         })
         .join()
         .unwrap();
+        // `join` returns after the thread's thread-local destructors ran, so the retirement
+        // itself is decided here; no deadline would rescue a skipped one.
+        let remaining: Vec<PathBuf> = repository
+            .state
+            .lock()
+            .unwrap()
+            .entries
+            .keys()
+            .map(|key| key.path.clone())
+            .collect();
+        assert!(
+            remaining.len() == 1 && remaining[0].file_name() == busy_path.file_name(),
+            "the building thread's exit retired the wrong entries; still open: {remaining:?}"
+        );
         let deadline = Instant::now() + SIGNAL_TIMEOUT;
         while idle_workers.upgrade().is_some() {
             assert!(
                 Instant::now() < deadline,
-                "an idle pool outlived the thread that built its repository"
+                "a retired idle pool outlived the thread that built its repository"
             );
             std::thread::yield_now();
         }
@@ -5086,7 +5113,6 @@ mod retirement_tests {
             busy_workers.upgrade().is_some(),
             "a pool with a connection out was retired when the building thread exited"
         );
-        assert_eq!(repository.state.lock().unwrap().entries.len(), 1);
         drop(busy);
         // The retired database opens again through the same repository.
         let mut reopened = repository
@@ -5096,6 +5122,97 @@ mod retirement_tests {
             .get_result::<RevisionRow>(&mut *reopened)
             .unwrap();
         assert_eq!(title.value.as_deref(), Some("Idle"));
+    }
+
+    /// A hold placed on the building thread's repository just before that thread exits; the
+    /// returned closure releases it.
+    type RetirementHold = fn(&DatabaseRepository, &Path) -> Box<dyn FnOnce() + Send + 'static>;
+
+    /// f-20261217-05: the thread exit is an idle entry's only retirement, so whatever holds the
+    /// retirement back is waited for, as the LRU eviction waits, never skipped for good.
+    fn assert_thread_exit_waits_for(hold: RetirementHold) {
+        const HOLD_DURATION: Duration = Duration::from_millis(300);
+
+        let root = tempfile::tempdir().unwrap();
+        let idle_path = root.path().join("thread-exit-idle.db3");
+        let directory = root.path().to_owned();
+        let (repository, idle_workers, releaser) = std::thread::spawn(move || {
+            let repository = DatabaseRepository::default();
+            let mut idle = repository
+                .initialization_connection(&test_target(&idle_path), None)
+                .unwrap();
+            assert!(migrations::prepare_database(&mut idle, "Idle", "kept").unwrap());
+            drop(idle);
+            let idle_workers = LAST_BUILT_POOL_WORKERS
+                .with(|slot| slot.borrow_mut().take())
+                .expect("repository pool builder did not use pool_worker_threads");
+            let release = hold(&repository, &directory);
+            let state = Arc::clone(&repository.state);
+            let releaser = std::thread::spawn(move || {
+                std::thread::sleep(HOLD_DURATION);
+                assert_eq!(
+                    state.lock().unwrap().entries.len(),
+                    1,
+                    "the thread exit retired the idle entry while its retirement was held back"
+                );
+                release();
+            });
+            (repository, Arc::downgrade(&idle_workers), releaser)
+        })
+        .join()
+        .unwrap();
+        releaser.join().unwrap();
+        let remaining: Vec<PathBuf> = repository
+            .state
+            .lock()
+            .unwrap()
+            .entries
+            .keys()
+            .map(|key| key.path.clone())
+            .collect();
+        assert!(
+            remaining.is_empty(),
+            "a held-back retirement made the thread exit skip its idle entry: {remaining:?}"
+        );
+        let deadline = Instant::now() + SIGNAL_TIMEOUT;
+        while idle_workers.upgrade().is_some() {
+            assert!(
+                Instant::now() < deadline,
+                "a retired idle pool outlived the thread that built its repository"
+            );
+            std::thread::yield_now();
+        }
+    }
+
+    /// An establishment of another database in the same directory holds an admission that
+    /// reserves the idle entry's retirement.
+    #[test]
+    fn a_test_thread_waits_for_a_sibling_admission_before_retiring_its_idle_entries() {
+        assert_thread_exit_waits_for(|repository, directory| {
+            let sibling_path = directory.join("thread-exit-sibling.db3");
+            std::fs::write(&sibling_path, b"").unwrap();
+            let sibling = entry_key(&test_target(&sibling_path)).unwrap();
+            let admission = predecessor_admission(
+                &repository.state,
+                &sibling,
+                None,
+                Instant::now() + SIGNAL_TIMEOUT,
+                None,
+            )
+            .unwrap();
+            Box::new(move || drop(admission))
+        });
+    }
+
+    #[test]
+    fn a_test_thread_waits_for_retirement_capacity_before_retiring_its_idle_entries() {
+        assert_thread_exit_waits_for(|repository, _| {
+            repository.state.lock().unwrap().retirement_reservations += MAX_OPEN_DATABASES;
+            let state = Arc::clone(&repository.state);
+            Box::new(move || {
+                state.lock().unwrap().retirement_reservations -= MAX_OPEN_DATABASES;
+            })
+        });
     }
 
     #[test]
