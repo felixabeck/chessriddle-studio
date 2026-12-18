@@ -35084,7 +35084,7 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 ### `each_run_request_reaches_its_route_and_a_retry_keeps_its_key` hung for 300 s on the Windows CI runner
 
-* **ID:** f-20261218-08 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261218-08 · **Status:** open · **Area:** oauth-credentials · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** bef17d9b-2878-45f2-a2de-314be4ee3335
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-18, `pnpm ci:remote:check` before the f-20261217-05 drain push
@@ -35093,6 +35093,11 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Failure scenario:** `rust-windows-test` on 3d4776dcf (job 154919276293) ran 4396 tests: 4395 passed and this one hit nextest's 300 s timeout. The pushed commit changes no Rust code (Library folder pane), and the same job was green on 8bfaaaed1 and 2f06c2251, so the hang is intermittent. The `Test` workflow stays red and every push is refused until it is repaired.
 * **Spotted outside diff:** the f-20261217-05 push changes only `src-tauri/src/db/repository.rs` tests.
 * **Open question:** where the test waits without a bound on Windows: an `owner.request` reply that never arrives from the fixture HTTP server (for example the connection or keep-alive behaviour of the loopback server under Windows), a credential refresh in `credentials(...)`, or `fixture.stop()`. The log shows no panic, only the timeout.
+* **Entry revalidation:** 2026-12-18, `build` → `lens`. The open question is answered by evidence: the wait is `fixture.stop()`. It awaits hyper 0.14's graceful shutdown, which treats a connection that never carried a request as in progress (`KA::default()` is `Busy`, hyper 0.14.28 `src/proto/h1/conn.rs`). The test's HTTP client, still alive in `owner`, leaves such a connection in its pool when the checkout wins the race against a connect it had already started (hyper-util 0.1.17 `one_connection_for`), and reqwest 0.12.5 sets no pool timer, so it is never evicted.
+* **Reproduced on the old code (Linux):** with one silent connection open, `stop()` had not returned after 5 s. With 12 ordinary session requests per fixture and no silent connection added, `stop()` missed a 2 s bound in 1 of 400 fixtures.
+* **Scope:** test code only, three files; nothing depends on the server's end after `stop()`. Production waits on the same kind of server are bounded (`oauth_pkce::shutdown_listener`, the sound server's shutdown budget).
+* **Proof:** the module tests, repeated runs of the failing test, and `rust-windows-test` in CI. Lens: `review-tests`.
+<!-- ledger-meta {"command":"set-header","effect_lines":4,"effect_sha256":"79419608add99bf3961caf9552184b59f693b8298e0b25f5a4d21e90879bcd95","header_sha256":"9e37611bcb8c8d7f723771ba5b03ef1b2f345bee460cb213ed0abe07a419ed39","header_status":"open","input_sha256":"28726f4f7a0fba461b8da84cca4df3e4915df3c20f4f2530e4288f0980187541","kind":"mutation-receipt","operation":"0405ed3b683426c02b6becbffcfcf71ad07b4dd175fe20fdc5bcad14c8adb6cf","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261218-08"],"target":"f-20261218-08","v":1} -->
 
 ---
 
