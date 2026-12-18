@@ -35182,7 +35182,7 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 ### The compact Annotate clock line left two e2e screenshot baselines stale and turned master Test red
 
-* **ID:** f-20261218-11 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261218-11 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-18, CI after pushing 93d318026 (reported by a peer session)
 * **CI run:** 50303888691
@@ -35192,3 +35192,6 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Defect:** the commit re-recorded only the snapshots of the specs that open Annotate by its tab. The repertoire preset shows Annotate as its own panel. The dialog shot includes what stands behind its transparent rounded corner, where the old comment editor shone through. Related: f-20261127-16, f-20261127-18 (same class).
 * **Fix:** re-record the two snapshots; both diffs were read and lie only where the change shows.
 * **Proof:** both specs green in the e2e container and the next `Test` run's e2e jobs green.
+* **Handled 2026-12-18 (repair push):** both baselines are re-recorded in `d9e8e0df1`. Every moved pixel lies in the Annotate panel of the preset picture and behind the dialog's transparent bottom-right corner.
+* **Proof:** both specs 4/4 in the e2e container; agy review-correctness, review-root-cause and review-tests APPROVED. CI on the repair push is the confirmation.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"c1e1a7ad5498429f1afb34b7d594136f874c97fff64e2049639d4b9c7d198841","header_sha256":"9634975b1f432de08191a5e20573838ccbc72b3e50a33cf4f92df4ee69857184","header_status":"handled","input_sha256":"c4b0d0702364df8efb294af658b572ebb98946590be0e1f7e8a42867ac1245c8","kind":"mutation-receipt","operation":"538422b17a93d7800cd8e45af7b577d95eda5b6be4f0d671e646aa8ae95db574","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-11"],"target":"f-20261218-11","v":1} -->
