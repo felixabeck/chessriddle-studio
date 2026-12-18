@@ -2,10 +2,10 @@
 id: training-sessions
 title: Trainingseinheiten
 summary: Geführtes ChessRiddle-Training mit Aufwärmen, Hauptteil und Abkühlen.
-source: ddf3ca6ec8046451
+source: 471bac55464751ff
 ---
 
-Eine Trainingseinheit reiht verschiedene Übungen aneinander: Aufgaben verschiedener Typen und Koordinaten-Runden. Öffne [[page:new-tab]] und klicke auf {{label:TrainingRun.Title}}. Du brauchst ein unter [[page:accounts]] verbundenes ChessRiddle-Konto und ChessRiddle Gold.
+Eine Trainingseinheit reiht verschiedene Übungen aneinander: Aufgaben verschiedener Typen und Koordinaten-Runden. Öffne [[page:new-tab]], klicke auf {{label:Home.Card.Puzzle.Title}} und bei ausgewähltem {{label:Puzzle.Source.ChessRiddle}} oben im Panel auf {{label:TrainingRun.Title}}. Die Einheit öffnet sich in einem eigenen Tab, deine Aufgabe bleibt also, wie sie ist. In einem schmalen Panel zeigt die Schaltfläche nur ihr Symbol 📋. Du brauchst ein unter [[page:accounts]] verbundenes ChessRiddle-Konto und ChessRiddle Gold.
 
 - {{label:TrainingRun.Quickstart}}: Wähle die Zeit, den {{label:TrainingRun.Focus}} ({{label:Training.Tactics}} oder {{label:TrainingRun.Visualization}}) und den Grad unter {{label:Training.Settings.Difficulty}} und klicke dann auf {{label:Coordinates.Start}}. Die Aufgaben richten sich nach deinen Wertungen.
 - {{label:TrainingRun.MyPlans}}: Starte einen deiner eigenen Pläne von chessriddle.com. {{label:TrainingRun.EditPlan}} und {{label:TrainingRun.ManagePlans}} öffnen die Website. Dort erstellst und änderst du Pläne.

@@ -4,7 +4,7 @@ title: Training sessions
 summary: A guided ChessRiddle session with warm-up, main part and cool-down.
 ---
 
-A training session puts several kinds of exercises in a row: puzzles of different types and rounds of coordinates. Open [[page:new-tab]] and click {{label:TrainingRun.Title}}. It needs a ChessRiddle account connected on [[page:accounts]], and ChessRiddle Gold.
+A training session puts several kinds of exercises in a row: puzzles of different types and rounds of coordinates. Open [[page:new-tab]], click {{label:Home.Card.Puzzle.Title}}, and with {{label:Puzzle.Source.ChessRiddle}} selected click {{label:TrainingRun.Title}} at the top of the panel. It opens in a tab of its own, so your puzzle stays as it is. In a narrow panel the button shows only its icon 📋. It needs a ChessRiddle account connected on [[page:accounts]], and ChessRiddle Gold.
 
 - {{label:TrainingRun.Quickstart}}: choose the time, the {{label:TrainingRun.Focus}} ({{label:Training.Tactics}} or {{label:TrainingRun.Visualization}}) and the {{label:Training.Settings.Difficulty}}, then click {{label:Coordinates.Start}}. The puzzles follow your ratings.
 - {{label:TrainingRun.MyPlans}}: start one of your own plans from chessriddle.com. {{label:TrainingRun.EditPlan}} and {{label:TrainingRun.ManagePlans}} open the website, where you create and change plans.

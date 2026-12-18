@@ -222,16 +222,15 @@ test("workspace-tabs: home has compact actions and one reachable Library list", 
             async (action) => (await action.boundingBox())!,
         ),
     );
-    expect(actions).toHaveLength(10);
-    // Training in the first row, files in the second.
-    const FILES = 7;
+    expect(actions).toHaveLength(9);
+    // One row: training on the left, files on the right.
+    const FILES = 6;
     for (let i = 1; i < actions.length; i++) {
-        const rowStart = i < FILES ? 0 : FILES;
-        expect(actions[i].y).toBeCloseTo(actions[rowStart].y, 0);
-        if (i === FILES) expect(actions[i].x).toBeCloseTo(actions[0].x, 0);
-        else expect(actions[i].x - (actions[i - 1].x + actions[i - 1].width)).toBeCloseTo(12, 0);
+        expect(actions[i].y).toBeCloseTo(actions[0].y, 0);
+        const gap = actions[i].x - (actions[i - 1].x + actions[i - 1].width);
+        if (i === FILES) expect(gap).toBeGreaterThan(12);
+        else expect(gap).toBeCloseTo(12, 0);
     }
-    expect(actions[FILES].y - (actions[0].y + actions[0].height)).toBeCloseTo(12, 0);
     const lastAction = actions.at(-1)!;
     expect(card.y - (lastAction.y + lastAction.height)).toBeCloseTo(16, 0);
     for (let i = 0; i < 10; i++) {
@@ -292,7 +291,7 @@ test("workspace-tabs: home actions wrap without horizontal scrolling at 200% fon
     await page.addInitScript(() => localStorage.setItem("font-size", "200"));
     await page.goto("/");
     const actions = page.locator("[data-home-action]");
-    await expect(actions).toHaveCount(10);
+    await expect(actions).toHaveCount(9);
     const first = (await actions.first().boundingBox())!;
     const last = (await actions.last().boundingBox())!;
     expect(last.y).toBeGreaterThan(first.y);

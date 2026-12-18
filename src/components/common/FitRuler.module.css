@@ -1,0 +1,19 @@
+/* Takes no space and is never seen; its content keeps the width it would like to have. */
+.clip {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.ruler {
+  position: absolute;
+  width: max-content;
+  white-space: nowrap;
+}
+
+/* Generated text takes its width without being a second copy of the label in the page. */
+.text::after {
+  content: attr(data-text);
+}

@@ -2,10 +2,10 @@
 id: training-sessions
 title: Sessões de treino
 summary: Uma sessão guiada do ChessRiddle com aquecimento, parte principal e retorno à calma.
-source: ddf3ca6ec8046451
+source: 471bac55464751ff
 ---
 
-Uma sessão de treino junta vários exercícios seguidos: problemas de tipos diferentes e rondas de coordenadas. Abra [[page:new-tab]] e clique em {{label:TrainingRun.Title}}. É preciso uma conta ChessRiddle ligada em [[page:accounts]] e o ChessRiddle Gold.
+Uma sessão de treino junta vários exercícios seguidos: problemas de tipos diferentes e rondas de coordenadas. Abra [[page:new-tab]], clique em {{label:Home.Card.Puzzle.Title}} e, com {{label:Puzzle.Source.ChessRiddle}} selecionado, clique em {{label:TrainingRun.Title}} no topo do painel. Abre-se num separador próprio, por isso o seu problema fica como está. Num painel estreito, o botão mostra apenas o ícone 📋. É preciso uma conta ChessRiddle ligada em [[page:accounts]] e o ChessRiddle Gold.
 
 - {{label:TrainingRun.Quickstart}}: escolha o tempo, {{label:TrainingRun.Focus}} ({{label:Training.Tactics}} ou {{label:TrainingRun.Visualization}}) e {{label:Training.Settings.Difficulty}}, e clique em {{label:Coordinates.Start}}. Os problemas seguem as suas pontuações.
 - {{label:TrainingRun.MyPlans}}: inicie um dos seus próprios planos de chessriddle.com. {{label:TrainingRun.EditPlan}} e {{label:TrainingRun.ManagePlans}} abrem o site, onde cria e altera os planos.

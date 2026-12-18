@@ -2,10 +2,10 @@
 id: training-sessions
 title: Тренувальні сесії
 summary: Тренування ChessRiddle з розминкою, основною частиною та заминкою.
-source: ddf3ca6ec8046451
+source: 471bac55464751ff
 ---
 
-Тренувальна сесія ставить різні вправи одну за одною: задачі різних типів і раунди координат. Відкрийте [[page:new-tab]] і натисніть {{label:TrainingRun.Title}}. Потрібні обліковий запис ChessRiddle, підключений у розділі [[page:accounts]], і ChessRiddle Gold.
+Тренувальна сесія ставить різні вправи одну за одною: задачі різних типів і раунди координат. Відкрийте [[page:new-tab]], натисніть {{label:Home.Card.Puzzle.Title}} і, коли вибрано {{label:Puzzle.Source.ChessRiddle}}, натисніть {{label:TrainingRun.Title}} угорі панелі. Сесія відкривається в окремій вкладці, тож ваша задача залишається як є. У вузькій панелі на кнопці видно лише значок 📋. Потрібні обліковий запис ChessRiddle, підключений у розділі [[page:accounts]], і ChessRiddle Gold.
 
 - {{label:TrainingRun.Quickstart}}: виберіть час, {{label:TrainingRun.Focus}} ({{label:Training.Tactics}} або {{label:TrainingRun.Visualization}}) і {{label:Training.Settings.Difficulty}}, потім натисніть {{label:Coordinates.Start}}. Задачі добираються за вашими рейтингами.
 - {{label:TrainingRun.MyPlans}}: запустіть один зі своїх планів із chessriddle.com. {{label:TrainingRun.EditPlan}} і {{label:TrainingRun.ManagePlans}} відкривають сайт, де ви створюєте та змінюєте плани.

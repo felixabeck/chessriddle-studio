@@ -1831,3 +1831,11 @@ finding ids and date.
 - **Ruled out:** Cards whose colours follow the chosen role and colour (they would change under the trainee's eyes), and a larger drop-down (it still hides five of six endgames behind a click).
 - **Decided by the implementing session (not Felix's words):** the arrow keys move between the cards; on any radio card (also the motif choice in Training) the arrows no longer reach the move hotkeys.
 - **Date:** 2026-12-18.
+
+## 2026-12-18 — Training sessions start from the Puzzles tab, not from New Tab
+
+- **Question:** Does "Training session" deserve a button on the New Tab page, when it needs a ChessRiddle account with Gold? Or should sessions also run with the offline Lichess puzzles?
+- **Choice (Felix, 2026-12-18, accepting the recommendation):** The button leaves New Tab. It stands in the top bar of the Puzzles tab while ChessRiddle is selected, beside the player's rating, and opens the session in a tab of its own, so the puzzle on the board stays as it is. The button never adds a line to the bar: where its text does not fit, only the icon 📋 shows, with the name as a hover hint. The switch ChessRiddle / Offline databases / My lessons stands on one line whenever its labels fit. This replaces the New Tab card of 2026-12-17.
+- **Felix's words (verbatim, 2026-12-18):** "So it might be for many users a wasted space if they don't have a chess riddle account to have such a prominent button here." On the first place for the button: "The space is free only for me, because I have a big screen." On the recommendation: "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Sessions filled with offline puzzles: they lack the visualization exercises and the matching to a rating per puzzle type, and offline puzzles stay like Lichess on purpose. An entry in the mode menu (hard to find). A "Resume" label on the button (the session page already shows an open session).
+- **Date:** 2026-12-18.

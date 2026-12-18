@@ -1,0 +1,24 @@
+/* Asks for the icon's width only, so the text never adds a line to the bar, and grows into the
+   space that is left: that is the room the text may take. */
+.slot {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  width: 2rem;
+  min-width: 2rem;
+  /* With the bar's own gap as far from the rating as the bar's other pills from each other. */
+  margin-right: 4px;
+}
+
+.pill {
+  composes: mode from "./TrainingTopBar.module.css";
+  flex-shrink: 0;
+  justify-content: center;
+  min-width: 2rem;
+  white-space: nowrap;
+}
+
+.pill[data-compact] {
+  padding: 0;
+}

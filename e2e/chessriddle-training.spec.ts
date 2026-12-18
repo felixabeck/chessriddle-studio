@@ -1611,15 +1611,134 @@ test("a narrow panel beside the board uses the narrow layout, a wide one does no
     await expect(rated).toHaveCSS("flex-basis", "auto");
 });
 
+for (const locale of ["en-US", "de-DE"] as const) {
+    test.describe(`room in the training column, ${locale}`, () => {
+        test.use({ appLocale: locale });
+        for (const scale of [100, 150]) {
+            test(`the session button adds no line and the sources stack only when they must, font ${scale}`, async ({
+                page,
+                mockScenario,
+            }) => {
+                const catalogue = (locale === "de-DE" ? de : en).translation;
+                await page.addInitScript(
+                    (size) => localStorage.setItem("font-size", String(size)),
+                    scale,
+                );
+                await mockScenario({ commands: connectedCommands });
+                await page.goto("/");
+                await page
+                    .locator("[data-home-actions]")
+                    .getByRole("button", { name: catalogue["Home.Card.Puzzle.Title"], exact: true })
+                    .click();
+                await expect(page.locator("[data-training-filters]")).not.toBeEmpty();
+                const seen = { compact: 0, full: 0, stacked: 0, row: 0 };
+                for (let width = 800; width <= 2000; width += 50) {
+                    await page.setViewportSize({ width, height: 900 });
+                    let shown = { compact: false, row: false };
+                    // The sizes are measured a few frames after the window changed.
+                    await expect(async () => {
+                        const layout = await page.evaluate(() => {
+                            const bar =
+                                document.querySelector<HTMLElement>("[data-training-topbar]")!;
+                            const button = bar.querySelector<HTMLElement>(
+                                "[data-training-session-open]",
+                            )!;
+                            const slot = button.parentElement!;
+                            const filters =
+                                bar.querySelector<HTMLElement>("[data-training-filters]")!;
+                            const height = bar.offsetHeight;
+                            const compact = button.hasAttribute("data-compact");
+                            const clipped = button.scrollWidth > button.clientWidth;
+                            const outside =
+                                button.getBoundingClientRect().left <
+                                slot.getBoundingClientRect().left - 1;
+                            // The bar as it was without the button.
+                            slot.style.display = "none";
+                            filters.style.flexBasis = "6rem";
+                            const heightWithout = bar.offsetHeight;
+                            slot.style.display = "";
+                            filters.style.flexBasis = "";
+                            const control = document.querySelector<HTMLElement>(
+                                "[data-training-panel] .mantine-SegmentedControl-root",
+                            )!;
+                            const labels = [
+                                ...control.querySelectorAll<HTMLElement>(
+                                    ".mantine-SegmentedControl-label",
+                                ),
+                            ];
+                            const boxes = labels.map((label) => label.getBoundingClientRect());
+                            // What the labels need side by side, measured on the real ones.
+                            const oneLine = labels.map((label) => {
+                                const copy = label.cloneNode(true) as HTMLElement;
+                                copy.style.cssText =
+                                    "position:absolute;width:max-content;white-space:nowrap";
+                                label.parentElement!.append(copy);
+                                const { width, height } = copy.getBoundingClientRect();
+                                copy.remove();
+                                return { width, height };
+                            });
+                            const style = getComputedStyle(control);
+                            return {
+                                height,
+                                heightWithout,
+                                compact,
+                                clipped,
+                                outside,
+                                row: new Set(boxes.map((box) => box.top)).size === 1,
+                                wrapped: boxes.some((box, i) => box.height > oneLine[i].height + 1),
+                                needed:
+                                    Math.max(...oneLine.map((box) => box.width)) * labels.length,
+                                available:
+                                    control.clientWidth -
+                                    Number.parseFloat(style.paddingLeft) -
+                                    Number.parseFloat(style.paddingRight),
+                            };
+                        });
+                        const where = `${width}px: ${JSON.stringify(layout)}`;
+                        expect(layout.height, where).toBeLessThanOrEqual(layout.heightWithout);
+                        expect(layout.clipped || layout.outside, where).toBe(false);
+                        expect(layout.wrapped, where).toBe(false);
+                        // Rounding may decide within a pixel of the limit.
+                        if (Math.abs(layout.available - layout.needed) > 1)
+                            expect(layout.row, where).toBe(layout.available > layout.needed);
+                        shown = layout;
+                    }).toPass({ timeout: 5_000 });
+                    seen[shown.compact ? "compact" : "full"]++;
+                    seen[shown.row ? "row" : "stacked"]++;
+                }
+                const open = page.locator("[data-training-session-open]");
+                const description = catalogue["TrainingRun.Desc"];
+                for (const [width, hint] of [
+                    [1440, `${catalogue["TrainingRun.Title"]}\n${description}`],
+                    [2400, description],
+                ] as const) {
+                    await page.setViewportSize({ width: (width * scale) / 100, height: 900 });
+                    await page.mouse.move(0, 0);
+                    await open.hover();
+                    await expect(page.getByRole("tooltip")).toHaveText(hint, {
+                        useInnerText: true,
+                    });
+                }
+                // The sweep saw both sides of both decisions.
+                for (const count of Object.values(seen)) expect(count).toBeGreaterThan(0);
+            });
+        }
+    });
+}
+
 test("unavailable connection keeps the existing offline Puzzles entry and view", async ({
     page,
 }) => {
     await page.goto("/");
-    await expect(page.locator("[data-home-action]")).toHaveCount(10);
+    await expect(page.locator("[data-home-action]")).toHaveCount(9);
     await page.getByRole("button", { name: "Puzzles", exact: true }).click();
     await expect(page.getByPlaceholder("Select database")).toBeVisible();
     await expect(page.getByRole("radio", { name: "ChessRiddle", exact: true })).toHaveCount(0);
     expect((await activeWorkspaceTab(page))!.puzzleSource).toBeUndefined();
+    // Two sources need less room than three: here they fit on one line, where three would not.
+    await page.setViewportSize({ width: 1000, height: 900 });
+    const sources = page.getByRole("radiogroup", { name: en.translation["Puzzle.Source.Label"] });
+    await expect(sources).toHaveAttribute("data-orientation", "horizontal");
 });
 
 for (const locale of ["en-US", "de-DE"] as const) {
@@ -1762,7 +1881,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 });
                 await page.goto("/");
                 const homeActions = page.locator("[data-home-actions]");
-                await expect(homeActions.locator("[data-home-action]")).toHaveCount(10);
+                await expect(homeActions.locator("[data-home-action]")).toHaveCount(9);
                 const trainingButton = homeActions.getByRole("button", {
                     name: text("Home.Card.Puzzle.Title"),
                     exact: true,

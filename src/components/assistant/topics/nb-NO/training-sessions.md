@@ -2,10 +2,10 @@
 id: training-sessions
 title: Treningsøkter
 summary: En veiledet ChessRiddle-økt med oppvarming, hoveddel og nedtrapping.
-source: ddf3ca6ec8046451
+source: 471bac55464751ff
 ---
 
-En treningsøkt setter flere øvelser etter hverandre: oppgaver av ulike typer og runder med koordinater. Åpne [[page:new-tab]] og klikk på {{label:TrainingRun.Title}}. Du trenger en ChessRiddle-konto som er koblet til under [[page:accounts]], og ChessRiddle Gold.
+En treningsøkt setter flere øvelser etter hverandre: oppgaver av ulike typer og runder med koordinater. Åpne [[page:new-tab]], klikk på {{label:Home.Card.Puzzle.Title}}, og klikk på {{label:TrainingRun.Title}} øverst i panelet mens {{label:Puzzle.Source.ChessRiddle}} er valgt. Økten åpnes i en egen fane, så oppgaven din blir stående som den er. I et smalt panel viser knappen bare ikonet 📋. Du trenger en ChessRiddle-konto som er koblet til under [[page:accounts]], og ChessRiddle Gold.
 
 - {{label:TrainingRun.Quickstart}}: velg tid, {{label:TrainingRun.Focus}} ({{label:Training.Tactics}} eller {{label:TrainingRun.Visualization}}) og {{label:Training.Settings.Difficulty}}, og klikk på {{label:Coordinates.Start}}. Oppgavene følger ratingene dine.
 - {{label:TrainingRun.MyPlans}}: start en av dine egne planer fra chessriddle.com. {{label:TrainingRun.EditPlan}} og {{label:TrainingRun.ManagePlans}} åpner nettstedet, der du lager og endrer planer.

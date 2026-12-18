@@ -266,6 +266,7 @@ test("a puzzle brings its own filters; Next saves it and the coordinates round f
   );
   expect($('[data-training-visualization="preMoves"] input')).toBeNull();
   expect(button("Puzzle.Source.UseOffline")).toBeUndefined();
+  expect($("[data-training-session-open]")).toBeNull();
   expect(mocks.chessriddleMistakeCount).not.toHaveBeenCalled();
   await act(async () => chessRiddleTrainingSessions.submit(TAB, true));
   expect(mocks.coachPracticeSessionAppend.mock.calls[0]![0]).toMatchObject({

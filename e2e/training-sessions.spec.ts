@@ -124,9 +124,20 @@ function scenario(patch: MockScenario["commands"] = {}): MockScenario {
     };
 }
 
-async function openTab(page: Page, name = text["TrainingRun.Title"]) {
+/** Opens a session the way a player does: from the puzzles, in a tab of its own. */
+async function openTab(page: Page, catalogue: typeof text = text) {
     await page.goto("/");
-    await page.locator("[data-home-actions]").getByRole("button", { name, exact: true }).click();
+    await page
+        .locator("[data-home-actions]")
+        .getByRole("button", { name: catalogue["Home.Card.Puzzle.Title"], exact: true })
+        .click();
+    await page
+        .locator("[data-training-topbar]")
+        .getByRole("button", { name: catalogue["TrainingRun.Title"], exact: true })
+        .click();
+    await expect(
+        page.getByRole("tab", { name: catalogue["Home.PuzzleTraining"], exact: true }),
+    ).toBeVisible();
     const panel = page.locator("[data-training-run]");
     await expect(panel).toBeVisible();
     return panel;
@@ -273,7 +284,7 @@ test.describe("German in a small window", () => {
         await page.setViewportSize({ width: 800, height: 640 });
         await mockScenario(scenario({ chessriddle_submit_run: { error: "busy" } }));
         const german = de.translation;
-        const panel = await openTab(page, german["TrainingRun.Title"]);
+        const panel = await openTab(page, german);
         await expect(panel.locator("[data-training-run-quickstart]")).toBeVisible();
         await assertNoHorizontalOverflow();
         await panel.locator("[data-training-run-start]").click();

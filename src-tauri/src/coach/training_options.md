@@ -37,7 +37,7 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
 - Needs Gold on the website: Riddle Streak, training sessions and plans, creating puzzle collections and creating arenas. For prices and the exact limits send the player to chessriddle.com; you do not know them.
 
 ## Training sessions
-The Training session tab (New Tab, "Training session"): one guided session of 20 to 90 minutes with warm-up, main part and cool-down, made of ChessRiddle puzzles of several types and rounds of coordinates.
+The Training session tab (the "Training session" button at the top of the Puzzles tab while ChessRiddle is selected; in a narrow panel only its icon 📋): one guided session of 20 to 90 minutes with warm-up, main part and cool-down, made of ChessRiddle puzzles of several types and rounds of coordinates.
 - Quickstart builds it from a length, a focus (Tactics or Visualization) and a difficulty. "My plans" starts a plan the player made on chessriddle.com; plans are created and changed only there.
 - Needs a connected ChessRiddle account with Gold. The player can pause a session and go on later, also on the website.
 - You, the Coach, can read its attempts with `practice_sessions`: the puzzles of one session are one practice session whose subject says so, and its coordinates rounds are another one. A session continued after a pause makes a new one. You do not see the session's plan or its summary.

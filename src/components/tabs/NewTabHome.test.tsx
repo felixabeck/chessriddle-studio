@@ -1043,7 +1043,7 @@ test("the English catalogue names the photo only in the Import Game description 
 
 test("compact actions replace their own tab and pass import ownership", async () => {
   await render();
-  expect(host.querySelectorAll("[data-home-action]")).toHaveLength(10);
+  expect(host.querySelectorAll("[data-home-action]")).toHaveLength(9);
   expect(
     [...host.querySelectorAll("[data-home-action]")].map((action) => ({
       emoji: action.querySelector('[aria-hidden="true"]')?.textContent,
@@ -1053,7 +1053,6 @@ test("compact actions replace their own tab and pass import ownership", async ()
     { emoji: "🤺", label: "Home.Card.PlayChess.Button" },
     { emoji: "🔍", label: "Home.Card.AnalysisBoard.Title" },
     { emoji: "🧩", label: "Home.Card.Puzzle.Title" },
-    { emoji: "📋", label: "TrainingRun.Title" },
     { emoji: "⏳", label: "Home.Card.Endgames.Title" },
     { emoji: "📍", label: "Coordinates.Title" },
     { emoji: "🏋️", label: "Home.Card.TrainOpenings.Title" },
@@ -1084,7 +1083,6 @@ test("compact actions replace their own tab and pass import ownership", async ()
     ["Home.Card.PlayChess.Button", "play"],
     ["Home.Card.AnalysisBoard.Title", "analysis"],
     ["Home.Card.Puzzle.Title", "puzzles"],
-    ["TrainingRun.Title", "training"],
     ["Home.Card.Endgames.Title", "endgames"],
     ["Coordinates.Title", "coordinates"],
   ]) {
@@ -1110,7 +1108,7 @@ test.each([true, false, "failed"] as const)(
     if (available === "failed") mocks.available.mockRejectedValue("server");
     else mocks.available.mockResolvedValue(available);
     await render();
-    expect(host.querySelectorAll("[data-home-action]")).toHaveLength(10);
+    expect(host.querySelectorAll("[data-home-action]")).toHaveLength(9);
     await click("Home.Card.Puzzle.Title");
     expect(store.get(tabsAtom)[0]).toMatchObject({ type: "puzzles", name: "Home.PuzzleTraining" });
     expect(store.get(tabsAtom)[0].puzzleSource).toBe(

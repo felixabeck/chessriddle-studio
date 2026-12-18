@@ -224,6 +224,12 @@ export default function ChessRiddleTraining({
       {t("Puzzle.Source.UseOffline")}
     </Button>
   );
+  const openSession = () =>
+    void runTabCreation({
+      // A tab of its own, so the puzzle on the board stays as it is.
+      create: () => createTab({ tab: { name: t("TrainingRun.Title"), type: "training" }, setTabs }),
+      onError: (error) => notifyUnlessCancelled(t("Common.Error"), error),
+    });
   const openAnalysis =
     phase === "verdict" && puzzle && verdict
       ? () =>
@@ -400,6 +406,7 @@ export default function ChessRiddleTraining({
                 onOpenSettings={() => setSettingsOpen(true)}
                 onOpenShortcuts={() => setShortcutsOpen(true)}
                 onOpenWebsite={() => website.open({ page: "home" })}
+                onOpenSession={run ? undefined : openSession}
               />
               {website.error && <TrainingError id={id} error={website.error} />}
               <VariationTreeCard

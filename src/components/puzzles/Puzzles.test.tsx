@@ -40,6 +40,7 @@ import {
   puzzleWorkspaceGenerationAtom,
   selectedPuzzleDbAtom,
   trackPuzzleTimeAtom,
+  activeTabAtom,
   tabsAtom,
 } from "@/state/atoms";
 import { chessRiddleTrainingSessions as sessions } from "@/state/chessRiddleTraining";
@@ -413,6 +414,11 @@ test.each([undefined, "offline", "chessriddle"] as const)(
       // The switch is always there; it offers ChessRiddle only while it is available.
       expect(document.querySelector('[aria-label="Puzzle.Source.Label"]')).not.toBeNull();
       expect(document.querySelector('input[value="chessriddle"]') !== null).toBe(available);
+      // The width check measures exactly the sources on offer.
+      const measured = [...document.querySelectorAll<HTMLElement>("[data-text]")]
+        .map((text) => text.dataset.text)
+        .filter((text) => text?.startsWith("Puzzle.Source."));
+      expect(measured).toHaveLength(available ? 3 : 2);
       expect(atoms.get(tabsAtom)[0].puzzleSource).toBe(source);
     }
   },
@@ -693,6 +699,46 @@ test("switching from ChessRiddle to the lessons ends the ChessRiddle run", async
     document.querySelector<HTMLInputElement>('input[value="lessons"]')!.click(),
   );
   expect(leave).toHaveBeenCalledWith("puzzles-test");
+});
+
+test("a training session opens in a tab of its own and leaves the puzzle as it is", async () => {
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  const atoms = await renderSource("chessriddle");
+  await act(async () => sessions.append("puzzles-test", "e7e5"));
+  const before = sessions.get("puzzles-test");
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>("[data-training-session-open]")!.click(),
+  );
+  const tabs = atoms.get(tabsAtom);
+  expect(tabs.map(({ type, name }) => [type, name])).toEqual([
+    ["puzzles", expect.any(String)],
+    ["training", "TrainingRun.Title"],
+  ]);
+  expect(atoms.get(activeTabAtom)).toBe(tabs[1].value);
+  expect(sessions.get("puzzles-test")).toBe(before);
+});
+
+test.each([
+  { room: 99, fits: false },
+  { room: 100, fits: true },
+])("with $room px for content of 100 px, fits on one line: $fits", async ({ room, fits }) => {
+  const isRuler = (element: Element) =>
+    element.parentElement?.getAttribute("aria-hidden") === "true" &&
+    element.querySelector("[data-text]") !== null;
+  const measure = vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: Element) {
+      return new DOMRect(0, 0, isRuler(this) ? 100 : room, 20);
+    });
+  mocks.chessriddleTrainingAvailable.mockResolvedValue(true);
+  await renderSource("chessriddle");
+  measure.mockRestore();
+  const button = document.querySelector("[data-training-session-open]")!;
+  expect(button.getAttribute("aria-label")).toBe("TrainingRun.Title");
+  expect(button.textContent).toBe(fits ? "📋TrainingRun.Title" : "📋");
+  expect(
+    document.querySelector('[aria-label="Puzzle.Source.Label"]')!.getAttribute("data-orientation"),
+  ).toBe(fits ? "horizontal" : "vertical");
 });
 
 test("ChessRiddle is usable after offline restore fails, and switching keeps both sessions", async () => {

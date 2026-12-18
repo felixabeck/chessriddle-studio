@@ -2,10 +2,10 @@
 id: training-sessions
 title: 训练课程
 summary: ChessRiddle 的引导式训练，包括热身、主练习和放松。
-source: ddf3ca6ec8046451
+source: 471bac55464751ff
 ---
 
-训练课程把多种练习依次排在一起：不同类型的题目和坐标练习。打开 [[page:new-tab]]，点击 {{label:TrainingRun.Title}}。需要在 [[page:accounts]] 中连接 ChessRiddle 账户，并拥有 ChessRiddle Gold。
+训练课程把多种练习依次排在一起：不同类型的题目和坐标练习。打开 [[page:new-tab]]，点击 {{label:Home.Card.Puzzle.Title}}，在选中 {{label:Puzzle.Source.ChessRiddle}} 时点击面板顶部的 {{label:TrainingRun.Title}}。它会在单独的标签页中打开，因此你正在做的题目保持不变。面板较窄时，按钮只显示图标 📋。需要在 [[page:accounts]] 中连接 ChessRiddle 账户，并拥有 ChessRiddle Gold。
 
 - {{label:TrainingRun.Quickstart}}：选择时长、{{label:TrainingRun.Focus}}（{{label:Training.Tactics}} 或 {{label:TrainingRun.Visualization}}）和 {{label:Training.Settings.Difficulty}}，然后点击 {{label:Coordinates.Start}}。题目会根据你的等级分选择。
 - {{label:TrainingRun.MyPlans}}：开始你在 chessriddle.com 上的计划。{{label:TrainingRun.EditPlan}} 和 {{label:TrainingRun.ManagePlans}} 会打开网站，你在那里创建和更改计划。

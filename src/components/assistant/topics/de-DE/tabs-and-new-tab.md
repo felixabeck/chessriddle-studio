@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Tabs und die Seite Neuer Tab
 summary: Tabs öffnen, wechseln, neu anordnen, umbenennen, duplizieren und schließen sowie Aufgaben auf der Seite Neuer Tab starten.
-source: 5b40115565b0efe8
+source: f327efa6305bacd9
 ---
 
 Die Navigationsleiste am oberen Rand enthält das Anwendungsmenü, einen angehefteten Link zu [[page:library]] ({{label:SideBar.Library}}), alle geöffneten Seitentabs ([[page:accounts]], [[page:engines]], [[page:settings]]), deine Brett-Tabs sowie die Schaltflächen {{label:Navigation.Feedback}} und {{label:Navigation.Assistant}}.
@@ -13,7 +13,6 @@ Auf [[page:new-tab]] starten die Aktionsschaltflächen einen Arbeitsablauf im ak
 - {{label:Home.Card.PlayChess.Button}}: Gegen eine Engine oder einen anderen Menschen spielen.
 - {{label:Home.Card.AnalysisBoard.Title}}: Ein leeres Analysebrett öffnen.
 - {{label:Home.Card.Puzzle.Title}}: Das Taktiktraining öffnen.
-- {{label:TrainingRun.Title}}: Geführtes Training aus verschiedenen Übungen.
 - {{label:Home.Card.Endgames.Title}}: Theoretische Endspiele gegen Studio üben.
 - {{label:Coordinates.Title}}: Lerne die Namen der Felder.
 - {{label:Home.Card.NewRepertoire.Title}}: Eine neue Eröffnungsrepertoire-Datei anlegen.

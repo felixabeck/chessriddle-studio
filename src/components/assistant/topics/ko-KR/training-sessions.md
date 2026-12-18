@@ -2,10 +2,10 @@
 id: training-sessions
 title: 훈련 세션
 summary: 워밍업, 메인, 쿨다운으로 이어지는 ChessRiddle 안내형 세션입니다.
-source: ddf3ca6ec8046451
+source: 471bac55464751ff
 ---
 
-훈련 세션은 여러 유형의 퍼즐과 좌표 라운드를 차례로 이어서 진행합니다. [[page:new-tab]]을 열고 {{label:TrainingRun.Title}}을 클릭하세요. [[page:accounts]]에서 연결한 ChessRiddle 계정과 ChessRiddle Gold가 필요합니다.
+훈련 세션은 여러 유형의 퍼즐과 좌표 라운드를 차례로 이어서 진행합니다. [[page:new-tab]]을 열고 {{label:Home.Card.Puzzle.Title}}을 클릭한 다음, {{label:Puzzle.Source.ChessRiddle}}을 선택한 상태에서 패널 위쪽의 {{label:TrainingRun.Title}}을 클릭하세요. 별도의 탭에서 열리므로 풀던 퍼즐은 그대로 남습니다. 패널이 좁으면 버튼에 아이콘 📋만 표시됩니다. [[page:accounts]]에서 연결한 ChessRiddle 계정과 ChessRiddle Gold가 필요합니다.
 
 - {{label:TrainingRun.Quickstart}}: 시간, {{label:TrainingRun.Focus}}({{label:Training.Tactics}} 또는 {{label:TrainingRun.Visualization}}), {{label:Training.Settings.Difficulty}}를 고른 뒤 {{label:Coordinates.Start}}을 클릭하세요. 퍼즐은 내 레이팅에 맞춰 나옵니다.
 - {{label:TrainingRun.MyPlans}}: chessriddle.com에서 만든 내 플랜을 시작합니다. {{label:TrainingRun.EditPlan}}과 {{label:TrainingRun.ManagePlans}}는 플랜을 만들고 바꾸는 웹사이트를 엽니다.

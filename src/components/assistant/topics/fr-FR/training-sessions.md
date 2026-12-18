@@ -2,10 +2,10 @@
 id: training-sessions
 title: Séances d'entraînement
 summary: Une séance guidée de ChessRiddle avec échauffement, partie principale et retour au calme.
-source: ddf3ca6ec8046451
+source: 471bac55464751ff
 ---
 
-Une séance d'entraînement enchaîne plusieurs exercices : des problèmes de différents types et des manches de coordonnées. Ouvrez [[page:new-tab]] et cliquez sur {{label:TrainingRun.Title}}. Il faut un compte ChessRiddle connecté dans [[page:accounts]] et ChessRiddle Gold.
+Une séance d'entraînement enchaîne plusieurs exercices : des problèmes de différents types et des manches de coordonnées. Ouvrez [[page:new-tab]], cliquez sur {{label:Home.Card.Puzzle.Title}} puis, avec {{label:Puzzle.Source.ChessRiddle}} sélectionné, sur {{label:TrainingRun.Title}} en haut du panneau. La séance s'ouvre dans son propre onglet : votre problème reste tel quel. Dans un panneau étroit, le bouton n'affiche que son icône 📋. Il faut un compte ChessRiddle connecté dans [[page:accounts]] et ChessRiddle Gold.
 
 - {{label:TrainingRun.Quickstart}} : choisissez le temps, {{label:TrainingRun.Focus}} ({{label:Training.Tactics}} ou {{label:TrainingRun.Visualization}}) et {{label:Training.Settings.Difficulty}}, puis cliquez sur {{label:Coordinates.Start}}. Les problèmes suivent vos classements.
 - {{label:TrainingRun.MyPlans}} : démarrez l'un de vos propres plans de chessriddle.com. {{label:TrainingRun.EditPlan}} et {{label:TrainingRun.ManagePlans}} ouvrent le site web, où vous créez et modifiez les plans.

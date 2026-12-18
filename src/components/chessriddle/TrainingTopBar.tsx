@@ -13,6 +13,7 @@ import { trainingDepth } from "@/utils/chessRiddleTraining";
 import { fitMenuToWindow } from "@/components/common/menuFit";
 import { trainingModeSections } from "./trainingLabels";
 import TrainingTimer from "./TrainingTimer";
+import TrainingSessionButton from "./TrainingSessionButton";
 import { useTrainingTree } from "./useTrainingSession";
 import classes from "./TrainingTopBar.module.css";
 
@@ -32,6 +33,7 @@ export default function TrainingTopBar({
   onOpenSettings,
   onOpenShortcuts,
   onOpenWebsite,
+  onOpenSession,
 }: {
   id: string;
   state: TrainingSession;
@@ -43,6 +45,8 @@ export default function TrainingTopBar({
   onOpenSettings: () => void;
   onOpenShortcuts: () => void;
   onOpenWebsite: () => void;
+  /** Opens a training session; missing inside one. */
+  onOpenSession?: () => void;
 }) {
   const { t } = useTranslation();
   const { puzzle, phase, treeStore, source, mode } = state;
@@ -205,6 +209,7 @@ export default function TrainingTopBar({
         </span>
       )}
       <div className={classes.end}>
+        {onOpenSession && <TrainingSessionButton onOpen={onOpenSession} />}
         <Tooltip
           label={ratingDetails}
           multiline
