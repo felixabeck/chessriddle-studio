@@ -91,7 +91,9 @@ const tournament = {
 const game = {
   id: 1,
   white: "Alice",
+  white_id: 1,
   black: "Bob",
+  black_id: 2,
   white_elo: 0,
   black_elo: 0,
   date: "2026.11.01",
@@ -362,7 +364,7 @@ test("board-panel GamesTable renders the shared date preset and Notation cell", 
   expect(cells[4].textContent).toBe(game.result);
 });
 
-test("TournamentCard renders shared Games and Leaderboard presets", async () => {
+test("TournamentCard renders shared Games and cross table presets", async () => {
   await render(
     <TournamentCard
       tournament={{
@@ -380,12 +382,12 @@ test("TournamentCard renders shared Games and Leaderboard presets", async () => 
   expect(cells[5].textContent).toBe("");
   expectNumeric(cells[6]);
   await act(async () => viewStore.getState().setTournamentsActiveTab("leaderboard"));
-  const leaderboard = host.querySelector('[role="tabpanel"][id$="-panel-leaderboard"]')!;
-  const ranks = leaderboard.querySelectorAll<HTMLElement>("tbody tr");
-  expect(ranks.length).toBe(2);
-  for (const row of ranks) {
-    expectNumeric(row.children[0] as HTMLElement);
-    expectNumeric(row.children[2] as HTMLElement);
+  const crossTable = host.querySelector('[role="tabpanel"][id$="-panel-leaderboard"]')!;
+  const players = crossTable.querySelectorAll<HTMLElement>("tbody tr");
+  expect(players.length).toBe(2);
+  for (const row of players) {
+    expectNumeric(row.children[1] as HTMLElement);
+    expectNumeric(row.lastElementChild as HTMLElement);
   }
 });
 
@@ -415,7 +417,7 @@ test.each(["players", "tournaments"])("%s renders French headers", async (view) 
   expect(headers().slice(0, 2)).toEqual(view === "players" ? ["Nom", "Elo"] : ["Nom", "Date"]);
 });
 
-test("TournamentCard renders the German empty leaderboard", async () => {
+test("TournamentCard renders the German empty cross table", async () => {
   mocks.empty = true;
   viewStore.getState().setTournamentsActiveTab("leaderboard");
   await render(<TournamentCard tournament={tournament} file={file} />);

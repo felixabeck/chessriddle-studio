@@ -9,7 +9,9 @@ export function formatPoints(points: number): string {
 }
 
 /** Points over the games with a result: "4½/7". */
-export function formatScore(summary: PlayerTournamentSummary): string {
+export function formatScore(
+    summary: Pick<PlayerTournamentSummary, "points" | "scoredGames">,
+): string {
     return `${formatPoints(summary.points)}/${summary.scoredGames}`;
 }
 

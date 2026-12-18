@@ -135,3 +135,125 @@ test("the database's Tournaments tab adds the user's own points and performance"
         });
     await expect(table).toHaveScreenshot("events-own-results.png");
 });
+
+// The cross table of a selected tournament: a player-by-player grid for a double round robin and
+// one column per round for an open.
+
+const candidates = [
+    "Sindarov, Javokhir",
+    "Giri, Anish",
+    "Caruana, Fabiano",
+    "Wei, Yi",
+    "Nakamura, Hikaru",
+    "Praggnanandhaa, Rameshbabu",
+    "Bluebaum, Matthias",
+    "Esipenko, Andrey",
+];
+const RESULTS = ["1-0", "1/2-1/2", "1/2-1/2", "0-1", "1/2-1/2"] as const;
+
+function tournamentGame(
+    id: number,
+    players: readonly string[],
+    white: number,
+    black: number,
+    round: number,
+) {
+    return {
+        ...firstGame,
+        id,
+        white: players[white],
+        white_id: white + 1,
+        white_elo: 2800 - 10 * white,
+        black: players[black],
+        black_id: black + 1,
+        black_elo: 2800 - 10 * black,
+        date: `2026.10.${String(round).padStart(2, "0")}`,
+        round: String(round),
+        result: RESULTS[(id * 7 + white) % RESULTS.length],
+    };
+}
+
+/** Circle method: in each of the `rounds`, every player meets one new opponent. */
+function pairings(players: readonly string[], rounds: number) {
+    const size = players.length;
+    return Array.from({ length: rounds }, (_, index) => {
+        const round = index % (size - 1);
+        const order = [
+            0,
+            ...Array.from({ length: size - 1 }, (_v, i) => 1 + ((i + round) % (size - 1))),
+        ];
+        return Array.from({ length: size / 2 }, (_v, board) => {
+            const pair = [order[board], order[size - 1 - board]];
+            const [white, black] =
+                (index + board + (index >= size - 1 ? 1 : 0)) % 2 ? pair : pair.reverse();
+            return tournamentGame(1000 + index * size + board, players, white, black, index + 1);
+        });
+    }).flat();
+}
+
+const openPlayers = Array.from({ length: 40 }, (_, i) => `Player, Number ${i + 1}`);
+
+for (const { name, games, columns, snapshot } of [
+    {
+        name: "a double round robin as a grid",
+        games: pairings(candidates, 14),
+        columns: ["Player", "Points", "1", "2", "3", "4", "5", "6", "7", "8", "SB", "Perf."],
+        snapshot: "cross-table-round-robin.png",
+    },
+    {
+        name: "an open by rounds",
+        games: pairings(openPlayers, 9),
+        columns: ["Player", "Points", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Perf."],
+        snapshot: "cross-table-open.png",
+    },
+]) {
+    test(`the cross table shows ${name}`, async ({
+        page,
+        mockScenario,
+        assertAccessible,
+        assertNoHorizontalOverflow,
+    }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await mockScenario({
+            commands: {
+                ...commands,
+                get_games: { result: { data: games, count: games.length } },
+                get_db_game: { databaseGames: games },
+            },
+        });
+        await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
+        await page.getByRole("tab", { name: "Tournaments", exact: true }).click();
+        const panel = page.getByRole("tabpanel", { name: "Tournaments", exact: true });
+        await panel.locator('[data-database-pane="table"] tbody tr').first().click();
+        const card = panel.locator('[data-database-pane="preview"]');
+        await card.getByRole("tab", { name: "Cross table", exact: true }).click();
+        const table = card.getByRole("tabpanel", { name: "Cross table", exact: true });
+        await expect(table.locator("thead th")).toHaveText(columns);
+        await assertNoHorizontalOverflow();
+        await assertAccessible();
+        await expect(card).toHaveScreenshot(snapshot);
+
+        // The player column stays in view while the results scroll under it.
+        const player = table.locator("tbody tr").first().locator("td").first();
+        const before = await player.boundingBox();
+        const scrolled = await table
+            .locator(".mantine-ScrollArea-viewport")
+            .evaluate((viewport) => {
+                viewport.scrollTo({ left: viewport.scrollWidth });
+                return viewport.scrollLeft;
+            });
+        expect(scrolled).toBeGreaterThan(0);
+        expect((await player.boundingBox())!.x).toBeCloseTo(before!.x, 0);
+        await expect(card).toHaveScreenshot(snapshot.replace(".png", "-scrolled.png"));
+
+        // A result opens its own game.
+        const last = games.at(-1)!;
+        await table
+            .getByRole("button", { name: `${last.white} – ${last.black} · ${last.result}` })
+            .first()
+            .click();
+        await expect(
+            page.getByRole("tab", { name: `${last.white} - ${last.black}` }),
+        ).toBeVisible();
+    });
+}

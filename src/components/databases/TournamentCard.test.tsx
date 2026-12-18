@@ -75,7 +75,26 @@ vi.mock("react-i18next", () => ({
       }
       return key;
     },
+    i18n: { language: "en-US" },
   }),
+}));
+// The cross table has its own tests; here it shows its props and opens its last game.
+vi.mock("./TournamentCrossTable", () => ({
+  TournamentCrossTable: ({
+    games,
+    fetching,
+    resetKey,
+    onOpen,
+  }: {
+    games: readonly NormalizedGame[];
+    fetching: boolean;
+    resetKey: string | number;
+    onOpen: (game: NormalizedGame) => void;
+  }) => (
+    <button type="button" data-testid="cross-table" onClick={() => onOpen(games.at(-1)!)}>
+      {JSON.stringify({ games: games.length, fetching, resetKey })}
+    </button>
+  ),
 }));
 vi.mock("zustand", () => ({
   useStore: (_store: unknown, selector: (state: unknown) => unknown) =>
@@ -109,7 +128,7 @@ vi.mock("lucide-react", async (importOriginal) => ({
 }));
 // Keep the table boundary interactive and render the records supplied by TournamentCard.
 vi.mock("mantine-datatable", () => ({
-  DataTable: <Record extends { id?: number; white?: string; name?: string; points?: number }>({
+  DataTable: <Record extends { id?: number; white?: string }>({
     records,
     columns,
     onSortStatusChange,
@@ -122,7 +141,7 @@ vi.mock("mantine-datatable", () => ({
   }: {
     records: Record[];
     columns?: { accessor: string; render?: (game: Record) => ReactNode }[];
-    onSortStatusChange?: (sort: { columnAccessor: string; direction: "asc" | "desc" }) => void;
+    onSortStatusChange: (sort: { columnAccessor: string; direction: "asc" | "desc" }) => void;
     scrollViewportRef?: { current: HTMLDivElement | null };
     rowFactory?: unknown;
     height?: string | number;
@@ -130,22 +149,9 @@ vi.mock("mantine-datatable", () => ({
     customRowAttributes?: (record: Record) => object;
     rowClassName?: (record: Record) => string;
   }) => {
-    if (onSortStatusChange !== undefined) {
-      mocks.gamesRowFactory = rowFactory;
-      mocks.gamesHeight = height;
-    }
-    return onSortStatusChange === undefined ? (
-      <table data-testid="leaderboard">
-        <tbody>
-          {records.map((player, index) => (
-            <tr key={index}>
-              <td>{player.name}</td>
-              <td>{player.points}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    ) : (
+    mocks.gamesRowFactory = rowFactory;
+    mocks.gamesHeight = height;
+    return (
       <div
         ref={(node) => {
           if (scrollViewportRef) {
@@ -578,26 +584,21 @@ async function renderGames() {
   await vi.waitFor(() => expectPage(1, 25, ids(1, 25)));
 }
 
-test.each([
-  { result: "1-0", points: 1 },
-  { result: "0-1", points: 0 },
-  { result: "1/2-1/2", points: 0.5 },
-])(
-  "a self-play game with result $result yields one leaderboard row with $points points",
-  async ({ result, points }) => {
-    const game = { ...games(1)[0], white: "Solo", black: "Solo", result };
-    mocks.getTournamentGames.mockResolvedValue({ data: [game] });
-    await render(file("self-play"));
-    await vi.waitFor(() => {
-      const rows = container.querySelectorAll('[data-testid="leaderboard"] tbody tr');
-      expect(rows).toHaveLength(1);
-      expect(Array.from(rows[0].querySelectorAll("td"), (cell) => cell.textContent)).toEqual([
-        "Solo",
-        String(points),
-      ]);
-    });
-  },
-);
+test("the cross table gets every game of the tournament, not one page, and opens one", async () => {
+  const crossTable = () =>
+    container.querySelector<HTMLButtonElement>('[data-testid="cross-table"]')!;
+  const shown = () => JSON.parse(crossTable().textContent!);
+  mocks.pending = true;
+  await render(file("pagination"));
+  expect(shown()).toEqual({ games: 0, fetching: true, resetKey: tournament.id });
+  mocks.pending = false;
+  await renderGames();
+  expect(shown()).toEqual({ games: 60, fetching: false, resetKey: tournament.id });
+  await act(async () => crossTable().click());
+  await vi.waitFor(() => expect(mocks.createTab).toHaveBeenCalledOnce());
+  // The fixture's last game is game 1; the first would be 60.
+  expect(mocks.createTab.mock.calls[0][0].gameOrigin).toMatchObject({ gameId: 1 });
+});
 
 test("page size 10 displays games 11–20 on the second page", async () => {
   await renderGames();
@@ -978,7 +979,7 @@ test("the pencil and F2 open Edit game data for the selected game while its list
   expect(editTarget()).toBe("1");
   await click("Close edit");
 
-  // Leaderboard sub-tab, or another database tab: the hidden list ignores F2.
+  // Cross table sub-tab, or another database tab: the hidden list ignores F2.
   mocks.tournamentsTab = "leaderboard";
   await render(file("tournament-rows"));
   key(document.body, "F2");

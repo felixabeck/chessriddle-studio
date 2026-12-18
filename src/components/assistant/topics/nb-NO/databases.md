@@ -2,7 +2,7 @@
 id: databases
 title: Databaser, utforsker, stillingssøk, spillere og turneringer
 summary: Legg til eller last ned partidatabaser, velg en referansedatabase, søk etter stillinger i utforskeren og bla gjennom partier, spillere og turneringer.
-source: f07e30e055b560b9
+source: 4449098836be06f8
 ---
 
 Databaser ligger i [[page:library]] ({{label:SideBar.Library}}) sammen med PGN-filene dine, og lagres i [[setting:databases-directory]].
@@ -27,7 +27,7 @@ Inne i tabellvisningen av databasen bytter du mellom {{label:Common.Games}}, {{l
 - Under {{label:Databases.Card.Players}} velger du en spiller for å se {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} og {{label:Home.Personal.Openings}} (et interaktivt åpningstre), pluss FIDE-info via {{label:Databases.FIDE.Info}}. Bruk {{label:Databases.OpeningTree.Prepare}} på {{label:Home.Personal.Openings}} for å ta med valgt linje, farge og {{label:Databases.OpeningTree.Since}}-periode.
 - For å se en spillers offisielle FIDE-ratinger åpner du {{label:Databases.FIDE.Info}} og velger riktig spiller med {{label:Databases.FIDE.ThisIsThePlayer}}. Studio husker valget, viser de gjeldende FIDE-ratingene under spillerens navn og ratinghistorikken i {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} og {{label:Databases.FIDE.Unlink}} retter valget.
 - For en koblet spiller viser partidataene i {{label:Board.Tabs.Info}} og i {{label:Databases.Game.EditData}} FIDE-ratingen fra partiets måned under spillerens Elo-felt; {{label:Databases.FIDE.UseRating}} fyller den inn. Betenkningstiden avgjør mellom langsjakk, hurtigsjakk og lynsjakk. På spillerens kort fyller {{label:Databases.FIDE.FillMissing}} inn FIDE-ratingen fra hvert partis måned i alle spillerens partier uten rating, etter en bekreftelse med antall partier.
-- Under {{label:Databases.Settings.Events}} kan du søke etter turneringer på navn og sortere etter dato, spillere, partier eller gjennomsnittsrating. Velg en turnering for å se partiene: dobbeltklikk på et parti eller trykk Enter for å åpne det, og klikk på blyanten ({{label:Databases.Game.EditData}}) eller trykk F2 for å redigere partidataene. {{label:Databases.Tournament.ShowInGameList}} på en turnering åpner {{label:Common.Games}} filtrert på den turneringen.
+- Under {{label:Databases.Settings.Events}} kan du søke etter turneringer på navn og sortere etter dato, spillere, partier eller gjennomsnittsrating. Velg en turnering for å se partiene: dobbeltklikk på et parti eller trykk Enter for å åpne det, og klikk på blyanten ({{label:Databases.Game.EditData}}) eller trykk F2 for å redigere partidataene. Fanen {{label:Databases.Tournament.CrossTable}} viser hvem som spilte mot hvem og med hvilket resultat; klikk på et resultat for å åpne partiet. {{label:Databases.Tournament.ShowInGameList}} på en turnering åpner {{label:Common.Games}} filtrert på den turneringen.
 
 På spillerkortet åpner du fanen {{label:Home.Personal.Preparation}} for å sammenligne partiene med repertoarfilene dine:
 - Velg motstanderens farge, perioden {{label:Databases.OpeningTree.Since}} og (når nettkontoer er koblet til) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} eller {{label:Databases.Preparation.Both}}. Klikk {{label:Databases.Preparation.Refresh}} for å kjøre sammenligningen på nytt, eller klikk {{label:Databases.OpeningTree.Prepare}} for å åpne utgangsstillingen på et analysebrett med fanens farge og {{label:Databases.OpeningTree.Since}}-periode.

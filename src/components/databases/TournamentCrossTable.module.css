@@ -1,0 +1,68 @@
+.player {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  width: 11rem;
+}
+
+.rank {
+  flex: none;
+  min-width: 1.5rem;
+  text-align: right;
+  color: var(--mantine-color-dimmed);
+  font-variant-numeric: tabular-nums;
+}
+
+.results {
+  display: flex;
+  justify-content: center;
+}
+
+.result {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  padding-inline: 2px;
+  justify-content: center;
+  border-radius: var(--mantine-radius-xs);
+  font-size: var(--mantine-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .result:hover {
+    background: var(--cf-primary-hover);
+  }
+}
+
+.opponent {
+  color: var(--mantine-color-dimmed);
+}
+
+/* Plain white and black: the eval-bar pair's light gray reads as neither on a dot this small. */
+.side {
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 1px solid var(--mantine-color-dimmed);
+  border-radius: 50%;
+}
+
+.side[data-side="white"] {
+  background: var(--mantine-color-white);
+}
+
+.side[data-side="black"] {
+  background: var(--mantine-color-black);
+}
+
+/* Narrow, so that a round robin's columns fit beside the tournament list. */
+.resultCell {
+  padding-inline: 2px !important;
+}
+
+/* A player has no game against themselves. */
+.self {
+  background: var(--cf-surface-inset);
+}

@@ -2,7 +2,7 @@
 id: databases
 title: Bases de dados, explorador, pesquisa de posição, jogadores e torneios
 summary: Adicione ou transfira bases de dados de partidas, escolha uma base de referência, pesquise posições no explorador e consulte partidas, jogadores e torneios.
-source: f07e30e055b560b9
+source: 4449098836be06f8
 ---
 
 As bases de dados ficam em [[page:library]] ({{label:SideBar.Library}}) junto aos seus ficheiros PGN e são guardadas em [[setting:databases-directory]].
@@ -27,7 +27,7 @@ Dentro da vista de tabela da base de dados, alterne entre {{label:Common.Games}}
 - Em {{label:Databases.Card.Players}}, selecione um jogador para consultar {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} e {{label:Home.Personal.Openings}} (uma árvore de aberturas interativa), bem como informação FIDE através de {{label:Databases.FIDE.Info}}. Utilize {{label:Databases.OpeningTree.Prepare}} nas {{label:Home.Personal.Openings}} para manter a linha, a cor e o período {{label:Databases.OpeningTree.Since}} selecionados.
 - Para ver os ratings FIDE oficiais de um jogador, abra {{label:Databases.FIDE.Info}} e escolha o jogador certo com {{label:Databases.FIDE.ThisIsThePlayer}}. O Studio lembra-se da escolha, mostra os ratings FIDE atuais sob o nome do jogador e o histórico de rating em {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} e {{label:Databases.FIDE.Unlink}} corrigem a escolha.
 - Para um jogador associado, os dados da partida em {{label:Board.Tabs.Info}} e em {{label:Databases.Game.EditData}} mostram sob o seu campo Elo o rating FIDE do mês da partida; {{label:Databases.FIDE.UseRating}} preenche-o. O ritmo decide entre clássicas, rápidas e blitz. No cartão do jogador, {{label:Databases.FIDE.FillMissing}} preenche o rating FIDE do mês de cada partida em todas as suas partidas sem rating, após uma confirmação com o número de partidas.
-- Em {{label:Databases.Settings.Events}}, pesquise torneios por nome e ordene por data, jogadores, partidas ou Elo médio. Selecione um torneio para ver as suas partidas: faça duplo clique numa partida ou prima Enter para a abrir, e clique no lápis ({{label:Databases.Game.EditData}}) ou prima F2 para editar os dados da partida. {{label:Databases.Tournament.ShowInGameList}} num torneio abre {{label:Common.Games}} filtrados por esse torneio.
+- Em {{label:Databases.Settings.Events}}, pesquise torneios por nome e ordene por data, jogadores, partidas ou Elo médio. Selecione um torneio para ver as suas partidas: faça duplo clique numa partida ou prima Enter para a abrir, e clique no lápis ({{label:Databases.Game.EditData}}) ou prima F2 para editar os dados da partida. O separador {{label:Databases.Tournament.CrossTable}} mostra quem jogou contra quem e com que resultado; clique num resultado para abrir a partida. {{label:Databases.Tournament.ShowInGameList}} num torneio abre {{label:Common.Games}} filtrados por esse torneio.
 
 No cartão de um jogador, abra o separador {{label:Home.Personal.Preparation}} para comparar as partidas dele com os seus ficheiros de repertório:
 - Escolha a cor do adversário, o período {{label:Databases.OpeningTree.Since}} e (com contas online associadas) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} ou {{label:Databases.Preparation.Both}}. Clique em {{label:Databases.Preparation.Refresh}} para repetir a comparação, ou clique em {{label:Databases.OpeningTree.Prepare}} para abrir a posição inicial num tabuleiro de análise utilizando a cor e o período {{label:Databases.OpeningTree.Since}} desse separador.

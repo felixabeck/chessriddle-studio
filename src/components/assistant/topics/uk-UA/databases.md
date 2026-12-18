@@ -2,7 +2,7 @@
 id: databases
 title: Бази даних, оглядач, пошук позицій, гравці та турніри
 summary: Додавання або завантаження баз партій, вибір довідкової бази, пошук позицій в оглядачі та перегляд партій, гравців і турнірів.
-source: f07e30e055b560b9
+source: 4449098836be06f8
 ---
 
 Бази даних містяться в [[page:library]] ({{label:SideBar.Library}}) поряд із вашими файлами PGN і зберігаються в [[setting:databases-directory]].
@@ -27,7 +27,7 @@ source: f07e30e055b560b9
 - У розділі {{label:Databases.Card.Players}} виберіть гравця, щоб переглянути {{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} та {{label:Home.Personal.Openings}} (інтерактивне дерево дебютів), а також інформацію ФІДЕ через {{label:Databases.FIDE.Info}}. Кнопка {{label:Databases.OpeningTree.Prepare}} у вкладці {{label:Home.Personal.Openings}} переносить вибраний варіант, колір і період {{label:Databases.OpeningTree.Since}}.
 - Щоб побачити офіційні рейтинги FIDE гравця, відкрийте {{label:Databases.FIDE.Info}} і виберіть потрібного гравця кнопкою {{label:Databases.FIDE.ThisIsThePlayer}}. Studio запам’ятає вибір, покаже поточні рейтинги FIDE під ім’ям гравця та історію рейтингу в {{label:Databases.FIDE.Info}}. {{label:Databases.FIDE.Change}} і {{label:Databases.FIDE.Unlink}} виправляють вибір.
 - Для пов’язаного гравця дані партії в {{label:Board.Tabs.Info}} і в {{label:Databases.Game.EditData}} показують під його полем Ело рейтинг FIDE за місяць партії; {{label:Databases.FIDE.UseRating}} вписує його. Контроль часу вибирає між класикою, рапідом і бліцом. На картці гравця {{label:Databases.FIDE.FillMissing}} вписує рейтинг FIDE за місяць кожної партії в усі його партії без рейтингу після підтвердження з кількістю партій.
-- У розділі {{label:Databases.Settings.Events}} шукайте турніри за назвою та сортуйте за датою, кількістю гравців, партій або середнім рейтингом Ело. Виберіть турнір, щоб побачити його партії: двічі клацніть партію або натисніть Enter, щоб відкрити її, а щоб змінити дані партії, клацніть олівець ({{label:Databases.Game.EditData}}) або натисніть F2. {{label:Databases.Tournament.ShowInGameList}} у турнірі відкриває {{label:Common.Games}} з фільтром за цим турніром.
+- У розділі {{label:Databases.Settings.Events}} шукайте турніри за назвою та сортуйте за датою, кількістю гравців, партій або середнім рейтингом Ело. Виберіть турнір, щоб побачити його партії: двічі клацніть партію або натисніть Enter, щоб відкрити її, а щоб змінити дані партії, клацніть олівець ({{label:Databases.Game.EditData}}) або натисніть F2. Вкладка {{label:Databases.Tournament.CrossTable}} показує, хто з ким грав і з яким результатом; клацніть результат, щоб відкрити партію. {{label:Databases.Tournament.ShowInGameList}} у турнірі відкриває {{label:Common.Games}} з фільтром за цим турніром.
 
 На картці гравця відкрийте вкладку {{label:Home.Personal.Preparation}}, щоб порівняти його партії з вашими файлами репертуару:
 - Виберіть колір суперника, період {{label:Databases.OpeningTree.Since}} та (за наявності прив’язаних онлайн-акаунтів) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} або {{label:Databases.Preparation.Both}}. Натисніть {{label:Databases.Preparation.Refresh}}, щоб запустити порівняння знову, або натисніть {{label:Databases.OpeningTree.Prepare}}, щоб відкрити початкову позицію на дошці аналізу з кольором і періодом {{label:Databases.OpeningTree.Since}} цієї вкладки.
