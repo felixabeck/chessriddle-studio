@@ -35105,3 +35105,19 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Proof:** screenshot from Felix 2026-12-18 (Players tab of the merged database, Elo column empty); `git grep -n "players::elo\|SET Elo" -- src-tauri/src` shows only the read sites in `queries.rs` and test fixtures.
 * **Fix:** keep `Players.Elo` derived: the rating of the player's most recent game that carries one, refreshed for players whose games changed (dirty set maintained by triggers on Games) inside `refresh_derived_database_data`, and filled for every player on upgrade. Planned in `tasks/plans/2026-12-18-catalog-same-game-cleanup.md`, phase 2.
 * **Found by:** Claude Code (Opus 5.5), build run catalog-same-game-cleanup, 2026-12-18
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### Importing a PGN game of another variant (Atomic, Crazyhouse, King of the Hill …) stores it as a standard chess game
+
+* **ID:** f-20261218-04 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Spotted outside diff:** yes (plan review of the catalog same-game cleanup, root-cause and pgn-index lenses)
+* **Where:** `src-tauri/src/db/mod.rs` `Importer::header` (~923-1003) ignores the `[Variant]` tag; `Games` has no variant column (`create.sql`); a `[FEN]` equal to the standard start is cleared to NULL (~985-987).
+* **Defect:** a game whose `[Variant]` is not standard chess (and is not a Chess960 game with its start FEN) is imported as an ordinary game from the standard start position. Its moves are replayed under standard rules, so it is cut at the first move that is illegal in standard chess (frame marked unplayable) or stored as if standard chess had been played; nothing tells the user.
+* **Failure scenario:** a user imports a Lichess study or broadcast export that contains `[Variant "Atomic"]` or `[Variant "King of the Hill"]` games: they appear in the database as standard games (often truncated), turn up in standard-chess position searches and the explorer, and export back without their `[Variant]` tag.
+* **Proof:** code read at `cee72b952`; measured by the root-cause lens on the 2026-11 Lichess broadcast source files: 4,030 non-standard `[Variant]` games carry no `[FEN]` tag (From Position 3,986, King of the Hill 25, Chess960 18, Fischerandom 1).
+* **Fix:** decide per variant: keep Chess960/From Position games that carry a start FEN (Studio supports them), skip or refuse the others with the importer's existing skipped-game count, so the user sees how many were left out. The catalog conversion's own variant skip (plan 2026-12-18-catalog-same-game-cleanup) is narrower and does not fix ordinary imports.
+* **Found by:** agy root-cause and pgn-index lenses, plan review round 1 of build run catalog-same-game-cleanup, 2026-12-18
