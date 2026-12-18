@@ -35114,7 +35114,7 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 
 ### Importing a PGN game of another variant (Atomic, Crazyhouse, King of the Hill …) stores it as a standard chess game
 
-* **ID:** f-20261218-04 · **Status:** open · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261218-04 · **Status:** handled · **Area:** pgn-import · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Spotted outside diff:** yes (plan review of the catalog same-game cleanup, root-cause and pgn-index lenses)
 * **Where:** `src-tauri/src/db/mod.rs` `Importer::header` (~923-1003) ignores the `[Variant]` tag; `Games` has no variant column (`create.sql`); a `[FEN]` equal to the standard start is cleared to NULL (~985-987).
@@ -35123,6 +35123,8 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Proof:** code read at `cee72b952`; measured by the root-cause lens on the 2026-11 Lichess broadcast source files: 4,030 non-standard `[Variant]` games carry no `[FEN]` tag (From Position 3,986, King of the Hill 25, Chess960 18, Fischerandom 1).
 * **Fix:** decide per variant: keep Chess960/From Position games that carry a start FEN (Studio supports them), skip or refuse the others with the importer's existing skipped-game count, so the user sees how many were left out. The catalog conversion's own variant skip (plan 2026-12-18-catalog-same-game-cleanup) is narrower and does not fix ordinary imports.
 * **Found by:** agy root-cause and pgn-index lenses, plan review round 1 of build run catalog-same-game-cleanup, 2026-12-18
+* **Handled:** 2026-12-18: the importer skips games of variants Studio cannot replay and keeps Chess960 and set-up games (`4c5b7c503`, `is_supported_variant`); a PGN import now tells the user how many games it left out (catalog commit of the same day, `notifySkippedGames`). Test `a_pgn_import_reports_the_games_of_variants_it_leaves_out`.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"2dc66e259e4f2bce0bb91c8729fdb748fc33af81399976739e4a1f47c8475276","header_sha256":"ae6c873fea547314a871f104b2f0dd57e0f2bf80e5cf121ae1c4600cbdba8fbb","header_status":"handled","input_sha256":"7f3203fa7eb0821cef48b65ba535893e7c508d16915bd59184b0e903caac9192","kind":"mutation-receipt","operation":"837201b82d64b187c08963f2bbd8f26c65971d4c8f9100dd233c73ff9608bad7","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-04"],"target":"f-20261218-04","v":1} -->
 
 ---
 
