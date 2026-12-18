@@ -1786,6 +1786,7 @@ pub(crate) async fn disconnect_chessriddle(
 mod tests {
     use super::*;
     use crate::chessriddle_training::{TrainingMode, TrainingPuzzleType, TrainingSettingField};
+    use crate::coach::test_server::{self, TestServer};
     use crate::credentials::{CredentialStore, MemoryCredentialStore};
 
     #[test]
@@ -2309,8 +2310,8 @@ mod tests {
     struct Fixture {
         endpoints: Endpoints,
         state: Arc<ServerState>,
-        shutdown: Option<oneshot::Sender<()>>,
-        task: Option<tokio::task::JoinHandle<()>>,
+        /// Stops serving when the fixture is dropped.
+        _server: TestServer,
     }
 
     impl Fixture {
@@ -2344,9 +2345,6 @@ mod tests {
                 run_requests: Mutex::new(Vec::new()),
                 credentials,
             });
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            listener.set_nonblocking(true).unwrap();
-            let origin = format!("http://{}", listener.local_addr().unwrap());
             let router = Router::new()
                 .route("/api/v1/desktop-auth/token", post(token))
                 .route("/api/v1/users/me", get(profile))
@@ -2370,17 +2368,8 @@ mod tests {
                 .route("/api/v1/coordinates/submit", post(coordinates_submit))
                 .route("/api/v1/training/*rest", axum::routing::any(training_runs))
                 .with_state(state.clone());
-            let (shutdown, stopped) = oneshot::channel();
-            let task = tokio::spawn(async move {
-                axum::Server::from_tcp(listener)
-                    .unwrap()
-                    .serve(router.into_make_service())
-                    .with_graceful_shutdown(async {
-                        let _ = stopped.await;
-                    })
-                    .await
-                    .unwrap();
-            });
+            let server = test_server::serve(router);
+            let origin = server.url("");
             Self {
                 endpoints: Endpoints::new(
                     "com.chessriddle.studio.dev",
@@ -2389,8 +2378,7 @@ mod tests {
                 )
                 .unwrap(),
                 state,
-                shutdown: Some(shutdown),
-                task: Some(task),
+                _server: server,
             }
         }
 
@@ -2400,23 +2388,6 @@ mod tests {
                 self.endpoints.clone(),
                 http_client().unwrap(),
             )
-        }
-
-        async fn stop(mut self) {
-            if let Some(shutdown) = self.shutdown.take() {
-                let _ = shutdown.send(());
-            }
-            if let Some(task) = self.task.take() {
-                task.await.unwrap();
-            }
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            if let Some(task) = self.task.take() {
-                task.abort();
-            }
         }
     }
 
@@ -2484,7 +2455,6 @@ mod tests {
         assert_eq!(account.evaluation_rating, None);
         assert_eq!(account.best_find_square_score, None);
         assert_eq!(fixture.state.profiles.load(Ordering::SeqCst), 2);
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -2611,7 +2581,6 @@ mod tests {
         ));
         assert!(fixture.state.training_queries.lock().unwrap().is_empty());
         assert_eq!(fixture.state.training_submissions.load(Ordering::SeqCst), 0);
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -2807,7 +2776,6 @@ mod tests {
             ))
             .await
             .unwrap();
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -2834,7 +2802,6 @@ mod tests {
                 .await,
             Err(AccountError::NoMatch)
         ));
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -2856,7 +2823,6 @@ mod tests {
                 .await,
             Err(AccountError::Server)
         ));
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -2933,7 +2899,6 @@ mod tests {
                 .await,
             Err(AccountError::InvalidRequest)
         ));
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -2987,7 +2952,6 @@ mod tests {
             Err(AccountError::InvalidRequest)
         ));
         assert_eq!(fixture.state.hint_bodies.lock().unwrap().len(), sent);
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3028,7 +2992,6 @@ mod tests {
             fixture.state.coordinates_bodies.lock().unwrap().as_slice(),
             vec![expected.unwrap(); 3]
         );
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3123,7 +3086,6 @@ mod tests {
             let refused = ask(RunRequest::Submit(submission())).await;
             assert_eq!(refused.err(), Some(expected), "{status}");
         }
-        fixture.stop().await;
     }
 
     #[test]
@@ -3164,7 +3126,6 @@ mod tests {
             })
         ));
         assert!(fixture.state.training_queries.lock().unwrap().is_empty());
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3203,7 +3164,6 @@ mod tests {
             ("de", "Weiß steht besser.")
         );
         assert_eq!(fixture.state.training_submissions.load(Ordering::SeqCst), 0);
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3229,7 +3189,6 @@ mod tests {
             };
             assert_eq!(verdict.too_short, too_short);
         }
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3259,7 +3218,6 @@ mod tests {
                 ..
             })
         ));
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3356,7 +3314,6 @@ mod tests {
             ));
         }
         assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 0);
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3383,7 +3340,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 0);
-        fixture.stop().await;
     }
 
     #[test]
@@ -3545,7 +3501,6 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(fixture.state.profiles.load(Ordering::SeqCst), 2);
         assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 1);
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3583,7 +3538,6 @@ mod tests {
         );
         assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 1);
         assert_eq!(fixture.state.profiles.load(Ordering::SeqCst), 1);
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3614,7 +3568,6 @@ mod tests {
                 Reply::Status(AccountStatus::ReconnectNeeded)
             ));
             assert!(credentials.list().await.unwrap().is_empty());
-            fixture.stop().await;
         }
     }
 
@@ -3663,7 +3616,6 @@ mod tests {
             Reply::Status(AccountStatus::ReconnectNeeded)
         ));
         assert!(credentials.list().await.unwrap().is_empty());
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3689,7 +3641,6 @@ mod tests {
         );
         assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 2);
         assert_eq!(fixture.state.profiles.load(Ordering::SeqCst), 2);
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3721,7 +3672,6 @@ mod tests {
                 Some("refresh-1")
             );
             assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 2);
-            fixture.stop().await;
         }
     }
 
@@ -3770,7 +3720,6 @@ mod tests {
                 .await,
             Err(AccountError::Browser)
         ));
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3819,7 +3768,6 @@ mod tests {
             .unwrap();
             assert!(matches!(result, Err(error) if error == expected));
             assert!(credentials.list().await.unwrap().is_empty());
-            fixture.stop().await;
         }
     }
 
@@ -3911,7 +3859,6 @@ mod tests {
             assert_eq!(forms.len(), 1);
             assert_eq!(forms[0]["grant_type"], "refresh_token");
             assert_eq!(forms[0]["refresh_token"], "initial-refresh");
-            fixture.stop().await;
         }
     }
 
@@ -3960,7 +3907,6 @@ mod tests {
         assert_eq!(fixture.state.revokes.load(Ordering::SeqCst), 1);
         let forms = fixture.state.forms.lock().unwrap().clone();
         assert_eq!(forms[1]["refresh_token"], "refresh-1");
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -3994,7 +3940,6 @@ mod tests {
                 ));
                 assert_eq!(fixture.state.revokes.load(Ordering::SeqCst), 1);
                 assert_eq!(fixture.state.refreshes.load(Ordering::SeqCst), 1);
-                fixture.stop().await;
             }
         }
     }
@@ -4027,7 +3972,6 @@ mod tests {
         let forms = fixture.state.forms.lock().unwrap().clone();
         assert_eq!(forms[0]["refresh_token"], "initial-refresh");
         assert_eq!(forms[1]["refresh_token"], "refresh-1");
-        fixture.stop().await;
     }
 
     #[tokio::test]
@@ -4082,7 +4026,6 @@ mod tests {
             oauth2::PkceCodeChallenge::from_code_verifier_sha256(&verifier).as_str(),
             query["code_challenge"]
         );
-        fixture.stop().await;
     }
 
     #[tokio::test]

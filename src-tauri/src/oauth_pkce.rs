@@ -623,20 +623,19 @@ pub(crate) fn callback_page(result: CallbackResult) -> Html<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coach::test_server::{self, TestServer};
     use axum::{extract::Form, routing::post, Json};
     use oauth2::TokenResponse;
 
     struct TokenFixture {
         url: String,
         forms: Arc<Mutex<Vec<HashMap<String, String>>>>,
-        shutdown: oneshot::Sender<()>,
-        task: JoinHandle<()>,
+        /// Stops serving when the fixture is dropped.
+        _server: TestServer,
     }
 
     impl TokenFixture {
         fn new(status: axum::http::StatusCode, body: serde_json::Value) -> Self {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let url = format!("http://{}/token", listener.local_addr().unwrap());
             let forms = Arc::new(Mutex::new(Vec::new()));
             let recorded = forms.clone();
             let router = Router::new().route(
@@ -650,27 +649,12 @@ mod tests {
                     }
                 }),
             );
-            let (shutdown, shutdown_rx) = oneshot::channel();
-            let server = axum::Server::from_tcp(listener)
-                .unwrap()
-                .serve(router.into_make_service())
-                .with_graceful_shutdown(async move {
-                    let _ = shutdown_rx.await;
-                });
-            let task = tokio::spawn(async move {
-                server.await.unwrap();
-            });
+            let server = test_server::serve(router);
             Self {
-                url,
+                url: server.url("/token"),
                 forms,
-                shutdown,
-                task,
+                _server: server,
             }
-        }
-
-        async fn stop(self) {
-            let _ = self.shutdown.send(());
-            self.task.await.unwrap();
         }
     }
 
@@ -783,8 +767,6 @@ mod tests {
                 authorizations[name]["code_challenge"],
             );
         }
-        first.stop().await;
-        second.stop().await;
     }
 
     /// The code and the client id a handler was given.
@@ -994,6 +976,5 @@ mod tests {
                 ..
             })
         ));
-        fixture.stop().await;
     }
 }

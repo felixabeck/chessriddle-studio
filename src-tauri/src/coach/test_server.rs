@@ -1,5 +1,5 @@
-//! Doubles for Coach tests: a loopback HTTP server that plays the provider, and a keyring that
-//! can be made to fail.
+//! Test doubles: a loopback HTTP server that plays the remote side, also for the ChessRiddle account
+//! and OAuth tests, and a keyring that can be made to fail.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -59,6 +59,10 @@ impl Drop for TestServer {
 }
 
 /// Serves `router` on an OS-chosen loopback port until the returned handle is dropped.
+///
+/// The drop only signals the shutdown, and nothing may wait for its end without a bound: hyper 0.14
+/// keeps a connection that never carried a request open through a graceful shutdown, and an HTTP
+/// client that is still alive can hold one in its pool for good (f-20261218-08).
 pub(crate) fn serve(router: Router) -> TestServer {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("loopback port");
     listener
