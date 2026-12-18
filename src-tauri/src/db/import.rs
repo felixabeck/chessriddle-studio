@@ -634,6 +634,8 @@ fn emit_preparing<R: tauri::Runtime>(
         elapsed_ms: start.elapsed().as_millis() as u32,
         source_file_name: Some(name.to_owned()),
         phase: Some(crate::progress::WorkPhase::Preparing),
+        cleaned_steps: None,
+        cleanup_steps: None,
     }
     .emit(app);
 }
@@ -679,6 +681,23 @@ impl<R: tauri::Runtime> ConversionProgress<R> {
             elapsed_ms: self.start.elapsed().as_millis() as u32,
             source_file_name,
             phase,
+            cleaned_steps: None,
+            cleanup_steps: None,
+        }
+        .emit(&self.app);
+    }
+
+    /// Reports the duplicate removal after the games are in: `done` of `total` steps.
+    /// `imported_games` keeps the number of games copied.
+    pub(crate) fn cleaning(&self, done: u64, total: u64) {
+        let _ = ConvertProgress {
+            id: self.id.clone(),
+            imported_games: self.games as u32,
+            elapsed_ms: self.start.elapsed().as_millis() as u32,
+            source_file_name: None,
+            phase: Some(crate::progress::WorkPhase::Cleaning),
+            cleaned_steps: Some(u32::try_from(done).unwrap_or(u32::MAX)),
+            cleanup_steps: Some(u32::try_from(total).unwrap_or(u32::MAX)),
         }
         .emit(&self.app);
     }
@@ -1125,8 +1144,16 @@ pub struct ConvertProgress {
     pub imported_games: u32,
     pub elapsed_ms: u32,
     pub source_file_name: Option<String>,
-    // Set while the conversion builds the new database's search index after its games are in.
+    // Set while the conversion builds the new database's search index after its games are in,
+    // and while a merge removes duplicates (`Cleaning`).
     pub phase: Option<crate::progress::WorkPhase>,
+    // While `phase` is `Cleaning`: steps done and steps in all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub cleaned_steps: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub cleanup_steps: Option<u32>,
 }
 
 /// What a finished `convert_pgn` reports beyond the games the new database holds.

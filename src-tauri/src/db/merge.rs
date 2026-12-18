@@ -1,5 +1,6 @@
-//! Builds one database from a base database and further sources, skipping the games a source
-//! shares with what is already in the target (plan `2026-12-05-reference-database-lumbra-lichess`).
+//! Builds one database from a base database and further sources, then removes copies and
+//! unusable games with the same-game rule (`same_game`, plan
+//! `2026-12-18-catalog-same-game-cleanup`; built in plan `2026-12-05-reference-database-lumbra-lichess`).
 //!
 //! A merge is a conversion whose sources are databases: it writes into the empty database the
 //! renderer just created, through the same routine as the PGN import (`write_into_database`), so
@@ -9,10 +10,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use diesel::sql_types::{Binary, Integer, Nullable, Text};
-use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
+use diesel::sql_types::Text;
 
-use super::encoding::{try_iter_mainline_move_bytes, try_iter_mainline_move_bytes_cancellable};
+use super::encoding::try_iter_mainline_move_bytes;
 use super::models::{Event, Game, NewGame, Player, Site};
 use super::ops::{create_game, create_player, create_site, find_or_create_event_edition};
 use super::*;
@@ -20,20 +20,6 @@ use super::*;
 /// The standard start position, which a NULL `FEN` stands for.
 pub(super) const STANDARD_START_FEN: &str =
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-/// Games of the same two players with the same moves count as one within this many days.
-const DUPLICATE_DAY_WINDOW: i64 = 7;
-/// Head-to-head lookup for the duplicate check. It exists only inside the merge's transaction:
-/// with the single-column indexes alone SQLite answered the lookup through `games_plycount_idx`
-/// and read every game of the same length, hours for Lumbra's Gigabase plus Lichess broadcasts.
-pub(super) const CREATE_PAIR_INDEX_SQL: &str =
-    "CREATE INDEX merge_pair_idx ON Games(WhiteID, BlackID, PlyCount)";
-const DROP_PAIR_INDEX_SQL: &str = "DROP INDEX merge_pair_idx";
-/// The target games of one White and Black with the source game's ply count.
-pub(super) const DUPLICATE_CANDIDATES_SQL: &str = "SELECT ID, Date, Result, FEN, Moves \
-     FROM Games INDEXED BY merge_pair_idx WHERE WhiteID = ? AND BlackID = ? AND PlyCount = ?";
-/// The same for a source game without a stored ply count: every length.
-pub(super) const DUPLICATE_CANDIDATES_ANY_LENGTH_SQL: &str = "SELECT ID, Date, Result, FEN, Moves \
-     FROM Games INDEXED BY merge_pair_idx WHERE WhiteID = ? AND BlackID = ?";
 /// The `Info` row naming the catalog databases a merged database was built from.
 pub(super) const CATALOG_SOURCES_INFO: &str = "CatalogSources";
 
@@ -41,9 +27,10 @@ pub(super) const CATALOG_SOURCES_INFO: &str = "CatalogSources";
 #[derive(Debug, Deserialize, Type)]
 pub struct MergeSources {
     // Plain comments: Specta copies doc comments into the bindings with trailing spaces.
-    // Copied in full, without duplicate checks.
+    // Copied first; its games and players keep their rows where copies meet.
     pub base: DatabaseHandle,
-    // Added in order; a game already in the target is skipped.
+    // Added in order; then every copy of one game is merged into one and unusable games are
+    // dropped (the same-game rule).
     pub sources: Vec<DatabaseHandle>,
     pub title: String,
     pub description: Option<String>,
@@ -175,9 +162,6 @@ pub(crate) fn merge_databases_blocking<R: tauri::Runtime>(
                         create_required_indexes(db)?;
                     }
                     merge.load_name_keys(db)?;
-                    if inputs.len() > 1 {
-                        db.batch_execute(CREATE_PAIR_INDEX_SQL)?;
-                    }
                 } else {
                     let title = source_title.clone().unwrap_or_default();
                     merge.add_source(db, &mut source, &title, cancellation, |_| {
@@ -185,8 +169,17 @@ pub(crate) fn merge_databases_blocking<R: tauri::Runtime>(
                     })?;
                 }
             }
-            if inputs.len() > 1 {
-                db.batch_execute(DROP_PAIR_INDEX_SQL)?;
+            let report = super::same_game::clean_database(
+                db,
+                super::same_game::CleanupMode::Build,
+                cancellation,
+                &mut |done, total| progress.cleaning(done, total),
+            )?;
+            log::info!("merge cleanup: {report:?}");
+            if report.games_after == 0 {
+                return Err(Error::InvalidInput(
+                    "the merge kept no game: every game was unusable".into(),
+                ));
             }
             if let Some(catalog_sources) = &catalog_sources {
                 diesel::sql_query("INSERT OR REPLACE INTO Info (Name, Value) VALUES (?, ?)")
@@ -210,84 +203,7 @@ fn database_title(db: &mut SqliteConnection) -> Result<String, Error> {
         .unwrap_or_default())
 }
 
-/// The name key that lets `Steuer, Christopher` and `Christopher Steuer` meet: the name's
-/// alphanumeric tokens after compatibility decomposition, without combining marks, lowercased
-/// and sorted. A name without any alphanumeric character has no key.
-pub(super) fn name_key(name: &str) -> Option<String> {
-    let folded: String = name
-        .nfkd()
-        .filter(|character| !is_combining_mark(*character))
-        .flat_map(char::to_lowercase)
-        .collect();
-    let mut tokens: Vec<&str> = folded
-        .split(|character: char| !character.is_alphanumeric())
-        .filter(|token| !token.is_empty())
-        .collect();
-    if tokens.is_empty() {
-        return None;
-    }
-    tokens.sort_unstable();
-    Some(tokens.join(" "))
-}
-
-/// Dates of one game in two sources: within `DUPLICATE_DAY_WINDOW` days when both are complete,
-/// the same year when either is partial, anything when either has no year.
-pub(super) fn dates_match(left: Option<&str>, right: Option<&str>) -> bool {
-    let (Some(left), Some(right)) = (pgn_date::parts(left), pgn_date::parts(right)) else {
-        return true;
-    };
-    let complete = |(year, month, day): (i32, Option<u32>, Option<u32>)| {
-        NaiveDate::from_ymd_opt(year, month?, day?)
-    };
-    match (complete(left), complete(right)) {
-        (Some(left), Some(right)) => (left - right).num_days().abs() <= DUPLICATE_DAY_WINDOW,
-        _ => left.0 == right.0,
-    }
-}
-
-fn start_fen(fen: Option<&str>) -> &str {
-    match fen {
-        None | Some("") => STANDARD_START_FEN,
-        Some(fen) => fen,
-    }
-}
-
-/// The main-line move bytes of a stored game; a damaged stream fails with the source and game named.
-fn mainline(
-    moves: &[u8],
-    source: &str,
-    game: i32,
-    cancellation: &CancellationToken,
-) -> Result<Vec<u8>, Error> {
-    match try_iter_mainline_move_bytes_cancellable(moves, cancellation) {
-        Ok(bytes) => Ok(bytes.collect()),
-        Err(Error::Cancellation) => Err(Error::Cancellation),
-        Err(error) => Err(Error::InvalidInput(format!(
-            "{source}: game {game} has a damaged move stream ({error})"
-        ))),
-    }
-}
-
-fn is_result(result: Option<&str>) -> bool {
-    matches!(result, Some("1-0" | "0-1" | "1/2-1/2"))
-}
-
 type SourceRow = (Game, Player, Player, Event, Site);
-
-/// A target game between the same two players, read by `DUPLICATE_CANDIDATES_SQL`.
-#[derive(QueryableByName)]
-struct DuplicateCandidate {
-    #[diesel(sql_type = Integer, column_name = "ID")]
-    id: i32,
-    #[diesel(sql_type = Nullable<Text>, column_name = "Date")]
-    date: Option<String>,
-    #[diesel(sql_type = Nullable<Text>, column_name = "Result")]
-    result: Option<String>,
-    #[diesel(sql_type = Nullable<Text>, column_name = "FEN")]
-    fen: Option<String>,
-    #[diesel(sql_type = Binary, column_name = "Moves")]
-    moves: Vec<u8>,
-}
 
 /// Source id → target id caches of the source being read (reset per source) and the target's
 /// players by name key.
@@ -348,8 +264,8 @@ impl Merge {
         Ok(copied)
     }
 
-    /// Streams a further source into the target, skipping duplicates and mapping players by name
-    /// key.
+    /// Streams a further source into the target, mapping players by name key; copies of games
+    /// already in the target are merged afterwards by the same-game pass.
     fn add_source(
         &mut self,
         db: &mut SqliteConnection,
@@ -362,13 +278,16 @@ impl Merge {
         for row in Self::rows(source)? {
             cancellation_check(cancellation)?;
             let (game, white, black, event, site) = row?;
-            // Every source game is validated, also one whose players are new to the target.
-            let source_mainline = mainline(&game.moves, title, game.id, cancellation)?;
-            if !self.absorb_duplicate(db, &game, &source_mainline, &white, &black, cancellation)? {
-                let white_id = self.mapped_player(db, &white)?;
-                let black_id = self.mapped_player(db, &black)?;
-                self.insert(db, &game, white_id, black_id, &event, &site)?;
-            }
+            // Every source game is validated, so a damaged stream names its source.
+            try_iter_mainline_move_bytes(&game.moves).map_err(|error| {
+                Error::InvalidInput(format!(
+                    "{title}: game {} has a damaged move stream ({error})",
+                    game.id
+                ))
+            })?;
+            let white_id = self.mapped_player(db, &white)?;
+            let black_id = self.mapped_player(db, &black)?;
+            self.insert(db, &game, white_id, black_id, &event, &site)?;
             record(&game);
         }
         Ok(())
@@ -381,8 +300,11 @@ impl Merge {
             .load_iter::<(i32, Option<String>), DefaultLoadingMode>(db)?;
         for row in rows {
             let (id, name) = row?;
-            if let Some(key) = name.as_deref().and_then(name_key) {
-                self.name_keys.entry(key).or_default().push(id);
+            if let Some(name) = name.as_deref() {
+                self.name_keys
+                    .entry(super::same_game::name_key(name))
+                    .or_default()
+                    .push(id);
             }
         }
         Ok(())
@@ -413,97 +335,20 @@ impl Merge {
             }
             (_, Some(name)) => name,
         };
-        let key = name_key(name);
-        let id = match key.as_ref().and_then(|key| self.name_keys.get(key)) {
+        let key = super::same_game::name_key(name);
+        let id = match self.name_keys.get(&key) {
             Some(ids) if ids.len() == 1 => ids[0],
             _ => {
                 let id = create_player(db, name)?.id;
-                if let Some(key) = key {
-                    let ids = self.name_keys.entry(key).or_default();
-                    if !ids.contains(&id) {
-                        ids.push(id);
-                    }
+                let ids = self.name_keys.entry(key).or_default();
+                if !ids.contains(&id) {
+                    ids.push(id);
                 }
                 id
             }
         };
         self.players.insert(player.id, id);
         Ok(id)
-    }
-
-    /// The target players a source player may be: every player with the same name key, or for a
-    /// name without key the player of exactly that name.
-    fn candidates(&self, db: &mut SqliteConnection, player: &Player) -> Result<Vec<i32>, Error> {
-        let Some(name) = database_index_name(player.name.as_deref()).filter(|_| player.id != 0)
-        else {
-            return Ok(vec![0]);
-        };
-        match name_key(name) {
-            Some(key) => Ok(self.name_keys.get(&key).cloned().unwrap_or_default()),
-            None => Ok(players::table
-                .filter(players::name.eq(name))
-                .select(players::id)
-                .load::<i32>(db)?),
-        }
-    }
-
-    /// Whether a target game is the same game as the source `game` (then the source game is not
-    /// inserted). Writes: a matched target game without a result takes the source's result
-    /// (decision D2).
-    fn absorb_duplicate(
-        &self,
-        db: &mut SqliteConnection,
-        game: &Game,
-        source_mainline: &[u8],
-        white: &Player,
-        black: &Player,
-        cancellation: &CancellationToken,
-    ) -> Result<bool, Error> {
-        let whites = self.candidates(db, white)?;
-        let blacks = self.candidates(db, black)?;
-        if whites.is_empty() || blacks.is_empty() {
-            return Ok(false);
-        }
-        let source_fen = start_fen(game.fen.as_deref());
-        for (white_id, black_id) in whites
-            .iter()
-            .flat_map(|white_id| blacks.iter().map(move |black_id| (*white_id, *black_id)))
-        {
-            let candidates = match game.ply_count {
-                Some(ply_count) => diesel::sql_query(DUPLICATE_CANDIDATES_SQL)
-                    .bind::<Integer, _>(white_id)
-                    .bind::<Integer, _>(black_id)
-                    .bind::<Integer, _>(ply_count)
-                    .load::<DuplicateCandidate>(db)?,
-                None => diesel::sql_query(DUPLICATE_CANDIDATES_ANY_LENGTH_SQL)
-                    .bind::<Integer, _>(white_id)
-                    .bind::<Integer, _>(black_id)
-                    .load::<DuplicateCandidate>(db)?,
-            };
-            for DuplicateCandidate {
-                id,
-                date,
-                result,
-                fen,
-                moves,
-            } in candidates
-            {
-                if start_fen(fen.as_deref()) != source_fen
-                    || !dates_match(date.as_deref(), game.date.as_deref())
-                    || mainline(&moves, "the database being built", id, cancellation)?
-                        != source_mainline
-                {
-                    continue;
-                }
-                if !is_result(result.as_deref()) && is_result(game.result.as_deref()) {
-                    diesel::update(games::table.find(id))
-                        .set(games::result.eq(game.result.as_deref()))
-                        .execute(db)?;
-                }
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
 
     fn event(&mut self, db: &mut SqliteConnection, event: &Event) -> Result<i32, Error> {
@@ -569,6 +414,8 @@ impl Merge {
                 pawn_home: game.pawn_home,
                 orientation: game.orientation.as_deref(),
                 annotator: game.annotator.as_deref(),
+                white_fide_id: game.white_fide_id,
+                black_fide_id: game.black_fide_id,
             },
         )?;
         Ok(())

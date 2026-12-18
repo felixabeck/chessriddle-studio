@@ -109,6 +109,8 @@ pub enum WorkPhase {
     // Copying or unpacking a native database into a private staging folder before its games are
     // read. Ends at the next frame without a phase.
     Preparing,
+    // Removing duplicates and unusable games from a merged database after its games are in.
+    Cleaning,
 }
 
 impl ProgressState {

@@ -520,6 +520,7 @@ pub(super) fn refresh_derived_database_data_from(
 ) -> Result<(), Error> {
     event_editions::regroup_dirty_names(db, source)?;
     event_summaries::refresh_event_summaries(db, source)?;
+    super::player_ratings::refresh_dirty_player_ratings(db)?;
     let game_count: i64 = games::table.count().get_result(db)?;
     update_info_count(db, "GameCount", game_count)?;
 
@@ -598,51 +599,25 @@ pub(super) fn delete_duplicated_games_blocking(
         cancellation,
         authority,
         &file,
-        delete_duplicated_games_transaction,
+        |db| delete_duplicated_games_transaction(db, cancellation),
     )
 }
 
-pub(super) fn delete_duplicated_games_transaction(db: &mut SqliteConnection) -> Result<(), Error> {
-    // f-20261115-07: one game can be stored with NULL, PGN-placeholder or empty Date/Round and
-    // with NULL or `*` Result (import, export → re-import, save from a tab). Compare those
-    // columns with absence folded, through the signature's own marker set (d-20261102-06).
-    let date = SignatureField::Date.normalized_sql();
-    let round = SignatureField::Round.normalized_sql();
-    let has_photo_rows = scoresheet_photos_table_exists(db)?
-        && scoresheet_photos::table
-            .select(scoresheet_photos::game_id)
-            .limit(1)
-            .first::<i32>(db)
-            .optional()?
-            .is_some();
-    // When ScoresheetPhotos has rows, rank photo-carrying duplicates ahead of plain ones in the
-    // single duplicate window so a photo game survives without a second scan. When the table is
-    // absent or empty, run the original query unchanged.
-    let (join_clause, order_clause) = if has_photo_rows {
-        (
-            "\n                LEFT JOIN ScoresheetPhotos sp ON sp.GameID = g.ID",
-            "CASE WHEN sp.Photos IS NOT NULL THEN 0 ELSE 1 END, g.ID",
-        )
-    } else {
-        ("", "g.ID")
-    };
-    db.batch_execute(&format!(
-        "
-        DELETE FROM Games
-        WHERE ID IN (
-            SELECT ID
-            FROM (
-                SELECT g.ID,
-                    ROW_NUMBER() OVER (PARTITION BY g.EventID, g.SiteID, {round}, g.WhiteID, g.BlackID, g.Moves, {date}, NULLIF(g.UTCTime, ''), g.FEN, COALESCE(g.Result, '*'), g.WhiteElo, g.BlackElo, g.TimeControl ORDER BY {order_clause}) AS RowNum
-                FROM Games g{join_clause}
-            ) AS Subquery
-            WHERE RowNum > 1
-        );
-        ",
-    ))?;
-
+/// "Remove Duplicates": the same-game rule of the catalog build and the merge (`same_game`),
+/// removing copies only. It supersedes the 13-column partition, which kept every copy whose event,
+/// site, ratings or time control differed (plan `2026-12-18-catalog-same-game-cleanup`); the
+/// absent-marker folding of f-20261115-07 lives on in the rule's identical-record clause.
+pub(super) fn delete_duplicated_games_transaction(
+    db: &mut SqliteConnection,
+    cancellation: &CancellationToken,
+) -> Result<(), Error> {
+    super::same_game::clean_database(
+        db,
+        super::same_game::CleanupMode::DuplicatesOnly,
+        cancellation,
+        &mut |_, _| {},
+    )?;
     remove_orphans_and_refresh_derived_data(db)?;
-
     Ok(())
 }
 

@@ -4,13 +4,39 @@ Every catalog download comes from our own GitHub data release or from the author
 release (Stockfish and Leela on GitHub; Maia is our own build), never from the En Croissant server (Felix,
 2026-12-02; a test in `src/utils/db.test.ts` refuses an `encroissant.org` link).
 
-`bash scripts/refresh-catalog-database.sh <lumbra|lichess|tcec|ajcorr> <YYYY-MM> <work dir>` runs every
+`bash scripts/refresh-catalog-database.sh <lumbra|lichess|tcec|ajcorr> <YYYY-MM or YYYY-MM.N> <work dir>` runs every
 step after the download — convert, finish and check, compress and size gate, sign the entry — and
 stops on the first failed check; for Lichess and TCEC it downloads too. It never publishes: it
 prints the `gh release create` command and writes `catalog-entry.json` and `release-notes.md` into
 the work directory, so a person starts each release. After merging the entry into
 `src/catalogs/databases.json`, `bash scripts/refresh-catalog-database.sh sign-catalog` signs the
 catalog. The numbered steps below are what the script does, for checking or doing by hand.
+
+## Every file ships cleaned
+
+Every conversion removes copies of one game and unusable games before the file is hosted (Felix,
+2026-12-18: users get a database that needs no cleanup button; plan
+`2026-12-18-catalog-same-game-cleanup`). The importer skips games of variants Studio cannot replay;
+after the import, one transaction keeps the selected events (TCEC), strips the `[%…]` commands
+(Lichess), then runs the same-game rule in build mode (`src-tauri/src/db/same_game.rs`, the rule of
+the ChessRiddle website's opponent history): it cleans player names (titles, ratings, federation
+codes, a leading comma), drops games with a missing or placeholder player (`NN`, `BYE`, `?`, `*`),
+a set-up start position, no moves, or one player on both sides, and merges the copies of each game,
+filling one copy's gaps from the others. The conversion prints the counts as one
+`CATALOG_CLEANUP {…}` JSON line; the script checks the database against it and lists the counts in
+the release notes. The same rule runs when Studio builds Lumbra + Lichess on the user's computer,
+and behind "Remove Duplicates".
+
+The credit says so: `"cleaned": true` in the entry's `credit` shows "converted and cleaned by …
+(duplicates and unusable games removed)" (CC BY and BY-NC ask that changes be indicated). Author,
+link and licence stay as they are.
+
+**Re-issuing a release.** A new file of the same source release (for example the first cleaned
+file of a release first hosted uncleaned) gets a build id `YYYY-MM.N` with `N` ≥ 2: pass it to the
+script instead of `YYYY-MM`. The month stays the credit's `release`; `N` becomes the entry's
+`edition`; the tag, the asset and `Info.CatalogRelease` use the build id
+(`data-lumbra-2026-12.2`). Installed copies of the first issue are then offered the update, and an
+installed Lumbra + Lichess is offered a rebuild.
 
 The Add database → Web cards come in this order: Lumbra's Gigabase, Lichess Broadcasts, Lumbra +
 Lichess, Ajedrez Data Correspondence, TCEC Engine Games. The combined card has no hosted file:
@@ -52,8 +78,10 @@ the repository (e.g. `~/.cache/lumbra-catalog/$R`), `$W` the checkout.
    `-wal` beside it (observed 2026-12: 4 GB), and a local `.integrity` cache. Delete the `.integrity` file, then fold the WAL in and make it one file:
    `sqlite3 "$D/LumbrasGigabase-$R.db3" "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;"`
    (Studio switches every connection to WAL itself). Then check: `SELECT * FROM Info;` (Title,
-   Description and `CatalogRelease`), `SELECT COUNT(*) FROM Games;` (equal to the PGN's
-   `[Event ` count, `LC_ALL=C grep -c '^\[Event ' …`), `SELECT COUNT(*) FROM Players;`,
+   Description and `CatalogRelease`), `SELECT COUNT(*) FROM Games;` (equal to the
+   cleanup report's `games_after`; its `games_before`, the games imported, is at most the PGN's
+   `[Event ` count, `LC_ALL=C grep -c '^\[Event ' …`, less the games the importer skipped),
+   `SELECT COUNT(*) FROM Players;`,
    `PRAGMA integrity_check;` (must print `ok`), and no `-wal` or `-journal` file left.
 5. **Compress** and gate the size: `zstd -19 --long=27 -T0 "$D/LumbrasGigabase-$R.db3" -o
    "$D/LumbrasGigabase-$R.db3.zst"`. A GitHub release asset must stay under 2 GiB (2,147,483,648

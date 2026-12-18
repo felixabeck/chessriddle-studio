@@ -116,6 +116,29 @@ describe("planReferenceInstall", () => {
         expect(result.requiredBytes).toBe(6000);
     });
 
+    it("replaces a first issue of the same release when the catalog re-issues it", () => {
+        const reissued = catalog.map((entry) =>
+            entry.title === "Base" && "credit" in entry && entry.credit
+                ? { ...entry, credit: { ...entry.credit, edition: 2 } }
+                : entry,
+        );
+        const result = planReferenceInstall(
+            reissued,
+            combined,
+            [],
+            [installed("Base", "2026-12"), installed("Broadcasts", "2026-11")],
+            ["Base.db3", "Broadcasts.db3"],
+            () => false,
+        );
+        expect(result.blocked).toBeUndefined();
+        if (result.blocked) return;
+        expect(result.steps.map((step) => [step.action, step.entry.title])).toEqual([
+            ["replace", "Base"],
+            ["reuse", "Broadcasts"],
+        ]);
+        expect(result.catalogSources).toEqual({ Base: "2026-12.2", Broadcasts: "2026-11" });
+    });
+
     it("leaves out an optional source that is not selected", () => {
         const result = plan([]);
         expect(result.blocked ? [] : result.steps.map((step) => step.entry.title)).toEqual([

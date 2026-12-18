@@ -367,17 +367,19 @@ test("headers omit ID and sortable Games requests both directions with native pl
     (header) => header.textContent === "Board.Database.Games",
   )!;
   expect(gamesHeader.dataset.sortable).toBe("true");
+  // The list opens sorted by games, most first; a click turns the order round and back. The
+  // way back is the first page's cached request, so each direction was asked for at least once.
   for (const direction of ["asc", "desc"] as const) {
     await act(async () => gamesHeader.click());
     await act(async () => vi.advanceTimersByTimeAsync(250));
-    expect(query_players).toHaveBeenLastCalledWith(
+    expect(query_players).toHaveBeenCalledWith(
       file,
       expect.objectContaining({
         options: expect.objectContaining({ sort: "games", direction, page: 1 }),
       }),
       { signal: expect.any(AbortSignal) },
     );
-    expect(mocks.getPlayers).toHaveBeenLastCalledWith(
+    expect(mocks.getPlayers).toHaveBeenCalledWith(
       file,
       expect.objectContaining({
         options: expect.objectContaining({ sort: "games", direction, page: 1 }),

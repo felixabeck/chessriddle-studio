@@ -110,8 +110,15 @@ export type DatabaseCredit = {
     website: string;
     /** Release the hosted file was made from, as `YYYY-MM`. */
     release?: string;
+    /**
+     * A re-issue of the same release (2 or more; absent is the first issue), e.g. the cleaned
+     * file of a release that was first hosted uncleaned. See `catalogBuildId`.
+     */
+    edition?: number;
     /** Project that converted the source into the hosted `.db3`. */
     convertedBy?: string;
+    /** Copies of one game and unusable games were removed in the conversion. */
+    cleaned?: true;
 } & (
     | { license: { name: string; url: string }; permission?: never }
     | { permission: true; license?: never }
@@ -186,7 +193,9 @@ const databaseCreditBase = z.object({
         .string()
         .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
         .optional(),
+    edition: z.number().int().min(2).optional(),
     convertedBy: z.string().min(1).optional(),
+    cleaned: z.literal(true).optional(),
 });
 
 /** Exactly one of `license` and `permission: true`; neither and both fail closed. */
@@ -386,20 +395,32 @@ export function publishedCatalogTitle(
 type SuccessManagedDatabase = Extract<ManagedDatabaseInfo, { type: "success" }>;
 
 /**
+ * The build id of a catalog file: its release (`YYYY-MM`), and for a re-issue of that release
+ * `YYYY-MM.N`. The conversion writes it into `Info.CatalogRelease` and a merge records it per
+ * source in `Info.CatalogSources`, so every installed-copy comparison uses it.
+ */
+export function catalogBuildId(
+    credit: Pick<DatabaseCredit, "release" | "edition"> | null | undefined,
+): string | undefined {
+    if (!credit?.release) return undefined;
+    return credit.edition ? `${credit.release}.${credit.edition}` : credit.release;
+}
+
+/**
  * The installed copy of an older release of a catalog database, which the card
  * may replace: the readable database at the catalog download leaf in the
  * workspace root whose `catalog_release` (written when Studio converted it)
- * differs from the catalog's `credit.release`. Older catalog files carry none.
+ * differs from the catalog's build id. Older catalog files carry none.
  * Unread leaves, linked collections and copies in a folder are never replaced.
  */
 export function outdatedCatalogInstall(
     databases: readonly ManagedDatabaseInfo[],
-    manifest: { title: string; credit?: Pick<DatabaseCredit, "release"> },
+    manifest: { title: string; credit?: Pick<DatabaseCredit, "release" | "edition"> },
 ): SuccessManagedDatabase | null {
-    const release = manifest.credit?.release;
-    if (!release) return null;
+    const build = catalogBuildId(manifest.credit);
+    if (!build) return null;
     const copy = installedCatalogCopy(databases, manifest);
-    return copy && copy.catalog_release !== release ? copy : null;
+    return copy && copy.catalog_release !== build ? copy : null;
 }
 
 /**
@@ -411,8 +432,14 @@ export function installedCatalogCredit(
     credit: DatabaseCredit,
     installedRelease: string | null | undefined,
 ): DatabaseCredit {
-    if (!credit.release || installedRelease === credit.release) return credit;
-    const { release: _release, convertedBy: _convertedBy, ...shared } = credit;
+    if (!credit.release || installedRelease === catalogBuildId(credit)) return credit;
+    const {
+        release: _release,
+        edition: _edition,
+        convertedBy: _convertedBy,
+        cleaned: _cleaned,
+        ...shared
+    } = credit;
     return shared;
 }
 
@@ -451,7 +478,7 @@ export function expectedCatalogSources(
     const { required, optional } = combinedSourceEntries(catalog, combined);
     return Object.fromEntries(
         [...required, ...optional.filter((entry) => selected.includes(entry.title))].map(
-            (entry) => [entry.title, entry.credit?.release ?? ""],
+            (entry) => [entry.title, catalogBuildId(entry.credit) ?? ""],
         ),
     );
 }

@@ -45,6 +45,15 @@ export function useConversionProgress() {
                               phase:
                                   payload.phase ??
                                   (entry.phase === "searchIndex" ? entry.phase : undefined),
+                              cleaning:
+                                  payload.phase === "cleaning" &&
+                                  payload.cleaned_steps != null &&
+                                  payload.cleanup_steps != null
+                                      ? {
+                                            done: payload.cleaned_steps,
+                                            total: payload.cleanup_steps,
+                                        }
+                                      : undefined,
                           }
                         : entry,
                 );

@@ -412,6 +412,7 @@ async fn find_player_tries_the_exact_name_first_and_names_a_database_that_failed
         name: Some("Doe, Jane".into()),
         elo: Some(2010),
         game_count: 42,
+        sort_name: None,
     };
     let fake = Arc::new(Fake {
         contains: vec![player],

@@ -570,3 +570,77 @@ fn write_db_game_headers_removes_unreferenced_player_event_and_site_rows() {
         1
     );
 }
+
+#[test]
+fn a_side_keeps_its_fide_id_only_while_it_names_the_same_player() {
+    let (_dir, app, handle, database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let game = |white: &str, ids: &str| {
+        format!("[White \"{white}\"]\n[Black \"Park, Su\"]\n{ids}\n1. e4 e5 *\n\n")
+    };
+    let inserted = insert_db_game_from_reader(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle.clone(),
+        game("Kim, Lee", "[WhiteFideId \"11\"]\n[BlackFideId \"22\"]\n").as_bytes(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let row = || {
+        let mut db = state
+            .database_repository
+            .connection(&test_target(&database), None)
+            .unwrap();
+        games::table
+            .find(inserted.id)
+            .first::<Game>(&mut *db)
+            .unwrap()
+    };
+    let ids = || (row().white_fide_id, row().black_fide_id);
+    let overwrite = |pgn: String| {
+        write_db_game_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            handle.clone(),
+            inserted.id,
+            pgn,
+            game_row_stamp(&row()),
+            &CancellationToken::new(),
+        )
+        .unwrap()
+    };
+    assert_eq!(ids(), (Some(11), Some(22)));
+    // Saving the game without the tags keeps the ids; another player takes none over.
+    overwrite(game("Kim, Lee", ""));
+    assert_eq!(ids(), (Some(11), Some(22)));
+    overwrite(game("Smith, John", ""));
+    assert_eq!(ids(), (None, Some(22)));
+    overwrite(game("Smith, John", "[WhiteFideId \"33\"]\n"));
+    assert_eq!(ids(), (Some(33), Some(22)));
+
+    write_db_game_headers_blocking(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle.clone(),
+        inserted.id,
+        DbGameHeadersUpdate {
+            white: Some("Smith, John".into()),
+            black: Some("Brown, Bob".into()),
+            white_elo: None,
+            black_elo: None,
+            event: None,
+            site: None,
+            round: None,
+            date: None,
+            result: None,
+            time_control: None,
+        },
+        game_row_stamp(&row()),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(ids(), (Some(33), None));
+}

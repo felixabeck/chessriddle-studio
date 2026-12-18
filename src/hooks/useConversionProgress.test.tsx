@@ -19,7 +19,9 @@ type ConvertProgress = {
   imported_games: number;
   elapsed_ms: number;
   source_file_name: string | null;
-  phase?: "searchIndex" | "preparing" | null;
+  phase?: "searchIndex" | "preparing" | "cleaning" | null;
+  cleaned_steps?: number | null;
+  cleanup_steps?: number | null;
 };
 
 const target: DatabaseHandle = { id: { id: "import-db" }, kind: "database" };
@@ -154,6 +156,19 @@ test("the preparing phase ends at the first frame without a phase", async () => 
   });
   expect(read("data-phase")).toBe("none");
   expect(read("data-source")).toBe("Repertoire.cbh");
+});
+
+test("the cleaning phase carries its own counter, which ends with the phase", async () => {
+  const frame = { id: ownedId, imported_games: 5210, elapsed_ms: 3100, source_file_name: null };
+  await emit({ ...frame, phase: "cleaning", cleaned_steps: 1200, cleanup_steps: 20840 });
+  expect(store.get(databaseConversionStateAtom)[0]).toMatchObject({
+    totalGames: 5210,
+    phase: "cleaning",
+    cleaning: { done: 1200, total: 20840 },
+  });
+  await emit({ ...frame, phase: "searchIndex" });
+  expect(store.get(databaseConversionStateAtom)[0]?.phase).toBe("searchIndex");
+  expect(store.get(databaseConversionStateAtom)[0]?.cleaning).toBeUndefined();
 });
 
 test("never overwrites the conversion target the route owns", async () => {

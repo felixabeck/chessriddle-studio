@@ -10069,6 +10069,7 @@ pub(crate) mod tests {
                 name: Some("Doe, Jane".into()),
                 elo: Some(2010),
                 game_count: 42,
+                sort_name: None,
             }],
             ..Fake::default()
         });

@@ -26,7 +26,8 @@ CREATE TABLE Players (
     ID INTEGER PRIMARY KEY,
     Name TEXT UNIQUE,
     Elo INTEGER,
-    GameCount INTEGER NOT NULL DEFAULT 0
+    GameCount INTEGER NOT NULL DEFAULT 0,
+    SortName TEXT
 );
 
 CREATE TABLE Games (
@@ -52,6 +53,8 @@ CREATE TABLE Games (
     Orientation TEXT CHECK(Orientation IN ('white', 'black') OR Orientation IS NULL),
     Patterns INTEGER,
     Annotator TEXT,
+    WhiteFideID INTEGER,
+    BlackFideID INTEGER,
     FOREIGN KEY(EventID) REFERENCES Events(ID),
     FOREIGN KEY(SiteID) REFERENCES Sites(ID),
     FOREIGN KEY(WhiteID) REFERENCES Players(ID),
@@ -140,3 +143,25 @@ END;
 
 -- Game annotators
 CREATE INDEX games_annotator_idx ON Games(Annotator) WHERE Annotator IS NOT NULL;
+
+-- Player sort names and ratings
+CREATE INDEX players_sort_name_idx ON Players(SortName, ID);
+CREATE TABLE PlayerEloDirty (ID INTEGER PRIMARY KEY);
+CREATE TRIGGER player_elo_insert AFTER INSERT ON Games
+BEGIN
+    INSERT OR IGNORE INTO PlayerEloDirty SELECT NEW.WhiteID WHERE NEW.WhiteID != 0;
+    INSERT OR IGNORE INTO PlayerEloDirty SELECT NEW.BlackID WHERE NEW.BlackID != 0;
+END;
+CREATE TRIGGER player_elo_delete AFTER DELETE ON Games
+BEGIN
+    INSERT OR IGNORE INTO PlayerEloDirty SELECT OLD.WhiteID WHERE OLD.WhiteID != 0;
+    INSERT OR IGNORE INTO PlayerEloDirty SELECT OLD.BlackID WHERE OLD.BlackID != 0;
+END;
+CREATE TRIGGER player_elo_update
+AFTER UPDATE OF WhiteID, BlackID, WhiteElo, BlackElo, Date ON Games
+BEGIN
+    INSERT OR IGNORE INTO PlayerEloDirty SELECT OLD.WhiteID WHERE OLD.WhiteID != 0;
+    INSERT OR IGNORE INTO PlayerEloDirty SELECT OLD.BlackID WHERE OLD.BlackID != 0;
+    INSERT OR IGNORE INTO PlayerEloDirty SELECT NEW.WhiteID WHERE NEW.WhiteID != 0;
+    INSERT OR IGNORE INTO PlayerEloDirty SELECT NEW.BlackID WHERE NEW.BlackID != 0;
+END;

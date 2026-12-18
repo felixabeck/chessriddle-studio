@@ -61,6 +61,7 @@ import {
     combinedUpdateNeeded,
     expectedCatalogSources,
     installedCatalogCopy,
+    catalogBuildId,
     installedCatalogCredit,
     isCombinedCatalogEntry,
     outdatedCatalogInstall,
@@ -1186,6 +1187,47 @@ describe("manifest install-card identity", () => {
                 lumbra,
             ),
         ).toBe(null);
+    });
+
+    it("compares installed copies by build id, so a re-issue of one release is an update", () => {
+        expect(catalogBuildId({ release: "2026-12" })).toBe("2026-12");
+        expect(catalogBuildId({ release: "2026-12", edition: 2 })).toBe("2026-12.2");
+        expect(catalogBuildId({})).toBe(undefined);
+        const reissue = {
+            title: "Lumbra's Gigabase",
+            credit: { release: "2026-12", edition: 2 },
+        };
+        const first = {
+            ...database("lumbra", "Lumbra's Gigabase.db3"),
+            catalog_release: "2026-12",
+        } as ManagedDatabaseInfo;
+        expect(outdatedCatalogInstall([first], reissue)).toBe(first);
+        const current = { ...first, catalog_release: "2026-12.2" } as ManagedDatabaseInfo;
+        expect(outdatedCatalogInstall([current], reissue)).toBe(null);
+    });
+
+    it("drops the cleaned note from the credit of another build of the same release", () => {
+        const credit = {
+            author: "Michael Jansen",
+            website: "https://lumbrasgigabase.com",
+            license: {
+                name: "CC BY-NC 4.0",
+                url: "https://creativecommons.org/licenses/by-nc/4.0/",
+            },
+            release: "2026-12",
+            edition: 2,
+            convertedBy: "ChessRiddle Studio",
+            cleaned: true as const,
+        };
+        expect(installedCatalogCredit(credit, "2026-12.2")).toBe(credit);
+        const {
+            release: _release,
+            edition: _edition,
+            convertedBy: _convertedBy,
+            cleaned: _cleaned,
+            ...shared
+        } = credit;
+        expect(installedCatalogCredit(credit, "2026-12")).toEqual(shared);
     });
 
     it("credits an installed copy of another release without the catalog's release", () => {

@@ -7420,6 +7420,8 @@ mod tests {
                 pawn_home: i32::from(get_pawn_home(chess.board())),
                 orientation: None,
                 annotator: None,
+                white_fide_id: None,
+                black_fide_id: None,
             },
         )
         .unwrap()

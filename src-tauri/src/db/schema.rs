@@ -39,6 +39,8 @@ diesel::table! {
         elo -> Nullable<Integer>,
         #[sql_name = "GameCount"]
         game_count -> Integer,
+        #[sql_name = "SortName"]
+        sort_name -> Nullable<Text>,
     }
 }
 
@@ -89,6 +91,10 @@ diesel::table! {
         patterns -> Nullable<BigInt>,
         #[sql_name = "Annotator"]
         annotator -> Nullable<Text>,
+        #[sql_name = "WhiteFideID"]
+        white_fide_id -> Nullable<Integer>,
+        #[sql_name = "BlackFideID"]
+        black_fide_id -> Nullable<Integer>,
     }
 }
 

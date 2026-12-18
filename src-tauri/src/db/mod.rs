@@ -15,10 +15,12 @@ mod game_selection;
 pub(crate) mod import;
 mod merge;
 mod player_elo_fill;
+mod player_ratings;
 mod player_statistics;
 mod player_tournaments;
 mod queries;
 mod renumber;
+pub(crate) mod same_game;
 pub use self::deletion::*;
 pub use self::export::*;
 pub use self::game_selection::*;
@@ -546,6 +548,8 @@ pub struct TempGame {
     pub white_elo: Option<i32>,
     pub black_name: Option<String>,
     pub black_elo: Option<i32>,
+    pub white_fide_id: Option<i32>,
+    pub black_fide_id: Option<i32>,
     pub result: Option<String>,
     pub time_control: Option<String>,
     pub eco: Option<String>,
@@ -556,6 +560,29 @@ pub struct TempGame {
     pub orientation: Option<String>,
     pub annotator: Option<String>,
     pub scoresheet_photos: Option<String>,
+}
+
+/// Whether a `[Variant]` tag names chess Studio replays: standard chess, or Chess960 and set-up
+/// games, whose start position comes with their `[FEN]` tag.
+pub(super) fn is_supported_variant(variant: &str) -> bool {
+    matches!(
+        variant.trim().to_ascii_lowercase().as_str(),
+        "" | "standard"
+            | "chess"
+            | "chess960"
+            | "chess 960"
+            | "fischerandom"
+            | "from position"
+            | "fromposition"
+    )
+}
+
+/// The FIDE id a `WhiteFideId` or `BlackFideId` tag names: a positive integer (FIDE ids are
+/// below 10^9); `None` for anything else.
+pub(super) fn fide_id_tag(value: &[u8]) -> Option<i32> {
+    btoi::btoi::<i32>(value.trim_ascii())
+        .ok()
+        .filter(|id| *id > 0)
 }
 
 /// The annotator an `Annotator` tag names; `None` for an empty tag or a PGN unknown marker.
@@ -643,6 +670,8 @@ impl TempGame {
             pawn_home: pawn_home as i32,
             orientation: self.orientation.as_deref(),
             annotator: self.annotator.as_deref(),
+            white_fide_id: self.white_fide_id,
+            black_fide_id: self.black_fide_id,
         };
 
         let game_id = create_game(db, new_game)?.id;
@@ -946,6 +975,16 @@ impl Visitor for Importer {
             } else {
                 self.game.black_elo = btoi::btoi(value.as_bytes()).ok();
             }
+        } else if key == b"Variant" {
+            // f-20261218-04: a variant Studio cannot replay (Atomic, Crazyhouse …) would be
+            // stored as standard chess; the game is skipped and counted instead.
+            if !is_supported_variant(&decode_pgn_text(&value.decode())) {
+                self.skip = true;
+            }
+        } else if key == b"WhiteFideId" {
+            self.game.white_fide_id = fide_id_tag(value.as_bytes());
+        } else if key == b"BlackFideId" {
+            self.game.black_fide_id = fide_id_tag(value.as_bytes());
         } else if key == b"TimeControl" {
             self.game.time_control = Some(decode_pgn_text(&value.decode()).into_owned());
         } else if key == b"ECO" {
@@ -1573,6 +1612,10 @@ mod game_text_filter_tests;
 mod merge_tests;
 #[cfg(test)]
 mod renumber_tests;
+#[cfg(test)]
+mod same_game_pass_tests;
+#[cfg(test)]
+mod same_game_tests;
 #[cfg(test)]
 use game_cas_tests::test_game_stamp;
 #[cfg(test)]
@@ -2701,6 +2744,12 @@ where
     ))
 }
 
+/// The FIDE id a side keeps when a game is rewritten without naming one: it belongs to the
+/// player, so it goes when the side names another player.
+fn kept_fide_id(player: i32, stored_player: i32, stored_fide_id: Option<i32>) -> Option<i32> {
+    stored_fide_id.filter(|_| player == stored_player)
+}
+
 fn write_parsed_db_game(
     db: &mut SqliteConnection,
     game_id: i32,
@@ -2717,6 +2766,12 @@ fn write_parsed_db_game(
             let game_time = temp_game.time.clone().or(existing.time);
 
             let (white_id, black_id, event_id, site_id) = temp_game.index_ids(db)?;
+            let white_fide_id = temp_game
+                .white_fide_id
+                .or_else(|| kept_fide_id(white_id, existing.white_id, existing.white_fide_id));
+            let black_fide_id = temp_game
+                .black_fide_id
+                .or_else(|| kept_fide_id(black_id, existing.black_id, existing.black_fide_id));
 
             let minimum_material = temp_game
                 .material_count
@@ -2735,8 +2790,10 @@ fn write_parsed_db_game(
                     games::round.eq(temp_game.round.clone()),
                     games::white_id.eq(white_id),
                     games::white_elo.eq(temp_game.white_elo),
+                    games::white_fide_id.eq(white_fide_id),
                     games::black_id.eq(black_id),
                     games::black_elo.eq(temp_game.black_elo),
+                    games::black_fide_id.eq(black_fide_id),
                     games::white_material.eq(minimal_white_material),
                     games::black_material.eq(minimal_black_material),
                     games::result.eq(temp_game.result.clone()),
@@ -2996,8 +3053,18 @@ fn write_validated_db_game_headers(
                     games::round.eq(validated.round),
                     games::white_id.eq(white_id),
                     games::white_elo.eq(validated.white_elo),
+                    games::white_fide_id.eq(kept_fide_id(
+                        white_id,
+                        existing.white_id,
+                        existing.white_fide_id,
+                    )),
                     games::black_id.eq(black_id),
                     games::black_elo.eq(validated.black_elo),
+                    games::black_fide_id.eq(kept_fide_id(
+                        black_id,
+                        existing.black_id,
+                        existing.black_fide_id,
+                    )),
                     games::result.eq(validated.result),
                     games::time_control.eq(validated.time_control),
                 ))
@@ -4979,6 +5046,8 @@ mod tests {
                 pawn_home: 0,
                 orientation: None,
                 annotator: None,
+                white_fide_id: None,
+                black_fide_id: None,
             },
         )
         .unwrap();
@@ -5057,6 +5126,8 @@ mod tests {
                     pawn_home: 0,
                     orientation: None,
                     annotator: None,
+                    white_fide_id: None,
+                    black_fide_id: None,
                 },
             )
             .unwrap()
@@ -5324,6 +5395,8 @@ mod tests {
                 pawn_home: 0,
                 orientation: None,
                 annotator: None,
+                white_fide_id: None,
+                black_fide_id: None,
             },
         )
         .unwrap()
@@ -5392,7 +5465,8 @@ mod tests {
         insert_test_game(db, white.id, black.id, event.id, site.id);
         insert_test_game(db, white.id, black.id, event.id, site.id);
 
-        db.transaction(delete_duplicated_games_transaction).unwrap();
+        db.transaction(|db| delete_duplicated_games_transaction(db, &CancellationToken::new()))
+            .unwrap();
 
         assert_eq!(games::table.count().get_result::<i64>(db).unwrap(), 1);
         assert_info_counts_match_tables(db);
@@ -5461,7 +5535,8 @@ mod tests {
         assert!(!reexported.contains("[Date \"\"]"));
         assert!(!reexported.contains("[Round \"\"]"));
 
-        db.transaction(delete_duplicated_games_transaction).unwrap();
+        db.transaction(|db| delete_duplicated_games_transaction(db, &CancellationToken::new()))
+            .unwrap();
 
         let mut remaining = games::table
             .select((games::date, games::round, games::result))
@@ -5478,7 +5553,11 @@ mod tests {
     }
 
     #[test]
-    fn deleting_duplicate_games_keeps_games_that_differ_in_fen_result_ratings_or_time_control() {
+    // The same-game rule (plan 2026-12-18-catalog-same-game-cleanup): copies of one game merge
+    // even when their result, ratings or time control differ (the survivor is filled from the
+    // others); another start position is another game.
+    fn deleting_duplicate_games_merges_copies_that_differ_in_result_ratings_or_time_control_but_not_in_fen(
+    ) {
         fn remaining_after_duplicate_delete<F>(mutate: F) -> i64
         where
             F: FnOnce(&mut SqliteConnection, i32, i32),
@@ -5491,7 +5570,8 @@ mod tests {
             let first = insert_test_game(db, white.id, black.id, event.id, site.id);
             let second = insert_test_game(db, white.id, black.id, event.id, site.id);
             mutate(db, first.id, second.id);
-            db.transaction(delete_duplicated_games_transaction).unwrap();
+            db.transaction(|db| delete_duplicated_games_transaction(db, &CancellationToken::new()))
+                .unwrap();
             games::table.count().get_result::<i64>(db).unwrap()
         }
 
@@ -5520,7 +5600,7 @@ mod tests {
                     .execute(db)
                     .unwrap();
             }),
-            2,
+            1,
             "Result"
         );
         assert_eq!(
@@ -5534,7 +5614,7 @@ mod tests {
                     .execute(db)
                     .unwrap();
             }),
-            2,
+            1,
             "WhiteElo"
         );
         assert_eq!(
@@ -5548,7 +5628,7 @@ mod tests {
                     .execute(db)
                     .unwrap();
             }),
-            2,
+            1,
             "BlackElo"
         );
         assert_eq!(
@@ -5562,7 +5642,7 @@ mod tests {
                     .execute(db)
                     .unwrap();
             }),
-            2,
+            1,
             "TimeControl"
         );
     }
@@ -5657,6 +5737,8 @@ mod tests {
                 pawn_home: 0,
                 orientation: None,
                 annotator: None,
+                white_fide_id: None,
+                black_fide_id: None,
             },
         ) {
             Err(diesel::result::Error::DatabaseError(_, _)) => {}
@@ -7840,6 +7922,8 @@ mod tests {
                         pawn_home: 0xffff,
                         orientation: None,
                         annotator: None,
+                        white_fide_id: None,
+                        black_fide_id: None,
                     })
                     .execute(db)?;
             }
@@ -7889,6 +7973,8 @@ mod tests {
                         pawn_home: 0xffff,
                         orientation: None,
                         annotator: None,
+                        white_fide_id: None,
+                        black_fide_id: None,
                     })
                     .execute(db)?;
             }
@@ -7947,18 +8033,22 @@ mod tests {
                 orientation: None,
                 annotator: None,
                 patterns: None,
+                white_fide_id: None,
+                black_fide_id: None,
             },
             Player {
                 id: 1,
                 name: Some("White".into()),
                 elo: None,
                 game_count: 0,
+                sort_name: None,
             },
             Player {
                 id: 2,
                 name: Some("Black".into()),
                 elo: None,
                 game_count: 0,
+                sort_name: None,
             },
             Event {
                 id: 1,
@@ -10093,9 +10183,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rated.count, None);
-        assert!(
-            rated.data.is_empty(),
-            "Players.Elo is not written from game ratings, so a rating band matches nobody"
+        // f-20261218-02: Players.Elo is the rating of the player's latest rated game.
+        assert_eq!(
+            rated
+                .data
+                .iter()
+                .map(|player| (player.name.as_deref(), player.elo))
+                .collect::<Vec<_>>(),
+            [(Some("Carlsen"), Some(2860))]
         );
 
         let tournaments = get_tournaments_blocking(
@@ -11417,6 +11512,8 @@ mod tests {
                 pawn_home: 0,
                 orientation: None,
                 annotator: None,
+                white_fide_id: None,
+                black_fide_id: None,
             },
         )
         .unwrap()

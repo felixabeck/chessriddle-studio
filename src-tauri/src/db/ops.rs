@@ -9,7 +9,12 @@ pub fn create_player(
 ) -> Result<Player, diesel::result::Error> {
     use crate::db::schema::players;
 
-    let new_player = NewPlayer { name, elo: None };
+    let sort_name = crate::db::same_game::sort_name(name);
+    let new_player = NewPlayer {
+        name,
+        elo: None,
+        sort_name: &sort_name,
+    };
 
     let player = diesel::insert_or_ignore_into(players::table)
         .values(&new_player)

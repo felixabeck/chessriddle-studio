@@ -108,6 +108,12 @@ function ConversionProgressRows({ entries }: { entries: DatabaseConversionEntry[
         const indexing = entry.phase === "searchIndex";
         // A native database is being copied or unpacked before its games are read.
         const preparing = entry.phase === "preparing";
+        // The games are in; copies of one game and unusable games are being removed.
+        const cleaning = entry.phase === "cleaning" ? entry.cleaning : undefined;
+        const cleaningPercent =
+          cleaning && cleaning.total > 0
+            ? Math.min(100, (cleaning.done / cleaning.total) * 100)
+            : 0;
         return (
           <Fragment key={entry.id}>
             <Group
@@ -137,6 +143,12 @@ function ConversionProgressRows({ entries }: { entries: DatabaseConversionEntry[
                 <Text size="xs" c="dimmed" className="wrap-anywhere">
                   {t("Databases.Add.PreparingDatabase")}
                 </Text>
+              ) : entry.phase === "cleaning" ? (
+                <Text size="xs" c="dimmed" className="wrap-anywhere">
+                  {t("Databases.Reference.RemovingDuplicates", {
+                    percent: formatNumber(Math.floor(cleaningPercent), i18n.language),
+                  })}
+                </Text>
               ) : (
                 entry.totalGames > 0 && (
                   <Text size="xs" c="dimmed" className="wrap-anywhere">
@@ -165,13 +177,19 @@ function ConversionProgressRows({ entries }: { entries: DatabaseConversionEntry[
                 </Button>
               )}
             </Group>
-            {expectedGames > 0 && (
+            {(expectedGames > 0 || cleaning) && (
               <Progress
                 size="xs"
                 mx="xs"
                 mb={6}
                 animated={indexing}
-                value={indexing ? 100 : Math.min(100, (entry.totalGames / expectedGames) * 100)}
+                value={
+                  indexing
+                    ? 100
+                    : cleaning
+                      ? cleaningPercent
+                      : Math.min(100, (entry.totalGames / expectedGames) * 100)
+                }
                 aria-label={heading}
               />
             )}

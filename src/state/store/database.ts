@@ -297,7 +297,8 @@ export function forgetDatabaseTabTransients(tabId: string) {
 export const defaultPlayersQueryOptions: QueryOptions<PlayerSort> = {
     page: 1,
     pageSize: 25,
-    sort: "name",
+    // The most-played players first (Felix, 2026-12-18).
+    sort: "games",
     direction: "desc",
     skipCount: false,
 };

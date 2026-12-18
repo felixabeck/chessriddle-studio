@@ -1894,6 +1894,12 @@ pub(super) fn game_row_stamp_with_photos(game: &Game, scoresheet_photos: Option<
         hash.update(b"annotator");
         text!(game.annotator);
     }
+    // Preserve the exact earlier stamp for rows without a FIDE id.
+    if game.white_fide_id.is_some() || game.black_fide_id.is_some() {
+        hash.update(b"fide_ids");
+        optional_integer!(game.white_fide_id);
+        optional_integer!(game.black_fide_id);
+    }
     // Preserve the exact pre-scoresheet-photos stamp for rows without a photo reference.
     if let Some(photos) = scoresheet_photos {
         hash.update(b"scoresheet_photos");
@@ -2170,9 +2176,15 @@ pub(super) fn get_players_blocking(
                 SortDirection::Asc => sql_query.order(players::id.asc()),
                 SortDirection::Desc => sql_query.order(players::id.desc()),
             },
+            // The folded name (`same_game::sort_name`): accents, case and punctuation do not
+            // decide the order.
             PlayerSort::Name => match query.options.direction {
-                SortDirection::Asc => sql_query.order((players::name.asc(), players::id.asc())),
-                SortDirection::Desc => sql_query.order((players::name.desc(), players::id.desc())),
+                SortDirection::Asc => {
+                    sql_query.order((players::sort_name.asc(), players::id.asc()))
+                }
+                SortDirection::Desc => {
+                    sql_query.order((players::sort_name.desc(), players::id.desc()))
+                }
             },
             PlayerSort::Elo => match query.options.direction {
                 SortDirection::Asc => sql_query.order((players::elo.asc(), players::id.asc())),

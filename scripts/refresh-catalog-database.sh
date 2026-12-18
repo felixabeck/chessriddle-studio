@@ -50,11 +50,17 @@ if [ "${1:-}" = "sign-catalog" ]; then
   exit 0
 fi
 
-[ "$#" -eq 3 ] || die "usage: $0 <lumbra|lichess|tcec|ajcorr> <release YYYY-MM> <work dir> | sign-catalog"
+[ "$#" -eq 3 ] || die "usage: $0 <lumbra|lichess|tcec|ajcorr> <build YYYY-MM or YYYY-MM.N> <work dir> | sign-catalog"
 SOURCE="$1"
+# The build id: the source's release month, or `YYYY-MM.N` (N >= 2) for a re-issue of that month
+# (plan 2026-12-18-catalog-same-game-cleanup). The month is what upstream calls the release and
+# what the credit shows; the build id names the tag, the asset and Info.CatalogRelease.
 RELEASE="$2"
 WORK="$3"
-[[ "$RELEASE" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || die "release must be YYYY-MM, got $RELEASE"
+[[ "$RELEASE" =~ ^[0-9]{4}-(0[1-9]|1[0-2])(\.([2-9]|[1-9][0-9]+))?$ ]] || die "build must be YYYY-MM or YYYY-MM.N (N >= 2), got $RELEASE"
+MONTH="${RELEASE%%.*}"
+EDITION=""
+[ "$MONTH" = "$RELEASE" ] || EDITION="${RELEASE#*.}"
 case "$WORK" in /*) ;; *) die "work dir must be an absolute path" ;; esac
 for tool in curl zstd sqlite3 minisign jq; do
   command -v "$tool" >/dev/null || die "$tool is required"
@@ -87,7 +93,7 @@ case "$SOURCE" in
     TITLE="Lumbra's Gigabase"
     STEM="LumbrasGigabase"
     TAG="data-lumbra-$RELEASE"
-    DESCRIPTION="Lumbra's Gigabase OTB, release $RELEASE, by Michael Jansen (lumbrasgigabase.com), licensed CC BY-NC 4.0. Converted by ChessRiddle Studio."
+    DESCRIPTION="Lumbra's Gigabase OTB, release $MONTH, by Michael Jansen (lumbrasgigabase.com), licensed CC BY-NC 4.0. Converted and cleaned by ChessRiddle Studio (duplicates and unusable games removed)."
     command -v 7z >/dev/null || die "7z is required"
     archive="$WORK/src/LumbrasGigabase_OTB_Complete.7z"
     [ -s "$archive" ] || die "download $archive in a browser first (docs/catalog-databases.md)"
@@ -98,13 +104,13 @@ case "$SOURCE" in
     TITLE="Lichess Broadcasts"
     STEM="LichessBroadcasts"
     TAG="data-lichess-broadcast-$RELEASE"
-    DESCRIPTION="Lichess broadcast archive (database.lichess.org), every month up to $RELEASE, licensed CC BY-SA 4.0. Converted by ChessRiddle Studio without the clock and eval annotations."
+    DESCRIPTION="Lichess broadcast archive (database.lichess.org), every month up to $MONTH, licensed CC BY-SA 4.0. Converted and cleaned by ChessRiddle Studio (duplicates and unusable games removed), without the clock and eval annotations."
     # The [%clk]/[%eval] on every move would make the file three times its size.
     STRIP_COMMANDS=1
     fetch https://database.lichess.org/broadcast/list.txt "$WORK/src/list.txt.new"
     mv "$WORK/src/list.txt.new" "$WORK/src/list.txt"
     newest="$(head -n 1 "$WORK/src/list.txt" | sed -n 's/.*lichess_db_broadcast_\([0-9-]*\)\.pgn\.zst$/\1/p')"
-    [ "$newest" = "$RELEASE" ] || die "newest month in list.txt is $newest, not $RELEASE"
+    [ "$newest" = "$MONTH" ] || die "newest month in list.txt is $newest, not $MONTH"
     PGNS=()
     # list.txt is newest first; import oldest first.
     while read -r url; do
@@ -123,14 +129,14 @@ case "$SOURCE" in
     meta="$(curl --fail --silent --show-error https://api.github.com/repos/TCEC-Chess/tcecgames/releases/latest)"
     tcec_tag="$(jq -r .tag_name <<<"$meta")"
     published="$(jq -r .published_at <<<"$meta" | cut -c1-7)"
-    [ "$published" = "$RELEASE" ] || die "latest TCEC release $tcec_tag was published in $published, not $RELEASE"
+    [ "$published" = "$MONTH" ] || die "latest TCEC release $tcec_tag was published in $published, not $MONTH"
     url="$(jq -r '.assets[] | select(.name == "TCEC-everything-compact.zip") | .browser_download_url' <<<"$meta")"
     [ -n "$url" ] || die "TCEC-everything-compact.zip is missing from release $tcec_tag"
     fetch "$url" "$WORK/src/TCEC-everything-compact.zip"
     unzip -o -q "$WORK/src/TCEC-everything-compact.zip" TCEC-everything-compet-traditional.pgn -d "$WORK/pgn"
     PGNS=("$WORK/pgn/TCEC-everything-compet-traditional.pgn")
     KEEP_EVENTS=$'Superfinal\nDivision P'
-    DESCRIPTION="TCEC Superfinal and Premier Division games, standard chess, release $tcec_tag (github.com/TCEC-Chess/tcecgames), licensed CC BY-SA 3.0. Converted by ChessRiddle Studio."
+    DESCRIPTION="TCEC Superfinal and Premier Division games, standard chess, release $tcec_tag (github.com/TCEC-Chess/tcecgames), licensed CC BY-SA 3.0. Converted and cleaned by ChessRiddle Studio (duplicates and unusable games removed)."
     ;;
   ajcorr)
     TITLE="Ajedrez Data Correspondence"
@@ -146,7 +152,7 @@ case "$SOURCE" in
     done
     mapfile -t PGNS < <(find "$WORK/pgn" -maxdepth 1 -type f -name 'AJ-CORR-PGN-*.pgn' | LC_ALL=C sort)
     last="$(basename "${archives[-1]}" .7z)"
-    DESCRIPTION="Ajedrez Data correspondence database AJ-CORR-PGN-000 to ${last#AJ-CORR-PGN-} by Mario Lacunza (ajedrezdata.com), used with the author's permission. Converted by ChessRiddle Studio."
+    DESCRIPTION="Ajedrez Data correspondence database AJ-CORR-PGN-000 to ${last#AJ-CORR-PGN-} by Mario Lacunza (ajedrezdata.com), used with the author's permission. Converted and cleaned by ChessRiddle Studio (duplicates and unusable games removed)."
     ;;
   *) die "unknown source $SOURCE" ;;
 esac
@@ -169,7 +175,10 @@ export CARGO_PROFILE_TEST_DEBUG=line-tables-only CARGO_PROFILE_TEST_OPT_LEVEL=3
   CATALOG_PGN="$(printf '%s\n' "${PGNS[@]}")" CATALOG_DB="$DB" CATALOG_TITLE="$TITLE" \
     CATALOG_RELEASE="$RELEASE" CATALOG_DESCRIPTION="$DESCRIPTION" CATALOG_KEEP_EVENTS="$KEEP_EVENTS" CATALOG_STRIP_COMMANDS="$STRIP_COMMANDS" \
     agent-gate cargo test --bins catalog_conversion -- --ignored --exact db::catalog_conversion::catalog_conversion --nocapture
-)
+) | tee "$WORK/conversion.log"
+# What the same-game cleanup removed (one JSON line printed by the conversion).
+CLEANUP="$(sed -n 's/^CATALOG_CLEANUP //p' "$WORK/conversion.log" | tail -n 1)"
+[ -n "$CLEANUP" ] || die "the conversion printed no CATALOG_CLEANUP report"
 
 echo "== finish and check"
 rm -f "$DB.integrity"
@@ -204,7 +213,13 @@ for pgn in "${PGNS[@]}"; do
   esac
   expected=$((expected + n))
 done
-[ "$games" = "$expected" ] || die "the database has $games games, the PGN cross-check counts $expected"
+# The importer skips games it cannot store (variants Studio cannot replay, unreadable games); the
+# cleanup then removes copies and unusable games. Its report must account for the final count.
+imported="$(jq -r .games_before <<<"$CLEANUP")"
+[ "$imported" -le "$expected" ] || die "the importer kept $imported games, the PGN cross-check counts only $expected"
+[ "$games" = "$(jq -r .games_after <<<"$CLEANUP")" ] || die "the database has $games games, the cleanup report says $(jq -r .games_after <<<"$CLEANUP")"
+echo "imported $imported of $expected PGN games; the cleanup kept $games"
+jq . <<<"$CLEANUP"
 sqlite3 "$DB" 'SELECT Name, Value FROM Info;'
 storage="$(stat -c %s "$DB")"
 
@@ -220,14 +235,21 @@ printf '%s\n%s' "$URL" "$sha" > "$WORK/payload-$sha.txt"
 signature="$(sign "$WORK/payload-$sha.txt")"$'\n'
 jq -n --arg title "$TITLE" --argjson players "$players" --argjson games "$games" \
   --argjson storage "$storage" --arg link "$URL" --arg sha "$sha" --arg signature "$signature" \
+  --arg month "$MONTH" --arg edition "$EDITION" \
   '{title: $title, description: "", player_count: $players, game_count: $games,
-    storage_size: $storage, downloadLink: $link, sha256: $sha, signature: $signature}' \
+    storage_size: $storage, downloadLink: $link, sha256: $sha, signature: $signature,
+    credit: ({release: $month, cleaned: true}
+      + (if $edition == "" then {} else {edition: ($edition | tonumber)} end))}' \
   > "$WORK/catalog-entry.json"
 cat > "$WORK/release-notes.md" <<EOF
 $DESCRIPTION
 
 Asset: $ASSET, sha256 $sha. Data release for ChessRiddle Studio's Add database → Web card
 "$TITLE"; not an app release.
+
+Cleanup (same-game rule; counts of games):
+
+$(jq -r 'to_entries[] | "- \(.key): \(.value)"' <<<"$CLEANUP")
 EOF
 
 cat <<EOF
@@ -235,7 +257,7 @@ cat <<EOF
 Built $DB: $games games, $players players, $storage bytes; $ASSET $size bytes.
 Next steps (docs/catalog-databases.md):
   1. gh release create "$TAG" "$WORK/$ASSET" -R $RELEASE_REPO --prerelease --latest=false --title "Data: $TITLE $RELEASE (for ChessRiddle Studio)" --notes-file "$WORK/release-notes.md"
-  2. Merge $WORK/catalog-entry.json into src/catalogs/databases.json (add or keep the credit, set credit.release to $RELEASE).
+  2. Merge $WORK/catalog-entry.json into src/catalogs/databases.json (keep author, website, licence and convertedBy; take release, edition and cleaned from the file).
   3. bash scripts/refresh-catalog-database.sh sign-catalog
   4. Run the tests named in the docs and install from the card in the real app.
 EOF

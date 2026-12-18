@@ -1,6 +1,4 @@
-use super::merge::{
-    dates_match, merge_databases_blocking, name_key, MergeSources, STANDARD_START_FEN,
-};
+use super::merge::{merge_databases_blocking, MergeSources, STANDARD_START_FEN};
 use super::*;
 use std::collections::BTreeMap;
 use tauri::Manager;
@@ -185,33 +183,6 @@ const OTHER_MOVES: &str = "1. d4 d5 2. c4 e6";
 const NO_A7_PAWN: &str = "rnbqkbnr/1ppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 #[test]
-fn name_keys_join_name_orders_and_fold_accents() {
-    assert_eq!(
-        name_key("Steuer, Christopher"),
-        name_key("Christopher Steuer")
-    );
-    assert_eq!(name_key("Müller, José"), name_key("Jose Muller"));
-    assert_ne!(
-        name_key("Steuer, Christopher"),
-        name_key("Steuer, Christoph")
-    );
-    assert_eq!(name_key("."), None);
-    assert_eq!(name_key("- -"), None);
-}
-
-#[test]
-fn dates_match_within_a_week_by_year_when_partial_and_always_when_absent() {
-    assert!(dates_match(Some("2025.12.25"), Some("2026.01.01")));
-    assert!(!dates_match(Some("2025.12.25"), Some("2026.01.02")));
-    assert!(dates_match(Some("2022.01.30"), Some("2022.01.31")));
-    assert!(dates_match(Some("2022.??.??"), Some("2022.05.01")));
-    assert!(dates_match(Some("2022.05.??"), Some("2022.11.20")));
-    assert!(!dates_match(Some("2021.??.??"), Some("2022.05.01")));
-    assert!(dates_match(None, Some("2022.05.01")));
-    assert!(dates_match(Some("????.??.??"), Some("2022.05.01")));
-}
-
-#[test]
 fn a_game_in_both_sources_is_kept_once_and_every_other_difference_keeps_both() {
     let base = [
         game(
@@ -241,7 +212,8 @@ fn a_game_in_both_sources_is_kept_once_and_every_other_difference_keeps_both() {
             "1/2-1/2",
             MOVES,
         ),
-        // Each of these differs in one clause and is kept.
+        // Each of these differs in one clause and is kept, but the set-up game, which a build
+        // drops.
         game("Someone Else", "Felix Beck", "2022.01.30", "1-0", MOVES),
         game(
             "Christopher Steuer",
@@ -295,11 +267,11 @@ fn a_game_in_both_sources_is_kept_once_and_every_other_difference_keeps_both() {
             ("Someone Else".into(), beck.clone(), Some("2022.01.30".into()), Some("1-0".into())),
             (steuer.clone(), beck.clone(), Some("2021.??.??".into()), Some("1-0".into())),
             (steuer.clone(), beck.clone(), Some("2022.01.30".into()), Some("0-1".into())),
-            (steuer.clone(), beck.clone(), Some("2022.01.30".into()), Some("1-0".into())),
-            (steuer.clone(), beck.clone(), Some("2022.01.30".into()), Some("1-0".into())),
+            (steuer.clone(), beck.clone(), Some("2022.01.31".into()), Some("1-0".into())),
             (steuer.clone(), beck.clone(), Some("2022.02.07".into()), Some("1-0".into())),
         ],
-        "the clocked copy is skipped and gives the base game its result; inserted games use the base's spelling"
+        "the annotated (clocked) copy survives with its result and date and absorbs the base copy; \
+         the draw fills the base game's missing result; inserted games use the base's spelling"
     );
     let db = &mut *target_db(&case);
     assert_info_counts_match_tables(db);
@@ -308,14 +280,12 @@ fn a_game_in_both_sources_is_kept_once_and_every_other_difference_keeps_both() {
         .count()
         .get_result::<i64>(db)
         .unwrap();
-    assert_eq!(
-        fen_games, 1,
-        "the same moves from another start position are another game"
-    );
+    assert_eq!(fen_games, 0, "a build drops games from a set-up position");
 }
 
 #[test]
-fn a_standard_start_fen_header_equals_no_fen_and_absent_or_partial_dates_match() {
+fn a_standard_start_fen_header_equals_no_fen_and_partial_dates_match_but_an_undated_short_game_stays(
+) {
     let base = game("A, Player", "B, Player", "2024.06.01", "1-0", MOVES);
     let source = [
         game_with_fen(
@@ -333,14 +303,20 @@ fn a_standard_start_fen_header_equals_no_fen_and_absent_or_partial_dates_match()
 
     merge(&case);
 
-    assert_eq!(target_games(&case).len(), 1);
+    // A short game without a date could be any later repetition of the same moves (the rule's
+    // `is_same_game`), so the undated copy stays; the other two join the base game.
+    let games = target_games(&case);
+    assert_eq!(games.len(), 2, "{games:?}");
+    assert!(games
+        .iter()
+        .any(|game| game.2.as_deref() == Some("????.??.??")));
 }
 
 #[test]
 fn players_map_to_the_one_player_with_their_name_key_and_never_to_an_ambiguous_one() {
     let base = [
         game("Steuer, Christopher", "Li, Wei", "2020.01.01", "1-0", MOVES),
-        game("Wei Li", ".", "2020.01.02", "1-0", MOVES),
+        game("Wei Li", "Zhang, San", "2020.01.02", "1-0", MOVES),
     ]
     .concat();
     let source = [
@@ -351,7 +327,13 @@ fn players_map_to_the_one_player_with_their_name_key_and_never_to_an_ambiguous_o
             "1-0",
             OTHER_MOVES,
         ),
-        game("..", "Christopher Steuer", "2025.01.02", "1-0", OTHER_MOVES),
+        game(
+            "Zhang, San",
+            "Christopher Steuer",
+            "2025.01.02",
+            "1-0",
+            OTHER_MOVES,
+        ),
     ]
     .concat();
     let case = case(&base, &source);
@@ -371,14 +353,13 @@ fn players_map_to_the_one_player_with_their_name_key_and_never_to_an_ambiguous_o
     assert_eq!(
         names,
         [
-            ".",
-            "..",
             "Li, Wei",
             "Steuer, Christopher",
             "Wei Li",
-            "Wei, Li"
+            "Wei, Li",
+            "Zhang, San"
         ],
-        "Steuer maps to the base spelling; the ambiguous Wei Li key and names without key do not"
+        "Steuer and Zhang map to the base spelling; the ambiguous Wei Li key does not"
     );
 }
 
@@ -496,6 +477,22 @@ fn the_merged_database_names_its_sources_and_carries_no_catalog_release() {
         frames.iter().all(|frame| frame.id == "merge-progress"),
         "{frames:?}"
     );
+    // The duplicate removal reports its steps in frames of its own phase, after the games are in.
+    let cleaning = frames
+        .iter()
+        .filter(|frame| frame.phase == Some(crate::progress::WorkPhase::Cleaning))
+        .collect::<Vec<_>>();
+    assert!(!cleaning.is_empty(), "{frames:?}");
+    let last = cleaning.last().unwrap();
+    assert_eq!(
+        last.cleaned_steps, last.cleanup_steps,
+        "the last cleaning frame is complete"
+    );
+    assert!(cleaning.iter().all(|frame| frame.imported_games == 2));
+    let frames = frames
+        .iter()
+        .filter(|frame| frame.phase != Some(crate::progress::WorkPhase::Cleaning))
+        .collect::<Vec<_>>();
     let sources = frames
         .iter()
         .map(|frame| frame.source_file_name.clone())
@@ -685,87 +682,6 @@ fn a_cancelled_or_failed_merge_leaves_the_target_without_games() {
     assert!(merge_with(&case, request(&case, Vec::new()), &cancelled).is_err());
 
     assert_eq!(target_game_count(&case), 0, "the transaction rolled back");
-}
-
-/// How many `merge_pair_idx` the target holds; the merge must leave none.
-fn pair_index_count(case: &Case) -> i64 {
-    diesel::sql_query(
-        "SELECT count(*) AS count FROM sqlite_master WHERE type = 'index' AND name = 'merge_pair_idx'",
-    )
-    .get_result::<Count>(&mut *target_db(case))
-    .unwrap()
-    .count
-}
-
-#[test]
-fn the_duplicate_lookup_reads_only_head_to_head_games_of_one_length_and_its_index_leaves_with_the_merge(
-) {
-    // Lumbra's Gigabase plus Lichess broadcasts ran for hours when the lookup went through
-    // `games_plycount_idx` and read every game of the same length.
-    let case = case(
-        &game(
-            "Steuer, Christopher",
-            "Beck, Felix",
-            "2022.01.30",
-            "*",
-            MOVES,
-        ),
-        &game(
-            "Christopher Steuer",
-            "Felix Beck",
-            "2022.01.31",
-            "1-0",
-            MOVES,
-        ),
-    );
-    merge(&case);
-    assert_eq!(
-        pair_index_count(&case),
-        0,
-        "the pair index is dropped before commit"
-    );
-
-    let base_only = case_with_base_only();
-    assert_eq!(
-        pair_index_count(&base_only),
-        0,
-        "a base-only merge never creates it"
-    );
-
-    let db = &mut *target_db(&case);
-    db.batch_execute(crate::db::merge::CREATE_PAIR_INDEX_SQL)
-        .unwrap();
-    #[derive(QueryableByName)]
-    struct Plan {
-        #[diesel(sql_type = diesel::sql_types::Text)]
-        detail: String,
-    }
-    let plan = |sql: &str, db: &mut SqliteConnection| {
-        // Literal ids stand in for the bound parameters; the plan is the same.
-        diesel::sql_query(format!("EXPLAIN QUERY PLAN {}", sql.replace('?', "1")))
-            .load::<Plan>(db)
-            .unwrap()
-            .into_iter()
-            .map(|row| row.detail)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        plan(crate::db::merge::DUPLICATE_CANDIDATES_SQL, db),
-        ["SEARCH Games USING INDEX merge_pair_idx (WhiteID=? AND BlackID=? AND PlyCount=?)"]
-    );
-    assert_eq!(
-        plan(crate::db::merge::DUPLICATE_CANDIDATES_ANY_LENGTH_SQL, db),
-        ["SEARCH Games USING INDEX merge_pair_idx (WhiteID=? AND BlackID=?)"]
-    );
-}
-
-fn case_with_base_only() -> Case {
-    let case = case(
-        &game("Base, Only", "Other, Player", "2024.01.01", "1-0", MOVES),
-        "",
-    );
-    merge_with(&case, request(&case, vec![]), &CancellationToken::new()).unwrap();
-    case
 }
 
 #[test]
@@ -958,4 +874,28 @@ fn a_merged_game_keeps_its_annotator() {
         .unwrap();
     annotators.sort();
     assert_eq!(annotators, [Some("Base".into()), Some("Source".into())]);
+}
+
+#[test]
+fn a_merge_whose_games_are_all_unusable_fails_and_writes_nothing() {
+    let case = case(
+        &game("(Bye)", "Beck, Felix", "2022.01.30", "1-0", MOVES),
+        &game("NN", "Beck, Felix", "2022.02.01", "1-0", MOVES),
+    );
+    let error = merge_with(
+        &case,
+        request(&case, vec![case.source.clone()]),
+        &CancellationToken::new(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&error, Error::InvalidInput(message) if message.contains("kept no game")),
+        "{error:?}"
+    );
+    // Nothing was committed: the target holds no table.
+    let mut db = diesel::SqliteConnection::establish(case.target_path.to_str().unwrap()).unwrap();
+    let tables = diesel::sql_query("SELECT COUNT(*) AS count FROM sqlite_master")
+        .get_result::<Count>(&mut db)
+        .unwrap();
+    assert_eq!(tables.count, 0);
 }

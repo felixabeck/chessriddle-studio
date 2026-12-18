@@ -115,6 +115,33 @@ test("while the search index is built the row says so, runs its bar and offers n
   expect(bars[0]?.getAttribute("aria-valuenow")).toBe("100");
 });
 
+test("while copies are removed the row shows that progress, keeps Cancel and drops the game count", async () => {
+  const cancel = vi.fn();
+  await render([
+    entry({
+      totalGames: 14_000_000,
+      elapsedSeconds: 600,
+      targetDatabaseTitle: "Reference database",
+      build: { expectedGames: 14_000_000 },
+      phase: "cleaning",
+      cleaning: { done: 14_700_000, total: 56_000_000 },
+      cancel,
+    }),
+    // Without a known total there is no bar, only the line.
+    entry({ id: "conversion:2", totalGames: 42, sourceFileName: "games.pgn", phase: "cleaning" }),
+  ]);
+  const text = host.textContent ?? "";
+  expect(text).toContain('Databases.Reference.RemovingDuplicates:{"percent":"26"}');
+  expect(text).toContain('Databases.Reference.RemovingDuplicates:{"percent":"0"}');
+  expect(text).not.toContain("GamesOfTotal");
+  expect(text).not.toContain("GameCountSuffix");
+  const bars = host.querySelectorAll('[role="progressbar"]');
+  expect(bars).toHaveLength(1);
+  expect(bars[0]?.getAttribute("aria-valuenow")).toBe("26.25");
+  await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
 test("while a ChessBase file is staged the row says so instead of a game count", async () => {
   await render([entry({ totalGames: 0, sourceFileName: "Mega.cbh", phase: "preparing" })]);
   const text = host.textContent ?? "";

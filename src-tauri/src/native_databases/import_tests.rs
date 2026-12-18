@@ -931,6 +931,8 @@ fn the_progress_event_carries_the_preparing_phase() {
         elapsed_ms: 0,
         source_file_name: None,
         phase: Some(crate::progress::WorkPhase::Preparing),
+        cleaned_steps: None,
+        cleanup_steps: None,
     };
     let json = serde_json::to_value(&frame).expect("serialize");
     assert_eq!(json["phase"], "preparing");

@@ -596,7 +596,7 @@ describe("database tab view panel hydration", () => {
         expect(store.getState().players).toEqual(players);
     });
 
-    it("falls back from the retired player ID sort to name descending independently", async () => {
+    it("falls back from the retired player ID sort to the default, most games first", async () => {
         const store = await hydrate({
             games: validGames,
             players: {
@@ -610,7 +610,7 @@ describe("database tab view panel hydration", () => {
         });
         expect(store.getState().players).toEqual(store.getInitialState().players);
         expect(store.getState().players.query.options).toMatchObject({
-            sort: "name",
+            sort: "games",
             direction: "desc",
         });
         expect(store.getState().games).toEqual(validGames);

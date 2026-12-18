@@ -58,15 +58,22 @@ export function DatabaseCredit({ credit }: { credit: Credit }) {
       {(credit.release || converter) && (
         <Text size="xs" c="dimmed">
           {credit.release && converter
-            ? t("Databases.Credit.ReleaseConverted", {
-                release: formatCreditRelease(credit.release, i18n.language),
-                converter,
-              })
+            ? credit.cleaned
+              ? t("Databases.Credit.ReleaseConvertedCleaned", {
+                  release: formatCreditRelease(credit.release, i18n.language),
+                  converter,
+                })
+              : t("Databases.Credit.ReleaseConverted", {
+                  release: formatCreditRelease(credit.release, i18n.language),
+                  converter,
+                })
             : credit.release
               ? t("Databases.Credit.Release", {
                   release: formatCreditRelease(credit.release, i18n.language),
                 })
-              : t("Databases.Credit.Converted", { converter })}
+              : credit.cleaned
+                ? t("Databases.Credit.ConvertedCleaned", { converter })
+                : t("Databases.Credit.Converted", { converter })}
         </Text>
       )}
     </Stack>

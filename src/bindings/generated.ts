@@ -4051,7 +4051,7 @@ account: string | null; status: ConnectionStatus }
  * to divide by until it finishes, so this reports the counters the UI shows
  * rather than a percentage.
  */
-export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: number; source_file_name: string | null; phase: WorkPhase | null }
+export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: number; source_file_name: string | null; phase: WorkPhase | null; cleaned_steps?: number | null; cleanup_steps?: number | null }
 /**
  * What a finished `convert_pgn` reports beyond the games the new database holds.
  */
@@ -6867,7 +6867,7 @@ export type VersionSource = { kind: "file"; file: FileWorkspaceHandle } | { kind
  * The website's pages Studio opens in the browser.
  */
 export type WebsitePage = { page: "home" } | { page: "upgrade" } | { page: "trainingPlans" } | { page: "trainingPlan"; planId: string }
-export type WorkPhase = "searchIndex" | "preparing"
+export type WorkPhase = "searchIndex" | "preparing" | "cleaning"
 export type WorkspaceChoice<D> = { status: "activated"; descriptor: D } | { status: "pending"; grant: FolderSwitchGrant; displayName: string; itemCount: number }
 export type WorkspaceEntry = { handle: FileWorkspaceHandle; kind: WorkspaceEntryKind; name: string; children: WorkspaceEntry[]; metadata: WorkspaceMetadata | null; readError: ErrorCategory | null; gameCount: number | null; lastModified: bigint }
 export type WorkspaceEntryKind = "file" | "directory"

@@ -529,3 +529,27 @@ fn a_position_walk_past_its_budget_answers_unknown_and_a_game_number_count_does_
         Some(5)
     );
 }
+
+#[test]
+fn player_name_sort_folds_accents_case_and_leading_punctuation() {
+    let (_dir, app, handle, path) = blocking_database_case();
+    let mut db = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    let mut id = |name: &str| create_player(&mut db, name).unwrap().id;
+    let (zulu, pedersen, oster, gabriel) = (
+        id("zulu, Anna"),
+        id("Pedersen, Ole"),
+        id("Østergaard, Jens"),
+        id(", Gabriel Torres Suarez"),
+    );
+    drop(db);
+    let (_, ascending) = run_player_query(
+        &app,
+        &handle,
+        PlayerSort::Name,
+        SortDirection::Asc,
+        None,
+        None,
+        None,
+    );
+    assert_eq!(ascending, [gabriel, oster, pedersen, zulu]);
+}

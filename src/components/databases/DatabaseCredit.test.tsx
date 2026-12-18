@@ -97,6 +97,17 @@ test("names author, website, licence and the converted release with working link
   ]);
 });
 
+test("says when the conversion also removed duplicates and unusable games", async () => {
+  await render(
+    await catalogueI18n("en-GB"),
+    <DatabaseCredit credit={{ ...lumbra, cleaned: true }} />,
+  );
+
+  expect(host.textContent).toContain(
+    "June 2025 release, converted and cleaned by the En Croissant project (duplicates and unusable games removed)",
+  );
+});
+
 test("names the author's permission instead of a licence the author has not named", async () => {
   const { license: _license, ...shared } = lumbra;
   const permitted: Credit = { ...shared, permission: true };

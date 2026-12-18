@@ -6,7 +6,8 @@ use diesel::{
     sql_types::{BigInt, Integer, Nullable, Text},
 };
 
-pub(super) const CURRENT_DATABASE_VERSION: &str = "2.7.0";
+pub(super) const CURRENT_DATABASE_VERSION: &str = "2.8.0";
+pub(super) const PRE_FIDE_DATABASE_VERSION: &str = "2.7.0";
 pub(super) const PRE_ANNOTATOR_DATABASE_VERSION: &str = "2.6.0";
 pub(super) const PRE_PATTERN_DATABASE_VERSION: &str = "2.5.0";
 pub(super) const PRE_GAP_EDITION_DATABASE_VERSION: &str = "2.4.0";
@@ -283,20 +284,33 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
             Ok(false)
         }
         SchemaVersion::Legacy => migrate_legacy_database(conn).map(|()| true),
+        SchemaVersion::BeforeFideIds => upgrade_games(conn, |conn| {
+            validate_games_schema_version(conn, GamesColumns::Annotator)?;
+            validate_game_pattern_schema(conn)?;
+            validate_game_annotator_schema(conn)?;
+            migrate_fide_ids(conn)?;
+            migrate_player_sort_names_and_ratings(conn)
+        }),
         SchemaVersion::BeforeAnnotators => upgrade_games(conn, |conn| {
             validate_games_schema_version(conn, GamesColumns::Patterns)?;
             validate_game_pattern_schema(conn)?;
-            migrate_game_annotators(conn)
+            migrate_game_annotators(conn)?;
+            migrate_fide_ids(conn)?;
+            migrate_player_sort_names_and_ratings(conn)
         }),
         SchemaVersion::BeforePatterns => upgrade_games(conn, |conn| {
             validate_games_schema_version(conn, GamesColumns::Orientation)?;
             migrate_game_patterns(conn)?;
-            migrate_game_annotators(conn)
+            migrate_game_annotators(conn)?;
+            migrate_fide_ids(conn)?;
+            migrate_player_sort_names_and_ratings(conn)
         }),
         SchemaVersion::BeforeGapEditions => upgrade_events(
             conn,
             true,
-            |conn| validate_reference_schema_version(conn, true, true, EventIdentity::NameYear),
+            |conn| {
+                validate_reference_schema_version(conn, true, true, EventIdentity::NameYear, false)
+            },
             |conn| {
                 validate_player_game_count_schema(conn)?;
                 validate_event_summary_schema(conn)
@@ -305,7 +319,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
         ),
         SchemaVersion::BeforeEventEditions => upgrade_to_event_editions(
             conn,
-            |conn| validate_reference_schema_version(conn, true, true, EventIdentity::Name),
+            |conn| validate_reference_schema_version(conn, true, true, EventIdentity::Name, false),
             |conn| {
                 validate_player_game_count_schema(conn)?;
                 validate_event_summary_schema(conn)
@@ -313,7 +327,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
         ),
         SchemaVersion::BeforeEventSummaries => upgrade_to_event_editions(
             conn,
-            |conn| validate_reference_schema_version(conn, true, false, EventIdentity::Name),
+            |conn| validate_reference_schema_version(conn, true, false, EventIdentity::Name, false),
             |conn| {
                 validate_player_game_count_schema(conn)?;
                 migrate_event_summaries(conn)
@@ -321,7 +335,9 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
         ),
         SchemaVersion::BeforeGameCounts => upgrade_to_event_editions(
             conn,
-            |conn| validate_reference_schema_version(conn, false, false, EventIdentity::Name),
+            |conn| {
+                validate_reference_schema_version(conn, false, false, EventIdentity::Name, false)
+            },
             |conn| {
                 migrate_player_game_counts(conn)?;
                 migrate_event_summaries(conn)
@@ -331,7 +347,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
             conn,
             |conn| {
                 validate_games_schema_version(conn, GamesColumns::Original)?;
-                validate_reference_schema_version(conn, false, false, EventIdentity::Name)
+                validate_reference_schema_version(conn, false, false, EventIdentity::Name, false)
             },
             |conn| {
                 conn.batch_execute(
@@ -348,6 +364,7 @@ fn migrate_database(conn: &mut SqliteConnection) -> Result<bool, Error> {
 enum SchemaVersion {
     Current,
     Legacy,
+    BeforeFideIds,
     BeforeAnnotators,
     BeforePatterns,
     BeforeGapEditions,
@@ -369,8 +386,11 @@ fn schema_version(conn: &mut SqliteConnection) -> Result<SchemaVersion, Error> {
             "Database schema has no Version marker; refusing partial database".into(),
         )
     })?;
-    // Current: every Games column; 2.6.0: without Annotator; 2.1.0 to 2.5.0: without Patterns too.
-    let canonical = games_schema_matches(conn, GamesColumns::Annotator)?;
+    // Current: every Games column; 2.7.0: without the FIDE ids; 2.6.0: without Annotator too;
+    // 2.1.0 to 2.5.0: without Patterns too.
+    let canonical = games_schema_matches(conn, GamesColumns::FideIds)?;
+    let canonical_before_fide_ids =
+        !canonical && games_schema_matches(conn, GamesColumns::Annotator)?;
     let canonical_before_annotators =
         !canonical && games_schema_matches(conn, GamesColumns::Patterns)?;
     let canonical_before_patterns =
@@ -379,6 +399,9 @@ fn schema_version(conn: &mut SqliteConnection) -> Result<SchemaVersion, Error> {
     match (version.as_str(), canonical) {
         (CURRENT_DATABASE_VERSION, true) => Ok(SchemaVersion::Current),
         (LEGACY_DATABASE_VERSION, _) => Ok(SchemaVersion::Legacy),
+        (PRE_FIDE_DATABASE_VERSION, false) if canonical_before_fide_ids => {
+            Ok(SchemaVersion::BeforeFideIds)
+        }
         (PRE_ANNOTATOR_DATABASE_VERSION, false) if canonical_before_annotators => {
             Ok(SchemaVersion::BeforeAnnotators)
         }
@@ -437,6 +460,8 @@ fn upgrade_events(
         migrate_editions(conn)?;
         migrate_game_patterns(conn)?;
         migrate_game_annotators(conn)?;
+        migrate_fide_ids(conn)?;
+        migrate_player_sort_names_and_ratings(conn)?;
         repair_later_added_required_indexes(conn)?;
         insert_info(conn, "Version", CURRENT_DATABASE_VERSION)?;
         // Commit on the schema contract only. get_db_info finds no
@@ -480,6 +505,8 @@ fn migrate_legacy_database(conn: &mut SqliteConnection) -> Result<(), Error> {
                 Orientation TEXT CHECK(Orientation IN ('white', 'black') OR Orientation IS NULL),
                 Patterns INTEGER,
                 Annotator TEXT,
+                WhiteFideID INTEGER,
+                BlackFideID INTEGER,
                 FOREIGN KEY(EventID) REFERENCES Events(ID),
                 FOREIGN KEY(SiteID) REFERENCES Sites(ID),
                 FOREIGN KEY(WhiteID) REFERENCES Players(ID),
@@ -513,6 +540,7 @@ fn migrate_legacy_database(conn: &mut SqliteConnection) -> Result<(), Error> {
         migrate_event_editions(conn)?;
         conn.batch_execute(game_patterns_sql()?)?;
         conn.batch_execute(game_annotators_sql()?)?;
+        migrate_player_sort_names_and_ratings(conn)?;
         forget_linked_generation(conn)?;
         if restore_required_indexes {
             conn.batch_execute(super::INDEXES_SQL)?;
@@ -559,8 +587,46 @@ fn game_patterns_sql() -> Result<&'static str, Error> {
 fn game_annotators_sql() -> Result<&'static str, Error> {
     CREATE_TABLES_SQL
         .split_once("-- Game annotators\n")
-        .map(|(_, sql)| sql)
+        .and_then(|(_, sql)| {
+            sql.split_once("-- Player sort names and ratings\n")
+                .map(|(sql, _)| sql)
+        })
         .ok_or_else(|| Error::InvalidInput("Missing game annotator schema".into()))
+}
+
+/// The sort-name index and the rating dirty table with its triggers (`db::player_ratings`).
+fn player_ratings_sql() -> Result<&'static str, Error> {
+    CREATE_TABLES_SQL
+        .split_once("-- Player sort names and ratings\n")
+        .map(|(_, sql)| sql)
+        .ok_or_else(|| Error::InvalidInput("Missing player rating schema".into()))
+}
+
+/// Adds the per-game FIDE ids, empty: earlier imports discarded the tags.
+fn migrate_fide_ids(conn: &mut SqliteConnection) -> Result<(), Error> {
+    conn.batch_execute(
+        "ALTER TABLE Games ADD COLUMN WhiteFideID INTEGER;
+         ALTER TABLE Games ADD COLUMN BlackFideID INTEGER;",
+    )?;
+    forget_linked_generation(conn)
+}
+
+/// Adds the players' sort names and the rating refresh, and fills both for every player, so an
+/// upgraded database shows names in order and ratings without waiting for a write.
+fn migrate_player_sort_names_and_ratings(conn: &mut SqliteConnection) -> Result<(), Error> {
+    conn.batch_execute("ALTER TABLE Players ADD COLUMN SortName TEXT;")?;
+    conn.batch_execute(player_ratings_sql()?)?;
+    super::player_ratings::fill_sort_names(conn)?;
+    super::player_ratings::refresh_all_player_ratings(conn)
+}
+
+fn validate_player_rating_schema(conn: &mut SqliteConnection) -> Result<(), Error> {
+    validate_canonical_objects(
+        conn,
+        "SELECT name, sql FROM sqlite_master WHERE name = 'players_sort_name_idx'
+        OR name = 'PlayerEloDirty' OR name LIKE 'player_elo_%'",
+        "Player sort-name index or rating triggers are not canonical",
+    )
 }
 
 /// Adds the annotator column, empty: earlier imports discarded the tag.
@@ -609,7 +675,7 @@ fn upgrade_games(
     migrate: impl FnOnce(&mut SqliteConnection) -> Result<(), Error>,
 ) -> Result<bool, Error> {
     conn.transaction::<_, Error, _>(|conn| {
-        validate_reference_schema(conn)?;
+        validate_reference_schema_version(conn, true, true, EventIdentity::GapEditions, false)?;
         validate_sentinel_records_and_triggers(conn)?;
         validate_player_game_count_schema(conn)?;
         validate_event_summary_schema(conn)?;
@@ -848,6 +914,7 @@ fn validate_schema(conn: &mut SqliteConnection) -> Result<(), Error> {
     validate_event_summary_schema(conn)?;
     validate_game_pattern_schema(conn)?;
     validate_game_annotator_schema(conn)?;
+    validate_player_rating_schema(conn)?;
     Ok(())
 }
 
@@ -880,7 +947,7 @@ pub(super) fn validate_content(conn: &mut SqliteConnection) -> Result<(), Error>
 }
 
 fn validate_games_schema(conn: &mut SqliteConnection) -> Result<(), Error> {
-    validate_games_schema_version(conn, GamesColumns::Annotator)
+    validate_games_schema_version(conn, GamesColumns::FideIds)
 }
 
 /// The last column of a Games table, oldest schema first; each schema keeps the earlier ones.
@@ -890,6 +957,7 @@ enum GamesColumns {
     Orientation,
     Patterns,
     Annotator,
+    FideIds,
 }
 
 fn validate_games_schema_version(
@@ -931,6 +999,10 @@ fn validate_games_schema_version(
     }
     if last >= GamesColumns::Annotator {
         expected.push(("Annotator", "TEXT", false, None, 0));
+    }
+    if last >= GamesColumns::FideIds {
+        expected.push(("WhiteFideID", "INTEGER", false, None, 0));
+        expected.push(("BlackFideID", "INTEGER", false, None, 0));
     }
     if columns.len() != expected.len()
         || columns
@@ -1012,7 +1084,7 @@ fn validate_games_schema_version(
 type ColumnContract = (&'static str, &'static str, bool, Option<&'static str>, i32);
 
 fn validate_reference_schema(conn: &mut SqliteConnection) -> Result<(), Error> {
-    validate_reference_schema_version(conn, true, true, EventIdentity::GapEditions)
+    validate_reference_schema_version(conn, true, true, EventIdentity::GapEditions, true)
 }
 
 /// How a schema identifies an event row.
@@ -1031,6 +1103,7 @@ fn validate_reference_schema_version(
     with_game_count: bool,
     with_event_summaries: bool,
     identity: EventIdentity,
+    with_sort_name: bool,
 ) -> Result<(), Error> {
     validate_exact_columns(
         conn,
@@ -1047,6 +1120,9 @@ fn validate_reference_schema_version(
     ];
     if with_game_count {
         player_columns.push(("GameCount", "INTEGER", true, Some("0"), 0));
+    }
+    if with_sort_name {
+        player_columns.push(("SortName", "TEXT", false, None, 0));
     }
     validate_exact_columns(conn, "Players", &player_columns)?;
     let reference_columns = [
@@ -1301,10 +1377,27 @@ fn validate_sentinel_records_and_triggers_version(
 #[cfg(test)]
 const CURRENT_EVENT_IDENTITY_SQL: &str = "    Year INTEGER NOT NULL DEFAULT 0\n);\n\nCREATE INDEX events_name_year_idx ON Events(Name, Year);\n";
 
+/// The 2.7.0 schema: no FIDE ids, sort names or player rating refresh.
+#[cfg(test)]
+pub(super) fn pre_fide_schema() -> String {
+    let (before, _) = CREATE_TABLES_SQL
+        .split_once("\n-- Player sort names and ratings\n")
+        .expect("player rating section");
+    let schema = format!("{before}\n")
+        .replace("    WhiteFideID INTEGER,\n    BlackFideID INTEGER,\n", "")
+        .replace(
+            "    GameCount INTEGER NOT NULL DEFAULT 0,\n    SortName TEXT\n",
+            "    GameCount INTEGER NOT NULL DEFAULT 0\n",
+        );
+    assert!(!schema.contains("FideID") && !schema.contains("SortName"));
+    schema
+}
+
 /// The 2.6.0 schema: no annotator.
 #[cfg(test)]
 pub(super) fn pre_annotator_schema() -> String {
-    let (before, _) = CREATE_TABLES_SQL
+    let schema = pre_fide_schema();
+    let (before, _) = schema
         .split_once("\n-- Game annotators\n")
         .expect("game annotator section");
     let schema = format!("{before}\n").replace("    Annotator TEXT,\n", "");
@@ -1744,7 +1837,7 @@ mod tests {
         let error = games_schema_matches(&mut reader, GamesColumns::Annotator).unwrap_err();
         assert!(!matches!(error, Error::InvalidInput(_)), "{error:?}");
         writer.batch_execute("COMMIT").unwrap();
-        assert!(games_schema_matches(&mut reader, GamesColumns::Annotator).unwrap());
+        assert!(games_schema_matches(&mut reader, GamesColumns::FideIds).unwrap());
         assert!(!games_schema_matches(&mut reader, GamesColumns::Patterns).unwrap());
     }
 
@@ -1895,7 +1988,7 @@ mod tests {
             info_value(&mut conn, "Description").unwrap().as_deref(),
             Some("x'); DROP TABLE Games; --")
         );
-        assert!(games_schema_matches(&mut conn, GamesColumns::Annotator).unwrap());
+        assert!(games_schema_matches(&mut conn, GamesColumns::FideIds).unwrap());
         assert!(table_exists(&mut conn, "Games").unwrap());
     }
 
@@ -1972,7 +2065,8 @@ mod tests {
             info_value(&mut conn, "Version").unwrap().as_deref(),
             Some(LEGACY_DATABASE_VERSION)
         );
-        validate_reference_schema_version(&mut conn, false, false, EventIdentity::Name).unwrap();
+        validate_reference_schema_version(&mut conn, false, false, EventIdentity::Name, false)
+            .unwrap();
         assert!(!table_exists(&mut conn, "EventSummaryDirty").unwrap());
         conn.batch_execute("DROP TRIGGER reject_summary_write;")
             .unwrap();
@@ -1983,7 +2077,7 @@ mod tests {
         super::super::player_game_count_tests::assert_player_counts(&mut conn);
         super::super::event_summary_tests::assert_event_summaries(&mut conn);
         assert!(!validate_existing_database(&mut conn).unwrap());
-        assert!(games_schema_matches(&mut conn, GamesColumns::Annotator).unwrap());
+        assert!(games_schema_matches(&mut conn, GamesColumns::FideIds).unwrap());
         assert_eq!(
             info_value(&mut conn, "Version").unwrap().as_deref(),
             Some(CURRENT_DATABASE_VERSION)
@@ -2061,7 +2155,7 @@ mod tests {
                 !super::super::has_any_required_index(&mut conn).unwrap(),
                 "unindexed {version} database must not gain required indexes during upgrade"
             );
-            assert!(games_schema_matches(&mut conn, GamesColumns::Annotator).unwrap());
+            assert!(games_schema_matches(&mut conn, GamesColumns::FideIds).unwrap());
             super::super::player_game_count_tests::assert_player_counts(&mut conn);
             super::super::event_summary_tests::assert_event_summaries(&mut conn);
             assert!(!validate_existing_database(&mut conn).unwrap());
@@ -2105,8 +2199,14 @@ mod tests {
                 info_value(&mut conn, "Version").unwrap().as_deref(),
                 Some(version)
             );
-            validate_reference_schema_version(&mut conn, with_counts, false, EventIdentity::Name)
-                .unwrap();
+            validate_reference_schema_version(
+                &mut conn,
+                with_counts,
+                false,
+                EventIdentity::Name,
+                false,
+            )
+            .unwrap();
             assert!(!table_exists(&mut conn, "EventSummaryDirty").unwrap());
             conn.batch_execute("DROP TRIGGER reject_summary_write;")
                 .unwrap();
@@ -2163,7 +2263,7 @@ mod tests {
             info_value(&mut conn, "Version").unwrap().as_deref(),
             Some(CURRENT_DATABASE_VERSION)
         );
-        assert!(games_schema_matches(&mut conn, GamesColumns::Annotator).unwrap());
+        assert!(games_schema_matches(&mut conn, GamesColumns::FideIds).unwrap());
         assert_migrated_orientation_and_stamp(&mut conn);
         assert_eq!(
             sql_query(

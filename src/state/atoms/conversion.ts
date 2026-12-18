@@ -21,6 +21,8 @@ export type DatabaseConversionEntry = {
      * stays until the entry is removed (f-20261209-05).
      */
     phase?: WorkPhase;
+    /** While `phase` is "cleaning": steps done and steps in all of the duplicate removal. */
+    cleaning?: { done: number; total: number };
     cancel?: () => Promise<void>;
     cancelPending?: boolean;
 };

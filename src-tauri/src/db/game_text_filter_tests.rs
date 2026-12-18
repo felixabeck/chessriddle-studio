@@ -186,13 +186,23 @@ fn overwriting_a_game_stores_the_annotator_it_is_given() {
 }
 
 #[test]
-fn the_stamp_hashes_an_annotator_apart_from_the_photos() {
+fn the_stamp_hashes_an_annotator_and_the_fide_ids_apart_from_the_photos() {
     let plain = Game::default();
     let annotated = Game {
         annotator: Some("x".into()),
         ..Game::default()
     };
     assert_ne!(game_row_stamp(&plain), game_row_stamp(&annotated));
+    let with_ids = |white, black| {
+        game_row_stamp(&Game {
+            white_fide_id: white,
+            black_fide_id: black,
+            ..Game::default()
+        })
+    };
+    assert_eq!(game_row_stamp(&plain), with_ids(None, None));
+    assert_ne!(with_ids(None, None), with_ids(Some(7), None));
+    assert_ne!(with_ids(Some(7), None), with_ids(None, Some(7)));
     assert_ne!(
         game_row_stamp(&annotated),
         game_row_stamp_with_photos(&plain, Some("x"))

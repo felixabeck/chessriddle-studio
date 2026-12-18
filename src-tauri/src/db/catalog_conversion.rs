@@ -139,6 +139,59 @@ pub(crate) fn keep_catalog_events(
     })
 }
 
+/// Whether `release` is a catalog build id: the source's release month `YYYY-MM`, or a re-issue of
+/// it `YYYY-MM.N` with `N` ≥ 2 (plan `2026-12-18-catalog-same-game-cleanup`, F).
+pub(crate) fn is_catalog_build_id(release: &str) -> bool {
+    let (month, edition) = match release.split_once('.') {
+        Some((month, edition)) => (month, Some(edition)),
+        None => (release, None),
+    };
+    let bytes = month.as_bytes();
+    let month_ok = bytes.len() == 7
+        && bytes[4] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 4 || b.is_ascii_digit())
+        && matches!(month[5..].parse::<u32>(), Ok(1..=12));
+    month_ok
+        && edition.is_none_or(|edition| {
+            !edition.starts_with('0') && edition.parse::<u32>().is_ok_and(|edition| edition >= 2)
+        })
+}
+
+/// What follows a catalog file's import, in one transaction: the event selection, removing the
+/// `[%…]` commands, then the same-game cleanup in `Build` mode (after the stripping, so copies
+/// that differ only in clock comments meet) and the derived-data refresh; then `VACUUM`, so the
+/// shipped file holds no freed pages.
+pub(crate) fn finish_catalog_database(
+    db: &mut SqliteConnection,
+    keep_events: &[String],
+    strip_commands: bool,
+    cancellation: &CancellationToken,
+) -> Result<super::same_game::CleanupReport, Error> {
+    let report = db.transaction::<_, Error, _>(|db| {
+        if !keep_events.is_empty() {
+            let kept = keep_catalog_events(db, keep_events)?;
+            eprintln!("kept {kept} games whose event matches {keep_events:?}");
+        }
+        if strip_commands {
+            let changed = strip_catalog_commands(db)?;
+            eprintln!("removed [%…] commands from {changed} games");
+        }
+        let report = super::same_game::clean_database(
+            db,
+            super::same_game::CleanupMode::Build,
+            cancellation,
+            &mut |_, _| {},
+        )?;
+        remove_orphans_and_refresh_derived_data(db)?;
+        Ok(report)
+    })?;
+    db.batch_execute("VACUUM;")?;
+    Ok(report)
+}
+
 #[test]
 #[ignore = "catalog refresh tool; run by name, see docs/catalog-databases.md"]
 fn catalog_conversion() {
@@ -153,8 +206,8 @@ fn catalog_conversion() {
     let title = std::env::var("CATALOG_TITLE").expect("CATALOG_TITLE must be set");
     let release = std::env::var("CATALOG_RELEASE").expect("CATALOG_RELEASE must be set");
     assert!(
-        release.len() == 7 && release.as_bytes()[4] == b'-',
-        "CATALOG_RELEASE must be YYYY-MM"
+        is_catalog_build_id(&release),
+        "CATALOG_RELEASE must be YYYY-MM or YYYY-MM.N"
     );
     let description = std::env::var("CATALOG_DESCRIPTION").ok();
     for pgn in &pgns {
@@ -209,7 +262,7 @@ fn catalog_conversion() {
     }
     // Release the app and its repository connections before reopening the file.
     drop(app);
-    // The Add database card compares this row with the catalog's `credit.release`.
+    // The Add database card compares this row with the catalog entry's build id (`catalogBuildId`).
     let mut connection =
         diesel::SqliteConnection::establish(database.to_str().expect("UTF-8 CATALOG_DB"))
             .expect("reopen the converted database");
@@ -217,19 +270,18 @@ fn catalog_conversion() {
         .bind::<diesel::sql_types::Text, _>(&release)
         .execute(&mut connection)
         .expect("record the catalog release");
-    if !keep_events.is_empty() {
-        let kept = keep_catalog_events(&mut connection, &keep_events).expect("select the games");
-        eprintln!("kept {kept} games whose event matches {keep_events:?}");
-    }
-    if strip_commands {
-        let changed = strip_catalog_commands(&mut connection).expect("strip the commands");
-        eprintln!("removed [%…] commands from {changed} games");
-    }
-    if strip_commands || !keep_events.is_empty() {
-        connection
-            .batch_execute("VACUUM;")
-            .expect("compact after the selection");
-    }
+    let report = finish_catalog_database(
+        &mut connection,
+        &keep_events,
+        strip_commands,
+        &CancellationToken::new(),
+    )
+    .expect("finish the catalog database");
+    // One line the refresh script reads (`scripts/refresh-catalog-database.sh`).
+    println!(
+        "CATALOG_CLEANUP {}",
+        serde_json::to_string(&report).expect("report as JSON")
+    );
     drop(connection);
     eprintln!(
         "converted into {} in {:?}; leftovers in {}: {:?}",
@@ -247,6 +299,40 @@ fn catalog_conversion() {
 mod selection_tests {
     use super::*;
     use pgn_reader::BufferedReader;
+
+    #[test]
+    fn finishing_merges_copies_that_differ_only_in_clock_comments_after_stripping() {
+        let db = &mut setup_test_db();
+        let game = |clock: &str| {
+            format!(
+                "[Event \"Open\"]\n[Date \"2024.05.04\"]\n[White \"Alpha, Anna\"]\n[Black \"Beta, Bert\"]\n[Result \"1-0\"]\n\n1. e4 {{ [%clk {clock}] }} e5 2. Nf3 Nc6 1-0\n\n"
+            )
+        };
+        let mut importer = Importer::new(None);
+        let pgn = [game("1:30:00"), game("1:29:58")].concat();
+        for game in BufferedReader::new(pgn.as_bytes()).into_iter(&mut importer) {
+            game.unwrap().unwrap().insert_to_db(db).unwrap();
+        }
+        let report = finish_catalog_database(db, &[], true, &CancellationToken::new()).unwrap();
+        assert_eq!(report.merged_same_moves, 1, "{report:?}");
+        assert_eq!(games::table.count().get_result::<i64>(db).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_catalog_build_id_is_a_release_month_or_a_re_issue_of_it() {
+        for (release, expected) in [
+            ("2026-12", true),
+            ("2026-12.2", true),
+            ("2026-12.10", true),
+            ("2026-12.1", false),
+            ("2026-12.02", false),
+            ("2026-13", false),
+            ("2026-1", false),
+            ("2026-12.", false),
+        ] {
+            assert_eq!(is_catalog_build_id(release), expected, "{release}");
+        }
+    }
 
     fn import(db: &mut SqliteConnection, pgn: &str) {
         let mut importer = Importer::new(None);

@@ -1,5 +1,6 @@
 import type { DatabaseHandle } from "@/bindings";
 import {
+    catalogBuildId,
     catalogDatabaseFilename,
     catalogRootRow,
     combinedSourceEntries,
@@ -76,7 +77,7 @@ export function planReferenceInstall(
         const copy = installedCatalogCopy(databases, entry);
         if (copy) {
             steps.push({
-                action: copy.catalog_release === entry.credit?.release ? "reuse" : "replace",
+                action: copy.catalog_release === catalogBuildId(entry.credit) ? "reuse" : "replace",
                 entry,
                 file: copy.file,
             });

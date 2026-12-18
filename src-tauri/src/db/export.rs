@@ -18,6 +18,8 @@ pub(super) struct PgnGame {
     eco: Option<String>,
     white_elo: Option<String>,
     black_elo: Option<String>,
+    white_fide_id: Option<i32>,
+    black_fide_id: Option<i32>,
     ply_count: Option<String>,
     fen: Option<String>,
     moves: Option<String>,
@@ -91,6 +93,12 @@ impl PgnGame {
             } else {
                 writeln!(writer, "[BlackElo \"{}\"]", black_elo)?;
             }
+        }
+        if let Some(id) = self.white_fide_id {
+            writeln!(writer, "[WhiteFideId \"{id}\"]")?;
+        }
+        if let Some(id) = self.black_fide_id {
+            writeln!(writer, "[BlackFideId \"{id}\"]")?;
         }
         if let Some(ply_count) = self.ply_count.as_deref() {
             writeln!(writer, "[PlyCount \"{}\"]", ply_count)?;
@@ -524,6 +532,8 @@ where
             eco: game.eco,
             white_elo: game.white_elo.map(|elo| elo.to_string()),
             black_elo: game.black_elo.map(|elo| elo.to_string()),
+            white_fide_id: game.white_fide_id,
+            black_fide_id: game.black_fide_id,
             ply_count: game.ply_count.map(|count| count.to_string()),
             fen: game.fen,
             moves: Some(moves),

@@ -25,6 +25,10 @@ pub struct Player {
     pub name: Option<String>,
     pub elo: Option<i32>,
     pub game_count: i32,
+    /// The folded name the player list sorts by (`same_game::sort_name`); internal, never sent.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub sort_name: Option<String>,
 }
 
 #[derive(Insertable, Debug)]
@@ -32,6 +36,7 @@ pub struct Player {
 pub struct NewPlayer<'a> {
     pub name: &'a str,
     pub elo: Option<i32>,
+    pub sort_name: &'a str,
 }
 
 pub struct White(pub Player);
@@ -67,6 +72,9 @@ pub struct Game {
     pub patterns: Option<i64>,
     /// The PGN `Annotator` tag, decoded; `None` when the game names nobody.
     pub annotator: Option<String>,
+    /// The PGN `WhiteFideId` and `BlackFideId` tags; `None` when absent or not a FIDE id.
+    pub white_fide_id: Option<i32>,
+    pub black_fide_id: Option<i32>,
 }
 
 #[derive(Insertable, Debug)]
@@ -92,6 +100,8 @@ pub struct NewGame<'a> {
     pub pawn_home: i32,
     pub orientation: Option<&'a str>,
     pub annotator: Option<&'a str>,
+    pub white_fide_id: Option<i32>,
+    pub black_fide_id: Option<i32>,
 }
 
 #[derive(Default, Debug, Queryable, Serialize, Deserialize, Identifiable, Clone)]
