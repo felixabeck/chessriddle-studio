@@ -67,6 +67,13 @@ export const EMOJI_IDENTITIES = {
     timed: { glyph: "⏱️", chessRiddle: "coordinates.timed" },
     unlimited: { glyph: "♾️", chessRiddle: "common.infinity" },
     trainingSession: { glyph: "📋", chessRiddle: "nav.training_plan" },
+    accuracy: { glyph: "🎯", chessRiddle: "common.target" },
+    phaseWarmup: { glyph: "🔥", chessRiddle: "training_phase.warmup" },
+    phaseMain: { glyph: "🎯", chessRiddle: "training_phase.main" },
+    phaseCooldown: { glyph: "🧊", chessRiddle: "training_phase.cooldown" },
+    solveTime: { glyph: "⏱️", chessRiddle: "insights.solve_time" },
+    ratingChanges: { glyph: "📈", chessRiddle: "nav.progress" },
+    sessionFeedback: { glyph: "💬", chessRiddle: "common.chat" },
     visualization: { glyph: "🔮", chessRiddle: "nav.visualization" },
     random: { glyph: "🔀", chessRiddle: "common.shuffle" },
     trainOpenings: { glyph: "🏋️", chessRiddle: "nav.training" },
@@ -127,13 +134,17 @@ export function emojiOf(id: EmojiId): string {
  * Overlaps that predate the one-glyph rule and were kept deliberately (Felix, 2026-11-25). Any other
  * shared glyph fails the catalogue test. The book came with the website's Opening blunder mode, whose
  * own glyph the repertoire already used; the website shows the note for both explanations and the
- * coordinates trainer's Name mode.
+ * coordinates trainer's Name mode. A training session's summary shares the target, the stopwatch and
+ * the speech bubble because the website's summary does (Felix, 2026-12-18).
  */
 export const ACCEPTED_EMOJI_OVERLAPS: readonly { glyph: string; ids: readonly EmojiId[] }[] = [
     { glyph: "🗂️", ids: ["tabsFiles", "allFiles"] },
     { glyph: "♟️", ids: ["board", "game"] },
     { glyph: "📖", ids: ["openingBlunder", "repertoire"] },
     { glyph: "📝", ids: ["explanation", "coordinatesName"] },
+    { glyph: "🎯", ids: ["coordinatesFind", "accuracy", "phaseMain"] },
+    { glyph: "⏱️", ids: ["timed", "solveTime"] },
+    { glyph: "💬", ids: ["coach", "sessionFeedback"] },
 ];
 
 interface LucideIdentity {

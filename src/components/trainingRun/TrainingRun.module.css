@@ -102,10 +102,44 @@
   font-size: var(--mantine-font-size-sm);
 }
 
-.figures [data-change="up"] {
+/* One card per rating, two to a row; a panel too narrow for two names stacks them. */
+.ratings {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(9rem, calc(50% - var(--mantine-spacing-xs)))), 1fr)
+  );
+  gap: var(--mantine-spacing-xs);
+  margin: var(--mantine-spacing-xs) 0 0;
+}
+
+.ratings > div {
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.ratings dt {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.ratings dd {
+  margin: 0;
+  font-size: var(--mantine-font-size-xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.change {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-md);
+}
+
+.change[data-change="up"] {
   color: var(--mantine-color-success-light-color);
 }
 
-.figures [data-change="down"] {
+.change[data-change="down"] {
   color: var(--mantine-color-danger-light-color);
 }

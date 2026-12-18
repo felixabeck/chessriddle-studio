@@ -9,6 +9,12 @@ export const FOCUS_GLYPHS: Record<RunFocus, string> = {
     visualization: emojiOf("visualization"),
 };
 
+export const PHASE_GLYPHS: Record<RunPhase, string> = {
+    warmup: emojiOf("phaseWarmup"),
+    main: emojiOf("phaseMain"),
+    cooldown: emojiOf("phaseCooldown"),
+};
+
 /** The first, middle and last step of the website's five puzzle difficulties. */
 export const RUN_DIFFICULTY_GLYPHS: Record<RunDifficulty, string> = {
     easy: DIFFICULTY_GLYPHS[0],

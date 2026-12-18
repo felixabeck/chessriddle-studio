@@ -153,7 +153,8 @@ read only by the test, so unused icons stay out of the entry chunk. Two rules ho
   share a glyph or lucide export. The only exceptions are listed in `ACCEPTED_EMOJI_OVERLAPS`:
   🗂️ for Tabs & files and the All filter, ♟️ for Board settings and Games (kept by Felix,
   2026-11-25), 📖 for the Opening blunder mode and repertoires, 📝 for explanations and the
-  coordinates trainer's Name mode (both as on the website).
+  coordinates trainer's Name mode, and in a training session's summary 🎯 for accuracy and the main
+  part, ⏱️ for the time and 💬 for the feedback form (all as on the website).
 * **ChessRiddle meanings are kept.** A glyph or lucide export that ChessRiddle also shows must
   mean the same thing here, and its entry names the ChessRiddle identity in `chessRiddle`. The
   test checks this against `src/components/common/chessRiddleIconSnapshot.json`, a copy of
@@ -165,7 +166,8 @@ choices that name a kind of thing (mode, focus, role, side) carry an icon throug
 and Black show the board's king image through `SideLabel`, because the text symbols ♔ and ♚ invert
 on a dark card. Scales stay plain (endgame level, reply speed), except a session's difficulty, which
 shows the website's ♙ ♗ ♕ (Felix, 2026-12-18). Endgame level has none because the cards above it
-already use pieces for the material on the board.
+already use pieces for the material on the board. A session's summary carries the website's icons on
+its figures, phases, ratings and headings; its feedback scales stay plain.
 
 The Guide topic emoji in `src/components/assistant/topics/order.ts` stay literal, because the
 website's Studio guide parses that file as text (`frontend/web/src/lib/studio/studioGuide.ts`);

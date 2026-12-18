@@ -460,6 +460,38 @@ test("End asks first; the summary shows each phase, the ratings and the form", a
   expect($("[data-training-run-quickstart]")).not.toBeNull();
 });
 
+test("the summary shows the website's icon on each figure, and none on Skipped or the feedback scales", async () => {
+  const ratings = { tactic: 1500, positional: 1400, visualization: 1300, evaluation: 1000 };
+  mocks.chessriddleAbortRun.mockResolvedValue(
+    trainingRun({
+      status: "aborted",
+      results: [{ sectionIndex: 0, phase: "warmup", correct: null, skipped: true, seconds: 1 }],
+      ratingsBefore: ratings,
+      ratingsAfter: ratings,
+    }),
+  );
+  await play();
+  await act(async () => trainingRuns.end(TAB));
+  expect($("[data-training-run]")!.textContent).toContain("TrainingRun.Skipped");
+  const icons = [...$("[data-training-run]")!.querySelectorAll('[aria-hidden="true"]')]
+    .filter((node) => node.textContent)
+    .map((node) => [node.textContent, node.nextElementSibling?.textContent]);
+  expect(icons).toEqual([
+    ["📋", "TrainingRun.Summary"],
+    ["🎯", "TrainingRun.Accuracy"],
+    ["🔥", "TrainingRun.Phase.Warmup"],
+    ["🎯", "TrainingRun.Phase.Main"],
+    ["🧊", "TrainingRun.Phase.Cooldown"],
+    ["⏱️", "Coordinates.Time"],
+    ["📈", "TrainingRun.Ratings"],
+    ["⚔️", "Training.Tactics"],
+    ["🧭", "Training.Positional"],
+    ["🔮", "TrainingRun.Visualization"],
+    ["🎚️", "Training.Evaluation.Mode"],
+    ["💬", "TrainingRun.Feedback.Title"],
+  ]);
+});
+
 test("feedback that was not sent keeps the answers", async () => {
   mocks.chessriddleAbortRun.mockResolvedValue(trainingRun({ status: "aborted" }));
   mocks.chessriddleRunFeedback.mockRejectedValue("network");

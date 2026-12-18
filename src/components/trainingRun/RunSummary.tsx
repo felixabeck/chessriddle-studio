@@ -22,10 +22,16 @@ import { formatClockInput } from "@/utils/clock";
 import { phaseTallies, runSeconds } from "@/utils/trainingRun";
 import RunProblem, { StartProblem } from "./RunProblem";
 import { RunPanel } from "./RunSetup";
-import { originLabel, phaseLabel } from "./runLabels";
+import { originLabel, PHASE_GLYPHS, phaseLabel } from "./runLabels";
 import classes from "./TrainingRun.module.css";
 
 const RATINGS = ["tactic", "positional", "visualization", "evaluation"] as const;
+const RATING_GLYPHS: Record<(typeof RATINGS)[number], string> = {
+  tactic: emojiOf("tactics"),
+  positional: emojiOf("positional"),
+  visualization: emojiOf("visualization"),
+  evaluation: emojiOf("evaluation"),
+};
 /** The server's bound on the comment. */
 const MAX_COMMENT = 2000;
 
@@ -95,13 +101,17 @@ export default function RunSummary({
       )}
       <dl className={classes.figures}>
         <div>
-          <dt>{t("TrainingRun.Accuracy")}</dt>
+          <dt>
+            <EmojiLabel glyph={emojiOf("accuracy")} label={t("TrainingRun.Accuracy")} />
+          </dt>
           <dd data-training-run-accuracy>{share(correct, total)}</dd>
         </div>
         {tallies.length > 1 &&
           tallies.map((tally) => (
             <div key={tally.phase} className={classes.part}>
-              <dt>{phaseLabel(tally.phase, t)}</dt>
+              <dt>
+                <EmojiLabel glyph={PHASE_GLYPHS[tally.phase]} label={phaseLabel(tally.phase, t)} />
+              </dt>
               <dd data-training-run-phase-accuracy={tally.phase}>
                 {share(tally.correct, tally.total)}
               </dd>
@@ -114,22 +124,29 @@ export default function RunSummary({
           </div>
         )}
         <div>
-          <dt>{t("Coordinates.Time")}</dt>
+          <dt>
+            <EmojiLabel glyph={emojiOf("solveTime")} label={t("Coordinates.Time")} />
+          </dt>
           <dd>{formatClockInput(runSeconds(run))}</dd>
         </div>
       </dl>
       {ratings.length > 0 && (
         <div>
           <Text size="sm" fw={600}>
-            {t("TrainingRun.Ratings")}
+            <EmojiLabel glyph={emojiOf("ratingChanges")} label={t("TrainingRun.Ratings")} />
           </Text>
-          <dl className={classes.figures}>
+          <dl className={classes.ratings}>
             {ratings.map(({ rating, after, change }) => (
               <div key={rating}>
-                <dt>{names[rating]}</dt>
+                <dt>
+                  <EmojiLabel glyph={RATING_GLYPHS[rating]} label={names[rating]} />
+                </dt>
                 <dd data-training-run-rating={rating}>
                   {after}{" "}
-                  <span data-change={change > 0 ? "up" : change < 0 ? "down" : undefined}>
+                  <span
+                    className={classes.change}
+                    data-change={change > 0 ? "up" : change < 0 ? "down" : undefined}
+                  >
                     ({change > 0 ? "+" : ""}
                     {change})
                   </span>
@@ -214,7 +231,7 @@ function Feedback({ id, state, run }: { id: string; state: TrainingRunTab; run: 
   return (
     <Stack gap="xs" data-training-run-feedback>
       <Text size="sm" fw={600}>
-        {t("TrainingRun.Feedback.Title")}
+        <EmojiLabel glyph={emojiOf("sessionFeedback")} label={t("TrainingRun.Feedback.Title")} />
       </Text>
       {questions.map(({ field, label, low, high }) => (
         <ChoiceRow key={field} label={label}>

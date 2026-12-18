@@ -77,7 +77,9 @@ const summary = (patch: Partial<TrainingRun> = {}) => ({
             seconds: 0.1,
         },
     ],
-    ratingsAfter: { tactic: 1508, positional: 1388, visualization: null, evaluation: null },
+    // One rating up, one down, one unchanged: each colour of the change.
+    ratingsBefore: { tactic: 1500, positional: 1400, visualization: 2014, evaluation: 1020 },
+    ratingsAfter: { tactic: 1508, positional: 1388, visualization: 2035, evaluation: 1020 },
     ...patch,
 });
 
