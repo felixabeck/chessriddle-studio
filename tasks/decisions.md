@@ -21201,3 +21201,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Most of the growth is 15 new and 5 reworded strings in each of 16 catalogues, of which a user loads one or two. Reversal path: restore 4,345,000 B once the texts leave.
 * **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-17 (full auto) · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"445ac6c20854dd4369f16d2df384b4d9577ab5b45852f0717949e4236dd00f8c","input_sha256":"422e2d0a619863c476c157a11c5a29bb97c8b8e6654ba695784bfe1a17dab9e8","kind":"mutation-receipt","operation":"4bab7dd656ca6630746d784d448c2e7c24d2e477c56db79e7248c851df4b8b3c","options":{"section":null},"request_id_sha256":null,"results":["d-20261217-18"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-18 — recorded through the decisions lock
+
+### d-20261218-01 — How does Add Engine show its options, and which catalog engines does it offer?
+
+* **Question:** Add Engine split its options into Download, Cloud and Local tabs, so the cloud engines were a click away; its catalog cards placed the Install button under text of varying length, so buttons of one row did not line up; and it offered RubiChess, an engine inherited from En Croissant that users do not know.
+* **Governs:** src/components/engines/AddEngine.tsx, src/components/engines/CatalogEngineCard.tsx, src/catalogs/engines.json
+* **Chosen:** (1) One page with three headed sections, each with one sentence: Download, Cloud, and Your own engine, whose button "Add engine from file…" replaces the page with the existing form until Back or close. (2) Catalog and cloud cards fill their grid cell and put their action at the bottom. (3) Stockfish gets the catalog note `strongest`; Leela's note says what it is besides needing an NVIDIA card. (4) RubiChess leaves the catalog and its bundled portrait; an installed copy keeps running with the generic portrait.
+* **Rejected:** Keeping the tabs (hides options behind clicks for five cards); showing the file form inline on the page (a form among cards); replacing RubiChess with another classical engine (no different value next to Stockfish).
+* **Reason:** Felix, 2026-12-18, on the recommendation: "Do everything as you recommend." Reversal path: restore the tabs from git history; re-add the RubiChess entries (their per-entry signatures are unchanged) and re-sign `engines.json`.
+* **Decided by:** Claude Code (Opus 5.5), direct route on Felix's order of 2026-12-18 (full auto) · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"bdd1e7dd70c400f1a894f632d3fcf2081fcd6f95fc21061324d79bb96b9c207c","input_sha256":"71109bd6708ec1ebe7f91d59f244432437967033a8118c2b17637577dea106d2","kind":"mutation-receipt","operation":"5b0b12d921f846a28572647348d8a8ae00f1a65c666b028b2ca93174a9b44bee","options":{"section":null},"request_id_sha256":null,"results":["d-20261218-01"],"target":"decisions-ledger","v":1} -->
