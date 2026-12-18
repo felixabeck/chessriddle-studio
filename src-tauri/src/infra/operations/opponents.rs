@@ -510,7 +510,11 @@ fn import_staged_blocking<R: tauri::Runtime>(
         }
     };
     match imported {
-        Ok(Some((per_source, merged))) => {
+        Ok(Some(crate::db::ConvertedSources {
+            games: per_source,
+            after: merged,
+            ..
+        })) => {
             let games: Vec<(usize, usize)> = indexes.into_iter().zip(per_source).collect();
             if games.iter().all(|(_, games)| *games == 0) {
                 remove_created("an import without games");

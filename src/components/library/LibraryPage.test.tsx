@@ -50,7 +50,7 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   lookupOpponentAccount: vi.fn(),
   enterOnlineOpponent: vi.fn(),
-  convertPgn: vi.fn(),
+  convertPgn: vi.fn(async () => ({ skipped_games: 0 })),
   combine: vi.fn(),
 }));
 vi.mock("@/components/tabs/CombineRepertoireModal", () => ({

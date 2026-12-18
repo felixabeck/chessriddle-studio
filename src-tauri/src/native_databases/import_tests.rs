@@ -374,6 +374,28 @@ fn the_import_reports_preparing_and_then_games() {
 }
 
 #[test]
+fn a_pgn_import_reports_the_games_of_variants_it_leaves_out() {
+    let case = Case::new();
+    let path = case.sources.join("mixed.pgn");
+    std::fs::write(
+        &path,
+        "[Variant \"Atomic\"]\n[White \"A, B\"]\n\n1. e4 e5 *\n\n\
+         [Variant \"Crazyhouse\"]\n[White \"A, B\"]\n\n1. e4 e5 *\n\n\
+         [White \"C, D\"]\n\n1. e4 Ke9 *\n\n",
+    )
+    .unwrap();
+    let state = case.app.state::<AppState>();
+    let handle =
+        crate::workspace_commands::issue_pgn_workspace_blocking(&state.pgn_path_authority, path)
+            .expect("PGN grant")
+            .handle;
+    let summary = case.import(handle, None).expect("import");
+    // The last game is kept up to its illegal move, so it is not missing.
+    assert_eq!(summary.skipped_games, 2);
+    assert_eq!(case.game_count(), 1);
+}
+
+#[test]
 fn mixed_case_extensions_and_a_non_ascii_name_import() {
     let case = Case::new();
     let headers = sample().write(&case.sources, "Weiß_Königsgambit", |extension| {

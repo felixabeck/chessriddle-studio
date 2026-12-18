@@ -51,6 +51,17 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - In ChessRiddle puzzles with "Show moves" off, the board marks the king that is really in check. When Black was in check, it marked the white king.
 - "Show a correct move" in the Endgames trainer now leads to the win: it shows the winning pawn move when there is one. Before, it could send your king back and forth until the position repeated and there was no correct move left to show.
 
+### Databases
+
+- The big game databases you download are already cleaned. Lumbra's Gigabase, the Lichess broadcasts and the combined "Lumbra + Lichess" hold each game once, also when the copies spell the names differently, lie some days apart, or one of them stops early. The kept game takes over what the other copies know: the result, the full date, the round, the opening code, FIDE IDs and ratings. If you have one of them installed, Add Database offers you the update.
+- They also leave out what is no use for preparation: games without moves, with a missing player or a placeholder such as "Bye", and games from a set-up position.
+- Remove Duplicates works the same way now and finds far more copies. In an older "Lumbra + Lichess" it removes about 760,000. Your comments, variations and scoresheet photos are safe: a copy with comments or variations goes only when the kept game has them too, so two versions of a game stay when their comments differ.
+- A database's Players list starts with the players who have the most games, sorts names without regard to accents and punctuation, and shows each player's latest rating. The rating column used to stay empty.
+- Studio keeps FIDE IDs when you import games, and writes them when you export.
+- Importing a PGN file skips games of variants Studio cannot replay, such as Atomic or Crazyhouse, and tells you how many it left out. Before, they were stored as broken standard games.
+- Dates written like 2020-02-19 or 16.08.2025 in a PGN file are now read when you import it, so date filters and sorting find those games.
+- The Lichess broadcasts now include January 2020, which was missing.
+
 ### Engines
 
 - Add Engine shows every option on one page: engines to download, cloud engines, and your own engine file, each with a short line on what it is for. "Add engine from file…" opens the form for an engine on your computer.

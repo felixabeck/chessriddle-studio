@@ -113,7 +113,7 @@ pub(crate) fn copy_games_to_database_blocking<R: tauri::Runtime>(
         cancellation,
         |_| Ok(()),
     )?
-    .map_or(0, |(per_source, ())| per_source.iter().sum::<usize>());
+    .map_or(0, |converted| converted.games.iter().sum::<usize>());
     log::debug!("copied {imported} of {selected} selected games");
     u32::try_from(imported).map_err(|_| Error::ResourceLimit("too many games copied".into()))
 }

@@ -87,7 +87,7 @@ async function openLibrary(
             list_file_workspace: { result: { entries: [folder, listed, ...others], unread: [] } },
             ...pgnFileCommands,
             ...database,
-            convert_pgn: { result: null },
+            convert_pgn: { result: { skipped_games: 0 } },
             insert_db_game: { result: { id: 7, stamp: "c".repeat(64) } },
             move_workspace_entry: { result: null },
             move_games: { result: { changed: false, start: 0, order: [] } },
@@ -373,7 +373,7 @@ test("library-drag: an os drop on a converting database imports nothing and says
     mockScenario,
 }) => {
     const { fileName, databaseRow } = await openLibrary(page, mockScenario, {
-        commands: { convert_pgn: { hold: true, result: null } },
+        commands: { convert_pgn: { hold: true, result: { skipped_games: 0 } } },
     });
     // An import started inside the app keeps the database busy.
     await dragTo(page, fileName, databaseRow, treePreview);

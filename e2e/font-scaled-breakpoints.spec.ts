@@ -330,7 +330,7 @@ test("font-scaled-breakpoints: conversion Cancel remains reachable at 320px and 
                 },
             },
             count_pgn_games: { result: 100 },
-            convert_pgn: { delay: 60_000, result: null },
+            convert_pgn: { delay: 60_000, result: { skipped_games: 0 } },
             cancel_conversion: { delay: 60_000, result: true },
         },
     });

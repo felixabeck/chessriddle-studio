@@ -4057,7 +4057,7 @@ export type ConvertProgress = { id: string; imported_games: number; elapsed_ms: 
  */
 export type ConvertSummary = { 
 /**
- * Games of a ChessBase or SCID source that could not be read and were left out.
+ * Games of the sources that could not be read or stored and were left out.
  */
 skipped_games: number }
 /**

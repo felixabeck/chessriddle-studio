@@ -1338,7 +1338,7 @@ describe("bundled default catalogs", () => {
         // Converted and hosted by ChessRiddle Studio with Michael Jansen's permission, on
         // condition that Studio names him and links lumbrasgigabase.com.
         expect(lumbra?.downloadLink).toBe(
-            "https://github.com/felixabeck/chessriddle-studio/releases/download/data-lumbra-2026-12/LumbrasGigabase-2026-12.db3.zst",
+            "https://github.com/felixabeck/chessriddle-studio/releases/download/data-lumbra-2026-12.2/LumbrasGigabase-2026-12.2.db3.zst",
         );
         expect(lumbra?.credit).toEqual({
             author: "Michael Jansen",
@@ -1348,7 +1348,10 @@ describe("bundled default catalogs", () => {
                 url: "https://creativecommons.org/licenses/by-nc/4.0/",
             },
             release: "2026-12",
+            edition: 2,
             convertedBy: "ChessRiddle Studio",
+            // The licence asks that changes be indicated.
+            cleaned: true,
         });
     });
 
@@ -1385,13 +1388,23 @@ describe("bundled default catalogs", () => {
                     !isCombinedCatalogEntry(db) && db.title === title,
             )?.credit;
 
-        expect(await credit("Lichess Broadcasts")).toMatchObject({
+        expect(await credit("Lichess Broadcasts")).toEqual({
             author: "Lichess.org",
             website: "https://database.lichess.org",
             license: {
                 name: "CC BY-SA 4.0",
                 url: "https://creativecommons.org/licenses/by-sa/4.0/",
             },
+            release: "2026-11",
+            edition: 2,
+            convertedBy: "ChessRiddle Studio",
+            cleaned: true,
+        });
+        expect(
+            (await getDefaultDatabases()).find((db) => db.title === "Lichess Broadcasts"),
+        ).toMatchObject({
+            downloadLink:
+                "https://github.com/felixabeck/chessriddle-studio/releases/download/data-lichess-broadcast-2026-11.2/LichessBroadcasts-2026-11.2.db3.zst",
         });
         // Mario Lacunza named no licence yet (permission by email, 2026-12-05).
         expect(await credit("Ajedrez Data Correspondence")).toEqual({

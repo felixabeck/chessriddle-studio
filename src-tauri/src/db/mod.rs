@@ -9014,6 +9014,7 @@ mod tests {
                 read_import_games(source, context, None, &CancellationToken::new(), |_| {
                     panic!("an incomplete game must not be inserted")
                 })
+                .map(|_| ())
             })
             .unwrap_err();
         assert!(
@@ -9172,6 +9173,7 @@ mod tests {
                     &CancellationToken::new(),
                     |_| Err(Error::Conflict("insert failure".into())),
                 )
+                .map(|_| ())
             })
             .unwrap_err();
         assert!(matches!(&error, Error::Conflict(message) if message == "insert failure"));

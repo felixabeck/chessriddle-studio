@@ -135,7 +135,7 @@ beforeEach(() => {
     handle: { id: { id: "pgn" }, kind: "fileWorkspace" },
     name: "games.pgn",
   });
-  mocks.convertPgn.mockResolvedValue(undefined);
+  mocks.convertPgn.mockResolvedValue({ skipped_games: 0 });
   mocks.deleteDatabase.mockResolvedValue(undefined);
   mocks.deleteDuplicatedGames.mockResolvedValue(undefined);
   mocks.editDbInfo.mockResolvedValue(undefined);

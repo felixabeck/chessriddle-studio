@@ -3706,7 +3706,7 @@ test("database-files: a new local import closes the add dialog and shows its liv
             },
             create_workspace_database: { result: { id: { id: "mega-db" }, kind: "database" } },
             count_pgn_games: { result: 100 },
-            convert_pgn: { delay: 60_000, result: null },
+            convert_pgn: { delay: 60_000, result: { skipped_games: 0 } },
         },
     });
     await page.goto("/library");
@@ -3801,7 +3801,7 @@ test("database-files: concurrent conversions render their own live progress coun
                 ],
             },
             count_pgn_games: { result: 100 },
-            convert_pgn: { delay: 60_000, result: null },
+            convert_pgn: { delay: 60_000, result: { skipped_games: 0 } },
             cancel_conversion: { delay: 60_000, result: true },
         },
     });

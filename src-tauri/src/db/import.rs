@@ -382,24 +382,16 @@ pub(crate) fn account_sync_cursor_blocking(
     })
 }
 
-pub(super) fn read_import_games(
-    source: impl std::io::Read,
-    context: &mut ImportFileContext,
-    account: Option<&linked_collections::AccountIdentity>,
-    cancellation: &CancellationToken,
-    insert: impl FnMut(TempGame) -> Result<(), Error>,
-) -> Result<(), Error> {
-    read_import_games_counted(source, context, account, cancellation, insert).map(|_| ())
-}
-
-/// Games an import read: how many began, and how many were skipped or lost content.
+/// Games an import read: how many began, how many were left out, and how many were left out or
+/// lost content.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ImportCounts {
     pub started: usize,
+    pub skipped: usize,
     pub lossy: usize,
 }
 
-fn read_import_games_counted(
+pub(super) fn read_import_games(
     source: impl std::io::Read,
     context: &mut ImportFileContext,
     account: Option<&linked_collections::AccountIdentity>,
@@ -411,6 +403,7 @@ fn read_import_games_counted(
         SourceRead::new(source, &context.source),
         cancellation,
     ));
+    let mut skipped = 0;
     loop {
         context.source.failed.set(false);
         let parsed = reader.read_game(&mut importer);
@@ -433,12 +426,14 @@ fn read_import_games_counted(
         let Some(parsed_game) = parsed else {
             return Ok(ImportCounts {
                 started: importer.games_started,
+                skipped,
                 lossy: importer.lossy_games,
             });
         };
         cancellation_check(cancellation)?;
-        if let Some(game) = parsed_game {
-            insert(game)?;
+        match parsed_game {
+            Some(game) => insert(game)?,
+            None => skipped += 1,
         }
     }
 }
@@ -465,10 +460,12 @@ pub(crate) fn check_download_pgn(
     cancellation: &CancellationToken,
 ) -> Result<usize, DownloadImportError> {
     let mut context = ImportFileContext::default();
-    let counts = read_import_games_counted(pgn, &mut context, None, cancellation, |_| Ok(()))
-        .map_err(|error| match error {
-            Error::Cancellation => DownloadImportError::Failed(Error::Cancellation),
-            _ => DownloadImportError::Invalid,
+    let counts =
+        read_import_games(pgn, &mut context, None, cancellation, |_| Ok(())).map_err(|error| {
+            match error {
+                Error::Cancellation => DownloadImportError::Failed(Error::Cancellation),
+                _ => DownloadImportError::Invalid,
+            }
         })?;
     if counts.started == 0 || counts.started > max_games || counts.lossy > 0 {
         return Err(DownloadImportError::Invalid);
@@ -497,12 +494,11 @@ pub(crate) fn import_download_into_scratch(
         db.transaction::<_, Error, _>(|db| {
             migrations::prepare_database_with_validation(db, title, "")?;
             let mut inserted = 0usize;
-            let counts =
-                read_import_games_counted(pgn, &mut context, None, cancellation, |game| {
-                    game.insert_to_db(db)?;
-                    inserted += 1;
-                    Ok(())
-                })?;
+            let counts = read_import_games(pgn, &mut context, None, cancellation, |game| {
+                game.insert_to_db(db)?;
+                inserted += 1;
+                Ok(())
+            })?;
             if counts.lossy > 0 || inserted != counts.started || inserted == 0 {
                 // Rolls the transaction back; reported as an invalid download below.
                 incomplete = true;
@@ -564,7 +560,8 @@ pub(crate) fn convert_pgn_blocking<R: tauri::Runtime>(
 /// the user. Each database is copied or unpacked into a private staging folder first, outside the
 /// database's write lock, and then read as PGN like any staged source; PGN files are read as
 /// before. A database reader's typed failure replaces the generic I/O error the import loop
-/// reports for it, and the games the readers left out come back in the summary.
+/// reports for it, and the games left out, by a reader or by the import itself, come back in the
+/// summary.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
     authority: &crate::infra::path_authority::SharedPathAuthority,
@@ -600,7 +597,7 @@ pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
         });
     }
     drop(archive_password);
-    convert_sources_blocking(
+    let converted = convert_sources_blocking(
         authority,
         repository,
         search_cache,
@@ -615,8 +612,10 @@ pub(crate) fn convert_import_blocking<R: tauri::Runtime>(
         |_| Ok(()),
     )
     .map_err(|error| report.take_failure().unwrap_or(error))?;
+    let skipped =
+        report.skipped_games() + converted.map_or(0, |converted| converted.skipped as u64);
     Ok(ConvertSummary {
-        skipped_games: u32::try_from(report.skipped_games()).unwrap_or(u32::MAX),
+        skipped_games: u32::try_from(skipped).unwrap_or(u32::MAX),
     })
 }
 
@@ -838,9 +837,20 @@ std::thread_local! {
         const { std::cell::Cell::new(false) };
 }
 
+/// What `convert_sources_blocking` imported.
+pub(crate) struct ConvertedSources<T> {
+    /// Games imported per source.
+    pub games: Vec<usize>,
+    /// Games of all sources left out because Studio cannot store them (another variant, an
+    /// unreadable start position).
+    pub skipped: usize,
+    /// `after_import`'s value.
+    pub after: T,
+}
+
 /// Imports every source into `database` in one transaction. `after_import` runs inside that
 /// transaction once all games are in, so a failure there rolls the import back with it. Returns
-/// the games imported per source and `after_import`'s value, or `None` without sources.
+/// `None` without sources.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
     authority: &crate::infra::path_authority::SharedPathAuthority,
@@ -855,7 +865,7 @@ pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
     progress_id: String,
     cancellation: &CancellationToken,
     after_import: impl FnOnce(&mut SqliteConnection) -> Result<T, Error>,
-) -> Result<Option<(Vec<usize>, T)>, Error> {
+) -> Result<Option<ConvertedSources<T>>, Error> {
     #[cfg(test)]
     database_command_checkpoint("convert_pgn", &database);
     resolve_database(authority, &database, PathOperation::DatabaseCreate)?;
@@ -863,7 +873,8 @@ pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
     if files.is_empty() {
         return Ok(None);
     }
-    let mut per_source = vec![0usize; files.len()];
+    let mut games = vec![0usize; files.len()];
+    let mut skipped = 0;
     let workspace_sources: Vec<FileWorkspaceHandle> = files
         .iter()
         .filter_map(|source| match source {
@@ -872,7 +883,7 @@ pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
         })
         .collect();
 
-    let after_value = write_into_database(
+    let after = write_into_database(
         authority,
         repository,
         search_cache,
@@ -929,7 +940,7 @@ pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
                     let identity = account_import
                         .as_ref()
                         .map(|importer| importer.context.identity.clone());
-                    read_import_games(
+                    skipped += read_import_games(
                         uncompressed,
                         context,
                         identity.as_ref(),
@@ -946,10 +957,12 @@ pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
                                 return Ok(());
                             }
                             progress.record(&current_file_name);
-                            per_source[source_index] += 1;
+                            games[source_index] += 1;
                             Ok(())
                         },
-                    )
+                    )?
+                    .skipped;
+                    Ok(())
                 })?;
             }
 
@@ -959,7 +972,11 @@ pub(crate) fn convert_sources_blocking<R: tauri::Runtime, T>(
             after_import(db)
         },
     )?;
-    Ok(Some((per_source, after_value)))
+    Ok(Some(ConvertedSources {
+        games,
+        skipped,
+        after,
+    }))
 }
 
 pub(super) fn decompressing_reader<R: std::io::Read + Send + 'static>(
@@ -1159,7 +1176,7 @@ pub struct ConvertProgress {
 /// What a finished `convert_pgn` reports beyond the games the new database holds.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq, Type)]
 pub struct ConvertSummary {
-    /// Games of a ChessBase or SCID source that could not be read and were left out.
+    /// Games of the sources that could not be read or stored and were left out.
     pub skipped_games: u32,
 }
 

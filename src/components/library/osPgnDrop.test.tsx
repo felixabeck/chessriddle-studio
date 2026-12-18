@@ -180,7 +180,7 @@ beforeEach(async () => {
     listener = handler;
     return mocks.unlisten;
   });
-  mocks.convertPgn.mockResolvedValue(null);
+  mocks.convertPgn.mockResolvedValue({ skipped_games: 0 });
   mocks.countPgnGames.mockResolvedValue(3);
   mocks.openFile.mockResolvedValue("tab");
   mocks.publishDatabaseList.mockResolvedValue(undefined);
@@ -341,7 +341,9 @@ test("a drop without files only reports the counts, each in its own sentence", a
 
 test("a drop onto an eligible database adds all files in one conversion", async () => {
   let finish!: () => void;
-  mocks.convertPgn.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+  mocks.convertPgn.mockReturnValue(
+    new Promise((resolve) => (finish = () => resolve({ skipped_games: 0 }))),
+  );
   await emit(...dropOn(points.first, [descriptor("a"), descriptor("b")], { failed: 1 }));
 
   expect(messages()).toEqual(["Library.DragDrop.FilesUnreadable 1"]);
@@ -385,7 +387,9 @@ test("an open view of the database reads its games again after the dropped files
   );
   await vi.waitFor(() => expect(fetchGames).toHaveBeenCalledTimes(1));
   let finish!: () => void;
-  mocks.convertPgn.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+  mocks.convertPgn.mockReturnValue(
+    new Promise((resolve) => (finish = () => resolve({ skipped_games: 0 }))),
+  );
   await emit(...dropOn(points.first, [descriptor("a")]));
 
   await act(async () => finish());
@@ -394,7 +398,9 @@ test("an open view of the database reads its games again after the dropped files
 
 test("the list is published although the Library unmounted during the import", async () => {
   let finish!: () => void;
-  mocks.convertPgn.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+  mocks.convertPgn.mockReturnValue(
+    new Promise((resolve) => (finish = () => resolve({ skipped_games: 0 }))),
+  );
   await emit(...dropOn(points.first, [descriptor("a")]));
   unregister();
   document.body.replaceChildren();
@@ -458,7 +464,7 @@ test("the board is not shown when no tab opened", async () => {
 });
 
 test("a running import holds back no later drop", async () => {
-  const finish = hold(mocks.convertPgn, null);
+  const finish = hold(mocks.convertPgn, { skipped_games: 0 });
   await emit(...dropOn(points.first, [descriptor("a")]));
 
   await emit(...dropOn(points.busy, [descriptor("b")], { skipped: 2 }));

@@ -62,7 +62,9 @@ test("database-credit: the Lumbra card credits author, website, licence and rele
         "https://creativecommons.org/licenses/by-nc/4.0/",
     );
     await expect(
-        card.getByText("December 2026 release, converted by the ChessRiddle Studio project"),
+        card.getByText(
+            "December 2026 release, converted and cleaned by the ChessRiddle Studio project (duplicates and unusable games removed)",
+        ),
     ).toBeVisible();
     await expect(card.getByText("An older release is installed.")).toHaveCount(0);
     await assertNoHorizontalOverflow();

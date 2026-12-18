@@ -15,7 +15,6 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { notifications } from "@mantine/notifications";
 import { useAtom } from "jotai";
 import { useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
@@ -38,6 +37,7 @@ import AppModal from "../common/AppModal";
 import FileInput from "../common/FileInput";
 import CatalogDownloadCard, { CATALOG_LIST_MAX_HEIGHT } from "../common/CatalogDownloadCard";
 import { DatabaseCredit } from "./DatabaseCredit";
+import { notifySkippedGames } from "./databaseMutation";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { buildIntoNewDatabase, useLibraryConversion } from "./newDatabase";
 import ReferenceDatabaseCard from "./ReferenceDatabaseCard";
@@ -115,15 +115,7 @@ export async function convertLocalDatabase(
     operation,
     onSecondaryFailure,
   );
-  // Games of a ChessBase database that could not be read are left out; the Library shows only
-  // the games kept, so say how many are missing.
-  if (skippedGames > 0) {
-    const t = i18n.t.bind(i18n);
-    notifications.show({
-      color: "warning",
-      message: t("Databases.Add.SkippedGames", { count: skippedGames }),
-    });
-  }
+  notifySkippedGames(skippedGames);
   return database;
 }
 

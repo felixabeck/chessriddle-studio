@@ -1,3 +1,5 @@
+import { notifications } from "@mantine/notifications";
+import i18n from "@/i18n";
 import type { DatabaseHandle, DbGameHeadersUpdate, FileWorkspaceHandle } from "@/bindings";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { collectSWRKeys, databaseHandleKey, sameDatabaseHandle } from "@/utils/db";
@@ -25,6 +27,19 @@ const IMPORT_REFRESH_LOG: RefreshFailureLog = {
     message: "Failed import database refresh failed",
     fallbackLabel: "Import refresh logging failed",
 };
+
+/**
+ * Games an import leaves out because Studio cannot read or store them (a damaged ChessBase record,
+ * a PGN game of another variant) are missing from the Library's count, so say how many there were.
+ */
+export function notifySkippedGames(count: number) {
+    if (count === 0) return;
+    const t = i18n.t.bind(i18n);
+    notifications.show({
+        color: "warning",
+        message: t("Databases.Add.SkippedGames", { count }),
+    });
+}
 
 /**
  * Runs a database write and then reloads the list, preserving the write's primary outcome: a failed
@@ -275,12 +290,13 @@ export function addGamesToDatabase(args: {
     return runAddGamesToDatabase({
         pgnSource: args.pgnSource,
         convertPgn: async (progressId, files, destination, ticket) => {
-            await refreshAfterDatabaseWrite(
+            const summary = await refreshAfterDatabaseWrite(
                 () => tauri.convertPgn(progressId, files, destination, "", null, ticket, null),
                 refresh,
                 args.setRefreshFailed,
                 args.errorTitle,
             );
+            notifySkippedGames(summary.skipped_games);
         },
         dest,
         notifyTitle: args.errorTitle,

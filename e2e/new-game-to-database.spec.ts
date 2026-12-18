@@ -353,7 +353,7 @@ test("games added from a file in an open database show their progress there, and
                 },
             },
             count_pgn_games: { result: 3 },
-            convert_pgn: { delay: 3_000, result: null },
+            convert_pgn: { delay: 3_000, result: { skipped_games: 0 } },
         }),
     });
     await page.goto("/library");

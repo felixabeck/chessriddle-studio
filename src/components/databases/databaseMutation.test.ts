@@ -592,7 +592,7 @@ describe("addGamesToDatabase", () => {
 
     beforeEach(() => {
         notify.mockClear();
-        convertPgn.mockReset().mockResolvedValue({ status: "ok", data: null });
+        convertPgn.mockReset().mockResolvedValue({ skipped_games: 0 });
     });
 
     it("reloads the database list and then the database's open game lists", async () => {
@@ -602,6 +602,17 @@ describe("addGamesToDatabase", () => {
         expect(setRefreshFailed).toHaveBeenLastCalledWith(false);
         expect(notify).not.toHaveBeenCalled();
         expect(store.get(databaseConversionStateAtom)).toEqual([]);
+    });
+
+    it("says how many games the import left out", async () => {
+        convertPgn.mockResolvedValueOnce({ skipped_games: 2 });
+        const { order } = await addGames();
+        expect(order).toEqual(["list", "games"]);
+        expect(notify).toHaveBeenCalledTimes(1);
+        expect(notify).toHaveBeenCalledWith({
+            color: "warning",
+            message: expect.stringMatching(/SkippedGames|2 games could not be read/),
+        });
     });
 
     it("reports a failed game list reload on its own, without failing the import", async () => {
@@ -617,7 +628,7 @@ describe("addGamesToDatabase", () => {
 
 describe("addGamesToDatabase failures", () => {
     it("still reloads the game lists when the database list cannot be reloaded", async () => {
-        convertPgn.mockReset().mockResolvedValue({ status: "ok", data: null });
+        convertPgn.mockReset().mockResolvedValue({ skipped_games: 0 });
         notify.mockClear();
         logError.mockReset().mockResolvedValue(undefined);
         const cache = new Map<string, State>();
