@@ -20,6 +20,8 @@ import TrainingError from "@/components/chessriddle/TrainingError";
 import { useWebsitePage } from "@/components/chessriddle/useWebsitePage";
 import AppModal from "@/components/common/AppModal";
 import ChoiceRow from "@/components/common/ChoiceRow";
+import { EmojiLabel } from "@/components/common/Emoji";
+import { emojiOf } from "@/components/common/iconCatalog";
 import { ChessRiddleAccountCard } from "@/components/home/ChessRiddleAccountCard";
 import PuzzleBoardSurface from "@/components/puzzles/PuzzleBoardSurface";
 import { useHiddenNotationArea } from "@/components/tabs/boardNotationVisibility";
@@ -29,7 +31,13 @@ import { trainingRuns as runs, type TrainingRunTab } from "@/state/trainingRun";
 import { formatRelativeTime } from "@/utils/format";
 import { INITIAL_FEN } from "chessops/fen";
 import RunProblem, { StartProblem } from "./RunProblem";
-import { focusLabel, originLabel, runDifficultyLabel } from "./runLabels";
+import {
+  FOCUS_GLYPHS,
+  focusLabel,
+  originLabel,
+  RUN_DIFFICULTY_GLYPHS,
+  runDifficultyLabel,
+} from "./runLabels";
 import classes from "./TrainingRun.module.css";
 
 /** The server's range for the length of a session, in minutes. */
@@ -79,7 +87,9 @@ export default function RunSetup({ id, state }: { id: string; state: TrainingRun
   return (
     <RunPanel view="setup">
       <div>
-        <Title order={3}>{t("TrainingRun.Title")}</Title>
+        <Title order={3}>
+          <EmojiLabel glyph={emojiOf("trainingSession")} label={t("TrainingRun.Title")} />
+        </Title>
         <Text size="sm" c="dimmed">
           {t("TrainingRun.Intro")}
         </Text>
@@ -240,7 +250,10 @@ function QuickstartForm({ id, starting }: { id: string; starting: boolean }) {
           fullWidth
           value={choice.focus}
           onChange={(focus) => update({ focus: focus as Quickstart["focus"] })}
-          data={FOCUSES.map((value) => ({ value, label: focusLabel(value, t) }))}
+          data={FOCUSES.map((value) => ({
+            value,
+            label: <EmojiLabel glyph={FOCUS_GLYPHS[value]} label={focusLabel(value, t)} />,
+          }))}
         />
       </ChoiceRow>
       <ChoiceRow label={t("Training.Settings.Difficulty")}>
@@ -248,7 +261,15 @@ function QuickstartForm({ id, starting }: { id: string; starting: boolean }) {
           fullWidth
           value={choice.difficulty}
           onChange={(difficulty) => update({ difficulty: difficulty as Quickstart["difficulty"] })}
-          data={DIFFICULTIES.map((value) => ({ value, label: runDifficultyLabel(value, t) }))}
+          data={DIFFICULTIES.map((value) => ({
+            value,
+            label: (
+              <EmojiLabel
+                glyph={RUN_DIFFICULTY_GLYPHS[value]}
+                label={runDifficultyLabel(value, t)}
+              />
+            ),
+          }))}
         />
         <Text size="xs" c="dimmed">
           {t("TrainingRun.DifficultyHelp")}

@@ -15,6 +15,8 @@ import type { RunFeedback, RunFeel, TrainingRun } from "@/bindings";
 import TrainingError from "@/components/chessriddle/TrainingError";
 import { useWebsitePage } from "@/components/chessriddle/useWebsitePage";
 import ChoiceRow from "@/components/common/ChoiceRow";
+import { EmojiLabel } from "@/components/common/Emoji";
+import { emojiOf } from "@/components/common/iconCatalog";
 import { trainingRuns as runs, type TrainingRunTab } from "@/state/trainingRun";
 import { formatClockInput } from "@/utils/clock";
 import { phaseTallies, runSeconds } from "@/utils/trainingRun";
@@ -72,7 +74,9 @@ export default function RunSummary({
     <RunPanel view="summary">
       <div>
         <Group gap="xs">
-          <Title order={3}>{t("TrainingRun.Summary")}</Title>
+          <Title order={3}>
+            <EmojiLabel glyph={emojiOf("trainingSession")} label={t("TrainingRun.Summary")} />
+          </Title>
           <Badge
             color={run.status === "completed" ? "success" : "gray"}
             data-training-run-status={run.status}

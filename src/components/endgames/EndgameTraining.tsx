@@ -19,8 +19,11 @@ import { getDefaultStore, useAtom, useSetAtom } from "jotai";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import ChoiceRow from "@/components/common/ChoiceRow";
+import { EmojiLabel } from "@/components/common/Emoji";
+import { emojiOf } from "@/components/common/iconCatalog";
 import GameNotation from "@/components/common/GameNotation";
 import NotationColumn from "@/components/common/NotationColumn";
+import SideLabel from "@/components/common/SideLabel";
 import ReplyPaceControl from "@/components/puzzles/ReplyPaceControl";
 import { TreeStateProvider } from "@/components/common/TreeStateContext";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
@@ -170,7 +173,9 @@ export default function EndgameTraining({ id }: { id: string }) {
         >
           <Stack gap="xs">
             <div className={classes.headingRow}>
-              <Title order={3}>{t("Endgames.Title")}</Title>
+              <Title order={3}>
+                <EmojiLabel glyph={emojiOf("endgames")} label={t("Endgames.Title")} />
+              </Title>
               <dl className={classes.results} data-endgame-results>
                 <div>
                   <dt>{t("Endgames.Results.FirstTry")}</dt>
@@ -327,7 +332,19 @@ export default function EndgameTraining({ id }: { id: string }) {
                     onChange={(value) => update({ role: value, technique: null, level: null })}
                     data={(["attacker", "defender"] as const).map((role) => ({
                       value: role,
-                      label: role === "attacker" ? t("Endgames.Attacker") : t("Endgames.Defender"),
+                      // The website's glyphs for the same two jobs: converting an advantage, resisting one.
+                      label:
+                        role === "attacker" ? (
+                          <EmojiLabel
+                            glyph={emojiOf("conversion")}
+                            label={t("Endgames.Attacker")}
+                          />
+                        ) : (
+                          <EmojiLabel
+                            glyph={emojiOf("resistance")}
+                            label={t("Endgames.Defender")}
+                          />
+                        ),
                       disabled: !family?.techniques.some((entry) => entry.role === role),
                     }))}
                   />
@@ -377,9 +394,20 @@ export default function EndgameTraining({ id }: { id: string }) {
                         update({ colour: value as StoredEndgameSelection["colour"] })
                       }
                       data={[
-                        { value: "white", label: t("Endgames.White") },
-                        { value: "black", label: t("Endgames.Black") },
-                        { value: "random", label: t("Endgames.Random") },
+                        {
+                          value: "white",
+                          label: <SideLabel color="white" label={t("Endgames.White")} />,
+                        },
+                        {
+                          value: "black",
+                          label: <SideLabel color="black" label={t("Endgames.Black")} />,
+                        },
+                        {
+                          value: "random",
+                          label: (
+                            <EmojiLabel glyph={emojiOf("random")} label={t("Endgames.Random")} />
+                          ),
+                        },
                       ]}
                     />
                   </ChoiceRow>

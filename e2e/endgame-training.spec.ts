@@ -105,6 +105,23 @@ test("the Endgames tab picks a position, stops a thrown move, takes it back and 
     await expect(
         families.getByRole("radio", { name: text["Endgames.Family.KingPawnKing"], exact: true }),
     ).toBeChecked();
+    // The icons stand beside the plain names: attack and defence, the two kings, a random side.
+    for (const [name, icon] of [
+        [text["Endgames.Attacker"], "🏹"],
+        [text["Endgames.Defender"], "🧱"],
+        [text["Endgames.White"], ""],
+        [text["Endgames.Black"], ""],
+        [text["Endgames.Random"], "🔀"],
+    ]) {
+        await expect(selection.getByRole("radio", { name, exact: true })).toHaveCount(1);
+        const label = selection
+            .locator("label")
+            .filter({ has: page.getByText(name, { exact: true }) });
+        await expect(label.locator('[aria-hidden="true"]')).toHaveText(icon);
+    }
+    await expect(
+        panel.getByRole("heading", { name: text["Endgames.Title"], exact: true }),
+    ).toHaveText(`⏳${text["Endgames.Title"]}`);
     // Each card shows the endgame's material: the stronger side in White, the other in Black.
     const kingPawnKing = families.locator('[data-endgame-family="kingPawnKing"]');
     await expect(kingPawnKing.locator('[data-endgame-family-side="white"] > div')).toHaveCount(2);

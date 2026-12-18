@@ -1053,7 +1053,7 @@ test("compact actions replace their own tab and pass import ownership", async ()
     { emoji: "🤺", label: "Home.Card.PlayChess.Button" },
     { emoji: "🔍", label: "Home.Card.AnalysisBoard.Title" },
     { emoji: "🧩", label: "Home.Card.Puzzle.Title" },
-    { emoji: "🎯", label: "TrainingRun.Title" },
+    { emoji: "📋", label: "TrainingRun.Title" },
     { emoji: "⏳", label: "Home.Card.Endgames.Title" },
     { emoji: "📍", label: "Coordinates.Title" },
     { emoji: "🏋️", label: "Home.Card.TrainOpenings.Title" },

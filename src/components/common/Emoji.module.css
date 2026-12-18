@@ -1,5 +1,6 @@
+/* Inter carries the Merida chess figures (♙ ♗ ♕), which no colour-emoji font has. */
 .emoji {
-  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Inter", sans-serif;
   line-height: 1;
   display: inline-flex;
   align-items: center;

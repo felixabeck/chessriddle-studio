@@ -137,7 +137,7 @@ ChessRiddle Studio follows ChessRiddle web's icon split: raw system emoji (the c
 Guide entries, and puzzle modes, while `lucide-react` (`ui` layer) supplies actions and utilities
 such as buttons, application menu items, and page tabs. New emoji slots render through the shared decorative `<Emoji>` primitive (`src/components/common/Emoji.tsx`); the Guide and Settings sidebars predate it and still style their own `aria-hidden` spans. All use the system
 colour-emoji font stack (`"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`)
-rather than the bundled text font.
+rather than the bundled text font; `<Emoji>` falls back to Inter, whose Merida subset draws ♙ ♗ ♕.
 
 ### One concept, one icon
 
@@ -151,12 +151,20 @@ read only by the test, so unused icons stay out of the entry chunk. Two rules ho
   (Board → Arrows & drawing and the Drawing shortcuts) is one entry used twice. Two entries never
   share a glyph or lucide export. The only exceptions are listed in `ACCEPTED_EMOJI_OVERLAPS`:
   🗂️ for Tabs & files and the All filter, ♟️ for Board settings and Games (kept by Felix,
-  2026-11-25).
+  2026-11-25), 📖 for the Opening blunder mode and repertoires, 📝 for explanations and the
+  coordinates trainer's Name mode (both as on the website).
 * **ChessRiddle meanings are kept.** A glyph or lucide export that ChessRiddle also shows must
   mean the same thing here, and its entry names the ChessRiddle identity in `chessRiddle`. The
   test checks this against `src/components/common/chessRiddleIconSnapshot.json`, a copy of
   ChessRiddle's `frontend/shared/icon-catalog.json` resolved to glyph → identities. Re-copy it
   when ChessRiddle's catalogue changes; a new clash then fails the test.
+
+On the training setup pages (Training session, Endgames, Coordinates) the page title and the
+choices that name a kind of thing (mode, focus, role, side) carry an icon through `EmojiLabel`. White
+and Black show the board's king image through `SideLabel`, because the text symbols ♔ and ♚ invert
+on a dark card. Scales stay plain (endgame level, reply speed), except a session's difficulty, which
+shows the website's ♙ ♗ ♕ (Felix, 2026-12-18). Endgame level has none because the cards above it
+already use pieces for the material on the board.
 
 The Guide topic emoji in `src/components/assistant/topics/order.ts` stay literal, because the
 website's Studio guide parses that file as text (`frontend/web/src/lib/studio/studioGuide.ts`);

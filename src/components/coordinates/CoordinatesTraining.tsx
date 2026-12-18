@@ -17,6 +17,9 @@ import { type ReactNode, useCallback, useEffect, useSyncExternalStore } from "re
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import ChoiceRow from "@/components/common/ChoiceRow";
+import { EmojiLabel } from "@/components/common/Emoji";
+import { emojiOf } from "@/components/common/iconCatalog";
+import SideLabel from "@/components/common/SideLabel";
 import { trainingErrorMessage } from "@/components/chessriddle/TrainingError";
 import { trainingHotkeyOptions } from "@/components/chessriddle/trainingHotkeys";
 import { useHiddenNotationArea } from "@/components/tabs/boardNotationVisibility";
@@ -109,7 +112,9 @@ export default function CoordinatesTraining({ id, run }: { id: string; run?: Run
           >
             <Stack gap="sm">
               <div>
-                <Title order={3}>{t("Coordinates.Title")}</Title>
+                <Title order={3}>
+                  <EmojiLabel glyph={emojiOf("coordinates")} label={t("Coordinates.Title")} />
+                </Title>
                 <Text size="sm" c="dimmed">
                   {config.mode === "findSquare"
                     ? t("Coordinates.FindHelp")
@@ -211,8 +216,24 @@ export default function CoordinatesTraining({ id, run }: { id: string; run?: Run
                       value={config.mode}
                       onChange={(mode) => update({ mode: mode as CoordinatesSettings["mode"] })}
                       data={[
-                        { value: "findSquare", label: t("Coordinates.Find") },
-                        { value: "nameSquare", label: t("Coordinates.Name") },
+                        {
+                          value: "findSquare",
+                          label: (
+                            <EmojiLabel
+                              glyph={emojiOf("coordinatesFind")}
+                              label={t("Coordinates.Find")}
+                            />
+                          ),
+                        },
+                        {
+                          value: "nameSquare",
+                          label: (
+                            <EmojiLabel
+                              glyph={emojiOf("coordinatesName")}
+                              label={t("Coordinates.Name")}
+                            />
+                          ),
+                        },
                       ]}
                     />
                   </ChoiceRow>
@@ -223,8 +244,21 @@ export default function CoordinatesTraining({ id, run }: { id: string; run?: Run
                       value={config.seconds === null ? "unlimited" : "timed"}
                       onChange={(time) => update({ timed: time === "timed" })}
                       data={[
-                        { value: "timed", label: t("Coordinates.Timed") },
-                        { value: "unlimited", label: t("Coordinates.Unlimited") },
+                        {
+                          value: "timed",
+                          label: (
+                            <EmojiLabel glyph={emojiOf("timed")} label={t("Coordinates.Timed")} />
+                          ),
+                        },
+                        {
+                          value: "unlimited",
+                          label: (
+                            <EmojiLabel
+                              glyph={emojiOf("unlimited")}
+                              label={t("Coordinates.Unlimited")}
+                            />
+                          ),
+                        },
                       ]}
                     />
                   </ChoiceRow>
@@ -235,8 +269,14 @@ export default function CoordinatesTraining({ id, run }: { id: string; run?: Run
                       value={config.side}
                       onChange={(side) => update({ side: side as CoordinatesSettings["side"] })}
                       data={[
-                        { value: "white", label: t("Endgames.White") },
-                        { value: "black", label: t("Endgames.Black") },
+                        {
+                          value: "white",
+                          label: <SideLabel color="white" label={t("Endgames.White")} />,
+                        },
+                        {
+                          value: "black",
+                          label: <SideLabel color="black" label={t("Endgames.Black")} />,
+                        },
                       ]}
                     />
                   </ChoiceRow>

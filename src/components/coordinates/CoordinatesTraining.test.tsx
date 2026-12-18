@@ -9,6 +9,7 @@ import {
   coordinatesSessions,
   coordinatesSettingsAtom,
 } from "@/state/coordinatesTraining";
+import { accessibleText } from "@/tests/accessibleText";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import CoordinatesTraining from "./CoordinatesTraining";
@@ -103,6 +104,27 @@ const press = (square: string, pointerButton = 0) =>
       }),
     );
   });
+
+test("the title and the choices show the website's icons, the sides their king", async () => {
+  await render();
+  const icon = (node: Element) => {
+    const hidden = node.querySelector('[aria-hidden="true"]')!;
+    return hidden.textContent || hidden.firstElementChild!.className;
+  };
+  const labels = [
+    $("[data-coordinates-panel] h3")!,
+    ...document.querySelectorAll("[data-coordinates-settings] .mantine-SegmentedControl-label"),
+  ];
+  expect(labels.map((label) => [icon(label), accessibleText(label)])).toEqual([
+    ["📍", "Coordinates.Title"],
+    ["🎯", "Coordinates.Find"],
+    ["📝", "Coordinates.Name"],
+    ["⏱️", "Coordinates.Timed"],
+    ["♾️", "Coordinates.Unlimited"],
+    ["white king", "Endgames.White"],
+    ["black king", "Endgames.Black"],
+  ]);
+});
 
 test("Find: the name stands over the board, a click scores and the choices wait", async () => {
   await render();

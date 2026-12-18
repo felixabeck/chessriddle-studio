@@ -1,6 +1,20 @@
 import type { TFunction } from "i18next";
 import type { RunDifficulty, RunFocus, RunOrigin, RunPhase } from "@/bindings";
+import { DIFFICULTY_GLYPHS } from "@/components/chessriddle/motifCatalog";
 import { motifLabel } from "@/components/chessriddle/trainingLabels";
+import { emojiOf } from "@/components/common/iconCatalog";
+
+export const FOCUS_GLYPHS: Record<RunFocus, string> = {
+    tactics: emojiOf("tactics"),
+    visualization: emojiOf("visualization"),
+};
+
+/** The first, middle and last step of the website's five puzzle difficulties. */
+export const RUN_DIFFICULTY_GLYPHS: Record<RunDifficulty, string> = {
+    easy: DIFFICULTY_GLYPHS[0],
+    normal: DIFFICULTY_GLYPHS[2],
+    difficult: DIFFICULTY_GLYPHS[4],
+};
 
 export function phaseLabel(phase: RunPhase, t: TFunction): string {
     return {

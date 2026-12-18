@@ -253,6 +253,7 @@
         "src/components/common/TooltipHost.tsx",
         "src/components/common/LocalImage.tsx",
         "src/components/common/ProgressButton.tsx",
+        "src/components/common/SideLabel.tsx",
         "src/components/common/GamesLoadedProgress.tsx",
         "src/components/common/ToggleButtonGroup.tsx",
         "src/components/common/wrappingButton.ts",

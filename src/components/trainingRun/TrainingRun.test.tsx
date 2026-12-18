@@ -9,6 +9,7 @@ import { defaultTrainingSettings, trainingSettings } from "@/state/chessRiddleTr
 import { trainingSummary } from "@/state/chessRiddleTrainingSummary";
 import { coordinatesSessions } from "@/state/coordinatesTraining";
 import { trainingRuns } from "@/state/trainingRun";
+import { accessibleText } from "@/tests/accessibleText";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { preMovesPuzzle } from "@/tests/trainingFixtures";
@@ -157,6 +158,30 @@ test("Quickstart opens with the account's last choice and starts what is shown",
     expect.any(String),
   );
   expect(mocks.chessriddleSaveTrainingSettings).not.toHaveBeenCalled();
+});
+
+const icon = (node: Element | null | undefined) =>
+  node?.querySelector('[aria-hidden="true"]')?.textContent;
+
+test("the setup shows the website's icons, hidden from the accessible names", async () => {
+  await render();
+  const title = $("[data-training-run] h3");
+  expect([icon(title), accessibleText(title)]).toEqual(["📋", "TrainingRun.Title"]);
+  const choice = (value: string) => {
+    const label = $<HTMLInputElement>(`input[type="radio"][value="${value}"]`)!.labels![0];
+    return [icon(label), accessibleText(label)];
+  };
+  expect(
+    ["quickstart", "plans", "tactics", "visualization", "easy", "normal", "difficult"].map(choice),
+  ).toEqual([
+    [undefined, "TrainingRun.Quickstart"],
+    [undefined, "TrainingRun.MyPlans"],
+    ["⚔️", "Training.Tactics"],
+    ["🔮", "TrainingRun.Visualization"],
+    ["♙", "TrainingRun.Easy"],
+    ["♗", "Training.Difficulty.Normal"],
+    ["♕", "TrainingRun.Difficult"],
+  ]);
 });
 
 test("a free account reads what is needed and can open the website", async () => {

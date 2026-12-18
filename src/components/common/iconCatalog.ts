@@ -62,7 +62,13 @@ export const EMOJI_IDENTITIES = {
     variationTree: { glyph: "🌳", chessRiddle: "common.tree" },
     endgames: { glyph: "⏳", chessRiddle: "motif.endgame" },
     coordinates: { glyph: "📍", chessRiddle: "nav.coordinates" },
-    trainingSession: { glyph: "🎯", chessRiddle: "common.target" },
+    coordinatesFind: { glyph: "🎯", chessRiddle: "coordinates.find_square" },
+    coordinatesName: { glyph: "📝", chessRiddle: "coordinates.name_square" },
+    timed: { glyph: "⏱️", chessRiddle: "coordinates.timed" },
+    unlimited: { glyph: "♾️", chessRiddle: "common.infinity" },
+    trainingSession: { glyph: "📋", chessRiddle: "nav.training_plan" },
+    visualization: { glyph: "🔮", chessRiddle: "nav.visualization" },
+    random: { glyph: "🔀", chessRiddle: "common.shuffle" },
     trainOpenings: { glyph: "🏋️", chessRiddle: "nav.training" },
     repertoire: { glyph: "📖", chessRiddle: "puzzle_type.opening_blunder" },
     importGame: { glyph: "📥" },
@@ -77,7 +83,7 @@ export const EMOJI_IDENTITIES = {
     account: { glyph: "👤", chessRiddle: "nav.profile" },
     coach: { glyph: "💬", chessRiddle: "common.chat" },
     coachNotebook: { glyph: "📓" },
-    coachTraining: { glyph: "📋", chessRiddle: "nav.training_plan" },
+    coachTraining: { glyph: "📅", chessRiddle: "insights.activity_calendar" },
     browserExtension: { glyph: "🔗" },
     settings: { glyph: "⚙️", chessRiddle: "nav.settings" },
     keyboard: { glyph: "⌨️", chessRiddle: "common.keyboard" },
@@ -120,12 +126,14 @@ export function emojiOf(id: EmojiId): string {
 /**
  * Overlaps that predate the one-glyph rule and were kept deliberately (Felix, 2026-11-25). Any other
  * shared glyph fails the catalogue test. The book came with the website's Opening blunder mode, whose
- * own glyph the repertoire already used.
+ * own glyph the repertoire already used; the website shows the note for both explanations and the
+ * coordinates trainer's Name mode.
  */
 export const ACCEPTED_EMOJI_OVERLAPS: readonly { glyph: string; ids: readonly EmojiId[] }[] = [
     { glyph: "🗂️", ids: ["tabsFiles", "allFiles"] },
     { glyph: "♟️", ids: ["board", "game"] },
     { glyph: "📖", ids: ["openingBlunder", "repertoire"] },
+    { glyph: "📝", ids: ["explanation", "coordinatesName"] },
 ];
 
 interface LucideIdentity {

@@ -168,3 +168,22 @@ test("the trainer fits a small window, names included", async ({ page, mockScena
         mask: [panel.locator("[data-coordinates-clock]")],
     });
 });
+
+test("the choices show their icons on a dark card, the black king outlined", async ({
+    page,
+    mockScenario,
+}) => {
+    await page.addInitScript(() => localStorage.setItem("mantine-color-scheme", "dark"));
+    await mockScenario(scenario(null));
+    const panel = await openTrainer(page);
+    await waitForTransitionsSettled(page);
+    // The kings are images, yet their row is no taller than the ones with emoji.
+    const heights = await panel
+        .locator("[data-coordinates-settings] .mantine-SegmentedControl-root")
+        .evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height)));
+    expect(heights).toHaveLength(3);
+    expect(new Set(heights).size).toBe(1);
+    await expect(panel.locator("[data-coordinates-settings]")).toHaveScreenshot(
+        "coordinates-choices-dark.png",
+    );
+});
