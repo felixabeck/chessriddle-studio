@@ -35014,3 +35014,18 @@ Closed. Commit `83849ce6c` re-records `file-new-game-name-dialog.png` in the e2e
 * **Proof:** with the clock text pinned to "0:21" the old spec and baselines fail (44 px) and the new ones pass; `--project=training-sessions --workers=6 --repeat-each=15` passes 60/60 in the container. The green `e2e (1/3)` is checked on the push's Test run; a red reopens this finding.
 * **Rejected:** a `min-width` on `.clock` in product CSS — a test-only quirk, and any fixed width can change the bar's wrap; a fake page clock — freezing timers across the whole flow would stall Mantine transitions.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"0f23d11c74b8ca5da07bd5b42b6c6842a74b30bd462baabb449db17b421382ab","header_sha256":"b6968a481f5843076eb67927895eb71efb3ed5f447728d33a1a387c7a8c587f5","header_status":"handled","input_sha256":"b30a94db1390f4f41b8dceee88aed38ec23d36e3cc87e34353412b05fd8ef711","kind":"mutation-receipt","operation":"0c610c0bd482b3d485354d01123e12693eeacba3297d9d642e984674bddf00c8","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-01"],"target":"f-20261218-01","v":1} -->
+
+---
+
+## 2026-12-18 — filed through the inbox spool
+
+### Training panels' `.panelContainer` class never reaches `#topRight`, so their container rules are inert
+
+* **ID:** f-20261218-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code 2026-12-18, building the Endgames family cards (build/endgame-family-cards-20261218)
+* **Where:** `<Portal target="#topRight" className={classes.panelContainer}>` in `src/components/chessriddle/ChessRiddleTraining.tsx:371`, `src/components/coordinates/CoordinatesTraining.tsx:101`, `src/components/panels/analysis/MistakePractice.tsx:193`, `src/components/puzzles/LessonTraining.tsx:188` (and `src/components/endgames/EndgameTraining.tsx:161`, whose new card grid no longer depends on it).
+* **Failure scenario:** Mantine's Portal applies `className` only to a node it creates (`node_modules/@mantine/core/esm/components/Portal/Portal.mjs`, `createPortalNode`); for a string `target` that exists it returns `document.querySelector(target)` and drops the class. Observed 2026-12-18 in the real app (`pnpm verify:app --endgame-training`, 800x648 window): an `@container (max-width: 26rem)` rule in `EndgameTraining.module.css` relying on `.panelContainer { container-type: inline-size }` did not apply in a ~24rem panel. The same pattern backs `ChessRiddleTraining.module.css`'s `@container (max-width: 22rem)` (narrow padding, stacked secondary actions) and every `.panelContainer { height: 100% }`; whether another ancestor container makes those rules fire anyway is unverified.
+* **Defect:** the container and height rules that these panels' CSS expects on `#topRight` are not applied.
+* **Fix:** put the class on an element the panel renders itself (a wrapper inside the Portal), or give the rules their own named container, then check each panel's narrow layout.
+* **Proof:** a real-app or e2e run with a narrow `#topRight` (≤22rem) shows ChessRiddle training's narrow layout (smaller padding, stacked secondary actions).
