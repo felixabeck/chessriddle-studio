@@ -128,7 +128,8 @@
   align-items: center;
   min-width: 0;
   flex-grow: 1;
-  overflow: hidden;
+  /* Only a move too wide for its cell is cut: a piece symbol may stand taller than its text line. */
+  overflow-x: clip;
   text-overflow: ellipsis;
 }
 

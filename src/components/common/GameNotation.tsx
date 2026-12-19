@@ -1345,6 +1345,7 @@ function GameNotation({
               ) : (
                 <Box
                   data-notation-rows={fixedView ? "puzzle" : "game"}
+                  data-notation-table={tableLayout ? "" : undefined}
                   style={{
                     height: rowVirtualizer.getTotalSize(),
                     width: "100%",
@@ -1363,7 +1364,6 @@ function GameNotation({
                       startNode={startNode}
                       showComments={showComments}
                       hasScoresheetReview={hasScoresheetReview}
-                      tableView={tableLayout}
                       orientation={headers.orientation ?? "white"}
                       currentBlocks={currentBlocks}
                       onToggleLine={toggleLine}
@@ -1810,7 +1810,6 @@ function NotationVirtualRow({
   startNode,
   showComments,
   hasScoresheetReview,
-  tableView,
   orientation,
   currentBlocks,
   onToggleLine,
@@ -1829,7 +1828,6 @@ function NotationVirtualRow({
   startNode: TreeNode;
   showComments: boolean;
   hasScoresheetReview: boolean;
-  tableView: boolean;
   orientation: "white" | "black";
   /** The blocks the current move lies in. */
   currentBlocks: ReadonlySet<number>;
@@ -1848,7 +1846,7 @@ function NotationVirtualRow({
           <GameEndRow result={result} termination={termination} hasAnalysis={row.hasAnalysis} />
         </Box>
       )}
-      {row.type === "comment" && <CommentRow row={row} tableView={tableView} />}
+      {row.type === "comment" && <CommentRow row={row} />}
       {row.type === "diagram" && (
         <DiagramRow row={row} index={index} root={root} orientation={orientation} />
       )}
@@ -2135,34 +2133,9 @@ function InlineRow({
   );
 }
 
-function CommentRow({
-  row,
-  tableView,
-}: {
-  row: Extract<NotationRow, { type: "comment" }>;
-  tableView: boolean;
-}) {
-  if (tableView) {
-    return (
-      <Table layout="fixed">
-        <Table.Tbody>
-          <Table.Tr>
-            <Table.Td colSpan={3}>
-              <Box pl="sm" pt="xs">
-                <MoveComments
-                  comment={row.comment}
-                  coachComment={row.coachComment}
-                  annotatedNode={row.annotatedNode}
-                />
-              </Box>
-            </Table.Td>
-          </Table.Tr>
-        </Table.Tbody>
-      </Table>
-    );
-  }
+function CommentRow({ row }: { row: Extract<NotationRow, { type: "comment" }> }) {
   return (
-    <Box pl="sm" pt="xs">
+    <Box className={styles.commentRow} data-notation-comment-row>
       <MoveComments
         comment={row.comment}
         coachComment={row.coachComment}
@@ -2333,9 +2306,7 @@ function TableRow({
                 )}
               />
             ) : (
-              <Text c="dimmed" style={{ padding: "5px 8px" }}>
-                ...
-              </Text>
+              <Text className={styles.moveTableDots}>...</Text>
             )}
           </Table.Td>
           <Table.Td className={styles.moveTableCell}>
@@ -2362,9 +2333,7 @@ function TableRow({
                 )}
               />
             ) : row.splitRow ? (
-              <Text c="dimmed" style={{ padding: "5px 8px" }}>
-                ...
-              </Text>
+              <Text className={styles.moveTableDots}>...</Text>
             ) : null}
           </Table.Td>
         </Table.Tr>

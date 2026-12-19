@@ -12,18 +12,41 @@
   border-bottom: 1px solid var(--cf-border);
 }
 
+/* On paper there is no --notation-edge. */
 .gameEnd {
   padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  padding-left: var(--notation-edge, var(--mantine-spacing-sm));
   border-bottom: 1px solid var(--cf-border);
 }
 
+/* Under a heading the row around it is already set in. */
+.indented > .gameEnd {
+  padding-left: 0;
+}
+
 .diagram {
-  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm) var(--mantine-spacing-xs)
+    var(--notation-edge);
 }
 
 .diagramBoard {
   display: block;
+  max-width: 100%;
   border-radius: var(--mantine-radius-sm);
+}
+
+.diagramBoard > [data-mini-board] {
+  max-width: 100%;
+}
+
+/* A comment on its own row belongs to the move above it: close to that one, clear of the next. */
+.commentRow {
+  padding: 0 0 var(--mantine-spacing-xs) var(--notation-edge);
+}
+
+/* The comment on the start position is the list's first row and has no move above it. */
+[data-index="0"] > .commentRow {
+  padding-top: var(--mantine-spacing-xs);
 }
 
 /* The --notation-scale default keeps main-line comments unchanged; only .sideLine sets it. */
@@ -87,6 +110,22 @@
    a toggle clear of the guide line before it. */
 [data-notation-rows] {
   --notation-indent: clamp(20px, 5%, 24px);
+  /* From a level's column to its text. */
+  --notation-text-inset: 10px;
+  /* Where the main line's text starts: its moves, comments and diagrams. */
+  --notation-edge: var(--notation-text-inset);
+  /* Space before the first level's column; only the table view has one. */
+  --notation-gutter: 0px;
+}
+
+/* The table's moves stand beside a column of numbers, 6px into their cell (MoveCell.module.css). The
+   gutter puts the first level's text at the same edge, its toggles and guide lines under the numbers. */
+[data-notation-rows][data-notation-table] {
+  --notation-number-width: 36px;
+  --notation-edge: calc(var(--notation-number-width) + 6px);
+  --notation-gutter: calc(
+    var(--notation-edge) - var(--notation-indent) - var(--notation-text-inset)
+  );
 }
 
 /*
@@ -97,7 +136,10 @@
  * on the guide column.
  */
 .indented {
-  padding-left: calc(var(--notation-columns) * var(--notation-indent) + 10px);
+  padding-left: calc(
+    var(--notation-gutter) + var(--notation-columns) * var(--notation-indent) +
+      var(--notation-text-inset)
+  );
 }
 
 /* Inside a side line: variation SAN/comment size = scale x main-line size, on the inset surface.
@@ -106,6 +148,9 @@
   --notation-scale: 0.9;
   --notation-move-font-weight: 500;
   background-color: var(--cf-surface-inset);
+  /* The list rounds a row's height to whole pixels: the surface reaches over the gap that can leave
+     below it. */
+  box-shadow: 0 1px 0 var(--cf-surface-inset);
 }
 
 /*
@@ -117,8 +162,9 @@
 .guide {
   position: absolute;
   top: 0;
-  bottom: 0;
-  left: calc(var(--notation-guide-column) * var(--notation-indent) + 8px);
+  /* Over the same rounding gap as .sideLine's surface. */
+  bottom: -1px;
+  left: calc(var(--notation-gutter) + var(--notation-guide-column) * var(--notation-indent) + 8px);
   width: 2px;
   background-color: color-mix(in srgb, var(--cf-border-strong) 60%, var(--cf-muted-foreground));
   pointer-events: none;
@@ -171,8 +217,9 @@
   line-height: inherit;
 }
 
-/* Under a diagram too the comment starts at the edge, here the board's. */
+/* On its own row and under a diagram too the comment starts at the edge. */
 .movesRow .comment,
+.commentRow .comment,
 .diagram .comment {
   margin-inline: 0 9px;
 }
@@ -187,9 +234,8 @@
   margin-right: 6px;
 }
 
-/* The main line's text keeps the margin .indented gives every other row. */
 .movesRow:not(.indented) {
-  padding-left: 10px;
+  padding-left: var(--notation-edge);
 }
 
 .lineStart {
@@ -200,7 +246,7 @@
 .lineToggle {
   position: absolute;
   top: 5px;
-  left: calc(var(--notation-guide-column) * var(--notation-indent));
+  left: calc(var(--notation-gutter) + var(--notation-guide-column) * var(--notation-indent));
 }
 
 /* Folded, a line has no room for its guide line: the toggle itself says the current move is inside. */
@@ -231,7 +277,9 @@
 }
 
 .hiddenVariations {
-  padding-left: calc(var(--notation-columns) * var(--notation-indent) + 3px);
+  padding-left: calc(
+    var(--notation-gutter) + var(--notation-columns) * var(--notation-indent) + 3px
+  );
 }
 
 .revealVariations {
@@ -252,13 +300,19 @@
 }
 
 .moveTableMoveNumber {
-  width: 36px;
+  width: var(--notation-number-width);
   text-align: center;
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--mantine-color-dimmed);
   font-variant-numeric: tabular-nums;
   vertical-align: middle;
+}
+
+/* The dots for the other side's move start where a move's text does (MoveCell.module.css). */
+.moveTableDots {
+  padding: 5px 6px;
+  color: var(--mantine-color-dimmed);
 }
 
 .moveTableCell {
@@ -312,7 +366,8 @@
 
 /* A named position's fold row: its chevron centres on the guide column of the lines it folds. */
 .foldRow {
-  padding: 1px 0 1px calc(var(--notation-columns) * var(--notation-indent) + 3px);
+  padding: 1px 0 1px
+    calc(var(--notation-gutter) + var(--notation-columns) * var(--notation-indent) + 3px);
 }
 
 .foldToggle {

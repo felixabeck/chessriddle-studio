@@ -118,7 +118,16 @@ test("opponent-preparation: lists lines and gaps and opens a line at its positio
     // Table view also follows the filter.
     await toggleNotationViewOption(page, "Table view");
     await expect(notation.getByRole("button", { name: /Be2|♗e2/ })).toHaveCount(0);
-    await expect(notation.locator('[data-notation-reveal-variations="1"]')).toBeVisible();
+    const hidden = notation.locator('[data-notation-reveal-variations="1"]');
+    await expect(hidden).toBeVisible();
+    // The "+" of a hidden-lines row stands in the column of the move numbers, like a fold arrow.
+    const centre = (element: Element) => {
+        const box = element.getBoundingClientRect();
+        return box.left + box.width / 2;
+    };
+    const plus = await hidden.locator("svg").evaluate(centre);
+    const number = await notation.locator("td:nth-child(1)").first().evaluate(centre);
+    expect(Math.abs(plus - number)).toBeLessThan(4);
     await notation.getByText("All lines", { exact: true }).click();
     await expect(notation.getByRole("button", { name: /Be2|♗e2/ })).toBeVisible();
 

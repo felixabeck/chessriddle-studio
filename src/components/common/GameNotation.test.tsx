@@ -2292,8 +2292,11 @@ describe("fixed view", () => {
     const rows = () =>
       host.querySelector("[data-notation-rows]")?.getAttribute("data-notation-rows");
     expect(rows()).toBe("puzzle");
+    // GameNotation.module.css: only a list that shows the table takes its text edge.
+    expect(host.querySelector("[data-notation-table]")).toBeNull();
     await renderNotation({ moveActions: false });
     expect(rows()).toBe("game");
+    expect(host.querySelector("[data-notation-table]")).not.toBeNull();
   });
 
   test("a fixed view's comment rows stay inline too", async () => {

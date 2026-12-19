@@ -10,6 +10,7 @@ import {
     seedBoardLayouts,
     selectFilesTreeRow,
     test,
+    toggleNotationViewOption,
     waitForFontsSettled,
 } from "./fixtures";
 
@@ -62,14 +63,14 @@ const tokens: Token[] = [
     { type: "Outcome", value: "*" },
 ];
 
-function buildCommands() {
+function buildCommands(gameTokens = tokens) {
     const chapters = [{ pgn, stamp: "c".repeat(64), revision: REVISION, present: true }];
     return filesWorkspaceCommands([[repertoireFile]], {
         count_pgn_games: { result: 1 },
         read_games: { pgnGames: chapters },
         read_game: { pgnGames: chapters },
         file_revision: { result: REVISION },
-        lex_pgn: { pgnTokens: { [pgn]: tokens } },
+        lex_pgn: { pgnTokens: { [pgn]: gameTokens } },
     });
 }
 
@@ -206,6 +207,61 @@ async function waitForFrames(page: Page, frames: number) {
 
 /** Waits past opening's centring checks. */
 const waitForCentring = (page: Page) => waitForFrames(page, CENTRING_FRAMES);
+
+test("repertoire-focus: in the table view headings stand in the column of the move numbers", async ({
+    page,
+    mockScenario,
+}) => {
+    // A finished game, so its result stands below the heading "Ruy Lopez".
+    const finished = tokens.map(
+        (token): Token =>
+            token.type === "Outcome"
+                ? { type: "Outcome", value: "1-0" }
+                : token.type === "Header" && token.value.tag === "Result"
+                  ? { type: "Header", value: { tag: "Result", value: "1-0" } }
+                  : token,
+    );
+    await mockScenario({ commands: buildCommands(finished) });
+    await page.addInitScript(() => localStorage.setItem("table-view", JSON.stringify(true)));
+    await openRepertoire(page);
+    const notation = page.locator("#bottomRight");
+    await expect(notation.locator("[data-notation-game-end]")).toHaveCount(1);
+    await waitForFontsSettled(page);
+    const measure = () =>
+        notation.locator("[data-notation-rows]").evaluate((list: HTMLElement) => {
+            const origin = list.getBoundingClientRect().left;
+            const columns = (row: Element) =>
+                parseFloat(getComputedStyle(row).getPropertyValue("--notation-columns"));
+            const end = list.querySelector("[data-notation-game-end]")!;
+            const text = document.createRange();
+            text.selectNodeContents(end.querySelector("p")!);
+            return {
+                folds: [...list.querySelectorAll("[data-notation-fold]")].map((row) => {
+                    const icon = row.querySelector("svg")!.getBoundingClientRect();
+                    return { columns: columns(row), centre: icon.left + icon.width / 2 - origin };
+                }),
+                result: {
+                    columns: columns(end.parentElement!),
+                    left: text.getBoundingClientRect().left - origin,
+                },
+            };
+        });
+    const table = await measure();
+    // The numbers are centred 18px from the left; a level is 24px wide in this panel.
+    expect(table.folds.some(({ columns }) => columns === 0)).toBe(true);
+    for (const { columns, centre } of table.folds)
+        expect(Math.abs(centre - 18 - columns * 24)).toBeLessThan(4);
+    expect(table.result.columns).toBe(0);
+    expect(table.result.left).toBeCloseTo(42, 0);
+
+    // In the inline view the result stands inside the headings' blocks and is set in once, not twice.
+    await toggleNotationViewOption(page, "Table view");
+    await expect(notation.locator("[data-notation-table]")).toHaveCount(0);
+    await waitForFrames(page, CENTRING_FRAMES);
+    const inline = await measure();
+    expect(inline.result.columns).toBeGreaterThan(0);
+    expect(inline.result.left).toBeCloseTo(10 + inline.result.columns * 24, 0);
+});
 
 test("repertoire-focus: a heading toggle and a side-line toggle far from the current move keep the view", async ({
     page,

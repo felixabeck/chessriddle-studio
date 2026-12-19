@@ -184,6 +184,29 @@ async function openHierarchyGame(
     return notation;
 }
 
+/** Opens a game in a window tall enough for a long notation, with these values in localStorage. */
+async function openTallGame(
+    page: Page,
+    mockScenario: (scenario: MockScenario) => Promise<void>,
+    tokens: Token[],
+    storage: Record<string, string> & { "mantine-color-scheme": "light" | "dark" },
+) {
+    await mockScenario({
+        commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], {
+            ...pgnFileCommands,
+            lex_pgn: { pgnTokens: { [filesWorkspaceFixture.pgnGame]: tokens } },
+        }),
+    });
+    await page.emulateMedia({ colorScheme: storage["mantine-color-scheme"] });
+    await page.addInitScript((values) => {
+        for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
+    }, storage);
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await openLibraryFile(page);
+    await page.getByRole("button", { name: "Open game", exact: true }).click();
+    await expect(page).toHaveURL("/");
+}
+
 async function assertNotationNoOverflow(notation: Locator, view: "inline" | "table") {
     await expect(
         notation.getByRole("button", { name: MAIN_SAN, exact: true }),
@@ -543,23 +566,10 @@ for (const colorScheme of ["light", "dark"] as const) {
         mockScenario,
         capture,
     }) => {
-        await mockScenario({
-            commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], {
-                ...pgnFileCommands,
-                lex_pgn: {
-                    pgnTokens: { [filesWorkspaceFixture.pgnGame]: preparationTokens },
-                },
-            }),
+        await openTallGame(page, mockScenario, preparationTokens, {
+            "mantine-color-scheme": colorScheme,
+            letters: JSON.stringify("letters"),
         });
-        await page.emulateMedia({ colorScheme });
-        await page.addInitScript((scheme) => {
-            localStorage.setItem("mantine-color-scheme", scheme);
-            localStorage.setItem("letters", JSON.stringify("letters"));
-        }, colorScheme);
-        await page.setViewportSize({ width: 1280, height: 1400 });
-        await openLibraryFile(page);
-        await page.getByRole("button", { name: "Open game", exact: true }).click();
-        await expect(page).toHaveURL("/");
         const notation = page.locator("#bottomRight");
         const current = notation.locator('[data-notation-current="true"] button');
         // 8.Bd3, the first move of a side line inside the side line 2.d4.
@@ -755,6 +765,202 @@ for (const colorScheme of ["light", "dark"] as const) {
         expect(await listTop()).toBe(onMainLine);
         await path.getByRole("button", { name: "Main line", exact: true }).click();
         await expect(notation.locator('[data-notation-line="folded"]')).toHaveCount(2);
+    });
+}
+
+// The table view with a comment after either side's move, a diagram and side lines whose first moves
+// are the tallest piece symbols.
+const tableEdgeTokens: Token[] = [
+    { type: "Header", value: { tag: "Result", value: "1-0" } },
+    note("A comment before the first move."),
+    ...sans("e4"),
+    note("A comment after White's move, long enough to run on to a second line in this panel."),
+    ...sans("e5"),
+    note("A comment after Black's move."),
+    ...sans("Nf3"),
+    note("[#] The knight attacks e5."),
+    ...sideLine(
+        ...sans("Qh5"),
+        note("The queen comes out early, and this comment runs on to a second line as well."),
+        ...sans("Nc6 Bc4 g6 Qf3"),
+        ...sideLine(...sans("Qd1"), note("[#] She goes home."), ...sans("Bg7 Nf3 d6")),
+        ...sans("Nf6"),
+    ),
+    ...sideLine(...sans("Ke2 Ke7 Ke1 Ke8")),
+    ...sans("Nc6 Bb5"),
+    { type: "Outcome", value: "1-0" },
+];
+
+for (const colorScheme of ["light", "dark"] as const) {
+    test(`notation-hierarchy: the table view has one text edge in ${colorScheme}`, async ({
+        page,
+        mockScenario,
+        capture,
+    }) => {
+        await openTallGame(page, mockScenario, tableEdgeTokens, {
+            "mantine-color-scheme": colorScheme,
+            "table-view": JSON.stringify(true),
+        });
+        const notation = page.locator("#bottomRight");
+        await expect(notation.locator("[data-notation-diagram]")).toHaveCount(2);
+        await expect(notation.locator("[data-notation-line]")).toHaveCount(3);
+        await waitForFontsSettled(page);
+        await page.mouse.move(0, 0);
+
+        for (const width of ["100%", "300px", "230px"]) {
+            const measured = await notation
+                .locator("[data-notation-rows]")
+                .evaluate(async (list: HTMLElement, width) => {
+                    list.style.width = width;
+                    // The small board takes its new size from a ResizeObserver.
+                    for (let frame = 0; frame < 3; frame++)
+                        await new Promise((resolve) => requestAnimationFrame(resolve));
+                    const origin = list.getBoundingClientRect().left;
+                    const left = (element: Element) =>
+                        element.getBoundingClientRect().left - origin;
+                    const textLeft = (element: Element) => {
+                        const range = document.createRange();
+                        range.selectNodeContents(element);
+                        return range.getBoundingClientRect().left - origin;
+                    };
+                    const centre = (element: Element) =>
+                        left(element) + element.getBoundingClientRect().width / 2;
+                    const all = (selector: string) => [...list.querySelectorAll(selector)];
+                    const board = list.querySelector("[data-mini-board]")!;
+                    const whiteCells = all("td:nth-child(2)");
+                    const result = {
+                        edges: {
+                            moves: whiteCells
+                                .map((cell) => cell.querySelector("button"))
+                                .filter((button) => button !== null)
+                                .map((button) => textLeft(button)),
+                            dots: whiteCells
+                                .filter((cell) => cell.textContent === "...")
+                                .map((cell) => textLeft(cell.firstElementChild!)),
+                            comments: all("[data-notation-comment-row] span").map(textLeft),
+                            diagram: [left(board)],
+                            result: all("[data-notation-game-end] p").map(textLeft),
+                            diagramComment: [
+                                textLeft(list.querySelector("[data-notation-diagram] span")!),
+                            ],
+                            firstLevel: all(
+                                '[data-index]:not(:has([data-notation-guide="1"])) > [data-notation-line]',
+                            ).map(
+                                (row) => left(row) + parseFloat(getComputedStyle(row).paddingLeft),
+                            ),
+                        },
+                        // The second level, a diagram in it included, stands one column further in.
+                        secondLevel: all(
+                            '[data-index]:has([data-notation-guide="1"]) > [data-notation-text]',
+                        )
+                            .map((row) => left(row) + parseFloat(getComputedStyle(row).paddingLeft))
+                            .concat(left(all("[data-notation-diagram] [data-mini-board]").at(-1)!)),
+                        guides: all('[data-notation-guide="0"]').map(centre),
+                        numbers: all("td:nth-child(1)").map(centre),
+                        toggles: all(
+                            '[data-index]:not(:has([data-notation-guide="1"])) button[aria-expanded]',
+                        ).map(centre),
+                        board: {
+                            width: board.getBoundingClientRect().width,
+                            height: board.querySelector("cg-board")!.getBoundingClientRect().height,
+                            right: board.getBoundingClientRect().right - origin,
+                        },
+                        listWidth: list.getBoundingClientRect().width,
+                    };
+                    list.style.width = "100%";
+                    return result;
+                }, width);
+            for (const [kind, edges] of Object.entries(measured.edges)) {
+                // In a narrow panel the text grows longer and the result leaves the rendered rows.
+                if (kind !== "result" || width === "100%")
+                    expect(edges.length, `${kind} at ${width}`).toBeGreaterThan(0);
+                for (const edge of edges)
+                    expect(Math.abs(edge - 42), `${kind} at ${width}: ${edge}`).toBeLessThan(1);
+            }
+            const indent = width === "100%" ? 24 : 20;
+            expect(measured.secondLevel.length).toBeGreaterThan(1);
+            for (const edge of measured.secondLevel)
+                expect(Math.abs(edge - 42 - indent), `second level at ${width}`).toBeLessThan(1);
+            // The first level's fold arrows share the column of the move numbers, up to 3px off its
+            // centre in a narrow panel, and its guide lines stand under the arrows.
+            for (const toggle of measured.toggles)
+                expect(Math.abs(toggle - measured.numbers[0])).toBeLessThan(4);
+            for (const guide of measured.guides)
+                expect(Math.abs(guide - measured.toggles[0])).toBeLessThan(1);
+            expect(measured.board.right).toBeLessThanOrEqual(measured.listWidth);
+            expect(measured.board.height).toBeCloseTo(measured.board.width, 0);
+            if (width !== "230px") expect(measured.board.width).toBe(200);
+        }
+
+        // A comment belongs to the move above it: closer to that move than to the next one.
+        const gaps = await notation.locator("[data-notation-comment-row]").evaluateAll((rows) =>
+            rows.map((row) => {
+                const text = row.querySelector("span")!.getBoundingClientRect();
+                const box = row.getBoundingClientRect();
+                return {
+                    first: row.parentElement!.dataset.index === "0",
+                    above: text.top - box.top,
+                    below: box.bottom - text.bottom,
+                };
+            }),
+        );
+        expect(gaps.filter(({ first }) => first)).toHaveLength(1);
+        for (const { first, above, below } of gaps) {
+            // The comment before the first move opens the list and has no move above it.
+            if (first) expect(Math.abs(above - below)).toBeLessThan(2);
+            else expect(above).toBeLessThan(below);
+        }
+
+        // A piece symbol may be taller than its text line, so nothing between the symbol and its row
+        // cuts it off above or below.
+        const cut = await notation
+            .locator("[data-notation-text] button:not([aria-expanded])")
+            .evaluateAll(
+                (buttons) =>
+                    buttons.flatMap((button) =>
+                        [button, ...button.querySelectorAll("*")].filter(
+                            (element) =>
+                                !(element instanceof SVGElement) &&
+                                getComputedStyle(element).overflowY !== "visible",
+                        ),
+                    ).length,
+            );
+        expect(cut).toBe(0);
+
+        // A move in the table is still cut at the edge of its cell.
+        const sideways = await notation
+            .locator("td button > span:first-child")
+            .evaluateAll((texts) => texts.map((text) => getComputedStyle(text).overflowX));
+        expect(new Set(sideways)).toEqual(new Set(["clip"]));
+
+        // Rows are placed on whole pixels while their text is not, which can leave a gap below a row.
+        // Every row of a side line paints its surface 1px over it, and its guide line too unless it
+        // ends there.
+        const reach = await notation.locator("[data-notation-rows]").evaluate((list) =>
+            [...list.querySelectorAll("[data-index]:has([data-notation-guide])")].map((row) => {
+                const surface = row.querySelector("[data-notation-text], [data-notation-diagram]")!;
+                const guide = row.querySelector('[data-notation-guide="0"]')!;
+                return {
+                    ends: guide.hasAttribute("data-guide-end"),
+                    shadow: getComputedStyle(surface).boxShadow,
+                    fill: getComputedStyle(surface).backgroundColor,
+                    guide:
+                        guide.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom,
+                };
+            }),
+        );
+        expect(reach.some(({ ends }) => !ends)).toBe(true);
+        for (const { ends, shadow, fill, guide } of reach) {
+            expect(shadow).toBe(`${fill} 0px 1px 0px 0px`);
+            if (ends) expect(guide).toBeLessThan(0);
+            else expect(guide).toBeCloseTo(1, 1);
+        }
+
+        await capture(`notation-table-edge-${colorScheme}`);
+        await expect.soft(notation).toHaveScreenshot(`notation-table-edge-${colorScheme}.png`, {
+            animations: "disabled",
+            stylePath: scrollbarFreeScreenshot,
+        });
     });
 }
 
