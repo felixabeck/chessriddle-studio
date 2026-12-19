@@ -279,6 +279,36 @@ describe("refreshing tabs after a Coach write or restore", () => {
         notationFocusFamily.remove(tab.value);
     });
 
+    test.each(["loaded", "stored"])(
+        "a %s tab keeps the side the board shows when the stored game names none",
+        async (kind) => {
+            const shownAs = async (
+                shown: "black" | undefined,
+                next: { orientation?: "white" | "black"; white?: string },
+            ) => {
+                const tab = databaseTab();
+                const before = game(oldStamp);
+                before.headers = { ...before.headers, white: "A", black: "B", orientation: shown };
+                const store = kind === "loaded" ? loaded(tab, before) : undefined;
+                if (!store) stored(tab, before);
+                const after = game(newStamp, "Noted");
+                after.headers = { ...after.headers, white: "A", black: "B", ...next };
+                await refreshCoachGameTabs(
+                    { getTabs: () => [tab], readTree: async () => after },
+                    event(),
+                );
+                const state = store ? store.getState() : storedState(tab);
+                expect(state.sourceStamp).toBe(newStamp);
+                return state.headers.orientation;
+            };
+            expect(await shownAs("black", {})).toBe("black");
+            // A side stored with the game wins, and another player's game keeps nothing.
+            expect(await shownAs("black", { orientation: "white" })).toBe("white");
+            expect(await shownAs("black", { white: "Other" })).toBeUndefined();
+            expect(await shownAs(undefined, {})).toBeUndefined();
+        },
+    );
+
     test("another main line replaces the game as a new document", async () => {
         const tab = databaseTab();
         const store = loaded(tab, game(oldStamp));

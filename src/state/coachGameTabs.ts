@@ -6,6 +6,7 @@ import { scanBlockingTabs } from "@/state/quitGate";
 import { tabStorage } from "@/state/store/tabStorage";
 import {
     getCachedTreeStore,
+    headersAfterReload,
     reportAfterReload,
     sameMainLine,
     type TreeStore,
@@ -157,7 +158,7 @@ async function reloadDatabaseTab(
     tabStorage.seed(key, {
         ...state,
         root: next.root,
-        headers: next.headers,
+        headers: headersAfterReload(state.headers, next.headers),
         report: reportAfterReload(state.report),
         sourceStamp: next.sourceStamp,
         position: pathAcrossTrees(state.root, state.position, next.root),

@@ -27,7 +27,7 @@ import {
   startFileRevisionPoll,
   type FileConflictSaveResult,
 } from "@/state/fileFreshness";
-import { defaultTree } from "@/utils/treeReducer";
+import { defaultTree, type TreeState } from "@/utils/treeReducer";
 import { getTabTreeKey, saveToFile, serializeStoreTree } from "@/utils/tabs";
 import * as tabs from "@/utils/tabs";
 import type { Tab } from "@/utils/tabs";
@@ -280,6 +280,7 @@ async function setup({
   readError,
   readResult,
   tab = fileTab,
+  tree = defaultTree(),
 }: {
   treeStamp?: string | null;
   dirty?: boolean;
@@ -289,8 +290,8 @@ async function setup({
   readError?: Error;
   readResult?: (store: TreeStore) => ReturnType<typeof stampedGame>;
   tab?: Tab;
+  tree?: TreeState;
 } = {}) {
-  const tree = defaultTree();
   tree.sourceStamp = treeStamp;
   tree.dirty = dirty;
   tree.appendAttempted = appendAttempted;
@@ -620,6 +621,27 @@ test("clean stamped files reload from disk before rendering", async () => {
   expect(treeStore.getState().sourceStamp).toBe(changedStamp);
   expect(treeStore.getState().headers.event).toBe("Fresh");
   expect(host.querySelector('[data-file-freshness="verified:1"]')).not.toBeNull();
+});
+
+test("a game annotated in its file keeps Black at the bottom", async () => {
+  const gameTree = (comment: string) => {
+    const tree = defaultTree();
+    tree.headers.white = "abhishekifmr";
+    tree.headers.black = "GGalileo";
+    tree.root.comment = comment;
+    return tree;
+  };
+  const shown = gameTree("");
+  // Inferred when the game was opened; the file names no side.
+  shown.headers.orientation = "black";
+  mocks.parsePGN.mockResolvedValueOnce(gameTree("Noted."));
+  mocks.readFileGame.mockResolvedValueOnce(stampedGame(changedStamp));
+  await setup({ tree: shown });
+
+  await vi.waitFor(() => expect(getFileFreshness(tabId).state).toBe("verified"));
+  expect(treeStore.getState().sourceStamp).toBe(changedStamp);
+  expect(treeStore.getState().root.comment).toBe("Noted.");
+  expect(treeStore.getState().headers.orientation).toBe("black");
 });
 
 test("a clean tab whose game number now holds a different game is withheld, not replaced", async () => {

@@ -2470,7 +2470,8 @@ export const createTreeStore = (
             set(() => treeReplacementState(state));
         },
 
-        installStoredGame: (tree, options) => {
+        installStoredGame: (stored, options) => {
+            const tree = { ...stored, headers: headersAfterReload(get().headers, stored.headers) };
             // A repertoire tree tab reloading its own file stays its document while it starts
             // from the same position (f-20261212-07): an added game can extend the main line.
             const sameDocument =
@@ -2988,6 +2989,23 @@ function reportLineNodes(
  */
 export function reportAfterReload(report: ReportState): ReportState {
     return report.summary?.shownOnly ? { ...report, summary: null } : report;
+}
+
+/**
+ * The headers a tab shows when its stored game is read again. The side the board shows is often only
+ * the tab's: it was inferred when the game was opened, and the stored game names none. A stored side
+ * wins; another game (other players) keeps nothing of the one before it.
+ */
+export function headersAfterReload(shown: GameHeaders, stored: GameHeaders): GameHeaders {
+    if (
+        stored.orientation ||
+        !shown.orientation ||
+        stored.white !== shown.white ||
+        stored.black !== shown.black
+    ) {
+        return stored;
+    }
+    return { ...stored, orientation: shown.orientation };
 }
 
 export type StoredReviewRequest = {
