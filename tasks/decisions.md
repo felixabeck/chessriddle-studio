@@ -21540,3 +21540,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** No duplicates and one stored copy, on both the linked files of Linux and macOS and the plain databases of Windows. Reversal path: drop the `openOwnGameLink` call in `useIncomingGameLinks.ts` and `useAccountStartSync` in `__root.tsx`.
 * **Decided by:** Claude Code (Opus 5.5), build run, 2026-12-19 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"03e378012805cdeda984d4eeb2985fdd334a8cc34ada41a413f85e3d5bf4e7ee","input_sha256":"a532f6659735dbf1310a665e8a07a66002f90a28a634bef55ac771bed1596b7e","kind":"mutation-receipt","operation":"5f48dd820e688a2fffe80513e2f0bf456e709a46d815e5503fbbad0cca38ae4c","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-06"],"target":"decisions-ledger","v":1} -->
+
+### d-20261219-07 — What total bundle ceiling does opening own games as their stored copy need?
+
+* **Question:** Opening linked own games as the account's stored game, with the fetch of new games at start, measures 4,457,364 B in total, above the ceiling of 4,455,000 B (`d-20261219-03`).
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,465,000 B; keep Entry at 755,000 B and largest lazy at 790,000 B. Base `7d4245fa9`, built in a detached worktree: 751,033 B Entry, 786,177 B largest lazy (`src/routes/index.lazy.tsx`), 4,449,408 B total; candidate: 751,503 B Entry, 786,133 B largest lazy, 4,457,364 B total (gzip, `pnpm build-vite`, production `buildBundleReport`, same installed dependencies). Deltas: +470 B Entry, -44 B largest lazy, +7,956 B total; no library was added.
+* **Rejected:** Trimming 2,364 B elsewhere: cutting texts of other functions to pay for this one would only move the cost.
+* **Reason:** 2 new strings in each of the 16 catalogues, one sentence each in two Guide topics in 15 languages, and two modules that load on demand (the link route and the shared account download). Felix ordered it on 2026-12-19. Reversal path: restore 4,455,000 B once the route leaves.
+* **Decided by:** Claude Code (Opus 5.5), build run, 2026-12-19 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"4d0f6c657cf239dd13424af918151775d0eeec121d8db37d200d6358790df55d","input_sha256":"be7b2c7c615848027e3acf193e45d09a12837800bbb81b8da0a53ad7df7e1e2a","kind":"mutation-receipt","operation":"cc1bd04b0ff7a2a97760187df8baf02cc0014bd31f35c72ef2860db3bc7e1411","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-07"],"target":"decisions-ledger","v":1} -->
