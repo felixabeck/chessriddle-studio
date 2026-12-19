@@ -35494,3 +35494,18 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** `sheetMatchingEnded` is exported from `src/state/trackingSheetImport.ts` with zero callers and zero test references anywhere in the repository (`rg --word-regexp sheetMatchingEnded src/ e2e/ scripts/` matches only its own declaration at line 244).
 * **Next step:** Remove `sheetMatchingEnded` from `src/state/trackingSheetImport.ts`.
 * **Proof:** `rg -n --word-regexp sheetMatchingEnded src/ e2e/ scripts/` returns only `src/state/trackingSheetImport.ts:244`; `TrackingSheetImportDialog.tsx` lines 195–203 handle failed matching via `setMatch(outcome)` without transitioning `run.stage`.
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### Refactor `NotebookSection` (1,402-line single component) by separating `GameNote` and `NotebookEntry` views and data-loading hooks
+
+* **ID:** f-20261219-12 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Grok Bot 2026-12-19 (studio-code-review, low-priority maintainability refactor)
+* **Where:** `src/components/coach/NotebookSection.tsx` (`NotebookSection`, lines 130–1532)
+* **Failure scenario:** Low-priority maintainability / regression risk (not a current user-facing bug): `NotebookSection` holds two distinct data models and UI workflows (`NotebookEntry` kinds: principles/lessons/notes/coachNotes/procedures vs `GameNote`s with mistake-tally filtering, reveal-on-load, and game opening) inside one 1,402-line component with ~28 `useState` hooks, interleaved `if (kind === "gameNote")` branches across pagination, toolbar, list rendering, and dialogs. Changes to game notes or principle counts risk subtle cross-tab state leaks (such as stale query keys, category filters, or reveal state) and require testing through the full 2,697-line `NotebookSection.test.tsx`.
+* **Defect:** One component (`NotebookSection`, lines 130–1532) owns tab routing, dual-schema paginated fetching (`loadedPage` vs `loadedGameNotes`), principle focus-count fetching, lesson-training launch, Markdown export, card CRUD mutations, mistake-tally integration, game-note expand/reveal state, and all entry/game-note/delete modals.
+* **Next step:** Split `NotebookSection` into a thin tab shell that delegates the `gameNote` panel (its list, mistake-tally filter, reveal logic, and `GameNoteDialog`) and the `NotebookEntry` panel (its paginated list, focus counts, lesson-training launch, export, and entry editor dialog) to focused sibling components/hooks under `src/components/coach/`, preserving existing behaviour and tests.
+* **Proof:** `src/components/coach/NotebookSection.tsx` is 1,532 lines with `export function NotebookSection` spanning lines 130–1532 (1,402 lines in one component); `findings.py related --file src/components/coach/NotebookSection.tsx` shows no prior refactor finding.
