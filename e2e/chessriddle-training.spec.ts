@@ -2185,6 +2185,20 @@ for (const locale of ["en-US", "de-DE"] as const) {
                     expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
                     expect(next.y + next.height).toBeLessThan(bounds.y + bounds.height);
                 }
+                // Clicking the marks scrolled the areas around the list too, by an amount that depends
+                // on how far the list's own page turn had come. Only the list's offset is the app's.
+                await page.locator("[data-training-tree]").evaluate((tree) => {
+                    const list = tree.querySelector("[data-notation-rows]")!;
+                    const viewport = list.closest(".mantine-ScrollArea-viewport")!;
+                    for (
+                        let area = viewport.parentElement;
+                        area && area !== document.body;
+                        area = area.parentElement
+                    ) {
+                        area.scrollTop = 0;
+                    }
+                    viewport.scrollIntoView({ block: "center", behavior: "instant" });
+                });
                 await captureTraining(page, page, `${locale}-${layout}-verdict.png`);
                 const storedTree = await page.evaluate(
                     (id) => sessionStorage.getItem(id),
