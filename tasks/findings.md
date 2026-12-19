@@ -35464,3 +35464,18 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** `photo_games` loads only `GameID` into a `HashSet<i32>` and discards the `Photos` column; `merge_group` uses `photos.contains(&version.game.id)` only for survivor ranking (line 1123). The absorption partition (lines 1135–1138) checks only `copy.plies <= survivor.plies && copy.annotations.is_subset(&survivor.annotations)` and never checks whether `copy` has scoresheet photos not present on `survivor`, nor does `fill_survivor` merge `ScoresheetPhotos` rows before `delete_games` removes the absorbed row.
 * **Next step:** Load the `Photos` values in `photo_games` and either merge the union of photo IDs into the survivor's `ScoresheetPhotos` row in `fill_survivor` or treat unshared photos like unshared annotations in the absorption predicate, with a regression test covering two duplicate games carrying distinct scoresheet photos.
 * **Proof:** Code inspection of `src-tauri/src/db/same_game/pass.rs` lines 1102–1183 and 1189–1256 alongside `ScoresheetPhotos` schema in `src-tauri/src/db/mod.rs` lines 744–748; a test inserting two duplicate games with distinct `ScoresheetPhotos` rows and running `clean_database` will leave only one game and lose the absorbed game's photo IDs.
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### Refactor `DatabasePanel` (1,288-line single component) into focused column-state hook and header/body subcomponents
+
+* **ID:** f-20261219-10 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Grok Bot 2026-12-19 (studio-code-review, low-priority maintainability refactor)
+* **Where:** `src/components/panels/database/DatabasePanel.tsx` (`DatabasePanel`, lines 203–1491)
+* **Failure scenario:** Low-priority maintainability / regression risk (not a current user-facing bug): every edit to explorer source selection, comparison columns, player tabs, collapsed captions, or Stats/Games/Options tab rendering must touch one 1,288-line function body with ~60 locals and inline JSX helper closures (`localCaption`, `onlineCaption`, `sourceAlert`, `groupedMenu`, etc.). `DatabasePanel.tsx` has already been the site of 13 separate findings in this ledger (most recently `f-20261114-13`, `f-20261112-57`, `f-20261112-36`), because coupled state across primary, comparison, further columns, and filter popovers is hard to isolate and test independently.
+* **Defect:** `DatabasePanel` packs four distinct responsibilities into a single 1,288-line React component: (1) primary/comparison/further-column/player-tab source resolution and collection-following hooks (lines 206–365), (2) seven explorer queries (`useLocalExplorer` x3, `useOnlineExplorer` x2, `useBookExplorer` x2) and `StatsColumn` / `gamesColumns` derivation (lines 366–520), (3) expanded/collapsed header controls, grouped menus, player-tab strip, and filter popovers (lines 520–1150), and (4) the Stats/Games/Options tabs body, alerts, and index progress bars (lines 1150–1491).
+* **Next step:** Extract the column-resolution and query wiring into a dedicated hook (e.g. `useExplorerColumns`) and split the header controls/captions (`ExplorerHeader`) and tabs body (`ExplorerBody`) into focused sibling modules under `src/components/panels/database/`, keeping behaviour and all existing `DatabasePanel` / e2e tests unchanged.
+* **Proof:** `src/components/panels/database/DatabasePanel.tsx` spans 1,492 lines with `function DatabasePanel()` running from line 203 to line 1491 (1,288 lines in one component); `findings.py related --file src/components/panels/database/DatabasePanel.tsx` lists 13 prior findings touching this file.
