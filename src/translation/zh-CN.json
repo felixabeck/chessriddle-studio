@@ -1732,6 +1732,8 @@
     "Collections.ReplacePlayer.Desc": "在此文件的所有对局中用新名称替换旧名称。",
     "Collections.Restore": "将已归档数据库恢复为单独的参考数据库",
     "Collections.RetiredTab": "此数据库现在为 PGN 集合建立索引。请将此对局另存为新文件以保留修改。",
+    "Collections.SearchGames": "搜索对局",
+    "Collections.SearchGames.Desc": "搜索和筛选这些对局，并查看棋手和开局统计。",
     "Collections.Source": "PGN 源文件",
     "Collections.Unavailable": "搜索索引不可用。请重试或重新选择集合的源文件。",
     "Common.Add": "添加",

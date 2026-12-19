@@ -23,16 +23,10 @@ export function LibrarySectionHeading({
   children,
   count,
   icon,
-  hint,
 }: {
   children: ReactNode;
   count: number;
   icon?: ReactNode;
-  /**
-   * More about the section, shown on hover only: an ARIA attribute would make the heading a child
-   * of the tree, which may own nothing but items.
-   */
-  hint?: string;
 }) {
   return (
     <Group
@@ -45,7 +39,7 @@ export function LibrarySectionHeading({
       gap="xs"
       role="presentation"
     >
-      <Group component="span" gap="xs" miw={0} wrap="nowrap" data-tooltip={hint}>
+      <Group component="span" gap="xs" miw={0} wrap="nowrap">
         {icon && (
           <span className={classes.sectionIcon} aria-hidden>
             {icon}

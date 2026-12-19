@@ -1870,6 +1870,8 @@
     "Collections.ReplacePlayer.Desc": "Escreve o novo nome no lugar do antigo em todos os jogos deste ficheiro.",
     "Collections.Restore": "Restaurar a base de dados arquivada como referência separada",
     "Collections.RetiredTab": "Esta base de dados indexa agora uma coleção PGN. Guarde esta partida num novo ficheiro para manter as alterações.",
+    "Collections.SearchGames": "Pesquisar partidas",
+    "Collections.SearchGames.Desc": "Pesquise e filtre estas partidas, com estatísticas de jogadores e aberturas.",
     "Collections.Source": "PGN de origem",
     "Collections.Unavailable": "O índice de pesquisa não está disponível. Tente novamente ou volte a selecionar o ficheiro de origem da coleção.",
     "Common.Add": "Adicionar",

@@ -3903,7 +3903,7 @@ async function verifyLinkedCollections(session, filesWorkspace, profileDirectory
       session.execute(
         // Its actions stay disabled until the collection's state has been read.
         `const pane = document.querySelector('[data-linked-collection=' + JSON.stringify(arguments[0]) + ']');
-         return Boolean(pane && [...pane.querySelectorAll('button')].some(node => node.textContent.trim() === 'Open database' && !node.disabled));`,
+         return Boolean(pane && [...pane.querySelectorAll('button')].some(node => node.textContent.trim() === 'Search games' && !node.disabled));`,
         [collection.id],
       ),
     { timeoutMs: FILES_PROBE_TIMEOUT_MS },

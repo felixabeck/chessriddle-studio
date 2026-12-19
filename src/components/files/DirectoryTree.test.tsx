@@ -910,43 +910,37 @@ test("a drag resting near the edge of the tree's scroll container scrolls it", a
 });
 
 test.each([
-  ["Repertoire", [rootFile], "Files.Title", "Library.Folder: Repertoire"],
-  ["", [rootFile], "Files.Title", undefined],
+  [[rootFile], "Files.Title"],
   // A tree without rows renders no heading: role="tree" may not hold headings alone.
-  ["Repertoire", [], undefined, undefined],
-])(
-  "the grouped Files heading hints at folder %j listing %j",
-  async (folderName, files, heading, hint) => {
-    const store = createStore();
-    store.set(fileWorkspaceAtom, handle("tree-workspace-heading"));
-    store.set(expandedDirectoriesAtom, []);
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-    await act(async () =>
-      root.render(
-        <Provider store={store}>
-          <DirectoryTree
-            files={files}
-            selectedFile={null}
-            setSelectedFile={() => {}}
-            onRequestDelete={() => {}}
-            search=""
-            filter=""
-            grouped
-            folderName={folderName}
-          />
-        </Provider>,
-      ),
-    );
-    const title = [...container.querySelectorAll('[data-section="files"] span')].find((element) =>
-      element.textContent?.startsWith("Files.Title"),
-    );
-    expect(title?.textContent).toBe(heading);
-    const hinted = container.querySelector('[data-section="files"] [data-tooltip]');
-    expect(hinted?.getAttribute("data-tooltip")).toBe(hint);
-  },
-);
+  [[], undefined],
+])("the grouped Files heading listing %j names the section only", async (files, heading) => {
+  const store = createStore();
+  store.set(fileWorkspaceAtom, handle("tree-workspace-heading"));
+  store.set(expandedDirectoriesAtom, []);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <DirectoryTree
+          files={files}
+          selectedFile={null}
+          setSelectedFile={() => {}}
+          onRequestDelete={() => {}}
+          search=""
+          filter=""
+          grouped
+        />
+      </Provider>,
+    ),
+  );
+  const title = [...container.querySelectorAll('[data-section="files"] span')].find((element) =>
+    element.textContent?.startsWith("Files.Title"),
+  );
+  expect(title?.textContent).toBe(heading);
+  expect(container.querySelector('[data-section="files"] [data-tooltip]')).toBeNull();
+});
 
 test("database rows and database folders drag within the Databases tree only", async () => {
   const store = createStore();

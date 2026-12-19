@@ -1801,6 +1801,8 @@
     "Collections.ReplacePlayer.Desc": "Schreibt in jeder Partie dieser Datei den neuen Namen an die Stelle des alten.",
     "Collections.Restore": "Archivierte Datenbank als separate Referenz wiederherstellen",
     "Collections.RetiredTab": "Diese Datenbank indiziert jetzt eine PGN-Sammlung. Speichere diese Partie als neue Datei, um deine Änderungen zu behalten.",
+    "Collections.SearchGames": "Partien durchsuchen",
+    "Collections.SearchGames.Desc": "Durchsuche und filtere diese Partien, mit Statistiken zu Spielern und Eröffnungen.",
     "Collections.Source": "PGN-Quelldatei",
     "Collections.Unavailable": "Der Suchindex ist nicht verfügbar. Versuche es erneut oder wähle die Quelldatei der Sammlung erneut aus.",
     "Common.Add": "Hinzufügen",

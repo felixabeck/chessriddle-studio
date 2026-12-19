@@ -612,6 +612,12 @@ describe("help topics", () => {
         );
     });
 
+    test("the Guide says that a searchable file stays the original", () => {
+        const topic = englishTopicSources["./topics/library-and-files.md"];
+        expect(topic).toContain("{{label:Collections.SearchGames}} shows the same games");
+        expect(topic).toContain("The PGN file stays the original");
+    });
+
     test("the Guide says how database folders work and where downloads go", () => {
         // The translations carry the same labels (checked below), so they say it too.
         const topic = englishTopicSources["./topics/library-and-files.md"];

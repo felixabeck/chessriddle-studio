@@ -1919,7 +1919,7 @@ for (const surface of desktopLibrarySurfaces) {
                 "The search index is unavailable",
             );
             await expect(
-                detail.getByRole("button", { name: "Open database", exact: true }),
+                detail.getByRole("button", { name: "Search games", exact: true }),
             ).toHaveCount(0);
             for (const name of ["Rebuild search index", "Source PGN", "Use selected source"]) {
                 const control =
@@ -2354,7 +2354,7 @@ for (const surface of [
         await row.getByText(file.name, { exact: true }).click();
         const detail = page.locator("[data-linked-collection]");
         await expect(detail).toHaveAttribute("data-linked-collection", collection.id);
-        for (const name of ["Open game", "New game", "Open database", "Add Games"]) {
+        for (const name of ["Open game", "New game", "Search games", "Add Games"]) {
             const action = detail.getByRole("button", { name, exact: true });
             // Playwright's scrollIntoViewIfNeeded (Chromium's DOM.scrollIntoViewIfNeeded) can stop a
             // pixel or two short of a padded scroller's edge, so ratio 1 would measure the harness.
@@ -2372,7 +2372,7 @@ for (const surface of [
         await expect(page).toHaveScreenshot(`library-linked-ready-${surface.name}.png`, {
             fullPage: true,
         });
-        await detail.getByRole("button", { name: "Open database", exact: true }).click();
+        await detail.getByRole("button", { name: "Search games", exact: true }).click();
         await expect(page).toHaveURL(DATABASE_TAB_URL);
         await page.getByRole("row").filter({ hasText: first.white }).dblclick();
         await expect(page).toHaveURL("/");
@@ -2425,7 +2425,7 @@ for (const surface of [
                 "The search index is unavailable",
             );
             await expect(
-                detail.getByRole("button", { name: "Open database", exact: true }),
+                detail.getByRole("button", { name: "Search games", exact: true }),
             ).toHaveCount(0);
             for (const label of ["Rebuild search index", "Use selected source"]) {
                 const action = detail.getByRole("button", { name: label, exact: true });
@@ -2464,7 +2464,7 @@ for (const surface of [
             await expect(
                 page
                     .locator("[data-linked-collection]")
-                    .getByRole("button", { name: "Open database", exact: true }),
+                    .getByRole("button", { name: "Search games", exact: true }),
             ).toBeEnabled();
             const call = await page.evaluate(() =>
                 window.__E2E_TAURI__
@@ -2564,7 +2564,7 @@ for (const surface of [
         await expect(role).toContainText("Preserved original");
         await expect(role).toContainText("The database version is now the active collection");
         await expect(page.locator("[data-linked-collection]")).toHaveCount(0);
-        for (const name of ["New game", "Open database", "Rebuild search index", "Add Games"])
+        for (const name of ["New game", "Search games", "Rebuild search index", "Add Games"])
             await expect(
                 page.locator("[data-library-detail]").getByRole("button", { name, exact: true }),
             ).toHaveCount(0);
@@ -2592,8 +2592,8 @@ for (const surface of [
         const detail = page.locator("[data-linked-collection]");
         await expect(detail).toHaveAttribute("data-linked-collection", chosen.id);
         await expect(role).toHaveCount(0);
-        const openDatabase = detail.getByRole("button", { name: "Open database", exact: true });
-        await expect(openDatabase).toBeEnabled();
+        const searchGames = detail.getByRole("button", { name: "Search games", exact: true });
+        await expect(searchGames).toBeEnabled();
         await assertReplacePlayerDialog(page);
         await assertNothingClipped(detail, { mode: "reachable" });
         await assertNoHorizontalOverflow();

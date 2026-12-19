@@ -483,7 +483,6 @@ export default function LibraryPage() {
                   }))
                 }
                 grouped
-                folderName={files.workspace ? folderName : ""}
                 label={t("Library.Title", { defaultValue: "Library" })}
                 onMoveDatabaseEntry={(sourceKey, destination) => {
                   const folder = databases.folders.find(

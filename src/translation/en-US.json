@@ -1801,6 +1801,8 @@
     "Collections.ReplacePlayer.Desc": "Writes the new name in place of the old one in every game of this file.",
     "Collections.Restore": "Restore archived database as a separate reference",
     "Collections.RetiredTab": "This database now indexes a PGN collection. Save this game as a new file to preserve your edits.",
+    "Collections.SearchGames": "Search games",
+    "Collections.SearchGames.Desc": "Search and filter these games, with player and opening statistics.",
     "Collections.Source": "Source PGN",
     "Collections.Unavailable": "The search index is unavailable. Retry, or select the collection's source file again.",
     "Common.Add": "Add",

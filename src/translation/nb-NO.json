@@ -1801,6 +1801,8 @@
     "Collections.ReplacePlayer.Desc": "Skriver det nye navnet i stedet for det gamle i alle partiene i denne filen.",
     "Collections.Restore": "Gjenopprett arkivert database som en egen referanse",
     "Collections.RetiredTab": "Denne databasen indekserer nå en PGN-samling. Lagre partiet i en ny fil for å beholde endringene.",
+    "Collections.SearchGames": "Søk i partier",
+    "Collections.SearchGames.Desc": "Søk i og filtrer disse partiene, med statistikk over spillere og åpninger.",
     "Collections.Source": "PGN-kildefil",
     "Collections.Unavailable": "Søkeindeksen er utilgjengelig. Prøv igjen eller velg samlingens kildefil på nytt.",
     "Common.Add": "Legg til",

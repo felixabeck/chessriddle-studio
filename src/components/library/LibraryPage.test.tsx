@@ -658,8 +658,8 @@ test("a linked collection composes one Library row and opens the existing explor
   await click(rows()[0]);
   expect(host.querySelector("[data-file-detail]")).not.toBeNull();
   expect(host.querySelector("[data-linked-collection]")).not.toBeNull();
-  await vi.waitFor(() => expect(button("Open database").disabled).toBe(false));
-  await click(button("Open database"));
+  await vi.waitFor(() => expect(button("Search games").disabled).toBe(false));
+  await click(button("Search games"));
   expect(mocks.navigate).toHaveBeenCalledWith(latestTabRoute("same-id"));
   await chooseLibraryMenuItem("Use as reference database");
   expect(store.get(referenceDbAtom)).toEqual(database.file);
@@ -686,7 +686,7 @@ test("a linked file exports the file itself and shows its repair above its games
   );
   expect(host.textContent).toContain("Games omitted from search");
   expect(button("Rebuild search index")).toBeDefined();
-  for (const name of ["New game", "Open database", "Add Games"])
+  for (const name of ["New game", "Search games", "Add Games"])
     expect(button(name).disabled).toBe(true);
   await chooseLibraryMenuItem("Export to PGN");
   expect(mocks.exportLibraryFile).toHaveBeenCalledExactlyOnceWith(
@@ -735,7 +735,7 @@ test("Database-choice original keeps its selected preview and role without old i
     "Preserved original",
   );
   expect(host.textContent).toContain("The database version is now the active collection");
-  for (const action of ["Open database", "Rebuild search index", "Add Games", "New game"])
+  for (const action of ["Search games", "Rebuild search index", "Add Games", "New game"])
     expect(button(action)).toBeUndefined();
   await openLibraryMenuItem("Rename");
   expect(libraryMenuItems().map((item) => item.textContent)).toEqual([
@@ -1130,6 +1130,15 @@ test("a Databases tree holding only empty folders is not an empty library", asyn
   await render();
   expect(host.textContent).not.toContain("Your library is empty");
   expect(host.querySelector('[role="treeitem"][aria-label="Club"]')).not.toBeNull();
+});
+
+test("the Files heading does not name the folder, also not on hover", async () => {
+  store.set(fileWorkspaceDisplayNameAtom, "Repertoire");
+  await render();
+  const section = host.querySelector('[data-section="files"]')!;
+  expect(section.textContent).toContain("Files");
+  expect(host.textContent).not.toContain("Folder: Repertoire");
+  expect(section.querySelector('[data-tooltip*="Repertoire"]')).toBeNull();
 });
 
 test("empty success differs from loading and source failure", async () => {

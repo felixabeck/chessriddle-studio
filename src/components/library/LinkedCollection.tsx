@@ -1,6 +1,6 @@
 import { Alert, Button, Group, Select, Stack, Text, TextInput } from "@mantine/core";
 import { useAtom, useSetAtom } from "jotai";
-import { Database, FilePlus, RefreshCw, Star, UserPen } from "lucide-react";
+import { FilePlus, RefreshCw, Search, Star, UserPen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -234,17 +234,24 @@ export function LinkedCollectionActions({
         disabled={disabled}
         fullWidth={fullWidth}
       />
-      <Button
-        {...libraryButtonProps}
-        variant="default"
-        fullWidth={fullWidth}
-        className={className}
-        leftSection={<Database size="1rem" aria-hidden />}
+      {/* Not "Open database": the selected item is a file, and its database only its search index. */}
+      <ExplainedAction
+        explanation={t("Collections.SearchGames.Desc")}
         disabled={disabled}
-        onClick={linked.open}
+        fullWidth={fullWidth}
       >
-        {t("Databases.OpenDatabase")}
-      </Button>
+        <Button
+          {...libraryButtonProps}
+          variant="default"
+          fullWidth={fullWidth}
+          className={className}
+          leftSection={<Search size="1rem" aria-hidden />}
+          disabled={disabled}
+          onClick={linked.open}
+        >
+          {t("Collections.SearchGames")}
+        </Button>
+      </ExplainedAction>
       <ExplainedAction
         explanation={t("Databases.Settings.AddGames.Desc")}
         disabled={disabled}

@@ -2,6 +2,13 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### Library
+
+- For the games you download from your Lichess and Chess.com accounts, "Open database" is now "Search games". It opens the same view as before, with filters and player and opening statistics. The games stay in their PGN file, so nothing is converted or moved.
+- Pointing at the "Files" heading no longer shows the name of the folder on your disk. You find the folder in the settings, under Directories.
+
 ## 1.14.0
 
 ### Library

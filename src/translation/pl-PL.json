@@ -1939,6 +1939,8 @@
     "Collections.ReplacePlayer.Desc": "Wpisuje nową nazwę w miejsce starej we wszystkich partiach tego pliku.",
     "Collections.Restore": "Przywróć zarchiwizowaną bazę jako oddzielną bazę referencyjną",
     "Collections.RetiredTab": "Ta baza indeksuje teraz kolekcję PGN. Zapisz partię w nowym pliku, aby zachować zmiany.",
+    "Collections.SearchGames": "Szukaj partii",
+    "Collections.SearchGames.Desc": "Przeszukuj i filtruj te partie, ze statystykami graczy i debiutów.",
     "Collections.Source": "Źródłowy plik PGN",
     "Collections.Unavailable": "Indeks wyszukiwania jest niedostępny. Spróbuj ponownie lub ponownie wybierz plik źródłowy kolekcji.",
     "Common.Add": "Dodaj",

@@ -1801,6 +1801,8 @@
     "Collections.ReplacePlayer.Desc": "Bu dosyadaki tüm oyunlarda eski adın yerine yenisini yazar.",
     "Collections.Restore": "Arşivlenen veritabanını ayrı bir başvuru veritabanı olarak geri yükle",
     "Collections.RetiredTab": "Bu veritabanı artık bir PGN koleksiyonunu dizinliyor. Değişikliklerinizi korumak için bu oyunu yeni bir dosyaya kaydedin.",
+    "Collections.SearchGames": "Oyunlarda ara",
+    "Collections.SearchGames.Desc": "Bu oyunlarda arama ve filtreleme yapın; oyuncu ve açılış istatistikleriyle.",
     "Collections.Source": "Kaynak PGN",
     "Collections.Unavailable": "Arama dizini kullanılamıyor. Yeniden deneyin veya koleksiyonun kaynak dosyasını yeniden seçin.",
     "Common.Add": "Ekle",

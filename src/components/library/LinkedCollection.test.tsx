@@ -171,7 +171,7 @@ test("linked controls dispatch file-domain append, confirmed bulk edits, rebuild
       files={[source]}
     />,
   );
-  await act(async () => button("Databases.OpenDatabase").click());
+  await act(async () => button("Collections.SearchGames").click());
   const [tab] = readDatabaseTabs();
   expect(tab?.database.id.id).toBe("cache");
   expect(mocks.navigate).toHaveBeenCalledWith({
@@ -257,7 +257,7 @@ test.each(["unavailable", "retired"] as const)(
     );
     for (const key of [
       "Databases.NewGame",
-      "Databases.OpenDatabase",
+      "Collections.SearchGames",
       "Databases.Settings.AddGames",
     ])
       expect(button(key)).toBeUndefined();
@@ -277,23 +277,31 @@ async function hover(key: string) {
 const tooltips = () =>
   [...document.querySelectorAll('[role="tooltip"]')].map((tip) => tip.textContent);
 
-test("linked detail explains New game versus Add Games on hover", async () => {
+test("linked detail explains New game, Search games and Add Games on hover", async () => {
   await render(
     <MissingCollectionDetail collection={collection} workspace={workspace} files={[source]} />,
   );
-  for (const key of ["Databases.NewGame", "Databases.Settings.AddGames"]) {
+  for (const key of [
+    "Databases.NewGame",
+    "Collections.SearchGames",
+    "Databases.Settings.AddGames",
+  ]) {
     await hover(key);
     await vi.waitFor(() => expect(tooltips()).toContain(label(`${key}.Desc`)));
   }
 });
 
-test("disabled New game and Add Games still explain themselves on hover", async () => {
+test("disabled actions of a linked collection still explain themselves on hover", async () => {
   mocks.collectionForDatabase.mockResolvedValue({ ...collection, status: "unavailable" });
   function LinkedActions() {
     return <LinkedCollectionActions linked={useLinkedCollection(collection)} />;
   }
   await render(<LinkedActions />);
-  for (const key of ["Databases.NewGame", "Databases.Settings.AddGames"]) {
+  for (const key of [
+    "Databases.NewGame",
+    "Collections.SearchGames",
+    "Databases.Settings.AddGames",
+  ]) {
     expect(button(key).disabled).toBe(true);
     await hover(key);
     await vi.waitFor(() => expect(tooltips()).toContain(label(`${key}.Desc`)));

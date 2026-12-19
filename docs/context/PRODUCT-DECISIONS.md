@@ -1885,3 +1885,15 @@ finding ids and date.
 - **Ruled out:** Converting account games to databases, or listing the PGN files under Databases, where moving, renaming and folders work differently.
 - **Decided by the implementing session (not Felix's words):** a linked file's Export to PGN copies the file itself, as for every other file, instead of writing it anew from its search index; a database that cannot be read keeps a visible Delete button; a collection whose file is missing shows only its repair.
 - **Date:** 2026-12-19.
+
+## 2026-12-19 — A file's games are searched, only a database is opened
+
+- **Question:** What should a PGN file with a search index call the button to its database view, and does the Files heading still hint at the folder's name?
+- **Choice (Felix, 2026-12-19, accepting the recommendation):**
+  - For a file the button says "Search games", with the hint "Search and filter these games, with player and opening statistics". Databases keep "Open database".
+  - The Files heading no longer shows the folder's name on hover. The settings show the folder, and so does an empty Library.
+  - Account games stay under Files, because the PGN file is the original and the database is its search index.
+- **Felix's words (verbatim, 2026-12-19):** "I still don't quite understand why this database now or why it says open database and then it opens as a database and why it is still listed as a file. And when I hover the file, it still says, folder repertoire." On the recommendation: "Do everything as you recommend."
+- **Supersedes in part:** "One detail pane for every Library file and database" of the same day: its "Open database" wording for files and its hover hint on the Files heading.
+- **Ruled out:** Listing account games under Databases, which would split the PGN files across two places in the Library.
+- **Date:** 2026-12-19.
