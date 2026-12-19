@@ -35390,7 +35390,7 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 
 ### e2e de-DE "scaled" verdict picture of the training tab depends on where test clicks left the scroll areas
 
-* **ID:** f-20261219-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261219-04 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-19, red `e2e (1/3)` on e8826408a (`chessriddle-training.spec.ts`, "de-DE scaled: solving, verdict and tab ownership"); the desktop picture failed the same way in run 50465851305
 * **CI run:** 50473010199
@@ -35399,6 +35399,9 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** the capture never set the positions of scroll areas the application does not scroll.
 * **Next step:** reset them and centre the list before the capture.
 * **Proof:** disturbed list offsets before the clicks give one picture.
+* **Closed 2026-12-19 in 0925fb05d (Claude Opus orchestrator, agy lenses):** the capture resets the scroll areas around the list and centres it; the list's own offset stays the application's.
+  * Proof: 180 undisturbed runs never varied; with the list put at other offsets before the clicks the areas ended elsewhere and 3 of 40 scaled runs gave the failing CI picture. With the change all 80 disturbed runs (scaled and desktop) match the re-recorded pictures.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"220b37ae7b755c9adf3b21209b24a3c3b3e471cdf6bb6630a6e8363407b7ae51","header_sha256":"e6d9d9079b28595d05311dbc145e06ce7b76913c56c050f6a0f38f27fb13fb33","header_status":"handled","input_sha256":"8bca71a1a364a353decb629ec87dd6294959b13379332f60740ffbdce7fa9e90","kind":"mutation-receipt","operation":"74243715d0f4e4bcb1bd56643095c64f8df7eb0efb2ffed2cdf713efef639d15","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-04"],"target":"f-20261219-04","v":1} -->
 
 ---
 
