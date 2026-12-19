@@ -27,6 +27,8 @@ use super::{
     settled_player_name, sort_name, Copy, EvidenceSide, Groups, IdentityEvidence, PlayerLinker,
     SidePlayer, DUPLICATE_MIN_PLIES,
 };
+use crate::coach::scoresheet_photo::MAX_SCORESHEET_PHOTOS;
+use crate::coach::scoresheet_photo_store::validate_scoresheet_photos_tag;
 use crate::db::encoding::{
     read_comment, skip_nag, try_iter_mainline_move_bytes_cancellable, COMMENT_MARKER, NAG_MARKER,
     VARIATION_END_MARKER, VARIATION_START_MARKER,
@@ -240,12 +242,6 @@ struct NamedPlayer {
     id: i32,
     #[diesel(sql_type = Nullable<Text>, column_name = "Name")]
     name: Option<String>,
-}
-
-#[derive(QueryableByName)]
-struct IdRow {
-    #[diesel(sql_type = Integer, column_name = "ID")]
-    id: i32,
 }
 
 #[derive(QueryableByName)]
@@ -1083,7 +1079,8 @@ fn annotations_of(moves: &[u8]) -> Result<BTreeSet<(usize, Vec<u8>)>, Error> {
 
 /// Merges one final group: chooses survivors, fills them from the copies they absorb, and
 /// queues the absorbed copies for removal. Nothing a copy says is lost: a survivor absorbs only
-/// copies whose main line is no longer than its own and whose annotations it has as well.
+/// copies whose main line is no longer than its own, whose annotations it has as well and whose
+/// scoresheet photos it has or can take within the photo limit.
 #[allow(clippy::too_many_arguments)] // The pass's shared state for one group.
 fn merge_group(
     db: &mut SqliteConnection,
@@ -1099,7 +1096,7 @@ fn merge_group(
     // Records are in row-id order, so the list is too.
     let ids: Vec<i32> = list.iter().map(|p| records[*p as usize].id).collect();
     let mut games = load_full_games(db, &ids)?;
-    let photos = photo_games(db, &ids)?;
+    let photos = crate::db::load_scoresheet_photos_for_games(db, &ids, cancellation)?;
     let root_of = |position: &u32| *stage_one_root.get(position).unwrap_or(position);
     let mut remaining: Vec<Version> = Vec::with_capacity(ids.len());
     for (position, id) in list.iter().zip(&ids) {
@@ -1120,7 +1117,7 @@ fn merge_group(
         // the lowest row id on a tie.
         let rank = |version: &Version| {
             (
-                photos.contains(&version.game.id),
+                photos.contains_key(&version.game.id),
                 version.annotations.len(),
                 version.plies,
             )
@@ -1132,10 +1129,22 @@ fn merge_group(
             }
         }
         let survivor = remaining.remove(best);
-        let (absorbed, others): (Vec<Version>, Vec<Version>) =
-            remaining.into_iter().partition(|copy| {
-                copy.plies <= survivor.plies && copy.annotations.is_subset(&survivor.annotations)
-            });
+        let own_photos = photos.get(&survivor.game.id);
+        let mut united_photos = own_photos.cloned();
+        let (mut absorbed, mut others) = (Vec::new(), Vec::new());
+        for copy in remaining {
+            let united = (copy.plies <= survivor.plies
+                && copy.annotations.is_subset(&survivor.annotations))
+            .then(|| unite_photos(united_photos.as_deref(), photos.get(&copy.game.id)))
+            .flatten();
+            match united {
+                Some(united) => {
+                    united_photos = united;
+                    absorbed.push(copy);
+                }
+                None => others.push(copy),
+            }
+        }
         remaining = others;
         kept += 1;
         annotated_kept += u64::from(!survivor.annotations.is_empty());
@@ -1143,6 +1152,9 @@ fn merge_group(
             continue;
         }
         let (event, merged) = fill_survivor(db, &survivor.game, &absorbed, names)?;
+        if let Some(united) = united_photos.filter(|united| Some(united) != own_photos) {
+            crate::db::upsert_scoresheet_photos(db, survivor.game.id, &united)?;
+        }
         changes.survivors.push((survivor.position, event, merged));
         for copy in &absorbed {
             merged_events.absorb(
@@ -1164,22 +1176,29 @@ fn merge_group(
     Ok(())
 }
 
-fn photo_games(db: &mut SqliteConnection, ids: &[i32]) -> Result<HashSet<i32>, Error> {
-    if !crate::db::scoresheet_photos_table_exists(db)? {
-        return Ok(HashSet::new());
+/// The survivor's scoresheet photos after it absorbs a copy carrying `copy`: its own ids first,
+/// then the copy's ids it lacks, in their order. `None` when the copy cannot be absorbed without
+/// losing a photo: the union would pass the per-game limit, or either value is not a valid photo
+/// list (a value written outside Studio is never rewritten, so such a copy stays apart unless it
+/// matches the survivor's exactly).
+fn unite_photos(survivor: Option<&str>, copy: Option<&String>) -> Option<Option<String>> {
+    let Some(copy) = copy else {
+        return Some(survivor.map(str::to_owned));
+    };
+    if survivor == Some(copy.as_str()) {
+        return Some(Some(copy.clone()));
     }
-    let mut found = HashSet::new();
-    for chunk in ids.chunks(ID_CHUNK) {
-        let list = id_list(chunk);
-        for row in sql_query(format!(
-            "SELECT GameID AS ID FROM ScoresheetPhotos WHERE GameID IN ({list})"
-        ))
-        .load::<IdRow>(db)?
-        {
-            found.insert(row.id);
+    let copy = validate_scoresheet_photos_tag(copy)?;
+    let mut united: Vec<&str> = match survivor {
+        Some(own) => validate_scoresheet_photos_tag(own)?.split(',').collect(),
+        None => Vec::new(),
+    };
+    for id in copy.split(',') {
+        if !united.contains(&id) {
+            united.push(id);
         }
     }
-    Ok(found)
+    (united.len() <= MAX_SCORESHEET_PHOTOS).then(|| Some(united.join(",")))
 }
 
 /// Fills what the survivor lacks from the copies it absorbs (the website's `merge_copies`):

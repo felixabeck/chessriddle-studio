@@ -576,7 +576,7 @@ fn duplicate_cleanup_keeps_photo_carrying_duplicate_and_preserves_lowest_id_for_
     .unwrap();
     assert!(plain_a.id < photo_a.id);
 
-    // Pair B: both duplicates carry photos -> lower-ID game wins and keeps its own photos.
+    // Pair B: both duplicates carry photos -> lower-ID game wins and takes the other's photos too.
     let survivor_b = insert_db_game_from_reader(
         &state.pgn_path_authority,
         &state.database_repository,
@@ -596,6 +596,48 @@ fn duplicate_cleanup_keeps_photo_carrying_duplicate_and_preserves_lowest_id_for_
     )
     .unwrap();
     assert!(survivor_b.id < duplicate_b.id);
+
+    // Pair E: the united photos would pass the per-game limit -> both copies stay.
+    let full_photos = ['3', '4', '5', '6'].map(photo_id).join(",");
+    let full_e = insert_db_game_from_reader(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle.clone(),
+        game_pgn("Gina", "Hank", "1. g3 g6 *", Some(&full_photos)).as_bytes(),
+        &token,
+    )
+    .unwrap();
+    let extra_e = insert_db_game_from_reader(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle.clone(),
+        game_pgn("Gina", "Hank", "1. g3 g6 *", Some(&photo_id('7'))).as_bytes(),
+        &token,
+    )
+    .unwrap();
+
+    // Pair F: the copy's photo is one the survivor already has -> merged, photos unchanged.
+    let shared_f = [photo_id('a'), photo_id('b')].join(",");
+    let survivor_f = insert_db_game_from_reader(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle.clone(),
+        game_pgn("Ivy", "Jack", "1. b3 b6 *", Some(&shared_f)).as_bytes(),
+        &token,
+    )
+    .unwrap();
+    let duplicate_f = insert_db_game_from_reader(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle.clone(),
+        game_pgn("Ivy", "Jack", "1. b3 b6 *", Some(&photo_id('b'))).as_bytes(),
+        &token,
+    )
+    .unwrap();
 
     // Pair C: neither duplicate carries photos -> lowest ID survives (unchanged behaviour).
     let plain_c1 = insert_db_game_from_reader(
@@ -679,12 +721,41 @@ fn duplicate_cleanup_keeps_photo_carrying_duplicate_and_preserves_lowest_id_for_
         Some(dup_photos.as_str())
     );
 
-    // Pair B: lower-ID photo game survived; higher-ID duplicate and its photo row were deleted.
+    // Pair B: lower-ID photo game survived with both copies' photos, its own first.
     assert_eq!(
         stored_photos_in_db(&state, &handle, survivor_b.id),
-        Some(survivor_own_photos)
+        Some(format!("{survivor_own_photos},{other_dup_photos}"))
     );
     assert_eq!(stored_photos_in_db(&state, &handle, duplicate_b.id), None);
+    assert!(matches!(
+        get_db_game_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            handle.clone(),
+            duplicate_b.id,
+            None,
+            &token,
+        )
+        .unwrap(),
+        DbGameLookup::Missing
+    ));
+
+    // Pair E: neither copy lost a photo; both rows remain.
+    assert_eq!(
+        stored_photos_in_db(&state, &handle, full_e.id),
+        Some(full_photos)
+    );
+    assert_eq!(
+        stored_photos_in_db(&state, &handle, extra_e.id),
+        Some(photo_id('7'))
+    );
+
+    // Pair F: merged, survivor keeps its photos unchanged.
+    assert_eq!(
+        stored_photos_in_db(&state, &handle, survivor_f.id),
+        Some(shared_f)
+    );
+    assert_eq!(stored_photos_in_db(&state, &handle, duplicate_f.id), None);
 
     // Pair C: lower-ID plain game survived; higher-ID duplicate was deleted.
     assert_eq!(read_db_game(&state, &handle, plain_c1.id).id, plain_c1.id);
@@ -716,7 +787,7 @@ fn duplicate_cleanup_keeps_photo_carrying_duplicate_and_preserves_lowest_id_for_
         stored_photos_in_db(&state, &handle, null_photo_id),
         Some(null_photos)
     );
-    assert_eq!(count_photo_rows_in_db(&state, &handle), 3);
+    assert_eq!(count_photo_rows_in_db(&state, &handle), 6);
 }
 
 #[test]
@@ -798,6 +869,82 @@ fn duplicate_cleanup_skips_photo_join_when_table_absent_or_empty() {
     .unwrap()
     .data;
     assert_eq!(remaining.len(), 1);
+}
+
+#[test]
+fn duplicate_cleanup_unites_photos_up_to_the_limit_and_never_rewrites_malformed_values() {
+    let (_dir, app, handle, _path) = blocking_database_case();
+    let state = app.state::<AppState>();
+    let token = CancellationToken::new();
+    let insert = |white: &str, black: &str, moves: &str, photos: Option<&str>| {
+        insert_db_game_from_reader(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            handle.clone(),
+            game_pgn(white, black, moves, photos).as_bytes(),
+            &token,
+        )
+        .unwrap()
+        .id
+    };
+
+    // Two photos each, none shared: the union holds exactly the limit of four -> merged.
+    let own = [photo_id('c'), photo_id('d')].join(",");
+    let other = [photo_id('e'), photo_id('f')].join(",");
+    let survivor = insert("Kim", "Lou", "1. e4 c5 *", Some(&own));
+    let duplicate = insert("Kim", "Lou", "1. e4 c5 *", Some(&other));
+
+    // A stored value written outside Studio that is not a valid photo list: never rewritten,
+    // so the copy carrying it stays apart and both values stay as they were.
+    let valid = photo_id('8');
+    let malformed = "not-a-photo-id";
+    let valid_copy = insert("Max", "Ned", "1. d4 Nf6 *", Some(&valid));
+    let malformed_copy = insert("Max", "Ned", "1. d4 Nf6 *", None);
+    {
+        let target = resolve_database(
+            &state.pgn_path_authority,
+            &handle,
+            PathOperation::DatabaseMutate,
+        )
+        .unwrap();
+        let mut db = state.database_repository.connection(&target, None).unwrap();
+        upsert_scoresheet_photos(&mut db, malformed_copy, malformed).unwrap();
+    }
+
+    delete_duplicated_games_blocking(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        &state.search_cache,
+        handle.clone(),
+        &token,
+    )
+    .unwrap();
+
+    assert_eq!(
+        stored_photos_in_db(&state, &handle, survivor),
+        Some(format!("{own},{other}"))
+    );
+    assert!(matches!(
+        get_db_game_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            handle.clone(),
+            duplicate,
+            None,
+            &token,
+        )
+        .unwrap(),
+        DbGameLookup::Missing
+    ));
+    assert_eq!(
+        stored_photos_in_db(&state, &handle, valid_copy),
+        Some(valid)
+    );
+    assert_eq!(
+        stored_photos_in_db(&state, &handle, malformed_copy),
+        Some(malformed.to_owned())
+    );
 }
 
 #[test]
