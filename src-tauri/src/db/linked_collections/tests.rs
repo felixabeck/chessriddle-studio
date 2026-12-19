@@ -849,6 +849,155 @@ mod native_tests {
         }
     }
 
+    /// A game of its own players, so every game of a file has another identity.
+    fn numbered_game(white: &str, movetext: &str) -> String {
+        game(None, "e4 e5", "")
+            .replace("[White \"Player\"]", &format!("[White \"{white}\"]"))
+            .replace("1. e4 e5 {}", movetext)
+    }
+
+    /// The index's games as (number, White) in file order, after `body` replaced the file.
+    fn numbers_after(fixture: &Fixture, body: &str) -> Vec<(i32, String)> {
+        std::fs::write(fixture.path("numbers"), body).unwrap();
+        let mut rows = fixture.rows(&fixture.list().pop().unwrap());
+        rows.sort_by_key(|row| row.linked.as_ref().unwrap().ordinal);
+        rows.into_iter().map(|row| (row.id, row.white)).collect()
+    }
+
+    fn numbered(games: &[(i32, &str)]) -> Vec<(i32, String)> {
+        games
+            .iter()
+            .map(|(id, white)| (*id, (*white).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn a_rebuild_keeps_the_numbers_of_unchanged_and_annotated_games() {
+        let fixture = Fixture::new();
+        let a = numbered_game("A", "1. e4 e5");
+        let b = numbered_game("B", "1. d4 d5");
+        let c = numbered_game("C", "1. c4 c5");
+        fixture.create("numbers", &format!("{a}{b}{c}"), WorkspaceFileType::Game);
+        let all = numbered(&[(1, "A"), (2, "B"), (3, "C")]);
+        assert_eq!(numbers_after(&fixture, &format!("{a}{b}{c}")), all);
+
+        // Comments, variations, symbols and another tag are edited in the middle game.
+        let annotated = numbered_game("B", "1. d4! {Centre.} (1. e4 c5) 1... d5 {Solid.}")
+            .replace("keep this tag", "another tag");
+        assert_eq!(numbers_after(&fixture, &format!("{a}{annotated}{c}")), all);
+        // Every game at once.
+        let reviewed = [&a, &annotated, &c]
+            .map(|body| body.replace("1-0\n\n", "{Reviewed.} 1-0\n\n"))
+            .concat();
+        assert_eq!(numbers_after(&fixture, &reviewed), all);
+        // An added game counts on, a removed one leaves a gap.
+        let d = numbered_game("D", "1. Nf3 Nf6");
+        let added = numbers_after(&fixture, &format!("{a}{annotated}{c}{d}"));
+        assert_eq!(added[..3], all[..]);
+        assert!(added[3].0 > 3, "{added:?}");
+        assert_eq!(
+            numbers_after(&fixture, &format!("{a}{c}{d}")),
+            numbered(&[(1, "A"), (3, "C"), (added[3].0, "D")])
+        );
+    }
+
+    #[test]
+    fn a_rebuild_never_gives_a_number_to_another_game_and_keeps_file_order() {
+        let fixture = Fixture::new();
+        let a = numbered_game("A", "1. e4 e5");
+        let b = numbered_game("B", "1. d4 d5");
+        let c = numbered_game("C", "1. c4 c5");
+        fixture.create("numbers", &format!("{a}{b}{c}"), WorkspaceFileType::Game);
+        numbers_after(&fixture, &format!("{a}{b}{c}"));
+        // Another main line is another game, though the headers are the same.
+        let replaced = numbers_after(
+            &fixture,
+            &format!("{a}{}{c}", numbered_game("B", "1. d4 Nf6")),
+        );
+        assert_eq!(replaced[0], (1, "A".to_owned()));
+        assert!(
+            replaced[1].0 > 3 && replaced[2].0 > replaced[1].0,
+            "{replaced:?}"
+        );
+        // So are another player and another date.
+        let b = numbered_game("B", "1. d4 Nf6");
+        for other in [
+            b.replace("[White \"B\"]", "[White \"X\"]"),
+            b.replace("2026.10.01", "2026.10.02"),
+        ] {
+            let before = numbers_after(&fixture, &format!("{a}{b}{c}"));
+            let after = numbers_after(&fixture, &format!("{a}{other}{c}"));
+            assert_eq!(after[0], before[0]);
+            assert!(after[1].0 > before[2].0, "{before:?} {after:?}");
+        }
+        // Games moved by hand are numbered in the new file order.
+        let moved = numbers_after(&fixture, &format!("{c}{a}{b}"));
+        assert!(
+            moved.windows(2).all(|pair| pair[0].0 < pair[1].0),
+            "{moved:?}"
+        );
+        assert_eq!(
+            moved
+                .iter()
+                .map(|(_, white)| white.as_str())
+                .collect::<Vec<_>>(),
+            ["C", "A", "B"]
+        );
+    }
+
+    #[test]
+    fn annotating_one_of_two_identical_games_keeps_every_number() {
+        let copy = numbered_game("A", "1. e4 e5");
+        let last = numbered_game("B", "1. d4 d5");
+        let annotated = numbered_game("A", "1. e4 {Centre.} e5");
+        let unchanged = format!("{copy}{copy}{last}");
+        for body in [
+            format!("{annotated}{copy}{last}"),
+            format!("{copy}{annotated}{last}"),
+        ] {
+            let fixture = Fixture::new();
+            fixture.create("numbers", &unchanged, WorkspaceFileType::Game);
+            let all = numbered(&[(1, "A"), (2, "A"), (3, "B")]);
+            assert_eq!(numbers_after(&fixture, &unchanged), all);
+            assert_eq!(numbers_after(&fixture, &body), all);
+        }
+    }
+
+    #[test]
+    fn an_annotated_game_of_unknown_players_keeps_its_number() {
+        for absent in ["[White \"?\"]\n", "[White \"\"]\n", ""] {
+            let fixture = Fixture::new();
+            let body = |movetext: &str| {
+                let first = numbered_game("X", movetext).replace("[White \"X\"]\n", absent);
+                format!("{first}{}", numbered_game("B", "1. d4 d5"))
+            };
+            fixture.create("numbers", &body("1. e4 e5"), WorkspaceFileType::Game);
+            let before = numbers_after(&fixture, &body("1. e4 e5"));
+            assert_eq!([before[0].0, before[1].0], [1, 2]);
+            let after = numbers_after(&fixture, &body("1. e4 {Centre.} e5"));
+            assert_eq!(after, before, "{absent:?}");
+        }
+    }
+
+    #[test]
+    fn a_kept_number_never_keeps_the_photo_of_the_games_earlier_text() {
+        let fixture = Fixture::new();
+        let plain = numbered_game("A", "1. e4 e5");
+        let id = "0123456789abcdef".repeat(4);
+        let with_photo = plain.replace("[Custom", &format!("[ScoresheetPhotos \"{id}\"]\n[Custom"));
+        fixture.create("numbers", &with_photo, WorkspaceFileType::Game);
+        let photo = |fixture: &Fixture| {
+            fixture
+                .rows(&fixture.list().pop().unwrap())
+                .pop()
+                .unwrap()
+                .scoresheet_photos
+        };
+        assert!(photo(&fixture).is_some());
+        assert_eq!(numbers_after(&fixture, &plain), numbered(&[(1, "A")]));
+        assert_eq!(photo(&fixture), None);
+    }
+
     #[test]
     fn a_linked_rebuild_stores_the_pattern_value_of_every_game() {
         let fixture = Fixture::new();
@@ -1025,7 +1174,10 @@ mod native_tests {
         let c = named_recent_game("C", "c4 e5", "appended");
         std::fs::write(fixture.path("recent"), format!("{a}{b}{c}")).unwrap();
         let appended = recent_found(&fixture, database, row.id, &identity);
-        assert_ne!(appended.id, row.id);
+        assert_eq!(
+            appended.id, row.id,
+            "an added game renumbers none before it"
+        );
         assert_ne!(appended.linked, row.linked);
         assert_ne!(
             appended.linked.as_ref().unwrap().stamp,
@@ -1045,6 +1197,7 @@ mod native_tests {
         std::fs::write(fixture.path("recent"), format!("{a}{moved}{c}")).unwrap();
         let saved = recent_found(&fixture, database, row.id, &identity);
         assert_eq!(saved.moves, "1. Nf3 d5 {new move} 1-0");
+        assert_ne!(saved.id, row.id, "found by its identity, not its number");
         std::fs::write(fixture.path("recent"), format!("{moved}{c}")).unwrap();
         let shifted = recent_found(&fixture, database, row.id, &identity);
         assert_eq!(shifted.white, "B");
@@ -10712,10 +10865,11 @@ mod native_tests {
         .await
     }
 
-    /// A collection of `source` whose index numbers its `games` games above 1…N, as after an
-    /// edit of the file: an ordinary rebuild keeps counting.
+    /// A collection of `source` whose index numbers its `games` games above 1…N, as when they
+    /// replaced the file's earlier games: an ordinary rebuild counts on for new games.
     fn numbered_above_n(fixture: &Fixture, source: &str, games: i32) -> CollectionDescriptor {
-        fixture.create("games", &format!("{source}\n"), WorkspaceFileType::Game);
+        let replaced = white_game("Zulu", "\n").repeat(games as usize);
+        fixture.create("games", &replaced, WorkspaceFileType::Game);
         let collection = fixture.list().pop().unwrap();
         std::fs::write(fixture.path("games"), source).unwrap();
         fixture

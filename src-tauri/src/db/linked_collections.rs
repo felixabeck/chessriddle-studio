@@ -17,7 +17,7 @@ use crate::pgn::{self, PgnRepository};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     ffi::OsString,
     io::{Read, Seek, SeekFrom},
     sync::Mutex,
@@ -2751,8 +2751,9 @@ impl CollectionService {
 
     /// `refresh`, and with `renumber` the rebuild of a renumber: it runs even when the index
     /// already holds the file's current generation (a reorder that left the bytes unchanged) and
-    /// numbers the games 1…N. An ordinary rebuild keeps counting, so a number a reader still
-    /// holds never names another game.
+    /// numbers the games 1…N. An ordinary rebuild gives the games their numbers again
+    /// ([`PriorNumbers`]) and counts on for every other one, so a number a reader still holds
+    /// names the same game or none.
     fn rebuild_index(
         &self,
         authority: &SharedPathAuthority,
@@ -2780,6 +2781,14 @@ impl CollectionService {
                 let (_, ranges) = pgn::scan_current_blocking(snapshot, &self.pgn_repository, cancellation)?;
                 let result = db.transaction::<_, Error, _>(|db| {
                     migrations::prepare_database_with_validation(db, &record.database_title(), "")?;
+                    let mut prior_numbers = if renumber {
+                        PriorNumbers::default()
+                    } else {
+                        PriorNumbers::load(db, &mut source, &ranges, cancellation)?
+                    };
+                    if super::scoresheet_photos_table_exists(db)? {
+                        db.batch_execute("DELETE FROM ScoresheetPhotos")?;
+                    }
                     db.batch_execute("DROP TABLE IF EXISTS LinkedSource; CREATE TABLE LinkedSource (GameID INTEGER PRIMARY KEY, Ordinal INTEGER NOT NULL, Stamp TEXT NOT NULL); DELETE FROM Games;")?;
                     if renumber {
                         db.batch_execute("DELETE FROM sqlite_sequence WHERE name='Games'")?;
@@ -2789,10 +2798,11 @@ impl CollectionService {
                         cancellation_check(cancellation)?;
                         let (bytes, game) = identity_range(&mut source, *range, record.account.as_ref(), cancellation)?;
                         let Some(game) = game else { omitted += 1; continue; };
-                        game.insert_to_db(db)?;
+                        let stamp = pgn::game_stamp(&bytes);
+                        game.insert_to_db_as(db, prior_numbers.take(&stamp, &game))?;
                         let ordinal = i32::try_from(ordinal).map_err(|_| Error::ResourceLimit("collection has too many games".into()))?;
                         sql_query("INSERT INTO LinkedSource(GameID,Ordinal,Stamp) VALUES(last_insert_rowid(),?,?)")
-                            .bind::<diesel::sql_types::Integer,_>(ordinal).bind::<Text,_>(pgn::game_stamp(&bytes))
+                            .bind::<diesel::sql_types::Integer,_>(ordinal).bind::<Text,_>(stamp)
                             .execute(db)?;
                     }
                     cancellation_check(cancellation)?;
@@ -3737,6 +3747,174 @@ struct LocatorRow {
     ordinal: i32,
     #[diesel(sql_type = Text)]
     stamp: String,
+}
+
+/// The numbers the games of an index had, which its rebuild gives them again: Coach reviews, notes,
+/// lessons and chat links keep a game's number, and an edit of one game must not move all the
+/// others. A game keeps its number while its text is unchanged, or while its players, date, time,
+/// start position and main line are (its comments, variations or other tags were edited).
+///
+/// Numbers stay in file order. The first game that had none therefore ends the reuse: it gets a
+/// new number above all earlier ones, and so does every game after it.
+#[derive(Default)]
+struct PriorNumbers {
+    /// In file order.
+    games: VecDeque<PriorGame>,
+}
+
+struct PriorGame {
+    id: i32,
+    stamp: String,
+    /// Only for a game whose text the file no longer holds (as often).
+    identity: Option<String>,
+}
+
+impl PriorNumbers {
+    fn load(
+        db: &mut SqliteConnection,
+        source: &mut (impl Read + Seek),
+        ranges: &[pgn::GameRange],
+        cancellation: &CancellationToken,
+    ) -> Result<Self, Error> {
+        if !migrations::table_exists(db, "LinkedSource")? {
+            return Ok(Self::default());
+        }
+        let rows = sql_query(
+            "SELECT l.GameID AS game_id,l.Ordinal AS ordinal,l.Stamp AS stamp FROM LinkedSource l \
+             JOIN Games g ON g.ID=l.GameID ORDER BY l.Ordinal",
+        )
+        .load::<ListedSourceRow>(db)?;
+        if rows.is_empty() {
+            return Ok(Self::default());
+        }
+        // How often the index holds each text beyond the times the file still does.
+        let mut gone: HashMap<String, i64> = HashMap::with_capacity(rows.len());
+        for row in &rows {
+            *gone.entry(row.stamp.clone()).or_default() += 1;
+        }
+        for range in ranges {
+            cancellation_check(cancellation)?;
+            match pgn::read_range_bytes(source, *range, cancellation) {
+                Ok(bytes) => {
+                    if let Some(count) = gone.get_mut(&pgn::game_stamp(&bytes)) {
+                        *count -= 1;
+                    }
+                }
+                // Too large to index, so it never had a number.
+                Err(Error::ResourceLimit(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let mut games = VecDeque::with_capacity(rows.len());
+        let mut last = 0;
+        for row in rows {
+            cancellation_check(cancellation)?;
+            // Numbers in file order are what the reuse keeps; an index without it is renumbered.
+            if row.game_id <= last {
+                return Ok(Self::default());
+            }
+            last = row.game_id;
+            let identity = if gone.get(&row.stamp).is_some_and(|count| *count > 0) {
+                Some(stored_rebuild_identity(db, row.game_id)?)
+            } else {
+                None
+            };
+            games.push_back(PriorGame {
+                id: row.game_id,
+                stamp: row.stamp,
+                identity,
+            });
+        }
+        Ok(Self { games })
+    }
+
+    /// The number `game`, the next one of the file, had; `None` gives it a new one.
+    fn take(&mut self, stamp: &str, game: &TempGame) -> Option<i32> {
+        if self.games.is_empty() {
+            return None;
+        }
+        let identity = rebuild_identity(
+            game.white_name.as_deref(),
+            game.black_name.as_deref(),
+            game.date.as_deref(),
+            game.time.as_deref(),
+            game.fen.as_deref(),
+            &game.moves,
+        );
+        let found = self.games.iter().position(|prior| {
+            prior.stamp == stamp || prior.identity.as_deref() == Some(identity.as_str())
+        });
+        match found {
+            Some(index) => self.games.drain(..=index).next_back().map(|prior| prior.id),
+            None => {
+                self.games.clear();
+                None
+            }
+        }
+    }
+}
+
+/// What makes an edited game the same game for [`PriorNumbers`].
+fn rebuild_identity(
+    white: Option<&str>,
+    black: Option<&str>,
+    date: Option<&str>,
+    time: Option<&str>,
+    fen: Option<&str>,
+    moves: &[u8],
+) -> String {
+    // An absent player ("?", "") is indexed as the player "Unknown".
+    let name = |name: Option<&str>| {
+        super::name_identity::normalize_name(super::database_index_name(name).unwrap_or("Unknown"))
+    };
+    let mut digest = Sha256::new();
+    for field in [
+        name(white),
+        name(black),
+        date.unwrap_or_default().to_owned(),
+        time.unwrap_or_default().to_owned(),
+        fen.unwrap_or_default().to_owned(),
+    ] {
+        digest.update((field.len() as u64).to_le_bytes());
+        digest.update(field.as_bytes());
+    }
+    digest.update(iter_mainline_move_bytes(moves).collect::<Vec<_>>());
+    format!("{:x}", digest.finalize())
+}
+
+/// [`rebuild_identity`] of an indexed game.
+fn stored_rebuild_identity(db: &mut SqliteConnection, id: i32) -> Result<String, Error> {
+    use diesel::sql_types::{Binary, Integer, Nullable};
+    #[derive(QueryableByName)]
+    struct Row {
+        #[diesel(sql_type = Nullable<Text>)]
+        white: Option<String>,
+        #[diesel(sql_type = Nullable<Text>)]
+        black: Option<String>,
+        #[diesel(sql_type = Nullable<Text>)]
+        date: Option<String>,
+        #[diesel(sql_type = Nullable<Text>)]
+        time: Option<String>,
+        #[diesel(sql_type = Nullable<Text>)]
+        fen: Option<String>,
+        #[diesel(sql_type = Binary)]
+        moves: Vec<u8>,
+    }
+    let row = sql_query(
+        "SELECT w.Name AS white,b.Name AS black,g.Date AS date,g.UTCTime AS time,g.FEN AS fen,\
+         g.Moves AS moves FROM Games g LEFT JOIN Players w ON w.ID=g.WhiteID \
+         LEFT JOIN Players b ON b.ID=g.BlackID WHERE g.ID=?",
+    )
+    .bind::<Integer, _>(id)
+    .get_result::<Row>(db)?;
+    Ok(rebuild_identity(
+        row.white.as_deref(),
+        row.black.as_deref(),
+        row.date.as_deref(),
+        row.time.as_deref(),
+        row.fen.as_deref(),
+        &row.moves,
+    ))
 }
 
 /// Match headers within this collection only. Rebuild ids and source positions are not identity.

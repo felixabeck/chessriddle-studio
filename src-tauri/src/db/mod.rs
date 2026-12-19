@@ -656,6 +656,15 @@ impl TempGame {
     }
 
     pub fn insert_to_db(&self, db: &mut SqliteConnection) -> Result<i32, diesel::result::Error> {
+        self.insert_to_db_as(db, None)
+    }
+
+    /// [`Self::insert_to_db`] under the number `id`, which no game may have; `None` counts on.
+    pub(super) fn insert_to_db_as(
+        &self,
+        db: &mut SqliteConnection,
+        id: Option<i32>,
+    ) -> Result<i32, diesel::result::Error> {
         let pawn_home = get_pawn_home(self.position.board());
         let (white_id, black_id, event_id, site_id) = self.index_ids(db)?;
 
@@ -689,7 +698,13 @@ impl TempGame {
             black_fide_id: self.black_fide_id,
         };
 
-        let game_id = create_game(db, new_game)?.id;
+        let game_id = match id {
+            None => create_game(db, new_game)?.id,
+            Some(id) => diesel::insert_into(games::table)
+                .values((games::id.eq(id), new_game))
+                .returning(games::id)
+                .get_result(db)?,
+        };
         if let Some(photos) = self
             .scoresheet_photos
             .as_deref()

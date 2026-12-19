@@ -250,7 +250,20 @@ async fn a_linked_write_rewrites_only_its_game_and_undo_gives_back_the_file_byte
         "{written}"
     );
     assert!(written.ends_with(&second), "the next game is untouched");
-    // The index follows the file (its game ids are disposable; the file position is not).
+    // The index follows the file, and both games keep their numbers: the next write of the same
+    // turn, and the review of either game, still name them.
+    for (game_id, stamp) in [(1, Some(&stamp)), (2, None)] {
+        let reference = CoachGameRef::Database {
+            database: database.clone(),
+            game_id,
+        };
+        let kept = found(state, reference).await;
+        let GameLocation::Linked { ordinal, .. } = kept.location else {
+            panic!("a linked game");
+        };
+        assert_eq!(ordinal, game_id - 1);
+        assert!(stamp.is_none_or(|stamp| *stamp == kept.stamp));
+    }
     let file = fixture.list().pop().unwrap().file;
     let reread = found(state, CoachGameRef::LinkedFile { file, ordinal: 0 }).await;
     assert_eq!(reread.stamp, stamp);
