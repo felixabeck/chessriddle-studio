@@ -1094,3 +1094,76 @@ test("board-arrange: a narrowed engine card keeps a compact header and stops at 
         .poll(async () => (await right.boundingBox())!.width)
         .toBeGreaterThanOrEqual(floor - 8);
 });
+
+test("board-arrange: the tabs stay on one line and shrink only as far as the pane needs", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+    assertAccessible,
+}) => {
+    await mockScenario({});
+    await openAnalysisBoard(page);
+    const strip = page.locator("[data-board-tab-list]");
+    const tabs = strip.getByRole("tab");
+    const tabList = strip.getByRole("tablist");
+    const annotate = strip.getByRole("tab", { name: "Annotate", exact: true });
+    const info = strip.getByRole("tab", { name: "Info", exact: true });
+    const lines = async () =>
+        new Set(
+            await tabs.evaluateAll((items) =>
+                items.map((item) => Math.round(item.getBoundingClientRect().top)),
+            ),
+        ).size;
+    const texts = async () => (await tabs.allTextContents()).filter((text) => text !== "");
+    const count = await tabs.count();
+
+    await info.click();
+    await expect(tabList).not.toHaveAttribute("data-tight");
+    expect(await texts()).toHaveLength(count);
+
+    const seen = new Set<string>();
+    for (let width = 1440; width >= 880; width -= 40) {
+        await page.setViewportSize({ width, height: 900 });
+        // The answer follows the resize by a frame or two.
+        await expect.poll(lines, { message: `lines at ${width}px` }).toBe(1);
+        const shown = (await texts()).length;
+        const tight = (await tabList.getAttribute("data-tight")) !== null;
+        seen.add(shown === count ? (tight ? "tight" : "roomy") : "icons");
+    }
+    expect([...seen]).toEqual(["roomy", "tight", "icons"]);
+
+    // Only the active tab is written out; the others say their name on hover.
+    expect(await texts()).toEqual(["Info"]);
+    await expect(strip).toHaveScreenshot("board-tabs-icons.png");
+    await annotate.hover();
+    await expect(page.getByRole("tooltip", { name: "Annotate", exact: true })).toBeVisible();
+    await annotate.click();
+    await expect(annotate).toHaveAttribute("aria-selected", "true");
+    expect(await texts()).toEqual(["Annotate"]);
+    expect(await lines()).toBe(1);
+    await page.mouse.move(0, 0);
+    await assertNoHorizontalOverflow("board-tabs-icons");
+    await assertAccessible();
+
+    // The stacked layout has no grip beside the tabs and uses the same line.
+    const stackedTabs = page.locator("#topRight").getByRole("tablist").getByRole("tab");
+    for (const width of [600, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(page.locator("[data-board-layout='stacked']")).toBeVisible();
+        await expect(strip).toHaveCount(0);
+        await expect
+            .poll(() =>
+                stackedTabs.evaluateAll(
+                    (items) =>
+                        new Set(items.map((item) => Math.round(item.getBoundingClientRect().top)))
+                            .size,
+                ),
+            )
+            .toBe(1);
+    }
+    await expect(stackedTabs).toHaveText(["", "", "", "Annotate", ""]);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(async () => (await texts()).length).toBe(count);
+    await expect(tabList).not.toHaveAttribute("data-tight");
+});

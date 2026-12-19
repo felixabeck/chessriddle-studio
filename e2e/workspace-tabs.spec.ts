@@ -1000,14 +1000,14 @@ function practiceFeedbackSetup(now: Date, { colored = true }: { colored?: boolea
     return { repertoireFile, pgn, game, cardFen, commands };
 }
 
-test("workspace-tabs: Train reaches Start Practice by wheel, focus, and pointer at 800×500", async ({
+test("workspace-tabs: Train reaches Start Practice by wheel, focus, and pointer at 800×400", async ({
     page,
     mockScenario,
     assertNoHorizontalOverflow,
 }, testInfo) => {
     const now = new Date("2026-10-21T12:00:00Z");
     await page.clock.install({ time: now });
-    await page.setViewportSize({ width: 800, height: 500 });
+    await page.setViewportSize({ width: 800, height: 400 });
     await seedBoardLayouts(page);
     await page.addInitScript(() => localStorage.setItem("auto-save", "false"));
     const { repertoireFile, commands } = practiceFeedbackSetup(now);

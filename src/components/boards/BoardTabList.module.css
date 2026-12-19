@@ -1,0 +1,51 @@
+/* The tabs' line: its width comes from the pane, never from what the tabs show. */
+.room {
+  position: relative;
+  flex: none;
+  min-width: 0;
+}
+
+/* Beside the grip it takes the width left over; in the pane's column it spans the pane. */
+[data-board-tab-list] > .room {
+  flex: 1 1 0;
+}
+
+/* Everything that decides a tab's width, shared by the tabs and their rulers. The room inside a tab
+   is its least: tabs grow to fill the line. */
+.list .tab {
+  --tab-icon-gap: calc(var(--mantine-spacing-xs) + 0.3rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tab-icon-gap);
+  padding-inline: 10px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* The spare room goes around the contents in equal parts, so the written tab is no tighter than the
+   icons beside it. */
+.list[data-tight] .tab {
+  flex: 1 1 auto;
+  --tab-icon-gap: 0.3rem;
+  padding-inline: 6px;
+}
+
+.list[data-tight] {
+  gap: 2px;
+}
+
+.list .section {
+  flex-shrink: 0;
+  margin-inline: 0;
+}
+
+.ruler {
+  display: flex;
+}
+
+.draggable {
+  user-select: none;
+  touch-action: none;
+}

@@ -727,6 +727,8 @@ test("engine-gap: engines reorder by drag and by the grip menu", async ({ page }
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
 
+    // The drag only sees cards on screen.
+    await page.locator('[data-engine-card-id="e2e-engine"]').scrollIntoViewIfNeeded();
     await dragGripIntoReorderSlot(
         page,
         page.locator('[data-arrange-grip="engine:e2e-engine-2"]'),

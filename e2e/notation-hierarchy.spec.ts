@@ -1163,9 +1163,21 @@ test("notation-hierarchy: overflow-only stacked geometry and wheel reachability"
     await wheelBoardStackTo(page, page.locator("#topRight"));
     const analysis = page.locator("#topRight").getByRole("tab", { name: "Analysis", exact: true });
     await expect(analysis).toBeInViewport();
+    // Not even the icons fit on one line here: the strip wraps and every tab stays inside it.
+    const strip = page.locator("#topRight").getByRole("tablist");
+    const tabBoxes = await strip.getByRole("tab").evaluateAll((tabs) =>
+        tabs.map((tab) => {
+            const list = tab.parentElement!.getBoundingClientRect();
+            const box = tab.getBoundingClientRect();
+            return { top: box.top, inside: box.left >= list.left && box.right <= list.right };
+        }),
+    );
+    expect(tabBoxes.every(({ inside }) => inside)).toBe(true);
+    expect(new Set(tabBoxes.map(({ top }) => Math.round(top))).size).toBe(2);
+    // Only the selected tab keeps its label, in full.
     expect(
-        await analysis
-            .locator(".mantine-Tabs-tabLabel")
+        await page
+            .locator("#topRight [role='tab'][aria-selected='true'] .mantine-Tabs-tabLabel")
             .evaluate((label) => label.scrollWidth <= label.clientWidth),
     ).toBe(true);
     const move = page.locator("#bottomRight").getByRole("button", { name: "e4", exact: true });

@@ -127,7 +127,7 @@ import ConfirmChangesModal from "@/components/tabs/ConfirmChangesModal";
 import { useScaledMaxWidth } from "@/hooks/useScaledMaxWidth";
 import paneClasses from "../common/PaneTabs.module.css";
 import classes from "./BoardAnalysis.module.css";
-import { COMPACT_PANE_TABS_WIDTH_EM } from "./paneTabs";
+import { BoardTabList } from "./BoardTabList";
 import { BoardArrangementContext } from "../tabs/BoardTabLayout";
 
 const BoardLayoutModal = lazy(() => import("./BoardLayoutModal"));
@@ -241,9 +241,12 @@ function EngineWindowCard({
   );
 }
 
+/** Up to this window width the panels beside the board use their compact layout. */
+const COMPACT_PANELS_WIDTH_EM = 36;
+
 function BoardAnalysis() {
   const { t } = useTranslation();
-  const compactTabs = useScaledMaxWidth(COMPACT_PANE_TABS_WIDTH_EM);
+  const compactPanels = useScaledMaxWidth(COMPACT_PANELS_WIDTH_EM);
   const {
     shownPanelAreas,
     shownEngineAreas,
@@ -714,26 +717,23 @@ function BoardAnalysis() {
     (panel) => !shownPanelAreas.has(panel) && isPanelAvailable(panel) && canTakeOut(panel),
   );
   const tabList = (
-    <Tabs.List grow={!compactTabs}>
-      {stripTabs.map(({ value, title, Icon }) => {
-        const panelId = arrangingAvailable && isPanelArea(value) ? value : null;
-        const draggable = panelId !== null && canTakeOut(panelId);
-        return (
-          <Tabs.Tab
-            key={value}
-            value={value}
-            leftSection={<Icon size="1rem" />}
-            className={draggable ? classes.draggableTab : undefined}
-            data-panel-tab={panelId ?? undefined}
-            data-draggable-tab={draggable ? "true" : undefined}
-            onPointerDown={draggable ? (e) => beginDrag(panelId, e) : undefined}
-            onClickCapture={draggable ? consumeSuppressedClick : undefined}
-          >
-            {title}
-          </Tabs.Tab>
-        );
+    <BoardTabList
+      activeTab={shownTab}
+      tabs={stripTabs.map((tab) => {
+        const panelId = arrangingAvailable && isPanelArea(tab.value) ? tab.value : undefined;
+        return {
+          ...tab,
+          panelId,
+          drag:
+            panelId && canTakeOut(panelId)
+              ? {
+                  onPointerDown: (e) => beginDrag(panelId, e),
+                  onClickCapture: consumeSuppressedClick,
+                }
+              : undefined,
+        };
       })}
-    </Tabs.List>
+    />
   );
 
   return (
@@ -886,12 +886,11 @@ function BoardAnalysis() {
               onChange={(v) => setCurrentTabSelected(v || "info")}
               keepMounted={false}
               activateTabWithKeyboard={false}
-              data-compact={compactTabs || undefined}
+              data-compact={compactPanels || undefined}
               classNames={{
                 root: paneClasses.root,
                 list: paneClasses.list,
                 panel: paneClasses.panel,
-                tab: paneClasses.tab,
                 tabLabel: paneClasses.label,
               }}
               style={{
@@ -899,11 +898,6 @@ function BoardAnalysis() {
                 flexDirection: "column",
               }}
               styles={{
-                tab: {
-                  display: "flex",
-                  justifyContent: "center",
-                  gap: "0.3rem",
-                },
                 panel: { flex: 1, overflowY: "hidden" },
               }}
             >

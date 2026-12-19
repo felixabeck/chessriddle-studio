@@ -16,15 +16,6 @@
   padding-inline-end: 2px;
 }
 
-.tabStripRow > [role="tablist"] {
-  flex: 1;
-  min-width: 0;
-}
-
-.tabStripRow > [role="tablist"] > [role="tab"] {
-  padding-inline: 10px;
-}
-
 /* Grip and hide button share one narrow column so the tab list keeps its width. */
 .stripActions {
   display: flex;
@@ -37,11 +28,6 @@
   align-self: center;
   flex-shrink: 0;
   cursor: grab;
-  user-select: none;
-  touch-action: none;
-}
-
-.draggableTab {
   user-select: none;
   touch-action: none;
 }

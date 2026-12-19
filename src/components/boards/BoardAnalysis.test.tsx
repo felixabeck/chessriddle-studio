@@ -113,7 +113,7 @@ const mocks = vi.hoisted(() => ({
   releaseFilePositionIndex: vi.fn(),
   realTabs: false,
   realBoardControls: false,
-  compactTabs: false,
+  compactPanels: false,
   gameNameModal: undefined as
     | React.ComponentProps<typeof import("./GameNameModal").default>
     | undefined,
@@ -128,7 +128,7 @@ const mocks = vi.hoisted(() => ({
   editingMode: false,
 }));
 
-vi.mock("@/hooks/useScaledMaxWidth", () => ({ useScaledMaxWidth: () => mocks.compactTabs }));
+vi.mock("@/hooks/useScaledMaxWidth", () => ({ useScaledMaxWidth: () => mocks.compactPanels }));
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
@@ -617,7 +617,7 @@ describe("BoardAnalysis", () => {
     }));
     mocks.realTabs = false;
     mocks.realBoardControls = false;
-    mocks.compactTabs = false;
+    mocks.compactPanels = false;
     sessionStorage.clear();
     localStorage.clear();
     mocks.notifyUnlessCancelled.mockReset();
@@ -1858,7 +1858,7 @@ describe("BoardAnalysis", () => {
     "real board tabs preserve heading order, panel layout, unmounting and special shortcuts, compact=%s",
     async (compact) => {
       mocks.realTabs = true;
-      mocks.compactTabs = compact;
+      mocks.compactPanels = compact;
       vi.stubGlobal(
         "matchMedia",
         vi.fn(() => ({

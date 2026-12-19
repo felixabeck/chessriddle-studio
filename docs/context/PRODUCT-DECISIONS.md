@@ -1935,3 +1935,12 @@ finding ids and date.
 - **Ruled out:** Asking on each click where the game should be saved. Downloading all casual Lichess games with the account.
 - **Decided by the implementing session (not Felix's words):** a click waits at most 30 seconds for the stored game; then the game opens unsaved with a notice. The fetch at start shows nothing when it fails, and has no setting.
 - **Date:** 2026-12-19.
+
+## 2026-12-19 — The tabs beside the board stay on one line
+
+- **Question:** In a smaller window the tabs beside the board (Analysis, Report, Database, Annotate, Coach, Info) wrap onto a second line. Is that sensible, or should they shrink to their symbols?
+- **Choice (Felix, 2026-12-19, accepting the recommendation):** Always one line, shrinking only as far as needed. The tabs first move closer together. Where that is not enough, the active tab keeps its text and the others show only their icon, with the name as a hover hint. The labels are measured, so it works for every pane width, language and number of tabs.
+- **Felix's words (verbatim, 2026-12-19):** "Do you think it is sensible like this or should it rather collapse into just showing the symbols and stay in one line or what do you recommend?" On the recommendation: "Do everything as you recommend."
+- **Ruled out:** Symbols only. The Coach's icon also stands for "Ask the Coach" and "Assistant", and with the active tab's text you always see where you are. The icons shift a little when you switch tabs, which is the accepted cost.
+- **Decided by the implementing session (not Felix's words):** very small windows, which listed the tabs one below the other, use the same line; the strip wraps only where not even the icons fit.
+- **Date:** 2026-12-19.
