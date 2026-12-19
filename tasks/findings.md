@@ -35280,3 +35280,19 @@ Fixed in 8a7e8df51 (drain, 2026-12-19). One reading of the tag, `readTimeControl
 * **Cached reviews:** no migration. `reconcile_source` rewrites a row's facts whenever they differ from the listing's, on every pass, so each relayed game still in the Coach's listing is corrected on the next pass. Rows outside an incomplete listing (beyond its game cap) keep their old platform until listed again; root-cause lens judged this low impact because reviews cover a recent window.
 * **Rejected:** moving the classification behind an IPC command (one rule only) — the renderer needs it synchronously for each listing entry, and the shared contract already pins agreement without a round trip.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"f6e70d696d97c7d4607948b70ad610fc3e5f19ecba7535b214949dbcaae45d3a","header_sha256":"aebe6059b759b3a80d2bbca30a3ced59c4a54c2e8ccb926db7a7e2df3507e58a","header_status":"handled","input_sha256":"ca8926b301574c2e19ba592aa83179244287bc1c3e0380b9ab8601894829d8ff","kind":"mutation-receipt","operation":"d49c56f1acabbf773bee56979a0c08a20f68275d4f310356baae46542ce12538","options":{"section":null},"request_id_sha256":null,"results":["f-20261218-14"],"target":"f-20261218-14","v":1} -->
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### e2e "a late game stays in place when headings above it load" fails in CI when the late row is out of the viewport at the second of two checks
+
+* **ID:** f-20261219-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Test run 50444300110 on bd8d1d623 (job `e2e (3/3)`), Claude Code 2026-12-19
+* **Where:** `e2e/files-preview.spec.ts:675` (last line of `expectCellStaysInViewport`), called from `:474`, the first call in the test.
+* **Failure scenario:** CI `e2e (3/3)` failed with `expect(received).toBe(expected)`, expected true, received false: `isInsideViewport` was true in the poll before the settle frames and false in the single read after them. 1 failed, 375 passed. The run on the parent commit d39af61dd was green, and bd8d1d623 does not touch the Library's game list. 15 of 15 repeats in the local e2e container passed on the same tree.
+* **Defect:** Unconfirmed. `isInsideViewport` returns false both when the row is outside the viewport and when it is detached from it (`closest` gives null), so the failure does not say which happened. f-20261211-09 measured a window of about 5 ms in which the virtualizer unmounts the late row before any frame is painted; that fix reads `relativeTop` inside an animation frame, but this helper still reads through the locator outside one. The other candidate is that the row lacks a sliver at the bottom: the test accepts a ratio of 0.98, the helper demands the whole row.
+* **Next step:** read the position inside the next animation frame and report detached apart from outside, then repeat under CI-like load to see which one it is.
+* **Proof:** the test passes repeatedly under CI-like load (e2e container, parallel workers), and still goes red when the list's anchor correction is switched off.
+* **CI run:** 50444300110
