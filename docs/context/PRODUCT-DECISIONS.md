@@ -1955,6 +1955,7 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-19):** "Do everything as you recommend. Full auto on a separate worktree."
 - **Ruled out:** A two-way sync. A history browser in Studio. Uploading offline puzzles, endgames and repertoire practice to the website.
 - **Decided by the implementing session (not Felix's words):** coordinates rounds played elsewhere stay out, and the overview says so; a puzzle solved elsewhere has no link into Studio, the Coach writes down the position. Technical record: `d-20261219-18`.
+- **Date:** 2026-12-19.
 
 ## 2026-12-19 — The Coach links moves and lines of other games
 
