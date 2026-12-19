@@ -35312,7 +35312,7 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 
 ### The Tournaments list of the downloaded database starts with events whose dates are garbage ("øøøø.øø.øø", "NaN-NaN-NaN")
 
-* **ID:** f-20261219-02 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261219-02 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code 2026-12-19, real 1.14.0 app with a copy of the built "Lumbra + Lichess" database, while capturing screenshots for chessriddle.com/studio
 * **Where:** `src/components/databases/TournamentTable.tsx` (default sort by date, newest first) and `src/components/databases/databaseColumns.tsx:55` (`formatEventDateRange`)
@@ -35320,3 +35320,12 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** `Events.StartDate` holds the source's unreadable date text unchanged, and the list sorts it as text, so anything starting with a letter or a large digit comes before every real date. A read-only query counts 7 such events.
 * **Next step:** store an unreadable event date as unknown when the database is built or imported, read `22/07/2022` as a date, and sort unknown dates last.
 * **Proof:** a test with the three stored forms above shows no raw text in the Date column and lists the newest dated event first; it goes red without the fix.
+* **Closed 2026-12-19 in 188b56b90 (drain, Claude Opus orchestrator, agy lenses):** one shared reader, `pgn_date::known` (Rust) and its SQL twin `known_sql`, decides whether a stored date is a date: a year, year.month or full PGN date, possibly with `?` after the year's first digit. Text that is no date (`øøøø.øø.øø`, `NaN-NaN-NaN`, `N/A`) is unknown everywhere.
+  * Event summaries keep only known dates and read legacy game dates through `from_tag` first, so a rebuilt or newly written database stores no garbage StartDate/EndDate.
+  * `from_tag` reads a slash date with the year last when exactly one of its first two numbers is above 12 (`22/07/2022`, `7/22/2022`); `03/04/2022` stays as written.
+  * The Tournaments list returns unreadable stored dates as none and sorts them with the undated events (last in both directions), so existing databases such as the downloaded Lumbra + Lichess show the newest dated event first without a rebuild. An existing event whose stored date is `22/07/2022` shows as undated until its summary is rewritten.
+  * Same defect class fixed in the same area: Newest game order (Library feed `compareOwnGames` twin too), position-search sample order (and the renderer `dateOrderKey` twin via `knownPgnDate`), date filters (text that is no date fails every bound, like an unknown year; before, `????` matched "from 2025.11.01"), and the player tournaments list (garbage dates undated and last; a partial start date ranks below a known one of the same year).
+  * Proof: new Rust tests for the summary, the Tournaments read with the three stored forms, the player tournaments, the Newest sort and the sample order went red with the production call sites reverted (5 of 5 observed failing) and green with them; parity tests pin `known`/`known_sql` and the TypeScript twin against the Rust case table. Related Rust (188 + 319) and Vitest (11963) tests green.
+  * Skipped: reading legacy slash dates in `event_editions::date_span` — edition years come from the `EVENT_YEAR_SQL` twin used at insert, so it would change event identity for pre-fix rows only.
+  * Deferred: the Games tab's raw-text Date sort (it walks `games_date_time_idx`) is filed as its own finding.
+<!-- ledger-meta {"command":"close","effect_lines":8,"effect_sha256":"586fc15b984695b96d82d03c435f56ea7b2206a0ea067e91ee77cea44cb78adc","header_sha256":"5b07f840035e6d12e958a175a931138814bfe7ecc37ed9d6cf774dfedcfb634e","header_status":"handled","input_sha256":"28553b15b18b2e8a1d345e537012562c7669c1716cac3333a3172c2d6b9ecb1b","kind":"mutation-receipt","operation":"f72343e3b2bffb843445ba34eacae3b8a6927723f7a4e70167929d6f4456dc53","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-02"],"target":"f-20261219-02","v":1} -->
