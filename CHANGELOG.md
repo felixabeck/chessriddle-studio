@@ -2,13 +2,13 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.15.0
 
 ### Analysis board
 
 - A game that already has a report now opens with it: your latest report, or the one Studio made in the background for your own games. The chart, the key moments and the marks in the notation are there at once. They are only shown, so nothing is written into your game, and your own marks stay.
 - "Generate report" is a small button now, and the second one below it is gone. Pointing at "Regenerate" says what it does.
-- Games with many variations are easier to follow. The first move of every side line is in bold, and each side line has its own arrow that folds it to its first moves and its size. "Collapse all lines" in the notation header turns the whole game into a table of contents, and "Expand all lines" opens it again. In a repertoire with named positions, the button still folds those.
+- Games with many variations are easier to follow. The first move of every side line is in bold, and a side line with more than three moves, or with comments or lines of its own, has an arrow that folds it to its first moves and its size. "Collapse all lines" in the notation header turns the whole game into a table of contents, and "Expand all lines" opens it again. In a repertoire with named positions, the button still folds those.
 - You can see where you are: the current move is filled in gold, gold lines mark the side lines around it, and a row above the moves shows the way there, such as "Main line › 2. d4 › 8. Bd3". Click a part of it to go back.
 - Moves and comments in the notation now have even line spacing, so more of the game fits on the screen. All text of a variation starts at the same edge, and deeper variations are set in clearly. In the table view, moves, comments, diagrams and variations start at one edge beside the move numbers. A semicolon that stands alone before a linked game is no longer shown; your file keeps it.
 - In light mode, the colors of moves with a mark such as ?? or ! are stronger, so you find them more easily. Blunders gain the most.
@@ -18,7 +18,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 ### Library
 
 - For the games you download from your Lichess and Chess.com accounts, "Open database" is now "Search games". It opens the same view as before, with filters and player and opening statistics. The games stay in their PGN file, so nothing is converted or moved.
-- Pointing at the "Files" heading no longer shows the name of the folder on your disk. You find the folder in the settings, under Directories.
+- Pointing at the "Files" heading no longer shows the name of the folder on your disk. You find the folder in the settings, under Files & folders.
 - Writing comments in a game from your Library no longer ends in "This game or its file is no longer available". Studio could lose track of the file when it looked through your folder at the very moment it saved, which happened often on slow disks.
 
 ### Online accounts
@@ -31,6 +31,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - A repertoire or game no longer disappears and comes back every few seconds with "The file is not responding" while Studio prepares a large database for searching. Long database work, such as searches, imports and merges, no longer holds up the check of your open files.
 - Studio no longer prepares a database again when none of its games changed. Databases you already have may be prepared one last time.
+- Games and tournaments with an unreadable date, shown as "NaN-NaN-NaN" or "øøøø.øø.øø", no longer stand at the top when you sort by date with the newest first. Entries without a known date come last there. Studio prepares each existing database for this once, when you first open it, which can take some seconds for a very large one.
+- Player cards, a player's tournaments and the results of the opening explorer stay on the screen while Studio reads your games again. Before, they could disappear for a moment and lose the filters you had set.
 
 ### Coach
 
@@ -38,6 +40,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - When the Coach adds comments or variations to one of your games, the board keeps showing your side, and the Coach can go straight on to write the game note. Before, a change to one downloaded game could keep the Coach from finding your reviewed games again until Studio had gone through them once more.
 - The Coach now sees the engine's evaluation after every move of your reviewed games, not only at the mistakes, and knows which engine made the review, how long it thought and how deep it got. You can ask about any move, for example one you spent five minutes on. Games that are already reviewed get this by themselves, without a new analysis.
 - You can ask the Coach to have your games reviewed, up to 20 at a time. It knows which of your games have no review yet and why, and puts the ones you ask for first. This also works for games older than 12 months and with automatic review off. Your engine reviews them in the background while you go on, and nothing is written into your files.
+
+### Training
+
+- After a puzzle, the Variation Tree keeps its step buttons and a readable list of moves in a small window and with large text. Where the room is short, the column scrolls.
 
 ## 1.14.0
 
