@@ -236,15 +236,30 @@ function isAnnotationHue(color: string): color is AnnotationHue {
 }
 
 /**
+ * The palette shade of a mark's light-scheme text and how much of it is left after mixing with
+ * black. Each hue keeps as much of its colour as 4.5:1 allows on the darkest background, the 10%
+ * gold fill over an inset block, so a marked move stands out from the dark text around it. Yellow
+ * stays at shade 6: its darker shades turn into the orange of `?`.
+ */
+const LIGHT_ANNOTATION_TEXT: Record<AnnotationHue, { shade: number; share: number }> = {
+    cyan: { shade: 9, share: 92 },
+    teal: { shade: 9, share: 86 },
+    lime: { shade: 9, share: 71 },
+    yellow: { shade: 6, share: 50 },
+    orange: { shade: 7, share: 64 },
+    red: { shade: 9, share: 91 },
+};
+
+/**
  * Text in a mark's hue keeps its meaning (DESIGN.md) but must read at WCAG AA 4.5:1 on the card,
- * the surface-inset variation blocks and the 10% gold current-move fill. In light even shade 9 of
- * yellow and lime stays near 3:1 on white, so the text is shade 6 half-mixed with black; in dark
- * it is shade 3. Dim uses the dark shade except red, which falls below 4.5:1 on the 10% gold fill
- * over dim inset and is mixed toward white.
+ * the surface-inset variation blocks and the 10% gold current-move fill. Light takes
+ * `LIGHT_ANNOTATION_TEXT`, dark shade 3. Dim uses the dark shade except red, which falls below
+ * 4.5:1 on the 10% gold fill over dim inset and is mixed toward white.
  */
 function annotationTextShade(hue: AnnotationHue, scheme: ChessRiddleScheme) {
     if (scheme === "light") {
-        return `color-mix(in srgb, var(--mantine-color-${hue}-6) 50%, black)`;
+        const { shade, share } = LIGHT_ANNOTATION_TEXT[hue];
+        return `color-mix(in srgb, var(--mantine-color-${hue}-${shade}) ${share}%, black)`;
     }
     if (scheme === "dim" && hue === "red") {
         return "color-mix(in srgb, var(--mantine-color-red-3) 85%, white)";

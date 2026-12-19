@@ -11,6 +11,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Games with many variations are easier to follow. The first move of every side line is in bold, and each side line has its own arrow that folds it to its first moves and its size. "Collapse all lines" in the notation header turns the whole game into a table of contents, and "Expand all lines" opens it again. In a repertoire with named positions, the button still folds those.
 - You can see where you are: the current move is filled in gold, gold lines mark the side lines around it, and a row above the moves shows the way there, such as "Main line › 2. d4 › 8. Bd3". Click a part of it to go back.
 - Moves and comments in the notation now have even line spacing, so more of the game fits on the screen. All text of a variation starts at the same edge, and deeper variations are set in clearly. In the table view, moves, comments, diagrams and variations start at one edge beside the move numbers. A semicolon that stands alone before a linked game is no longer shown; your file keeps it.
+- In light mode, the colors of moves with a mark such as ?? or ! are stronger, so you find them more easily. Blunders gain the most.
 - The tabs beside the board (Analysis, Report, Database and so on) stay on one line in a smaller window. Where the names do not fit, only the open tab shows its name and the others show their icon. Point at an icon to see its name. The line is never cut off: the tabs keep its height when you make the panels around them larger.
 
 ### Library

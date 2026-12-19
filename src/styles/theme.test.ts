@@ -196,16 +196,29 @@ describe("notation mark colours", () => {
     };
     const mix = (top: Rgb, below: Rgb, share: number): Rgb =>
         top.map((value, i) => value * share + below[i] * (1 - share)) as unknown as Rgb;
+    const linear = (value: number) => {
+        const c = value / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
     const luminance = (rgb: Rgb) => {
-        const [r, g, b] = rgb.map((value) => {
-            const c = value / 255;
-            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-        });
+        const [r, g, b] = rgb.map(linear);
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     const contrast = (a: Rgb, b: Rgb) => {
         const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
         return (high + 0.05) / (low + 0.05);
+    };
+    /** OKLab, where the distance between two colours follows how different they look. */
+    const oklab = (color: Rgb) => {
+        const [r, g, b] = color.map(linear);
+        const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0515 * b);
+        const m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b);
+        const s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b);
+        return [
+            0.2105 * l + 0.7936 * m - 0.0041 * s,
+            1.978 * l - 2.4286 * m + 0.4506 * s,
+            0.0259 * l + 0.7828 * m - 0.8087 * s,
+        ];
     };
     /** Resolves a palette shade, or one mixed with black or white. */
     const resolve = (value: string): Rgb => {
@@ -248,6 +261,34 @@ describe("notation mark colours", () => {
             expect(below).toEqual([]);
         },
     );
+
+    // Smallest OKLab distances (black to white is 1). The former shades, which Felix could hardly
+    // see in the text, had 0.145 to 0.188 from it for four hues, and 0.060 between cyan and teal.
+    // Two marks may be closer than a mark and the text: their glyphs tell them apart as well.
+    const MIN_DISTANCE_FROM_TEXT = 0.2;
+    const MIN_DISTANCE_BETWEEN_MARKS = 0.065;
+
+    test("the mark hues stand apart from the text around them and from each other in light", () => {
+        const resolved = resolvedScheme(theme, "light");
+        const marks = ANNOTATION_HUES.map((hue) => ({
+            hue,
+            color: oklab(resolve(resolved[`--cf-annotation-${hue}-text`])),
+        }));
+        const text = oklab(hsl(chessRiddleTokens.light.foreground));
+        const distance = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]));
+        const tooClose: string[] = [];
+        marks.forEach(({ hue, color }, index) => {
+            const fromText = distance(color, text);
+            if (fromText < MIN_DISTANCE_FROM_TEXT)
+                tooClose.push(`${hue} and text: ${fromText.toFixed(3)}`);
+            for (const other of marks.slice(index + 1)) {
+                const apart = distance(color, other.color);
+                if (apart < MIN_DISTANCE_BETWEEN_MARKS)
+                    tooClose.push(`${hue} and ${other.hue}: ${apart.toFixed(3)}`);
+            }
+        });
+        expect(tooClose).toEqual([]);
+    });
 
     test.each(["light", "dark", "dim"] as const)(
         "the open-variation mark reads as text on the card, the page and inset blocks in %s",
