@@ -35350,3 +35350,19 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
   * The e2e mock answered by call order, so the second listing read gave one account the other's file name; it now answers by database handle.
   * Proof: removing the retention fails 6 unit tests, removing the subject guard fails 5; the five corners passed 3 times each, 224 browser tests of the affected specs passed.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"3c9d9755fbcc78ceb8e0827cb81d25c22a18094bff0442319a8af7545eb63252","header_sha256":"b266109bfe7ecd8f63501e74a9327bc0945be893267b204e4486fb7d200bfa51","header_status":"handled","input_sha256":"a0fa03aa7cde954cc07ec1f8731d96a742097d4468856cc7b9c1530be164affe","kind":"mutation-receipt","operation":"df62c32ab1acd9b020c0d515fcda9368166519b61b08447c9e41d531fda93188","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-03"],"target":"f-20261219-03","v":1} -->
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### The Games tab's Date sort lists games whose date is no date ("NaN-NaN-NaN", "øøøø.øø.øø") before every dated game
+
+* **ID:** f-20261219-06 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 7ccaa28d-00ce-4091-b5b6-7f23e51c6223
+* **Impact class:** behaviour
+* **Found by:** Claude Code 2026-12-19, review of the f-20261219-02 fix (root-cause lens round 2)
+* **Where:** `src-tauri/src/db/queries.rs` `GameSort::Date => order_by_then_id!(games::date, games::time)`
+* **Failure scenario:** open a database whose games carry unreadable Date tags (Lumbra + Lichess holds `øøøø.øø.øø` and `NaN-NaN-NaN`), Games tab, sort by Date descending: those games come first, ahead of the newest dated games. Ascending, an empty date and `????` text also sort by raw text.
+* **Defect:** the Date sort compares `Games.Date` as stored text so it can walk `games_date_time_idx` (`b5e9db23b`). f-20261219-02 gave Newest, the Tournaments list, position-search samples and date filters the shared `pgn_date::known` reader; this sort still has none.
+* **Next step:** decide how the Date sort orders text that is no date without losing the index walk on large databases (for example a stored sort key or storing unreadable Date tags as NULL at import plus a one-off rewrite), then prove it on the Mega-sized benchmark.
+* **Proof:** a test with the three stored forms lists the newest dated game first under Date descending; it goes red without the fix; the Mega benchmark shows no regression.
