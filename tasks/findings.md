@@ -35357,7 +35357,7 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 
 ### The Games tab's Date sort lists games whose date is no date ("NaN-NaN-NaN", "øøøø.øø.øø") before every dated game
 
-* **ID:** f-20261219-06 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261219-06 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 7ccaa28d-00ce-4091-b5b6-7f23e51c6223
 * **Impact class:** behaviour
 * **Found by:** Claude Code 2026-12-19, review of the f-20261219-02 fix (root-cause lens round 2)
@@ -35366,6 +35366,12 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** the Date sort compares `Games.Date` as stored text so it can walk `games_date_time_idx` (`b5e9db23b`). f-20261219-02 gave Newest, the Tournaments list, position-search samples and date filters the shared `pgn_date::known` reader; this sort still has none.
 * **Next step:** decide how the Date sort orders text that is no date without losing the index walk on large databases (for example a stored sort key or storing unreadable Date tags as NULL at import plus a one-off rewrite), then prove it on the Mega-sized benchmark.
 * **Proof:** a test with the three stored forms lists the newest dated game first under Date descending; it goes red without the fix; the Mega benchmark shows no regression.
+* **Closed 2026-12-19 in f44f54f1b (drain, Claude Opus orchestrator, agy lenses):** the Date sort, Newest and the index share one key, `pgn_date::sort_key_sql`: the `known` date with `?` read as `0`, NULL for text that is no date. Date descending lists the newest dated game first and every game with no date (`øøøø.øø.øø`, `NaN-NaN-NaN`, `????.??.??`, empty) last; ascending is the exact reverse. One-digit spellings (`2021.9.21`) and partial dates now sort as dates too.
+  * The expression index `games_date_sort_idx ON Games(<key>, UTCTime)` replaces `games_date_time_idx` (d-20261219-12). The index SQL is generated from `REQUIRED_GAME_INDEXES`; `indexes.sql` and `delete_indexes.sql` are gone. Existing databases build it on open through the later-added-index repair, which also drops the replaced index; no Version bump.
+  * Measured on a copy of Lumbra + Lichess (14.0M games): build 12.5 s once, first page 0.00 s, offset 25,000 0.01–0.03 s in both directions; 270 MB against 291 MB for the replaced index. A query-plan test pins the index walk for Date both ways and for Newest.
+  * Same defect class fixed in the same area: Newest is now the Date sort descending and walks the same index; the Library feed's merge twin `compareOwnGames` ties games with no date like the native key; the tournament card's Games tab sorted dates as raw text and now uses `dateOrderKey` (no date last); the Tournaments list and position-search samples call `sort_key_sql` instead of inline copies.
+  * Proof: with the Date arm reverted, the query-plan test, the no-date test and the normalized-order test fail; with the fix, 240 related Rust tests and 48 Vitest tests pass.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"b7962528430d0ac71c030558930419886d0d08842ddeca72a8c2bb5f1d2e143e","header_sha256":"2773034bbfb04c5116ddffe44164967bdc3fa1b72400051a127f4228ad435d4d","header_status":"handled","input_sha256":"c658fa345e89c6ec69f33ff3eae368160205145d73b784f7b84a9536507a043c","kind":"mutation-receipt","operation":"ba3c55645b804ea7d7b515eff04e969ad9dabe7489218e495553ac855f7cbb6c","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-06"],"target":"f-20261219-06","v":1} -->
 
 ---
 
