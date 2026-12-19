@@ -35479,3 +35479,18 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** `DatabasePanel` packs four distinct responsibilities into a single 1,288-line React component: (1) primary/comparison/further-column/player-tab source resolution and collection-following hooks (lines 206–365), (2) seven explorer queries (`useLocalExplorer` x3, `useOnlineExplorer` x2, `useBookExplorer` x2) and `StatsColumn` / `gamesColumns` derivation (lines 366–520), (3) expanded/collapsed header controls, grouped menus, player-tab strip, and filter popovers (lines 520–1150), and (4) the Stats/Games/Options tabs body, alerts, and index progress bars (lines 1150–1491).
 * **Next step:** Extract the column-resolution and query wiring into a dedicated hook (e.g. `useExplorerColumns`) and split the header controls/captions (`ExplorerHeader`) and tabs body (`ExplorerBody`) into focused sibling modules under `src/components/panels/database/`, keeping behaviour and all existing `DatabasePanel` / e2e tests unchanged.
 * **Proof:** `src/components/panels/database/DatabasePanel.tsx` spans 1,492 lines with `function DatabasePanel()` running from line 203 to line 1491 (1,288 lines in one component); `findings.py related --file src/components/panels/database/DatabasePanel.tsx` lists 13 prior findings touching this file.
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### Dead export `sheetMatchingEnded` in `trackingSheetImport.ts` contradicts how failed matching is handled
+
+* **ID:** f-20261219-11 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Grok Bot 2026-12-19 (studio-code-review, low-priority dead code / stale comment)
+* **Where:** `src/state/trackingSheetImport.ts` (`sheetMatchingEnded`, lines 243–246)
+* **Failure scenario:** Low-priority code hygiene / misleading leftover (not a current user-facing bug): a reader or future edit to tracking-sheet import sees `sheetMatchingEnded` and its doc comment (`"A matching that cannot go on (a failed listing or note query) still opens the review"`) and assumes failed matching transitions straight to `stage: "review"`, whereas `TrackingSheetImportDialog.tsx` (lines 195–203) actually keeps `stage: "matching"` and surfaces a failed-match retry state via `setMatch(outcome)`.
+* **Defect:** `sheetMatchingEnded` is exported from `src/state/trackingSheetImport.ts` with zero callers and zero test references anywhere in the repository (`rg --word-regexp sheetMatchingEnded src/ e2e/ scripts/` matches only its own declaration at line 244).
+* **Next step:** Remove `sheetMatchingEnded` from `src/state/trackingSheetImport.ts`.
+* **Proof:** `rg -n --word-regexp sheetMatchingEnded src/ e2e/ scripts/` returns only `src/state/trackingSheetImport.ts:244`; `TrackingSheetImportDialog.tsx` lines 195–203 handle failed matching via `setMatch(outcome)` without transitioning `run.stage`.
