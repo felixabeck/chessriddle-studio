@@ -21550,3 +21550,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** 2 new strings in each of the 16 catalogues, one sentence each in two Guide topics in 15 languages, and two modules that load on demand (the link route and the shared account download). Felix ordered it on 2026-12-19. Reversal path: restore 4,455,000 B once the route leaves.
 * **Decided by:** Claude Code (Opus 5.5), build run, 2026-12-19 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"4d0f6c657cf239dd13424af918151775d0eeec121d8db37d200d6358790df55d","input_sha256":"be7b2c7c615848027e3acf193e45d09a12837800bbb81b8da0a53ad7df7e1e2a","kind":"mutation-receipt","operation":"cc1bd04b0ff7a2a97760187df8baf02cc0014bd31f35c72ef2860db3bc7e1411","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-07"],"target":"decisions-ledger","v":1} -->
+
+### d-20261219-11 — Which total bundle ceiling do the stored own games ship with after the notation overview reached master first?
+
+* **Question:** `d-20261219-07` raised the total to 4,465,000 B on a base that the notation overview (`d-20261219-10`) and the report that opens by itself have since left behind. On the new base the same change measures 4,468,523 B.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,475,000 B; keep Entry at 755,000 B and largest lazy at 790,000 B. Base `a430bace3`, built in a detached worktree: 751,543 B Entry, 788,074 B largest lazy (`src/routes/index.lazy.tsx`), 4,460,393 B total; candidate, rebased on it: 752,036 B Entry, 788,110 B largest lazy, 4,468,523 B total (gzip, `pnpm build-vite`, production `buildBundleReport`, same installed dependencies). Deltas: +493 B Entry, +36 B largest lazy, +8,130 B total; no library was added.
+* **Rejected:** Trimming 3,523 B elsewhere, for the reason in `d-20261219-07`.
+* **Reason:** The change itself did not grow; both features spend from one total. Supersedes the ceiling of `d-20261219-07`. Reversal path: restore 4,465,000 B once the route leaves.
+* **Decided by:** Claude Code (Opus 5.5), build run, 2026-12-19 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c44d2595d2529017eaef9fca8d3f57025a890439c9a37204f79a744db7f0806b","input_sha256":"b6ff3506ec1072ddce6519ba539888b6954880d606955189256af3efbbf96e27","kind":"mutation-receipt","operation":"dc89b98e60b15a89d8bb2790ee3484cc76d398e3197888db57f336dcb45f21a1","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-11"],"target":"decisions-ledger","v":1} -->
