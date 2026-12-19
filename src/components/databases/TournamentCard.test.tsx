@@ -541,7 +541,7 @@ function games(count = 60): NormalizedGame[] {
       white_id: id,
       black: `Black ${id}`,
       black_id: id + 100,
-      date: new Date(Date.UTC(2026, 0, id)).toISOString().slice(0, 10),
+      date: new Date(Date.UTC(2026, 0, id)).toISOString().slice(0, 10).replaceAll("-", "."),
       ply_count: id,
       result: "1-0",
       event: "Candidates",
@@ -729,7 +729,7 @@ test.each([
 ])(
   "$button preserves payload order for tied games and keeps missing values last",
   async ({ button, expected }) => {
-    const dates = ["2026.01.02", "2026.01.03", "2026.01.02", null, "2026.01.02"];
+    const dates = ["2026.01.02", "2026.01.03", "2026.01.02", "", "2026.01.02"];
     const plies = [40, 60, 40, null, 60];
     const rounds = ["2", "1", "?", "", null];
     const payload = games(5).map((game, index) => ({

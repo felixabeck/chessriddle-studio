@@ -6,7 +6,7 @@ import type {
     QueryResponse,
 } from "@/bindings";
 import { createConcurrencyLimit } from "@/utils/concurrency";
-import { canonicalPgnDate, knownPgnDate } from "@/utils/pgnDate";
+import { dateOrderKey } from "@/utils/pgnDate";
 
 export const OWN_GAMES_PAGE_SIZE = 25;
 // At most four collection page requests run concurrently for a feed.
@@ -50,17 +50,11 @@ function compareText(left: string, right: string): number {
 
 /**
  * Exactly GameSort::Newest's order: dated games first, then date, nullable time and id, then
- * collection id.
+ * collection id. Games whose date is no date tie on the date, like the native sort key.
  */
 export function compareOwnGames(left: OwnGame, right: OwnGame): number {
-    const undated =
-        Number(knownPgnDate(left.game.date) === null) -
-        Number(knownPgnDate(right.game.date) === null);
-    if (undated) return undated;
-    const date = compareText(
-        canonicalPgnDate(right.game.date ?? "").replaceAll("?", "0"),
-        canonicalPgnDate(left.game.date ?? "").replaceAll("?", "0"),
-    );
+    // A game with no date has the empty key, below every date, so it comes last.
+    const date = compareText(dateOrderKey(right.game.date), dateOrderKey(left.game.date));
     if (date) return date;
     const leftTime = left.game.time;
     const rightTime = right.game.time;

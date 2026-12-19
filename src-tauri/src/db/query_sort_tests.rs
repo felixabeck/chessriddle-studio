@@ -332,7 +332,7 @@ fn player_elo_sort_breaks_ties_by_id_in_sort_direction_across_pages() {
 
 #[cfg(unix)]
 #[test]
-fn game_date_sort_query_plan_uses_date_time_index_without_temp_btree() {
+fn game_date_sort_query_plan_uses_date_sort_index_without_temp_btree() {
     #[derive(QueryableByName)]
     struct QueryPlanRow {
         #[diesel(sql_type = Text)]
@@ -350,7 +350,11 @@ fn game_date_sort_query_plan_uses_date_time_index_without_temp_btree() {
     )
     .unwrap();
 
-    for direction in [SortDirection::Asc, SortDirection::Desc] {
+    for (sort, direction) in [
+        (GameSort::Date, SortDirection::Asc),
+        (GameSort::Date, SortDirection::Desc),
+        (GameSort::Newest, SortDirection::Desc),
+    ] {
         run_game_query(
             &app,
             &handle,
@@ -359,7 +363,7 @@ fn game_date_sort_query_plan_uses_date_time_index_without_temp_btree() {
                     skip_count: false,
                     page: Some(1),
                     page_size: Some(25),
-                    sort: GameSort::Date,
+                    sort: sort.clone(),
                     direction: direction.clone(),
                 }),
                 ..GameQuery::new()
@@ -380,14 +384,14 @@ fn game_date_sort_query_plan_uses_date_time_index_without_temp_btree() {
         assert!(
             details
                 .iter()
-                .any(|detail| detail.contains("games_date_time_idx")),
-            "expected games_date_time_idx for Date {direction:?}, got: {details:?}"
+                .any(|detail| detail.contains("games_date_sort_idx")),
+            "expected games_date_sort_idx for {sort:?} {direction:?}, got: {details:?}"
         );
         assert!(
             !details
                 .iter()
                 .any(|detail| detail.contains("USE TEMP B-TREE")),
-            "unexpected temp B-tree sort for Date {direction:?}, got: {details:?}"
+            "unexpected temp B-tree sort for {sort:?} {direction:?}, got: {details:?}"
         );
     }
 }

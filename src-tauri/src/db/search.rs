@@ -2563,9 +2563,8 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
                     if date_order {
                         let date = diesel::dsl::sql::<
                             diesel::sql_types::Nullable<diesel::sql_types::Text>,
-                        >(&format!(
-                            "replace({}, '?', '0')",
-                            super::pgn_date::known_sql(r#""Games"."Date""#)
+                        >(&super::pgn_date::sort_key_sql(
+                            r#""Games"."Date""#,
                         ));
                         query.order((date.desc(), games::id.desc())).load(db)
                     } else {

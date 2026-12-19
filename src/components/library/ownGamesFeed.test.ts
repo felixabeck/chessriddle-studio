@@ -100,6 +100,13 @@ describe("own game ordering", () => {
             game(4, "2026.11.09"),
         ].map((game) => ({ collection: c, game }));
         expect(games.sort(compareOwnGames).map((item) => item.game.id)).toEqual([4, 2, 3, 1]);
+        // Among games with no date the id decides, not the stored text.
+        expect(
+            compareOwnGames(
+                { collection: c, game: game(1, "øøøø.øø.øø") },
+                { collection: c, game: game(2, null) },
+            ),
+        ).toBeGreaterThan(0);
     });
 
     test("zero-pads unpadded PGN dates so 2026.01.20 sorts before 2026.1.5", () => {

@@ -1619,25 +1619,21 @@ fn game_list(
                 }
             };
         }
+        let date_key = pgn_date::sort_key_sql("Games.Date");
+        let date_sort_key = || diesel::dsl::sql::<Nullable<Text>>(&date_key);
         sql_query = match query_options.sort {
             GameSort::Id => match query_options.direction {
                 SortDirection::Asc => sql_query.order(games::id.asc()),
                 SortDirection::Desc => sql_query.order(games::id.desc()),
             },
-            GameSort::Date => order_by_then_id!(games::date, games::time),
-            // This sort is always newest first, independently of the legacy direction option.
-            // A date that is no date (`NaN-NaN-NaN`) follows every dated game.
+            // A date that is no date (`NaN-NaN-NaN`, `????.??.??`) follows every dated game
+            // descending and leads ascending. The key is `games_date_sort_idx`'s expression, so
+            // pages walk that index on a large database.
+            GameSort::Date => order_by_then_id!(date_sort_key(), games::time),
+            // This sort is always newest first, independently of the legacy direction option: the
+            // Date sort descending.
             GameSort::Newest => sql_query.order((
-                diesel::dsl::sql::<diesel::sql_types::Bool>(&format!(
-                    "{} IS NULL",
-                    pgn_date::known_sql("Games.Date")
-                ))
-                .asc(),
-                diesel::dsl::sql::<Text>(&format!(
-                    "REPLACE({}, '?', '0')",
-                    pgn_date::canonical_sql("COALESCE(Games.Date, '')")
-                ))
-                .desc(),
+                date_sort_key().desc(),
                 games::time.desc(),
                 games::id.desc(),
             )),
@@ -2379,9 +2375,8 @@ pub(super) fn get_tournaments_blocking(
         // across page boundaries.
         macro_rules! order_by {
             (date $column:literal) => {
-                order_by!(diesel::dsl::sql::<Nullable<Text>>(&format!(
-                    "REPLACE({}, '?', '0')",
-                    pgn_date::known_sql($column)
+                order_by!(diesel::dsl::sql::<Nullable<Text>>(&pgn_date::sort_key_sql(
+                    $column
                 )))
             };
             ($column:expr) => {

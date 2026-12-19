@@ -261,10 +261,10 @@ fn repair_later_added_required_indexes(conn: &mut SqliteConnection) -> Result<()
             }
             Ok::<(), Error>(())
         })?;
-        conn.batch_execute(&format!(
-            "CREATE INDEX {index_name} ON Games({});",
-            expected_columns.join(", ")
-        ))?;
+        conn.batch_execute(&super::create_game_index_sql(index_name, expected_columns))?;
+    }
+    for index_name in super::REPLACED_GAME_INDEXES {
+        conn.batch_execute(&format!("DROP INDEX IF EXISTS {index_name};"))?;
     }
     if super::later_added_required_indexes_need_repair(conn)? {
         return Err(Error::InvalidInput(
@@ -543,7 +543,7 @@ fn migrate_legacy_database(conn: &mut SqliteConnection) -> Result<(), Error> {
         migrate_player_sort_names_and_ratings(conn)?;
         forget_linked_generation(conn)?;
         if restore_required_indexes {
-            conn.batch_execute(super::INDEXES_SQL)?;
+            conn.batch_execute(&super::INDEXES_SQL)?;
         }
         insert_info(conn, "Version", CURRENT_DATABASE_VERSION)?;
         validate_database(conn)
@@ -2422,17 +2422,17 @@ mod tests {
                 label: "missing games_site_idx only",
                 drop_names: &["games_site_idx"],
                 malformed_sql: None,
-                preserved_names: &["games_date_idx", "games_date_time_idx"],
+                preserved_names: &["games_date_idx", "games_date_sort_idx"],
             },
             RepairCase {
-                label: "missing games_date_time_idx only",
-                drop_names: &["games_date_time_idx"],
+                label: "missing games_date_sort_idx only",
+                drop_names: &["games_date_sort_idx"],
                 malformed_sql: None,
                 preserved_names: &["games_date_idx", "games_site_idx"],
             },
             RepairCase {
                 label: "missing both later-added indexes",
-                drop_names: &["games_site_idx", "games_date_time_idx"],
+                drop_names: &["games_site_idx", "games_date_sort_idx"],
                 malformed_sql: None,
                 preserved_names: &["games_date_idx", "games_plycount_idx"],
             },
@@ -2440,62 +2440,70 @@ mod tests {
                 label: "malformed games_site_idx wrong column",
                 drop_names: &["games_site_idx"],
                 malformed_sql: Some("CREATE INDEX games_site_idx ON Games(Date);"),
-                preserved_names: &["games_date_time_idx"],
+                preserved_names: &["games_date_sort_idx"],
             },
             RepairCase {
                 label: "malformed games_site_idx unique",
                 drop_names: &["games_site_idx"],
                 malformed_sql: Some("CREATE UNIQUE INDEX games_site_idx ON Games(SiteID);"),
-                preserved_names: &["games_date_time_idx"],
+                preserved_names: &["games_date_sort_idx"],
             },
             RepairCase {
                 label: "malformed games_site_idx partial",
                 drop_names: &["games_site_idx"],
                 malformed_sql: Some("CREATE INDEX games_site_idx ON Games(SiteID) WHERE SiteID != 0;"),
-                preserved_names: &["games_date_time_idx"],
+                preserved_names: &["games_date_sort_idx"],
             },
             RepairCase {
                 label: "malformed games_site_idx expression",
                 drop_names: &["games_site_idx"],
                 malformed_sql: Some("CREATE INDEX games_site_idx ON Games(abs(SiteID));"),
-                preserved_names: &["games_date_time_idx"],
+                preserved_names: &["games_date_sort_idx"],
             },
             RepairCase {
-                label: "malformed games_date_time_idx single column",
-                drop_names: &["games_date_time_idx"],
-                malformed_sql: Some("CREATE INDEX games_date_time_idx ON Games(Date);"),
+                label: "malformed games_date_sort_idx single column",
+                drop_names: &["games_date_sort_idx"],
+                malformed_sql: Some("CREATE INDEX games_date_sort_idx ON Games(Date);"),
                 preserved_names: &["games_site_idx"],
             },
             RepairCase {
-                label: "malformed games_date_time_idx swapped columns",
-                drop_names: &["games_date_time_idx"],
-                malformed_sql: Some("CREATE INDEX games_date_time_idx ON Games(UTCTime, Date);"),
+                label: "malformed games_date_sort_idx swapped columns",
+                drop_names: &["games_date_sort_idx"],
+                malformed_sql: Some("CREATE INDEX games_date_sort_idx ON Games(UTCTime, Date);"),
                 preserved_names: &["games_site_idx"],
             },
             RepairCase {
-                label: "malformed games_date_time_idx unique",
-                drop_names: &["games_date_time_idx"],
-                malformed_sql: Some("CREATE UNIQUE INDEX games_date_time_idx ON Games(Date, UTCTime);"),
+                label: "malformed games_date_sort_idx unique",
+                drop_names: &["games_date_sort_idx"],
+                malformed_sql: Some("CREATE UNIQUE INDEX games_date_sort_idx ON Games(Date, UTCTime);"),
                 preserved_names: &["games_site_idx"],
             },
             RepairCase {
-                label: "malformed games_date_time_idx partial",
-                drop_names: &["games_date_time_idx"],
+                label: "malformed games_date_sort_idx partial",
+                drop_names: &["games_date_sort_idx"],
                 malformed_sql: Some(
-                    "CREATE INDEX games_date_time_idx ON Games(Date, UTCTime) WHERE Date IS NOT NULL;",
+                    "CREATE INDEX games_date_sort_idx ON Games(Date, UTCTime) WHERE Date IS NOT NULL;",
                 ),
                 preserved_names: &["games_site_idx"],
             },
             RepairCase {
-                label: "malformed games_date_time_idx desc",
-                drop_names: &["games_date_time_idx"],
-                malformed_sql: Some("CREATE INDEX games_date_time_idx ON Games(Date DESC, UTCTime DESC);"),
+                label: "malformed games_date_sort_idx desc",
+                drop_names: &["games_date_sort_idx"],
+                malformed_sql: Some("CREATE INDEX games_date_sort_idx ON Games(Date DESC, UTCTime DESC);"),
                 preserved_names: &["games_site_idx"],
             },
             RepairCase {
-                label: "malformed games_date_time_idx expression",
-                drop_names: &["games_date_time_idx"],
-                malformed_sql: Some("CREATE INDEX games_date_time_idx ON Games(Date, lower(UTCTime));"),
+                // An expression column is unnamed like the date key, so only the stored SQL
+                // tells it apart.
+                label: "malformed games_date_sort_idx other date expression",
+                drop_names: &["games_date_sort_idx"],
+                malformed_sql: Some("CREATE INDEX games_date_sort_idx ON Games(lower(Date), UTCTime);"),
+                preserved_names: &["games_site_idx"],
+            },
+            RepairCase {
+                label: "malformed games_date_sort_idx expression",
+                drop_names: &["games_date_sort_idx"],
+                malformed_sql: Some("CREATE INDEX games_date_sort_idx ON Games(Date, lower(UTCTime));"),
                 preserved_names: &["games_site_idx"],
             },
         ];
@@ -2509,7 +2517,7 @@ mod tests {
         {
             let mut conn = connection();
             prepare_database(&mut conn, "title", "description").unwrap();
-            conn.batch_execute(super::super::INDEXES_SQL).unwrap();
+            conn.batch_execute(&super::super::INDEXES_SQL).unwrap();
             // Anchor a higher sqlite_master rowid so any dropped+recreated index gets a new rowid.
             conn.batch_execute("CREATE INDEX rowid_anchor_idx ON Games(ECO);")
                 .unwrap();
@@ -2556,6 +2564,40 @@ mod tests {
     }
 
     #[test]
+    fn upgrade_replaces_the_text_date_index_with_the_date_sort_index() {
+        let mut conn = connection();
+        prepare_database(&mut conn, "title", "description").unwrap();
+        conn.batch_execute(&super::super::INDEXES_SQL).unwrap();
+        // The index set every database carried before f-20261219-06.
+        conn.batch_execute(
+            "DROP INDEX games_date_sort_idx;
+             CREATE INDEX games_date_time_idx ON Games(Date, UTCTime);",
+        )
+        .unwrap();
+        assert!(needs_upgrade(&mut conn).unwrap());
+
+        assert!(!validate_existing_database(&mut conn).unwrap());
+
+        assert!(super::super::check_index_exists(&mut conn).unwrap());
+        assert!(!needs_upgrade(&mut conn).unwrap());
+        assert_eq!(index_master_count(&mut conn, "games_date_time_idx"), 0);
+
+        // An explicit rebuild of the index set drops it too.
+        conn.batch_execute("CREATE INDEX games_date_time_idx ON Games(Date, UTCTime);")
+            .unwrap();
+        super::super::create_required_indexes_body(&mut conn).unwrap();
+        assert_eq!(index_master_count(&mut conn, "games_date_time_idx"), 0);
+    }
+
+    fn index_master_count(conn: &mut SqliteConnection, name: &str) -> i64 {
+        sql_query("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'index' AND name = ?")
+            .bind::<Text, _>(name)
+            .get_result::<CountRow>(conn)
+            .unwrap()
+            .count
+    }
+
+    #[test]
     fn unindexed_and_malformed_original_index_databases_are_not_auto_repaired() {
         let mut conn = connection();
         prepare_database(&mut conn, "title", "description").unwrap();
@@ -2584,12 +2626,12 @@ mod tests {
             let mut malformed_conn = connection();
             prepare_database(&mut malformed_conn, "title", "description").unwrap();
             malformed_conn
-                .batch_execute(super::super::INDEXES_SQL)
+                .batch_execute(&super::super::INDEXES_SQL)
                 .unwrap();
             malformed_conn
                 .batch_execute(
                     "DROP INDEX games_site_idx;
-                     DROP INDEX games_date_time_idx;
+                     DROP INDEX games_date_sort_idx;
                      DROP INDEX games_date_idx;",
                 )
                 .unwrap();
@@ -2614,10 +2656,10 @@ mod tests {
         ] {
             let mut conn = connection();
             seed_editions(&mut conn, version);
-            conn.batch_execute(super::super::INDEXES_SQL).unwrap();
+            conn.batch_execute(&super::super::INDEXES_SQL).unwrap();
             conn.batch_execute(
                 "DROP INDEX games_site_idx;
-                 DROP INDEX games_date_time_idx;",
+                 DROP INDEX games_date_sort_idx;",
             )
             .unwrap();
             assert!(!super::super::check_index_exists(&mut conn).unwrap());
@@ -2655,17 +2697,17 @@ mod tests {
     fn failed_later_added_index_repair_rolls_back() {
         let mut conn = connection();
         prepare_database(&mut conn, "title", "description").unwrap();
-        conn.batch_execute(super::super::INDEXES_SQL).unwrap();
+        conn.batch_execute(&super::super::INDEXES_SQL).unwrap();
         conn.batch_execute(
-            "DROP INDEX games_date_time_idx;
-             CREATE INDEX games_date_time_idx ON Games(Date);",
+            "DROP INDEX games_date_sort_idx;
+             CREATE INDEX games_date_sort_idx ON Games(Date);",
         )
         .unwrap();
 
         let _hook = after_first_write_hook(|conn| {
             let remaining = sql_query(
                 "SELECT COUNT(*) AS count FROM sqlite_master \
-                 WHERE type = 'index' AND name = 'games_date_time_idx'",
+                 WHERE type = 'index' AND name = 'games_date_sort_idx'",
             )
             .get_result::<CountRow>(conn)?
             .count;
@@ -2677,13 +2719,13 @@ mod tests {
         drop(_hook);
 
         let restored_sql: super::super::IndexSqlInfo = sql_query(
-            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'games_date_time_idx'",
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'games_date_sort_idx'",
         )
         .get_result(&mut conn)
         .unwrap();
         assert_eq!(
             normalize_sql(&restored_sql.sql),
-            "CREATEINDEXGAMES_DATE_TIME_IDXONGAMES(DATE)"
+            "CREATEINDEXGAMES_DATE_SORT_IDXONGAMES(DATE)"
         );
         assert!(needs_upgrade(&mut conn).unwrap());
 
@@ -2693,11 +2735,11 @@ mod tests {
         // Failing later in a 2.x upgrade also rolls back repaired indexes and Version.
         let mut older = connection();
         seed_editions(&mut older, PRE_EVENT_EDITION_DATABASE_VERSION);
-        older.batch_execute(super::super::INDEXES_SQL).unwrap();
+        older.batch_execute(&super::super::INDEXES_SQL).unwrap();
         older
             .batch_execute(
                 "DROP INDEX games_site_idx;
-                 DROP INDEX games_date_time_idx;
+                 DROP INDEX games_date_sort_idx;
                  CREATE TEMP TRIGGER reject_edition_version BEFORE INSERT ON Info
                  WHEN NEW.Name = 'Version'
                  BEGIN SELECT RAISE(ABORT, 'injected edition write failure'); END;",

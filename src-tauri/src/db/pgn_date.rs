@@ -110,6 +110,14 @@ pub(super) fn known_sql(expr: &str) -> String {
     )
 }
 
+/// The order of game dates: [`known`] with every `?` read as `0`, so an unknown month or day comes
+/// before a known one of the same year, and NULL for a date that is no date (lowest ascending,
+/// last descending). `games_date_sort_idx` indexes this expression over `Date`, and an `ORDER BY`
+/// walks that index only when it uses the same expression.
+pub(super) fn sort_key_sql(expr: &str) -> String {
+    format!("REPLACE({}, '?', '0')", known_sql(expr))
+}
+
 /// Canonicalises a PGN date and returns it when it matches `[0-9?]{4}.[0-9?]{2}.[0-9?]{2}`.
 pub(super) fn parse_canonical(date: &str) -> Option<Cow<'_, str>> {
     let normalized = canonical(date);
@@ -318,6 +326,35 @@ mod tests {
                 .get_result::<Row>(&mut db)
                 .unwrap();
             assert_eq!(row.value, known(input), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn sort_key_sql_reads_unknown_parts_as_zero_and_no_date_as_null() {
+        #[derive(QueryableByName)]
+        struct Row {
+            #[diesel(sql_type = Nullable<Text>)]
+            value: Option<String>,
+        }
+
+        let mut db = SqliteConnection::establish(":memory:").unwrap();
+        let sql = format!(
+            "SELECT {} AS value FROM (SELECT ? AS input)",
+            sort_key_sql("input")
+        );
+        let inputs = KNOWN
+            .iter()
+            .map(|(input, _)| *input)
+            .chain(CASES.iter().map(|(input, _)| *input))
+            .map(Some)
+            .chain([None]);
+        for input in inputs {
+            let row = diesel::sql_query(&sql)
+                .bind::<Nullable<Text>, _>(input)
+                .get_result::<Row>(&mut db)
+                .unwrap();
+            let expected = known(input).map(|date| date.replace('?', "0"));
+            assert_eq!(row.value, expected, "{input:?}");
         }
     }
 

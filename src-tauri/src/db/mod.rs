@@ -172,9 +172,23 @@ pub(crate) use self::search::{position_stats_for_operation, IndexBuild, Position
 pub use self::search::{search_position, PositionQueryJs, PositionStats};
 pub use self::search::{search_positions_counts, search_positions_stats};
 
-const INDEXES_SQL: &str = include_str!("indexes.sql");
+/// Creates every missing index of [`REQUIRED_GAME_INDEXES`].
+static INDEXES_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    REQUIRED_GAME_INDEXES
+        .iter()
+        .map(|(index_name, columns)| create_game_index_sql(index_name, columns))
+        .collect()
+});
 
-const DELETE_INDEXES_SQL: &str = include_str!("delete_indexes.sql");
+/// Drops every index of [`REQUIRED_GAME_INDEXES`] and the ones they replaced.
+static DELETE_INDEXES_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    REQUIRED_GAME_INDEXES
+        .iter()
+        .map(|(index_name, _)| *index_name)
+        .chain(REPLACED_GAME_INDEXES)
+        .map(|index_name| format!("DROP INDEX IF EXISTS {index_name};\n"))
+        .collect()
+});
 
 /// Established cap for replaying plies during statistics opening lookup.
 const OPENING_STATISTICS_PLY_LIMIT: usize = 55;
@@ -1957,21 +1971,44 @@ struct IndexSqlInfo {
 // databases that already have the original seven.
 const ORIGINAL_REQUIRED_GAME_INDEX_COUNT: usize = 7;
 
-const REQUIRED_GAME_INDEXES: [(&str, &[&str]); 9] = [
-    ("games_date_idx", &["Date"]),
-    ("games_white_idx", &["WhiteID"]),
-    ("games_black_idx", &["BlackID"]),
-    ("games_result_idx", &["Result"]),
-    ("games_white_elo_idx", &["WhiteElo"]),
-    ("games_black_elo_idx", &["BlackElo"]),
-    ("games_plycount_idx", &["PlyCount"]),
-    ("games_site_idx", &["SiteID"]),
-    ("games_date_time_idx", &["Date", "UTCTime"]),
-];
+/// The Date sort's key over `Games.Date` ([`pgn_date::sort_key_sql`]).
+static DATE_SORT_KEY: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| pgn_date::sort_key_sql("Date"));
+
+/// Each required index and its key, a column name or an expression.
+static REQUIRED_GAME_INDEXES: std::sync::LazyLock<[(&str, Vec<&str>); 9]> =
+    std::sync::LazyLock::new(|| {
+        [
+            ("games_date_idx", vec!["Date"]),
+            ("games_white_idx", vec!["WhiteID"]),
+            ("games_black_idx", vec!["BlackID"]),
+            ("games_result_idx", vec!["Result"]),
+            ("games_white_elo_idx", vec!["WhiteElo"]),
+            ("games_black_elo_idx", vec!["BlackElo"]),
+            ("games_plycount_idx", vec!["PlyCount"]),
+            ("games_site_idx", vec!["SiteID"]),
+            (
+                "games_date_sort_idx",
+                vec![DATE_SORT_KEY.as_str(), "UTCTime"],
+            ),
+        ]
+    });
+
+/// Indexes a required index replaced, dropped wherever the required set is repaired or
+/// dropped. `games_date_time_idx ON Games(Date, UTCTime)` sorted dates as stored text
+/// (f-20261219-06).
+const REPLACED_GAME_INDEXES: [&str; 1] = ["games_date_time_idx"];
+
+fn create_game_index_sql(index_name: &str, columns: &[&str]) -> String {
+    format!(
+        "CREATE INDEX IF NOT EXISTS {index_name} ON Games({});\n",
+        columns.join(", ")
+    )
+}
 
 /// Whether any required game index exists, valid or not.
 fn has_any_required_index(conn: &mut SqliteConnection) -> Result<bool, Error> {
-    for (index_name, _) in REQUIRED_GAME_INDEXES {
+    for (index_name, _) in REQUIRED_GAME_INDEXES.iter() {
         let definitions: Vec<IndexListInfo> = sql_query(
             "SELECT name, \"unique\" AS unique_value, partial
              FROM pragma_index_list('Games') WHERE name = ?",
@@ -2011,7 +2048,13 @@ fn games_index_matches(
         || !columns
             .iter()
             .zip(expected_columns)
-            .all(|(column, expected)| column.name.as_deref() == Some(*expected))
+            .all(|(column, expected)| {
+                // SQLite names a plain column and leaves an expression unnamed.
+                let plain = expected
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+                column.name.as_deref() == plain.then_some(*expected)
+            })
     {
         return Ok(false);
     }
@@ -2020,16 +2063,15 @@ fn games_index_matches(
     )
     .bind::<Text, _>(index_name)
     .get_result(conn)?;
-    let expected_sql = format!(
-        "CREATEINDEX{index_name}ONGAMES({})",
+    let expected_sql = migrations::normalize_sql(&format!(
+        "CREATE INDEX {index_name} ON Games({})",
         expected_columns.join(",")
-    )
-    .to_ascii_uppercase();
+    ));
     Ok(migrations::normalize_sql(&stored.sql) == expected_sql)
 }
 
 fn check_index_exists(conn: &mut SqliteConnection) -> Result<bool, Error> {
-    for (index_name, expected_columns) in REQUIRED_GAME_INDEXES {
+    for (index_name, expected_columns) in REQUIRED_GAME_INDEXES.iter() {
         if !games_index_matches(conn, index_name, expected_columns)? {
             return Ok(false);
         }
@@ -2050,18 +2092,18 @@ pub(super) fn later_added_indexes_needing_repair(
         }
     }
     let mut missing = Vec::new();
-    for &(index_name, expected_columns) in
-        &REQUIRED_GAME_INDEXES[ORIGINAL_REQUIRED_GAME_INDEX_COUNT..]
-    {
+    let later_added: &'static [(&'static str, Vec<&'static str>)] =
+        &REQUIRED_GAME_INDEXES[ORIGINAL_REQUIRED_GAME_INDEX_COUNT..];
+    for (index_name, expected_columns) in later_added {
         if !games_index_matches(conn, index_name, expected_columns)? {
-            missing.push((index_name, expected_columns));
+            missing.push((*index_name, expected_columns.as_slice()));
         }
     }
     Ok(missing)
 }
 
 /// Whether the original seven-index contract is intact and at least one
-/// later-added required index (`games_site_idx`, `games_date_time_idx`) is
+/// later-added required index (`games_site_idx`, `games_date_sort_idx`) is
 /// missing or malformed.
 pub(super) fn later_added_required_indexes_need_repair(
     conn: &mut SqliteConnection,
@@ -2078,8 +2120,8 @@ fn create_required_indexes_body(conn: &mut SqliteConnection) -> Result<(), Error
     // same-name but semantically wrong/partial/collated index as well as
     // a missing one. Readers observe either the former set or the full
     // canonical set, never a partial repair.
-    conn.batch_execute(DELETE_INDEXES_SQL)?;
-    conn.batch_execute(INDEXES_SQL)?;
+    conn.batch_execute(&DELETE_INDEXES_SQL)?;
+    conn.batch_execute(&INDEXES_SQL)?;
     if !check_index_exists(conn)? {
         return Err(Error::InvalidInput(
             "Required Games indexes were not created with their expected definitions".into(),
@@ -2089,7 +2131,7 @@ fn create_required_indexes_body(conn: &mut SqliteConnection) -> Result<(), Error
 }
 
 fn drop_required_indexes_body(conn: &mut SqliteConnection) -> Result<(), Error> {
-    conn.batch_execute(DELETE_INDEXES_SQL)?;
+    conn.batch_execute(&DELETE_INDEXES_SQL)?;
     if has_any_required_index(conn)? {
         return Err(Error::InvalidInput(
             "Required Games indexes remain after deletion".into(),
@@ -10616,26 +10658,40 @@ mod tests {
         });
         drop(db);
         let state = app.state::<AppState>();
-        let newest = get_games_blocking(
-            &state.pgn_path_authority,
-            &state.database_repository,
-            handle,
-            GameQuery {
-                options: Some(QueryOptions {
-                    sort: GameSort::Newest,
-                    direction: SortDirection::Desc,
-                    ..Default::default()
-                }),
-                ..GameQuery::new()
-            },
-            &CancellationToken::new(),
-        )
-        .unwrap()
-        .data
-        .into_iter()
-        .map(|game| game.id)
-        .collect::<Vec<_>>();
-        assert_eq!(&newest[..2], &[ids[4], ids[1]]);
+        let sorted = |sort, direction| {
+            get_games_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                handle.clone(),
+                GameQuery {
+                    options: Some(QueryOptions {
+                        sort,
+                        direction,
+                        ..Default::default()
+                    }),
+                    ..GameQuery::new()
+                },
+                &CancellationToken::new(),
+            )
+            .unwrap()
+            .data
+            .into_iter()
+            .map(|game| game.id)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            &sorted(GameSort::Newest, SortDirection::Desc)[..2],
+            &[ids[4], ids[1]]
+        );
+        // The Games tab's Date sort (f-20261219-06): dated games first descending, last ascending.
+        assert_eq!(
+            &sorted(GameSort::Date, SortDirection::Desc)[..2],
+            &[ids[4], ids[1]]
+        );
+        assert_eq!(
+            &sorted(GameSort::Date, SortDirection::Asc)[3..],
+            &[ids[1], ids[4]]
+        );
     }
 
     #[test]
@@ -10692,7 +10748,8 @@ mod tests {
             .map(|game| game.id)
             .collect::<Vec<_>>()
         };
-        let expected = [7, 6, 5, 4, 3, 2, 1, 0, 8, 10, 9].map(|index| ids[index]);
+        // Dates that are no date come last, newest game first among them.
+        let expected = [7, 6, 5, 4, 3, 2, 1, 0, 10, 9, 8].map(|index| ids[index]);
         for direction in [SortDirection::Asc, SortDirection::Desc] {
             assert_eq!(query(GameSort::Newest, direction, None), expected);
         }
@@ -10700,13 +10757,11 @@ mod tests {
             .flat_map(|page| query(GameSort::Newest, SortDirection::Desc, Some(page)))
             .collect::<Vec<_>>();
         assert_eq!(paged, expected);
-        // Legacy date order compares the original text, so unknown dates lead.
-        let legacy = query(GameSort::Date, SortDirection::Desc, None);
-        assert_eq!(&legacy[..3], &[ids[8], ids[1], ids[2]]);
-        assert_eq!(&legacy[legacy.len() - 3..], &[ids[0], ids[9], ids[10]]);
-        let ascending = query(GameSort::Date, SortDirection::Asc, None);
-        assert_eq!(&ascending[..3], &[ids[10], ids[9], ids[0]]);
-        assert_eq!(&ascending[ascending.len() - 3..], &[ids[2], ids[1], ids[8]]);
+        // The Date sort orders by the same key in the chosen direction.
+        assert_eq!(query(GameSort::Date, SortDirection::Desc, None), expected);
+        let mut ascending = expected.to_vec();
+        ascending.reverse();
+        assert_eq!(query(GameSort::Date, SortDirection::Asc, None), ascending);
     }
 
     #[test]
@@ -10876,7 +10931,7 @@ mod tests {
         }
         check_all(false);
         // With them, the first pages walk the name index and the last ones sort.
-        db.batch_execute(INDEXES_SQL).unwrap();
+        db.batch_execute(&INDEXES_SQL).unwrap();
         for sort in &name_sorts {
             assert!(walks(&mut db, sort), "{sort:?}");
         }
@@ -10998,7 +11053,7 @@ mod tests {
         });
         drop(db);
         let state = app.state::<AppState>();
-        let query = |start_date, end_date| {
+        let query = |sort, start_date, end_date| {
             get_games_blocking(
                 &state.pgn_path_authority,
                 &state.database_repository,
@@ -11007,7 +11062,8 @@ mod tests {
                     start_date,
                     end_date,
                     options: Some(QueryOptions {
-                        sort: GameSort::Newest,
+                        sort,
+                        direction: SortDirection::Desc,
                         ..Default::default()
                     }),
                     ..GameQuery::new()
@@ -11016,12 +11072,19 @@ mod tests {
             )
             .unwrap()
         };
-        let newest = query(None, None);
-        assert_eq!(
-            newest.data.iter().map(|game| game.id).collect::<Vec<_>>(),
-            [ids[2], ids[1], ids[0]]
+        for sort in [GameSort::Newest, GameSort::Date] {
+            let newest = query(sort.clone(), None, None);
+            assert_eq!(
+                newest.data.iter().map(|game| game.id).collect::<Vec<_>>(),
+                [ids[2], ids[1], ids[0]],
+                "{sort:?}"
+            );
+        }
+        let window = query(
+            GameSort::Newest,
+            Some("2026.01.10".to_owned()),
+            Some("2026.01.20".to_owned()),
         );
-        let window = query(Some("2026.01.10".to_owned()), Some("2026.01.20".to_owned()));
         assert_eq!(window.count, Some(2));
         assert_eq!(
             window.data.iter().map(|game| game.id).collect::<Vec<_>>(),
@@ -17259,10 +17322,10 @@ mod index_cancellation_tests {
     fn delete_indexes_on_seven_index_database_removes_all_required_indexes() {
         let (_directory, app, handle, path) = blocking_database_case();
         let mut raw = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
-        raw.batch_execute(INDEXES_SQL).unwrap();
+        raw.batch_execute(&INDEXES_SQL).unwrap();
         raw.batch_execute(
             "DROP INDEX games_site_idx;
-             DROP INDEX games_date_time_idx;",
+             DROP INDEX games_date_sort_idx;",
         )
         .unwrap();
         assert!(later_added_required_indexes_need_repair(&mut raw).unwrap());

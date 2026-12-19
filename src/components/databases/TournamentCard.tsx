@@ -19,6 +19,7 @@ import type {
   RecordsPerPageChoice,
 } from "@/state/store/database";
 import { getTournamentGames } from "@/utils/db";
+import { dateOrderKey } from "@/utils/pgnDate";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { DatabaseListFooter, DEFAULT_PAGE_SIZE } from "./DatabaseListFooter";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
@@ -43,14 +44,24 @@ function tournamentSortKey(accessor: string): TournamentGameSortKey {
   return "date";
 }
 
+function tournamentSortValue(
+  game: NormalizedGame,
+  key: TournamentGameSortKey,
+): string | number | null {
+  // A date that is no date (`NaN-NaN-NaN`, `????.??.??`) sorts last, like a missing one.
+  if (key === "date") return dateOrderKey(game.date) || null;
+  if (key === "round") return displayedRound(game.round) || null;
+  return game[key] ?? null;
+}
+
 function compareTournamentGames(
   a: NormalizedGame,
   b: NormalizedGame,
   key: TournamentGameSortKey,
   direction: "asc" | "desc",
 ): number {
-  const left = key === "round" ? displayedRound(a.round) || null : (a[key] ?? null);
-  const right = key === "round" ? displayedRound(b.round) || null : (b[key] ?? null);
+  const left = tournamentSortValue(a, key);
+  const right = tournamentSortValue(b, key);
   if (left === right) return 0;
   if (left === null) return 1;
   if (right === null) return -1;
