@@ -35329,3 +35329,20 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
   * Skipped: reading legacy slash dates in `event_editions::date_span` — edition years come from the `EVENT_YEAR_SQL` twin used at insert, so it would change event identity for pre-fix rows only.
   * Deferred: the Games tab's raw-text Date sort (it walks `games_date_time_idx`) is filed as its own finding.
 <!-- ledger-meta {"command":"close","effect_lines":8,"effect_sha256":"586fc15b984695b96d82d03c435f56ea7b2206a0ea067e91ee77cea44cb78adc","header_sha256":"5b07f840035e6d12e958a175a931138814bfe7ecc37ed9d6cf774dfedcfb634e","header_status":"handled","input_sha256":"28553b15b18b2e8a1d345e537012562c7669c1716cac3333a3172c2d6b9ecb1b","kind":"mutation-receipt","operation":"f72343e3b2bffb843445ba34eacae3b8a6927723f7a4e70167929d6f4456dc53","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-02"],"target":"f-20261219-02","v":1} -->
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### The fetch of new account games at start replaces the Personal card with a loader in the middle of use
+
+* **ID:** f-20261219-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code 2026-12-19, red `e2e (2/3)` since ca939eac3 (`accounts-puzzles-engines.spec.ts`, "home summary filters", 3 to 5 of 5 corners per run)
+* **CI run:** 50464289640
+* **Repair owner:** 4310c65a-b828-4abd-a879-d95e8dd4edc4 on tuxedo-felix, 2026-12-19T09:00:00Z
+* **Where:** `src/components/home/Databases.tsx`, `src/components/databases/usePlayerGameInfo.ts`, `usePlayerTournamentRows.ts`, `PlayerTournamentsTable.tsx`, `src/components/home/PersonalCardPanels/LastGamesList.tsx`, `src/components/panels/database/useLocalExplorer.ts`
+* **Failure scenario:** 5 s after start Studio fetches the connected accounts' new games. Each import records a database write, also when it brings no game, so the statistics get a new cache key. The views show a loader until the new answer arrives, and the card loses its chosen filters and an open drop-down.
+* **Defect:** the views treat a re-read of the same player or position like a first read.
+* **Next step:** keep the answer about the same subject until the new one arrives.
+* **Proof:** unit tests keep the same card element through a re-read; the five e2e corners pass.
