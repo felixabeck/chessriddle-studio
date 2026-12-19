@@ -35493,7 +35493,7 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 
 ### Dead export `sheetMatchingEnded` in `trackingSheetImport.ts` contradicts how failed matching is handled
 
-* **ID:** f-20261219-11 · **Status:** open · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261219-11 · **Status:** handled · **Area:** frontend-state · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Grok Bot 2026-12-19 (studio-code-review, low-priority dead code / stale comment)
 * **Where:** `src/state/trackingSheetImport.ts` (`sheetMatchingEnded`, lines 243–246)
@@ -35501,6 +35501,9 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** `sheetMatchingEnded` is exported from `src/state/trackingSheetImport.ts` with zero callers and zero test references anywhere in the repository (`rg --word-regexp sheetMatchingEnded src/ e2e/ scripts/` matches only its own declaration at line 244).
 * **Next step:** Remove `sheetMatchingEnded` from `src/state/trackingSheetImport.ts`.
 * **Proof:** `rg -n --word-regexp sheetMatchingEnded src/ e2e/ scripts/` returns only `src/state/trackingSheetImport.ts:244`; `TrackingSheetImportDialog.tsx` lines 195–203 handle failed matching via `setMatch(outcome)` without transitioning `run.stage`.
+
+Removed the dead export `sheetMatchingEnded` from `src/state/trackingSheetImport.ts` in c5245a798. `git log -S` shows it was added in 5ab836866 without a caller; the dialog's failure path (stage stays `matching`, retry via `setMatch`) is the documented behaviour (`docs/coach.md`, `TrackingSheetImportDialog.test.tsx`). tsc and oxlint green; review-correctness and review-root-cause approved.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1f427dfc0cd2e6ec98ca5a6e8039cbffbad070f02e7d9ea73936c58d5b7e4ad0","header_sha256":"6163859c9076a0df39d59f6bf3e984effb302527d1db35ded187ccef2920a6f3","header_status":"handled","input_sha256":"4485ac256e24b574e28861601e68a6eb54ead1abe7dabe4e18f2850c54ce8546","kind":"mutation-receipt","operation":"f04013c069afa8f7394b059dd1b69ece83f17a64f05509e27f271ce2905881fa","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-11"],"target":"f-20261219-11","v":1} -->
 
 ---
 
