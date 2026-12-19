@@ -35336,7 +35336,7 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 
 ### The fetch of new account games at start replaces the Personal card with a loader in the middle of use
 
-* **ID:** f-20261219-03 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261219-03 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code 2026-12-19, red `e2e (2/3)` since ca939eac3 (`accounts-puzzles-engines.spec.ts`, "home summary filters", 3 to 5 of 5 corners per run)
 * **CI run:** 50464289640
@@ -35346,3 +35346,7 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** the views treat a re-read of the same player or position like a first read.
 * **Next step:** keep the answer about the same subject until the new one arrives.
 * **Proof:** unit tests keep the same card element through a re-read; the five e2e corners pass.
+* **Closed 2026-12-19 in 7bd5d6b42 (Claude Opus orchestrator, agy lenses):** one hook, `useSameSubjectSWR`, keeps the answer about the same subject (player and accounts, player in a database, position with its filters) until the new one arrives; the six views use it. A failure, an unreadable index or another subject still clears it.
+  * The e2e mock answered by call order, so the second listing read gave one account the other's file name; it now answers by database handle.
+  * Proof: removing the retention fails 6 unit tests, removing the subject guard fails 5; the five corners passed 3 times each, 224 browser tests of the affected specs passed.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"3c9d9755fbcc78ceb8e0827cb81d25c22a18094bff0442319a8af7545eb63252","header_sha256":"b266109bfe7ecd8f63501e74a9327bc0945be893267b204e4486fb7d200bfa51","header_status":"handled","input_sha256":"a0fa03aa7cde954cc07ec1f8731d96a742097d4468856cc7b9c1530be164affe","kind":"mutation-receipt","operation":"df62c32ab1acd9b020c0d515fcda9368166519b61b08447c9e41d531fda93188","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-03"],"target":"f-20261219-03","v":1} -->
