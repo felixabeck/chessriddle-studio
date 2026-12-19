@@ -760,7 +760,7 @@ async coachPracticePuzzle(session: string, attempt: number) : Promise<Result<Pra
 }
 },
 /**
- * Writes the player's note about a puzzle they got wrong, or removes it (`null`). `notFound` when
+ * Writes the player's note about a judged puzzle, or removes it (`null`). `notFound` when
  * the attempt is not stored (any more) or is not such a puzzle.
  */
 async coachPracticeAttemptNote(session: string, attempt: number, note: PracticeAttemptNote | null) : Promise<Result<null, CoachError>> {
@@ -5902,7 +5902,7 @@ puzzle?: PracticePuzzle | null;
  */
 round?: PracticeCoordinatesRound | null }
 /**
- * What the player says happened in a puzzle they got wrong.
+ * What the player says about a puzzle they were judged on.
  */
 export type PracticeAttemptNote = { 
 /**

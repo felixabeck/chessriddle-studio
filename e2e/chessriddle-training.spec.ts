@@ -2759,6 +2759,76 @@ for (const layout of ["desktop", "window"] as const) {
     });
 }
 
+test("a solved puzzle takes a note with the keyboard alone, then Enter goes on", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+}) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockScenario({
+        commands: {
+            ...connectedCommands,
+            coach_available: { result: true },
+            coach_connection_handles: { result: ["conn-1"] },
+            coach_practice_session_append: { result: { stored: 1, cut: false, lastNumber: 1 } },
+            coach_practice_attempt_note: { result: null },
+            chessriddle_training_submit: { result: verdict },
+        },
+    });
+    await openTraining(page);
+    const panel = page.locator("[data-training-panel]");
+    const board = page.locator("#left cg-board");
+    for (const [from, to] of [
+        ["e7", "e5"],
+        ["g1", "f3"],
+        ["b8", "c6"],
+    ] as const)
+        await playOrientedBoardMove(page, board, from, to);
+    await panel
+        .getByRole("button", { name: en.translation["Training.SubmitSolution"], exact: true })
+        .click();
+    const open = panel.getByRole("button", { name: "Add a note", exact: true });
+    await expect(open).toBeVisible();
+    await page.keyboard.press("?");
+    const shortcuts = page.getByRole("dialog");
+    await expect(
+        shortcuts.getByText("Write a note about the judged puzzle; ctrl+Enter saves it", {
+            exact: true,
+        }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(shortcuts).toBeHidden();
+    await page.keyboard.press("n");
+    const dialog = page.getByRole("dialog", { name: "Add a note", exact: true });
+    const words = dialog.getByLabel("In your own words", { exact: true });
+    await expect(words).toBeFocused();
+    await expect(words).toHaveValue("");
+    await page.keyboard.type("Only a guess.");
+    await waitForTransitionsSettled(page);
+    await assertAccessible();
+    await expect(dialog).toHaveScreenshot("chessriddle-training-note-solved-dialog.png");
+    await page.keyboard.press("Control+Enter");
+    await expect(dialog).toBeHidden();
+    await expect(panel.getByRole("button", { name: "Edit your note", exact: true })).toBeVisible();
+    const called = (command: string) =>
+        page.evaluate(
+            (name) =>
+                window.__E2E_TAURI__
+                    .invocations()
+                    .filter((call) => call.command === name)
+                    .map((call) => call.args),
+            command,
+        );
+    expect(await called("coach_practice_attempt_note")).toEqual([
+        expect.objectContaining({ attempt: 1, note: { category: null, text: "Only a guess." } }),
+    ]);
+    const before = (await called("chessriddle_training_next")).length;
+    await page.keyboard.press("Enter");
+    await expect
+        .poll(async () => (await called("chessriddle_training_next")).length)
+        .toBe(before + 1);
+});
+
 // ---- Pre-moves, Pieceless and Opening blunder ----
 
 /** Opens ChessRiddle Training on `served`, in its own mode, with the website's still board. */

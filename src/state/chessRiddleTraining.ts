@@ -256,14 +256,19 @@ export type TrainingSession = {
      */
     coachSession: { id: string; attempts: number } | null;
     /**
-     * The stored attempt behind the shown verdict, when the puzzle was not solved: what the player
-     * may write a note about. Null until it is stored, and for good when it could not be.
+     * The stored attempt behind the shown verdict: what the player may write a note about. Null
+     * until it is stored, and for good when it could not be.
      */
     coachAttempt: CoachAttempt | null;
 };
 
 /** One stored attempt of a session and the player's note about it. */
-export type CoachAttempt = { session: string; number: number; note: PracticeAttemptNote | null };
+export type CoachAttempt = {
+    session: string;
+    number: number;
+    solved: boolean;
+    note: PracticeAttemptNote | null;
+};
 
 /** The SAN line of UCI `tokens` from `fen`, at most `limit` plies; empty when a token does not convert. */
 function sanLine(fen: string, tokens: readonly string[], limit: number): string[] {
@@ -559,7 +564,7 @@ export function createChessRiddleTrainingSessions(
                 },
                 trainingAttempt(submitted, verdict, wallClock()),
             );
-            if (!verdict.isCorrect && !verdict.tooShort)
+            if (!verdict.tooShort)
                 void stored.then((number) => {
                     // Only while this very verdict is shown: a later puzzle takes no late answer.
                     if (
@@ -568,7 +573,12 @@ export function createChessRiddleTrainingSessions(
                         entry.state.verdict === verdict
                     )
                         publish(entry, {
-                            coachAttempt: { session: record.id, number, note: null },
+                            coachAttempt: {
+                                session: record.id,
+                                number,
+                                solved: verdict.isCorrect,
+                                note: null,
+                            },
                         });
                 });
             record.attempts += 1;

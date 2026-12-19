@@ -2,7 +2,7 @@
 id: puzzles
 title: Bulmacalar ve taktik antrenmanı
 summary: ChessRiddle çevrimiçi antrenmanı veya çevrimdışı bulmaca veritabanları ile taktik çözün.
-source: b27996448632d869
+source: 19e00151fc4d9741
 ---
 
 Bulmaca çözmeye başlamak için [[page:new-tab]] sayfasını açın ve {{label:Home.Card.Puzzle.Title}} öğesine tıklayın.
@@ -22,7 +22,7 @@ ChessRiddle antrenmanı kullanılabilir olduğunda, bulmaca panelinin üst kısm
 - {{label:Training.Conversion.Mode}} modunda açıkça daha iyi, {{label:Training.Resistance.Mode}} modunda daha kötü durumdasınız. En güçlü hamleyi bulun. İkisi de tam olarak bir hamle ister; bu hamle en iyisinden en fazla 1 piyon kötü olabilir. İkisi de konumsal puanınıza sayılır.
 - Konumsal bir bulmacadan ve {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} veya {{label:Training.Resistance.Mode}} bulmacasından sonra, chessriddle.com'da bir metin varsa {{label:Training.Explanation.Title}} çözümün neden doğru olduğunu sözle anlatır. Yanındaki hamleye tıklayarak onu tahtada görün.
 - Tahtada her iki taraf için hamleleri girin ve ardından çözümünüzü gönderin.
-- Bir yapay zekâ bağlantısı varken {{label:Training.CoachFeedback}}, antrenörün geçerli serinizdeki bulmacalara bakmasını sağlar. Antrenör gönderdiğiniz her varyantı ve bir bulmacanın neden yanlış olduğunu görür. Yanlış bir bulmacadan sonra hemen yanındaki {{label:Training.Note.Title}}, isterseniz ona kısa bir not bırakmanızı sağlar. Antrenör bulmacalarınızdan birini andığında, onu bir analiz tahtasında açmak için numarasına tıklayın.
+- Bir yapay zekâ bağlantısı varken {{label:Training.CoachFeedback}}, antrenörün geçerli serinizdeki bulmacalara bakmasını sağlar. Antrenör gönderdiğiniz her varyantı ve bir bulmacanın neden yanlış olduğunu görür. Her bulmacadan sonra ona kısa bir not yazabilirsiniz: yanlış bir bulmacadan sonra {{label:Training.Note.Title}}, çözülen bir bulmacadan sonra {{label:Training.Note.Add}}, ya da `N` tuşuna basın. Notu kaydetmek antrenörü başlatmaz. İstediğiniz zaman ondan bir haftalık ya da başka bir dönemdeki antrenmanınızı gözden geçirmesini isteyin: önceki dönemin yanında sonuçlarınızı, tüm notlarınızı ve çözemediğiniz bulmacaları alır. Antrenör bulmacalarınızdan birini andığında, onu bir analiz tahtasında açmak için numarasına tıklayın.
 - {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} ve {{label:Training.Settings.TimerMode}} seçeneklerini belirlemek için {{label:Training.Settings.Title}} düğmesine tıklayın.
 - Antrenman klavye kısayollarını görüntülemek için {{label:Training.Shortcuts.Title}} düğmesine tıklayın (veya `?` tuşuna basın).
 

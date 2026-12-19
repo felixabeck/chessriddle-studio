@@ -109,26 +109,35 @@ pub(crate) fn rounds_text(rounds: &[PracticeCoordinatesRound]) -> Option<String>
             ));
         }
     }
-    let mut missed: Vec<(&str, usize)> = Vec::new();
-    for square in rounds.iter().flat_map(|round| &round.missed) {
-        match missed.iter_mut().find(|(name, _)| name == square) {
-            Some((_, count)) => *count += 1,
-            None => missed.push((square, 1)),
-        }
-    }
-    missed.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-    if !missed.is_empty() {
-        let names: Vec<String> = missed
-            .iter()
-            .take(MAX_NAMED_SQUARES)
-            .map(|(name, count)| format!("{name} ({count})"))
-            .collect();
-        parts.push(format!(
-            "Squares missed in most rounds: {}.",
-            names.join(", ")
-        ));
+    let missed = rounds
+        .iter()
+        .flat_map(|round| round.missed.iter().map(|square| square.as_ref()));
+    if let Some(names) = most_frequent(missed, MAX_NAMED_SQUARES) {
+        parts.push(format!("Squares missed in most rounds: {names}."));
     }
     (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// The at most `limit` most frequent of `names` with their counts, equally frequent ones by name;
+/// `None` without a name.
+pub(crate) fn most_frequent<'a>(
+    names: impl Iterator<Item = &'a str>,
+    limit: usize,
+) -> Option<String> {
+    let mut counted: Vec<(&str, usize)> = Vec::new();
+    for name in names {
+        match counted.iter_mut().find(|(known, _)| *known == name) {
+            Some((_, count)) => *count += 1,
+            None => counted.push((name, 1)),
+        }
+    }
+    counted.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    let listed: Vec<String> = counted
+        .iter()
+        .take(limit)
+        .map(|(name, count)| format!("{name} ({count})"))
+        .collect();
+    (!listed.is_empty()).then(|| listed.join(", "))
 }
 
 #[cfg(test)]

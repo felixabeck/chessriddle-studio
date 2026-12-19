@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles und Taktiktraining
 summary: Löse Taktikaufgaben mit dem Online-Training von ChessRiddle oder mit lokalen Puzzledatenbanken.
-source: b27996448632d869
+source: 19e00151fc4d9741
 ---
 
 Um Puzzles zu lösen, öffne [[page:new-tab]] und klicke auf {{label:Home.Card.Puzzle.Title}}.
@@ -22,7 +22,7 @@ Wenn das ChessRiddle-Training verfügbar ist, kannst du oben im Puzzle-Panel mit
 - In {{label:Training.Conversion.Mode}} stehst du klar besser, in {{label:Training.Resistance.Mode}} schlechter. Finde den stärksten Zug. Beide verlangen genau einen Zug, der bis zu 1 Bauern schlechter als der beste sein darf, und beide zählen für deine positionelle Wertung.
 - Nach einer positionellen Aufgabe und nach {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} oder {{label:Training.Resistance.Mode}} sagt dir {{label:Training.Explanation.Title}} in Worten, warum die Lösung stimmt, sofern chessriddle.com einen Text dazu hat. Klicke auf den Zug daneben, um ihn auf dem Brett zu sehen.
 - Spiele die Züge für beide Seiten auf dem Brett und sende deine Variante ab.
-- Mit einer KI-Verbindung schaut sich der Coach über {{label:Training.CoachFeedback}} die Aufgaben deines laufenden Durchgangs an. Er sieht jede Variante, die du eingereicht hast, und warum eine Aufgabe falsch war. Nach einer falschen Aufgabe nimmt {{label:Training.Note.Title}} daneben eine kurze Notiz für ihn auf, wenn du möchtest. Nennt der Coach eine deiner Aufgaben, öffnet ein Klick auf ihre Nummer sie auf einem Analysebrett.
+- Mit einer KI-Verbindung schaut sich der Coach über {{label:Training.CoachFeedback}} die Aufgaben deines laufenden Durchgangs an. Er sieht jede Variante, die du eingereicht hast, und warum eine Aufgabe falsch war. Nach jeder Aufgabe kannst du eine kurze Notiz für ihn schreiben: {{label:Training.Note.Title}} nach einer falschen, {{label:Training.Note.Add}} nach einer gelösten, oder drücke `N`. Das Speichern startet den Coach nicht. Bitte ihn, wann immer du möchtest, dein Training einer Woche oder eines anderen Zeitraums durchzugehen: Er bekommt deine Ergebnisse neben dem Zeitraum davor, alle deine Notizen und die Aufgaben, die du nicht gelöst hast. Nennt der Coach eine deiner Aufgaben, öffnet ein Klick auf ihre Nummer sie auf einem Analysebrett.
 - Klicke auf {{label:Training.Settings.Title}}, um {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} und {{label:Training.Settings.TimerMode}} einzustellen.
 - Klicke auf {{label:Training.Shortcuts.Title}} (oder drücke `?`), um die Tastenkürzel für das Training anzusehen.
 

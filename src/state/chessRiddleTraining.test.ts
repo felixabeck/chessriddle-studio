@@ -1904,7 +1904,7 @@ test("an unknown rating is kept as unknown, and mistakes have no requested diffi
 
 const wrongVerdict: TrainingVerdict = { ...verdict, isCorrect: false };
 
-test("a stored wrong attempt takes a note until the next puzzle; a right one takes none", async () => {
+test("a stored attempt takes a note until the next puzzle, solved or not", async () => {
     const { api, sessions, recorder } = fixture();
     await sessions.next("tab");
     fill(sessions);
@@ -1912,7 +1912,12 @@ test("a stored wrong attempt takes a note until the next puzzle; a right one tak
     await sessions.submit("tab");
     const session = recorder.append.mock.calls[0][0].id;
     await vi.waitFor(() =>
-        expect(sessions.get("tab")?.coachAttempt).toEqual({ session, number: 1, note: null }),
+        expect(sessions.get("tab")?.coachAttempt).toEqual({
+            session,
+            number: 1,
+            solved: false,
+            note: null,
+        }),
     );
     const attempt = sessions.get("tab")!.coachAttempt!;
     const note = { category: null, text: "I stopped too early" };
@@ -1923,9 +1928,16 @@ test("a stored wrong attempt takes a note until the next puzzle; a right one tak
     await sessions.next("tab");
     expect(sessions.get("tab")?.coachAttempt).toBeNull();
     fill(sessions);
+    recorder.append.mockResolvedValueOnce(2);
     await sessions.submit("tab");
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(sessions.get("tab")?.coachAttempt).toBeNull();
+    await vi.waitFor(() =>
+        expect(sessions.get("tab")?.coachAttempt).toEqual({
+            session,
+            number: 2,
+            solved: true,
+            note: null,
+        }),
+    );
 });
 
 test("a late or failed store of the attempt offers no note", async () => {

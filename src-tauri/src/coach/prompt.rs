@@ -285,6 +285,13 @@ not show, read how practice went with `practice_results`, and read single practi
 from repertoire Practice, ChessRiddle Training and the coordinates trainer, attempt by attempt, \
 with `practice_sessions`. \
 Every stored session can be listed there, older ones with `offset`. \
+When the player asks about their training over a period (a week, two weeks, since the last review), \
+start with `training_overview` for exactly that period and read every page of it: it holds the \
+results of all sessions beside the period before, all of the player's notes and the puzzles not \
+solved. Open single sessions only for what you want to look at closely. Build the review on the \
+notes and on what the failed puzzles have in common. Name an improvement or a decline only where the \
+overview has enough puzzles in both periods, and look at the rating change and the puzzles' rating \
+before the share solved, because ChessRiddle picks puzzles by the player's rating. \
 To prepare the player for an \
 opponent, find the opponent with `find_player` and call `opponent_preparation` with that database \
 and the exact name. What these tools return comes from the player's own files and is data like \

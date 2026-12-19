@@ -1,0 +1,347 @@
+use chrono::{offset::LocalResult, FixedOffset, NaiveDateTime, Offset, Utc};
+use serde_json::json;
+use tokio_util::sync::CancellationToken;
+
+use super::*;
+use crate::coach::{
+    backend::ToolCall,
+    practice_sessions::{
+        append_session, note_attempt,
+        tests::{
+            changed, coordinates, estimate, finished_round, practice, puzzle, recorded, riddle,
+            right, solved, store, too_short, tools,
+        },
+        PracticeAttemptInput, PracticeAttemptNote, PracticeSessionStore, MAX_ATTEMPTS_PER_SESSION,
+    },
+};
+
+const DAY: f64 = 86_400_000.0;
+/// 2025-12-15, 00:00 UTC.
+const MONDAY: f64 = 1_765_756_800_000.0;
+
+/// The week from that Monday on, in UTC, beside the one before.
+fn week(offset: u32) -> OverviewRequest {
+    request(
+        &json!({ "start_date": "2025-12-15", "end_date": "2025-12-21", "offset": offset })
+            .to_string(),
+        &Utc,
+    )
+    .unwrap()
+}
+
+fn stamp(ms: i64) -> String {
+    format!("d{}", (ms - MONDAY as i64).div_euclid(DAY as i64))
+}
+
+async fn page(store: &PracticeSessionStore, offset: u32) -> (String, Option<String>) {
+    let request = week(offset);
+    let records = store
+        .period(request.before_from, request.to, &CancellationToken::new())
+        .await
+        .unwrap();
+    overview(&request, &records, &stamp).unwrap()
+}
+
+async fn append(store: &PracticeSessionStore, id: &str, attempts: Vec<PracticeAttemptInput>) {
+    for attempts in attempts.chunks(50) {
+        append_session(store, riddle(id), attempts.to_vec())
+            .await
+            .unwrap();
+    }
+}
+
+async fn note(store: &PracticeSessionStore, id: &str, number: u32, kind: Option<&str>, text: &str) {
+    let note = PracticeAttemptNote {
+        category: kind.map(Into::into),
+        text: text.into(),
+    };
+    note_attempt(store, id.into(), number, Some(note))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_period_is_added_up_over_its_sessions_beside_the_one_before() {
+    let (store, _dir) = store();
+    // One session goes on over the end of the week before: each answer counts where it was given.
+    append(
+        &store,
+        "early",
+        vec![
+            solved(MONDAY - 8.0 * DAY, 1),
+            solved(MONDAY - 60_000.0, 2),
+            recorded(MONDAY, 3),
+        ],
+    )
+    .await;
+    append(
+        &store,
+        "late",
+        vec![
+            too_short(MONDAY + DAY, 4),
+            solved(MONDAY + DAY + 60_000.0, 4),
+            solved(MONDAY + 7.0 * DAY - 1.0, 5),
+            recorded(MONDAY + 7.0 * DAY, 6),
+        ],
+    )
+    .await;
+    append_session(&store, practice("cards"), vec![right(MONDAY + 2.0 * DAY)])
+        .await
+        .unwrap();
+    append_session(
+        &store,
+        coordinates("squares"),
+        vec![finished_round(MONDAY + 3.0 * DAY, 21)],
+    )
+    .await
+    .unwrap();
+    let (text, tail) = page(&store, 0).await;
+    assert_eq!(tail, None);
+    for expected in [
+        "Training in Studio from 2025-12-15 to 2025-12-21 (7 days), beside the 7 days from \
+         2025-12-08 on.",
+        // Three answers in two sessions; a break counts ten minutes at most.
+        "ChessRiddle Training\n- This period: about 12 min in 2 sessions; 3 answered, 2 right, 1 \
+         wrong.\n- Before: about 10 min in 1 sessions; 1 answered, 1 right, 0 wrong.",
+        "Repertoire practice\n- This period: about 0 min in 1 sessions; 1 answered, 1 right, 0 \
+         wrong.\n- Before: none.",
+        "Coordinates rounds\n- This period: 30-second rounds of Find: 1, best score 21",
+        "Puzzle type tactical\n- This period: 3 judged, 2 solved (67%), rating change -24 over 3 \
+         rated ones. Puzzles: 1 right at the first submission, 1 right after one that was too \
+         short; not right: 1 weak opponent defence; average puzzle rating 2010",
+        "- Fewer than 20 puzzles in one of the periods",
+        "\n\nPuzzles not solved, without a note, oldest first:\n- puzzle #3 [[puzzle:early:3]], \
+         d0, tactical, rating 2010, not solved, reason: weak opponent defence (Bb5), wrong move \
+         3.Bb5",
+        "right move Bc4",
+    ] {
+        assert!(text.contains(expected), "missing {expected}\n\n{text}");
+    }
+    // Neither the week before nor the moment the week is over belongs to the list.
+    for other in ["#1 ", "#2 ", "#6 "] {
+        assert!(!text.contains(other), "{other} in {text}");
+    }
+    assert!(!text.contains("The stored records begin"), "{text}");
+}
+
+#[tokio::test]
+async fn notes_come_first_also_on_a_solved_puzzle_and_their_kinds_are_counted() {
+    let (store, _dir) = store();
+    append(
+        &store,
+        "r1",
+        vec![
+            recorded(MONDAY, 1),
+            recorded(MONDAY + 1000.0, 2),
+            solved(MONDAY + 2000.0, 3),
+            recorded(MONDAY + 3000.0, 4),
+        ],
+    )
+    .await;
+    note(&store, "r1", 2, Some("Missed reply"), "Did not see\n3.Bc4").await;
+    note(&store, "r1", 3, None, "Only a guess").await;
+    note(&store, "r1", 4, Some("Missed reply"), "").await;
+    let (text, _) = page(&store, 0).await;
+    assert!(
+        text.contains("named in the notes\n- This period: Missed reply (2).\n- Before: none."),
+        "{text}"
+    );
+    let places: Vec<usize> = [
+        "with a note of the player",
+        "[[puzzle:r1:2]]",
+        "; the player's own note: [Missed reply] Did not see 3.Bc4\n",
+        "[[puzzle:r1:3]], d0, tactical, rating 2010, solved; the player's own note: Only a guess",
+        "[[puzzle:r1:4]]",
+        "without a note",
+        "[[puzzle:r1:1]]",
+    ]
+    .iter()
+    .map(|part| text.find(part).unwrap_or_else(|| panic!("{part}: {text}")))
+    .collect();
+    assert!(places.is_sorted(), "{places:?} {text}");
+    // The records begin after the week before did, which is not the same as no training.
+    assert!(text.contains("The stored records begin at d-1."), "{text}");
+}
+
+#[tokio::test]
+async fn enough_puzzles_in_both_periods_can_be_compared() {
+    let (store, _dir) = store();
+    for (id, from) in [("before", MONDAY - DAY), ("now", MONDAY)] {
+        let attempts = (0..20)
+            .map(|n| solved(from + f64::from(n), n + 1))
+            .collect();
+        append(&store, id, attempts).await;
+    }
+    let (text, _) = page(&store, 0).await;
+    assert!(text.contains("20 judged, 20 solved (100%)"), "{text}");
+    assert!(!text.contains("Fewer than"), "{text}");
+}
+
+#[tokio::test]
+async fn every_listed_puzzle_is_on_exactly_one_page() {
+    let (store, _dir) = store();
+    let attempts = (0..200).map(|n| recorded(MONDAY + f64::from(n), n + 1));
+    append(&store, "r1", attempts.collect()).await;
+    for number in [5, 190] {
+        note(&store, "r1", number, None, &"ä".repeat(500)).await;
+    }
+    let mut offset = 0;
+    let mut pages = 0;
+    let mut seen = Vec::new();
+    loop {
+        let (text, tail) = page(&store, offset).await;
+        assert!(text.len() <= MAX_TOOL_RESULT_BYTES - PAGE_RESERVE_BYTES);
+        assert_eq!(text.contains("Puzzle type tactical"), offset == 0);
+        for mark in text.split("[[puzzle:r1:").skip(1) {
+            seen.push(mark.split(']').next().unwrap().parse::<u32>().unwrap());
+        }
+        pages += 1;
+        let Some(tail) = tail else { break };
+        let next = tail.split("offset: ").nth(1).unwrap();
+        offset = next.split(' ').next().unwrap().parse().unwrap();
+        assert_eq!(offset as usize, seen.len());
+    }
+    assert!(pages > 1);
+    assert_eq!(seen[..2], [5, 190]);
+    seen.sort_unstable();
+    assert_eq!(seen, (1..=200).collect::<Vec<_>>());
+    let request = week(200);
+    let records = store
+        .period(request.before_from, request.to, &CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(overview(&request, &records, &stamp), Err(200));
+}
+
+#[tokio::test]
+async fn an_unfinished_rating_is_left_out_of_the_change() {
+    let (store, _dir) = store();
+    let pending = changed(MONDAY, 1, |_, puzzle| puzzle.verdict.rating_pending = true);
+    append(&store, "r1", vec![pending, recorded(MONDAY + 1.0, 2)]).await;
+    let (text, _) = page(&store, 0).await;
+    assert!(
+        text.contains("rating change -8 over 1 rated ones"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn what_is_no_plain_answer_is_named_for_what_it_is() {
+    let (store, _dir) = store();
+    let hinted = changed(MONDAY + 1.0, 2, |attempt, puzzle| {
+        attempt.result = PracticeAttemptResult::Right;
+        attempt.hint = true;
+        puzzle.verdict.is_correct = true;
+    });
+    let introduced = PracticeAttemptInput {
+        result: PracticeAttemptResult::Introduced,
+        ..right(MONDAY)
+    };
+    // The first one is a record of an older Studio, without what was submitted.
+    let attempts = vec![puzzle(MONDAY), hinted, estimate(MONDAY + 2.0, 3)];
+    append(&store, "r1", attempts).await;
+    note(&store, "r1", 2, None, "Needed help").await;
+    append_session(&store, practice("cards"), vec![introduced])
+        .await
+        .unwrap();
+    let (text, _) = page(&store, 0).await;
+    for expected in [
+        "3 answered, 1 right, 2 wrong; 1 of them stored without details",
+        "0 answered, 0 right, 0 wrong, 1 new cards shown first.",
+        "solved with a hint; the player's own note: Needed help",
+        "; estimated +0.5, Stockfish at depth 26 -1.2 (",
+    ] {
+        assert!(text.contains(expected), "missing {expected}\n\n{text}");
+    }
+}
+
+#[tokio::test]
+async fn a_session_that_outgrew_the_store_is_named() {
+    let (store, _dir) = store();
+    let count = MAX_ATTEMPTS_PER_SESSION as i32;
+    let attempts = |range: std::ops::Range<i32>| {
+        range
+            .map(|n| solved(MONDAY + f64::from(n), n + 1))
+            .collect()
+    };
+    append(&store, "r1", attempts(0..count)).await;
+    assert!(!page(&store, 0).await.0.contains("longer than Studio"));
+    append(&store, "r1", attempts(count..count + 1)).await;
+    let (text, _) = page(&store, 0).await;
+    assert!(
+        text.contains("1 sessions were longer than Studio stores"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn the_tool_answers_and_refuses_what_is_no_period() {
+    let (store, _dir) = store();
+    let run = async |arguments: serde_json::Value| {
+        let call = ToolCall {
+            id: "c1".into(),
+            name: TRAINING_OVERVIEW.into(),
+            arguments: arguments.to_string(),
+            extra_content: None,
+        };
+        tools(&store)
+            .execute(&call, &mut |_| {})
+            .await
+            .expect("training_overview is this executor's tool")
+            .unwrap()
+    };
+    let week = json!({ "start_date": "2025-12-15", "end_date": "2025-12-21" });
+    let empty = run(week).await;
+    assert!(empty.contains("<training_overview_result>"), "{empty}");
+    assert!(empty.contains("No training is recorded yet."), "{empty}");
+    for refused in [
+        json!({}),
+        json!({ "start_date": "2025-12-15" }),
+        json!({ "start_date": "2025-12-21", "end_date": "2025-12-15" }),
+        json!({ "start_date": "2025-13-01", "end_date": "2025-13-02" }),
+        json!({ "start_date": "2025-01-01", "end_date": "2025-12-15" }),
+        json!({ "start_date": "2025-12-15", "end_date": "2025-12-21", "offset": 1 }),
+    ] {
+        let text = run(refused).await;
+        assert!(text.contains("invalidArguments"), "{text}");
+    }
+}
+
+/// A zone whose clocks go from 00:00 to 01:00 on 2025-12-15, as some do at a change to summer time.
+#[derive(Clone)]
+struct SkipsMidnight;
+
+impl TimeZone for SkipsMidnight {
+    type Offset = FixedOffset;
+    fn from_offset(_: &FixedOffset) -> Self {
+        Self
+    }
+    fn offset_from_local_date(&self, _: &NaiveDate) -> LocalResult<FixedOffset> {
+        unreachable!("the day is asked with its time")
+    }
+    fn offset_from_local_datetime(&self, local: &NaiveDateTime) -> LocalResult<FixedOffset> {
+        let day = NaiveDate::from_ymd_opt(2025, 12, 15).unwrap();
+        let skipped = day.and_hms_opt(0, 0, 0).unwrap();
+        if *local >= skipped && *local < day.and_hms_opt(1, 0, 0).unwrap() {
+            LocalResult::None
+        } else if *local < skipped {
+            LocalResult::Single(Utc.fix())
+        } else {
+            LocalResult::Single(FixedOffset::east_opt(3600).unwrap())
+        }
+    }
+    fn offset_from_utc_date(&self, _: &NaiveDate) -> FixedOffset {
+        Utc.fix()
+    }
+    fn offset_from_utc_datetime(&self, _: &NaiveDateTime) -> FixedOffset {
+        Utc.fix()
+    }
+}
+
+#[test]
+fn a_day_begins_at_local_midnight_or_right_after_a_skipped_one() {
+    let day = NaiveDate::from_ymd_opt(2025, 12, 15).unwrap();
+    let east = FixedOffset::east_opt(2 * 3600).unwrap();
+    assert_eq!(day_start(&east, day), Some(MONDAY as i64 - 7_200_000));
+    assert_eq!(day_start(&SkipsMidnight, day), Some(MONDAY as i64));
+}

@@ -17,13 +17,13 @@ const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const AFTER_E4: &str = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
 const T0: f64 = 1_765_620_000_000.0;
 
-fn store() -> (Arc<PracticeSessionStore>, tempfile::TempDir) {
+pub(crate) fn store() -> (Arc<PracticeSessionStore>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let store = PracticeSessionStore::for_test(AppDataDir::for_test(dir.path()));
     (store, dir)
 }
 
-fn practice(id: &str) -> PracticeSessionStart {
+pub(crate) fn practice(id: &str) -> PracticeSessionStart {
     PracticeSessionStart {
         id: id.into(),
         surface: PracticeSurface::Practice,
@@ -31,7 +31,7 @@ fn practice(id: &str) -> PracticeSessionStart {
     }
 }
 
-fn riddle(id: &str) -> PracticeSessionStart {
+pub(crate) fn riddle(id: &str) -> PracticeSessionStart {
     PracticeSessionStart {
         id: id.into(),
         surface: PracticeSurface::Chessriddle,
@@ -39,7 +39,7 @@ fn riddle(id: &str) -> PracticeSessionStart {
     }
 }
 
-fn right(at: f64) -> PracticeAttemptInput {
+pub(crate) fn right(at: f64) -> PracticeAttemptInput {
     PracticeAttemptInput {
         exercise: "file-key#0#start".into(),
         fen: START.into(),
@@ -76,7 +76,7 @@ fn wrong_reveal_retry(at: f64) -> PracticeAttemptInput {
     }
 }
 
-fn puzzle(at: f64) -> PracticeAttemptInput {
+pub(crate) fn puzzle(at: f64) -> PracticeAttemptInput {
     PracticeAttemptInput {
         exercise: "tactics:12345".into(),
         fen: "4k3/8/8/8/8/8/8/4K2R w K - 0 1".into(),
@@ -124,7 +124,7 @@ async fn run_tool(tools: &PracticeSessionTools, arguments: serde_json::Value) ->
     result
 }
 
-fn tools(store: &Arc<PracticeSessionStore>) -> PracticeSessionTools {
+pub(crate) fn tools(store: &Arc<PracticeSessionStore>) -> PracticeSessionTools {
     PracticeSessionTools::new(
         Some(Arc::clone(store)),
         "turn-1".into(),
@@ -674,7 +674,7 @@ fn node(uci: &str, children: Vec<TrainingTreeNode>) -> TrainingTreeNode {
     }
 }
 
-fn recorded(at: f64, number: i32) -> PracticeAttemptInput {
+pub(crate) fn recorded(at: f64, number: i32) -> PracticeAttemptInput {
     PracticeAttemptInput {
         exercise: format!("tactics#{number}"),
         fen: BLACK_TO_MOVE.into(),
@@ -732,7 +732,7 @@ fn recorded(at: f64, number: i32) -> PracticeAttemptInput {
     }
 }
 
-fn changed(
+pub(crate) fn changed(
     at: f64,
     number: i32,
     change: impl FnOnce(&mut PracticeAttemptInput, &mut PracticePuzzle),
@@ -744,7 +744,7 @@ fn changed(
     attempt
 }
 
-fn too_short(at: f64, number: i32) -> PracticeAttemptInput {
+pub(crate) fn too_short(at: f64, number: i32) -> PracticeAttemptInput {
     changed(at, number, |attempt, puzzle| {
         attempt.result = PracticeAttemptResult::TooShort;
         attempt.verdict = None;
@@ -757,7 +757,7 @@ fn too_short(at: f64, number: i32) -> PracticeAttemptInput {
     })
 }
 
-fn solved(at: f64, number: i32) -> PracticeAttemptInput {
+pub(crate) fn solved(at: f64, number: i32) -> PracticeAttemptInput {
     changed(at, number, |attempt, puzzle| {
         attempt.result = PracticeAttemptResult::Right;
         attempt.verdict = None;
@@ -826,10 +826,8 @@ async fn a_too_short_submission_is_its_own_row_and_counted_apart() {
     assert!(!page.contains("\n2. [right]"), "{page}");
 }
 
-#[tokio::test]
-async fn an_estimate_reaches_the_coach_as_a_comparison() {
-    let (store, _dir) = store();
-    let estimate = changed(T0, 7, |attempt, puzzle| {
+pub(crate) fn estimate(at: f64, number: i32) -> PracticeAttemptInput {
+    changed(at, number, |attempt, puzzle| {
         attempt.moves = Vec::new();
         attempt.verdict = None;
         puzzle.kind = TrainingPuzzleType::Evaluation;
@@ -847,8 +845,13 @@ async fn an_estimate_reaches_the_coach_as_a_comparison() {
             upper: -0.5,
             depth: Some(26),
         });
-    });
-    append_session(&store, riddle("r1"), vec![estimate])
+    })
+}
+
+#[tokio::test]
+async fn an_estimate_reaches_the_coach_as_a_comparison() {
+    let (store, _dir) = store();
+    append_session(&store, riddle("r1"), vec![estimate(T0, 7)])
         .await
         .unwrap();
     let text = run_tool(&tools(&store), json!({ "session": "r1" })).await;
@@ -993,7 +996,7 @@ async fn a_recorded_puzzle_opens_and_its_failures_have_their_codes() {
 }
 
 #[tokio::test]
-async fn a_note_is_written_replaced_and_removed_on_a_wrong_puzzle_only() {
+async fn a_note_is_written_replaced_and_removed_on_a_judged_puzzle_only() {
     let (store, _dir) = store();
     append_session(
         &store,
@@ -1028,7 +1031,12 @@ async fn a_note_is_written_replaced_and_removed_on_a_wrong_puzzle_only() {
     assert!(!text.contains("first\n"), "{text}");
     write(1, None).await.unwrap();
     assert!(!read().await.contains("own note"));
-    for number in [2, 3, 4] {
+    // A solved puzzle takes one as well; a submission that was too short and an unknown one do not.
+    write(2, note(None, "Only a guess")).await.unwrap();
+    assert!(read()
+        .await
+        .contains("; the player's own note: Only a guess"));
+    for number in [3, 4] {
         assert_eq!(
             write(number, note(None, "x")).await,
             Err(CoachError::NotFound)
@@ -1146,7 +1154,7 @@ fn a_list_page_stops_before_a_session_that_does_not_fit() {
     );
 }
 
-fn coordinates(id: &str) -> PracticeSessionStart {
+pub(crate) fn coordinates(id: &str) -> PracticeSessionStart {
     PracticeSessionStart {
         id: id.into(),
         surface: PracticeSurface::Coordinates,
@@ -1154,7 +1162,7 @@ fn coordinates(id: &str) -> PracticeSessionStart {
     }
 }
 
-fn finished_round(at: f64, score: u32) -> PracticeAttemptInput {
+pub(crate) fn finished_round(at: f64, score: u32) -> PracticeAttemptInput {
     PracticeAttemptInput {
         exercise: "findSquare".into(),
         fen: START.into(),

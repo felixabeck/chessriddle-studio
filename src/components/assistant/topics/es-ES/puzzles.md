@@ -2,7 +2,7 @@
 id: puzzles
 title: Puzzles y entrenamiento táctico
 summary: Resuelve táctica con el entrenamiento en línea de ChessRiddle o con bases de datos de puzles sin conexión.
-source: b27996448632d869
+source: 19e00151fc4d9741
 ---
 
 Para empezar a resolver puzles, abre [[page:new-tab]] y haz clic en {{label:Home.Card.Puzzle.Title}}.
@@ -22,7 +22,7 @@ Cuando el entrenamiento de ChessRiddle esté disponible, puedes cambiar entre {{
 - En {{label:Training.Conversion.Mode}} estás claramente mejor y en {{label:Training.Resistance.Mode}} estás peor. Encuentra la jugada más fuerte. Ambos piden exactamente una jugada, que puede ser hasta 1 peón peor que la mejor, y ambos cuentan para tu puntuación posicional.
 - Después de un problema posicional o de {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} o {{label:Training.Resistance.Mode}}, {{label:Training.Explanation.Title}} te cuenta con palabras por qué funciona la solución, si chessriddle.com tiene un texto. Haz clic en la jugada de al lado para verla en el tablero.
 - Introduce las jugadas para ambos bandos en el tablero y envía tu línea.
-- Con una conexión de IA, {{label:Training.CoachFeedback}} permite que el Coach examine los problemas de tu serie actual. Ve cada variante que enviaste y por qué falló un problema. Después de un problema fallado, {{label:Training.Note.Title}} justo al lado admite una nota breve para él, si quieres. Cuando el Coach nombra uno de tus problemas, haz clic en su número para abrirlo en un tablero de análisis.
+- Con una conexión de IA, {{label:Training.CoachFeedback}} permite que el Coach examine los problemas de tu serie actual. Ve cada variante que enviaste y por qué falló un problema. Después de cada problema puedes escribirle una nota breve: {{label:Training.Note.Title}} tras uno fallado, {{label:Training.Note.Add}} tras uno resuelto, o pulsa `N`. Guardar una nota no inicia el Coach. Cuando quieras, pídele que repase tu entrenamiento de una semana o de cualquier otro periodo: recibe tus resultados junto a los del periodo anterior, todas tus notas y los problemas que fallaste. Cuando el Coach nombra uno de tus problemas, haz clic en su número para abrirlo en un tablero de análisis.
 - Haz clic en {{label:Training.Settings.Title}} para elegir {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} y {{label:Training.Settings.TimerMode}}.
 - Haz clic en {{label:Training.Shortcuts.Title}} (o pulsa `?`) para ver los atajos de teclado de entrenamiento.
 

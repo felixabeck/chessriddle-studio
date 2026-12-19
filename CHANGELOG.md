@@ -4,6 +4,12 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### Coach
+
+- Ask the Coach to review your training whenever you like: a week, two weeks or any period up to three months. It now gets the whole period at once: your results by type of puzzle beside the same time before, your rating changes, why puzzles failed, all your notes and every puzzle you missed. Before, it had to open your sessions one by one and could leave some out.
+- Write a note about a ChessRiddle puzzle you solved, too, for example that it was only a guess: "Add a note" stands where "What happened?" stands after a wrong puzzle.
+- Notes work without the mouse: N opens the note, Ctrl+Enter (Cmd+Enter on a Mac) saves it, and Enter goes on to the next puzzle. Saving a note never starts the Coach.
+
 ### Analysis board
 
 - Dragging the line between two panels now resizes only the panels on both sides of it. Before, every panel above the line grew or shrank with it: with Database and Repertoire above the tabs, the line below Repertoire mostly resized Database. A panel that is down to its title bar passes the push on to the next one, and gets its size back when you drag back without letting go.

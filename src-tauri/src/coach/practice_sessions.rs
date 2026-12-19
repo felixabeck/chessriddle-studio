@@ -11,7 +11,8 @@
 //! The renderer is the only writer, through [`coach_practice_session_append`],
 //! [`coach_practice_session_run`], [`coach_practice_session_end`] and [`coach_practice_attempt_note`], and opens a recorded puzzle
 //! with [`coach_practice_puzzle`]; the personal Coach reads the records with the
-//! `practice_sessions` tool ([`PracticeSessionTools`]) and a feedback turn carries one session
+//! `practice_sessions` and `training_overview` tools ([`PracticeSessionTools`]; the second one's
+//! text is made in `training_overview.rs`) and a feedback turn carries one session
 //! ([`feedback_packet`]).
 //!
 //! Bounds: the newest [`MAX_SESSIONS`] sessions are kept (older ones are deleted when a new one is
@@ -59,6 +60,7 @@ use super::{
         add_missing_column, map_store_run, open_or_recreate_store, valid_renderer_time,
         CoachSqliteStore, OpenOutcome, StoreDomainError, StoreFileSpec, StoreOpError,
     },
+    training_overview::{self, TRAINING_OVERVIEW},
 };
 use crate::{db::bound_sqlite::BoundConnection, error::Error, infra::path_authority::AppDataDir};
 
@@ -237,7 +239,7 @@ pub(crate) struct PracticeAttemptInput {
     pub round: Option<PracticeCoordinatesRound>,
 }
 
-/// What the player says happened in a puzzle they got wrong.
+/// What the player says about a puzzle they were judged on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PracticeAttemptNote {
@@ -624,7 +626,8 @@ impl PracticeSessionStore {
     }
 
     /// Writes the player's `note` about attempt `number` of session `id`, or removes it. Only a
-    /// recorded puzzle that was not solved takes one; the session may have ended.
+    /// recorded puzzle that was judged takes one, so not a submission that was too short; the
+    /// session may have ended.
     pub(crate) async fn set_note(
         &self,
         id: String,
@@ -634,7 +637,7 @@ impl PracticeSessionStore {
         self.run("note", move |open, _cancel| {
             let changed = open.execute(
                 "UPDATE PracticeAttempts SET Note = ?3 WHERE SessionId = ?1 AND Ord = ?2 \
-                 AND Puzzle IS NOT NULL AND Result = 'wrong'",
+                 AND Puzzle IS NOT NULL AND Result IN ('right', 'wrong')",
                 params![id, number, note.map(|note| json!(note).to_string())],
             )?;
             if changed == 0 {
@@ -733,6 +736,20 @@ impl PracticeSessionStore {
         })
         .await
     }
+
+    /// Every attempt that ended from `from` up to, but not at, `to`, oldest first, with what is
+    /// known about the records around them.
+    pub(crate) async fn period(
+        &self,
+        from: i64,
+        to: i64,
+        turn: &CancellationToken,
+    ) -> Result<PeriodRecords, PracticeStoreError> {
+        self.run_for_turn("period", turn, move |open, cancel| {
+            period_in(open, from, to, cancel)
+        })
+        .await
+    }
 }
 
 impl StoreDomainError for PracticeStoreError {
@@ -750,6 +767,15 @@ impl StoreDomainError for PracticeStoreError {
 /// The surfaces this version knows, for the rows of `PracticeSessions s` it lists and counts.
 const KNOWN_SURFACE: &str = "s.Surface IN ('practice', 'chessriddle', 'coordinates')";
 
+/// The time from the answer before to the answer of `PracticeAttempts a`, or the response time of a
+/// session's first one, as far as it counts as spent on the session.
+static ACTIVE_GAP: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "MAX(0, MIN(a.At - COALESCE(LAG(a.At) OVER (PARTITION BY a.SessionId ORDER BY a.Ord), \
+         a.At - a.ResponseMs), {MAX_ACTIVE_GAP_MS}))"
+    )
+});
+
 static SUMMARY_SELECT: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT s.Id, s.Surface, s.Subject, s.StartedAt, s.LastAt, s.EndedAt, \
@@ -764,13 +790,13 @@ static SUMMARY_SELECT: LazyLock<String> = LazyLock::new(|| {
          AND a.Result NOT IN ('introduced', 'tooShort', 'finished')), \
      (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id \
          AND a.Result = 'tooShort'), \
-     (SELECT SUM(MAX(0, MIN(gap, {MAX_ACTIVE_GAP_MS}))) FROM (SELECT a.At - COALESCE( \
-         LAG(a.At) OVER (ORDER BY a.Ord), a.At - a.ResponseMs) AS gap \
+     (SELECT SUM(gap) FROM (SELECT {} AS gap \
          FROM PracticeAttempts a WHERE a.SessionId = s.Id)), \
      (SELECT COUNT(*) FROM PracticeAttempts a WHERE a.SessionId = s.Id \
          AND a.Result = 'finished'), \
      s.Run \
-     FROM PracticeSessions s"
+     FROM PracticeSessions s",
+        *ACTIVE_GAP
     )
 });
 
@@ -1028,44 +1054,122 @@ fn read_in(
     };
     summary.puzzles = totals_in(connection, &summary, cancel)?;
     summary.rounds = rounds_in(connection, &summary, cancel)?;
-    let mut select = connection.prepare(
-        "SELECT Ord, Exercise, Fen, Result, Expected, Moves, Retries, Hint, SolutionShown, \
-         ResponseMs, At, Verdict, Puzzle, Note, Round FROM PracticeAttempts WHERE SessionId = ?1 \
-         ORDER BY Ord LIMIT ?2 OFFSET ?3",
-    )?;
+    let mut select = connection.prepare(&format!(
+        "SELECT {ATTEMPT_COLUMNS} FROM PracticeAttempts WHERE SessionId = ?1 \
+         ORDER BY Ord LIMIT ?2 OFFSET ?3"
+    ))?;
     let mut rows = select.query(params![id, limit, offset])?;
     let mut attempts = Vec::new();
     while let Some(row) = rows.next()? {
         if cancel.is_cancelled() {
             return Err(StoreOpError::Cancelled);
         }
-        let result: String = row.get(3)?;
-        // A row this version cannot read is left out rather than shown wrong.
-        let Some(result) = PracticeAttemptResult::from_key(&result) else {
-            continue;
-        };
-        let moves: String = row.get(5)?;
-        let verdict: Option<String> = row.get(11)?;
-        let number = row.get(0)?;
-        attempts.push(AttemptRow {
-            number,
-            exercise: row.get(1)?,
-            fen: row.get(2)?,
-            result,
-            expected: row.get(4)?,
-            moves: serde_json::from_str(&moves).unwrap_or_default(),
-            retries: row.get(6)?,
-            hint: row.get(7)?,
-            solution_shown: row.get(8)?,
-            response_ms: row.get(9)?,
-            at: row.get(10)?,
-            verdict: verdict.and_then(|text| serde_json::from_str(&text).ok()),
-            puzzle: stored_json("puzzle", id, Some(number), row.get(12)?),
-            note: stored_json("note", id, Some(number), row.get(13)?),
-            round: stored_json("round", id, Some(number), row.get(14)?),
-        });
+        attempts.extend(attempt_row(row, id)?);
     }
     Ok(Some((summary, attempts)))
+}
+
+/// The columns [`attempt_row`] reads, in its order.
+const ATTEMPT_COLUMNS: &str = "Ord, Exercise, Fen, Result, Expected, Moves, Retries, Hint, \
+                               SolutionShown, ResponseMs, At, Verdict, Puzzle, Note, Round";
+
+/// An attempt of session `id`; `None` for a row this version cannot read, which is left out rather
+/// than shown wrong.
+fn attempt_row(row: &rusqlite::Row<'_>, id: &str) -> rusqlite::Result<Option<AttemptRow>> {
+    let result: String = row.get(3)?;
+    let Some(result) = PracticeAttemptResult::from_key(&result) else {
+        return Ok(None);
+    };
+    let moves: String = row.get(5)?;
+    let verdict: Option<String> = row.get(11)?;
+    let number = row.get(0)?;
+    Ok(Some(AttemptRow {
+        number,
+        exercise: row.get(1)?,
+        fen: row.get(2)?,
+        result,
+        expected: row.get(4)?,
+        moves: serde_json::from_str(&moves).unwrap_or_default(),
+        retries: row.get(6)?,
+        hint: row.get(7)?,
+        solution_shown: row.get(8)?,
+        response_ms: row.get(9)?,
+        at: row.get(10)?,
+        verdict: verdict.and_then(|text| serde_json::from_str(&text).ok()),
+        puzzle: stored_json("puzzle", id, Some(number), row.get(12)?),
+        note: stored_json("note", id, Some(number), row.get(13)?),
+        round: stored_json("round", id, Some(number), row.get(14)?),
+    }))
+}
+
+/// An attempt of a period with the session it belongs to.
+pub(crate) struct PeriodAttempt {
+    pub session: String,
+    pub surface: PracticeSurface,
+    /// The time spent up to this answer, as a session's active time counts it.
+    pub active_ms: i64,
+    pub row: AttemptRow,
+}
+
+/// What the store holds of a period.
+pub(crate) struct PeriodRecords {
+    /// Oldest first.
+    pub attempts: Vec<PeriodAttempt>,
+    /// When the oldest stored session started; nothing is known about the time before it.
+    pub first_record: Option<i64>,
+    /// Sessions of the period that reached their attempt bound.
+    pub cut_sessions: u32,
+}
+
+fn period_in(
+    connection: &Connection,
+    from: i64,
+    to: i64,
+    cancel: &CancellationToken,
+) -> Result<PeriodRecords, StoreOpError<PracticeStoreError>> {
+    let first_record = connection.query_row(
+        &format!("SELECT MIN(s.StartedAt) FROM PracticeSessions s WHERE {KNOWN_SURFACE}"),
+        [],
+        |row| row.get(0),
+    )?;
+    // The sessions that reach into the period; the gaps need the answer before its first one.
+    let overlapping = format!("{KNOWN_SURFACE} AND s.LastAt >= ?1 AND s.StartedAt < ?2");
+    let cut_sessions = connection.query_row(
+        &format!("SELECT COUNT(*) FROM PracticeSessions s WHERE {overlapping} AND s.Cut = 1"),
+        [from, to],
+        |row| row.get(0),
+    )?;
+    let mut select = connection.prepare(&format!(
+        "SELECT {ATTEMPT_COLUMNS}, SessionId, Surface, Gap FROM (SELECT a.*, s.Surface, s.Seq, \
+         {} AS Gap FROM PracticeAttempts a JOIN PracticeSessions s ON s.Id = a.SessionId \
+         WHERE {overlapping}) WHERE At >= ?1 AND At < ?2 ORDER BY At, Seq, Ord",
+        *ACTIVE_GAP
+    ))?;
+    let mut rows = select.query([from, to])?;
+    let mut attempts = Vec::new();
+    while let Some(row) = rows.next()? {
+        if cancel.is_cancelled() {
+            return Err(StoreOpError::Cancelled);
+        }
+        let session: String = row.get(15)?;
+        let surface: String = row.get(16)?;
+        if let (Some(surface), Some(attempt)) = (
+            PracticeSurface::from_key(&surface),
+            attempt_row(row, &session)?,
+        ) {
+            attempts.push(PeriodAttempt {
+                session,
+                surface,
+                active_ms: row.get(17)?,
+                row: attempt,
+            });
+        }
+    }
+    Ok(PeriodRecords {
+        attempts,
+        first_record,
+        cut_sessions,
+    })
 }
 
 fn open_or_recreate(
@@ -1244,7 +1348,7 @@ pub(crate) async fn recorded_puzzle(
         .map_err(|error| logged(error, "puzzle of", &session))
 }
 
-/// Writes the player's note about a puzzle they got wrong, or removes it (`null`). `notFound` when
+/// Writes the player's note about a judged puzzle, or removes it (`null`). `notFound` when
 /// the attempt is not stored (any more) or is not such a puzzle.
 #[tauri::command]
 #[specta::specta]
@@ -1320,8 +1424,8 @@ fn seconds(ms: u32) -> String {
     format!("{:.1} s", f64::from(ms) / 1000.0)
 }
 
-fn active_minutes(summary: &SessionSummary) -> i64 {
-    (summary.active_ms + MS_PER_MINUTE / 2) / MS_PER_MINUTE
+pub(crate) fn active_minutes(active_ms: i64) -> i64 {
+    (active_ms + MS_PER_MINUTE / 2) / MS_PER_MINUTE
 }
 
 fn push_cut(head: &mut String, summary: &SessionSummary) {
@@ -1341,7 +1445,7 @@ fn coordinates_head(summary: &SessionSummary, time: &dyn Fn(i64) -> String, end:
         summary.subject,
         time(summary.started_at),
         summary.attempts,
-        active_minutes(summary)
+        active_minutes(summary.active_ms)
     );
     if let Some(totals) = &summary.rounds {
         head.push('\n');
@@ -1370,7 +1474,10 @@ fn session_head(summary: &SessionSummary, time: &dyn Fn(i64) -> String) -> Strin
         "; {} with a hint, {} with the solution shown",
         summary.hints, summary.solutions
     ));
-    counts.push_str(&format!("; about {} min spent", active_minutes(summary)));
+    counts.push_str(&format!(
+        "; about {} min spent",
+        active_minutes(summary.active_ms)
+    ));
     if let Some(average) = summary.average_ms {
         counts.push_str(&format!("; average response {}", seconds(average)));
     }
@@ -1536,19 +1643,24 @@ fn puzzle_line(line: &mut String, attempt: &AttemptRow, puzzle: &PracticePuzzle)
         }
     }
     if let Some(note) = &attempt.note {
-        let category = note
-            .category
-            .as_ref()
-            .map_or_else(String::new, |category| format!("[{category}] "));
-        line.push_str(&format!(
-            "; the player's own note: {category}{}",
-            note.text.replace('\n', " ")
-        ));
+        line.push_str(&format!("; {}", note_text(note)));
     }
 }
 
+/// The player's note on one line, with the kind of mistake it names in front.
+pub(crate) fn note_text(note: &PracticeAttemptNote) -> String {
+    let category = note
+        .category
+        .as_ref()
+        .map_or_else(String::new, |category| format!("[{category}] "));
+    format!(
+        "the player's own note: {category}{}",
+        note.text.replace('\n', " ")
+    )
+}
+
 /// Room a page of a session leaves for the fence and the tail inside the tool bound.
-const PAGE_RESERVE_BYTES: usize = 1024;
+pub(crate) const PAGE_RESERVE_BYTES: usize = 1024;
 
 /// One page of a session from attempt `offset` (from 0): the head and as many attempts as fit in
 /// `max_bytes`, with a tail naming the offset to continue from when more attempts follow. The
@@ -1698,9 +1810,9 @@ struct SessionsArgs {
     offset: Option<u32>,
 }
 
-/// `practice_sessions`, in every personal turn.
+/// `practice_sessions` and `training_overview`, in every personal turn.
 pub(crate) fn tool_specs() -> Vec<ToolSpec> {
-    vec![ToolSpec {
+    vec![training_overview::tool_spec(), ToolSpec {
         name: PRACTICE_SESSIONS,
         description: "The player's practice sessions in Studio, from repertoire Practice, \
                       ChessRiddle Training and the coordinates trainer. Without session: the sessions with their counts and, \
@@ -1727,7 +1839,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
     }]
 }
 
-/// The executor of `practice_sessions` for one personal turn.
+/// The executor of `practice_sessions` and `training_overview` for one personal turn.
 pub(crate) struct PracticeSessionTools {
     store: Option<Arc<PracticeSessionStore>>,
     turn_id: String,
@@ -1755,15 +1867,51 @@ impl PracticeSessionTools {
         self
     }
 
-    /// Runs `call` when it is `practice_sessions`; `None` for any other tool.
+    /// Runs `call` when it is one of this executor's tools; `None` for any other one.
     pub(crate) async fn execute(
         &self,
         call: &ToolCall,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Option<Result<String, CoachError>> {
-        (call.name == PRACTICE_SESSIONS).then_some(())?;
+        let overview = match call.name.as_str() {
+            PRACTICE_SESSIONS => false,
+            TRAINING_OVERVIEW => true,
+            _ => return None,
+        };
         on_activity(PersonalActivity::reading_practice());
-        Some(self.run(&call.arguments).await)
+        Some(if overview {
+            self.run_overview(&call.arguments).await
+        } else {
+            self.run(&call.arguments).await
+        })
+    }
+
+    async fn run_overview(&self, arguments: &str) -> Result<String, CoachError> {
+        let Some(request) = training_overview::request(arguments, &Local) else {
+            return Ok(coded_error_result(
+                "invalidArguments",
+                training_overview::ARGUMENTS_EXPECTED,
+            ));
+        };
+        let Some(store) = self.store.as_ref() else {
+            return Ok(unavailable());
+        };
+        match store
+            .period(request.before_from, request.to, &self.cancellation)
+            .await
+        {
+            Ok(records) => Ok(
+                match training_overview::overview(&request, &records, &self.time) {
+                    Ok((text, tail)) => bound_tool_result_with_tail(
+                        "training_overview_result",
+                        &text,
+                        tail.as_deref(),
+                    ),
+                    Err(total) => past_the_end(total, "this period's puzzles"),
+                },
+            ),
+            Err(error) => self.failure(error, None),
+        }
     }
 
     async fn run(&self, arguments: &str) -> Result<String, CoachError> {
@@ -1867,4 +2015,4 @@ fn unavailable() -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

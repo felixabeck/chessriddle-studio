@@ -23,7 +23,7 @@ vi.mock("@/state/chessRiddleTraining", () => ({
 import TrainingNote from "./TrainingNote";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-const attempt: CoachAttempt = { session: "run-1", number: 4, note: null };
+const attempt: CoachAttempt = { session: "run-1", number: 4, solved: false, note: null };
 let root: Root;
 let host: HTMLElement;
 let restoreScroll: () => void;
@@ -122,4 +122,58 @@ test("a failed save keeps what was typed and says what failed", async () => {
   await click(button("Common.Save"));
   expect(mocks.save).toHaveBeenLastCalledWith("run-1", 4, { category: null, text: "Too fast" });
   expect(dialog()).toBeNull();
+});
+
+test("a solved puzzle takes words alone, and asks for no kind of mistake", async () => {
+  await render({ ...attempt, solved: true });
+  expect(opener()!.textContent).toBe("Training.Note.Add");
+  await click(opener()!);
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Training.Note.Add");
+  expect(document.querySelector('input[aria-haspopup="listbox"]')).toBeNull();
+  expect(mocks.categories).not.toHaveBeenCalled();
+  await type("Only a guess");
+  await click(button("Common.Save"));
+  expect(mocks.save).toHaveBeenCalledExactlyOnceWith("run-1", 4, {
+    category: null,
+    text: "Only a guess",
+  });
+});
+
+const press = async (target: EventTarget, key: string, init: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent("keydown", {
+    key,
+    code: key.length === 1 ? `Key${key.toUpperCase()}` : key,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  await act(async () => void target.dispatchEvent(event));
+  return event;
+};
+
+test("N opens the note and Ctrl or Cmd with Enter saves it, but not an empty one", async () => {
+  await render();
+  // The letter that opens the note is not typed into it.
+  expect((await press(document.body, "n")).defaultPrevented).toBe(true);
+  expect(dialog()).not.toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(textarea()));
+  await press(textarea(), "Enter", { ctrlKey: true });
+  expect(mocks.save).not.toHaveBeenCalled();
+  await type("Too fast");
+  // Enter alone stays a line break.
+  expect((await press(textarea(), "Enter")).defaultPrevented).toBe(false);
+  expect(mocks.save).not.toHaveBeenCalled();
+  for (const modifier of ["metaKey", "ctrlKey"] as const) {
+    mocks.save.mockClear();
+    if (!dialog()) {
+      await press(document.body, "n");
+      await type("Too fast");
+    }
+    await press(textarea(), "Enter", { [modifier]: true });
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith("run-1", 4, {
+      category: null,
+      text: "Too fast",
+    });
+    expect(dialog()).toBeNull();
+  }
 });

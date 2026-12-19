@@ -424,9 +424,9 @@ pub(crate) fn tree_text(fen: &str, tree: &TrainingTreeNode) -> String {
     writer.text
 }
 
-/// What was asked: type, guess, ratings and difficulty. `fen` is the position the line starts from.
-pub(crate) fn facts_text(puzzle: &PracticePuzzle, fen: &str) -> String {
-    let kind = |kind| match kind {
+/// A type of puzzle with what it asks for.
+pub(crate) fn kind_text(kind: TrainingPuzzleType) -> &'static str {
+    match kind {
         TrainingPuzzleType::Tactic => "tactical",
         TrainingPuzzleType::Positional => "positional",
         TrainingPuzzleType::PreMoves => "pre-moves (moves announced, not shown on the board)",
@@ -441,8 +441,12 @@ pub(crate) fn facts_text(puzzle: &PracticePuzzle, fen: &str) -> String {
         TrainingPuzzleType::Resistance => {
             "resistance (the one move that resists most in a worse position)"
         }
-    };
-    let mut text = kind(puzzle.kind).to_owned();
+    }
+}
+
+/// What was asked: type, guess, ratings and difficulty. `fen` is the position the line starts from.
+pub(crate) fn facts_text(puzzle: &PracticePuzzle, fen: &str) -> String {
+    let mut text = kind_text(puzzle.kind).to_owned();
     if let Some(count) = puzzle.pre_moves {
         text.push_str(&format!(", {count} half-moves announced"));
         if let Some(announced) = &puzzle.announced {
@@ -465,7 +469,7 @@ pub(crate) fn facts_text(puzzle: &PracticePuzzle, fen: &str) -> String {
         });
     }
     if let Some(guess) = puzzle.classified_as {
-        text.push_str(&format!(" (player guessed {})", kind(guess)));
+        text.push_str(&format!(" (player guessed {})", kind_text(guess)));
     }
     text.push_str(&format!(
         ", puzzle rating {}",
@@ -571,7 +575,7 @@ pub(crate) struct PuzzleRow {
     pub puzzle: PracticePuzzle,
 }
 
-/// What a session's recorded puzzles add up to.
+/// What recorded puzzles add up to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PuzzleTotals {
     right_at_first: u32,
@@ -593,7 +597,7 @@ struct EstimateTotals {
     average_error: i64,
 }
 
-/// The totals over the rows of one session in their order; `None` without a judged puzzle.
+/// The totals over the rows of one session, or of a period, in their order; `None` without a judged puzzle.
 pub(crate) fn puzzle_totals(rows: &[PuzzleRow]) -> Option<PuzzleTotals> {
     let mut totals = PuzzleTotals::default();
     let mut short: HashSet<&str> = HashSet::new();

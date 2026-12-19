@@ -38,7 +38,7 @@ import EvaluationBar from "./EvaluationBar";
 import TrainingEngineCard from "./TrainingEngineCard";
 import TrainingEvaluationCard from "./TrainingEvaluationCard";
 import TrainingExplanationCard from "./TrainingExplanationCard";
-import TrainingNote from "./TrainingNote";
+import TrainingNote, { TRAINING_NOTE_KEY, TRAINING_NOTE_SAVE_KEYS } from "./TrainingNote";
 import TrainingSettings from "./TrainingSettings";
 import TrainingTopBar from "./TrainingTopBar";
 import { trainingHotkeyOptions } from "./trainingHotkeys";
@@ -580,6 +580,18 @@ export default function ChessRiddleTraining({
             <Kbd>{formatKeymap("Delete")}</Kbd>
           </dt>
           <dd>{t("Menu.DeleteMove")}</dd>
+          {coachUsable && (
+            <>
+              <dt>
+                <Kbd>{formatKeymap(TRAINING_NOTE_KEY.toUpperCase())}</Kbd>
+              </dt>
+              <dd>
+                {t("Training.Shortcuts.NoteAction", {
+                  keys: formatKeymap(TRAINING_NOTE_SAVE_KEYS),
+                })}
+              </dd>
+            </>
+          )}
           <dt>
             <Kbd>{formatKeymap("?")}</Kbd>
           </dt>

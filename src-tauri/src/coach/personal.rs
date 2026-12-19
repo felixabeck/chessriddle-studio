@@ -8051,6 +8051,8 @@ pub(crate) mod tests {
         assert!(
             backend.seen_tools.lock().unwrap()[0].contains(&practice_sessions::PRACTICE_SESSIONS)
         );
+        assert!(backend.seen_tools.lock().unwrap()[0]
+            .contains(&crate::coach::training_overview::TRAINING_OVERVIEW));
         assert!(backend.seen_tools.lock().unwrap()[0].contains(&training_options::TRAINING_OPTIONS));
         let messages = backend.seen_messages.lock().unwrap();
         let first_user = messages[0]

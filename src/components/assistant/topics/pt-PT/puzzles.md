@@ -2,7 +2,7 @@
 id: puzzles
 title: Problemas e treino tático
 summary: Resolva tática com o treino em linha ChessRiddle ou com bases de dados de problemas offline.
-source: b27996448632d869
+source: 19e00151fc4d9741
 ---
 
 Para começar a resolver problemas, abra [[page:new-tab]] e clique em {{label:Home.Card.Puzzle.Title}}.
@@ -22,7 +22,7 @@ Quando o treino ChessRiddle estiver disponível, pode alternar entre {{label:Puz
 - Em {{label:Training.Conversion.Mode}} está claramente melhor, em {{label:Training.Resistance.Mode}} está pior. Encontre o lance mais forte. Ambos pedem exatamente um lance, que pode ser até 1 peão pior do que o melhor, e ambos contam para a sua pontuação posicional.
 - Depois de um exercício posicional, ou de {{label:Training.Evaluation.Mode}}, {{label:Training.Conversion.Mode}} ou {{label:Training.Resistance.Mode}}, {{label:Training.Explanation.Title}} diz-lhe por palavras porque a solução funciona, se chessriddle.com tiver um texto. Clique no lance ao lado para o ver no tabuleiro.
 - Introduza os lances para ambos os lados no tabuleiro e depois submeta a sua linha.
-- Com uma ligação de IA, {{label:Training.CoachFeedback}} permite que o Coach veja os problemas da sua série atual. Ele vê cada variante que enviou e porque falhou um problema. Depois de um problema errado, {{label:Training.Note.Title}} mesmo ao lado aceita uma nota breve para ele, se quiser. Quando o Coach refere um dos seus problemas, clique no número para o abrir num tabuleiro de análise.
+- Com uma ligação de IA, {{label:Training.CoachFeedback}} permite que o Coach veja os problemas da sua série atual. Ele vê cada variante que enviou e porque falhou um problema. Depois de cada problema pode escrever-lhe uma nota breve: {{label:Training.Note.Title}} após um errado, {{label:Training.Note.Add}} após um resolvido, ou prima `N`. Guardar uma nota não inicia o Coach. Quando quiser, peça-lhe que reveja o seu treino de uma semana ou de qualquer outro período: ele recebe os seus resultados ao lado dos do período anterior, todas as suas notas e os problemas que errou. Quando o Coach refere um dos seus problemas, clique no número para o abrir num tabuleiro de análise.
 - Clique em {{label:Training.Settings.Title}} para escolher {{label:Training.Settings.Difficulty}}, {{label:Training.Settings.Motif}}, {{label:Training.Settings.ShowSolutionLength}}, {{label:Training.Settings.ShowTimer}} e {{label:Training.Settings.TimerMode}}.
 - Clique em {{label:Training.Shortcuts.Title}} (ou prima `?`) para ver os atalhos de teclado do treino.
 
