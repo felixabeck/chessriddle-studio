@@ -35372,7 +35372,7 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 ## 2026-12-19 — filed through the inbox spool
 
 ### Remote CI repair: Test
-* **ID:** f-20261219-07 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261219-07 · **Status:** handled · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 7ccaa28d-00ce-4091-b5b6-7f23e51c6223
 
 * **Impact class:** tooling
@@ -35383,6 +35383,10 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Proof:** `gh run view 50473010199 --log-failed`
 * **CI run:** 50473010199
 * **Repair owner:** 1739e9ae-041f-48af-af48-0e70167aa0f6 on tuxedo-atlas, 2026-12-19T11:08:07Z
+* **Repair owner:** 34dff4ed-5296-43fb-84d0-79e88ef135e6 on tuxedo-atlas, 2026-12-19T11:11:42Z
+* **Closed 2026-12-19 in 0be8a9591 (Claude Opus orchestrator, agy lenses), handed over by the drain:** same red as f-20261219-04, whose note names this commit by its SHA before the rebase (0925fb05d). The verdict capture now sets the scroll areas around the notation itself.
+  * `rust-platform (macos-26-intel, x86_64-apple-darwin)` had no code cause: the hosted runner hung in the checkout step until the 45-minute limit, the class of f-20261217-01.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"36e1a07928302fd46b4f7b60febea5c83b48c2994173854d697c1ca714232f97","header_sha256":"0668de32762d17a65ab065500acf5b22bcee07b08782320fe4adfe600d5dae8d","header_status":"handled","input_sha256":"088c40bd3e30145762fc458bc730e0ef63696bd1ee6523a1cdb79c9802eb0f83","kind":"mutation-receipt","operation":"f2d4786bc9e37f0e2438cb19ec606386fe720d3e57616bb75dddb8a0acb34ed1","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-07"],"target":"f-20261219-07","v":1} -->
 
 ---
 
