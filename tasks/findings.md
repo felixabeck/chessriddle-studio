@@ -35287,7 +35287,7 @@ Fixed in 8a7e8df51 (drain, 2026-12-19). One reading of the tag, `readTimeControl
 
 ### e2e "a late game stays in place when headings above it load" fails in CI when the late row is out of the viewport at the second of two checks
 
-* **ID:** f-20261219-01 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261219-01 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Test run 50444300110 on bd8d1d623 (job `e2e (3/3)`), Claude Code 2026-12-19
 * **Where:** `e2e/files-preview.spec.ts:675` (last line of `expectCellStaysInViewport`), called from `:474`, the first call in the test.
@@ -35296,3 +35296,12 @@ Fixed in 8a7e8df51 (drain, 2026-12-19). One reading of the tag, `readTimeControl
 * **Next step:** read the position inside the next animation frame and report detached apart from outside, then repeat under CI-like load to see which one it is.
 * **Proof:** the test passes repeatedly under CI-like load (e2e container, parallel workers), and still goes red when the list's anchor correction is switched off.
 * **CI run:** 50444300110
+
+Fixed in d9bb82d6d (test only, no product change).
+
+The CI failure: `expectCellStaysInViewport` read the late row's final position through a node the locator had resolved before the read ran, and a detached node counted as "outside". The cause is inferred, not reproduced: the CI rate is about 1 in 376, and it matches f-20261211-09's measured few-millisecond unpainted window in which the anchor correction leaves row 39 unmounted. The helper now measures inside the next animation frame, resolves a detached cell again (up to 3 frames) and prints the cell and viewport bounds when it fails. A recurrence therefore says whether the row was detached or lacked a bottom sliver, the finding's second candidate, which the helper still checks strictly.
+
+Second flake in the same test, found while proving the first and fixed in the same commit: under `--repeat-each=60 --workers=20` the old test failed 1/120 because the list height never grew within the 8 s poll. `read_games` and every `lex_pgn` share GameSelector's 4 read slots (NATIVE_READ_CONCURRENCY), and the mock lex delay is 1000 ms, so the pages passed while stepping queue seconds of work ahead of the middle page. Seeking the middle row, returning to the end and the baseline now run in one in-page evaluation that steps once every two rendered frames. The seek and the growth poll share a 20 s budget (HEADING_QUEUE_TIMEOUT_MS). Rejected: a 50 ms in-page step interval, which overshot and failed 8/320 with "the list never read the middle row".
+
+Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-each=160 --workers=20`. With `rowVirtualizer.scrollToOffset(pending.offset)` in GameSelector switched off, the test went red 5/5 ("late row position moved when headings arrived"). The whole `files-preview.spec.ts` passed 31/31. review-correctness and review-root-cause: APPROVE.
+<!-- ledger-meta {"command":"close","effect_lines":7,"effect_sha256":"e3a8397a47911629a9d95ac446edda799193f5c27284f13eafa58cfd08d5f811","header_sha256":"09249647897c06da4d4ff742b10b515fab128e1f4730837feca6b8882b231550","header_status":"handled","input_sha256":"4e21255f35e253b35a8bca1ac9157896c67daac0b81cfbab03971b200fa3ec57","kind":"mutation-receipt","operation":"2ffad8ec5a22053f5c47fc96c81c04584a4bc08431ddf9ad2c8f625800cfe123","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-01"],"target":"f-20261219-01","v":1} -->
