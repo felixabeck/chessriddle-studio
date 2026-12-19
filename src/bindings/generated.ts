@@ -3434,7 +3434,7 @@ export type AccountError = "noMatch" | "notConnected" | "dailyLimit" | "updateRe
  */
 "goldRequired" | 
 /**
- * The account has no such run or training plan (any more).
+ * The account has no such run, training plan or attempt (any more).
  */
 "notFound"
 export type AccountIdentity = { provider: string; account: string }
