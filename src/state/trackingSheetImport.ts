@@ -240,11 +240,6 @@ export function sheetMatched(
     return { ...run, items, stage: "review" };
 }
 
-/** A matching that cannot go on (a failed listing or note query) still opens the review. */
-export function sheetMatchingEnded(run: SheetRun): SheetRun {
-    return run.stage === "matching" ? { ...run, stage: "review" } : run;
-}
-
 /** The player picked `candidate` for entry `entry`; its game is loading. */
 export function sheetCandidateChosen(run: SheetRun, entry: number): SheetRun {
     return {
