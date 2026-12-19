@@ -177,7 +177,6 @@ function Comment({
       data-notation-coach-comment={coach ? "" : undefined}
       data-tooltip={hint}
       pl={0}
-      mx={4}
       style={{
         display: multipleLine ? "block" : "inline",
       }}

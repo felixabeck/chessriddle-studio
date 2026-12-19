@@ -28,6 +28,7 @@
 
 /* The --notation-scale default keeps main-line comments unchanged; only .sideLine sets it. */
 .comment {
+  margin-inline: 4px;
   overflow-wrap: var(--notation-comment-wrap, normal);
   color: var(--mantine-color-dimmed);
   font-size: calc(var(--mantine-font-size-sm) * var(--notation-scale, 1));
@@ -81,14 +82,22 @@
   flex-shrink: 0;
 }
 
+/* The width of one level's column. A percentage resolves against the full row width for the rows, the
+   guide lines and the toggles alike, so their columns agree. Half of the smallest column still keeps
+   a toggle clear of the guide line before it. */
+[data-notation-rows] {
+  --notation-indent: clamp(20px, 5%, 24px);
+}
+
 /*
- * Indentation of a row: one column per enclosing block (a side line or the lines under a heading).
+ * Indentation of a row: one column per enclosing block (a side line or the lines under a heading);
+ * GameNotation.tsx `indentColumns` halves the columns of deep levels.
  * Source order matters among these equal-specificity rules: .indented overrides .diagram's padding
  * above it, and .foldRow below it overrides .indented to centre their control
  * on the guide column.
  */
 .indented {
-  padding-left: calc(var(--notation-depth) * var(--notation-indent, 16px) + 5px);
+  padding-left: calc(var(--notation-columns) * var(--notation-indent) + 10px);
 }
 
 /* Inside a side line: variation SAN/comment size = scale x main-line size, on the inset surface.
@@ -100,7 +109,7 @@
 }
 
 /*
- * One guide line per enclosing block, 8px into its level's 16px column (so a 12px chevron or an
+ * One guide line per enclosing block, 8px into its level's column (so a 12px chevron or an
  * 18px toggle centres on it). A block's line starts
  * on its first row and ends on its last, inset so two blocks in a row show two lines; inside a
  * block the rows' segments join.
@@ -109,9 +118,9 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--notation-guide-level) * var(--notation-indent, 16px) + 8px);
+  left: calc(var(--notation-guide-column) * var(--notation-indent) + 8px);
   width: 2px;
-  background-color: var(--cf-border-strong);
+  background-color: color-mix(in srgb, var(--cf-border-strong) 60%, var(--cf-muted-foreground));
   pointer-events: none;
   /* Above the row's surface, which is positioned for its toggle. */
   z-index: 1;
@@ -145,9 +154,12 @@
 }
 
 /* Moves and comments run on as one text: every line of it has the same height, with or without a
-   move in it (MoveCell.module.css keeps the inline cell inside that height). */
+   move in it (MoveCell.module.css keeps the inline cell inside that height). Every line of it also
+   starts at the same edge, whatever it starts with: gaps follow a move, a number or a comment and
+   never precede one, and a move's fill reaches 4px into the gap before it. */
 .movesRow {
-  --notation-move-padding: 1px 5px;
+  --notation-move-padding: 1px 4px;
+  --notation-move-margin: 0 0 0 -4px;
   --notation-move-line-height: 1.3;
   position: relative;
   padding-bottom: 2px;
@@ -159,9 +171,25 @@
   line-height: inherit;
 }
 
+/* Under a diagram too the comment starts at the edge, here the board's. */
+.movesRow .comment,
+.diagram .comment {
+  margin-inline: 0 9px;
+}
+
+.inlineMove {
+  display: inline-block;
+  margin-right: 7px;
+}
+
+/* Leaves 2px between the number and the current move's fill. */
+.inlineMove .moveNumber {
+  margin-right: 6px;
+}
+
 /* The main line's text keeps the margin .indented gives every other row. */
 .movesRow:not(.indented) {
-  padding-left: 5px;
+  padding-left: 10px;
 }
 
 .lineStart {
@@ -172,7 +200,7 @@
 .lineToggle {
   position: absolute;
   top: 5px;
-  left: calc((var(--notation-depth) - 1) * var(--notation-indent, 16px));
+  left: calc(var(--notation-guide-column) * var(--notation-indent));
 }
 
 /* Folded, a line has no room for its guide line: the toggle itself says the current move is inside. */
@@ -187,8 +215,9 @@
   --notation-move-font-weight: 700;
 }
 
-/* What a folded side line still holds. */
+/* What a folded side line still holds. Like a move, its text starts at the line's edge. */
 .lineSummary {
+  margin-left: -4px;
   padding: 0 4px;
   border-radius: var(--mantine-radius-xs);
   font-size: var(--mantine-font-size-xs);
@@ -202,7 +231,7 @@
 }
 
 .hiddenVariations {
-  padding-left: calc(var(--notation-depth) * var(--notation-indent, 16px) + 3px);
+  padding-left: calc(var(--notation-columns) * var(--notation-indent) + 3px);
 }
 
 .revealVariations {
@@ -283,7 +312,7 @@
 
 /* A named position's fold row: its chevron centres on the guide column of the lines it folds. */
 .foldRow {
-  padding: 1px 0 1px calc(var(--notation-depth) * var(--notation-indent, 16px) + 3px);
+  padding: 1px 0 1px calc(var(--notation-columns) * var(--notation-indent) + 3px);
 }
 
 .foldToggle {

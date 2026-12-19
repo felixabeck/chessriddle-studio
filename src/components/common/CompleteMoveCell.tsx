@@ -221,13 +221,16 @@ function CompleteMoveCell({
       )}
       <Box
         component="span"
-        className={lineStart ? classes.lineStartMove : undefined}
+        className={
+          [!tableLayout && classes.inlineMove, lineStart && classes.lineStartMove]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
         data-notation-current={isCurrentVariation ? "true" : undefined}
         style={{
           // Table layout keeps the clock time on the move button's row.
-          display: tableLayout ? "flex" : "inline-block",
+          display: tableLayout ? "flex" : undefined,
           alignItems: tableLayout ? "center" : undefined,
-          marginLeft: hasNumber ? 6 : 0,
           fontSize: "80%",
           width: tableLayout ? "100%" : undefined,
         }}

@@ -2683,9 +2683,10 @@ test.each([false, true])(
       const surface = rowSurface(element);
       const sideLine = "sideLine" in row && row.sideLine;
       expect(surface?.classList.contains(styles.sideLine) ?? false).toBe(sideLine);
-      // Comment, table and boundary rows carry no depth variable.
-      const depth = "guides" in row ? String(row.depth) : "";
-      expect(surface?.style.getPropertyValue("--notation-depth")).toBe(depth);
+      // Comment, table and boundary rows are not indented. Down to the fourth level a row has as
+      // many columns as levels.
+      const columns = "guides" in row ? String(row.depth) : "";
+      expect(surface?.style.getPropertyValue("--notation-columns")).toBe(columns);
       const guides = [...element.querySelectorAll(":scope > [data-notation-guide]")];
       const expected = "guides" in row ? row.guides : [];
       expect(guides.length).toBe(expected.length);
@@ -2788,6 +2789,42 @@ test("each side line at a branch folds on its own", async () => {
   await act(async () => lineToggles()[0].click());
   expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
   expect(host.querySelector('[data-node="Bg2"]')).not.toBeNull();
+});
+
+test("from the fifth level on a side line is set in by half a column, its guides and toggle with it", async () => {
+  // Each alternative is played inside the one before it: six side lines deep.
+  const choices = [
+    ["e4", "d4"],
+    ["e5", "d5"],
+    ["Nc3", "c4"],
+    ["Nc6", "e6"],
+    ["a3", "Nc3"],
+    ["a6", "Nf6"],
+  ];
+  const path: number[] = [];
+  for (const [main, alternative] of choices) {
+    store.getState().goToMove([...path]);
+    store.getState().makeMove({ payload: main });
+    store.getState().goToMove([...path]);
+    store.getState().makeMove({ payload: alternative });
+    path.push(1);
+  }
+  store.getState().makeMoves({ payload: ["Bg5", "Be7", "e3", "O-O"] });
+  await renderNotation();
+
+  const row = host.querySelector('[data-node="Nf6"]')!.closest("[data-index]")!;
+  expect(rowSurface(row)?.style.getPropertyValue("--notation-columns")).toBe("5");
+  const column = (element: Element) =>
+    (element as HTMLElement).style.getPropertyValue("--notation-guide-column");
+  expect([...row.querySelectorAll("[data-notation-guide]")].map(column)).toEqual([
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "4.5",
+  ]);
+  expect(column(row.querySelector('[aria-label="Notation.ToggleVariation"]')!)).toBe("4.5");
 });
 
 test("the guide lines of the side lines around the current move are marked", async () => {

@@ -324,6 +324,19 @@ test("repertoire-focus: one guide line per block, also between sibling side line
             .locator("xpath=..")
             .locator('[data-notation-guide="0"]'),
     ).toHaveCount(1);
+    // The comment under the diagram starts at the board's edge.
+    const [board, comment] = await notation.locator("[data-notation-diagram]").evaluate((row) => {
+        const range = document.createRange();
+        range.selectNodeContents(
+            [...row.querySelectorAll("p, span, div")].find(
+                (element) => element.children.length === 0 && element.textContent === "The Spanish",
+            )!,
+        );
+        return [row.querySelector("button")!, range].map(
+            (part) => part.getBoundingClientRect().left,
+        );
+    });
+    expect(Math.abs(comment - board)).toBeLessThan(1);
     // Scroll to the end, once opening has centred the current move and the fonts have settled:
     // the diagram's comment, the two sibling side lines and 1...c5.
     const viewport = notation.locator(".mantine-ScrollArea-viewport:has([data-index])");

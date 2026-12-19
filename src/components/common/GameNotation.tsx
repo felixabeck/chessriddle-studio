@@ -1930,7 +1930,7 @@ function moveProps(
 }
 
 /**
- * The class and depth of a placed row: indented by its depth, with the side-line look when it lies
+ * The class and indentation of a placed row: set in by its depth, with the side-line look when it lies
  * inside a side line. `extra` adds the row kind's own class.
  */
 function placementProps(
@@ -1944,8 +1944,21 @@ function placementProps(
   ].filter(Boolean);
   return {
     className: classes.length > 0 ? classes.join(" ") : undefined,
-    style: { "--notation-depth": row.depth } as React.CSSProperties,
+    style: { "--notation-columns": indentColumns(row.depth) } as React.CSSProperties,
   };
+}
+
+/** Levels indented by a full column; deeper ones take half a column, so their text keeps its room. */
+const FULL_INDENT_LEVELS = 4;
+
+/** The columns (GameNotation.module.css `.indented`) to the left of a row `level` blocks deep. */
+function indentColumns(level: number): number {
+  return level <= FULL_INDENT_LEVELS ? level : (level + FULL_INDENT_LEVELS) / 2;
+}
+
+/** Places a guide line, or the toggle on top of it, in the column of its level. */
+function guideColumnStyle(level: number): React.CSSProperties {
+  return { "--notation-guide-column": indentColumns(level) } as React.CSSProperties;
 }
 
 /**
@@ -1975,7 +1988,7 @@ function NotationGuides({
           data-guide-end={guide.end ? "true" : undefined}
           data-guide-current={currentBlocks.has(row.blocks[level]) ? "true" : undefined}
           data-guide-toggle={level === toggleLevel ? "true" : undefined}
-          style={{ "--notation-guide-level": level } as React.CSSProperties}
+          style={guideColumnStyle(level)}
         />
       ))}
     </>
@@ -2006,12 +2019,11 @@ function TrialMoveCell({
   return (
     <Box
       component="span"
-      className={styles.trialMove}
+      className={tableLayout ? styles.trialMove : `${styles.trialMove} ${styles.inlineMove}`}
       data-trial-move={ply}
       data-notation-current={isCurrent ? "true" : undefined}
       style={{
-        display: tableLayout ? "flex" : "inline-block",
-        marginLeft: moveNumber !== undefined ? 6 : 0,
+        display: tableLayout ? "flex" : undefined,
         fontSize: "80%",
         width: tableLayout ? "100%" : undefined,
       }}
@@ -2063,6 +2075,7 @@ function InlineRow({
   return (
     <Box
       {...placementProps(row, head ? `${styles.movesRow} ${styles.lineStart}` : styles.movesRow)}
+      data-notation-text
       data-notation-line={head?.folded === undefined ? undefined : head.folded ? "folded" : "open"}
     >
       {head?.folded !== undefined && (
@@ -2071,6 +2084,7 @@ function InlineRow({
           size="xs"
           variant="subtle"
           className={styles.lineToggle}
+          style={guideColumnStyle(row.depth - 1)}
           aria-expanded={!head.folded}
           onClick={() => onToggleLine(head)}
         >

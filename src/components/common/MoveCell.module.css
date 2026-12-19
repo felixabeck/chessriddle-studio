@@ -8,7 +8,7 @@
   --move-current-fill: color-mix(in srgb, var(--cf-primary) 10%, transparent);
   appearance: none;
   border: 0;
-  margin: 0;
+  margin: var(--notation-move-margin, 0);
   background-color: var(--move-bg);
   color: inherit;
   font: inherit;
@@ -17,7 +17,7 @@
   font-weight: var(--notation-move-font-weight, 600);
   display: inline-block;
   /* .movesRow (GameNotation.module.css) tightens this and the line height, so a move is no taller
-     than its text line. */
+     than its text line, and sets the margin, so its text starts at the line's edge. */
   padding: var(--notation-move-padding, 6px);
   border-radius: 4px;
   white-space: nowrap;

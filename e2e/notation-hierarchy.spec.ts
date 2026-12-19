@@ -406,6 +406,55 @@ function notationCard(page: Page) {
     });
 }
 
+/**
+ * Where each text line of the moves and comments starts, measured from its row's edge, and what it starts
+ * with, with the rows set to many widths so that lines break at different places.
+ */
+async function lineStarts(notation: Locator) {
+    return notation.locator("[data-notation-rows]").evaluate((list: HTMLElement) => {
+        const starts: number[] = [];
+        const kinds = new Set<string>();
+        for (let width = 200; width <= 600; width += 10) {
+            list.style.width = `${width}px`;
+            for (const row of list.querySelectorAll("[data-notation-text]")) {
+                const edge =
+                    row.getBoundingClientRect().left +
+                    parseFloat(getComputedStyle(row).paddingLeft);
+                const pieces: { rect: DOMRect; kind: string }[] = [];
+                const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+                while (texts.nextNode()) {
+                    const text = texts.currentNode;
+                    const range = document.createRange();
+                    range.selectNodeContents(text);
+                    const kind = text.parentElement!.closest("[data-notation-line-summary]")
+                        ? "summary"
+                        : text.parentElement!.closest("button")
+                          ? "move"
+                          : /^\d+\./.test(text.textContent!)
+                            ? "number"
+                            : "comment";
+                    for (const rect of range.getClientRects())
+                        if (rect.width > 0) pieces.push({ rect, kind });
+                }
+                pieces.sort((a, b) => a.rect.bottom - b.rect.bottom);
+                const lines: (typeof pieces)[] = [];
+                for (const piece of pieces) {
+                    const line = lines.at(-1);
+                    if (line && piece.rect.bottom - line.at(-1)!.rect.bottom < 10) line.push(piece);
+                    else lines.push([piece]);
+                }
+                for (const line of lines) {
+                    const first = line.reduce((a, b) => (b.rect.left < a.rect.left ? b : a));
+                    starts.push(first.rect.left - edge);
+                    kinds.add(first.kind);
+                }
+            }
+        }
+        list.style.width = "100%";
+        return { starts, kinds: [...kinds].sort() };
+    });
+}
+
 for (const colorScheme of ["light", "dark"] as const) {
     test(`notation-hierarchy: inline and table in ${colorScheme}`, async ({
         page,
@@ -534,6 +583,95 @@ for (const colorScheme of ["light", "dark"] as const) {
         );
         for (const lines of lineCounts)
             expect(Math.abs(lines - Math.round(lines))).toBeLessThan(0.1);
+        // Every line of a row's text starts at the row's edge, whatever it starts with.
+        const { starts, kinds } = await lineStarts(notation);
+        expect(kinds).toEqual(["comment", "move", "number"]);
+        for (const start of starts) expect(Math.abs(start)).toBeLessThan(1);
+        // Each level is set in by one column, narrower in a narrow panel, with its toggle centred on
+        // its guide line.
+        for (const [width, column] of [
+            ["100%", 24],
+            ["300px", 20],
+        ] as const) {
+            const levels = await notation
+                .locator("[data-notation-rows]")
+                .evaluate((list: HTMLElement, width) => {
+                    list.style.width = width;
+                    const rows = [...list.querySelectorAll('[data-notation-line="open"]')];
+                    const measured = rows.map((row) => {
+                        const left = row.getBoundingClientRect().left;
+                        const centre = (element: Element) => {
+                            const box = element.getBoundingClientRect();
+                            return box.left + box.width / 2 - left;
+                        };
+                        const guides = row.parentElement!.querySelectorAll("[data-notation-guide]");
+                        return {
+                            depth: guides.length,
+                            text: parseFloat(getComputedStyle(row).paddingLeft),
+                            guide: centre([...guides].at(-1)!),
+                            toggle: centre(row.querySelector("button[aria-expanded]")!),
+                        };
+                    });
+                    list.style.width = "100%";
+                    return measured;
+                }, width);
+            expect(new Set(levels.map(({ depth }) => depth))).toEqual(new Set([1, 2]));
+            for (const { depth, text, guide, toggle } of levels) {
+                expect(text).toBeCloseTo(depth * column + 10, 0);
+                expect(guide).toBeCloseTo((depth - 1) * column + 9, 0);
+                expect(toggle).toBeCloseTo(guide, 0);
+            }
+        }
+        // A level from the fifth on takes half a column (GameNotation.test.tsx): in a narrow panel
+        // its toggle still clears the guide line before it and the text after it.
+        const deep = await notation
+            .locator('[data-index]:has([data-notation-guide="1"]):has([data-notation-line="open"])')
+            .first()
+            .evaluate((row: HTMLElement) => {
+                const list = row.closest<HTMLElement>("[data-notation-rows]")!;
+                const text = row.querySelector<HTMLElement>("[data-notation-line]")!;
+                const toggle = row.querySelector<HTMLElement>("button[aria-expanded]")!;
+                const before = row.querySelector<HTMLElement>('[data-notation-guide="0"]')!;
+                const restore = [list, text, toggle, before].map((element) => {
+                    const style = element.getAttribute("style") ?? "";
+                    return () => element.setAttribute("style", style);
+                });
+                list.style.width = "300px";
+                before.style.setProperty("--notation-guide-column", "4");
+                toggle.style.setProperty("--notation-guide-column", "4.5");
+                text.style.setProperty("--notation-columns", "5");
+                const box = toggle.getBoundingClientRect();
+                const gaps = {
+                    guide: box.left - before.getBoundingClientRect().right,
+                    text:
+                        text.getBoundingClientRect().left +
+                        parseFloat(getComputedStyle(text).paddingLeft) -
+                        box.right,
+                };
+                restore.forEach((undo) => undo());
+                return gaps;
+            });
+        expect(deep.guide).toBeGreaterThanOrEqual(0);
+        expect(deep.text).toBeGreaterThanOrEqual(0);
+        // The quiet guide lines of the other side lines show on the rows' surface.
+        const quiet = await notation
+            .locator("[data-notation-guide]:not([data-guide-current])")
+            .first()
+            .evaluate((guide) => {
+                const row = guide.parentElement!.querySelector("[data-notation-line]")!;
+                return {
+                    guide: getComputedStyle(guide).backgroundColor,
+                    surface: getComputedStyle(row).backgroundColor,
+                };
+            });
+        expect(contrastRatio(quiet.guide, [quiet.surface])).toBeGreaterThanOrEqual(1.7);
+        // The current move's fill keeps clear of its number.
+        const numberGap = await current.evaluate(
+            (cell) =>
+                cell.getBoundingClientRect().left -
+                cell.previousElementSibling!.getBoundingClientRect().right,
+        );
+        expect(numberGap).toBeCloseTo(2, 0);
         // The guide lines are painted over the rows' surface, gold around the current move.
         const guides = await notation
             .locator("[data-index]")
@@ -575,6 +713,10 @@ for (const colorScheme of ["light", "dark"] as const) {
             notation.getByRole("button", { name: "Expand all lines", exact: true }),
         ).toBeVisible();
         await page.mouse.move(0, 0);
+        // A folded line's size starts at the edge too where it wraps.
+        const folded = await lineStarts(notation);
+        expect(folded.kinds).toContain("summary");
+        for (const start of folded.starts) expect(Math.abs(start)).toBeLessThan(1);
         // The toggle of the folded line that holds the current move is gold; its siblings are not.
         const toggles = await notation
             .locator('[data-notation-line="folded"]')
