@@ -3542,7 +3542,7 @@ async function openFilesEntry(session, name, timeoutMs = FILES_PROBE_TIMEOUT_MS)
       () =>
         session
           .execute(
-            "return document.body.innerText.includes('verify:practice') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Open game')",
+            "return document.body.innerText.includes('verify:practice') && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Open chapter')",
           )
           .catch(() => false),
       { timeoutMs },
@@ -3560,7 +3560,7 @@ async function openFilesEntry(session, name, timeoutMs = FILES_PROBE_TIMEOUT_MS)
     () =>
       session
         .execute(
-          `const button = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Open game');
+          `const button = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Open chapter');
            if (!button) return false;
            const box = button.getBoundingClientRect();
            return {
@@ -3898,11 +3898,30 @@ async function verifyLinkedCollections(session, filesWorkspace, profileDirectory
   const row = await filesRowCoordinates(session, source.name);
   await clickAt(session, row.x, row.y);
   await waitFor(
+    "the linked collection's detail pane",
+    () =>
+      session.execute(
+        // Its actions stay disabled until the collection's state has been read.
+        `const pane = document.querySelector('[data-linked-collection=' + JSON.stringify(arguments[0]) + ']');
+         return Boolean(pane && [...pane.querySelectorAll('button')].some(node => node.textContent.trim() === 'Open database' && !node.disabled));`,
+        [collection.id],
+      ),
+    { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+  );
+  await openLibraryDetailMenu(session);
+  const replacePlayer = await reachableStableCoordinates(
+    session,
+    "the ⋯ menu's Replace player name entry",
+    LIBRARY_DETAIL_MENU_ITEM,
+    ["Replace player name"],
+  );
+  await clickAt(session, replacePlayer.x, replacePlayer.y);
+  await waitFor(
     "linked Library player-edit controls",
     () =>
       session.execute(
         `
-    const owner = document.querySelector('[data-linked-collection=' + JSON.stringify(arguments[0]) + ']');
+    const owner = document.querySelector('[role="dialog"]');
     if (!owner) return false;
     const values = [['Existing player name', 'Player'], ['Replacement player name', 'Edited Player']];
     for (const [label, value] of values) {
@@ -3915,25 +3934,13 @@ async function verifyLinkedCollections(session, filesWorkspace, profileDirectory
     }
     return true;
   `,
-        [collection.id],
       ),
     { timeoutMs: FILES_PROBE_TIMEOUT_MS },
   );
-  const save = await waitFor(
-    "linked Library player-edit Save",
-    () =>
-      session.execute(
-        `
-    const owner = document.querySelector('[data-linked-collection=' + JSON.stringify(arguments[0]) + ']');
-    const button = owner && [...owner.querySelectorAll('button')].find(node => node.textContent.trim() === 'Save');
-    if (!button || button.disabled) return false;
-    button.scrollIntoView({ block: 'center' });
-    const box = button.getBoundingClientRect();
-    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
-  `,
-        [collection.id],
-      ),
-    { timeoutMs: FILES_PROBE_TIMEOUT_MS },
+  const save = await reachableStableCoordinates(
+    session,
+    "linked Library player-edit Replace",
+    `[...document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent.trim() === 'Replace' && !node.disabled)`,
   );
   await clickAt(session, save.x, save.y);
   await waitFor(
