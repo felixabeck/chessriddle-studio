@@ -35305,3 +35305,18 @@ Second flake in the same test, found while proving the first and fixed in the sa
 
 Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-each=160 --workers=20`. With `rowVirtualizer.scrollToOffset(pending.offset)` in GameSelector switched off, the test went red 5/5 ("late row position moved when headings arrived"). The whole `files-preview.spec.ts` passed 31/31. review-correctness and review-root-cause: APPROVE.
 <!-- ledger-meta {"command":"close","effect_lines":7,"effect_sha256":"e3a8397a47911629a9d95ac446edda799193f5c27284f13eafa58cfd08d5f811","header_sha256":"09249647897c06da4d4ff742b10b515fab128e1f4730837feca6b8882b231550","header_status":"handled","input_sha256":"4e21255f35e253b35a8bca1ac9157896c67daac0b81cfbab03971b200fa3ec57","kind":"mutation-receipt","operation":"2ffad8ec5a22053f5c47fc96c81c04584a4bc08431ddf9ad2c8f625800cfe123","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-01"],"target":"f-20261219-01","v":1} -->
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### The Tournaments list of the downloaded database starts with events whose dates are garbage ("øøøø.øø.øø", "NaN-NaN-NaN")
+
+* **ID:** f-20261219-02 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code 2026-12-19, real 1.14.0 app with a copy of the built "Lumbra + Lichess" database, while capturing screenshots for chessriddle.com/studio
+* **Where:** `src/components/databases/TournamentTable.tsx` (default sort by date, newest first) and `src/components/databases/databaseColumns.tsx:55` (`formatEventDateRange`)
+* **Failure scenario:** open Lumbra + Lichess, click Tournaments. The first seven rows show `øøøø.øø.øø` or `NaN-NaN-NaN` as the date (event 349396 "FIDE World Cup 2023 Open Section", event 961015 "exe: Slovakia Open 2024 Bratislava"), then event 960856 "8th Oviedo Open" with `22/07/2022 – 23/07/2022`. The newest tournaments start below them.
+* **Defect:** `Events.StartDate` holds the source's unreadable date text unchanged, and the list sorts it as text, so anything starting with a letter or a large digit comes before every real date. A read-only query counts 7 such events.
+* **Next step:** store an unreadable event date as unknown when the database is built or imported, read `22/07/2022` as a date, and sort unknown dates last.
+* **Proof:** a test with the three stored forms above shows no raw text in the Date column and lists the newest dated event first; it goes red without the fix.
