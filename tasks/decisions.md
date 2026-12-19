@@ -21581,3 +21581,14 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** -
 * **Decided by:** Claude Code (Opus 5.5) drain, full auto, 2026-12-19 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"2d498201d08b6b1fc525f76cac9fc01430ad564b406da9f065b276259997164e","input_sha256":"b0306b74f40305e6197899e44fea7763ab95a6c2d4b51543a72f17e9fafdbc50","kind":"mutation-receipt","operation":"2f6e4e3c8a0fb1099c92289511d543e77869ffec902f2fdaaf33921c79c7dc8e","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-12"],"target":"decisions-ledger","v":1} -->
+
+### d-20261219-16 — Does the training column scroll, or the Variation Tree card clip, when the card's fixed parts and a readable list do not fit?
+
+* **Question:** The training tab's right column at 1440x900 has room for the Variation Tree card of about 225px after a verdict at 100% text, and 318px at 200%. The card's header, result banner and step buttons do not shrink, so with `min-height: 10rem` and `overflow: hidden` the moves shrank to a 15px sliver at 100% and the step buttons were cut out of the wheel's reach at 200%. Which gives way: the moves, or the column's fit?
+* **Governs:** f-20261219-05
+* **Chosen:** The card's minimum is its content (`min-height: min-content`), with the virtualized moves counted at a 5rem floor (`contain: size`). The column, already `overflow-y: auto`, scrolls; the sticky action dock keeps Next in view. At 1440x900 after a verdict it scrolls by about 135px; at scroll 0 the list sits under the dock.
+* **Rejected:** Keeping the column unscrolled at desktop (the first version's e2e check): the moves stay unreadable and the step buttons unreachable at 200%. Letting the card scroll itself: a third nested scroll area around the list, and the body collapses to nothing before the card scrolls. Moving the result banner into the scrolling body: the verdict scrolls out of view, against the website's layout the card copies.
+* **Reason:** Content that cannot be reached is the defect; a short column scrolling is the layout's existing fallback ("only a very short column scrolls as a whole"). Reversal path: restore `min-height: 10rem` on `.card` and `min-height: 2.5rem` without `contain` on `.notation` in `VariationTreeCard.module.css`, and the desktop `scrollTop === 0` check in `e2e/chessriddle-training.spec.ts`.
+* **Supersedes:** -
+* **Decided by:** Claude Code (Opus 5.5) drain, full auto, 2026-12-19 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"ec4579295ce9abaeaf01f92b406f13426c9581be396e7931c748a766f3b6d6bb","input_sha256":"a47dbc2d650cdf0b62997412916a67b5b30c3df019a7683be299cfaecebe3003","kind":"mutation-receipt","operation":"fa6c2e90146f1416b793869f419e50632d9e2195a52045ebf5c4afc828bf6e99","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-16"],"target":"decisions-ledger","v":1} -->
