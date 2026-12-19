@@ -107,6 +107,7 @@ const CLOSED_ERROR_COMMANDS = new Map<PropertyKey, new (cause: unknown) => Error
     ["coachPracticePuzzle", CoachCommandError],
     ["coachPracticeAttemptNote", CoachCommandError],
     ["reviewCacheReconcileSource", ReviewCacheCommandError],
+    ["reviewCacheSettledGames", ReviewCacheCommandError],
     ["reviewCachePruneSources", ReviewCacheCommandError],
     ["reviewCacheGetAnalysis", ReviewCacheCommandError],
     ["reviewCachePutAnalysis", ReviewCacheCommandError],

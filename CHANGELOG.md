@@ -23,6 +23,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Studio fetches the new games of these accounts by itself when it starts, so your statistics and the Coach stay up to date without a click.
 - A game without a start time that you saved into an account's file, for example one opened from Chess.com, no longer stops every later download of that account.
 
+### Coach
+
+- The Coach now sees the engine's evaluation after every move of your reviewed games, not only at the mistakes, and knows which engine made the review, how long it thought and how deep it got. You can ask about any move, for example one you spent five minutes on. Games that are already reviewed get this by themselves, without a new analysis.
+- You can ask the Coach to have your games reviewed, up to 20 at a time. It knows which of your games have no review yet and why, and puts the ones you ask for first. This also works for games older than 12 months and with automatic review off. Your engine reviews them in the background while you go on, and nothing is written into your files.
+
 ## 1.14.0
 
 ### Library

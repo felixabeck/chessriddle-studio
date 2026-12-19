@@ -10,11 +10,7 @@ import type {
 import { matchUserSide } from "@/state/ownGamesIdentity";
 import { databaseGameHeaders } from "@/utils/databaseGameTree";
 import type { TreeState } from "@/utils/treeReducer";
-import {
-    isCancelledError,
-    walkSourceListing,
-    type WalkSourceListingDeps,
-} from "./backgroundReviewer";
+import { isCancelledError, walkSourceListing, type WalkSourceListingDeps } from "./sourceListing";
 import { MAX_EXISTS_QUERY_KEYS, MAX_LOOKED_AT_GAMES } from "./gameHistory";
 import { sheetUserResult } from "./gameSheet";
 import {

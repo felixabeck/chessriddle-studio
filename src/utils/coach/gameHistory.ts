@@ -9,7 +9,7 @@ import { matchUserSide } from "@/state/ownGamesIdentity";
 import { commentedGameText } from "@/utils/coachContext";
 import { databaseGameHeaders } from "@/utils/databaseGameTree";
 import type { TreeNode, TreeState } from "@/utils/treeReducer";
-import { isCancelledError, walkSourceListing } from "./backgroundReviewer";
+import { isCancelledError, walkSourceListing } from "./sourceListing";
 import {
     buildGameNoteSnapshotFromTree,
     type GameNoteBoardSnapshot,

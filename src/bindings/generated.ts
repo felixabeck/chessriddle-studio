@@ -2767,6 +2767,14 @@ async reviewCacheReconcileSource(sourceId: string, rulesVersion: number, sheetVe
     else return { status: "error", error: e  as any };
 }
 },
+async reviewCacheSettledGames(sourceId: string, rulesVersion: number, contentIds: string[]) : Promise<Result<SettledGame[], ReviewCacheError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("review_cache_settled_games", { sourceId, rulesVersion, contentIds }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async reviewCachePruneSources(activeSourceIds: string[], rulesVersion: number) : Promise<Result<ReviewCacheCounts, ReviewCacheError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("review_cache_prune_sources", { activeSourceIds, rulesVersion }) };
@@ -5305,7 +5313,12 @@ forbidden?: string[] }
  */
 export type PdfBookHandle = { id: PathRef; kind: PdfBookHandleKind }
 export type PdfBookHandleKind = "pdfBook"
-export type PendingGame = { contentId: string; priorFailedAttempts: number }
+export type PendingGame = { contentId: string; priorFailedAttempts: number; 
+/**
+ * The game has a current review and only its sheet is due: no engine is needed while its
+ * analysis is stored.
+ */
+sheetOnly: boolean }
 /**
  * Source of an activity update during a running personal Coach turn (Carried item 5).
  */
@@ -5563,7 +5576,16 @@ export type PersonalToolCall =
 /**
  * The practice state and results per repertoire file over the last `days`.
  */
-{ kind: "practiceResults"; days: number; file?: string | null }
+{ kind: "practiceResults"; days: number; file?: string | null } | 
+/**
+ * The player's own games that have no review, and why. Dates are keys (`YYYYMMDD`), the
+ * opponent's name is folded to lower case.
+ */
+{ kind: "unreviewedGames"; startDateKey?: string | null; endDateKey?: string | null; opponentLower?: string | null; limit: number } | 
+/**
+ * Puts own games, by their 12-character identifiers, at the front of the background review.
+ */
+{ kind: "requestReviews"; games: string[] }
 /**
  * Emitted to the same window when native code stops waiting for a call.
  */
@@ -5571,7 +5593,7 @@ export type PersonalToolCancel = { turn: string; call: string }
 /**
  * Why the renderer could not answer, as the model reads it.
  */
-export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | "tooSlow" | "noRepertoire"
+export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | "tooSlow" | "noRepertoire" | "reviewsUnavailable"
 /**
  * The renderer's answer to one call.
  */
@@ -6518,6 +6540,23 @@ export type SeenGameInput = { contentId: string; rowNumber: number; userRating: 
  * The games a user selected in a game list: every result of its search but some, or a list.
  */
 export type SelectedGames = { kind: "all"; except: number[] } | { kind: "only"; ids: number[] }
+export type SettledGame = { contentId: string; state: SettledGameState }
+/**
+ * How automatic review is done with a listed game. A request tries only a `Failed` one again.
+ */
+export type SettledGameState = 
+/**
+ * `read_game` can read its review.
+ */
+"reviewed" | 
+/**
+ * Too short or too long to review.
+ */
+"skipped" | 
+/**
+ * Given up after [`MAX_FAILED_ATTEMPTS`] failed tries.
+ */
+"failed"
 /**
  * The player's result in a game, from their side.
  */

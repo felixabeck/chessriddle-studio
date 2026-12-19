@@ -42,8 +42,9 @@ vi.mock("@/utils/db", async (importOriginal) => ({
     getDatabases: mocks.getDatabases,
 }));
 
-const { answerPersonalTool, buildCoachOverview, MAX_TOOL_ANSWER_BYTES, numberedLine } =
+const { answerPersonalTool, buildCoachOverview, numberedLine } =
     await import("./personalToolHandlers");
+const { MAX_TOOL_ANSWER_BYTES } = await import("./personalToolAnswer");
 
 const workspace = { id: { id: "ws" }, kind: "fileWorkspace" } as unknown as FileWorkspaceHandle;
 const database: DatabaseHandle = { id: "mega", kind: "database" } as unknown as DatabaseHandle;

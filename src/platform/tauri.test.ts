@@ -77,6 +77,7 @@ const mocks = vi.hoisted(() => ({
     coachPracticePuzzle: vi.fn(),
     coachPracticeAttemptNote: vi.fn(),
     reviewCacheReconcileSource: vi.fn(),
+    reviewCacheSettledGames: vi.fn(),
     reviewCachePruneSources: vi.fn(),
     reviewCacheGetAnalysis: vi.fn(),
     reviewCachePutAnalysis: vi.fn(),
@@ -612,6 +613,7 @@ test.each([
 
 test.each([
     "reviewCacheReconcileSource",
+    "reviewCacheSettledGames",
     "reviewCachePruneSources",
     "reviewCacheGetAnalysis",
     "reviewCachePutAnalysis",
@@ -625,6 +627,8 @@ test.each([
         switch (command) {
             case "reviewCacheReconcileSource":
                 return tauri.reviewCacheReconcileSource("database:mine.db3", 1, 1, [], true);
+            case "reviewCacheSettledGames":
+                return tauri.reviewCacheSettledGames("database:mine.db3", 1, [key]);
             case "reviewCachePruneSources":
                 return tauri.reviewCachePruneSources([], 1);
             case "reviewCacheGetAnalysis":
@@ -1428,6 +1432,7 @@ vi.mock("@/bindings/generated", () => ({
         coachPracticeAttemptNote: mocks.coachPracticeAttemptNote,
         coachImportCompare: mocks.coachImportCompare,
         reviewCacheReconcileSource: mocks.reviewCacheReconcileSource,
+        reviewCacheSettledGames: mocks.reviewCacheSettledGames,
         reviewCachePruneSources: mocks.reviewCachePruneSources,
         reviewCacheGetAnalysis: mocks.reviewCacheGetAnalysis,
         reviewCachePutAnalysis: mocks.reviewCachePutAnalysis,

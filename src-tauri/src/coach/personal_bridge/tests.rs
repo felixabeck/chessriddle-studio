@@ -431,3 +431,131 @@ async fn failures_reach_the_model_as_codes_and_a_cancelled_turn_ends() {
         .await
         .is_none());
 }
+
+#[test]
+fn the_review_tools_check_their_arguments_before_the_window_is_asked() {
+    let filtered = unreviewed_games(
+        r#"{"start_date":"2024-05-01","end_date":"2024-05-31","opponent":" MÜLLER ","limit":20}"#,
+    );
+    assert_eq!(
+        filtered,
+        Ok(PersonalToolCall::UnreviewedGames {
+            start_date_key: Some("20240501".into()),
+            end_date_key: Some("20240531".into()),
+            opponent_lower: Some("müller".into()),
+            limit: 20,
+        })
+    );
+    assert_eq!(
+        unreviewed_games("{}"),
+        Ok(PersonalToolCall::UnreviewedGames {
+            start_date_key: None,
+            end_date_key: None,
+            opponent_lower: None,
+            limit: 10,
+        })
+    );
+    for arguments in [
+        json!({ "start_date": "2024" }),
+        json!({ "start_date": "2024-06-01", "end_date": "2024-05-01" }),
+        json!({ "opponent": " " }),
+        json!({ "limit": 0 }),
+        json!({ "limit": 21 }),
+        json!({ "color": "white" }),
+    ] {
+        assert!(
+            unreviewed_games(&arguments.to_string()).is_err(),
+            "{arguments}"
+        );
+    }
+
+    // One identifier written twice, in another spelling, is one request.
+    assert_eq!(
+        request_reviews(r#"{"games":["0123456789ab"," 0123456789AB ","ffffffffffff"]}"#),
+        Ok(PersonalToolCall::RequestReviews {
+            games: vec!["0123456789ab".into(), "ffffffffffff".into()]
+        })
+    );
+    let many: Vec<String> = (0..=MAX_REQUESTED_REVIEWS)
+        .map(|n| format!("{n:012x}"))
+        .collect();
+    assert!(request_reviews(&json!({ "games": many[1..] }).to_string()).is_ok());
+    for arguments in [
+        json!({ "games": many }),
+        json!({ "games": [] }),
+        json!({ "games": ["d3f9a1c:4711"] }),
+        json!({}),
+    ] {
+        assert!(
+            request_reviews(&arguments.to_string()).is_err(),
+            "{arguments}"
+        );
+    }
+}
+
+#[test]
+fn a_review_store_that_cannot_be_read_is_not_blamed_on_the_players_files() {
+    let answer = error_code_result(PersonalToolErrorCode::ReviewsUnavailable);
+    assert!(answer.contains("reviewsUnavailable"));
+    assert!(answer.contains("Nothing was requested."));
+    assert!(!answer.contains("files"));
+}
+
+#[tokio::test]
+async fn the_review_tools_are_offered_asked_for_and_fenced() {
+    let specs = tool_specs();
+    for name in [UNREVIEWED_GAMES, REQUEST_REVIEWS] {
+        assert!(specs.iter().any(|spec| spec.name == name), "{name}");
+    }
+
+    let list = list();
+    let (tools, fake) = tools_with(&list, Ok(ok("1 open")));
+    for (name, arguments, tag, asked) in [
+        (
+            UNREVIEWED_GAMES,
+            json!({ "limit": 3 }),
+            "unreviewed_games_result",
+            PersonalToolCall::UnreviewedGames {
+                start_date_key: None,
+                end_date_key: None,
+                opponent_lower: None,
+                limit: 3,
+            },
+        ),
+        (
+            REQUEST_REVIEWS,
+            json!({ "games": ["0123456789ab"] }),
+            "request_reviews_result",
+            PersonalToolCall::RequestReviews {
+                games: vec!["0123456789ab".into()],
+            },
+        ),
+    ] {
+        let (result, activities) = run(&tools, call(name, arguments)).await;
+        assert_eq!(
+            result.unwrap(),
+            format!("<{tag}>\n1 open\n</{tag}>"),
+            "{name}"
+        );
+        assert_eq!(activities, [PersonalActivity::finding_games()], "{name}");
+        assert_eq!(fake.asked.lock().unwrap().last(), Some(&asked));
+    }
+    // Refused arguments never reach the window.
+    let before = fake.asked.lock().unwrap().len();
+    let (refused, _) = run(&tools, call(REQUEST_REVIEWS, json!({ "games": [] }))).await;
+    assert!(refused.unwrap().contains("Invalid arguments"));
+    assert_eq!(fake.asked.lock().unwrap().len(), before);
+
+    let (tools, _) = tools_with(
+        &list,
+        Ok(PersonalToolOutcome::Error {
+            code: PersonalToolErrorCode::ReviewsUnavailable,
+        }),
+    );
+    let (result, _) = run(
+        &tools,
+        call(REQUEST_REVIEWS, json!({ "games": ["0123456789ab"] })),
+    )
+    .await;
+    assert!(result.unwrap().contains("reviewsUnavailable"));
+}

@@ -32,7 +32,7 @@ pub(crate) const READ_GAME: &str = "read_game";
 /// Maximum characters of the opponent or opening text of `find_games`.
 const MAX_GAME_SEARCH_CHARS: usize = 64;
 /// How many games `find_games` answers when the call names no count.
-const DEFAULT_FOUND_GAMES: u32 = 10;
+pub(super) const DEFAULT_FOUND_GAMES: u32 = 10;
 /// How many lines of openings `find_games` answers with `group_by`; the rest are summed up in one
 /// line.
 const MAX_OPENING_GROUPS: usize = 40;
@@ -195,13 +195,13 @@ struct ReadGameArgs {
 }
 
 /// A date argument as a date key (`YYYY-MM-DD` → `YYYYMMDD`), or `None` when it is not a date.
-fn date_key(raw: &str) -> Option<String> {
+pub(super) fn date_key(raw: &str) -> Option<String> {
     parse_calendar_date(raw).map(|date| date.format("%Y%m%d").to_string())
 }
 
 /// A search text: trimmed and plain (1 to 64 characters, no control characters), folded with
 /// `to_lowercase`.
-fn search_text(raw: &str) -> Option<String> {
+pub(super) fn search_text(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     super::plain(trimmed, MAX_GAME_SEARCH_CHARS).then(|| trimmed.to_lowercase())
 }

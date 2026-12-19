@@ -1,0 +1,44 @@
+import type { PersonalToolOutcome } from "@/bindings";
+import { sanitizePageContextText } from "@/state/pageContext";
+
+/** Most bytes of an answer; must match `MAX_TOOL_ANSWER_BYTES` in `personal_bridge.rs`. */
+export const MAX_TOOL_ANSWER_BYTES = 24 * 1024;
+/** Room an answer keeps for the line saying it was cut. */
+const CUT_NOTE_BYTES = 64;
+
+const encoder = new TextEncoder();
+const bytes = (text: string) => encoder.encode(text).length;
+
+/**
+ * A name from the player's files as one line of text: control characters (which native code
+ * refuses in the overview) become spaces, line ends included.
+ */
+export function clean(text: string): string {
+    return sanitizePageContextText(text).replace(/\n/g, " ").trim();
+}
+
+/** Lines joined until `budget` bytes; `cut` when a line did not fit. */
+export function within(lines: readonly string[], budget: number): { text: string; cut: boolean } {
+    const kept: string[] = [];
+    let used = 0;
+    for (const line of lines) {
+        const size = bytes(line) + 1;
+        if (used + size > budget) return { text: kept.join("\n"), cut: true };
+        kept.push(line);
+        used += size;
+    }
+    return { text: kept.join("\n"), cut: false };
+}
+
+/** The call could not be answered, for `code`. */
+export function error(
+    code: Extract<PersonalToolOutcome, { kind: "error" }>["code"],
+): PersonalToolOutcome {
+    return { kind: "error", code };
+}
+
+/** An answer of whole lines within the native bound; a cut one says so. */
+export function ok(text: string): PersonalToolOutcome {
+    const { text: shown, cut } = within(text.split("\n"), MAX_TOOL_ANSWER_BYTES - CUT_NOTE_BYTES);
+    return { kind: "ok", text: cut ? `${shown}\n(cut to fit)` : shown };
+}

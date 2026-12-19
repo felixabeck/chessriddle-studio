@@ -103,19 +103,19 @@ player's reference database about the position on the board.",
 };
 
 /// Maximum UTF-8 byte length of the review packet of a board part (step 4, K2).
-pub(crate) const MAX_REVIEW_PACKET_BYTES: usize = 8 * 1024;
+pub(crate) const MAX_REVIEW_PACKET_BYTES: usize = 12 * 1024;
 /// Maximum UTF-8 byte length of the clock times of a board part (f-20261215-18).
 pub(crate) const MAX_CLOCK_TIMES_BYTES: usize = 4 * 1024;
 /// Maximum byte length of the player's kinds of mistake in a board part (K1).
 pub(crate) const MAX_MISTAKE_KINDS_BYTES: usize = 1024;
 /// Maximum byte length of the game note in a board part (K1).
 pub(crate) const MAX_BOARD_GAME_NOTE_BYTES: usize = 3 * 1024;
-/// Maximum byte length of a board part's text: its contents (game 24, repertoire 8, stored review 12,
+/// Maximum byte length of a board part's text: its contents (game 24, repertoire 8, stored review 16,
 /// clock times 4, kinds of mistake 1, game note 3 KiB) plus 1.5 KiB of headings, fences and position
-/// lines. The stored review stands where the smaller review packet (8 KiB) would.
+/// lines. The stored review stands where the smaller review packet (12 KiB) would.
 /// Each content is bounded on its own; the tests prove the sum.
 #[cfg(test)]
-pub(crate) const MAX_BOARD_PART_BYTES: usize = 53 * 1024 + 512;
+pub(crate) const MAX_BOARD_PART_BYTES: usize = 57 * 1024 + 512;
 
 const NO_MISTAKE_KINDS_LINE: &str = "The player has not set up kinds of mistake.";
 pub(crate) const NO_GAME_NOTE_LINE: &str = "There is no game note for this game yet.";
@@ -788,7 +788,7 @@ fn validate_page_text(page_text: Option<String>) -> Result<Option<String>, Coach
 }
 
 /// Checks a board part: the position, the game, the engine and the repertoire within their bounds,
-/// and the part's own: the review packet within 8 KiB, the clock
+/// and the part's own: the review packet within 12 KiB, the clock
 /// times within 4 KiB and an analysis key of 64 hex digits.
 fn validate_board(
     board: PersonalBoardInput,
@@ -6973,10 +6973,11 @@ pub(crate) mod tests {
         assert!(outside.contains("Position the player is looking at (FEN):"));
 
         // The whole input at the board: the briefing at its bound, the open page part and the
-        // board part, without the question, within 116 KiB (87 KiB before the profile of step 18,
+        // board part, without the question, within 120 KiB (87 KiB before the profile of step 18,
         // 91 KiB before the background of step 19, 131 KiB before the calendar of step 20, 136 KiB
         // before step 21 made the background a look-up, 106 KiB before the 2 KiB procedures index,
-        // 108 KiB before the clock times, 112 KiB before the stored review).
+        // 108 KiB before the clock times, 112 KiB before the stored review, 116 KiB before the
+        // evaluation after every move).
         let briefing = "b".repeat(personal_briefing::MAX_BRIEFING_TOTAL_BYTES);
         let page_text = "p".repeat(MAX_PAGE_TEXT_BYTES);
         let message = compose_user_message(
@@ -6986,7 +6987,7 @@ pub(crate) mod tests {
             Some(&largest),
             "",
         );
-        const MAX_BOARD_TURN_INPUT_BYTES: usize = 116 * 1024;
+        const MAX_BOARD_TURN_INPUT_BYTES: usize = 120 * 1024;
         assert!(
             message.len() <= MAX_BOARD_TURN_INPUT_BYTES,
             "input is {} bytes",

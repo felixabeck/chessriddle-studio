@@ -16,7 +16,7 @@ import {
 } from "@/state/accountDownload";
 import { addRecentFileAtom, sessionsAtom } from "@/state/atoms";
 import { getMainLine } from "@/utils/chess";
-import { walkSourceListing } from "@/utils/coach/backgroundReviewer";
+import { walkSourceListing } from "@/utils/coach/sourceListing";
 import { openDatabaseGame } from "@/utils/databaseGame";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import type { DatabaseList } from "@/utils/db";

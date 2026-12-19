@@ -10,6 +10,7 @@ import {
   backgroundReviewTriggerAtom,
   enginesAtom,
   INITIAL_BACKGROUND_REVIEW_STATE,
+  reviewRequestsAtom,
 } from "@/state/atoms";
 
 const mocks = vi.hoisted(() => ({
@@ -126,6 +127,36 @@ describe("BackgroundReviewHost", () => {
 
     expect(loadDriver).toHaveBeenCalledOnce();
     expect(startProductionBackgroundReviewer).toHaveBeenCalledWith(store, 0);
+  });
+
+  test("a requested review counts like automatic review before the driver runs", async () => {
+    const store = createStore();
+    store.set(backgroundReviewStateAtom, INITIAL_BACKGROUND_REVIEW_STATE);
+    store.set(backgroundReviewSettingsAtom, { enabled: false, includeOlderGames: false });
+    store.set(backgroundReviewPausedAtom, false);
+    store.set(reviewRequestsAtom, []);
+    await store.set(enginesAtom, []);
+    const loadDriver = vi.fn().mockRejectedValue(new Error("chunk failed"));
+    await act(async () => {
+      root.render(
+        <BackgroundReviewHost jotaiStore={store} startupDelayMs={100} loadDriver={loadDriver} />,
+      );
+    });
+    expect(store.get(backgroundReviewStateAtom).phase).toBe("off");
+
+    await act(async () => {
+      store.set(reviewRequestsAtom, [
+        { sourceId: "database:mine.db3", contentId: "a".repeat(64), requestedAt: 1 },
+      ]);
+    });
+    expect(store.get(backgroundReviewStateAtom).phase).toBe("noEngine");
+
+    await act(async () => {
+      vi.advanceTimersByTime(100);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(store.get(backgroundReviewStateAtom).phase).toBe("startFailed");
   });
 
   test("sets phase to startFailed and warns if loading the driver rejects", async () => {

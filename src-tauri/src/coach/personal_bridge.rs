@@ -1,6 +1,7 @@
 //! The personal Coach's renderer-served tools (step 18, G): the repertoire, the opponent
-//! preparation and the practice results live in the renderer, which owns the repertoire index,
-//! the preparation matcher and the practice decks. The turn asks the window that started it with
+//! preparation, the practice results and the reviews on request live in the renderer, which owns
+//! the repertoire index, the preparation matcher, the practice decks, and the player's own names,
+//! game sources and review queue. The turn asks the window that started it with
 //! a typed [`PersonalToolRequest`]; the window answers with `personal_tool_answer`.
 //!
 //! Lifecycle: every request holds one entry in [`ToolRequests`], removed on every exit (answered,
@@ -30,13 +31,17 @@ use super::{
     error::CoachError,
     personal::PersonalActivity,
     personal_databases::{resolve_position, LookupFailure, LookupList},
+    personal_games::{date_key, search_text, DEFAULT_FOUND_GAMES},
     personal_tools::{bound_tool_result, coded_error_result, error_result},
+    review_cache::{normalized_game_id, MAX_FOUND_GAMES},
 };
 use crate::infra::path_authority::DatabaseHandle;
 
 pub(crate) const REPERTOIRE_LOOKUP: &str = "repertoire_lookup";
 pub(crate) const OPPONENT_PREPARATION: &str = "opponent_preparation";
 pub(crate) const PRACTICE_RESULTS: &str = "practice_results";
+pub(crate) const UNREVIEWED_GAMES: &str = "unreviewed_games";
+pub(crate) const REQUEST_REVIEWS: &str = "request_reviews";
 
 /// How long native code waits for the window's answer; the renderer answers `tooSlow` itself
 /// after 20 s, before this.
@@ -54,6 +59,8 @@ const DEFAULT_PRACTICE_DAYS: u32 = 30;
 const MAX_PREPARATION_MIN_GAMES: u32 = 20;
 /// Most characters of a repertoire file name in `practice_results`.
 const MAX_FILE_NAME_CHARS: usize = 200;
+/// Most games one `request_reviews` call takes.
+const MAX_REQUESTED_REVIEWS: usize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -96,6 +103,21 @@ pub(crate) enum PersonalToolCall {
         #[specta(optional)]
         file: Option<String>,
     },
+    /// The player's own games that have no review, and why. Dates are keys (`YYYYMMDD`), the
+    /// opponent's name is folded to lower case.
+    #[serde(rename_all = "camelCase")]
+    UnreviewedGames {
+        #[specta(optional)]
+        start_date_key: Option<String>,
+        #[specta(optional)]
+        end_date_key: Option<String>,
+        #[specta(optional)]
+        opponent_lower: Option<String>,
+        limit: u32,
+    },
+    /// Puts own games, by their 12-character identifiers, at the front of the background review.
+    #[serde(rename_all = "camelCase")]
+    RequestReviews { games: Vec<String> },
 }
 
 /// Emitted to the window that started the turn.
@@ -124,6 +146,7 @@ pub(crate) enum PersonalToolErrorCode {
     NotFound,
     TooSlow,
     NoRepertoire,
+    ReviewsUnavailable,
 }
 
 /// The renderer's answer to one call.
@@ -390,6 +413,25 @@ struct PracticeResultsArgs {
     file: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnreviewedGamesArgs {
+    #[serde(default)]
+    start_date: Option<String>,
+    #[serde(default)]
+    end_date: Option<String>,
+    #[serde(default)]
+    opponent: Option<String>,
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RequestReviewsArgs {
+    games: Vec<String>,
+}
+
 fn color_parameter(description: &str) -> Value {
     json!({ "type": "string", "enum": ["white", "black"], "description": description })
 }
@@ -449,6 +491,46 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
                 "additionalProperties": false
             }),
         },
+        ToolSpec {
+            name: UNREVIEWED_GAMES,
+            description: "The player's own games that have no review yet, newest first, each with \
+                          its identifier and the reason: waiting, older than automatic review \
+                          covers, automatic review off, too short or too long, or failed. Also \
+                          says how many matching games are reviewed and what the background \
+                          review is doing. Use it when find_games does not find a game.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "start_date": { "type": "string", "description": "First date of the games, YYYY-MM-DD." },
+                    "end_date": { "type": "string", "description": "Last date of the games, YYYY-MM-DD." },
+                    "opponent": { "type": "string", "description": "Part of the opponent's name (up to 64 characters, any case)." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_FOUND_GAMES, "description": format!("How many games to answer (1 to {MAX_FOUND_GAMES}, default {DEFAULT_FOUND_GAMES}).") }
+                },
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: REQUEST_REVIEWS,
+            description: "Have Studio review games the player played, by their identifiers from \
+                          unreviewed_games: up to 20 per call, also old games and with automatic \
+                          review off. The player's engine reviews them one after the other in \
+                          the background on this computer; the answer says what was queued, not \
+                          what the review found. Nothing is written into the player's files.",
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "games": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "minItems": 1,
+                        "maxItems": MAX_REQUESTED_REVIEWS,
+                        "description": "The games' identifiers: the 12 characters in brackets."
+                    }
+                },
+                "required": ["games"],
+                "additionalProperties": false
+            }),
+        },
     ]
 }
 
@@ -473,6 +555,10 @@ fn error_code_result(code: PersonalToolErrorCode) -> String {
         PersonalToolErrorCode::NoRepertoire => coded_error_result(
             "noRepertoire",
             "The player has no repertoire files for this, or none could be read.",
+        ),
+        PersonalToolErrorCode::ReviewsUnavailable => coded_error_result(
+            "reviewsUnavailable",
+            "Studio's store of reviews cannot be read right now. Nothing was requested.",
         ),
     }
 }
@@ -510,6 +596,8 @@ impl<'a> BridgeTools<'a> {
                 "preparation_result",
             ),
             PRACTICE_RESULTS => (self.practice_results(&call.arguments), "practice_result"),
+            UNREVIEWED_GAMES => (unreviewed_games(&call.arguments), "unreviewed_games_result"),
+            REQUEST_REVIEWS => (request_reviews(&call.arguments), "request_reviews_result"),
             _ => return None,
         };
         let request = match request {
@@ -600,6 +688,66 @@ impl<'a> BridgeTools<'a> {
     }
 }
 
+/// Checks `unreviewed_games`' arguments with the rules of `find_games`.
+fn unreviewed_games(arguments: &str) -> Result<PersonalToolCall, String> {
+    let invalid = |detail: &str| error_result(&format!("Invalid arguments: {detail}"));
+    let args = serde_json::from_str::<UnreviewedGamesArgs>(arguments).map_err(|_| {
+        invalid(&format!(
+            "expected {{ start_date?, end_date?: YYYY-MM-DD, opponent?: string, limit?: \
+             1-{MAX_FOUND_GAMES} }}."
+        ))
+    })?;
+    let date = |raw: Option<String>| {
+        raw.map(|raw| {
+            date_key(&raw)
+                .ok_or_else(|| invalid("start_date and end_date must be valid YYYY-MM-DD dates."))
+        })
+        .transpose()
+    };
+    let (start_date_key, end_date_key) = (date(args.start_date)?, date(args.end_date)?);
+    if matches!((&start_date_key, &end_date_key), (Some(start), Some(end)) if start > end) {
+        return Err(invalid("end_date must be on or after start_date."));
+    }
+    let opponent_lower = args
+        .opponent
+        .map(|raw| search_text(&raw).ok_or_else(|| invalid("opponent must be 1 to 64 characters.")))
+        .transpose()?;
+    let limit = args.limit.unwrap_or(DEFAULT_FOUND_GAMES);
+    if !(1..=MAX_FOUND_GAMES).contains(&limit) {
+        return Err(invalid(&format!(
+            "limit must be between 1 and {MAX_FOUND_GAMES}."
+        )));
+    }
+    Ok(PersonalToolCall::UnreviewedGames {
+        start_date_key,
+        end_date_key,
+        opponent_lower,
+        limit,
+    })
+}
+
+/// Checks `request_reviews`' identifiers; one named twice is requested once.
+fn request_reviews(arguments: &str) -> Result<PersonalToolCall, String> {
+    let invalid = || {
+        error_result(&format!(
+            "Invalid arguments: expected {{ games: 1 to {MAX_REQUESTED_REVIEWS} identifiers of 12 \
+             characters from unreviewed_games }}."
+        ))
+    };
+    let args = serde_json::from_str::<RequestReviewsArgs>(arguments).map_err(|_| invalid())?;
+    if !(1..=MAX_REQUESTED_REVIEWS).contains(&args.games.len()) {
+        return Err(invalid());
+    }
+    let mut games = Vec::with_capacity(args.games.len());
+    for written in &args.games {
+        let id = normalized_game_id(written).ok_or_else(invalid)?;
+        if !games.contains(&id) {
+            games.push(id);
+        }
+    }
+    Ok(PersonalToolCall::RequestReviews { games })
+}
+
 fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
     match request {
         PersonalToolCall::RepertoireLookup { .. } => PersonalActivity::reading_repertoire(),
@@ -607,6 +755,9 @@ fn activity_of(request: &PersonalToolCall) -> PersonalActivity {
             PersonalActivity::preparing_opponent(Some(player))
         }
         PersonalToolCall::PracticeResults { .. } => PersonalActivity::reading_practice(),
+        PersonalToolCall::UnreviewedGames { .. } | PersonalToolCall::RequestReviews { .. } => {
+            PersonalActivity::finding_games()
+        }
     }
 }
 

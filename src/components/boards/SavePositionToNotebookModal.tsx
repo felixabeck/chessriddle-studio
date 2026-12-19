@@ -14,7 +14,7 @@ import { shownTree } from "@/state/store/shownTree";
 import { safeFailureContext, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { coachRouteSearch } from "@/routes/coach";
-import { isCancelledError } from "@/utils/coach/backgroundReviewer";
+import { isCancelledError } from "@/utils/coach/sourceListing";
 import {
   buildLessonDefaultsFromTree,
   lessonOriginLabel,

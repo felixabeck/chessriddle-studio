@@ -14,10 +14,17 @@ import {
 import type { RepertoireComparison } from "@/utils/gameReviewRepertoire";
 import { formatScore, getCPLoss } from "@/utils/score";
 import { truncateUtf8CodePoints } from "./reviewDocuments";
+import { MAX_REVIEW_EVALUATIONS_BYTES, reviewEvaluationsText } from "./reviewEvaluations";
 import type { GameHeaders, ReportSummary, TreeNode } from "@/utils/treeReducer";
 
-/** The bound of the review packet a personal turn at the board carries (step 4, K2). */
-export const MAX_REVIEW_PACKET_BYTES = 8 * 1024;
+/** The bound of what the review found: the packet without the evaluations after it. */
+export const MAX_REVIEW_FINDINGS_BYTES = 8 * 1024;
+/**
+ * The bound of the review packet a personal turn at the board carries (step 4, K2); must match
+ * `MAX_REVIEW_PACKET_BYTES` in `src-tauri/src/coach/personal.rs`.
+ */
+export const MAX_REVIEW_PACKET_BYTES = MAX_REVIEW_FINDINGS_BYTES + MAX_REVIEW_EVALUATIONS_BYTES;
+const EVALUATIONS_SEPARATOR = "\n\n";
 
 /**
  * What the review packet is written from. Everything is plain data, so the board (from the tab)
@@ -145,7 +152,7 @@ function loss(moment: KeyMomentItem): number {
  */
 export function buildReviewPacket(
     input: ReviewPacketInput,
-    maxBytes: number = MAX_REVIEW_PACKET_BYTES,
+    maxBytes: number = MAX_REVIEW_FINDINGS_BYTES,
 ): string | null {
     if (!input.judgements.summaryCurrent) return null;
     const { headers, userSide } = input;
@@ -206,7 +213,9 @@ export function buildReviewPacket(
 
 /**
  * The review packet of a game in hand: the tree with its review, the user's own names and the
- * repertoire comparison. Computes the same judgements and key moments the Review panel shows.
+ * repertoire comparison. Computes the same judgements and key moments the Review panel shows, and
+ * adds what made the review and the evaluation after every move, within
+ * `MAX_REVIEW_EVALUATIONS_BYTES` beside the findings' `maxFindingsBytes`.
  */
 export function reviewPacketFromGame({
     root,
@@ -214,26 +223,26 @@ export function reviewPacketFromGame({
     summary,
     userSide,
     repertoire,
-    maxBytes,
+    maxFindingsBytes,
 }: {
     root: TreeNode;
     headers: GameHeaders;
     summary: ReportSummary | null;
     userSide: Color | null;
     repertoire: RepertoireComparison | null;
-    maxBytes?: number;
+    maxFindingsBytes?: number;
 }): string | null {
     const judgements = resolveMainlineJudgements({ root, summary, userSide });
-    if (!judgements.summaryCurrent) return null;
+    if (!summary || !judgements.summaryCurrent) return null;
     const timeUsage = getMoveTimeUsage(root, headers);
     const moments = buildKeyMomentItems({
         root,
         judgements,
-        facts: summary?.facts,
+        facts: summary.facts,
         gameSummary: summarizeGame(root),
         timeUsage,
     });
-    return buildReviewPacket(
+    const findings = buildReviewPacket(
         {
             headers,
             userSide,
@@ -243,6 +252,13 @@ export function reviewPacketFromGame({
             timeUsage,
             repertoire,
         },
-        maxBytes,
+        maxFindingsBytes,
     );
+    if (findings === null) return null;
+    const evaluations = reviewEvaluationsText(
+        root,
+        summary,
+        MAX_REVIEW_EVALUATIONS_BYTES - bytes(EVALUATIONS_SEPARATOR),
+    );
+    return `${findings}${EVALUATIONS_SEPARATOR}${evaluations}`;
 }

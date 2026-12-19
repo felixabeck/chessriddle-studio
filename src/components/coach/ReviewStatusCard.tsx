@@ -81,8 +81,8 @@ export function ReviewStatusCard({
 }: ReviewStatusCardProps) {
   const { t } = useTranslation();
   const showNoEngineNotice = state.phase === "noEngine";
+  // Also with automatic review off: a requested review runs then, and can be paused.
   const canPauseOrResume =
-    settings.enabled &&
     state.phase !== "off" &&
     state.phase !== "noEngine" &&
     state.phase !== "storeUnavailable" &&

@@ -9,6 +9,7 @@ import {
   backgroundReviewTriggerAtom,
   derivePreStartBackgroundReviewPhase,
   enginesAtom,
+  reviewRequestsAtom,
 } from "@/state/atoms";
 import { BACKGROUND_REVIEW_STARTUP_DELAY_MS } from "@/state/backgroundReviewSettings";
 
@@ -51,12 +52,14 @@ export function BackgroundReviewHost({
       const paused = jotaiStore.get(backgroundReviewPausedAtom);
       const engines = jotaiStore.get(enginesAtom) ?? [];
       const activeUserReports = jotaiStore.get(activeUserReportsAtom);
+      const hasRequests = jotaiStore.get(reviewRequestsAtom).length > 0;
       const hasLocalEngine = engines.some((engine) => engine.type === "local");
       const phase =
-        startFailed && settings.enabled
+        startFailed && (settings.enabled || hasRequests)
           ? "startFailed"
           : derivePreStartBackgroundReviewPhase({
               enabled: settings.enabled,
+              hasRequests,
               paused,
               hasLocalEngine,
               activeUserReports,
@@ -100,6 +103,7 @@ export function BackgroundReviewHost({
       jotaiStore.sub(backgroundReviewPausedAtom, syncPreStartState),
       jotaiStore.sub(enginesAtom, syncPreStartState),
       jotaiStore.sub(activeUserReportsAtom, syncPreStartState),
+      jotaiStore.sub(reviewRequestsAtom, syncPreStartState),
       jotaiStore.sub(backgroundReviewTriggerAtom, () => {
         if (!loadingStarted) {
           startDriverNow();

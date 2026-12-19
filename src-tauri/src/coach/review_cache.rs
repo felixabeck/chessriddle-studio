@@ -268,8 +268,8 @@ pub(crate) const MAX_GAME_TIME_BYTES: usize = 32;
 pub(crate) const MAX_WINDOW_QUERY_ROWS: usize = 5_000;
 /// Highest game rating the cache accepts; the lowest is 1. Anything else is "no rating".
 pub(crate) const MAX_GAME_RATING: u32 = 4_000;
-/// Maximum byte size of one game sheet's text (12 KiB, step 4b L1).
-pub(crate) const MAX_GAME_SHEET_BYTES: usize = 12 * 1024;
+/// Maximum byte size of one game sheet's text (16 KiB, step 4b L1).
+pub(crate) const MAX_GAME_SHEET_BYTES: usize = 16 * 1024;
 /// Maximum byte size of a sheet's line for `find_games` (L1).
 pub(crate) const MAX_SHEET_LINE_BYTES: usize = 512;
 /// Maximum byte size of the sheet's `Players` field, both players' names for the activity line (L1).
@@ -437,6 +437,28 @@ pub(crate) struct ReviewCacheCounts {
 pub(crate) struct PendingGame {
     pub(crate) content_id: String,
     pub(crate) prior_failed_attempts: u32,
+    /// The game has a current review and only its sheet is due: no engine is needed while its
+    /// analysis is stored.
+    pub(crate) sheet_only: bool,
+}
+
+/// How automatic review is done with a listed game. A request tries only a `Failed` one again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum SettledGameState {
+    /// `read_game` can read its review.
+    Reviewed,
+    /// Too short or too long to review.
+    Skipped,
+    /// Given up after [`MAX_FAILED_ATTEMPTS`] failed tries.
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SettledGame {
+    pub(crate) content_id: String,
+    pub(crate) state: SettledGameState,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1085,6 +1107,7 @@ impl ReviewCache {
                                 pending.push(PendingGame {
                                     content_id: content_id.clone(),
                                     prior_failed_attempts: 0,
+                                    sheet_only: false,
                                 });
                             } else if stored.state == "failed"
                                 && stored.failed_attempts < MAX_FAILED_ATTEMPTS
@@ -1092,6 +1115,7 @@ impl ReviewCache {
                                 pending.push(PendingGame {
                                     content_id: content_id.clone(),
                                     prior_failed_attempts: stored.failed_attempts,
+                                    sheet_only: false,
                                 });
                             } else if stored.state == "reviewed"
                                 && sheet_is_pending(stored.sheet, sheet_version)
@@ -1101,6 +1125,7 @@ impl ReviewCache {
                                 pending.push(PendingGame {
                                     content_id: content_id.clone(),
                                     prior_failed_attempts: 0,
+                                    sheet_only: true,
                                 });
                             }
                         }
@@ -1108,6 +1133,7 @@ impl ReviewCache {
                             pending.push(PendingGame {
                                 content_id: content_id.clone(),
                                 prior_failed_attempts: 0,
+                                sheet_only: false,
                             });
                         }
                     }
@@ -1136,6 +1162,61 @@ impl ReviewCache {
             let counts = query_counts(&tx, rules_version)?;
             tx.commit()?;
             Ok(ReconcileSourceResult { pending, counts })
+        })
+        .await
+    }
+
+    /// Which of `content_ids` are settled in `source_id`, in their order; every other game is open
+    /// for automatic review or a request. Reads only.
+    pub(crate) async fn settled_games(
+        self: &Arc<Self>,
+        source_id: String,
+        rules_version: u32,
+        content_ids: Vec<String>,
+    ) -> Result<Vec<SettledGame>, ReviewCacheError> {
+        validate_source_id(&source_id)?;
+        validate_rules_version(rules_version)?;
+        if content_ids.len() > MAX_RECONCILE_SEEN {
+            return Err(ReviewCacheError::TooLarge);
+        }
+        if content_ids.iter().any(|id| !is_valid_sha256_hex(id)) {
+            return Err(ReviewCacheError::InvalidInput);
+        }
+        self.run_db("settled_games", move |open, _bounds, cancel| {
+            // `Reviewed` asks what `VISIBLE_SHEETS_SQL` asks: the sheet `read_game` reads.
+            let mut stmt = open.connection.prepare(
+                "SELECT g.State, g.FailedAttempts, g.UnseenPasses = 0 AND s.Sheet IS NOT NULL \
+                 FROM GameSummaries g \
+                 LEFT JOIN GameSheets s ON s.SourceId = g.SourceId AND s.ContentId = g.ContentId \
+                 WHERE g.SourceId = ?1 AND g.ContentId = ?2 AND g.RulesVersion = ?3",
+            )?;
+            let mut settled = Vec::new();
+            for content_id in content_ids {
+                if cancel.is_cancelled() {
+                    return Err(DbOpError::Cancelled);
+                }
+                let row = stmt
+                    .query_row(params![&source_id, &content_id, rules_version], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, u32>(1)?,
+                            row.get::<_, bool>(2)?,
+                        ))
+                    })
+                    .optional()?;
+                let state = match row {
+                    Some((state, _, true)) if state == "reviewed" => SettledGameState::Reviewed,
+                    Some((state, _, _)) if state == "skipped" => SettledGameState::Skipped,
+                    Some((state, attempts, _))
+                        if state == "failed" && attempts >= MAX_FAILED_ATTEMPTS =>
+                    {
+                        SettledGameState::Failed
+                    }
+                    _ => continue,
+                };
+                settled.push(SettledGame { content_id, state });
+            }
+            Ok(settled)
         })
         .await
     }
@@ -1330,7 +1411,11 @@ impl ReviewCache {
                     TimeClass = excluded.TimeClass, \
                     UserSide = excluded.UserSide, \
                     RowNumberHint = excluded.RowNumberHint, \
-                    FailedAttempts = excluded.FailedAttempts, \
+                    FailedAttempts = CASE \
+                        WHEN excluded.State = 'failed' AND GameSummaries.State = 'failed' \
+                            AND GameSummaries.RulesVersion = excluded.RulesVersion \
+                        THEN MAX(excluded.FailedAttempts, GameSummaries.FailedAttempts + 1) \
+                        ELSE excluded.FailedAttempts END, \
                     UnseenPasses = 0, \
                     Document = excluded.Document, \
                     UpdatedAt = excluded.UpdatedAt, \
@@ -2670,6 +2755,20 @@ pub(crate) async fn review_cache_reconcile_source(
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn review_cache_settled_games(
+    source_id: String,
+    rules_version: u32,
+    content_ids: Vec<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<SettledGame>, ReviewCacheError> {
+    state
+        .review_cache
+        .settled_games(source_id, rules_version, content_ids)
+        .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn review_cache_prune_sources(
     active_source_ids: Vec<String>,
     rules_version: u32,
@@ -2844,6 +2943,142 @@ mod tests {
         // Different rules version counts as absent.
         assert_eq!(cache.get_analysis(key, 2).await.unwrap(), None);
         assert!(dir.path().join("coach").join("reviews.db3").is_file());
+    }
+
+    #[tokio::test]
+    async fn settled_games_are_what_read_game_reads_the_skipped_and_the_given_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        let put = |id: char, state, rules, attempts| {
+            let input = sample_summary(
+                "src",
+                hex_key(id),
+                state,
+                rules,
+                Some("20240501"),
+                None,
+                None,
+                Some(ReviewUserSide::White),
+                1,
+                attempts,
+            );
+            cache.put_game_summary(input)
+        };
+        put('a', GameSummaryState::Reviewed, 1, 0).await.unwrap();
+        put('b', GameSummaryState::Skipped, 1, 0).await.unwrap();
+        put('c', GameSummaryState::Failed, 1, 1).await.unwrap();
+        put('d', GameSummaryState::Failed, 1, MAX_FAILED_ATTEMPTS)
+            .await
+            .unwrap();
+        // Reviewed under older rules, and reviewed without a sheet: `read_game` reads neither.
+        put('e', GameSummaryState::Reviewed, 2, 0).await.unwrap();
+        let mut sheetless = sample_summary(
+            "src",
+            hex_key('f'),
+            GameSummaryState::Reviewed,
+            1,
+            None,
+            None,
+            None,
+            None,
+            1,
+            0,
+        );
+        sheetless.sheet = Some(GameSheetWrite::Failed {
+            sheet_version: TEST_SHEET_VERSION,
+        });
+        cache.put_game_summary(sheetless).await.unwrap();
+
+        let all: Vec<String> = ['f', 'e', 'd', 'c', 'b', 'a', '0'].map(hex_key).into();
+        let settled = |id, state| SettledGame {
+            content_id: hex_key(id),
+            state,
+        };
+        assert_eq!(
+            cache
+                .settled_games("src".into(), 1, all.clone())
+                .await
+                .unwrap(),
+            [
+                settled('d', SettledGameState::Failed),
+                settled('b', SettledGameState::Skipped),
+                settled('a', SettledGameState::Reviewed),
+            ]
+        );
+        assert_eq!(
+            cache.settled_games("other".into(), 1, all).await.unwrap(),
+            []
+        );
+
+        // A complete listing that no longer holds the game hides its review.
+        cache
+            .reconcile_source("src".into(), 1, TEST_SHEET_VERSION, vec![], true)
+            .await
+            .unwrap();
+        assert_eq!(
+            cache
+                .settled_games("src".into(), 1, vec![hex_key('a')])
+                .await
+                .unwrap(),
+            []
+        );
+
+        for (ids, error) in [
+            (vec!["nothex".to_owned()], ReviewCacheError::InvalidInput),
+            (
+                vec![hex_key('a'); MAX_RECONCILE_SEEN + 1],
+                ReviewCacheError::TooLarge,
+            ),
+        ] {
+            assert_eq!(cache.settled_games("src".into(), 1, ids).await, Err(error));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_retry_never_lowers_the_count_of_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ReviewCache::for_test(
+            AppDataDir::for_test(dir.path()),
+            true,
+            CacheBounds::default(),
+        );
+        let failed = |rules, attempts| {
+            let input = sample_summary(
+                "src",
+                hex_key('a'),
+                GameSummaryState::Failed,
+                rules,
+                None,
+                None,
+                None,
+                None,
+                1,
+                attempts,
+            );
+            cache.put_game_summary(input)
+        };
+        let given_up = || async {
+            !cache
+                .settled_games("src".into(), 1, vec![hex_key('a')])
+                .await
+                .unwrap()
+                .is_empty()
+        };
+        failed(1, 1).await.unwrap();
+        assert!(!given_up().await);
+        // The retry a request asked for counts from 1 again; the stored count goes on.
+        failed(1, 1).await.unwrap();
+        assert!(given_up().await);
+        failed(1, 1).await.unwrap();
+        assert!(given_up().await);
+        // Other rules start over.
+        failed(2, 1).await.unwrap();
+        failed(1, 1).await.unwrap();
+        assert!(!given_up().await);
     }
 
     #[tokio::test]
@@ -3370,14 +3605,17 @@ mod tests {
                 PendingGame {
                     content_id: unknown,
                     prior_failed_attempts: 0,
+                    sheet_only: false,
                 },
                 PendingGame {
                     content_id: failed_one,
                     prior_failed_attempts: 1,
+                    sheet_only: false,
                 },
                 PendingGame {
                     content_id: old_rules,
                     prior_failed_attempts: 0,
+                    sheet_only: false,
                 },
             ]
         );
@@ -4449,7 +4687,8 @@ mod tests {
             rec.pending,
             vec![PendingGame {
                 content_id: hex_key('1'),
-                prior_failed_attempts: 0
+                prior_failed_attempts: 0,
+                sheet_only: true,
             }]
         );
         assert_eq!(rec.counts.reviewed, 1);

@@ -1529,10 +1529,12 @@ describe("resolveMainlineJudgements (F2, F3)", () => {
         const packet = reviewPacketFromGame({
             root,
             headers: { white: "Me", black: "Them", result: "*" } as GameHeaders,
-            summary: summary as never,
+            summary: { ...summary, engine: "Stockfish", goMode: { t: "Depth", c: 20 } } as never,
             userSide: "white",
             repertoire: null,
         });
+        // What made the review and the evaluations follow the findings.
+        expect(packet).toContain("The review was made by Stockfish, to depth 20 per position");
         expect(packet).toContain(
             "1. e4 (White, the player); engine ?; the player changed the review's mark to !",
         );

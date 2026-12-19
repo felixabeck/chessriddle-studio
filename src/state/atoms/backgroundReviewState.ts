@@ -58,11 +58,13 @@ export const INITIAL_BACKGROUND_REVIEW_STATE: BackgroundReviewState = {
  */
 export function derivePreStartBackgroundReviewPhase(params: {
     enabled: boolean;
+    /** Requested reviews wait: they run with automatic review off, too. */
+    hasRequests: boolean;
     paused: boolean;
     hasLocalEngine: boolean;
     activeUserReports: number;
 }): BackgroundReviewPhase {
-    if (!params.enabled) return "off";
+    if (!params.enabled && !params.hasRequests) return "off";
     if (params.paused) return "paused";
     if (!params.hasLocalEngine) return "noEngine";
     if (params.activeUserReports > 0) return "waitingForUserReport";

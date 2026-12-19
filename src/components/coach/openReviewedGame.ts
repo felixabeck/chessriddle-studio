@@ -12,7 +12,7 @@ import {
 import type { RecentEntryInput } from "@/state/recentFiles";
 import { selectStripTab } from "@/state/stripTab";
 import type { Tab } from "@/state/workspaceTypes";
-import { isCancelledError, walkSourceListing } from "@/utils/coach/backgroundReviewer";
+import { isCancelledError, walkSourceListing } from "@/utils/coach/sourceListing";
 import {
     gameFitsIdentity,
     identityIsDecisive,

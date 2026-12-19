@@ -29,7 +29,7 @@ import {
     MAX_SHEET_HEAD_BYTES,
     MAX_SHEET_LINE_BYTES,
     MAX_SHEET_OPENING_CHARS,
-    MAX_SHEET_PACKET_BYTES,
+    MAX_SHEET_FINDINGS_BYTES,
     SHEET_CLOCK_HEADING,
     SHEET_REVIEW_HEADING,
     MAX_SHEET_PLAYERS_BYTES,
@@ -43,7 +43,8 @@ import {
     cloneMainlineWithDerivedReport,
     type ReviewedGameSummaryDocument,
 } from "./reviewDocuments";
-import { reviewPacketFromGame } from "./reviewPacket";
+import { MAX_REVIEW_EVALUATIONS_BYTES } from "./reviewEvaluations";
+import { MAX_REVIEW_PACKET_BYTES, reviewPacketFromGame } from "./reviewPacket";
 
 /** The next text `coachGameContext` answers instead of its own (once), for the bound's edges. */
 const contextMock = vi.hoisted(() => ({ next: null as string | null }));
@@ -225,6 +226,53 @@ function source(over: Partial<GameSheetSource> = {}): GameSheetSource {
     };
 }
 
+describe("the review packet's bound", () => {
+    /** A 400-ply game whose review marks every move and whose evaluations are seven characters. */
+    function longReview(engine: string, maxFindingsBytes?: number): string {
+        const cycle = ["Nf3", "Nf6", "Ng1", "Ng8"];
+        const root = buildTree(Array.from({ length: 400 }, (_, ply) => cycle[ply % 4]));
+        for (let node: TreeNode | undefined = root; node; node = node.children[0]) {
+            node.score = { value: { type: "cp", value: -11_000 }, wdl: null };
+            node.depth = 20;
+        }
+        return reviewPacketFromGame({
+            root,
+            headers: { white: "Felix", black: "Müller", result: "1-0" } as never,
+            summary: {
+                engine,
+                goMode: { t: "Time", c: 500 },
+                createdAt: 1,
+                missingEvaluations: 0,
+                novelty: "notRequested",
+                fingerprint: reportRootFingerprint(root.fen, getMainLine(root)),
+                judgement: Array.from({ length: 400 }, (_, ply) => ({
+                    mainlineIndex: ply + 1,
+                    mark: "?" as const,
+                })),
+            },
+            userSide: "white",
+            repertoire: null,
+            maxFindingsBytes,
+        })!;
+    }
+
+    test("findings and evaluations at their bounds stay within what the native side takes", () => {
+        const packet = longReview("Stockfish");
+        expect(packet).toContain("more key moments were left out");
+        expect(packet).toMatch(/evaluations of the last \d+ moves were left out/);
+        expect(bytes(packet)).toBeLessThanOrEqual(MAX_REVIEW_PACKET_BYTES);
+        expect(MAX_REVIEW_PACKET_BYTES).toBe(12 * 1024);
+    });
+
+    test("the separator counts into the evaluations' bound", () => {
+        // Findings cut to exactly 40 bytes; the engine names' lengths fill the last move's gap.
+        const sizes = Array.from({ length: 30 }, (_, n) =>
+            bytes(longReview("E".repeat(n + 1), 40)),
+        );
+        expect(Math.max(...sizes)).toBe(40 + MAX_REVIEW_EVALUATIONS_BYTES);
+    });
+});
+
 describe("buildGameSheet (step 4b L1)", () => {
     test("writes the head from the loaded game, the game with the player's comments and side lines, and the review", () => {
         const sheet = buildGameSheet(source());
@@ -251,7 +299,8 @@ describe("buildGameSheet (step 4b L1)", () => {
         expect(sheet.opening).toBe("Sicilian Defense: Najdorf Variation");
         expect(sheet.eco).toBe("B90");
         // 2: the Coach's comments and line marks are left out of the game text. 3: clock times.
-        expect(GAME_SHEET_VERSION).toBe(3);
+        // 4: the evaluation after every move and what made the review.
+        expect(GAME_SHEET_VERSION).toBe(4);
         // A game without clocks says nothing about them.
         expect(sheet.text).not.toContain("Clock times");
     });
@@ -306,10 +355,13 @@ describe("buildGameSheet (step 4b L1)", () => {
             },
             userSide: "white",
             repertoire: null,
-            maxBytes: MAX_SHEET_PACKET_BYTES,
+            maxFindingsBytes: MAX_SHEET_FINDINGS_BYTES,
         });
         expect(packet).not.toBeNull();
         expect(sheet.text.endsWith(packet!)).toBe(true);
+        // The evaluation after every move and what made the review, also for the unmarked moves.
+        expect(packet).toContain("The review was made by Stockfish, 0.5 s per position");
+        expect(packet).toMatch(/Evaluation after each move .*\n1\. \S+ \S+ 2\. /);
         // The review's mark and the player's own mark both reach the packet.
         expect(packet).toContain("6. Be2");
     });
@@ -392,7 +444,7 @@ describe("buildGameSheet (step 4b L1)", () => {
         expect(bytes(bare.text)).toBeLessThanOrEqual(MAX_GAME_SHEET_BYTES);
     });
 
-    test("every part at its bound stays within 12 KiB and the fields within theirs", () => {
+    test("every part at its bound stays within 16 KiB and the fields within theirs", () => {
         const long = "Ü".repeat(400);
         const sheet = buildGameSheet(
             source({
@@ -454,7 +506,7 @@ describe("buildGameSheet (step 4b L1)", () => {
     test("with every other part at its bound the clock times are one line and the sheet still fits", () => {
         const long = "Ü".repeat(400);
         contextMock.next = "g".repeat(MAX_SHEET_GAME_TEXT_BYTES);
-        packetMock.next = "p".repeat(MAX_SHEET_PACKET_BYTES);
+        packetMock.next = "p".repeat(MAX_SHEET_FINDINGS_BYTES + MAX_REVIEW_EVALUATIONS_BYTES);
         const { text } = buildGameSheet(
             source({
                 root: clockedTree(),
@@ -464,7 +516,7 @@ describe("buildGameSheet (step 4b L1)", () => {
         );
         expect(bytes(text)).toBeLessThanOrEqual(MAX_GAME_SHEET_BYTES);
         expect(text).toContain("Clock times:\nThe clock times were left out to keep this short.");
-        expect(text).toContain("p".repeat(MAX_SHEET_PACKET_BYTES));
+        expect(text).toContain("p".repeat(MAX_SHEET_FINDINGS_BYTES + MAX_REVIEW_EVALUATIONS_BYTES));
     });
 
     test("a text over the bound throws so the reviewer writes the mark", () => {

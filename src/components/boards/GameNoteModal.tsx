@@ -12,7 +12,7 @@ import { safeFailureContext, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { currentTabAtom } from "@/state/atoms";
 import type { GameNoteOpenRequest, GameNotePendingTakeaway } from "@/state/atoms/boardPanels";
-import { isCancelledError } from "@/utils/coach/backgroundReviewer";
+import { isCancelledError } from "@/utils/coach/sourceListing";
 import { getDatabases } from "@/utils/db";
 import {
   buildGameNoteSnapshotFromTree,

@@ -12,7 +12,6 @@ import { tauri } from "@/platform/tauri";
 import { coachLookupAtom, fileWorkspaceAtom, opponentLinksAtom } from "@/state/atoms";
 import type { Atoms } from "@/state/aiTurnController";
 import { isLookupOn, lookupSourceOf } from "@/state/coachLookup";
-import { sanitizePageContextText } from "@/state/pageContext";
 import { normalizeOpponentName } from "@/state/opponentLinks";
 import {
     loadPracticeReviews,
@@ -32,6 +31,8 @@ import {
     indexedRepertoireColor,
 } from "@/state/repertoireIndex";
 import { localTodayCalendarDate } from "@/utils/coach/week";
+import { clean, error, MAX_TOOL_ANSWER_BYTES, ok, within } from "@/utils/coach/personalToolAnswer";
+import { answerReviewTool } from "@/utils/coach/reviewRequestTools";
 import { databaseHandleKey, getDatabases } from "@/utils/db";
 import { formatNumberedMove, numberMoves } from "@/utils/format";
 import {
@@ -48,8 +49,6 @@ import type { Position } from "@/utils/practicePosition";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import { getBoardState } from "@/utils/treeReducer";
 
-/** Most bytes of an answer; must match `MAX_TOOL_ANSWER_BYTES` in `personal_bridge.rs`. */
-export const MAX_TOOL_ANSWER_BYTES = 24 * 1024;
 /** Most bytes of the overview; must match `MAX_OVERVIEW_BYTES` in `personal_overview.rs`. */
 export const MAX_OVERVIEW_BYTES = 4 * 1024;
 /** The renderer answers `tooSlow` itself before native code stops waiting (25 s). */
@@ -60,36 +59,10 @@ const OVERVIEW_LINE_PLIES = 12;
 const LOOKUP_GAMES = 6;
 /** Room `repertoire_lookup` keeps beside the repertoire text for its practice lines. */
 const LOOKUP_PRACTICE_BYTES = 4 * 1024;
-/** Room an answer keeps for the line saying it was cut. */
-const CUT_NOTE_BYTES = 64;
 /** Newest reviews read per deck for `practice_results`. */
 const MAX_REVIEWS_PER_DECK = 500;
 /** Lines, gaps and wrong positions an answer names at most. */
 const MAX_LISTED = 12;
-
-const encoder = new TextEncoder();
-const bytes = (text: string) => encoder.encode(text).length;
-
-/**
- * A name from the player's files as one line of text: control characters (which native code
- * refuses in the overview) become spaces, line ends included.
- */
-function clean(text: string): string {
-    return sanitizePageContextText(text).replace(/\n/g, " ").trim();
-}
-
-/** Lines joined until `budget` bytes; `cut` when a line did not fit. */
-function within(lines: readonly string[], budget: number): { text: string; cut: boolean } {
-    const kept: string[] = [];
-    let used = 0;
-    for (const line of lines) {
-        const size = bytes(line) + 1;
-        if (used + size > budget) return { text: kept.join("\n"), cut: true };
-        kept.push(line);
-        used += size;
-    }
-    return { text: kept.join("\n"), cut: false };
-}
 
 /** SAN moves numbered from the ply after `startHalfMoves`, as a reader writes them. */
 export function numberedLine(moves: readonly string[], startHalfMoves: number): string {
@@ -302,15 +275,6 @@ export async function buildCoachOverview(
     if (lines.length === 0) return { kind: "none" };
     const { text, cut } = within(lines, MAX_OVERVIEW_BYTES);
     return { kind: "text", text, partial: cut || snapshot.partial };
-}
-
-function error(code: Extract<PersonalToolOutcome, { kind: "error" }>["code"]): PersonalToolOutcome {
-    return { kind: "error", code };
-}
-
-function ok(text: string): PersonalToolOutcome {
-    const { text: shown, cut } = within(text.split("\n"), MAX_TOOL_ANSWER_BYTES - CUT_NOTE_BYTES);
-    return { kind: "ok", text: cut ? `${shown}\n(cut to fit)` : shown };
 }
 
 /** The answer when the repertoire has nothing to read: unreadable, or no files at all. */
@@ -615,7 +579,7 @@ async function practiceResults(
  * (the turn ended or native code cancelled the call).
  */
 export async function answerPersonalTool(
-    atoms: Pick<Atoms, "get">,
+    atoms: Pick<Atoms, "get" | "set">,
     request: PersonalToolCall,
     signal: AbortSignal,
     deadlineMs = TOOL_DEADLINE_MS,
@@ -640,6 +604,9 @@ export async function answerPersonalTool(
                     return await opponentPreparation(atoms, workspace, request, controller.signal);
                 case "practiceResults":
                     return await practiceResults(workspace, request, controller.signal);
+                case "unreviewedGames":
+                case "requestReviews":
+                    return await answerReviewTool(atoms, request, controller.signal);
             }
         } catch (cause) {
             return normalizeError(cause).backendCategory === "not-indexed"

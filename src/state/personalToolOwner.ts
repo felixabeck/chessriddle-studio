@@ -8,14 +8,14 @@ import type { Atoms } from "./aiTurnController";
 export type PersonalToolOwner = { stop: () => void };
 
 /**
- * Serves the Coach's repertoire, preparation and practice tools for `turnId` (step 18, G):
+ * Serves the Coach's repertoire, preparation, practice and review tools for `turnId` (step 18, G):
  * subscribes before the turn starts, answers each request of this turn with
  * `personal_tool_answer`, aborts a handler when native code cancels its call, and on `stop` (any
  * exit of the turn) aborts every handler still running and unsubscribes, so cleanup never
  * depends on the cancel event arriving.
  */
 export async function servePersonalTools(
-    atoms: Pick<Atoms, "get">,
+    atoms: Pick<Atoms, "get" | "set">,
     turnId: string,
 ): Promise<PersonalToolOwner> {
     const running = new Map<string, AbortController>();

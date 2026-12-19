@@ -403,6 +403,7 @@ describe("CoachPage states (O9)", () => {
     expect(
       derivePreStartBackgroundReviewPhase({
         enabled: false,
+        hasRequests: false,
         paused: false,
         hasLocalEngine: false,
         activeUserReports: 0,
@@ -411,6 +412,7 @@ describe("CoachPage states (O9)", () => {
     expect(
       derivePreStartBackgroundReviewPhase({
         enabled: true,
+        hasRequests: false,
         paused: true,
         hasLocalEngine: true,
         activeUserReports: 0,
@@ -419,6 +421,7 @@ describe("CoachPage states (O9)", () => {
     expect(
       derivePreStartBackgroundReviewPhase({
         enabled: true,
+        hasRequests: false,
         paused: false,
         hasLocalEngine: false,
         activeUserReports: 0,
@@ -427,6 +430,7 @@ describe("CoachPage states (O9)", () => {
     expect(
       derivePreStartBackgroundReviewPhase({
         enabled: true,
+        hasRequests: false,
         paused: false,
         hasLocalEngine: true,
         activeUserReports: 1,
@@ -435,6 +439,7 @@ describe("CoachPage states (O9)", () => {
     expect(
       derivePreStartBackgroundReviewPhase({
         enabled: true,
+        hasRequests: false,
         paused: false,
         hasLocalEngine: true,
         activeUserReports: 0,
@@ -517,6 +522,22 @@ describe("CoachPage states (O9)", () => {
 
     expect(host.querySelector('[data-testid="coach-cache-unavailable"]')).not.toBeNull();
     expect(host.textContent).toContain("Coach.Status.Phase.StoreUnavailable");
+  });
+
+  test("offers Pause while a requested review runs with automatic review off", async () => {
+    const store = createTestStore();
+    store.set(backgroundReviewSettingsAtom, { enabled: false, includeOlderGames: false });
+    store.set(backgroundReviewStateAtom, {
+      ...INITIAL_BACKGROUND_REVIEW_STATE,
+      phase: "reviewing",
+    });
+    await renderCoach(store);
+    const pause = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Coach.Status.Pause"),
+    );
+    expect(pause).toBeDefined();
+    await act(async () => pause?.click());
+    expect(store.get(backgroundReviewPausedAtom)).toBe(true);
   });
 
   test("renders first pass running (reviewing) and engine failed with Resume action", async () => {

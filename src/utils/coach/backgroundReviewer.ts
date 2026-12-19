@@ -1,4 +1,3 @@
-import type { Color } from "chessops";
 import type { createStore } from "jotai";
 import type {
     DatabaseHandle,
@@ -12,15 +11,15 @@ import type {
     ReconcileSourceResult,
     ReviewCacheCounts,
     SeenGameInput,
+    SettledGame,
 } from "@/bindings";
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
-import { ReviewCacheCommandError, reviewCacheErrorCode } from "@/platform/coach";
+import { reviewCacheErrorCode } from "@/platform/coach";
 import { subscribeDatabaseWrites } from "@/platform/databaseWrites";
 import { normalizeError, warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import {
     activeUserReportsAtom,
-    type BackgroundReviewNameSuggestion,
     type BackgroundReviewPhase,
     backgroundReviewPausedAtom,
     backgroundReviewResumeAtom,
@@ -34,6 +33,7 @@ import {
     INITIAL_BACKGROUND_REVIEW_STATE,
     ownGamesIdentityAtom,
     reportSettingsAtom,
+    reviewRequestsAtom,
     sessionsAtom,
 } from "@/state/atoms";
 import {
@@ -41,7 +41,6 @@ import {
     type BackgroundReviewSettings,
 } from "@/state/backgroundReviewSettings";
 import {
-    classifyOwnSides,
     effectiveOwnNames,
     markedGameSourceKey,
     type OwnGamesIdentity,
@@ -60,6 +59,11 @@ import {
     withWinDrawLoss,
 } from "@/utils/engines";
 import { type DerivedReport, deriveReport, REVIEW_RULES_VERSION } from "@/utils/gameReview";
+import {
+    isExpiredReviewRequest,
+    reviewRequestKey,
+    type ReviewRequest,
+} from "@/state/reviewRequests";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import type { Session } from "@/utils/session";
 import { type TreeState, treeIteratorMainLine } from "@/utils/treeReducer";
@@ -70,7 +74,6 @@ import {
     type ResolvedReviewSource,
     sessionAccounts,
 } from "./gameSources";
-import { UnmatchedNameTally } from "./nameSuggestion";
 import {
     boundOptionalDisplayText,
     buildFailedGameSummary,
@@ -87,6 +90,15 @@ import {
     parseUsableStoredAnalysis,
 } from "./reviewDocuments";
 import { buildGameSheet, GAME_SHEET_VERSION, type SheetAnalysisSource } from "./gameSheet";
+import {
+    failureCodeOf,
+    isCancelledError,
+    LISTING_PAGE_SIZE,
+    listOwnGames,
+    type ListedOwnGame,
+    type ListingOutcome,
+    MAX_LISTING_GAMES,
+} from "./sourceListing";
 import { shortGameId } from "./gamesDigest";
 import { reviewGameFacts } from "./reviewGameFacts";
 
@@ -95,8 +107,6 @@ export const BACKGROUND_ANALYSIS_GO_MODE: ReportGoMode = { t: "Time", c: 500 };
 export const BACKGROUND_MAX_HASH_MIB = 128;
 export const AFTER_ENGINE_GAME_DELAY_MS = 2_000;
 export const IDLE_POLL_INTERVAL_MS = 10 * 60 * 1000;
-export const LISTING_PAGE_SIZE = 100;
-export const MAX_LISTING_GAMES = 5_000;
 export const NO_ENGINE_BATCH_SIZE = 5;
 const MAX_CONSECUTIVE_ENGINE_FAILURES = 3;
 
@@ -113,6 +123,11 @@ export interface BackgroundReviewerStore {
     subscribe(listener: () => void): () => void;
     subscribeResume(listener: () => void): () => void;
     subscribeTrigger(listener: () => void): () => void;
+    /** The reviews the player asked the Coach for that still wait, oldest first. */
+    getRequests(): readonly ReviewRequest[];
+    /** Takes the requests with these keys (`reviewRequestKey`) out of the queue. */
+    removeRequests(keys: ReadonlySet<string>): void;
+    subscribeRequests(listener: () => void): () => void;
 }
 
 export interface BackgroundReviewerNative {
@@ -151,6 +166,12 @@ export interface BackgroundReviewerNative {
         listingComplete: boolean,
     ): Promise<ReconcileSourceResult>;
     pruneSources(activeSourceIds: string[], rulesVersion: number): Promise<ReviewCacheCounts>;
+    /** Which of the games are settled: reviewed, skipped, or given up after failed tries. */
+    settledGames(
+        sourceId: string,
+        rulesVersion: number,
+        contentIds: string[],
+    ): Promise<SettledGame[]>;
     getAnalysis(analysisKey: string, rulesVersion: number): Promise<string | null>;
     putAnalysis(analysisKey: string, rulesVersion: number, document: string): Promise<void>;
     putGameSummary(input: PutGameSummaryInput): Promise<ReviewCacheCounts>;
@@ -289,26 +310,8 @@ function passInputsFingerprint(
     ]);
 }
 
-export function isCancelledError(error: unknown): boolean {
-    if (error instanceof ReviewCacheCommandError) {
-        return error.code === "cancelled";
-    }
-    if (error instanceof DOMException && error.name === "AbortError") {
-        return true;
-    }
-    return normalizeError(error).category === "cancelled";
-}
-
 function isEngineRetiredError(error: unknown): boolean {
     return normalizeError(error).backendCategory === "engine-retired";
-}
-
-function failureCodeOf(error: unknown): string {
-    if (error instanceof ReviewCacheCommandError) {
-        return error.code;
-    }
-    const normalized = normalizeError(error);
-    return normalized.backendCategory ?? normalized.category;
 }
 
 /**
@@ -342,189 +345,24 @@ function classifyCacheError(error: unknown): CacheErrorAction {
     return "storeUnavailable";
 }
 
-export interface WalkSourceListingDeps {
-    getGames(
-        database: DatabaseHandle,
-        query: GameListQuery,
-        options?: { signal?: AbortSignal },
-    ): Promise<QueryResponse<NormalizedGame[]>>;
+/** What every source of one pass is reviewed with. */
+interface PassContext {
+    token: number;
+    signal: AbortSignal;
+    inputs: PassInputs;
+    repertoireSnapshot: RepertoireSnapshot | null;
+    sourceStatuses: Record<string, BackgroundReviewSourceStatus>;
 }
 
-export interface WalkSourceListingOptions {
-    pageSize?: number;
-    maxGames?: number;
-    signal?: AbortSignal;
-    isCancelled?: () => boolean;
-    /** Optional player-name listing filter; omitted by the background reviewer. */
-    playerName?: string;
+interface QueuedGame {
+    item: ListedOwnGame;
+    priorFailedAttempts: number;
 }
-
-export type WalkSourceListingOutcome =
-    | {
-          status: "ok";
-          listingComplete: boolean;
-          unreadableRows: number;
-          /** The last unreadable row's failure, when there was one. */
-          lastRowError?: unknown;
-      }
-    | { status: "cancelled" }
-    | { status: "failed"; code: string; error: unknown; unreadableRows: number };
-
-/**
- * Walks a game source newest-first in pages, falling back to row-by-row reading on a failing page
- * and stopping immediately on cancellation or when `onGame` returns `"stop"` (O7, O9).
- */
-export async function walkSourceListing(
-    database: DatabaseHandle,
-    deps: WalkSourceListingDeps,
-    onGame: (game: NormalizedGame) => Promise<"continue" | "stop"> | "continue" | "stop",
-    options: WalkSourceListingOptions = {},
-): Promise<WalkSourceListingOutcome> {
-    const pageSize = options.pageSize ?? LISTING_PAGE_SIZE;
-    const maxGames = options.maxGames ?? MAX_LISTING_GAMES;
-    const signal = options.signal;
-    const isCancelled = () => Boolean(signal?.aborted || options.isCancelled?.());
-
-    let totalListed = 0;
-    let unreadableRows = 0;
-    let lastRowError: unknown;
-    let page = 1;
-    let listingComplete = false;
-
-    while (totalListed < maxGames) {
-        if (isCancelled()) return { status: "cancelled" };
-        const remaining = maxGames - totalListed;
-        // Keep one fixed pageSize for the whole listing so SQL OFFSET = (page - 1) * pageSize
-        // never drifts; when approaching maxGames, slice only the needed rows.
-        const query: GameListQuery = {
-            options: {
-                sort: "newest",
-                direction: "desc",
-                page,
-                pageSize,
-                skipCount: true,
-            },
-            ...(options.playerName !== undefined ? { playerName: options.playerName } : {}),
-        };
-
-        try {
-            const response = await deps.getGames(database, query, { signal });
-            if (isCancelled()) return { status: "cancelled" };
-            const games = response.data;
-            const isShortOrEmpty = games.length < pageSize;
-            const slice = games.slice(0, remaining);
-            for (const game of slice) {
-                if (isCancelled()) return { status: "cancelled" };
-                totalListed += 1;
-                const next = await onGame(game);
-                if (next === "stop") {
-                    return {
-                        status: "ok",
-                        listingComplete: false,
-                        unreadableRows,
-                        lastRowError,
-                    };
-                }
-            }
-            if (isShortOrEmpty && games.length <= remaining) {
-                listingComplete = true;
-                break;
-            }
-            page += 1;
-        } catch (pageError) {
-            if (isCancelledError(pageError) || isCancelled()) {
-                return { status: "cancelled" };
-            }
-
-            // Page failed for a non-cancellation reason: read the page row by row.
-            const startRowPage = (page - 1) * pageSize + 1;
-            let readableInPage = 0;
-            let reachedEndInRowByRow = false;
-            let lastError: unknown = pageError;
-            let lastErrorCode = failureCodeOf(pageError);
-
-            for (let offset = 0; offset < pageSize; offset++) {
-                if (totalListed >= maxGames) break;
-                if (isCancelled()) return { status: "cancelled" };
-                const rowQuery: GameListQuery = {
-                    options: {
-                        sort: "newest",
-                        direction: "desc",
-                        page: startRowPage + offset,
-                        pageSize: 1,
-                        skipCount: true,
-                    },
-                    ...(options.playerName !== undefined ? { playerName: options.playerName } : {}),
-                };
-                try {
-                    const rowResp = await deps.getGames(database, rowQuery, { signal });
-                    if (isCancelled()) return { status: "cancelled" };
-                    if (rowResp.data.length === 0) {
-                        reachedEndInRowByRow = true;
-                        break;
-                    }
-                    readableInPage += 1;
-                    totalListed += 1;
-                    const next = await onGame(rowResp.data[0]);
-                    if (next === "stop") {
-                        return {
-                            status: "ok",
-                            listingComplete: false,
-                            unreadableRows,
-                            lastRowError,
-                        };
-                    }
-                } catch (rowError) {
-                    if (isCancelledError(rowError) || isCancelled()) {
-                        return { status: "cancelled" };
-                    }
-                    unreadableRows += 1;
-                    lastRowError = rowError;
-                    lastError = rowError;
-                    lastErrorCode = failureCodeOf(rowError);
-                }
-            }
-
-            if (readableInPage === 0) {
-                return { status: "failed", code: lastErrorCode, error: lastError, unreadableRows };
-            }
-            if (reachedEndInRowByRow) {
-                listingComplete = true;
-                break;
-            }
-            page += 1;
-        }
-    }
-
-    return {
-        status: "ok",
-        listingComplete,
-        unreadableRows,
-        lastRowError,
-    };
-}
-
-interface ListedOwnGame {
-    contentId: string;
-    rowNumber: number;
-    userSide: Color;
-    game: NormalizedGame;
-}
-
-type ListingOutcome =
-    | {
-          status: "ok";
-          ownGames: ListedOwnGame[];
-          listingComplete: boolean;
-          unreadableRows: number;
-          unmatchedGames: number;
-          nameSuggestion: BackgroundReviewNameSuggestion | null;
-      }
-    | { status: "cancelled" }
-    | { status: "failed"; code: string; unreadableRows: number };
 
 type GameOutcome =
     | { status: "done"; usedEngine: boolean }
+    /** The row no longer holds the listed game; the next listing tells where it went. */
+    | { status: "changed" }
     | { status: "stop" }
     | { status: "retryLater" }
     | { status: "sourceFailed"; code: string };
@@ -548,6 +386,10 @@ export class BackgroundReviewer {
     private activePassInputsFingerprint: string | null = null;
     private lastSelectedEngineFingerprint: string | null = null;
     private pendingPassRequested = false;
+    /** The running pass has served the requests and does automatic work. */
+    private runningAutomatic = false;
+    /** Keys of the requests seen so far, to tell a new request from a removed one. */
+    private knownRequests: ReadonlySet<string> = new Set();
     private consecutiveEngineFailures = 0;
     private engineFailed = false;
     private storeUnavailable = false;
@@ -572,11 +414,13 @@ export class BackgroundReviewer {
         if (this.started || this.disposed) return;
         this.started = true;
         this.lastSelectedEngineFingerprint = engineFingerprint(this.pickCurrentEngine());
+        this.knownRequests = this.requestKeys();
 
         this.unsubscribers.push(
             this.store.subscribe(() => this.onStoreChanged()),
             this.store.subscribeResume(() => this.onResumeRequested()),
             this.store.subscribeTrigger(() => this.requestPassNow()),
+            this.store.subscribeRequests(() => this.onRequestsChanged()),
             this.native.subscribeDatabaseWrites(() => this.requestPassNow()),
         );
 
@@ -639,13 +483,25 @@ export class BackgroundReviewer {
     }
 
     private getBlockedPhase(): BackgroundReviewPhase | null {
-        if (!this.store.getSettings().enabled) return "off";
+        // A requested review runs with automatic review off; everything else still blocks it.
+        if (!this.store.getSettings().enabled && this.store.getRequests().length === 0) {
+            return "off";
+        }
         if (this.storeUnavailable) return "storeUnavailable";
         if (this.store.getPaused()) return "paused";
         if (this.engineFailed) return "engineFailed";
         if (this.store.getActiveUserReports() > 0) return "waitingForUserReport";
         if (this.pickCurrentEngine() === null) return "noEngine";
         return null;
+    }
+
+    /** The phase of a reviewer with nothing to do: "up to date" is said only of automatic review. */
+    private restingPhase(): "idle" | "off" {
+        return this.store.getSettings().enabled ? "idle" : "off";
+    }
+
+    private requestKeys(): ReadonlySet<string> {
+        return new Set(this.store.getRequests().map(reviewRequestKey));
     }
 
     private syncBlockedPhase(): void {
@@ -656,13 +512,13 @@ export class BackgroundReviewer {
                 this.store.setState({ ...prev, phase: blocked, currentGame: null });
             }
         } else if (
-            prev.phase === "off" ||
+            (prev.phase === "off" && this.restingPhase() !== "off") ||
             prev.phase === "paused" ||
             prev.phase === "noEngine" ||
             prev.phase === "waitingForUserReport" ||
             prev.phase === "engineFailed"
         ) {
-            this.store.setState({ ...prev, phase: "idle", currentGame: null });
+            this.store.setState({ ...prev, phase: this.restingPhase(), currentGame: null });
         }
     }
 
@@ -703,22 +559,55 @@ export class BackgroundReviewer {
             this.activePassInputsFingerprint !== null &&
             this.activePassInputsFingerprint !== this.readPassInputs().fingerprint;
 
-        if (blocked !== null || runningEngineRemovedOrChanged || runningInputsChanged) {
-            this.clearTimer();
-            this.pendingPassRequested = false;
-            void this.stopActiveRun().then(() => {
-                if (this.disposed) return;
-                this.syncBlockedPhase();
-                if (this.getBlockedPhase() === null) {
-                    this.launchPass();
-                }
-            });
+        // With a request still waiting, "off" does not block, but it ends automatic work.
+        const automaticSwitchedOff = this.runningAutomatic && !this.store.getSettings().enabled;
+
+        if (
+            blocked !== null ||
+            runningEngineRemovedOrChanged ||
+            runningInputsChanged ||
+            automaticSwitchedOff
+        ) {
+            this.restartPass();
             return;
         }
 
         this.syncBlockedPhase();
         if (this.activeRunPromise !== null) {
             this.pendingPassRequested = true;
+        } else {
+            this.requestPassNow();
+        }
+    }
+
+    /** Stops the running pass and starts a new one, unless something blocks it. */
+    private restartPass(): void {
+        this.clearTimer();
+        this.pendingPassRequested = false;
+        void this.stopActiveRun().then(() => {
+            if (this.disposed) return;
+            this.syncBlockedPhase();
+            if (this.getBlockedPhase() === null) {
+                this.launchPass();
+            }
+        });
+    }
+
+    /**
+     * A new request goes to the front: automatic work, which can run for hours, stops for it. A
+     * pass that still serves requests takes it in by itself.
+     */
+    private onRequestsChanged(): void {
+        if (this.disposed) return;
+        const known = this.knownRequests;
+        this.knownRequests = this.requestKeys();
+        const added = Array.from(this.knownRequests).some((key) => !known.has(key));
+        if (!added) {
+            if (this.activeRunPromise === null) this.syncBlockedPhase();
+            return;
+        }
+        if (this.runningAutomatic) {
+            this.restartPass();
         } else {
             this.requestPassNow();
         }
@@ -791,6 +680,7 @@ export class BackgroundReviewer {
                     this.activeRunPromise = null;
                     this.activeEngineFingerprint = null;
                     this.activePassInputsFingerprint = null;
+                    this.runningAutomatic = false;
                 }
                 if (this.activeAbort === abort) {
                     this.activeAbort = null;
@@ -819,7 +709,7 @@ export class BackgroundReviewer {
             this.syncBlockedPhase();
             return;
         }
-        this.updateState({ phase: "idle", currentGame: null }, token);
+        this.updateState({ phase: this.restingPhase(), currentGame: null }, token);
         if (!this.pendingPassRequested) {
             this.scheduleNextPass(this.idlePollIntervalMs);
         }
@@ -924,10 +814,14 @@ export class BackgroundReviewer {
             identity: inputs.identity,
         });
 
-        const nextSourceStatuses: Record<string, BackgroundReviewSourceStatus> = {};
+        // Without automatic work the pass visits only the requests' sources, so what an earlier
+        // pass found about the others stays shown.
+        const sourceStatuses: Record<string, BackgroundReviewSourceStatus> =
+            this.store.getSettings().enabled ? {} : { ...this.store.getState().sources };
         for (const missingId of resolvedSources.missing) {
-            nextSourceStatuses[missingId] = { kind: "missing" };
+            sourceStatuses[missingId] = { kind: "missing" };
         }
+        this.dropUnservableRequests(resolvedSources.allKnownSourceIds);
 
         // Always prune dropped sources (including when allKnownSourceIds is empty) so dropped
         // sources' summaries are deleted and counts are refreshed.
@@ -941,7 +835,7 @@ export class BackgroundReviewer {
                 {
                     reviewedCount: counts.reviewed,
                     failedCount: counts.failed,
-                    sources: nextSourceStatuses,
+                    sources: sourceStatuses,
                 },
                 token,
             );
@@ -959,7 +853,7 @@ export class BackgroundReviewer {
             warnSafely(
                 `background reviewer: pruneSources rejected (${reviewCacheErrorCode(error)})`,
             );
-            this.updateState({ sources: nextSourceStatuses }, token);
+            this.updateState({ sources: sourceStatuses }, token);
         }
 
         if (resolvedSources.resolved.length === 0) {
@@ -975,224 +869,285 @@ export class BackgroundReviewer {
         }
         if (!this.isTokenCurrent(token)) return;
 
-        for (const source of resolvedSources.resolved) {
-            if (!this.isTokenCurrent(token)) return;
+        const pass: PassContext = { token, signal, inputs, repertoireSnapshot, sourceStatuses };
 
-            this.updateState({ phase: "lookingForGames", currentGame: null }, token);
-            const listing = await this.listSource(source.database, inputs.ownNames, token, signal);
-            if (!this.isTokenCurrent(token)) return;
-            if (listing.status === "cancelled") {
-                this.finishPassToIdle(token);
-                return;
+        // Requests first, each tried once per pass; one that arrives meanwhile is taken in.
+        const tried = new Set<string>();
+        for (;;) {
+            const waiting = this.store
+                .getRequests()
+                .filter((request) => !tried.has(reviewRequestKey(request)));
+            if (waiting.length === 0) break;
+            for (const request of waiting) tried.add(reviewRequestKey(request));
+            for (const source of resolvedSources.resolved) {
+                const requested = waiting
+                    .filter((request) => request.sourceId === source.sourceId)
+                    .map((request) => request.contentId);
+                if (requested.length === 0) continue;
+                if (!(await this.reviewSource(pass, source, requested))) return;
             }
+        }
 
-            if (listing.status === "failed") {
-                nextSourceStatuses[source.sourceId] = {
-                    kind: "failed",
-                    code: listing.code,
-                    unreadableRows: listing.unreadableRows,
-                };
-                this.updateState({ sources: { ...nextSourceStatuses } }, token);
-                continue;
-            }
-
-            let reconcile: ReconcileSourceResult;
-            try {
-                reconcile = await this.native.reconcileSource(
-                    source.sourceId,
-                    REVIEW_RULES_VERSION,
-                    GAME_SHEET_VERSION,
-                    listing.ownGames.map((g) => ({
-                        contentId: g.contentId,
-                        rowNumber: g.rowNumber,
-                        ...reviewGameFacts(g.game, g.userSide),
-                    })),
-                    listing.listingComplete,
-                );
-            } catch (error) {
-                const action = classifyCacheError(error);
-                if (action === "storeUnavailable") {
-                    this.markStoreUnavailable();
-                    return;
-                }
-                if (!this.isTokenCurrent(token)) return;
-                if (action === "cancelled") {
-                    this.finishPassToIdle(token);
-                    return;
-                }
-                nextSourceStatuses[source.sourceId] = {
-                    kind: "failed",
-                    code: failureCodeOf(error),
-                    unreadableRows: listing.unreadableRows,
-                };
-                this.updateState({ sources: { ...nextSourceStatuses } }, token);
-                continue;
-            }
-            if (!this.isTokenCurrent(token)) return;
-
-            nextSourceStatuses[source.sourceId] = {
-                kind: "ok",
-                unreadableRows: listing.unreadableRows,
-                unmatchedGames: listing.unmatchedGames,
-                ...(listing.nameSuggestion ? { nameSuggestion: listing.nameSuggestion } : {}),
-            };
-            this.updateState(
-                {
-                    reviewedCount: reconcile.counts.reviewed,
-                    failedCount: reconcile.counts.failed,
-                    sources: { ...nextSourceStatuses },
-                },
-                token,
-            );
-
-            // Build work queue: pending games inside the review window.
-            const listedById = new Map(listing.ownGames.map((g) => [g.contentId, g]));
-            const now = this.timers.now();
-            const workQueue: { item: ListedOwnGame; priorFailedAttempts: number }[] = [];
-            for (const pending of reconcile.pending) {
-                const listed = listedById.get(pending.contentId);
-                if (!listed) continue;
-                const dateKey = computeReviewDateKey(listed.game.date);
-                if (!isWithinReviewWindow(dateKey, inputs.includeOlderGames, now)) continue;
-                workQueue.push({
-                    item: listed,
-                    priorFailedAttempts: pending.priorFailedAttempts,
-                });
-            }
-
-            let noEngineSinceYield = 0;
-            for (let idx = 0; idx < workQueue.length; idx++) {
-                if (!this.isTokenCurrent(token)) return;
-                const currentEngine = this.pickCurrentEngine();
-                if (!currentEngine) {
-                    this.syncBlockedPhase();
-                    return;
-                }
-                this.activeEngineFingerprint = engineFingerprint(currentEngine);
-
-                const { item, priorFailedAttempts } = workQueue[idx];
-                this.updateState(
-                    {
-                        phase: "reviewing",
-                        currentGame: {
-                            white: item.game.white,
-                            black: item.game.black,
-                            date: item.game.date ?? null,
-                            completedInPass: idx,
-                            totalInPass: workQueue.length,
-                        },
-                    },
-                    token,
-                );
-
-                const outcome = await this.processOneGame(
-                    source,
-                    item,
-                    priorFailedAttempts,
-                    currentEngine,
-                    repertoireSnapshot,
-                    token,
-                    signal,
-                );
-                if (!this.isTokenCurrent(token)) return;
-
-                if (outcome.status === "stop") {
-                    return;
-                }
-                if (outcome.status === "retryLater") {
-                    this.finishPassToIdle(token);
-                    return;
-                }
-                if (outcome.status === "sourceFailed") {
-                    nextSourceStatuses[source.sourceId] = {
-                        kind: "failed",
-                        code: outcome.code,
-                        unreadableRows: listing.unreadableRows,
-                    };
-                    this.updateState({ sources: { ...nextSourceStatuses } }, token);
-                    break;
-                }
-
-                if (outcome.usedEngine) {
-                    noEngineSinceYield = 0;
-                    const ok = await this.sleepCancellable(this.afterEngineGameDelayMs, token);
-                    if (!ok) return;
-                } else {
-                    noEngineSinceYield += 1;
-                    if (noEngineSinceYield >= this.noEngineBatchSize) {
-                        noEngineSinceYield = 0;
-                        await this.timers.yieldToUi();
-                        if (!this.isTokenCurrent(token)) return;
-                    }
-                }
+        if (this.store.getSettings().enabled) {
+            this.runningAutomatic = true;
+            for (const source of resolvedSources.resolved) {
+                if (!(await this.reviewSource(pass, source, null))) return;
             }
         }
 
         if (!this.isTokenCurrent(token)) return;
-        this.updateState({ sources: { ...nextSourceStatuses } }, token);
+        this.updateState({ sources: { ...sourceStatuses } }, token);
         this.finishPassToIdle(token);
     }
 
-    private async listSource(
-        database: DatabaseHandle,
-        ownNames: ReadonlySet<string>,
-        token: number,
-        signal: AbortSignal,
-    ): Promise<ListingOutcome> {
-        const ownGames: ListedOwnGame[] = [];
-        const seenIds = new Set<string>();
-        const unmatched = new UnmatchedNameTally();
+    /** Drops requests whose source is no longer chosen, and those that could not be served for long. */
+    private dropUnservableRequests(knownSourceIds: readonly string[]): void {
+        const known = new Set(knownSourceIds);
+        const now = this.timers.now();
+        this.dropRequests(
+            this.store
+                .getRequests()
+                .filter(
+                    (request) =>
+                        !known.has(request.sourceId) || isExpiredReviewRequest(request, now),
+                ),
+        );
+    }
 
-        const outcome = await walkSourceListing(
-            database,
-            this.native,
-            async (game): Promise<"continue" | "stop"> => {
-                const userSide = classifyOwnSides(game.white, game.black, ownNames);
-                // A game whose two players both carry one of the user's names has no side to
-                // review, and no name the user could add would change that: it is skipped
-                // without counting as unmatched.
-                if (userSide === "both") return "continue";
-                if (userSide === "none") {
-                    unmatched.addGame(game.white, game.black);
-                    return "continue";
-                }
-                const contentId = await computeGameContentId(game);
-                if (seenIds.has(contentId)) return "continue";
-                seenIds.add(contentId);
-                ownGames.push({
-                    contentId,
-                    rowNumber: game.id,
-                    userSide,
-                    game,
-                });
-                return "continue";
-            },
+    private dropRequests(requests: readonly Pick<ReviewRequest, "sourceId" | "contentId">[]): void {
+        if (requests.length === 0) return;
+        this.store.removeRequests(new Set(requests.map(reviewRequestKey)));
+    }
+
+    /**
+     * Lists one source, brings its stored reviews up to date and reviews what is due: the
+     * `requested` games whatever their age or failed tries, or, with `null`, the pending games
+     * inside the review window. Answers whether the pass goes on; when not, it has ended itself.
+     */
+    private async reviewSource(
+        pass: PassContext,
+        source: ResolvedReviewSource,
+        requested: readonly string[] | null,
+    ): Promise<boolean> {
+        const { token, signal, inputs, repertoireSnapshot, sourceStatuses } = pass;
+        if (!this.isTokenCurrent(token)) return false;
+
+        this.updateState({ phase: "lookingForGames", currentGame: null }, token);
+        const listing = await listOwnGames(source.database, this.native, inputs.ownNames, {
+            pageSize: this.listingPageSize,
+            maxGames: this.maxListingGames,
+            signal,
+            isCancelled: () => !this.isTokenCurrent(token),
+        });
+        if (!this.isTokenCurrent(token)) return false;
+        if (listing.status === "cancelled") {
+            this.finishPassToIdle(token);
+            return false;
+        }
+
+        if (listing.status === "failed") {
+            sourceStatuses[source.sourceId] = {
+                kind: "failed",
+                code: listing.code,
+                unreadableRows: listing.unreadableRows,
+            };
+            this.updateState({ sources: { ...sourceStatuses } }, token);
+            return true;
+        }
+
+        let reconcile: ReconcileSourceResult;
+        let settled: SettledGame[] = [];
+        try {
+            reconcile = await this.native.reconcileSource(
+                source.sourceId,
+                REVIEW_RULES_VERSION,
+                GAME_SHEET_VERSION,
+                listing.ownGames.map((g) => ({
+                    contentId: g.contentId,
+                    rowNumber: g.rowNumber,
+                    ...reviewGameFacts(g.game, g.userSide),
+                })),
+                listing.listingComplete,
+            );
+            if (!this.isTokenCurrent(token)) return false;
+            if (requested) {
+                settled = await this.native.settledGames(source.sourceId, REVIEW_RULES_VERSION, [
+                    ...requested,
+                ]);
+            }
+        } catch (error) {
+            const action = classifyCacheError(error);
+            if (action === "storeUnavailable") {
+                this.markStoreUnavailable();
+                return false;
+            }
+            if (!this.isTokenCurrent(token)) return false;
+            if (action === "cancelled") {
+                this.finishPassToIdle(token);
+                return false;
+            }
+            sourceStatuses[source.sourceId] = {
+                kind: "failed",
+                code: failureCodeOf(error),
+                unreadableRows: listing.unreadableRows,
+            };
+            this.updateState({ sources: { ...sourceStatuses } }, token);
+            return true;
+        }
+        if (!this.isTokenCurrent(token)) return false;
+
+        sourceStatuses[source.sourceId] = {
+            kind: "ok",
+            unreadableRows: listing.unreadableRows,
+            unmatchedGames: listing.unmatchedGames,
+            ...(listing.nameSuggestion ? { nameSuggestion: listing.nameSuggestion } : {}),
+        };
+        this.updateState(
             {
-                pageSize: this.listingPageSize,
-                maxGames: this.maxListingGames,
-                signal,
-                isCancelled: () => !this.isTokenCurrent(token),
+                reviewedCount: reconcile.counts.reviewed,
+                failedCount: reconcile.counts.failed,
+                sources: { ...sourceStatuses },
             },
+            token,
         );
 
-        if (outcome.status === "cancelled") {
-            return { status: "cancelled" };
+        const workQueue = requested
+            ? this.requestedGames(source.sourceId, requested, listing, reconcile, settled)
+            : this.pendingGames(listing, reconcile, inputs);
+
+        let noEngineSinceYield = 0;
+        for (let idx = 0; idx < workQueue.length; idx++) {
+            if (!this.isTokenCurrent(token)) return false;
+            const currentEngine = this.pickCurrentEngine();
+            if (!currentEngine) {
+                this.syncBlockedPhase();
+                return false;
+            }
+            this.activeEngineFingerprint = engineFingerprint(currentEngine);
+
+            const { item, priorFailedAttempts } = workQueue[idx];
+            this.updateState(
+                {
+                    phase: "reviewing",
+                    currentGame: {
+                        white: item.game.white,
+                        black: item.game.black,
+                        date: item.game.date ?? null,
+                        completedInPass: idx,
+                        totalInPass: workQueue.length,
+                    },
+                },
+                token,
+            );
+
+            const outcome = await this.processOneGame(
+                source,
+                item,
+                priorFailedAttempts,
+                currentEngine,
+                repertoireSnapshot,
+                token,
+                signal,
+            );
+            // The answer is stored even when the pass was stopped a moment later.
+            if (requested && outcome.status === "done") {
+                this.dropRequests([{ sourceId: source.sourceId, contentId: item.contentId }]);
+            }
+            if (!this.isTokenCurrent(token)) return false;
+
+            if (outcome.status === "stop") {
+                return false;
+            }
+            if (outcome.status === "retryLater") {
+                this.finishPassToIdle(token);
+                return false;
+            }
+            if (outcome.status === "sourceFailed") {
+                sourceStatuses[source.sourceId] = {
+                    kind: "failed",
+                    code: outcome.code,
+                    unreadableRows: listing.unreadableRows,
+                };
+                this.updateState({ sources: { ...sourceStatuses } }, token);
+                return true;
+            }
+
+            if (outcome.status === "done" && outcome.usedEngine) {
+                noEngineSinceYield = 0;
+                const ok = await this.sleepCancellable(this.afterEngineGameDelayMs, token);
+                if (!ok) return false;
+            } else {
+                noEngineSinceYield += 1;
+                if (noEngineSinceYield >= this.noEngineBatchSize) {
+                    noEngineSinceYield = 0;
+                    await this.timers.yieldToUi();
+                    if (!this.isTokenCurrent(token)) return false;
+                }
+            }
         }
-        if (outcome.status === "failed") {
-            return {
-                status: "failed",
-                code: outcome.code,
-                unreadableRows: outcome.unreadableRows,
-            };
+        return true;
+    }
+
+    /** The pending games automatic review covers: inside the review window, newest first. */
+    private pendingGames(
+        listing: Extract<ListingOutcome, { status: "ok" }>,
+        reconcile: ReconcileSourceResult,
+        inputs: PassInputs,
+    ): QueuedGame[] {
+        const listedById = new Map(listing.ownGames.map((g) => [g.contentId, g]));
+        const now = this.timers.now();
+        const queue: QueuedGame[] = [];
+        for (const pending of reconcile.pending) {
+            const listed = listedById.get(pending.contentId);
+            if (!listed) continue;
+            const dateKey = computeReviewDateKey(listed.game.date);
+            // A finished review keeps its sheet current however old the game is.
+            if (
+                !pending.sheetOnly &&
+                !isWithinReviewWindow(dateKey, inputs.includeOlderGames, now)
+            ) {
+                continue;
+            }
+            queue.push({ item: listed, priorFailedAttempts: pending.priorFailedAttempts });
         }
-        return {
-            status: "ok",
-            ownGames,
-            listingComplete: outcome.listingComplete,
-            unreadableRows: outcome.unreadableRows,
-            unmatchedGames: unmatched.games,
-            nameSuggestion: unmatched.suggestion(),
-        };
+        return queue;
+    }
+
+    /**
+     * The requested games that still need a review. A request is over when its game is reviewed or
+     * cannot be, and when a listing without gaps no longer holds it; after a listing with gaps it
+     * waits. A game given up after failed tries is tried again.
+     */
+    private requestedGames(
+        sourceId: string,
+        requested: readonly string[],
+        listing: Extract<ListingOutcome, { status: "ok" }>,
+        reconcile: ReconcileSourceResult,
+        settled: readonly SettledGame[],
+    ): QueuedGame[] {
+        const listedById = new Map(listing.ownGames.map((g) => [g.contentId, g]));
+        const priorAttempts = new Map(
+            reconcile.pending.map((game) => [game.contentId, game.priorFailedAttempts]),
+        );
+        const finished = new Set(
+            settled.filter((game) => game.state !== "failed").map((game) => game.contentId),
+        );
+        const complete = listing.listingComplete && listing.unreadableRows === 0;
+        const queue: QueuedGame[] = [];
+        const over: { sourceId: string; contentId: string }[] = [];
+        for (const contentId of requested) {
+            const listed = listedById.get(contentId);
+            if (finished.has(contentId) || (!listed && complete)) {
+                over.push({ sourceId, contentId });
+            } else if (listed) {
+                queue.push({
+                    item: listed,
+                    priorFailedAttempts: priorAttempts.get(contentId) ?? 0,
+                });
+            }
+        }
+        this.dropRequests(over);
+        return queue;
     }
 
     private async storeFailedSummary(
@@ -1316,13 +1271,13 @@ export class BackgroundReviewer {
         }
         if (!this.isTokenCurrent(token)) return { status: "stop" };
         if (!loaded) {
-            return { status: "done", usedEngine: false };
+            return { status: "changed" };
         }
 
         const loadedContentId = await computeGameContentId(loaded);
         if (!this.isTokenCurrent(token)) return { status: "stop" };
         if (loadedContentId !== item.contentId) {
-            return { status: "done", usedEngine: false };
+            return { status: "changed" };
         }
 
         // 2. Parse the game.
@@ -1709,6 +1664,12 @@ export function createJotaiBackgroundReviewerStore(atomStore: JotaiStore): Backg
         },
         subscribeResume: (listener) => atomStore.sub(backgroundReviewResumeAtom, listener),
         subscribeTrigger: (listener) => atomStore.sub(backgroundReviewTriggerAtom, listener),
+        getRequests: () => atomStore.get(reviewRequestsAtom),
+        removeRequests: (keys) =>
+            atomStore.set(reviewRequestsAtom, (waiting) =>
+                waiting.filter((request) => !keys.has(reviewRequestKey(request))),
+            ),
+        subscribeRequests: (listener) => atomStore.sub(reviewRequestsAtom, listener),
     };
 }
 
@@ -1738,6 +1699,8 @@ export function createProductionBackgroundReviewerNative(
             ),
         pruneSources: (activeSourceIds, rulesVersion) =>
             tauri.reviewCachePruneSources(activeSourceIds, rulesVersion),
+        settledGames: (sourceId, rulesVersion, contentIds) =>
+            tauri.reviewCacheSettledGames(sourceId, rulesVersion, contentIds),
         getAnalysis: (analysisKey, rulesVersion) =>
             tauri.reviewCacheGetAnalysis(analysisKey, rulesVersion),
         putAnalysis: async (analysisKey, rulesVersion, document) => {

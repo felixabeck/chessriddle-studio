@@ -2172,6 +2172,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             submit_feedback,
             infra::game_link::take_pending_game_links,
             coach::review_cache::review_cache_reconcile_source,
+            coach::review_cache::review_cache_settled_games,
             coach::review_cache::review_cache_prune_sources,
             coach::review_cache::review_cache_get_analysis,
             coach::review_cache::review_cache_put_analysis,
@@ -7384,6 +7385,10 @@ mod blocking_offload_scans {
             (
                 "review_cache_reconcile_source",
                 "reconciles seen games in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
+            ),
+            (
+                "review_cache_settled_games",
+                "reads which games are settled in app-owned Coach root (reviews.db3) only; no Database/Puzzle/Engine root",
             ),
             (
                 "review_cache_prune_sources",
