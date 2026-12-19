@@ -84,6 +84,8 @@ type CompleteMoveCellProps = {
   analysis?: boolean;
   /** Frame the move as an open variation: a side line one move long, in a notation that marks them. */
   openVariation?: boolean;
+  /** The first move of a side line: it stands out, so the lines at a branch can be told apart. */
+  lineStart?: boolean;
   /** Flagged as unsure during an active scoresheet photo review. */
   unsure?: boolean;
   /** The position name shown beside the move. */
@@ -119,6 +121,7 @@ function CompleteMoveCell({
   scoreText,
   analysis,
   openVariation,
+  lineStart,
   unsure,
   positionName,
   hiddenComment,
@@ -218,6 +221,7 @@ function CompleteMoveCell({
       )}
       <Box
         component="span"
+        className={lineStart ? classes.lineStartMove : undefined}
         data-notation-current={isCurrentVariation ? "true" : undefined}
         style={{
           // Table layout keeps the clock time on the move button's row.
@@ -719,6 +723,7 @@ export default memo(CompleteMoveCell, (prev, next) => {
     prev.scoreText === next.scoreText &&
     prev.analysis === next.analysis &&
     prev.openVariation === next.openVariation &&
+    prev.lineStart === next.lineStart &&
     prev.unsure === next.unsure &&
     prev.positionName === next.positionName &&
     prev.hiddenComment === next.hiddenComment &&

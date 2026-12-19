@@ -2,7 +2,7 @@
 id: analysis-board
 title: Доска анализа, варианты, комментарии и стрелки
 summary: Ввод ходов, редактирование позиций, работа с вариантами, написание комментариев, добавление аннотаций и рисование стрелок на доске.
-source: 19d63cce9cc04b0c
+source: d511aef5ae676b62
 ---
 
 Откройте доску анализа со страницы [[page:new-tab]], нажав {{label:Home.Card.AnalysisBoard.Title}}, или открыв сохранённую партию либо репертуар из [[page:library]].
@@ -19,6 +19,8 @@ source: 19d63cce9cc04b0c
 Чтобы скопировать партию в формате PGN, выберите {{label:Board.Action.CopyPgn}} в {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Предпросмотр партий в базах данных, библиотеке и у соперников тоже предлагает {{label:Board.Action.CopyPgn}} в контекстном меню. Чтобы открыть партию или позицию из буфера обмена, выберите {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V`, когда доска в фокусе; текстовые поля вставляют как обычно). FEN открывает эту позицию, а PGN открывает партию вместо текущей в той же вкладке, как {{label:Board.Action.NewAnalysis}}: если в партии есть несохранённые изменения, сначала появится вопрос, а движки и раскладка сохраняются. Если в буфере обмена несколько партий, открывается первая; {{label:Home.Card.ImportGame.Button}} добавляет все.
 
 Если сделать другой ход из более ранней позиции, создаётся вариант. Щёлкните правой кнопкой мыши по любому ходу в нотации, чтобы выбрать {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} или {{label:Notation.MarkGameEndHere}}. Используйте кнопку-глаз в заголовке нотации для {{label:Notation.HideMoves}}, а меню {{label:Notation.ViewOptions}} — для переключения {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowEvaluations}}, {{label:Notation.ShowDiagrams}} и {{label:Notation.ShowVariations}}. Пока включено {{label:Notation.ShowClockTimes}}, у каждого хода с записанным временем на часах это время показано после хода. Пока включено {{label:Notation.ShowEvaluations}}, в табличном виде после каждого хода с оценкой движка показана эта оценка.
+
+В файле с множеством вариантов стрелка перед боковым вариантом сворачивает его: первые ходы и размер остаются видны, и нотация читается как оглавление. {{label:Notation.CollapseLines}} и {{label:Notation.ExpandLines}} в заголовке нотации делают это для всех сразу; если перейти к ходу внутри свёрнутого варианта, он откроется. Текущий ход выделен золотым фоном, золотые линии отмечают боковые варианты вокруг него, а строка над ходами показывает путь: нажми на её часть, чтобы вернуться к этому варианту или к главному.
 
 Чтобы добавлять аннотации к ходам и писать комментарии, откройте вкладку {{label:Board.Tabs.Annotate}}. Нажмите на символ оценки хода (или клавиши от 1 до 6), чтобы переключить `!!`, `!`, `!?`, `?!`, `?` или `??`, либо нажмите {{label:Annotate.ShowMore}} для символов оценки позиции. Под символами расположен текстовый редактор для форматированных комментариев и добавления встроенных диаграмм доски.
 

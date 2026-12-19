@@ -211,7 +211,7 @@ test("repertoire-focus: a heading toggle and a side-line toggle far from the cur
     page,
     mockScenario,
 }) => {
-    // A 160-ply line of knight dances (legal by construction) with a one-move side line (Nc3 for
+    // A 160-ply line of knight dances (legal by construction) with a four-move side line (Nc3 for
     // White's knight move) every fourth ply, so the list is many screens tall. The side line at ply
     // 41 is longer and carries a heading; the main line goes on below it, so folding it leaves rows
     // under the heading and nothing has to shift. The current move stays at the start.
@@ -228,7 +228,10 @@ test("repertoire-focus: a heading toggle and a side-line toggle far from the cur
                 { type: "ParenClose" },
             );
         } else if (ply % 4 === 0) {
-            body.push({ type: "ParenOpen" }, san("Nc3"), { type: "ParenClose" });
+            // One move more than a folded line still shows, so it has a toggle.
+            body.push({ type: "ParenOpen" }, ...["Nc3", "Nc6", "Nb1", "Nb8"].map(san), {
+                type: "ParenClose",
+            });
         }
     }
     await mockScenario({ commands: repertoireScenario(body) });
@@ -265,7 +268,7 @@ test("repertoire-focus: a heading toggle and a side-line toggle far from the cur
     expect(await topOf(heading)).toBe(headingTop);
 
     // A toggle in the middle of the mounted rows, with rows below it to stay above.
-    const toggles = notation.locator("[data-notation-variation-toggle]");
+    const toggles = notation.locator("[data-notation-line]");
     const toggleRow = toggles.nth(Math.floor((await toggles.count()) / 2));
     await toggleRow.evaluate((element) => element.scrollIntoView({ block: "center" }));
     await page.waitForTimeout(LAYOUT_SETTLE_MS);

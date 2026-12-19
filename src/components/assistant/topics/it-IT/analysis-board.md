@@ -2,7 +2,7 @@
 id: analysis-board
 title: Scacchiera di analisi, varianti, commenti e frecce
 summary: Inserisci mosse, modifica posizioni, gestisci varianti, scrivi commenti, aggiungi annotazioni e disegna frecce sulla scacchiera.
-source: 19d63cce9cc04b0c
+source: d511aef5ae676b62
 ---
 
 Apri una scacchiera di analisi da [[page:new-tab]] facendo clic su {{label:Home.Card.AnalysisBoard.Title}}, oppure aprendo una partita o un repertorio salvato da [[page:library]].
@@ -19,6 +19,8 @@ La barra superiore sopra la scacchiera offre le azioni sulla scacchiera:
 Per copiare la partita come PGN, scegli {{label:Board.Action.CopyPgn}} in {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Anche le anteprime delle partite nei database, nella Biblioteca e negli avversari offrono {{label:Board.Action.CopyPgn}} nel menu del clic destro. Per aprire una partita o una posizione dagli appunti, scegli {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V` mentre la scacchiera ha il focus; i campi di testo incollano normalmente). Un FEN apre quella posizione, un PGN apre la partita al posto di quella attuale nella stessa scheda, come con {{label:Board.Action.NewAnalysis}}: se la partita ha modifiche non salvate, ti viene chiesto prima, e motori e disposizione restano invariati. Se gli appunti contengono più partite, si apre la prima; {{label:Home.Card.ImportGame.Button}} le aggiunge tutte.
 
 Giocare una mossa diversa da una posizione precedente crea una variante. Fai clic con il tasto destro su qualsiasi mossa nella notazione per {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} o {{label:Notation.MarkGameEndHere}}. Usa il pulsante occhio nell’intestazione della notazione per {{label:Notation.HideMoves}}, e il menu {{label:Notation.ViewOptions}} per attivare o disattivare {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowEvaluations}}, {{label:Notation.ShowDiagrams}} e {{label:Notation.ShowVariations}}. Finché {{label:Notation.ShowClockTimes}} è attivo, ogni mossa con un tempo dell'orologio registrato mostra quel tempo dopo la mossa. Finché {{label:Notation.ShowEvaluations}} è attivo, la vista a tabella mostra la valutazione del motore dopo ogni mossa che ne ha una.
+
+In un file con molte varianti, la freccia davanti a una variante secondaria la richiude: le prime mosse e la dimensione restano visibili, così la notazione si legge come un indice. {{label:Notation.CollapseLines}} e {{label:Notation.ExpandLines}} nell’intestazione della notazione lo fanno per tutte insieme; se vai a una mossa in una variante richiusa, questa si apre. La mossa attuale è su fondo dorato, linee dorate segnano le varianti che la contengono e la riga sopra le mosse mostra il percorso: fai clic su una parte per tornare a quella variante o alla linea principale.
 
 Per annotare le mosse e scrivere commenti, apri la scheda {{label:Board.Tabs.Annotate}}. Fai clic su un simbolo di qualità della mossa (o premi i tasti da 1 a 6) per attivare o disattivare `!!`, `!`, `!?`, `?!`, `?` o `??`, oppure fai clic su {{label:Annotate.ShowMore}} per i simboli di valutazione e posizionali. Sotto i simboli, usa l’editor di testo formattato per scrivere commenti e inserire diagrammi della scacchiera nel testo.
 

@@ -2,7 +2,7 @@
 id: analysis-board
 title: Дошка аналізу, варыяцыі, каментарыі і стрэлкі
 summary: Увод хадоў, рэдагаванне пазіцый, кіраванне варыяцыямі, напісанне каментарыяў, даданне анатацый і маляванне стрэлак на дошцы.
-source: 19d63cce9cc04b0c
+source: d511aef5ae676b62
 ---
 
 Адкрыйце дошку аналізу са старонкі [[page:new-tab]], націснуўшы {{label:Home.Card.AnalysisBoard.Title}}, або адкрыўшы захаваную партыю ці рэпертуар з [[page:library]].
@@ -19,6 +19,8 @@ source: 19d63cce9cc04b0c
 Каб скапіяваць партыю ў фармаце PGN, выберыце {{label:Board.Action.CopyPgn}} у {{label:Board.Action.More}} (`Ctrl/Cmd+K`). Папярэдні прагляд партый у базах даных, бібліятэцы і ў супернікаў таксама прапануе {{label:Board.Action.CopyPgn}} у кантэкстным меню. Каб адкрыць партыю або пазіцыю з буфера абмену, выберыце {{label:Board.Action.PasteGame}} (`Ctrl/Cmd+V`, калі дошка ў фокусе; тэкставыя палі ўстаўляюць як звычайна). FEN адкрывае гэтую пазіцыю, а PGN адкрывае партыю замест бягучай у той жа ўкладцы, як {{label:Board.Action.NewAnalysis}}: калі ў партыі ёсць незахаваныя змены, спачатку з’явіцца пытанне, а рухавікі і размяшчэнне застаюцца. Калі ў буферы абмену некалькі партый, адкрываецца першая; {{label:Home.Card.ImportGame.Button}} дадае ўсе.
 
 Калі зрабіць іншы ход з папярэдняй пазіцыі, ствараецца варыяцыя. Пстрыкніце правай кнопкай мышы па любым ходзе ў натацыі, каб выбраць {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} або {{label:Notation.MarkGameEndHere}}. Выкарыстоўвайце кнопку-вока ў загалоўку натацыі для {{label:Notation.HideMoves}}, а меню {{label:Notation.ViewOptions}} — для пераключэння {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowEvaluations}}, {{label:Notation.ShowDiagrams}} і {{label:Notation.ShowVariations}}. Пакуль уключана {{label:Notation.ShowClockTimes}}, кожны ход з запісаным часам на гадзінніку паказвае гэты час пасля ходу. Пакуль уключана {{label:Notation.ShowEvaluations}}, у выглядзе табліцы пасля кожнага ходу з ацэнкай рухавіка паказваецца гэтая ацэнка.
+
+У файле з многімі варыянтамі стрэлка перад бакавым варыянтам згортвае яго: першыя хады і памер застаюцца бачнымі, і натацыя чытаецца як змест. {{label:Notation.CollapseLines}} і {{label:Notation.ExpandLines}} у загалоўку натацыі робяць гэта для ўсіх адразу; калі перайсці да ходу ўнутры згорнутага варыянта, ён адкрыецца. Бягучы ход мае залаты фон, залатыя лініі пазначаюць бакавыя варыянты вакол яго, а радок над хадамі паказвае шлях: націсні на яго частку, каб вярнуцца да гэтага варыянта або да галоўнай лініі.
 
 Каб анатаваць хады і пісаць каментарыі, адкрыйце ўкладку {{label:Board.Tabs.Annotate}}. Націсніце сімвал якасці ходу (або клавішы ад 1 да 6), каб пераключыць `!!`, `!`, `!?`, `?!`, `?` ці `??`, або націсніце {{label:Annotate.ShowMore}} для ацэначных і пазіцыйных сімвалаў. Пад сімваламі ў тэкставым рэдактары можна пісаць фарматаваныя каментарыі і пераключаць убудаваныя дыяграмы дошкі.
 

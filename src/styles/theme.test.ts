@@ -223,13 +223,13 @@ describe("notation mark colours", () => {
     };
 
     test.each(["light", "dark", "dim"] as const)(
-        "every mark hue reaches 4.5:1 on the card, inset blocks and the current-move fill in %s",
+        "every mark hue reaches 4.5:1 on the card, inset blocks and the 10% gold fill in %s",
         (scheme) => {
             const tokens = chessRiddleTokens[scheme];
             const card = hsl(tokens.card);
             const inset = hsl(tokens["surface-inset"]);
             const primary = hsl(tokens.primary);
-            // The notation's current move: --cf-primary at 10% (MoveCell.module.css).
+            // A previewed engine-line move: --cf-primary at 10% (MoveCell.module.css).
             const backgrounds = {
                 card,
                 inset,

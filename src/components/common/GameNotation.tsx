@@ -31,12 +31,12 @@ import {
   TableProperties,
   Timer,
   Gauge,
-  Minus,
   Plus,
   ChevronDown,
   ChevronRight,
   Crosshair,
   ChevronsDownUp,
+  ChevronsUpDown,
 } from "lucide-react";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { useAtom, useAtomValue } from "jotai";
@@ -98,29 +98,34 @@ import CompleteMoveCell, {
 } from "./CompleteMoveCell";
 import {
   buildNotationRows,
-  collapseKeysOnPath,
   collapseMoveToken,
   foldKeysOnPath,
   hasFoldPoint,
+  hiddenParentKeysOnPath,
+  lineKeysOnPath,
+  linePath,
   pathForNotationNode,
   variationCollapseKey,
   widenFocusToCursor,
   type BlockPlacement,
-  type GuideSegment,
+  type FoldStates,
   type NotationFolds,
   type NotationMove,
   type NotationNodeIndex,
   type NotationRow,
   type NotationRows,
+  type SideLineHead,
 } from "./notationRows";
 import { MenuCheckboxItem } from "./MenuCheckboxItem";
 import styles from "./GameNotation.module.css";
 import MoveCell from "./MoveCell";
+import { useFormatSan } from "@/hooks/useFormatSan";
 import { inlineMoveNumber } from "@/utils/format";
 import OpeningName from "./OpeningName";
 import { GameReferenceProvider } from "./GameReference";
 import { usePositionNameDialog } from "@/components/boards/PositionNameModal";
 import {
+  hasNamedPosition,
   namedPositionsAlong,
   type NamedPathPart,
   RepertoireNotationContext,
@@ -339,8 +344,8 @@ function followNotationMove({
 }
 
 type ToggleAnchor = {
-  type: "fold" | "variation";
-  /** The fold row's node, or the variation row's parent. */
+  type: "fold" | "line";
+  /** The fold row's node, or the side line's first move. */
   node: TreeNode;
   /** The model the toggle was clicked in. */
   model: NotationRows;
@@ -350,7 +355,7 @@ type ToggleAnchor = {
 
 function toggleRowNode(row: NotationRow, type: ToggleAnchor["type"]): TreeNode | undefined {
   if (type === "fold") return row.type === "fold" ? row.node : undefined;
-  return row.type === "variation" ? row.parent : undefined;
+  return row.type === "moves" ? row.lineHead?.node : undefined;
 }
 
 function viewportTop(viewport: HTMLDivElement): number {
@@ -599,7 +604,6 @@ function GameNotation({
   const [tableView] = useAtom(tableViewAtom);
   /** The table view setting, unless the view is fixed to the inline list. */
   const tableLayout = fixedView ? false : tableView;
-  const [collapsedVariations, setCollapsedVariations] = useState<Set<string>>(() => new Set());
   const [revealedVariations, setRevealedVariations] = useState<Set<string>>(() => new Set());
   const storedPreparation = useAtomValue(opponentPreparationAtom);
   const [preparationView, setPreparationView] = useAtom(useTabAtom(tabPreparationViewFamily));
@@ -710,28 +714,22 @@ function GameNotation({
   // is hidden. A toggled fold point keeps its state while this notation stays mounted and shows
   // the same document: another chapter or a reload from disk starts from the default again.
   const documentId = useStore(store, (s) => s.documentId);
-  // "Collapse all" sets `foldByDefault` for the document: a fold point without an entry starts
-  // folded whatever the tree's size, so the action costs nothing per heading. Single toggles add
-  // entries and keep it; another document starts without it.
-  const [foldMemory, setFoldMemory] = useState<FoldMemory>(() => ({
-    documentId,
-    states: new Map(),
-    foldByDefault: false,
-  }));
-  const sameDocument = foldMemory.documentId === documentId;
-  const foldStates = sameDocument ? foldMemory.states : EMPTY_FOLD_STATES;
-  const foldByDefault = sameDocument && foldMemory.foldByDefault;
-  const updateFoldStates = useCallback(
-    (update: (states: ReadonlyMap<string, boolean>) => ReadonlyMap<string, boolean>) =>
-      setFoldMemory((previous) => {
-        const same = previous.documentId === documentId;
-        const current = same ? previous.states : EMPTY_FOLD_STATES;
-        const next = update(current);
-        return next === current && same
-          ? previous
-          : { documentId, states: next, foldByDefault: same && previous.foldByDefault };
-      }),
-    [documentId],
+  const {
+    states: foldStates,
+    foldByDefault,
+    update: updateFoldStates,
+    setAll: setAllFolds,
+  } = useFoldMemory(documentId);
+  // Side lines fold in every notation, by the same rules.
+  const {
+    states: lineFoldStates,
+    foldByDefault: linesFoldByDefault,
+    update: updateLineFoldStates,
+    setAll: setAllLineFolds,
+  } = useFoldMemory(documentId);
+  const lineFolds = useMemo(
+    () => ({ states: lineFoldStates, foldByDefault: linesFoldByDefault }),
+    [lineFoldStates, linesFoldByDefault],
   );
   const subtreeCounts = useMemo(
     () =>
@@ -817,7 +815,7 @@ function GameNotation({
       showComments,
       showDiagrams,
       tableView: tableLayout,
-      collapsedVariations,
+      lineFolds,
       hiddenVariations,
       openVariations: markOpenVariations ? openVariations : undefined,
       focus: focusNode,
@@ -833,7 +831,7 @@ function GameNotation({
     showComments,
     showDiagrams,
     tableLayout,
-    collapsedVariations,
+    lineFolds,
     hiddenVariations,
     markOpenVariations,
     openVariations,
@@ -852,22 +850,25 @@ function GameNotation({
   const focusKey = movePathKey(focusPath);
   const startNode = useMemo(() => getNodeAtPath(root, headers.start || []), [root, headers.start]);
 
-  // A cursor that lands inside a collapsed or preparation-hidden variation opens it, so the
+  // A cursor that lands inside a folded or preparation-hidden side line opens it, so the
   // current move is never hidden. Keyed on the path, not the node: editing the current move
-  // replaces its node, and that must not reopen a variation the user has just collapsed around it.
+  // replaces its node, and that must not reopen a side line the user has just folded around it.
   const revealedPosition = useRef<string | null>(null);
   useEffect(() => {
     if (revealedPosition.current !== positionKey) {
       revealedPosition.current = positionKey;
-      const hiding = collapseKeysOnPath(root, position);
-      setCollapsedVariations((previous) =>
-        hiding.some((key) => previous.has(key))
-          ? new Set([...previous].filter((key) => !hiding.includes(key)))
-          : previous,
-      );
+      updateLineFoldStates((previous, byDefault) => {
+        const folded = lineKeysOnPath(root, position).filter(
+          (key) => previous.get(key) ?? byDefault ?? false,
+        );
+        if (folded.length === 0) return previous;
+        const next = new Map(previous);
+        for (const key of folded) next.set(key, false);
+        return next;
+      });
     }
     const hiddenHiding = hiddenVariations
-      ? collapseKeysOnPath(root, position, hiddenVariations)
+      ? hiddenParentKeysOnPath(root, position, hiddenVariations)
       : [];
     if (hiddenHiding.length > 0) {
       setRevealedVariations((previous) => {
@@ -877,7 +878,7 @@ function GameNotation({
         return next;
       });
     }
-  }, [position, positionKey, root, hiddenVariations]);
+  }, [position, positionKey, root, hiddenVariations, updateLineFoldStates]);
 
   // The same for fold points: when the cursor lands below folded points (a new cursor position, a
   // focus that widened or was cleared, folding that became active, another document), every fold
@@ -921,36 +922,84 @@ function GameNotation({
     [model],
   );
 
-  const toggleFold = useCallback(
-    (node: TreeNode, folded: boolean) => {
+  const toggleFoldPoint = useCallback(
+    (
+      type: ToggleAnchor["type"],
+      node: TreeNode,
+      folded: boolean,
+      update: FoldMemoryControl["update"],
+    ) => {
       const path = pathForNotationNode(model.index, node);
       if (path === undefined) return;
       const key = variationCollapseKey(root, path);
-      anchorToggledRow("fold", node);
-      updateFoldStates((previous) => new Map(previous).set(key, !folded));
+      anchorToggledRow(type, node);
+      update((previous) => new Map(previous).set(key, !folded));
     },
-    [anchorToggledRow, model.index, root, updateFoldStates],
+    [anchorToggledRow, model.index, root],
+  );
+  const toggleFold = useCallback(
+    (node: TreeNode, folded: boolean) => toggleFoldPoint("fold", node, folded, updateFoldStates),
+    [toggleFoldPoint, updateFoldStates],
+  );
+  const toggleLine = useCallback(
+    (head: SideLineHead) =>
+      toggleFoldPoint("line", head.node, head.folded === true, updateLineFoldStates),
+    [toggleFoldPoint, updateLineFoldStates],
   );
 
-  // Offered while folding is active and the part shown has a fold point; never while the moves
-  // are hidden, a drill runs (it hides them too) or a file install defers the tree view.
+  // The header's one fold button. Where named positions fold, it folds those alone: many of them
+  // sit inside side lines, and the headings are the list to come back to. Elsewhere it is for the
+  // side lines: it collapses while any listed one is open, and expands once all are folded. Never
+  // while the moves are hidden, a drill runs (it hides them too) or a file install defers the view.
   const foldPart = focusNode ?? root;
   const viewDeferred = useTreeViewDeferred(store);
-  const canCollapseAll = useMemo(
-    () =>
-      !viewDeferred && !invisible && !practicing && folds !== undefined && hasFoldPoint(foldPart),
-    [foldPart, folds, invisible, practicing, viewDeferred],
-  );
+  const foldAllAction = useMemo<FoldAllAction | null>(() => {
+    if (viewDeferred || invisible || practicing) return null;
+    if (folds !== undefined && hasFoldPoint(foldPart)) return "collapseHeadings";
+    return sideLinesActionFor(model.rows);
+  }, [foldPart, folds, invisible, model.rows, practicing, viewDeferred]);
 
   // A repertoire view whose moves are shown: no drill, not hidden, no deferred file install.
   const repertoireMovesShown =
     repertoireView === true && !invisible && !practicing && !viewDeferred;
   // The user's own names on the way to the current move.
-  const showsNamePath = repertoireMovesShown;
   const namePath = useMemo(
-    () => (showsNamePath ? namedPositionsAlong(root, position) : EMPTY_NAME_PATH),
-    [position, root, showsNamePath],
+    () => (repertoireMovesShown ? namedPositionsAlong(root, position) : EMPTY_NAME_PATH),
+    [position, repertoireMovesShown, root],
   );
+  // In every other notation, the side lines on the way to it. Read shows one line, so there is no
+  // way back; a repertoire with named positions keeps the row to those names.
+  const formatSan = useFormatSan();
+  const keepsToNames = useMemo(
+    () => repertoireView === true && hasNamedPosition(root),
+    [repertoireView, root],
+  );
+  const showsLinePath =
+    !keepsToNames && !showReadLine && !invisible && !practicing && !viewDeferred;
+  // With side lines the row also stands on the main line: if it came and went with each step into
+  // one, the list would jump under the pointer that clicked there.
+  const hasSideLines = useMemo(
+    () => model.rows.some((row) => row.type === "moves" && row.lineHead !== undefined),
+    [model.rows],
+  );
+  const lineParts = useMemo<readonly NamedPathPart[]>(() => {
+    if (!showsLinePath) return EMPTY_NAME_PATH;
+    const parts = linePath(root, position);
+    if (parts.length === 0)
+      return hasSideLines ? [{ name: t("Notation.MainLine"), path: position }] : EMPTY_NAME_PATH;
+    return parts.map(({ node, path }) => ({
+      name: node
+        ? `${inlineMoveNumber(node.halfMoves, true) ?? ""} ${formatSan(node.san ?? "")}`.trim()
+        : t("Notation.MainLine"),
+      path,
+    }));
+  }, [formatSan, hasSideLines, position, root, showsLinePath, t]);
+  // The side lines and headings the current move lies in: their guide lines are drawn in gold.
+  const currentBlocks = useMemo(() => {
+    const listed = notationRowFor(model, currentNode);
+    const row = listed ? model.rows[listed.rowIndex] : undefined;
+    return new Set(row && "blocks" in row ? row.blocks : []);
+  }, [currentNode, model]);
   // A part of the path goes to that named position and opens its heading, so the part and its
   // block show also after Collapse all; the cursor move opens the headings above it.
   const goToNamedPosition = useCallback(
@@ -964,6 +1013,14 @@ function GameNotation({
     [store, updateFoldStates],
   );
 
+  const goToLine = useCallback((path: number[]) => store.getState().goToMove(path), [store]);
+  const way: NotationWay | null =
+    namePath.length > 0
+      ? { label: t("Notation.NamePath"), parts: namePath, onGoTo: goToNamedPosition }
+      : lineParts.length > 0
+        ? { label: t("Notation.LinePath"), parts: lineParts, onGoTo: goToLine }
+        : null;
+
   const rowVirtualizer = useVirtualizer({
     count: model.rows.length,
     estimateSize: () => NOTATION_ROW_ESTIMATE_PX,
@@ -971,10 +1028,15 @@ function GameNotation({
     getScrollElement: () => viewport.current,
   });
 
-  const collapseAll = useCallback(() => {
-    setFoldMemory({ documentId, states: new Map(), foldByDefault: true });
+  const runFoldAll = useCallback(() => {
+    if (foldAllAction === "expandLines") {
+      setAllLineFolds(false);
+      return;
+    }
+    if (foldAllAction === "collapseHeadings") setAllFolds(true);
+    else setAllLineFolds(true);
     setCollapseAllRequest((request) => request + 1);
-  }, [documentId]);
+  }, [foldAllAction, setAllFolds, setAllLineFolds]);
 
   useEffect(() => {
     if (invisible || viewDeferred) {
@@ -1015,7 +1077,7 @@ function GameNotation({
     const listed = notationRowFor(model, currentNode);
     if (listed) {
       // `node` is the current move, or its nearest listed ancestor when a folded heading or a
-      // collapsed side line hides the move itself (then `node !== currentNode` below).
+      // folded side line hides the move itself (then `node !== currentNode` below).
       const { node, rowIndex } = listed;
       const scrollViewport = viewport.current;
       // Only a cursor move inside the list that was already measured follows; opening, restoring
@@ -1116,7 +1178,7 @@ function GameNotation({
     showComments,
     showDiagrams,
     tableLayout,
-    collapsedVariations,
+    lineFolds,
     revealedVariations,
     preparationInChapter,
     activePreparation?.id,
@@ -1230,10 +1292,9 @@ function GameNotation({
           <NotationHeader
             preparation={preparationHeader}
             focus={focusHeader}
-            onCollapseAll={canCollapseAll ? collapseAll : undefined}
-            namePath={namePath}
-            currentDepth={position.length}
-            onGoToName={goToNamedPosition}
+            foldAll={foldAllAction && { action: foldAllAction, run: runFoldAll }}
+            way={way}
+            currentPathKey={positionKey}
             readLine={showReadLine}
             arrange={arrange}
             headerActions={headerActions}
@@ -1283,7 +1344,7 @@ function GameNotation({
                 <NotationPlaceholder />
               ) : (
                 <Box
-                  data-notation-rows
+                  data-notation-rows={fixedView ? "puzzle" : "game"}
                   style={{
                     height: rowVirtualizer.getTotalSize(),
                     width: "100%",
@@ -1304,18 +1365,8 @@ function GameNotation({
                       hasScoresheetReview={hasScoresheetReview}
                       tableView={tableLayout}
                       orientation={headers.orientation ?? "white"}
-                      onToggleVariation={(parent) => {
-                        const path = pathForNotationNode(model.index, parent);
-                        if (path === undefined) return;
-                        const key = variationCollapseKey(root, path);
-                        anchorToggledRow("variation", parent);
-                        setCollapsedVariations((previous) => {
-                          const next = new Set(previous);
-                          if (next.has(key)) next.delete(key);
-                          else next.add(key);
-                          return next;
-                        });
-                      }}
+                      currentBlocks={currentBlocks}
+                      onToggleLine={toggleLine}
                       onToggleFold={toggleFold}
                       onRevealVariation={(parent) => {
                         const path = pathForNotationNode(model.index, parent);
@@ -1366,12 +1417,86 @@ const EMPTY_PATH: number[] = [];
 const EMPTY_FOLD_STATES: ReadonlyMap<string, boolean> = new Map();
 const EMPTY_NAME_PATH: readonly NamedPathPart[] = [];
 
-/** The fold states of one document, and whether its fold points without an entry start folded. */
+/** The fold states of one document, and the state given to all the others. */
 type FoldMemory = {
   documentId: number;
   states: ReadonlyMap<string, boolean>;
-  foldByDefault: boolean;
+  foldByDefault?: boolean;
 };
+
+type FoldMemoryControl = FoldStates & {
+  update: (
+    change: (
+      states: ReadonlyMap<string, boolean>,
+      foldByDefault: boolean | undefined,
+    ) => ReadonlyMap<string, boolean>,
+  ) => void;
+  setAll: (folded: boolean) => void;
+};
+
+/**
+ * What the user folded and opened in the shown document. A toggled point keeps its state while the
+ * notation stays mounted and shows the same document: another chapter or a reload from disk starts
+ * from the default again. `setAll` sets the state of every point without an
+ * entry, so it costs nothing per point; a single toggle adds an entry and keeps that.
+ */
+function useFoldMemory(documentId: number) {
+  const [memory, setMemory] = useState<FoldMemory>(() => ({
+    documentId,
+    states: EMPTY_FOLD_STATES,
+  }));
+  const same = memory.documentId === documentId;
+  const update = useCallback(
+    (
+      change: (
+        states: ReadonlyMap<string, boolean>,
+        foldByDefault: boolean | undefined,
+      ) => ReadonlyMap<string, boolean>,
+    ) =>
+      setMemory((previous) => {
+        const kept = previous.documentId === documentId;
+        const states = kept ? previous.states : EMPTY_FOLD_STATES;
+        const foldByDefault = kept ? previous.foldByDefault : undefined;
+        const next = change(states, foldByDefault);
+        return next === states && kept ? previous : { documentId, states: next, foldByDefault };
+      }),
+    [documentId],
+  );
+  const setAll = useCallback(
+    (folded: boolean) => setMemory({ documentId, states: new Map(), foldByDefault: folded }),
+    [documentId],
+  );
+  const control: FoldMemoryControl = {
+    states: same ? memory.states : EMPTY_FOLD_STATES,
+    foldByDefault: same ? memory.foldByDefault : undefined,
+    update,
+    setAll,
+  };
+  return control;
+}
+
+/** The way to the current move: the user's own names, or the side lines entered. */
+type NotationWay = {
+  /** What the parts are, for assistive technology. */
+  label: string;
+  /** Outermost first; a part with the current move's path is the current move. */
+  parts: readonly NamedPathPart[];
+  onGoTo: (path: number[]) => void;
+};
+
+/** What the header's fold button does. */
+type FoldAllAction = "collapseHeadings" | "collapseLines" | "expandLines";
+
+/** The fold button's action for the side lines among the rows shown; null when none of them folds. */
+function sideLinesActionFor(rows: readonly NotationRow[]): FoldAllAction | null {
+  let folded = false;
+  for (const row of rows) {
+    const state = row.type === "moves" ? row.lineHead?.folded : undefined;
+    if (state === false) return "collapseLines";
+    if (state === true) folded = true;
+  }
+  return folded ? "expandLines" : null;
+}
 
 /** Stand-in for hidden moves. It takes nothing from the game, so it looks the same for every game. */
 function NotationPlaceholder() {
@@ -1396,23 +1521,21 @@ function NotationPlaceholder() {
 function NotationHeader({
   preparation,
   focus,
-  onCollapseAll,
-  namePath,
-  currentDepth,
-  onGoToName,
+  foldAll,
+  way,
+  currentPathKey,
   readLine,
   arrange,
   headerActions,
 }: {
   preparation: PreparationHeaderState | null;
   focus: FocusHeaderState | null;
-  /** Folds every heading of the repertoire view; absent where there is nothing to fold. */
-  onCollapseAll?: () => void;
-  /** The named positions on the way to the current move; empty where no path is shown. */
-  namePath: readonly NamedPathPart[];
-  /** The length of the current move's path: a part of that length is the current move. */
-  currentDepth: number;
-  onGoToName: (path: number[]) => void;
+  /** Folds every heading, or folds or opens every side line; null where there is nothing to fold. */
+  foldAll: { action: FoldAllAction; run: () => void } | null;
+  /** The way to the current move, shown in the opening row; null where there is none to show. */
+  way: NotationWay | null;
+  /** The key of the current move's path (`movePathKey`): the part with it is the current move. */
+  currentPathKey: string;
   /** A repertoire in Read shows its line: the View menu offers "Only the current move's comment". */
   readLine: boolean;
   arrange?: NotationArrangeProps;
@@ -1440,16 +1563,26 @@ function NotationHeader({
         onStartPlacing={arrange?.onStartPlacing}
         actions={
           <>
-            {onCollapseAll && (
+            {foldAll && (
               <IconAction
-                label={t("Notation.CollapseAll")}
+                label={
+                  foldAll.action === "collapseHeadings"
+                    ? t("Notation.CollapseAll")
+                    : foldAll.action === "collapseLines"
+                      ? t("Notation.CollapseLines")
+                      : t("Notation.ExpandLines")
+                }
                 size="sm"
                 variant="subtle"
                 data-no-drag="true"
-                data-notation-collapse-all
-                onClick={onCollapseAll}
+                data-notation-fold-all={foldAll.action}
+                onClick={foldAll.run}
               >
-                <ChevronsDownUp size="0.875rem" />
+                {foldAll.action === "expandLines" ? (
+                  <ChevronsUpDown size="0.875rem" />
+                ) : (
+                  <ChevronsDownUp size="0.875rem" />
+                )}
               </IconAction>
             )}
             <IconAction
@@ -1540,8 +1673,8 @@ function NotationHeader({
           </>
         }
       />
-      {namePath.length > 0 ? (
-        <NamePathRow parts={namePath} currentDepth={currentDepth} onGoTo={onGoToName} />
+      {way ? (
+        <PathRow way={way} currentPathKey={currentPathKey} />
       ) : (
         <div className={styles.openingRow} data-notation-opening-row>
           <OpeningName />
@@ -1594,20 +1727,13 @@ function NotationHeader({
 }
 
 /**
- * The opening row with the user's own names on the way to the current move, outermost first, and
+ * The opening row with the way to the current move, outermost first (the user's own names, or the
+ * side lines entered), and
  * the book opening name after them. One line: the book name gives way first, then the outer names;
- * the innermost name gives way last. Every name goes to its position, except the current move's.
+ * the innermost name gives way last. Every part goes to its position, except the current move's.
  */
-function NamePathRow({
-  parts,
-  currentDepth,
-  onGoTo,
-}: {
-  parts: readonly NamedPathPart[];
-  currentDepth: number;
-  onGoTo: (path: number[]) => void;
-}) {
-  const { t } = useTranslation();
+function PathRow({ way, currentPathKey }: { way: NotationWay; currentPathKey: string }) {
+  const { label, parts, onGoTo } = way;
   return (
     <div
       className={`${styles.openingRow} ${styles.pathRow}`}
@@ -1615,7 +1741,7 @@ function NamePathRow({
       data-notation-name-path
       data-tooltip={parts.map((part) => part.name).join(" › ")}
     >
-      <nav className={styles.pathParts} aria-label={t("Notation.NamePath")}>
+      <nav className={styles.pathParts} aria-label={label}>
         {parts.map((part, index) => (
           <span key={part.path.join(".")} className={styles.pathItem}>
             {index > 0 && (
@@ -1623,7 +1749,7 @@ function NamePathRow({
                 ›
               </span>
             )}
-            {part.path.length === currentDepth ? (
+            {movePathKey(part.path) === currentPathKey ? (
               <span className={styles.pathCurrent} aria-current="location">
                 {part.name}
               </span>
@@ -1686,7 +1812,8 @@ function NotationVirtualRow({
   hasScoresheetReview,
   tableView,
   orientation,
-  onToggleVariation,
+  currentBlocks,
+  onToggleLine,
   onToggleFold,
   onRevealVariation,
   measureRef,
@@ -1704,7 +1831,9 @@ function NotationVirtualRow({
   hasScoresheetReview: boolean;
   tableView: boolean;
   orientation: "white" | "black";
-  onToggleVariation: (parent: TreeNode) => void;
+  /** The blocks the current move lies in. */
+  currentBlocks: ReadonlySet<number>;
+  onToggleLine: (head: SideLineHead) => void;
   onToggleFold: (node: TreeNode, folded: boolean) => void;
   onRevealVariation: (parent: TreeNode) => void;
   measureRef: (element: Element | null) => void;
@@ -1713,7 +1842,7 @@ function NotationVirtualRow({
 }) {
   return (
     <Box ref={measureRef} data-index={dataIndex} style={style}>
-      {"guides" in row && <NotationGuides guides={row.guides} />}
+      {"guides" in row && <NotationGuides row={row} currentBlocks={currentBlocks} />}
       {row.type === "gameEnd" && (
         <Box {...placementProps(row)}>
           <GameEndRow result={result} termination={termination} hasAnalysis={row.hasAnalysis} />
@@ -1723,12 +1852,8 @@ function NotationVirtualRow({
       {row.type === "diagram" && (
         <DiagramRow row={row} index={index} root={root} orientation={orientation} />
       )}
-      {row.type === "variation" && (
-        <VariationRow
-          row={row}
-          onToggle={() => onToggleVariation(row.parent)}
-          onReveal={() => onRevealVariation(row.parent)}
-        />
+      {row.type === "hiddenVariations" && (
+        <HiddenVariationsRow row={row} onReveal={() => onRevealVariation(row.parent)} />
       )}
       {row.type === "focusBoundary" && <FocusBoundaryRow />}
       {row.type === "fold" && (
@@ -1743,6 +1868,7 @@ function NotationVirtualRow({
           startNode={startNode}
           showComments={showComments}
           hasScoresheetReview={hasScoresheetReview}
+          onToggleLine={onToggleLine}
         />
       )}
       {row.type === "table" && (
@@ -1822,12 +1948,23 @@ function placementProps(
   };
 }
 
-/** One line per enclosing block, each in its level's column, inset where its block starts or ends. */
-function NotationGuides({ guides }: { guides: readonly GuideSegment[] }) {
-  if (guides.length === 0) return null;
+/**
+ * One line per enclosing block, each in its level's column, inset where its block starts or ends.
+ * The lines of the blocks the current move lies in are gold. A side line's toggle stands on top of
+ * its line, which then starts below it.
+ */
+function NotationGuides({
+  row,
+  currentBlocks,
+}: {
+  row: BlockPlacement & { lineHead?: SideLineHead };
+  currentBlocks: ReadonlySet<number>;
+}) {
+  if (row.guides.length === 0) return null;
+  const toggleLevel = row.lineHead?.folded === undefined ? -1 : row.guides.length - 1;
   return (
     <>
-      {guides.map((guide, level) => (
+      {row.guides.map((guide, level) => (
         <span
           // Levels never reorder within a row.
           key={level}
@@ -1836,6 +1973,8 @@ function NotationGuides({ guides }: { guides: readonly GuideSegment[] }) {
           data-notation-guide={level}
           data-guide-start={guide.start ? "true" : undefined}
           data-guide-end={guide.end ? "true" : undefined}
+          data-guide-current={currentBlocks.has(row.blocks[level]) ? "true" : undefined}
+          data-guide-toggle={level === toggleLevel ? "true" : undefined}
           style={{ "--notation-guide-level": level } as React.CSSProperties}
         />
       ))}
@@ -1900,6 +2039,7 @@ function InlineRow({
   startNode,
   showComments,
   hasScoresheetReview,
+  onToggleLine,
 }: {
   row: Extract<NotationRow, { type: "moves" }>;
   index: NotationNodeIndex;
@@ -1908,9 +2048,35 @@ function InlineRow({
   startNode: TreeNode;
   showComments: boolean;
   hasScoresheetReview: boolean;
+  onToggleLine: (head: SideLineHead) => void;
 }) {
+  const { t } = useTranslation();
+  const head = row.lineHead;
+  const count = head?.count;
+  const hidesMoves = count !== undefined && count.nodes > row.moves.length;
+  const foldedSize =
+    count &&
+    [
+      t("Board.Repertoire.Lines.MoveCount", { count: count.nodes }),
+      ...(count.lines > 1 ? [t("Notation.Focus.Lines", { count: count.lines })] : []),
+    ].join(", ");
   return (
-    <Box {...placementProps(row)}>
+    <Box
+      {...placementProps(row, head ? `${styles.movesRow} ${styles.lineStart}` : styles.movesRow)}
+      data-notation-line={head?.folded === undefined ? undefined : head.folded ? "folded" : "open"}
+    >
+      {head?.folded !== undefined && (
+        <IconAction
+          label={t("Notation.ToggleVariation")}
+          size="xs"
+          variant="subtle"
+          className={styles.lineToggle}
+          aria-expanded={!head.folded}
+          onClick={() => onToggleLine(head)}
+        >
+          {head.folded ? <ChevronRight size="0.75rem" /> : <ChevronDown size="0.75rem" />}
+        </IconAction>
+      )}
       {row.moves.map((move) =>
         move.trialPly !== undefined ? (
           <TrialMoveCell
@@ -1933,8 +2099,23 @@ function InlineRow({
               showComments,
               hasScoresheetReview && !row.sideLine && move.node.unsure === true,
             )}
+            lineStart={move.node === head?.node}
           />
         ),
+      )}
+      {head && count && (
+        // The row's toggle is the control for the keyboard; this is the larger target beside it.
+        <UnstyledButton
+          type="button"
+          tabIndex={-1}
+          className={styles.lineSummary}
+          data-notation-line-summary
+          aria-label={hidesMoves ? undefined : t("Notation.ToggleVariation")}
+          onClick={() => onToggleLine(head)}
+        >
+          {/* Only notes hidden: the moves are all there, and their number would read as more. */}
+          {hidesMoves ? `… (${foldedSize})` : "…"}
+        </UnstyledButton>
       )}
     </Box>
   );
@@ -2017,50 +2198,31 @@ function DiagramRow({
   );
 }
 
-function VariationRow({
+/** How many side lines a filter hides here, and the way to show them. */
+function HiddenVariationsRow({
   row,
-  onToggle,
   onReveal,
 }: {
-  row: Extract<NotationRow, { type: "variation" }>;
-  onToggle: () => void;
+  row: Extract<NotationRow, { type: "hiddenVariations" }>;
   onReveal: () => void;
 }) {
   const { t } = useTranslation();
-  const hiddenCount = row.hiddenCount ?? 0;
-  const hasVisibleVariations = row.parent.children.length - 1 > hiddenCount;
-  const showCollapseToggle = row.collapsed || hasVisibleVariations;
-  const showReveal = !row.collapsed && hiddenCount > 0;
   return (
-    // The toggle stands at its parent's depth; its +/− sits in the column of the side lines it
-    // opens, whose lines start on the next row.
-    <Box data-notation-variation-toggle {...placementProps(row, styles.variationToggle)}>
-      {showCollapseToggle && (
-        <IconAction
-          label={t("Notation.ToggleVariation")}
-          size="xs"
-          onClick={onToggle}
-          pressed={!row.collapsed}
-        >
-          {row.collapsed ? <Plus size="0.5rem" /> : <Minus size="0.5rem" />}
-        </IconAction>
-      )}
-      {showReveal && (
-        <UnstyledButton
-          type="button"
-          className={styles.revealVariations}
-          data-notation-reveal-variations={hiddenCount}
-          onClick={onReveal}
-        >
-          <Plus size="0.65rem" aria-hidden />
-          <span>
-            {t("Notation.HiddenVariations", {
-              count: hiddenCount,
-              defaultValue: "{{count}} hidden lines",
-            })}
-          </span>
-        </UnstyledButton>
-      )}
+    <Box {...placementProps(row, styles.hiddenVariations)}>
+      <UnstyledButton
+        type="button"
+        className={styles.revealVariations}
+        data-notation-reveal-variations={row.count}
+        onClick={onReveal}
+      >
+        <Plus size="0.65rem" aria-hidden />
+        <span>
+          {t("Notation.HiddenVariations", {
+            count: row.count,
+            defaultValue: "{{count}} hidden lines",
+          })}
+        </span>
+      </UnstyledButton>
     </Box>
   );
 }

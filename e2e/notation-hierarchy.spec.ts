@@ -69,6 +69,8 @@ type HierarchyNames = {
 
 type HierarchyMetrics = {
     mainSanSize: number;
+    lineStartSize: number;
+    lineStartWeight: number;
     variationSanSize: number;
     mainSanWeight: number;
     variationSanWeight: number;
@@ -78,7 +80,7 @@ type HierarchyMetrics = {
     inset: string;
     cardBackground: string;
     blockGuide: string;
-    borderStrong: string;
+    primary: string;
     variationSanColor: string;
     variationCommentColor: string;
     dimmed: string;
@@ -301,6 +303,8 @@ async function measureHierarchy(notation: Locator): Promise<HierarchyMetrics> {
         const blockBackground = getComputedStyle(block).backgroundColor;
         return {
             mainSanSize: parseFloat(getComputedStyle(mainSan).fontSize),
+            lineStartSize: parseFloat(getComputedStyle(nagVariation).fontSize),
+            lineStartWeight: parseFloat(getComputedStyle(nagVariation).fontWeight),
             variationSanSize: parseFloat(getComputedStyle(variationSan).fontSize),
             mainSanWeight: parseFloat(getComputedStyle(mainSan).fontWeight),
             variationSanWeight: parseFloat(getComputedStyle(variationSan).fontWeight),
@@ -316,7 +320,7 @@ async function measureHierarchy(notation: Locator): Promise<HierarchyMetrics> {
                     ?.querySelector<HTMLElement>("[data-notation-guide]");
                 return guide ? getComputedStyle(guide).backgroundColor : "";
             })(),
-            borderStrong: resolveVar("--cf-border-strong", "backgroundColor"),
+            primary: resolveVar("--cf-primary", "backgroundColor"),
             variationSanColor,
             variationCommentColor: getComputedStyle(variationComment).color,
             dimmed: resolveVar("--mantine-color-dimmed", "color"),
@@ -340,6 +344,11 @@ function assertHierarchyStyles(metrics: HierarchyMetrics, view: "inline" | "tabl
     expect(metrics.variationSanWeight, `${view} variation SAN font-weight`).toBeLessThan(
         metrics.mainSanWeight,
     );
+    // The first move of a side line (3...f5) stands out from the moves after it.
+    expect(metrics.lineStartSize, `${view} side line's first move font-size`).toBe(
+        metrics.mainSanSize,
+    );
+    expect(metrics.lineStartWeight, `${view} side line's first move font-weight`).toBe(700);
     // Sheet row 72: 500, one step above the comments' 400, so side-line moves stay readable.
     expect(metrics.variationSanWeight, `${view} variation SAN font-weight value`).toBe(500);
     expect(metrics.variationCommentSize, `${view} variation comment font-size`).toBeLessThan(
@@ -349,7 +358,8 @@ function assertHierarchyStyles(metrics: HierarchyMetrics, view: "inline" | "tabl
     expect(metrics.blockBackground, `${view} variation block differs from card`).not.toBe(
         metrics.cardBackground,
     );
-    expect(metrics.blockGuide, `${view} variation block guide line`).toBe(metrics.borderStrong);
+    // The current move lies in this block, so its guide line is gold.
+    expect(metrics.blockGuide, `${view} variation block guide line`).toBe(metrics.primary);
     // Sheet row 72: side-line moves keep the main line's text colour, so they stand apart from
     // the dimmed side-line comments around them.
     expect(metrics.variationSanColor, `${view} unannotated variation SAN`).toBe(
@@ -378,10 +388,9 @@ function assertHierarchyStyles(metrics: HierarchyMetrics, view: "inline" | "tabl
     expect(metrics.filters, `${view} variation block filter chain`).toEqual(
         metrics.filters.map(() => "none"),
     );
-    expect(
-        metrics.currentCellBackground,
-        `${view} current variation cell is not transparent`,
-    ).not.toBe("rgba(0, 0, 0, 0)");
+    expect(metrics.currentCellBackground, `${view} current variation cell is solid gold`).toBe(
+        metrics.primary,
+    );
     expect(
         metrics.currentCellBackground,
         `${view} current variation cell differs from a non-current variation cell`,
@@ -424,6 +433,186 @@ for (const colorScheme of ["light", "dark"] as const) {
                 animations: "disabled",
                 stylePath: scrollbarFreeScreenshot,
             });
+    });
+}
+
+// An annotated preparation file (sheet row 76): long comments, side lines at several branches and
+// side lines inside them. Open, every line is found by its first move; folded, the notation is a
+// table of contents.
+const note = (value: string): Token => ({ type: "Comment", value });
+const sans = (moves: string): Token[] => moves.split(" ").map((value) => ({ type: "San", value }));
+const sideLine = (...tokens: Token[]): Token[] => [
+    { type: "ParenOpen" },
+    ...tokens,
+    { type: "ParenClose" },
+];
+const preparationTokens: Token[] = [
+    { type: "Header", value: { tag: "White", value: "Weiss" } },
+    { type: "Header", value: { tag: "Black", value: "Schwarz" } },
+    { type: "Header", value: { tag: "Result", value: "*" } },
+    ...sans("e4"),
+    note("Ten of twelve games. In the recent ones this is the clear priority."),
+    ...sideLine(
+        ...sans("d4"),
+        note("One game of twelve."),
+        ...sans("Nf6 Nf3"),
+        note("The shared moves end here. No further preparation in this branch."),
+    ),
+    ...sideLine(...sans("Nf3"), note("One game of twelve, with no further moves to learn.")),
+    ...sans("c6"),
+    note("Two games in this position, one with 2.c4 and one with 2.d4."),
+    ...sans("c4"),
+    note("One of two. From here to the end there is exactly one game."),
+    ...sideLine(
+        ...sans("d4"),
+        note("One of two. The next set-up depended on another pawn move."),
+        ...sans("d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4"),
+        note("The last move seen in a game. Keep h7 free for the bishop."),
+        ...sans("h6"),
+        note("From here it is your own repertoire, which prepares ...Bh7."),
+        ...sans("Nf3 Nd7 h5"),
+        ...sideLine(
+            ...sans("Bd3 Bxd3 Qxd3 e6 Bf4 Qa5+ c3 Ngf6 O-O Be7"),
+            note("The pawn still stands on h4 and both kings are on the short side."),
+        ),
+        ...sideLine(
+            ...sans("Bc4"),
+            note("A line to check, not one from a game."),
+            ...sans("Ngf6 Qe2 e6"),
+        ),
+        ...sans("Bh7 Bd3 Bxd3 Qxd3"),
+        note("One attacker less after the exchange of bishops."),
+        ...sans("e6"),
+    ),
+    ...sans("d5 exd5 cxd5 cxd5"),
+    { type: "Outcome", value: "*" },
+];
+
+for (const colorScheme of ["light", "dark"] as const) {
+    test(`notation-hierarchy: an annotated file open and folded in ${colorScheme}`, async ({
+        page,
+        mockScenario,
+        capture,
+    }) => {
+        await mockScenario({
+            commands: filesWorkspaceCommands([[filesWorkspaceFixture.pgnFile]], {
+                ...pgnFileCommands,
+                lex_pgn: {
+                    pgnTokens: { [filesWorkspaceFixture.pgnGame]: preparationTokens },
+                },
+            }),
+        });
+        await page.emulateMedia({ colorScheme });
+        await page.addInitScript((scheme) => {
+            localStorage.setItem("mantine-color-scheme", scheme);
+            localStorage.setItem("letters", JSON.stringify("letters"));
+        }, colorScheme);
+        await page.setViewportSize({ width: 1280, height: 1400 });
+        await openLibraryFile(page);
+        await page.getByRole("button", { name: "Open game", exact: true }).click();
+        await expect(page).toHaveURL("/");
+        const notation = page.locator("#bottomRight");
+        const current = notation.locator('[data-notation-current="true"] button');
+        // 8.Bd3, the first move of a side line inside the side line 2.d4.
+        await notation.getByRole("button", { name: "Bd3", exact: true }).first().click();
+        await expect(current).toHaveText("Bd3");
+        const path = notation.getByRole("navigation", { name: "The lines on the way here" });
+        await expect(path).toHaveText("Main line›2. d4›8. Bd3");
+        await waitForFontsSettled(page);
+        await page.mouse.move(0, 0);
+
+        // A line of text is as high with a move in it as without one.
+        const lineCounts = await notation.locator("[data-notation-line]").evaluateAll((rows) =>
+            rows.map((row) => {
+                const style = getComputedStyle(row);
+                const inner =
+                    row.getBoundingClientRect().height -
+                    parseFloat(style.paddingTop) -
+                    parseFloat(style.paddingBottom);
+                return inner / parseFloat(style.lineHeight);
+            }),
+        );
+        for (const lines of lineCounts)
+            expect(Math.abs(lines - Math.round(lines))).toBeLessThan(0.1);
+        // The guide lines are painted over the rows' surface, gold around the current move.
+        const guides = await notation
+            .locator("[data-index]")
+            .filter({ has: page.locator('[data-notation-current="true"]') })
+            .locator("[data-notation-guide]")
+            .evaluateAll((elements) =>
+                elements.map((element) => {
+                    const box = element.getBoundingClientRect();
+                    // A guide takes no pointer; hit-testing sees it while it does.
+                    (element as HTMLElement).style.pointerEvents = "auto";
+                    const top = document.elementFromPoint(box.x + 1, box.bottom - 2);
+                    (element as HTMLElement).style.pointerEvents = "";
+                    return {
+                        onTop: top === element,
+                        gold: element.matches("[data-guide-current]"),
+                    };
+                }),
+            );
+        expect(guides).toEqual([
+            { onTop: true, gold: true },
+            { onTop: true, gold: true },
+        ]);
+        const colors = await current.evaluate((cell) => ({
+            text: getComputedStyle(cell).color,
+            fill: getComputedStyle(cell).backgroundColor,
+        }));
+        expect(contrastRatio(colors.text, [colors.fill])).toBeGreaterThanOrEqual(4.5);
+
+        await capture(`notation-annotated-open-${colorScheme}`);
+        await expect.soft(notation).toHaveScreenshot(`notation-annotated-open-${colorScheme}.png`, {
+            animations: "disabled",
+            stylePath: scrollbarFreeScreenshot,
+        });
+
+        await notation.getByRole("button", { name: "Collapse all lines", exact: true }).click();
+        await expect(notation.locator('[data-notation-line="folded"]')).toHaveCount(3);
+        await expect(notation.locator('[data-notation-line="open"]')).toHaveCount(0);
+        await expect(
+            notation.getByRole("button", { name: "Expand all lines", exact: true }),
+        ).toBeVisible();
+        await page.mouse.move(0, 0);
+        // The toggle of the folded line that holds the current move is gold; its siblings are not.
+        const toggles = await notation
+            .locator('[data-notation-line="folded"]')
+            .evaluateAll((rows) =>
+                rows.map((row) => {
+                    const toggle = row.querySelector("button[aria-expanded]")!;
+                    const probe = document.createElement("span");
+                    probe.style.color = "var(--cf-primary)";
+                    row.append(probe);
+                    const gold = getComputedStyle(probe).color;
+                    probe.remove();
+                    return getComputedStyle(toggle).color === gold;
+                }),
+            );
+        expect(toggles).toEqual([false, false, true]);
+        await capture(`notation-annotated-folded-${colorScheme}`);
+        await expect
+            .soft(notation)
+            .toHaveScreenshot(`notation-annotated-folded-${colorScheme}.png`, {
+                animations: "disabled",
+                stylePath: scrollbarFreeScreenshot,
+            });
+
+        // The path leads back to the main line; the folded lines stay folded.
+        await path.getByRole("button", { name: "Main line", exact: true }).click();
+        await expect(current).toHaveText("c4");
+        await expect(path).toHaveText("Main line");
+        // Stepping between the main line and a side line never moves the list under the pointer.
+        const listTop = () =>
+            notation
+                .locator(".mantine-ScrollArea-viewport:has([data-index])")
+                .evaluate((element) => element.getBoundingClientRect().top);
+        const onMainLine = await listTop();
+        await notation.getByRole("button", { name: "Nf3", exact: true }).last().click();
+        await expect(path).toContainText("›");
+        expect(await listTop()).toBe(onMainLine);
+        await path.getByRole("button", { name: "Main line", exact: true }).click();
+        await expect(notation.locator('[data-notation-line="folded"]')).toHaveCount(2);
     });
 }
 

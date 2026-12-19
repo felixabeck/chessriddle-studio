@@ -291,7 +291,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         await move("e5!").click();
         await expect(move("e5!")).toHaveAttribute("aria-current", "true");
         await page.mouse.move(0, 0);
-        const resting = await moveBackground(move("e5!"), CURRENT_MOVE_FILL);
+        const resting = await moveBackground(move("e5!"), "var(--cf-primary)");
         expect(resting.actual).toBe(resting.expected);
 
         await move("Bc4").hover();
@@ -306,7 +306,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         });
 
         await move("e5!").hover();
-        const current = await moveBackground(move("e5!"), CURRENT_MOVE_FILL);
+        const current = await moveBackground(move("e5!"), "var(--cf-primary)");
         expect(current.actual).toBe(current.expected);
     });
 }

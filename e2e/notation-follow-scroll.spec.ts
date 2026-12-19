@@ -361,6 +361,8 @@ for (const view of ["table", "inline"] as const) {
         // slow() stays as cushion for open-game setup on a loaded CI runner.
         test.slow();
         await page.emulateMedia({ reducedMotion: "reduce" });
+        // Inline, the whole game fits a 900px window in some engines, and no page would turn.
+        if (view === "inline") await page.setViewportSize({ width: 1280, height: 720 });
         await openLongGame(page, mockScenario);
         if (view === "table") await toggleNotationViewOption(page, "Table view");
         // Focus the page outside the notation (the top-left corner of the window) for the keys.

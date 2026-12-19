@@ -409,6 +409,7 @@ vi.mock("./CompleteMoveCell", async () => ({
           data-unsure={props.unsure ? "true" : "false"}
           data-position-name={props.positionName}
           data-hidden-comment={props.hiddenComment}
+          data-line-start={props.lineStart ? "true" : undefined}
           onClick={() => store.getState().goToMove(path)}
         >
           {props.move}
@@ -2287,6 +2288,12 @@ describe("fixed view", () => {
     expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
     // Its cells learn the view is fixed, so they show glyphs with comments off.
     expect(host.querySelector('[data-node="e4"]')?.getAttribute("data-fixed-view")).toBe("true");
+    // MoveCell.module.css: a puzzle's tree keeps the website's quiet current move.
+    const rows = () =>
+      host.querySelector("[data-notation-rows]")?.getAttribute("data-notation-rows");
+    expect(rows()).toBe("puzzle");
+    await renderNotation({ moveActions: false });
+    expect(rows()).toBe("game");
   });
 
   test("a fixed view's comment rows stay inline too", async () => {
@@ -2554,6 +2561,12 @@ test("scrolls to the nearest listed ancestor inside a collapsed variation", asyn
   state.root.children = [mainline];
   mainline.children = [mainlineContinuation, variation];
   variation.children = [deepVariation];
+  const past = ["m4", "m5", "m6"].map((san, index) =>
+    createNode({ fen: `${san} w - - 0 1`, move, san, halfMoves: 4 + index }),
+  );
+  deepVariation.children = [past[0]];
+  past[0].children = [past[1]];
+  past[1].children = [past[2]];
   store.getState().setState(state);
 
   await act(async () => {
@@ -2576,13 +2589,15 @@ test("scrolls to the nearest listed ancestor inside a collapsed variation", asyn
     showComments: false,
     showDiagrams: true,
     tableView: false,
-    collapsedVariations: new Set([variationCollapseKey(state.root, [0])]),
+    lineFolds: { states: new Map([[variationCollapseKey(state.root, [0, 1]), true]]) },
   });
-  const ancestorRow = collapsedModel.rowForNode.get(mainline);
+  // The folded line still lists its first moves; the deeper one is hidden behind them.
+  expect(collapsedModel.rowForNode.has(past[2])).toBe(false);
+  const ancestorRow = collapsedModel.rowForNode.get(past[0]);
   expect(ancestorRow).toBeDefined();
 
   await act(async () => {
-    store.getState().goToMove([0, 1, 0]);
+    store.getState().goToMove([0, 1, 0, 0, 0, 0]);
   });
 
   expect(virtualizerMock.scrollCalls).toContainEqual({
@@ -2657,8 +2672,6 @@ test.each([false, true])(
       showDiagrams: true,
       tableView,
     });
-    const firstLevelToggle = model.rows.find((row) => row.type === "variation" && row.depth === 0);
-    expect(firstLevelToggle).toBeDefined();
     expect(model.rows.some((row) => row.type === "comment")).toBe(true);
     expect(model.rows.some((row) => row.type === "table")).toBe(tableView);
     expect(model.rows.some((row) => row.type === "moves" && row.depth === 0)).toBe(!tableView);
@@ -2682,69 +2695,117 @@ test.each([false, true])(
       });
     }
 
-    // The toggle stands at its parent's depth with the side-line look; its side lines are one
-    // level deeper and draw one guide.
-    const firstLevelIndex = model.rows.indexOf(firstLevelToggle!);
-    const depth1MovesIndex = model.rows.findIndex((row) => row.type === "moves" && row.depth === 1);
-    expect(depth1MovesIndex).toBeGreaterThanOrEqual(0);
-    const toggleElement = host.querySelector(`[data-index="${firstLevelIndex}"]`);
-    expect(rowSurface(toggleElement)?.classList.contains(styles.sideLine)).toBe(true);
-    expect(toggleElement?.querySelectorAll(":scope > [data-notation-guide]").length).toBe(0);
-    const sideLineElement = host.querySelector(`[data-index="${depth1MovesIndex}"]`);
-    expect(sideLineElement?.querySelectorAll(":scope > [data-notation-guide]").length).toBe(1);
+    // The side line's first row carries its toggle on its own guide line.
+    const headIndex = model.rows.findIndex(
+      (row) => row.type === "moves" && row.lineHead?.node === d4,
+    );
+    const headElement = host.querySelector(`[data-index="${headIndex}"]`);
+    const toggle = headElement?.querySelector('[aria-label="Notation.ToggleVariation"]');
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    const guides = [...headElement!.querySelectorAll(":scope > [data-notation-guide]")];
+    expect(guides.map((guide) => guide.hasAttribute("data-guide-toggle"))).toEqual([true]);
+    // 1...Nf6 is one move without a note: no toggle, its guide line runs the whole row.
+    const leafIndex = model.rows.findIndex(
+      (row) => row.type === "moves" && row.lineHead?.node === nf6,
+    );
+    const leafElement = host.querySelector(`[data-index="${leafIndex}"]`);
+    expect(leafElement?.querySelector('[aria-label="Notation.ToggleVariation"]')).toBeNull();
+    expect(leafElement?.querySelector("[data-guide-toggle]")).toBeNull();
   },
 );
 
-test("collapse still hides variation moves and keeps the toggle in the variation block", async () => {
-  const state = defaultTree();
-  const move = parseUci("e2e4")!;
-  const e4 = createNode({
-    fen: "e4 b - - 0 1",
-    move,
-    san: "e4",
-    halfMoves: 1,
-  });
-  const d4 = createNode({
-    fen: "d4 b - - 0 1",
-    move,
-    san: "d4",
-    halfMoves: 1,
-  });
-  state.root.children = [e4, d4];
-  store.getState().setState(state);
+/** 1.e4 e5 with the side line 1.d4 d5 2.c4 e6 3.Nc3: long enough to fold behind its first moves. */
+function queensPawnSideLine() {
+  store.getState().makeMoves({ payload: ["e4", "e5"] });
+  store.getState().goToStart();
+  store.getState().makeMoves({ payload: ["d4", "d5", "c4", "e6", "Nc3"] });
+  store.getState().goToMove([0]);
+}
+const lineToggles = () => [
+  ...host.querySelectorAll<HTMLButtonElement>('[aria-label="Notation.ToggleVariation"]'),
+];
 
-  await act(async () => {
-    root.render(
-      <TreeStateContext.Provider value={store}>
-        <WorkspaceTabScope tabId="notation-test">
-          <GameNotation />
-        </WorkspaceTabScope>
-      </TreeStateContext.Provider>,
-    );
-  });
+test("a folded side line keeps its first moves and its size on one row, and the size opens it", async () => {
+  queensPawnSideLine();
+  await renderNotation();
+  expect(host.querySelector('[data-node="Nc3"]')).not.toBeNull();
+  expect(host.querySelector("[data-notation-line-summary]")).toBeNull();
 
-  expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
-  const toggle = host.querySelector<HTMLButtonElement>('[aria-label="Notation.ToggleVariation"]');
-  expect(toggle).not.toBeNull();
-  expect(rowSurface(toggle!.closest("[data-index]"))?.classList.contains(styles.sideLine)).toBe(
-    true,
-  );
+  await act(async () => lineToggles()[0].click());
 
-  await act(async () => toggle!.click());
+  for (const san of ["d4", "d5", "c4"])
+    expect(host.querySelector(`[data-node="${san}"]`)).not.toBeNull();
+  for (const san of ["e6", "Nc3"]) expect(host.querySelector(`[data-node="${san}"]`)).toBeNull();
+  expect(lineToggles()[0].getAttribute("aria-expanded")).toBe("false");
+  const row = lineToggles()[0].closest("[data-index]");
+  expect(rowSurface(row)?.classList.contains(styles.sideLine)).toBe(true);
+  const summary = host.querySelector<HTMLButtonElement>("[data-notation-line-summary]")!;
+  expect(summary.textContent).toContain("Board.Repertoire.Lines.MoveCount");
+  // One line only: the number of lines says nothing.
+  expect(summary.textContent).not.toContain("Notation.Focus.Lines");
 
-  expect(host.querySelector('[data-node="d4"]')).toBeNull();
-  expect(host.querySelector('[aria-label="Notation.ToggleVariation"]')).not.toBeNull();
-  expect(
-    rowSurface(
-      host.querySelector('[aria-label="Notation.ToggleVariation"]')?.closest("[data-index]"),
-    )?.classList.contains(styles.sideLine),
-  ).toBe(true);
+  await act(async () => summary.click());
+  expect(host.querySelector('[data-node="Nc3"]')).not.toBeNull();
+});
+
+test("only the first move of a side line is marked as its start, open and folded", async () => {
+  queensPawnSideLine();
+  await renderNotation();
+  const starts = () =>
+    [...host.querySelectorAll("[data-line-start]")].map((cell) => cell.textContent);
+  expect(starts()).toEqual(["d4"]);
+  await act(async () => lineToggles()[0].click());
+  expect(starts()).toEqual(["d4"]);
+});
+
+test("a folded line names its lines when it has several, and no size when only notes are hidden", async () => {
+  queensPawnSideLine();
+  store.getState().goToMove([1, 0]);
+  store.getState().makeMove({ payload: "Nf3" });
+  store.getState().goToStart();
+  store.getState().makeMove({ payload: "c4" });
+  store.getState().setComment("The English");
+  store.getState().goToMove([0]);
+  notationSettings.showComments = true;
+  await renderNotation();
+  await act(async () => lineToggles()[0].click());
+  await act(async () => lineToggles()[1].click());
+  const [branched, noted] = host.querySelectorAll("[data-notation-line-summary]");
+  expect(branched.textContent).toBe("… (Board.Repertoire.Lines.MoveCount, Notation.Focus.Lines)");
+  expect(branched.getAttribute("aria-label")).toBeNull();
+  // 1.c4 is all there is of its line: only its comment is hidden.
+  expect(noted.textContent).toBe("…");
+  expect(noted.getAttribute("aria-label")).toBe("Notation.ToggleVariation");
+});
+
+test("each side line at a branch folds on its own", async () => {
+  queensPawnSideLine();
+  store.getState().goToStart();
+  store.getState().makeMoves({ payload: ["c4", "c5", "g3", "g6", "Bg2"] });
+  store.getState().goToMove([0]);
+  await renderNotation();
+  expect(lineToggles()).toHaveLength(2);
+  await act(async () => lineToggles()[0].click());
+  expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
+  expect(host.querySelector('[data-node="Bg2"]')).not.toBeNull();
+});
+
+test("the guide lines of the side lines around the current move are marked", async () => {
+  queensPawnSideLine();
+  await renderNotation();
+  const marked = () => host.querySelectorAll("[data-guide-current]").length;
+  expect(marked()).toBe(0);
+  await act(async () => store.getState().goToMove([1, 0, 0]));
+  expect(marked()).toBe(1);
+  // Folded around the current move, the line still shows that it holds it.
+  await act(async () => store.getState().goToMove([1, 0, 0, 0, 0]));
+  await act(async () => lineToggles()[0].click());
+  expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
+  expect(marked()).toBe(1);
 });
 
 test("keeps a collapsed variation hidden after a comment and a mainline move", async () => {
-  store.getState().makeMoves({ payload: ["e4"] });
-  store.getState().goToStart();
-  store.getState().makeMove({ payload: "d4" });
+  queensPawnSideLine();
 
   await act(async () => {
     root.render(
@@ -2756,28 +2817,29 @@ test("keeps a collapsed variation hidden after a comment and a mainline move", a
     );
   });
 
-  expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
+  expect(host.querySelector('[data-node="Nc3"]')).not.toBeNull();
   const toggle = host.querySelector<HTMLButtonElement>('[aria-label="Notation.ToggleVariation"]');
   expect(toggle).not.toBeNull();
   await act(async () => toggle!.click());
-  expect(host.querySelector('[data-node="d4"]')).toBeNull();
+  expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
 
   await act(async () => {
     store.getState().goToMove([0]);
     store.getState().setComment("note on e4");
-    store.getState().makeMove({ payload: "e5" });
+    store.getState().goToMove([0, 0]);
+    store.getState().makeMove({ payload: "Nf3" });
   });
 
   expect(host.querySelector('[data-node="e4"]')).not.toBeNull();
-  expect(host.querySelector('[data-node="e5"]')).not.toBeNull();
-  expect(host.querySelector('[data-node="d4"]')).toBeNull();
+  expect(host.querySelector('[data-node="Nf3"]')).not.toBeNull();
+  expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
   expect(store.getState().root.children[0].comment).toBe("note on e4");
 });
 
 test("keeps a collapsed variation on its move sequence after promoting a sibling", async () => {
   store.getState().makeMoves({ payload: ["e4", "e5"] });
   store.getState().goToMove([0]);
-  store.getState().makeMove({ payload: "c5" });
+  store.getState().makeMoves({ payload: ["c5", "Nf3", "d6", "d4"] });
 
   await act(async () => {
     root.render(
@@ -2789,24 +2851,28 @@ test("keeps a collapsed variation on its move sequence after promoting a sibling
     );
   });
 
-  expect(host.querySelector('[data-node="c5"]')).not.toBeNull();
+  expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
   const toggle = host.querySelector<HTMLButtonElement>('[aria-label="Notation.ToggleVariation"]');
   expect(toggle).not.toBeNull();
   await act(async () => toggle!.click());
-  expect(host.querySelector('[data-node="c5"]')).toBeNull();
+  expect(host.querySelector('[data-node="d4"]')).toBeNull();
 
   await act(async () => {
     store.getState().goToStart();
-    store.getState().makeMove({ payload: "d4" });
+    store.getState().makeMove({ payload: "c4" });
     store.getState().promoteVariation([1]);
   });
 
-  expect(store.getState().root.children.map((node) => node.san)).toEqual(["d4", "e4"]);
-  expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
+  expect(store.getState().root.children.map((node) => node.san)).toEqual(["c4", "e4"]);
+  expect(host.querySelector('[data-node="c4"]')).not.toBeNull();
   expect(host.querySelector('[data-node="e4"]')).not.toBeNull();
   expect(host.querySelector('[data-node="e5"]')).not.toBeNull();
-  expect(host.querySelector('[data-node="c5"]')).toBeNull();
-  expect(host.querySelectorAll('[aria-label="Notation.ToggleVariation"]')).toHaveLength(2);
+  expect(host.querySelector('[data-node="d4"]')).toBeNull();
+  // 1.e4 is a side line now, and 1...c5 stays folded inside it.
+  expect(lineToggles().map((button) => button.getAttribute("aria-expanded"))).toEqual([
+    "true",
+    "false",
+  ]);
 });
 
 test.each([false, true])(
@@ -3079,51 +3145,157 @@ test("the frame reads the open game's colour: the notation gives its store (f-20
 });
 
 test("a cursor that lands inside a collapsed variation opens it", async () => {
-  // 1.e4 (1.d4 d5 (1...Nf6)) e5: the open variation 1...Nf6 sits inside the 1.d4 side line.
-  store.getState().makeMoves({ payload: ["e4", "e5"] });
-  store.getState().goToStart();
-  store.getState().makeMoves({ payload: ["d4", "d5"] });
-  store.getState().goToMove([1]);
-  store.getState().makeMove({ payload: "Nf6" });
+  // 1.e4 (1.d4 d5 2.c4 e6 3.Nc3 (3.Nf3)) e5: the open variation 3.Nf3 sits inside the 1.d4 line.
+  queensPawnSideLine();
+  store.getState().goToMove([1, 0, 0, 0]);
+  store.getState().makeMove({ payload: "Nf3" });
   store.getState().goToMove([0]);
   await renderNotation();
-  const toggles = () => [
-    ...host.querySelectorAll<HTMLButtonElement>('[aria-label="Notation.ToggleVariation"]'),
-  ];
-  // Collapse the inner toggle first, then the outer one that also hides it.
-  await act(async () => toggles()[1].click());
-  await act(async () => toggles()[0].click());
-  expect(cellAttribute("d4", "data-current")).toBeUndefined();
-  expect(cellAttribute("Nf6", "data-current")).toBeUndefined();
+  await act(async () => lineToggles()[0].click());
+  expect(cellAttribute("Nf3", "data-current")).toBeUndefined();
 
   await act(async () => store.getState().goToNextOpenVariation());
 
-  expect(store.getState().position).toEqual([1, 1]);
-  expect(cellAttribute("Nf6", "data-current")).toBe("true");
-  expect(cellAttribute("d5", "data-current")).toBe("false");
+  expect(store.getState().position).toEqual([1, 0, 0, 0, 1]);
+  expect(cellAttribute("Nf3", "data-current")).toBe("true");
+  expect(cellAttribute("e6", "data-current")).toBe("false");
 });
 
 test("a variation collapsed around the current move stays closed while that move is edited", async () => {
-  store.getState().makeMoves({ payload: ["e4"] });
-  store.getState().goToStart();
-  store.getState().makeMove({ payload: "d4" });
+  queensPawnSideLine();
+  store.getState().goToMove([1, 0, 0, 0, 0]);
   await renderNotation();
-  expect(store.getState().position).toEqual([1]);
-  const toggle = host.querySelector<HTMLButtonElement>('[aria-label="Notation.ToggleVariation"]');
-  await act(async () => toggle!.click());
-  expect(host.querySelector('[data-node="d4"]')).toBeNull();
+  await act(async () => lineToggles()[0].click());
+  expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
 
   // An edit replaces the current node; the cursor has not moved.
   await act(async () => store.getState().setComment("still to analyse"));
 
   expect(store.getState().currentNode().comment).toBe("still to analyse");
-  expect(host.querySelector('[data-node="d4"]')).toBeNull();
+  expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
 
   // Leaving and coming back is a cursor move and opens it.
   await act(async () => store.getState().goToMove([0]));
-  expect(host.querySelector('[data-node="d4"]')).toBeNull();
-  await act(async () => store.getState().goToMove([1]));
-  expect(cellAttribute("d4", "data-current")).toBe("true");
+  expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
+  await act(async () => store.getState().goToMove([1, 0, 0, 0, 0]));
+  expect(cellAttribute("Nc3", "data-current")).toBe("true");
+});
+
+describe("collapse and expand all side lines", () => {
+  const foldAllButton = () =>
+    host.querySelector<HTMLButtonElement>("[data-notation-fold-all]") ?? undefined;
+  async function renderBoardNotation() {
+    await act(async () =>
+      root.render(
+        <TreeStateContext.Provider value={store}>
+          <WorkspaceTabScope tabId="notation-test">
+            <GameNotation topBar />
+          </WorkspaceTabScope>
+        </TreeStateContext.Provider>,
+      ),
+    );
+  }
+  const linePathParts = () =>
+    [...host.querySelectorAll('nav[aria-label="Notation.LinePath"] > span')].map((part) =>
+      part.textContent?.replace("›", ""),
+    );
+
+  test("one button folds every side line of a game, then opens them all again", async () => {
+    queensPawnSideLine();
+    await renderBoardNotation();
+    expect(foldAllButton()?.getAttribute("aria-label")).toBe("Notation.CollapseLines");
+    await act(async () => foldAllButton()!.click());
+    expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
+    expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
+    expect(foldAllButton()?.getAttribute("aria-label")).toBe("Notation.ExpandLines");
+    await act(async () => foldAllButton()!.click());
+    expect(host.querySelector('[data-node="Nc3"]')).not.toBeNull();
+    expect(foldAllButton()?.getAttribute("data-notation-fold-all")).toBe("collapseLines");
+  });
+
+  test("collapsing goes to the top of the list, expanding centres the current move", async () => {
+    queensPawnSideLine();
+    await renderBoardNotation();
+    const settle = async () => act(async () => new Promise((r) => setTimeout(r, 30)));
+    await settle();
+    virtualizerMock.indexRequests.length = 0;
+    await act(async () => foldAllButton()!.click());
+    await settle();
+    expect(virtualizerMock.indexRequests.at(-1)).toEqual({ index: 0, align: "start" });
+    expect(virtualizerMock.indexRequests.filter((r) => r.align === "center")).toEqual([]);
+    virtualizerMock.indexRequests.length = 0;
+    await act(async () => foldAllButton()!.click());
+    await settle();
+    expect(virtualizerMock.indexRequests.at(-1)?.align).toBe("center");
+  });
+
+  test("stepping into a folded line opens that one, and the button folds again", async () => {
+    queensPawnSideLine();
+    store.getState().goToStart();
+    store.getState().makeMoves({ payload: ["c4", "c5", "g3", "g6", "Bg2"] });
+    store.getState().goToMove([0]);
+    await renderBoardNotation();
+    await act(async () => foldAllButton()!.click());
+    await act(async () => store.getState().goToMove([1]));
+    expect(host.querySelector('[data-node="Nc3"]')).not.toBeNull();
+    expect(host.querySelector('[data-node="Bg2"]')).toBeNull();
+    expect(foldAllButton()?.getAttribute("data-notation-fold-all")).toBe("collapseLines");
+  });
+
+  test("a game without a side line to fold has no button", async () => {
+    store.getState().makeMoves({ payload: ["e4", "e5"] });
+    await renderBoardNotation();
+    expect(foldAllButton()).toBeUndefined();
+  });
+
+  test("the row above the moves names the side lines on the way, and each part goes there", async () => {
+    queensPawnSideLine();
+    store.getState().goToMove([1, 0, 0]);
+    store.getState().makeMoves({ payload: ["c6", "Nf3"] });
+    await renderBoardNotation();
+    expect(store.getState().position).toEqual([1, 0, 0, 1, 0]);
+    expect(linePathParts()).toEqual(["Notation.MainLine", "1. d4", "2... c6"]);
+
+    const part = (text: string) =>
+      [
+        ...host.querySelectorAll<HTMLButtonElement>('nav[aria-label="Notation.LinePath"] button'),
+      ].find((button) => button.textContent === text);
+    await act(async () => part("2... c6")!.click());
+    expect(store.getState().position).toEqual([1, 0, 0, 1]);
+    expect(host.querySelector('[aria-current="location"]')?.textContent).toBe("2... c6");
+    // The first move of the outer line has the main-line part's depth and is told apart from it.
+    await act(async () => part("1. d4")!.click());
+    expect(store.getState().position).toEqual([1]);
+    expect(host.querySelector('[aria-current="location"]')?.textContent).toBe("1. d4");
+    await act(async () => part("Notation.MainLine")!.click());
+    expect(store.getState().position).toEqual([0]);
+    // On the main line the row stays, so the list does not move under the pointer.
+    expect(linePathParts()).toEqual(["Notation.MainLine"]);
+    expect(host.querySelector('[aria-current="location"]')?.textContent).toBe("Notation.MainLine");
+  });
+
+  test("a game without side lines shows no path", async () => {
+    store.getState().makeMoves({ payload: ["e4", "e5"] });
+    await renderBoardNotation();
+    expect(linePathParts()).toEqual([]);
+  });
+
+  test("the path hides with the moves and in a drill", async () => {
+    queensPawnSideLine();
+    store.getState().goToMove([1, 0]);
+    await renderBoardNotation();
+    expect(linePathParts()).toHaveLength(2);
+    await act(async () => store.getState().setPracticePath([1, 0]));
+    expect(linePathParts()).toEqual([]);
+    expect(foldAllButton()).toBeUndefined();
+    await act(async () => store.getState().setPracticePath(null));
+    expect(linePathParts()).toHaveLength(2);
+    notationSettings.invisible = true;
+    await renderBoardNotation();
+    await act(async () => store.getState().goToMove([1, 0, 0]));
+    expect(linePathParts()).toEqual([]);
+    expect(foldAllButton()).toBeUndefined();
+  });
 });
 
 describe("opponent preparation notation filtering", () => {
@@ -3308,7 +3480,7 @@ describe("opponent preparation notation filtering", () => {
     expect(host.querySelector('[data-node="d6"]')).toBeNull();
   });
 
-  test("hides irrelevant side lines with count on toggle row, reveals by toggle and cursor, and user collapse wins", async () => {
+  test("hides irrelevant side lines behind their count, and the count or the cursor reveals them", async () => {
     const { e4, c5 } = setupVariedTree();
     // Played: e4, c5 -> d4 & c4 are irrelevant (2 hidden at root); after c5 (Black), White is to move,
     // so 2. Nc3 (irrelevant) and 2. Bc4 (relevant) test mixed siblings under c5.
@@ -3340,29 +3512,11 @@ describe("opponent preparation notation filtering", () => {
     const c5Reveal = host.querySelector<HTMLButtonElement>('[data-notation-reveal-variations="1"]');
     expect(rootReveal).not.toBeNull();
     expect(c5Reveal).not.toBeNull();
-    // Every side line of root is hidden, so root shows no collapse toggle yet (only e4 and c5 do).
-    expect(host.querySelectorAll('[aria-label="Notation.ToggleVariation"]')).toHaveLength(2);
 
     // Clicking root's reveal button reveals only root's hidden side lines (d4, c4), leaving Nc3 hidden.
     await act(async () => rootReveal!.click());
     expect(host.querySelector('[data-node="d4"]')).not.toBeNull();
     expect(host.querySelector('[data-node="c4"]')).not.toBeNull();
-    expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
-
-    // User collapse on c5 hides BOTH relevant (Bc4) and hidden (Nc3) side lines; user collapse wins.
-    const toggles = [
-      ...host.querySelectorAll<HTMLButtonElement>('[aria-label="Notation.ToggleVariation"]'),
-    ];
-    // toggles: [0]=root, [1]=e4, [2]=c5
-    await act(async () => toggles[2].click());
-    expect(host.querySelector('[data-node="Bc4"]')).toBeNull();
-    expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
-    // Uncollapse c5 again -> Bc4 returns, Nc3 still hidden until revealed.
-    const expandC5 = host.querySelectorAll<HTMLButtonElement>(
-      '[aria-label="Notation.ToggleVariation"]',
-    )[2];
-    await act(async () => expandC5.click());
-    expect(host.querySelector('[data-node="Bc4"]')).not.toBeNull();
     expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
 
     // Cursor landing inside already-relevant Bc4 ([0, 0, 2]) does NOT reveal sibling Nc3.
@@ -3543,46 +3697,6 @@ describe("opponent preparation notation filtering", () => {
     });
     expect(host.querySelector('[data-node="Bc4"]')).toBeNull();
     expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
-  });
-
-  test("hides the reveal control while a parent with hidden side lines is collapsed by the user", async () => {
-    store.getState().makeMoves({ payload: ["e4", "c5", "Nf3"] });
-    store.getState().goToMove([0, 0]);
-    store.getState().makeMove({ payload: "Nc3" });
-    store.getState().goToMove([0, 0]);
-    store.getState().makeMove({ payload: "Bc4" });
-    store.getState().goToMove([0]);
-    store.getState().setHeaders({ ...store.getState().headers, orientation: "black" });
-
-    const rootNode = store.getState().root;
-    const e4 = rootNode.children[0];
-    const c5 = e4.children[0];
-    const bc4 = c5.children[2];
-
-    prepState.preparation = makePrep([
-      getBoardState(e4.fen),
-      getBoardState(c5.fen),
-      getBoardState(bc4.fen),
-    ]);
-    prepState.view = { preparationId: "prep-1", landing: null, showAllLines: false };
-    await renderTopBar();
-
-    expect(host.querySelector('[data-notation-reveal-variations="1"]')).not.toBeNull();
-
-    const toggle = host.querySelector<HTMLButtonElement>(
-      '[aria-label="Notation.ToggleVariation"]',
-    )!;
-    await act(async () => toggle.click());
-
-    expect(host.querySelector('[data-node="Bc4"]')).toBeNull();
-    expect(host.querySelector('[data-node="Nc3"]')).toBeNull();
-    expect(host.querySelector("[data-notation-reveal-variations]")).toBeNull();
-
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>('[aria-label="Notation.ToggleVariation"]')!.click(),
-    );
-    expect(host.querySelector('[data-node="Bc4"]')).not.toBeNull();
-    expect(host.querySelector('[data-notation-reveal-variations="1"]')).not.toBeNull();
   });
 
   test("re-hides previously revealed side lines when a new preparation becomes current", async () => {
@@ -4094,7 +4208,12 @@ describe("repertoire view: focus and folding", () => {
   });
 
   test("table view: a main-line heading and a side-line toggle keep the view too", async () => {
-    repertoire();
+    const state = repertoire();
+    const nc3 = state.root.children[0].children[1].children[0];
+    nc3.comment = "Closed";
+    state.root.children[0].children[1].positionName = undefined;
+    store.getState().setState(state);
+    notationSettings.showComments = true;
     store.getState().goToMove([0, 0, 0, 0]);
     await act(async () => notationSettings.setTableView(true));
     await renderNotation();
@@ -4112,7 +4231,8 @@ describe("repertoire view: focus and folding", () => {
     )!;
     await act(async () => toggle.click());
     await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
-    expect(shown()).not.toContain("c5");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(host.querySelector("[data-notation-line-summary]")).not.toBeNull();
     expect(virtualizerMock.offsetCalls).toEqual([]);
     expect(virtualizerMock.indexRequests.filter((request) => request.align === "center")).toEqual(
       [],
@@ -4151,9 +4271,17 @@ describe("repertoire view: focus and folding", () => {
     const state = repertoire();
     // A side line under 2.Nf3 so the variation toggle has something to collapse.
     const nf3 = state.root.children[0].children[0].children[0];
-    nf3.children.push(
-      createNode({ fen: "a6 w - - 0 1", move: parseUci("e2e4")!, san: "a6", halfMoves: 4 }),
-    );
+    let last = nf3;
+    for (const [index, san] of ["a6", "a4", "b6", "b4"].entries()) {
+      const next = createNode({
+        fen: `${san} w - - 0 1`,
+        move: parseUci("e2e4")!,
+        san,
+        halfMoves: 4 + index,
+      });
+      last.children.push(next);
+      last = next;
+    }
     store.getState().setState(state);
     store.getState().goToMove([0, 0, 0, 0]);
     await renderNotation();
@@ -4173,7 +4301,8 @@ describe("repertoire view: focus and folding", () => {
     )!;
     await act(async () => toggle.click());
     await settle();
-    expect(shown()).not.toContain("a6");
+    expect(shown()).toContain("a6");
+    expect(shown()).not.toContain("b4");
     // Neither toggle centred or scrolled: the clicked row stays where it was.
     expect(virtualizerMock.offsetCalls).toEqual([]);
     expect(virtualizerMock.indexRequests.filter((request) => request.align === "center")).toEqual(
@@ -4277,7 +4406,7 @@ describe("repertoire view: focus and folding", () => {
     prepState.view = { preparationId: "prep-1", landing: null, showAllLines: true };
     await renderNotation();
     expect(host.querySelector("[data-notation-fold]")).toBeNull();
-    expect(host.querySelector("[data-notation-collapse-all]")).toBeNull();
+    expect(host.querySelector("[data-notation-fold-all]")).toBeNull();
     expect(host.querySelector('[data-node="e5"]')?.getAttribute("data-position-name")).toBe(
       "Open game",
     );
@@ -4397,6 +4526,79 @@ describe("repertoire view: focus and folding", () => {
       expect(pathRow()?.textContent).not.toContain("·");
     });
 
+    test("in a side line the row keeps to the user's names, and stays empty above them", async () => {
+      const state = named();
+      const knight = createNode({
+        fen: "Nf6 w - - 0 1",
+        move: parseUci("e2e4")!,
+        san: "Nf6",
+        halfMoves: 2,
+      });
+      state.root.children[0].children.push(knight);
+      const d4 = createNode({
+        fen: "d4 b - - 0 1",
+        move: parseUci("e2e4")!,
+        san: "d4",
+        halfMoves: 1,
+      });
+      state.root.children.push(d4);
+      store.getState().setState(state);
+      store.getState().goToMove([0, 2]);
+      await renderNotation();
+      expect(pathRow()?.querySelector("nav")?.getAttribute("aria-label")).toBe("Notation.NamePath");
+      expect(links()).toEqual(["King's pawn"]);
+      await act(async () => store.getState().goToMove([1]));
+      // Neither here nor on the main line above the names: the row never comes with a side line.
+      expect(pathRow()).toBeNull();
+      await act(async () => store.getState().goToMove([]));
+      expect(pathRow()).toBeNull();
+      // Nor where no heading folds: the tree's only name is on a leaf beside a side line that folds.
+      const leaf = defaultTree();
+      let last = leaf.root;
+      for (const [index, san] of ["c4", "c5", "g3", "g6"].entries()) {
+        const next = createNode({
+          fen: `${san} w - - 0 1`,
+          move: parseUci("e2e4")!,
+          san,
+          halfMoves: index + 1,
+        });
+        last.children = [next];
+        last = next;
+      }
+      const e4 = createNode({
+        fen: "e4 b - - 0 1",
+        move: parseUci("e2e4")!,
+        san: "e4",
+        halfMoves: 1,
+      });
+      e4.positionName = "King's pawn";
+      leaf.root.children.unshift(e4);
+      await act(async () => store.getState().setState(leaf));
+      await act(async () => store.getState().goToMove([1, 0]));
+      expect(host.querySelector("[data-notation-fold-all]")?.getAttribute("aria-label")).toBe(
+        "Notation.CollapseLines",
+      );
+      expect(pathRow()).toBeNull();
+    });
+
+    test("the side lines entered are not named in Read or while a file install defers the view", async () => {
+      store.getState().makeMoves({ payload: ["e4"] });
+      store.getState().goToStart();
+      store.getState().makeMoves({ payload: ["d4", "d5"] });
+      await renderNotation();
+      const linePathRow = () => host.querySelector('nav[aria-label="Notation.LinePath"]');
+      expect(linePathRow()).not.toBeNull();
+      await act(async () => store.getState().setEditMode("read"));
+      expect(linePathRow()).toBeNull();
+      await act(async () => store.getState().setEditMode("edit"));
+      expect(linePathRow()).not.toBeNull();
+      deferTreeView(store);
+      await act(async () => store.getState().goToMove([1]));
+      expect(linePathRow()).toBeNull();
+      await act(async () => releaseTreeView(store));
+      expect(linePathRow()).not.toBeNull();
+    });
+
     test("without a book name the path still shows, with nothing after it", async () => {
       named();
       openingNameMock.name = "";
@@ -4424,7 +4626,7 @@ describe("repertoire view: focus and folding", () => {
       await renderNotation();
       const rootBefore = store.getState().root;
       await act(async () =>
-        host.querySelector<HTMLButtonElement>("[data-notation-collapse-all]")!.click(),
+        host.querySelector<HTMLButtonElement>("[data-notation-fold-all]")!.click(),
       );
       const foldState = (name: string) =>
         [...host.querySelectorAll("[data-notation-fold]")]
@@ -4449,7 +4651,7 @@ describe("repertoire view: focus and folding", () => {
       named();
       store.getState().goToMove([0, 0, 0]);
       await renderNotation(false);
-      expect(pathRow()).toBeNull();
+      expect(host.querySelector('nav[aria-label="Notation.NamePath"]')).toBeNull();
 
       await renderNotation();
       expect(pathRow()).not.toBeNull();
@@ -4497,8 +4699,7 @@ describe("repertoire view: focus and folding", () => {
       store.getState().setState(state);
       return state;
     }
-    const collapseButton = () =>
-      host.querySelector<HTMLButtonElement>("[data-notation-collapse-all]");
+    const collapseButton = () => host.querySelector<HTMLButtonElement>("[data-notation-fold-all]");
     const foldState = (name: string) =>
       [...host.querySelectorAll("[data-notation-fold]")]
         .find((row) => row.textContent?.includes(name))
@@ -4573,6 +4774,29 @@ describe("repertoire view: focus and folding", () => {
       expect(virtualizerMock.indexRequests.filter((r) => r.align === "center")).toEqual([]);
     });
 
+    test("folds headings only: a side line keeps its state and has no button of its own here", async () => {
+      const state = nested();
+      const d5 = state.root.children[1].children[0];
+      let last = d5;
+      for (const [index, san] of ["c4", "e6", "Nf3"].entries()) {
+        const next = createNode({
+          fen: `${san} b - - 0 1`,
+          move: parseUci("e2e4")!,
+          san,
+          halfMoves: 3 + index,
+        });
+        last.children = [next];
+        last = next;
+      }
+      await act(async () => store.getState().setState(state));
+      await renderNotation();
+      expect(collapseButton()!.getAttribute("aria-label")).toBe("Notation.CollapseAll");
+      await act(async () => collapseButton()!.click());
+      expect(foldState("King's pawn")).toBe("folded");
+      expect(shown()).toEqual(["e4", "d4", "d5", "c4", "e6", "Nf3"]);
+      expect(collapseButton()!.getAttribute("aria-label")).toBe("Notation.CollapseAll");
+    });
+
     test("is absent in a focus whose part has no heading to fold, though the whole tree has", async () => {
       nested();
       // "Sicilian" (1...c5 2.Nc3): the focus node is the end of the lead-in, 2.Nc3 is unnamed.
@@ -4625,7 +4849,7 @@ describe("repertoire view: focus and folding", () => {
       notationSettings.invisible = false;
 
       deferTreeView(store);
-      await act(async () => store.getState().goToMove([0, 0]));
+      await act(async () => store.getState().goToMove([1]));
       await renderNotation();
       expect(collapseButton()).toBeNull();
       await act(async () => releaseTreeView(store));

@@ -1,12 +1,15 @@
 import { makeUci } from "chessops";
 import { splitPgnComment } from "@/utils/pgnComment";
-import type { SubtreeCount } from "@/utils/repertoireCounts";
+import { subtreeCountsFor, type SubtreeCount } from "@/utils/repertoireCounts";
 import type { OpenVariationCheck } from "@/state/openVariations";
 import type { LineComment } from "@/state/repertoireDocument";
 import { getEffectiveGameEnd, isOneMoveSideLine, type TreeNode } from "@/utils/treeReducer";
 
 /** The largest run mounted as one notation row. */
 export const NOTATION_ROW_MAX_MOVES = 32;
+
+/** The moves a folded side line still shows: enough to tell it from its siblings. */
+export const FOLDED_LINE_PREVIEW_MOVES = 3;
 
 export type NotationMove = {
     node: TreeNode;
@@ -24,7 +27,7 @@ export type NotationMove = {
     openVariation: boolean;
     /** The position name shown beside the move; absent where a fold row carries it instead. */
     positionName?: string;
-    /** The move's comments are not shown, because `commentsAt` names another move. */
+    /** The move's comments are not shown: `commentsAt` names another move, or its line is folded. */
     commentsHidden?: true;
     /** A move played in Read beside the repertoire (`trial`): its place in the trial line, from 1. */
     trialPly?: number;
@@ -54,10 +57,24 @@ export type BlockPlacement = {
     sideLine: boolean;
 };
 
+/**
+ * What the first row of a side line carries: its first move, and its fold state. A line that has
+ * nothing to hide (`canFoldLine`) has no state and no toggle.
+ */
+export type SideLineHead = {
+    node: TreeNode;
+    /** Absent for a line that does not fold. */
+    folded?: boolean;
+    /** Folded only: the moves and lines at and below `node`, for the summary. */
+    count?: SubtreeCount;
+};
+
 export type InlineNotationRow = BlockPlacement & {
     type: "moves";
     moves: NotationMove[];
     variationParent?: TreeNode;
+    /** Set on the first row of a side line only. Folded, this row is all the line shows. */
+    lineHead?: SideLineHead;
 };
 
 export type TableNotationRow = {
@@ -80,15 +97,13 @@ export type CommentNotationRow = {
 };
 
 /**
- * The toggle of the side lines of `parent`. It stands at the depth of the blocks around it; its
- * +/− heads the side lines below it, which start one level deeper on the next row.
+ * Stands before the side lines of `parent` when a filter (e.g. opponent preparation) hides some of
+ * them: how many, and the way to show them.
  */
-export type VariationNotationRow = BlockPlacement & {
-    type: "variation";
+export type HiddenVariationsNotationRow = BlockPlacement & {
+    type: "hiddenVariations";
     parent: TreeNode;
-    collapsed: boolean;
-    /** Side lines of `parent` hidden by a filter (e.g. opponent preparation). */
-    hiddenCount?: number;
+    count: number;
 };
 
 /** The small board of a move that carries a diagram marker, with that move's comment below. */
@@ -123,7 +138,7 @@ export type NotationRow =
     | TableNotationRow
     | CommentNotationRow
     | DiagramNotationRow
-    | VariationNotationRow
+    | HiddenVariationsNotationRow
     | GameEndNotationRow
     | FocusBoundaryNotationRow
     | FoldNotationRow;
@@ -158,7 +173,8 @@ export type NotationRowOptions = {
     showComments: boolean;
     showDiagrams: boolean;
     tableView: boolean;
-    collapsedVariations?: ReadonlySet<string>;
+    /** Which side lines are folded, by the key of their first move (`variationCollapseKey`). */
+    lineFolds?: FoldStates;
     /** Side-line root nodes (`parent.children[1..n]`) hidden by a filter. */
     hiddenVariations?: ReadonlySet<TreeNode>;
     /**
@@ -249,21 +265,23 @@ function markHiddenComments(move: NotationMove, options: NotationRowOptions): vo
     if (hiddenComment !== undefined) move.hiddenComment = hiddenComment;
 }
 
-/** Which named positions are folded, and the counts their fold rows show. */
-export type NotationFolds = {
-    /** Nodes and lines at and below each node of the tree (`countSubtrees`). */
-    counts: ReadonlyMap<TreeNode, SubtreeCount>;
-    /**
-     * Per fold key (`variationCollapseKey` of the named node): true folded, false unfolded. A fold
-     * point without an entry starts folded when the part shown (the tree below the focus, or the
-     * whole tree) has more than `FOLD_BY_DEFAULT_ABOVE_NODES` nodes.
-     */
+/** The fold states of one kind of fold point: side lines, or named positions. */
+export type FoldStates = {
+    /** Per fold key (`variationCollapseKey` of the node the point folds): true folded, false open. */
     states: ReadonlyMap<string, boolean>;
     /**
-     * A fold point without an entry starts folded whatever the size of the part shown: set by
-     * "Collapse all" for the document it was clicked in.
+     * The state of a point without an entry: set for the document in which the kind was collapsed
+     * (true) or expanded (false) as a whole. Absent, the kind's own default applies: a side line is
+     * open, a named position is folded when the part shown (the tree below the focus, or the whole
+     * tree) has more than `FOLD_BY_DEFAULT_ABOVE_NODES` nodes.
      */
     foldByDefault?: boolean;
+};
+
+/** Which named positions are folded, and the counts their fold rows show. */
+export type NotationFolds = FoldStates & {
+    /** Nodes and lines at and below each node of the tree (`countSubtrees`). */
+    counts: ReadonlyMap<TreeNode, SubtreeCount>;
 };
 
 /** Fold points start folded when the part shown has more nodes than this. */
@@ -361,27 +379,58 @@ export function variationCollapseKey(root: TreeNode, path: readonly number[]): s
 }
 
 /**
- * The collapse keys of every variation toggle that can hide the move at `path`: one per side line
- * the path enters, keyed by the node that side line branches from, as `queueVariationTasks` keys it.
- * When `onlyNodes` is given, only side-line roots present in `onlyNodes` are included.
+ * The fold keys of every side line the path enters, outermost first: the lines whose folding hides
+ * the move at `path` (or leaves only its line's first moves).
  */
-export function collapseKeysOnPath(
+export function lineKeysOnPath(root: TreeNode, path: readonly number[]): string[] {
+    return sideLineStarts(path).map((depth) =>
+        variationCollapseKey(root, path.slice(0, depth + 1)),
+    );
+}
+
+/**
+ * The key of each node the path leaves through a side line in `hidden`: the nodes whose hidden side
+ * lines must show for the move at `path` to show.
+ */
+export function hiddenParentKeysOnPath(
     root: TreeNode,
-    path: number[],
-    onlyNodes?: ReadonlySet<TreeNode>,
+    path: readonly number[],
+    hidden: ReadonlySet<TreeNode>,
 ): string[] {
-    if (onlyNodes && onlyNodes.size === 0) return [];
-    const keys: string[] = [];
-    let node: TreeNode | undefined = root;
-    for (let depth = 0; depth < path.length; depth += 1) {
-        const childIndex = path[depth];
-        const child: TreeNode | undefined = node?.children[childIndex];
-        if (childIndex >= 1 && (!onlyNodes || (child !== undefined && onlyNodes.has(child)))) {
-            keys.push(variationCollapseKey(root, path.slice(0, depth)));
-        }
-        node = child;
-    }
-    return keys;
+    if (hidden.size === 0) return [];
+    const nodes = nodesOnPath(root, path);
+    return sideLineStarts(path)
+        .filter((depth) => nodes[depth] !== undefined && hidden.has(nodes[depth]))
+        .map((depth) => variationCollapseKey(root, path.slice(0, depth)));
+}
+
+/** The depths at which `path` enters a side line. */
+function sideLineStarts(path: readonly number[]): number[] {
+    return path.flatMap((childIndex, depth) => (childIndex >= 1 ? [depth] : []));
+}
+
+/** One step of the way to a move: the main line, or the first move of a side line. */
+export type LinePathPart = {
+    /** Absent for the main line. */
+    node?: TreeNode;
+    path: number[];
+};
+
+/**
+ * The lines the move at `path` lies in, outermost first: the main line (its path is the main-line
+ * move the first side line replaces), then the first move of every side line entered. Empty on the
+ * main line.
+ */
+export function linePath(root: TreeNode, path: readonly number[]): LinePathPart[] {
+    const starts = sideLineStarts(path);
+    if (starts.length === 0) return [];
+    const nodes = nodesOnPath(root, path);
+    return [
+        { path: [...path.slice(0, starts[0]), 0] },
+        ...starts
+            .filter((depth) => nodes[depth] !== undefined)
+            .map((depth) => ({ node: nodes[depth], path: path.slice(0, depth + 1) })),
+    ];
 }
 
 /** Where rows are placed: the enclosing blocks and whether they lie inside a side line. */
@@ -405,7 +454,6 @@ type RowBuildOptions = NotationRowOptions & {
     gameEnd?: TreeNode;
     analysisNodes: WeakSet<TreeNode>;
     index: NotationNodeIndex;
-    collapseKeys: Map<TreeNode, string>;
     /** The state of a fold point without an entry in `folds.states`. */
     defaultFolded: boolean;
     /** The next block identity. */
@@ -607,15 +655,6 @@ function queueVariationTasks(
     options: RowBuildOptions,
     stack: RowTask[],
 ): void {
-    let key = options.collapseKeys.get(parent);
-    if (key === undefined) {
-        const path = pathForNotationNode(options.index, parent);
-        if (path !== undefined) {
-            key = variationCollapseKey(options.index.root, path);
-            options.collapseKeys.set(parent, key);
-        }
-    }
-    const collapsed = key !== undefined && (options.collapsedVariations?.has(key) ?? false);
     const hiddenVariations = options.hiddenVariations;
     let hiddenCount = 0;
     const visibleChildren: number[] = [];
@@ -626,16 +665,15 @@ function queueVariationTasks(
             visibleChildren.push(childIndex);
         }
     }
-    const row: VariationNotationRow = {
-        type: "variation",
-        // The toggle opens side lines: it takes their look wherever it stands.
-        ...placed({ ...placement, sideLine: true }),
-        parent,
-        collapsed,
-    };
-    if (hiddenCount > 0) row.hiddenCount = hiddenCount;
-    addRow(rows, rowForNode, row);
-    if (collapsed) return;
+    if (hiddenCount > 0) {
+        addRow(rows, rowForNode, {
+            type: "hiddenVariations",
+            // It stands for side lines: it takes their look wherever it stands.
+            ...placed({ ...placement, sideLine: true }),
+            parent,
+            count: hiddenCount,
+        });
+    }
     // Each side line is its own block. Blocks are numbered in emission order: the stack pops them
     // first to last.
     const blocks = visibleChildren.map(() => openBlock(placement, options, true));
@@ -648,6 +686,87 @@ function queueVariationTasks(
             variationParent: parent,
         });
     }
+}
+
+/**
+ * Whether folding the side line that starts with `node` would hide anything: more moves than the
+ * preview, or a note, a side line or a heading among those.
+ */
+function canFoldLine(node: TreeNode, options: RowBuildOptions): boolean {
+    let move: TreeNode | undefined = node;
+    for (let shown = 0; shown < FOLDED_LINE_PREVIEW_MOVES; shown += 1) {
+        if (move === undefined) return false;
+        if (
+            hasMoveComment(move, options) ||
+            startingCommentText(move, options) !== "" ||
+            showsDiagram(move, options) ||
+            move.children.length > 1 ||
+            foldState(move, options) !== undefined
+        )
+            return true;
+        move = move.children[0];
+    }
+    return move !== undefined;
+}
+
+/** The head of the side line that starts with `node`: its fold state, and its size when folded. */
+function sideLineHead(node: TreeNode, options: RowBuildOptions): SideLineHead {
+    // A line that starts at a named position folds at that position's heading, not twice.
+    if (foldState(node, options) !== undefined || !canFoldLine(node, options)) return { node };
+    const folds = options.lineFolds;
+    let folded = folds?.foldByDefault ?? false;
+    if (folds && folds.states.size > 0) {
+        const path = pathForNotationNode(options.index, node);
+        if (path !== undefined)
+            folded = folds.states.get(variationCollapseKey(options.index.root, path)) ?? folded;
+    }
+    if (!folded) return { node, folded };
+    return { node, folded, count: subtreeCountsFor(options.index.root).get(node) };
+}
+
+/** A folded side line: its first moves without their notes, on the one row that stands for it. */
+function addFoldedLine(
+    rows: NotationRow[],
+    rowForNode: Map<TreeNode, number>,
+    task: InlineTask,
+    lineHead: SideLineHead,
+    options: RowBuildOptions,
+): void {
+    const moves: NotationMove[] = [];
+    let node: TreeNode | undefined = lineHead.node;
+    while (node !== undefined && moves.length < FOLDED_LINE_PREVIEW_MOVES) {
+        const move: NotationMove = {
+            node,
+            first: moves.length === 0,
+            analysis: options.analysisNodes.has(node),
+            openVariation:
+                moves.length === 0 && isOpenVariation(task.parent, task.childIndex, options),
+            commentsHidden: true,
+        };
+        if (node.positionName !== undefined) move.positionName = node.positionName;
+        moves.push(move);
+        node = node.children[0];
+    }
+    addRow(rows, rowForNode, {
+        type: "moves",
+        ...placed(task),
+        moves,
+        variationParent: task.variationParent,
+        lineHead,
+    });
+}
+
+function isOpenVariation(parent: TreeNode, childIndex: number, options: RowBuildOptions): boolean {
+    return (
+        options.openVariations !== undefined &&
+        // The structural test first: it is cheap, and the path walk is not.
+        isOneMoveSideLine(parent, childIndex) &&
+        options.openVariations(
+            parent,
+            childIndex,
+            pathForNotationNode(options.index, parent.children[childIndex]) ?? [],
+        )
+    );
 }
 
 function appendInlineTasks(
@@ -674,6 +793,23 @@ function appendInlineTasks(
         let childIndex = task.childIndex;
         let first = task.first;
         const moves: NotationMove[] = [];
+        // A task that starts beside the first child starts a side line; its first row heads it.
+        let lineHead =
+            childIndex >= 1 ? sideLineHead(parent.children[childIndex], options) : undefined;
+        if (lineHead?.folded) {
+            addFoldedLine(rows, rowForNode, task, lineHead, options);
+            continue;
+        }
+        const addMovesRow = () => {
+            addRow(rows, rowForNode, {
+                type: "moves",
+                ...placed(task),
+                moves: moves.splice(0),
+                variationParent: task.variationParent,
+                ...(lineHead ? { lineHead } : {}),
+            });
+            lineHead = undefined;
+        };
 
         while (parent.children[childIndex]) {
             const node = parent.children[childIndex];
@@ -686,15 +822,7 @@ function appendInlineTasks(
                 startingComment: starting,
                 analysis: options.analysisNodes.has(node),
                 diagram,
-                // The structural test first: it is cheap, and the path walk is not.
-                openVariation:
-                    options.openVariations !== undefined &&
-                    isOneMoveSideLine(parent, childIndex) &&
-                    options.openVariations(
-                        parent,
-                        childIndex,
-                        pathForNotationNode(options.index, node) ?? [],
-                    ),
+                openVariation: isOpenVariation(parent, childIndex, options),
             };
             const positionName = shownPositionName(node, fold);
             if (positionName !== undefined) move.positionName = positionName;
@@ -708,19 +836,14 @@ function appendInlineTasks(
 
             const isGameEnd = node === options.gameEnd;
             if (hasVariations || reachedLimit || isGameEnd || diagram || fold !== undefined) {
-                addRow(rows, rowForNode, {
-                    type: "moves",
-                    ...placed(task),
-                    moves: moves.splice(0),
-                    variationParent: task.variationParent,
-                });
+                addMovesRow();
                 // Directly below its move: its diagram, then its heading.
                 if (diagram) addDiagram(rows, rowForNode, task, node, options);
                 if (fold !== undefined) addFoldRow(rows, rowForNode, task, node, fold, options);
 
                 // The stack pops in reverse: game end, continuation, then side lines. Below a
                 // heading the side lines wait until its continuation, the block it folds, is
-                // done; elsewhere they follow the move at once, as the toggle row shows.
+                // done; elsewhere they follow the move at once.
                 if (hasVariations && fold !== undefined) {
                     stack.push({
                         type: "variations",
@@ -755,12 +878,7 @@ function appendInlineTasks(
             }
 
             if (node.children.length === 0) {
-                addRow(rows, rowForNode, {
-                    type: "moves",
-                    ...placed(task),
-                    moves: moves.splice(0),
-                    variationParent: task.variationParent,
-                });
+                addMovesRow();
                 break;
             }
 
@@ -931,13 +1049,15 @@ function appendTableRows(
     while (deferred.length > 0) addInlineVariationRows(rows, rowForNode, deferred.pop()!, options);
 }
 
-/** The nodes from the root's child down to the end of `path`, in order. */
+/** The nodes from the root's child down to the end of `path`, in order, as far as they exist. */
 function nodesOnPath(root: TreeNode, path: readonly number[]): TreeNode[] {
     const nodes: TreeNode[] = [];
     let node = root;
     for (const childIndex of path) {
-        node = node.children[childIndex];
-        nodes.push(node);
+        const child = node.children[childIndex];
+        if (child === undefined) break;
+        nodes.push(child);
+        node = child;
     }
     return nodes;
 }
@@ -1038,9 +1158,7 @@ export function buildNotationRows(root: TreeNode, options: NotationRowOptions): 
         gameEnd,
         analysisNodes,
         index,
-        collapseKeys: new Map(),
-        defaultFolded:
-            options.folds?.foldByDefault === true || partNodes - 1 > FOLD_BY_DEFAULT_ABOVE_NODES,
+        defaultFolded: options.folds?.foldByDefault ?? partNodes - 1 > FOLD_BY_DEFAULT_ABOVE_NODES,
         nextBlock: { value: 0 },
     };
 

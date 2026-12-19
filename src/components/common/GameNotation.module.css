@@ -84,11 +84,11 @@
 /*
  * Indentation of a row: one column per enclosing block (a side line or the lines under a heading).
  * Source order matters among these equal-specificity rules: .indented overrides .diagram's padding
- * above it, and .variationToggle and .foldRow below it override .indented to centre their control
+ * above it, and .foldRow below it overrides .indented to centre their control
  * on the guide column.
  */
 .indented {
-  padding-left: calc(var(--notation-depth) * var(--notation-indent, 12px) + 5px);
+  padding-left: calc(var(--notation-depth) * var(--notation-indent, 16px) + 5px);
 }
 
 /* Inside a side line: variation SAN/comment size = scale x main-line size, on the inset surface.
@@ -100,7 +100,7 @@
 }
 
 /*
- * One guide line per enclosing block, 8px into its level's 12px column (so a 12px chevron or an
+ * One guide line per enclosing block, 8px into its level's 16px column (so a 12px chevron or an
  * 18px toggle centres on it). A block's line starts
  * on its first row and ends on its last, inset so two blocks in a row show two lines; inside a
  * block the rows' segments join.
@@ -109,10 +109,12 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--notation-guide-level) * var(--notation-indent, 12px) + 8px);
+  left: calc(var(--notation-guide-level) * var(--notation-indent, 16px) + 8px);
   width: 2px;
   background-color: var(--cf-border-strong);
   pointer-events: none;
+  /* Above the row's surface, which is positioned for its toggle. */
+  z-index: 1;
 }
 
 .guide[data-guide-start] {
@@ -121,19 +123,86 @@
   border-top-right-radius: 1px;
 }
 
+/* A side line's toggle stands on top of its line, which starts below it. */
+.guide[data-guide-toggle] {
+  top: 24px;
+}
+
+/* The blocks the current move lies in: the way back to the main line reads along the gold lines. */
+.guide[data-guide-current] {
+  background-color: var(--cf-primary);
+}
+
 .guide[data-guide-end] {
   bottom: 3px;
   border-bottom-left-radius: 1px;
   border-bottom-right-radius: 1px;
 }
 
-.variationToggle {
-  display: flex;
-  align-items: center;
-  gap: var(--mantine-spacing-xs);
-  line-height: 0;
-  /* The 18px toggle centres on the guide column of the side lines it opens. */
-  padding-left: calc(var(--notation-depth) * var(--notation-indent, 12px));
+/* A line of one text row ends before its guide line could start: no dot is left under the toggle. */
+.guide[data-guide-toggle][data-guide-end] {
+  bottom: 6px;
+}
+
+/* Moves and comments run on as one text: every line of it has the same height, with or without a
+   move in it (MoveCell.module.css keeps the inline cell inside that height). */
+.movesRow {
+  --notation-move-padding: 1px 5px;
+  --notation-move-line-height: 1.3;
+  position: relative;
+  padding-bottom: 2px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.65;
+}
+
+.movesRow .comment {
+  line-height: inherit;
+}
+
+/* The main line's text keeps the margin .indented gives every other row. */
+.movesRow:not(.indented) {
+  padding-left: 5px;
+}
+
+.lineStart {
+  padding-top: 3px;
+}
+
+/* The 18px toggle centres on the guide column of the side line it folds. */
+.lineToggle {
+  position: absolute;
+  top: 5px;
+  left: calc((var(--notation-depth) - 1) * var(--notation-indent, 16px));
+}
+
+/* Folded, a line has no room for its guide line: the toggle itself says the current move is inside. */
+.guide[data-guide-current][data-guide-toggle] ~ .movesRow .lineToggle {
+  color: var(--cf-primary);
+}
+
+/* The first move of a side line: main-line size and the heaviest weight in the notation, so the
+   lines at a branch can be told apart at a glance. */
+.lineStartMove {
+  --notation-scale: 1;
+  --notation-move-font-weight: 700;
+}
+
+/* What a folded side line still holds. */
+.lineSummary {
+  padding: 0 4px;
+  border-radius: var(--mantine-radius-xs);
+  font-size: var(--mantine-font-size-xs);
+  line-height: inherit;
+  color: var(--mantine-color-dimmed);
+}
+
+.lineSummary:hover {
+  background: var(--cf-interactive-hover);
+  color: var(--cf-foreground);
+}
+
+.hiddenVariations {
+  padding-left: calc(var(--notation-depth) * var(--notation-indent, 16px) + 3px);
 }
 
 .revealVariations {
@@ -214,7 +283,7 @@
 
 /* A named position's fold row: its chevron centres on the guide column of the lines it folds. */
 .foldRow {
-  padding: 1px 0 1px calc(var(--notation-depth) * var(--notation-indent, 12px) + 3px);
+  padding: 1px 0 1px calc(var(--notation-depth) * var(--notation-indent, 16px) + 3px);
 }
 
 .foldToggle {
@@ -260,7 +329,8 @@
 }
 
 /*
- * The opening row with the user's own names (repertoire view): one line that never wraps. The book
+ * The opening row with the way to the current move (the user's own names in a repertoire, else the
+ * side lines entered): one line that never wraps. The book
  * name only takes the room the names leave and gives way first; outer names shrink before the name
  * of the current move.
  */

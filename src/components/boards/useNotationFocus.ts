@@ -113,6 +113,17 @@ export function useFocusLabel(root: TreeNode, path: readonly number[]): string {
 /** A named position on the way to a move: its name and its path. */
 export type NamedPathPart = { name: string; path: number[] };
 
+/** Whether any position of the tree carries a name of the user's own. */
+export function hasNamedPosition(root: TreeNode): boolean {
+    const stack = [root];
+    while (stack.length > 0) {
+        const node = stack.pop()!;
+        if (node.positionName !== undefined) return true;
+        for (const child of node.children) stack.push(child);
+    }
+    return false;
+}
+
 /**
  * The named positions from the root along `path`, outermost first, the end of `path` included:
  * the user's own names for where a move lies in the tree.

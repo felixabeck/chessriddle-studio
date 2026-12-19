@@ -216,6 +216,22 @@ for (const scheme of ["light", "dark", "dim"] as const) {
             await measure("current, hovered", true);
             await page.mouse.move(0, 0);
             await measure("current", false);
+            // Secondary text inside the cell (table view's evaluation) reads on the solid gold too.
+            const inner = await move.evaluate((cell) => {
+                const resolve = (variable: string) => {
+                    const probe = document.createElement("span");
+                    probe.style.color = `var(${variable})`;
+                    cell.append(probe);
+                    const { color } = getComputedStyle(probe);
+                    probe.remove();
+                    return color;
+                };
+                return {
+                    dimmed: resolve("--mantine-color-dimmed"),
+                    onGold: resolve("--cf-primary-foreground"),
+                };
+            });
+            expect(inner.dimmed, `${name} secondary text`).toBe(inner.onGold);
         }
         expect(below).toEqual([]);
         await expect(page.getByText("Unexpected Tauri IPC command", { exact: false })).toHaveCount(

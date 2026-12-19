@@ -2,7 +2,7 @@
 id: analysis-board
 title: Analiz tahtası, varyasyonlar, yorumlar ve oklar
 summary: Hamle girme, konum düzenleme, varyasyonları yönetme, yorum yazma, açıklama ekleme ve tahta üzerinde oklar çizme.
-source: 19d63cce9cc04b0c
+source: d511aef5ae676b62
 ---
 
 [[page:new-tab]] üzerinden {{label:Home.Card.AnalysisBoard.Title}} öğesine tıklayarak veya [[page:library]] sayfasından kayıtlı bir oyun ya da repertuvar açarak bir analiz tahtası açın.
@@ -19,6 +19,8 @@ Tahtanın üzerindeki üst çubuk tahta eylemlerini sunar:
 Oyunu PGN olarak kopyalamak için {{label:Board.Action.More}} içinde {{label:Board.Action.CopyPgn}} seçeneğini seçin (`Ctrl/Cmd+K`). Veritabanlarındaki, Kütüphanedeki ve rakiplerdeki oyun önizlemeleri de sağ tık menüsünde {{label:Board.Action.CopyPgn}} sunar. Panodan bir oyun veya konum açmak için {{label:Board.Action.PasteGame}} seçeneğini seçin (tahta odaktayken `Ctrl/Cmd+V`; metin alanları her zamanki gibi yapıştırır). FEN o konumu, PGN ise oyunu aynı sekmede mevcut oyunun yerine açar, tıpkı {{label:Board.Action.NewAnalysis}} gibi: oyunda kaydedilmemiş değişiklikler varsa önce size sorulur, motorlar ve düzen korunur. Panoda birden fazla oyun varsa ilki açılır; {{label:Home.Card.ImportGame.Button}} hepsini ekler.
 
 Önceki bir konumdan farklı bir hamle oynamak yeni bir varyasyon oluşturur. Notasyondaki herhangi bir hamleye sağ tıklayarak {{label:Menu.PromoteVariation}}, {{label:Menu.PromoteToMainLine}}, {{label:Menu.CopyVariationPGN}}, {{label:Menu.DeleteMove}}, {{label:Menu.DeleteVariation}}, {{label:Menu.DeleteMovesAfter}}, {{label:Board.Action.PlayFromHere}}, {{label:Notation.AddDiagram}} veya {{label:Notation.MarkGameEndHere}} seçeneklerini kullanın. {{label:Notation.HideMoves}} için notasyon başlığındaki göz düğmesini; {{label:Notation.TableView}}, {{label:Notation.ShowComments}}, {{label:Notation.ShowClockTimes}}, {{label:Notation.ShowEvaluations}}, {{label:Notation.ShowDiagrams}} ve {{label:Notation.ShowVariations}} görünümlerini açıp kapatmak için {{label:Notation.ViewOptions}} menüsünü kullanın. {{label:Notation.ShowClockTimes}} açıkken, saat süresi kaydedilmiş her hamlenin ardından bu süre gösterilir. {{label:Notation.ShowEvaluations}} açıkken tablo görünümü, motor değerlendirmesi olan her hamlenin ardından bu değerlendirmeyi gösterir.
+
+Çok varyantlı bir dosyada, bir yan varyantın önündeki ok onu daraltır: ilk hamleleri ve boyutu görünür kalır, böylece notasyon bir içindekiler listesi gibi okunur. Notasyon başlığındaki {{label:Notation.CollapseLines}} ve {{label:Notation.ExpandLines}} bunu hepsi için aynı anda yapar; daraltılmış bir varyantın içindeki hamleye gidersen varyant açılır. Geçerli hamle altın rengiyle doludur, altın çizgiler onu içeren yan varyantları işaretler ve hamlelerin üstündeki satır oraya giden yolu gösterir: o varyanta ya da ana varyanta dönmek için bir parçasına tıkla.
 
 Hamlelere açıklama eklemek ve yorum yazmak için {{label:Board.Tabs.Annotate}} sekmesini açın. `!!`, `!`, `!?`, `?!`, `?` veya `??` sembollerini değiştirmek için bir hamle kalitesi sembolüne tıklayın (ya da 1 ile 6 arasındaki tuşlara basın); değerlendirme ve konumsal semboller için {{label:Annotate.ShowMore}} düğmesine tıklayın. Sembollerin altında biçimlendirilmiş yorumlar yazmak ve satır içi tahta diyagramlarını açıp kapatmak için zengin metin düzenleyicisini kullanın.
 

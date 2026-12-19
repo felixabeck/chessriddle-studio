@@ -2,10 +2,12 @@ import { describe, expect, test } from "vitest";
 import { fixtureNode } from "@/tests/treeFixtures";
 import {
     buildNotationRows,
-    collapseKeysOnPath,
     focusTokens,
     foldKeysOnPath,
     hasFoldPoint,
+    hiddenParentKeysOnPath,
+    lineKeysOnPath,
+    linePath,
     NOTATION_ROW_MAX_MOVES,
     pathForNotationNode,
     resolveFocusPath,
@@ -51,6 +53,15 @@ function moveNames(rows: NotationRow[]) {
     });
 }
 
+/** The fold states with the side lines of these keys folded. */
+function folded(...keys: string[]) {
+    return { states: new Map(keys.map((key) => [key, true])) };
+}
+
+function lineHeads(rows: NotationRow[]) {
+    return rows.flatMap((row) => (row.type === "moves" && row.lineHead ? [row.lineHead] : []));
+}
+
 describe("buildNotationRows", () => {
     test.each([false, true])(
         "numbers a resumed black move after expanded and collapsed variations (analysis: %s)",
@@ -64,9 +75,7 @@ describe("buildNotationRows", () => {
                     showComments: false,
                     showDiagrams: true,
                     showVariations: true,
-                    collapsedVariations: collapsed
-                        ? new Set([variationCollapseKey(tree.root, [0, 0])])
-                        : undefined,
+                    lineFolds: { states: new Map(), foldByDefault: collapsed },
                 });
                 const row = model.rows[model.rowForNode.get(tree.nc6)!];
                 expect(row).toMatchObject({
@@ -197,18 +206,18 @@ describe("buildNotationRows", () => {
             const tree = variedTree();
             tree.e5.gameEnd = {};
             tree.e5.children = [];
+            tree.c5.comment = "The Sicilian";
             const model = buildNotationRows(tree.root, {
                 tableView,
                 showComments: true,
                 showDiagrams: true,
                 showVariations: true,
-                collapsedVariations: new Set(["a3 a6 h3", variationCollapseKey(tree.root, [0])]),
+                lineFolds: folded("a3 a6 h3", variationCollapseKey(tree.root, [0, 1])),
             });
             expect(model.rows.at(-1)).toMatchObject({ type: "gameEnd", hasAnalysis: false });
             expect(model.rows.at(-2)).toMatchObject({
-                type: "variation",
-                parent: tree.e4,
-                collapsed: true,
+                type: "moves",
+                lineHead: { node: tree.c5, folded: true },
             });
         },
     );
@@ -259,35 +268,24 @@ describe("buildNotationRows", () => {
         d4.children = [d4e5];
         d4e5.children = [d4nf3];
         d4nf3.children = [d4nc6, d4d6];
+        // The same two moves in both lines, with a note each, so both side lines fold.
+        bc5.comment = "Italian ideas";
+        d4d6.comment = "Italian ideas";
+        d4d6.san = "Bc5";
 
         expect(variationCollapseKey(root, [0, 0, 0])).toBe("e4 e5 Nf3");
 
         const model = buildNotationRows(root, {
             tableView: false,
-            showComments: false,
+            showComments: true,
             showDiagrams: true,
             showVariations: true,
-            collapsedVariations: new Set(["e4 e5 Nf3"]),
+            lineFolds: folded("e4 e5 Nf3 Bc5"),
         });
-        const variationRows = model.rows.filter((row) => row.type === "variation");
-        expect(variationRows.filter((row) => row.parent === nf3)).toEqual([
-            expect.objectContaining({ type: "variation", parent: nf3, collapsed: true }),
-        ]);
-        expect(variationRows.filter((row) => row.parent === d4nf3)).toEqual([
-            expect.objectContaining({ type: "variation", parent: d4nf3, collapsed: false }),
-        ]);
-        expect(model.rowForNode.has(bc5)).toBe(false);
-        expect(model.rowForNode.has(d4d6)).toBe(true);
-        expect(moveNames(model.rows)).toEqual([
-            "e4",
-            "d4",
-            "e5",
-            "Nf3",
-            "Nc6",
-            "d6",
-            "e5",
-            "Nf3",
-            "Nc6",
+        expect(lineHeads(model.rows)).toEqual([
+            { node: d4, folded: false },
+            { node: d4d6, folded: false },
+            { node: bc5, folded: true, count: { nodes: 1, lines: 1 } },
         ]);
     });
 
@@ -301,10 +299,8 @@ describe("buildNotationRows", () => {
         });
 
         expect(moveNames(result.rows)).toEqual(["e4", "d4", "e5", "c5", "Nf3", "Nc6", "Bb5", "a6"]);
-        expect(result.rows.filter((row) => row.type === "variation")).toHaveLength(2);
-        expect(
-            result.rows.filter((row) => row.type === "variation").map((row) => row.parent),
-        ).toEqual([tree.root, tree.e4]);
+        // One move each, without a note: nothing to fold.
+        expect(lineHeads(result.rows)).toEqual([{ node: tree.d4 }, { node: tree.c5 }]);
     });
 
     test("honours comment and variation visibility", () => {
@@ -332,15 +328,143 @@ describe("buildNotationRows", () => {
         ).toEqual(["root"]);
         expect(moveNames(shown.rows)).toContain("e4");
         expect(tree.e4.comment).toBe("after e4");
-        const collapsed = buildNotationRows(tree.root, {
+    });
+
+    test("a folded side line keeps one row: its first moves, without their notes, and its size", () => {
+        const tree = variedTree();
+        // 1...c5 2.Nf3 (2.Nc3) d6 {note} 3.d4 cxd4
+        const line = ["Nf3", "d6", "d4", "cxd4"].map((san, index) =>
+            fixtureNode(san, { halfMoves: 3 + index }),
+        );
+        tree.c5.children = [line[0], fixtureNode("Nc3", { halfMoves: 3 })];
+        line[0].children = [line[1]];
+        line[1].children = [line[2]];
+        line[1].comment = "Najdorf or Dragon";
+        line[2].children = [line[3]];
+        const options = {
             showVariations: true,
             showComments: true,
             showDiagrams: true,
             tableView: false,
-            collapsedVariations: new Set([variationCollapseKey(tree.root, [0])]),
+        };
+        const open = buildNotationRows(tree.root, options);
+        expect(lineHeads(open.rows)).toContainEqual({ node: tree.c5, folded: false });
+        // Only the line's first row heads it.
+        expect(open.rowForNode.has(line[3])).toBe(true);
+        expect(lineHeads(open.rows).filter((head) => head.node === tree.c5)).toHaveLength(1);
+
+        const { rows, rowForNode } = buildNotationRows(tree.root, {
+            ...options,
+            lineFolds: folded(variationCollapseKey(tree.root, [0, 1])),
         });
-        expect(moveNames(collapsed.rows)).not.toContain("c5");
-        expect(collapsed.rows.some((row) => row.type === "variation")).toBe(true);
+        const row = rows[rowForNode.get(tree.c5)!];
+        if (row.type !== "moves") throw new Error("Expected inline moves");
+        expect(row.moves.map((move) => move.node.san)).toEqual(["c5", "Nf3", "d6"]);
+        expect(row.moves.every((move) => move.commentsHidden)).toBe(true);
+        expect(row.lineHead).toEqual({
+            node: tree.c5,
+            folded: true,
+            count: { nodes: 6, lines: 2 },
+        });
+        expect(row.guides).toEqual([{ start: true, end: true }]);
+        expect(rowForNode.has(line[2])).toBe(false);
+        // The main line goes on below it.
+        expect(rowForNode.get(tree.nf3)).toBe(rowForNode.get(tree.c5)! + 1);
+    });
+
+    test.each([
+        ["three plain moves", 3, undefined, false],
+        ["a fourth move", 4, undefined, true],
+        ["a comment", 1, "comment", true],
+        ["a Coach comment", 1, "coachComment", true],
+        ["a comment before the move", 1, "startingComment", true],
+        ["a diagram", 1, "diagram", true],
+    ] as const)("a side line folds when that hides something: %s", (_, length, note, folds) => {
+        const tree = variedTree();
+        let parent = tree.c5;
+        for (let ply = 2; ply <= length; ply += 1) {
+            const next = fixtureNode(`m${ply}`, { halfMoves: 1 + ply });
+            parent.children = [next];
+            parent = next;
+        }
+        if (note === "diagram") tree.c5.diagram = true;
+        else if (note) tree.c5[note] = "A note";
+        const { rows } = buildNotationRows(tree.root, {
+            showVariations: true,
+            showComments: true,
+            showDiagrams: true,
+            tableView: false,
+        });
+        expect(lineHeads(rows).find((head) => head.node === tree.c5)).toEqual(
+            folds ? { node: tree.c5, folded: false } : { node: tree.c5 },
+        );
+    });
+
+    test("a short side line folds when a branch or a heading inside it would be hidden", () => {
+        const branched = variedTree();
+        branched.c5.children = [
+            fixtureNode("Nf3", { halfMoves: 3 }),
+            fixtureNode("Nc3", { halfMoves: 3 }),
+        ];
+        const heads = (rows: NotationRow[]) =>
+            lineHeads(rows).map((head) => [head.node, head.folded]);
+        expect(heads(buildNotationRows(branched.root, FOCUS_OPTIONS).rows)).toContainEqual([
+            branched.c5,
+            false,
+        ]);
+        // 1...c5 2.Nf3 d6 with a name on 2.Nf3: its heading row is what folding hides.
+        const named = focusTree();
+        named.c5.children[0].children = [fixtureNode("d6", { halfMoves: 4 })];
+        named.c5.children[0].positionName = "Open Sicilian";
+        const options = { ...FOCUS_OPTIONS, folds: foldsFor(named.root) };
+        expect(heads(buildNotationRows(named.root, options).rows)).toContainEqual([
+            named.c5,
+            false,
+        ]);
+    });
+
+    test("a side line that starts at a named position folds at its heading only", () => {
+        const tree = focusTree();
+        tree.c5.positionName = "Sicilian";
+        tree.c5.comment = "Sharp";
+        const options = { ...FOCUS_OPTIONS, lineFolds: { states: new Map(), foldByDefault: true } };
+        const withHeadings = buildNotationRows(tree.root, {
+            ...options,
+            folds: { ...foldsFor(tree.root), foldByDefault: true },
+        });
+        expect(rowSummary(withHeadings.rows)).toContain("fold@1:Sicilian:1:folded");
+        expect(lineHeads(withHeadings.rows)).toContainEqual({ node: tree.c5 });
+        // A notation without headings folds it like any other side line.
+        const plain = buildNotationRows(tree.root, options);
+        expect(lineHeads(plain.rows)).toContainEqual(
+            expect.objectContaining({ node: tree.c5, folded: true }),
+        );
+    });
+
+    test("folding by default folds every side line, also the ones inside an opened one", () => {
+        const tree = variedTree();
+        const nc3 = fixtureNode("Nc3", { halfMoves: 3 });
+        nc3.comment = "Closed";
+        tree.c5.children = [fixtureNode("Nf3", { halfMoves: 3 }), nc3];
+        const heads = (states: Map<string, boolean>) =>
+            lineHeads(
+                buildNotationRows(tree.root, {
+                    showVariations: true,
+                    showComments: true,
+                    showDiagrams: true,
+                    tableView: false,
+                    lineFolds: { states, foldByDefault: true },
+                }).rows,
+            ).map((head) => [head.node.san, head.folded]);
+        expect(heads(new Map())).toEqual([
+            ["d4", undefined],
+            ["c5", true],
+        ]);
+        expect(heads(new Map([[variationCollapseKey(tree.root, [0, 1]), false]]))).toEqual([
+            ["d4", undefined],
+            ["c5", false],
+            ["Nc3", true],
+        ]);
     });
 
     test("splits long runs at the named boundary", () => {
@@ -438,31 +562,22 @@ describe("buildNotationRows", () => {
 
             const blackRow = result.rowForNode.get(tree.e5)!;
             expect(result.rows[blackRow + 1]).toMatchObject({
-                type: "variation",
-                parent: tree.e4,
-            });
-            expect(result.rows[blackRow + 2]).toMatchObject({
                 type: "moves",
                 moves: [{ node: tree.c5 }],
+                lineHead: { node: tree.c5 },
             });
             expect(moveNames(result.rows)).toEqual(
                 withWhiteAlternative ? ["e4", "e5", "c5", "Nf3", "Nc3"] : ["e4", "e5", "c5", "Nf3"],
             );
-            const variations = result.rows.filter((row) => row.type === "variation");
-            expect(variations.map((row) => row.parent)).toEqual(
-                withWhiteAlternative ? [tree.e4, tree.e5] : [tree.e4],
+            expect(lineHeads(result.rows).map((head) => head.node)).toEqual(
+                withWhiteAlternative ? [tree.c5, nc3] : [tree.c5],
             );
             expect(result.rows.every((row) => row.type !== "moves" || row.moves.length > 0)).toBe(
                 true,
             );
             const whiteRow = result.rowForNode.get(tree.nf3)!;
             expect(result.rows.slice(whiteRow + 1)).toMatchObject(
-                withWhiteAlternative
-                    ? [
-                          { type: "variation", parent: tree.e5 },
-                          { type: "moves", moves: [{ node: nc3 }] },
-                      ]
-                    : [],
+                withWhiteAlternative ? [{ type: "moves", moves: [{ node: nc3 }] }] : [],
             );
         },
     );
@@ -480,7 +595,7 @@ describe("buildNotationRows", () => {
         expect(tableRows[0]).toMatchObject({ moveNumber: 1, splitRow: true });
         expect(tableRows[0].white?.node).toBe(tree.e4);
         expect(tableRows[0].black).toBeNull();
-        expect(result.rows.some((row) => row.type === "variation")).toBe(true);
+        expect(lineHeads(result.rows)).toHaveLength(2);
         expect(tableRows.some((row) => row.black?.node === tree.e5)).toBe(true);
     });
 
@@ -718,21 +833,12 @@ describe("diagram rows", () => {
         tree.e5.diagram = true;
         tree.e5.comment = "Key";
         const { rows } = buildNotationRows(tree.root, options);
-        expect(shape(rows)).toEqual([
-            "e4",
-            "variation",
-            "d4",
-            "e5",
-            "[e5:Key]",
-            "variation",
-            "c5",
-            "Nf3 Nc6 Bb5 a6",
-        ]);
-        const e5Row = rows[3];
+        expect(shape(rows)).toEqual(["e4", "d4", "e5", "[e5:Key]", "c5", "Nf3 Nc6 Bb5 a6"]);
+        const e5Row = rows[2];
         if (e5Row.type !== "moves") throw new Error("expected a moves row");
         // The cell leaves the comment to the diagram row.
         expect(e5Row.moves[0].diagram).toBe(true);
-        const resumed = rows[7];
+        const resumed = rows[5];
         if (resumed.type !== "moves") throw new Error("expected a moves row");
         expect(resumed.moves[0].first).toBe(true);
         expect(resumed.moves[0].diagram).toBe(false);
@@ -743,19 +849,9 @@ describe("diagram rows", () => {
         tree.c5.diagram = true;
         tree.a6.diagram = true;
         const { rows } = buildNotationRows(tree.root, options);
-        expect(shape(rows)).toEqual([
-            "e4",
-            "variation",
-            "d4",
-            "e5",
-            "variation",
-            "c5",
-            "[c5:]",
-            "Nf3 Nc6 Bb5 a6",
-            "[a6:]",
-        ]);
-        expect(rows[6]).toMatchObject({ type: "diagram", depth: 1, node: tree.c5 });
-        expect(rows[8]).toMatchObject({ type: "diagram", depth: 0, node: tree.a6 });
+        expect(shape(rows)).toEqual(["e4", "d4", "e5", "c5", "[c5:]", "Nf3 Nc6 Bb5 a6", "[a6:]"]);
+        expect(rows[4]).toMatchObject({ type: "diagram", depth: 1, node: tree.c5 });
+        expect(rows[6]).toMatchObject({ type: "diagram", depth: 0, node: tree.a6 });
     });
 
     test("hidden diagrams leave the rows exactly as without a marker", () => {
@@ -920,29 +1016,53 @@ describe("open variations", () => {
         ]);
     });
 
-    test("the keys on a path are those of the toggles that hide its side lines", () => {
+    test("the keys on a path are those of the side lines that hide its move when folded", () => {
         const tree = variedTree();
-        const nc3 = fixtureNode("Nc3", { halfMoves: 3 });
+        const a6 = fixtureNode("a6", { halfMoves: 4 });
+        const nc3 = fixtureNode("Nc3", { halfMoves: 3, children: [a6] });
+        a6.children = [fixtureNode("g3", { halfMoves: 5 })];
+        const g3 = a6.children[0];
+        g3.children = [fixtureNode("g6", { halfMoves: 6 })];
         tree.c5.children = [fixtureNode("Nf3", { halfMoves: 3, fen: "sicilian w - - 0 1" }), nc3];
-        const path = [0, 1, 1];
-        expect(getNodeAtPath(tree.root, path)).toBe(nc3);
+        const path = [0, 1, 1, 0, 0, 0];
+        const g6 = getNodeAtPath(tree.root, path);
 
-        const keys = collapseKeysOnPath(tree.root, path);
+        const keys = lineKeysOnPath(tree.root, path);
 
         expect(keys).toEqual([
-            variationCollapseKey(tree.root, [0]),
             variationCollapseKey(tree.root, [0, 1]),
+            variationCollapseKey(tree.root, [0, 1, 1]),
         ]);
-        expect(collapseKeysOnPath(tree.root, [0, 0, 0])).toEqual([]);
-        // Collapsing either toggle takes the move out of the rows; collapsing neither shows it.
-        const rowsWith = (collapsed: string[]) =>
+        expect(lineKeysOnPath(tree.root, [0, 0, 0])).toEqual([]);
+        // Folding either line takes the move out of the rows; folding neither shows it.
+        const rowsWith = (keys: string[]) =>
             buildNotationRows(tree.root, {
                 ...shown(tree.root),
                 tableView: false,
-                collapsedVariations: new Set(collapsed),
+                lineFolds: folded(...keys),
             });
-        expect(rowsWith([]).rowForNode.has(nc3)).toBe(true);
-        for (const key of keys) expect(rowsWith([key]).rowForNode.has(nc3)).toBe(false);
+        expect(rowsWith([]).rowForNode.has(g6)).toBe(true);
+        for (const key of keys) expect(rowsWith([key]).rowForNode.has(g6)).toBe(false);
+    });
+});
+
+describe("linePath", () => {
+    test("names the main line by the move the first side line replaces, then every side line entered", () => {
+        const tree = variedTree();
+        const nc3 = fixtureNode("Nc3", { halfMoves: 3, children: [fixtureNode("d6")] });
+        tree.c5.children = [fixtureNode("Nf3", { halfMoves: 3 }), nc3];
+        expect(linePath(tree.root, [0, 1, 1, 0])).toEqual([
+            { path: [0, 0] },
+            { node: tree.c5, path: [0, 1] },
+            { node: nc3, path: [0, 1, 1] },
+        ]);
+        expect(linePath(tree.root, [1])).toEqual([{ path: [0] }, { node: tree.d4, path: [1] }]);
+    });
+
+    test("is empty on the main line", () => {
+        const tree = variedTree();
+        expect(linePath(tree.root, [])).toEqual([]);
+        expect(linePath(tree.root, [0, 0, 0])).toEqual([]);
     });
 });
 
@@ -968,20 +1088,9 @@ describe("hiddenVariations filtering", () => {
                 hiddenVariations: new Set([tree.d4, c4, e6]),
             });
 
-            const variations = model.rows.filter((row) => row.type === "variation");
-            expect(variations).toEqual([
-                expect.objectContaining({
-                    type: "variation",
-                    parent: tree.root,
-                    collapsed: false,
-                    hiddenCount: 2,
-                }),
-                expect.objectContaining({
-                    type: "variation",
-                    parent: tree.e4,
-                    collapsed: false,
-                    hiddenCount: 1,
-                }),
+            expect(model.rows.filter((row) => row.type === "hiddenVariations")).toEqual([
+                expect.objectContaining({ parent: tree.root, count: 2, depth: 0, sideLine: true }),
+                expect.objectContaining({ parent: tree.e4, count: 1, depth: 0, sideLine: true }),
             ]);
             expect(moveNames(model.rows)).toEqual(["e4", "e5", "c5", "Nf3", "Nc6", "Bb5", "a6"]);
             expect(model.rowForNode.has(tree.d4)).toBe(false);
@@ -1005,34 +1114,38 @@ describe("hiddenVariations filtering", () => {
             });
 
             expect(moveNames(model.rows)).toEqual(["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"]);
-            expect(model.rows.filter((row) => row.type === "variation")).toEqual([
-                expect.objectContaining({ parent: tree.root, hiddenCount: 1 }),
-                expect.objectContaining({ parent: tree.e4, hiddenCount: 1 }),
-                expect.objectContaining({ parent: tree.e5, hiddenCount: 1 }),
+            expect(model.rows.filter((row) => row.type === "hiddenVariations")).toEqual([
+                expect.objectContaining({ parent: tree.root, count: 1 }),
+                expect.objectContaining({ parent: tree.e4, count: 1 }),
+                expect.objectContaining({ parent: tree.e5, count: 1 }),
             ]);
         },
     );
 
     test.each([false, true])(
-        "user collapse still wins when a parent has visible and hidden side lines (tableView: %s)",
+        "a folded side line and its hidden siblings' count show side by side (tableView: %s)",
         (tableView) => {
             const tree = variedTree();
             const e6 = fixtureNode("e6", { halfMoves: 2 });
             tree.e4.children.push(e6);
+            tree.c5.comment = "The Sicilian";
 
             const model = buildNotationRows(tree.root, {
                 ...baseOptions,
+                showComments: true,
                 tableView,
-                collapsedVariations: new Set([variationCollapseKey(tree.root, [0])]),
+                lineFolds: folded(variationCollapseKey(tree.root, [0, 1])),
                 hiddenVariations: new Set([e6]),
             });
 
-            expect(model.rowForNode.has(tree.c5)).toBe(false);
+            const c5Row = model.rowForNode.get(tree.c5)!;
+            expect(model.rows[c5Row]).toMatchObject({ lineHead: { node: tree.c5, folded: true } });
+            expect(model.rows[c5Row - 1]).toMatchObject({
+                type: "hiddenVariations",
+                parent: tree.e4,
+                count: 1,
+            });
             expect(model.rowForNode.has(e6)).toBe(false);
-            const e4Var = model.rows.find(
-                (row) => row.type === "variation" && row.parent === tree.e4,
-            );
-            expect(e4Var).toMatchObject({ type: "variation", collapsed: true, hiddenCount: 1 });
         },
     );
 
@@ -1048,21 +1161,20 @@ describe("hiddenVariations filtering", () => {
             });
 
             expect(baseline.rows).toEqual(withEmpty.rows);
-            const variations = baseline.rows.filter((row) => row.type === "variation");
-            expect(variations.every((row) => !Object.hasOwn(row, "hiddenCount"))).toBe(true);
+            expect(baseline.rows.some((row) => row.type === "hiddenVariations")).toBe(false);
         },
     );
 
-    test("collapseKeysOnPath filters to side-line roots present in onlyNodes when provided", () => {
+    test("hiddenParentKeysOnPath names the nodes whose hidden side lines the path enters", () => {
         const tree = variedTree();
         const nc3 = fixtureNode("Nc3", { halfMoves: 3 });
         tree.c5.children = [fixtureNode("Nf3", { halfMoves: 3, fen: "sicilian w - - 0 1" }), nc3];
         const path = [0, 1, 1];
 
-        expect(collapseKeysOnPath(tree.root, path, new Set([nc3]))).toEqual([
+        expect(hiddenParentKeysOnPath(tree.root, path, new Set([nc3]))).toEqual([
             variationCollapseKey(tree.root, [0, 1]),
         ]);
-        expect(collapseKeysOnPath(tree.root, path, new Set())).toEqual([]);
+        expect(hiddenParentKeysOnPath(tree.root, path, new Set())).toEqual([]);
     });
 });
 
@@ -1106,8 +1218,6 @@ function rowSummary(rows: NotationRow[]): string[] {
                         : "…";
                 return `table:${cell(row.white)} ${cell(row.black)}`;
             }
-            case "variation":
-                return `variation@${row.depth}:${row.parent.san ?? "root"}`;
             case "focusBoundary":
                 return "boundary";
             case "fold":
@@ -1133,7 +1243,6 @@ describe("focus", () => {
             "moves@0:e4 e5",
             "boundary",
             "moves@0:Nf3",
-            "variation@0:e5",
             "moves@1:Bc4",
             "moves@0:Nc6",
         ]);
@@ -1163,7 +1272,6 @@ describe("focus", () => {
             "table:e5 …",
             "boundary",
             "table:… Nf3",
-            "variation@0:e5",
             "moves@1:Bc4",
             "table:Nc6 …",
         ]);
@@ -1269,16 +1377,14 @@ describe("folding named positions", () => {
         });
         expect(rowSummary(folded.rows)).toEqual([
             "moves@0:e4",
-            "variation@0:root",
             "moves@1:d4 d5",
             "moves@0:e5",
             "fold@0:Open game:2:folded",
-            "variation@0:e4",
             "moves@1:c5 Nf3",
         ]);
         expect(folded.rowForNode.has(tree.nf3)).toBe(false);
         // The name is on the fold row, not beside the move.
-        const row = folded.rows[3];
+        const row = folded.rows[2];
         if (row.type !== "moves") throw new Error("Expected inline moves");
         expect(row.moves[0].positionName).toBeUndefined();
 
@@ -1288,18 +1394,16 @@ describe("folding named positions", () => {
         });
         // The heading titles what is below it: its continuation, one level deeper as its own
         // block, comes before the alternatives to the named move (1...c5 2.Nf3).
-        expect(rowSummary(open.rows).slice(3)).toEqual([
+        expect(rowSummary(open.rows).slice(2)).toEqual([
             "moves@0:e5",
             "fold@0:Open game:2:open",
             "moves@1:Nf3",
-            "variation@1:e5",
             "moves@2:Bc4",
             "moves@1:Nc6",
-            "variation@0:e4",
             "moves@1:c5 Nf3",
         ]);
         // The continuation keeps the main-line look; the alternatives take the side-line look.
-        const continuation = open.rows[5];
+        const continuation = open.rows[4];
         const alternative = open.rows.at(-1)!;
         if (continuation.type !== "moves" || alternative.type !== "moves")
             throw new Error("Expected inline moves");
@@ -1317,13 +1421,13 @@ describe("folding named positions", () => {
             ...FOCUS_OPTIONS,
             folds: foldsFor(tree.root, new Map([[variationCollapseKey(tree.root, [0, 0]), false]])),
         });
-        expect(rowSummary(model.rows).slice(3, 7)).toEqual([
+        expect(rowSummary(model.rows).slice(2, 6)).toEqual([
             "moves@0:e5",
             "fold@0:Open game:2:open",
             "gameEnd",
             "moves@1:Nf3",
         ]);
-        const end = model.rows[5];
+        const end = model.rows[4];
         if (end.type !== "gameEnd") throw new Error("Expected the game end");
         // The game end belongs to the move, not to the block its heading folds.
         expect(end).toMatchObject({ depth: 0, sideLine: false, hasAnalysis: true });
@@ -1355,16 +1459,14 @@ describe("folding named positions", () => {
             folds: foldsFor(tree.root),
         });
         const summary = rowSummary(model.rows);
-        const start = summary.indexOf("variation@0:root");
-        expect(summary.slice(start, start + 6)).toEqual([
-            "variation@0:root",
+        const start = summary.indexOf("moves@1:d4 d5");
+        expect(summary.slice(start, start + 4)).toEqual([
             "moves@1:d4 d5",
             "fold@1:Queen's pawn:1:open",
             "moves@2:c4",
-            "variation@1:d4",
             "moves@2:Nf6",
         ]);
-        for (const row of model.rows.slice(start, start + 6)) {
+        for (const row of model.rows.slice(start, start + 4)) {
             if (!("sideLine" in row)) throw new Error("Expected a placed row");
             expect(row.sideLine).toBe(true);
         }
@@ -1378,13 +1480,10 @@ describe("folding named positions", () => {
         });
         expect(rowSummary(model.rows)).toEqual([
             "moves@0:e4",
-            "variation@0:root",
             "moves@1:d4 d5",
             "moves@0:e5",
-            "variation@0:e4",
             "moves@1:c5 Nf3",
             "moves@0:Nf3",
-            "variation@0:e5",
             "moves@1:Bc4",
             "moves@0:Nc6",
         ]);
@@ -1408,9 +1507,8 @@ describe("folding named positions", () => {
         expect(guidesOf("fold@0:Open game:3:open")).toEqual([]);
         expect(guidesOf("moves@1:Nf3")).toEqual([{ start: true, end: false }]);
         expect(guidesOf("moves@1:Nc6")).toEqual([{ start: false, end: true }]);
-        // Inside the heading block, the toggle row continues the line; 3.Bc4 and 3.Nc3 are two
-        // blocks one level deeper, each with its own start and end.
-        expect(guidesOf("variation@1:e5")).toEqual([{ start: false, end: false }]);
+        // Inside the heading block, 3.Bc4 and 3.Nc3 are two blocks one level deeper, each with its
+        // own start and end.
         expect(guidesOf("moves@2:Bc4")).toEqual([
             { start: false, end: false },
             { start: true, end: true },
@@ -1456,7 +1554,6 @@ describe("folding named positions", () => {
             "boundary",
             "moves@0:Nf3",
             "fold@0:King's knight:1:folded",
-            "variation@0:e5",
             "moves@1:Bc4",
         ]);
     });
@@ -1482,13 +1579,10 @@ describe("folding named positions", () => {
             "table:e4 …",
             "fold@0:King's pawn:3:open",
             "table:… e5",
-            "variation@0:e4",
             "moves@1:c5 Nf3",
             "table:Nf3 …",
             "fold@0:King's knight:1:folded",
-            "variation@0:e5",
             "moves@1:Bc4",
-            "variation@0:root",
             "moves@1:d4 d5",
         ]);
         expect(model.rowForNode.has(tree.nc6)).toBe(false);
@@ -1539,11 +1633,9 @@ describe("folding named positions", () => {
         // e5 after a White boundary (e4 has alternatives): its reply Nf3 is hidden when folded.
         expect(fold((tree) => (tree.e5.positionName = "Open game"), true)).toEqual([
             "table:e4 …",
-            "variation@0:root",
             "moves@1:d4 d5",
             "table:… e5",
             "fold@0:Open game:2:folded",
-            "variation@0:e4",
             "moves@1:c5 Nf3",
         ]);
         // Nc6 paired with Nf3 in one row; Nc6 is a leaf in focusTree, so give it a continuation.
@@ -1554,13 +1646,10 @@ describe("folding named positions", () => {
             }, folded);
         expect(paired(true)).toEqual([
             "table:e4 …",
-            "variation@0:root",
             "moves@1:d4 d5",
             "table:… e5",
-            "variation@0:e4",
             "moves@1:c5 Nf3",
             "table:Nf3 …",
-            "variation@0:e5",
             "moves@1:Bc4",
             "table:… Nc6",
             "fold@0:Knights:1:folded",
@@ -1589,12 +1678,7 @@ describe("folding named positions", () => {
                 folds: foldsFor(tree.root, new Map([[variationCollapseKey(tree.root, [0]), true]])),
             }).rows,
         );
-        expect(alone).toEqual([
-            "table:… e4",
-            "fold@0:Black first:3:folded",
-            "variation@0:root",
-            "moves@1:d4 d5",
-        ]);
+        expect(alone).toEqual(["table:… e4", "fold@0:Black first:3:folded", "moves@1:d4 d5"]);
     });
 
     test("foldKeysOnPath lists the named positions above the cursor and below the focus", () => {

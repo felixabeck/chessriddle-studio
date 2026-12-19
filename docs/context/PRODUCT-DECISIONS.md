@@ -1908,4 +1908,17 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-19):** "I think there should always be the report open that was made lastly and only if I want a different report. [...] Because most of the time I just want to see the old report that was already run. And additionally, I don't like those buttons. They are way too long and they should be much more compact, maybe next to each other." On the marks: "Yes, that's completely fine. Especially for online games where I didn't add those notes. I want the notes that were added by the report." On the recommendations: "Do everything as you recommend."
 - **Supersedes in part:** "2026-12-16 — The Coach reads the stored review of the open game" (showing the review stays the player's click) and the stored choice of 2026-11-29, whose "All moves" now replaces the user's marks only for a report the user runs.
 - **Decided by the implementing session (not Felix's words):** repertoire files do not open a report by themselves, because training reads their marks; undoing a report does not bring it back at once.
+
+## 2026-12-19 — Finding your way in a notation with many variations
+
+- **Question:** A feedback-sheet wish (row 76): in a large file with many variations the user loses track, unlike in ChessBase, of where he is and which variations there are. He had no solution in mind. What does the notation need?
+- **Choice (Felix, 2026-12-19, accepting the recommendation):**
+  - Every side line has its own fold arrow and a first move that stands out. Folded, it keeps its first three moves and its size.
+  - One header button collapses and expands all side lines, so the notation reads like a table of contents. Going to a move inside a folded line opens it.
+  - The current move is solid gold, gold guide lines mark the side lines around it, and a row above the moves shows the way there ("Main line › 2. d4 › 8. Bd3"); each part is a way back.
+  - Moves and comments have even, tighter line spacing.
+  - No mockup first: the user judges it by using it.
+- **Felix's words (verbatim, 2026-12-19):** "Can't you just build it like you recommend and then I can install it and he can afterwards always say again that he wants some new changes"; "he has to use it to see how it really works"; "Do everything as you recommend."
+- **Ruled out for now:** ChessBase's blue and green comment colours. Structure should carry the overview, and colour already marks move quality and the Coach. It is the next step if moves still drown in long comments.
+- **Decided by the implementing session (not Felix's words):** in a repertoire with named positions the header button still folds the headings alone, as decided on 2026-12-02 ("Repertoire overview E1: Collapse all"); its side lines have their own arrows. A side line that starts at a named position folds at its heading only. Three plain moves or fewer have no arrow, since folding would hide nothing. In such a repertoire the row above the moves keeps to the user's own position names ("Repertoire overview E2: the path of names"); in a game with side lines it also stands on the main line ("Main line"), so the list never jumps under the mouse.
 - **Date:** 2026-12-19.
