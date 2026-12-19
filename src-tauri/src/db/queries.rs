@@ -1626,7 +1626,13 @@ fn game_list(
             },
             GameSort::Date => order_by_then_id!(games::date, games::time),
             // This sort is always newest first, independently of the legacy direction option.
+            // A date that is no date (`NaN-NaN-NaN`) follows every dated game.
             GameSort::Newest => sql_query.order((
+                diesel::dsl::sql::<diesel::sql_types::Bool>(&format!(
+                    "{} IS NULL",
+                    pgn_date::known_sql("Games.Date")
+                ))
+                .asc(),
                 diesel::dsl::sql::<Text>(&format!(
                     "REPLACE({}, '?', '0')",
                     pgn_date::canonical_sql("COALESCE(Games.Date, '')")
@@ -2368,14 +2374,14 @@ pub(super) fn get_tournaments_blocking(
             sql_query = sql_query.offset(offset);
         }
 
-        // Every sort keeps NULL last in either direction. Numeric and date
-        // sorts use ascending Name/ID ties across page boundaries.
+        // Every sort keeps NULL last in either direction, and a stored date that is no date
+        // (`NaN-NaN-NaN`) sorts as NULL. Numeric and date sorts use ascending Name/ID ties
+        // across page boundaries.
         macro_rules! order_by {
             (date $column:literal) => {
-                order_by!(diesel::dsl::sql::<Nullable<Text>>(concat!(
-                    "REPLACE(",
-                    $column,
-                    ", '?', '0')"
+                order_by!(diesel::dsl::sql::<Nullable<Text>>(&format!(
+                    "REPLACE({}, '?', '0')",
+                    pgn_date::known_sql($column)
                 )))
             };
             ($column:expr) => {
@@ -2422,10 +2428,15 @@ pub(super) fn get_tournaments_blocking(
             TournamentSort::AvgElo => order_by!(events::avg_elo),
         };
 
-        let events = sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
+        let mut events = sqlite_cancellation::with_sqlite_cancellation(cancellation, || {
             sql_query.load::<TournamentEvent>(db)
         })?;
         cancellation_check(cancellation)?;
+        // A database summarised before unreadable dates were left out still stores them.
+        for event in &mut events {
+            event.start_date = pgn_date::known(event.start_date.as_deref());
+            event.end_date = pgn_date::known(event.end_date.as_deref());
+        }
 
         Ok(QueryResponse {
             data: events,

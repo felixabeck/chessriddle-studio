@@ -140,10 +140,10 @@ struct PlayerTournamentRow {
 /// date (absent last), the round's leading number (absent last), then the game id.
 type EventOrder = (Option<String>, Option<u32>, i32);
 
-/// The canonical date, or `None` when it is absent or unknown from its year on.
+/// The canonical date, or `None` when it is absent, unknown from its year on, or no date. An
+/// unknown part stays `?`, which ranks after every known one in ascending order.
 fn known_date(date: Option<&str>) -> Option<String> {
-    date.map(|date| pgn_date::canonical(date).into_owned())
-        .filter(|date| !date.is_empty() && !date.starts_with('?'))
+    pgn_date::known(date.map(pgn_date::from_tag).as_deref())
 }
 
 fn event_order(row: &PlayerTournamentRow) -> EventOrder {
@@ -179,8 +179,8 @@ impl TournamentAccumulator {
             summary: PlayerTournament {
                 id: row.event_id,
                 name,
-                start_date: row.start_date.clone(),
-                end_date: row.end_date.clone(),
+                start_date: pgn_date::known(row.start_date.as_deref()),
+                end_date: pgn_date::known(row.end_date.as_deref()),
                 site: row.site.clone(),
                 games: 0,
                 won: 0,
@@ -238,10 +238,10 @@ impl TournamentAccumulator {
 
 /// Start date, newest first; events without a date last; ties by descending id.
 fn compare_newest_first(a: &PlayerTournament, b: &PlayerTournament) -> std::cmp::Ordering {
-    match (
-        known_date(a.start_date.as_deref()),
-        known_date(b.start_date.as_deref()),
-    ) {
+    // Unknown parts as `0`, so a partial date ranks below a known one of the same period, like
+    // every other newest-first order.
+    let key = |date: Option<&str>| known_date(date).map(|date| date.replace('?', "0"));
+    match (key(a.start_date.as_deref()), key(b.start_date.as_deref())) {
         (Some(left), Some(right)) => right.cmp(&left),
         (Some(_), None) => std::cmp::Ordering::Less,
         (None, Some(_)) => std::cmp::Ordering::Greater,

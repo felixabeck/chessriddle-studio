@@ -8,11 +8,23 @@ export function canonicalPgnDate(date: string): string {
 }
 
 /**
+ * Twin of `src-tauri/src/db/pgn_date.rs` `known`: the canonical date when it names at least its
+ * year (`2025`, `2025.06` or a full PGN date), otherwise `null`, also for text that is no date
+ * (`NaN-NaN-NaN`). Parity is pinned by `src/utils/pgnDate.test.ts`.
+ */
+export function knownPgnDate(date: string | null | undefined): string | null {
+    if (date == null) return null;
+    const canonical = canonicalPgnDate(date);
+    return /^[0-9][0-9?]{3}(\.[0-9?]{2}(\.[0-9?]{2})?)?$/.test(canonical) ? canonical : null;
+}
+
+/**
  * Orders PGN dates like the native sample order: stored dates are verbatim, so they are padded
- * first; an unknown component sorts below every known one and an unknown date below all.
+ * first; an unknown component sorts below every known one and an unknown date, or text that is
+ * no date, below all.
  */
 export function dateOrderKey(date: string | null | undefined): string {
-    return !date || date.startsWith("?") ? "" : canonicalPgnDate(date).replaceAll("?", "0");
+    return knownPgnDate(date)?.replaceAll("?", "0") ?? "";
 }
 
 /** Formats a PGN date (`YYYY.MM.DD`) as `YYYY-MM`, `YYYY`, or `"–"` when absent. */

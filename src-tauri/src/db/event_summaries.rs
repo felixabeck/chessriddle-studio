@@ -94,8 +94,10 @@ fn end_date_key(date: &str) -> [u8; 10] {
 impl Summary {
     fn add(&mut self, game: SummaryGame) {
         self.game_count += 1;
-        if let Some(date) = game.date.filter(|date| !date.starts_with('?')) {
-            let date = pgn_date::canonical(&date).into_owned();
+        // A game stored before its tag spelling was read (`22/07/2022`) counts with its date;
+        // text that is no date (`NaN-NaN-NaN`) leaves the event's dates alone.
+        let date = game.date.as_deref().map(pgn_date::from_tag);
+        if let Some(date) = pgn_date::known(date.as_deref()) {
             // Rust string ordering compares UTF-8 bytes, matching SQLite BINARY.
             if self.start_date.as_ref().is_none_or(|start| date < *start) {
                 self.start_date = Some(date.clone());

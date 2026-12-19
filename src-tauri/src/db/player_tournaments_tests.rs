@@ -191,3 +191,76 @@ fn a_cancelled_request_reads_nothing() {
     );
     assert!(matches!(result, Err(Error::Cancellation)));
 }
+
+#[test]
+fn text_that_is_no_date_is_undated_and_day_first_game_dates_count() {
+    let (_dir, app, handle, database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    {
+        let mut db = state
+            .database_repository
+            .connection(&test_target(&database), None)
+            .unwrap();
+        seed(&mut db);
+        // A database summarised before unreadable dates were left out, with games stored before
+        // `22/07/2022` was read as a date.
+        db.batch_execute(
+            "INSERT INTO Events (ID, Name, StartDate, EndDate, SiteID, Year) VALUES
+                (9, 'Slovakia Open', 'NaN-NaN-NaN', 'øøøø.øø.øø', 0, 0);
+            INSERT INTO Games (ID, EventID, Date, Round, WhiteID, WhiteElo, BlackID, BlackElo,
+                Result)
+            VALUES
+                (13, 9, '0000-00-00', '1', 1, 1900, 3, 2000, '1-0'),
+                (14, 9, '22/07/2022', '2', 1, 1950, 3, 2000, '1-0');",
+        )
+        .unwrap();
+    }
+    let rows = get_player_tournaments_blocking(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        handle,
+        vec![1],
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let last = rows.last().unwrap();
+    assert_eq!(last.name, "Slovakia Open");
+    assert_eq!(
+        (last.start_date.as_deref(), last.end_date.as_deref()),
+        (None, None)
+    );
+    // The dated game comes before the one whose date is no date, whatever their rounds.
+    assert_eq!(last.player_elo, Some(1950));
+}
+
+#[test]
+fn an_unknown_month_ranks_below_a_known_one_of_the_same_year() {
+    let (_dir, app, handle, database) = blocking_database_case();
+    let state = app.state::<AppState>();
+    {
+        let mut db = state
+            .database_repository
+            .connection(&test_target(&database), None)
+            .unwrap();
+        db.batch_execute(
+            "INSERT INTO Players (ID, Name) VALUES (1, 'Me'), (3, 'Opponent');
+            INSERT INTO Events (ID, Name, StartDate, EndDate, SiteID, Year) VALUES
+                (1, 'Partly dated', '2024.??.??', '2024.??.??', 0, 2024),
+                (2, 'June', '2024.06.01', '2024.06.01', 0, 2024);
+            INSERT INTO Games (ID, EventID, Date, WhiteID, BlackID, Result) VALUES
+                (1, 1, '2024.??.??', 1, 3, '1-0'),
+                (2, 2, '2024.06.01', 1, 3, '1-0');",
+        )
+        .unwrap();
+    }
+    let rows = get_player_tournaments_blocking(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        handle,
+        vec![1],
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(names, ["June", "Partly dated"]);
+}

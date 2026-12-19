@@ -6,7 +6,7 @@ import type {
     QueryResponse,
 } from "@/bindings";
 import { createConcurrencyLimit } from "@/utils/concurrency";
-import { canonicalPgnDate } from "@/utils/pgnDate";
+import { canonicalPgnDate, knownPgnDate } from "@/utils/pgnDate";
 
 export const OWN_GAMES_PAGE_SIZE = 25;
 // At most four collection page requests run concurrently for a feed.
@@ -48,8 +48,15 @@ function compareText(left: string, right: string): number {
     return a.length - b.length;
 }
 
-/** Exactly GameSort::Newest's date, nullable time and id order, then collection id. */
+/**
+ * Exactly GameSort::Newest's order: dated games first, then date, nullable time and id, then
+ * collection id.
+ */
 export function compareOwnGames(left: OwnGame, right: OwnGame): number {
+    const undated =
+        Number(knownPgnDate(left.game.date) === null) -
+        Number(knownPgnDate(right.game.date) === null);
+    if (undated) return undated;
     const date = compareText(
         canonicalPgnDate(right.game.date ?? "").replaceAll("?", "0"),
         canonicalPgnDate(left.game.date ?? "").replaceAll("?", "0"),

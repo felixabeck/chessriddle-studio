@@ -45,18 +45,27 @@ pub(super) fn is_canonical(date: &str) -> bool {
         })
 }
 
-/// A date tag as Studio stores it. Files also write dates as `2020-02-19`, `2020/2/19` or
-/// `16.08.2025`, which date filters, sorting and the same-game rule cannot read: those become PGN
-/// dates. Everything else stays as written, also `03/04/2022`, which can be March or April.
+/// A date tag as Studio stores it. Files also write dates as `2020-02-19`, `2020/2/19`,
+/// `16.08.2025` or `22/07/2022`, which date filters, sorting and the same-game rule cannot read:
+/// those become PGN dates. A slash date with the year last is read only when one of its first two
+/// numbers is above 12, so it cannot be both day-first and month-first. Everything else stays as
+/// written, also `03/04/2022`, which can be March or April.
 pub(super) fn from_tag(date: &str) -> Cow<'_, str> {
     let parts: Vec<&str> = date.trim().split(['.', '-', '/']).collect();
-    let [first, month, last] = parts[..] else {
+    let [first, middle, last] = parts[..] else {
         return Cow::Borrowed(date);
     };
-    let (year, day) = if first.len() == 4 && !date.contains('.') {
-        (first, last)
+    let (year, month, day) = if first.len() == 4 && !date.contains('.') {
+        (first, middle, last)
     } else if last.len() == 4 && !date.contains(['-', '/']) {
-        (last, first)
+        (last, middle, first)
+    } else if last.len() == 4 && !date.contains(['-', '.']) {
+        let number = |part: &str| part.parse::<u32>().unwrap_or(0);
+        match (number(first) > 12, number(middle) > 12) {
+            (true, false) => (last, middle, first),
+            (false, true) => (last, first, middle),
+            _ => return Cow::Borrowed(date),
+        }
     } else {
         return Cow::Borrowed(date);
     };
@@ -69,6 +78,36 @@ pub(super) fn from_tag(date: &str) -> Cow<'_, str> {
         return Cow::Borrowed(date);
     }
     Cow::Owned(format!("{year}.{month:0>2}.{day:0>2}"))
+}
+
+/// A stored date that names at least its year, canonical: `2025`, `2025.06` or a full PGN date,
+/// any part after the year's first digit possibly `?`. `None` when it is absent, unknown from its
+/// year on, or text that is no date (`øøøø.øø.øø`, `NaN-NaN-NaN`, `22/07/2022` stored before its
+/// spelling was read).
+pub(super) fn known(date: Option<&str>) -> Option<String> {
+    let date = canonical(date?);
+    let bytes = date.as_bytes();
+    let shaped = matches!(bytes.len(), 4 | 7 | 10)
+        && bytes.first().is_some_and(u8::is_ascii_digit)
+        && bytes.iter().enumerate().all(|(index, byte)| {
+            if index == 4 || index == 7 {
+                *byte == b'.'
+            } else {
+                byte.is_ascii_digit() || *byte == b'?'
+            }
+        });
+    shaped.then(|| date.into_owned())
+}
+
+/// [`known`] in SQL: the canonical date, or NULL.
+pub(super) fn known_sql(expr: &str) -> String {
+    let canonical = canonical_sql(expr);
+    let year = "[0-9][0-9?][0-9?][0-9?]";
+    let part = ".[0-9?][0-9?]";
+    format!(
+        "(CASE WHEN length(CAST({canonical} AS BLOB)) IN (4, 7, 10) \
+         AND substr({canonical} || '.??.??', 1, 10) GLOB '{year}{part}{part}' THEN {canonical} END)"
+    )
 }
 
 /// Canonicalises a PGN date and returns it when it matches `[0-9?]{4}.[0-9?]{2}.[0-9?]{2}`.
@@ -172,6 +211,12 @@ mod tests {
             ("2025.??.??", "2025.??.??"),
             ("2025-??-??", "2025-??-??"),
             ("03/04/2022", "03/04/2022"),
+            ("22/07/2022", "2022.07.22"),
+            ("7/22/2022", "2022.07.22"),
+            ("12/12/2022", "12/12/2022"),
+            ("22/13/2022", "22/13/2022"),
+            ("32/07/2022", "32/07/2022"),
+            ("22/07.2022", "22/07.2022"),
             ("16.13.2025", "16.13.2025"),
             ("2025-08-32", "2025-08-32"),
             ("12.10.12", "12.10.12"),
@@ -218,6 +263,61 @@ mod tests {
         ] {
             assert_eq!(parse_canonical(invalid), None, "{invalid:?}");
             assert!(!is_canonical(invalid), "{invalid:?}");
+        }
+    }
+
+    const KNOWN: &[(&str, Option<&str>)] = &[
+        ("2022.07.22", Some("2022.07.22")),
+        ("2022.7.2", Some("2022.07.02")),
+        ("2022.??.??", Some("2022.??.??")),
+        ("202?.?9.1", Some("202?.?9.01")),
+        ("2025", Some("2025")),
+        ("2025.06", Some("2025.06")),
+        ("????.??.??", None),
+        ("?025.01.01", None),
+        ("øøøø.øø.øø", None),
+        ("NaN-NaN-NaN", None),
+        ("22/07/2022", None),
+        ("2022-07-22", None),
+        ("N/A", None),
+        ("", None),
+        ("2025.6", None),
+        ("2025.06.1x", None),
+    ];
+
+    #[test]
+    fn known_keeps_dates_with_a_year_and_drops_other_text() {
+        for &(input, expected) in KNOWN {
+            assert_eq!(known(Some(input)).as_deref(), expected, "{input:?}");
+        }
+        assert_eq!(known(None), None);
+    }
+
+    #[test]
+    fn known_sql_matches_rust_including_null() {
+        #[derive(QueryableByName)]
+        struct Row {
+            #[diesel(sql_type = Nullable<Text>)]
+            value: Option<String>,
+        }
+
+        let mut db = SqliteConnection::establish(":memory:").unwrap();
+        let sql = format!(
+            "SELECT {} AS value FROM (SELECT ? AS input)",
+            known_sql("input")
+        );
+        let inputs = KNOWN
+            .iter()
+            .map(|(input, _)| *input)
+            .chain(CASES.iter().map(|(input, _)| *input))
+            .map(Some)
+            .chain([None]);
+        for input in inputs {
+            let row = diesel::sql_query(&sql)
+                .bind::<Nullable<Text>, _>(input)
+                .get_result::<Row>(&mut db)
+                .unwrap();
+            assert_eq!(row.value, known(input), "{input:?}");
         }
     }
 

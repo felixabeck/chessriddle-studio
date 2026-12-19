@@ -91,6 +91,17 @@ describe("own game ordering", () => {
         ).toBe(0);
     });
 
+    test("puts text that is no date after every dated game, like GameSort::Newest", () => {
+        const c = collection("a");
+        const games: OwnGame[] = [
+            game(1, "NaN-NaN-NaN"),
+            game(2, "2024.01.01"),
+            game(3, "øøøø.øø.øø"),
+            game(4, "2026.11.09"),
+        ].map((game) => ({ collection: c, game }));
+        expect(games.sort(compareOwnGames).map((item) => item.game.id)).toEqual([4, 2, 3, 1]);
+    });
+
     test("zero-pads unpadded PGN dates so 2026.01.20 sorts before 2026.1.5", () => {
         const c = collection("a");
         expect(

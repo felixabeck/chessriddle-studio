@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { canonicalPgnDate, formatPgnYearMonth, pgnDateTags } from "./pgnDate";
+import {
+    canonicalPgnDate,
+    dateOrderKey,
+    formatPgnYearMonth,
+    knownPgnDate,
+    pgnDateTags,
+} from "./pgnDate";
 
 const fileSystemModule = "node:fs";
 const rustSource = await (
@@ -42,6 +48,40 @@ describe("canonicalPgnDate", () => {
         for (const [input, expected] of cases) {
             expect(canonicalPgnDate(input)).toBe(expected);
         }
+    });
+});
+
+function rustKnownCases(source: string): { cases: [string, string | null][]; rowCount: number } {
+    const block = source.match(/const KNOWN: &\[\(&str, Option<&str>\)\] = &\[([\s\S]*?)\];/)?.[1];
+    if (block === undefined) return { cases: [], rowCount: 0 };
+    const cases = [
+        ...block.matchAll(/\("((?:\\.|[^"\\])*)",\s*(?:Some\("((?:\\.|[^"\\])*)"\)|None)\)/g),
+    ].map(
+        (match) =>
+            [
+                unescapeRustString(match[1]),
+                match[2] === undefined ? null : unescapeRustString(match[2]),
+            ] as [string, string | null],
+    );
+    const rowCount = block.match(/^\s*\(/gm)?.length ?? 0;
+    return { cases, rowCount };
+}
+
+describe("knownPgnDate", () => {
+    test("mirrors src-tauri/src/db/pgn_date.rs known cases", () => {
+        const { cases, rowCount } = rustKnownCases(rustSource);
+        expect(cases.length).toBe(rowCount);
+        expect(cases.length).toBeGreaterThan(0);
+        for (const [input, expected] of cases) {
+            expect(knownPgnDate(input)).toBe(expected);
+        }
+        expect(knownPgnDate(null)).toBeNull();
+    });
+
+    test("orders text that is no date with the unknown dates", () => {
+        expect(dateOrderKey("NaN-NaN-NaN")).toBe("");
+        expect(dateOrderKey("øøøø.øø.øø")).toBe("");
+        expect(dateOrderKey("2026.??.??")).toBe("2026.00.00");
     });
 });
 

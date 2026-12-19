@@ -773,12 +773,13 @@ fn is_contained(container: Bitboard, subset: Bitboard) -> bool {
 // Date interval containment: a shaped PGN date with a known year matches when its earliest
 // possible date >= start and latest <= end. Unknown years fail bounded queries.
 // Unknown months span 01..12. Unknown days end at the known month's last day,
-// or 31 for unknown/invalid months. Other shapes stay lexical.
+// or 31 for unknown/invalid months. `2025` and `2025.06` stay lexical; text that is no date
+// (`NaN-NaN-NaN`) fails bounded queries like an unknown year.
 fn matches_date(date: Option<&str>, start: Option<&str>, end: Option<&str>) -> bool {
     if start.is_none() && end.is_none() {
         return true;
     }
-    let Some(date) = date else {
+    let Some(date) = date.filter(|date| super::pgn_date::known(Some(date)).is_some()) else {
         return false;
     };
     let date = super::pgn_date::canonical(date);
@@ -853,23 +854,28 @@ pub(super) fn date_interval_endpoint_sql(
     let date = r#""Games"."Date""#;
     let canonical = endpoint_sql(&super::pgn_date::canonical_sql(date));
     let raw = endpoint_sql(date);
-    diesel::dsl::sql(r#"CASE WHEN length(CAST("Games"."Date" AS BLOB)) IN (8, 9) THEN ("#)
-        .sql(&canonical[0])
-        .bind::<diesel::sql_types::Text, _>(month)
-        .sql(&canonical[1])
-        .bind::<diesel::sql_types::Bool, _>(latest)
-        .sql(&canonical[2])
-        .bind::<diesel::sql_types::Text, _>(day)
-        .sql(&canonical[3])
-        .sql(") ELSE (")
-        .sql(&raw[0])
-        .bind::<diesel::sql_types::Text, _>(month)
-        .sql(&raw[1])
-        .bind::<diesel::sql_types::Bool, _>(latest)
-        .sql(&raw[2])
-        .bind::<diesel::sql_types::Text, _>(day)
-        .sql(&raw[3])
-        .sql(") END")
+    // Text that is no date has no endpoint, so it fails every bound (`matches_date`).
+    diesel::dsl::sql(&format!(
+        r#"CASE WHEN {} IS NULL THEN NULL
+        WHEN length(CAST("Games"."Date" AS BLOB)) IN (8, 9) THEN ("#,
+        super::pgn_date::known_sql(date)
+    ))
+    .sql(&canonical[0])
+    .bind::<diesel::sql_types::Text, _>(month)
+    .sql(&canonical[1])
+    .bind::<diesel::sql_types::Bool, _>(latest)
+    .sql(&canonical[2])
+    .bind::<diesel::sql_types::Text, _>(day)
+    .sql(&canonical[3])
+    .sql(") ELSE (")
+    .sql(&raw[0])
+    .bind::<diesel::sql_types::Text, _>(month)
+    .sql(&raw[1])
+    .bind::<diesel::sql_types::Bool, _>(latest)
+    .sql(&raw[2])
+    .bind::<diesel::sql_types::Text, _>(day)
+    .sql(&raw[3])
+    .sql(") END")
 }
 
 /// Inclusive Elo bound. The index stores a missing rating as 0, so a band
@@ -2490,13 +2496,8 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
                             let key = if date_order {
                                 // Match the SQL ordering below: unknown dates last,
                                 // with unknown components below known components.
-                                let date = entry
-                                    .date
-                                    .filter(|date| !date.is_empty() && !date.starts_with('?'))
-                                    .map(|date| {
-                                        date_order_components(&super::pgn_date::canonical(date))
-                                            .collect::<String>()
-                                    });
+                                let date = super::pgn_date::known(entry.date)
+                                    .map(|date| date_order_components(&date).collect::<String>());
                                 (0, date, entry.id)
                             } else {
                                 (elo_key, None, entry.id)
@@ -2563,10 +2564,8 @@ pub(super) fn search_position_blocking<R: tauri::Runtime>(
                         let date = diesel::dsl::sql::<
                             diesel::sql_types::Nullable<diesel::sql_types::Text>,
                         >(&format!(
-                            r#"CASE WHEN "Games"."Date" IS NULL OR "Games"."Date" = ''
-                            OR "Games"."Date" LIKE '?%' THEN NULL
-                            ELSE replace({}, '?', '0') END"#,
-                            super::pgn_date::canonical_sql(r#""Games"."Date""#)
+                            "replace({}, '?', '0')",
+                            super::pgn_date::known_sql(r#""Games"."Date""#)
                         ));
                         query.order((date.desc(), games::id.desc())).load(db)
                     } else {
@@ -4548,23 +4547,38 @@ mod date_filter_tests {
         (Some("2025.11.??"), [true, true, false, false, false, true]),
         (Some("2025.11.01"), [true, true, false, false, false, true]),
         (Some("2025.10.31"), [true, false, false, false, false, true]),
-        (Some(""), [true, false, false, false, true, false]),
         (Some("2024"), [true, false, false, false, true, false]),
         (Some("2024.??"), [true, false, false, false, false, true]),
-        (Some("????"), [true, true, false, false, false, true]),
-        (Some("2024-??-??"), [true, false, false, false, true, false]),
-        (Some("2024.xx.xx"), [true, false, false, false, false, true]),
+        // Text that is no date fails every bound, like an unknown year.
+        (Some(""), [true, false, false, false, false, false]),
+        (Some("????"), [true, false, false, false, false, false]),
+        (
+            Some("2024-??-??"),
+            [true, false, false, false, false, false],
+        ),
+        (
+            Some("2024.xx.xx"),
+            [true, false, false, false, false, false],
+        ),
+        (
+            Some("NaN-NaN-NaN"),
+            [true, false, false, false, false, false],
+        ),
+        (
+            Some("øøøø.øø.øø"),
+            [true, false, false, false, false, false],
+        ),
         (
             Some("2024.??.??extra"),
-            [true, false, false, false, false, true],
+            [true, false, false, false, false, false],
         ),
         (
             Some("2024.??.??\0extra"),
-            [true, false, false, false, false, true],
+            [true, false, false, false, false, false],
         ),
         (
             Some("2024.０?.??"),
-            [true, false, false, false, false, true],
+            [true, false, false, false, false, false],
         ),
         (Some("2024.00.00"), [true, false, false, false, true, false]),
         (Some("2024.99.99"), [true, false, false, false, false, true]),
@@ -8910,6 +8924,42 @@ mod tests {
     }
 
     #[test]
+    fn date_sample_order_puts_text_that_is_no_date_after_every_dated_game() {
+        let (_dir, app, handle, database) = filter_search_database(&[]);
+        let mut db = SqliteConnection::establish(database.to_str().unwrap()).unwrap();
+        let (dated_ids, undated) = db
+            .transaction::<_, Error, _>(|db| {
+                let mut dated_ids = vec![games::table.select(games::id).first::<i32>(db)?];
+                for _ in 0..499 {
+                    dated_ids.push(insert_white_win_e4_e5(db));
+                }
+                diesel::update(games::table)
+                    .set(games::date.eq("2020.12.31"))
+                    .execute(db)?;
+                let mut undated = Vec::new();
+                for date in ["NaN-NaN-NaN", "øøøø.øø.øø"] {
+                    let id = insert_white_win_e4_e5(db);
+                    diesel::update(games::table.find(id))
+                        .set(games::date.eq(date))
+                        .execute(db)?;
+                    undated.push(id);
+                }
+                Ok((dated_ids, undated))
+            })
+            .unwrap();
+        let mut query = exact_position_query(STARTING_FEN);
+        query.sample_order = Some(super::super::SampleOrder::Date);
+        let result = run_position_search(&app, &handle, query, "sample-no-date-cap").unwrap();
+        let retained_ids = result.1.iter().map(|game| game.id).collect::<Vec<_>>();
+        assert_eq!(result.0[0].white, 502);
+        assert_eq!(retained_ids.len(), 500);
+        assert!(undated.iter().all(|id| !retained_ids.contains(id)));
+        let mut expected = dated_ids;
+        expected.sort_unstable_by(|a, b| b.cmp(a));
+        assert_eq!(retained_ids, expected);
+    }
+
+    #[test]
     fn date_sample_order_normalizes_partial_dates_before_cap() {
         let (_dir, app, handle, database) = filter_search_database(&[]);
         let mut db = SqliteConnection::establish(database.to_str().unwrap()).unwrap();
@@ -8971,6 +9021,8 @@ mod tests {
             Some(""),
             Some("????.??.??"),
             Some("?020.12.31"),
+            Some("NaN-NaN-NaN"),
+            Some("øøøø.øø.øø"),
         ] {
             let id = insert_white_win_e4_e5(&mut db);
             diesel::update(games::table.find(id))

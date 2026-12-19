@@ -10596,6 +10596,49 @@ mod tests {
     }
 
     #[test]
+    fn game_newest_sort_puts_text_that_is_no_date_after_every_dated_game() {
+        let (_dir, app, handle, database) = blocking_database_case();
+        let mut db = SqliteConnection::establish(&database.to_string_lossy()).unwrap();
+        let ids = [
+            Some("NaN-NaN-NaN"),
+            Some("2024.01.01"),
+            Some("øøøø.øø.øø"),
+            Some("????.??.??"),
+            Some("2026.11.09"),
+        ]
+        .map(|date| {
+            TempGame {
+                date: date.map(str::to_owned),
+                ..Default::default()
+            }
+            .insert_to_db(&mut db)
+            .unwrap()
+        });
+        drop(db);
+        let state = app.state::<AppState>();
+        let newest = get_games_blocking(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            handle,
+            GameQuery {
+                options: Some(QueryOptions {
+                    sort: GameSort::Newest,
+                    direction: SortDirection::Desc,
+                    ..Default::default()
+                }),
+                ..GameQuery::new()
+            },
+            &CancellationToken::new(),
+        )
+        .unwrap()
+        .data
+        .into_iter()
+        .map(|game| game.id)
+        .collect::<Vec<_>>();
+        assert_eq!(&newest[..2], &[ids[4], ids[1]]);
+    }
+
+    #[test]
     fn game_newest_sort_normalizes_dates_and_keeps_legacy_date_order() {
         let (_dir, app, handle, database) = blocking_database_case();
         let mut db = SqliteConnection::establish(&database.to_string_lossy()).unwrap();

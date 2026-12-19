@@ -50,9 +50,8 @@ pub(super) fn assert_event_summaries(db: &mut SqliteConnection) {
                 continue;
             }
             count += 1;
-            if let Some(date) = date.as_ref().filter(|date| !date.starts_with('?')) {
-                dates.push(pgn_date::canonical(date).into_owned());
-            }
+            let date = date.as_deref().map(pgn_date::from_tag);
+            dates.extend(pgn_date::known(date.as_deref()));
             participants.extend([*white, *black].into_iter().filter(|id| *id != 0));
             if *site != 0 {
                 *sites.entry(*site).or_default() += 1;
@@ -413,24 +412,32 @@ fn summaries_compare_dates_of_different_lengths_and_preserve_raw_end_dates() {
 }
 
 #[test]
-fn summaries_preserve_malformed_and_empty_dates_with_padded_keys() {
+fn summaries_leave_out_text_that_is_no_date_and_read_day_first_dates() {
     let mut db = SqliteConnection::establish(":memory:").unwrap();
     db.batch_execute(CREATE_TABLES_SQL).unwrap();
     db.batch_execute(
         // Event 3 has no name, so date-gap regrouping leaves its malformed and
-        // valid dates in one row and the summary compares them.
+        // valid dates in one row and the summary compares them. Event 4's games were stored
+        // before `22/07/2022` was read as a date.
         "INSERT INTO Events(ID,Name) VALUES
-         (1,'Malformed only'),(2,'Empty date'),(3,NULL);
+         (1,'Malformed only'),(2,'Empty date'),(3,NULL),(4,'Day first');
          INSERT INTO Games(EventID,Date) VALUES
-         (1,'N/A'),(2,''),(3,'N/A'),(3,'2025.05.20');",
+         (1,'N/A'),(1,'NaN-NaN-NaN'),(1,'øøøø.øø.øø'),(2,''),(3,'N/A'),(3,'2025.05.20'),
+         (4,'22/07/2022'),(4,'23/07/2022');",
     )
     .unwrap();
     db.transaction::<_, Error, _>(refresh_derived_database_data)
         .unwrap();
 
-    for (id, end) in [(1, "N/A"), (2, ""), (3, "N/A")] {
+    for (id, start, end) in [
+        (1, None, None),
+        (2, None, None),
+        (3, Some("2025.05.20"), Some("2025.05.20")),
+        (4, Some("2022.07.22"), Some("2022.07.23")),
+    ] {
         let event = events::table.find(id).first::<Event>(&mut db).unwrap();
-        assert_eq!(event.end_date.as_deref(), Some(end), "event {id}");
+        assert_eq!(event.start_date.as_deref(), start, "event {id}");
+        assert_eq!(event.end_date.as_deref(), end, "event {id}");
     }
     assert_event_summaries(&mut db);
 }
@@ -643,6 +650,58 @@ fn production_read_date_sort_normalizes_unknown_parts_and_preserves_raw_dates() 
         for (id, end) in [(1, "2025.??.??"), (3, "2025.06.??")] {
             let event = events.iter().find(|event| event.id == id).unwrap();
             assert_eq!(event.end_date.as_deref(), Some(end));
+        }
+    }
+}
+
+#[test]
+fn production_read_lists_stored_text_that_is_no_date_as_undated_and_last() {
+    let (_dir, app, handle, path) = blocking_database_case();
+    let mut db = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    db.batch_execute(
+        "INSERT INTO Events(ID,Name) VALUES
+         (1,'FIDE World Cup 2023 Open Section'),(2,'exe: Slovakia Open 2024 Bratislava'),
+         (3,'8th Oviedo Open'),(4,'Newest'),(5,'Older');
+         INSERT INTO Games(EventID,Date) VALUES
+         (1,'2023.07.30'),(2,'2024.01.01'),(3,'2022.07.22'),(4,'2024.06.01'),(5,'2021.01.01');",
+    )
+    .unwrap();
+    db.transaction::<_, Error, _>(refresh_derived_database_data)
+        .unwrap();
+    // The summaries a database written before this fix still holds.
+    db.batch_execute(
+        "UPDATE Events SET StartDate='øøøø.øø.øø', EndDate='øøøø.øø.øø' WHERE ID=1;
+         UPDATE Events SET StartDate='NaN-NaN-NaN', EndDate='NaN-NaN-NaN' WHERE ID=2;
+         UPDATE Events SET StartDate='22/07/2022', EndDate='23/07/2022' WHERE ID=3;",
+    )
+    .unwrap();
+    let state = app.state::<AppState>();
+    for (direction, expected) in [
+        (SortDirection::Desc, vec![4, 5, 3, 1, 2]),
+        (SortDirection::Asc, vec![5, 4, 3, 1, 2]),
+    ] {
+        let mut events = Vec::new();
+        for page in 1..=3 {
+            let result = get_tournaments_blocking(
+                &state.pgn_path_authority,
+                &state.database_repository,
+                handle.clone(),
+                query(TournamentSort::Date, direction.clone(), page),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            events.extend(result.data);
+        }
+        assert_eq!(
+            events.iter().map(|event| event.id).collect::<Vec<_>>(),
+            expected,
+            "{direction:?}"
+        );
+        for event in events.iter().filter(|event| event.id <= 3) {
+            assert_eq!(
+                (event.start_date.as_deref(), event.end_date.as_deref()),
+                (None, None)
+            );
         }
     }
 }
