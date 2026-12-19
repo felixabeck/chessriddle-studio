@@ -2324,6 +2324,7 @@
     "Databases.Reference.ConfirmSpace": "It needs about {{size}} of free disk space and runs in the Library, where you can follow and cancel it.",
     "Databases.Reference.ConfirmTitle": "Build {{title}}",
     "Databases.Reference.GamesWithDuplicates": "Games incl. duplicates",
+    "Databases.Reference.OlderBuild": "The installed copy was built by an older version of Studio. Build it again to get the improvements.",
     "Databases.Reference.Optional": "Add {{title}}. These are not over-the-board games and change the statistics.",
     "Databases.Reference.Outdated": "The installed copy was built from other sources.",
     "Databases.Reference.RemoveFailed": "{{title}} could not be removed",

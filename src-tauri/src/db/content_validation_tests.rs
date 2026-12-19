@@ -29,10 +29,12 @@ fn database_storage_size_serializes_exact_decimal_strings_across_u64_range() {
             indexed: false,
             catalog_release: None,
             catalog_sources: None,
+            merge_outdated: None,
         };
         let wire = serde_json::to_value(info).unwrap();
         assert!(wire.get("catalog_release").is_none());
         assert!(wire.get("catalog_sources").is_none());
+        assert!(wire.get("merge_outdated").is_none());
         assert_eq!(wire["storage_size"], serde_json::json!(decimal));
         assert_eq!(wire["player_count"], 1);
         assert_eq!(wire["event_count"], 2);

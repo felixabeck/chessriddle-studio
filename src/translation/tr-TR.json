@@ -2324,6 +2324,7 @@
     "Databases.Reference.ConfirmSpace": "Yaklaşık {{size}} boş disk alanı gerekir. İşlem, izleyip iptal edebileceğiniz Kitaplık'ta çalışır.",
     "Databases.Reference.ConfirmTitle": "{{title}} oluştur",
     "Databases.Reference.GamesWithDuplicates": "Tekrarlar dahil oyunlar",
+    "Databases.Reference.OlderBuild": "Kurulu kopya, Studio’nun eski bir sürümüyle oluşturuldu. İyileştirmeleri almak için yeniden oluşturun.",
     "Databases.Reference.Optional": "{{title}} ekle. Bunlar tahta başı oyunlar değildir ve istatistikleri değiştirir.",
     "Databases.Reference.Outdated": "Kurulu kopya başka kaynaklardan oluşturuldu.",
     "Databases.Reference.RemoveFailed": "{{title}} kaldırılamadı",

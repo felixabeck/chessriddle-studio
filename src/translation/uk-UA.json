@@ -2510,6 +2510,7 @@
     "Databases.Reference.ConfirmSpace": "Потрібно близько {{size}} вільного місця. Створення відбувається в Бібліотеці, де його можна відстежувати й скасувати.",
     "Databases.Reference.ConfirmTitle": "Створити {{title}}",
     "Databases.Reference.GamesWithDuplicates": "Партії з дублікатами",
+    "Databases.Reference.OlderBuild": "Встановлену копію створено у старішій версії Studio. Створіть її знову, щоб отримати покращення.",
     "Databases.Reference.Optional": "Додати {{title}}. Це не очні партії, вони змінюють статистику.",
     "Databases.Reference.Outdated": "Встановлену копію створено з інших джерел.",
     "Databases.Reference.RemoveFailed": "Не вдалося видалити {{title}}",

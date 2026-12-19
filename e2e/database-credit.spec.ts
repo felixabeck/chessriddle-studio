@@ -1,3 +1,4 @@
+import databaseCatalog from "../src/catalogs/databases.json" with { type: "json" };
 import { databaseCommands, expect, test } from "./fixtures";
 
 const lumbraInfo = {
@@ -283,6 +284,53 @@ test("database-credit: the reference card credits both sources and keeps the opt
         confirm.getByText(
             /It first downloads Lumbra's Gigabase, Lichess Broadcasts, Ajedrez Data Correspondence\./,
         ),
+    ).toBeVisible();
+    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+});
+
+// An installed copy of the same sources is offered again when Studio's merge itself got better.
+test("database-credit: the reference card offers a rebuild of a copy an older Studio built", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    // The sources are the catalog's current builds, so only the merge rule is older.
+    const build = (title: string) => {
+        const credit = databaseCatalog.find((entry) => entry.title === title)!.credit!;
+        return "edition" in credit ? `${credit.release}.${credit.edition}` : credit.release;
+    };
+    await mockScenario({
+        commands: {
+            ...databaseCommands("reference", "Lumbra + Lichess.db3", {
+                ...lumbraInfo,
+                title: "Lumbra + Lichess",
+                catalog_sources: {
+                    "Lumbra's Gigabase": build("Lumbra's Gigabase"),
+                    "Lichess Broadcasts": build("Lichess Broadcasts"),
+                },
+                merge_outdated: true,
+            }),
+            verify_signed_bytes: { result: null },
+            get_progress: { result: null },
+        },
+    });
+    const card = catalogCard(await openAddDatabase(page), "Lumbra + Lichess");
+    const note = card.getByText("The installed copy was built by an older version of Studio.");
+    await note.scrollIntoViewIfNeeded();
+    await expect(note).toBeVisible();
+    await assertNoHorizontalOverflow();
+    await page.screenshot({ path: test.info().outputPath("reference-rebuild-offer.png") });
+    const update = card.getByRole("button", { name: "Update", exact: true });
+    const label = await update
+        .locator(".mantine-Button-label")
+        .evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+    // The long note beside it once cut the button's label to "Up".
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    await update.click();
+    const confirm = page.getByRole("dialog", { name: "Build Lumbra + Lichess", exact: true });
+    await expect(
+        confirm.getByText(/The installed Lumbra \+ Lichess is deleted and built again\./),
     ).toBeVisible();
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirm).toHaveCount(0);

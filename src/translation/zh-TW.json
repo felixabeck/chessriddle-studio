@@ -2231,6 +2231,7 @@
     "Databases.Reference.ConfirmSpace": "需要約 {{size}} 的可用磁碟空間。建立會在資料庫中進行，你可以在那裡查看並取消。",
     "Databases.Reference.ConfirmTitle": "建立 {{title}}",
     "Databases.Reference.GamesWithDuplicates": "對局（含重複）",
+    "Databases.Reference.OlderBuild": "已安裝的副本由舊版 Studio 建立。重新建立即可獲得改進。",
     "Databases.Reference.Optional": "加入 {{title}}。這些不是面對面對局，會改變統計資料。",
     "Databases.Reference.Outdated": "已安裝的副本由其他來源建立。",
     "Databases.Reference.RemoveFailed": "無法移除 {{title}}",

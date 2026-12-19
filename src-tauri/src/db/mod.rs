@@ -1891,6 +1891,11 @@ pub struct DatabaseInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     catalog_sources: Option<std::collections::BTreeMap<String, String>>,
+    // Whether an older merge rule built this merged database (`Info` row `MergeRule`), so that a
+    // rebuild from the same sources comes out better; absent whenever `catalog_sources` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    merge_outdated: Option<bool>,
 }
 
 #[derive(Serialize, Type)]
@@ -2232,6 +2237,13 @@ fn get_db_info_blocking(
             .ok_or_else(|| Error::InvalidInput("Database path has no filename".into()))?
             .to_string_lossy();
 
+        let catalog_sources = get_info_value(merge::CATALOG_SOURCES_INFO).and_then(|value| {
+            serde_json::from_str(&value)
+                .map_err(|error| {
+                    log::warn!("ignoring a malformed CatalogSources row in {filename}: {error}");
+                })
+                .ok()
+        });
         let is_indexed = check_index_exists(db)?;
         Ok(DatabaseMetadata {
             scan,
@@ -2245,15 +2257,10 @@ fn get_db_info_blocking(
                 filename: filename.to_string(),
                 indexed: is_indexed,
                 catalog_release: get_info_value("CatalogRelease"),
-                catalog_sources: get_info_value(merge::CATALOG_SOURCES_INFO).and_then(|value| {
-                    serde_json::from_str(&value)
-                        .map_err(|error| {
-                            log::warn!(
-                                "ignoring a malformed CatalogSources row in {filename}: {error}"
-                            );
-                        })
-                        .ok()
+                merge_outdated: catalog_sources.as_ref().map(|_| {
+                    merge::merge_outdated(get_info_value(merge::MERGE_RULE_INFO).as_deref())
                 }),
+                catalog_sources,
             }),
         })
     });

@@ -2417,6 +2417,7 @@
     "Databases.Reference.ConfirmSpace": "Il faut environ {{size}} d'espace libre. La création s'exécute dans la Bibliothèque, où vous pouvez la suivre et l'annuler.",
     "Databases.Reference.ConfirmTitle": "Créer {{title}}",
     "Databases.Reference.GamesWithDuplicates": "Parties avec doublons",
+    "Databases.Reference.OlderBuild": "La copie installée a été créée avec une version antérieure de Studio. Recréez-la pour profiter des améliorations.",
     "Databases.Reference.Optional": "Ajouter {{title}}. Ce ne sont pas des parties sur l'échiquier et elles modifient les statistiques.",
     "Databases.Reference.Outdated": "La copie installée a été créée à partir d'autres sources.",
     "Databases.Reference.RemoveFailed": "Impossible de supprimer {{title}}",

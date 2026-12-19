@@ -2231,6 +2231,7 @@
     "Databases.Reference.ConfirmSpace": "약 {{size}}의 여유 공간이 필요합니다. 라이브러리에서 진행되며 그곳에서 확인하고 취소할 수 있습니다.",
     "Databases.Reference.ConfirmTitle": "{{title}} 만들기",
     "Databases.Reference.GamesWithDuplicates": "중복 포함 게임",
+    "Databases.Reference.OlderBuild": "설치된 사본은 이전 버전의 Studio로 만들어졌습니다. 개선 사항을 적용하려면 다시 만드세요.",
     "Databases.Reference.Optional": "{{title}} 추가. 대면 대국이 아니므로 통계가 달라집니다.",
     "Databases.Reference.Outdated": "설치된 사본은 다른 출처로 만들어졌습니다.",
     "Databases.Reference.RemoveFailed": "{{title}}을(를) 삭제하지 못했습니다",

@@ -2231,6 +2231,7 @@
     "Databases.Reference.ConfirmSpace": "需要约 {{size}} 的可用磁盘空间。构建在资料库中进行，你可以在那里查看并取消。",
     "Databases.Reference.ConfirmTitle": "构建 {{title}}",
     "Databases.Reference.GamesWithDuplicates": "对局（含重复）",
+    "Databases.Reference.OlderBuild": "已安装的副本由旧版 Studio 构建。重新构建即可获得改进。",
     "Databases.Reference.Optional": "添加 {{title}}。这些不是面对面对局，会改变统计数据。",
     "Databases.Reference.Outdated": "已安装的副本由其他来源构建。",
     "Databases.Reference.RemoveFailed": "无法删除 {{title}}",

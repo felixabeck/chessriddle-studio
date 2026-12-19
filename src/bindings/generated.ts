@@ -4284,7 +4284,7 @@ export type DatabaseImportFailure =
  * The database has games, but none of them could be read.
  */
 "noGames"
-export type DatabaseInfo = { title: string; description: string; player_count: number; event_count: number; game_count: number; storage_size: string; filename: string; indexed: boolean; catalog_release?: string | null; catalog_sources?: Partial<{ [key in string]: string }> | null }
+export type DatabaseInfo = { title: string; description: string; player_count: number; event_count: number; game_count: number; storage_size: string; filename: string; indexed: boolean; catalog_release?: string | null; catalog_sources?: Partial<{ [key in string]: string }> | null; merge_outdated?: boolean | null }
 export type DatabaseInfoResult = ({ status: "ready" } & DatabaseInfo) | { status: "upgrading"; filename: string; title: string | null } | { status: "busy"; filename: string } | { status: "upgrade-failed"; filename: string; message: string; reason: DatabaseUpgradeFailureReason }
 /**
  * The Databases root as a tree: every database and folder names its parent folder. A listing

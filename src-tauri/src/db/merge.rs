@@ -22,6 +22,19 @@ pub(super) const STANDARD_START_FEN: &str =
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 /// The `Info` row naming the catalog databases a merged database was built from.
 pub(super) const CATALOG_SOURCES_INFO: &str = "CatalogSources";
+/// The `Info` row with the [`MERGE_RULE`] a merged catalog database was built with.
+pub(super) const MERGE_RULE_INFO: &str = "MergeRule";
+/// How a merge combines its sources. Raise it when a build from the same sources comes out better:
+/// the Add database card then offers installed copies a rebuild. 1, never recorded: every
+/// build before tournaments were merged as well as games (d-20261218-24).
+const MERGE_RULE: i32 = 2;
+
+/// Whether a merged catalog database with this [`MERGE_RULE_INFO`] row comes from an older rule.
+pub(super) fn merge_outdated(recorded: Option<&str>) -> bool {
+    recorded
+        .and_then(|rule| rule.parse::<i32>().ok())
+        .is_none_or(|rule| rule < MERGE_RULE)
+}
 
 /// What a merge reads and what it writes into the target's `Info`.
 #[derive(Debug, Deserialize, Type)]
@@ -192,10 +205,15 @@ pub(crate) fn merge_databases_blocking<R: tauri::Runtime>(
                 ));
             }
             if let Some(catalog_sources) = &catalog_sources {
-                diesel::sql_query("INSERT OR REPLACE INTO Info (Name, Value) VALUES (?, ?)")
-                    .bind::<Text, _>(CATALOG_SOURCES_INFO)
-                    .bind::<Text, _>(catalog_sources)
-                    .execute(db)?;
+                for (name, value) in [
+                    (CATALOG_SOURCES_INFO, catalog_sources.as_str()),
+                    (MERGE_RULE_INFO, &MERGE_RULE.to_string()),
+                ] {
+                    diesel::sql_query("INSERT OR REPLACE INTO Info (Name, Value) VALUES (?, ?)")
+                        .bind::<Text, _>(name)
+                        .bind::<Text, _>(value)
+                        .execute(db)?;
+                }
             }
             Ok(())
         },

@@ -92,7 +92,10 @@ export default function ReferenceDatabaseCard({
     () => expectedCatalogSources(catalog, entry, selected),
     [catalog, entry, selected],
   );
-  const updateNeeded = combinedUpdateNeeded(installed, expected);
+  // Other sources come first: that update rebuilds the copy with the current merge rule as well.
+  let updateNote: string | undefined;
+  if (combinedUpdateNeeded(installed, expected)) updateNote = t("Databases.Reference.Outdated");
+  else if (installed?.merge_outdated) updateNote = t("Databases.Reference.OlderBuild");
   const leaf = catalogDatabaseFilename(entry.title);
   const chosen = [...required, ...optional.filter((source) => selected.includes(source.title))];
 
@@ -195,7 +198,7 @@ export default function ReferenceDatabaseCard({
       errorDomain="database"
       install={{
         inProgressLabel: t("Databases.Reference.Building"),
-        updateNote: updateNeeded ? t("Databases.Reference.Outdated") : undefined,
+        updateNote,
         prepare: async () => {
           const result = plan();
           const titles = (action: string) =>

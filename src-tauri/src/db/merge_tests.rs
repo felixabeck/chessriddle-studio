@@ -122,6 +122,21 @@ fn merge(case: &Case) {
     .unwrap();
 }
 
+/// The target as the Library reads it.
+fn target_info(case: &Case) -> DatabaseInfo {
+    let state = case.app.state::<AppState>();
+    let metadata = get_db_info_blocking(
+        &state.pgn_path_authority,
+        &state.database_repository,
+        case.target.clone(),
+    )
+    .unwrap();
+    let DatabaseInfoResult::Ready(info) = metadata.info else {
+        panic!("the merged database is readable");
+    };
+    info
+}
+
 fn target_db(case: &Case) -> crate::db::repository::DatabaseConnection {
     case.app
         .state::<AppState>()
@@ -512,16 +527,7 @@ fn the_merged_database_names_its_sources_and_carries_no_catalog_release() {
 
     merge(&case);
 
-    let state = case.app.state::<AppState>();
-    let metadata = get_db_info_blocking(
-        &state.pgn_path_authority,
-        &state.database_repository,
-        case.target.clone(),
-    )
-    .unwrap();
-    let DatabaseInfoResult::Ready(info) = metadata.info else {
-        panic!("the merged database is readable");
-    };
+    let info = target_info(&case);
     assert_eq!(info.catalog_release, None);
     assert_eq!(
         info.catalog_sources,
@@ -530,6 +536,7 @@ fn the_merged_database_names_its_sources_and_carries_no_catalog_release() {
             ("Source".to_owned(), "2026-11".to_owned()),
         ]))
     );
+    assert_eq!(info.merge_outdated, Some(false), "a new build is current");
     assert_eq!(info.title, "Reference");
     assert_eq!(info.game_count, 2);
     let frames = frames.lock().unwrap();
@@ -572,6 +579,33 @@ fn the_merged_database_names_its_sources_and_carries_no_catalog_release() {
 }
 
 #[test]
+fn a_build_of_an_older_or_unreadable_merge_rule_reads_as_outdated() {
+    let case = case(&game("A", "B", "2024.01.01", "1-0", MOVES), "");
+    merge_with(&case, request(&case, Vec::new()), &CancellationToken::new()).unwrap();
+    let outdated_after = |change: &str| {
+        target_db(&case).batch_execute(change).unwrap();
+        target_info(&case).merge_outdated
+    };
+    let set = |rule: &str| format!("UPDATE Info SET Value = '{rule}' WHERE Name = 'MergeRule';");
+
+    assert_eq!(outdated_after(&set("1")), Some(true));
+    assert_eq!(outdated_after(&set("2")), Some(false));
+    // Built by a newer Studio: this one has nothing better to offer.
+    assert_eq!(outdated_after(&set("99")), Some(false));
+    assert_eq!(outdated_after(&set("new")), Some(true));
+    // Every build before the rule was recorded.
+    assert_eq!(
+        outdated_after("DELETE FROM Info WHERE Name = 'MergeRule';"),
+        Some(true)
+    );
+    assert_eq!(
+        outdated_after("DELETE FROM Info WHERE Name = 'CatalogSources';"),
+        None,
+        "only a database built from catalog sources can be rebuilt"
+    );
+}
+
+#[test]
 fn a_malformed_catalog_sources_row_reads_as_absent() {
     let case = case(&game("A", "B", "2024.01.01", "1-0", MOVES), "");
     let mut request = request(&case, Vec::new());
@@ -581,16 +615,7 @@ fn a_malformed_catalog_sources_row_reads_as_absent() {
         .batch_execute("INSERT INTO Info (Name, Value) VALUES ('CatalogSources', '{not json');")
         .unwrap();
 
-    let state = case.app.state::<AppState>();
-    let metadata = get_db_info_blocking(
-        &state.pgn_path_authority,
-        &state.database_repository,
-        case.target.clone(),
-    )
-    .unwrap();
-    let DatabaseInfoResult::Ready(info) = metadata.info else {
-        panic!("a malformed row keeps the database readable");
-    };
+    let info = target_info(&case);
     assert_eq!(info.catalog_sources, None);
 }
 

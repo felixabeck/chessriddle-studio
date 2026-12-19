@@ -2510,6 +2510,7 @@
     "Databases.Reference.ConfirmSpace": "Нужно около {{size}} свободного места. Сборка идёт в Библиотеке, где её можно отслеживать и отменить.",
     "Databases.Reference.ConfirmTitle": "Собрать {{title}}",
     "Databases.Reference.GamesWithDuplicates": "Партии с дубликатами",
+    "Databases.Reference.OlderBuild": "Установленная копия собрана в более старой версии Studio. Соберите её заново, чтобы получить улучшения.",
     "Databases.Reference.Optional": "Добавить {{title}}. Это не очные партии, они меняют статистику.",
     "Databases.Reference.Outdated": "Установленная копия собрана из других источников.",
     "Databases.Reference.RemoveFailed": "Не удалось удалить {{title}}",

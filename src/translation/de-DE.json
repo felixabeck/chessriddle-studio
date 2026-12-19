@@ -2324,6 +2324,7 @@
     "Databases.Reference.ConfirmSpace": "Dafür werden etwa {{size}} freier Speicherplatz gebraucht. Es läuft in der Bibliothek, wo du es verfolgen und abbrechen kannst.",
     "Databases.Reference.ConfirmTitle": "{{title}} erstellen",
     "Databases.Reference.GamesWithDuplicates": "Partien inkl. Dubletten",
+    "Databases.Reference.OlderBuild": "Die installierte Kopie wurde mit einer älteren Studio-Version erstellt. Erstelle sie neu, um die Verbesserungen zu erhalten.",
     "Databases.Reference.Optional": "{{title}} hinzufügen. Das sind keine Turnierpartien am Brett, sie verändern die Statistik.",
     "Databases.Reference.Outdated": "Die installierte Kopie wurde aus anderen Quellen erstellt.",
     "Databases.Reference.RemoveFailed": "{{title}} konnte nicht entfernt werden",

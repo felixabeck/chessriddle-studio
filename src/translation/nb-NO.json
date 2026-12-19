@@ -2324,6 +2324,7 @@
     "Databases.Reference.ConfirmSpace": "Det trengs omtrent {{size}} ledig diskplass. Det kjører i biblioteket, der du kan følge med og avbryte.",
     "Databases.Reference.ConfirmTitle": "Bygg {{title}}",
     "Databases.Reference.GamesWithDuplicates": "Partier inkl. duplikater",
+    "Databases.Reference.OlderBuild": "Den installerte kopien ble bygget med en eldre versjon av Studio. Bygg den på nytt for å få forbedringene.",
     "Databases.Reference.Optional": "Legg til {{title}}. Dette er ikke partier over brettet, og de endrer statistikken.",
     "Databases.Reference.Outdated": "Den installerte kopien ble bygget fra andre kilder.",
     "Databases.Reference.RemoveFailed": "{{title}} kunne ikke fjernes",

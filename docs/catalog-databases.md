@@ -41,6 +41,10 @@ script instead of `YYYY-MM`. The month stays the credit's `release`; `N` becomes
 (`data-lumbra-2026-12.2`). Installed copies of the first issue are then offered the update, and an
 installed Lumbra + Lichess is offered a rebuild.
 
+**A better merge of the same sources.** When Studio's merge itself improves, raise `MERGE_RULE` in
+`src-tauri/src/db/merge.rs`. A build records it in the `Info` row `MergeRule`; installed copies with
+a lower one, or none, are offered a rebuild on their card.
+
 The Add database → Web cards come in this order: Lumbra's Gigabase, Lichess Broadcasts, Lumbra +
 Lichess, Ajedrez Data Correspondence, TCEC Engine Games. The combined card has no hosted file:
 Studio builds it on the user's computer from the hosted sources (Lumbra's CC BY-NC and Lichess's

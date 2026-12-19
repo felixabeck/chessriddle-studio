@@ -200,6 +200,34 @@ test("a newer source release offers Update", async () => {
   expect(mocks.card!.install.updateNote).toBe("Databases.Reference.Outdated");
 });
 
+test("a copy an older merge rule built from the current sources offers a rebuild", async () => {
+  libraryAfterReload = [
+    installed("Base", { catalog_release: "2026-12" }),
+    installed("Broadcasts", { catalog_release: "2026-11" }),
+  ];
+  const sources = { Base: "2026-12", Broadcasts: "2026-11" };
+  await render([
+    ...libraryAfterReload,
+    installed("Reference", { catalog_sources: sources, merge_outdated: false }),
+  ]);
+  expect(mocks.card!.install.updateNote).toBeUndefined();
+
+  await render([
+    ...libraryAfterReload,
+    installed("Reference", { catalog_sources: sources, merge_outdated: true }),
+  ]);
+  expect(mocks.card!.install.updateNote).toBe("Databases.Reference.OlderBuild");
+
+  // The sources are current, so the rebuild downloads nothing.
+  await mocks.card!.install.run();
+  expect(mocks.download).not.toHaveBeenCalled();
+  expect(deleteDatabase.mock.calls.map(([file]) => file.id.id)).toEqual(["Reference"]);
+  expect(mocks.mergeDatabases).toHaveBeenCalledOnce();
+
+  await act(async () => optionalBox().click());
+  expect(mocks.card!.install.updateNote).toBe("Databases.Reference.Outdated");
+});
+
 test("a former catalog leaf still counts as the installed copy", async () => {
   await render([
     installed("Old Reference", { catalog_sources: { Base: "2026-11", Broadcasts: "2026-11" } }),

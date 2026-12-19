@@ -23,7 +23,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Databases
 
-- "Lumbra + Lichess" keeps tournaments together when Studio builds it. Where the two sources name a tournament differently, its games used to end up under both names: the Candidates 2026 showed 26 games in one entry and 30 in the other. Now they are in one entry. Groups such as Open and Women stay separate. A copy you already have does not change by itself: delete it and add it again from the Web tab of Add Database.
+- "Lumbra + Lichess" keeps tournaments together when Studio builds it. Where the two sources name a tournament differently, its games used to end up under both names: the Candidates 2026 showed 26 games in one entry and 30 in the other. Now they are in one entry. Groups such as Open and Women stay separate. If you already have it, its card on the Web tab of Add Database now says that an older version built it: click "Update" there to build it again.
 - A player's Ratings tab no longer mixes different ratings in one curve. It shows Standard, Rapid and Blitz apart, and the results count only the games of the rating you look at. A game without a time control is placed by its event's name, so a "World Blitz Championship" game counts as blitz.
 - The official FIDE history now appears by itself when the player's games name one FIDE ID. For other players, "Show official FIDE rating" lets you choose the FIDE player once, and Studio remembers it.
 - Games played online have their own "Online" choice with results only, because their ratings come from different scales.

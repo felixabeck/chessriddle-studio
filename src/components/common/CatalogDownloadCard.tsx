@@ -232,7 +232,8 @@ export default function CatalogDownloadCard(props: CardProps & (DownloadProps | 
               <Text size="xs" c="dimmed">
                 {updatePrompt.note}
               </Text>
-              <Button size="compact-xs" variant="light" onClick={updatePrompt.open}>
+              {/* A long note wraps; it never squeezes the button. */}
+              <Button size="compact-xs" variant="light" flex="none" onClick={updatePrompt.open}>
                 {t("Common.Update")}
               </Button>
             </Group>

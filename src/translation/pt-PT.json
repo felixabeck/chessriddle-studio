@@ -2417,6 +2417,7 @@
     "Databases.Reference.ConfirmSpace": "Precisa de cerca de {{size}} de espaço livre e decorre na Biblioteca, onde o pode acompanhar e cancelar.",
     "Databases.Reference.ConfirmTitle": "Criar {{title}}",
     "Databases.Reference.GamesWithDuplicates": "Partidas com duplicados",
+    "Databases.Reference.OlderBuild": "A cópia instalada foi criada com uma versão anterior do Studio. Crie-a de novo para obter as melhorias.",
     "Databases.Reference.Optional": "Adicionar {{title}}. Não são partidas ao tabuleiro e alteram as estatísticas.",
     "Databases.Reference.Outdated": "A cópia instalada foi criada a partir de outras fontes.",
     "Databases.Reference.RemoveFailed": "Não foi possível remover {{title}}",

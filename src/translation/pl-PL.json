@@ -2510,6 +2510,7 @@
     "Databases.Reference.ConfirmSpace": "Potrzeba około {{size}} wolnego miejsca. Działa w Bibliotece, gdzie możesz je śledzić i anulować.",
     "Databases.Reference.ConfirmTitle": "Utwórz {{title}}",
     "Databases.Reference.GamesWithDuplicates": "Partie z duplikatami",
+    "Databases.Reference.OlderBuild": "Zainstalowana kopia powstała w starszej wersji Studio. Utwórz ją ponownie, aby uzyskać ulepszenia.",
     "Databases.Reference.Optional": "Dodaj {{title}}. To nie są partie przy szachownicy i zmieniają statystyki.",
     "Databases.Reference.Outdated": "Zainstalowana kopia powstała z innych źródeł.",
     "Databases.Reference.RemoveFailed": "Nie udało się usunąć {{title}}",
