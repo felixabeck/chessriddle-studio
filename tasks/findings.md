@@ -35427,3 +35427,20 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** the card's minimum height of 10rem is smaller than the header, the result and the step buttons together, which do not shrink, so the column never scrolls far enough to show them.
 * **Next step:** let the card grow to its fixed parts plus a readable list, so the column scrolls instead.
 * **Proof:** an e2e check that the step buttons lie inside the card at 200%.
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### The 320px install pop-up picture still shows the old panel tab strip behind its edge
+
+* **ID:** f-20261219-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-19, red `e2e (1/3)` on 999c8186b (`first-engine-install.spec.ts:75`, project `first-engine-install-narrow`)
+* **CI run:** 50481825715
+* **Repair owner:** board-tabs-one-line session on tuxedo-atlas, 2026-12-19T12:10:22Z
+* **Where:** `e2e/first-engine-install.spec.ts-snapshots/analysis-install-stockfish-first-engine-install-narrow.png`
+* **Failure scenario:** every `Test` run fails in that shard, which refuses every push.
+* **Defect:** the one-line panel tabs changed what lies behind the pop-up at 320px, so pixels on its outer edge differ. The spec was not re-run after the strip's height was corrected, and the picture was not re-recorded.
+* **Next step:** re-record this one picture.
+* **Proof:** the spec fails in the container before and passes after.
