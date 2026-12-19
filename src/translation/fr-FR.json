@@ -3522,6 +3522,7 @@
     "PersonalCoach.Notice.EveryQuestion.Profile": "Votre profil avec vos propres mots : style de jeu, points forts, points faibles, gestion du temps, aspect mental et tout ce que vous avez écrit d'autre, et si vous avez enregistré un parcours aux échecs, sa longueur et sa dernière modification",
     "PersonalCoach.Notice.EveryQuestion.Title": "À chaque question",
     "PersonalCoach.Notice.Intro": "Une fois cet avis accepté pour {{provider}}, vos questions au Coach envoient les éléments suivants à {{provider}}.",
+    "PersonalCoach.Notice.LookUp.AccountPuzzles": "Avec un compte ChessRiddle connecté, vos tentatives de problèmes sur le site web, dans l'application et dans Studio sur d'autres ordinateurs : résultats, classements, temps et raison d'un échec, et pour un problème que le Coach examine de près, aussi la position, chaque variante ou estimation soumise et la solution",
     "PersonalCoach.Notice.LookUp.Background": "Votre parcours aux échecs",
     "PersonalCoach.Notice.LookUp.Databases": "Des joueurs, des parties et des statistiques de coups de vos bases, sauf celles que vous avez désactivées, et la préparation contre un adversaire établie à partir d'elles",
     "PersonalCoach.Notice.LookUp.File": "Un fichier joint à un support d'entraînement : son nom, les titres de ses parties, les résultats de recherche et les parties que le Coach lit et les images dont il lit les positions",

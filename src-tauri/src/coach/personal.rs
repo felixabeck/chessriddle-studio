@@ -1392,7 +1392,8 @@ struct PersonalExecutor<'a, 'b> {
     databases: DatabaseTools<'a>,
     /// The repertoire, preparation and practice tools the window serves (step 18, G).
     bridge: BridgeTools<'a>,
-    /// `practice_sessions`, in every personal turn (f-20261212-03).
+    /// `practice_sessions`, `training_overview` and `account_puzzle`, in every personal turn
+    /// (f-20261212-03).
     practice: PracticeSessionTools,
     /// `training_options`, in every personal turn.
     training_options: TrainingOptionsTool,
@@ -1500,7 +1501,7 @@ pub(crate) struct TurnContext {
     /// feedback turn (f-20261212-03).
     practice_sessions: Option<Arc<PracticeSessionStore>>,
     /// The ChessRiddle account's owner; `None` answers `training_options` without the account's
-    /// state.
+    /// state and leaves the puzzles solved elsewhere unread.
     chessriddle: Option<Arc<OnceLock<AccountOwner>>>,
     /// Where the pictures of lessons are stored; `None` saves no lesson from a picture.
     lesson_photos: Option<PhotoDirOpener>,
@@ -1532,7 +1533,7 @@ impl TurnContext {
         self
     }
 
-    /// The turn asks `account` whether a ChessRiddle account is connected.
+    /// The turn asks `account` whether a ChessRiddle account is connected and reads its puzzles.
     pub(crate) fn with_chessriddle(mut self, account: Arc<OnceLock<AccountOwner>>) -> Self {
         self.chessriddle = Some(account);
         self
@@ -1905,6 +1906,7 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
         bridge: BridgeTools::new(&lookup, context.tool_bridge.clone(), cancellation.clone()),
         practice: PracticeSessionTools::new(
             context.practice_sessions.clone(),
+            context.chessriddle.clone(),
             turn_id.to_owned(),
             cancellation.clone(),
         ),
@@ -7936,6 +7938,77 @@ pub(crate) mod tests {
             } else {
                 assert!(first_user.contains("Games digest:"));
             }
+        }
+    }
+
+    /// An ordinary turn offers both look-ups and asks the context's account.
+    #[tokio::test]
+    async fn a_turn_reads_puzzles_solved_elsewhere() {
+        use crate::{
+            chessriddle_training::history::tests::{PERIOD, TACTIC},
+            coach::{
+                account_training::{
+                    tests::{connected, Server},
+                    ACCOUNT_PUZZLE,
+                },
+                training_overview::TRAINING_OVERVIEW,
+            },
+        };
+        let period = r#"{"start_date":"2025-12-15","end_date":"2025-12-21"}"#;
+        for (name, arguments, body, expected) in [
+            (
+                TRAINING_OVERVIEW,
+                period,
+                PERIOD,
+                "ChessRiddle puzzles solved elsewhere",
+            ),
+            (
+                ACCOUNT_PUZZLE,
+                r#"{"attempt":7}"#,
+                TACTIC,
+                "Attempt 7, puzzle #",
+            ),
+        ] {
+            let (store, _dir) = test_notebook();
+            let backend = ScriptedBackend::new(vec![
+                Ok(Round {
+                    tool_calls: vec![ToolCall {
+                        id: "call-1".into(),
+                        name: name.into(),
+                        arguments: arguments.into(),
+                        extra_content: None,
+                    }],
+                    ..Default::default()
+                }),
+                Ok(Round {
+                    text: "A good week.".into(),
+                    ..Default::default()
+                }),
+            ]);
+            let (account, _running, _account_dir) = connected(&Server::answering(body)).await;
+            let (sessions, _sessions_dir) = practice_sessions::tests::store();
+            let context = TurnContext::new(None)
+                .with_practice_sessions(sessions)
+                .with_chessriddle(account);
+            let outcome = run_turn_with_board_tools(
+                "turn-elsewhere",
+                &backend,
+                &store,
+                &Arc::new(ReviewCache::new()),
+                &unavailable_material_files(),
+                &base_request("How was my week?"),
+                None,
+                NaiveDate::from_ymd_opt(2025, 12, 21).unwrap(),
+                &context,
+                &mut RecordedSink::default(),
+                &CancellationToken::new(),
+            )
+            .await;
+            assert!(matches!(outcome, TurnOutcome::Completed(_)), "{outcome:?}");
+            assert!(backend.seen_tools.lock().unwrap()[0].contains(&name));
+            let messages = backend.seen_messages.lock().unwrap();
+            let result = format!("{:?}", messages[1].last().unwrap());
+            assert!(result.contains(expected), "{result}");
         }
     }
 

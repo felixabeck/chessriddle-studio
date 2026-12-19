@@ -42,7 +42,17 @@ impl CredentialStore for UnreadableStore {
     }
 }
 
+/// No request leaves: asking whether an account is connected reads the keyring only.
 pub(crate) async fn account(
+    store: Arc<dyn CredentialStore>,
+    connected: bool,
+) -> (tempfile::TempDir, Arc<OnceLock<AccountOwner>>) {
+    account_at("http://127.0.0.1:9", store, connected).await
+}
+
+/// An account whose server is at `origin`.
+pub(crate) async fn account_at(
+    origin: &str,
     store: Arc<dyn CredentialStore>,
     connected: bool,
 ) -> (tempfile::TempDir, Arc<OnceLock<AccountOwner>>) {
@@ -60,8 +70,7 @@ pub(crate) async fn account(
             .unwrap();
     }
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
-    // No request leaves: asking whether an account is connected reads the keyring only.
-    let owner = AccountOwner::start_for_test(credentials, "http://127.0.0.1:9", http);
+    let owner = AccountOwner::start_for_test(credentials, origin, http);
     (dir, Arc::new(OnceLock::from(owner)))
 }
 

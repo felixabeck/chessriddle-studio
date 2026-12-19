@@ -12,7 +12,8 @@
 //! [`coach_practice_session_run`], [`coach_practice_session_end`] and [`coach_practice_attempt_note`], and opens a recorded puzzle
 //! with [`coach_practice_puzzle`]; the personal Coach reads the records with the
 //! `practice_sessions` and `training_overview` tools ([`PracticeSessionTools`]; the second one's
-//! text is made in `training_overview.rs`) and a feedback turn carries one session
+//! text is made in `training_overview.rs`, with the account's puzzles from `account_training.rs`)
+//! and a feedback turn carries one session
 //! ([`feedback_packet`]).
 //!
 //! Bounds: the newest [`MAX_SESSIONS`] sessions are kept (older ones are deleted when a new one is
@@ -35,7 +36,7 @@
 //! files and created again empty. When the store opens, every session without an end is closed
 //! at its last attempt: no session of an earlier run of Studio can still be going on.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use chrono::{Local, TimeZone};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -45,6 +46,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use super::{
+    account_training::{self, AccountTraining, ACCOUNT_PUZZLE},
     backend::{ToolCall, ToolSpec},
     coordinates_rounds::{round_text, rounds_text, valid_round, PracticeCoordinatesRound},
     error::CoachError,
@@ -62,7 +64,10 @@ use super::{
     },
     training_overview::{self, TRAINING_OVERVIEW},
 };
-use crate::{db::bound_sqlite::BoundConnection, error::Error, infra::path_authority::AppDataDir};
+use crate::{
+    chessriddle::AccountOwner, chessriddle_training::TrainingPuzzleType,
+    db::bound_sqlite::BoundConnection, error::Error, infra::path_authority::AppDataDir,
+};
 
 pub(crate) const PRACTICE_SESSIONS: &str = "practice_sessions";
 
@@ -84,7 +89,7 @@ pub(crate) const MAX_SHOWN_PLIES: usize = 40;
 /// The most characters of the player's note about a puzzle.
 const MAX_NOTE_CHARS: usize = 500;
 /// The most of the time between two answers that counts as spent on the session; more is a break.
-const MAX_ACTIVE_GAP_MS: i64 = 10 * MS_PER_MINUTE;
+pub(crate) const MAX_ACTIVE_GAP_MS: i64 = 10 * MS_PER_MINUTE;
 const MS_PER_MINUTE: i64 = 60_000;
 /// Sessions the tool lists at once without a session id.
 const LISTED_SESSIONS: u32 = 20;
@@ -157,7 +162,7 @@ pub(crate) enum PracticeAttemptResult {
 }
 
 impl PracticeAttemptResult {
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Right => "right",
             Self::Wrong => "wrong",
@@ -1589,7 +1594,7 @@ fn attempt_line(surface: PracticeSurface, attempt: &AttemptRow) -> String {
 
 /// The rest of the line of an attempt with a puzzle record: everything that was submitted, the
 /// reason it failed for and what the player says about it.
-fn puzzle_line(line: &mut String, attempt: &AttemptRow, puzzle: &PracticePuzzle) {
+pub(crate) fn puzzle_line(line: &mut String, attempt: &AttemptRow, puzzle: &PracticePuzzle) {
     line.push_str(&format!(
         " {}, FEN {}",
         facts_text(puzzle, &attempt.fen),
@@ -1598,10 +1603,16 @@ fn puzzle_line(line: &mut String, attempt: &AttemptRow, puzzle: &PracticePuzzle)
     if let Some(evaluation) = &puzzle.verdict.evaluation {
         line.push_str("; ");
         line.push_str(&evaluation_text(evaluation));
-    } else {
+    } else if puzzle.kind != TrainingPuzzleType::Evaluation {
         let tree = tree_text(&attempt.fen, &puzzle.tree);
         if tree.is_empty() {
-            line.push_str("; nothing submitted");
+            // Studio records an empty answer only with the solution shown; an old attempt of the
+            // account may have lost its moves.
+            line.push_str(if attempt.solution_shown {
+                "; nothing submitted"
+            } else {
+                "; the submitted moves are not stored"
+            });
         } else {
             line.push_str(&format!("; submitted {tree}"));
         }
@@ -1609,10 +1620,13 @@ fn puzzle_line(line: &mut String, attempt: &AttemptRow, puzzle: &PracticePuzzle)
     if attempt.hint {
         line.push_str("; hint used");
     }
-    line.push_str(&format!(
-        "; submitted after {}",
-        seconds(attempt.response_ms)
-    ));
+    // Absent only in an attempt of the account that holds no time.
+    if attempt.response_ms > 0 {
+        line.push_str(&format!(
+            "; submitted after {}",
+            seconds(attempt.response_ms)
+        ));
+    }
     let verdict = attempt.verdict.as_ref();
     match attempt.result {
         PracticeAttemptResult::TooShort => {
@@ -1810,9 +1824,9 @@ struct SessionsArgs {
     offset: Option<u32>,
 }
 
-/// `practice_sessions` and `training_overview`, in every personal turn.
+/// `practice_sessions`, `training_overview` and `account_puzzle`, in every personal turn.
 pub(crate) fn tool_specs() -> Vec<ToolSpec> {
-    vec![training_overview::tool_spec(), ToolSpec {
+    vec![training_overview::tool_spec(), account_training::tool_spec(), ToolSpec {
         name: PRACTICE_SESSIONS,
         description: "The player's practice sessions in Studio, from repertoire Practice, \
                       ChessRiddle Training and the coordinates trainer. Without session: the sessions with their counts and, \
@@ -1839,9 +1853,11 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
     }]
 }
 
-/// The executor of `practice_sessions` and `training_overview` for one personal turn.
+/// The executor of `practice_sessions`, `training_overview` and `account_puzzle` for one personal
+/// turn.
 pub(crate) struct PracticeSessionTools {
     store: Option<Arc<PracticeSessionStore>>,
+    account: AccountTraining,
     turn_id: String,
     cancellation: CancellationToken,
     time: fn(i64) -> String,
@@ -1850,11 +1866,13 @@ pub(crate) struct PracticeSessionTools {
 impl PracticeSessionTools {
     pub(crate) fn new(
         store: Option<Arc<PracticeSessionStore>>,
+        account: Option<Arc<OnceLock<AccountOwner>>>,
         turn_id: String,
         cancellation: CancellationToken,
     ) -> Self {
         Self {
             store,
+            account: AccountTraining::new(account, turn_id.clone(), cancellation.clone()),
             turn_id,
             cancellation,
             time: local_time,
@@ -1873,16 +1891,15 @@ impl PracticeSessionTools {
         call: &ToolCall,
         on_activity: &mut (dyn FnMut(PersonalActivity) + Send),
     ) -> Option<Result<String, CoachError>> {
-        let overview = match call.name.as_str() {
-            PRACTICE_SESSIONS => false,
-            TRAINING_OVERVIEW => true,
-            _ => return None,
-        };
+        let name = call.name.as_str();
+        if ![PRACTICE_SESSIONS, TRAINING_OVERVIEW, ACCOUNT_PUZZLE].contains(&name) {
+            return None;
+        }
         on_activity(PersonalActivity::reading_practice());
-        Some(if overview {
-            self.run_overview(&call.arguments).await
-        } else {
-            self.run(&call.arguments).await
+        Some(match name {
+            TRAINING_OVERVIEW => self.run_overview(&call.arguments).await,
+            ACCOUNT_PUZZLE => self.account.run_puzzle(&call.arguments, self.time).await,
+            _ => self.run(&call.arguments).await,
         })
     }
 
@@ -1896,22 +1913,25 @@ impl PracticeSessionTools {
         let Some(store) = self.store.as_ref() else {
             return Ok(unavailable());
         };
-        match store
+        let records = match store
             .period(request.before_from, request.to, &self.cancellation)
             .await
         {
-            Ok(records) => Ok(
-                match training_overview::overview(&request, &records, &self.time) {
-                    Ok((text, tail)) => bound_tool_result_with_tail(
-                        "training_overview_result",
-                        &text,
-                        tail.as_deref(),
-                    ),
-                    Err(total) => past_the_end(total, "this period's puzzles"),
-                },
-            ),
-            Err(error) => self.failure(error, None),
-        }
+            Ok(records) => records,
+            Err(error) => return self.failure(error, None),
+        };
+        let history = self
+            .account
+            .history(request.before_from, request.to)
+            .await?;
+        Ok(
+            match training_overview::overview(&request, &records, &history, &self.time) {
+                Ok((text, tail)) => {
+                    bound_tool_result_with_tail("training_overview_result", &text, tail.as_deref())
+                }
+                Err(total) => past_the_end(total, "this period's puzzles"),
+            },
+        )
     }
 
     async fn run(&self, arguments: &str) -> Result<String, CoachError> {

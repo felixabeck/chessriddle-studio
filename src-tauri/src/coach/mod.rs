@@ -3,6 +3,7 @@
 //! The native side owns the connections, their secrets and all provider traffic. The renderer
 //! sees connection summaries and model lists, never a key or a token.
 
+pub(crate) mod account_training;
 pub(crate) mod accounts;
 pub(crate) mod address;
 pub(crate) mod answer;

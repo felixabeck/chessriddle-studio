@@ -25,7 +25,8 @@ const V18_KEY = "personal-coach-notice-accepted-v18";
 const V19_KEY = "personal-coach-notice-accepted-v19";
 const V20_KEY = "personal-coach-notice-accepted-v20";
 const V21_KEY = "personal-coach-notice-accepted-v21";
-const NEW_KEY = "personal-coach-notice-accepted-v22";
+const V22_KEY = "personal-coach-notice-accepted-v22";
+const NEW_KEY = "personal-coach-notice-accepted-v23";
 
 /** Loads `./personalCoach` again, as a restart does, so its atom reads storage on init. */
 async function loadPersonalCoachAfterRestart() {
@@ -183,6 +184,29 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
         expect(noticeText()).toContain("Your practice sessions in repertoire Practice");
     });
 
+    test("the notice names the account's puzzles in every language", () => {
+        const key = "PersonalCoach.Notice.LookUp.AccountPuzzles";
+        expect(enUS.translation[key]).toBe(
+            "With a connected ChessRiddle account, your puzzle attempts from the website, the app and Studio on other computers: results, ratings, times and why a puzzle failed, and for a puzzle the Coach looks at closely also the position, every line or estimate you submitted and the solution",
+        );
+        const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
+            "../translation/*-*.json",
+            { eager: true, import: "default" },
+        );
+        const texts = Object.entries(catalogues).map(([file, { translation }]) => ({
+            english: file.includes("/en-"),
+            text: translation[key] ?? "",
+        }));
+        expect(texts).toHaveLength(16);
+        expect(
+            texts.filter(({ text }) => !text.includes("ChessRiddle") || !text.includes("Studio")),
+        ).toEqual([]);
+        // Every language but the two English ones has a text of its own: 14 and the English one.
+        const translated = texts.filter(({ english }) => !english).map(({ text }) => text);
+        expect(new Set([enUS.translation[key], ...translated]).size).toBe(15);
+        expect(noticeText()).toContain("your puzzle attempts from the website");
+    });
+
     test("the notice names the look-up of the ChessRiddle account's connection", () => {
         expect(enUS.translation["PersonalCoach.Notice.LookUp.TrainingOptions"]).toBe(
             "Whether a ChessRiddle account is connected, when your question is about how to train",
@@ -276,6 +300,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         V19_KEY,
         V20_KEY,
         V21_KEY,
+        V22_KEY,
     ];
 
     /** Every earlier key's stored string, to prove the helpers never write or remove one. */
@@ -296,7 +321,7 @@ describe("personal coach after a notice change (step 8b)", () => {
         } = await loadPersonalCoachAfterRestart();
         expect(PERSONAL_COACH_NOTICE_KEYS).toEqual([...EARLIER_KEYS, NEW_KEY]);
         expect(PERSONAL_COACH_NOTICE_ACCEPTED_KEY).toBe(PERSONAL_COACH_NOTICE_KEYS.at(-1));
-        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(22);
+        expect(PERSONAL_COACH_NOTICE_VERSION).toBe(23);
     });
 
     test("without any earlier key nothing has changed", async () => {

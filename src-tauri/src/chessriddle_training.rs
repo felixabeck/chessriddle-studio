@@ -17,6 +17,7 @@ pub(crate) use coordinates::{
 };
 mod explanation;
 pub(crate) use explanation::{website_language, TrainingExplanation};
+pub(crate) mod history;
 pub(crate) mod runs;
 
 // Mirrors the server submission contract.

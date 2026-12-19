@@ -3653,6 +3653,7 @@
     "PersonalCoach.Notice.EveryQuestion.Profile": "Twój profil Twoimi słowami: styl gry, mocne strony, słabe strony, gospodarowanie czasem, strona mentalna i wszystko inne, co napisałeś, oraz czy zapisałeś historię szachową, jaka jest długa i kiedy ostatnio się zmieniła",
     "PersonalCoach.Notice.EveryQuestion.Title": "Z każdym pytaniem",
     "PersonalCoach.Notice.Intro": "Po zaakceptowaniu tej informacji dla {{provider}} Twoje pytania do Trenera wysyłają do {{provider}} następujące dane.",
+    "PersonalCoach.Notice.LookUp.AccountPuzzles": "Przy połączonym koncie ChessRiddle twoje próby zadań ze strony internetowej, z aplikacji i ze Studio na innych komputerach: wyniki, rankingi, czasy i powód niepowodzenia, a przy zadaniu, któremu Coach przygląda się bliżej, także pozycja, każdy przesłany wariant lub ocena oraz rozwiązanie",
     "PersonalCoach.Notice.LookUp.Background": "Twoja historia szachowa",
     "PersonalCoach.Notice.LookUp.Databases": "Gracze, partie i statystyki ruchów z Twoich baz, oprócz wyłączonych, oraz przygotowanie do przeciwnika na ich podstawie",
     "PersonalCoach.Notice.LookUp.File": "Plik załączony do materiału treningowego: jego nazwę, tytuły jego części, wyniki wyszukiwania i części, które czyta Trener, oraz obrazy, z których odczytuje pozycje",

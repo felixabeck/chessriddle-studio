@@ -3522,6 +3522,7 @@
     "PersonalCoach.Notice.EveryQuestion.Profile": "O seu perfil nas suas próprias palavras: estilo de jogo, pontos fortes, pontos fracos, gestão do tempo, lado mental e tudo o resto que escreveu, e se guardou um percurso no xadrez, o seu tamanho e quando foi alterado pela última vez",
     "PersonalCoach.Notice.EveryQuestion.Title": "Em cada pergunta",
     "PersonalCoach.Notice.Intro": "Depois de aceitar este aviso para {{provider}}, as suas perguntas ao Coach enviam o seguinte para {{provider}}.",
+    "PersonalCoach.Notice.LookUp.AccountPuzzles": "Com uma conta ChessRiddle ligada, as suas tentativas de problemas no site, na aplicação e no Studio noutros computadores: resultados, classificações, tempos e o motivo de uma falha, e, para um problema que o Coach vê em pormenor, também a posição, cada variante ou estimativa enviada e a solução",
     "PersonalCoach.Notice.LookUp.Background": "O seu percurso no xadrez",
     "PersonalCoach.Notice.LookUp.Databases": "Jogadores, partidas e estatísticas de lances das suas bases de dados, exceto as que desativou, e a preparação contra adversários feita a partir delas",
     "PersonalCoach.Notice.LookUp.File": "Um ficheiro anexado a um material de treino: o nome, os títulos das partes, resultados de pesquisa e as partes que o Coach lê e as imagens cujas posições lê",

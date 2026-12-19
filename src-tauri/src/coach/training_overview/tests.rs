@@ -3,7 +3,9 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use super::*;
+use crate::chessriddle_training::history::AccountPeriod;
 use crate::coach::{
+    account_training::tests::attempt,
     backend::ToolCall,
     practice_sessions::{
         append_session, note_attempt,
@@ -11,7 +13,8 @@ use crate::coach::{
             changed, coordinates, estimate, finished_round, practice, puzzle, recorded, riddle,
             right, solved, store, too_short, tools,
         },
-        PracticeAttemptInput, PracticeAttemptNote, PracticeSessionStore, MAX_ATTEMPTS_PER_SESSION,
+        PracticeAttemptInput, PracticeAttemptNote, PracticeSessionStore, PracticeSessionTools,
+        MAX_ATTEMPTS_PER_SESSION,
     },
 };
 
@@ -34,12 +37,20 @@ fn stamp(ms: i64) -> String {
 }
 
 async fn page(store: &PracticeSessionStore, offset: u32) -> (String, Option<String>) {
+    page_with(store, &AccountHistory::NotConnected, offset).await
+}
+
+async fn page_with(
+    store: &PracticeSessionStore,
+    history: &AccountHistory,
+    offset: u32,
+) -> (String, Option<String>) {
     let request = week(offset);
     let records = store
         .period(request.before_from, request.to, &CancellationToken::new())
         .await
         .unwrap();
-    overview(&request, &records, &stamp).unwrap()
+    overview(&request, &records, history, &stamp).unwrap()
 }
 
 async fn append(store: &PracticeSessionStore, id: &str, attempts: Vec<PracticeAttemptInput>) {
@@ -98,7 +109,7 @@ async fn a_period_is_added_up_over_its_sessions_beside_the_one_before() {
     let (text, tail) = page(&store, 0).await;
     assert_eq!(tail, None);
     for expected in [
-        "Training in Studio from 2025-12-15 to 2025-12-21 (7 days), beside the 7 days from \
+        "Training from 2025-12-15 to 2025-12-21 (7 days), beside the 7 days from \
          2025-12-08 on.",
         // Three answers in two sessions; a break counts ten minutes at most.
         "ChessRiddle Training\n- This period: about 12 min in 2 sessions; 3 answered, 2 right, 1 \
@@ -121,7 +132,7 @@ async fn a_period_is_added_up_over_its_sessions_beside_the_one_before() {
     for other in ["#1 ", "#2 ", "#6 "] {
         assert!(!text.contains(other), "{other} in {text}");
     }
-    assert!(!text.contains("The stored records begin"), "{text}");
+    assert!(!text.contains("records begin at"), "{text}");
 }
 
 #[tokio::test]
@@ -160,7 +171,10 @@ async fn notes_come_first_also_on_a_solved_puzzle_and_their_kinds_are_counted() 
     .collect();
     assert!(places.is_sorted(), "{places:?} {text}");
     // The records begin after the week before did, which is not the same as no training.
-    assert!(text.contains("The stored records begin at d-1."), "{text}");
+    assert!(
+        text.contains("This Studio's records begin at d-1."),
+        "{text}"
+    );
 }
 
 #[tokio::test]
@@ -210,7 +224,10 @@ async fn every_listed_puzzle_is_on_exactly_one_page() {
         .period(request.before_from, request.to, &CancellationToken::new())
         .await
         .unwrap();
-    assert_eq!(overview(&request, &records, &stamp), Err(200));
+    assert_eq!(
+        overview(&request, &records, &AccountHistory::NotConnected, &stamp),
+        Err(200)
+    );
 }
 
 #[tokio::test]
@@ -293,7 +310,10 @@ async fn the_tool_answers_and_refuses_what_is_no_period() {
     let week = json!({ "start_date": "2025-12-15", "end_date": "2025-12-21" });
     let empty = run(week).await;
     assert!(empty.contains("<training_overview_result>"), "{empty}");
-    assert!(empty.contains("No training is recorded yet."), "{empty}");
+    assert!(
+        empty.contains("No training is recorded in this Studio yet."),
+        "{empty}"
+    );
     for refused in [
         json!({}),
         json!({ "start_date": "2025-12-15" }),
@@ -336,6 +356,227 @@ impl TimeZone for SkipsMidnight {
     fn offset_from_utc_datetime(&self, _: &NaiveDateTime) -> FixedOffset {
         Utc.fix()
     }
+}
+
+/// The whole way of a look-up: the account is asked for both periods, and what this Studio sent
+/// there itself is not counted again.
+#[tokio::test]
+async fn the_tool_asks_for_both_periods_and_counts_its_own_puzzles_once() {
+    use crate::{
+        chessriddle_training::history::tests::{changed, PERIOD},
+        coach::account_training::tests::{connected, Server},
+    };
+    let (store, _dir) = store();
+    let sent = changed(PERIOD, |period| {
+        for attempt in period["attempts"].as_array_mut().unwrap() {
+            attempt["client_surface"] = "desktop".into();
+        }
+        // The oldest one, which stands last, is recorded here.
+        let last = period["attempts"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap();
+        last["puzzle_id"] = 4711.into();
+    });
+    let sample: serde_json::Value = serde_json::from_str(&sent).unwrap();
+    let own = sample["attempts"].as_array().unwrap().last().unwrap()["id"].clone();
+    append(&store, "r1", vec![recorded(1_765_792_800_700.0, 4711)]).await;
+    let server = Server::answering(&sent);
+    let (account, _running, _account_dir) = connected(&server).await;
+    let arguments = json!({ "start_date": "2025-12-15", "end_date": "2025-12-21" }).to_string();
+    let call = ToolCall {
+        id: "c1".into(),
+        name: TRAINING_OVERVIEW.into(),
+        arguments: arguments.clone(),
+        extra_content: None,
+    };
+    let text = PracticeSessionTools::new(
+        Some(store),
+        Some(account),
+        "turn-1".into(),
+        CancellationToken::new(),
+    )
+    .execute(&call, &mut |_| {})
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(text.contains("- This period: 5 judged"), "{text}");
+    assert!(
+        text.contains("; 5 in Studio on another computer."),
+        "{text}"
+    );
+    assert!(!text.contains(&format!("(attempt {own})")), "{text}");
+    let request = request(&arguments, &chrono::Local).unwrap();
+    let query = reqwest::Url::parse_with_params(
+        "http://studio.test/api/v1/users/me/attempts/period",
+        crate::chessriddle_training::history::period_query(request.before_from, request.to)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        server.asked(),
+        [format!("{}?{}", query.path(), query.query().unwrap())]
+    );
+}
+
+fn account(attempts: Vec<AccountAttempt>) -> AccountHistory {
+    AccountHistory::Read(AccountPeriod {
+        attempts,
+        ..AccountPeriod::default()
+    })
+}
+
+#[tokio::test]
+async fn puzzles_solved_elsewhere_stand_beside_this_studios() {
+    let (store, _dir) = store();
+    append(
+        &store,
+        "r1",
+        vec![solved(MONDAY, 1), recorded(MONDAY + 1.0, 2)],
+    )
+    .await;
+    let now = MONDAY as i64;
+    let history = account(vec![
+        attempt(90, 7, now - DAY as i64, AttemptPlace::Website),
+        // This Studio's own two, as the account holds them.
+        attempt(91, 1, now + 400, AttemptPlace::Studio),
+        attempt(92, 2, now + 500, AttemptPlace::Studio),
+        AccountAttempt {
+            correct: true,
+            rating_change: Some(5),
+            ..attempt(93, 8, now + 1000, AttemptPlace::App)
+        },
+        AccountAttempt {
+            wrong_half_move: Some(3),
+            // Long breaks count ten minutes at most.
+            time_ms: 80_000_000,
+            ..attempt(94, 9, now + 2000, AttemptPlace::App)
+        },
+        AccountAttempt {
+            kind: TrainingPuzzleType::Evaluation,
+            rating_change: None,
+            puzzle_rating: None,
+            ..attempt(95, 10, now + 3000, AttemptPlace::Unknown)
+        },
+    ]);
+    let (text, tail) = page_with(&store, &history, 0).await;
+    assert_eq!(tail, None);
+    for expected in [
+        "Puzzles solved elsewhere with the player's ChessRiddle account (on the website, in the \
+         app or in Studio on another computer) are in it",
+        "\n\nChessRiddle puzzles solved elsewhere with the account\n- This period: 3 judged, 1 \
+         solved (33%), rating change -3 over 2 rated ones, about 12 min; 2 in the app, 1 place not \
+         known.\n- Before: 1 judged, 0 solved (0%), rating change -8 over 1 rated ones, about 1 \
+         min; 1 on the website.",
+        "\n\nPuzzle type tactical, solved elsewhere\n- This period: 2 judged, 1 solved (50%), \
+         rating change -3 over 2 rated ones; not right: 1 own later move wrong; average puzzle \
+         rating 1700.\n- Before: 1 judged",
+        // Two here and two elsewhere; nothing was trained here the week before.
+        "\n\nPuzzle type tactical, this Studio and elsewhere together\n- This period: 4 judged, 2 \
+         solved (50%), rating change -19 over 4 rated ones.\n- Before: 1 judged, 0 solved (0%), \
+         rating change -8 over 1 rated ones.\n- Fewer than 20 puzzles",
+        "not right: 1 estimate outside the accepted range.\n- Before: none.\n- Fewer than 20",
+        "read one in full with account_puzzle:\n- puzzle #9 (attempt 94), d0, in the app, \
+         tactical, rating 1700, not solved, reason: own later move wrong\n- puzzle #10 (attempt \
+         95), d0, place not known, evaluation (estimate the engine's evaluation), not solved, \
+         reason: estimate outside the accepted range",
+    ] {
+        assert!(text.contains(expected), "missing {expected}\n\n{text}");
+    }
+    // Solved, of the week before, or recorded here.
+    for other in [
+        "(attempt 90)",
+        "(attempt 91)",
+        "(attempt 92)",
+        "(attempt 93)",
+    ] {
+        assert!(!text.contains(other), "{other} in {text}");
+    }
+    // An evaluation was never trained here, so there is nothing to add up.
+    assert_eq!(text.matches("elsewhere together").count(), 1, "{text}");
+    assert!(
+        text.find("[[puzzle:r1:2]]") < text.find("(attempt 94)"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn what_the_account_cannot_tell_is_said() {
+    let (store, _dir) = store();
+    let period = AccountPeriod {
+        attempts: vec![attempt(1, 7, MONDAY as i64, AttemptPlace::App)],
+        truncated: true,
+        skipped: 3,
+    };
+    for (history, expected) in [
+        (
+            AccountHistory::NotConnected,
+            "No ChessRiddle account is connected, so puzzles",
+        ),
+        (
+            AccountHistory::Unreadable,
+            "therefore missing: tell the player so, and do not read",
+        ),
+        (
+            AccountHistory::Read(period),
+            "than one read holds: those before d0 are missing. 3 attempts of the account are of a \
+             kind",
+        ),
+    ] {
+        let (text, _) = page_with(&store, &history, 0).await;
+        assert!(text.contains(expected), "missing {expected}\n\n{text}");
+    }
+    let (text, _) = page_with(&store, &account(Vec::new()), 0).await;
+    assert!(!text.contains("missing"), "{text}");
+    assert!(
+        !text.contains("puzzles solved elsewhere with the account\n"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn puzzles_from_elsewhere_go_on_over_the_pages() {
+    let (store, _dir) = store();
+    let here = (0..60).map(|n| recorded(MONDAY + f64::from(n), n + 1));
+    append(&store, "r1", here.collect()).await;
+    let history = account(
+        (0..300)
+            .map(|n| {
+                attempt(
+                    n + 1,
+                    n + 1000,
+                    MONDAY as i64 + i64::from(n),
+                    AttemptPlace::App,
+                )
+            })
+            .collect(),
+    );
+    let (mut offset, mut pages, mut seen) = (0, 0, Vec::new());
+    let mut here = Vec::new();
+    loop {
+        let (text, tail) = page_with(&store, &history, offset).await;
+        assert!(text.len() <= MAX_TOOL_RESULT_BYTES - PAGE_RESERVE_BYTES);
+        for mark in text.split("[[puzzle:r1:").skip(1) {
+            here.push(mark.split(']').next().unwrap().parse::<u32>().unwrap());
+        }
+        for line in text.split("(attempt ").skip(1) {
+            seen.push(line.split(')').next().unwrap().parse::<u32>().unwrap());
+        }
+        pages += 1;
+        let Some(tail) = tail else { break };
+        offset = tail
+            .split("offset: ")
+            .nth(1)
+            .and_then(|rest| rest.split(' ').next())
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(pages < 20);
+    }
+    assert!(pages > 1);
+    assert_eq!(here, (1..=60).collect::<Vec<_>>());
+    assert_eq!(seen, (1..=300).collect::<Vec<_>>());
 }
 
 #[test]

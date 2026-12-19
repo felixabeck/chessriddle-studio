@@ -1947,3 +1947,12 @@ finding ids and date.
 - **Ruled out:** Symbols only. The Coach's icon also stands for "Ask the Coach" and "Assistant", and with the active tab's text you always see where you are. The icons shift a little when you switch tabs, which is the accepted cost.
 - **Decided by the implementing session (not Felix's words):** very small windows, which listed the tabs one below the other, use the same line; the strip wraps only where not even the icons fit.
 - **Date:** 2026-12-19.
+
+## 2026-12-19 — The Coach sees the puzzles solved on the website, in the app and on other computers
+
+- **Question:** Do we need synchronization with the website? Someone may train on the phone on the train and go through it in Studio later, and the Coach knew only what this one Studio had recorded.
+- **Choice (Felix, 2026-12-19, accepting the recommendation):** The Coach reads the account's puzzle history from the server when it looks something up: an overview across all devices, and one puzzle in full when needed. It does so automatically once an account is connected and the updated notice is accepted, without a setting of its own.
+- **Felix's words (verbatim, 2026-12-19):** "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** A two-way sync. A history browser in Studio. Uploading offline puzzles, endgames and repertoire practice to the website.
+- **Decided by the implementing session (not Felix's words):** coordinates rounds played elsewhere stay out, and the overview says so; a puzzle solved elsewhere has no link into Studio, the Coach writes down the position. Technical record: `d-20261219-18`.
+- **Date:** 2026-12-19.

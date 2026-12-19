@@ -3,6 +3,7 @@
 use crate::{
     chessriddle_training::{
         self as training,
+        history::{self, AccountPeriod, AttemptReview},
         runs::{self, RunFeedback, RunPlan, RunPosition, RunStart, RunSubmission, TrainingRun},
         CoordinatesSaved, CoordinatesSubmission, TrainingClassification, TrainingClassifyRequest,
         TrainingHintRequest, TrainingNextRequest, TrainingPuzzle, TrainingSettings,
@@ -46,6 +47,8 @@ const CONTENT_READ_CAP_BYTES: usize = 2 * library_wire::LIBRARY_MAX_BYTES as usi
 const MAX_ACCESS_TOKEN_BYTES: usize = 4096;
 const MAX_EXPIRES_IN_SECONDS: u64 = 3600;
 const OWNER_QUEUE_CAPACITY: usize = 8;
+/// How long a read of stored attempts may hold the account.
+const HISTORY_REQUEST_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
 const AUTHENTICATION_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Clone)]
@@ -197,7 +200,7 @@ pub(crate) enum AccountError {
     AlreadyConnected,
     /// The account's plan does not include this.
     GoldRequired,
-    /// The account has no such run or training plan (any more).
+    /// The account has no such run, training plan or attempt (any more).
     NotFound,
 }
 
@@ -480,7 +483,18 @@ enum RunRequest {
     Feedback(i32, RunFeedback),
 }
 
+/// A read of the account's stored attempts, for the Coach.
+enum HistoryRequest {
+    /// The judged attempts between two moments, in milliseconds since the epoch.
+    Period {
+        from: i64,
+        to: i64,
+    },
+    Review(i32),
+}
+
 enum Action {
+    History(HistoryRequest),
     Next(TrainingNextRequest),
     Settings(Option<TrainingSettingsChange>),
     Motifs,
@@ -515,6 +529,8 @@ enum Action {
     },
 }
 enum Reply {
+    Period(AccountPeriod),
+    Review(Box<AttemptReview>),
     Settings(TrainingSettings),
     Motifs(Vec<String>),
     Puzzle(Option<TrainingPuzzle>),
@@ -598,6 +614,29 @@ impl AccountOwner {
     pub(crate) async fn is_connected(&self) -> Result<bool, AccountError> {
         match self.request(Action::IsConnected).await? {
             Reply::Connected(value) => Ok(value),
+            _ => Err(AccountError::Server),
+        }
+    }
+
+    /// The account's judged attempts from `from` up to but without `to`, in milliseconds since the
+    /// epoch.
+    pub(crate) async fn attempts_of_period(
+        &self,
+        from: i64,
+        to: i64,
+    ) -> Result<AccountPeriod, AccountError> {
+        let request = HistoryRequest::Period { from, to };
+        match self.request(Action::History(request)).await? {
+            Reply::Period(period) => Ok(period),
+            _ => Err(AccountError::Server),
+        }
+    }
+
+    /// One of the account's attempts in full.
+    pub(crate) async fn attempt_review(&self, attempt: i32) -> Result<AttemptReview, AccountError> {
+        let request = HistoryRequest::Review(attempt);
+        match self.request(Action::History(request)).await? {
+            Reply::Review(review) => Ok(*review),
             _ => Err(AccountError::Server),
         }
     }
@@ -1163,6 +1202,47 @@ impl Worker {
         training::classification(&response, &request).map(Reply::Classification)
     }
 
+    /// Reads stored attempts. The request has its own, short limit, so that a stalled read leaves
+    /// the account to the next submission; a refresh of the token before it is never cut off.
+    async fn history(&mut self, request: HistoryRequest) -> Result<Reply, AccountError> {
+        let (path, query, max_bytes) = match &request {
+            HistoryRequest::Period { from, to } => (
+                history::PERIOD_ROUTE.to_owned(),
+                history::period_query(*from, *to)
+                    .ok_or(AccountError::InvalidRequest)?
+                    .to_vec(),
+                history::MAX_PERIOD_RESPONSE_BYTES,
+            ),
+            HistoryRequest::Review(attempt) => (
+                history::review_route(*attempt),
+                Vec::new(),
+                history::MAX_REVIEW_RESPONSE_BYTES,
+            ),
+        };
+        let url = self.endpoints.api(&path);
+        let (status, _, body) = self
+            .authenticated_raw(self.http.clone(), max_bytes, |http| {
+                http.get(&url)
+                    .query(&query)
+                    .header("X-Puzzle-Payload-Protocol-Max", "2")
+                    .timeout(HISTORY_REQUEST_TIMEOUT)
+            })
+            .await?;
+        match (status, request) {
+            (200, HistoryRequest::Period { .. }) => history::period(&body).map(Reply::Period),
+            (200, HistoryRequest::Review(_)) => {
+                history::review(&body).map(|review| Reply::Review(Box::new(review)))
+            }
+            // Only the server's own answer says so; a server without the route also has a 404.
+            (404, HistoryRequest::Review(_))
+                if training::ErrorEnvelope::parse(&body).code() == Some("NOT_FOUND") =>
+            {
+                Err(AccountError::NotFound)
+            }
+            _ => Err(training::server_error(status, &body)),
+        }
+    }
+
     /// Saves a finished coordinates round. The server stores a repeated round once, by its id.
     async fn submit_coordinates(
         &mut self,
@@ -1395,6 +1475,7 @@ impl Worker {
         }
         self.load().await?;
         match action {
+            Action::History(request) => self.history(request).await,
             Action::Next(request) => self.next(request).await,
             Action::Settings(settings) => self.settings(settings).await,
             Action::Motifs => self.motifs().await,

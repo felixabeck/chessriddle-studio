@@ -581,3 +581,59 @@ async fn an_answer_shows_a_bounded_number_of_puzzle_links() {
         .count();
     assert_eq!(links, MAX_ANSWER_PUZZLE_LINKS);
 }
+
+#[test]
+fn an_attempt_of_the_account_gets_the_reason_its_code_stands_for() {
+    use crate::{
+        chessriddle_training::history::{AccountAttempt, AttemptPlace},
+        coach::account_training::tests::attempt,
+    };
+    let failed = |code: Option<&str>, half_move| AccountAttempt {
+        reject_code: code.map(Into::into),
+        wrong_half_move: half_move,
+        ..attempt(1, 1, 0, AttemptPlace::App)
+    };
+    for (code, half_move, label) in [
+        (
+            Some("misclassified"),
+            None,
+            "only the puzzle type guessed wrong",
+        ),
+        (
+            Some("wrong_position"),
+            None,
+            "another move of the opening named as the blunder",
+        ),
+        (
+            Some("opponent_defense_weak"),
+            Some(2),
+            "weak opponent defence",
+        ),
+        (
+            Some("opponent_response_missing"),
+            None,
+            "an opponent reply missing",
+        ),
+        (Some("line_too_short"), None, "line too short"),
+        (Some("draw"), Some(3), "line leads to a draw"),
+        (Some("player_mated"), Some(2), "own king mated"),
+        (
+            Some("player_move_not_best"),
+            Some(1),
+            "own first move wrong",
+        ),
+        (Some("illegal_move"), Some(5), "own later move wrong"),
+        (Some("a_later_code"), None, "other"),
+        (None, None, "other"),
+    ] {
+        assert_eq!(
+            PuzzleReason::of_account(&failed(code, half_move)).label(),
+            label
+        );
+    }
+    let shown = AccountAttempt {
+        solution_shown: true,
+        ..failed(Some("line_too_short"), None)
+    };
+    assert_eq!(PuzzleReason::of_account(&shown).label(), "solution shown");
+}

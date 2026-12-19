@@ -690,8 +690,21 @@ Felix wants to write notes while he trains and ask the Coach for a review later,
 - **The look-up (`training_overview`, `training_overview.rs`):** offered in every personal turn. It takes `start_date` and `end_date` (local days, at most 92 apart) and `offset`. Nothing is prepared ahead or stored: the overview is made when the Coach asks.
 - **What it counts:** every stored attempt by the moment it ended, so a session that goes on over midnight belongs to both days. Each total stands beside the same number of days before the period: time, sessions and answers per surface, coordinates rounds, and per puzzle type the share solved, the rating change of the settled rated puzzles, the reasons and the averages (`puzzle_totals`). Then the kinds of mistakes the notes name.
 - **What it lists:** every puzzle with a note, solved or not, then every other puzzle not solved, each with its `[[puzzle:…]]` mark, in pages within the 24 KiB tool bound. Each listed puzzle is on exactly one page.
-- **What it says about its limits:** fewer than 20 judged puzzles of a type in either period are called too few to compare; a period that begins before the oldest stored session says that nothing is known about that time; sessions that reached their attempt bound are named; offline puzzles, endgames and puzzles solved elsewhere are not in it.
-- **No new notice:** it sends only what `practice_sessions` already sends.
+- **What it says about its limits:** fewer than 20 judged puzzles of a type in either period are called too few to compare; a period that begins before the oldest stored session says that nothing is known about that time; sessions that reached their attempt bound are named; offline puzzles, endgames and coordinates rounds played outside this Studio are not in it.
+- **No new notice:** it sends only what `practice_sessions` already sends. Since the same day the next section adds to it.
+
+#### Puzzles solved elsewhere (2026-12-19)
+
+Most puzzles of players who connected Studio are solved on the website or in the app (production, 2026-12-19), and the Coach did not see them. Felix: "Do everything as you recommend." Decision `d-20261219-18`.
+
+- **No copy:** the server holds the attempts. `account_training.rs` reads them through the account's owner when the Coach looks something up, and keeps what it read for that turn only, under the bounds of the period.
+- **In `training_overview`:** one read of the whole window (`GET /users/me/attempts/period`, the newest 5,000 judged attempts). The totals gain the puzzles solved elsewhere by place and time, per type with the reasons, and per type this Studio and elsewhere together. The list ends with those not solved elsewhere, each with its attempt number.
+- **Nothing twice:** Studio's attempts reach the server from every computer alike. One made here is recognised by its record: the same puzzle, judged at nearly the same time, the closest pairs first and at most a day apart (`solved_elsewhere`). The server's verdict carries no attempt id, and records from before could not have one.
+- **`account_puzzle`:** one attempt in full by that number (`GET /users/me/attempts/{id}/review`), in the words of a recorded one (`puzzle_line`). What an old attempt does not hold is left out, and so is the number of announced pre-moves, because the route tells today's setting. There is no `[[puzzle:…]]` link and no note for these.
+- **What is missing is said:** no account connected; the account could not be read (offline, a server without the route, a connection that ended, no answer within 15 seconds); older attempts left out; attempts of a kind this version does not know.
+- **The account's owner** serves one request at a time, so each read has its own limit of 10 seconds and then leaves the account to the next submission.
+- **Fixtures:** `chessriddle_training_samples/attempt_review_*.json` and `attempts_of_period.json` are answers of the server's own serializers.
+- **Notice (`personal-coach-notice-accepted-v23`):** a look-up line of its own names the attempts. A connection accepted under `-v22` is asked once more. There is no separate setting.
 
 #### Ways to train (2026-12-17)
 

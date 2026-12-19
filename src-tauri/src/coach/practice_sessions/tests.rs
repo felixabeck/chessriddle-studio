@@ -127,6 +127,7 @@ async fn run_tool(tools: &PracticeSessionTools, arguments: serde_json::Value) ->
 pub(crate) fn tools(store: &Arc<PracticeSessionStore>) -> PracticeSessionTools {
     PracticeSessionTools::new(
         Some(Arc::clone(store)),
+        None,
         "turn-1".into(),
         CancellationToken::new(),
     )
@@ -510,11 +511,12 @@ async fn the_tool_answers_coded_errors() {
     let text = run_tool(&tools, json!({ "session": "missing" })).await;
     assert!(text.contains("\"code\":\"notFound\""), "{text}");
 
-    let without = PracticeSessionTools::new(None, "turn-1".into(), CancellationToken::new());
+    let without = PracticeSessionTools::new(None, None, "turn-1".into(), CancellationToken::new());
     let text = run_tool(&without, json!({})).await;
     assert!(text.contains("\"code\":\"unavailable\""), "{text}");
     let unconfigured = PracticeSessionTools::new(
         Some(Arc::new(PracticeSessionStore::new())),
+        None,
         "turn-1".into(),
         CancellationToken::new(),
     );

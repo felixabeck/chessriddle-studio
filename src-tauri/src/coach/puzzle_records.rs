@@ -21,9 +21,9 @@ use super::{
     },
 };
 use crate::chessriddle_training::{
-    canonical_tree, game_position, play_san, same_position, valid_evaluation_guess,
-    EvaluationVerdict, TrainingFeedback, TrainingGame, TrainingPuzzleType, TrainingTreeNode,
-    TrainingVerdict, MAX_EVALUATION, MAX_FEEDBACK_MOVES, MAX_FEEDBACK_SAN_LENGTH,
+    canonical_tree, game_position, history::AccountAttempt, play_san, same_position,
+    valid_evaluation_guess, EvaluationVerdict, TrainingFeedback, TrainingGame, TrainingPuzzleType,
+    TrainingTreeNode, TrainingVerdict, MAX_EVALUATION, MAX_FEEDBACK_MOVES, MAX_FEEDBACK_SAN_LENGTH,
     MAX_TRAINING_GAME_PLIES, MAX_TRAINING_SUBMISSION_PLIES,
 };
 
@@ -279,6 +279,7 @@ pub(crate) enum PuzzleReason {
     WrongLaterMove,
     TooGoodForWhite,
     TooGoodForBlack,
+    OutsideRange,
     Other,
 }
 
@@ -305,15 +306,40 @@ impl PuzzleReason {
             TrainingFeedback::LineTooShort => Self::LineTooShort,
             TrainingFeedback::Draw { .. } => Self::Draw,
             TrainingFeedback::PlayerMated => Self::OwnKingMated,
-            _ => match wrong_half_move(verdict) {
-                Some(1) => Self::WrongFirstMove,
-                Some(half_move) if half_move % 2 == 1 => Self::WrongLaterMove,
-                _ => Self::Other,
-            },
+            _ => Self::of_half_move(wrong_half_move(verdict)),
         }
     }
 
-    fn label(self) -> &'static str {
+    fn of_half_move(half_move: Option<usize>) -> Self {
+        match half_move {
+            Some(1) => Self::WrongFirstMove,
+            Some(half_move) if half_move % 2 == 1 => Self::WrongLaterMove,
+            _ => Self::Other,
+        }
+    }
+
+    /// The reason of an attempt listed by the account, which tells the server's code and the
+    /// wrong half-move, and of a missed evaluation not in which direction.
+    pub(crate) fn of_account(attempt: &AccountAttempt) -> Self {
+        if attempt.solution_shown {
+            return Self::SolutionShown;
+        }
+        if attempt.kind == TrainingPuzzleType::Evaluation {
+            return Self::OutsideRange;
+        }
+        match attempt.reject_code.as_deref() {
+            Some("misclassified") => Self::WrongType,
+            Some("wrong_position") => Self::WrongBlunder,
+            Some("opponent_defense_weak") => Self::WeakDefence,
+            Some("opponent_response_missing") => Self::MissingReply,
+            Some("line_too_short") => Self::LineTooShort,
+            Some("draw") => Self::Draw,
+            Some("player_mated") => Self::OwnKingMated,
+            _ => Self::of_half_move(attempt.wrong_half_move),
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::SolutionShown => "solution shown",
             Self::WrongType => "only the puzzle type guessed wrong",
@@ -327,6 +353,7 @@ impl PuzzleReason {
             Self::WrongLaterMove => "own later move wrong",
             Self::TooGoodForWhite => "position estimated too good for White",
             Self::TooGoodForBlack => "position estimated too good for Black",
+            Self::OutsideRange => "estimate outside the accepted range",
             Self::Other => "other",
         }
     }
@@ -652,19 +679,31 @@ pub(crate) fn puzzle_totals(rows: &[PuzzleRow]) -> Option<PuzzleTotals> {
     Some(totals)
 }
 
+/// How often each reason is in `reasons`; `None` for none.
+pub(crate) fn reason_counts(reasons: impl IntoIterator<Item = PuzzleReason>) -> Option<String> {
+    let mut counts = BTreeMap::new();
+    for reason in reasons {
+        *counts.entry(reason).or_default() += 1;
+    }
+    counted(&counts)
+}
+
+fn counted(reasons: &BTreeMap<PuzzleReason, u32>) -> Option<String> {
+    let reasons: Vec<String> = reasons
+        .iter()
+        .map(|(reason, count)| format!("{count} {}", reason.label()))
+        .collect();
+    (!reasons.is_empty()).then(|| reasons.join(", "))
+}
+
 impl PuzzleTotals {
     pub(crate) fn text(&self) -> String {
         let mut text = format!(
             "Puzzles: {} right at the first submission, {} right after one that was too short",
             self.right_at_first, self.right_after_short
         );
-        if !self.reasons.is_empty() {
-            let reasons: Vec<String> = self
-                .reasons
-                .iter()
-                .map(|(reason, count)| format!("{count} {}", reason.label()))
-                .collect();
-            text.push_str(&format!("; not right: {}", reasons.join(", ")));
+        if let Some(reasons) = counted(&self.reasons) {
+            text.push_str(&format!("; not right: {reasons}"));
         }
         text.push_str(&format!("; average puzzle rating {}", self.average_rating));
         if let Some(difference) = self.average_difference {

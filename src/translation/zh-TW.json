@@ -3260,6 +3260,7 @@
     "PersonalCoach.Notice.EveryQuestion.Profile": "用你自己的話寫的個人資料：下棋風格、優點、弱點、時間分配、心理狀態以及你寫的其他內容，以及你是否儲存了西洋棋經歷、它有多長和最後修改時間",
     "PersonalCoach.Notice.EveryQuestion.Title": "每次提問",
     "PersonalCoach.Notice.Intro": "為 {{provider}} 同意此說明後，你向教練提出的問題會將以下內容傳送給 {{provider}}。",
+    "PersonalCoach.Notice.LookUp.AccountPuzzles": "連接 ChessRiddle 帳戶後，你在網站、應用程式以及其他電腦上的 Studio 中的題目嘗試：結果、等級分、用時和出錯原因；對於 Coach 仔細查看的題目，還包括局面、你提交的每個變例或估值以及解答",
     "PersonalCoach.Notice.LookUp.Background": "你的西洋棋經歷",
     "PersonalCoach.Notice.LookUp.Databases": "你的資料庫中的棋手、對局和著法統計（已關閉的資料庫除外），以及據此做的對手準備",
     "PersonalCoach.Notice.LookUp.File": "附加到訓練教材的檔案：檔名、各部分的標題、搜尋結果以及教練讀取的部分，以及它從中讀取局面的圖片",

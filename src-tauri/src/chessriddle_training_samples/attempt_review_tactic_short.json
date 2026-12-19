@@ -1,0 +1,107 @@
+{
+  "player_rating": null,
+  "motif": null,
+  "opening_family": null,
+  "opening_name": null,
+  "origin": null,
+  "attempt_id": 4,
+  "created_at": "2025-12-15T10:03:00Z",
+  "is_correct": false,
+  "is_rated": true,
+  "rating_change": -5,
+  "solution_shown": false,
+  "puzzle": {
+    "id": 1,
+    "go_deeper_rated_pin": null,
+    "puzzle_type": "TACTIC",
+    "rating_window_clamp": null,
+    "explanation": null,
+    "tactic_puzzle": {
+      "tactic_rating": 1500,
+      "fen_position": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+      "principal_variation": "f1c4 g8f6 f3g5 d7d5 e4d5 c6a5",
+      "rating_deviation": 76,
+      "popularity": 90
+    },
+    "positional_puzzle": null,
+    "pieceless_puzzle": null,
+    "pre_moves_puzzle": null,
+    "opening_blunder_puzzle": null,
+    "evaluation_puzzle": null,
+    "strategy_puzzle": null,
+    "mixed_puzzle": null,
+    "committed_classification": null,
+    "classification": null
+  },
+  "served": {
+    "puzzle_id": 1,
+    "type": "tactic",
+    "fen_position": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+    "entrance_move_uci": "f1c4",
+    "solution_ply_count": 5,
+    "opening_moves_san": null,
+    "selectable_ply_max": null,
+    "move_number": null,
+    "pre_moves_san": null,
+    "pre_moves_start_fen": null,
+    "pre_moves_start_ply": null
+  },
+  "solution": {
+    "resolved_type": "TACTIC",
+    "source_game_url": null,
+    "correct_variation": "g8f6 f3g5 d7d5 e4d5 c6a5",
+    "correct_move_uci": "g8f6",
+    "actual_eval": null,
+    "actual_blunder_ply": null
+  },
+  "submission": {
+    "variation_tree": {
+      "move": "g8f6",
+      "children": []
+    },
+    "eval_guess": null,
+    "selected_ply": null,
+    "classified_as": null
+  },
+  "result": {
+    "incorrect_move_uci": null,
+    "correct_move_uci": null,
+    "incorrect_move_path": null,
+    "moves_correct": null,
+    "feedback": null,
+    "feedback_descriptor": {
+      "code": "line_too_short",
+      "params": {
+        "context": "final"
+      }
+    },
+    "correct_variation": "g8f6 f3g5 d7d5 e4d5 c6a5",
+    "actual_eval": null,
+    "eval_error": null,
+    "eval_guess": null,
+    "uncapped_eval": null,
+    "eval_scale_engine": null,
+    "engine_version": null,
+    "engine_depth": null,
+    "resolved_type": "TACTIC",
+    "actual_blunder_ply": null,
+    "selected_ply": null,
+    "is_correct": false,
+    "is_on_path_too_short": true,
+    "rating_change": -5,
+    "rating_pending": true,
+    "player_rating": null,
+    "puzzle_rating": 1500,
+    "rated": true,
+    "item_ordinal": 1,
+    "time_ms": 15000,
+    "next_item_available": false,
+    "run_finished": true,
+    "opponent_result_for_item": null,
+    "challenge_completed": false,
+    "winner_id": null,
+    "result_summary": null
+  },
+  "newer_attempt_id": 5,
+  "older_attempt_id": 3
+}

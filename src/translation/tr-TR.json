@@ -3391,6 +3391,7 @@
     "PersonalCoach.Notice.EveryQuestion.Profile": "Kendi sözlerinizle profiliniz: oyun tarzı, güçlü yönler, zayıf yönler, zaman yönetimi, zihinsel taraf ve yazdığınız diğer her şey; ayrıca bir satranç geçmişi kaydedip kaydetmediğiniz, ne kadar uzun olduğu ve en son ne zaman değiştiği",
     "PersonalCoach.Notice.EveryQuestion.Title": "Her soruyla",
     "PersonalCoach.Notice.Intro": "{{provider}} için bu bildirimi kabul ettiğinizde, Antrenöre sorduğunuz sorular {{provider}} sağlayıcısına şunları gönderir.",
+    "PersonalCoach.Notice.LookUp.AccountPuzzles": "Bağlı bir ChessRiddle hesabıyla web sitesindeki, uygulamadaki ve diğer bilgisayarlardaki Studio'daki bulmaca denemeleriniz: sonuçlar, puanlar, süreler ve bir bulmacanın neden yanlış olduğu; Coach'un yakından baktığı bir bulmacada ayrıca konum, gönderdiğiniz her varyant veya tahmin ve çözüm",
     "PersonalCoach.Notice.LookUp.Background": "Satranç geçmişiniz",
     "PersonalCoach.Notice.LookUp.Databases": "Kapattıklarınız dışında veritabanlarınızdaki oyuncular, oyunlar ve hamle istatistikleri ile bunlardan hazırlanan rakip hazırlığı",
     "PersonalCoach.Notice.LookUp.File": "Bir antrenman materyaline eklenmiş dosya: adı, bölümlerinin başlıkları, arama sonuçları ve Antrenörün okuduğu bölümler ile konumlarını okuduğu resimler",

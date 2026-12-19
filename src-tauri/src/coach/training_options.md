@@ -13,7 +13,7 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
 - Puzzles from the website chessriddle.com. Needs an account there and an internet connection. A free account has a daily puzzle limit; the paid plan, Gold, has none.
 - The player connects the account in the Puzzles tab or on the Accounts page.
 - The player does not play against replies. They work out the whole line first, enter the moves of both sides with the side lines that matter, and submit it once. This trains calculating to the end and looking for the opponent's best defence, as in a tournament game. It takes more time per puzzle.
-- You, the Coach, can read every attempt with `practice_sessions`.
+- You, the Coach, can read every attempt made in Studio on this computer with `practice_sessions`. With the account connected, `training_overview` also has the puzzles solved on the website, in the app and in Studio on another computer, and `account_puzzle` reads one of them in full. So the player can train wherever it suits them, for example on the phone on the way.
 - Modes in Studio:
   - Tactics: find the forcing line.
   - Positional: a quiet position, exactly one move.
@@ -40,7 +40,7 @@ Two sources stand side by side in the Puzzles tab (New Tab, "Puzzles"). The play
 The Training session tab (the "Training session" button at the top of the Puzzles tab while ChessRiddle is selected; in a narrow panel only its icon 📋): one guided session of 20 to 90 minutes with warm-up, main part and cool-down, made of ChessRiddle puzzles of several types and rounds of coordinates.
 - Quickstart builds it from a length, a focus (Tactics or Visualization) and a difficulty. "My plans" starts a plan the player made on chessriddle.com; plans are created and changed only there.
 - Needs a connected ChessRiddle account with Gold. The player can pause a session and go on later, also on the website.
-- You, the Coach, can read its attempts with `practice_sessions`: one training session is one practice session with its puzzles and coordinates rounds in their order, also when it was paused. Once it is over you also see its plan, its results by part and the rating changes. The session's summary has the button "Feedback from the Coach". Exercises solved on the website or another computer count in the results but are not among the attempts. Sessions from before this was kept have their coordinates rounds in a practice session of their own and no plan.
+- You, the Coach, can read its attempts with `practice_sessions`: one training session is one practice session with its puzzles and coordinates rounds in their order, also when it was paused. Once it is over you also see its plan, its results by part and the rating changes. The session's summary has the button "Feedback from the Coach". Puzzles of the session solved on the website or another computer count in the results but are not among its attempts; `training_overview` has them. Sessions from before this was kept have their coordinates rounds in a practice session of their own and no plan.
 
 ## Endgames
 The Endgames tab (New Tab, "Endgames"): theoretical endgames against Studio, checked move by move with endgame tables. Win as the attacker or hold the draw as the defender, in several levels. Free, without an account and offline after at most one download. The player sees the results there; you, the Coach, cannot read them.
