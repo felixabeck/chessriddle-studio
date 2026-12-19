@@ -35399,3 +35399,18 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** the capture never set the positions of scroll areas the application does not scroll.
 * **Next step:** reset them and centre the list before the capture.
 * **Proof:** disturbed list offsets before the clicks give one picture.
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### At 200% text size the training tab's variation tree card cuts off the moves and the step buttons
+
+* **ID:** f-20261219-05 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code 2026-12-19, while repairing the verdict picture of run 50473010199 (measured in `chessriddle-training.spec.ts`, scaled layout, 1440x900)
+* **Where:** `src/components/chessriddle/VariationTreeCard.module.css` (`.card`)
+* **Failure scenario:** text size 200%, wrong answer, 900px high window. The card is 318px high, its content 549px. With `overflow: hidden` the wheel cannot reach the rest, so the moves and the first/previous/next/last buttons below the result are out of reach with the mouse.
+* **Defect:** the card's minimum height of 10rem is smaller than the header, the result and the step buttons together, which do not shrink, so the column never scrolls far enough to show them.
+* **Next step:** let the card grow to its fixed parts plus a readable list, so the column scrolls instead.
+* **Proof:** an e2e check that the step buttons lie inside the card at 200%.
