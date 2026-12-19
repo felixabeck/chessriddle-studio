@@ -21662,3 +21662,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** One loader and one line check serve lessons, moves and lines, and nothing unchecked becomes a button. A game whose row moved since its review shows plain text until it is reviewed again. Reversal path: drop the two prompt paragraphs and the `split_game` branch; marks then show their move as text and stored segments keep opening.
 * **Decided by:** Claude Code (Opus 5.5), direct task 2026-12-19, under Felix's order of 2026-12-19 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"13c4b8fe402f09099016d4b96598f8a10058581a2ad63b4c985367c729c1314d","input_sha256":"1fa7b7c2bbb78fa1fc2806c224706c4ba2137d1c70939cc5770c5e27044fa220","kind":"mutation-receipt","operation":"bfa394c84518fedfedbe54c63f7003c2ef2525b56e78b15e946af575e2b15453","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-20"],"target":"decisions-ledger","v":1} -->
+
+### d-20261219-21 — Which total bundle ceiling do the Coach's links to moves and lines of other games ship with?
+
+* **Question:** The links of d-20261219-20 (two new strings in each of the 16 catalogues, the open arrow and the record of which tab shows which linked game) take the total above 4,480,000 B.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,485,000 B; keep Entry at 755,000 B and largest lazy at 790,000 B. Base `7db590b7d`, built in a detached worktree: 752,802 B Entry, 788,612 B largest lazy (`src/routes/index.lazy.tsx`), 4,479,593 B total; candidate: 752,941 B Entry, 788,684 B largest lazy, 4,481,554 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +139 B Entry, +72 B largest lazy, +1,961 B total; no library was added.
+* **Rejected:** Reusing the labels "Go to move" and "Open the game" for the new buttons: a screen reader user would not hear which game opens, or at which move.
+* **Reason:** The base had 407 B of room left; the change is mostly translated text. Reversal path: restore 4,480,000 B once the links leave.
+* **Decided by:** Claude Code (Opus 5.5), 2026-12-19 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"f974e3e47f8556b4605096f4ce33973c65aa8a72b503da97491a87f954aeb81a","input_sha256":"c85a481ddd832ebde6321fe444d97bb5957b7e4e829d89fb1408a45cca02e149","kind":"mutation-receipt","operation":"d8e5b626d98923cfa3db3882da125c90c05d7f7faab361da087315a48334c4e9","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-21"],"target":"decisions-ledger","v":1} -->
