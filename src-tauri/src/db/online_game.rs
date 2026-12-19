@@ -77,6 +77,35 @@ pub(super) fn is_online_game(site: Option<&str>, event: Option<&str>) -> bool {
 mod tests {
     use super::is_online_game;
 
+    #[derive(serde::Deserialize)]
+    struct ContractSite {
+        site: String,
+        platform: Option<String>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Contract {
+        sites: Vec<ContractSite>,
+    }
+
+    /// The renderer's `onlinePlatformOfSite` reads the same file, so the Coach's platform and the
+    /// player card's online flag cannot drift apart on these sites.
+    #[test]
+    fn the_renderer_contract_sites_are_online_exactly_when_they_name_a_platform() {
+        let contract: Contract =
+            serde_json::from_str(include_str!("../../../src/utils/onlineSite.contract.json"))
+                .expect("the online-site contract is valid JSON in the documented shape");
+        assert!(contract.sites.len() >= 20);
+        for entry in contract.sites {
+            assert_eq!(
+                is_online_game(Some(&entry.site), None),
+                entry.platform.is_some(),
+                "{:?}",
+                entry.site
+            );
+        }
+    }
+
     #[test]
     fn servers_and_the_internet_country_code_are_online() {
         for site in [

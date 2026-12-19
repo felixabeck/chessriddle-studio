@@ -44,4 +44,13 @@ describe("reviewGameFacts", () => {
         expect(platformOf("Berlin GER")).toBe("other");
         expect(platformOf("notchess.com")).toBe("other");
     });
+
+    test("an over-the-board tournament relayed by Lichess or Chess.com is not an online game", () => {
+        expect(platformOf("https://lichess.org/broadcast/open/round-1/e9EUk35H/Hr1e4YLg")).toBe(
+            "other",
+        );
+        expect(platformOf("https://lichess.org/study/AbCdEfGh/HgFeDcBa")).toBe("other");
+        expect(platformOf("https://lichess.org")).toBe("other");
+        expect(platformOf("https://www.chess.com/events/open/03-02-04/A-B")).toBe("other");
+    });
 });

@@ -1,0 +1,35 @@
+{
+  "comment": "Sites both online-game rules classify alike. The renderer's onlinePlatformOfSite (src/utils/onlineSite.test.ts) maps each `site` to `platform`; the native is_online_game (src-tauri/src/db/online_game.rs) calls it online exactly when `platform` is not null. Only Lichess, Chess.com and over-the-board sites belong here: other servers are online natively but have no platform in the renderer.",
+  "sites": [
+    { "site": "https://lichess.org/AbCdEfGh", "platform": "lichess" },
+    { "site": "https://en.lichess.org/AbCdEfGh", "platform": "lichess" },
+    { "site": "http://lichess.org/AbCdEfGh", "platform": "lichess" },
+    { "site": "lichess.org INT", "platform": "lichess" },
+    { "site": "lichess.org", "platform": "lichess" },
+    { "site": "Lichess", "platform": "lichess" },
+    { "site": "Chess.com", "platform": "chesscom" },
+    { "site": " Chess.com INT blitz ", "platform": "chesscom" },
+    { "site": "https://www.chess.com/game/live/123", "platform": "chesscom" },
+    { "site": "https://www.chess.com", "platform": "chesscom" },
+    { "site": "https://chess.com", "platform": "chesscom" },
+    { "site": "www.chess.com", "platform": "chesscom" },
+    {
+      "site": "https://lichess.org/broadcast/norway-chess/round-2/e9EUk35H/Hr1e4YLg",
+      "platform": null
+    },
+    { "site": "https://www.lichess.org/broadcast/norway-chess/round-2/e9EUk35H", "platform": null },
+    { "site": "https://lichess.org/study/AbCdEfGh/HgFeDcBa", "platform": null },
+    { "site": "https://lichess.org", "platform": null },
+    { "site": "https://lichess.org/", "platform": null },
+    {
+      "site": "https://www.chess.com/events/2026-esports-world-cup-playoffs/03-02-04/A-B",
+      "platform": null
+    },
+    { "site": "Hybrid - lichess.org", "platform": null },
+    { "site": "notchess.com", "platform": null },
+    { "site": "Berlin chess.com club", "platform": null },
+    { "site": "Bad Wiessee", "platform": null },
+    { "site": "?", "platform": null },
+    { "site": "", "platform": null }
+  ]
+}
