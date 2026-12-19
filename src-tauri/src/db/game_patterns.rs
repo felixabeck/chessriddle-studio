@@ -1399,7 +1399,7 @@ pub async fn index_game_patterns(
     let repository = std::sync::Arc::clone(&state.database_repository);
     let search_cache = std::sync::Arc::clone(&state.search_cache);
     crate::infra::operations::run_native_operation(operation, "index_game_patterns", async move {
-        crate::infra::blocking::BLOCKING_GATEWAY
+        crate::infra::blocking::DATABASE_SCAN_BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
                 index_game_patterns_blocking(
                     &authority,

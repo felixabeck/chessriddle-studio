@@ -565,7 +565,7 @@ pub async fn delete_duplicated_games(
         operation,
         "delete_duplicated_games",
         async move {
-            BLOCKING_GATEWAY
+            DATABASE_SCAN_BLOCKING_GATEWAY
                 .spawn_cancellable(cancellation, move |token| {
                     delete_duplicated_games_blocking(
                         &authority,
@@ -641,7 +641,7 @@ pub async fn delete_empty_games(
     let repository = Arc::clone(&state.database_repository);
     let search_cache = Arc::clone(&state.search_cache);
     crate::infra::operations::run_native_operation(operation, "delete_empty_games", async move {
-        BLOCKING_GATEWAY
+        DATABASE_SCAN_BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
                 delete_empty_games_blocking(&authority, &repository, &search_cache, file, token)
             })

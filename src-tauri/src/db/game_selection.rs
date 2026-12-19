@@ -41,7 +41,7 @@ pub async fn copy_games_to_database(
         operation,
         "copy_games_to_database",
         async move {
-            BLOCKING_GATEWAY
+            DATABASE_SCAN_BLOCKING_GATEWAY
                 .spawn_cancellable(cancellation, move |token| {
                     copy_games_to_database_blocking(
                         &authority,

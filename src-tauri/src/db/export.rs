@@ -170,7 +170,7 @@ pub async fn export_to_pgn(
             &target,
             cancellation,
             move |cancellation| async move {
-                BLOCKING_GATEWAY
+                DATABASE_SCAN_BLOCKING_GATEWAY
                     .spawn_cancellable(cancellation, move |token| {
                         export_to_pgn_blocking(
                             &authority,

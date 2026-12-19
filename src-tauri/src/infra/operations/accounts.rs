@@ -8,7 +8,7 @@ use crate::{
     credentials::LichessAccountHandle,
     db::linked_collections::MAX_ACCOUNT_NAME_BYTES,
     infra::{
-        blocking::BLOCKING_GATEWAY,
+        blocking::{BLOCKING_GATEWAY, DATABASE_SCAN_BLOCKING_GATEWAY},
         path_authority::{
             ArtifactPublication, CommitDurability, DatabaseHandle, FileWorkspaceHandle, PathRef,
         },
@@ -546,7 +546,7 @@ pub(crate) async fn start_account_completion<R, D, F>(
                                 };
                                 #[cfg(test)]
                                 let completion_id = snapshot.id.clone();
-                                let converted = BLOCKING_GATEWAY
+                                let converted = DATABASE_SCAN_BLOCKING_GATEWAY
                                     .spawn_cancellable(cancellation.clone(), move |token| {
                                         #[cfg(test)]
                                         BEFORE_CONVERT.run(&completion_id);
@@ -595,7 +595,7 @@ pub(crate) async fn start_account_completion<R, D, F>(
                         let native = state.clone();
                         #[cfg(test)]
                         let completion_id = snapshot.id.clone();
-                        BLOCKING_GATEWAY
+                        DATABASE_SCAN_BLOCKING_GATEWAY
                             .spawn_cancellable(cancellation.clone(), move |token| {
                                 #[cfg(test)]
                                 {

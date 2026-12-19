@@ -22,7 +22,24 @@ pub static BLOCKING_GATEWAY: Lazy<BlockingGateway> =
 /// against four permits owned by the OS thread that awaits admission, so a test saturates only
 /// its own thread's capacity.
 #[cfg(test)]
-pub static BLOCKING_GATEWAY: Lazy<BlockingGateway> = Lazy::new(BlockingGateway::per_thread);
+pub static BLOCKING_GATEWAY: Lazy<BlockingGateway> =
+    Lazy::new(|| BlockingGateway::per_thread(&THREAD_GATEWAY));
+
+/// Work that goes through a whole database or may build its search index, which takes over a
+/// minute on a large one: position searches, the reference database preload, the content scan,
+/// imports, merges, exports and clean-ups. It has its own permits, so it never keeps short work
+/// waiting: the file freshness checks run on `BLOCKING_GATEWAY` against a 2 s deadline, and missing
+/// it hides the open board, which cancels the very search that was building the index.
+///
+/// The non-nesting rule of `BLOCKING_GATEWAY` holds for both gateways.
+#[cfg(not(test))]
+pub static DATABASE_SCAN_BLOCKING_GATEWAY: Lazy<BlockingGateway> =
+    Lazy::new(|| BlockingGateway::new(BLOCKING_GATEWAY_PERMITS));
+
+/// The test build of the gateway above, with permits per awaiting thread like `BLOCKING_GATEWAY`.
+#[cfg(test)]
+pub static DATABASE_SCAN_BLOCKING_GATEWAY: Lazy<BlockingGateway> =
+    Lazy::new(|| BlockingGateway::per_thread(&THREAD_DATABASE_SCAN_GATEWAY));
 
 /// No closure passed to BLOCKING_GATEWAY may, directly or transitively, call BLOCKING_GATEWAY
 /// again. Acquiring several permits in sequence from an async body is fine; acquiring one inside
@@ -40,12 +57,14 @@ pub struct BlockingGateway {
 enum GatewaySemaphore {
     Explicit(Arc<Semaphore>),
     #[cfg(test)]
-    PerThread,
+    PerThread(&'static std::thread::LocalKey<Arc<Semaphore>>),
 }
 
 #[cfg(test)]
 thread_local! {
     static THREAD_GATEWAY: Arc<Semaphore> = Arc::new(Semaphore::new(BLOCKING_GATEWAY_PERMITS));
+    static THREAD_DATABASE_SCAN_GATEWAY: Arc<Semaphore> =
+        Arc::new(Semaphore::new(BLOCKING_GATEWAY_PERMITS));
 }
 
 /// Source-text scanning shared by the blocking-offload invariant tests in `main.rs`, `chess.rs`,
@@ -745,9 +764,9 @@ impl BlockingGateway {
     }
 
     #[cfg(test)]
-    fn per_thread() -> Self {
+    fn per_thread(permits: &'static std::thread::LocalKey<Arc<Semaphore>>) -> Self {
         Self {
-            semaphore: GatewaySemaphore::PerThread,
+            semaphore: GatewaySemaphore::PerThread(permits),
         }
     }
 
@@ -755,7 +774,7 @@ impl BlockingGateway {
         match &self.semaphore {
             GatewaySemaphore::Explicit(semaphore) => semaphore.clone(),
             #[cfg(test)]
-            GatewaySemaphore::PerThread => THREAD_GATEWAY.with(Arc::clone),
+            GatewaySemaphore::PerThread(permits) => permits.with(Arc::clone),
         }
     }
 
@@ -1544,6 +1563,16 @@ pub(crate) mod tests {
         Vec<ReleaseOnDrop>,
         Vec<tokio::task::JoinHandle<Result<(), Error>>>,
     ) {
+        park_gateway_holders(&BLOCKING_GATEWAY, count).await
+    }
+
+    pub(crate) async fn park_gateway_holders(
+        gateway: &'static BlockingGateway,
+        count: usize,
+    ) -> (
+        Vec<ReleaseOnDrop>,
+        Vec<tokio::task::JoinHandle<Result<(), Error>>>,
+    ) {
         let mut releases = Vec::with_capacity(count);
         let mut workers = Vec::with_capacity(count);
         for _ in 0..count {
@@ -1551,7 +1580,7 @@ pub(crate) mod tests {
             releases.push(ReleaseOnDrop(hold.clone()));
             let (entered_tx, mut entered_rx) = mpsc::unbounded_channel();
             workers.push(tokio::spawn(async move {
-                BLOCKING_GATEWAY
+                gateway
                     .spawn(move || {
                         let _ = entered_tx.send(());
                         hold.wait();

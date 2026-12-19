@@ -40,7 +40,7 @@ use crate::{
     },
     error::Error,
     infra::{
-        blocking::BLOCKING_GATEWAY,
+        blocking::DATABASE_SCAN_BLOCKING_GATEWAY,
         path_authority::{
             classify_probe_error, DatabaseFileTarget, DatabaseHandle, PathOperation,
             ProbeErrorClass,
@@ -2177,7 +2177,7 @@ where
 {
     let lease = progress.lease();
     let permit = acquire_search_request(resources.new_request, &cancellation).await?;
-    BLOCKING_GATEWAY
+    DATABASE_SCAN_BLOCKING_GATEWAY
         .spawn_cancellable(cancellation, move |token| {
             let result = worker(
                 resources.authority,
@@ -5591,6 +5591,59 @@ mod batch_tests {
         }
     }
 
+    /// A search that builds an index holds its permit for a minute or more; the file freshness
+    /// checks on `BLOCKING_GATEWAY` have a 2 s deadline.
+    #[tokio::test]
+    async fn position_searches_do_not_take_the_permits_of_short_work() {
+        use crate::infra::blocking::{
+            tests::park_gateway_holders, BLOCKING_GATEWAY, BLOCKING_GATEWAY_PERMITS,
+        };
+        let (_dir, app, handle, _path, fens) = fixture();
+        let state = app.state::<AppState>();
+        let token = CancellationToken::new();
+        let search = |id: &str| {
+            position_stats_for_operation(
+                &state,
+                app.clone(),
+                id.into(),
+                handle.clone(),
+                fens[0].clone(),
+                None,
+                IndexBuild::Allowed,
+                &token,
+            )
+        };
+        let deadline = std::time::Duration::from_secs(5);
+
+        let (scans, scan_workers) =
+            park_gateway_holders(&DATABASE_SCAN_BLOCKING_GATEWAY, BLOCKING_GATEWAY_PERMITS).await;
+        tokio::time::timeout(deadline, BLOCKING_GATEWAY.spawn(|| Ok(())))
+            .await
+            .expect("short work must not wait for database scans")
+            .unwrap();
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(200), search("waiting"))
+                .await
+                .is_err(),
+            "a search must wait for a database scan permit"
+        );
+        drop(scans);
+        for worker in scan_workers {
+            worker.await.unwrap().unwrap();
+        }
+
+        let (short, short_workers) =
+            park_gateway_holders(&BLOCKING_GATEWAY, BLOCKING_GATEWAY_PERMITS).await;
+        tokio::time::timeout(deadline, search("running"))
+            .await
+            .expect("a search must not need a short-work permit")
+            .unwrap();
+        drop(short);
+        for worker in short_workers {
+            worker.await.unwrap().unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn the_native_entry_answers_one_position_like_the_batch_under_its_callers_token() {
         let (_dir, app, handle, _path, fens) = fixture();
@@ -6242,6 +6295,58 @@ mod tests {
             Err(Error::InvalidInput(message))
                 if message == "workspace entry does not permit this operation"
         ));
+    }
+
+    /// Closing the last pooled connection moves the WAL into the database file. That changes the
+    /// file's modification time but no game, so it must not cost a second index build.
+    #[test]
+    fn an_index_built_over_pending_wal_writes_stays_valid_after_their_checkpoint() {
+        let (_dir, app, handle, database) = loader_test_case(vec![
+            PathOperation::DatabaseRead,
+            PathOperation::DatabaseMutate,
+        ]);
+        let mut writer = SqliteConnection::establish(database.to_str().unwrap()).unwrap();
+        writer
+            .batch_execute(
+                "PRAGMA journal_mode=WAL; PRAGMA wal_checkpoint(TRUNCATE);
+                 CREATE TABLE PendingWrite (value INTEGER);",
+            )
+            .unwrap();
+        // Distinct from any later write's time, whatever the filesystem's clock resolution.
+        let before_build = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&database)
+            .unwrap()
+            .set_modified(before_build)
+            .unwrap();
+        let state = app.state::<AppState>();
+        load_search_index(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            &handle,
+        )
+        .unwrap();
+
+        writer
+            .batch_execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
+        assert_ne!(
+            std::fs::metadata(&database).unwrap().modified().unwrap(),
+            before_build,
+            "the pending write must have reached the database file"
+        );
+        let reloaded = load_search_index_with_build(
+            &state.pgn_path_authority,
+            &state.database_repository,
+            &state.search_cache,
+            &handle,
+            &CancellationToken::new(),
+            IndexBuild::Refused,
+            &|| Ok(()),
+        );
+        assert!(reloaded.is_ok(), "{:?}", reloaded.err());
     }
 
     #[test]

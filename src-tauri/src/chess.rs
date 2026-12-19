@@ -32,7 +32,7 @@ use crate::{
     },
     error::{cancelled_search_error, Error},
     infra::{
-        blocking::BLOCKING_GATEWAY,
+        blocking::{BLOCKING_GATEWAY, DATABASE_SCAN_BLOCKING_GATEWAY},
         path_authority::{DatabaseHandle, EngineExecutable, EngineHandle, PathOperation},
     },
     progress::{begin_progress, update_progress_with_state, ProgressState},
@@ -1681,7 +1681,7 @@ async fn analyze_game_core<R: tauri::Runtime>(
                     _ = cancellation.cancelled() => Err(Error::AnalysisCancelled),
                     permit = state.new_request.clone().acquire_owned() => permit.map_err(|_| Error::Conflict("position search permit unavailable".into())),
                 }?;
-                BLOCKING_GATEWAY
+                DATABASE_SCAN_BLOCKING_GATEWAY
                     .spawn_cancellable(cancellation.clone(), move |worker_cancellation| {
                         novelty_lookup_blocking(
                             &authority,

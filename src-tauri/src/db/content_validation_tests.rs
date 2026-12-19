@@ -766,6 +766,12 @@ async fn content_validation_create_and_migration_run_both_pragmas_and_publish_pa
     warm(&legacy_app, &legacy_handle);
     assert_eq!(migrations::take_content_pragma_counts(), (0, 0));
     assert!(stamp_path(&legacy).exists());
+    // The stamp outlives the checkpoint that closing the last pooled connection runs: the upgrade
+    // left nothing in the WAL that could still change the database file.
+    SqliteConnection::establish(legacy.to_str().unwrap())
+        .unwrap()
+        .batch_execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        .unwrap();
     let state = legacy_app.state::<AppState>();
     assert!(get_db_info_blocking(
         &state.pgn_path_authority,

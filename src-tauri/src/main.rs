@@ -5922,6 +5922,60 @@ mod blocking_offload_scans {
         }
     }
 
+    /// A short-work permit held for a whole-database job delays the file freshness checks past
+    /// their deadline, which hides the open board.
+    #[test]
+    fn whole_database_jobs_are_dispatched_on_the_database_scan_gateway() {
+        use crate::infra::blocking::source_scan::{compact, normalise, Literals};
+        let accounts = include_str!("infra/operations/accounts.rs");
+        let opponents = include_str!("infra/operations/opponents.rs");
+        for (source, worker) in [
+            (include_str!("db/search.rs"), "worker"),
+            (include_str!("db/content_validation.rs"), "scan_worker"),
+            (include_str!("db/mod.rs"), "preload_reference_db_blocking"),
+            (include_str!("db/mod.rs"), "create_indexes_blocking"),
+            (include_str!("chess.rs"), "novelty_lookup_blocking"),
+            (include_str!("db/import.rs"), "convert_import_blocking"),
+            (include_str!("db/merge.rs"), "merge_databases_blocking"),
+            (
+                include_str!("db/game_selection.rs"),
+                "copy_games_to_database_blocking",
+            ),
+            (
+                include_str!("db/game_patterns.rs"),
+                "index_game_patterns_blocking",
+            ),
+            (include_str!("db/export.rs"), "export_to_pgn_blocking"),
+            (
+                include_str!("db/deletion.rs"),
+                "delete_duplicated_games_blocking",
+            ),
+            (
+                include_str!("db/deletion.rs"),
+                "delete_empty_games_blocking",
+            ),
+            (opponents, "import_staged_blocking"),
+            (accounts, "crate::db::convert_pgn_blocking"),
+            (accounts, "crate::db::delete_empty_games_blocking"),
+            (include_str!("db/renumber.rs"), "renumber_games_blocking"),
+        ] {
+            let source = compact(&normalise(source, Literals::Blank));
+            let call = source
+                .match_indices(&format!("{worker}("))
+                .map(|(at, _)| at)
+                .find(|at| !source[..*at].ends_with("fn"))
+                .unwrap_or_else(|| panic!("{worker} must be called"));
+            let gateway = source[..call]
+                .rfind("BLOCKING_GATEWAY.spawn")
+                .unwrap_or_else(|| panic!("{worker} must be dispatched on a gateway"));
+            assert!(
+                source[..gateway].ends_with("DATABASE_SCAN_"),
+                "{worker} must not hold a short-work permit: {}",
+                &source[gateway..call]
+            );
+        }
+    }
+
     #[test]
     fn s4_database_commands_offload_through_named_blocking_functions() {
         let db = DB_SOURCES;

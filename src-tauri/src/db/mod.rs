@@ -104,7 +104,7 @@ use crate::{
     },
     error::{CommittedRemoval, Error},
     infra::{
-        blocking::BLOCKING_GATEWAY,
+        blocking::{BLOCKING_GATEWAY, DATABASE_SCAN_BLOCKING_GATEWAY},
         path_authority::{
             DatabaseDeleteRecovery, DatabaseFileTarget, DatabaseHandle, FileWorkspaceHandle,
             PathOperation, RegularFileMetadata,
@@ -317,6 +317,18 @@ fn resolve_collection_read(
         )?;
     }
     Ok(())
+}
+
+/// Moves committed writes from the WAL into the database file before its identity is recorded.
+/// A search index and a content validation stamp are bound to the file's modification time, and
+/// writes left in the WAL reach the file only when its last pooled connection closes, minutes
+/// later, which would make both look stale although no game changed. PASSIVE never waits: what an
+/// open reader holds back stays in the WAL, and at worst the index or stamp is made once more, so a
+/// failure only logs.
+fn settle_wal(db: &mut SqliteConnection, leaf: &std::ffi::OsStr) {
+    if let Err(error) = db.batch_execute("PRAGMA wal_checkpoint(PASSIVE);") {
+        log::warn!("WAL checkpoint failed for {leaf:?}: {error}");
+    }
 }
 
 fn publish_pending_content_stamp(
@@ -2347,7 +2359,7 @@ pub async fn create_indexes(
     let authority = state.pgn_path_authority.clone();
     let repository = Arc::clone(&state.database_repository);
     crate::infra::operations::run_native_operation(operation, "create_indexes", async move {
-        BLOCKING_GATEWAY
+        DATABASE_SCAN_BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |cancellation| {
                 create_indexes_blocking(&authority, &repository, file, cancellation)
             })
@@ -3358,7 +3370,7 @@ pub async fn preload_reference_db(
     let repository = Arc::clone(&state.database_repository);
     let search_cache = Arc::clone(&state.search_cache);
     crate::infra::operations::run_native_operation(operation, "preload_reference_db", async move {
-        BLOCKING_GATEWAY
+        DATABASE_SCAN_BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
                 preload_reference_db_blocking(&authority, &repository, &search_cache, file, token)
             })

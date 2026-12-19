@@ -80,7 +80,7 @@ pub async fn merge_databases(
     let repository = Arc::clone(&state.database_repository);
     let search_cache = Arc::clone(&state.search_cache);
     crate::infra::operations::run_native_operation(operation, "merge_databases", async move {
-        BLOCKING_GATEWAY
+        DATABASE_SCAN_BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
                 merge_databases_blocking(
                     &authority,

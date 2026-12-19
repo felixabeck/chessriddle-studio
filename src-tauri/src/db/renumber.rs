@@ -91,7 +91,7 @@ pub async fn renumber_games(
         let blocking_order = order.clone();
         let linked_tracked = tracked.clone();
         // `None`: `file` is a linked index, whose PGN file is rewritten instead.
-        let renumbered = BLOCKING_GATEWAY
+        let renumbered = DATABASE_SCAN_BLOCKING_GATEWAY
             .spawn_cancellable(cancellation.clone(), move |token| {
                 if let Some(service) = blocking_authority.collections()? {
                     if service.is_linked_index(&blocking_file, token)? {

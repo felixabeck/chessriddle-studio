@@ -23,7 +23,7 @@ use super::{
 use crate::{
     error::Error,
     infra::{
-        blocking::BLOCKING_GATEWAY,
+        blocking::{BLOCKING_GATEWAY, DATABASE_SCAN_BLOCKING_GATEWAY},
         fs::{
             atomic_replace_at_with_precommit, open_regular_at, require_durable, RegularFileAccess,
         },
@@ -671,7 +671,7 @@ pub(super) async fn schedule<R: tauri::Runtime>(
                 _ = token.cancelled() => return Err(Error::Cancellation),
                 slot = SCAN_SLOT.acquire() => slot.map_err(|_| Error::Cancellation)?,
             };
-            let result = BLOCKING_GATEWAY
+            let result = DATABASE_SCAN_BLOCKING_GATEWAY
                 .spawn_cancellable(token, move |cancellation| {
                     let target = mutate_target(&authority, &file)?;
                     let outcome = scan_worker(&repository, &target, &identity, cancellation);

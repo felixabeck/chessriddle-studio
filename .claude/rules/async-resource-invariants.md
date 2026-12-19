@@ -45,7 +45,9 @@ Incident history: `docs/context/RULE-HISTORY.md` → Async and resource invarian
 * Bound anything that accumulates — logs, caches, registries — and say what the bound is.
 * No closure passed to `BLOCKING_GATEWAY` may, directly or transitively, call `BLOCKING_GATEWAY`
   again. Acquiring several permits in sequence from an async body is fine; acquiring one inside
-  another is the deadlock.
+  another is the deadlock. Work that goes through a whole database or may build its search index runs on
+  `DATABASE_SCAN_BLOCKING_GATEWAY` under the same rule, so short reads with a deadline never wait
+  behind it.
 
 ## DO NOT
 

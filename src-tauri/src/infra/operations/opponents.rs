@@ -9,7 +9,7 @@ use crate::{
     credentials::LichessAccountHandle,
     error::{Error, ErrorPayload},
     infra::{
-        blocking::BLOCKING_GATEWAY,
+        blocking::DATABASE_SCAN_BLOCKING_GATEWAY,
         operations::run_native_operation,
         path_authority::{DatabaseCreateTarget, DatabaseHandle, DatabaseRootHandle},
     },
@@ -345,7 +345,7 @@ async fn import_core<R: tauri::Runtime>(
     let native = state.clone();
     let conversion_app = app.clone();
     let progress_id = format!("conversion:{ticket}");
-    BLOCKING_GATEWAY
+    DATABASE_SCAN_BLOCKING_GATEWAY
         .spawn_cancellable(cancellation.clone(), move |token| {
             import_staged_blocking(&native, request, staged, conversion_app, progress_id, token)
         })

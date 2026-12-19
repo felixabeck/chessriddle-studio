@@ -27,6 +27,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Studio fetches the new games of these accounts by itself when it starts, so your statistics and the Coach stay up to date without a click.
 - A game without a start time that you saved into an account's file, for example one opened from Chess.com, no longer stops every later download of that account.
 
+### Databases
+
+- A repertoire or game no longer disappears and comes back every few seconds with "The file is not responding" while Studio prepares a large database for searching. Long database work, such as searches, imports and merges, no longer holds up the check of your open files.
+- Studio no longer prepares a database again when none of its games changed. Databases you already have may be prepared one last time.
+
 ### Coach
 
 - The mistake tally can count games of one time control only, so rapid games with full notes no longer mix with your classical statistics. The buttons appear beside the tally once your game notes cover more than one time control. Your choice is remembered and also applies to the kept counts of your principles and to new training reviews.

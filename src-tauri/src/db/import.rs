@@ -62,7 +62,7 @@ pub(super) async fn convert_pgn_command_core<R: tauri::Runtime>(
     let repository = Arc::clone(&state.database_repository);
     let search_cache = Arc::clone(&state.search_cache);
     crate::infra::operations::run_native_operation(operation, "convert_pgn", async move {
-        BLOCKING_GATEWAY
+        DATABASE_SCAN_BLOCKING_GATEWAY
             .spawn_cancellable(cancellation, move |token| {
                 convert_import_blocking(
                     &authority,
@@ -767,6 +767,7 @@ pub(crate) fn write_into_database<R: tauri::Runtime, T>(
             })
         })?;
         if content_validated {
+            settle_wal(db, target.leaf());
             content_validation::publish_committed_pass(repository, authority, database, &target);
         }
         Ok(())
@@ -1086,6 +1087,8 @@ pub(super) fn generate_search_index_locked(
 
     info!("Generating search index for {:?}", target.path());
     let start = Instant::now();
+
+    settle_wal(db, target.leaf());
 
     let source = IndexSource::from_database_identity(&repository.database_identity_expected(
         target,

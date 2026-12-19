@@ -1357,6 +1357,7 @@ impl DatabaseRepository {
                             });
                         #[cfg(test)]
                         { *worker_job.content_pragma_counts.lock() = migrations::take_content_pragma_counts(); }
+                        super::settle_wal(&mut connection, &leaf);
                         let committed_probe = crate::infra::fs::probe_regular_file_at(&parent, &leaf);
                         if let Ok(probe) = &committed_probe {
                             if let Some(record) = worker_entry.upgrade.lock().as_mut() {
