@@ -8,6 +8,15 @@ export const MOSAIC_DIVIDER_ALLOWANCE_PX = 6;
  * (BestMoves.module.css) fits there with depth shown and a few title characters.
  */
 export const ENGINE_AREA_FLOOR_REM = PANE_FLOOR_REM;
+/** The text and padding of a tab beside the board, which grow with the text size. */
+const TAB_LINE_REM = 2.25;
+/** The fixed rest: borders, padding and margins of the line (BoardTabList) and of its tile. */
+const TAB_LINE_FRAME_PX = 25;
+
+/** The least height of the tabs beside the board: their one line stays whole. */
+export function tabsAreaFloor(rootFont: number) {
+    return TAB_LINE_REM * rootFont + TAB_LINE_FRAME_PX;
+}
 
 /** The least width that gives each of `panes` side-by-side panes its floor. */
 function paneFloorWidth(panes: number, rootFont: number) {
@@ -40,54 +49,69 @@ const HALF_DIVIDER_PX = MOSAIC_DIVIDER_ALLOWANCE_PX / 2;
 // many pixels is met.
 const FLOOR_TOLERANCE_PX = 1e-6;
 
+type Axis = MosaicParent<string>["direction"];
+/** A leaf's pixels along an axis: its floor (0 for none), or the least it keeps when pushed. */
+type LeafPixels<Leaf extends string> = (leaf: Leaf, axis: Axis) => number;
+type PaneSize = { width: number; height: number };
+
 /**
- * The least width a subtree needs so that every leaf gets its `leafFloor` pixels. Inside a row
- * each side with a floor also reserves its half of the row's divider, the same half that
+ * The least size along `axis` a subtree needs so that every leaf gets its `leafFloor` pixels.
+ * Along a split each side with a floor also reserves its half of the divider, the same half that
  * `enforceLeafFloors` takes off that side's share.
  */
-function floorWidth<Leaf extends string>(
+function floorSize<Leaf extends string>(
     node: MosaicNode<Leaf>,
-    leafFloor: (leaf: Leaf) => number,
+    axis: Axis,
+    leafFloor: LeafPixels<Leaf>,
 ): number {
-    if (typeof node === "string") return leafFloor(node);
-    const first = floorWidth(node.first, leafFloor);
-    const second = floorWidth(node.second, leafFloor);
-    if (node.direction === "column") return Math.max(first, second);
+    if (typeof node === "string") return leafFloor(node, axis);
+    const first = floorSize(node.first, axis, leafFloor);
+    const second = floorSize(node.second, axis, leafFloor);
+    if (node.direction !== axis) return Math.max(first, second);
     const side = (floor: number) => (floor > 0 ? floor + HALF_DIVIDER_PX : 0);
     return side(first) + side(second);
 }
 
 /**
- * Moves each row divider just far enough that every leaf of a `width`-pixel arrangement keeps
- * its `leafFloor` pixels (0 for no floor). A row whose two sides cannot both fit keeps its
- * divider. Untouched subtrees keep their identity, and so does the whole tree when nothing moves.
+ * Moves each divider just far enough that every leaf of an arrangement of this size keeps its
+ * `leafFloor` pixels. A split whose two sides cannot both fit keeps its divider, and so does every
+ * split along an axis without a size (0). Untouched subtrees keep their identity, and so does the
+ * whole tree when nothing moves.
  */
 export function enforceLeafFloors<Leaf extends string>(
     node: MosaicNode<Leaf>,
-    width: number,
-    leafFloor: (leaf: Leaf) => number,
+    size: PaneSize,
+    leafFloor: LeafPixels<Leaf>,
 ): MosaicNode<Leaf> {
-    if (typeof node === "string" || !(width > 0)) return node;
-    if (node.direction === "column") {
-        const first = enforceLeafFloors(node.first, width, leafFloor);
-        const second = enforceLeafFloors(node.second, width, leafFloor);
-        return first === node.first && second === node.second ? node : { ...node, first, second };
-    }
+    if (typeof node === "string") return node;
+    const axis = node.direction;
+    const length = axis === "row" ? size.width : size.height;
     const current = node.splitPercentage ?? 50;
     let split = current;
-    const firstFloor = floorWidth(node.first, leafFloor);
-    const secondFloor = floorWidth(node.second, leafFloor);
-    const least = firstFloor > 0 ? ((firstFloor + HALF_DIVIDER_PX) / width) * 100 : 0;
-    const most = secondFloor > 0 ? 100 - ((secondFloor + HALF_DIVIDER_PX) / width) * 100 : 100;
-    if (least <= most + (FLOOR_TOLERANCE_PX / width) * 100) {
-        // The tolerance may let a bound pass a hair outside 0-100, which Mosaic and storage reject.
-        const clamped = Math.min(Math.max(current, least), most);
-        split = Math.min(Math.max(clamped, 0), 100);
+    if (length > 0) {
+        const firstFloor = floorSize(node.first, axis, leafFloor);
+        const secondFloor = floorSize(node.second, axis, leafFloor);
+        const least = firstFloor > 0 ? ((firstFloor + HALF_DIVIDER_PX) / length) * 100 : 0;
+        const most = secondFloor > 0 ? 100 - ((secondFloor + HALF_DIVIDER_PX) / length) * 100 : 100;
+        if (least <= most + (FLOOR_TOLERANCE_PX / length) * 100) {
+            // The tolerance may let a bound pass a hair outside 0-100, which Mosaic and storage
+            // reject.
+            const clamped = Math.min(Math.max(current, least), most);
+            split = Math.min(Math.max(clamped, 0), 100);
+        }
     }
-    // Each side's own share excludes its half of this row's divider, as its floor did above.
-    const firstWidth = (width * split) / 100;
-    const first = enforceLeafFloors(node.first, firstWidth - HALF_DIVIDER_PX, leafFloor);
-    const second = enforceLeafFloors(node.second, width - firstWidth - HALF_DIVIDER_PX, leafFloor);
+    // Each side's own share excludes its half of this divider, as its floor did above.
+    const firstLength = (length * split) / 100;
+    const side = (child: MosaicNode<Leaf>, share: number) => {
+        const own = Math.max(share - HALF_DIVIDER_PX, 0);
+        return enforceLeafFloors(
+            child,
+            axis === "row" ? { ...size, width: own } : { ...size, height: own },
+            leafFloor,
+        );
+    };
+    const first = side(node.first, firstLength);
+    const second = side(node.second, length - firstLength);
     if (first === node.first && second === node.second && split === current) return node;
     return { ...node, first, second, splitPercentage: split };
 }
@@ -97,22 +121,18 @@ const PUSHED_PANE_HEIGHT_REM = 3;
 /** Least width a pane keeps while a divider pushes it: the grip, icon and start of its title. */
 const PUSHED_PANE_WIDTH_REM = 8;
 
-type Axis = MosaicParent<string>["direction"];
-/** A leaf's least pixels along an axis. */
-type LeafLeast<Leaf extends string> = (leaf: Leaf, axis: Axis) => number;
-
 /**
- * The least pixels each leaf keeps while a divider pushes it. `leafFloor` is the width floor of
+ * The least pixels each leaf keeps while a divider pushes it. `leafFloor` is the floor of
  * `enforceLeafFloors`, which a leaf with one keeps together with its dividers' allowance.
  */
 function pushedPaneLeast<Leaf extends string>(
     rootFont: number,
-    leafFloor: (leaf: Leaf) => number,
-): LeafLeast<Leaf> {
+    leafFloor: LeafPixels<Leaf>,
+): LeafPixels<Leaf> {
     return (leaf, axis) => {
-        if (axis === "column") return PUSHED_PANE_HEIGHT_REM * rootFont;
-        const floor = leafFloor(leaf);
-        return floor > 0 ? floor + MOSAIC_DIVIDER_ALLOWANCE_PX : PUSHED_PANE_WIDTH_REM * rootFont;
+        const floor = leafFloor(leaf, axis);
+        if (floor > 0) return floor + MOSAIC_DIVIDER_ALLOWANCE_PX;
+        return (axis === "column" ? PUSHED_PANE_HEIGHT_REM : PUSHED_PANE_WIDTH_REM) * rootFont;
     };
 }
 
@@ -125,7 +145,7 @@ function leastSize<Leaf extends string>(
     node: MosaicNode<Leaf>,
     axis: Axis,
     size: number,
-    leafLeast: LeafLeast<Leaf>,
+    leafLeast: LeafPixels<Leaf>,
 ): number {
     if (typeof node === "string") return Math.min(size, leafLeast(node, axis));
     if (node.direction !== axis) {
@@ -152,7 +172,7 @@ function resizeAtEdge<Leaf extends string>(
     from: number,
     to: number,
     edge: MosaicBranch,
-    leafLeast: LeafLeast<Leaf>,
+    leafLeast: LeafPixels<Leaf>,
 ): MosaicNode<Leaf> {
     if (typeof node === "string" || from === to || !(to > 0)) return node;
     const resizeChild = (child: MosaicNode<Leaf>, childFrom: number, childTo: number) =>
@@ -188,7 +208,7 @@ function moveDivider<Leaf extends string>(
     next: MosaicNode<Leaf>,
     width: number,
     height: number,
-    leafLeast: LeafLeast<Leaf>,
+    leafLeast: LeafPixels<Leaf>,
 ): MosaicNode<Leaf> | null {
     if (
         next === shown ||
@@ -240,14 +260,15 @@ export function resizeBesideDivider<Leaf extends string>(
     start: MosaicNode<Leaf>,
     shown: MosaicNode<Leaf>,
     next: MosaicNode<Leaf>,
-    { width, height }: { width: number; height: number },
+    { width, height }: PaneSize,
     rootFont: number,
-    leafFloor: (leaf: Leaf) => number,
+    leafFloor: LeafPixels<Leaf>,
 ): MosaicNode<Leaf> {
-    // A divider stopped by a floor must not move the panes behind it, so it stops first.
-    const stopped = enforceLeafFloors(next, width, leafFloor);
+    // A divider stopped by a width floor must not move the panes behind it, so it stops first. One
+    // that reaches a height floor passes the push on, as at a title bar.
+    const stopped = enforceLeafFloors(next, { width, height: 0 }, leafFloor);
     if (!(width > 0 && height > 0)) return stopped;
     const leafLeast = pushedPaneLeast(rootFont, leafFloor);
     const resized = moveDivider(start, shown, stopped, width, height, leafLeast);
-    return resized ? enforceLeafFloors(resized, width, leafFloor) : stopped;
+    return resized ? enforceLeafFloors(resized, { width, height }, leafFloor) : stopped;
 }

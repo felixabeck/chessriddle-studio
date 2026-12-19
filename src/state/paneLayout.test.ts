@@ -103,7 +103,8 @@ test("arrangementFitsWidth checks pane floors and divider allowance at the root 
     expect(arrangementFitsWidth(fourPanes, 2578, 32)).toBe(true);
 });
 
-const engineFloor = (leaf: string) => (leaf.startsWith("engine:") ? 320 : 0);
+const engineFloor = (leaf: string, axis: "row" | "column") =>
+    axis === "row" && leaf.startsWith("engine:") ? 320 : 0;
 const least = ((320 + MOSAIC_DIVIDER_ALLOWANCE_PX / 2) / 1000) * 100;
 
 test("enforceLeafFloors moves a row divider only as far as an engine leaf's floor", () => {
@@ -113,12 +114,12 @@ test("enforceLeafFloors moves a row divider only as far as an engine leaf's floo
         second: "engine:b",
         splitPercentage: 5,
     };
-    expect(enforceLeafFloors(narrowFirst, 1000, engineFloor)).toEqual({
+    expect(enforceLeafFloors(narrowFirst, { width: 1000, height: 0 }, engineFloor)).toEqual({
         ...narrowFirst,
         splitPercentage: least,
     });
     const narrowSecond = { ...narrowFirst, splitPercentage: 95 };
-    expect(enforceLeafFloors(narrowSecond, 1000, engineFloor)).toEqual({
+    expect(enforceLeafFloors(narrowSecond, { width: 1000, height: 0 }, engineFloor)).toEqual({
         ...narrowFirst,
         splitPercentage: 100 - least,
     });
@@ -129,7 +130,9 @@ test("enforceLeafFloors moves a row divider only as far as an engine leaf's floo
         second: "engine:a",
         splitPercentage: 2,
     };
-    expect(enforceLeafFloors(besideBoard, 1000, engineFloor)).toBe(besideBoard);
+    expect(enforceLeafFloors(besideBoard, { width: 1000, height: 0 }, engineFloor)).toBe(
+        besideBoard,
+    );
 });
 
 test("enforceLeafFloors keeps identity when nothing moves and leaves impossible rows alone", () => {
@@ -138,15 +141,15 @@ test("enforceLeafFloors keeps identity when nothing moves and leaves impossible 
         first: "left",
         second: { direction: "row", first: "engine:a", second: "engine:b" },
     };
-    expect(enforceLeafFloors(wide, 1000, engineFloor)).toBe(wide);
+    expect(enforceLeafFloors(wide, { width: 1000, height: 0 }, engineFloor)).toBe(wide);
     const tooNarrow: MosaicNode<string> = {
         direction: "row",
         first: "engine:a",
         second: "engine:b",
         splitPercentage: 10,
     };
-    expect(enforceLeafFloors(tooNarrow, 600, engineFloor)).toBe(tooNarrow);
-    expect(enforceLeafFloors(tooNarrow, 0, engineFloor)).toBe(tooNarrow);
+    expect(enforceLeafFloors(tooNarrow, { width: 600, height: 0 }, engineFloor)).toBe(tooNarrow);
+    expect(enforceLeafFloors(tooNarrow, { width: 0, height: 0 }, engineFloor)).toBe(tooNarrow);
 });
 
 test("enforceLeafFloors sums the floors of a nested row and recurses into its share", () => {
@@ -165,7 +168,7 @@ test("enforceLeafFloors sums the floors of a nested row and recurses into its sh
         },
         splitPercentage: 80,
     };
-    const result = enforceLeafFloors(nested, 1000, engineFloor);
+    const result = enforceLeafFloors(nested, { width: 1000, height: 0 }, engineFloor);
     if (typeof result === "string" || typeof nested === "string") throw new Error("row expected");
     const nestedFloor = 320 + MOSAIC_DIVIDER_ALLOWANCE_PX + 320;
     expect(result.splitPercentage).toBeCloseTo(
@@ -193,7 +196,7 @@ test("enforceLeafFloors clamps a one-engine row nested in a row clamped to its f
         second: { direction: "row", first: "topRight", second: "engine:a", splitPercentage: 90 },
         splitPercentage: 80,
     };
-    const result = enforceLeafFloors(nested, 1000, engineFloor);
+    const result = enforceLeafFloors(nested, { width: 1000, height: 0 }, engineFloor);
     if (typeof result === "string") throw new Error("row expected");
     const inner = result.second;
     if (typeof inner === "string") throw new Error("row expected");
@@ -220,7 +223,7 @@ test("enforceLeafFloors meets a nested floor at widths whose percentages round",
         splitPercentage: 80,
     };
     for (const width of [974, 1163, 1184]) {
-        const result = enforceLeafFloors(nested, width, engineFloor);
+        const result = enforceLeafFloors(nested, { width: width, height: 0 }, engineFloor);
         if (typeof result === "string") throw new Error("row expected");
         const column = result.second;
         if (typeof column === "string") throw new Error("column expected");
@@ -246,7 +249,9 @@ test("enforceLeafFloors keeps every split within 0-100 at a floor met only withi
         splitPercentage: 80,
     };
     for (let width = 972; width <= 2500; width++) {
-        for (const split of splits(enforceLeafFloors(nested, width, engineFloor))) {
+        for (const split of splits(
+            enforceLeafFloors(nested, { width: width, height: 0 }, engineFloor),
+        )) {
             expect(split).toBeGreaterThanOrEqual(0);
             expect(split).toBeLessThanOrEqual(100);
         }
@@ -450,4 +455,36 @@ test("a drag keeps Mosaic's own result when nothing moved, nothing is measured o
     );
     expect(drag(shown, moved, "topRight")).toBe(moved);
     expect(drag(shown, moved, row("database", "topRight", 50))).toBe(moved);
+});
+
+/** The engine's width floor and a 60px height floor for the tabs. */
+const tabsFloor = (leaf: string, axis: "row" | "column") =>
+    axis === "column" ? (leaf === "topRight" ? 60 : 0) : engineFloor(leaf, axis);
+
+test("enforceLeafFloors gives the tabs back the height of their line", () => {
+    // Stored with 20px for the tabs, between Repertoire and the notation.
+    const stored = row("left", column(column("repertoire", "topRight", 80), "bottomRight", 10), 50);
+    const result = enforceLeafFloors(stored, { width: 1000, height: 1000 }, tabsFloor);
+    const heights = sizes(result, "column", 1000);
+    expect(heights.topRight).toBeGreaterThanOrEqual(60);
+    expect(heights.topRight).toBeLessThan(70);
+    expect(heights.repertoire + heights.topRight + heights.bottomRight).toBeCloseTo(1000, 2);
+    // Its split across the width is untouched, and without a measured height nothing moves.
+    expect(result).toMatchObject({ direction: "row", splitPercentage: 50 });
+    expect(enforceLeafFloors(stored, { width: 1000, height: 0 }, tabsFloor)).toBe(stored);
+    // Enough room: nothing moves.
+    const roomy = column("topRight", "bottomRight", 50);
+    expect(enforceLeafFloors(roomy, { width: 1000, height: 1000 }, tabsFloor)).toBe(roomy);
+});
+
+test("tabs pushed to their line keep it and pass the push on", () => {
+    // Database 400, tabs 100, notation 500; the line above the notation goes up by 150.
+    const pair = column("database", "topRight", 80);
+    const shown = column(pair, "bottomRight", 50);
+    const dragged = column(pair, "bottomRight", 35);
+    const result = resizeBesideDivider(shown, shown, dragged, dragSize, 16, tabsFloor);
+    const heights = sizes(result, "column", 1000);
+    expect(heights.topRight).toBeCloseTo(66, 1);
+    expect(heights.database).toBeCloseTo(284, 1);
+    expect(heights.bottomRight).toBeCloseTo(650, 1);
 });

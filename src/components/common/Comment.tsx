@@ -80,6 +80,14 @@ function sliceNotation(
   });
 }
 
+/** A semicolon at the end that stands apart from the word before it, or has none: no punctuation. */
+const STRAY_SEMICOLON = /(?<!\S);\s*$/;
+
+/** Where the text before a game reference ends: without a stray semicolon that leads to it. */
+function proseEnd(text: string, referenceStart: number): number {
+  return STRAY_SEMICOLON.exec(text.slice(0, referenceStart))?.index ?? referenceStart;
+}
+
 function decorate(
   nodes: CommentNotationNode[],
   multipleLine: boolean,
@@ -109,7 +117,10 @@ function decorate(
     for (const reference of references) {
       parts.push(
         <Fragment key={`text-${reference.start}`}>
-          {renderNotation(sliceNotation(node.content, previous, reference.start), multipleLine)}
+          {renderNotation(
+            sliceNotation(node.content, previous, proseEnd(text, reference.start)),
+            multipleLine,
+          )}
         </Fragment>,
       );
       parts.push(

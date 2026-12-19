@@ -299,3 +299,40 @@ test("a move's comments show the player's first, then the Coach's in its look", 
   });
   expect(container.children).toHaveLength(0);
 });
+
+test.each([
+  // Alone before the game, at the start of the comment or apart from the word before it.
+  { before: ";", shown: "" },
+  { before: "Good for White ;", shown: "Good for White " },
+  { before: "Good for White ; ", shown: "Good for White " },
+  // After a word it is punctuation.
+  { before: "Good for White; ", shown: "Good for White; " },
+])(
+  "a stray semicolon before a game reference is not shown: '$before'",
+  async ({ before, shown }) => {
+    const label = "0-1 Veld,E-Leijen,P (2158)";
+    await act(async () =>
+      root.render(
+        <GameReferenceContext.Provider value={vi.fn()}>
+          <Comment comment={`${before}${label} ICCF 2020; a5 ; b5`} />
+        </GameReferenceContext.Provider>,
+      ),
+    );
+    expect(container.querySelector("button")?.textContent).toContain(label);
+    expect(container.textContent).toBe(`${shown}${label} ICCF 2020; a5 ; b5`);
+  },
+);
+
+test("a semicolon between two game references stays with the first one's text", async () => {
+  const first = "0-1 Veld,E-Leijen,P (2158) 2020 (3)";
+  const second = "1-0 Straka,Z (2543)-Hacker,C (2512) 2018 (4)";
+  await act(async () =>
+    root.render(
+      <GameReferenceContext.Provider value={vi.fn()}>
+        <Comment comment={`${first}; ${second}`} />
+      </GameReferenceContext.Provider>,
+    ),
+  );
+  expect(container.querySelectorAll("button")).toHaveLength(2);
+  expect(container.textContent).toBe(`${first}; ${second}`);
+});

@@ -367,9 +367,9 @@ function assertHierarchyStyles(metrics: HierarchyMetrics, view: "inline" | "tabl
     expect(metrics.variationSanWeight, `${view} variation SAN font-weight`).toBeLessThan(
         metrics.mainSanWeight,
     );
-    // The first move of a side line (3...f5) stands out from the moves after it.
+    // The first move of a side line (3...f5) is bolder than the moves after it, not larger.
     expect(metrics.lineStartSize, `${view} side line's first move font-size`).toBe(
-        metrics.mainSanSize,
+        metrics.variationSanSize,
     );
     expect(metrics.lineStartWeight, `${view} side line's first move font-weight`).toBe(700);
     // Sheet row 72: 500, one step above the comments' 400, so side-line moves stay readable.

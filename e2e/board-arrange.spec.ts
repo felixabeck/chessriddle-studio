@@ -907,6 +907,81 @@ test("board-arrange: a line between stacked panes resizes only the panes it touc
     await expectHeight(notation, before.notation);
 });
 
+for (const fontScale of [100, 200]) {
+    test(`board-arrange: the tabs keep their whole line at ${fontScale}% text size`, async ({
+        page,
+        mockScenario,
+    }) => {
+        await mockScenario({});
+        // Stored with the tabs squeezed to about 20px below Database.
+        await seedBoardLayouts(page, {
+            direction: "row",
+            first: "left",
+            splitPercentage: 45,
+            second: {
+                direction: "column",
+                first: {
+                    direction: "column",
+                    first: "database",
+                    second: "topRight",
+                    splitPercentage: 95,
+                },
+                second: "bottomRight",
+                splitPercentage: 45,
+            },
+        });
+        await page.addInitScript(
+            (scale) => localStorage.setItem("font-size", JSON.stringify(scale)),
+            fontScale,
+        );
+        await openAnalysisBoard(page);
+
+        const database = page.locator('[data-panel-area="database"]');
+        const tabs = page.locator("#topRight");
+        const notation = page.locator("#bottomRight");
+        await expect(database).toBeVisible();
+        // The line's margin and border below it take 5px; 3px more allow for rounding.
+        const LINE_FRAME_PX = 5;
+        const ROUNDING_PX = 3;
+        /** From the end of the tab line to the end of its pane, which clips what reaches further. */
+        const roomBelowLine = () =>
+            tabs.evaluate((element) => {
+                const pane = element.getBoundingClientRect();
+                const line = element.querySelector('[role="tablist"]')!.getBoundingClientRect();
+                return line.top < pane.top ? -1 : pane.bottom - line.bottom;
+            });
+        /** The line is whole, and the pane is no higher than it needs. */
+        const expectTabsAtTheirLine = async () => {
+            await expect.poll(roomBelowLine).toBeGreaterThanOrEqual(LINE_FRAME_PX);
+            expect(await roomBelowLine()).toBeLessThan(LINE_FRAME_PX + ROUNDING_PX);
+        };
+        await expectTabsAtTheirLine();
+
+        // Pushed up further, the tabs keep their line and Database gives way.
+        const before = (await database.boundingBox())!.height;
+        const pane = (await tabs.boundingBox())!;
+        const x = pane.x + pane.width / 2;
+        const y = (pane.y + pane.height + (await notation.boundingBox())!.y) / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y - 60, { steps: 6 });
+        await expect
+            .poll(async () => (await database.boundingBox())!.height)
+            .toBeLessThan(before - 50);
+        await expectTabsAtTheirLine();
+        await page.mouse.up();
+        await expectTabsAtTheirLine();
+
+        // A lower window shrinks every pane in proportion, but not the tabs below their line.
+        const notationBefore = (await notation.boundingBox())!.height;
+        await page.setViewportSize({ width: 1440, height: 700 });
+        await expect
+            .poll(async () => (await notation.boundingBox())!.height)
+            .toBeLessThan(notationBefore - 50);
+        await expectTabsAtTheirLine();
+    });
+}
+
 test("board-arrange: a narrowed engine card keeps a compact header and stops at its floor", async ({
     page,
     mockScenario,

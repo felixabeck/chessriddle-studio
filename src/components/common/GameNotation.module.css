@@ -254,10 +254,9 @@
   color: var(--cf-primary);
 }
 
-/* The first move of a side line: main-line size and the heaviest weight in the notation, so the
-   lines at a branch can be told apart at a glance. */
+/* The first move of a side line is only bolder, so the lines at a branch can be told apart at a
+   glance. A larger one read as the better move. */
 .lineStartMove {
-  --notation-scale: 1;
   --notation-move-font-weight: 700;
 }
 

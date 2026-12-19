@@ -53,6 +53,7 @@ import {
   enforceLeafFloors,
   needsTwoPaneStack,
   resizeBesideDivider,
+  tabsAreaFloor,
 } from "@/state/paneLayout";
 import BoardArrangeOverlay from "./BoardArrangeOverlay";
 import { BoardNotationVisibilityContext } from "./boardNotationVisibility";
@@ -273,15 +274,19 @@ export default function BoardTabLayout({
   const useArrangement =
     arrangeable && !stacked && arrangementFitsWidth(displayedArrangement, width, rootFont);
   const tabsHidden = useArrangement && tabsHiddenHere;
-  // A pulled-out engine card never gets narrower than its compact header, whether a divider
-  // is dragged, the window shrinks, or a narrower split was stored before.
+  // A pulled-out engine card never gets narrower than its compact header, and the tabs never lower
+  // than their line, whether a divider is dragged, the window shrinks, or a smaller split was
+  // stored before.
   const leafFloor = useCallback(
-    (leaf: BoardAreaId) => (isEngineArea(leaf) ? ENGINE_AREA_FLOOR_REM * rootFont : 0),
+    (leaf: BoardAreaId, axis: "row" | "column") => {
+      if (axis === "row") return isEngineArea(leaf) ? ENGINE_AREA_FLOOR_REM * rootFont : 0;
+      return leaf === "topRight" ? tabsAreaFloor(rootFont) : 0;
+    },
     [rootFont],
   );
   const mosaicArrangement = useMemo(
-    () => enforceLeafFloors(displayedArrangement, width, leafFloor),
-    [displayedArrangement, width, leafFloor],
+    () => enforceLeafFloors(displayedArrangement, { width, height }, leafFloor),
+    [displayedArrangement, width, height, leafFloor],
   );
   // The arrangement when the current divider drag began. Every press forgets the previous drag's.
   const dragStart = useRef<MosaicNode<BoardAreaId> | null>(null);
