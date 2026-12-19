@@ -2,6 +2,12 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
+## Unreleased
+
+### Analysis board
+
+- You can see the pieces move again when you step through a game. The movement used to lose its start while the rest of the window was still being drawn, so a piece could jump straight to its square. Every movement is now shown in full, and all three speeds of "Piece Animation" are a little slower. If you chose "Slow" because "Normal" was too short to see, try "Normal" again.
+
 ## 1.15.0
 
 ### Analysis board

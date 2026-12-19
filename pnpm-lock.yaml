@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@lichess-org/chessground@10.1.1':
-    hash: c44159fb7c1bfb87eb52be226f455224892b87c0162f84ecb04edd28acf2e50f
+    hash: a39a8178a6541db00bf4e10399334115cfecd06d5bbec8a98503bed7e86990b1
     path: patches/@lichess-org__chessground@10.1.1.patch
   '@mantine/hooks@8.3.14':
     hash: c471a1b44db2b7212c20557a0f597f1756be7e7ea87dc2375addce17e0489f13
@@ -27,7 +27,7 @@ importers:
         version: 18.0.1(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@lichess-org/chessground':
         specifier: ^10.1.1
-        version: 10.1.1(patch_hash=c44159fb7c1bfb87eb52be226f455224892b87c0162f84ecb04edd28acf2e50f)
+        version: 10.1.1(patch_hash=a39a8178a6541db00bf4e10399334115cfecd06d5bbec8a98503bed7e86990b1)
       '@mantine/charts':
         specifier: ^8.3.14
         version: 8.3.14(@mantine/core@8.3.14(@mantine/hooks@8.3.14(patch_hash=c471a1b44db2b7212c20557a0f597f1756be7e7ea87dc2375addce17e0489f13)(react@19.2.4))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@mantine/hooks@8.3.14(patch_hash=c471a1b44db2b7212c20557a0f597f1756be7e7ea87dc2375addce17e0489f13)(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(recharts@3.7.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react-is@18.3.1)(react@19.2.4)(redux@5.0.1))
@@ -4650,7 +4650,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  '@lichess-org/chessground@10.1.1(patch_hash=c44159fb7c1bfb87eb52be226f455224892b87c0162f84ecb04edd28acf2e50f)': {}
+  '@lichess-org/chessground@10.1.1(patch_hash=a39a8178a6541db00bf4e10399334115cfecd06d5bbec8a98503bed7e86990b1)': {}
 
   '@mantine/charts@8.3.14(@mantine/core@8.3.14(@mantine/hooks@8.3.14(patch_hash=c471a1b44db2b7212c20557a0f597f1756be7e7ea87dc2375addce17e0489f13)(react@19.2.4))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@mantine/hooks@8.3.14(patch_hash=c471a1b44db2b7212c20557a0f597f1756be7e7ea87dc2375addce17e0489f13)(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(recharts@3.7.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react-is@18.3.1)(react@19.2.4)(redux@5.0.1))':
     dependencies:

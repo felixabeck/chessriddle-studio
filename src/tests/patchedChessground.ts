@@ -5,8 +5,8 @@ import { afterEach, beforeEach, vi } from "vitest";
 // squares, and animation frames that run only when the test flushes them.
 export const SQUARE = 50;
 
-/** Registers the mocks for the calling test file. Returns the frame flush. */
-export function installPatchedChessgroundHarness(): () => void {
+/** Registers the mocks for the calling test file. Returns the frame flush, which takes the frame's time. */
+export function installPatchedChessgroundHarness(): (now?: number) => void {
     let frames: FrameRequestCallback[] = [];
 
     beforeEach(() => {
@@ -25,9 +25,9 @@ export function installPatchedChessgroundHarness(): () => void {
         document.body.innerHTML = "";
     });
 
-    return () => {
+    return (now = 0) => {
         const pending = frames;
         frames = [];
-        for (const callback of pending) callback(0);
+        for (const callback of pending) callback(now);
     };
 }

@@ -532,13 +532,13 @@ test("a fresh automatic-shapes array with identical engine arrows does not set c
 });
 
 test.each([
-  ["default", null, undefined, { enabled: true, duration: 200 }],
-  ["fast", '"fast"', undefined, { enabled: true, duration: 100 }],
-  ["slow", '"slow"', undefined, { enabled: true, duration: 400 }],
+  ["default", null, undefined, { enabled: true, duration: 300 }],
+  ["fast", '"fast"', undefined, { enabled: true, duration: 150 }],
+  ["slow", '"slow"', undefined, { enabled: true, duration: 450 }],
   ["off", '"off"', undefined, { enabled: false }],
-  ["unknown preset", '"warp"', undefined, { enabled: true, duration: 200 }],
-  ["malformed JSON", "{", undefined, { enabled: true, duration: 200 }],
-  ["slow with caller-disabled animation", '"slow"', false, { enabled: false, duration: 400 }],
+  ["unknown preset", '"warp"', undefined, { enabled: true, duration: 300 }],
+  ["malformed JSON", "{", undefined, { enabled: true, duration: 300 }],
+  ["slow with caller-disabled animation", '"slow"', false, { enabled: false, duration: 450 }],
 ])(
   "animation preference %s reaches Chessground",
   async (_name, stored, callerEnabled, expected) => {
@@ -583,7 +583,7 @@ test("a mounted board without its own animation config resumes animating when Of
     });
     expect(api.set.mock.lastCall?.[0].animation).toEqual({ enabled: false });
     await act(async () => getDefaultStore().set(boardAnimationSpeedAtom, "slow"));
-    expect(api.set.mock.lastCall?.[0].animation).toEqual({ enabled: true, duration: 400 });
+    expect(api.set.mock.lastCall?.[0].animation).toEqual({ enabled: true, duration: 450 });
   } finally {
     localStorage.clear();
   }

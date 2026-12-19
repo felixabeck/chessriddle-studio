@@ -9,7 +9,7 @@ import {
 } from "./fixtures";
 import type { Page } from "@playwright/test";
 
-/** Longer than the slow preset (400 ms), so an animation that would run has started and ended. */
+/** Longer than the slow preset (450 ms), so an animation that would run has started and ended. */
 const ANIMATION_WINDOW_MS = 700;
 
 async function chooseAnimationSpeed(page: Page, label: string) {

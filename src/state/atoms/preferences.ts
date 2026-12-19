@@ -268,9 +268,9 @@ export const BOARD_ANIMATION_SPEEDS = ["off", "fast", "normal", "slow"] as const
 export type BoardAnimationSpeed = (typeof BOARD_ANIMATION_SPEEDS)[number];
 /** Piece movement animation length in milliseconds; "off" disables animation. */
 export const BOARD_ANIMATION_DURATION_MS: Record<Exclude<BoardAnimationSpeed, "off">, number> = {
-    fast: 100,
-    normal: 200,
-    slow: 400,
+    fast: 150,
+    normal: 300,
+    slow: 450,
 };
 export const boardAnimationSpeedAtom = atomWithStorage<BoardAnimationSpeed>(
     "board-animation-speed",

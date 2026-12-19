@@ -22,6 +22,9 @@ import {
 import type { Locator, Page } from "@playwright/test";
 import type { EngineOptions, ErrorPayload } from "../src/bindings/generated";
 
+/** Past the default piece animation (300 ms), below the engine lines' loading delay (1000 ms). */
+const BOARD_SETTLE_MS = 400;
+
 async function expectReadableInertLine(row: Locator) {
     const san = row.locator("button").first();
     const opacities = await san.evaluate((element) => {
@@ -658,7 +661,7 @@ test("engine-gap: A lines stay dimmed and inert at B until explicitly emitted B 
         },
     ]);
     // Advance the board's animation frames under the controlled clock, below the loading deadline.
-    await page.clock.runFor(250);
+    await page.clock.runFor(BOARD_SETTLE_MS);
     await expect(page.getByRole("cell", { name: "d4, White Pawn", exact: true })).toHaveCount(1);
     const oldRow = panel.locator("tr[inert]").filter({ hasText: "e4" });
     await expect(oldRow).toHaveCount(1);
@@ -1111,7 +1114,7 @@ test("engine-gap: legal threat after a double push becomes unavailable in check 
     ].entries()) {
         await playBoardMove(page, board, from, to);
         await expect.poll(async () => (await searches()).length).toBe(index + 2);
-        await page.clock.runFor(250);
+        await page.clock.runFor(BOARD_SETTLE_MS);
     }
     await panel.getByRole("button", { name: "Check the opponent's threat", exact: true }).click();
     await expect.poll(async () => (await searches()).length).toBe(6);
@@ -1174,7 +1177,7 @@ test("engine-gap: legal threat after a double push becomes unavailable in check 
     await expect(panel.locator("tr[inert]")).toHaveCount(0);
     await expect(page.locator(".mantine-Notification-root")).toHaveCount(0);
     await page.mouse.move(1400, 850);
-    await page.clock.runFor(250);
+    await page.clock.runFor(BOARD_SETTLE_MS);
     await expect(page).toHaveScreenshot("engine-threat-recovered.png", { fullPage: true });
 });
 

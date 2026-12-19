@@ -60,7 +60,7 @@ vi.mock("@/state/atoms", async () => {
     showDestsAtom: atom(true),
     showVariationArrowsAtom: atom(false),
     snapArrowsAtom: atom(false),
-    BOARD_ANIMATION_DURATION_MS: { normal: 200 },
+    BOARD_ANIMATION_DURATION_MS: { normal: 300 },
     boardAnimationSpeedAtom: atom("normal"),
     boardImageAtom: atom("chessriddle.svg"),
     boardWoodTextureAtom: atom(false),

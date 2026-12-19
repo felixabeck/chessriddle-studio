@@ -1,3 +1,65 @@
+diff --git a/dist/anim.d.ts b/dist/anim.d.ts
+index 08c1aa5eb968ceb085375c2ffdcb3e0ffac01183..6176131b6558d9555908cd0341ad666fb75920a9 100644
+--- a/dist/anim.d.ts
++++ b/dist/anim.d.ts
+@@ -9,7 +9,8 @@ export interface AnimPlan {
+     fadings: AnimFadings;
+ }
+ export interface AnimCurrent {
+-    start: DOMHighResTimeStamp;
++    /** Undefined until the animation's first frame. */
++    start: DOMHighResTimeStamp | undefined;
+     frequency: cg.KHz;
+     plan: AnimPlan;
+ }
+diff --git a/dist/anim.js b/dist/anim.js
+index bc7d1f65c492788415871134107338e5aec994e6..b0758717bb285e7af9c8bfa63e55fdb302e5f098 100644
+--- a/dist/anim.js
++++ b/dist/anim.js
+@@ -58,6 +58,10 @@ function step(state, now) {
+             state.dom.redrawNow();
+         return;
+     }
++    // ChessRiddle Studio: the clock starts at the first animation frame, not when the position is
++    // set. The app still renders the rest of the window after that, and a clock already running
++    // would skip the start of the movement, or all of it when the render outlasts the duration.
++    cur.start ??= now;
+     const rest = 1 - (now - cur.start) * cur.frequency;
+     if (rest <= 0) {
+         state.animation.current = undefined;
+@@ -70,23 +74,27 @@ function step(state, now) {
+             cfg[3] = cfg[1] * ease;
+         }
+         state.dom.redrawNow(true); // optimisation: don't render SVG changes during animations
+-        requestAnimationFrame((now = performance.now()) => step(state, now));
++        scheduleStep(state);
+     }
+ }
++const scheduleStep = (state) => requestAnimationFrame((now = performance.now()) => step(state, now));
+ function animate(mutation, state) {
+     // clone state before mutating it
+     const prevPieces = new Map(state.pieces);
+     const result = mutation(state);
+     const plan = computePlan(prevPieces, state);
+     if (plan.anims.size || plan.fadings.size) {
+-        const alreadyRunning = state.animation.current && state.animation.current.start;
++        const alreadyRunning = state.animation.current !== undefined;
+         state.animation.current = {
+-            start: performance.now(),
++            start: undefined,
+             frequency: 1 / state.animation.duration,
+             plan: plan,
+         };
+-        if (!alreadyRunning)
+-            step(state, performance.now());
++        if (!alreadyRunning) {
++            // Draws the pieces where they came from until the first frame.
++            state.dom.redrawNow(true);
++            scheduleStep(state);
++        }
+     }
+     else {
+         // don't animate, just render right away
 diff --git a/dist/draw.js b/dist/draw.js
 index 3d3cd72449d19a96174e1f9399989058f87206c6..e0864694a4519bf11e68614fee5977a785353b23 100644
 --- a/dist/draw.js
