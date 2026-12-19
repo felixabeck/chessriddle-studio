@@ -13,7 +13,9 @@ import type {
   TrainingPlanState,
 } from "@/bindings";
 import { photoDropConsumer } from "@/components/coach/photoDropRouting";
-import { tabFamily } from "@/state/atoms";
+import { activeTabAtom, focusLandingFamily, tabFamily, tabsAtom } from "@/state/atoms";
+import type { Tab } from "@/state/workspaceTypes";
+import { gameOriginKey } from "@/utils/tabs";
 import { computeAnalysisKey, computeGameContentId } from "@/utils/coach/reviewDocuments";
 import { resetPlanProposalRequestTimerForTests } from "@/components/coach/coachPageState";
 import { coachConnectionsAtom, coachSelectionAtom } from "@/state/coach";
@@ -47,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   getDbGame: vi.fn(),
   getGames: vi.fn(),
   lexPgn: vi.fn(),
+  resolveLinkedGame: vi.fn(async () => null),
   getDatabases: vi.fn(),
   openDatabaseGame: vi.fn(),
   miniBoard: vi.fn(),
@@ -77,6 +80,7 @@ vi.mock("@/platform/tauri", () => ({
     getDbGame: mocks.getDbGame,
     getGames: mocks.getGames,
     lexPgn: mocks.lexPgn,
+    resolveLinkedGame: mocks.resolveLinkedGame,
   },
 }));
 
@@ -288,6 +292,7 @@ function atBoard(
   );
 }
 
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
 const AFTER_E4_E5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
 
@@ -956,6 +961,223 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
           expect.objectContaining({ game: edited }),
         ),
       );
+    });
+
+    describe("moves and lines of another game", () => {
+      const AFTER_C5 = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+
+      async function otherGame() {
+        return { game: await link(), orientation: "black" as const };
+      }
+
+      /** Names 1.e4 (a position the board's game has too), 1...c5 and a line after it. */
+      async function crossAnswer(asked = false) {
+        const game = await otherGame();
+        return {
+          id: "a-cross",
+          role: "assistant" as const,
+          state: "completed" as const,
+          text: "x",
+          segments: [
+            {
+              type: "gameMove" as const,
+              halfMoves: 1,
+              san: "e4",
+              startFen: START_FEN,
+              fen: AFTER_E4,
+              ...(asked ? {} : { game }),
+            },
+            {
+              type: "line" as const,
+              san: ["Nc3"],
+              uci: ["b1c3"],
+              startFen: AFTER_C5,
+              ...(asked ? {} : { game, atFen: AFTER_C5 }),
+            },
+          ],
+          ...(asked ? { board: { fen: AFTER_E4_E5, path: [0, 0], tab: "gone", game } } : {}),
+        };
+      }
+
+      function storedMoves() {
+        const played = ["e4", "c5", "Nf3", "d6"].map((value) => ({ type: "San", value }));
+        mocks.lexPgn.mockResolvedValue(played);
+      }
+
+      const gameTab = (value: string) =>
+        ({
+          value,
+          name: value,
+          type: "analysis",
+          gameOrigin: { kind: "database", database, gameId: 5 },
+        }) as Tab;
+
+      async function shown(el: Element, selector: string) {
+        return vi.waitFor(() => {
+          const found = el.querySelector<HTMLElement>(selector);
+          expect(found).not.toBeNull();
+          return found!;
+        });
+      }
+
+      test("a click opens the move's own game there and leaves the board's game alone", async () => {
+        const store = await readyStore();
+        const { tab, tree } = boardTab(["e4", "e5"]);
+        store.set(personalConversationAtom, { id: "c", messages: [await crossAnswer()] });
+        sourcesWithOwnDatabase();
+        storedMoves();
+        mocks.openDatabaseGame.mockResolvedValue("tab-opened");
+        const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+        const move = await shown(el, '[data-testid="coach-game-move"]');
+        expect(move.getAttribute("aria-label")).toBe(
+          "Open the game Felix – Elena, Nov 20, 2026 at move 1.e4",
+        );
+        // The preview shows the other game from its player's side.
+        await pointer(move, "mouseover");
+        expect(previewedPosition()).toEqual({ fen: AFTER_E4, lastMove: ["e2", "e4"] });
+        expect(previewProps().orientation).toBe("black");
+        await click(move);
+        await vi.waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" }));
+        expect(store.get(focusLandingFamily("tab-opened"))?.path).toEqual([0]);
+        // The board's game holds the same position, and is neither moved nor changed.
+        expect(tree.getState().position).toEqual([0, 0]);
+      });
+
+      test("a line goes into its own game only, in the tab its link opened", async () => {
+        const store = await readyStore();
+        // The board's game has the line's start too: it is still another game.
+        const { tab, tree } = boardTab(["e4", "c5"]);
+        store.set(personalConversationAtom, { id: "c", messages: [await crossAnswer()] });
+        sourcesWithOwnDatabase();
+        storedMoves();
+        const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+        const line = await shown(el, '[data-testid="coach-line"]');
+        const insert = `button[aria-label="${translations["Coach.InsertLine"]}"]`;
+        const open =
+          'button[aria-label="Open the game Felix – Elena, Nov 20, 2026 where this line starts"]';
+        expect(line.querySelector(insert)).toBeNull();
+        // The tab turns out to hold that game: the click lands in it.
+        await act(async () => {
+          store.set(tabsAtom, [gameTab(tab)]);
+          store.set(activeTabAtom, tab);
+        });
+        await click(line.querySelector(open));
+        await vi.waitFor(() => expect(line.querySelector(insert)).not.toBeNull());
+        // Opening the game changes nothing in it.
+        expect(tree.getState().root.children[0].children[0].children).toHaveLength(0);
+        expect(mocks.openDatabaseGame).not.toHaveBeenCalled();
+        expect(store.get(focusLandingFamily(tab))?.path).toEqual([0, 0]);
+        expect(line.querySelector(open)).toBeNull();
+        await click(line.querySelector(insert));
+        expect(tree.getState().root.children[0].children[0].children[0].san).toBe("Nc3");
+        // Another game in the same tab: no insertion any more.
+        await act(async () =>
+          store.set(tabsAtom, [
+            { ...gameTab(tab), gameOrigin: { kind: "database", database, gameId: 6 } } as Tab,
+          ]),
+        );
+        expect(line.querySelector(insert)).toBeNull();
+        expect(line.querySelector(open)).not.toBeNull();
+      });
+
+      test("in the dock both open their game", async () => {
+        const store = await readyStore();
+        store.set(personalConversationAtom, { id: "c", messages: [await crossAnswer()] });
+        sourcesWithOwnDatabase();
+        storedMoves();
+        mocks.openDatabaseGame.mockResolvedValue("tab-opened");
+        const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+        const line = await shown(el, '[data-testid="coach-line"]');
+        await click(line.querySelector("button[aria-label]"));
+        await vi.waitFor(() =>
+          expect(store.get(focusLandingFamily("tab-opened"))?.path).toEqual([0, 0]),
+        );
+      });
+
+      test("a move of the board an older answer was asked at opens that game beside another one", async () => {
+        const store = await readyStore();
+        const { tab, tree } = boardTab(["e4", "e5"]);
+        store.set(personalConversationAtom, { id: "c", messages: [await crossAnswer(true)] });
+        sourcesWithOwnDatabase();
+        storedMoves();
+        mocks.openDatabaseGame.mockResolvedValue("tab-opened");
+        const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+        await click(await shown(el, '[data-testid="coach-game-move"]'));
+        await vi.waitFor(() =>
+          expect(store.get(focusLandingFamily("tab-opened"))?.path).toEqual([0]),
+        );
+        expect(tree.getState().position).toEqual([0, 0]);
+      });
+
+      test("in the tab it was asked in such a move moves the board itself", async () => {
+        const store = await readyStore();
+        const { tab, tree } = boardTab(["e4", "e5"]);
+        const answer = await crossAnswer(true);
+        store.set(personalConversationAtom, {
+          id: "c",
+          messages: [{ ...answer, board: { ...answer.board!, tab } }],
+        });
+        const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+        await click(await shown(el, '[data-testid="coach-game-move"]'));
+        expect(tree.getState().position).toEqual([0]);
+        expect(mocks.getDbGame).not.toHaveBeenCalled();
+      });
+
+      test("once that tab stepped on to another game, its moves and lines open the asked one", async () => {
+        const store = await readyStore();
+        // The next game of the database, with the same opening.
+        const { tab, tree } = boardTab(["e4", "c5"]);
+        const nextGame = {
+          ...gameTab(tab),
+          gameOrigin: { kind: "database", database, gameId: 6 },
+        } as Tab;
+        store.set(tabsAtom, [nextGame]);
+        const answer = await crossAnswer(true);
+        store.set(personalConversationAtom, {
+          id: "c",
+          messages: [
+            {
+              ...answer,
+              board: { ...answer.board!, tab, origin: gameOriginKey(gameTab(tab).gameOrigin) },
+            },
+          ],
+        });
+        sourcesWithOwnDatabase();
+        storedMoves();
+        mocks.openDatabaseGame.mockResolvedValue("tab-opened");
+        const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
+        const line = await shown(el, '[data-testid="coach-line"]');
+        const insert = `button[aria-label="${translations["Coach.InsertLine"]}"]`;
+        expect(line.querySelector(insert)).toBeNull();
+        await click(await shown(el, '[data-testid="coach-game-move"]'));
+        await vi.waitFor(() =>
+          expect(store.get(focusLandingFamily("tab-opened"))?.path).toEqual([0]),
+        );
+        expect(tree.getState().position).toEqual([0, 0]);
+        // Back at the game the question was about, both act on the board again.
+        await act(async () => store.set(tabsAtom, [gameTab(tab)]));
+        expect(line.querySelector(insert)).not.toBeNull();
+      });
+
+      test("a line behind moves that lead to it opens the game where those moves leave it", async () => {
+        const store = await readyStore();
+        const answer = await crossAnswer();
+        const [move, line] = answer.segments;
+        store.set(personalConversationAtom, {
+          id: "c",
+          // From 1.e4, after 1...c5, which a variation could hold: the game opens after 1.e4.
+          messages: [{ ...answer, segments: [move, { ...line, atFen: AFTER_E4 } as typeof line] }],
+        });
+        sourcesWithOwnDatabase();
+        storedMoves();
+        mocks.openDatabaseGame.mockResolvedValue("tab-opened");
+        const el = await mount(<PersonalCoachPanel openSettings={vi.fn()} />, store);
+        const shownLine = await shown(el, '[data-testid="coach-line"]');
+        await click(shownLine.querySelector("button[aria-label]"));
+        await vi.waitFor(() =>
+          expect(store.get(focusLandingFamily("tab-opened"))?.path).toEqual([0]),
+        );
+      });
     });
 
     test("a game link is busy while its game is being opened", async () => {

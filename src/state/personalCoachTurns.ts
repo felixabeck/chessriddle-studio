@@ -117,6 +117,9 @@ function answerOf(
                           : {}),
                       fen: request.board.fen,
                       path: request.board.path,
+                      tab: request.board.tab,
+                      ...(request.board.origin ? { origin: request.board.origin } : {}),
+                      ...(update.board.game ? { game: update.board.game } : {}),
                   }
                 : undefined;
         return {

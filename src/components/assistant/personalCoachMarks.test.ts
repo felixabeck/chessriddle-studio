@@ -64,6 +64,15 @@ describe("withoutCoachMarks (game marks: step 9; move marks)", () => {
         ).toBe("Your 19...hxg5 and 36.Rh7+ decided it.");
     });
 
+    test("a move or line of another game shows without that game's identifier", () => {
+        expect(
+            withoutCoachMarks(
+                "There [[move:0123456789ab:19...hxg5]], [[move:d98bbfc:57216:24.Qe2]], " +
+                    "[[at:123456789012:25... Qxd4 | Bxf4]] and [[move:19...e:d5]].",
+            ),
+        ).toBe("There 19...hxg5, 24.Qe2, 25... Qxd4 Bxf4 and 19...e:d5.");
+    });
+
     test("hides a move mark that is still being written at the very end", () => {
         for (const started of [
             "[[m",

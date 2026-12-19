@@ -1047,31 +1047,30 @@ export function isTabOfFileGame(
     return isFileBackedTab(tab) && isSameFileGame(tab.gameOrigin, handle, gameNumber);
 }
 
+/**
+ * What tells the game of a tab apart from another one's, as a string an answer can keep: the file's
+ * game, the database's row, or for a game that is not stored the kind of tab and its file or
+ * database, if any.
+ */
+export function gameOriginKey(origin: GameOrigin): string {
+    switch (origin.kind) {
+        case "file":
+        case "temp_file":
+            return `${origin.kind}:${fileWorkspaceKey(origin.file.handle)}:${origin.gameNumber}`;
+        case "fileDraft":
+        case "repertoireTree":
+            return `${origin.kind}:${fileWorkspaceKey(origin.file.handle)}`;
+        case "database":
+            return `database:${databaseHandleKey(origin.database)}:${origin.gameId}`;
+        case "databaseDraft":
+            return `databaseDraft:${databaseHandleKey(origin.database)}`;
+        default:
+            return origin.kind;
+    }
+}
+
 export function sameOrigin(left: GameOrigin, right: GameOrigin): boolean {
-    if (left.kind !== right.kind) return false;
-    if (left.kind === "file" || left.kind === "temp_file") {
-        return sameFileGameOrigin(left, right);
-    }
-    if (left.kind === "fileDraft" || left.kind === "repertoireTree") {
-        return (
-            right.kind === left.kind &&
-            fileWorkspaceKey(left.file.handle) === fileWorkspaceKey(right.file.handle)
-        );
-    }
-    if (left.kind === "database") {
-        return (
-            right.kind === "database" &&
-            left.gameId === right.gameId &&
-            databaseHandleKey(left.database) === databaseHandleKey(right.database)
-        );
-    }
-    if (left.kind === "databaseDraft") {
-        return (
-            right.kind === "databaseDraft" &&
-            databaseHandleKey(left.database) === databaseHandleKey(right.database)
-        );
-    }
-    return true;
+    return gameOriginKey(left) === gameOriginKey(right);
 }
 
 export type SaveDestination =

@@ -40,6 +40,22 @@ export const MAX_STORED_BODY_BYTES = 1024 * 1024 - 1024;
 export const QUIT_DRAIN_MS = 3000;
 const TRUNCATION_MARK = " […]";
 
+const gameLinkSchema = z.object({
+    sourceId: z.string(),
+    contentId: z.string(),
+    rowNumberHint: z.number(),
+    players: z.string(),
+    dateKey: z.string().nullable(),
+    // Absent in conversations saved before links carried it.
+    analysisKey: z.string().nullable().default(null),
+});
+
+// Absent in conversations saved before 2026-12-19, when moves and lines were the board's only.
+const answerGameSchema = z
+    .object({ game: gameLinkSchema, orientation: z.enum(["white", "black"]) })
+    .nullable()
+    .optional();
+
 const segmentSchema = z.discriminatedUnion("type", [
     z.object({ type: z.literal("text"), text: z.string() }),
     z.object({
@@ -48,19 +64,10 @@ const segmentSchema = z.discriminatedUnion("type", [
         uci: z.array(z.string()),
         // Absent before 2026-12-16, when every line started from the answer's own position.
         startFen: z.string().nullable().default(null),
+        game: answerGameSchema,
+        atFen: z.string().nullable().optional(),
     }),
-    z.object({
-        type: z.literal("game"),
-        game: z.object({
-            sourceId: z.string(),
-            contentId: z.string(),
-            rowNumberHint: z.number(),
-            players: z.string(),
-            dateKey: z.string().nullable(),
-            // Absent in conversations saved before links carried it.
-            analysisKey: z.string().nullable().default(null),
-        }),
-    }),
+    z.object({ type: z.literal("game"), game: gameLinkSchema }),
     z.object({
         type: z.literal("puzzle"),
         puzzle: z.object({ session: z.string(), attempt: z.number(), puzzleId: z.number() }),
@@ -72,6 +79,7 @@ const segmentSchema = z.discriminatedUnion("type", [
         // Absent before 2026-12-16: the move previews without its highlight.
         startFen: z.string().nullable().default(null),
         fen: z.string(),
+        game: answerGameSchema,
     }),
 ]);
 
@@ -122,6 +130,9 @@ const answerSchema = z.object({
             failedLines: z.number().optional(),
             fen: z.string(),
             path: z.array(z.number().int().nonnegative()),
+            tab: z.string().optional(),
+            origin: z.string().optional(),
+            game: answerGameSchema,
         })
         .optional(),
     tasksProposal: tasksProposalSchema.optional(),

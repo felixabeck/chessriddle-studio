@@ -1,4 +1,4 @@
-import { ListPlus } from "lucide-react";
+import { ArrowUpRight, ListPlus } from "lucide-react";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { IconAction } from "@/components/common/IconAction";
@@ -48,7 +48,8 @@ function StandaloneMoves({
 /**
  * One checked line of an answer. Its moves only preview: hovering, keyboard focus or clicking shows
  * the position on a small board and never touches the game. The button at its end is the single way
- * a line gets into the game, as a variation at the position it starts from.
+ * a line gets into the game, as a variation at the position it starts from. A line of a game the
+ * board does not show has a button that opens that game there instead.
  */
 export function CoachLine({
   fen,
@@ -56,6 +57,7 @@ export function CoachLine({
   orientation,
   standalone = false,
   onInsert,
+  openGame,
 }: {
   /** The position the line starts from. */
   fen: string;
@@ -68,6 +70,8 @@ export function CoachLine({
   standalone?: boolean;
   /** Inserts the line; absent when its starting position is not in the game. */
   onInsert?: () => void;
+  /** Opens the line's own game where the line starts, when the board does not show that game. */
+  openGame?: { label: string; open: () => void };
 }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLSpanElement>(null);
@@ -98,7 +102,12 @@ export function CoachLine({
           inert={false}
         />
       )}
-      {!standalone && (
+      {openGame && (
+        <IconAction size="sm" variant="subtle" label={openGame.label} onClick={openGame.open}>
+          <ArrowUpRight size="0.9rem" />
+        </IconAction>
+      )}
+      {!standalone && !openGame && (
         <IconAction
           size="sm"
           variant="subtle"

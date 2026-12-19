@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle, PersonalTurnWork } from "@/bindings";
 import type { AiModelSelectionState } from "@/components/panels/coach/AiModelSelection";
-import { effectiveOwnNamesAtom, fileWorkspaceAtom } from "@/state/atoms";
+import { effectiveOwnNamesAtom, fileWorkspaceAtom, tabsAtom } from "@/state/atoms";
 import { personalCoachNoticeAcceptedAtom, personalRunningTurnAtom } from "@/state/personalCoach";
 import {
     addWaitingQuestion,
@@ -17,6 +17,7 @@ import { shownTree } from "@/state/store/shownTree";
 import type { TreeStore } from "@/state/store/tree";
 import { pageKindOf } from "@/utils/coach/pageKind";
 import type { LocalEngine } from "@/utils/engines";
+import { gameOriginKey } from "@/utils/tabs";
 
 /**
  * Where the Coach is shown in a board panel (step 4, K1): the tab and its game, the Coach's engine
@@ -81,8 +82,10 @@ export function personalBoardSend(
     const state = board.tree.getState();
     // The game as the board shows it: moves played in Read beside a repertoire included (row 75).
     const shown = shownTree(state);
+    const tab = atoms.get(tabsAtom).find((candidate) => candidate.value === board.tab);
     return {
         tab: board.tab,
+        ...(tab ? { origin: gameOriginKey(tab.gameOrigin) } : {}),
         tree: board.tree,
         root: shown.root,
         headers: state.headers,

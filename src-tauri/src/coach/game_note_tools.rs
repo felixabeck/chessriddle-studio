@@ -578,7 +578,7 @@ impl<'a> NoteWriteTools<'a> {
         .await?
         {
             Ok(named) => named,
-            Err(refusal) => return Ok(Err(refusal)),
+            Err(refusal) => return Ok(Err(refusal.text())),
         };
         let (id, target, source, row) = match named {
             StoredGameName::Library {
@@ -815,8 +815,24 @@ pub(crate) async fn read_lookup_game(
     })
 }
 
+/// Why [`resolve_stored_game_name`] names no game, with the text the model reads.
+pub(crate) enum NameRefusal {
+    /// Nothing has this name: another name would help.
+    Unknown(&'static str),
+    /// The name may be right, but it does not lead to one readable game now.
+    Unavailable(&'static str),
+}
+
+impl NameRefusal {
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Self::Unknown(text) | Self::Unavailable(text) => (*text).to_owned(),
+        }
+    }
+}
+
 /// Resolves `<alias>:<id>` or a reviewed game's identifier (`board` is each tool's own). The
-/// inner `Err` is the refusal the model reads; `tool` names the caller in the log.
+/// inner `Err` says why not ([`NameRefusal::text`] for the model); `tool` names the caller in the log.
 pub(crate) async fn resolve_stored_game_name<'s>(
     name: &str,
     list: &LookupList,
@@ -825,15 +841,17 @@ pub(crate) async fn resolve_stored_game_name<'s>(
     rules_version: u32,
     tool: &str,
     turn_id: &str,
-) -> Result<Result<StoredGameName<'s>, String>, CoachError> {
+) -> Result<Result<StoredGameName<'s>, NameRefusal>, CoachError> {
     if let Some((alias, id)) = name.split_once(':') {
         let Ok(id) = id.trim().parse::<i32>() else {
-            return Ok(Err(
-                "A Library game is named '<database alias>:<id>'.".to_owned()
-            ));
+            return Ok(Err(NameRefusal::Unknown(
+                "A Library game is named '<database alias>:<id>'.",
+            )));
         };
         let Some(db) = list.find(alias.trim()) else {
-            return Ok(Err("No database of this turn has that alias.".to_owned()));
+            return Ok(Err(NameRefusal::Unknown(
+                "No database of this turn has that alias.",
+            )));
         };
         return Ok(Ok(StoredGameName::Library {
             database: db.handle.clone(),
@@ -842,34 +860,40 @@ pub(crate) async fn resolve_stored_game_name<'s>(
         }));
     }
     let Some(id) = normalized_game_id(name) else {
-        return Ok(Err(
-            "Name the game by a reviewed game's identifier, '<alias>:<id>' or 'board'.".to_owned(),
-        ));
+        return Ok(Err(NameRefusal::Unknown(
+            "Name the game by a reviewed game's identifier, '<alias>:<id>' or 'board'.",
+        )));
     };
     let target = match review_cache.note_target(id, rules_version).await {
         Ok(NamedGame::Found(target)) => target,
-        Ok(NamedGame::Ambiguous) => return Ok(Err(AMBIGUOUS_GAME_ID_LINE.to_owned())),
+        Ok(NamedGame::Ambiguous) => {
+            return Ok(Err(NameRefusal::Unavailable(AMBIGUOUS_GAME_ID_LINE)))
+        }
         Ok(NamedGame::Missing) => {
-            return Ok(Err("No reviewed game has this identifier.".to_owned()))
+            return Ok(Err(NameRefusal::Unknown(
+                "No reviewed game has this identifier.",
+            )))
         }
         Err(ReviewCacheError::Cancelled) => return Err(CoachError::Cancelled),
         Err(err) => {
             log::warn!(
                 "personal_coach: {tool} could not read the reviews (turn_id={turn_id}): {err:?}"
             );
-            return Ok(Err("The reviewed games could not be read.".to_owned()));
+            return Ok(Err(NameRefusal::Unavailable(
+                "The reviewed games could not be read.",
+            )));
         }
     };
     let Some(source) = sources
         .iter()
         .find(|source| source.source_id == target.source_id)
     else {
-        return Ok(Err(
-            "The game's source is not available in Studio right now.".to_owned(),
-        ));
+        return Ok(Err(NameRefusal::Unavailable(
+            "The game's source is not available in Studio right now.",
+        )));
     };
     let Ok(row) = i32::try_from(target.row_number_hint) else {
-        return Ok(Err(NOT_WHERE_REVIEWED.to_owned()));
+        return Ok(Err(NameRefusal::Unavailable(NOT_WHERE_REVIEWED)));
     };
     Ok(Ok(StoredGameName::Reviewed {
         id: short_game_id(&target.content_id).to_owned(),

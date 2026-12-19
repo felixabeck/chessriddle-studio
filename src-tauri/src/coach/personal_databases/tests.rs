@@ -40,7 +40,7 @@ fn call(name: &str, arguments: Value) -> ToolCall {
     }
 }
 
-fn game(id: i32) -> NormalizedGame {
+pub(crate) fn game(id: i32) -> NormalizedGame {
     NormalizedGame {
         orientation: None,
         annotator: None,
@@ -82,6 +82,7 @@ pub(crate) struct Fake {
     pub(crate) fail: Option<fn() -> Error>,
     /// Every call waits for its token, then answers cancelled.
     pub(crate) hang: bool,
+    pub(crate) orientation: Option<BoardOrientation>,
     pub(crate) asked: Mutex<Vec<String>>,
     pub(crate) queries: Mutex<Vec<GameQuery>>,
     pub(crate) stats_asked: Mutex<Vec<(String, Option<PositionStatsFilter>)>>,
@@ -161,6 +162,16 @@ impl LookupDatabases for Fake {
         };
         let what = format!("read {} {id}", database.path_ref().id);
         self.answer(what, token, lookup).await
+    }
+
+    async fn game_orientation(
+        &self,
+        database: DatabaseHandle,
+        id: i32,
+        token: &CancellationToken,
+    ) -> Result<Option<BoardOrientation>, Error> {
+        let what = format!("orientation {} {id}", database.path_ref().id);
+        self.answer(what, token, self.orientation).await
     }
 
     async fn position_stats(

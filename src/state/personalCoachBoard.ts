@@ -26,6 +26,8 @@ import type { TreeStore } from "./store/tree";
  */
 export type PersonalBoardSend = {
     tab: string;
+    /** Which game the tab held when the question was sent (`gameOriginKey`). */
+    origin?: string;
     /** The tab's tree store the part is built from; a retired store ends the turn. */
     tree: TreeStore;
     root: TreeNode;

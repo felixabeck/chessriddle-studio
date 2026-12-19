@@ -18,13 +18,12 @@ use shakmaty::Color;
 use tokio_util::sync::CancellationToken;
 
 use super::{
+    answer_games::{read_stored_line, StoredLineRead},
     backend::{ToolCall, ToolSpec, MAX_TOOL_ARGUMENT_BYTES},
     conversation::Exchange,
     error::CoachError,
-    game_note_game::{NoteGame, NoteGameError},
     game_note_tools::{
-        read_lookup_game, resolve_stored_game_name, ReadLookupGame, ReadRefusal, ReviewSourceInput,
-        StoredGameName,
+        resolve_stored_game_name, ReadLookupGame, ReviewSourceInput, StoredGameName,
     },
     lines::{move_tokens, GameLine, GameMoveError, GameMoveName},
     material_file::{parts_from_text, MaterialFileKind, MaterialFileStore, MaterialStoreError},
@@ -909,18 +908,6 @@ fn lesson_origin_from_lookup(
         origin_label: lesson_origin_label(game),
         origin_white: nonempty_cut(&game.white),
     })
-}
-
-fn note_game_as_lesson_refusal(err: NoteGameError) -> String {
-    match err {
-        NoteGameError::InvalidStart => {
-            "The game has no start position that a lesson can use.".to_owned()
-        }
-        NoteGameError::Unreadable | NoteGameError::VariationBeforeFirstMove => {
-            "The game's moves cannot be read.".to_owned()
-        }
-        NoteGameError::NoMoves => "The game has no moves.".to_owned(),
-    }
 }
 
 fn lesson_origin_label(game: &crate::db::NormalizedGame) -> Option<String> {
@@ -2161,37 +2148,21 @@ impl PersonalTools {
         load: LessonGameLoad<'_>,
         tool: &str,
     ) -> Result<Result<(crate::db::NormalizedGame, GameLine), String>, CoachError> {
-        let read = read_lookup_game(ReadLookupGame {
-            access: self.lookup_access.clone(),
-            cancellation: &self.cancellation,
-            deadline: LOOKUP_DEADLINE,
-            tool,
-            turn_id: &self.turn_id,
-            database: load.database,
-            id: load.id,
-            label: load.label,
+        read_stored_line(StoredLineRead {
+            read: ReadLookupGame {
+                access: self.lookup_access.clone(),
+                cancellation: &self.cancellation,
+                deadline: LOOKUP_DEADLINE,
+                tool,
+                turn_id: &self.turn_id,
+                database: load.database,
+                id: load.id,
+                label: load.label,
+            },
+            missing: load.missing,
+            analysis_key: load.analysis_key,
         })
-        .await?;
-        let game = match read {
-            Ok(game) => game,
-            Err(ReadRefusal::Missing) => return Ok(Err(load.missing.to_owned())),
-            Err(ReadRefusal::Other(reason)) => return Ok(Err(reason)),
-        };
-        let note = match NoteGame::from_stored(&game.fen, &game.moves) {
-            Ok(note) => note,
-            Err(err) => return Ok(Err(note_game_as_lesson_refusal(err))),
-        };
-        if load
-            .analysis_key
-            .is_some_and(|key| key != note.analysis_key())
-        {
-            return Ok(Err(load.missing.to_owned()));
-        }
-        let line = match GameLine::new(note.root_fen(), note.uci()) {
-            Ok(line) => line,
-            Err(_) => return Ok(Err("The game's moves cannot be read.".to_owned())),
-        };
-        Ok(Ok((game, line)))
+        .await
     }
 
     async fn resolve_from_game(
@@ -2227,7 +2198,7 @@ impl PersonalTools {
         .await?
         {
             Ok(named) => named,
-            Err(refusal) => return Ok(Err(refusal)),
+            Err(refusal) => return Ok(Err(refusal.text())),
         };
         match named_game {
             StoredGameName::Library {

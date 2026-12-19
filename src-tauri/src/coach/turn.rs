@@ -1,33 +1,37 @@
-//! The end of a Coach turn with a board part: the checked answer with its repair round.
+//! The end of a Coach turn: the checked answer with its repair round.
 
 use super::{
-    answer::Answer,
+    answer::{Answer, AnswerBoard},
+    answer_games::AnswerGames,
     backend::Message,
     driver::TurnOutcome,
     error::CoachError,
-    lines::{GameLine, TurnPosition},
     model_loop::{ModelRounds, ProgressSink},
     prompt,
 };
 
 pub(crate) type TurnEnd = TurnOutcome<Answer>;
 
-/// Checks the final text against the turn position and `game`, the board's main line. Lines that are not legal get one repair round; whatever is still not
-/// legal afterwards stays in the answer as plain text. Game and move marks stay as written in the
-/// first check and the repair round's check alike.
+/// Checks the final text against the board (absent without a board part) and the games its marks
+/// name, which are read into `games` first. Lines that are not legal get one repair round; whatever
+/// is still not legal afterwards stays in the answer as plain text. Game and move marks stay as
+/// written in the first check and the repair round's check alike.
 ///
 /// The player keeps reading the first answer meanwhile: the repair is not streamed, `repairing` is
 /// shown as the activity, and the completed answer replaces the first one once (f-20261215-16).
 pub(crate) async fn finish<A>(
     rounds: &ModelRounds<'_>,
-    turn: &TurnPosition,
-    game: &GameLine,
+    board: Option<AnswerBoard<'_>>,
+    games: &mut AnswerGames<'_>,
     mut messages: Vec<Message>,
     text: String,
     sink: &mut (dyn ProgressSink<A> + '_),
     repairing: A,
 ) -> TurnEnd {
-    let answer = Answer::parse(&text, turn, game);
+    if let Err(error) = games.load(&text).await {
+        return TurnEnd::Failed { error, text };
+    }
+    let answer = Answer::parse(&text, board, games);
     if answer.failed.is_empty() {
         return TurnEnd::Completed(answer);
     }
@@ -41,7 +45,10 @@ pub(crate) async fn finish<A>(
     // A repair that asks for a tool instead of answering has failed.
     match rounds.ask(&messages, &mut |_| {}).await {
         Ok(round) if round.tool_calls.is_empty() => {
-            let repaired = Answer::parse(&round.text, turn, game);
+            if let Err(error) = games.load(&round.text).await {
+                return TurnEnd::Failed { error, text };
+            }
+            let repaired = Answer::parse(&round.text, board, games);
             if repaired.failed.len() <= answer.failed.len() {
                 TurnEnd::Completed(repaired)
             } else {
@@ -62,6 +69,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::coach::{
         backend::{ModelBackend, Round, RoundFailure, RoundRequest, TextSink, ToolCall},
+        lines::{GameLine, TurnPosition},
         tools,
     };
     use async_trait::async_trait;
@@ -211,8 +219,11 @@ pub(crate) mod tests {
         let mut told = Told::default();
         let end = finish::<()>(
             &rounds,
-            &after_e4_e5(),
-            &GameLine::new(START, &["e2e4".to_owned(), "e7e5".to_owned()]).unwrap(),
+            Some(AnswerBoard {
+                turn: &after_e4_e5(),
+                game: &GameLine::new(START, &["e2e4".to_owned(), "e7e5".to_owned()]).unwrap(),
+            }),
+            &mut AnswerGames::of([]),
             vec![Message::User("What now?".into())],
             text.into(),
             &mut told,

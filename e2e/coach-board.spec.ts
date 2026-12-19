@@ -253,6 +253,74 @@ test("the board's Coach panel is the one Coach: the conversation begun on the Co
     await expect(notation).toContainText("c6");
 });
 
+const OWN_DATABASE = { id: { id: "db-own-1" }, kind: "database" };
+/** The player's stored game 1.e4 e5 2.Nf3 Nc6. */
+const OWN_GAME = {
+    id: 3,
+    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    event: "Club Rapid",
+    event_id: 1,
+    site: "https://lichess.org/abcdefgh",
+    site_id: 1,
+    date: "2026.11.27",
+    time: "18:30:00",
+    round: "1",
+    white: "Felix",
+    white_id: 1,
+    white_elo: null,
+    black: "Elena",
+    black_id: 2,
+    black_elo: null,
+    result: "0-1",
+    time_control: "600+5",
+    eco: "C20",
+    ply_count: 4,
+    moves: "1. e4 e5 2. Nf3 Nc6 0-1",
+    stamp: "a".repeat(64),
+};
+
+/** The Library with the database that holds `OWN_GAME`. */
+function ownDatabaseCommands() {
+    return {
+        list_workspace_databases: {
+            result: {
+                entries: [
+                    { handle: OWN_DATABASE, filename: "my-games.db3", availability: "available" },
+                ],
+                unread: [],
+            },
+        },
+        get_db_info: {
+            result: {
+                status: "ready",
+                filename: "my-games.db3",
+                title: "My Games",
+                description: "",
+                player_count: 2,
+                event_count: 1,
+                game_count: 1,
+                storage_size: 1024,
+                indexed: true,
+            },
+        },
+        get_games: { result: { data: [OWN_GAME], count: 1 } },
+        write_db_game: { result: "b".repeat(64) },
+        get_db_game: { result: { kind: "found", game: OWN_GAME } },
+        // The opened game's moves, read by the native PGN reader.
+        lex_pgn: {
+            pgnTokens: {
+                [OWN_GAME.moves]: [
+                    { type: "San", value: "e4" },
+                    { type: "San", value: "e5" },
+                    { type: "San", value: "Nf3" },
+                    { type: "San", value: "Nc6" },
+                    { type: "Outcome", value: "0-1" },
+                ],
+            },
+        },
+    };
+}
+
 test("a game link in a board panel's answer opens the game in another tab and leaves the board's tab as it was (step 9)", async ({
     page,
     mockScenario,
@@ -261,30 +329,7 @@ test("a game link in a board panel's answer opens the game in another tab and le
 }) => {
     await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
     await prepareCoach(page);
-    const dbHandle = { id: { id: "db-own-1" }, kind: "database" };
-    const ownGame = {
-        id: 3,
-        fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-        event: "Club Rapid",
-        event_id: 1,
-        site: "https://lichess.org/abcdefgh",
-        site_id: 1,
-        date: "2026.11.27",
-        time: "18:30:00",
-        round: "1",
-        white: "Felix",
-        white_id: 1,
-        white_elo: null,
-        black: "Elena",
-        black_id: 2,
-        black_elo: null,
-        result: "0-1",
-        time_control: "600+5",
-        eco: "C20",
-        ply_count: 4,
-        moves: "1. e4 e5 2. Nf3 Nc6 0-1",
-    };
-    const contentId = await gameContentId(ownGame);
+    const contentId = await gameContentId(OWN_GAME);
     const linkedAnswer: PersonalTurnUpdate = {
         type: "completed",
         text: `Black usually answers [[e5]], as in your game against Elena [[game:${contentId.slice(0, 12)}]].`,
@@ -311,41 +356,7 @@ test("a game link in a board panel's answer opens the game in another tab and le
             ...commands(),
             personal_turn: { results: [linkedAnswer], delay: 300 },
             notebook_list_coach_changes: { result: [] },
-            list_workspace_databases: {
-                result: {
-                    entries: [
-                        { handle: dbHandle, filename: "my-games.db3", availability: "available" },
-                    ],
-                    unread: [],
-                },
-            },
-            get_db_info: {
-                result: {
-                    status: "ready",
-                    filename: "my-games.db3",
-                    title: "My Games",
-                    description: "",
-                    player_count: 2,
-                    event_count: 1,
-                    game_count: 1,
-                    storage_size: 1024,
-                    indexed: true,
-                },
-            },
-            get_games: { result: { data: [ownGame], count: 1 } },
-            get_db_game: { result: { kind: "found", game: ownGame } },
-            // The opened game's moves, read by the native PGN reader.
-            lex_pgn: {
-                pgnTokens: {
-                    [ownGame.moves]: [
-                        { type: "San", value: "e4" },
-                        { type: "San", value: "e5" },
-                        { type: "San", value: "Nf3" },
-                        { type: "San", value: "Nc6" },
-                        { type: "Outcome", value: "0-1" },
-                    ],
-                },
-            },
+            ...ownDatabaseCommands(),
         },
     });
 
@@ -385,6 +396,115 @@ test("a game link in a board panel's answer opens the game in another tab and le
     await page.locator(`button[data-tab-id="${boardTabId}"]`).click();
     await expect(page.locator("#bottomRight")).toContainText("e4");
     await expect(page.locator("#bottomRight")).not.toContainText("Nf3");
+});
+
+test("a move and a line of another game open that game there, and the line goes into it", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    await page.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
+    await prepareCoach(page);
+    const contentId = await gameContentId(OWN_GAME);
+    const id = contentId.slice(0, 12);
+    const game = {
+        game: {
+            sourceId: "database:my-games.db3",
+            contentId,
+            rowNumberHint: 3,
+            players: "Felix – Elena",
+            dateKey: "20261127",
+            analysisKey: null,
+        },
+        orientation: "black" as const,
+    };
+    const afterE4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+    const afterE5 = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+    const answerWithMoves: PersonalTurnUpdate = {
+        type: "completed",
+        text: `Against Elena you met [[move:${id}:1...e5]] with 2.Nf3; [[at:${id}:2. Nc3 Nf6]] was an idea.`,
+        segments: [
+            { type: "text", text: "Against Elena you met " },
+            { type: "gameMove", halfMoves: 2, san: "e5", startFen: afterE4, fen: afterE5, game },
+            { type: "text", text: " with 2.Nf3; " },
+            {
+                type: "line",
+                san: ["Nc3", "Nf6"],
+                uci: ["b1c3", "g8f6"],
+                startFen: afterE5,
+                game,
+                atFen: afterE5,
+            },
+            { type: "text", text: " was an idea." },
+        ],
+        board: { failedLines: 0 },
+    };
+    await mockScenario({
+        commands: {
+            ...commands(),
+            personal_turn: { results: [answerWithMoves], delay: 300 },
+            notebook_list_coach_changes: { result: [] },
+            ...ownDatabaseCommands(),
+        },
+    });
+
+    await page.goto("/");
+    // The board's own game: 1.d4.
+    const body = await openBoardCoach(page, [["d2", "d4"]]);
+    await askCoach(body, "How did I meet 1...e5 last time?");
+    const answer = body.getByTestId("personal-coach-answer");
+    const move = answer.getByRole("button", {
+        name: "Open the game Felix – Elena, Nov 27, 2026 at move 1...e5",
+        exact: true,
+    });
+    await expect(move).toBeVisible();
+    await expect(
+        answer.getByRole("button", {
+            name: "Open the game Felix – Elena, Nov 27, 2026 where this line starts",
+        }),
+    ).toBeVisible();
+    const insert = { name: "Insert as variation", exact: true };
+    await expect(answer.getByRole("button", insert)).toHaveCount(0);
+
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(body).toHaveScreenshot("coach-board-other-game.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+
+    // Pointing at the move shows the other game's position; the board keeps its own.
+    const notation = page.locator("#bottomRight");
+    const boardTabId = await page
+        .locator("button[data-tab-id][aria-selected='true']")
+        .getAttribute("data-tab-id");
+    await move.hover();
+    await expect(page.getByTestId("engine-line-preview").locator("square.last-move")).toHaveCount(
+        2,
+    );
+    await expect(notation).toContainText("d4");
+
+    // The click opens the game on that move.
+    await move.click();
+    await expect(page.locator("button[data-tab-id][aria-selected='true']")).not.toHaveAttribute(
+        "data-tab-id",
+        boardTabId!,
+    );
+    await expect(notation.getByRole("button", { name: "e5", exact: true })).toHaveAttribute(
+        "aria-current",
+        "true",
+    );
+    // Opening it changed nothing; beside its own game the line can be inserted.
+    await expect(notation.getByRole("button", { name: "♘c3", exact: true })).toHaveCount(0);
+    await page.getByRole("tab", { name: "Coach", exact: true }).click();
+    await page.getByTestId("personal-coach-answer").getByRole("button", insert).click();
+    await expect(notation.getByRole("button", { name: "♘c3", exact: true })).toBeVisible();
+    // The first board is as it was.
+    await page.locator(`button[data-tab-id="${boardTabId}"]`).click();
+    await expect(notation).toContainText("d4");
+    await expect(notation).not.toContainText("e5");
 });
 
 test("a puzzle link in an answer opens the recorded attempt on an analysis board", async ({

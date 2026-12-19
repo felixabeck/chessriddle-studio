@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     answer::{Segment, GAME_MARK_PREFIX},
+    answer_games::{AnswerGames, PersonalAnswerGame},
     brackets::{self, Bracket},
     puzzle_records::PersonalPuzzleLink,
     review_cache::{normalized_game_id, ReviewCache, ReviewCacheError, MAX_GAME_LINK_IDS},
@@ -77,8 +78,8 @@ pub(crate) struct PersonalGameLink {
 }
 
 /// One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
-/// with a board part), a link to one of the player's games (D8) or recorded puzzles, or a checked
-/// move of the board's game (only in a turn with a board part).
+/// with a board part, unless it starts in a game it names), a link to one of the player's games
+/// (D8) or recorded puzzles, or a checked move of the board's game or of a game it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(crate) enum PersonalSegment {
@@ -90,9 +91,16 @@ pub(crate) enum PersonalSegment {
     Line {
         san: Vec<String>,
         uci: Vec<String>,
-        /// The position the line starts from when it is another one of the board's game; null for
-        /// the position the question was asked about.
+        /// The position the line starts from when it is another one of the board's game or one of
+        /// `game`; null for the position the question was asked about.
         start_fen: Option<String>,
+        /// The game the line starts in when it is not the board's.
+        #[specta(optional)]
+        game: Option<PersonalAnswerGame>,
+        /// The main-line position the line's mark names, where its game opens: `start_fen`, or
+        /// before the moves that lead there; null with a null `start_fen`.
+        #[specta(optional)]
+        at_fen: Option<String>,
     },
     Game {
         game: PersonalGameLink,
@@ -101,7 +109,7 @@ pub(crate) enum PersonalSegment {
     Puzzle {
         puzzle: PersonalPuzzleLink,
     },
-    /// A move of the board's game that its main line confirms (`personal_game_moves.rs`).
+    /// A move of a game that its main line confirms (`personal_game_moves.rs`).
     #[serde(rename_all = "camelCase")]
     GameMove {
         /// The absolute half-move count after the move, as a tree node's `halfMoves`.
@@ -112,18 +120,31 @@ pub(crate) enum PersonalSegment {
         start_fen: Option<String>,
         /// The position after the move.
         fen: String,
+        /// The game the move is from when it is not the board's.
+        #[specta(optional)]
+        game: Option<PersonalAnswerGame>,
     },
 }
 
-impl From<Segment> for PersonalSegment {
-    fn from(segment: Segment) -> Self {
+impl PersonalSegment {
+    /// The checked `segment` as the renderer gets it; `games` holds the games its lines name.
+    pub(crate) fn of(segment: Segment, games: &AnswerGames<'_>) -> Self {
         match segment {
             Segment::Text { text } => Self::Text { text },
-            Segment::Line { san, uci, start } => Self::Line {
-                san,
-                uci,
-                start_fen: start.map(|start| start.fen),
-            },
+            Segment::Line { san, uci, start } => {
+                let game = start
+                    .as_ref()
+                    .and_then(|start| games.find(start.game.as_deref()?))
+                    .map(|found| found.game.clone());
+                let at_fen = start.as_ref().map(|start| start.at_fen.clone());
+                Self::Line {
+                    san,
+                    uci,
+                    start_fen: start.map(|start| start.fen),
+                    game,
+                    at_fen,
+                }
+            }
         }
     }
 }
@@ -131,7 +152,11 @@ impl From<Segment> for PersonalSegment {
 /// The identifier a game mark names, as `read_game` takes it, or `<alias>:<id>` for a look-up game,
 /// or `None` when the bracket is no game mark or its identifier is not valid.
 fn marked_id(written: &str) -> Option<String> {
-    let rest = written.strip_prefix(GAME_MARK_PREFIX)?;
+    game_key(written.strip_prefix(GAME_MARK_PREFIX)?)
+}
+
+/// The key of a game as a mark names it: a reviewed game's identifier, or `<alias>:<id>`.
+pub(crate) fn game_key(rest: &str) -> Option<String> {
     if let Some(id) = normalized_game_id(rest) {
         return Some(id);
     }
@@ -382,6 +407,8 @@ mod tests {
             san: vec!["Nf3".into()],
             uci: vec!["g1f3".into()],
             start_fen: None,
+            game: None,
+            at_fen: None,
         };
         let segments = with_game_links(
             vec![
@@ -517,6 +544,18 @@ mod tests {
                 san: vec!["Nf3".into()],
                 uci: vec!["g1f3".into()],
                 start_fen: None,
+                game: None,
+                at_fen: None,
+            },
+            PersonalSegment::GameMove {
+                half_moves: 1,
+                san: "e4".into(),
+                start_fen: None,
+                fen: "after".into(),
+                game: Some(PersonalAnswerGame {
+                    game: link("src", "d"),
+                    orientation: crate::db::BoardOrientation::Black,
+                }),
             },
         ])
         .unwrap();
@@ -532,7 +571,20 @@ mod tests {
                     "dateKey": null,
                     "analysisKey": null,
                 } },
-                { "type": "line", "san": ["Nf3"], "uci": ["g1f3"], "startFen": null },
+                { "type": "line", "san": ["Nf3"], "uci": ["g1f3"], "startFen": null,
+                  "game": null, "atFen": null },
+                { "type": "gameMove", "halfMoves": 1, "san": "e4", "startFen": null, "fen": "after",
+                  "game": {
+                    "orientation": "black",
+                    "game": {
+                        "sourceId": "src",
+                        "contentId": "d",
+                        "rowNumberHint": 1,
+                        "players": "Me – Elena",
+                        "dateKey": "20261120",
+                        "analysisKey": null,
+                    },
+                } },
             ])
         );
     }

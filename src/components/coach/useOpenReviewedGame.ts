@@ -20,6 +20,7 @@ import {
 } from "./openReviewedGame";
 
 type ResolveDatabase = OpenReviewedGameDeps["resolveDatabase"];
+type OnShown = OpenReviewedGameDeps["onShown"];
 /** What every open from the Coach needs, for the game open and the repertoire open alike. */
 type SharedOpenDeps = Pick<
     OpenReviewedGameDeps,
@@ -40,12 +41,13 @@ export function reviewedGameKey(target: ReviewedGameTarget): string {
  * Without `resolveDatabase` the current listing is resolved by look-up source key
  * (`resolveSourceDatabase`) at each click, so a panel that stayed open while databases changed
  * never uses an old list and a failed load is not kept. A newer open and unmounting abort a
- * running one. `open` is `openResult` plus a toast for `changed` and `ambiguous`.
+ * running one. `open` is `openResult` plus a toast for `changed`, `ambiguous` and
+ * `positionMissing`.
  * `openResult` tells `failed` as OpenFailed and leaves `changed`, `ambiguous` and
- * `positionMissing` to the caller. `declined`, `cancelled` and `positionMissing` are not toasted here.
+ * `positionMissing` to the caller. `declined` and `cancelled` are never toasted.
  */
 export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
-    open: (target: ReviewedGameTarget) => Promise<void>;
+    open: (target: ReviewedGameTarget, onShown?: OnShown) => Promise<void>;
     /**
      * Opens the repertoire at the position where `game` left it (`openDepartureInRepertoire`).
      * Told like `open`, and a position the repertoire no longer has as a warning.
@@ -63,7 +65,10 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
      * Opens a reviewed game and returns the opener's result. `failed` is told as OpenFailed;
      * `changed`, `ambiguous` and `positionMissing` are left to the caller.
      */
-    openResult: (target: ReviewedGameTarget) => Promise<OpenReviewedGameResult | null>;
+    openResult: (
+        target: ReviewedGameTarget,
+        onShown?: OnShown,
+    ) => Promise<OpenReviewedGameResult | null>;
     /** `reviewedGameKey` of the game being opened, or a note's analysis key, or `null`. */
     openingKey: string | null;
 } {
@@ -163,10 +168,17 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     );
 
     const openResult = useCallback(
-        async (target: ReviewedGameTarget): Promise<OpenReviewedGameResult | null> => {
+        async (
+            target: ReviewedGameTarget,
+            onShown?: OnShown,
+        ): Promise<OpenReviewedGameResult | null> => {
             let outcome: OpenReviewedGameResult | null = null;
             await withOpenDeps(reviewedGameKey(target), async (deps) => {
-                outcome = await openReviewedGame(target, { ...deps, addRecentFile });
+                outcome = await openReviewedGame(target, {
+                    ...deps,
+                    addRecentFile,
+                    ...(onShown ? { onShown } : {}),
+                });
                 if (deps.signal?.aborted) {
                     outcome = { status: "cancelled" };
                     return;
@@ -181,13 +193,18 @@ export function useOpenReviewedGame(resolveDatabase?: ResolveDatabase): {
     );
 
     const open = useCallback(
-        async (target: ReviewedGameTarget) => {
-            const outcome = await openResult(target);
+        async (target: ReviewedGameTarget, onShown?: OnShown) => {
+            const outcome = await openResult(target, onShown);
             if (outcome?.status === "changed" || outcome?.status === "ambiguous") {
                 notifyNoneOpened(outcome.status);
+            } else if (outcome?.status === "positionMissing") {
+                notifications.show({
+                    color: "warning",
+                    message: t("Coach.Notebook.Card.PositionNotInGame"),
+                });
             }
         },
-        [notifyNoneOpened, openResult],
+        [notifyNoneOpened, openResult, t],
     );
 
     const openInRepertoire = useCallback(

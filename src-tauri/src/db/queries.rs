@@ -512,6 +512,19 @@ pub(crate) async fn coach_read_game(
     .await
 }
 
+/// The side a game's board opens from, as [`infer_game_orientation`] tells the renderer.
+pub(crate) async fn coach_game_orientation(
+    state: &AppState,
+    file: DatabaseHandle,
+    game_id: i32,
+    cancellation: &CancellationToken,
+) -> Result<Option<BoardOrientation>, Error> {
+    run_coach_db_query(state, cancellation, move |authority, repository, token| {
+        infer_game_orientation_blocking(authority, repository, file, game_id, token)
+    })
+    .await
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GameSignature {
     pub white: Option<String>,

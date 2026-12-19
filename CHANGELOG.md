@@ -8,6 +8,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - You can see the pieces move again when you step through a game. The movement used to lose its start while the rest of the window was still being drawn, so a piece could jump straight to its square. Every movement is now shown in full, and all three speeds of "Piece Animation" are a little slower. If you chose "Slow" because "Normal" was too short to see, try "Normal" again.
 
+### Coach
+
+- The Coach can now point to a move of any of your games, not only of the game on the board. Point at the move to see the position on a small board. Click it, and the game opens at exactly that move, while your board stays as it is. This works for your reviewed games and for games in your databases, also when you come back to an older answer with another game open.
+- The same works for lines that start in another game: you can step through them in the answer, and the arrow opens the game where the line starts. There you can insert the line as a variation.
+
 ## 1.15.0
 
 ### Analysis board

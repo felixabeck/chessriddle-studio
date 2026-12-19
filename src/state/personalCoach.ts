@@ -3,6 +3,7 @@ import type {
     CoachChangeRecord,
     CoachError,
     NotebookError,
+    PersonalAnswerGame,
     PersonalActivitySource,
     PersonalTasksProposal,
     PersonalHistoryMessage,
@@ -184,12 +185,21 @@ export type PersonalAnswerChangesState =
 /**
  * What an answer of a turn with a board part keeps besides its text and segments (step 4, K1):
  * the number of lines the model wrote that are not legal (shown as plain text), and the position
- * the question was asked about (its FEN) with its path in the tree then.
+ * the question was asked about (its FEN) with its path in the tree then, its tab and its game.
  */
 export type PersonalBoardAnswerFields = {
     failedLines?: number;
     fen: string;
     path: number[];
+    /** The tab the question was asked in; absent in answers stored before 2026-12-19. */
+    tab?: string;
+    /** Which game that tab held then (`gameOriginKey`): a tab can step on to another game. */
+    origin?: string;
+    /**
+     * The stored game of that board, when the answer names moves or lines of it: they open it
+     * once the board beside the answer shows another one.
+     */
+    game?: PersonalAnswerGame | null;
 };
 
 /**

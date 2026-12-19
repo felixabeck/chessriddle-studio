@@ -5392,15 +5392,29 @@ export type PersonalActivitySource = "lookingUp" | "noting" |
  */
 "readingTrainingOptions" | 
 /**
- * Studio asks for the answer again because a line in it is not legal (board part only); the
+ * Studio asks for the answer again because a line in it is not legal; the
  * answer shown so far stays until the checked one replaces it.
  */
 "checkingAnswer"
 /**
+ * The game a move or a line of an answer belongs to when it is not the board's.
+ */
+export type PersonalAnswerGame = { game: PersonalGameLink; 
+/**
+ * The side the player sees the game from: the one saved with it, else their own in a reviewed
+ * game, else the one a database game opens with.
+ */
+orientation: BoardOrientation }
+/**
  * What the check of a turn with a board part adds to its answer: how many bracketed lines were
  * not legal (K1). Its prose and legal lines are in the answer's segments (step 9, D8).
  */
-export type PersonalBoardAnswer = { failedLines: number }
+export type PersonalBoardAnswer = { failedLines: number; 
+/**
+ * The stored game of the board, when the answer names moves or lines of it: they open it
+ * again once the board shows another game. `None` for a game that is not stored in a listed database.
+ */
+game?: PersonalAnswerGame | null }
 /**
  * The board part of a personal turn (step 4, K1): the position, the game, the repertoire, the
  * Coach's engine, the reference database, the game's analysis key and the review packet.
@@ -5542,22 +5556,22 @@ attempt: number;
 puzzleId: number }
 /**
  * One part of a completed personal Coach answer, in order: prose, a checked line (only in a turn
- * with a board part), a link to one of the player's games (D8) or recorded puzzles, or a checked
- * move of the board's game (only in a turn with a board part).
+ * with a board part, unless it starts in a game it names), a link to one of the player's games
+ * (D8) or recorded puzzles, or a checked move of the board's game or of a game it names.
  */
 export type PersonalSegment = { type: "text"; text: string } | 
 /**
  * A line that is legal from where it starts, in the library's SAN with its engine moves.
  */
-{ type: "line"; san: string[]; uci: string[]; startFen: string | null } | { type: "game"; game: PersonalGameLink } | 
+{ type: "line"; san: string[]; uci: string[]; startFen: string | null; game?: PersonalAnswerGame | null; atFen?: string | null } | { type: "game"; game: PersonalGameLink } | 
 /**
  * A recorded ChessRiddle puzzle (`puzzle_records.rs`).
  */
 { type: "puzzle"; puzzle: PersonalPuzzleLink } | 
 /**
- * A move of the board's game that its main line confirms (`personal_game_moves.rs`).
+ * A move of a game that its main line confirms (`personal_game_moves.rs`).
  */
-{ type: "gameMove"; halfMoves: number; san: string; startFen: string | null; fen: string }
+{ type: "gameMove"; halfMoves: number; san: string; startFen: string | null; fen: string; game?: PersonalAnswerGame | null }
 /**
  * Tasks the Coach proposes for coming days (step 20, D). Stored nowhere natively; attached to
  * [`PersonalTurnUpdate::Completed`], where the player adds the tasks they keep from a card.

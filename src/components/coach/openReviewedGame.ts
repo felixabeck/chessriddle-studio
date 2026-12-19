@@ -24,7 +24,12 @@ import { openDatabaseGame } from "@/utils/databaseGame";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { type createTab, type GameOrigin, sameOrigin, storedGameOrigin } from "@/utils/tabs";
 import { currentTabTreeState } from "@/utils/tabTree";
-import { getBoardState, locateBoardState, type TreeNode } from "@/utils/treeReducer";
+import {
+    getBoardState,
+    locateBoardState,
+    locatePositionAt,
+    type TreeNode,
+} from "@/utils/treeReducer";
 
 export interface ReviewedGameTarget extends ReviewedGameRef {
     /**
@@ -39,6 +44,11 @@ export interface ReviewedGameTarget extends ReviewedGameRef {
      * from) must still contain the position, or the tab is not activated.
      */
     landingFen?: string;
+    /**
+     * With `landingFen`, the absolute half-move count of the position: a position the game repeats
+     * lands on this moment of it (`locatePositionAt`).
+     */
+    landingHalfMoves?: number;
     /**
      * When set and within player-name query bounds, the fallback listing walk is narrowed to this
      * name. Game notes and review links omit it.
@@ -77,6 +87,11 @@ export interface OpenReviewedGameDeps {
     store: ReturnType<typeof getDefaultStore>;
     navigateToBoard: () => void | Promise<unknown>;
     requestReviewerPass: (sourceId: string) => void;
+    /**
+     * Told the tab that shows the game, as soon as it does. The result comes too late for a caller
+     * in a board panel: the switch to the tab unmounts it, which cancels the open.
+     */
+    onShown?: (tabId: string) => void;
     signal?: AbortSignal;
     listingPageSize?: number;
 }
@@ -348,6 +363,10 @@ export async function openReviewedGame(
     // Where the board lands. `landingFen` must be in the stored tree or the open is
     // `positionMissing` before any tab opens. A ply the stored game no longer has opens the game
     // at its usual position; a game whose moves cannot be read is a failed open, not a silent one.
+    const locateLanding = (root: TreeNode, path: number[], boardState: string) =>
+        target.landingFen !== undefined && target.landingHalfMoves !== undefined
+            ? locatePositionAt(root, target.landingFen, target.landingHalfMoves)
+            : (locateBoardState(root, path, boardState)?.position ?? null);
     let landing: FocusLanding | null = null;
     if (target.landingFen !== undefined) {
         try {
@@ -358,9 +377,9 @@ export async function openReviewedGame(
             );
             if (deps.signal?.aborted) return { status: "cancelled" };
             const boardState = getBoardState(target.landingFen);
-            const located = locateBoardState(tree.root, [], boardState);
-            if (!located) return { status: "positionMissing" };
-            landing = { path: located.position, boardState };
+            const path = locateLanding(tree.root, [], boardState);
+            if (!path) return { status: "positionMissing" };
+            landing = { path, boardState };
         } catch (error) {
             if (isCancelled(error, deps.signal)) return { status: "cancelled" };
             return { status: "failed", error };
@@ -394,9 +413,9 @@ export async function openReviewedGame(
         if (openTab) {
             const root = currentTreeRootOf(openTab);
             if (root) {
-                const located = locateBoardState(root, landing.path, landing.boardState);
-                if (!located) return { status: "positionMissing" };
-                landing = { path: located.position, boardState: landing.boardState };
+                const path = locateLanding(root, landing.path, landing.boardState);
+                if (!path) return { status: "positionMissing" };
+                landing = { path, boardState: landing.boardState };
             }
         }
     }
@@ -416,6 +435,7 @@ export async function openReviewedGame(
                 signal: deps.signal,
             }),
         onOpened: (tabId) => selectStripTab(deps.store, tabId, "report"),
+        onShown: deps.onShown,
         navigateToBoard: deps.navigateToBoard,
         signal: deps.signal,
     });
@@ -424,8 +444,8 @@ export async function openReviewedGame(
 /**
  * Shows a game from the Coach page: in the open tab, not one that is closing, that already holds
  * `origin`, leaving its panels and unsaved changes as they are; otherwise in the tab `open`
- * creates, after which `onOpened` runs. Either tab lands on `landing` when one is given, then the
- * board is shown. A switch the workspace refuses, or an open that creates no tab, is `declined`.
+ * creates, after which `onOpened` runs. Either tab lands on `landing` when one is given and is told
+ * to `onShown`, then the board is shown. A switch the workspace refuses, or an open that creates no tab, is `declined`.
  */
 export async function activateOrOpenTab(params: {
     store: OpenReviewedGameDeps["store"];
@@ -433,6 +453,7 @@ export async function activateOrOpenTab(params: {
     landing: FocusLanding | null;
     open: () => Promise<string | null>;
     onOpened?: (tabId: string) => void;
+    onShown?: (tabId: string) => void;
     navigateToBoard: () => void | Promise<unknown>;
     signal?: AbortSignal;
 }): Promise<OpenReviewedGameResult> {
@@ -444,6 +465,7 @@ export async function activateOrOpenTab(params: {
             if (!store.set(activeTabAtom, openTab.value)) return { status: "declined" };
             tabOpened = openTab.value;
             if (landing) store.set(focusLandingFamily(openTab.value), landing);
+            params.onShown?.(openTab.value);
             await params.navigateToBoard();
             return { status: "opened", tabId: openTab.value };
         }
@@ -451,6 +473,7 @@ export async function activateOrOpenTab(params: {
         if (tabId === null) return { status: "declined" };
         tabOpened = tabId;
         if (landing) store.set(focusLandingFamily(tabId), landing);
+        params.onShown?.(tabId);
         params.onOpened?.(tabId);
         await params.navigateToBoard();
         return { status: "opened", tabId };

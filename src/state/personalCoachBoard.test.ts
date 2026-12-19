@@ -143,7 +143,7 @@ function boardSend(tab: string, tree: ReturnType<typeof createTreeStore>) {
     };
 }
 
-function request(board?: ReturnType<typeof boardSend>) {
+function request(board?: ReturnType<typeof boardSend> & { origin?: string }) {
     return {
         question: "What now?",
         connection: "conn-1",
@@ -198,8 +198,25 @@ describe("the board part of a personal turn (step 4, K1)", () => {
     test("is built with the board turn's own assembly and sent under the tab's analysis reservation", async () => {
         const atoms = acceptedStore();
         const { tab, tree } = openTab();
-        mocks.personalTurn.mockResolvedValue(completedBoard);
-        await sendPersonalCoachMessage(atoms, request(boardSend(tab, tree)));
+        const game = {
+            game: {
+                sourceId: "database:mine.db3",
+                contentId: "c".repeat(64),
+                rowNumberHint: 9,
+                players: "Me – Elena",
+                dateKey: null,
+                analysisKey: null,
+            },
+            orientation: "black" as const,
+        };
+        mocks.personalTurn.mockResolvedValue({
+            ...completedBoard,
+            board: { ...completedBoard.board, game },
+        });
+        await sendPersonalCoachMessage(
+            atoms,
+            request({ ...boardSend(tab, tree), origin: "database:db-1:9" }),
+        );
 
         expect(mocks.prepareAnalysis).toHaveBeenCalledWith(tab);
         expect(mocks.prepareNativeRead).not.toHaveBeenCalled();
@@ -239,7 +256,7 @@ describe("the board part of a personal turn (step 4, K1)", () => {
             input.board?.game,
         );
 
-        // The answer keeps its segments, failed lines, position and path.
+        // The answer keeps its segments, failed lines, position, path and game.
         const [, answer] = atoms.get(personalConversationAtom).messages;
         expect(answer).toMatchObject({
             role: "assistant",
@@ -250,6 +267,10 @@ describe("the board part of a personal turn (step 4, K1)", () => {
                 failedLines: 1,
                 fen: state.currentNode().fen,
                 path: state.position,
+                // What opens the board's game again once the tab shows another one.
+                tab,
+                origin: "database:db-1:9",
+                game,
             },
         });
         // A later turn's history carries the answer's lines in double brackets.

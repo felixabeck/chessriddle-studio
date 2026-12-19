@@ -203,6 +203,15 @@ describe("useOpenReviewedGame (step 9)", () => {
     expect(mocks.notify).toHaveBeenCalledTimes(2);
   });
 
+  test("open tells that the position is gone", async () => {
+    await mount();
+    mocks.openReviewedGame.mockResolvedValueOnce({ status: "positionMissing" });
+    await act(async () => hook!.open(target));
+    expect(mocks.notify.mock.calls).toEqual([
+      [{ color: "warning", message: "Coach.Notebook.Card.PositionNotInGame" }],
+    ]);
+  });
+
   test("openResult toasts only a failed open", async () => {
     await mount();
     mocks.openReviewedGame.mockResolvedValueOnce({ status: "changed" });

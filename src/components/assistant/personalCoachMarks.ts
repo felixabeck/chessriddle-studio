@@ -29,6 +29,22 @@ function withoutStartedMark(rest: string): string {
     return rest.length - open <= MAX_STARTED_MARK_CHARS ? rest.slice(0, open) : rest;
 }
 
+/** The longest move number a mark may carry (`MAX_MOVE_NUMBER_DIGITS`), with its dots. */
+const NUMBERED = /^\s*\d{1,4}(?:\.|…)/;
+
+/**
+ * What a move or line mark names without the game it is from (`split_game` in `answer_games.rs`):
+ * the identifier before the first colon that a move number follows.
+ */
+function withoutGame(named: string): string {
+    if (NUMBERED.test(named)) return named;
+    for (let colon = named.indexOf(":"); colon >= 0; colon = named.indexOf(":", colon + 1)) {
+        const rest = named.slice(colon + 1);
+        if (NUMBERED.test(rest)) return rest;
+    }
+    return named;
+}
+
 /** The moves written in a line mark, read as `move_tokens` in `lines.rs` reads them. */
 function moveTokens(written: string): string[] {
     return written.split(/\s+/).flatMap((word) => {
@@ -81,12 +97,11 @@ export function streamedSegments(text: string, fen?: string): PersonalSegment[] 
         if (written.startsWith(GAME_MARK_PREFIX) || written.startsWith(PUZZLE_MARK_PREFIX))
             continue;
         if (written.startsWith(MOVE_MARK_PREFIX)) {
-            prose += written.slice(MOVE_MARK_PREFIX.length).trim();
+            prose += withoutGame(written.slice(MOVE_MARK_PREFIX.length)).trim();
             continue;
         }
         if (written.startsWith(START_PREFIX)) {
-            prose += written
-                .slice(START_PREFIX.length)
+            prose += withoutGame(written.slice(START_PREFIX.length))
                 .replaceAll("|", " ")
                 .trim()
                 .replace(/\s+/g, " ");

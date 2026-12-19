@@ -84,7 +84,20 @@ that it is not known.
 and write [[game:<id>]] right after it, with the game's identifier in place of <id>. When you \
 point them to a database game this turn read or listed, write [[game:<alias>:<id>]] with that \
 name. Studio opens the database game; a review link opens with its review. A game mark is not a \
-line. Use only \
+line.
+- When you name a move of such a game, and it is not the game on the board, write it with that \
+game and its number in a move mark: [[move:<id>:23...Rd8]] for a Black move, \
+[[move:<alias>:<id>:24.Qe2]] for a White move. Studio checks it against that game, shows the position \
+on a small board and opens the game at that move. One move per mark, the move that game played at \
+that number; do not put a mark in bold or italics. A move mark opens the game itself, so write the \
+game mark only where you first name the game.
+- A line that starts in such a game names the game and the position it starts from: \
+[[at:<id>:25... Qxd4 Rxd4 Bxf4]], where `at:<id>:25...` is the position of that game in which Black \
+is to move at move 25, before the game's move there, and `at:<id>:25.` the one in which White is to \
+move. Moves that lead to the start of the line stand before a |, as in \
+[[at:<id>:25... Qxd4 Rxd4 | Bxf4 Nxf4]]. Each bracket holds one line and nothing else. Take the moves \
+of a game only from what a tool or the context showed you, never from memory.
+- For every mark of a game use only \
 identifiers you were given in the games digest or a tool result. Do not write web addresses or \
 Markdown links. Give a game's web address only when the player asks for it, and then as plain \
 text.
@@ -423,8 +436,8 @@ mistakes. Do not just list engine lines.
 [[move:23...Rd8]] for a Black move, [[move:24.Qe2]] for a White move. Studio checks it against the \
 game and shows a button that puts the board on that move, so the player can follow you to any \
 moment of the game. One move per mark, the move the game played at that number; do not put a mark \
-in bold or italics. Leave a move as plain text only when no mark can reach its position, such as a \
-move of another game.
+in bold or italics. Only a move or a line of another game names its game in the mark. Leave a move \
+as plain text only when no mark can reach its position.
 - When the review of the game gives an evaluation for a move, name the review's figure for that \
 move. Use a figure from your own look-up only for a line the review does not hold, and say that it \
 comes from a short search.
@@ -605,7 +618,8 @@ pub(crate) fn repair_request(failed: &[FailedLine]) -> String {
         "Write your whole answer again with these lines corrected or removed, and everything else \
          as it was. A bracket without `at:` starts from the position the player is looking at. A \
          line from another position of the game starts with that position, such as \
-         [[at:25... Qxd4 Rxd4]].",
+         [[at:25... Qxd4 Rxd4]]. One that starts in another game names the game first, such as \
+         [[at:<id>:25... Qxd4 Rxd4]].",
     );
     request
 }
@@ -848,7 +862,8 @@ mod tests {
                           in a move mark: [[move:23...Rd8]] for a Black move, [[move:24.Qe2]] for \
                           a White move.";
         assert!(with.contains(move_marks));
-        assert!(!without.contains("[[move:"));
+        // Without a board only the marks that name their game are taught.
+        assert!(!without.contains("[[move:23") && without.contains("[[move:<id>:23...Rd8]]"));
         // Each kind of start has its example, at the board only (f-20261215-19).
         for example in [
             "From the position the player is looking at: [[Nf3 Nc6 Bb5]].",
@@ -857,7 +872,7 @@ mod tests {
         ] {
             assert!(with.contains(example), "{example}");
         }
-        assert!(!without.contains("[[at:"));
+        assert!(!without.contains("[[at:25") && without.contains("[[at:<id>:25... "));
         assert!(!without.contains("name the review's figure"));
         // The debrief's rules come only with a board part and a debrief.
         let debrief = personal_system_prompt(true, Some(PersonalWork::Debrief));
@@ -1180,7 +1195,9 @@ mod tests {
         let sentences = [
             "When you point the player to one of their games, name it in words (the opponent and the date) and write [[game:<id>]] right after it, with the game's identifier in place of <id>. When you point them to a database game this turn read or listed, write [[game:<alias>:<id>]] with that name.",
             "Studio opens the database game; a review link opens with its review. A game mark is not a line.",
-            "Use only identifiers you were given in the games digest or a tool result.",
+            "When you name a move of such a game, and it is not the game on the board, write it with that game and its number in a move mark: [[move:<id>:23...Rd8]] for a Black move, [[move:<alias>:<id>:24.Qe2]] for a White move.",
+            "A line that starts in such a game names the game and the position it starts from: [[at:<id>:25... Qxd4 Rxd4 Bxf4]],",
+            "For every mark of a game use only identifiers you were given in the games digest or a tool result.",
             "Do not write web addresses or Markdown links.",
             "Give a game's web address only when the player asks for it, and then as plain text.",
         ];

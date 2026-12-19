@@ -376,6 +376,25 @@ export function locateBoardState(
     return null;
 }
 
+/**
+ * Where the position `fen` at that absolute half-move count is in the tree: the main line's node
+ * first, then the first one anywhere, so a position the game repeats is found at its own moment.
+ * `null` when the tree has none; a position before the root cannot be in it.
+ */
+export function locatePositionAt(root: TreeNode, fen: string, halfMoves: number): number[] | null {
+    const depth = halfMoves - rootHalfMoves(root.fen);
+    if (depth < 0) return null;
+    const mainPath: number[] = [];
+    for (let node = root; mainPath.length < depth && node.children.length > 0; ) {
+        mainPath.push(0);
+        node = node.children[0];
+    }
+    return (
+        locateBoardState(root, mainPath, getBoardState(fen), (node) => node.halfMoves === halfMoves)
+            ?.position ?? null
+    );
+}
+
 export function normalizeTreeHalfMoves(root: TreeNode): void {
     const initial = rootHalfMoves(root.fen);
     for (const { node, position } of treeIterator(root)) {

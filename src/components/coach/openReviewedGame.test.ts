@@ -965,6 +965,43 @@ describe("openReviewedGame landingFen and listing walk after a rebuild", () => {
         });
     });
 
+    test("a position the game repeats lands on the moment its half-move count names", async () => {
+        // 1.Nf3 Nf6 2.Ng1 Ng8 3.Nf3: the position after 1.Nf3 again.
+        const shuffle = ["Nf3", "Nf6", "Ng1", "Ng8", "Nf3"];
+        const game = makeGame({ id: 42 });
+        native.lexPgn.mockResolvedValue(shuffle.map((value) => ({ type: "San", value })));
+        const contentId = await computeGameContentId(game);
+        const store = createStore();
+        const AFTER_3_NF3 = "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 5 3";
+        const open = (landingHalfMoves: number) =>
+            openReviewedGame(
+                {
+                    sourceId: "database:my.db3",
+                    contentId,
+                    rowNumberHint: 42,
+                    landingFen: AFTER_3_NF3,
+                    landingHalfMoves,
+                },
+                {
+                    resolveDatabase: async () => ({ database: fakeDatabase }),
+                    getDbGame: vi.fn().mockResolvedValue({ kind: "found", game }),
+                    getGames: vi.fn(),
+                    openGame: vi.fn().mockResolvedValue("tab-new"),
+                    setTabs: vi.fn(),
+                    addRecentFile: vi.fn(),
+                    store,
+                    navigateToBoard: vi.fn(),
+                    requestReviewerPass: vi.fn(),
+                },
+            );
+        // The game's last move, which has no position "before the next move" to land on.
+        expect(await open(5)).toEqual({ status: "opened", tabId: "tab-new" });
+        expect(store.get(focusLandingFamily("tab-new"))?.path).toEqual([0, 0, 0, 0, 0]);
+        expect(await open(1)).toEqual({ status: "opened", tabId: "tab-new" });
+        expect(store.get(focusLandingFamily("tab-new"))?.path).toEqual([0]);
+        expect(await open(3)).toEqual({ status: "positionMissing" });
+    });
+
     test("a position absent from the game is positionMissing and opens nothing", async () => {
         const game = makeGame({ id: 42 });
         const contentId = await computeGameContentId(game);

@@ -197,4 +197,30 @@ describe("personalBoardSend", () => {
     // The tree itself is untouched.
     expect(tree.getState().root.children[0].children[0].children).toEqual([]);
   });
+
+  test("names the game the tab holds, so a later step to another game is seen", async () => {
+    const { personalBoardSend } = await import("./usePersonalCoachSend");
+    const { createTreeStore } = await import("@/state/store/tree");
+    const { tabsAtom } = await import("@/state/atoms");
+    const tree = createTreeStore();
+    const board = { tab: "tab", tree, engine: { id: "engine" } as never, referenceDb: null };
+    const originAt = (gameId: number) => {
+      store.set(tabsAtom, [
+        {
+          name: "Game",
+          value: "tab",
+          type: "analysis",
+          gameOrigin: {
+            kind: "database",
+            database: { id: { id: "db-1" }, kind: "database" },
+            gameId,
+          },
+        },
+      ]);
+      return personalBoardSend(store, board, false)!.origin;
+    };
+    expect(originAt(5)).toBeTruthy();
+    expect(originAt(5)).toBe(originAt(5));
+    expect(originAt(6)).not.toBe(originAt(5));
+  });
 });

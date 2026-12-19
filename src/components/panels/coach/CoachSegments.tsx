@@ -1,21 +1,33 @@
 import { Text } from "@mantine/core";
+import { ArrowUpRight } from "lucide-react";
 import type { TFunction } from "i18next";
 import { type ReactNode, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { useStore } from "zustand";
-import type { PersonalGameLink, PersonalPuzzleLink, PersonalSegment } from "@/bindings";
+import type {
+  PersonalAnswerGame,
+  PersonalGameLink,
+  PersonalPuzzleLink,
+  PersonalSegment,
+} from "@/bindings";
+import { personalGameLinkLabel } from "@/components/assistant/PersonalCoachGameLink";
 import type { TreeStore } from "@/state/store/tree";
 import { formatMoveNumber, formatNumberedMove, numberMoves } from "@/utils/format";
 import type { TreeNode } from "@/utils/treeReducer";
-import { getBoardState, locateBoardState, rootHalfMoves } from "@/utils/treeReducer";
+import {
+  getBoardState,
+  locateBoardState,
+  locatePositionAt,
+  rootHalfMoves,
+} from "@/utils/treeReducer";
 import { LINE_START, useEngineLinePreview } from "../analysis/EngineLinePreview";
 import { onKeyboardFocus } from "../analysis/previewFocus";
 import { CoachLine } from "./CoachLine";
 import { CoachText, segmentStructure } from "./CoachText";
 import classes from "./CoachPanel.module.css";
 
-/** A checked move of the board's game, as a personal answer carries it. */
+/** A checked move of the board's game or of one it names, as a personal answer carries it. */
 export type CoachGameMove = Extract<PersonalSegment, { type: "gameMove" }>;
 
 /** A checked line of an answer, with the position it starts from when that is not the board's. */
@@ -28,20 +40,33 @@ export type CoachAnswerLink =
 
 const NO_MOVES: string[] = [];
 
+/** The games an answer's moves and lines are from, as seen from the board beside it. */
+export type CoachAnswerGames = {
+  /** The stored game of the board the question was asked at; `null` when it is not known. */
+  asked: PersonalAnswerGame | null;
+  /** Whether the board beside the answer shows `game`; a lookup, called while rendering. */
+  shows: (game: PersonalAnswerGame) => boolean;
+  /** Opens `game` at the position `fen` of it. */
+  open: (game: PersonalAnswerGame, fen: string) => void;
+};
+
 /**
- * A move of the board's game that an answer names, numbered and in the reader's piece letters.
- * Hovering it or reaching it by keyboard shows the position after it on the preview board a line's
- * moves use. With `onGoTo` a click puts the board on the move; without (in the dock, or when the
- * board's game no longer has the move) it pins the preview, as on a line's move.
+ * A move of a game that an answer names, numbered and in the reader's piece letters. Hovering it or
+ * reaching it by keyboard shows the position after it on the preview board a line's moves use. With
+ * `onGoTo` a click puts the board on the move; with `openGame` it opens the move's own game there;
+ * without either (the board's game no longer has the move, or is not stored) it pins the preview,
+ * as on a line's move.
  */
 function CoachGameMoveButton({
   move,
   orientation,
   onGoTo,
+  openGame,
 }: {
   move: CoachGameMove;
   orientation: "white" | "black";
   onGoTo?: () => void;
+  openGame?: { label: string; open: () => void };
 }) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
@@ -60,6 +85,7 @@ function CoachGameMoveButton({
   const afterMove = move.startFen ? 0 : LINE_START;
   const show = () => preview.hover(afterMove);
   const label = `${formatMoveNumber(move.halfMoves)}${formatSan(move.san)}`;
+  const act = onGoTo ?? openGame?.open;
   return (
     <span
       ref={ref}
@@ -71,20 +97,25 @@ function CoachGameMoveButton({
       <button
         type="button"
         className={classes.gameMove}
-        aria-label={onGoTo && t("PersonalCoach.GameMove.GoTo", { move: label })}
+        aria-label={
+          onGoTo
+            ? t("PersonalCoach.GameMove.GoTo", { move: label })
+            : openGame && t("PersonalCoach.GameMove.OpenAt", { game: openGame.label, move: label })
+        }
         data-previewed={preview.previewedIndex !== null || undefined}
         onClick={() => {
-          if (!onGoTo) {
+          if (!act) {
             preview.pin?.(afterMove);
             return;
           }
           // The board shows the move now, and the move keys belong to it again.
           preview.close();
-          onGoTo();
+          act();
         }}
         data-testid="coach-game-move"
       >
         {label}
+        {!onGoTo && openGame && <ArrowUpRight size="0.8em" aria-hidden />}
       </button>
       {preview.board}
     </span>
@@ -95,8 +126,9 @@ function CoachGameMoveButton({
  * An answer's prose and checked lines. Each line and each move of the board's game previews. Beside
  * a game a line is offered for insertion where `insertTarget` gives it a target and shown with an
  * unavailable button otherwise; `standalone` (no game around) shows no button. An answer links to
- * the player's games (step 9) and recorded puzzles: `renderLink` shows such a link. A move of the board's game goes to
- * the target `moveTarget` gives it.
+ * the player's games (step 9) and recorded puzzles: `renderLink` shows such a link. A move of the
+ * board's game goes to the target `moveTarget` gives it. A move or line of a game the board does
+ * not show opens that game (`games`) and never acts on the board's.
  */
 export function CoachSegments({
   segments,
@@ -106,6 +138,7 @@ export function CoachSegments({
   insertTarget,
   renderLink,
   moveTarget,
+  games,
 }: {
   segments: readonly PersonalSegment[];
   /** The position the question was asked about: a line without its own start begins there. */
@@ -124,7 +157,15 @@ export function CoachSegments({
    * not hold the move. A lookup, called while rendering.
    */
   moveTarget?: (move: CoachGameMove) => (() => void) | undefined;
+  games?: CoachAnswerGames;
 }) {
+  const { t, i18n } = useTranslation();
+  /** How `game` is opened at `fen`. */
+  const opening = (game: PersonalAnswerGame, fen: string) =>
+    games && {
+      label: personalGameLinkLabel(t, game.game, i18n.language),
+      open: () => games.open(game, fen),
+    };
   return (
     <div className={classes.answer}>
       {segments.map((segment, index) => {
@@ -137,59 +178,55 @@ export function CoachSegments({
                 structure={segmentStructure(segments, index)}
               />
             );
-          case "line":
+          case "line": {
+            const game = segment.game ?? games?.asked ?? null;
+            const elsewhere = game !== null && !games?.shows(game);
+            const open = elsewhere && opening(game, segment.atFen ?? segment.startFen ?? fen);
             return (
               <CoachLine
                 key={index}
                 fen={segment.startFen ?? fen}
                 san={segment.san}
-                orientation={orientation}
+                orientation={elsewhere ? game.orientation : orientation}
                 standalone={standalone}
-                onInsert={insertTarget?.(segment)}
+                onInsert={elsewhere ? undefined : insertTarget?.(segment)}
+                openGame={
+                  open
+                    ? {
+                        label: t("PersonalCoach.Line.OpenGame", { game: open.label }),
+                        open: open.open,
+                      }
+                    : undefined
+                }
               />
             );
+          }
           case "game":
           case "puzzle":
             return renderLink(segment, index);
-          case "gameMove":
+          case "gameMove": {
+            const game = segment.game ?? games?.asked ?? null;
+            const onGoTo = game === null || games?.shows(game) ? moveTarget?.(segment) : undefined;
             return (
               <CoachGameMoveButton
                 key={index}
                 move={segment}
-                orientation={orientation}
-                onGoTo={moveTarget?.(segment)}
+                orientation={onGoTo || !game ? orientation : game.orientation}
+                onGoTo={onGoTo}
+                openGame={game ? opening(game, segment.fen) : undefined}
               />
             );
+          }
         }
       })}
     </div>
   );
 }
 
-/**
- * Where a position of the board's game is in `root` now: the path of the node with the position
- * `fen` and that half-move count. The answer may be shown beside another tab's game or after the
- * game changed, so the main line is only the first guess and the whole tree is searched next; a
- * position before the tree's root cannot be in it.
- */
-function locateGamePosition(root: TreeNode, fen: string, halfMoves: number): number[] | null {
-  const depth = halfMoves - rootHalfMoves(root.fen);
-  if (depth < 0) return null;
-  const mainPath: number[] = [];
-  for (let node = root; mainPath.length < depth && node.children.length > 0; ) {
-    mainPath.push(0);
-    node = node.children[0];
-  }
-  return (
-    locateBoardState(root, mainPath, getBoardState(fen), (node) => node.halfMoves === halfMoves)
-      ?.position ?? null
-  );
-}
-
 /** Where the node after `move` is in `root` now; the root itself is after no move. */
 export function locateGameMove(root: TreeNode, move: CoachGameMove): number[] | null {
   if (move.halfMoves <= rootHalfMoves(root.fen)) return null;
-  return locateGamePosition(root, move.fen, move.halfMoves);
+  return locatePositionAt(root, move.fen, move.halfMoves);
 }
 
 /**
@@ -205,7 +242,7 @@ export function useCoachLineInsert(store: TreeStore, fen: string, path: readonly
     (line: CoachAnswerLine) => {
       const locate = (root: TreeNode) =>
         line.startFen
-          ? locateGamePosition(root, line.startFen, rootHalfMoves(line.startFen))
+          ? locatePositionAt(root, line.startFen, rootHalfMoves(line.startFen))
           : (locateBoardState(root, path, getBoardState(fen))?.position ?? null);
       if (!locate(root)) return undefined;
       return () => {

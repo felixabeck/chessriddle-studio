@@ -1955,4 +1955,12 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-19):** "Do everything as you recommend. Full auto on a separate worktree."
 - **Ruled out:** A two-way sync. A history browser in Studio. Uploading offline puzzles, endgames and repertoire practice to the website.
 - **Decided by the implementing session (not Felix's words):** coordinates rounds played elsewhere stay out, and the overview says so; a puzzle solved elsewhere has no link into Studio, the Coach writes down the position. Technical record: `d-20261219-18`.
+
+## 2026-12-19 — The Coach links moves and lines of other games
+
+- **Question:** The Coach could link a whole other game, or a move of the game on the board, but not a move of another game. What should such a link do, and what should a line that starts in another game do when it is clicked?
+- **Choice (Felix, 2026-12-19, accepting the recommendation):** Pointing at the move previews the position without touching the main board. A click opens the game if needed and lands on the move. It works for reviewed games and database games, and in older chats beside another game. A line of another game opens that game at the line's start; inserting it stays a separate button there, so only the insert button ever changes a game.
+- **Felix's words (verbatim, 2026-12-19):** "Do everything as you recommend. Full auto on a separate worktree."
+- **Ruled out:** Opening the game and inserting the line with one click, because it leaves unsaved changes in that game.
+- **Decided by the implementing session (not Felix's words):** moves of the board's own game open that game too once another one is on the board. Answers written before this change keep their old behavior. A game that was moved or changed since its review shows its moves as plain text.
 - **Date:** 2026-12-19.

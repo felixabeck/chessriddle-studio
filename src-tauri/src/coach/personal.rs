@@ -21,7 +21,8 @@ use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    answer::{Answer, Segment},
+    answer::{Answer, AnswerBoard, Segment},
+    answer_games::{AnswerGameSource, AnswerGames, PersonalAnswerGame},
     backend::{Message, ModelBackend, ToolCall, ToolNamespace, ToolSpec},
     conversation::{self, Block, ConversationStore, Exchange, Transcript, TurnCommit, TurnResult},
     driver::{self, DrivenTurn, TurnOutcome, UpdateEmitter},
@@ -381,7 +382,7 @@ pub(crate) enum PersonalActivitySource {
     ReadingPractice,
     /// The Coach reads what the player can train with (`training_options`).
     ReadingTrainingOptions,
-    /// Studio asks for the answer again because a line in it is not legal (board part only); the
+    /// Studio asks for the answer again because a line in it is not legal; the
     /// answer shown so far stays until the checked one replaces it.
     CheckingAnswer,
 }
@@ -539,12 +540,17 @@ pub(crate) struct PersonalTasksProposal {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PersonalBoardAnswer {
     pub failed_lines: u32,
+    /// The stored game of the board, when the answer names moves or lines of it: they open it
+    /// again once the board shows another game. `None` for a game that is not stored in a listed database.
+    #[specta(optional)]
+    pub game: Option<Box<PersonalAnswerGame>>,
 }
 
-impl From<&Answer> for PersonalBoardAnswer {
-    fn from(answer: &Answer) -> Self {
+impl PersonalBoardAnswer {
+    fn of(answer: &Answer) -> Self {
         Self {
             failed_lines: u32::try_from(answer.failed.len()).unwrap_or(u32::MAX),
+            game: None,
         }
     }
 }
@@ -552,8 +558,8 @@ impl From<&Answer> for PersonalBoardAnswer {
 /// Completed answer of a personal Coach turn: prose plus an optional plan proposal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PersonalAnswer {
-    /// What later turns receive as the answer and the transcript stores: the model's final text,
-    /// or with a board part the checked answer with its lines in brackets; game marks as written.
+    /// What later turns receive as the answer and the transcript stores: the checked answer with
+    /// its lines in brackets; every other mark as written.
     pub text: String,
     /// What the player sees, in order: prose, checked lines and game links (step 9, D8).
     pub segments: Vec<PersonalSegment>,
@@ -1129,6 +1135,16 @@ async fn read_stored_board_review(
     if board.review_packet.is_some() && board.clock_times.is_some() {
         return Ok(StoredReviewRead::None);
     }
+    read_board_sheet(review_cache, board, rules_version, turn_id).await
+}
+
+/// The stored review of the reviewed game with the board's main line, players and date.
+async fn read_board_sheet(
+    review_cache: &Arc<ReviewCache>,
+    board: &PersonalBoardRequest,
+    rules_version: u32,
+    turn_id: &str,
+) -> Result<StoredReviewRead, CoachError> {
     let (Some(analysis_key), Some(game)) = (&board.analysis_key, &board.note_game) else {
         return Ok(StoredReviewRead::None);
     };
@@ -1153,6 +1169,32 @@ async fn read_stored_board_review(
             Ok(StoredReviewRead::Unreadable)
         }
     }
+}
+
+/// The stored game behind the board, as an answer's moves of it open it again: the database row
+/// its tab holds, else the reviewed game [`read_board_sheet`] finds (a tab of a linked file's game
+/// names a file, not a row). `None` when its main line is not the board's.
+async fn board_answer_game(
+    games: &mut AnswerGames<'_>,
+    review_cache: &Arc<ReviewCache>,
+    board: &PersonalBoardRequest,
+    rules_version: u32,
+    turn_id: &str,
+) -> Result<Option<PersonalAnswerGame>, CoachError> {
+    let stored = match &board.stored_game {
+        Some(BoardStoredGameInput::Database { database, game_id }) => {
+            games.read_row(database, *game_id).await?
+        }
+        Some(BoardStoredGameInput::File { .. }) | None => {
+            match read_board_sheet(review_cache, board, rules_version, turn_id).await? {
+                StoredReviewRead::Found(stored) => games.read(&stored.id).await?,
+                StoredReviewRead::None | StoredReviewRead::Unreadable => None,
+            }
+        }
+    };
+    Ok(stored
+        .filter(|stored| stored.line.same_moves(&board.mainline))
+        .map(|stored| stored.game))
 }
 
 /// Tells the review cache the identifiers the game notes still hold, so the turn's tools and its
@@ -1974,43 +2016,69 @@ pub(crate) async fn run_turn_with_board_tools<'a>(
     };
     let (plan_proposal, tasks_proposal) = executor.notes.into_proposals();
     let pending_lookups = executor.record.finish();
-    let (text, shown, board) = match &request.board {
-        None => {
-            let shown = if text.is_empty() {
-                Vec::new()
-            } else {
-                vec![PersonalSegment::Text { text: text.clone() }]
-            };
-            (text, shown, None)
-        }
-        Some(board) => match turn::finish(
-            &rounds,
-            &board.position,
-            &board.mainline,
-            messages,
-            text,
-            sink,
-            PersonalActivity::checking_answer(),
-        )
-        .await
-        {
-            TurnOutcome::Completed(answer) => (
-                answer_text(&answer.segments),
-                answer
-                    .segments
-                    .iter()
-                    .cloned()
-                    .map(PersonalSegment::from)
-                    .collect(),
-                Some(PersonalBoardAnswer::from(&answer)),
-            ),
-            TurnOutcome::Failed { error, text } => return TurnOutcome::Failed { error, text },
-        },
+    let mut answer_games = AnswerGames::new(AnswerGameSource {
+        lookup: &lookup,
+        review_sources: &request.review_sources,
+        review_cache,
+        rules_version: request.rules_version,
+        access: context.lookup_access.clone(),
+        cancellation,
+        turn_id,
+    });
+    let answer = match turn::finish(
+        &rounds,
+        request.board.as_ref().map(|board| AnswerBoard {
+            turn: &board.position,
+            game: &board.mainline,
+        }),
+        &mut answer_games,
+        messages,
+        text,
+        sink,
+        PersonalActivity::checking_answer(),
+    )
+    .await
+    {
+        TurnOutcome::Completed(answer) => answer,
+        TurnOutcome::Failed { error, text } => return TurnOutcome::Failed { error, text },
     };
-    // The moves of the board's game become buttons where its main line confirms them; the text
-    // keeps the marks.
-    let shown =
-        personal_game_moves::link_moves(shown, request.board.as_ref().map(|board| &board.mainline));
+    let text = answer_text(&answer.segments);
+    let mut board = request
+        .board
+        .as_ref()
+        .map(|_| PersonalBoardAnswer::of(&answer));
+    // A game's moves become buttons where its main line confirms them; the text keeps the marks.
+    let shown = personal_game_moves::link_moves(
+        answer
+            .segments
+            .into_iter()
+            .map(|segment| PersonalSegment::of(segment, &answer_games))
+            .collect(),
+        request.board.as_ref().map(|board| &board.mainline),
+        &answer_games,
+    );
+    if let (Some(answered), Some(asked)) = (&mut board, &request.board) {
+        if shown.iter().any(|segment| {
+            matches!(
+                segment,
+                PersonalSegment::GameMove { game: None, .. }
+                    | PersonalSegment::Line { game: None, .. }
+            )
+        }) {
+            answered.game = match board_answer_game(
+                &mut answer_games,
+                review_cache,
+                asked,
+                request.rules_version,
+                turn_id,
+            )
+            .await
+            {
+                Ok(game) => game.map(Box::new),
+                Err(error) => return TurnOutcome::Failed { error, text },
+            };
+        }
+    }
     // Step 9: the game marks become links before the answer is completed; the text keeps them.
     let turn_games = personal_game_links::snapshot_resolved_games(&executor.resolved_games);
     let segments = match personal_game_links::link_games(
@@ -7639,6 +7707,8 @@ pub(crate) mod tests {
                     san: vec!["e4".into()],
                     uci: vec!["e2e4".into()],
                     start_fen: None,
+                    game: None,
+                    at_fen: None,
                 },
                 PersonalSegment::Text {
                     text: " as in ".into(),
@@ -7657,7 +7727,10 @@ pub(crate) mod tests {
             ],
             plan_proposal: None,
             tasks_proposal: None,
-            board: Some(PersonalBoardAnswer { failed_lines: 1 }),
+            board: Some(PersonalBoardAnswer {
+                failed_lines: 1,
+                game: None,
+            }),
         });
         // Step 9 (D8): the segments travel beside the text, always; the board part keeps only the
         // count of lines that were not legal.
@@ -7668,7 +7741,8 @@ pub(crate) mod tests {
                 "text": "Play [[e4]] as in [[game:0123456789ab]].",
                 "segments": [
                     {"type": "text", "text": "Play "},
-                    {"type": "line", "san": ["e4"], "uci": ["e2e4"], "startFen": null},
+                    {"type": "line", "san": ["e4"], "uci": ["e2e4"], "startFen": null,
+                     "game": null, "atFen": null},
                     {"type": "text", "text": " as in "},
                     {"type": "game", "game": {
                         "sourceId": "src",
@@ -7680,7 +7754,7 @@ pub(crate) mod tests {
                     }},
                     {"type": "text", "text": "."}
                 ],
-                "board": { "failedLines": 1 }
+                "board": { "failedLines": 1, "game": null }
             })
         );
         assert_eq!(
@@ -12081,7 +12155,13 @@ pub(crate) mod tests {
                 1,
                 "no repair round"
             );
-            assert_eq!(answer.board, Some(PersonalBoardAnswer { failed_lines: 0 }));
+            assert_eq!(
+                answer.board,
+                Some(PersonalBoardAnswer {
+                    failed_lines: 0,
+                    game: None
+                })
+            );
             // `answer_text` rebuilds the text with the mark as written.
             assert_eq!(answer.text, written);
             assert_eq!(committed_answer(&context), written);
@@ -12177,7 +12257,13 @@ pub(crate) mod tests {
                 1,
                 "no repair round"
             );
-            assert_eq!(answer.board, Some(PersonalBoardAnswer { failed_lines: 0 }));
+            assert_eq!(
+                answer.board,
+                Some(PersonalBoardAnswer {
+                    failed_lines: 0,
+                    game: None
+                })
+            );
             // Later turns receive the marks as written.
             assert_eq!(answer.text, written);
             assert_eq!(committed_answer(&context), written);
@@ -12187,7 +12273,7 @@ pub(crate) mod tests {
                     PersonalSegment::Text { text: your },
                     PersonalSegment::GameMove { half_moves: 1, san: e4, .. },
                     PersonalSegment::Text { text: and },
-                    PersonalSegment::GameMove { half_moves: 2, san: e5, start_fen: Some(start), fen },
+                    PersonalSegment::GameMove { half_moves: 2, san: e5, start_fen: Some(start), fen, game: None },
                     PersonalSegment::Text { text: not_played },
                     PersonalSegment::Game { .. },
                     PersonalSegment::Text { text: play },
@@ -12229,7 +12315,13 @@ pub(crate) mod tests {
                 1,
                 "no repair round"
             );
-            assert_eq!(answer.board, Some(PersonalBoardAnswer { failed_lines: 0 }));
+            assert_eq!(
+                answer.board,
+                Some(PersonalBoardAnswer {
+                    failed_lines: 0,
+                    game: None
+                })
+            );
             // Later turns receive the start with the line.
             assert_eq!(answer.text, written);
             assert_eq!(committed_answer(&context), written);
@@ -12244,6 +12336,347 @@ pub(crate) mod tests {
                 ] if from_game == &["d6", "d4"] && from_board == &["Nf3"]
                     && start == "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"
             ));
+        }
+
+        /// 1.d4 d5 2.c4 e6, stored in row 9.
+        const PLAYED: &str = "d4 d5 c4 e6";
+        const AFTER_E6: &str = "rnbqkbnr/ppp2ppp/4p3/3p4/2PP4/8/PP2PPPP/RNBQKBNR w KQkq - 0 3";
+
+        fn stored_row(moves: &str) -> crate::db::NormalizedGame {
+            crate::db::NormalizedGame {
+                id: 9,
+                moves: moves.into(),
+                ..crate::coach::personal_databases::tests::game(9)
+            }
+        }
+
+        fn key_of(moves: &str) -> String {
+            crate::coach::game_note_game::NoteGame::from_stored("", moves)
+                .unwrap()
+                .analysis_key()
+        }
+
+        /// A cache with one reviewed game, the player White, whose main line is `moves`.
+        async fn cache_with(moves: &str) -> (Arc<ReviewCache>, tempfile::TempDir, String) {
+            let dir = tempfile::tempdir().unwrap();
+            let cache = ReviewCache::for_test_default(AppDataDir::for_test(dir.path()));
+            let key = key_of(moves);
+            seed(&cache, &key, Some("20260501"), "Doe, Jane – Roe, Rick", 9).await;
+            (cache, dir, key[..12].to_owned())
+        }
+
+        fn mine() -> ReviewSourceInput {
+            ReviewSourceInput {
+                source_id: "src".into(),
+                database: crate::coach::personal_databases::tests::handle("mine"),
+            }
+        }
+
+        fn with_access(fake: &Arc<crate::coach::personal_databases::tests::Fake>) -> TurnContext {
+            TurnContext::default().with_lookup_access(fake.clone())
+        }
+
+        fn fake_with(
+            moves: &str,
+            orientation: Option<crate::db::BoardOrientation>,
+        ) -> Arc<crate::coach::personal_databases::tests::Fake> {
+            Arc::new(crate::coach::personal_databases::tests::Fake {
+                game: Some(stored_row(moves)),
+                orientation,
+                ..Default::default()
+            })
+        }
+
+        fn completed(outcome: TurnOutcome<PersonalAnswer>) -> PersonalAnswer {
+            match outcome {
+                TurnOutcome::Completed(answer) => answer,
+                other => panic!("expected a completed turn, got {other:?}"),
+            }
+        }
+
+        /// The moves of an answer with the game each is from.
+        fn moves(answer: &PersonalAnswer) -> Vec<(&str, &str, Option<&PersonalAnswerGame>)> {
+            answer
+                .segments
+                .iter()
+                .filter_map(|segment| match segment {
+                    PersonalSegment::GameMove { san, fen, game, .. } => {
+                        Some((san.as_str(), fen.as_str(), game.as_ref()))
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+
+        #[tokio::test]
+        async fn an_answer_links_a_move_and_a_line_of_a_reviewed_game_with_and_without_a_board() {
+            use crate::db::BoardOrientation;
+            let (cache, _dir, id) = cache_with(PLAYED).await;
+            let written = format!(
+                "There [[move:{id}:2...e6]] was solid, not [[move:{id}:1.e4]]; sharper was \
+                 [[at:{id}:2... dxc4 e4]]."
+            );
+            for board in [false, true] {
+                // The inferred side never replaces the player's own.
+                let fake = fake_with(PLAYED, Some(BoardOrientation::Black));
+                let backend = ScriptedBackend::new(vec![final_round(&written)]);
+                let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+                let mut request = if board {
+                    board_request("And my last game?", None)
+                } else {
+                    base_request("And my last game?")
+                };
+                request.review_sources = vec![mine()];
+                let answer = completed(
+                    run(
+                        &cache,
+                        &backend,
+                        &request,
+                        board.then_some(PersonalBoardTools {
+                            analyst: &mut analyst,
+                            statistics: None,
+                        }),
+                        &with_access(&fake),
+                        &CancellationToken::new(),
+                    )
+                    .await,
+                );
+                assert_eq!(backend.seen_messages.lock().unwrap().len(), 1, "no repair");
+                assert_eq!(answer.text, written);
+                assert_eq!(*fake.asked.lock().unwrap(), ["read mine 9"], "read once");
+                let [("e6", AFTER_E6, Some(game))] = moves(&answer)[..] else {
+                    panic!("{:?}", answer.segments);
+                };
+                assert_eq!(game.orientation, BoardOrientation::White);
+                assert_eq!(game.game.source_id, "src");
+                assert_eq!(game.game.row_number_hint, 9);
+                assert_eq!(game.game.analysis_key, Some(key_of(PLAYED)));
+                assert!(
+                    answer.segments.iter().any(|segment| matches!(
+                        segment,
+                        PersonalSegment::Line { san, game: Some(_), at_fen: Some(at), start_fen: Some(start), .. }
+                            if san == &["dxc4", "e4"] && at == start
+                    )),
+                    "{:?}",
+                    answer.segments
+                );
+                assert!(answer.segments.contains(&PersonalSegment::Text {
+                    text: " was solid, not 1.e4; sharper was ".into()
+                }));
+                // No move of the board's own game: its stored game is not asked for.
+                assert_eq!(
+                    answer.board,
+                    board.then_some(PersonalBoardAnswer {
+                        failed_lines: 0,
+                        game: None
+                    })
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn a_database_games_move_is_linked_without_the_turn_having_read_it() {
+            use crate::coach::personal_databases::tests::{alias_of, entry, listed};
+            use crate::db::BoardOrientation;
+            let mega = entry("mega", "Mega");
+            let list = listed(vec![mega]);
+            let alias = alias_of(&list, 0);
+            for (inferred, shown) in [
+                (Some(BoardOrientation::Black), BoardOrientation::Black),
+                (None, BoardOrientation::White),
+            ] {
+                let fake = fake_with(PLAYED, inferred);
+                let backend = ScriptedBackend::new(vec![final_round(&format!(
+                    "See [[move:{alias}:9:2...e6]], not [[move:{alias}:10:2...e6]]."
+                ))]);
+                let mut request = base_request("And that game?");
+                request.lookup = list.clone();
+                let answer = completed(
+                    run(
+                        &unavailable_review_cache(),
+                        &backend,
+                        &request,
+                        None,
+                        &with_access(&fake),
+                        &CancellationToken::new(),
+                    )
+                    .await,
+                );
+                let [("e6", AFTER_E6, Some(game))] = moves(&answer)[..] else {
+                    panic!("{:?}", answer.segments);
+                };
+                assert_eq!(game.orientation, shown);
+                assert_eq!(game.game.source_id, "database:mega.db3");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_reviewed_game_whose_row_holds_other_moves_links_nothing() {
+            let (cache, _dir, id) = cache_with(PLAYED).await;
+            let fake = fake_with("d4 d5 c4 c6", None);
+            let backend =
+                ScriptedBackend::new(vec![final_round(&format!("See [[move:{id}:1.d4]]."))]);
+            let mut request = base_request("And my last game?");
+            request.review_sources = vec![mine()];
+            let answer = completed(
+                run(
+                    &cache,
+                    &backend,
+                    &request,
+                    None,
+                    &with_access(&fake),
+                    &CancellationToken::new(),
+                )
+                .await,
+            );
+            assert_eq!(answer.segments, prose("See 1.d4."));
+        }
+
+        #[tokio::test]
+        async fn a_line_of_a_game_that_cannot_be_read_is_words_and_asks_for_no_repair() {
+            let (cache, _dir, id) = cache_with(PLAYED).await;
+            let fake = Arc::new(crate::coach::personal_databases::tests::Fake {
+                fail: Some(|| crate::error::Error::GameNotFound("9".into())),
+                ..Default::default()
+            });
+            // One round: a repair would have nothing to answer with.
+            let backend =
+                ScriptedBackend::new(vec![final_round(&format!("Try [[at:{id}:2... Nf6]]."))]);
+            let mut request = base_request("And my last game?");
+            request.review_sources = vec![mine()];
+            let answer = completed(
+                run(
+                    &cache,
+                    &backend,
+                    &request,
+                    None,
+                    &with_access(&fake),
+                    &CancellationToken::new(),
+                )
+                .await,
+            );
+            assert_eq!(answer.segments, prose("Try 2... Nf6."));
+
+            // Nor when the reviewed games themselves cannot be read.
+            let backend =
+                ScriptedBackend::new(vec![final_round(&format!("Try [[at:{id}:2... Nf6]]."))]);
+            let answer = completed(
+                run(
+                    &unavailable_review_cache(),
+                    &backend,
+                    &request,
+                    None,
+                    &with_access(&fake),
+                    &CancellationToken::new(),
+                )
+                .await,
+            );
+            assert_eq!(answer.segments, prose("Try 2... Nf6."));
+        }
+
+        #[tokio::test]
+        async fn a_repaired_answer_may_name_a_game_the_first_one_did_not() {
+            let (cache, _dir, id) = cache_with(PLAYED).await;
+            let fake = fake_with(PLAYED, None);
+            let backend = ScriptedBackend::new(vec![
+                final_round("Try [[at:ffffffffffff:2... Nf6]]."),
+                final_round(&format!("Try [[at:{id}:2... Nf6]].")),
+            ]);
+            let mut request = base_request("And my last game?");
+            request.review_sources = vec![mine()];
+            let answer = completed(
+                run(
+                    &cache,
+                    &backend,
+                    &request,
+                    None,
+                    &with_access(&fake),
+                    &CancellationToken::new(),
+                )
+                .await,
+            );
+            assert_eq!(answer.text, format!("Try [[at:{id}:2... Nf6]]."));
+            assert!(answer
+                .segments
+                .iter()
+                .any(|segment| matches!(segment, PersonalSegment::Line { game: Some(_), .. })));
+        }
+
+        #[tokio::test]
+        async fn a_board_answer_that_names_its_moves_carries_the_boards_stored_game() {
+            // The board part's main line is 1.e4 e5.
+            for (row, written, found) in [
+                ("e4 e5", "Your [[move:1.e4]].", true),
+                ("e4 e5", "Play [[Nf3]].", true),
+                ("e4 c5", "Your [[move:1.e4]].", false),
+            ] {
+                let fake = fake_with(row, None);
+                let backend = ScriptedBackend::new(vec![final_round(written)]);
+                let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+                let mut request = board_request("My first move?", None);
+                request.review_sources = vec![mine()];
+                request.board.as_mut().unwrap().stored_game =
+                    Some(BoardStoredGameInput::Database {
+                        database: crate::coach::personal_databases::tests::handle("mine"),
+                        game_id: 9,
+                    });
+                let answer = completed(
+                    run(
+                        &unavailable_review_cache(),
+                        &backend,
+                        &request,
+                        Some(PersonalBoardTools {
+                            analyst: &mut analyst,
+                            statistics: None,
+                        }),
+                        &with_access(&fake),
+                        &CancellationToken::new(),
+                    )
+                    .await,
+                );
+                assert!(moves(&answer).iter().all(|(_, _, game)| game.is_none()));
+                let game = answer.board.unwrap().game;
+                assert_eq!(game.is_some(), found, "{row} {written}");
+                assert!(game.is_none_or(|game| game.game.source_id == "src"));
+            }
+        }
+
+        #[tokio::test]
+        async fn a_linked_files_board_finds_its_stored_game_by_its_review() {
+            let (cache, _dir, _id) = cache_with("e4 e5").await;
+            let fake = fake_with("e4 e5", None);
+            let backend = ScriptedBackend::new(vec![final_round("Your [[move:1.e4]].")]);
+            let mut analyst = crate::coach::tools::tests::ScriptedAnalyst::default();
+            let mut request = board_request("My first move?", None);
+            request.review_sources = vec![mine()];
+            let board = request.board.as_mut().unwrap();
+            board.analysis_key = Some(key_of("e4 e5"));
+            board.note_game = Some(BoardNoteGameInput {
+                white: "Doe, Jane".into(),
+                black: "Roe, Rick".into(),
+                date: Some("2026.05.01".into()),
+                result: "1-0".into(),
+                event: String::new(),
+                orientation: crate::db::BoardOrientation::White,
+                time_class: None,
+            });
+            let answer = completed(
+                run(
+                    &cache,
+                    &backend,
+                    &request,
+                    Some(PersonalBoardTools {
+                        analyst: &mut analyst,
+                        statistics: None,
+                    }),
+                    &with_access(&fake),
+                    &CancellationToken::new(),
+                )
+                .await,
+            );
+            let game = answer.board.unwrap().game.expect("the reviewed game");
+            assert_eq!(game.game.row_number_hint, 9);
+            assert_eq!(game.orientation, crate::db::BoardOrientation::White);
         }
 
         #[tokio::test]
@@ -12304,7 +12737,13 @@ pub(crate) mod tests {
                 !repair.contains("game:"),
                 "a game mark is no failed line: {repair}"
             );
-            assert_eq!(answer.board, Some(PersonalBoardAnswer { failed_lines: 0 }));
+            assert_eq!(
+                answer.board,
+                Some(PersonalBoardAnswer {
+                    failed_lines: 0,
+                    game: None
+                })
+            );
             let repaired = format!("As against Elena [[game:{PREFIX}]], play [[Nf3]].");
             assert_eq!(answer.text, repaired);
             assert_eq!(committed_answer(&context), repaired);

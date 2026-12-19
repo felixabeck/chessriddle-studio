@@ -214,6 +214,13 @@ impl GameLine {
         self.uci.is_empty()
     }
 
+    /// Whether `other` starts from the same position and plays the same moves.
+    pub(crate) fn same_moves(&self, other: &Self) -> bool {
+        // Compared as positions: the two may come from different spellings of the start FEN.
+        let start = |line: &Self| TurnPosition::new(&line.start_fen, &[]).map(|turn| turn.fen());
+        self.uci == other.uci && matches!((start(self), start(other)), (Ok(a), Ok(b)) if a == b)
+    }
+
     /// The position the game starts from, as the renderer sent it.
     pub(crate) fn start_fen(&self) -> &str {
         &self.start_fen

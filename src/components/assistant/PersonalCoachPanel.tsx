@@ -8,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -64,6 +65,7 @@ import {
   useCoachGameMoves,
   coachCheckingText,
   useCoachLineInsert,
+  type CoachAnswerGames,
 } from "@/components/panels/coach/CoachSegments";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { savedConversationSaveErrorAtom } from "@/state/savedConversations";
@@ -100,6 +102,7 @@ import type { TreeStore } from "@/state/store/tree";
 import { personalCoachSetupCardDismissedAtom } from "@/state/personalCoachIntro";
 import { PersonalCoachGameLink } from "./PersonalCoachGameLink";
 import { PersonalCoachPuzzleLink } from "./PersonalCoachPuzzleLink";
+import { gameLinkTarget, useAnswerGames } from "./useAnswerGames";
 import { puzzleLinkKey, useOpenRecordedPuzzle } from "./useOpenRecordedPuzzle";
 import { PersonalCoachSetupCard } from "./PersonalCoachSetupCard";
 import { streamedSegments, withoutCoachMarks } from "./personalCoachMarks";
@@ -125,59 +128,84 @@ type BoardAnswer = NonNullable<PersonalAnswerMessage["board"]>;
 /** Shows a game or a recorded puzzle an answer links to; one open of each kind runs per panel. */
 type RenderLink = (link: CoachAnswerLink, key: number) => ReactNode;
 
+/** What the links, moves and lines of an answer open, and which tab's board it is shown beside. */
+type AnswerLinks = {
+  renderLink: RenderLink;
+  /** The board panel's tab; absent in the dock. */
+  tab: string | undefined;
+  games: ReturnType<typeof useAnswerGames>;
+};
+
 /**
- * A board answer's lines where they can be inserted, and its moves of the game where they lead:
- * in a board panel, into and on its tab's game.
+ * The games of an answer asked at `board`, as seen from the board beside it. The tab it was asked
+ * in shows that board's game only while it has not stepped on to another one.
+ */
+function gamesBeside(
+  board: BoardAnswer | undefined,
+  { tab, games }: AnswerLinks,
+): CoachAnswerGames {
+  const asked = board?.game ?? null;
+  return {
+    asked,
+    shows: (game) =>
+      games.shows(game) ||
+      (game === asked && tab !== undefined && tab === board?.tab && games.origin === board.origin),
+    open: (game, fen) => void games.open(game, fen),
+  };
+}
+
+const NO_PATH: number[] = [];
+
+/**
+ * An answer's lines where they can be inserted, and its moves where they lead: in a board panel,
+ * into and on its tab's game.
  */
 function InsertableAnswerSegments({
   segments,
   board,
   store,
-  renderLink,
+  links,
 }: {
   segments: readonly PersonalSegment[];
-  board: BoardAnswer;
+  board: BoardAnswer | undefined;
   store: TreeStore;
-  renderLink: RenderLink;
+  links: AnswerLinks;
 }) {
-  const { orientation, insertTarget } = useCoachLineInsert(store, board.fen, board.path);
+  const fen = board?.fen ?? INITIAL_FEN;
+  const { orientation, insertTarget } = useCoachLineInsert(store, fen, board?.path ?? NO_PATH);
   const moveTarget = useCoachGameMoves(store);
   return (
     <CoachSegments
       segments={segments}
-      fen={board.fen}
+      fen={fen}
       orientation={orientation}
       insertTarget={insertTarget}
-      renderLink={renderLink}
+      renderLink={links.renderLink}
       moveTarget={moveTarget}
+      games={gamesBeside(board, links)}
     />
   );
 }
 
 /**
  * A completed answer's prose, lines and game links (step 9, D8): lines insertable in a board
- * panel, previews only in the dock. Lines come only with a board part, so without one the
+ * panel, previews only in the dock. Without a board part every line names its own start, so the
  * starting position is never used.
  */
 function AnswerSegments({
   segments,
   board,
   store,
-  renderLink,
+  links,
 }: {
   segments: readonly PersonalSegment[];
   board: BoardAnswer | undefined;
   store: TreeStore | null;
-  renderLink: RenderLink;
+  links: AnswerLinks;
 }) {
-  if (board && store) {
+  if (store) {
     return (
-      <InsertableAnswerSegments
-        segments={segments}
-        board={board}
-        store={store}
-        renderLink={renderLink}
-      />
+      <InsertableAnswerSegments segments={segments} board={board} store={store} links={links} />
     );
   }
   return (
@@ -186,7 +214,8 @@ function AnswerSegments({
       fen={board?.fen ?? INITIAL_FEN}
       orientation="white"
       standalone
-      renderLink={renderLink}
+      renderLink={links.renderLink}
+      games={gamesBeside(board, links)}
     />
   );
 }
@@ -209,7 +238,7 @@ const Answer = memo(function Answer({
   newest,
   conversationId,
   boardStore,
-  renderLink,
+  links,
   onOpenChange,
   onChangeUndone,
   onRetryChanges,
@@ -223,7 +252,7 @@ const Answer = memo(function Answer({
   conversationId: string;
   /** The tab's tree store when the body is shown in a board panel; `null` in the dock. */
   boardStore: TreeStore | null;
-  renderLink: RenderLink;
+  links: AnswerLinks;
   onOpenChange: (change: CoachChangeRecord) => void;
   onChangeUndone: (messageId: string, turnId: string | undefined) => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
@@ -243,7 +272,7 @@ const Answer = memo(function Answer({
               segments={message.segments}
               board={message.board}
               store={boardStore}
-              renderLink={renderLink}
+              links={links}
             />
           )
         : message.text.length > 0 && (
@@ -392,11 +421,11 @@ function formatRunningActivity(
 function Running({
   turn,
   boardStore,
-  renderLink,
+  links,
 }: {
   turn: PersonalRunningTurn;
   boardStore: TreeStore | null;
-  renderLink: RenderLink;
+  links: AnswerLinks;
 }) {
   const { t } = useTranslation();
   const formatSan = useFormatSan();
@@ -416,7 +445,7 @@ function Running({
           segments={streamedSegments(text, turn.board?.fen)}
           board={turn.board}
           store={boardStore}
-          renderLink={renderLink}
+          links={links}
         />
       )}
     />
@@ -483,7 +512,7 @@ function PersonalTranscript({
   onEditWaiting,
   onRemoveWaiting,
   boardStore,
-  renderLink,
+  links,
   onOpenChange,
   onChangeUndone,
   onRetryChanges,
@@ -497,7 +526,7 @@ function PersonalTranscript({
   onEditWaiting: () => void;
   onRemoveWaiting: () => void;
   boardStore: TreeStore | null;
-  renderLink: RenderLink;
+  links: AnswerLinks;
   onOpenChange: (change: CoachChangeRecord) => void;
   onChangeUndone: (messageId: string, turnId: string | undefined) => void;
   onRetryChanges: (messageId: string, turnId: string) => void;
@@ -522,7 +551,7 @@ function PersonalTranscript({
             newest={index === messages.length - 1 && !running}
             conversationId={conversationId}
             boardStore={boardStore}
-            renderLink={renderLink}
+            links={links}
             onOpenChange={onOpenChange}
             onChangeUndone={onChangeUndone}
             onRetryChanges={onRetryChanges}
@@ -532,7 +561,7 @@ function PersonalTranscript({
         ),
       )}
       {running && !running.orphaned && (
-        <Running turn={running} boardStore={boardStore} renderLink={renderLink} />
+        <Running turn={running} boardStore={boardStore} links={links} />
       )}
       {waiting && (
         <WaitingQuestion waiting={waiting} onEdit={onEditWaiting} onRemove={onRemoveWaiting} />
@@ -565,22 +594,16 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
           key={key}
           game={target.game}
           opening={openingKey === reviewedGameKey(target.game)}
-          onOpen={(link) =>
-            void openGame({
-              sourceId: link.sourceId,
-              contentId: link.contentId,
-              rowNumberHint: link.rowNumberHint,
-              identity: {
-                kind: "players",
-                players: link.players,
-                dateKey: link.dateKey,
-                analysisKey: link.analysisKey,
-              },
-            })
-          }
+          onOpen={(link) => void openGame(gameLinkTarget(link))}
         />
       ),
     [openGame, openingKey, openPuzzle, openingPuzzle],
+  );
+  const boardTab = board?.tab;
+  const games = useAnswerGames(boardTab, openGame);
+  const links = useMemo<AnswerLinks>(
+    () => ({ renderLink, tab: boardTab, games }),
+    [renderLink, boardTab, games],
   );
   const atoms = useAtomStore();
 
@@ -880,7 +903,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
                   onEditWaiting={editWaiting}
                   onRemoveWaiting={removeWaiting}
                   boardStore={board?.tree ?? null}
-                  renderLink={renderLink}
+                  links={links}
                   onOpenChange={handleOpenChange}
                   onChangeUndone={handleChangeUndone}
                   onRetryChanges={handleRetryChanges}

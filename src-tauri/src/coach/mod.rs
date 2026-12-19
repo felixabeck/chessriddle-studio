@@ -7,6 +7,7 @@ pub(crate) mod account_training;
 pub(crate) mod accounts;
 pub(crate) mod address;
 pub(crate) mod answer;
+pub(crate) mod answer_games;
 pub(crate) mod assistant;
 pub(crate) mod attempts;
 pub(crate) mod backend;

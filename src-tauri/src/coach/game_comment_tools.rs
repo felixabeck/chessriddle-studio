@@ -650,7 +650,7 @@ impl<'a> CommentWriteTools<'a> {
         )
         .await?
         {
-            Err(refusal) => Ok(Err(refusal)),
+            Err(refusal) => Ok(Err(refusal.text())),
             Ok(StoredGameName::Library {
                 database,
                 game_id,

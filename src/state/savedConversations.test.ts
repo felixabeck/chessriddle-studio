@@ -130,6 +130,18 @@ afterEach(() => {
     stopSaver = null;
 });
 
+const OTHER_GAME = {
+    game: {
+        sourceId: "database:mine.db3",
+        contentId: "b".repeat(64),
+        rowNumberHint: 9,
+        players: "Beck – Petrov",
+        dateKey: "20261101",
+        analysisKey: "c".repeat(64),
+    },
+    orientation: "black" as const,
+};
+
 describe("the stored projection", () => {
     test("drops picture data, notebook changes and the adding mark, and reads back", () => {
         const body = storedBody({
@@ -216,8 +228,31 @@ describe("the stored projection", () => {
                     startFen: START_FEN,
                     fen: START_FEN,
                 },
+                {
+                    type: "gameMove",
+                    halfMoves: 3,
+                    san: "Nf3",
+                    startFen: START_FEN,
+                    fen: START_FEN,
+                    game: OTHER_GAME,
+                },
+                {
+                    type: "line",
+                    san: ["e4"],
+                    uci: ["e2e4"],
+                    startFen: START_FEN,
+                    game: OTHER_GAME,
+                    atFen: START_FEN,
+                },
             ],
-            board: { failedLines: 1, fen: START_FEN, path: [0, 0, 1] },
+            board: {
+                failedLines: 1,
+                fen: START_FEN,
+                path: [0, 0, 1],
+                tab: "tab-1",
+                origin: "database:db-1:9",
+                game: OTHER_GAME,
+            },
             tasksProposal: {
                 reason: "Before the tournament",
                 tasks: [

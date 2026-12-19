@@ -3,7 +3,8 @@
 //! The system prompt asks for every concrete line in double square brackets, in SAN. A plain
 //! bracket starts from the turn position; `[[at:25... Qxd4 Rxd4]]` starts from the position of the
 //! board's game where that side is to move at that number, and `[[at:25... Qxd4 Rxd4 | Bxf4]]`
-//! after the moves before the bar, which are checked too. Each bracket is resolved by the chess
+//! after the moves before the bar, which are checked too. A line of another game names that game
+//! first, `[[at:<game>:25... Qxd4]]` ([`super::answer_games`]). Each bracket is resolved by the chess
 //! library; a line that is not legal, or whose start the game does not have, is never shown as a
 //! line. A game mark (`[[game:<id>]]`), a puzzle mark (`[[puzzle:<session>:<attempt>]]`) and a
 //! move mark (`[[move:19...hxg5]]`)
@@ -11,6 +12,7 @@
 //! count toward [`MAX_ANSWER_LINES`] nor fail.
 
 use super::{
+    answer_games::{split_game, AnswerGames},
     brackets::{self, Bracket},
     lines::{move_tokens, GameLine, GameMoveName, TurnPosition},
     personal_game_moves::{move_number, MOVE_MARK_PREFIX},
@@ -23,8 +25,9 @@ pub(crate) const MAX_ANSWER_LINES: usize = 80;
 /// What a game mark's inside starts with: `[[game:<id>]]` (step 9).
 pub(crate) const GAME_MARK_PREFIX: &str = "game:";
 
-/// What a line's inside starts with when it starts from another position of the board's game.
-const START_PREFIX: &str = "at:";
+/// What a line's inside starts with when it starts from another position of the board's game, or
+/// from one of a game it names.
+pub(crate) const START_PREFIX: &str = "at:";
 
 /// Parts the moves that lead to a line's start from the line itself.
 const LEAD_END: char = '|';
@@ -48,8 +51,12 @@ pub(crate) enum Segment {
 pub(crate) struct LineStart {
     /// The position the line starts from, after `lead`.
     pub fen: String,
-    /// The position of the board's game the mark names.
+    /// The game the mark names, as written; `None` for the board's.
+    pub game: Option<String>,
+    /// The position of that game's main line the mark names.
     pub at: GameMoveName,
+    /// Its FEN, before `lead`.
+    pub at_fen: String,
     /// The checked moves from there to the line's start, in the library's SAN.
     pub lead: Vec<String>,
 }
@@ -63,14 +70,16 @@ impl Segment {
                 let line = san.join(" ");
                 match start {
                     None => format!("[[{line}]]"),
-                    Some(LineStart { at, lead, .. }) if lead.is_empty() => {
-                        format!("[[{START_PREFIX}{at} {line}]]")
-                    }
-                    Some(LineStart { at, lead, .. }) => {
-                        format!(
-                            "[[{START_PREFIX}{at} {} {LEAD_END} {line}]]",
-                            lead.join(" ")
-                        )
+                    Some(LineStart { game, at, lead, .. }) => {
+                        let game = game
+                            .as_ref()
+                            .map_or(String::new(), |game| format!("{game}:"));
+                        let lead = if lead.is_empty() {
+                            String::new()
+                        } else {
+                            format!("{} {LEAD_END} ", lead.join(" "))
+                        };
+                        format!("[[{START_PREFIX}{game}{at} {lead}{line}]]")
                     }
                 }
             }
@@ -80,8 +89,15 @@ impl Segment {
 
 /// Resolves the inside of a line's bracket. `Ok(None)` when it names no moves; the error says in
 /// one sentence why the line cannot be shown.
-fn line_of(written: &str, turn: &TurnPosition, game: &GameLine) -> Result<Option<Segment>, String> {
+fn line_of(
+    written: &str,
+    board: Option<AnswerBoard<'_>>,
+    games: &AnswerGames<'_>,
+) -> Result<Option<Segment>, String> {
     let Some(named) = written.strip_prefix(START_PREFIX) else {
+        let Some(AnswerBoard { turn, .. }) = board else {
+            return Ok(None);
+        };
         let tokens = move_tokens(written);
         if tokens.is_empty() {
             return Ok(None);
@@ -92,6 +108,25 @@ fn line_of(written: &str, turn: &TurnPosition, game: &GameLine) -> Result<Option
             uci: line.uci,
             start: None,
         }));
+    };
+    let (written_game, named) = split_game(named);
+    let game = match written_game {
+        Some(written) => match games.find(written) {
+            Some(game) => &game.line,
+            // A game that exists but could not be read is no fault of the line: asking for the
+            // answer again would not help, so its moves show as words.
+            None if games.unread(written) => return Ok(None),
+            None => {
+                return Err(format!(
+                    "There is no game \"{}\"; name a game by an identifier you were given.",
+                    written.trim()
+                ))
+            }
+        },
+        None => match board {
+            Some(board) => board.game,
+            None => return Ok(None),
+        },
     };
     let (at, moves) = move_number(named).ok_or_else(|| {
         "The start is not a move number with its side, such as \"at:25...\" for Black or \"at:25.\" \
@@ -115,7 +150,9 @@ fn line_of(written: &str, turn: &TurnPosition, game: &GameLine) -> Result<Option
         uci: line.uci,
         start: Some(LineStart {
             fen: start.fen(),
+            game: written_game.map(|game| game.trim().to_owned()),
             at,
+            at_fen: position.turn.fen(),
             lead: lead.san,
         }),
     }))
@@ -126,7 +163,8 @@ fn line_words(written: &str) -> Bracket<Segment> {
     match written.strip_prefix(START_PREFIX) {
         None => Bracket::Inside,
         Some(named) => Bracket::Replaced(
-            named
+            split_game(named)
+                .1
                 .split(|c: char| c.is_whitespace() || c == LEAD_END)
                 .filter(|word| !word.is_empty())
                 .collect::<Vec<_>>()
@@ -149,10 +187,34 @@ pub(crate) struct Answer {
     pub failed: Vec<FailedLine>,
 }
 
+/// The board an answer is read against.
+#[derive(Clone, Copy)]
+pub(crate) struct AnswerBoard<'a> {
+    /// The position the question was asked about.
+    pub turn: &'a TurnPosition,
+    /// The main line of the board's game.
+    pub game: &'a GameLine,
+}
+
+/// Whether a bracket that is no mark is read as a line: at a board every one, without a board only
+/// one that names its game.
+fn read_as_line(written: &str, board: Option<AnswerBoard<'_>>) -> bool {
+    board.is_some()
+        || written
+            .strip_prefix(START_PREFIX)
+            .is_some_and(|named| split_game(named).0.is_some())
+}
+
 impl Answer {
-    /// Reads `text` against the turn position and `game`, the board's main line. A failed line stays in the answer as prose without
-    /// its brackets, so nothing the model wrote is lost and nothing unchecked is offered as a move.
-    pub(crate) fn parse(text: &str, turn: &TurnPosition, game: &GameLine) -> Self {
+    /// Reads `text` against the board's turn position and main line, and against the `games` its
+    /// marks name. Without a board a bracket that names no game stays as written. A failed line
+    /// stays in the answer as prose without its brackets, so nothing the model wrote is lost and
+    /// nothing unchecked is offered as a move.
+    pub(crate) fn parse(
+        text: &str,
+        board: Option<AnswerBoard<'_>>,
+        games: &AnswerGames<'_>,
+    ) -> Self {
         let mut failed = Vec::new();
         let mut lines = 0;
         let segments = brackets::split_segments(
@@ -162,13 +224,14 @@ impl Answer {
                 if [GAME_MARK_PREFIX, MOVE_MARK_PREFIX, PUZZLE_MARK_PREFIX]
                     .iter()
                     .any(|prefix| written.starts_with(prefix))
+                    || !read_as_line(written, board)
                 {
                     return Bracket::AsWritten;
                 }
                 if lines == MAX_ANSWER_LINES {
                     return line_words(written);
                 }
-                match line_of(written, turn, game) {
+                match line_of(written, board, games) {
                     Ok(Some(line)) => {
                         lines += 1;
                         Bracket::Segment(line)
@@ -191,6 +254,7 @@ impl Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coach::answer_games::tests::answer_game;
 
     const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -223,8 +287,83 @@ mod tests {
         .unwrap()
     }
 
+    fn read(text: &str, turn: &TurnPosition, game: &GameLine, games: &AnswerGames) -> Answer {
+        Answer::parse(text, Some(AnswerBoard { turn, game }), games)
+    }
+
+    /// 1.d4 d5 2.c4 e6, named by [`OTHER`].
+    fn other_game() -> AnswerGames<'static> {
+        AnswerGames::of([(
+            OTHER.to_owned(),
+            answer_game("c", START, &["d2d4", "d7d5", "c2c4", "e7e6"]),
+        )])
+    }
+
+    const OTHER: &str = "0123456789ab";
+
+    #[test]
+    fn a_line_starts_in_the_game_it_names_and_not_in_the_boards() {
+        for board in [
+            Some(AnswerBoard {
+                turn: &turn(),
+                game: &game(),
+            }),
+            None,
+        ] {
+            let answer = Answer::parse(
+                "Better [[at:0123456789ab:2... dxc4 3. e4 | Nf6]].",
+                board,
+                &other_game(),
+            );
+            assert!(answer.failed.is_empty(), "{:?}", answer.failed);
+            let Segment::Line {
+                san,
+                start: Some(start),
+                ..
+            } = &answer.segments[1]
+            else {
+                panic!("no line: {:?}", answer.segments);
+            };
+            assert_eq!(san, &["Nf6"]);
+            assert_eq!(start.game.as_deref(), Some(OTHER));
+            assert_eq!(
+                start.at_fen,
+                "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2"
+            );
+            assert_ne!(start.fen, start.at_fen);
+            assert_eq!(
+                answer.segments[1].written(),
+                "[[at:0123456789ab:2... dxc4 e4 | Nf6]]"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_of_a_game_that_is_not_there_fails_without_its_identifier() {
+        let answer = Answer::parse("Try [[at:ffffffffffff:2... Nf6]].", None, &other_game());
+        assert_eq!(answer.segments, [text("Try 2... Nf6.")]);
+        assert!(answer.failed[0].reason.contains("no game \"ffffffffffff\""));
+        // Legal in the board's game, but not in the one it names.
+        let answer = read(
+            "[[at:0123456789ab:3. Bb5]]",
+            &turn(),
+            &game(),
+            &other_game(),
+        );
+        assert_eq!(answer.segments, [text("3. Bb5")]);
+        assert_eq!(answer.failed.len(), 1);
+    }
+
+    #[test]
+    fn without_a_board_a_bracket_that_names_no_game_stays_as_written() {
+        let written = "Play [[Nf3]] or [[at:2. Nc3]], as in [[move:1.e4]].";
+        let answer = Answer::parse(written, None, &other_game());
+        assert_eq!(answer.segments, [text(written)]);
+        assert!(answer.failed.is_empty());
+    }
+
     fn parse(text: &str, turn: &TurnPosition) -> Answer {
-        Answer::parse(text, turn, &game())
+        read(text, turn, &game(), &AnswerGames::of([]))
     }
 
     /// The one line of an answer: its moves, its start's FEN and what it is written back as.
@@ -288,11 +427,11 @@ mod tests {
         let start = "6k1/5ppp/8/8/8/8/5PPP/3R2K1 b - - 0 30";
         let game = GameLine::new(start, &owned(&["g8f8", "d1d8"])).unwrap();
         let board = TurnPosition::new(start, &[]).unwrap();
-        let answer = Answer::parse("[[at:31. Rd7 Ke8]]", &board, &game);
+        let answer = read("[[at:31. Rd7 Ke8]]", &board, &game, &AnswerGames::of([]));
         let (san, _, written) = only_line(&answer);
         assert_eq!(san, ["Rd7", "Ke8"]);
         assert_eq!(written, "[[at:31. Rd7 Ke8]]");
-        let before = Answer::parse("[[at:1. Rd7]]", &board, &game);
+        let before = read("[[at:1. Rd7]]", &board, &game, &AnswerGames::of([]));
         assert_eq!(before.segments, [text("1. Rd7")]);
         assert!(before.failed[0].reason.contains("starts at move 30"));
     }
@@ -328,7 +467,7 @@ mod tests {
         assert!(answer.failed.is_empty());
         // A board without game moves has no other position to start from.
         let empty = GameLine::new(START, &[]).unwrap();
-        let answer = Answer::parse("[[at:1. e4]]", &turn(), &empty);
+        let answer = read("[[at:1. e4]]", &turn(), &empty, &AnswerGames::of([]));
         assert_eq!(answer.segments, [text("1. e4")]);
         assert!(answer.failed[0].reason.contains("no game moves"));
     }

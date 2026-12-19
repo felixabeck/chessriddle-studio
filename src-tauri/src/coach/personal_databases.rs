@@ -33,8 +33,8 @@ use super::{
 };
 use crate::{
     db::{
-        DbGameLookup, GameQuery, GameSort, IndexBuild, NormalizedGame, Player, PositionStats,
-        PositionStatsFilter, QueryOptions, Sides, SortDirection,
+        BoardOrientation, DbGameLookup, GameQuery, GameSort, IndexBuild, NormalizedGame, Player,
+        PositionStats, PositionStatsFilter, QueryOptions, Sides, SortDirection,
     },
     error::Error,
     infra::path_authority::DatabaseHandle,
@@ -131,6 +131,17 @@ impl LookupList {
     pub(crate) fn find(&self, alias: &str) -> Option<&LookupDatabase> {
         match self {
             Self::Listed(databases) => databases.iter().find(|db| db.alias == alias),
+            Self::NotSent | Self::Unavailable => None,
+        }
+    }
+
+    /// The stable key of the listed database with this handle.
+    pub(crate) fn source_key_of(&self, handle: &DatabaseHandle) -> Option<&str> {
+        match self {
+            Self::Listed(databases) => databases
+                .iter()
+                .find(|db| &db.handle == handle)
+                .and_then(|db| db.source_key.as_deref()),
             Self::NotSent | Self::Unavailable => None,
         }
     }
@@ -324,6 +335,14 @@ pub(crate) trait LookupDatabases: Send + Sync {
         id: i32,
         token: &CancellationToken,
     ) -> Result<DbGameLookup, Error>;
+    /// The side the game's board opens from, as the app infers it from whose games the database
+    /// holds; `None` when that cannot be told.
+    async fn game_orientation(
+        &self,
+        database: DatabaseHandle,
+        id: i32,
+        token: &CancellationToken,
+    ) -> Result<Option<BoardOrientation>, Error>;
     async fn position_stats(
         &self,
         database: DatabaseHandle,
@@ -388,6 +407,15 @@ impl<R: tauri::Runtime> LookupDatabases for NativeLookupDatabases<R> {
         token: &CancellationToken,
     ) -> Result<DbGameLookup, Error> {
         crate::db::coach_read_game(&self.state, database, id, token).await
+    }
+
+    async fn game_orientation(
+        &self,
+        database: DatabaseHandle,
+        id: i32,
+        token: &CancellationToken,
+    ) -> Result<Option<BoardOrientation>, Error> {
+        crate::db::coach_game_orientation(&self.state, database, id, token).await
     }
 
     async fn position_stats(
@@ -689,10 +717,19 @@ pub(crate) fn lookup_game_link(
     db: &LookupDatabase,
     game: &NormalizedGame,
 ) -> Option<super::personal_game_links::PersonalGameLink> {
-    let (source_id, content_id, row_number_hint) = lookup_game_origin_triple(db, game)?;
+    stored_game_link(db.source_key.as_deref()?, game)
+}
+
+/// The link to `game` as it is stored now in the source with the stable key `source_id`, or `None`
+/// when its row cannot be named.
+pub(crate) fn stored_game_link(
+    source_id: &str,
+    game: &NormalizedGame,
+) -> Option<super::personal_game_links::PersonalGameLink> {
+    let row_number_hint = u32::try_from(game.id).ok().filter(|row| *row >= 1)?;
     Some(super::personal_game_links::PersonalGameLink {
-        source_id,
-        content_id,
+        source_id: source_id.to_owned(),
+        content_id: super::game_content_id::game_content_id(game),
         row_number_hint,
         players: lookup_game_players(&game.white, &game.black),
         date_key: game
