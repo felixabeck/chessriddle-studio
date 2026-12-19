@@ -17,6 +17,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 - For the games you download from your Lichess and Chess.com accounts, "Open database" is now "Search games". It opens the same view as before, with filters and player and opening statistics. The games stay in their PGN file, so nothing is converted or moved.
 - Pointing at the "Files" heading no longer shows the name of the folder on your disk. You find the folder in the settings, under Directories.
+- Writing comments in a game from your Library no longer ends in "This game or its file is no longer available". Studio could lose track of the file when it looked through your folder at the very moment it saved, which happened often on slow disks.
 
 ### Online accounts
 

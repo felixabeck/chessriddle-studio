@@ -127,20 +127,6 @@ impl PgnCapabilityRebind {
         }
     }
 
-    fn after_replace(
-        &self,
-        expected_identity: (u64, u64),
-        installed_identity: (u64, u64),
-    ) -> Result<(), Error> {
-        self.authority.with_mut(|authority| {
-            authority.rebind_pgn_file_after_replace(
-                &self.path_ref,
-                expected_identity,
-                installed_identity,
-            )
-        })?
-    }
-
     fn resolve_read(&self) -> Result<crate::infra::path_authority::ResolvedPath, Error> {
         self.authority.with_mut(|authority| {
             authority.resolve(
@@ -1905,12 +1891,14 @@ fn edit_existing(
     snapshot: crate::infra::path_authority::PgnSnapshot,
     target: GameRange,
     mut replacement: Option<PgnReplacement>,
+    rebind: Option<&PgnCapabilityRebind>,
     cancellation: &CancellationToken,
-) -> Result<crate::infra::fs::AtomicInstalledFile, Error> {
+) -> Result<(crate::infra::fs::AtomicInstalledFile, Result<(), Error>), Error> {
     if cancellation.is_cancelled() {
         return Err(Error::Cancellation);
     }
-    resolved.replace_pgn_atomic(snapshot, cancellation, |source, temporary| {
+    let write = |source: &mut crate::infra::inode_ownership::OwnedFile,
+                 temporary: &mut crate::infra::inode_ownership::OwnedFile| {
         if cancellation.is_cancelled() {
             return Err(Error::Cancellation);
         }
@@ -1952,7 +1940,17 @@ fn edit_existing(
             cancellation,
         )?;
         Ok(())
-    })
+    };
+    match rebind {
+        Some(rebind) => {
+            rebind
+                .authority
+                .replace_pgn(&rebind.path_ref, resolved, snapshot, cancellation, write)
+        }
+        None => resolved
+            .replace_pgn_atomic(snapshot, cancellation, write)
+            .map(|installed| (installed, Ok(()))),
+    }
 }
 
 #[tauri::command]
@@ -2870,6 +2868,8 @@ pub(crate) async fn replace_pgn_with_download(
     })??;
     let rebind = PgnCapabilityRebind::new(authority.clone(), file);
     let path_ref = file.path_ref().clone();
+    #[cfg(test)]
+    let atomic_injector = repository.atomic_file_injector()?;
     with_pgn_overwrite_versioned(
         resolved,
         repository,
@@ -2879,6 +2879,9 @@ pub(crate) async fn replace_pgn_with_download(
         move |token| async move {
             BLOCKING_GATEWAY
                 .spawn_cancellable(token, move |token| {
+                    #[cfg(test)]
+                    let _injector_guard =
+                        atomic_injector.map(crate::infra::fs::install_test_atomic_file_injector);
                     let mut target = authority.with_mut(|authority| {
                         authority.resolve(
                             &path_ref,
@@ -2890,10 +2893,23 @@ pub(crate) async fn replace_pgn_with_download(
                     if revision_string(&snapshot) != expected_revision {
                         return Err(Error::StaleGame);
                     }
-                    target.replace_pgn_atomic(snapshot, token, |_, replacement| {
-                        replacement.write_all(&bytes)?;
-                        Ok(())
-                    })?;
+                    let (_, rebound) = authority.replace_pgn(
+                        &path_ref,
+                        &mut target,
+                        snapshot,
+                        token,
+                        |_, replacement| {
+                            replacement.write_all(&bytes)?;
+                            Ok(())
+                        },
+                    )?;
+                    // The download is in place: the next listing registers the file again.
+                    if let Err(error) = rebound {
+                        log::warn!(
+                            "library sync capability rebind failed after replacing the file: {}",
+                            error.diagnostic()
+                        );
+                    }
                     Ok(())
                 })
                 .await
@@ -3060,28 +3076,18 @@ impl<'a> PgnExportTarget<'a> {
         stage: crate::error::DurabilityStage,
         write: impl FnOnce(&mut crate::infra::inode_ownership::OwnedFile) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let expected = self.snapshot.identity.pair();
-        let installed =
-            self.resolved
-                .replace_pgn_atomic(self.snapshot, cancellation, |_, temporary| write(temporary))?;
+        let (installed, rebound) = self.authority.replace_pgn(
+            self.destination.path_ref(),
+            &mut self.resolved,
+            self.snapshot,
+            cancellation,
+            |_, temporary| write(temporary),
+        )?;
         let durable = crate::infra::fs::require_durable(installed.outcome, stage);
-        let rebound = self
-            .authority
-            .with_mut(|authority| {
-                authority.rebind_pgn_file_after_replace(
-                    self.destination.path_ref(),
-                    expected,
-                    installed.identity,
-                )
-            })
-            .map_err(Error::from)
-            .and_then(|rebind| rebind)
-            .map_err(|error| {
-                log::warn!("PGN export capability rebind failed after replacing the file: {error}");
-                Error::CommittedDurabilityUncertain(
-                    crate::error::DurabilityStage::PgnCapabilityRebind,
-                )
-            });
+        let rebound = rebound.map_err(|error| {
+            log::warn!("PGN export capability rebind failed after replacing the file: {error}");
+            Error::CommittedDurabilityUncertain(crate::error::DurabilityStage::PgnCapabilityRebind)
+        });
         durable.and(rebound)
     }
 }
@@ -3252,17 +3258,15 @@ async fn commit_pgn_mutation(
             if let Some(rebind) = &rebind {
                 rebind.validate_binding()?;
             }
-            let installed = edit_existing(
+            edit_existing(
                 &mut resolved,
-                key.clone(),
+                key,
                 commit_snapshot,
                 target,
                 replacement,
+                rebind.as_ref(),
                 token,
-            )?;
-            let rebind_result =
-                rebind.map(|rebind| rebind.after_replace(key.identity.pair(), installed.identity));
-            Ok((installed, rebind_result))
+            )
         })
         .await;
 
@@ -3277,7 +3281,7 @@ async fn commit_pgn_mutation(
     // Every failure from here on happens after the replacement was installed, so it is reported
     // as a committed-but-uncertain write: a raw rebind or cache error would tell the renderer the
     // game was not written, and a Save-As would then drop the "may have been written" notice.
-    let rebind_outcome = rebind_result.unwrap_or(Ok(())).map_err(|error| {
+    let rebind_outcome = rebind_result.map_err(|error| {
         log::warn!(
             "{operation_name} capability rebind failed after replacing file {:?}: {error}",
             identity.pair()
@@ -8237,6 +8241,7 @@ mod tests {
             Some(PgnReplacement::Bytes(
                 b"[Event \"after\"]\n\n1. d4 *\n".to_vec(),
             )),
+            None,
             &cancellation,
         );
         drop(injector);
@@ -8268,12 +8273,13 @@ mod tests {
             Some(PgnReplacement::Bytes(
                 b"[Event \"after\"]\n\n1. d4 *\n".to_vec(),
             )),
+            None,
             &CancellationToken::new(),
         );
         crate::infra::fs::set_test_atomic_file_injector(None);
         assert!(matches!(
             crate::infra::fs::require_durable(
-                result.expect("atomic replacement installed").outcome,
+                result.expect("atomic replacement installed").0.outcome,
                 crate::error::DurabilityStage::PgnEdit,
             ),
             Err(Error::CommittedDurabilityUncertain(

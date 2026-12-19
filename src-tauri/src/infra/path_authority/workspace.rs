@@ -350,14 +350,46 @@ impl PathAuthority {
         } else {
             PathClass::PersistentFile
         };
-        self.prepare_workspace_child(
+        let prepared = self.prepare_workspace_child(
             root_entry,
             path,
             display_name.into(),
             class,
             binding,
             is_dir,
-        )
+        )?;
+        if prepared.reused || is_dir {
+            return Ok(prepared);
+        }
+        // A listing's walk runs unlocked, so a save can replace the file after the walk saw it.
+        // The observation is then out of date, and the file now on disk is the one its entry was
+        // rebound to: keep that entry instead of registering the replaced file beside it. A file
+        // another program put there is bound to no entry and is registered afresh.
+        Ok(self
+            .persistent
+            .values()
+            .find(|entry| {
+                entry.stored.path == prepared.stored.path
+                    && entry.stored.class == prepared.stored.class
+                    && entry.stored.purpose == prepared.stored.purpose
+                    && (prepared.stored.purpose.is_some()
+                        || same_operation_set(
+                            &entry.stored.operations,
+                            &prepared.stored.operations,
+                        ))
+                    && matches!(
+                        probe_recorded_leaf(&entry.stored),
+                        Ok(Some(RecordedLeaf::Present))
+                    )
+            })
+            .map(|entry| PreparedEntry {
+                stored: StoredEntry {
+                    operations: prepared.stored.operations.clone(),
+                    ..entry.stored.clone()
+                },
+                reused: true,
+            })
+            .unwrap_or(prepared))
     }
 
     #[cfg(test)]

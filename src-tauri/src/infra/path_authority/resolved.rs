@@ -801,6 +801,9 @@ impl ResolvedPath {
     /// returns, and the resolution's own file up front. Windows' classic rename, the fallback on
     /// volumes without POSIX rename semantics (exFAT, FAT32, some network shares), refuses to
     /// replace a file that is still open.
+    ///
+    /// Replaces the file only. A registered file's handle needs
+    /// [`super::SharedPathAuthority::replace_pgn`], which moves the handle in the same step.
     pub(crate) fn replace_pgn_atomic<F>(
         &mut self,
         expected: PgnSnapshot,
@@ -809,6 +812,22 @@ impl ResolvedPath {
     ) -> Result<AtomicInstalledFile, Error>
     where
         F: FnOnce(&mut OwnedFile, &mut OwnedFile) -> Result<(), Error>,
+    {
+        self.replace_pgn_atomic_with_precommit(expected, cancellation, || Ok(()), write)
+    }
+
+    /// `replace_pgn_atomic`, running `precommit` once the new content is written and synced,
+    /// right before the final revalidation and the rename.
+    pub(super) fn replace_pgn_atomic_with_precommit<F, P>(
+        &mut self,
+        expected: PgnSnapshot,
+        cancellation: &CancellationToken,
+        precommit: P,
+        write: F,
+    ) -> Result<AtomicInstalledFile, Error>
+    where
+        F: FnOnce(&mut OwnedFile, &mut OwnedFile) -> Result<(), Error>,
+        P: FnOnce() -> Result<(), Error>,
     {
         if self.operation != PathOperation::WritePgn {
             return Err(Error::InvalidInput(
@@ -834,6 +853,7 @@ impl ResolvedPath {
             parent,
             leaf,
             || {
+                precommit()?;
                 if cancellation.is_cancelled() {
                     return Err(Error::Cancellation);
                 }

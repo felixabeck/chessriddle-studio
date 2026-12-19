@@ -3200,6 +3200,61 @@ fn listing_inherits_nothing_when_donor_path_does_not_convert() -> Result<(), Err
     Ok(())
 }
 
+/// A listing's walk runs unlocked, so saves can finish between the walk and the commit.
+#[test]
+fn listing_keeps_only_the_handle_bound_to_the_file_on_disk() -> Result<(), Error> {
+    let (_directory, mut authority, workspace, root) = directory_listing_bound_fixture()?;
+    let path = root.join("a.pgn");
+    let parent = identity(&root)?;
+    // Held open, so the file system cannot give the number of a replaced file to a later one.
+    let mut replaced = Vec::new();
+    let mut replace = |contents: &[u8]| -> Result<Identity, Error> {
+        replaced.push(fs::File::open(&path)?);
+        replace_by_rename_over(&path, contents);
+        identity(&path)
+    };
+    let observe = |authority: &mut PathAuthority, observed: &Identity| {
+        authority.prepare_workspace_listing_child(
+            &workspace,
+            &[OsString::from("a.pgn")],
+            "a.pgn",
+            IdentityBinding::new(observed.clone(), Some(parent.clone())),
+            false,
+            PathOperation::ReadPgn,
+        )
+    };
+    let pair = |identity: &Identity| (identity.a, identity.b);
+
+    // Two entries for one path: the file was replaced outside the app and opened again.
+    fs::write(&path, b"first")?;
+    published_listing_child(&mut authority, &workspace, &root, "a.pgn")?;
+    let reopened = replace(b"reopened")?;
+    let open = published_listing_child(&mut authority, &workspace, &root, "a.pgn")?;
+
+    let once = replace(b"saved once")?;
+    authority.rebind_pgn_file_after_replace(&open, pair(&reopened), pair(&once))?;
+    let twice = replace(b"saved twice")?;
+    authority.rebind_pgn_file_after_replace(&open, pair(&once), pair(&twice))?;
+    for observed in [&reopened, &once, &twice] {
+        // An entry stored with fewer operations is completed on reuse, as in any listing.
+        if let Some(entry) = authority.persistent.get_mut(&open.id) {
+            entry.stored.operations = vec![PathOperation::WritePgn];
+        }
+        let prepared = observe(&mut authority, observed)?;
+        assert!(prepared.stored.operations == canonical_operations(EntryPurpose::PgnFile));
+        assert!(prepared.reused);
+        assert_eq!(prepared.id().id, open.id);
+        assert!(prepared.stored.identity == twice);
+    }
+
+    // Another program's file never takes over the open handle.
+    let outside = replace(b"outside")?;
+    let prepared = observe(&mut authority, &outside)?;
+    assert!(!prepared.reused);
+    assert_ne!(prepared.id().id, open.id);
+    Ok(())
+}
+
 #[test]
 fn practice_key_survives_registry_reload_and_pgn_replace_rebind() -> Result<(), Error> {
     let (directory, mut authority, workspace, root) = directory_listing_bound_fixture()?;

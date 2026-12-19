@@ -5149,6 +5149,277 @@ mod native_tests {
         );
     }
 
+    /// Starts `access` on its own thread once the replaced file is in place and its folder is
+    /// about to be synced, and gives it time to finish there if nothing holds it back.
+    struct AfterRename {
+        access: Arc<dyn Fn() + Send + Sync>,
+        started: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
+        fired: std::sync::atomic::AtomicBool,
+    }
+
+    impl AfterRename {
+        fn new(access: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
+            Arc::new(Self {
+                access: Arc::new(access),
+                started: std::sync::Mutex::new(None),
+                fired: std::sync::atomic::AtomicBool::new(false),
+            })
+        }
+
+        fn join(&self) {
+            let started = self.started.lock().unwrap().take();
+            started
+                .expect("the access must start after the rename")
+                .join()
+                .unwrap();
+        }
+    }
+
+    impl fs::AtomicWriterInjector for AfterRename {
+        fn inject(&self, point: fs::AtomicFileFaultPoint) -> std::io::Result<()> {
+            if point == fs::AtomicFileFaultPoint::ParentSync
+                && !self.fired.swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                let access = Arc::clone(&self.access);
+                let started = std::thread::spawn(move || access());
+                let until = std::time::Instant::now() + Duration::from_millis(500);
+                while !started.is_finished() && std::time::Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                *self.started.lock().unwrap() = Some(started);
+            }
+            Ok(())
+        }
+    }
+
+    fn list_folder(fixture: &Fixture) -> impl Fn() + Send + Sync + 'static {
+        let (authority, workspace) = (
+            fixture.state.pgn_path_authority.clone(),
+            fixture.workspace.clone(),
+        );
+        move || {
+            crate::file_workspace::collect_tree_entries(
+                &authority,
+                &workspace,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        }
+    }
+
+    fn current_revision(fixture: &Fixture, file: &FileWorkspaceHandle) -> Result<String, Error> {
+        let snapshot = fixture.state.pgn_path_authority.with_mut(|authority| {
+            authority
+                .resolve(file.path_ref(), PathOperation::ReadPgn, &[])?
+                .pgn_snapshot()
+        })??;
+        Ok(pgn::revision_string(&snapshot))
+    }
+
+    async fn save_with_access_after_rename(
+        fixture: &Fixture,
+        file: &FileWorkspaceHandle,
+        linked: bool,
+        access: impl Fn() + Send + Sync + 'static,
+    ) -> pgn::WriteStamp {
+        use tauri::Manager;
+        let stamp = pgn::game_stamp(&std::fs::read(fixture.path("games")).unwrap());
+        let after_rename = AfterRename::new(access);
+        fixture
+            .state
+            .pgn_repository
+            .set_atomic_file_injector(Some(after_rename.clone()))
+            .unwrap();
+        let app = fixture.app();
+        let written = pgn::write_game(
+            file.clone(),
+            0,
+            game(Some("1"), "e4 e5", "another word"),
+            if linked {
+                pgn::WriteExpectation::LinkedGame {
+                    stamp,
+                    revision: current_revision(fixture, file).unwrap(),
+                }
+            } else {
+                pgn::WriteExpectation::Game { stamp }
+            },
+            app.state::<AppState>(),
+        )
+        .await
+        .unwrap();
+        after_rename.join();
+        written
+    }
+
+    #[tokio::test]
+    async fn save_keeps_the_open_handle_when_the_folder_is_listed_after_the_rename() {
+        for purpose in [WorkspaceFileType::Game, WorkspaceFileType::Other] {
+            let linked = purpose == WorkspaceFileType::Game;
+            let fixture = Fixture::new();
+            let file = fixture.create("games", &game(Some("1"), "e4 e5", "a word"), purpose);
+            fixture.list();
+            let written =
+                save_with_access_after_rename(&fixture, &file, linked, list_folder(&fixture)).await;
+            assert_eq!(current_revision(&fixture, &file).ok(), written.revision);
+            assert!(written.stamp.is_some());
+        }
+    }
+
+    // The renderer asks for this at the start and end of every save.
+    #[tokio::test]
+    async fn save_keeps_the_open_handle_when_its_collection_is_checked_after_the_rename() {
+        let fixture = Fixture::new();
+        let body = game(Some("1"), "e4 e5", "a word");
+        let file = fixture.create("games", &body, WorkspaceFileType::Game);
+        let database = fixture.list().pop().unwrap().database.unwrap();
+        let (authority, service) = (
+            fixture.state.pgn_path_authority.clone(),
+            fixture.service.clone(),
+        );
+        let written = save_with_access_after_rename(&fixture, &file, true, move || {
+            service
+                .metadata_for_database(&authority, &database, &CancellationToken::new())
+                .unwrap();
+        })
+        .await;
+        assert_eq!(current_revision(&fixture, &file).ok(), written.revision);
+        assert!(written.stamp.is_some());
+    }
+
+    #[test]
+    fn export_keeps_the_destination_handle_when_the_folder_is_listed_after_the_rename() {
+        let fixture = Fixture::new();
+        let body = game(Some("1"), "e4 e5", "a word");
+        let file = fixture.create("games", &body, WorkspaceFileType::Other);
+        let after_rename = AfterRename::new(list_folder(&fixture));
+        let injector = fs::install_test_atomic_file_injector(after_rename.clone());
+        pgn::PgnExportTarget::prepare(&fixture.state.pgn_path_authority, &file)
+            .unwrap()
+            .replace(
+                &CancellationToken::new(),
+                crate::error::DurabilityStage::NativeExport,
+                |target| {
+                    use std::io::Write;
+                    target.write_all(b"1. d4 *\n").map_err(Error::from)
+                },
+            )
+            .unwrap();
+        drop(injector);
+        after_rename.join();
+        current_revision(&fixture, &file).unwrap();
+    }
+
+    #[tokio::test]
+    async fn library_sync_download_keeps_the_open_handle_when_the_folder_is_listed_after_the_rename(
+    ) {
+        let fixture = Fixture::new();
+        let body = game(Some("1"), "e4 e5", "a word");
+        let file = fixture.create("games", &body, WorkspaceFileType::Other);
+        let history = authority::ensure_app_owned_default_dir(
+            &AppDataDir::for_test(&fixture.directory.path().join("app")),
+            AppOwnedDefaultRoot::VersionHistory,
+        )
+        .unwrap();
+        fixture
+            .state
+            .pgn_repository
+            .initialize_version_history(Arc::new(
+                crate::version_history::store::VersionStore::open(history),
+            ))
+            .unwrap();
+        let after_rename = AfterRename::new(list_folder(&fixture));
+        fixture
+            .state
+            .pgn_repository
+            .set_atomic_file_injector(Some(after_rename.clone()))
+            .unwrap();
+        let download = game(Some("1"), "d4 d5", "from the other computer");
+        pgn::replace_pgn_with_download(
+            fixture.state.pgn_path_authority.clone(),
+            fixture.state.pgn_repository.clone(),
+            &file,
+            current_revision(&fixture, &file).unwrap(),
+            download.clone().into_bytes(),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(fixture.path("games")).unwrap(),
+            download
+        );
+        after_rename.join();
+        current_revision(&fixture, &file).unwrap();
+    }
+
+    /// Saves go on while a folder is walked: a file the walk has already seen is replaced, twice,
+    /// before the listing commits.
+    #[test]
+    fn listing_keeps_the_open_handle_of_a_file_saved_after_the_walk_saw_it() {
+        let fixture = Fixture::new();
+        for name in ["first", "second"] {
+            let body = game(Some("1"), "e4 e5", name);
+            fixture.create(name, &body, WorkspaceFileType::Other);
+        }
+        let list = || {
+            let (listing, _) = crate::file_workspace::collect_tree_entries(
+                &fixture.state.pgn_path_authority,
+                &fixture.workspace,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            listing
+                .entries
+                .into_iter()
+                .map(|entry| (entry.name, entry.handle))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let open = list();
+        let saved = Arc::new(std::sync::Mutex::new(None));
+        let (authority, handles, result) = (
+            fixture.state.pgn_path_authority.clone(),
+            open.clone(),
+            saved.clone(),
+        );
+        let mut seen = None;
+        crate::file_workspace::set_workspace_listing_pre_confirm_hook(Some(Box::new(
+            move |entry| {
+                let name = entry
+                    .name
+                    .to_string_lossy()
+                    .trim_end_matches(".pgn")
+                    .to_owned();
+                let previous = seen.replace(name.clone());
+                let Some(previous) = previous.filter(|previous| *previous != name) else {
+                    return;
+                };
+                for word in ["one", "two"] {
+                    pgn::PgnExportTarget::prepare(&authority, &handles[&previous])
+                        .unwrap()
+                        .replace(
+                            &CancellationToken::new(),
+                            crate::error::DurabilityStage::NativeExport,
+                            |target| {
+                                use std::io::Write;
+                                writeln!(target, "1. e4 {{ {word} }} *").map_err(Error::from)
+                            },
+                        )
+                        .unwrap();
+                }
+                *result.lock().unwrap() = Some(previous);
+            },
+        )));
+        let listed = list();
+        crate::file_workspace::set_workspace_listing_pre_confirm_hook(None);
+        let saved = saved
+            .lock()
+            .unwrap()
+            .take()
+            .expect("a save during the walk");
+        assert_eq!(listed, open);
+        current_revision(&fixture, &open[&saved]).unwrap();
+    }
+
     #[tokio::test]
     async fn app_save_append_delete_and_native_cache_write_refusal() {
         use tauri::Manager;

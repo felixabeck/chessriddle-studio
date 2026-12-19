@@ -2,8 +2,9 @@ use std::sync::{Arc, Mutex};
 
 use tokio_util::sync::CancellationToken;
 
-use super::PathAuthority;
+use super::{PathAuthority, PathRef, PgnSnapshot, ResolvedPath};
 use crate::error::Error;
+use crate::infra::{fs::AtomicInstalledFile, inode_ownership::OwnedFile};
 
 /// Sole owner of the authority mutex. Its private mutex prevents direct locking and
 /// hand-written unavailability mappings outside this module (f-20260922-01).
@@ -109,6 +110,51 @@ impl SharedPathAuthority {
             return Ok(Err(AuthorityUnavailable::Uninitialized));
         };
         Ok(Ok(access(authority)))
+    }
+
+    /// Replaces the PGN file of `file` and moves the handle to the installed file as one step for
+    /// every other authority user. The authority stays locked from right before the rename until
+    /// the handle is rebound: a listing that saw the new file under the old identity would retire
+    /// the handle an open game still uses. The content is written before the lock is taken.
+    ///
+    /// The inner result is the rebind's: the file is already replaced when it fails.
+    pub(crate) fn replace_pgn<F>(
+        &self,
+        file: &PathRef,
+        resolved: &mut ResolvedPath,
+        snapshot: PgnSnapshot,
+        cancellation: &CancellationToken,
+        write: F,
+    ) -> Result<(AtomicInstalledFile, Result<(), Error>), Error>
+    where
+        F: FnOnce(&mut OwnedFile, &mut OwnedFile) -> Result<(), Error>,
+    {
+        let expected = snapshot.identity.pair();
+        let mut held = None;
+        let installed = resolved.replace_pgn_atomic_with_precommit(
+            snapshot,
+            cancellation,
+            || {
+                let guard = crate::infra::cancellable_lock::lock_std_cancellable(
+                    &self.inner,
+                    cancellation,
+                    AuthorityUnavailable::Poisoned.message(),
+                )?;
+                if guard.is_none() {
+                    return Err(AuthorityUnavailable::Uninitialized.into());
+                }
+                held = Some(guard);
+                Ok(())
+            },
+            write,
+        )?;
+        let rebound = match held.as_mut().and_then(|guard| guard.as_mut()) {
+            Some(authority) => {
+                authority.rebind_pgn_file_after_replace(file, expected, installed.identity)
+            }
+            None => Err(AuthorityUnavailable::Uninitialized.into()),
+        };
+        Ok((installed, rebound))
     }
 
     /// Creates an owner with an installed authority for tests.
