@@ -21612,3 +21612,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix, 2026-12-19: "Do everything as you recommend." Reversal path: pass no classes; the column can stay.
 * **Decided by:** Felix approved the filter and its default; Claude Code (Opus 5.5) chose the technical shape, 2026-12-19 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"fcf96f0d25d29be013736b2da385dc7d48663354b60178c4b136a755df545a87","input_sha256":"49a82dda506d429bd8f41e5cf295bfe53bb1cb2e006ce4cbfeb27154b17ffe6e","kind":"mutation-receipt","operation":"57e0b00ebbfdd194a3aaadfcf1a414b4b257138dd6a97df8ee26e0d85e3dd119","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-14"],"target":"decisions-ledger","v":1} -->
+
+### d-20261219-15 — Which total bundle ceiling does the time-control filter of the game-note statistics ship with?
+
+* **Question:** The filter's buttons in the mistake tally, the stored choice, one new string in each of the 16 catalogues and one Guide sentence in 15 languages (d-20261219-14) take the total above 4,475,000 B.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Raise the total to 4,480,000 B; keep Entry at 755,000 B and largest lazy at 790,000 B. Base `73737a509`, built in a detached worktree: 752,263 B Entry, 787,379 B largest lazy (`src/routes/index.lazy.tsx`), 4,473,768 B total; candidate: 752,443 B Entry, 787,823 B largest lazy, 4,476,044 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +180 B Entry, +444 B largest lazy, +2,276 B total; no library was added.
+* **Rejected:** Dropping the Guide sentence: players would meet a filter in the tally that also changes their principles and training reviews with no explanation.
+* **Reason:** The base had 1,232 B of room left; the change is mostly translated text. Reversal path: restore 4,475,000 B once the filter leaves.
+* **Decided by:** Claude Code (Opus 5.5), 2026-12-19 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"fc11f5dbc57e9ac415b28c29e85f89eb8afdb93cb0477a210c60440246674ae8","input_sha256":"e35f6377f0c5558b5d31c8759f670bac2941278c806296f6a146b2d4706c894a","kind":"mutation-receipt","operation":"3e8ce3a793e401aa39b5829beb5421f5287111dbffb29a0de2d69ae8278a59bc","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-15"],"target":"decisions-ledger","v":1} -->
