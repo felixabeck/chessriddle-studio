@@ -2,6 +2,8 @@ import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getDefaultStore } from "jotai";
+import { parseTrainingReviewFacts } from "@/utils/coach/trainingReview";
+import { noteTimeClassesAtom } from "@/state/atoms";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
   GameNoteFactsSummary,
@@ -172,6 +174,7 @@ let root: Root;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getDefaultStore().set(noteTimeClassesAtom, []);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -942,6 +945,7 @@ describe("TrainingReviewDialog", () => {
     });
     mocks.notebookFillTrainingReviewFacts.mockResolvedValueOnce(true);
     mocks.notebookUpdateTrainingReview.mockResolvedValueOnce(stored);
+    getDefaultStore().set(noteTimeClassesAtom, ["classical"]);
     await act(async () => {
       root.render(
         <MantineProvider env="test">
@@ -966,6 +970,7 @@ describe("TrainingReviewDialog", () => {
     });
     await flush();
     expect(mocks.notebookUpdateTrainingReview.mock.calls[0][0].answers[0].writer).toBe("coach");
+    expect(mocks.notebookGameNoteFactsSummary.mock.calls[0][0].timeClasses).toEqual(["classical"]);
   });
 
   test("editing a Coach review shows its loaded facts and makes only the changed lines the player's (area 3)", async () => {
@@ -1134,6 +1139,46 @@ describe("TrainingReviewDialog", () => {
     expect(stored.gameNotes.noteCount).toBe(1);
   });
 
+  test("counts the game notes of the chosen time control, shows it and stores it", async () => {
+    getDefaultStore().set(noteTimeClassesAtom, ["classical"]);
+    await act(async () => {
+      root.render(
+        <MantineProvider env="test">
+          <TrainingReviewDialog
+            target={{
+              mode: "create",
+              offer: { periodKind: "week", startDate: "2026-11-16", endDate: "2026-11-22" },
+            }}
+            onClose={vi.fn()}
+            onSaved={vi.fn()}
+          />
+        </MantineProvider>,
+      );
+    });
+    await flush();
+    // The stored choice is read again at the mount; that loads nothing twice.
+    expect(mocks.notebookGameNoteFactsSummary).toHaveBeenCalledTimes(1);
+    expect(mocks.notebookGameNoteFactsSummary).toHaveBeenLastCalledWith({
+      startDateKey: "20261116",
+      endDateKey: "20261122",
+      timeClasses: ["classical"],
+    });
+    expect(document.querySelector('[data-testid$="-game-notes-count"]')!.textContent).toContain(
+      " · TimeControl.Classical",
+    );
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="training-review-save-button"]')!
+        .click();
+    });
+    await flush();
+    const { factsJson } = mocks.notebookCreateTrainingReview.mock.calls[0][0];
+    expect(parseTrainingReviewFacts(factsJson)?.gameNotes).toMatchObject({
+      status: "ok",
+      timeClasses: ["classical"],
+    });
+  });
+
   test("requests the three fact blocks with exact arguments for both a week and a month (item 6a)", async () => {
     const renderCreate = async (offer: {
       periodKind: "week" | "month";
@@ -1173,6 +1218,7 @@ describe("TrainingReviewDialog", () => {
     expect(mocks.notebookGameNoteFactsSummary).toHaveBeenLastCalledWith({
       startDateKey: "20261116",
       endDateKey: "20261122",
+      timeClasses: [],
     });
 
     // Monthly review
@@ -1194,6 +1240,7 @@ describe("TrainingReviewDialog", () => {
     expect(mocks.notebookGameNoteFactsSummary).toHaveBeenLastCalledWith({
       startDateKey: "20261001",
       endDateKey: "20261031",
+      timeClasses: [],
     });
   });
 });
@@ -1230,6 +1277,7 @@ describe("TrainingReviewsView", () => {
     });
     mocks.notebookFillTrainingReviewFacts.mockResolvedValueOnce(true);
     mocks.notebookListTrainingReviews.mockResolvedValueOnce({ reviews: [coachReview], total: 1 });
+    getDefaultStore().set(noteTimeClassesAtom, ["classical"]);
     await act(async () => {
       root.render(
         <MantineProvider env="test">
@@ -1263,9 +1311,11 @@ describe("TrainingReviewsView", () => {
     // reading the list again.
     expect(mocks.notebookFillTrainingReviewFacts).toHaveBeenCalledTimes(1);
     expect(mocks.notebookFillTrainingReviewFacts.mock.calls[0][0]).toBe("rev-coach");
-    expect(JSON.parse(mocks.notebookFillTrainingReviewFacts.mock.calls[0][1])).toHaveProperty(
-      "version",
-    );
+    // It counts the notes of the chosen time control, as a new review does.
+    expect(mocks.notebookGameNoteFactsSummary.mock.calls[0][0].timeClasses).toEqual(["classical"]);
+    expect(
+      parseTrainingReviewFacts(mocks.notebookFillTrainingReviewFacts.mock.calls[0][1])?.gameNotes,
+    ).toMatchObject({ timeClasses: ["classical"] });
     expect(mocks.notebookListTrainingReviews).toHaveBeenCalledTimes(1);
     const facts = "training-review-card-facts-rev-coach";
     expect(host.querySelector(`[data-testid="${facts}-training-total"]`)).not.toBeNull();

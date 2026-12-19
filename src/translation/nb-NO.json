@@ -1354,6 +1354,7 @@
     "Coach.Notebook.Tally.Caption_one": "{{count}} partinotat. Velg en feiltype for å se bare partiene med den.",
     "Coach.Notebook.Tally.Caption_other": "{{count}} partinotater. Velg en feiltype for å se bare partiene med den.",
     "Coach.Notebook.Tally.GamesLabel": "Feil per parti",
+    "Coach.Notebook.Tally.NoneForTimeClass": "Ingen partinotater med denne betenkningstiden ennå.",
     "Coach.Notebook.Tally.SummaryLabel": "Feil etter type",
     "Coach.Notebook.Tally.Title": "Feiloversikt",
     "Coach.Notebook.Tally.WindowAll": "Alle",

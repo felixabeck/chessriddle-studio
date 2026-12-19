@@ -22,8 +22,12 @@ use super::notebook::{
     GameNoteHeader, MAX_GAME_MAINLINE_MOVES, MAX_GAME_META_CHARS, MAX_MOVE_LABEL_CHARS,
     MAX_TAKEAWAY_MOVES_BEFORE,
 };
+use super::review_cache::ReviewTimeClass;
 use crate::{
-    db::{database_fen_to_chess, BoardOrientation, NormalizedGame, Outcome},
+    db::{
+        database_fen_to_chess, time_class::classify_time_control, BoardOrientation, NormalizedGame,
+        Outcome,
+    },
     lexer::Token,
 };
 
@@ -337,6 +341,8 @@ pub(crate) struct NoteGameFields {
     pub(crate) date: Option<String>,
     pub(crate) result: String,
     pub(crate) event: String,
+    /// The class of the game's time control, if it states one.
+    pub(crate) time_class: Option<ReviewTimeClass>,
 }
 
 impl NoteGameFields {
@@ -354,6 +360,7 @@ impl NoteGameFields {
             date: game.date.clone(),
             result: result.to_owned(),
             event: game.event.clone(),
+            time_class: game.time_control.as_deref().and_then(classify_time_control),
         }
     }
 }
@@ -383,6 +390,7 @@ fn note_header(game: &NoteGame, fields: &NoteGameFields, side: BoardOrientation)
         start_fen: game.root_fen().to_owned(),
         orientation: side,
         mainline_san: game.mainline_san(),
+        time_class: fields.time_class,
     }
 }
 
@@ -703,6 +711,7 @@ mod tests {
             date: None,
             result: String::new(),
             event: String::new(),
+            time_class: None,
         };
         let key = NoteGame::from_line(INITIAL_FEN, &uci)
             .unwrap()

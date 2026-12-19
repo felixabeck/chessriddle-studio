@@ -1875,6 +1875,7 @@ test("Coach Notebook Game notes tab renders the mistake tally and collapsible ga
             notebook_mistake_tally: {
                 result: {
                     window: "last10",
+                    timeClasses: ["classical"],
                     totalNotesInWindow: 2,
                     categories: [
                         { id: "cat-1", name: "Own candidate move missed", sortOrder: 0 },
@@ -7207,6 +7208,65 @@ test("Coach Game notes from annotated games: the counts before the button that n
     }
 });
 
+test("The mistake tally counts the games of one time control", async ({
+    page,
+    mockScenario,
+    assertAccessible,
+    assertNoHorizontalOverflow,
+}) => {
+    const note = (key: string, white: string, event: string, date: string) => ({
+        analysisKey: key,
+        white,
+        black: "Felix",
+        date,
+        dateKey: date.replaceAll(".", ""),
+        result: "1-0",
+        event,
+        mainlinePlies: 2,
+        startFen: HISTORY_START,
+        orientation: "black",
+        mainlineSan: ["e4", "e5"],
+        conclusion: "Too fast.",
+        principleMarks: [],
+        takeaways: [],
+    });
+    const saved = historySavedCommands([
+        note("c".repeat(64), "Rapid, Rita", "Online rapid", "2026.11.28"),
+        note("d".repeat(64), "Classic, Carl", "Club league", "2026.11.25"),
+    ]);
+    await mockScenario({
+        commands: {
+            ...saved,
+            notebook_mistake_tally: {
+                result: {
+                    ...saved.notebook_mistake_tally.result,
+                    timeClasses: ["rapid", "classical"],
+                },
+            },
+        },
+    });
+    await page.goto("/coach?section=notebook&kind=gameNote");
+    const card = page.getByTestId("mistake-tally-card");
+    const toggles = card.getByRole("group", { name: "Time control" });
+    const classical = toggles.getByRole("button", { name: "Classical" });
+    await expect(toggles.getByRole("button", { name: "All" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+    await classical.click();
+    await expect(classical).toHaveAttribute("aria-pressed", "true");
+    await page.mouse.move(10, 10);
+    await waitForTransitionsSettled(page);
+    await assertNoHorizontalOverflow();
+    await assertAccessible();
+    await expect(card).toHaveScreenshot("coach-mistake-tally-time-control.png", {
+        stylePath: scrollbarFreeScreenshot,
+    });
+    // The choice is kept for the next visit.
+    await preserveStorageForReload(page);
+    await expect(classical).toHaveAttribute("aria-pressed", "true");
+});
+
 /**
  * The commands after the save: the Game notes tab lists exactly the notes the save sent (`saved`,
  * read from the held save call), and the tally counts their kinds of mistake.
@@ -7260,6 +7320,7 @@ function historySavedCommands(saved: Record<string, unknown>[]) {
         notebook_mistake_tally: {
             result: {
                 window: "last10",
+                timeClasses: ["classical"],
                 totalNotesInWindow: rows.length,
                 categories,
                 categoryTotals: categories.map((_, at) =>

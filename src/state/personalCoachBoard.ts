@@ -1,3 +1,4 @@
+import { classifyReviewTimeControl } from "@/utils/timeControl";
 import type {
     BoardNoteGameInput,
     DatabaseHandle,
@@ -66,6 +67,7 @@ export function boundedMainLine(mainline: string[]): string[] {
  * as the note dialog cuts it; the game itself is the board part's start position and main line.
  */
 export function boardNoteGame(headers: GameHeaders): BoardNoteGameInput {
+    const timeClass = classifyReviewTimeControl(headers.time_control);
     return {
         white: cutGameMetaField(headers.white),
         black: cutGameMetaField(headers.black),
@@ -73,6 +75,7 @@ export function boardNoteGame(headers: GameHeaders): BoardNoteGameInput {
         result: cutGameMetaField(headers.result),
         event: cutGameMetaField(headers.event),
         orientation: headers.orientation === "black" ? "black" : "white",
+        ...(timeClass ? { timeClass } : {}),
     };
 }
 

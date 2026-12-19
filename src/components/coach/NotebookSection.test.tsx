@@ -252,6 +252,7 @@ beforeEach(() => {
   });
   mocks.notebookMistakeTally.mockResolvedValue({
     window: "last10",
+    timeClasses: [],
     totalNotesInWindow: 0,
     categories: [],
     categoryTotals: [],
@@ -565,7 +566,7 @@ describe("NotebookSection states (N3, N7)", () => {
     await act(async () => {});
 
     // Counts are read for every principle, so toggling focus neither adds nor removes the line.
-    expect(mocks.notebookPrincipleCounts).toHaveBeenCalledWith(["f1", "o1"]);
+    expect(mocks.notebookPrincipleCounts).toHaveBeenCalledWith(["f1", "o1"], []);
     expect(host.querySelector('[data-testid="notebook-principle-count-f1"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="notebook-principle-count-o1"]')).not.toBeNull();
 

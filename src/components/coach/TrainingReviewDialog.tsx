@@ -1,3 +1,5 @@
+import { useAtomValue } from "jotai";
+import { noteTimeClassesAtom } from "@/state/atoms";
 import {
   Alert,
   Button,
@@ -112,6 +114,7 @@ export function TrainingReviewDialog({
   onSaved: (saved: TrainingReview) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const noteTimeClasses = useAtomValue(noteTimeClassesAtom);
   const opened = target !== null;
 
   const [headerLoading, setHeaderLoading] = useState(false);
@@ -239,6 +242,7 @@ export function TrainingReviewDialog({
               endDate: review.endDate,
               areas: planState.plan?.areas ?? [],
               firstWeekday: planState.plan?.firstWeekday ?? 1,
+              noteTimeClasses,
             });
             showFactBlocks(blocks, isStale);
             void fillReviewFacts(review.id, blocks);
@@ -346,11 +350,12 @@ export function TrainingReviewDialog({
           endDate: offer.endDate,
           areas: loadedPlan?.areas ?? [],
           firstWeekday: loadedPlan?.firstWeekday ?? 1,
+          noteTimeClasses,
         }),
         isStale,
       );
     },
-    [mintKey, showFactBlocks],
+    [mintKey, showFactBlocks, noteTimeClasses],
   );
 
   useEffect(() => {

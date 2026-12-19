@@ -11,12 +11,15 @@ import {
   UnstyledButton,
   VisuallyHidden,
 } from "@mantine/core";
+import { useAtom } from "jotai";
 import { AlertCircle, Settings } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MistakeTally, MistakeTallyWindow, NotebookError } from "@/bindings";
 import { notebookErrorCode } from "@/platform/coach";
+import TimeClassToggles from "@/components/panels/database/options/TimeClassToggles";
 import { tauri } from "@/platform/tauri";
+import { noteTimeClassesAtom } from "@/state/atoms";
 import { CoachMeter } from "./CoachMarks";
 import classes from "./CoachPage.module.css";
 import { isNotebookStoreFatalError, type NotebookStoreFatalState } from "./coachPageState";
@@ -74,6 +77,7 @@ export function MistakeTallyCard({
 }) {
   const { t } = useTranslation();
   const [tallyWindow, setTallyWindow] = useState<MistakeTallyWindow>("last10");
+  const [timeClasses, setTimeClasses] = useAtom(noteTimeClassesAtom);
   const [tally, setTally] = useState<MistakeTally | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<NotebookError | null>(null);
@@ -96,7 +100,7 @@ export function MistakeTallyCard({
     setLoading(true);
     setError(null);
     try {
-      const result = await tauri.notebookMistakeTally(tallyWindow);
+      const result = await tauri.notebookMistakeTally(tallyWindow, timeClasses);
       if (!mountedRef.current || tokenRef.current !== token) return;
       setTally(result);
       setError(null);
@@ -115,7 +119,7 @@ export function MistakeTallyCard({
         setLoading(false);
       }
     }
-  }, [onStoreFatal, tallyWindow]);
+  }, [onStoreFatal, tallyWindow, timeClasses]);
 
   useEffect(() => {
     void fetchTally();
@@ -149,9 +153,11 @@ export function MistakeTallyCard({
   // Hide the tally card when loaded with no game notes yet (or cancelled before any data) and no error.
   // A reload keeps what the last answer showed, hidden included (2026-12-10).
   const firstLoading = loading && tally === null;
-  if (!firstLoading && !error && (tally === null || tally.totalNotesInWindow === 0)) {
+  if (!firstLoading && !error && (tally === null || tally.timeClasses.length === 0)) {
     return null;
   }
+  // A choice of one is none; a filter that is on stays visible, whatever the notes hold now.
+  const offersTimeClasses = timeClasses.length > 0 || (tally?.timeClasses.length ?? 0) > 1;
 
   const hasColumns = Boolean(tally && (tally.categories.length > 0 || showUncategorized));
 
@@ -170,6 +176,12 @@ export function MistakeTallyCard({
               {t("Coach.Notebook.Tally.Title")}
             </Title>
             <div className={classes.tallyControls}>
+              {offersTimeClasses && (
+                <TimeClassToggles
+                  value={timeClasses}
+                  onChange={(chosen) => setTimeClasses(chosen ?? [])}
+                />
+              )}
               <SegmentedControl
                 size="xs"
                 value={tallyWindow}
@@ -223,6 +235,12 @@ export function MistakeTallyCard({
             <Group justify="center" py="sm" data-testid="mistake-tally-loading">
               <Loader size="xs" />
             </Group>
+          )}
+
+          {!error && tally && tally.totalNotesInWindow === 0 && (
+            <Text size="sm" c="dimmed" data-testid="mistake-tally-none">
+              {t("Coach.Notebook.Tally.NoneForTimeClass")}
+            </Text>
           )}
 
           {!error && tally && tally.totalNotesInWindow > 0 && hasColumns && (

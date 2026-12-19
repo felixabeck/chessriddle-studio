@@ -1410,6 +1410,7 @@
     "Coach.Notebook.Tally.Caption_many": "{{count}} note di partita. Scegli un tipo di errore per vedere solo le sue partite.",
     "Coach.Notebook.Tally.Caption_other": "{{count}} note di partita. Scegli un tipo di errore per vedere solo le sue partite.",
     "Coach.Notebook.Tally.GamesLabel": "Errori per partita",
+    "Coach.Notebook.Tally.NoneForTimeClass": "Ancora nessuna nota di partita con questa cadenza.",
     "Coach.Notebook.Tally.SummaryLabel": "Errori per tipo",
     "Coach.Notebook.Tally.Title": "Conteggio degli errori",
     "Coach.Notebook.Tally.WindowAll": "Tutte",

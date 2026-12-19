@@ -27,6 +27,8 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ### Coach
 
+- The mistake tally can count games of one time control only, so rapid games with full notes no longer mix with your classical statistics. The buttons appear beside the tally once your game notes cover more than one time control. Your choice is remembered and also applies to the kept counts of your principles and to new training reviews.
+- When the Coach adds comments or variations to one of your games, the board keeps showing your side, and the Coach can go straight on to write the game note. Before, a change to one downloaded game could keep the Coach from finding your reviewed games again until Studio had gone through them once more.
 - The Coach now sees the engine's evaluation after every move of your reviewed games, not only at the mistakes, and knows which engine made the review, how long it thought and how deep it got. You can ask about any move, for example one you spent five minutes on. Games that are already reviewed get this by themselves, without a new analysis.
 - You can ask the Coach to have your games reviewed, up to 20 at a time. It knows which of your games have no review yet and why, and puts the ones you ask for first. This also works for games older than 12 months and with automatic review off. Your engine reviews them in the background while you go on, and nothing is written into your files.
 

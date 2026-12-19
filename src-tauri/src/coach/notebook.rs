@@ -49,7 +49,10 @@ use crate::{
             remove_after_material_delete, summaries_or_unavailable, MaterialFileInfo,
             MaterialFileStore, MaterialStoreError,
         },
-        review_cache::{is_valid_date_key, is_valid_sha256_hex, MAX_SOURCE_ID_BYTES},
+        review_cache::{
+            is_valid_date_key, is_valid_sha256_hex, ReviewCache, ReviewTimeClass,
+            MAX_SOURCE_ID_BYTES,
+        },
         scoresheet_photo_store::is_valid_photo_id,
         sqlite_store::{
             create_fresh_database, entry_exists, open_bound_connection, open_coach_dir,
@@ -61,7 +64,9 @@ use crate::{
         bound_sqlite::{
             backup_bound_database, backup_connection_to_target, BoundConnection, SqliteMode,
         },
-        sqlite_cancellation, BoardOrientation,
+        sqlite_cancellation,
+        time_class::{known_time_class_mask, time_class_mask, time_classes_in},
+        BoardOrientation,
     },
     error::{Error, ErrorCategory},
     infra::{
@@ -95,7 +100,8 @@ const SCHEMA_VERSION_V13: i32 = 13;
 const SCHEMA_VERSION_V14: i32 = 14;
 const SCHEMA_VERSION_V15: i32 = 15;
 const SCHEMA_VERSION_V16: i32 = 16;
-const SCHEMA_VERSION: i32 = 17;
+const SCHEMA_VERSION_V17: i32 = 17;
+const SCHEMA_VERSION: i32 = 18;
 const NOTEBOOK_V1_REQUIRED_TABLES: &[&str] = &["Entries"];
 const NOTEBOOK_V2_REQUIRED_TABLES: &[&str] = &[
     "Entries",
@@ -245,6 +251,8 @@ const MIGRATION_V16_BACKUP_NAME: &str = "notebook-before-v16.db3";
 const MIGRATION_V16_TMP_NAME: &str = "notebook-before-v16.tmp";
 const MIGRATION_V17_BACKUP_NAME: &str = "notebook-before-v17.db3";
 const MIGRATION_V17_TMP_NAME: &str = "notebook-before-v17.tmp";
+const MIGRATION_V18_BACKUP_NAME: &str = "notebook-before-v18.db3";
+const MIGRATION_V18_TMP_NAME: &str = "notebook-before-v18.tmp";
 /// Maximum store changes of entries, profile fields and materials the Coach may make in a single
 /// turn (C2); game notes and new lessons have their own caps.
 pub(crate) const MAX_COACH_CHANGES_PER_TURN: usize = 20;
@@ -1256,6 +1264,10 @@ pub(crate) struct SaveGameNoteInput {
     pub(crate) content_id: Option<String>,
     #[serde(default)]
     pub(crate) row_number_hint: Option<u32>,
+    /// The class of the game's time control; `None` when it states none, which keeps a stored one.
+    #[serde(default)]
+    #[specta(optional)]
+    pub(crate) time_class: Option<ReviewTimeClass>,
 }
 
 /// What an import's save stored (Coach 5b, H3): the notes saved, and the notes left out because
@@ -1322,6 +1334,8 @@ pub(crate) struct MistakeTallyRow {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MistakeTally {
     pub(crate) window: MistakeTallyWindow,
+    /// The time classes the player has game notes for, whatever the filter.
+    pub(crate) time_classes: Vec<ReviewTimeClass>,
     pub(crate) total_notes_in_window: u32,
     pub(crate) categories: Vec<MistakeCategory>,
     pub(crate) category_totals: Vec<u32>,
@@ -1724,6 +1738,8 @@ pub(crate) struct EarlierMonthlyRatings {
 pub(crate) struct GameNoteFactsQuery {
     pub(crate) start_date_key: String,
     pub(crate) end_date_key: String,
+    /// Only notes of games of these time classes; none is every note.
+    pub(crate) time_classes: Vec<ReviewTimeClass>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -3789,12 +3805,76 @@ impl NotebookStore {
         .await
     }
 
+    /// Stores the time class of every note that has none and whose game's review knows it: notes
+    /// from before schema 18, and games saved without a time control. Best effort: without it the
+    /// statistics count such a note by its event's name.
+    pub(crate) async fn fill_note_time_classes(
+        self: &Arc<Self>,
+        reviews: &Arc<ReviewCache>,
+    ) -> Result<(), NotebookError> {
+        let keys = self
+            .run_db("note_time_classes_missing", |open, _max_entries, cancel| {
+                let mut stmt = open
+                    .connection
+                    .prepare("SELECT AnalysisKey FROM GameNotes WHERE TimeClass IS NULL")?;
+                let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+                let mut keys = Vec::new();
+                for row in rows {
+                    if cancel.is_cancelled() {
+                        return Err(StoreOpError::Cancelled);
+                    }
+                    keys.push(row?);
+                }
+                Ok(keys)
+            })
+            .await?;
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let found = match reviews.time_classes_of(keys).await {
+            Ok(found) => found,
+            Err(error) => {
+                log::warn!("notebook: the reviews' time classes could not be read: {error:?}");
+                return Ok(());
+            }
+        };
+        if found.is_empty() {
+            return Ok(());
+        }
+        self.run_db(
+            "fill_note_time_classes",
+            move |open, _max_entries, cancel| {
+                let tx = open.connection.unchecked_transaction()?;
+                {
+                    let mut update = tx.prepare(
+                        "UPDATE GameNotes SET TimeClass = ?2 \
+                     WHERE AnalysisKey = ?1 AND TimeClass IS NULL",
+                    )?;
+                    for (key, class) in &found {
+                        if cancel.is_cancelled() {
+                            return Err(StoreOpError::Cancelled);
+                        }
+                        update.execute(params![key, class.as_str()])?;
+                    }
+                }
+                tx.commit()?;
+                Ok(())
+            },
+        )
+        .await
+    }
+
     pub(crate) async fn mistake_tally(
         self: &Arc<Self>,
         window: MistakeTallyWindow,
+        time_classes: Vec<ReviewTimeClass>,
     ) -> Result<MistakeTally, NotebookError> {
         self.run_db("mistake_tally", move |open, _max_entries, cancel| {
             let conn = &open.connection;
+            let NoteClasses {
+                present,
+                chosen_keys,
+            } = note_classes(conn, &time_classes, cancel)?;
             let categories = fetch_all_mistake_categories(conn, cancel)?;
             let cat_count = categories.len();
             let cat_index: std::collections::HashMap<String, usize> = categories
@@ -3803,7 +3883,9 @@ impl NotebookStore {
                 .map(|(idx, c)| (c.id.clone(), idx))
                 .collect();
 
+            // The notes counted below, for a window or a filter that leaves some out.
             let mut window_keys = std::collections::HashSet::new();
+            let counts_all = window == MistakeTallyWindow::All && chosen_keys.is_none();
             let mut rows = Vec::new();
             let mut row_index = std::collections::HashMap::new();
             let mut total_notes_in_window: u32 = 0;
@@ -3817,10 +3899,11 @@ impl NotebookStore {
                 let mut stmt = conn.prepare(
                     "SELECT AnalysisKey, White, Black, Date \
                      FROM GameNotes \
+                     WHERE (?2 IS NULL OR AnalysisKey IN (SELECT value FROM json_each(?2))) \
                      ORDER BY (DateKey IS NULL) ASC, DateKey DESC, UpdatedAt DESC, AnalysisKey ASC \
                      LIMIT ?1",
                 )?;
-                let iter = stmt.query_map(params![sql_limit], |row| {
+                let iter = stmt.query_map(params![sql_limit, chosen_keys], |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
@@ -3834,7 +3917,7 @@ impl NotebookStore {
                     }
                     let (analysis_key, white, black, date) = item?;
                     total_notes_in_window = total_notes_in_window.saturating_add(1);
-                    if window != MistakeTallyWindow::All {
+                    if !counts_all {
                         window_keys.insert(analysis_key.clone());
                     }
                     if rows.len() < MISTAKE_TALLY_MAX_ROWS {
@@ -3873,7 +3956,7 @@ impl NotebookStore {
                         return Err(StoreOpError::Cancelled);
                     }
                     let (analysis_key, category_id, count) = item?;
-                    if window != MistakeTallyWindow::All && !window_keys.contains(&analysis_key) {
+                    if !counts_all && !window_keys.contains(&analysis_key) {
                         continue;
                     }
                     match category_id {
@@ -3900,6 +3983,7 @@ impl NotebookStore {
 
             Ok(MistakeTally {
                 window,
+                time_classes: present,
                 total_notes_in_window,
                 categories,
                 category_totals,
@@ -3913,6 +3997,7 @@ impl NotebookStore {
     pub(crate) async fn principle_counts(
         self: &Arc<Self>,
         principle_ids: Vec<String>,
+        time_classes: Vec<ReviewTimeClass>,
     ) -> Result<Vec<PrincipleFocusCount>, NotebookError> {
         if principle_ids.len() > MAX_PAGE_LIMIT as usize {
             return Err(NotebookError::InvalidInput);
@@ -3932,11 +4017,13 @@ impl NotebookStore {
 
         self.run_db("principle_counts", move |open, _max_entries, cancel| {
             let conn = &open.connection;
+            let chosen_keys = note_classes(conn, &time_classes, cancel)?.chosen_keys;
             let mut stmt = conn.prepare(
                 "SELECT m.Kept \
                  FROM GameNotePrincipleMarks m \
                  INNER JOIN GameNotes g ON g.AnalysisKey = m.AnalysisKey \
                  WHERE m.PrincipleId = ?1 \
+                   AND (?3 IS NULL OR m.AnalysisKey IN (SELECT value FROM json_each(?3))) \
                  ORDER BY (g.DateKey IS NULL) ASC, g.DateKey DESC, g.UpdatedAt DESC, g.AnalysisKey ASC \
                  LIMIT ?2",
             )?;
@@ -3947,7 +4034,7 @@ impl NotebookStore {
                     return Err(StoreOpError::Cancelled);
                 }
                 let rows = stmt.query_map(
-                    params![&principle_id, i64::from(PRINCIPLE_COUNT_WINDOW)],
+                    params![&principle_id, i64::from(PRINCIPLE_COUNT_WINDOW), &chosen_keys],
                     |row| row.get::<_, i32>(0),
                 )?;
                 let mut rated: u32 = 0;
@@ -4938,6 +5025,7 @@ impl NotebookStore {
             "game_note_facts_summary",
             move |open, _max_entries, cancel| {
                 let conn = &open.connection;
+                let chosen_keys = note_classes(conn, &query.time_classes, cancel)?.chosen_keys;
                 // Contract check difference 4: only count notes whose DateKey is a full date
                 // (eight digits, month != '00', day != '00') inside [start_key, end_key].
                 let note_count: i64 = conn.query_row(
@@ -4946,8 +5034,9 @@ impl NotebookStore {
                        AND length(DateKey) = 8 \
                        AND substr(DateKey, 5, 2) != '00' \
                        AND substr(DateKey, 7, 2) != '00' \
-                       AND DateKey >= ?1 AND DateKey <= ?2",
-                    params![&start_key, &end_key],
+                       AND DateKey >= ?1 AND DateKey <= ?2 \
+                       AND (?3 IS NULL OR AnalysisKey IN (SELECT value FROM json_each(?3)))",
+                    params![&start_key, &end_key, &chosen_keys],
                     |row| row.get(0),
                 )?;
 
@@ -4961,10 +5050,11 @@ impl NotebookStore {
                        AND substr(g.DateKey, 5, 2) != '00' \
                        AND substr(g.DateKey, 7, 2) != '00' \
                        AND g.DateKey >= ?1 AND g.DateKey <= ?2 \
+                       AND (?3 IS NULL OR g.AnalysisKey IN (SELECT value FROM json_each(?3))) \
                      GROUP BY t.CategoryId, c.Name, c.SortOrder, c.NameLower \
                      ORDER BY (t.CategoryId IS NULL) ASC, c.SortOrder ASC, c.NameLower ASC",
                 )?;
-                let rows = stmt.query_map(params![&start_key, &end_key], |row| {
+                let rows = stmt.query_map(params![&start_key, &end_key, &chosen_keys], |row| {
                     let count: i64 = row.get(2)?;
                     Ok(GameNoteFactsCategoryCount {
                         category_id: row.get(0)?,
@@ -4990,8 +5080,9 @@ impl NotebookStore {
                        AND length(g.DateKey) = 8 \
                        AND substr(g.DateKey, 5, 2) != '00' \
                        AND substr(g.DateKey, 7, 2) != '00' \
-                       AND g.DateKey >= ?1 AND g.DateKey <= ?2",
-                    params![&start_key, &end_key],
+                       AND g.DateKey >= ?1 AND g.DateKey <= ?2 \
+                       AND (?3 IS NULL OR g.AnalysisKey IN (SELECT value FROM json_each(?3)))",
+                    params![&start_key, &end_key, &chosen_keys],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )?;
 
@@ -5981,6 +6072,7 @@ impl NotebookStore {
                 source_id: input.source_id,
                 content_id: input.content_id,
                 row_number_hint: input.row_number_hint,
+                time_class: header.time_class,
             }) {
                 Ok(note) => note,
                 Err(NotebookError::InvalidInput) => return refused(Refusal::Invalid),
@@ -7228,6 +7320,13 @@ const V17_ADDITIONS_SQL: &str = "\
           AND CASE WHEN json_valid(PreviousRow) \
               THEN json_type(PreviousRow, '$.Finished') IS NOT NULL ELSE 0 END;";
 
+/// Schema 18: the time class of a game note's game, from its time control. `NULL` while the note's
+/// game states none the app has read: [`NotebookStore::fill_note_time_classes`] takes it from the
+/// game's review, and until then the event's name decides ([`known_time_class_mask`]).
+const V18_ADDITIONS_SQL: &str = "\
+    ALTER TABLE GameNotes ADD COLUMN TimeClass TEXT \
+        CHECK (TimeClass IS NULL OR TimeClass IN ('bullet', 'blitz', 'rapid', 'classical'));";
+
 fn notebook_schema_sql() -> String {
     format!(
         "PRAGMA journal_mode=DELETE; \
@@ -7251,17 +7350,28 @@ fn notebook_schema_sql() -> String {
          {V15_ADDITIONS_SQL} \
          {V16_ADDITIONS_SQL} \
          {V17_ADDITIONS_SQL} \
+         {V18_ADDITIONS_SQL} \
          PRAGMA user_version = {SCHEMA_VERSION}; \
          COMMIT;"
     )
 }
 
 #[cfg(test)]
-fn notebook_v16_schema_sql() -> String {
+fn notebook_v17_schema_sql() -> String {
     notebook_schema_sql()
-        .replace(V17_ADDITIONS_SQL, "")
+        .replace(V18_ADDITIONS_SQL, "")
         .replace(
             &format!("user_version = {SCHEMA_VERSION}"),
+            &format!("user_version = {SCHEMA_VERSION_V17}"),
+        )
+}
+
+#[cfg(test)]
+fn notebook_v16_schema_sql() -> String {
+    notebook_v17_schema_sql()
+        .replace(V17_ADDITIONS_SQL, "")
+        .replace(
+            &format!("user_version = {SCHEMA_VERSION_V17}"),
             &format!("user_version = {SCHEMA_VERSION_V16}"),
         )
 }
@@ -7698,11 +7808,19 @@ const MIGRATION_STEPS: &[MigrationStep] = &[
     },
     MigrationStep {
         from_version: SCHEMA_VERSION_V16,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V17,
         from_required_tables: NOTEBOOK_V16_REQUIRED_TABLES,
         additions_sql: V17_ADDITIONS_SQL,
         backup_name: MIGRATION_V17_BACKUP_NAME,
         tmp_name: MIGRATION_V17_TMP_NAME,
+    },
+    MigrationStep {
+        from_version: SCHEMA_VERSION_V17,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: NOTEBOOK_REQUIRED_TABLES,
+        additions_sql: V18_ADDITIONS_SQL,
+        backup_name: MIGRATION_V18_BACKUP_NAME,
+        tmp_name: MIGRATION_V18_TMP_NAME,
     },
 ];
 
@@ -8022,7 +8140,7 @@ fn open_notebook_store(
                     | SCHEMA_VERSION_V7 | SCHEMA_VERSION_V8 | SCHEMA_VERSION_V9
                     | SCHEMA_VERSION_V10 | SCHEMA_VERSION_V11 | SCHEMA_VERSION_V12
                     | SCHEMA_VERSION_V13 | SCHEMA_VERSION_V14 | SCHEMA_VERSION_V15
-                    | SCHEMA_VERSION_V16),
+                    | SCHEMA_VERSION_V16 | SCHEMA_VERSION_V17),
                 ..
             }) => migrate_notebook_from(
                 dir,
@@ -8915,6 +9033,8 @@ enum ExportGameNotesFactsBlock {
         takeaways_by_category: Vec<ExportTakeawayCategoryFact>,
         principles_kept: u32,
         principles_broken: u32,
+        #[serde(default)]
+        time_classes: Vec<ReviewTimeClass>,
     },
     Unavailable,
 }
@@ -9199,9 +9319,17 @@ fn append_markdown_training_review(out: &mut String, review: &ExportTrainingRevi
                     takeaways_by_category,
                     principles_kept,
                     principles_broken,
+                    time_classes,
                 } => {
+                    let scope = if time_classes.is_empty() {
+                        String::new()
+                    } else {
+                        let names: Vec<_> =
+                            time_classes.iter().map(|class| class.as_str()).collect();
+                        format!(" ({})", names.join(", "))
+                    };
                     out.push_str(&format!(
-                        "- Game notes: {note_count} notes; principles kept: {principles_kept}, broken: {principles_broken}\n"
+                        "- Game notes{scope}: {note_count} notes; principles kept: {principles_kept}, broken: {principles_broken}\n"
                     ));
                     for cat in takeaways_by_category {
                         let name = cat.category_name.as_deref().unwrap_or("Uncategorised");
@@ -9577,6 +9705,8 @@ pub(crate) struct GameNoteHeader {
     pub(crate) start_fen: String,
     pub(crate) orientation: BoardOrientation,
     pub(crate) mainline_san: Vec<String>,
+    /// The class of the game's time control, if it states one.
+    pub(crate) time_class: Option<ReviewTimeClass>,
 }
 
 /// A takeaway of a Coach write: its move already resolved on the game's main line, its kind of
@@ -10197,6 +10327,7 @@ fn undo_coach_game_note(
                 source_id: note.source_id,
                 content_id: note.content_id,
                 row_number_hint: note.row_number_hint,
+                time_class: None,
             };
             write_game_note(
                 conn,
@@ -11223,6 +11354,8 @@ struct ValidatedGameNote {
     source_id: Option<String>,
     content_id: Option<String>,
     row_number_hint: Option<u32>,
+    /// `None` keeps the stored class.
+    time_class: Option<ReviewTimeClass>,
 }
 
 fn origin_omitted(note: &ValidatedGameNote) -> bool {
@@ -11316,8 +11449,8 @@ fn write_game_note(
         "INSERT INTO GameNotes ( \
             AnalysisKey, White, Black, Date, DateKey, Result, Event, MainlinePlies, \
             StartFen, Orientation, MainlineSan, Conclusion, SearchText, CreatedAt, UpdatedAt, \
-            Writer, CoachChangeId, OriginSourceId, OriginContentId, OriginRowNumberHint \
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20) \
+            Writer, CoachChangeId, OriginSourceId, OriginContentId, OriginRowNumberHint, TimeClass \
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21) \
          ON CONFLICT(AnalysisKey) DO UPDATE SET \
             White = excluded.White, \
             Black = excluded.Black, \
@@ -11336,7 +11469,8 @@ fn write_game_note(
             CoachChangeId = excluded.CoachChangeId, \
             OriginSourceId = excluded.OriginSourceId, \
             OriginContentId = excluded.OriginContentId, \
-            OriginRowNumberHint = excluded.OriginRowNumberHint",
+            OriginRowNumberHint = excluded.OriginRowNumberHint, \
+            TimeClass = COALESCE(excluded.TimeClass, GameNotes.TimeClass)",
         params![
             &note.analysis_key,
             &note.white,
@@ -11358,6 +11492,7 @@ fn write_game_note(
             note.source_id.as_deref(),
             note.content_id.as_deref(),
             note.row_number_hint.map(i64::from),
+            note.time_class.map(ReviewTimeClass::as_str),
         ],
     )?;
 
@@ -11519,6 +11654,7 @@ fn merge_into_note(
             source_id,
             content_id,
             row_number_hint,
+            time_class: incoming.time_class,
         },
         created_at,
     ))
@@ -11666,6 +11802,7 @@ fn validate_game_note_input(input: SaveGameNoteInput) -> Result<ValidatedGameNot
         source_id: origin.source_id,
         content_id: origin.content_id,
         row_number_hint: origin.row_number_hint,
+        time_class: input.time_class,
     })
 }
 
@@ -11692,6 +11829,59 @@ fn build_game_note_search_text(
         combined.push_str(&takeaway.text);
     }
     combined.to_lowercase()
+}
+
+/// The time classes of the stored game notes, for a statistic over some of them.
+struct NoteClasses {
+    /// Every class the notes count as, in display order.
+    present: Vec<ReviewTimeClass>,
+    /// The notes that count as a chosen class, as a JSON array of analysis keys for `json_each`;
+    /// `None` when the statistic counts every note.
+    chosen_keys: Option<String>,
+}
+
+/// Reads [`NoteClasses`]; an empty `chosen` is no filter. A note without a stored class counts by
+/// its event's name, else as classical, as a database game without a time control does.
+fn note_classes(
+    conn: &Connection,
+    chosen: &[ReviewTimeClass],
+    cancel: &CancellationToken,
+) -> Result<NoteClasses, StoreOpError<NotebookError>> {
+    let chosen = time_class_mask(chosen);
+    let mut present = 0;
+    let mut keys = Vec::new();
+    let mut stmt = conn.prepare("SELECT AnalysisKey, TimeClass, Event FROM GameNotes")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    for row in rows {
+        if cancel.is_cancelled() {
+            return Err(StoreOpError::Cancelled);
+        }
+        let (key, class, event) = row?;
+        let class = class.as_deref().and_then(ReviewTimeClass::from_stored);
+        let mask = known_time_class_mask(class, Some(&event));
+        present |= mask;
+        if mask & chosen != 0 {
+            keys.push(key);
+        }
+    }
+    let chosen_keys = if chosen == 0 {
+        None
+    } else {
+        Some(
+            serde_json::to_string(&keys)
+                .map_err(|_| StoreOpError::Domain(NotebookError::Storage))?,
+        )
+    };
+    Ok(NoteClasses {
+        present: time_classes_in(present),
+        chosen_keys,
+    })
 }
 
 fn count_notebook_kinds(
@@ -12151,18 +12341,31 @@ pub(crate) async fn notebook_list_game_notes(
 #[specta::specta]
 pub(crate) async fn notebook_mistake_tally(
     window: MistakeTallyWindow,
+    time_classes: Vec<ReviewTimeClass>,
     state: tauri::State<'_, AppState>,
 ) -> Result<MistakeTally, NotebookError> {
-    state.notebook.mistake_tally(window).await
+    state
+        .notebook
+        .fill_note_time_classes(&state.review_cache)
+        .await?;
+    state.notebook.mistake_tally(window, time_classes).await
 }
 
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn notebook_principle_counts(
     principle_ids: Vec<String>,
+    time_classes: Vec<ReviewTimeClass>,
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<PrincipleFocusCount>, NotebookError> {
-    state.notebook.principle_counts(principle_ids).await
+    state
+        .notebook
+        .fill_note_time_classes(&state.review_cache)
+        .await?;
+    state
+        .notebook
+        .principle_counts(principle_ids, time_classes)
+        .await
 }
 
 // ---------------------------------------------------------------------------
@@ -13315,6 +13518,10 @@ pub(crate) async fn notebook_game_note_facts_summary(
     query: GameNoteFactsQuery,
     state: tauri::State<'_, AppState>,
 ) -> Result<GameNoteFactsSummary, NotebookError> {
+    state
+        .notebook
+        .fill_note_time_classes(&state.review_cache)
+        .await?;
     state.notebook.game_note_facts_summary(query).await
 }
 
@@ -15629,6 +15836,7 @@ mod tests {
             source_id: None,
             content_id: None,
             row_number_hint: None,
+            time_class: None,
         }
     }
 
@@ -17013,7 +17221,7 @@ mod tests {
 
         // Last 10: 10 notes (25..35), 20 calc, 5 eval (26,28,30,32,34), 0 uncategorized
         let t10 = store
-            .mistake_tally(MistakeTallyWindow::Last10)
+            .mistake_tally(MistakeTallyWindow::Last10, Vec::new())
             .await
             .unwrap();
         assert_eq!(t10.total_notes_in_window, 10);
@@ -17033,7 +17241,7 @@ mod tests {
 
         // Last 30: 30 notes (5..35), 20+20=40 calc, 5 eval, 20 uncategorized
         let t30 = store
-            .mistake_tally(MistakeTallyWindow::Last30)
+            .mistake_tally(MistakeTallyWindow::Last30, Vec::new())
             .await
             .unwrap();
         assert_eq!(t30.total_notes_in_window, 30);
@@ -17050,7 +17258,10 @@ mod tests {
 
         // All: 35 notes in window, sums over all 35 (40 calc, 5+15=20 eval, 20 uncategorized),
         // and rows are strictly the newest 30 (indices 34 down to 5, keys 35 down to 6).
-        let tall = store.mistake_tally(MistakeTallyWindow::All).await.unwrap();
+        let tall = store
+            .mistake_tally(MistakeTallyWindow::All, Vec::new())
+            .await
+            .unwrap();
         assert_eq!(tall.total_notes_in_window, 35);
         assert_eq!(tall.rows.len(), 30);
         assert_eq!(tall.category_totals, vec![40, 20]);
@@ -17067,7 +17278,10 @@ mod tests {
 
         // Removing Evaluation removes its column and moves its 20 takeaways to uncategorized
         store.delete_mistake_category(cat_eval).await.unwrap();
-        let after_del = store.mistake_tally(MistakeTallyWindow::All).await.unwrap();
+        let after_del = store
+            .mistake_tally(MistakeTallyWindow::All, Vec::new())
+            .await
+            .unwrap();
         assert_eq!(after_del.categories.len(), 1);
         assert_eq!(after_del.categories[0].name, "Calculation");
         assert_eq!(after_del.category_totals, vec![40]);
@@ -17162,11 +17376,14 @@ mod tests {
         store.delete_entry(p_deleted.id.clone()).await.unwrap();
 
         let counts = store
-            .principle_counts(vec![
-                p_active.id.clone(),
-                p_deleted.id.clone(),
-                "unmarked-id".into(),
-            ])
+            .principle_counts(
+                vec![
+                    p_active.id.clone(),
+                    p_deleted.id.clone(),
+                    "unmarked-id".into(),
+                ],
+                vec![],
+            )
             .await
             .unwrap();
 
@@ -17187,10 +17404,13 @@ mod tests {
         );
 
         // J12: empty list, duplicate ids (deduplicated), invalid id, and > MAX_PAGE_LIMIT ids
-        assert_eq!(store.principle_counts(vec![]).await.unwrap(), vec![]);
+        assert_eq!(
+            store.principle_counts(vec![], vec![]).await.unwrap(),
+            vec![]
+        );
         assert_eq!(
             store
-                .principle_counts(vec![p_active.id.clone(), p_active.id.clone()])
+                .principle_counts(vec![p_active.id.clone(), p_active.id.clone()], vec![])
                 .await
                 .unwrap(),
             vec![PrincipleFocusCount {
@@ -17200,18 +17420,18 @@ mod tests {
             }]
         );
         assert_eq!(
-            store.principle_counts(vec!["".into()]).await,
+            store.principle_counts(vec!["".into()], vec![]).await,
             Err(NotebookError::InvalidInput)
         );
         assert_eq!(
-            store.principle_counts(vec!["bad\nid".into()]).await,
+            store.principle_counts(vec!["bad\nid".into()], vec![]).await,
             Err(NotebookError::InvalidInput)
         );
         let too_many: Vec<String> = (0..=(MAX_PAGE_LIMIT as usize))
             .map(|i| format!("p-{i}"))
             .collect();
         assert_eq!(
-            store.principle_counts(too_many).await,
+            store.principle_counts(too_many, vec![]).await,
             Err(NotebookError::InvalidInput)
         );
     }
@@ -17404,7 +17624,10 @@ mod tests {
             .await
             .unwrap();
 
-        let tally_before = store.mistake_tally(MistakeTallyWindow::All).await.unwrap();
+        let tally_before = store
+            .mistake_tally(MistakeTallyWindow::All, Vec::new())
+            .await
+            .unwrap();
         assert_eq!(tally_before.category_totals, vec![2, 0]);
         assert_eq!(tally_before.rows[0].category_counts, vec![2, 0]);
 
@@ -17426,7 +17649,10 @@ mod tests {
             Some(calc_id.as_str())
         );
 
-        let tally_after = store.mistake_tally(MistakeTallyWindow::All).await.unwrap();
+        let tally_after = store
+            .mistake_tally(MistakeTallyWindow::All, Vec::new())
+            .await
+            .unwrap();
         assert_eq!(tally_after.categories[0].id, calc_id);
         assert_eq!(tally_after.categories[0].name, "Tactical miscalculation");
         assert_eq!(tally_after.category_totals, vec![2, 0]);
@@ -19260,6 +19486,7 @@ mod tests {
                 source_id: None,
                 content_id: None,
                 row_number_hint: None,
+                time_class: None,
             };
 
         // Full date inside cross-month range 20261026..20261101.
@@ -19298,6 +19525,7 @@ mod tests {
             .game_note_facts_summary(GameNoteFactsQuery {
                 start_date_key: "20261026".into(),
                 end_date_key: "20261101".into(),
+                time_classes: Vec::new(),
             })
             .await
             .unwrap();
@@ -19486,7 +19714,8 @@ mod tests {
                 "noteCount": 2,
                 "takeawaysByCategory": [{ "categoryName": "Time trouble", "count": 2 }],
                 "principlesKept": 3,
-                "principlesBroken": 1
+                "principlesBroken": 1,
+                "timeClasses": ["rapid", "classical"]
             }
         })
         .to_string();
@@ -19554,6 +19783,7 @@ mod tests {
         assert!(md.contains("## Training reviews"));
         assert!(md.contains("Focused calculation"));
         assert!(md.contains("90 min across 2 sessions"));
+        assert!(md.contains("- Game notes (rapid, classical): 2 notes; principles kept: 3"));
         assert!(md.contains("Endgame conversion"));
         assert!(md.contains("Rapid: 1650"));
         assert!(md.contains("stored facts for this review could not be read"));
@@ -19782,6 +20012,7 @@ mod tests {
                 .game_note_facts_summary(GameNoteFactsQuery {
                     start_date_key: "20261122".into(),
                     end_date_key: "20261116".into(),
+                    time_classes: Vec::new(),
                 })
                 .await,
             Err(NotebookError::InvalidInput)
@@ -19791,6 +20022,7 @@ mod tests {
                 .game_note_facts_summary(GameNoteFactsQuery {
                     start_date_key: "20261100".into(),
                     end_date_key: "20261122".into(),
+                    time_classes: Vec::new(),
                 })
                 .await,
             Err(NotebookError::InvalidInput)
@@ -22457,6 +22689,7 @@ mod tests {
             start_fen: input.start_fen,
             orientation: input.orientation,
             mainline_san: input.mainline_san,
+            time_class: None,
         }
     }
 
@@ -24851,6 +25084,191 @@ mod tests {
         store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
         assert_eq!(store.all_materials().await, Err(NotebookError::Unavailable));
         assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V16);
+    }
+
+    #[tokio::test]
+    async fn migrates_a_v17_notebook_and_takes_the_time_classes_of_its_notes_from_the_reviews() {
+        use crate::coach::game_note_tools::tests::{reviewed_cache, stored_note_of};
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        // The review cache's game is classical; its note's event says otherwise.
+        let key = stored_note_of(&"a".repeat(64)).analysis_key;
+        let insert = "INSERT INTO GameNotes (AnalysisKey, White, Black, Date, DateKey, Result, \
+             Event, MainlinePlies, StartFen, Orientation, Conclusion, SearchText, CreatedAt, \
+             UpdatedAt) VALUES (?1, 'Me', 'Boos', '2026.10.29', '20261029', '1-0', \
+             'Club rapid', 4, 'fen', 'white', 'Mine.', 'mine.', 1, 2)";
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&notebook_v17_schema_sql()).unwrap();
+            conn.execute(insert, [&key]).unwrap();
+            conn.execute(insert, ["b".repeat(64)]).unwrap();
+        }
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let classes = |store: &Arc<NotebookStore>| {
+            let store = Arc::clone(store);
+            async move {
+                store
+                    .mistake_tally(MistakeTallyWindow::All, vec![])
+                    .await
+                    .unwrap()
+                    .time_classes
+            }
+        };
+        assert_eq!(classes(&store).await, vec![ReviewTimeClass::Rapid]);
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION);
+
+        let (reviews, _cache_dir) = reviewed_cache().await;
+        store.fill_note_time_classes(&reviews).await.unwrap();
+        assert_eq!(
+            classes(&store).await,
+            vec![ReviewTimeClass::Rapid, ReviewTimeClass::Classical]
+        );
+        let classical = store
+            .mistake_tally(MistakeTallyWindow::All, vec![ReviewTimeClass::Classical])
+            .await
+            .unwrap();
+        assert_eq!(classical.rows.len(), 1);
+        assert_eq!(classical.rows[0].analysis_key, key);
+        // Only the class is new: the note keeps its content and its edit time.
+        let note = store.get_game_note(key).await.unwrap().unwrap();
+        assert_eq!((note.conclusion.as_str(), note.updated_at), ("Mine.", 2.0));
+
+        let backup = coach_dir
+            .join(BACKUPS_DIR_NAME)
+            .join(MIGRATION_V18_BACKUP_NAME);
+        assert_eq!(read_user_version(&backup), SCHEMA_VERSION_V17);
+    }
+
+    #[tokio::test]
+    async fn a_failed_v18_migration_leaves_the_notebook_at_v17() {
+        let dir = tempfile::tempdir().unwrap();
+        let coach_dir = dir.path().join("coach");
+        fs::create_dir_all(&coach_dir).unwrap();
+        let db_path = coach_dir.join(NOTEBOOK_FILE_NAME);
+        Connection::open(&db_path)
+            .unwrap()
+            .execute_batch(&notebook_v17_schema_sql())
+            .unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        store.set_migration_fault(Some(MigrationFault::FailMigrationSql));
+        assert_eq!(store.all_materials().await, Err(NotebookError::Unavailable));
+        assert_eq!(read_user_version(&db_path), SCHEMA_VERSION_V17);
+    }
+
+    /// Rapid notes neither count in a classical statistic nor push classical ones out of its
+    /// window; a note saved again without a time control keeps the class it has.
+    #[tokio::test]
+    async fn the_statistics_count_only_the_chosen_time_classes() {
+        use ReviewTimeClass::{Classical, Rapid};
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(&dir, true, MAX_ENTRIES);
+        let key = |index: usize| format!("{index:064x}");
+        let note = |index: usize, class, kept| {
+            let mut input = sample_game_note_input(key(index));
+            input.date_key = Some(format!("202611{:02}", index + 1));
+            input.event = "Club".into();
+            input.time_class = class;
+            input.principle_marks[0].kept = kept;
+            input
+        };
+        // Eleven classical games, the oldest without a time control, then twelve rapid ones.
+        for index in 0..23 {
+            let class = match index {
+                0 => None,
+                1..=10 => Some(Classical),
+                _ => Some(Rapid),
+            };
+            store
+                .save_game_note(note(index, class, index < 11), EditBase::Nothing)
+                .await
+                .unwrap();
+        }
+        let tally = |window, classes: Vec<ReviewTimeClass>| {
+            let store = Arc::clone(&store);
+            async move { store.mistake_tally(window, classes).await.unwrap() }
+        };
+        let all = tally(MistakeTallyWindow::All, vec![]).await;
+        assert_eq!(
+            (all.total_notes_in_window, all.uncategorized_total),
+            (23, 23)
+        );
+        assert_eq!(all.time_classes, vec![Rapid, Classical]);
+        let classical = tally(MistakeTallyWindow::All, vec![Classical]).await;
+        assert_eq!(
+            (
+                classical.total_notes_in_window,
+                classical.uncategorized_total
+            ),
+            (11, 11)
+        );
+        assert_eq!(classical.time_classes, vec![Rapid, Classical]);
+        let newest = tally(MistakeTallyWindow::Last10, vec![Classical]).await;
+        assert_eq!(
+            newest
+                .rows
+                .iter()
+                .map(|row| row.analysis_key.clone())
+                .collect::<Vec<_>>(),
+            (1..=10).rev().map(key).collect::<Vec<_>>()
+        );
+        assert_eq!(newest.uncategorized_total, 10);
+        let none = tally(MistakeTallyWindow::All, vec![ReviewTimeClass::Blitz]).await;
+        assert_eq!(
+            (none.total_notes_in_window, none.uncategorized_total),
+            (0, 0)
+        );
+
+        let counts = |classes| {
+            let store = Arc::clone(&store);
+            async move {
+                let counts = store
+                    .principle_counts(vec!["p-1".into()], classes)
+                    .await
+                    .unwrap();
+                (counts[0].kept, counts[0].rated)
+            }
+        };
+        assert_eq!(counts(vec![]).await, (0, 10));
+        assert_eq!(counts(vec![Classical]).await, (10, 10));
+        assert_eq!(counts(vec![Classical, Rapid]).await, (0, 10));
+
+        let facts = |classes| {
+            let store = Arc::clone(&store);
+            async move {
+                let facts = store
+                    .game_note_facts_summary(GameNoteFactsQuery {
+                        start_date_key: "20261101".into(),
+                        end_date_key: "20261130".into(),
+                        time_classes: classes,
+                    })
+                    .await
+                    .unwrap();
+                (
+                    facts.note_count,
+                    facts.takeaways_by_category[0].count,
+                    facts.principles_kept,
+                    facts.principles_broken,
+                )
+            }
+        };
+        assert_eq!(facts(vec![]).await, (23, 23, 11, 12));
+        assert_eq!(facts(vec![Rapid]).await, (12, 12, 0, 12));
+        assert_eq!(facts(vec![Classical]).await, (11, 11, 11, 0));
+
+        let stored = store.get_game_note(key(22)).await.unwrap().unwrap();
+        store
+            .save_game_note(
+                note(22, None, false),
+                EditBase::Loaded {
+                    updated_at: stored.updated_at,
+                },
+            )
+            .await
+            .unwrap();
+        let rapid = tally(MistakeTallyWindow::All, vec![Rapid]).await;
+        assert_eq!(rapid.total_notes_in_window, 12);
     }
 
     #[tokio::test]

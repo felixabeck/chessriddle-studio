@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 教練：你的筆記本
 summary: 在 Studio 中整理你自己的西洋棋原則、局面課程、學習筆記與附帶失誤統計的對局筆記，提供每日自動備份與 Markdown 匯出。
-source: a7d835a9227462ef
+source: 72e14980f98a6214
 ---
 
 開啟 [[page:coach]] ({{label:SideBar.Coach}}) 並切換至 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})，即可在同一個地方記錄你的西洋棋原則、局面課程、學習筆記與對局筆記。筆記本初始為空，所有資料都保留在這台電腦上，且無需 AI 連線即可使用。
@@ -62,7 +62,7 @@ source: a7d835a9227462ef
 使用 {{label:Coach.Notebook.Tab.GameNotes}} 分頁檢視筆記並找出規律：
 - 依棋手姓名、結論與心得文字搜尋，編輯或刪除筆記，或在小棋盤上顯示心得的局面。
 - 點擊 {{label:Common.OpenGame}} 可在新的分析分頁中開啟已儲存著法的複本（而非你自己的附註對局）。點擊心得上的 {{label:Coach.Notebook.Action.OpenInAnalysis}}，即可在該著法處開啟這份複本。
-- {{label:Coach.Notebook.Tally.Title}} 會在 {{label:Coach.Notebook.Tally.WindowLast10}}、{{label:Coach.Notebook.Tally.WindowLast30}} 或 {{label:Coach.Notebook.Tally.WindowAll}} 份對局筆記內依類別統計心得數量，並在數字旁繪製長條。
+- {{label:Coach.Notebook.Tally.Title}} 會在 {{label:Coach.Notebook.Tally.WindowLast10}}、{{label:Coach.Notebook.Tally.WindowLast30}} 或 {{label:Coach.Notebook.Tally.WindowAll}} 份對局筆記內依類別統計心得數量，並在數字旁繪製長條。當筆記包含不同用時的對局時，旁邊的按鈕可只統計所選用時。此選擇也適用於原則評分和訓練回顧。
 
 開啟 {{label:Coach.Notebook.Menu.Label}} 選單以匯出或查看備份：
 - 選擇 {{label:Coach.Notebook.Menu.Export}} 可將所有使用中條目、已封存條目附錄與你的對局筆記儲存為單一 Markdown 文件。

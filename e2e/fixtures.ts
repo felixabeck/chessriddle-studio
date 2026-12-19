@@ -1834,6 +1834,7 @@ const tauriBootstrap = (defaultFileWorkspace: typeof filesWorkspaceFixture.defau
         notebook_mistake_tally: {
             result: {
                 window: "last10",
+                timeClasses: [],
                 totalNotesInWindow: 0,
                 categories: [
                     { id: "cat-1", name: "Own candidate move missed", sortOrder: 0 },

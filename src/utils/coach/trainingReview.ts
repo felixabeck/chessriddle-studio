@@ -1,3 +1,4 @@
+import { REVIEW_TIME_CLASSES, type ReviewTimeClass } from "@/utils/timeControl";
 import { z } from "zod";
 import type {
     EarlierMonthlyRatings,
@@ -183,6 +184,8 @@ export type ReviewFactsGameNotesBlock =
           takeawaysByCategory: ReviewFactsGameNotesCategory[];
           principlesKept: number;
           principlesBroken: number;
+          /** The numbers count only games of these time classes; absent counts every game. */
+          timeClasses?: ReviewTimeClass[];
       }
     | { status: "unavailable" };
 
@@ -253,6 +256,11 @@ const gameNotesBlockSchema: z.ZodType<ReviewFactsGameNotesBlock, z.ZodTypeDef, u
                 takeawaysByCategory: z.array(gameNotesCategoryFactSchema).max(MAX_FACT_CATEGORIES),
                 principlesKept: nonNegInt,
                 principlesBroken: nonNegInt,
+                timeClasses: z
+                    .array(z.enum(REVIEW_TIME_CLASSES))
+                    .min(1)
+                    .max(REVIEW_TIME_CLASSES.length)
+                    .optional(),
             })
             .strict(),
         z.object({ status: z.literal("unavailable") }).strict(),
@@ -296,7 +304,10 @@ export function buildTrainingFactsBlock(params: {
     };
 }
 
-export function buildGameNotesFactsBlock(summary: GameNoteFactsSummary): ReviewFactsGameNotesBlock {
+export function buildGameNotesFactsBlock(
+    summary: GameNoteFactsSummary,
+    timeClasses: readonly ReviewTimeClass[] = [],
+): ReviewFactsGameNotesBlock {
     return {
         status: "ok",
         noteCount: summary.noteCount,
@@ -308,6 +319,7 @@ export function buildGameNotesFactsBlock(summary: GameNoteFactsSummary): ReviewF
             })),
         principlesKept: summary.principlesKept,
         principlesBroken: summary.principlesBroken,
+        ...(timeClasses.length > 0 ? { timeClasses: [...timeClasses] } : {}),
     };
 }
 

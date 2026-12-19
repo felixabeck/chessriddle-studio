@@ -270,7 +270,15 @@ pub(crate) fn event_name_mask(event_name: &str) -> u8 {
 
 /// The classes one game counts as, as a never-empty bit set.
 pub(crate) fn game_time_class_mask(time_control: Option<&str>, event_name: Option<&str>) -> u8 {
-    if let Some(class) = time_control.and_then(classify_time_control) {
+    known_time_class_mask(time_control.and_then(classify_time_control), event_name)
+}
+
+/// [`game_time_class_mask`] of a game whose time control was classified before.
+pub(crate) fn known_time_class_mask(
+    class: Option<ReviewTimeClass>,
+    event_name: Option<&str>,
+) -> u8 {
+    if let Some(class) = class {
         return time_class_bit(class);
     }
     match event_name.map(event_name_mask).unwrap_or(0) {

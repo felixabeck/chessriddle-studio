@@ -2,7 +2,7 @@
 id: coach-notebook
 title: 코치: 내 노트북
 summary: 일일 백업과 Markdown 내보내기를 지원하며 나만의 체스 원칙, 포지션 레슨, 학습 메모, 실수 집계가 포함된 대국 노트를 Studio에 정리합니다.
-source: a7d835a9227462ef
+source: 72e14980f98a6214
 ---
 
 [[page:coach]] ({{label:SideBar.Coach}})를 열고 [[page:coach-notebook]] ({{label:Coach.Section.Notebook}})으로 전환하면 나만의 체스 원칙, 포지션 레슨, 학습 메모, 대국 노트를 한곳에 보관할 수 있습니다. 노트북은 빈 상태로 시작하며 이 컴퓨터에만 저장되고 AI 연결 없이도 동작합니다.
@@ -62,7 +62,7 @@ AI 연결이 있으면 대국마다 한 줄씩 적은 기록표처럼 따로 관
 {{label:Coach.Notebook.Tab.GameNotes}} 탭에서 노트를 복기하고 패턴을 확인하세요:
 - 대국자 이름, 결론, 교훈 내용으로 검색하고 노트를 수정·삭제하거나 작은 보드에서 교훈의 포지션을 펼쳐 볼 수 있습니다.
 - {{label:Common.OpenGame}}을 클릭하면 저장된 수순의 사본이 새 분석 탭에서 열립니다(사용자의 주석이 달린 원본 대국이 아닙니다). 교훈에서 {{label:Coach.Notebook.Action.OpenInAnalysis}}을 클릭하면 그 사본을 해당 수 위치에서 엽니다.
-- {{label:Coach.Notebook.Tally.Title}}는 {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}}, {{label:Coach.Notebook.Tally.WindowAll}} 대국 노트를 기준으로 범주별 교훈 수를 집계하고 숫자 옆에 막대를 그립니다.
+- {{label:Coach.Notebook.Tally.Title}}는 {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}}, {{label:Coach.Notebook.Tally.WindowAll}} 대국 노트를 기준으로 범주별 교훈 수를 집계하고 숫자 옆에 막대를 그립니다. 노트에 시간 제한이 서로 다른 대국이 있으면 옆의 버튼으로 선택한 시간 제한만 집계합니다. 이 선택은 원칙 평가와 훈련 리뷰에도 적용됩니다.
 
 내보내기나 백업 확인은 {{label:Coach.Notebook.Menu.Label}} 메뉴를 여세요:
 - {{label:Coach.Notebook.Menu.Export}}를 선택하면 모든 활성 항목, 보관된 항목 부록, 대국 노트가 담긴 하나의 Markdown 문서로 저장됩니다.

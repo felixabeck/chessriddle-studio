@@ -1354,6 +1354,7 @@
     "Coach.Notebook.Tally.Caption_one": "{{count}} game note. Select a kind of mistake to list only its games.",
     "Coach.Notebook.Tally.Caption_other": "{{count}} game notes. Select a kind of mistake to list only its games.",
     "Coach.Notebook.Tally.GamesLabel": "Mistakes per game",
+    "Coach.Notebook.Tally.NoneForTimeClass": "No game notes for this time control yet.",
     "Coach.Notebook.Tally.SummaryLabel": "Mistakes by kind",
     "Coach.Notebook.Tally.Title": "Mistake tally",
     "Coach.Notebook.Tally.WindowAll": "All",

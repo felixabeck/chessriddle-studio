@@ -1,3 +1,4 @@
+import { classifyReviewTimeControl, type ReviewTimeClass } from "@/utils/timeControl";
 import type { Chess, Move } from "chessops";
 import { makeFen, parseFen } from "chessops/fen";
 import { makeSan, parseSan } from "chessops/san";
@@ -856,6 +857,8 @@ export type GameNoteBoardSnapshot = {
     orientation: BoardOrientation;
     mainlineSan: string[];
     mainlineMoves: GameNoteMainlineMoveOption[];
+    /** The class of the game's time control; absent or null when it states none. */
+    timeClass?: ReviewTimeClass | null;
     sourceId?: string | null;
     contentId?: string | null;
     rowNumberHint?: number | null;
@@ -1023,6 +1026,7 @@ export async function buildGameNoteSnapshotFromTree(state: {
         orientation: state.headers.orientation === "black" ? "black" : "white",
         mainlineSan,
         mainlineMoves,
+        timeClass: classifyReviewTimeControl(state.headers.time_control),
     };
 }
 
@@ -1213,6 +1217,7 @@ export function validateGameNoteDraft(args: {
             sourceId: origin?.sourceId ?? null,
             contentId: origin?.contentId ?? null,
             rowNumberHint: origin?.rowNumberHint ?? null,
+            ...(snapshot.timeClass ? { timeClass: snapshot.timeClass } : {}),
         },
     };
 }

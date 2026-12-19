@@ -1298,6 +1298,7 @@
     "Coach.Notebook.Tab.Principles": "원칙",
     "Coach.Notebook.Tally.Caption_other": "대국 노트 {{count}}개. 실수 유형을 선택하면 해당 대국만 표시됩니다.",
     "Coach.Notebook.Tally.GamesLabel": "대국별 실수",
+    "Coach.Notebook.Tally.NoneForTimeClass": "이 시간 제한의 대국 메모가 아직 없습니다.",
     "Coach.Notebook.Tally.SummaryLabel": "유형별 실수",
     "Coach.Notebook.Tally.Title": "실수 집계",
     "Coach.Notebook.Tally.WindowAll": "전체",

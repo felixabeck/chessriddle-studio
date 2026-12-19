@@ -1298,6 +1298,7 @@
     "Coach.Notebook.Tab.Principles": "原则",
     "Coach.Notebook.Tally.Caption_other": "{{count}} 条对局笔记。选择一种失误类型，只显示含该失误的对局。",
     "Coach.Notebook.Tally.GamesLabel": "每局失误",
+    "Coach.Notebook.Tally.NoneForTimeClass": "还没有此用时的对局笔记。",
     "Coach.Notebook.Tally.SummaryLabel": "按类型统计失误",
     "Coach.Notebook.Tally.Title": "失误统计",
     "Coach.Notebook.Tally.WindowAll": "全部",

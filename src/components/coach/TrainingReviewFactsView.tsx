@@ -1,3 +1,4 @@
+import { timeClassesSuffix } from "@/state/atoms";
 import { Loader, Paper, Stack, Text } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import type {
@@ -189,6 +190,7 @@ export function TrainingReviewFactsView({
                 {t("Coach.Training.Review.Facts.GameNotesCount", {
                   count: gameNotes.block.noteCount,
                 })}
+                {timeClassesSuffix(t, gameNotes.block.timeClasses)}
               </Text>
             )}
           </div>

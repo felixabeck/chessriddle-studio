@@ -61,7 +61,7 @@ With an AI connection, a separate record of your games, such as a tracking sheet
 Use the {{label:Coach.Notebook.Tab.GameNotes}} tab to review notes and spot patterns:
 - Search by player names, conclusion, and takeaway text, edit or delete notes, or show a takeaway's position on a small board.
 - Click {{label:Common.OpenGame}} to open a copy of the stored moves in a new analysis tab (not your own annotated game). Click {{label:Coach.Notebook.Action.OpenInAnalysis}} on a takeaway to open that copy at its move.
-- {{label:Coach.Notebook.Tally.Title}} counts takeaways by category across {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}}, or {{label:Coach.Notebook.Tally.WindowAll}} game notes and draws bars beside the numbers.
+- {{label:Coach.Notebook.Tally.Title}} counts takeaways by category across {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}}, or {{label:Coach.Notebook.Tally.WindowAll}} game notes and draws bars beside the numbers. Once your notes cover games of different time controls, the buttons beside it count only the ones you choose. The choice also applies to the principle ratings and to training reviews.
 
 Open the {{label:Coach.Notebook.Menu.Label}} menu to export or check backups:
 - Choose {{label:Coach.Notebook.Menu.Export}} to save one Markdown document with all active entries, an appendix of archived entries, and your game notes.

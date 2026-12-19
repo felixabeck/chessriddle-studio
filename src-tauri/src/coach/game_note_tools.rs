@@ -37,7 +37,7 @@ use super::{
     personal_tools::{bound_tool_result, error_result},
     review_cache::{
         normalized_game_id, short_game_id, GameNoteTarget, NamedGame, ReviewCache,
-        ReviewCacheError, ReviewUserSide,
+        ReviewCacheError, ReviewTimeClass, ReviewUserSide,
     },
 };
 use crate::{
@@ -75,6 +75,9 @@ pub(crate) struct BoardNoteGameInput {
     pub result: String,
     pub event: String,
     pub orientation: BoardOrientation,
+    #[serde(default)]
+    #[specta(optional)]
+    pub time_class: Option<ReviewTimeClass>,
 }
 
 /// The tool specifications: `write_game_notes` only while the player lets the Coach write game
@@ -544,6 +547,7 @@ impl<'a> NoteWriteTools<'a> {
                 date: board.date.clone(),
                 result: board.result.clone(),
                 event: board.event.clone(),
+                time_class: board.time_class,
             };
             return Ok(board_note_game(
                 line.start_fen(),
@@ -941,7 +945,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::coach::notebook::EditBase;
     use crate::coach::{
-        notebook::{NotebookEntryWriter, SaveGameNoteInput, MAX_ENTRIES},
+        notebook::{MistakeTallyWindow, NotebookEntryWriter, SaveGameNoteInput, MAX_ENTRIES},
         personal_databases::{
             tests::{handle, Fake},
             validate_lookup, LookupDatabaseInput, PersonalLookupInput,
@@ -1061,6 +1065,7 @@ pub(crate) mod tests {
             source_id: Some("src".into()),
             content_id: Some(content_id.into()),
             row_number_hint: Some(7),
+            time_class: None,
         }
     }
 
@@ -1091,6 +1096,25 @@ pub(crate) mod tests {
             .put_game_summary(reviewed_summary(&"9".repeat(64), 8))
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_main_line_reviewed_in_two_time_classes_has_none() {
+        let (cache, _dir) = reviewed_cache().await;
+        let key = NoteGame::from_stored("", MOVES).unwrap().analysis_key();
+        let classes = || cache.time_classes_of(vec![key.clone()]);
+        let classical = vec![(key.clone(), ReviewTimeClass::Classical)];
+        assert_eq!(classes().await.unwrap(), classical);
+        add_twin(&cache).await;
+        assert_eq!(classes().await.unwrap(), classical);
+        cache
+            .put_game_summary(PutGameSummaryInput {
+                time_class: Some(ReviewTimeClass::Blitz),
+                ..reviewed_summary(&"8".repeat(64), 9)
+            })
+            .await
+            .unwrap();
+        assert_eq!(classes().await.unwrap(), vec![]);
     }
 
     struct Setup {
@@ -1189,7 +1213,9 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_note_by_review_id_is_written_on_the_game_its_source_holds() {
-        let s = setup(Some(stored_game(7, MOVES))).await;
+        let mut rapid = stored_game(7, MOVES);
+        rapid.time_control = Some("900+10".into());
+        let s = setup(Some(rapid)).await;
         let result = call(
             &s.tools(true),
             WRITE_GAME_NOTES,
@@ -1220,6 +1246,12 @@ pub(crate) mod tests {
         assert_eq!(note.source_id.as_deref(), Some("src"));
         assert_eq!(note.content_id.as_deref(), Some(CONTENT));
         assert_eq!(note.row_number_hint, Some(7));
+        let tally = s
+            .notebook
+            .mistake_tally(MistakeTallyWindow::All, vec![])
+            .await
+            .unwrap();
+        assert_eq!(tally.time_classes, vec![ReviewTimeClass::Rapid]);
         assert_eq!(s.fake.asked.lock().unwrap().as_slice(), ["read db1 7"]);
     }
 
@@ -1461,6 +1493,7 @@ pub(crate) mod tests {
                     source_id: note.source_id,
                     content_id: note.content_id,
                     row_number_hint: note.row_number_hint,
+                    time_class: None,
                 },
                 EditBase::Replace,
             )
@@ -1632,6 +1665,7 @@ pub(crate) mod tests {
             result: "*".into(),
             event: String::new(),
             orientation: BoardOrientation::White,
+            time_class: Some(ReviewTimeClass::Blitz),
         };
         let key = NoteGame::from_line(line.start_fen(), line.uci())
             .unwrap()
@@ -1680,6 +1714,12 @@ pub(crate) mod tests {
         let stored = s.notebook.get_game_note(key).await.unwrap().unwrap();
         assert_eq!(stored.white, "Me");
         assert_eq!(stored.takeaways[0].move_san.as_deref(), Some("e5"));
+        let tally = s
+            .notebook
+            .mistake_tally(MistakeTallyWindow::All, vec![])
+            .await
+            .unwrap();
+        assert_eq!(tally.time_classes, vec![ReviewTimeClass::Blitz]);
     }
 
     #[tokio::test]

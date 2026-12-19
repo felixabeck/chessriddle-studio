@@ -1466,6 +1466,7 @@
     "Coach.Notebook.Tally.Caption_many": "{{count}} notatek z partii. Wybierz rodzaj błędu, aby zobaczyć tylko jego partie.",
     "Coach.Notebook.Tally.Caption_other": "{{count}} notatki z partii. Wybierz rodzaj błędu, aby zobaczyć tylko jego partie.",
     "Coach.Notebook.Tally.GamesLabel": "Błędy w partiach",
+    "Coach.Notebook.Tally.NoneForTimeClass": "Nie ma jeszcze notatek z partii w tym tempie gry.",
     "Coach.Notebook.Tally.SummaryLabel": "Błędy według rodzaju",
     "Coach.Notebook.Tally.Title": "Zestawienie błędów",
     "Coach.Notebook.Tally.WindowAll": "Wszystkie",

@@ -1354,6 +1354,7 @@
     "Coach.Notebook.Tally.Caption_one": "{{count}} Partienotiz. Wähle eine Fehlerart, um nur ihre Partien zu sehen.",
     "Coach.Notebook.Tally.Caption_other": "{{count}} Partienotizen. Wähle eine Fehlerart, um nur ihre Partien zu sehen.",
     "Coach.Notebook.Tally.GamesLabel": "Fehler pro Partie",
+    "Coach.Notebook.Tally.NoneForTimeClass": "Noch keine Partienotizen mit dieser Bedenkzeit.",
     "Coach.Notebook.Tally.SummaryLabel": "Fehler nach Art",
     "Coach.Notebook.Tally.Title": "Fehlerliste",
     "Coach.Notebook.Tally.WindowAll": "Alle",

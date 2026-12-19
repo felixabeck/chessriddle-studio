@@ -737,6 +737,26 @@ describe("lesson defaults from board tree and opening analysis tree (N3, N4, N7)
         expect(tripleWithoutLabel!.headers.site).toBe("Silman");
     });
 
+    test("a note's payload carries the class of the game's time control, if it states one", async () => {
+        const tree = buildLessonAnalysisTree({
+            positionFen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            orientation: "white",
+            lineSan: ["e4"],
+        })!;
+        const payload = async (time_control?: string) => {
+            const headers = { ...tree.headers, time_control };
+            const snapshot = (await buildGameNoteSnapshotFromTree({ root: tree.root, headers }))!;
+            return validateGameNoteDraft({
+                snapshot,
+                conclusion: "Too fast.",
+                principleMarks: [],
+                takeaways: [],
+            }).payload!;
+        };
+        expect(await payload("900+10")).toMatchObject({ timeClass: "rapid" });
+        expect(await payload()).not.toHaveProperty("timeClass");
+    });
+
     test("resolveTakeawayRequest handles first move, Black to move, non-standard start FEN, Review/menu text, and rejects root/side/out-of-range paths", async () => {
         const blackAt15 = "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R1BQ1RK1 b - - 3 15";
         const tree = buildLessonAnalysisTree({

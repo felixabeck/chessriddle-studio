@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: Twój notatnik
 summary: Zbieraj własne zasady szachowe, lekcje powiązane z pozycją, notatki z nauki i notatki z partii ze zliczaniem błędów w Studio, z codziennymi kopiami zapasowymi i eksportem do Markdown.
-source: a7d835a9227462ef
+source: 72e14980f98a6214
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) i przejdź do [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}), aby trzymać w jednym miejscu własne zasady gry, lekcje pozycyjne, notatki z nauki i notatki z partii. Notatnik zaczyna pusty, pozostaje na tym komputerze i działa bez połączenia AI.
@@ -62,7 +62,7 @@ Z połączeniem AI również osobne zestawienie twoich partii, na przykład tabe
 Korzystaj z karty {{label:Coach.Notebook.Tab.GameNotes}}, aby przeglądać notatki i wyłapywać powtarzające się błędy:
 - Szukaj po nazwiskach graczy, podsumowaniu i treści wniosków, edytuj lub usuwaj notatki albo pokaż pozycję wniosku na małej szachownicy.
 - Kliknij {{label:Common.OpenGame}}, aby otworzyć kopię zapisanych posunięć w nowej karcie analizy (nie własną partię z komentarzami). Kliknij {{label:Coach.Notebook.Action.OpenInAnalysis}} przy wniosku, aby otworzyć tę kopię dokładnie przy jego posunięciu.
-- {{label:Coach.Notebook.Tally.Title}} zlicza wnioski według kategorii dla {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} lub {{label:Coach.Notebook.Tally.WindowAll}} notatek z partii i rysuje paski obok liczb.
+- {{label:Coach.Notebook.Tally.Title}} zlicza wnioski według kategorii dla {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} lub {{label:Coach.Notebook.Tally.WindowAll}} notatek z partii i rysuje paski obok liczb. Gdy notatki obejmują partie o różnym tempie gry, przyciski obok liczą tylko wybrane. Wybór dotyczy też ocen zasad i podsumowań treningu.
 
 Otwórz menu {{label:Coach.Notebook.Menu.Label}}, aby eksportować lub sprawdzić kopie zapasowe:
 - Wybierz {{label:Coach.Notebook.Menu.Export}}, aby zapisać jeden plik Markdown ze wszystkimi aktywnymi wpisami, dodatkiem ze wpisami zarchiwizowanymi oraz notatkami z partii.

@@ -1298,6 +1298,7 @@
     "Coach.Notebook.Tab.Principles": "原則",
     "Coach.Notebook.Tally.Caption_other": "{{count}} 則對局筆記。選擇一種失誤類型，只顯示含該失誤的對局。",
     "Coach.Notebook.Tally.GamesLabel": "每局失誤",
+    "Coach.Notebook.Tally.NoneForTimeClass": "還沒有此用時的對局筆記。",
     "Coach.Notebook.Tally.SummaryLabel": "依類型統計失誤",
     "Coach.Notebook.Tally.Title": "失誤統計",
     "Coach.Notebook.Tally.WindowAll": "全部",

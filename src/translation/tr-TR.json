@@ -1354,6 +1354,7 @@
     "Coach.Notebook.Tally.Caption_one": "{{count}} oyun notu. Yalnızca o oyunları görmek için bir hata türü seçin.",
     "Coach.Notebook.Tally.Caption_other": "{{count}} oyun notu. Yalnızca o oyunları görmek için bir hata türü seçin.",
     "Coach.Notebook.Tally.GamesLabel": "Oyun başına hatalar",
+    "Coach.Notebook.Tally.NoneForTimeClass": "Bu zaman kontrolü için henüz oyun notu yok.",
     "Coach.Notebook.Tally.SummaryLabel": "Türe göre hatalar",
     "Coach.Notebook.Tally.Title": "Hata dökümü",
     "Coach.Notebook.Tally.WindowAll": "Tümü",

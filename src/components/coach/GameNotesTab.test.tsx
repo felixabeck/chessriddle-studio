@@ -212,6 +212,7 @@ function makeGameNotesList(overrides: Partial<GameNoteListResult> = {}): GameNot
 function makeTally(overrides: Partial<MistakeTally> = {}): MistakeTally {
   return {
     window: "last10",
+    timeClasses: ["classical"],
     totalNotesInWindow: 2,
     categories: SAMPLE_CATEGORIES,
     categoryTotals: [4, 2],
@@ -298,8 +299,8 @@ function ControlledNotebookSection({ onNavigateToBoard }: { onNavigateToBoard?: 
 async function renderSection(
   initialKind: "principle" | "gameNote" = "gameNote",
   onNavigateToBoard?: () => void,
+  store = createStore(),
 ) {
-  const store = createStore();
   store.set(coachNotebookKindAtom, initialKind);
   store.set(coachNotebookShowArchivedAtom, false);
   await act(async () => {
@@ -325,13 +326,14 @@ async function expandNote(analysisKey: string) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   mocks.notebookListEntries.mockResolvedValue(makeEntriesResult([]));
   mocks.notebookListGameNotes.mockResolvedValue(makeGameNotesList());
   mocks.notebookMistakeTally.mockResolvedValue(
-    makeTally({ totalNotesInWindow: 0, rows: [], categoryTotals: [0, 0] }),
+    makeTally({ timeClasses: [], totalNotesInWindow: 0, rows: [], categoryTotals: [0, 0] }),
   );
   mocks.notebookPrincipleCounts.mockResolvedValue([]);
   mocks.notebookDamagedStatus.mockResolvedValue({ restorableBackupDate: null });
@@ -958,7 +960,7 @@ describe("Game notes tab (G5, G7)", () => {
       root = createRoot(host);
       mocks.notebookListGameNotes.mockRejectedValueOnce(new NotebookCommandError(code));
       mocks.notebookMistakeTally.mockResolvedValueOnce(
-        makeTally({ totalNotesInWindow: 0, rows: [], categoryTotals: [0, 0] }),
+        makeTally({ timeClasses: [], totalNotesInWindow: 0, rows: [], categoryTotals: [0, 0] }),
       );
       await renderSection("gameNote");
       expect(host.querySelector(`[data-testid="${testId}"]`)).not.toBeNull();
@@ -1060,7 +1062,7 @@ describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
       allRadio.click();
     });
 
-    expect(mocks.notebookMistakeTally).toHaveBeenLastCalledWith("all");
+    expect(mocks.notebookMistakeTally).toHaveBeenLastCalledWith("all", []);
     expect(host.querySelector('[data-testid="tally-col-cat-2"]')).toBeNull();
     expect(host.querySelector('[data-testid="tally-col-uncategorized"]')).not.toBeNull();
     const sumUncat = host.querySelector('[data-testid="tally-sum-uncategorized"]')!;
@@ -1192,6 +1194,59 @@ describe("Mistake tally (G5, G7, Contract-check difference 4)", () => {
 });
 
 describe("Principles tab counts (G5, G7, Contract-check difference 4)", () => {
+  test("one time-control choice filters the tally and the principles and stays (rapid beside classical)", async () => {
+    const button = (label: string) =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
+        (candidate) =>
+          candidate.getAttribute("aria-label") === label || candidate.textContent === label,
+      );
+    const toggles = () => host.querySelector('[aria-label="Board.Database.TimeClasses"]');
+    mocks.notebookListGameNotes.mockResolvedValue(
+      makeGameNotesList({ notes: [makeGameNote()], total: 1 }),
+    );
+    // Notes of one time control offer no choice.
+    mocks.notebookMistakeTally.mockResolvedValue(makeTally());
+    await renderSection("gameNote");
+    expect(host.querySelector('[data-testid="mistake-tally-table"]')).not.toBeNull();
+    expect(toggles()).toBeNull();
+
+    mocks.notebookMistakeTally.mockResolvedValue(
+      makeTally({ timeClasses: ["rapid", "classical"] }),
+    );
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    const store = await renderSection("gameNote");
+    expect(toggles()).not.toBeNull();
+    expect(mocks.notebookMistakeTally).toHaveBeenLastCalledWith("last10", []);
+    await act(async () => button("TimeControl.Classical")!.click());
+    expect(mocks.notebookMistakeTally).toHaveBeenLastCalledWith("last10", ["classical"]);
+
+    // The principles count the same games and say so.
+    mocks.notebookListEntries.mockResolvedValue(
+      makeEntriesResult([makePrincipleEntry({ id: "p-1", inFocus: true })]),
+    );
+    mocks.notebookPrincipleCounts.mockResolvedValue([{ principleId: "p-1", kept: 7, rated: 10 }]);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await renderSection("principle", undefined, store);
+    expect(mocks.notebookPrincipleCounts).toHaveBeenLastCalledWith(["p-1"], ["classical"]);
+    expect(
+      host.querySelector('[data-testid="notebook-principle-count-p-1"]')!.textContent,
+    ).toContain(" · TimeControl.Classical");
+
+    // A filter no note fits any more keeps the card, so it can be switched off.
+    mocks.notebookMistakeTally.mockResolvedValue(
+      makeTally({ timeClasses: ["rapid"], totalNotesInWindow: 0, rows: [] }),
+    );
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await renderSection("gameNote", undefined, store);
+    expect(host.querySelector('[data-testid="mistake-tally-none"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="mistake-tally-summary"]')).toBeNull();
+    await act(async () => button("Board.Database.TimeClasses.All")!.click());
+    expect(mocks.notebookMistakeTally).toHaveBeenLastCalledWith("last10", []);
+  });
+
   test("renders proportional meter for counted principles, zero draws no fill, and omits unrated principles", async () => {
     const p1 = makePrincipleEntry({ id: "p-1", title: "Principle A", inFocus: true });
     const p2 = makePrincipleEntry({ id: "p-2", title: "Principle B", inFocus: true });

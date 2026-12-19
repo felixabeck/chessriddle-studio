@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Entrenador: tu cuaderno
 summary: Guarda tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida con recuento de errores en Studio, con copias de seguridad diarias y exportación a Markdown.
-source: a7d835a9227462ef
+source: 72e14980f98a6214
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) y cambia a [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) para reunir en un solo lugar tus principios de ajedrez, lecciones con posición, notas de estudio y notas de partida. El cuaderno empieza vacío, permanece en este ordenador y funciona sin conexión de IA.
@@ -62,7 +62,7 @@ Con una conexión de IA, un registro aparte de tus partidas, por ejemplo una tab
 Usa la pestaña {{label:Coach.Notebook.Tab.GameNotes}} para revisar tus notas y detectar patrones:
 - Busca por nombres de jugadores, conclusión y texto de los aprendizajes, edita o borra notas, o muestra la posición de un aprendizaje en un tablero pequeño.
 - Pulsa {{label:Common.OpenGame}} para abrir una copia de las jugadas guardadas en una nueva pestaña de análisis (no tu propia partida anotada). Pulsa {{label:Coach.Notebook.Action.OpenInAnalysis}} en un aprendizaje para abrir esa copia en su jugada.
-- {{label:Coach.Notebook.Tally.Title}} cuenta los aprendizajes por categoría en {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} o {{label:Coach.Notebook.Tally.WindowAll}} notas de partida y dibuja barras junto a los números.
+- {{label:Coach.Notebook.Tally.Title}} cuenta los aprendizajes por categoría en {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} o {{label:Coach.Notebook.Tally.WindowAll}} notas de partida y dibuja barras junto a los números. Cuando tus notas incluyen partidas con distintos controles de tiempo, los botones de al lado cuentan solo los que elijas. La elección también se aplica a la valoración de los principios y a las revisiones de entrenamiento.
 
 Abre el menú {{label:Coach.Notebook.Menu.Label}} para exportar o consultar las copias de seguridad:
 - Elige {{label:Coach.Notebook.Menu.Export}} para guardar un documento Markdown con todas las entradas activas, un apéndice con las archivadas y tus notas de partida.

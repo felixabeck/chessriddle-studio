@@ -1,3 +1,5 @@
+import { useAtomValue } from "jotai";
+import { noteTimeClassesAtom, timeClassesSuffix } from "@/state/atoms";
 import { Anchor, Badge, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { Archive, ArchiveRestore, Pencil, ScanSearch, Target, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -42,6 +44,7 @@ export function NotebookEntryCard({
   onOpenOrigin?: (entry: NotebookEntry) => Promise<OpenReviewedGameResult | null>;
 }) {
   const { t } = useTranslation();
+  const noteTimeClasses = useAtomValue(noteTimeClassesAtom);
   const formatSan = useFormatSan();
   const [originNote, setOriginNote] = useState<"notFound" | "ambiguous" | "positionMissing" | null>(
     null,
@@ -221,6 +224,7 @@ export function NotebookEntryCard({
                     kept: principleCount.kept,
                     rated: principleCount.rated,
                   })}
+                  {timeClassesSuffix(t, noteTimeClasses)}
                 </span>
               </div>
             )}

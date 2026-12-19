@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Antrenör: defteriniz
 summary: Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve hata dökümü içeren oyun notlarınızı günlük yedeklemeler ve Markdown dışa aktarımıyla Studio'da tutun.
-source: a7d835a9227462ef
+source: 72e14980f98a6214
 ---
 
 Kendi satranç ilkelerinizi, konum derslerinizi, çalışma notlarınızı ve oyun notlarınızı tek yerde toplamak için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını açın ve [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) bölümüne geçin. Defter boş başlar, bu bilgisayarda kalır ve yapay zeka bağlantısı olmadan çalışır.
@@ -62,7 +62,7 @@ Bir yapay zekâ bağlantısıyla, oyunlarının ayrı bir kaydı, örneğin oyun
 Notları gözden geçirmek ve örüntüleri görmek için {{label:Coach.Notebook.Tab.GameNotes}} sekmesini kullanın:
 - Oyuncu adları, sonuç ve çıkarım metnine göre arayın, notları düzenleyin veya silin ya da bir çıkarımın konumunu küçük bir tahtada gösterin.
 - Kaydedilen hamlelerin bir kopyasını (kendi açıklamalı oyununuzu değil) yeni bir analiz sekmesinde açmak için {{label:Common.OpenGame}} düğmesine tıklayın. Bu kopyayı doğrudan ilgili hamlede açmak için çıkarımdaki {{label:Coach.Notebook.Action.OpenInAnalysis}} düğmesine tıklayın.
-- {{label:Coach.Notebook.Tally.Title}}, {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} veya {{label:Coach.Notebook.Tally.WindowAll}} oyun notu genelinde kategoriye göre çıkarımları sayar ve sayıların yanında çubuklar çizer.
+- {{label:Coach.Notebook.Tally.Title}}, {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} veya {{label:Coach.Notebook.Tally.WindowAll}} oyun notu genelinde kategoriye göre çıkarımları sayar ve sayıların yanında çubuklar çizer. Notların farklı zaman kontrollerindeki oyunları kapsıyorsa yanındaki düğmeler yalnızca seçtiklerini sayar. Seçim, ilke değerlendirmeleri ve antrenman incelemeleri için de geçerlidir.
 
 Dışa aktarmak veya yedekleri görmek için {{label:Coach.Notebook.Menu.Label}} menüsünü açın:
 - Tüm etkin kayıtları, arşivlenen kayıtların bulunduğu bir eki ve oyun notlarınızı tek bir Markdown belgesine kaydetmek için {{label:Coach.Notebook.Menu.Export}} seçeneğini seçin.

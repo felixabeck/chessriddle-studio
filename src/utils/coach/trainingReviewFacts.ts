@@ -9,6 +9,7 @@ import { notebookErrorCode, reviewCacheErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { REVIEW_RULES_VERSION } from "@/utils/gameReview";
+import type { ReviewTimeClass } from "@/utils/timeControl";
 import {
     buildGameNotesFactsBlock,
     buildTrainingFactsBlock,
@@ -30,6 +31,8 @@ export type TrainingReviewFactsPeriod = {
      */
     areas: readonly TrainingArea[] | null;
     firstWeekday: number;
+    /** The time classes the game notes' numbers count; empty is every game. */
+    noteTimeClasses: readonly ReviewTimeClass[];
 };
 
 /** The three fact blocks, each ending as its block or as unavailable, never rejecting. */
@@ -96,8 +99,14 @@ export function loadTrainingReviewFactBlocks(
             return { status: "unavailable" };
         });
     const gameNotes = Promise.resolve()
-        .then(() => tauri.notebookGameNoteFactsSummary({ startDateKey, endDateKey }))
-        .then((summary) => buildGameNotesFactsBlock(summary))
+        .then(() =>
+            tauri.notebookGameNoteFactsSummary({
+                startDateKey,
+                endDateKey,
+                timeClasses: [...period.noteTimeClasses],
+            }),
+        )
+        .then((summary) => buildGameNotesFactsBlock(summary, period.noteTimeClasses))
         .catch((error: unknown): ReviewFactsGameNotesBlock => {
             warnSafely(`coach: review game-notes facts failed (${notebookErrorCode(error)})`);
             return { status: "unavailable" };

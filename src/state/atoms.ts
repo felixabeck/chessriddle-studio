@@ -23,6 +23,7 @@ export * from "./atoms/preparation";
 export * from "./atoms/ownGamesIdentity";
 export * from "./atoms/coachLookup";
 export * from "./atoms/coachWrites";
+export * from "./atoms/noteTimeClasses";
 export * from "./atoms/reportSettings";
 export * from "./atoms/backgroundReviewSettings";
 export * from "./atoms/backgroundReviewState";

@@ -1395,6 +1395,7 @@ mod tests {
                 source_id: None,
                 content_id: None,
                 row_number_hint: None,
+                time_class: None,
             },
             EditBase::Replace,
         )
@@ -1468,6 +1469,7 @@ mod tests {
                 source_id: None,
                 content_id: None,
                 row_number_hint: None,
+                time_class: None,
             },
             EditBase::Replace,
         )
@@ -1621,6 +1623,7 @@ mod tests {
                 source_id: None,
                 content_id: None,
                 row_number_hint: None,
+                time_class: None,
             },
             EditBase::Replace,
         )

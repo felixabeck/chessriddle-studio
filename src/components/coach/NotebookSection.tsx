@@ -46,7 +46,7 @@ import { notebookErrorCode } from "@/platform/coach";
 import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { COACH_NOTEBOOK_KINDS, type CoachNotebookKind } from "@/routes/coach";
-import { tabsAtom } from "@/state/atoms";
+import { noteTimeClassesAtom, tabsAtom } from "@/state/atoms";
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { gameNoteImportOpenAtom } from "@/state/gameNoteImport";
 import { trackingSheetImportOpenAtom } from "@/state/trackingSheetImport";
@@ -225,6 +225,7 @@ export function NotebookSection({
 
   const requestTokenRef = useRef(0);
   const principleCountsTokenRef = useRef(0);
+  const noteTimeClasses = useAtomValue(noteTimeClassesAtom);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -631,7 +632,7 @@ export function NotebookSection({
     const ids = principleIdsKey.split("\0");
     const token = ++principleCountsTokenRef.current;
     void tauri
-      .notebookPrincipleCounts(ids)
+      .notebookPrincipleCounts(ids, noteTimeClasses)
       .then((result) => {
         if (!mountedRef.current || principleCountsTokenRef.current !== token) return;
         const map = new Map<string, PrincipleFocusCount>();
@@ -649,7 +650,7 @@ export function NotebookSection({
         warnSafely(`coach: failed to load principle counts (${code})`);
         setPrincipleCounts(new Map());
       });
-  }, [principleIdsKey, kind, reloadNonce]);
+  }, [principleIdsKey, kind, reloadNonce, noteTimeClasses]);
 
   const categoriesById = useMemo(() => {
     const map = new Map<string, string>();

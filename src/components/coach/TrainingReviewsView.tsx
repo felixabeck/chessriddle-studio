@@ -1,3 +1,4 @@
+import { noteTimeClassesAtom } from "@/state/atoms";
 import { Alert, Badge, Button, Card, Group, Loader, Paper, Stack, Text } from "@mantine/core";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { AlertCircle, Pencil, Trash2 } from "lucide-react";
@@ -57,6 +58,7 @@ export function TrainingReviewsView({
   onStoreFatal: (fatal: NotebookStoreFatalState) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const noteTimeClasses = useAtomValue(noteTimeClassesAtom);
   const [reviews, setReviews] = useState<TrainingReview[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -157,6 +159,7 @@ export function TrainingReviewsView({
               endDate: review.endDate,
               areas,
               firstWeekday,
+              noteTimeClasses,
             }),
           );
           if (!mountedRef.current) return;
@@ -173,7 +176,7 @@ export function TrainingReviewsView({
         }),
       );
     })();
-  }, [reviews]);
+  }, [reviews, noteTimeClasses]);
 
   const hasOffers = offers.weekly !== null || offers.monthly !== null;
 

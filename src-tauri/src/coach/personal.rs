@@ -3730,6 +3730,7 @@ pub(crate) mod tests {
                     source_id: None,
                     content_id: None,
                     row_number_hint: None,
+                    time_class: None,
                 },
                 crate::coach::notebook::EditBase::Replace,
             )
@@ -6819,6 +6820,7 @@ pub(crate) mod tests {
                     source_id: None,
                     content_id: None,
                     row_number_hint: None,
+                    time_class: None,
                 },
                 crate::coach::notebook::EditBase::Replace,
             )
@@ -6877,6 +6879,7 @@ pub(crate) mod tests {
                     source_id: None,
                     content_id: None,
                     row_number_hint: None,
+                    time_class: None,
                 },
                 crate::coach::notebook::EditBase::Replace,
             )
@@ -7720,6 +7723,7 @@ pub(crate) mod tests {
             result: "1-0".into(),
             event: "Club".into(),
             orientation: crate::db::BoardOrientation::White,
+            time_class: None,
         });
         let mut request = base_request("Debrief");
         request.page = PersonalPageKind::Board;
@@ -11885,6 +11889,7 @@ pub(crate) mod tests {
                 result: "0-1".into(),
                 event: String::new(),
                 orientation: crate::db::BoardOrientation::White,
+                time_class: None,
             });
             change(&mut input);
             let mut request = base_request("What went wrong?");
@@ -13481,6 +13486,7 @@ pub(crate) mod tests {
             result: "*".into(),
             event: String::new(),
             orientation: crate::db::BoardOrientation::White,
+            time_class: None,
         };
         let mut input = board_input();
         input.note_game = Some(header("a".repeat(MAX_BOARD_NOTE_FIELD_BYTES)));

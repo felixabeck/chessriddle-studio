@@ -1466,6 +1466,7 @@
     "Coach.Notebook.Tally.Caption_many": "{{count}} нататак да партый. Выберыце від памылкі, каб паказаць толькі яе партыі.",
     "Coach.Notebook.Tally.Caption_other": "{{count}} нататкі да партый. Выберыце від памылкі, каб паказаць толькі яе партыі.",
     "Coach.Notebook.Tally.GamesLabel": "Памылкі па партыях",
+    "Coach.Notebook.Tally.NoneForTimeClass": "Пакуль няма нататак да партый з такім кантролем часу.",
     "Coach.Notebook.Tally.SummaryLabel": "Памылкі па відах",
     "Coach.Notebook.Tally.Title": "Улік памылак",
     "Coach.Notebook.Tally.WindowAll": "Усе",

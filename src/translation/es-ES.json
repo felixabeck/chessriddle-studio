@@ -1410,6 +1410,7 @@
     "Coach.Notebook.Tally.Caption_many": "{{count}} notas de partidas. Elige un tipo de error para ver solo sus partidas.",
     "Coach.Notebook.Tally.Caption_other": "{{count}} notas de partidas. Elige un tipo de error para ver solo sus partidas.",
     "Coach.Notebook.Tally.GamesLabel": "Errores por partida",
+    "Coach.Notebook.Tally.NoneForTimeClass": "Aún no hay notas de partidas con este control de tiempo.",
     "Coach.Notebook.Tally.SummaryLabel": "Errores por tipo",
     "Coach.Notebook.Tally.Title": "Recuento de errores",
     "Coach.Notebook.Tally.WindowAll": "Todas",

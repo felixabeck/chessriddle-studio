@@ -106,6 +106,7 @@ beforeEach(() => {
   mocks.notebookPrincipleCounts.mockResolvedValue([]);
   mocks.notebookMistakeTally.mockResolvedValue({
     window: "last10",
+    timeClasses: [],
     totalNotesInWindow: 0,
     categories: [],
     categoryTotals: [],

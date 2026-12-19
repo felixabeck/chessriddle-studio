@@ -3043,17 +3043,17 @@ async notebookListGameNotes(query: GameNoteListQuery) : Promise<Result<GameNoteL
     else return { status: "error", error: e  as any };
 }
 },
-async notebookMistakeTally(window: MistakeTallyWindow) : Promise<Result<MistakeTally, NotebookError>> {
+async notebookMistakeTally(window: MistakeTallyWindow, timeClasses: ReviewTimeClass[]) : Promise<Result<MistakeTally, NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_mistake_tally", { window }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_mistake_tally", { window, timeClasses }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async notebookPrincipleCounts(principleIds: string[]) : Promise<Result<PrincipleFocusCount[], NotebookError>> {
+async notebookPrincipleCounts(principleIds: string[], timeClasses: ReviewTimeClass[]) : Promise<Result<PrincipleFocusCount[], NotebookError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("notebook_principle_counts", { principleIds }) };
+    return { status: "ok", data: await TAURI_INVOKE("notebook_principle_counts", { principleIds, timeClasses }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3592,7 +3592,7 @@ export type BishopRelation = "oppositeColoured" | "sameColoured"
  * The header of the board's game for a note the Coach writes with game `board`; the game itself
  * is the board part's start position and main line.
  */
-export type BoardNoteGameInput = { white: string; black: string; date?: string | null; result: string; event: string; orientation: BoardOrientation }
+export type BoardNoteGameInput = { white: string; black: string; date?: string | null; result: string; event: string; orientation: BoardOrientation; timeClass?: ReviewTimeClass | null }
 export type BoardOrientation = "white" | "black"
 /**
  * The stored game behind the board, sent only while the board's tab has no unsaved changes.
@@ -4560,7 +4560,11 @@ coachChanged: boolean;
  */
 sourceId?: string | null; contentId?: string | null; rowNumberHint?: number | null }
 export type GameNoteFactsCategoryCount = { categoryId: string | null; categoryName: string | null; count: number }
-export type GameNoteFactsQuery = { startDateKey: string; endDateKey: string }
+export type GameNoteFactsQuery = { startDateKey: string; endDateKey: string; 
+/**
+ * Only notes of games of these time classes; none is every note.
+ */
+timeClasses: ReviewTimeClass[] }
 export type GameNoteFactsSummary = { noteCount: number; takeawaysByCategory: GameNoteFactsCategoryCount[]; principlesKept: number; principlesBroken: number }
 export type GameNoteListQuery = { includeArchived: boolean; search: string | null; 
 /**
@@ -5076,7 +5080,11 @@ export type MaterialFileRead = { info: MaterialFileInfo; part: MaterialFilePartV
 export type MergeSources = { base: DatabaseHandle; sources: DatabaseHandle[]; title: string; description: string | null; catalog_sources: Partial<{ [key in string]: string }> | null }
 export type MigrationChoice = "pgn" | "database" | "decline"
 export type MistakeCategory = { id: string; name: string; sortOrder: number }
-export type MistakeTally = { window: MistakeTallyWindow; totalNotesInWindow: number; categories: MistakeCategory[]; categoryTotals: number[]; uncategorizedTotal: number; rows: MistakeTallyRow[] }
+export type MistakeTally = { window: MistakeTallyWindow; 
+/**
+ * The time classes the player has game notes for, whatever the filter.
+ */
+timeClasses: ReviewTimeClass[]; totalNotesInWindow: number; categories: MistakeCategory[]; categoryTotals: number[]; uncategorizedTotal: number; rows: MistakeTallyRow[] }
 export type MistakeTallyRow = { analysisKey: string; white: string; black: string; date: string; categoryCounts: number[]; uncategorizedCount: number }
 export type MistakeTallyWindow = "last10" | "last30" | "all"
 export type ModelInfo = { id: string; name: string; 
@@ -6445,7 +6453,11 @@ export type SaveGameNoteInput = { analysisKey: string; white: string; black: str
  * Optional origin of the stored Library or database game. All three or none; a partial
  * triple is `InvalidInput`. Omitted on IPC by serde default.
  */
-sourceId?: string | null; contentId?: string | null; rowNumberHint?: number | null }
+sourceId?: string | null; contentId?: string | null; rowNumberHint?: number | null; 
+/**
+ * The class of the game's time control; `None` when it states none, which keeps a stored one.
+ */
+timeClass?: ReviewTimeClass | null }
 export type SaveGameNoteTakeawayInput = { movesBefore: number | null; positionFen: string | null; moveSan: string | null; moveLabel: string | null; categoryId: string | null; text: string }
 export type SaveTrainingAreaInput = { id: string | null; name: string; weeklyTargetMinutes: number | null }
 export type SaveTrainingPlanInput = { goal: string; note: string; firstWeekday: number; areas: SaveTrainingAreaInput[]; weeklyQuestions: string[]; monthlyQuestions: string[] }

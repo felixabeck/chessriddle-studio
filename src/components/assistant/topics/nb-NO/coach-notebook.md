@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Trener: din notatbok
 summary: Hold styr på egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater med feiltelling i Studio, med daglige sikkerhetskopier og Markdown-eksport.
-source: a7d835a9227462ef
+source: 72e14980f98a6214
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) og bytt til [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) for å samle egne sjakkprinsipper, stillingsleksjoner, studienotater og partinotater på ett sted. Notatboken starter tom, blir på denne datamaskinen og fungerer uten KI-tilkobling.
@@ -62,7 +62,7 @@ Med en KI-tilkobling kan også en egen oversikt over partiene dine, for eksempel
 Bruk fanen {{label:Coach.Notebook.Tab.GameNotes}} til å gå gjennom notater og se mønstre:
 - Søk etter spillernavn, konklusjon og tekst i lærdommer, rediger eller slett notater, eller vis stillingen for en lærdom på et lite brett.
 - Klikk {{label:Common.OpenGame}} for å åpne en kopi av de lagrede trekkene i en ny analysefane (ikke ditt eget kommenterte parti). Klikk {{label:Coach.Notebook.Action.OpenInAnalysis}} på en lærdom for å åpne kopien ved det aktuelle trekket.
-- {{label:Coach.Notebook.Tally.Title}} teller lærdommer per kategori over {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} eller {{label:Coach.Notebook.Tally.WindowAll}} partinotater og tegner stolper ved siden av tallene.
+- {{label:Coach.Notebook.Tally.Title}} teller lærdommer per kategori over {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} eller {{label:Coach.Notebook.Tally.WindowAll}} partinotater og tegner stolper ved siden av tallene. Når notatene dekker partier med ulik betenkningstid, teller knappene ved siden av bare dem du velger. Valget gjelder også for vurderingen av prinsipper og for treningsgjennomganger.
 
 Åpne menyen {{label:Coach.Notebook.Menu.Label}} for eksport og sikkerhetskopier:
 - Velg {{label:Coach.Notebook.Menu.Export}} for å lagre én Markdown-fil med alle aktive innlegg, et tillegg for arkiverte innlegg og partinotatene dine.

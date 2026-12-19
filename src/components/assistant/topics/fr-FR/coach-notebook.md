@@ -2,7 +2,7 @@
 id: coach-notebook
 title: Coach : votre carnet
 summary: Conservez vos principes d'échecs, vos leçons liées à une position, vos notes d'étude et vos notes de partie avec un décompte des erreurs dans Studio, avec sauvegardes quotidiennes et export Markdown.
-source: a7d835a9227462ef
+source: 72e14980f98a6214
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) et passez à [[page:coach-notebook]] ({{label:Coach.Section.Notebook}}) pour rassembler au même endroit vos principes d'échecs, leçons sur position, notes d'étude et notes de partie. Le carnet démarre vide, reste sur cet ordinateur et fonctionne sans connexion IA.
@@ -62,7 +62,7 @@ Avec une connexion IA, un suivi séparé de tes parties, par exemple un tableau 
 Utilisez l'onglet {{label:Coach.Notebook.Tab.GameNotes}} pour relire vos notes et repérer des tendances :
 - Recherchez par noms de joueurs, conclusion et texte des enseignements, modifiez ou supprimez des notes, ou affichez la position d'un enseignement sur un petit échiquier.
 - Cliquez sur {{label:Common.OpenGame}} pour ouvrir une copie des coups enregistrés dans un nouvel onglet d'analyse (et non votre propre partie annotée). Cliquez sur {{label:Coach.Notebook.Action.OpenInAnalysis}} sur un enseignement pour ouvrir cette copie directement à son coup.
-- {{label:Coach.Notebook.Tally.Title}} compte les enseignements par catégorie sur {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} ou {{label:Coach.Notebook.Tally.WindowAll}} notes de partie et trace des barres à côté des nombres.
+- {{label:Coach.Notebook.Tally.Title}} compte les enseignements par catégorie sur {{label:Coach.Notebook.Tally.WindowLast10}}, {{label:Coach.Notebook.Tally.WindowLast30}} ou {{label:Coach.Notebook.Tally.WindowAll}} notes de partie et trace des barres à côté des nombres. Quand tes notes portent sur des parties de cadences différentes, les boutons à côté ne comptent que celles que tu choisis. Ce choix vaut aussi pour l’évaluation des principes et les bilans d’entraînement.
 
 Ouvrez le menu {{label:Coach.Notebook.Menu.Label}} pour exporter ou vérifier les sauvegardes :
 - Choisissez {{label:Coach.Notebook.Menu.Export}} pour enregistrer un document Markdown contenant toutes les entrées actives, une annexe des entrées archivées et vos notes de partie.

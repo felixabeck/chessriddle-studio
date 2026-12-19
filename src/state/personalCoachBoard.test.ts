@@ -83,7 +83,8 @@ const {
     stopPersonalCoachTurn,
 } = await import("./personalCoachTurns");
 const { closeTreeStore, createTreeStore } = await import("./store/tree");
-const { MAX_PERSONAL_MAINLINE_PLIES, boundedMainLine } = await import("./personalCoachBoard");
+const { MAX_PERSONAL_MAINLINE_PLIES, boardNoteGame, boundedMainLine } =
+    await import("./personalCoachBoard");
 const { boardTurnGame, coachGameContext, MAX_COACH_GAME_BYTES } =
     await import("@/utils/coachContext");
 const { getVariationLine } = await import("@/utils/chess");
@@ -680,6 +681,9 @@ describe("the debrief's packet and note game on the send path (step 4, K2; area 
             result: headers.result,
             event: headers.event,
             orientation: headers.orientation === "black" ? "black" : "white",
+        });
+        expect(boardNoteGame({ ...headers, time_control: "900+10" })).toMatchObject({
+            timeClass: "rapid",
         });
         // A completed answer carries no proposal of its own any more.
         const answer = atoms.get(personalConversationAtom).messages.at(-1);

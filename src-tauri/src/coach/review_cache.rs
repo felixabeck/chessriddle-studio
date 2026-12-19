@@ -344,7 +344,13 @@ pub(crate) enum ReviewTimeClass {
 }
 
 impl ReviewTimeClass {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn from_stored(stored: &str) -> Option<Self> {
+        [Self::Bullet, Self::Blitz, Self::Rapid, Self::Classical]
+            .into_iter()
+            .find(|class| class.as_str() == stored)
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Bullet => "bullet",
             Self::Blitz => "blitz",
@@ -1782,6 +1788,40 @@ impl ReviewCache {
                 },
             )
             .map_err(DbOpError::from)
+        })
+        .await
+    }
+
+    /// The time class of each main line of `analysis_keys` whose reviewed games state one. Games of
+    /// two classes can share a main line; such a key is left out.
+    pub(crate) async fn time_classes_of(
+        self: &Arc<Self>,
+        analysis_keys: Vec<String>,
+    ) -> Result<Vec<(String, ReviewTimeClass)>, ReviewCacheError> {
+        let keys =
+            serde_json::to_string(&analysis_keys).map_err(|_| ReviewCacheError::InvalidInput)?;
+        self.run_db("time_classes_of", move |open, _bounds, cancel| {
+            let mut stmt = open.connection.prepare(
+                "SELECT s.AnalysisKey, MIN(g.TimeClass) FROM GameSheets s \
+                 JOIN GameSummaries g ON g.SourceId = s.SourceId AND g.ContentId = s.ContentId \
+                 WHERE g.TimeClass IS NOT NULL \
+                   AND s.AnalysisKey IN (SELECT value FROM json_each(?1)) \
+                 GROUP BY s.AnalysisKey HAVING COUNT(DISTINCT g.TimeClass) = 1",
+            )?;
+            let rows = stmt.query_map(params![keys], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut found = Vec::new();
+            for row in rows {
+                if cancel.is_cancelled() {
+                    return Err(DbOpError::Cancelled);
+                }
+                let (key, class) = row?;
+                if let Some(class) = ReviewTimeClass::from_stored(&class) {
+                    found.push((key, class));
+                }
+            }
+            Ok(found)
         })
         .await
     }

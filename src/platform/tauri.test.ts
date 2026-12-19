@@ -955,9 +955,9 @@ test.each([
                     offset: 0,
                 });
             case "notebookMistakeTally":
-                return tauri.notebookMistakeTally("last10");
+                return tauri.notebookMistakeTally("last10", []);
             case "notebookPrincipleCounts":
-                return tauri.notebookPrincipleCounts(["p-1"]);
+                return tauri.notebookPrincipleCounts(["p-1"], []);
             case "notebookGetTrainingPlan":
                 return tauri.notebookGetTrainingPlan();
             case "notebookDismissTrainingSetup":
@@ -1089,6 +1089,7 @@ test.each([
                 return tauri.notebookGameNoteFactsSummary({
                     startDateKey: "20261116",
                     endDateKey: "20261122",
+                    timeClasses: [],
                 });
             case "notebookListCoachChanges":
                 return tauri.notebookListCoachChanges(null);
