@@ -35449,3 +35449,18 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Closed 2026-12-19 in b321e95db (Claude Opus orchestrator, agy lenses):** re-recorded the one picture. With the one-line tabs the panel sits higher at 320px, so the pop-up's corners lie over the edge of the board.
   * Proof: the spec failed 1 of 1 in the container before (36 counted pixels, all on the pop-up's outer edge, none inside it) and passed after re-recording. Every other `Test` job of 999c8186b was green.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"7337d29209d550839ae29dc16c82202f1e8b0c4725d0a9eafadc660fdb6f2053","header_sha256":"5e11c5412cef12604e52b46b34f26d4d70667b7db8e1145566aab7d22dbcfc18","header_status":"handled","input_sha256":"ab47b586109a37d2b8e023ff55a8773cbec765a0b6fbcf0d1bdf6deea4427931","kind":"mutation-receipt","operation":"b4ffdff9ef89ddf939b95a228b8bcb9544719c94e337fba20077a933ed817fac","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-08"],"target":"f-20261219-08","v":1} -->
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### `merge_group` absorbs and deletes a duplicate copy's scoresheet photos when both copies carry photos
+
+* **ID:** f-20261219-09 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** data-loss
+* **Found by:** Grok Bot 2026-12-19 (studio-code-review)
+* **Where:** `src-tauri/src/db/same_game/pass.rs` (`merge_group`, `photo_games`, `fill_survivor`, lines 1102–1183 and 1189–1256)
+* **Failure scenario:** A database (or two databases being merged) contains two copies of the same game that both have rows in `ScoresheetPhotos` (for example two different scoresheet photos or two imports with distinct photo attachments). Running Remove Duplicates or Merge Databases picks the higher-ranked copy as `survivor`, absorbs the second copy, and deletes the second copy's row from `Games`. Because `ScoresheetPhotos` has `GameID INTEGER PRIMARY KEY REFERENCES Games(ID) ON DELETE CASCADE` (`src-tauri/src/db/mod.rs` lines 744–748), the absorbed copy's scoresheet photo links are permanently lost.
+* **Defect:** `photo_games` loads only `GameID` into a `HashSet<i32>` and discards the `Photos` column; `merge_group` uses `photos.contains(&version.game.id)` only for survivor ranking (line 1123). The absorption partition (lines 1135–1138) checks only `copy.plies <= survivor.plies && copy.annotations.is_subset(&survivor.annotations)` and never checks whether `copy` has scoresheet photos not present on `survivor`, nor does `fill_survivor` merge `ScoresheetPhotos` rows before `delete_games` removes the absorbed row.
+* **Next step:** Load the `Photos` values in `photo_games` and either merge the union of photo IDs into the survivor's `ScoresheetPhotos` row in `fill_survivor` or treat unshared photos like unshared annotations in the absorption predicate, with a regression test covering two duplicate games carrying distinct scoresheet photos.
+* **Proof:** Code inspection of `src-tauri/src/db/same_game/pass.rs` lines 1102–1183 and 1189–1256 alongside `ScoresheetPhotos` schema in `src-tauri/src/db/mod.rs` lines 744–748; a test inserting two duplicate games with distinct `ScoresheetPhotos` rows and running `clean_database` will leave only one game and lose the absorbed game's photo IDs.
