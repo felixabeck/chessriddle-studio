@@ -35509,3 +35509,18 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** One component (`NotebookSection`, lines 130–1532) owns tab routing, dual-schema paginated fetching (`loadedPage` vs `loadedGameNotes`), principle focus-count fetching, lesson-training launch, Markdown export, card CRUD mutations, mistake-tally integration, game-note expand/reveal state, and all entry/game-note/delete modals.
 * **Next step:** Split `NotebookSection` into a thin tab shell that delegates the `gameNote` panel (its list, mistake-tally filter, reveal logic, and `GameNoteDialog`) and the `NotebookEntry` panel (its paginated list, focus counts, lesson-training launch, export, and entry editor dialog) to focused sibling components/hooks under `src/components/coach/`, preserving existing behaviour and tests.
 * **Proof:** `src/components/coach/NotebookSection.tsx` is 1,532 lines with `export function NotebookSection` spanning lines 130–1532 (1,402 lines in one component); `findings.py related --file src/components/coach/NotebookSection.tsx` shows no prior refactor finding.
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### Split `src-tauri/src/coach/notebook.rs` (25,333 lines) into a `notebook/` directory module by domain
+
+* **ID:** f-20261219-13 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Grok Bot 2026-12-19 (studio-code-review, low-priority maintainability refactor)
+* **Where:** `src-tauri/src/coach/notebook.rs` (25,333 lines: 13,788 production lines + 11,545 inline test lines)
+* **Failure scenario:** Low-priority maintainability / review-friction risk (not a current user-facing bug): `notebook.rs` is the largest single file in the repository at 25,333 lines (13,788 lines before `mod tests` at line 13789), combining 18 SQLite schema versions and migrations, entries CRUD, lesson reviews, game notes and mistake tallies, player profile, training materials, calendar/training-review facts, Coach turn-change batches/undo, and Markdown export in one compilation unit and one scroll scope. Every unrelated notebook feature or schema bump collides in the same file and slows both human and automated review.
+* **Defect:** All notebook domains and all 11,545 lines of tests live in a single flat `notebook.rs` file instead of a `notebook/` module directory like `src-tauri/src/db/same_game/` or `src-tauri/src/infra/path_authority/`.
+* **Next step:** Convert `src-tauri/src/coach/notebook.rs` into `src-tauri/src/coach/notebook/mod.rs` with focused submodules (e.g. `migrations.rs`, `entries.rs`, `game_notes.rs`, `calendar.rs`, `materials.rs`, `export.rs`, and `tests.rs` or submodule tests), keeping public/crate signatures and all existing tests unchanged.
+* **Proof:** `wc -l src-tauri/src/coach/notebook.rs` reports 25,333 lines with `mod tests` starting at line 13789; `findings.py related --file src-tauri/src/coach/notebook.rs` shows no prior split/refactor finding.
