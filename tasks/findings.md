@@ -35456,7 +35456,7 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 
 ### `merge_group` absorbs and deletes a duplicate copy's scoresheet photos when both copies carry photos
 
-* **ID:** f-20261219-09 · **Status:** open · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261219-09 · **Status:** handled · **Area:** db-search · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** data-loss
 * **Found by:** Grok Bot 2026-12-19 (studio-code-review)
 * **Where:** `src-tauri/src/db/same_game/pass.rs` (`merge_group`, `photo_games`, `fill_survivor`, lines 1102–1183 and 1189–1256)
@@ -35464,6 +35464,10 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** `photo_games` loads only `GameID` into a `HashSet<i32>` and discards the `Photos` column; `merge_group` uses `photos.contains(&version.game.id)` only for survivor ranking (line 1123). The absorption partition (lines 1135–1138) checks only `copy.plies <= survivor.plies && copy.annotations.is_subset(&survivor.annotations)` and never checks whether `copy` has scoresheet photos not present on `survivor`, nor does `fill_survivor` merge `ScoresheetPhotos` rows before `delete_games` removes the absorbed row.
 * **Next step:** Load the `Photos` values in `photo_games` and either merge the union of photo IDs into the survivor's `ScoresheetPhotos` row in `fill_survivor` or treat unshared photos like unshared annotations in the absorption predicate, with a regression test covering two duplicate games carrying distinct scoresheet photos.
 * **Proof:** Code inspection of `src-tauri/src/db/same_game/pass.rs` lines 1102–1183 and 1189–1256 alongside `ScoresheetPhotos` schema in `src-tauri/src/db/mod.rs` lines 744–748; a test inserting two duplicate games with distinct `ScoresheetPhotos` rows and running `clean_database` will leave only one game and lose the absorbed game's photo IDs.
+* **Closed 2026-12-19 (drain, Claude Code Opus 5.5):** fixed in fbf07f1cf. `merge_group` now loads each copy's `Photos` value (through the shared `load_scoresheet_photos_for_games`, replacing `photo_games`) and absorbs a copy only when its photos are already on the survivor or fit beside them within the four-photo limit; the united list (survivor's ids first) is written to the survivor before the copy is deleted. A copy whose union would pass four, or whose stored value is not a valid photo list, stays as its own row. Decision d-20261219-22 amends d-20261218-07. Tests: Pair B of `duplicate_cleanup_keeps_photo_carrying_duplicate_and_preserves_lowest_id_for_plain_pairs` (which had pinned the loss) now expects the united list; new Pairs E (over the limit) and F (shared photo), and `duplicate_cleanup_unites_photos_up_to_the_limit_and_never_rewrites_malformed_values` (exactly four; malformed value). 66 related tests green; pre-review green.
+* **Correction to the failure scenario:** Merge Databases and catalog conversion write fresh databases without photo rows (`merge.rs` header), so only Remove Duplicates lost photos.
+* **Rejected:** keeping every copy with differing photos apart (leaves a removable duplicate behind).
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"beacba5e4efceb7cbfc55cd5e6779efe625cd3c01a93a8c3a6d1e8de2e5bb44d","header_sha256":"0367b1c5f500ce96d8607a9a0cae382318d1fa542955475329a05450ce1cee19","header_status":"handled","input_sha256":"3682d9fcdc4902e142b630103901ca8e30a2116f71e9e01597d43f0e97ade09f","kind":"mutation-receipt","operation":"6cbc0f63822662a8720cc0a98903499255fbc2971197a9bc783281ec90e0ac55","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-09"],"target":"f-20261219-09","v":1} -->
 
 ---
 
