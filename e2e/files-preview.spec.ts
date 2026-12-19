@@ -27,6 +27,11 @@ const MIN_VISIBLE_GAME_ROWS = 4;
 const GAME_ROW_HEIGHT_PX = 30;
 // Covers 10 attempts × 3 animation frames each, plus a 2-frame margin for queued callbacks.
 const SCROLL_SETTLE_FRAMES = 32;
+// A row remounted by the virtualiser is back within one frame; more frames than that is a real loss.
+const DETACHED_CELL_RETRIES = 3;
+// The Library reads games and their headings four at a time, so with a 1 s heading delay a few
+// pages passed while scrolling queue several seconds of reads ahead of the one a test waits for.
+const HEADING_QUEUE_TIMEOUT_MS = 20_000;
 
 async function expectLineTitle(row: Locator, name: string, idea: string) {
     await expect(row.getByText(name, { exact: true })).toBeVisible();
@@ -484,48 +489,78 @@ test("files-preview: a late game stays in place when headings above it load", as
     const includesMiddle = ({ start, end }: { start: number; end: number }) =>
         start <= middleIndex && end >= middleIndex;
     expect(readsBefore.some(includesMiddle)).toBe(false);
-    // Step towards the middle row, which lies in the gap between the loaded ends. Its offset is not
-    // known: a loaded row with a heading is taller than one still to load.
-    await expect(async () => {
-        await list.evaluate((element, middle) => {
-            const viewport = element.closest(".mantine-ScrollArea-viewport")!;
-            const shown = [...element.querySelectorAll("[data-line-index]")].map((row) =>
-                Number(row.getAttribute("data-line-index")),
-            );
-            const step = viewport.clientHeight / 2;
-            if (Math.max(...shown) < middle) viewport.scrollTop += step;
-            else if (Math.min(...shown) > middle) viewport.scrollTop -= step;
-        }, middleIndex);
-        expect((await readRanges()).slice(readsBefore.length).some(includesMiddle)).toBe(true);
-    }).toPass({ intervals: [50] });
-    await viewport.evaluate(async (element) => {
-        element.scrollTop = element.scrollHeight;
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    });
-    // When headings arrive, the anchor's correction moves the offset and the virtualizer renders
-    // earlier rows from its old offset until its scroll handler runs, all before the next frame is
-    // painted. A read in between finds the late row unmounted, so read it in the next animation
-    // frame, the state that is painted, where it must be rendered.
-    const relativeTop = () =>
-        list.evaluate(async (listElement) => {
-            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-            const row = listElement.querySelector('[data-line-index="39"] [role="button"]');
-            const viewport = listElement.closest(".mantine-ScrollArea-viewport");
-            if (row === null || viewport === null) {
-                throw new Error("the late row is not rendered in a painted frame");
-            }
-            return row.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-        });
-    const top = await relativeTop();
-    // Height and offset are read in one evaluation, so a page cannot commit between the two.
-    const geometry = () =>
-        list.evaluate((element) => ({
-            height: element.getBoundingClientRect().height,
-            scrollTop: element.closest(".mantine-ScrollArea-viewport")!.scrollTop,
-        }));
-    const before = await geometry();
-    await expect.poll(async () => (await geometry()).height).toBeGreaterThan(before.height);
+    // Read the late row's offset, the list's height and its scroll offset together, so a page cannot
+    // commit between them. When headings arrive, the anchor's correction moves the offset and the
+    // virtualizer renders earlier rows from its old offset until its scroll handler runs, all before
+    // the next frame is painted. A read in between finds the late row unmounted, so read in the next
+    // animation frame, the state that is painted. `top` is null if the row is not rendered there,
+    // so the displacement check below still runs after a jump that unmounts it.
+    //
+    // With `seek`, first step towards the middle row, which lies in the gap between the loaded ends
+    // (its offset is not known: a loaded row with a heading is taller than one still to load), until
+    // the list reads it, then return to the end. All of it runs in the page: its headings arrive a
+    // fixed delay after that read, and round trips to the test under load can outlast that delay,
+    // which left nothing to arrive after the baseline was taken.
+    const geometry = (seek = false) =>
+        list.evaluate(
+            async (listElement, { seek, middle, readsBefore, seekTimeoutMs }) => {
+                const viewport = listElement.closest(".mantine-ScrollArea-viewport")!;
+                const frame = () =>
+                    new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+                const middleRead = () =>
+                    window.__E2E_TAURI__
+                        .invocations()
+                        .filter(({ command }) => command === "read_games")
+                        .slice(readsBefore)
+                        .some(
+                            ({ args }) =>
+                                Number(args.start) <= middle && Number(args.end) >= middle,
+                        );
+                if (seek) {
+                    const deadline = performance.now() + seekTimeoutMs;
+                    while (!middleRead()) {
+                        if (performance.now() > deadline) {
+                            throw new Error("the list never read the middle row");
+                        }
+                        const shown = [...listElement.querySelectorAll("[data-line-index]")].map(
+                            (row) => Number(row.getAttribute("data-line-index")),
+                        );
+                        const step = viewport.clientHeight / 2;
+                        if (Math.max(...shown) < middle) viewport.scrollTop += step;
+                        else if (Math.min(...shown) > middle) viewport.scrollTop -= step;
+                        // Step only once the list has rendered the last step: a step ahead of the
+                        // render overshoots, and every page passed on the way queues its reads.
+                        await frame();
+                        await frame();
+                    }
+                    viewport.scrollTop = viewport.scrollHeight;
+                    await frame();
+                    await frame();
+                }
+                await frame();
+                const row = listElement.querySelector('[data-line-index="39"] [role="button"]');
+                return {
+                    top:
+                        row === null
+                            ? null
+                            : row.getBoundingClientRect().top -
+                              viewport.getBoundingClientRect().top,
+                    height: listElement.getBoundingClientRect().height,
+                    scrollTop: viewport.scrollTop,
+                };
+            },
+            {
+                seek,
+                middle: middleIndex,
+                readsBefore: readsBefore.length,
+                seekTimeoutMs: HEADING_QUEUE_TIMEOUT_MS,
+            },
+        );
+    const before = await geometry(true);
+    expect(before.top, "the late row is not rendered in a painted frame").not.toBeNull();
+    await expect
+        .poll(async () => (await geometry()).height, { timeout: HEADING_QUEUE_TIMEOUT_MS })
+        .toBeGreaterThan(before.height);
     // No scrolling after the measurement: late headings must preserve the row's position.
     // Check the end-row displacement even if the virtualizer unmounts it after a jump.
     const after = await geometry();
@@ -535,7 +570,8 @@ test("files-preview: a late game stays in place when headings above it load", as
         Math.abs(growth - correction),
         "late row position moved when headings arrived",
     ).toBeLessThanOrEqual(1);
-    expect(Math.abs((await relativeTop()) - top)).toBeLessThanOrEqual(1);
+    expect(after.top, "the late row is not rendered in a painted frame").not.toBeNull();
+    expect(Math.abs(after.top! - before.top!)).toBeLessThanOrEqual(1);
     await expectCellStaysInViewport(late);
 });
 
@@ -657,22 +693,40 @@ async function expectCurrentNotationCellVisible(notation: Locator, move: string)
 }
 
 async function expectCellStaysInViewport(cell: Locator) {
-    const isInsideViewport = () =>
-        cell.evaluate((cell) => {
-            const viewport = cell.closest(".mantine-ScrollArea-viewport");
-            if (viewport === null) return false;
-            const bounds = cell.getBoundingClientRect();
-            const top = viewport.getBoundingClientRect().top + viewport.clientTop;
-            return bounds.top >= top && bounds.bottom <= top + viewport.clientHeight;
-        });
-    await expect.poll(isInsideViewport).toBe(true);
+    // Measure in the next animation frame, the state that is painted. A virtualised row can be
+    // unmounted and remounted for a few milliseconds before that frame (f-20261211-09), so a node
+    // the locator resolved earlier may be detached by then; resolve it again rather than read a
+    // node the user never sees as "outside".
+    const measure = async () => {
+        for (let attempt = 0; attempt < DETACHED_CELL_RETRIES; attempt += 1) {
+            const placement = await cell.evaluate(async (cell) => {
+                await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+                const viewport = cell.isConnected
+                    ? cell.closest(".mantine-ScrollArea-viewport")
+                    : null;
+                if (viewport === null) return { detached: true } as const;
+                const bounds = cell.getBoundingClientRect();
+                const top = viewport.getBoundingClientRect().top + viewport.clientTop;
+                return {
+                    detached: false,
+                    inside: bounds.top >= top && bounds.bottom <= top + viewport.clientHeight,
+                    cell: { top: bounds.top, bottom: bounds.bottom },
+                    viewport: { top, bottom: top + viewport.clientHeight },
+                } as const;
+            });
+            if (!placement.detached) return placement;
+        }
+        return { detached: true, inside: false } as const;
+    };
+    await expect.poll(async () => (await measure()).inside).toBe(true);
     // Let heading loads, layout updates and queued retries settle without scrolling.
     await cell.page().evaluate(async (settleFrames) => {
         for (let frame = 0; frame < settleFrames; frame += 1) {
             await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         }
     }, SCROLL_SETTLE_FRAMES);
-    expect(await isInsideViewport()).toBe(true);
+    const placement = await measure();
+    expect(placement.inside, `the cell left its viewport: ${JSON.stringify(placement)}`).toBe(true);
 }
 
 for (const gesture of ["button", "double-click", "Enter"] as const) {
