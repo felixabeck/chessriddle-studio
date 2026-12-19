@@ -35528,3 +35528,21 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** All notebook domains and all 11,545 lines of tests live in a single flat `notebook.rs` file instead of a `notebook/` module directory like `src-tauri/src/db/same_game/` or `src-tauri/src/infra/path_authority/`.
 * **Next step:** Convert `src-tauri/src/coach/notebook.rs` into `src-tauri/src/coach/notebook/mod.rs` with focused submodules (e.g. `migrations.rs`, `entries.rs`, `game_notes.rs`, `calendar.rs`, `materials.rs`, `export.rs`, and `tests.rs` or submodule tests), keeping public/crate signatures and all existing tests unchanged.
 * **Proof:** `wc -l src-tauri/src/coach/notebook.rs` reports 25,333 lines with `mod tests` starting at line 13789; `findings.py related --file src-tauri/src/coach/notebook.rs` shows no prior split/refactor finding.
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### e2e board-arrange: after two engine windows trade places by keyboard, focus does not reach the name button
+
+* **ID:** f-20261219-14 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 10414103-5d6d-4850-952b-4d37df847ba2
+* **Impact class:** tooling
+* **Found by:** Claude Code (Opus 5.5) drain 2026-12-19, post-push CI wait for f-20261219-09
+* **CI run:** 50538507254 (first red run 50538507254, head 3383833ef; job e2e (1/3) https://github.com/felixabeck/chessriddle-studio/actions/runs/50538507254/job/155940749065). The previous run 50535687145 on 39c0544ef was green, and the pushed range changed only Rust database code and ledger records, so the failure is intermittent.
+* **Repair owner:** 10414103-5d6d-4850-952b-4d37df847ba2 on tuxedo-atlas, 2026-12-19T21:33:02Z
+* **Where:** `e2e/board-arrange.spec.ts:753` (test "board-arrange: the name of an engine window switches its engine in place"); `src/components/panels/analysis/EngineSwitchMenu.tsx` (returnFocus), `src/components/tabs/useBoardArranging.ts` (pending `engineSwitch` focus effect), `src/components/tabs/BoardTabLayout.tsx` (`switchEngine`).
+* **Failure scenario:** Two pulled-out engine windows; the user opens the name menu of the left one by keyboard and picks the engine shown in the right window with Enter. The windows trade places and focus should land on the name button of the engine now standing in the left place. In CI the button stayed "inactive" for 8 s.
+* **Defect:** focus after a keyboard trade is not deterministic: the pending focus is applied once (plus one animation-frame retry) and nothing re-applies it if a later commit or the menu's own focus return moves focus away.
+* **Next step:** reproduce with a targeted repeated run of the spec in the e2e container, find what takes focus after the pending focus was applied, and make the focus hand-over deterministic.
+* **Proof:** CI log of job 155940749065: `expect(locator).toBeFocused() failed`, Received: inactive, at e2e/board-arrange.spec.ts:753.
