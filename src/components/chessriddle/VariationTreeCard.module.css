@@ -1,11 +1,12 @@
 /* The website's Variation Tree card takes the free height of the training column. The notation
-   is virtualized and scrolls inside it, so the card keeps a definite height; only a very short
-   column scrolls as a whole. */
+   is virtualized and scrolls inside it, so the card keeps a definite height. It never shrinks below
+   its header, result, step buttons and a readable list: a shorter column, or a larger text size,
+   scrolls the column instead of clipping them out of the wheel's reach. */
 .card {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  min-height: 10rem;
+  min-height: min-content;
   overflow: hidden;
 }
 
@@ -62,12 +63,14 @@
 }
 
 /* Only the moves give up height: they scroll in their own virtualized list, so the result banner
-   and the Start row stay in view. */
+   and the Start row stay in view. Size containment keeps the list's full height out of the card's
+   minimum, which counts only this readable floor. */
 .notation {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  min-height: 2.5rem;
+  min-height: 5rem;
+  contain: size;
 }
 
 .result {

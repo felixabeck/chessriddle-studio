@@ -146,6 +146,21 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cf-move-correct) 30%, transparent);
 }
 
+/* A wrong move and a correction write their text in the hue, so their tint lies over the card, where
+   theme.test.ts measures the hue texts, never over a side line's inset surface: there the success
+   text dropped to 4.17:1. */
+.cell[data-notation-solution-mark="incorrect"],
+.cell[data-notation-solution-mark="correction"] {
+  background-color: var(--cf-card);
+  background-image: linear-gradient(var(--move-bg), var(--move-bg));
+}
+
+.cell[data-notation-solution-mark="incorrect"]:hover,
+.cell[data-notation-solution-mark="correction"]:hover {
+  background-color: var(--cf-card);
+  background-image: linear-gradient(var(--move-hover), var(--move-hover));
+}
+
 .cell[data-notation-solution-mark="revealed"] {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cf-move-correct) 45%, transparent);
 }
@@ -157,12 +172,20 @@
 }
 
 [data-notation-current="true"] .cell[data-notation-solution-mark="incorrect"] {
-  background: var(--mantine-color-danger-light-hover);
+  background: linear-gradient(
+      var(--mantine-color-danger-light-hover),
+      var(--mantine-color-danger-light-hover)
+    )
+    var(--cf-card);
   box-shadow: inset 0 0 0 1px var(--cf-move-incorrect);
 }
 
 [data-notation-current="true"] .cell[data-notation-solution-mark="correction"] {
-  background: var(--mantine-color-success-light-hover);
+  background: linear-gradient(
+      var(--mantine-color-success-light-hover),
+      var(--mantine-color-success-light-hover)
+    )
+    var(--cf-card);
   box-shadow: inset 0 0 0 1px var(--cf-move-correct);
 }
 

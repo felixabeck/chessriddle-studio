@@ -2103,6 +2103,37 @@ for (const locale of ["en-US", "de-DE"] as const) {
                         exact: true,
                     }),
                 ).toBeVisible();
+                // At 200% text the card grows to its header, result, moves and step buttons and
+                // the column scrolls: a clipped card hides them from the wheel (f-20261219-05).
+                const clipped = await page.locator("[data-training-tree]").evaluate((card) => {
+                    const box = card.getBoundingClientRect();
+                    const rows = card
+                        .querySelector("[data-notation-rows]")!
+                        .closest(".mantine-ScrollArea-root")!;
+                    return {
+                        clientHeight: card.clientHeight,
+                        scrollHeight: card.scrollHeight,
+                        movesHeight: rows.getBoundingClientRect().height,
+                        rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+                        stepsOutside: [...card.querySelectorAll("button[aria-label]")]
+                            .map((button) => button.getBoundingClientRect())
+                            .filter((rect) => rect.bottom > box.bottom + 1).length,
+                    };
+                });
+                expect(clipped.scrollHeight, JSON.stringify(clipped)).toBeLessThanOrEqual(
+                    clipped.clientHeight + 1,
+                );
+                expect(clipped.stepsOutside, JSON.stringify(clipped)).toBe(0);
+                // The list keeps its readable floor of 5rem, less its frame.
+                expect(clipped.movesHeight, JSON.stringify(clipped)).toBeGreaterThanOrEqual(
+                    4.5 * clipped.rem,
+                );
+                await expect(
+                    page.locator("[data-training-tree]").getByRole("button", {
+                        name: text("Training.LastPosition"),
+                        exact: true,
+                    }),
+                ).toBeVisible();
                 // Solution marks as on chessriddle.com, never "!" or "?" NAGs: the moves before
                 // the mistake are correct, the mistake is wrong and its correction a solution move.
                 const solutionMark = (mark: string) =>
@@ -2182,7 +2213,9 @@ for (const locale of ["en-US", "de-DE"] as const) {
                         .getByRole("button", { name: text("Training.Next"), exact: true })
                         .boundingBox())!;
                     const bounds = (await panel.boundingBox())!;
-                    expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
+                    // The card keeps its readable list, so the short column may scroll; the dock
+                    // stays at its foot with Next in view (f-20261219-05).
+                    expect(next.y).toBeGreaterThanOrEqual(bounds.y);
                     expect(next.y + next.height).toBeLessThan(bounds.y + bounds.height);
                 }
                 // Clicking the marks scrolled the areas around the list too, by an amount that depends
@@ -2735,7 +2768,11 @@ for (const layout of ["desktop", "window"] as const) {
         const open = panel.getByRole("button", { name: "What happened?", exact: true });
         // In the smallest window the column scrolls, the Coach's buttons at its end.
         await open.scrollIntoViewIfNeeded();
-        await expect(open).toBeInViewport({ ratio: 1 });
+        // The column scrolls to a whole pixel while its content may end a fraction lower, so the
+        // button may lie up to a pixel past the column's foot and still shows whole.
+        const [button, column] = await Promise.all([open.boundingBox(), panel.boundingBox()]);
+        expect(button!.y).toBeGreaterThanOrEqual(column!.y);
+        expect(button!.y + button!.height).toBeLessThanOrEqual(column!.y + column!.height + 1);
         await page.mouse.move(1, 1);
         await waitForTransitionsSettled(page);
         await assertNoHorizontalOverflow();
