@@ -13,6 +13,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Moves and comments in the notation now have even line spacing, so more of the game fits on the screen. All text of a variation starts at the same edge, and deeper variations are set in clearly. In the table view, moves, comments, diagrams and variations start at one edge beside the move numbers. A semicolon that stands alone before a linked game is no longer shown; your file keeps it.
 - In light mode, the colors of moves with a mark such as ?? or ! are stronger, so you find them more easily. Blunders gain the most.
 - The tabs beside the board (Analysis, Report, Database and so on) stay on one line in a smaller window. Where the names do not fit, only the open tab shows its name and the others show their icon. Point at an icon to see its name. The line is never cut off: the tabs keep its height when you make the panels around them larger.
+- A panel never gets smaller than its title bar, and the tabs never lower than their line. Panels that were squashed before open with their title bar again. A line you drag can now use all the free space above or below it: with Database, Repertoire and the tabs squashed above the notation, drag the line below Repertoire down, and the tabs move along while the notation gives the space.
 
 ### Library
 

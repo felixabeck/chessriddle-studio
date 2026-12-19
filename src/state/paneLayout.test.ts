@@ -3,7 +3,6 @@ import type { MosaicNode } from "react-mosaic-component";
 import {
     arrangementFitsWidth,
     enforceLeafFloors,
-    MOSAIC_DIVIDER_ALLOWANCE_PX,
     needsTwoPaneStack,
     resizeBesideDivider,
     widthInPanes,
@@ -105,7 +104,7 @@ test("arrangementFitsWidth checks pane floors and divider allowance at the root 
 
 const engineFloor = (leaf: string, axis: "row" | "column") =>
     axis === "row" && leaf.startsWith("engine:") ? 320 : 0;
-const least = ((320 + MOSAIC_DIVIDER_ALLOWANCE_PX / 2) / 1000) * 100;
+const least = (320 / 1000) * 100;
 
 test("enforceLeafFloors moves a row divider only as far as an engine leaf's floor", () => {
     const narrowFirst: MosaicNode<string> = {
@@ -135,7 +134,7 @@ test("enforceLeafFloors moves a row divider only as far as an engine leaf's floo
     );
 });
 
-test("enforceLeafFloors keeps identity when nothing moves and leaves impossible rows alone", () => {
+test("enforceLeafFloors keeps identity when nothing moves and shares a row too narrow for its floors", () => {
     const wide: MosaicNode<string> = {
         direction: "column",
         first: "left",
@@ -148,7 +147,10 @@ test("enforceLeafFloors keeps identity when nothing moves and leaves impossible 
         second: "engine:b",
         splitPercentage: 10,
     };
-    expect(enforceLeafFloors(tooNarrow, { width: 600, height: 0 }, engineFloor)).toBe(tooNarrow);
+    expect(enforceLeafFloors(tooNarrow, { width: 600, height: 0 }, engineFloor)).toEqual({
+        ...tooNarrow,
+        splitPercentage: 50,
+    });
     expect(enforceLeafFloors(tooNarrow, { width: 0, height: 0 }, engineFloor)).toBe(tooNarrow);
 });
 
@@ -170,21 +172,14 @@ test("enforceLeafFloors sums the floors of a nested row and recurses into its sh
     };
     const result = enforceLeafFloors(nested, { width: 1000, height: 0 }, engineFloor);
     if (typeof result === "string" || typeof nested === "string") throw new Error("row expected");
-    const nestedFloor = 320 + MOSAIC_DIVIDER_ALLOWANCE_PX + 320;
-    expect(result.splitPercentage).toBeCloseTo(
-        100 - ((nestedFloor + MOSAIC_DIVIDER_ALLOWANCE_PX / 2) / 1000) * 100,
-    );
+    expect(result.splitPercentage).toBeCloseTo(100 - (640 / 1000) * 100);
     expect(result.first).toBe(nested.first);
     const column = result.second;
     if (typeof column === "string" || column.direction !== "column") throw new Error("column");
     expect(column.first).toBe("topRight");
-    // The inner row moves within its own share: the outer split's width less half a divider.
-    const share = 1000 - (1000 * result.splitPercentage!) / 100 - MOSAIC_DIVIDER_ALLOWANCE_PX / 2;
     const inner = column.second;
     if (typeof inner === "string") throw new Error("row expected");
-    expect(inner.splitPercentage).toBeCloseTo(
-        ((320 + MOSAIC_DIVIDER_ALLOWANCE_PX / 2) / share) * 100,
-    );
+    expect(inner.splitPercentage).toBeCloseTo(50);
     expect(inner.first).toBe("engine:a");
     expect(inner.second).toBe("engine:b");
 });
@@ -200,10 +195,9 @@ test("enforceLeafFloors clamps a one-engine row nested in a row clamped to its f
     if (typeof result === "string") throw new Error("row expected");
     const inner = result.second;
     if (typeof inner === "string") throw new Error("row expected");
-    const innerWidth =
-        1000 - (1000 * result.splitPercentage!) / 100 - MOSAIC_DIVIDER_ALLOWANCE_PX / 2;
+    const innerWidth = 1000 - (1000 * result.splitPercentage!) / 100;
     const engineShare = innerWidth - (innerWidth * inner.splitPercentage!) / 100;
-    expect(engineShare - MOSAIC_DIVIDER_ALLOWANCE_PX / 2).toBeGreaterThanOrEqual(320 - 1e-6);
+    expect(engineShare).toBeGreaterThanOrEqual(320 - 1e-6);
 });
 
 test("enforceLeafFloors meets a nested floor at widths whose percentages round", () => {
@@ -281,9 +275,11 @@ function sizes(node: MosaicNode<string>, axis: "row" | "column", size: number) {
 }
 
 const dragSize = { width: 1000, height: 1000 };
-// At 16px per rem a pushed pane keeps 48px of height and 128px of width, the engine 326px.
+/** 48px of height for every pane, 320px of width for an engine and 128px for the others. */
+const paneFloor = (leaf: string, axis: "row" | "column") =>
+    axis === "column" ? 48 : engineFloor(leaf, axis) || 128;
 const drag = (shown: MosaicNode<string>, next: MosaicNode<string>, start = shown) =>
-    resizeBesideDivider(start, shown, next, dragSize, 16, engineFloor);
+    resizeBesideDivider(start, shown, next, dragSize, paneFloor);
 
 test("dragging the line below a pair of panes resizes only the pane at the line", () => {
     // Database 400, Repertoire 100, tabs 500.
@@ -324,33 +320,119 @@ test("a pane at its title bar passes the push on, and the same drag gives the si
     });
     const back = drag(pushed, { ...(pushed as Split), splitPercentage: 50 }, start);
     expect(sizes(back, "column", 1000)).toEqual({ database: 400, repertoire: 100, topRight: 500 });
-    // Below both title bars the two shrink together.
-    expect(sizes(drag(start, column(pair, "topRight", 4.8)), "column", 1000)).toEqual({
-        database: 24,
-        repertoire: 24,
-        topRight: 952,
-    });
-    expect(sizes(drag(start, column(pair, "topRight", 0)), "column", 1000)).toEqual({
-        database: 0,
-        repertoire: 0,
-        topRight: 1000,
-    });
+    // The line stops where both are down to their title bars, however far the pointer goes.
+    for (const pointer of [5, 0, -40]) {
+        expect(sizes(drag(start, column(pair, "topRight", pointer)), "column", 1000)).toEqual({
+            database: 48,
+            repertoire: 48,
+            topRight: 904,
+        });
+    }
 });
 
-test("a pane already below its title bar is not enlarged by a push and grows from zero", () => {
-    const pair = column("database", "repertoire", 98);
-    const shown = column(pair, "topRight", 50);
-    expect(sizes(drag(shown, column(pair, "topRight", 40)), "column", 1000)).toEqual({
-        database: 390,
-        repertoire: 10,
-        topRight: 600,
-    });
-    const closed = column(pair, "topRight", 0);
-    expect(sizes(drag(closed, column(pair, "topRight", 40)), "column", 1000)).toEqual({
-        database: 0,
-        repertoire: 400,
-        topRight: 600,
-    });
+// What a user saw: Database and Repertoire squashed above the tabs, the notation below them. The
+// nesting depends on the order in which the panes were dropped.
+const squashed = [
+    column(column("database", column("repertoire", "tabs", 45), 35), "notation", 16),
+    column(column(column("database", "repertoire", 50), "tabs", 67), "notation", 16),
+    column("database", column("repertoire", column("tabs", "notation", 6), 6), 5.5),
+    column(column("database", "repertoire", 50), column("tabs", "notation", 6), 11),
+];
+
+/** The arrangement with the line between `above` and `below` dragged to `pixels` from the top. */
+function dragLine(
+    node: MosaicNode<string>,
+    above: string,
+    below: string,
+    pixels: number,
+    top = 0,
+    height = 1000,
+): MosaicNode<string> {
+    if (typeof node === "string") return node;
+    const leaves = (part: MosaicNode<string>): string[] =>
+        typeof part === "string" ? [part] : [...leaves(part.first), ...leaves(part.second)];
+    if (leaves(node.first).at(-1) === above && leaves(node.second)[0] === below) {
+        return { ...node, splitPercentage: ((pixels - top) / height) * 100 };
+    }
+    const first = (height * (node.splitPercentage ?? 50)) / 100;
+    return {
+        ...node,
+        first: dragLine(node.first, above, below, pixels, top, first),
+        second: dragLine(node.second, above, below, pixels, top + first, height - first),
+    };
+}
+
+test.each(squashed)(
+    "a squashed stack opens at its title bars and any line can enlarge it (%#)",
+    (stored) => {
+        const shown = enforceLeafFloors(stored, dragSize, paneFloor);
+        const opened = sizes(shown, "column", 1000);
+        expect(opened.database).toBeGreaterThanOrEqual(48 - 1e-3);
+        expect(opened.repertoire).toBeGreaterThanOrEqual(48 - 1e-3);
+        expect(opened.tabs).toBeGreaterThanOrEqual(48 - 1e-3);
+
+        // The line below Repertoire goes down: the tabs move along and the notation gives the space.
+        const lower = sizes(
+            drag(shown, dragLine(shown, "repertoire", "tabs", 500)),
+            "column",
+            1000,
+        );
+        expect(lower.database).toBeCloseTo(opened.database, 2);
+        expect(lower.repertoire).toBeCloseTo(500 - opened.database, 2);
+        expect(lower.tabs).toBeCloseTo(48, 2);
+        expect(lower.notation).toBeCloseTo(452, 2);
+
+        // The line below Database does the same past Repertoire.
+        const upper = sizes(
+            drag(shown, dragLine(shown, "database", "repertoire", 400)),
+            "column",
+            1000,
+        );
+        expect(upper.database).toBeCloseTo(400, 2);
+        expect(upper.repertoire).toBeCloseTo(48, 2);
+        expect(upper.tabs).toBeCloseTo(48, 2);
+        expect(upper.notation).toBeCloseTo(504, 2);
+
+        // And up again from there, past Database, to the title bars at the top.
+        const tall = drag(shown, dragLine(shown, "tabs", "notation", 800));
+        const up = sizes(drag(tall, dragLine(tall, "tabs", "notation", -50)), "column", 1000);
+        expect(up.database).toBeCloseTo(48, 2);
+        expect(up.repertoire).toBeCloseTo(48, 2);
+        expect(up.tabs).toBeCloseTo(48, 2);
+        expect(up.notation).toBeCloseTo(856, 2);
+    },
+);
+
+test("a drag that pushes past its own pair keeps following the pointer and returns", () => {
+    const start = squashed[0];
+    const shown = enforceLeafFloors(start, dragSize, paneFloor);
+    const steps = [300, 600, 450, 880, 200];
+    let current = shown;
+    for (const pointer of steps) {
+        // Mosaic reports each step against the arrangement of the step before.
+        current = drag(current, dragLine(current, "repertoire", "tabs", pointer), shown);
+        const heights = sizes(current, "column", 1000);
+        expect(heights.database + heights.repertoire).toBeCloseTo(pointer, 2);
+        expect(heights.tabs).toBeCloseTo(48, 2);
+    }
+    expect(
+        sizes(drag(current, dragLine(current, "repertoire", "tabs", 0), shown), "column", 1000),
+    ).toMatchObject({ database: 48, repertoire: 48 });
+});
+
+test("a window too low for every title bar shares its height, and its lines stay", () => {
+    const low = { width: 1000, height: 120 };
+    const shown = enforceLeafFloors(squashed[0], low, paneFloor);
+    const heights = sizes(shown, "column", 120);
+    expect(Math.min(...Object.values(heights))).toBeGreaterThan(25);
+    const dragged = resizeBesideDivider(
+        shown,
+        shown,
+        { ...(shown as Split), splitPercentage: 90 },
+        low,
+        paneFloor,
+    );
+    expect(sizes(dragged, "column", 120)).toEqual(heights);
 });
 
 test("columns follow the same rule, through stacked rows and with an engine's floor", () => {
@@ -400,18 +482,16 @@ test("a pushed engine keeps its floor without squeezing the pane before it", () 
     // Board 300, engine 350, notation 150, tabs 200.
     const left = row("left", row("engine:a", "notation", 70), 37.5);
     const pushed = sizes(drag(row(left, "topRight", 80), row(left, "topRight", 60)), "row", 1000);
-    expect(pushed.left).toBeCloseTo(146);
-    expect(pushed["engine:a"]).toBeGreaterThanOrEqual(326);
-    expect(pushed.notation).toBeGreaterThan(125);
-    // Past every pane's least size they shrink together, but the engine stays at its floor.
+    expect(pushed).toEqual({ left: 152, "engine:a": 320, notation: 128, topRight: 400 });
+    // The line stops once every pane before it is at its floor.
     const past = sizes(drag(row(left, "topRight", 80), row(left, "topRight", 45)), "row", 1000);
-    expect(past["engine:a"]).toBeGreaterThanOrEqual(320);
+    expect(past).toEqual({ left: 128, "engine:a": 320, notation: 128, topRight: 424 });
 });
 
 test("a divider stopped by an engine's floor leaves the panes behind it alone", () => {
     const left = row("left", "topRight", 50);
     const shown = row(left, "engine:a", 50);
-    const stopped = { left: 250, topRight: 427, "engine:a": 323 };
+    const stopped = { left: 250, topRight: 430, "engine:a": 320 };
     const once = drag(shown, row(left, "engine:a", 90));
     expect(sizes(once, "row", 1000)).toEqual(stopped);
     const further = drag(once, { ...(once as Split), splitPercentage: 95 }, shown);
@@ -444,17 +524,20 @@ test("a nested divider changes its own column only", () => {
     });
 });
 
-test("a drag keeps Mosaic's own result when nothing moved, nothing is measured or panes changed", () => {
+test("a drag keeps Mosaic's own result when nothing moved or nothing is measured, and ignores a start with other panes", () => {
     const shown = column(column("database", "repertoire", 80), "topRight", 50);
     const released = { ...shown };
     const start = { ...shown, splitPercentage: 20 };
     expect(drag(shown, released, start)).toBe(released);
     const moved = { ...shown, splitPercentage: 70 };
-    expect(resizeBesideDivider(shown, shown, moved, { width: 0, height: 0 }, 16, engineFloor)).toBe(
+    expect(resizeBesideDivider(shown, shown, moved, { width: 0, height: 0 }, engineFloor)).toBe(
         moved,
     );
-    expect(drag(shown, moved, "topRight")).toBe(moved);
-    expect(drag(shown, moved, row("database", "topRight", 50))).toBe(moved);
+    const { splitPercentage: _, ...unmoved } = shown;
+    expect(drag(shown, moved, "topRight")).toEqual(drag(shown, moved));
+    expect(drag(shown, moved, { ...unmoved, first: "database" })).toEqual(drag(shown, moved));
+    // A pair without pixels reports no position.
+    expect(drag(shown, { ...shown, splitPercentage: Number.NaN })).toBe(shown);
 });
 
 /** The engine's width floor and a 60px height floor for the tabs. */
@@ -482,9 +565,9 @@ test("tabs pushed to their line keep it and pass the push on", () => {
     const pair = column("database", "topRight", 80);
     const shown = column(pair, "bottomRight", 50);
     const dragged = column(pair, "bottomRight", 35);
-    const result = resizeBesideDivider(shown, shown, dragged, dragSize, 16, tabsFloor);
+    const result = resizeBesideDivider(shown, shown, dragged, dragSize, tabsFloor);
     const heights = sizes(result, "column", 1000);
-    expect(heights.topRight).toBeCloseTo(66, 1);
-    expect(heights.database).toBeCloseTo(284, 1);
+    expect(heights.topRight).toBeCloseTo(60, 1);
+    expect(heights.database).toBeCloseTo(290, 1);
     expect(heights.bottomRight).toBeCloseTo(650, 1);
 });

@@ -86,6 +86,7 @@ import {
   type BoardArrangement,
   type PanelAreaId,
 } from "@/state/boardArrangement";
+import { tabsAreaFloor } from "@/state/paneLayout";
 
 function StatefulConsumer() {
   const [count, setCount] = useState(0);
@@ -472,6 +473,93 @@ test("a divider drag resizes the panes at the line and restores pushed ones unti
   await pressDivider();
   await drag(62.5);
   expect(databaseHeight()).toBeCloseTo(132);
+});
+
+test("squashed areas open at their title bars, and a line past its own pair takes the notation's space", async () => {
+  seedGameLayout({
+    direction: "row",
+    first: "left",
+    second: {
+      direction: "column",
+      first: { direction: "column", first: "database", second: "topRight", splitPercentage: 10 },
+      second: "bottomRight",
+      splitPercentage: 5,
+    },
+    splitPercentage: 50,
+  });
+  await renderAt(1400, true);
+  type Column = { first: { splitPercentage: number }; splitPercentage: number };
+  const right = () => (mosaicTree() as unknown as { second: Column }).second;
+  const pair = () => (720 * right().splitPercentage) / 100;
+  const database = () => (pair() * right().first.splitPercentage) / 100;
+  expect(database()).toBeCloseTo(48);
+  const tabs = tabsAreaFloor(16);
+  expect(pair()).toBeCloseTo(48 + tabs);
+
+  // The pointer is far below the pair of Database and the tabs.
+  await pressDivider();
+  await act(async () =>
+    dividers.get("left+database+topRight+bottomRight")!({
+      ...(mosaicTree() as object),
+      second: {
+        ...right(),
+        first: { ...right().first, splitPercentage: (400 / pair()) * 100 },
+      },
+    }),
+  );
+  expect(database()).toBeCloseTo(400);
+  expect(pair()).toBeCloseTo(400 + tabs);
+});
+
+test("areas side by side keep their least width when opened and when a line is dragged over them", async () => {
+  seedGameLayout({
+    direction: "row",
+    first: "left",
+    second: { direction: "row", first: "topRight", second: "bottomRight", splitPercentage: 1 },
+    splitPercentage: 50,
+  });
+  await renderAt(1400, true);
+  type Row = { splitPercentage: number; second: { splitPercentage: number } };
+  const widths = () => {
+    const { splitPercentage, second } = mosaicTree() as unknown as Row;
+    const right = 1400 * (1 - splitPercentage / 100);
+    const tabs = (right * second.splitPercentage) / 100;
+    return { board: 1400 - right, tabs, notation: right - tabs };
+  };
+  expect(widths().tabs).toBeCloseTo(128);
+  await pressDivider();
+  await act(async () =>
+    dividers.get("left+topRight+bottomRight")!({
+      ...(mosaicTree() as object),
+      splitPercentage: 99,
+    }),
+  );
+  expect(widths().tabs).toBeCloseTo(128);
+  expect(widths().notation).toBeCloseTo(128);
+  expect(widths().board).toBeCloseTo(1144);
+});
+
+test("the shared layout keeps every area's title bar and never stores a split outside 0-100", async () => {
+  const saved = defaultBoardArrangement() as Exclude<BoardArrangement, string>;
+  const column = saved.second as Exclude<BoardArrangement, string>;
+  localStorage.setItem(
+    WINDOWS_STATE_KEY,
+    JSON.stringify({ currentNode: { ...saved, second: { ...column, splitPercentage: 99 } } }),
+  );
+  await renderAt(1400);
+  const split = () => (mosaicTree() as unknown as { second: { splitPercentage: number } }).second;
+  expect(split().splitPercentage).toBeCloseTo(100 - (48 / 720) * 100);
+  await pressDivider();
+  await act(async () =>
+    dividers.get("left+topRight+bottomRight")!({
+      ...(mosaicTree() as object),
+      second: { ...split(), splitPercentage: -30 },
+    }),
+  );
+  expect(split().splitPercentage).toBeCloseTo((tabsAreaFloor(16) / 720) * 100);
+  expect(
+    JSON.parse(localStorage.getItem(WINDOWS_STATE_KEY)!).currentNode.second.splitPercentage,
+  ).toBeCloseTo(split().splitPercentage);
 });
 
 test("hidden coach panel area is omitted while Coach is off and kept across divider drags", async () => {

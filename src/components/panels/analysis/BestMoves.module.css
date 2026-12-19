@@ -5,7 +5,7 @@
 
 /* A narrowing card sheds header width in two steps, so grip, toggle, depth and the right-end
    actions keep their place and only the title shortens; the steps let the worst case (threat
-   mode with depth shown) fit down to the 20rem engine-area floor (ENGINE_AREA_FLOOR_REM).
+   mode with depth shown) fit down to the 20rem engine-area floor (ENGINE_AREA_WIDTH_FLOOR_REM).
    Below 32rem the Threat badge goes: the pressed red threat toggle and the red stripe still
    mark threat mode. Below 26rem the 1-5 line selector becomes a content-sized Select and the
    depth loses its label, which stays in the stats' tooltip. */

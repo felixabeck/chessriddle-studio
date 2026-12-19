@@ -48,8 +48,11 @@ import { coachEnabledAtom } from "@/state/coach";
 import type { BoardLayoutKind } from "@/state/layoutPresets";
 import { boardLayoutFamily, type ViewId, windowsStateAtom } from "@/state/layoutStorage";
 import {
+  AREA_HEIGHT_FLOOR_REM,
+  AREA_WIDTH_FLOOR_REM,
   arrangementFitsWidth,
-  ENGINE_AREA_FLOOR_REM,
+  ENGINE_AREA_HEIGHT_FLOOR_REM,
+  engineAreaWidthFloor,
   enforceLeafFloors,
   needsTwoPaneStack,
   resizeBesideDivider,
@@ -60,7 +63,10 @@ import { BoardNotationVisibilityContext } from "./boardNotationVisibility";
 import classes from "./BoardsPage.module.css";
 import { type EngineCardReorderOptions, useBoardArranging } from "./useBoardArranging";
 
-const resize = { minimumPaneSizePercentage: 0 };
+// Mosaic stops a divider at the ends of its own pair of panes. The drag has to push the panes past
+// that pair too, so the pointer is reported from anywhere and `resizeBesideDivider` sets the limits.
+const UNLIMITED_PERCENT = -1e6;
+const resize = { minimumPaneSizePercentage: UNLIMITED_PERCENT };
 const EMPTY_PANEL_SET: ReadonlySet<PanelAreaId> = new Set();
 const EMPTY_ENGINE_SET: ReadonlySet<EngineAreaId> = new Set();
 
@@ -274,13 +280,18 @@ export default function BoardTabLayout({
   const useArrangement =
     arrangeable && !stacked && arrangementFitsWidth(displayedArrangement, width, rootFont);
   const tabsHidden = useArrangement && tabsHiddenHere;
-  // A pulled-out engine card never gets narrower than its compact header, and the tabs never lower
-  // than their line, whether a divider is dragged, the window shrinks, or a smaller split was
-  // stored before.
+  // No area gets smaller than its title bar, the tabs than their line, or a pulled-out engine card
+  // narrower than its compact header, whether a divider is dragged, the window shrinks, or a
+  // smaller split was stored before.
   const leafFloor = useCallback(
     (leaf: BoardAreaId, axis: "row" | "column") => {
-      if (axis === "row") return isEngineArea(leaf) ? ENGINE_AREA_FLOOR_REM * rootFont : 0;
-      return leaf === "topRight" ? tabsAreaFloor(rootFont) : 0;
+      if (axis === "row") {
+        return isEngineArea(leaf)
+          ? engineAreaWidthFloor(rootFont)
+          : AREA_WIDTH_FLOOR_REM * rootFont;
+      }
+      if (leaf === "topRight") return tabsAreaFloor(rootFont);
+      return (isEngineArea(leaf) ? ENGINE_AREA_HEIGHT_FLOOR_REM : AREA_HEIGHT_FLOOR_REM) * rootFont;
     },
     [rootFont],
   );
@@ -288,8 +299,22 @@ export default function BoardTabLayout({
     () => enforceLeafFloors(displayedArrangement, { width, height }, leafFloor),
     [displayedArrangement, width, height, leafFloor],
   );
+  const mosaicWindowsNode = useMemo(
+    () =>
+      displayedWindowsNode && enforceLeafFloors(displayedWindowsNode, { width, height }, leafFloor),
+    [displayedWindowsNode, width, height, leafFloor],
+  );
   // The arrangement when the current divider drag began. Every press forgets the previous drag's.
   const dragStart = useRef<MosaicNode<BoardAreaId> | null>(null);
+  const resizeDragged = <Leaf extends BoardAreaId>(
+    shownNode: MosaicNode<Leaf>,
+    next: MosaicNode<Leaf>,
+  ): MosaicNode<Leaf> => {
+    dragStart.current ??= shownNode;
+    // A start left by the other layout has another shape, which `resizeBesideDivider` ignores.
+    const start = dragStart.current as MosaicNode<Leaf>;
+    return resizeBesideDivider(start, shownNode, next, { width, height }, leafFloor);
+  };
   const mode: "stacked" | "mosaic" = stacked ? "stacked" : "mosaic";
 
   // React owns the hosts, while this mount owns the portal destinations.
@@ -477,15 +502,7 @@ export default function BoardTabLayout({
             value={mosaicArrangement}
             onChange={(next) => {
               if (next === null) return;
-              dragStart.current ??= mosaicArrangement;
-              const resized = resizeBesideDivider(
-                dragStart.current,
-                mosaicArrangement,
-                next,
-                { width, height },
-                rootFont,
-                leafFloor,
-              );
+              const resized = resizeDragged(mosaicArrangement, next);
               setStoredArrangement((stored) => applyShownSplits(stored, resized, hiddenAreas));
             }}
             resize={resize}
@@ -494,15 +511,17 @@ export default function BoardTabLayout({
           <Mosaic<ViewId>
             key="mosaic"
             renderTile={(id) => <TargetHost target={targets.get(id)!} direct />}
-            value={displayedWindowsNode}
-            onChange={(currentNode) =>
+            value={mosaicWindowsNode}
+            onChange={(next) => {
+              const currentNode =
+                next && mosaicWindowsNode ? resizeDragged(mosaicWindowsNode, next) : next;
               setWindowsState((prev) => ({
                 currentNode:
                   notationHidden && currentNode && prev.currentNode
                     ? applyShownSplits(prev.currentNode, currentNode, NOTATION_HIDDEN)
                     : currentNode,
-              }))
-            }
+              }));
+            }}
             resize={resize}
           />
         )}

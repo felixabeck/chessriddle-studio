@@ -1168,6 +1168,20 @@ test("board-arrange: a narrowed engine card keeps a compact header and stops at 
     await expect
         .poll(async () => (await right.boundingBox())!.width)
         .toBeGreaterThanOrEqual(floor - 8);
+
+    // The line above the cards goes to the bottom of the window: their title bars stay whole.
+    const boardPane = (await page.locator("#left").boundingBox())!;
+    const card = (await left.boundingBox())!;
+    const lineX = card.x + card.width / 2;
+    await page.mouse.move(lineX, (boardPane.y + boardPane.height + card.y) / 2);
+    await page.mouse.down();
+    await page.mouse.move(lineX, 899, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(async () => (await left.boundingBox())!.height).toBeLessThan(60);
+    const bar = (await header.boundingBox())!;
+    const low = (await left.boundingBox())!;
+    expect(bar.y).toBeGreaterThanOrEqual(low.y);
+    expect(bar.y + bar.height).toBeLessThanOrEqual(low.y + low.height);
 });
 
 test("board-arrange: the tabs stay on one line and shrink only as far as the pane needs", async ({
@@ -1241,4 +1255,86 @@ test("board-arrange: the tabs stay on one line and shrink only as far as the pan
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect.poll(async () => (await texts()).length).toBe(count);
     await expect(tabList).not.toHaveAttribute("data-tight");
+});
+
+test("board-arrange: squashed panes open with whole title bars and one line can enlarge them", async ({
+    page,
+    mockScenario,
+    capture,
+}) => {
+    await mockScenario({});
+    // Database, Annotate and the tabs are one group; the notation is outside it.
+    await seedBoardLayouts(page, {
+        direction: "row",
+        first: "left",
+        splitPercentage: 45,
+        second: {
+            direction: "column",
+            splitPercentage: 12,
+            first: {
+                direction: "column",
+                first: "database",
+                splitPercentage: 20,
+                second: {
+                    direction: "column",
+                    first: "annotate",
+                    second: "topRight",
+                    splitPercentage: 20,
+                },
+            },
+            second: "bottomRight",
+        },
+    });
+    await openAnalysisBoard(page);
+
+    const database = page.locator('[data-panel-area="database"]');
+    const annotate = page.locator('[data-panel-area="annotate"]');
+    const tabs = page.locator("#topRight");
+    const notation = page.locator("#bottomRight");
+    const box = async (pane: typeof database) => (await pane.boundingBox())!;
+    const expectWholeHeader = async (pane: typeof database) => {
+        const header = await box(pane.locator("[data-panel-header]").first());
+        const area = await box(pane);
+        expect(header.height).toBeGreaterThan(20);
+        expect(header.y).toBeGreaterThanOrEqual(area.y);
+        expect(header.y + header.height).toBeLessThanOrEqual(area.y + area.height);
+    };
+    await expect(database).toBeVisible();
+    await expectWholeHeader(database);
+    await expectWholeHeader(annotate);
+    await capture("squashed-panes-open");
+
+    // The line below Annotate goes down past its own group: the tabs move along, the notation
+    // gives the space.
+    const before = { database: await box(database), tabs: await box(tabs) };
+    const area = await box(annotate);
+    const x = area.x + area.width / 2;
+    const y = (area.y + area.height + before.tabs.y) / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 250, { steps: 10 });
+    await expect
+        .poll(async () => Math.abs((await box(annotate)).height - area.height - 250))
+        .toBeLessThan(1.5);
+    expect((await box(database)).height).toBeCloseTo(before.database.height, 0);
+    expect((await box(tabs)).height).toBeCloseTo(before.tabs.height, 0);
+    await capture("squashed-panes-enlarged");
+
+    // Back up and out of the window: every title bar stays whole.
+    await page.mouse.move(x, 2, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(async () => (await box(annotate)).height).toBeLessThan(area.height + 1.5);
+    await expectWholeHeader(database);
+    await expectWholeHeader(annotate);
+
+    // The line above the notation goes to the bottom of the window: its title bar stays whole.
+    const strip = await box(tabs);
+    const moves = await box(notation);
+    const line = (strip.y + strip.height + moves.y) / 2;
+    await page.mouse.move(x, line);
+    await page.mouse.down();
+    await page.mouse.move(x, page.viewportSize()!.height - 1, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(async () => (await box(notation)).height).toBeLessThan(60);
+    await expectWholeHeader(notation);
 });
