@@ -7,6 +7,7 @@ import type { AccountCompletion, AccountImportRequest, DatabaseHandle } from "@/
 import {
   databaseConversionStateAtom,
   databaseConversionRefreshFailedAtom,
+  downloadDestinationAtom,
   referenceDbAtom,
   type DatabaseConversionEntry,
 } from "@/state/atoms";
@@ -438,6 +439,8 @@ beforeEach(() => {
   sessionStorage.clear();
   store.set(databaseConversionStateAtom, []);
   store.set(databaseConversionRefreshFailedAtom, false);
+  // Account downloads read it from the store, so the folder a test issued would reach the next one.
+  store.set(downloadDestinationAtom, null);
   mocks.cancelConversion.mockReset().mockResolvedValue(true);
   mocks.deleteDatabase.mockReset().mockResolvedValue(undefined);
   mocks.withConversionTicket

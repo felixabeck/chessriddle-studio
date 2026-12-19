@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
     publishDatabaseList: vi.fn(),
     linkedCollectionsSupported: vi.fn(),
+    downloadDestinationIsKnown: vi.fn(),
+    issueDownloadDestination: vi.fn(),
     prepareAccountCollection: vi.fn(),
     importAccountGames: vi.fn(),
     pendingAccountCompletions: vi.fn(),
@@ -18,6 +20,8 @@ vi.mock("@/platform/tauri", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/platform/tauri")>()),
     tauri: {
         linkedCollectionsSupported: mocks.linkedCollectionsSupported,
+        downloadDestinationIsKnown: mocks.downloadDestinationIsKnown,
+        issueDownloadDestination: mocks.issueDownloadDestination,
         prepareAccountCollection: mocks.prepareAccountCollection,
         importAccountGames: mocks.importAccountGames,
         pendingAccountCompletions: mocks.pendingAccountCompletions,
@@ -38,7 +42,7 @@ vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.show } }
 vi.mock("@/hooks/useDatabaseList", () => ({ publishDatabaseList: mocks.publishDatabaseList }));
 vi.mock("@/utils/files", () => ({ ensureFileWorkspace: async () => ({ id: { id: "library" } }) }));
 
-import { accountDownloadsInFlightAtom, sessionsAtom } from "./atoms";
+import { accountDownloadsInFlightAtom, downloadDestinationAtom, sessionsAtom } from "./atoms";
 import {
     downloadAccountGames,
     downloadInAccountTurn,
@@ -169,6 +173,34 @@ describe("syncDownloadedAccounts", () => {
         expect(mocks.prepareAccountCollection).not.toHaveBeenCalled();
     });
 
+    test.each([
+        ["known", { id: "downloads" }, true, 2],
+        ["gone", { id: "downloads" }, false, 0],
+        ["unset", null, true, 0],
+    ])(
+        "uses plain databases with a saved folder that is %s and never opens the folder picker",
+        async (_name, saved, known, imports) => {
+            mocks.linkedCollectionsSupported.mockResolvedValue(false);
+            mocks.downloadDestinationIsKnown.mockResolvedValue(known);
+            store.set(downloadDestinationAtom, saved);
+            mocks.publishDatabaseList.mockResolvedValue({
+                databases: [
+                    { ...database("lichess", "ann_lichess"), collection: undefined },
+                    { ...database("chesscom", "ben_chesscom"), collection: undefined },
+                ],
+                collections: [],
+                unread: [],
+            });
+
+            await syncDownloadedAccounts(store, mutate, new AbortController().signal);
+
+            expect(mocks.importAccountGames).toHaveBeenCalledTimes(imports);
+            expect(mocks.issueDownloadDestination).not.toHaveBeenCalled();
+            expect(store.get(downloadDestinationAtom)).toEqual(saved);
+            expect(mocks.warnSafely).not.toHaveBeenCalled();
+        },
+    );
+
     test("reads nothing without a connected account", async () => {
         store.set(sessionsAtom, []);
         await syncDownloadedAccounts(store, mutate, new AbortController().signal);
@@ -184,6 +216,18 @@ describe("syncDownloadedAccounts", () => {
         await syncDownloadedAccounts(store, mutate, controller.signal);
         expect(mocks.prepareAccountCollection).toHaveBeenCalledOnce();
     });
+});
+
+test("a background download without a saved folder says that it was skipped", async () => {
+    mocks.linkedCollectionsSupported.mockResolvedValue(false);
+    const plain = { ...database("lichess", "ann_lichess"), collection: undefined };
+    const account = {
+        provider: "lichess",
+        username: "Ann",
+        title: "Ann",
+        database: plain as never,
+    } as const;
+    expect(await downloadInAccountTurn(store, account, { mutate })).toEqual({ status: "skipped" });
 });
 
 test("a download waiting for its turn stays marked while another one of the account ends", async () => {

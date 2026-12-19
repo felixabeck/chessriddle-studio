@@ -72,9 +72,11 @@ function isPathRef(value: unknown): value is PathRef {
     );
 }
 
-async function ensureDownloadDestination(store: Store): Promise<PathRef> {
+/** The saved download folder, or the one the user picks now; `null` when `mayAsk` is off. */
+async function ensureDownloadDestination(store: Store, mayAsk: boolean): Promise<PathRef | null> {
     const current = store.get(downloadDestinationAtom);
     if (isPathRef(current) && (await tauri.downloadDestinationIsKnown(current))) return current;
+    if (!mayAsk) return null;
     if (current !== null) store.set(downloadDestinationAtom, null);
     const result = await tauri.issueDownloadDestination();
     store.set(downloadDestinationAtom, result);
@@ -118,7 +120,7 @@ export async function ensureAccountDatabaseHandle(
 
 export type AccountDownloadResult =
     | { status: "finished" }
-    /** Another download of the account runs, or there is no library folder to save into. */
+    /** Another download of the account runs, or there is no folder to save into. */
     | { status: "skipped" }
     /** The account has a plain database that the user must first link to a file. */
     | { status: "migration-required"; workspace: FileWorkspaceHandle };
@@ -153,13 +155,17 @@ async function importAccount(
               database: await ensureAccountDatabaseHandle(database?.file, username, provider),
               title: title + (provider === "lichess" ? " Lichess" : " Chess.com"),
           };
+    // Only a download the user asked for may open the folder picker.
+    const destination =
+        preparation?.destination ?? (await ensureDownloadDestination(store, !background));
+    if (!destination) return { status: "skipped" };
     await runAccountImport(
         store,
         {
             provider,
             account: username,
             accountHandle: handle ?? null,
-            destination: preparation?.destination ?? (await ensureDownloadDestination(store)),
+            destination,
             pendingBatch: preparation?.pendingBatch ?? null,
             sinceMs: since ? BigInt(Number(since)) : null,
             target,
