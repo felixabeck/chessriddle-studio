@@ -21592,3 +21592,13 @@ Former private decision identifier: d-20261029-14
 * **Supersedes:** -
 * **Decided by:** Claude Code (Opus 5.5) drain, full auto, 2026-12-19 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"ec4579295ce9abaeaf01f92b406f13426c9581be396e7931c748a766f3b6d6bb","input_sha256":"a47dbc2d650cdf0b62997412916a67b5b30c3df019a7683be299cfaecebe3003","kind":"mutation-receipt","operation":"fa6c2e90146f1416b793869f419e50632d9e2195a52045ebf5c4afc828bf6e99","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-16"],"target":"decisions-ledger","v":1} -->
+
+### d-20261219-13 — Which number does a linked collection's game have after its file was written?
+
+* **Question:** Every write to a linked PGN file rebuilt its search index and gave every game a new number. Review row hints, lesson and note origins and `<alias>:<id>` names then named no game until the next background review pass, so a Coach comment on one game made the next game note fail with "no longer where it was reviewed".
+* **Governs:** src-tauri/src/db/linked_collections.rs
+* **Chosen:** The rebuild gives a game its number again when its text is unchanged, or when its players, date, time, start position and main line are (`PriorNumbers`). Numbers stay in file order, so the first game without one ends the reuse and it and every later game count on above all earlier numbers. An explicit renumber still numbers 1 to N. `ScoresheetPhotos` is emptied with the games, so a kept number never keeps the photo of an earlier text.
+* **Rejected:** Looking the game up again by players, date and moves in each Coach tool: every other holder of a number would stay broken, and the batch of one call would search the collection once per game. Reusing numbers after an insertion: the game list's default order would no longer be the file's order.
+* **Reason:** The number was the one unstable part; the review's key covers only the start position and main line and was never invalidated. Reversal path: insert with `insert_to_db` again and drop `PriorNumbers`; readers already treat a missing number as a moved game.
+* **Decided by:** Felix approved fixing it ("Do everything as you recommend"); Claude Code (Opus 5.5) chose the technical shape, 2026-12-19 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a54d8d3898a0c08eb7ede03c2adf336d6bdb4df8fa14d0a8dc3bf9481d04d16f","input_sha256":"90ac0f905ec9cd3671ba3918516e4bce850009e9eea5fd0e466b376a99b97082","kind":"mutation-receipt","operation":"782dec3a8bb0e0e2cc2e0b50d6f50f0719f9efcfff3ebbfa644ff445f3c7051f","options":{"section":null},"request_id_sha256":null,"results":["d-20261219-13"],"target":"decisions-ledger","v":1} -->
