@@ -35383,3 +35383,19 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Proof:** `gh run view 50473010199 --log-failed`
 * **CI run:** 50473010199
 * **Repair owner:** 1739e9ae-041f-48af-af48-0e70167aa0f6 on tuxedo-atlas, 2026-12-19T11:08:07Z
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### e2e de-DE "scaled" verdict picture of the training tab depends on where test clicks left the scroll areas
+
+* **ID:** f-20261219-04 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Impact class:** tooling
+* **Found by:** Claude Code 2026-12-19, red `e2e (1/3)` on e8826408a (`chessriddle-training.spec.ts`, "de-DE scaled: solving, verdict and tab ownership"); the desktop picture failed the same way in run 50465851305
+* **CI run:** 50473010199
+* **Where:** `e2e/chessriddle-training.spec.ts`, the `verdict.png` capture
+* **Failure scenario:** Playwright scrolls the areas around the notation to reach a move mark while the list turns its page. The final offset depends on that timing, and the picture differs by thousands of pixels.
+* **Defect:** the capture never set the positions of scroll areas the application does not scroll.
+* **Next step:** reset them and centre the list before the capture.
+* **Proof:** disturbed list offsets before the clicks give one picture.
