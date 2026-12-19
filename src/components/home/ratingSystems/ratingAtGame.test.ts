@@ -43,6 +43,8 @@ describe("fideKindForGame", () => {
         ["Blitz", "blitz"],
         ["Rapid", "rapid"],
         ["Classical", "standard"],
+        ["Bullet", "blitz"],
+        ["Armageddon", "blitz"],
     ])("%s is %s", (control, kind) => {
         expect(fideKindForGame(control)).toBe(kind);
     });

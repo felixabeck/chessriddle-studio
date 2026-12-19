@@ -28,7 +28,7 @@ use std::io::Read;
 use crate::infra::fs::atomic_replace;
 
 const MAGIC: &[u8; 4] = b"ECSI";
-const VERSION: u32 = 10;
+const VERSION: u32 = 11;
 const ARCHIVE_ALIGNMENT: usize = 16;
 const HEADER_SIZE: usize = 32;
 const CHUNK_HEADER_SIZE: usize = 16;
@@ -2886,11 +2886,12 @@ mod tests {
         assert_eq!(first, second);
     }
 
-    /// Versions 7 and 8 lack the signature segments and version 9 the per-entry time classes:
-    /// all three are regenerated, never read.
+    /// Versions 7 and 8 lack the signature segments, version 9 the per-entry time classes, and
+    /// version 10 read time controls in minutes as seconds (f-20261218-13): all four are
+    /// regenerated, never read.
     #[test]
-    fn version_7_to_9_headers_are_rejected() {
-        for version in [7_u32, 8, 9] {
+    fn version_7_to_10_headers_are_rejected() {
+        for version in [7_u32, 8, 9, 10] {
             let dir = tempdir().unwrap();
             let path = dir.path().join("old.ecsi");
             SearchIndexChunk::default().write_to(&path).unwrap();

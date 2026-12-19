@@ -69,6 +69,7 @@ const MAX_TIME_CONTROL_DIGITS: usize = 6;
 
 /// One period of a `TimeControl` tag: `[moves/]seconds[+increment]`.
 struct Period {
+    moves: Option<u64>,
     seconds: u64,
     increment: u64,
 }
@@ -103,35 +104,159 @@ fn parse_period(field: &str) -> Option<Period> {
         return None;
     }
     Some(Period {
+        moves,
         seconds,
         increment: increment.unwrap_or(0),
     })
 }
 
-/// The class of a PGN `TimeControl` tag, or `None` when it does not parse ("?", "-", "*180",
+/// Nobody starts a game with less than this, so a smaller base time is in minutes.
+const SHORTEST_BASE_SECONDS: u64 = 15;
+/// Below this base time an increment of [`LONG_INCREMENT_SECONDS`] or more shows that the base is
+/// in minutes.
+const BLITZ_BASE_SECONDS: u64 = 180;
+const LONG_INCREMENT_SECONDS: u64 = 5;
+
+/// Whether a PGN base time, meant to be seconds, was written in minutes, as over-the-board
+/// databases often do: "3+2", "15+10" and "90+30", while "60+1" and "30+0" are the bullet games
+/// they say they are. `isBaseInMinutes` in `src/utils/timeControl.ts`.
+fn is_base_in_minutes(seconds: u64, increment: u64) -> bool {
+    seconds != 0
+        && (seconds < SHORTEST_BASE_SECONDS
+            || (seconds < BLITZ_BASE_SECONDS && increment >= LONG_INCREMENT_SECONDS))
+}
+
+/// "90 + 30" as "90+30"; anything else unchanged.
+fn without_spaces_around_increment(time_control: &str) -> std::borrow::Cow<'_, str> {
+    let all_digits =
+        |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    match time_control.split_once('+') {
+        Some((base, increment))
+            if all_digits(base.trim_end()) && all_digits(increment.trim_start()) =>
+        {
+            format!("{}+{}", base.trim_end(), increment.trim_start()).into()
+        }
+        _ => time_control.into(),
+    }
+}
+
+/// The class of a game whose estimated length is `seconds`, by the Coach's thresholds.
+fn class_for_seconds(seconds: u64) -> ReviewTimeClass {
+    match seconds {
+        0..180 => ReviewTimeClass::Bullet,
+        180..480 => ReviewTimeClass::Blitz,
+        480..1500 => ReviewTimeClass::Rapid,
+        _ => ReviewTimeClass::Classical,
+    }
+}
+
+/// The moves the first period's increment is counted for.
+const MOVES_FOR_INCREMENT: u64 = 40;
+
+fn is_word_byte(character: Option<char>) -> bool {
+    character.is_some_and(|character| character.is_ascii_alphanumeric() || character == '_')
+}
+
+/// Whether `rest` starts with a minute unit: "min", an "m" ending the word, or one prime ("90'").
+fn starts_with_minute_unit(rest: &str) -> bool {
+    let mut characters = rest.chars();
+    match characters.next() {
+        Some('m') => rest.starts_with("min") || !is_word_byte(characters.next()),
+        Some('\'' | '’' | '′') => !matches!(characters.next(), Some('\'' | '’' | '′')),
+        _ => false,
+    }
+}
+
+/// Whether `rest` starts with a second unit: "sec", an "s" ending the word, a double prime or a
+/// double quote ("30''", "30\"").
+fn starts_with_second_unit(rest: &str) -> bool {
+    let mut characters = rest.chars();
+    match characters.next() {
+        Some('s') => rest.starts_with("sec") || !is_word_byte(characters.next()),
+        Some('"' | '”' | '″') => true,
+        _ => ["''", "’’", "′′"].iter().any(|unit| rest.starts_with(unit)),
+    }
+}
+
+/// The first number of one to three digits in `text` that a unit follows, after any blanks.
+/// `MINUTES_IN_WORDS` and `SECONDS_IN_WORDS` in `src/utils/timeControl.ts`.
+fn number_before_unit(text: &str, starts_with_unit: fn(&str) -> bool) -> Option<u64> {
+    let bytes = text.as_bytes();
+    let mut start = 0;
+    while start < bytes.len() {
+        if !bytes[start].is_ascii_digit() {
+            start += 1;
+            continue;
+        }
+        let end = bytes[start..]
+            .iter()
+            .position(|byte| !byte.is_ascii_digit())
+            .map_or(bytes.len(), |length| start + length);
+        if end - start <= 3 && starts_with_unit(text[end..].trim_start()) {
+            return text[start..end].parse().ok();
+        }
+        start = end;
+    }
+    None
+}
+
+/// Words that name a class in a `TimeControl` tag, checked in this order.
+/// `TIME_CONTROL_WORDS` in `src/utils/timeControl.ts`.
+const TIME_CONTROL_WORDS: [(ReviewTimeClass, &[&str]); 4] = [
+    (ReviewTimeClass::Bullet, &["bullet"]),
+    (ReviewTimeClass::Blitz, &["blitz", "armageddon"]),
+    (ReviewTimeClass::Rapid, &["rapid", "schnell"]),
+    (ReviewTimeClass::Classical, &["classical", "standard"]),
+];
+
+/// The class of a PGN `TimeControl` tag, or `None` when it tells none ("?", "-", "*180",
 /// anything malformed). The same rule as `classifyReviewTimeControl` in
-/// `src/utils/timeControl.ts`, which classifies the Coach's games: the base seconds of every
-/// period plus 40 times the first period's increment, below 180 s bullet, below 480 s blitz,
-/// below 1,500 s rapid, otherwise classical. This module's tests repeat that file's test cases.
+/// `src/utils/timeControl.ts`, which classifies the Coach's games; both are tested with
+/// the cases in `src/utils/timeControl.cases.json`:
+///
+/// * PGN notation: the base seconds of every period plus 40 times the first period's increment.
+///   A lone period without a move count whose base is clearly minutes ([`is_base_in_minutes`])
+///   counts its base in minutes.
+/// * Minutes in words ("90 min + 30 sec", "90' + 30''"): the minutes plus 40 times the seconds.
+/// * Otherwise a word naming a speed ("Rapid"), see [`TIME_CONTROL_WORDS`].
+///
+/// A length below 180 s is bullet, below 480 s blitz, below 1,500 s rapid, otherwise classical.
 pub(crate) fn classify_time_control(time_control: &str) -> Option<ReviewTimeClass> {
     let time_control = time_control.trim();
     if time_control.is_empty() {
         return None;
     }
-    let mut total = 0u64;
-    let mut first_increment = None;
-    for field in time_control.split(':') {
-        let period = parse_period(field)?;
-        total += period.seconds;
-        first_increment.get_or_insert(period.increment);
+    let notation = without_spaces_around_increment(time_control);
+    if let Some(periods) = notation
+        .split(':')
+        .map(parse_period)
+        .collect::<Option<Vec<_>>>()
+    {
+        let (first, later) = periods.split_first()?;
+        let first_seconds = if later.is_empty()
+            && first.moves.is_none()
+            && is_base_in_minutes(first.seconds, first.increment)
+        {
+            first.seconds * 60
+        } else {
+            first.seconds
+        };
+        let later_seconds: u64 = later.iter().map(|period| period.seconds).sum();
+        return Some(class_for_seconds(
+            first_seconds + later_seconds + MOVES_FOR_INCREMENT * first.increment,
+        ));
     }
-    total += 40 * first_increment.unwrap_or(0);
-    Some(match total {
-        0..180 => ReviewTimeClass::Bullet,
-        180..480 => ReviewTimeClass::Blitz,
-        480..1500 => ReviewTimeClass::Rapid,
-        _ => ReviewTimeClass::Classical,
-    })
+    let lower = time_control.to_lowercase();
+    if let Some(minutes) = number_before_unit(&lower, starts_with_minute_unit) {
+        let increment = number_before_unit(&lower, starts_with_second_unit).unwrap_or(0);
+        return Some(class_for_seconds(
+            minutes * 60 + MOVES_FOR_INCREMENT * increment,
+        ));
+    }
+    TIME_CONTROL_WORDS
+        .iter()
+        .find(|(_, words)| words.iter().any(|word| lower.contains(word)))
+        .map(|(class, _)| *class)
 }
 
 /// The classes an event's name names, as a bit set; 0 when it names none.
@@ -159,91 +284,27 @@ mod tests {
     use super::*;
     use ReviewTimeClass::{Blitz, Bullet, Classical, Rapid};
 
-    /// The cases of `classifyReviewTimeControl` in `src/utils/timeControl.test.ts`, in its order.
-    #[test]
-    fn time_control_tags_classify_like_the_coach() {
-        let cases: [(&str, Option<ReviewTimeClass>); 52] = [
-            ("179", Some(Bullet)),
-            ("180", Some(Blitz)),
-            ("479", Some(Blitz)),
-            ("480", Some(Rapid)),
-            ("1499", Some(Rapid)),
-            ("1500", Some(Classical)),
-            ("60+1", Some(Bullet)),
-            ("120+1", Some(Bullet)),
-            ("140+1", Some(Blitz)),
-            ("180+0", Some(Blitz)),
-            ("180+2", Some(Blitz)),
-            ("300+3", Some(Blitz)),
-            ("300+5", Some(Rapid)),
-            ("600+0", Some(Rapid)),
-            ("600+5", Some(Rapid)),
-            ("900+10", Some(Rapid)),
-            ("900+15", Some(Classical)),
-            ("1800+0", Some(Classical)),
-            ("0+5", Some(Blitz)),
-            ("40/179", Some(Bullet)),
-            ("40/180", Some(Blitz)),
-            ("40/600", Some(Rapid)),
-            ("40/5400+30", Some(Classical)),
-            ("1/86400", Some(Classical)),
-            ("1/172800", Some(Classical)),
-            ("1/259200", Some(Classical)),
-            ("1/604800", Some(Classical)),
-            ("1/1209600", Some(Classical)),
-            ("40/100:79", Some(Bullet)),
-            ("40/100:80", Some(Blitz)),
-            ("40/300:300+5", Some(Rapid)),
-            ("40/300+10:300", Some(Rapid)),
-            ("40/600+15:300", Some(Classical)),
-            ("40/100+2:200", Some(Blitz)),
-            ("", None),
-            ("   ", None),
-            ("-", None),
-            ("?", None),
-            ("0+0", None),
-            ("abc", None),
-            ("300+", None),
-            ("40/300:bad", None),
-            ("1/31536001", None),
-            ("1800+86401", None),
-            // Beyond the shared list: FIDE's classical control and surrounding blanks.
-            ("40/7200:3600", Some(Classical)),
-            ("40/5400+30:1800+30", Some(Classical)),
-            (" 300+3 ", Some(Blitz)),
-            ("60", Some(Bullet)),
-            ("600+5", Some(Rapid)),
-            ("300", Some(Blitz)),
-            ("31536000", Some(Classical)),
-            ("1209600+30", Some(Classical)),
-        ];
-        for (tag, expected) in cases {
-            assert_eq!(classify_time_control(tag), expected, "{tag:?}");
-        }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct TimeControlCase {
+        time_control: String,
+        time_class: Option<ReviewTimeClass>,
     }
 
+    /// The cases `classifyReviewTimeControl` is tested with in `src/utils/timeControl.test.ts`.
     #[test]
-    fn malformed_time_control_tags_have_no_class() {
-        for tag in [
-            "",
-            "*180",
-            "0",
-            "0+0",
-            "abc",
-            "300+",
-            "+5",
-            "123456789",
-            "1234567/60",
-            "300+1234567",
-            "501/7200",
-            "0/7200",
-            "31536001",
-            "300+86401",
-            "40/",
-            "300:",
-            "3e2",
-        ] {
-            assert_eq!(classify_time_control(tag), None, "{tag:?}");
+    fn time_control_tags_classify_like_the_coach() {
+        let cases: Vec<TimeControlCase> =
+            serde_json::from_str(include_str!("../../../src/utils/timeControl.cases.json"))
+                .expect("the shared cases are valid JSON");
+        assert!(cases.len() > 90);
+        for case in cases {
+            assert_eq!(
+                classify_time_control(&case.time_control),
+                case.time_class,
+                "{:?}",
+                case.time_control
+            );
         }
     }
 
@@ -252,6 +313,18 @@ mod tests {
         assert_eq!(
             game_time_class_mask(Some("5400+30"), Some("World Blitz Championship")),
             time_class_bit(Classical)
+        );
+    }
+
+    #[test]
+    fn a_tag_in_minutes_or_words_decides_before_the_event_name() {
+        assert_eq!(
+            game_time_class_mask(Some("90+30"), Some("Bundesliga Rapid")),
+            time_class_bit(Classical)
+        );
+        assert_eq!(
+            game_time_class_mask(Some("Rapid"), Some("Open")),
+            time_class_bit(Rapid)
         );
     }
 

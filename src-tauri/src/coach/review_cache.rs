@@ -41,11 +41,12 @@ const CACHE_SIDE_FILES: &[&str] = &[
 ];
 const CACHE_REQUIRED_TABLES: &[&str] =
     &["Analyses", "GameSummaries", "GameSheets", "FormerGameIds"];
-const SCHEMA_VERSION: i32 = 5;
+const SCHEMA_VERSION: i32 = 6;
 const SCHEMA_VERSION_V1: i32 = 1;
 const SCHEMA_VERSION_V2: i32 = 2;
 const SCHEMA_VERSION_V3: i32 = 3;
 const SCHEMA_VERSION_V4: i32 = 4;
+const SCHEMA_VERSION_V5: i32 = 5;
 /// Tables a version-1 file must hold before it migrates (kept apart from
 /// [`CACHE_REQUIRED_TABLES`], which names the tables of [`SCHEMA_VERSION`]).
 const CACHE_V1_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
@@ -55,6 +56,9 @@ const CACHE_V2_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries"];
 const CACHE_V3_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries", "GameSheets"];
 /// Tables a version-4 file must hold before it migrates.
 const CACHE_V4_REQUIRED_TABLES: &[&str] = &["Analyses", "GameSummaries", "GameSheets"];
+/// Tables a version-5 file must hold before it migrates.
+const CACHE_V5_REQUIRED_TABLES: &[&str] =
+    &["Analyses", "GameSummaries", "GameSheets", "FormerGameIds"];
 /// Version 2 adds the player's rating, the opponent's rating and the platform per game (step 3c).
 const V2_ADDITIONS_SQL: &str = "ALTER TABLE GameSummaries ADD COLUMN UserRating INTEGER; \
      ALTER TABLE GameSummaries ADD COLUMN OpponentRating INTEGER; \
@@ -119,28 +123,41 @@ const FORMER_GAME_IDS_SQL: &str = concat!(
 const V3_ADDITIONS_SQL: &str = GAME_SHEETS_SQL;
 /// The longest `timeControl` a stored summary document carries uncut
 /// (`MAX_STORED_TIME_CONTROL_LENGTH` in `src/utils/coach/reviewDocuments.ts`); a tag of that length
-/// may have been cut, so the version 4 repair does not classify it.
+/// may have been cut, so the reclassifying repairs (versions 4 and 6) do not classify it.
 const MAX_STORED_TIME_CONTROL_BYTES: usize = 128;
 
 /// Version 4 gives a class to reviewed games stored without one whose `TimeControl` tag the
 /// classifier reads now: before f-20261215-06 a one-day bound on a period refused Chess.com's
 /// daily games of two days or more per move (`1/259200`), so they matched no time-class filter.
-/// The class comes from [`crate::db::time_class::classify_time_control`], the renderer's rule;
-/// the column and the document's `timeClass` change together, and a tag that still does not parse
-/// stays unclassified. A changed game's sheet is deleted, because its line names the class
-/// ("unknown"); the next pass builds it again.
 fn reclassify_unclassified_summaries(connection: &Connection) -> rusqlite::Result<()> {
+    reclassify_summaries(connection, true)
+}
+
+/// Version 6 classifies every reviewed game again: before f-20261218-13 a tag written in minutes
+/// ("90+30") counted as seconds and a tag in words ("Rapid") had no class.
+fn reclassify_all_summaries(connection: &Connection) -> rusqlite::Result<()> {
+    reclassify_summaries(connection, false)
+}
+
+/// Stores the class [`crate::db::time_class::classify_time_control`], the renderer's rule, gives
+/// a reviewed game's `TimeControl` tag where it differs from the stored one (with
+/// `only_unclassified`, only for games stored without a class). The column and the document's
+/// `timeClass` change together, and a tag that does not parse keeps what it has. A changed game's
+/// sheet is deleted, because its line names the class; the next pass builds it again.
+fn reclassify_summaries(connection: &Connection, only_unclassified: bool) -> rusqlite::Result<()> {
     let rows = connection
         .prepare(
-            "SELECT SourceId, ContentId, json_extract(Document, '$.timeControl') FROM GameSummaries \
-             WHERE State = 'reviewed' AND TimeClass IS NULL AND json_valid(Document) \
+            "SELECT SourceId, ContentId, json_extract(Document, '$.timeControl'), TimeClass \
+             FROM GameSummaries \
+             WHERE State = 'reviewed' AND (?1 = 0 OR TimeClass IS NULL) AND json_valid(Document) \
                AND json_type(Document, '$.timeControl') = 'text'",
         )?
-        .query_map([], |row| {
+        .query_map([only_unclassified], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -151,13 +168,16 @@ fn reclassify_unclassified_summaries(connection: &Connection) -> rusqlite::Resul
     )?;
     let mut delete_sheet =
         connection.prepare("DELETE FROM GameSheets WHERE SourceId = ?1 AND ContentId = ?2")?;
-    for (source_id, content_id, time_control) in rows {
+    for (source_id, content_id, time_control, stored_class) in rows {
         if time_control.len() >= MAX_STORED_TIME_CONTROL_BYTES {
             continue;
         }
         let Some(class) = crate::db::time_class::classify_time_control(&time_control) else {
             continue;
         };
+        if stored_class.as_deref() == Some(class.as_str()) {
+            continue;
+        }
         let changed = update.execute(params![
             source_id,
             content_id,
@@ -210,10 +230,17 @@ const CACHE_MIGRATION_STEPS: &[CacheMigrationStep] = &[
     },
     CacheMigrationStep {
         from_version: SCHEMA_VERSION_V4,
-        to_version: SCHEMA_VERSION,
+        to_version: SCHEMA_VERSION_V5,
         from_required_tables: CACHE_V4_REQUIRED_TABLES,
         additions_sql: FORMER_GAME_IDS_SQL,
         repair: None,
+    },
+    CacheMigrationStep {
+        from_version: SCHEMA_VERSION_V5,
+        to_version: SCHEMA_VERSION,
+        from_required_tables: CACHE_V5_REQUIRED_TABLES,
+        additions_sql: "",
+        repair: Some(reclassify_all_summaries),
     },
 ];
 /// Maximum failed attempts before a game stops being offered again until `rules_version` changes (O7).
@@ -5204,19 +5231,27 @@ mod tests {
         assert_eq!(CACHE_MIGRATION_STEPS[2].from_version, SCHEMA_VERSION_V3);
         assert_eq!(CACHE_MIGRATION_STEPS[2].to_version, SCHEMA_VERSION_V4);
         assert_eq!(CACHE_MIGRATION_STEPS[3].from_version, SCHEMA_VERSION_V4);
-        assert_eq!(CACHE_MIGRATION_STEPS[3].to_version, SCHEMA_VERSION);
+        assert_eq!(CACHE_MIGRATION_STEPS[3].to_version, SCHEMA_VERSION_V5);
         assert_eq!(
             CACHE_MIGRATION_STEPS[3].from_required_tables,
             CACHE_V4_REQUIRED_TABLES
         );
         assert!(!CACHE_V4_REQUIRED_TABLES.contains(&"FormerGameIds"));
+        assert_eq!(CACHE_MIGRATION_STEPS[4].from_version, SCHEMA_VERSION_V5);
+        assert_eq!(CACHE_MIGRATION_STEPS[4].to_version, SCHEMA_VERSION);
+        assert_eq!(
+            CACHE_MIGRATION_STEPS[4].from_required_tables,
+            CACHE_V5_REQUIRED_TABLES
+        );
+        assert_eq!(CACHE_V5_REQUIRED_TABLES, CACHE_REQUIRED_TABLES);
+        assert_eq!(CACHE_MIGRATION_STEPS.len(), 5);
         assert_eq!(
             CACHE_MIGRATION_STEPS[2].from_required_tables,
             CACHE_V3_REQUIRED_TABLES
         );
         assert!(!CACHE_V2_REQUIRED_TABLES.contains(&"GameSheets"));
         assert!(CACHE_REQUIRED_TABLES.contains(&"GameSheets"));
-        assert_eq!(SCHEMA_VERSION, 5);
+        assert_eq!(SCHEMA_VERSION, 6);
     }
 
     /// A version-3 cache holding reviewed games stored before f-20261215-06: daily controls of
@@ -5332,13 +5367,12 @@ mod tests {
         assert_eq!(stored_time_class(&db_path, '4'), classical);
         assert_eq!(stored_time_class(&db_path, '5'), classical);
         // An unreadable tag, a game that was not reviewed, a possibly cut tag, a non-text tag
-        // and a document that would outgrow 4 KiB stay without a class; a classified game keeps
-        // its class even when its tag would classify otherwise.
+        // and a document that would outgrow 4 KiB stay without a class. Version 4 leaves a
+        // classified game alone; version 6 then gives it the class its tag has.
         for key in ['6', '7', '8', '9', 'c'] {
             assert_eq!(stored_time_class(&db_path, key), (None, None), "{key}");
         }
-        let blitz = Some("blitz".to_string());
-        assert_eq!(stored_time_class(&db_path, 'b'), (blitz.clone(), blitz));
+        assert_eq!(stored_time_class(&db_path, 'b'), classical);
         let malformed: (Option<String>, String) = Connection::open(&db_path)
             .unwrap()
             .query_row(
@@ -5351,7 +5385,8 @@ mod tests {
             malformed,
             (None, r#"{"timeControl":"1/259200","#.to_string())
         );
-        // The reclassified game's sheet (its line said "unknown") is built again; the others stay.
+        // The reclassified games' sheets (their lines named the old class) are built again; the
+        // other stays.
         let sheets: Vec<String> = Connection::open(&db_path)
             .unwrap()
             .prepare("SELECT ContentId FROM GameSheets ORDER BY ContentId")
@@ -5360,7 +5395,7 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(sheets, vec![hex_key('b'), hex_key('c')]);
+        assert_eq!(sheets, vec![hex_key('c')]);
         let window = cache
             .query_reviewed_window(ReviewedWindowQuery {
                 rules_version: 1,
@@ -5376,7 +5411,7 @@ mod tests {
             .map(|row| row.content_id.clone())
             .collect();
         keys.sort();
-        assert_eq!(keys, vec![hex_key('4'), hex_key('5')]);
+        assert_eq!(keys, vec![hex_key('4'), hex_key('5'), hex_key('b')]);
     }
 
     #[tokio::test]
@@ -6341,6 +6376,65 @@ mod tests {
             content_named_by(&cache, &hex_key('1')).await,
             Some(hex_key('2'))
         );
+    }
+
+    #[tokio::test]
+    async fn version_5_cache_migrates_reading_time_controls_in_minutes_and_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, db_path) = fresh_cache(&dir);
+        // The cache creates its file on first use.
+        assert_eq!(cache.get_analysis(hex_key('a'), 1).await.unwrap(), None);
+        drop(cache);
+        let conn = Connection::open(&db_path).unwrap();
+        // Stored by the old rule: "90+30" as 1,290 s (rapid), "Rapid" without a class; "180+2"
+        // and an unreadable tag keep what they have.
+        for (key, time_class, time_control) in [
+            ('1', Some("rapid"), "90+30"),
+            ('2', None, "Rapid"),
+            ('3', Some("blitz"), "180+2"),
+            ('4', None, "?"),
+        ] {
+            let document = format!(r#"{{"timeControl":"{time_control}","timeClass":null}}"#);
+            conn.execute(
+                "INSERT INTO GameSummaries (SourceId, ContentId, State, RulesVersion, DateKey, \
+                 GameTime, TimeClass, UserSide, RowNumberHint, FailedAttempts, UnseenPasses, \
+                 Document, UpdatedAt) \
+                 VALUES ('src', ?1, 'reviewed', 1, '20261120', NULL, ?2, 'white', 9, 0, 0, \
+                 json_set(?3, '$.timeClass', ?2), 9)",
+                params![hex_key(key), time_class, document],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO GameSheets (SourceId, ContentId, SheetVersion, SheetAttempts) \
+                 VALUES ('src', ?1, 1, 0)",
+                params![hex_key(key)],
+            )
+            .unwrap();
+        }
+        conn.execute_batch("PRAGMA user_version = 5;").unwrap();
+        drop(conn);
+
+        let (cache, _) = fresh_cache(&dir);
+        assert_eq!(
+            cache.get_analysis(hex_key('a'), 1).await.unwrap(),
+            None,
+            "the cache opens"
+        );
+        assert_eq!(user_version(&db_path), SCHEMA_VERSION);
+        let class = |name: &str| (Some(name.to_string()), Some(name.to_string()));
+        assert_eq!(stored_time_class(&db_path, '1'), class("classical"));
+        assert_eq!(stored_time_class(&db_path, '2'), class("rapid"));
+        assert_eq!(stored_time_class(&db_path, '3'), class("blitz"));
+        assert_eq!(stored_time_class(&db_path, '4'), (None, None));
+        let sheets: Vec<String> = Connection::open(&db_path)
+            .unwrap()
+            .prepare("SELECT ContentId FROM GameSheets ORDER BY ContentId")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(sheets, vec![hex_key('3'), hex_key('4')]);
     }
 
     #[tokio::test]

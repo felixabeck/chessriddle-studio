@@ -15,6 +15,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The official FIDE history now appears by itself when the player's games name one FIDE ID. For other players, "Show official FIDE rating" lets you choose the FIDE player once, and Studio remembers it.
 - Games played online have their own "Online" choice with results only, because their ratings come from different scales.
 - Time controls written in minutes, such as "90+30" or "15+10", are now read correctly: "Fill missing ratings" and "Replace ratings with FIDE" took a 90+30 game for rapid. Replacing also no longer skips over-the-board tournaments that Lichess relayed.
+- The board explorer's time-control buttons, the player card's time-control filter and the Coach read those time controls the same way, and also a time control in words such as "90 min + 30 sec" or "Rapid". In "Lumbra + Lichess", Classical used to miss about 180,000 games written as 90+30 or 60+30, and Rapid missed about 50,000 written as 15+10 or 10+5. Each database's search index is built once more on its next search, and the Coach puts your reviewed games under their right time control by itself.
 
 ### Chess books
 
