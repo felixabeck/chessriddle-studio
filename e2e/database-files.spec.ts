@@ -4634,7 +4634,7 @@ async function expectExplorerSourcesAligned(page: Page, columns: number) {
     }
 }
 
-/** A size "sm" source select at the default root font: `SOURCE_SELECT_HEIGHT` in `DatabasePanel.tsx`. */
+/** A size "sm" source select at the default root font: `SOURCE_SELECT_HEIGHT` in `ExplorerSourceControls.tsx`. */
 const SOURCE_SELECT_HEIGHT_PX = 36;
 
 /**
