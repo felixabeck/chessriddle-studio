@@ -7,7 +7,7 @@ import { DATABASE_LIST_KEY } from "@/hooks/useDatabaseList";
 import { recordDatabaseWrite } from "@/platform/databaseWrites";
 import { sessionsAtom } from "@/state/atoms";
 import type { ProgressEvent } from "@/bindings";
-import { sessionsSchema } from "@/utils/session";
+import { playerGroups, sessionsSchema } from "@/utils/session";
 
 const mocks = vi.hoisted(() => ({
   getDatabases: vi.fn(),
@@ -2052,4 +2052,125 @@ test("the rating fill gets the own writable sources only while the user has one 
   await renderDatabases();
   await vi.waitFor(() => expect(mocks.personalCardFillSources).toHaveBeenCalled());
   expect(mocks.personalCardFillSources.mock.lastCall![0]).toEqual([]);
+});
+
+/** Statistics reads that a test answers one by one, in call order. */
+function heldStatistics() {
+  const answers: ((won: number) => Promise<void>)[] = [];
+  mocks.getPlayersGameInfo.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        answers.push((won) =>
+          act(async () => resolve({ site_stats_data: [{ site: "Lichess", daily: [{ won }] }] })),
+        );
+      }),
+  );
+  return answers;
+}
+
+test("a changed database is read again behind the card, which stays mounted", async () => {
+  const answers = heldStatistics();
+  await renderDatabases();
+  await vi.waitFor(() => expect(answers).toHaveLength(1));
+  expect(displayedProgress()).toContain("Home.Databases.ProcessingGames");
+  await answers[0](1);
+  const card = container.querySelector("[data-testid='statistics']");
+  expect(card?.textContent).toContain('"won":1');
+
+  // A finished download records the write and publishes a listing with more games.
+  await act(async () => recordDatabaseWrite([database("db-1").file]));
+  await act(
+    async () =>
+      void (await swrMutate(
+        DATABASE_LIST_KEY,
+        {
+          databases: [{ ...database("db-1"), game_count: 3 }],
+          unread: [],
+          root: { id: { id: "listing-test-root" }, kind: "databaseRoot" as const },
+        },
+        { revalidate: false },
+      )),
+  );
+  await vi.waitFor(() => expect(answers.length).toBeGreaterThan(1));
+  expect(container.querySelector("[data-testid='statistics']")).toBe(card);
+  expect(displayedProgress()).not.toContain("Home.Databases.ProcessingGames");
+
+  for (const answer of answers.slice(1)) await answer(2);
+  await vi.waitFor(() => expect(card?.textContent).toContain('"won":2'));
+  expect(container.querySelector("[data-testid='statistics']")).toBe(card);
+});
+
+test("another player's summary is not shown while the selected player's is read", async () => {
+  getDefaultStore().set(sessionsAtom, [
+    session,
+    {
+      alias: "Bob",
+      updatedAt: 1,
+      lichess: { username: "bob", account: { id: "bob", username: "bob" } },
+    },
+  ]);
+  mocks.getDatabases.mockResolvedValue({
+    databases: [database("db-1"), { ...database("db-3"), filename: "bob_lichess.db3" }],
+    unread: [],
+    root: { id: { id: "listing-test-root" }, kind: "databaseRoot" as const },
+  });
+  const answers = heldStatistics();
+  await renderDatabases();
+  await vi.waitFor(() => expect(answers).toHaveLength(1));
+  await answers[0](1);
+  expect(displayedProgress()).toContain('"won":1');
+
+  const bob = playerGroups(getDefaultStore().get(sessionsAtom))[1].key;
+  await act(async () => mocks.setPlayerKey?.(bob));
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  expect(displayedProgress()).not.toContain('"won":1');
+  expect(displayedProgress()).toContain("Home.Databases.ProcessingGames");
+});
+
+test("the first games of an account show the progress instead of the empty message", async () => {
+  mocks.query_players.mockResolvedValueOnce({ data: [], count: 0 });
+  const answers = heldStatistics();
+  await renderDatabases();
+  await vi.waitFor(() => expect(displayedProgress()).toContain("Home.Databases.Empty.Title"));
+
+  await act(async () => recordDatabaseWrite([database("db-1").file]));
+  await vi.waitFor(() => expect(answers).toHaveLength(1));
+  expect(displayedProgress()).not.toContain("Home.Databases.Empty.Title");
+  expect(displayedProgress()).toContain("Home.Databases.ProcessingGames");
+});
+
+test("a summary is not shown while another account of the player is read for the first time", async () => {
+  const other = {
+    alias: "Magnus",
+    updatedAt: 1,
+    lichess: { username: "other", account: { id: "other", username: "other" } },
+  };
+  getDefaultStore().set(sessionsAtom, [session]);
+  mocks.getDatabases.mockResolvedValue({
+    databases: [database("db-1"), { ...database("db-3"), filename: "other_lichess.db3" }],
+    unread: [],
+    root: { id: { id: "listing-test-root" }, kind: "databaseRoot" as const },
+  });
+  const answers = heldStatistics();
+  await renderDatabases();
+  await vi.waitFor(() => expect(answers).toHaveLength(1));
+  await answers[0](1);
+  expect(displayedProgress()).toContain('"won":1');
+
+  await act(async () => getDefaultStore().set(sessionsAtom, [session, other]));
+  await vi.waitFor(() => expect(answers.length).toBeGreaterThan(1));
+  expect(displayedProgress()).not.toContain('"won":1');
+  expect(displayedProgress()).toContain("Home.Databases.ProcessingGames");
+});
+
+test("a summary that cannot be read again gives way to the failure", async () => {
+  mocks.getPlayersGameInfo.mockResolvedValueOnce({ site_stats_data: [] });
+  await renderDatabases();
+  await vi.waitFor(() => expect(displayedProgress()).toContain("player-card"));
+
+  // The failure that escapes the per-database collection, as in the test of a first read above.
+  mocks.getPlayersGameInfo.mockRejectedValue(new Error("Analysis cancelled"));
+  await act(async () => recordDatabaseWrite([database("db-1").file]));
+  await vi.waitFor(() => expect(displayedProgress()).toContain("Home.Databases.Failed.Title"));
+  expect(displayedProgress()).not.toContain("player-card");
 });

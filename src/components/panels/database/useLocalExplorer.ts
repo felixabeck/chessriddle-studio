@@ -1,9 +1,10 @@
 import { useId } from "react";
 import type { NormalizedGame, PositionStats } from "@/bindings";
 import { useTranslation } from "react-i18next";
-import useSWR from "swr/immutable";
+import { unstable_serialize } from "swr";
 import { inlineFailureMessage } from "@/components/files/notifyError";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
+import { useSameSubjectSWR } from "@/hooks/useSameSubjectSWR";
 import { useDatabaseContentRevision } from "@/state/linkedCollections";
 import { type LocalOptions, searchPosition } from "@/utils/db";
 import { dateOrderKey } from "@/utils/pgnDate";
@@ -70,25 +71,28 @@ export function useLocalExplorer(
     const { t } = useTranslation();
     const { revision, unavailable } = useDatabaseContentRevision(options.path);
     const dbType = { type: "local", options } as const;
-    const key =
-        enabled && options.path && !unavailable && revision
-            ? ([dbType, ...revision] as const)
-            : null;
+    const active = enabled && !!options.path;
+    const key = active && !unavailable && revision ? ([dbType, ...revision] as const) : null;
     const owner = useNativeRequestOwner(key);
-    const { data, isLoading, error } = useSWR<Awaited<ReturnType<typeof fetchLocalOpening>>, Error>(
+    const { data, isLoading, error } = useSameSubjectSWR(
         key,
+        // Another position or filter loads anew; only changed games leave the result in place.
+        active ? unstable_serialize(dbType) : "",
         () => owner!.run((signal) => fetchLocalOpening(options, id, signal)),
     );
-    return {
-        openings: data?.openings ?? [],
-        games: data?.games ?? [],
-        loading: isLoading || (enabled && !!options.path && !unavailable && revision === null),
-        error: unavailable
+    const failure =
+        active && unavailable
             ? t("Collections.Unavailable", {
                   defaultValue:
                       "The search index is unavailable. Retry, or select the collection's source file again.",
               })
-            : inlineFailureMessage(error, "database", t("Databases.LoadError.Title")),
+            : inlineFailureMessage(error, "database", t("Databases.LoadError.Title"));
+    const result = failure === undefined ? data : undefined;
+    return {
+        openings: result?.openings ?? [],
+        games: result?.games ?? [],
+        loading: !result && (isLoading || (active && !unavailable && revision === null)),
+        error: failure,
         progressId: id,
     };
 }

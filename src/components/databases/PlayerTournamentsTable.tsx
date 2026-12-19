@@ -3,12 +3,12 @@ import { Eye } from "lucide-react";
 import { DataTable, type DataTableSortStatus } from "mantine-datatable";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import useSWRImmutable from "swr/immutable";
 import type { NormalizedGame, PlayerTournament } from "@/bindings";
 import { IconAction } from "@/components/common/IconAction";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { inlineFailureMessage } from "@/components/files/notifyError";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
+import { useSameSubjectSWR } from "@/hooks/useSameSubjectSWR";
 import { failureUnlessCancelled } from "@/platform/errors";
 import { useDatabaseContentRevision } from "@/state/linkedCollections";
 import { databaseHandleKey, getPlayerTournamentGames } from "@/utils/db";
@@ -123,8 +123,11 @@ function TournamentGames({ record }: { record: TournamentRecord }) {
       ? (["player-tournament-games", source.file, row.id, ids, ...revision] as const)
       : null;
   const owner = useNativeRequestOwner(requestKey);
-  const { data, error } = useSWRImmutable(requestKey, ([, file, eventId, playerIds]) =>
-    owner!.run((signal) => getPlayerTournamentGames(file, eventId, playerIds, signal)),
+  const { data, error } = useSameSubjectSWR(
+    requestKey,
+    `${databaseHandleKey(source.file)}:${row.id}:${ids.join()}`,
+    ([, file, eventId, playerIds]) =>
+      owner!.run((signal) => getPlayerTournamentGames(file, eventId, playerIds, signal)),
   );
   const gameOpen = useOpenDatabaseGame((game: NormalizedGame) => ({
     game,

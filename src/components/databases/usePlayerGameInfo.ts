@@ -1,15 +1,21 @@
-import useSWRImmutable from "swr/immutable";
 import type { DatabaseHandle, PlayerGameInfo } from "@/bindings";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
-import { errorUnlessCancelled, safeFailureContext, warnSafely } from "@/platform/errors";
+import { useSameSubjectSWR } from "@/hooks/useSameSubjectSWR";
+import {
+    errorUnlessCancelled,
+    failureUnlessCancelled,
+    safeFailureContext,
+    warnSafely,
+} from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
+import { databaseHandleKey } from "@/utils/db";
 import { useDatabaseContentRevision } from "@/state/linkedCollections";
 
 export type PlayerGameInfoState = {
     info: PlayerGameInfo | undefined;
     /**
-     * True until the database's revision is known and its statistics have arrived; false for an
-     * unreadable index, which `unavailable` reports instead.
+     * True until the database's revision is known and its first statistics have arrived; false for
+     * an unreadable index, which `unavailable` reports instead.
      */
     loading: boolean;
     error: unknown;
@@ -18,7 +24,8 @@ export type PlayerGameInfoState = {
 };
 
 /**
- * One player's game statistics in one database, re-read when the database's content changes.
+ * One player's game statistics in one database, re-read when the database's content changes. The
+ * statistics before stay until the new ones arrive.
  * Nothing is asked without a database or a player.
  */
 export function usePlayerGameInfo(
@@ -31,8 +38,9 @@ export function usePlayerGameInfo(
             ? (["player-game-info", file, player, ...revision] as const)
             : null;
     const requestOwner = useNativeRequestOwner(requestKey);
-    const { data, isLoading, error } = useSWRImmutable(
+    const { data, isLoading, error } = useSameSubjectSWR(
         requestKey,
+        file ? `${databaseHandleKey(file)}:${player}` : "",
         ([, database, id]) =>
             requestOwner!.run((signal) =>
                 tauri.getPlayersGameInfo(crypto.randomUUID(), database, id, { signal }),
@@ -49,9 +57,10 @@ export function usePlayerGameInfo(
             },
         },
     );
+    const info = unavailable || failureUnlessCancelled(error) ? undefined : data;
     return {
-        info: data,
-        loading: !unavailable && (isLoading || (file !== null && revision === null)),
+        info,
+        loading: !unavailable && !info && (isLoading || (file !== null && revision === null)),
         error,
         unavailable,
     };

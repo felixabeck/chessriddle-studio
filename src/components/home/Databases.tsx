@@ -15,10 +15,10 @@ import { useAtomValue } from "jotai";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { unstable_serialize } from "swr";
-import useSWRImmutable from "swr/immutable";
 import type { PlayerGameInfo } from "@/bindings";
 import { notifyListenerError } from "@/components/files/notifyError";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
+import { useSameSubjectSWR } from "@/hooks/useSameSubjectSWR";
 import { useDatabaseWritesRevision } from "@/platform/databaseWrites";
 import { failureUnlessCancelled, logFailureSafely, safeFailureContext } from "@/platform/errors";
 import { listingFailure } from "@/components/files/listingFailure";
@@ -154,6 +154,14 @@ interface PersonalSummary {
   failed: PersonalDatabase["db"][];
 }
 
+/** What a summary is about: the player and the accounts, whatever their databases hold. */
+function personalSummarySubject(playerKey: string, databases: PersonalDatabase[]): string {
+  return JSON.stringify([
+    playerKey,
+    ...databases.map(({ provider, username }) => [provider, username]).sort(),
+  ]);
+}
+
 function StatisticsNotice({
   failed,
   incomplete = false,
@@ -273,16 +281,17 @@ function Databases() {
   );
   const personalKey =
     playerDatabases && playerKey
-      ? ["personalInfo", playerKey, playerDatabases, personalRevision]
+      ? (["personalInfo", playerKey, playerDatabases, personalRevision] as const)
       : null;
   const personalOwner = useNativeRequestOwner(personalKey);
   const {
-    data: personalInfo,
+    data: latestInfo,
     isLoading,
     error,
-  } = useSWRImmutable<PersonalSummary>(
+  } = useSameSubjectSWR(
     personalKey,
-    ([, requestedKey, playerDatabases, revision]: [string, string, PersonalDatabase[], number]) =>
+    playerDatabases ? personalSummarySubject(playerKey, playerDatabases) : "",
+    ([, requestedKey, playerDatabases, revision]): Promise<PersonalSummary> =>
       personalOwner!.run(async (signal) => {
         const progressKey = personalInfoProgressKey(requestedKey, playerDatabases, revision);
         const map = new Map<string, number>();
@@ -359,6 +368,13 @@ function Databases() {
   );
 
   const loadError = listingError ?? failureUnlessCancelled(error);
+  // A changed database is read again behind the card, which keeps its filters and open menus.
+  // Only a summary without games gives way to the progress of the new read. A failed listing
+  // refresh keeps SWR's previous rows, so they are not shown as current.
+  const personalInfo =
+    !loadError && latestInfo && !(isLoading && latestInfo.entries.length === 0)
+      ? latestInfo
+      : undefined;
   const [progress, setProgress] = useState<{ owner: Map<string, number>; value: number } | null>(
     null,
   );
@@ -392,8 +408,7 @@ function Databases() {
 
   return (
     <>
-      {/* A failed listing refresh keeps SWR's previous rows, so do not paint them as current. */}
-      {isLoading && databases && !listingError && (
+      {isLoading && databases && !listingError && !personalInfo && (
         <Paper
           h="100%"
           shadow="sm"
@@ -432,8 +447,7 @@ function Databases() {
           {t("Home.Databases.Failed.Title")}
         </Text>
       )}
-      {!listingError &&
-        personalInfo &&
+      {personalInfo &&
         (personalInfo.entries.length === 0 ? (
           <Paper
             h="100%"

@@ -256,6 +256,48 @@ test("sample options distinguish cache entries and the last subscriber cancels w
   await act(async () => pending.resolve([[], []]));
 });
 
+test("changed games keep the result until the new one arrives; another position or filter, a failure or a lost index clears it", async () => {
+  const shown = () => JSON.parse(container.textContent!);
+  mocks.linked = false;
+  mocks.searchPosition.mockResolvedValueOnce([[opening(1)], []]);
+  await render(true, false);
+
+  const fresh = deferred<[PositionStats[], []]>();
+  mocks.searchPosition.mockReturnValueOnce(fresh.promise);
+  await act(async () => recordDatabaseWrite([options.path]));
+  expect(mocks.searchPosition).toHaveBeenCalledTimes(2);
+  expect(shown()).toMatchObject({ openings: [{ white: 1 }], loading: false });
+  await act(async () => fresh.resolve([[opening(2)], []]));
+  expect(shown().openings[0].white).toBe(2);
+
+  mocks.searchPosition.mockRejectedValueOnce(new Error("Search failed"));
+  await act(async () => recordDatabaseWrite([options.path]));
+  expect(shown()).toMatchObject({ openings: [], error: "Databases.LoadError.Title" });
+
+  mocks.searchPosition.mockResolvedValueOnce([[opening(3)], []]);
+  await act(async () => recordDatabaseWrite([options.path]));
+  expect(shown().openings[0].white).toBe(3);
+  mocks.unavailable = true;
+  await render(true, false);
+  expect(shown()).toMatchObject({ openings: [], error: "Collections.Unavailable" });
+
+  mocks.unavailable = false;
+  await render(true, false);
+  expect(shown().openings[0].white).toBe(3);
+  mocks.unavailable = true;
+  await render(true, false, "start", false);
+  expect(shown()).toEqual({ openings: [], games: [], loading: false, progressId: "progress" });
+  mocks.unavailable = false;
+  await render(true, false);
+  expect(shown().openings[0].white).toBe(3);
+  mocks.searchPosition.mockReturnValueOnce(new Promise(() => undefined));
+  await render(true, false, "start", true, "elo");
+  expect(shown()).toMatchObject({ openings: [], loading: true });
+  mocks.searchPosition.mockReturnValueOnce(new Promise(() => undefined));
+  await render(true, false, "next");
+  expect(shown()).toMatchObject({ openings: [], loading: true });
+});
+
 function opening(white: number): PositionStats {
   return {
     move: "e4",

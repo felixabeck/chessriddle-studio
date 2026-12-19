@@ -1,13 +1,14 @@
 import type { TFunction } from "i18next";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import useSWRImmutable from "swr/immutable";
 import type { DatabaseHandle, PlayerTournament } from "@/bindings";
 import { inlineFailureMessage } from "@/components/files/notifyError";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
+import { useSameSubjectSWR } from "@/hooks/useSameSubjectSWR";
 import { failureUnlessCancelled } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { useDatabaseContentRevision } from "@/state/linkedCollections";
+import { databaseHandleKey } from "@/utils/db";
 
 /** One database and the ids its player (or the user) has there. */
 export type PlayerTournamentSource = {
@@ -52,8 +53,9 @@ export function unavailableIndexMessage(t: TFunction): string {
 }
 
 /**
- * One source's tournaments, keyed by its database content revision. A cancelled read stays
- * loading; only a real failure gives a (typed) message. A `null` source reads nothing (`idle`).
+ * One source's tournaments, keyed by its database content revision; the rows before stay until the
+ * new ones arrive. A cancelled read changes nothing; only a real failure gives a (typed) message.
+ * A `null` source reads nothing (`idle`).
  */
 export function usePlayerTournamentRows(
     source: PlayerTournamentSource | null,
@@ -67,8 +69,11 @@ export function usePlayerTournamentRows(
             ? (["player-tournaments", source.file, ids, ...revision] as const)
             : null;
     const owner = useNativeRequestOwner(requestKey);
-    const { data, error } = useSWRImmutable(requestKey, ([, file, requested]) =>
-        owner!.run((signal) => tauri.getPlayerTournaments(file, requested, { signal })),
+    const { data, error } = useSameSubjectSWR(
+        requestKey,
+        source ? `${databaseHandleKey(source.file)}:${ids.join()}` : "",
+        ([, file, requested]) =>
+            owner!.run((signal) => tauri.getPlayerTournaments(file, requested, { signal })),
     );
     const failure =
         source && unavailable

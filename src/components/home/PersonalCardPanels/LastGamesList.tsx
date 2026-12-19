@@ -1,12 +1,13 @@
 import { Box, Group, Loader, Stack, Text, UnstyledButton } from "@mantine/core";
 import { useTranslation } from "react-i18next";
-import useSWRImmutable from "swr/immutable";
 import type { DatabaseHandle, NormalizedGame, Player } from "@/bindings";
 import { useOpenDatabaseGame } from "@/components/common/useOpenDatabaseGame";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
+import { useSameSubjectSWR } from "@/hooks/useSameSubjectSWR";
 import { errorUnlessCancelled } from "@/platform/errors";
 import { useDatabaseContentRevision } from "@/state/linkedCollections";
 import { query_games } from "@/utils/db";
+import { capabilityKey } from "@/utils/pathCapabilities";
 import classes from "./LastGamesList.module.css";
 
 const LAST_GAMES_LIMIT = 10;
@@ -20,8 +21,9 @@ function LastGamesList({ player, file }: { player: Pick<Player, "id">; file: Dat
       ? (["player-last-games", file, player.id, ...revision] as const)
       : null;
   const requestOwner = useNativeRequestOwner(requestKey);
-  const { data, error, isLoading } = useSWRImmutable(
+  const { data, error, isLoading } = useSameSubjectSWR(
     requestKey,
+    `${capabilityKey(file)}:${player.id}`,
     ([, database, playerId]) =>
       requestOwner!.run((signal) =>
         query_games(
@@ -47,7 +49,7 @@ function LastGamesList({ player, file }: { player: Pick<Player, "id">; file: Dat
   // A cancellation with nothing cached and nothing loading renders nothing; cached games and a
   // resumed fetch's loading state stay visible.
   if (error && visibleError === null && !isLoading && !data) return null;
-  const loading = isLoading || revision === null;
+  const loading = !data && (isLoading || revision === null);
 
   return (
     <Stack gap="xs" data-last-games>

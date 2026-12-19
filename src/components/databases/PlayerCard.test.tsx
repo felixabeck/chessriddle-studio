@@ -233,6 +233,36 @@ test("a write to the player's database refetches game info and a write to anothe
   await vi.waitFor(() => expect(mocks.getPlayersGameInfo).toHaveBeenCalledTimes(2));
 });
 
+test("new games leave the card mounted until their statistics arrive; a failed read replaces it", async () => {
+  mocks.getPlayersGameInfo.mockResolvedValueOnce({ site_stats_data: [{ site: "before" }] });
+  await renderPlayerCard();
+  await vi.waitFor(() => expect(container.textContent).toContain("player-card"));
+
+  let arrive!: (info: unknown) => void;
+  mocks.getPlayersGameInfo.mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)));
+  await act(async () => recordDatabaseWrite([file]));
+  await vi.waitFor(() => expect(mocks.getPlayersGameInfo).toHaveBeenCalledTimes(2));
+  expect(container.textContent).toContain("player-card");
+  expect(container.textContent).not.toContain("Databases.Player.ProcessingData");
+
+  const after = { site_stats_data: [{ site: "after" }] };
+  await act(async () => arrive(after));
+  await vi.waitFor(() => expect(mocks.personalCard.mock.calls.at(-1)?.[0].info).toBe(after));
+  expect(mocks.cardMounts).toBe(1);
+
+  mocks.getPlayersGameInfo.mockRejectedValueOnce(new Error("database is locked"));
+  await act(async () => recordDatabaseWrite([file]));
+  await vi.waitFor(() => expect(container.textContent).toContain("Databases.LoadError.Title"));
+  expect(container.textContent).not.toContain("player-card");
+
+  mocks.getPlayersGameInfo.mockResolvedValue(after);
+  await act(async () => recordDatabaseWrite([file]));
+  await vi.waitFor(() => expect(container.textContent).toContain("player-card"));
+  mocks.unavailable = true;
+  await act(async () => recordDatabaseWrite([file]));
+  expect(container.textContent).toBe("Collections.Unavailable");
+});
+
 const onlineFile: DatabaseHandle = { id: { id: "online-db" }, kind: "database" };
 const accounts = [{ provider: "lichess", username: "Thomzilla" }] as const;
 const boardInfo = { site_stats_data: [] };
@@ -372,6 +402,8 @@ test("another player gets a freshly mounted card", async () => {
   await renderPlayerCard();
   expect(mocks.cardMounts).toBe(1);
 
+  let arrive!: (info: unknown) => void;
+  mocks.getPlayersGameInfo.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
   await act(async () => {
     root.render(
       <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
@@ -379,6 +411,9 @@ test("another player gets a freshly mounted card", async () => {
       </SWRConfig>,
     );
   });
+  // The first player's statistics never show under the second one's name.
+  expect(container.textContent).toBe("Databases.Player.ProcessingData");
+  await act(async () => arrive(boardInfo));
   await vi.waitFor(() => expect(mocks.cardMounts).toBe(2));
 });
 

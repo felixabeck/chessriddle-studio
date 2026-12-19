@@ -228,7 +228,8 @@ test("a write to the player's database refetches last games and a write to anoth
   await vi.waitFor(() => expect(container.textContent).toContain("Hikaru"));
   expect(mocks.queryGames).toHaveBeenCalledOnce();
 
-  mocks.queryGames.mockResolvedValue({ data: [second], count: 1 });
+  let arrive!: (page: unknown) => void;
+  mocks.queryGames.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
   await act(async () => {
     recordDatabaseWrite([{ id: { id: "other-last-games-db" }, kind: "database" }]);
   });
@@ -239,8 +240,26 @@ test("a write to the player's database refetches last games and a write to anoth
   await act(async () => {
     recordDatabaseWrite([file]);
   });
+  await vi.waitFor(() => expect(mocks.queryGames).toHaveBeenCalledTimes(2));
+  // The games before stay until the new ones arrive.
+  expect(container.textContent).toContain("Hikaru");
+  expect(container.textContent).not.toContain("Common.Loading");
+  await act(async () => arrive({ data: [second], count: 1 }));
   await vi.waitFor(() => expect(container.textContent).toContain("Nepo"));
-  expect(mocks.queryGames).toHaveBeenCalledTimes(2);
+  expect(container.textContent).not.toContain("Hikaru");
+
+  mocks.queryGames.mockRejectedValue(new Error("database is locked"));
+  await act(async () => recordDatabaseWrite([file]));
+  await vi.waitFor(() => expect(container.textContent).toContain("LastGamesError"));
+  expect(container.textContent).not.toContain("Nepo");
+
+  mocks.queryGames.mockResolvedValue({ data: [second], count: 1 });
+  await act(async () => recordDatabaseWrite([file]));
+  await vi.waitFor(() => expect(container.textContent).toContain("Nepo"));
+  mocks.unavailable = true;
+  await act(async () => recordDatabaseWrite([file]));
+  expect(container.textContent).toContain("Collections.Unavailable");
+  expect(container.textContent).not.toContain("Nepo");
 });
 
 test("renders returned games in order and opens the clicked row", async () => {

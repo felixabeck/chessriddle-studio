@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   getPlayerTournamentGames: vi.fn(),
   activate: vi.fn(),
   unavailable: false,
+  writes: 0,
   openTarget: null as null | ((game: NormalizedGame) => { database?: DatabaseHandle | null }),
 }));
 
@@ -46,7 +47,7 @@ vi.mock("@/hooks/useNativeRequestOwner", () => ({
 }));
 vi.mock("@/state/linkedCollections", () => ({
   useDatabaseContentRevision: () => ({
-    revision: [null, 0] as const,
+    revision: [null, mocks.writes] as const,
     unavailable: mocks.unavailable,
   }),
 }));
@@ -124,6 +125,7 @@ beforeEach(() => {
   mocks.getPlayerTournamentGames.mockReset();
   mocks.activate.mockReset();
   mocks.unavailable = false;
+  mocks.writes = 0;
   mocks.openTarget = null;
   host = document.createElement("div");
   document.body.append(host);
@@ -231,6 +233,63 @@ describe("PlayerTournamentsTable", () => {
     await act(async () => open?.click());
     expect(mocks.activate).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
     expect(mocks.openTarget?.(game({ id: 1 })).database).toBe(fileA);
+  });
+
+  test("new games leave the rows and the expanded games in place until theirs arrive", async () => {
+    mocks.getPlayerTournaments.mockResolvedValueOnce([tournament({})]);
+    mocks.getPlayerTournamentGames.mockResolvedValueOnce([game({ black: "Rival" })]);
+    const cache = new Map();
+    const show = async () => {
+      await act(async () =>
+        root.render(
+          <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
+            <MantineProvider>
+              <PlayerTournamentsTable sources={[{ file: fileA, playerIds: [7] }]} />
+            </MantineProvider>
+          </SWRConfig>,
+        ),
+      );
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    };
+    await show();
+    await act(async () => bodyRows()[0].click());
+    await vi.waitFor(() =>
+      expect(host.querySelector("[data-player-tournament-games]")?.textContent).toContain("Rival"),
+    );
+    const games = host.querySelector("[data-player-tournament-games]");
+
+    mocks.getPlayerTournaments.mockReturnValue(new Promise(() => undefined));
+    mocks.getPlayerTournamentGames.mockReturnValue(new Promise(() => undefined));
+    mocks.writes = 1;
+    await show();
+    expect(mocks.getPlayerTournaments).toHaveBeenCalledTimes(2);
+    expect(mocks.getPlayerTournamentGames).toHaveBeenCalledTimes(2);
+    expect(bodyRows()[0].textContent).toContain("Open");
+    expect(host.querySelector("[data-player-tournament-games]")).toBe(games);
+
+    // A failure replaces what was shown: first the expanded games, then the rows.
+    mocks.getPlayerTournamentGames.mockRejectedValue(new Error("database is locked"));
+    mocks.writes = 2;
+    await show();
+    expect(host.querySelector("[data-player-tournament-games-error]")).not.toBeNull();
+    expect(host.querySelector("[data-player-tournament-games]")).toBeNull();
+    mocks.getPlayerTournaments.mockRejectedValue(new Error("database is locked"));
+    mocks.writes = 3;
+    await show();
+    expect(host.querySelector("[data-player-tournaments-failed]")).not.toBeNull();
+    expect(host.querySelector(".mantine-datatable")).toBeNull();
+
+    // So does an index that can no longer be read.
+    mocks.getPlayerTournaments.mockResolvedValue([tournament({})]);
+    mocks.writes = 4;
+    await show();
+    expect(bodyRows()[0].textContent).toContain("Open");
+    mocks.unavailable = true;
+    await show();
+    expect(host.querySelector("[data-player-tournaments-failed]")?.textContent).toBe(
+      "Collections.Unavailable",
+    );
+    expect(host.querySelector(".mantine-datatable")).toBeNull();
   });
 
   test("a failed expansion shows the failure, not a partial list", async () => {

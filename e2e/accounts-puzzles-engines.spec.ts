@@ -1305,18 +1305,22 @@ for (const corner of [
                 list_workspace_databases: {
                     result: { entries: [summaryLichessDatabase, otherDatabase], unread: [] },
                 },
+                // The download at start reads the listing and the statistics again during the test.
                 get_db_info: {
-                    // One shared listing reads each database once, in listing order.
-                    results: [
-                        summaryLichessInfo,
-                        { ...summaryLichessInfo, filename: otherDatabase.filename },
-                    ],
-                    result: { ...summaryLichessInfo, filename: otherDatabase.filename },
+                    byDatabase: {
+                        "summary-lichess": summaryLichessInfo,
+                        "summary-other": {
+                            ...summaryLichessInfo,
+                            filename: otherDatabase.filename,
+                        },
+                    },
                 },
                 get_players: { result: { data: [{ id: 7, name: "alex", elo: 1500 }], count: 1 } },
                 get_players_game_info: {
-                    outcomes: [{ result: summaryStatistics }, { result: otherStatistics }],
-                    error: "Unexpected extra statistics read",
+                    byDatabase: {
+                        "summary-lichess": summaryStatistics,
+                        "summary-other": otherStatistics,
+                    },
                 },
             },
         });
