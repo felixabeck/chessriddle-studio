@@ -26,6 +26,7 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { WindowResizeHandles } from "@/components/WindowResizeHandles";
 import NavigationRow from "@/components/tabs/NavigationRow";
 import { TabCommandsProvider, useTabCommands } from "@/components/tabs/TabCommands";
+import { useAccountStartSync } from "@/hooks/useAccountStartSync";
 import { useIncomingGameLinks } from "@/components/tabs/useIncomingGameLinks";
 import { useOsPgnDrop } from "@/components/library/osPgnDrop";
 import { usePhotoDropRouter } from "@/components/coach/photoDropRouting";
@@ -171,6 +172,7 @@ function RootShell() {
   );
   const { newTab, newAnalysis, showPageTab } = useTabCommands();
   useIncomingGameLinks();
+  useAccountStartSync();
   useOsPgnDrop();
   usePhotoDropRouter();
 

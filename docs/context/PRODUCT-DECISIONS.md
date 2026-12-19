@@ -1922,3 +1922,15 @@ finding ids and date.
 - **Ruled out for now:** ChessBase's blue and green comment colours. Structure should carry the overview, and colour already marks move quality and the Coach. It is the next step if moves still drown in long comments.
 - **Decided by the implementing session (not Felix's words):** in a repertoire with named positions the header button still folds the headings alone, as decided on 2026-12-02 ("Repertoire overview E1: Collapse all"); its side lines have their own arrows. A side line that starts at a named position folds at its heading only. Three plain moves or fewer have no arrow, since folding would hide nothing. In such a repertoire the row above the moves keeps to the user's own position names ("Repertoire overview E2: the path of names"); in a game with side lines it also stands on the main line ("Main line"), so the list never jumps under the mouse.
 - **Date:** 2026-12-19.
+
+## 2026-12-19 — Own games opened from the browser extension are the stored games of the account
+
+- **Question:** After an online game, must the user download the account's games again and look for the game in the Library, or can the browser extension's button lead straight to a copy that keeps the analysis, without duplicates?
+- **Choice (Felix, 2026-12-19, accepting the recommendation):**
+  - A finished game of a connected account whose games were downloaded before opens as the stored game of that account's file. Studio adds it first when it is missing, casual games included. Saving updates that copy.
+  - Other players' games open in an unsaved tab as before.
+  - Studio fetches new games of those accounts when it starts. The first download of an account stays the user's own click, because it can bring thousands of games.
+- **Felix's words (verbatim, 2026-12-19):** "in the future I want to play a game in Leaches and then directly open it via the browser extension to directly open it in studio and then analyze it directly in studio. Is it possible to then save it into the file of my online games so that I don't have to update it or how do you recommend doing this without duplicating games and to make it not too complicated." On the recommendation: "Do everything as you recommend."
+- **Ruled out:** Asking on each click where the game should be saved. Downloading all casual Lichess games with the account.
+- **Decided by the implementing session (not Felix's words):** a click waits at most 30 seconds for the stored game; then the game opens unsaved with a notice. The fetch at start shows nothing when it fails, and has no setting.
+- **Date:** 2026-12-19.

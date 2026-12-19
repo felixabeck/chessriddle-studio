@@ -2,7 +2,7 @@
 id: online-accounts
 title: 線上帳戶與對手備戰
 summary: 新增 Lichess 與 Chess.com 帳戶、下載您的對局，並將線上帳戶連結至資料庫棋手以研究對手開局。
-source: fb725d488406a0b7
+source: 4de88fe6f6163af4
 ---
 
 在 [[page:accounts]] ({{label:SideBar.Accounts}}) 上管理您的 Lichess 與 Chess.com 帳戶。
@@ -17,6 +17,7 @@ source: fb725d488406a0b7
 在 [[page:accounts]] 上的每張帳戶卡片中：
 - 點擊 {{label:Home.Accounts.UpdateStats}} 重新整理您的等級分與統計資料。
 - 點擊下載按鈕將您的對局下載至本機資料庫（後續下載只會擷取上次下載後的新對局）。
+- 首次下載之後，Studio 每次啟動時都會自動取得你的新對局。
 - 點擊 {{label:Home.Accounts.RemoveAccount}} 移除帳戶。
 - 下載對局後，[[page:accounts]] 右側會顯示您的個人統計資訊（{{label:Home.Personal.Overview}}、{{label:Home.Personal.Ratings}} 與 {{label:Home.Personal.Openings}}）。
 

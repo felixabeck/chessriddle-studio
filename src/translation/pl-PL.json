@@ -3089,6 +3089,8 @@
     "GameInfo.UntitledLine": "Rozdział bez nazwy",
     "GameInfo.WhiteElo": "Elo Białe",
     "GameLink.Failed": "Nie udało się otworzyć partii z {{site}}",
+    "GameLink.NotAdded": "Otwarto ją jako niezapisaną partię. Aby ją dodać, kliknij ponownie przycisk w przeglądarce za minutę.",
+    "GameLink.NotAddedTitle": "Nie dodano partii do pobranych partii",
     "GameLink.OpeningMessage": "Wczytywanie partii z {{site}}...",
     "GameLink.OpeningTitle": "Otwieranie partii",
     "GameNameModal.RenameLine": "Zmień nazwę rozdziału",

@@ -2,7 +2,7 @@
 id: online-accounts
 title: Nettkontoer og motstanderforberedelse
 summary: Legg til kontoer for Lichess og Chess.com, last ned partiene dine og koble nettkontoer til spillere i en database for å studere motstanderens åpninger.
-source: fb725d488406a0b7
+source: 4de88fe6f6163af4
 ---
 
 Administrer kontoene dine på Lichess og Chess.com under [[page:accounts]] ({{label:SideBar.Accounts}}).
@@ -17,6 +17,7 @@ Slik legger du til en konto:
 På hvert kontokort på [[page:accounts]]:
 - Klikk {{label:Home.Accounts.UpdateStats}} for å oppdatere rangeringene og statistikken din.
 - Klikk nedlastingsknappen for å laste ned partiene dine til en lokal database (senere nedlastinger henter bare nye partier siden forrige nedlasting).
+- Etter den første nedlastingen henter Studio de nye partiene dine av seg selv hver gang det starter.
 - Klikk {{label:Home.Accounts.RemoveAccount}} for å fjerne kontoen.
 - Når partier er lastet ned, viser høyre side av [[page:accounts]] din personlige statistikk ({{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} og {{label:Home.Personal.Openings}}).
 

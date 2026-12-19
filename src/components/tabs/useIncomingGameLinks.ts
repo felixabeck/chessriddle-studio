@@ -1,20 +1,22 @@
 import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
-import { useSetAtom } from "jotai";
+import { useSetAtom, useStore } from "jotai";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useSWRConfig } from "swr";
 import type { GameLink } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { warnSafely } from "@/platform/errors";
 import { error as logError } from "@/platform/native";
 import { tauri, tauriSubscriptions } from "@/platform/tauri";
 import { useTauriListener } from "@/platform/useTauriListener";
-import { tabsAtom } from "@/state/atoms";
+import { sessionsAtom, tabsAtom } from "@/state/atoms";
 import { parsePGN } from "@/utils/chess";
 import { ChessComGameResponseError, fetchChessComGamePgn } from "@/utils/chess.com/api";
 import { getLichessGame } from "@/utils/lichess/api";
-import { createTab, type SetTabs } from "@/utils/tabs";
+import { createTab } from "@/utils/tabs";
 import { getGameName } from "@/utils/treeReducer";
+import type { OwnGameLinkDeps } from "./ownGameLinks";
 
 /**
  * Serialises drains: `request()` starts one, and a request that arrives while one is running
@@ -44,13 +46,14 @@ export function createDrainScheduler(
     };
 }
 
-type OpenContext = {
-    setTabs: SetTabs;
-    showBoard: () => Promise<unknown>;
+type OpenContext = Omit<OwnGameLinkDeps, "signal"> & {
     t: (key: string, options?: Record<string, string>) => string;
 };
 
-/** Opens one linked game in a new analysis tab. Nothing else is started for it. */
+/**
+ * Opens one linked game: a game of the user's own accounts as its stored copy, any other in a new
+ * analysis tab. No report or engine is started for it.
+ */
 async function openGameLink(link: GameLink, context: OpenContext, signal: AbortSignal) {
     const { setTabs, showBoard, t } = context;
     const site = link.site === "lichess" ? "Lichess" : "Chess.com";
@@ -70,6 +73,14 @@ async function openGameLink(link: GameLink, context: OpenContext, signal: AbortS
                 : await fetchChessComGamePgn(link.game_type, link.game_id);
         const tree = await parsePGN(pgn);
         if (signal.aborted) return;
+        let notAdded = false;
+        if (context.store.get(sessionsAtom).length > 0) {
+            const { openOwnGameLink } = await import("./ownGameLinks");
+            const own = await openOwnGameLink({ link, pgn, tree }, { ...context, signal });
+            if (own.status === "handled" || signal.aborted) return;
+            if (own.status === "failed") throw own.error;
+            notAdded = own.status === "not-added";
+        }
         const id = await createTab({
             tab: { name: getGameName(tree.headers), type: "analysis" },
             setTabs,
@@ -78,7 +89,15 @@ async function openGameLink(link: GameLink, context: OpenContext, signal: AbortS
             signal,
         });
         // A declined tab has already been reported by the admission that declined it.
-        if (id !== null) await showBoard();
+        if (id === null) return;
+        if (notAdded) {
+            notifications.show({
+                color: "warning",
+                title: t("GameLink.NotAddedTitle"),
+                message: t("GameLink.NotAdded"),
+            });
+        }
+        await showBoard();
     } catch (cause) {
         if (signal.aborted) return;
         const title = t("GameLink.Failed", { site });
@@ -108,10 +127,19 @@ async function openGameLink(link: GameLink, context: OpenContext, signal: AbortS
  */
 export function useIncomingGameLinks() {
     const setTabs = useSetAtom(tabsAtom);
+    const store = useStore();
+    const { cache, mutate } = useSWRConfig();
     const navigate = useNavigate();
     const { t } = useTranslation();
     const context = useRef<OpenContext | null>(null);
-    context.current = { setTabs, showBoard: () => navigate({ to: "/" }), t };
+    context.current = {
+        setTabs,
+        store,
+        cache,
+        mutate,
+        showBoard: () => navigate({ to: "/" }),
+        t,
+    };
     const request = useRef<() => Promise<void>>(async () => undefined);
 
     useEffect(() => {

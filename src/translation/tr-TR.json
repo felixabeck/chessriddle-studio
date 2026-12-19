@@ -2853,6 +2853,8 @@
     "GameInfo.UntitledLine": "Adsız bölüm",
     "GameInfo.WhiteElo": "Beyaz Elo",
     "GameLink.Failed": "{{site}} oyunu açılamadı",
+    "GameLink.NotAdded": "Kaydedilmemiş oyun olarak açıldı. Eklemek için bir dakika sonra tarayıcınızdaki düğmeye yeniden tıklayın.",
+    "GameLink.NotAddedTitle": "Oyun indirilen oyunlarınıza eklenmedi",
     "GameLink.OpeningMessage": "Oyun {{site}} üzerinden yükleniyor...",
     "GameLink.OpeningTitle": "Oyun açılıyor",
     "GameNameModal.RenameLine": "Bölümü yeniden adlandır",

@@ -1,7 +1,12 @@
 import type { createStore } from "jotai";
 import type { AccountCompletion, AccountImportRequest } from "@/bindings";
 import { tauri, tauriSubscriptions, TauriCommandError } from "@/platform/tauri";
-import { markErrorReported } from "@/platform/errors";
+import {
+    isErrorReported,
+    markErrorReported,
+    safeFailureContext,
+    warnSafely,
+} from "@/platform/errors";
 import { notifyListenerError, notifyUnlessCancelled } from "@/components/files/notifyError";
 import { notifications } from "@mantine/notifications";
 import i18n from "@/i18n";
@@ -17,14 +22,8 @@ type Surface = {
 type Store = ReturnType<typeof createStore>;
 type AccountObserver = {
     observe: (key: string, surface: Surface) => () => void;
-    run: (request: AccountImportRequest) => Promise<void>;
+    run: (request: AccountImportRequest, quiet: boolean) => Promise<void>;
 };
-
-function report(error: unknown) {
-    notifyUnlessCancelled(i18n.t("Common.Error"), error, "database");
-    markErrorReported(error);
-    return error;
-}
 
 function createAccountObserver(store: Store): AccountObserver {
     const surfaces = new Map<string, Set<Surface>>();
@@ -37,6 +36,21 @@ function createAccountObserver(store: Store): AccountObserver {
     let unlisten: (() => void) | undefined;
     let initialization: Promise<void> | undefined;
     let active = true;
+    /** Accounts whose current run Studio started by itself: its failure goes to the log only. */
+    const quietRuns = new Set<string>();
+
+    function report(error: unknown, key: string) {
+        if (isErrorReported(error)) return error;
+        if (quietRuns.has(key)) {
+            warnSafely(
+                `Background download of ${key} failed: ${safeFailureContext(error).message}`,
+            );
+        } else {
+            notifyUnlessCancelled(i18n.t("Common.Error"), error, "database");
+        }
+        markErrorReported(error);
+        return error;
+    }
 
     function isSettledRunning(entry: AccountCompletion): boolean {
         if (entry.outcome.state !== "running") return false;
@@ -80,10 +94,8 @@ function createAccountObserver(store: Store): AccountObserver {
         if (!active || completion.outcome.state === "running") return Promise.resolve();
         const previous = applications.get(completion.id);
         if (previous?.attempt === completion.attempt) return previous.result;
-        const surface = surfaces
-            .get(accountCompletionKey(completion.request))
-            ?.values()
-            .next().value;
+        const key = accountCompletionKey(completion.request);
+        const surface = surfaces.get(key)?.values().next().value;
         if (!surface) return Promise.resolve();
         const failure =
             completion.outcome.state === "failed"
@@ -110,14 +122,14 @@ function createAccountObserver(store: Store): AccountObserver {
                     });
                 }
                 if (failure) {
-                    report(failure);
+                    report(failure, key);
                 } else if (completion.outcome.state === "succeeded") {
                     surface.collectionNotice(completion.outcome.result.collectionNotice);
                 }
                 try {
                     if (completion.publication) await surface.refresh(!!failure);
                 } catch (error) {
-                    throw report(error);
+                    throw report(error, key);
                 }
                 if (!active) return;
                 await tauri.acknowledgeAccountCompletion(completion.id);
@@ -125,14 +137,14 @@ function createAccountObserver(store: Store): AccountObserver {
                 if (!completion.deletionPending) {
                     store.set(accountCompletionsAtom, (previous) => {
                         const next = new Map(previous);
-                        next.delete(accountCompletionKey(completion.request));
+                        next.delete(key);
                         return next;
                     });
                 }
                 if (failure) throw failure;
             })
             .catch((error) => {
-                throw failure ? report(failure) : error;
+                throw failure ? report(failure, key) : error;
             })
             .finally(() => {
                 // Only unfinished deletion needs a local receipt. Other replays read native absence.
@@ -252,8 +264,10 @@ function createAccountObserver(store: Store): AccountObserver {
                 disposeIfIdle();
             };
         },
-        async run(request: AccountImportRequest) {
+        async run(request: AccountImportRequest, quiet: boolean) {
+            const key = accountCompletionKey(request);
             live++;
+            if (quiet) quietRuns.add(key);
             if (!initialization) void initialize().then(refresh).catch(notifyListenerError);
             try {
                 const completion = await tauri.importAccountGames(request);
@@ -265,6 +279,7 @@ function createAccountObserver(store: Store): AccountObserver {
                     throw new TauriCommandError(completion.outcome.result);
                 }
             } finally {
+                quietRuns.delete(key);
                 live--;
                 disposeIfIdle();
             }
@@ -287,7 +302,15 @@ export function observeAccountCompletions(store: Store, key: string, surface: Su
     return observerFor(store).observe(key, surface);
 }
 
-/** The caller still rejects with its own command-path error, marked by the shared reporter. */
-export async function runAccountImport(store: Store, request: AccountImportRequest): Promise<void> {
-    return observerFor(store).run(request);
+/**
+ * The caller still rejects with its own command-path error, marked by the shared reporter.
+ * `quiet` is for a run the user did not ask for: whichever surface applies it, a failure is
+ * logged instead of shown.
+ */
+export async function runAccountImport(
+    store: Store,
+    request: AccountImportRequest,
+    { quiet = false }: { quiet?: boolean } = {},
+): Promise<void> {
+    return observerFor(store).run(request, quiet);
 }

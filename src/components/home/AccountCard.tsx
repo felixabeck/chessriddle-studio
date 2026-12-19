@@ -1,4 +1,3 @@
-import { tauri } from "@/platform/tauri";
 import {
   Alert,
   Button,
@@ -13,7 +12,6 @@ import {
   useMatches,
 } from "@mantine/core";
 import { CollectionMigration } from "@/components/library/LinkedCollection";
-import { ensureFileWorkspace } from "@/utils/files";
 import {
   ArrowDownRight,
   ArrowRight,
@@ -24,14 +22,14 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import { useAtom, useAtomValue, useStore } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import { useNativeRequestOwner } from "@/hooks/useNativeRequestOwner";
 import { DATABASE_LIST_KEY, refreshDatabaseList } from "@/hooks/useDatabaseList";
 import { useProgress } from "@/hooks/useProgress";
-import type { AccountCompletion, DatabaseHandle, FileWorkspaceHandle, PathRef } from "@/bindings";
+import type { AccountCompletion, FileWorkspaceHandle } from "@/bindings";
 import { GamesLoadedProgress } from "@/components/common/GamesLoadedProgress";
 import { IconAction } from "@/components/common/IconAction";
 import { notifyUnlessCancelled, runUnlessCancelled } from "@/components/files/notifyError";
@@ -39,23 +37,13 @@ import {
   accountDownloadsInFlightAtom,
   accountDownloadsStartedEmptyAtom,
   accountCompletionsAtom,
-  downloadDestinationAtom,
 } from "@/state/atoms";
-import {
-  accountCompletionKey,
-  observeAccountCompletions,
-  runAccountImport,
-} from "@/state/accountCompletions";
+import { accountCompletionKey, observeAccountCompletions } from "@/state/accountCompletions";
+import { downloadAccountGames } from "@/state/accountDownload";
 import type { ManagedDatabaseInfo } from "@/utils/db";
-import { accountDatabaseFilename, type AccountDatabaseIssue } from "./accountDatabase";
-import {
-  listedDefaultDatabaseFolder,
-  inDatabaseFolder,
-  lookupDatabaseByFilename,
-} from "@/components/databases/databaseLookup";
-import i18n from "i18next";
+import type { AccountDatabaseIssue } from "./accountDatabase";
 import { capitalize } from "@/utils/format";
-import { logFailureSafely, runWithAppliedRecovery, safeFailureContext } from "@/platform/errors";
+import { logFailureSafely, safeFailureContext } from "@/platform/errors";
 import { SiteLogo } from "./SiteLogo";
 
 interface AccountCardProps {
@@ -86,42 +74,6 @@ interface AccountCardProps {
  */
 export function downloadProgressPercent(downloaded: number, total: number): number {
   return total === 0 ? 0 : (downloaded / total) * 100;
-}
-
-function isPathRef(value: unknown): value is PathRef {
-  return (
-    typeof value === "object" && value !== null && "id" in value && typeof value.id === "string"
-  );
-}
-
-export async function ensureAccountDatabaseHandle(
-  existing: DatabaseHandle | undefined,
-  title: string,
-  type: "lichess" | "chesscom",
-): Promise<DatabaseHandle> {
-  if (existing) return existing;
-  const root = (await tauri.getDatabaseWorkspace()).root;
-  const filename = accountDatabaseFilename(title, type);
-  const listing = await tauri.listWorkspaceDatabases(root);
-  // A re-download updates the account's database wherever the user put it. One that cannot be
-  // told apart from a copy, or may sit in a folder that could not be read, stops the download
-  // instead of creating a second one.
-  const lookup = lookupDatabaseByFilename(listing.entries, listing.unread, filename);
-  if (lookup.kind === "found") return lookup.database.handle;
-  if (lookup.kind === "unavailable") throw new Error(i18n.t("Home.Accounts.HistoryUnavailable"));
-  return runWithAppliedRecovery(
-    () => tauri.createWorkspaceDatabase(root, filename, { kind: "default", folder: "onlineGames" }),
-    async () => {
-      // Only the file in the folder this creation targeted counts as its own.
-      const after = await tauri.listWorkspaceDatabases(root);
-      const folder = listedDefaultDatabaseFolder(after.folders, "onlineGames");
-      return folder
-        ? after.entries.find(
-            (candidate) => candidate.filename === filename && inDatabaseFolder(candidate, folder),
-          )?.handle
-        : undefined;
-    },
-  );
 }
 
 export function AccountCard({
@@ -179,8 +131,8 @@ export function AccountCard({
       </Group>
     );
   });
-  const [downloadsInFlight, setDownloadsInFlight] = useAtom(accountDownloadsInFlightAtom);
-  const [startedEmpty, setStartedEmpty] = useAtom(accountDownloadsStartedEmptyAtom);
+  const downloadsInFlight = useAtomValue(accountDownloadsInFlightAtom);
+  const startedEmpty = useAtomValue(accountDownloadsStartedEmptyAtom);
   const completions = useAtomValue(accountCompletionsAtom);
   const retained = completions.get(accountKey);
   const pending = downloadsInFlight.has(accountKey) || retained?.outcome.state === "running";
@@ -190,7 +142,6 @@ export function AccountCard({
   } | null>(null);
   const [migrationWorkspace, setMigrationWorkspace] = useState<FileWorkspaceHandle | null>(null);
   const [collectionNotice, setCollectionNotice] = useState(false);
-  const [downloadDestination, setDownloadDestination] = useAtom(downloadDestinationAtom);
 
   function activeProgressTicket(
     current: AccountCompletion | undefined,
@@ -242,18 +193,6 @@ export function AccountCard({
 
   const downloadedGames = database?.type === "success" ? database.game_count : 0;
   const effectiveTotal = Math.max(total, downloadedGames);
-
-  async function ensureDownloadDestination(): Promise<PathRef> {
-    if (
-      isPathRef(downloadDestination) &&
-      (await tauri.downloadDestinationIsKnown(downloadDestination))
-    )
-      return downloadDestination;
-    if (downloadDestination !== null) setDownloadDestination(null);
-    const result = await tauri.issueDownloadDestination();
-    setDownloadDestination(result);
-    return result;
-  }
 
   async function refreshDatabases(importFailed: boolean): Promise<void> {
     try {
@@ -331,81 +270,18 @@ export function AccountCard({
               disabled={pending || !!associationIssue || associationPending}
               onClick={async () => {
                 if (associationIssue || associationPending) return;
-                if (store.get(accountCompletionsAtom).get(accountKey)?.outcome.state === "running")
-                  return;
-                if (store.get(accountDownloadsInFlightAtom).has(accountKey)) return;
-                const emptyAtStart =
-                  database === null || (database.type === "success" && database.game_count === 0);
-                setDownloadsInFlight((previous) => new Map(previous).set(accountKey, null));
-                setStartedEmpty((previous) => {
-                  const next = new Set(previous);
-                  if (emptyAtStart) next.add(accountKey);
-                  else next.delete(accountKey);
-                  return next;
-                });
                 try {
-                  let preparation: Awaited<ReturnType<typeof tauri.prepareAccountCollection>> =
-                    null;
-                  if (await tauri.linkedCollectionsSupported()) {
-                    const workspace = await ensureFileWorkspace();
-                    if (!workspace) return;
-                    preparation = await tauri.prepareAccountCollection(
-                      workspace,
-                      { provider: type, account: accountUsername },
-                      database?.file ?? null,
-                    );
-                    if (preparation?.migrationRequired) {
-                      setMigrationWorkspace(workspace);
-                      return;
-                    }
-                    if (
-                      preparation &&
-                      (!preparation.collection || preparation.collection.status !== "ready")
-                    )
-                      throw new Error(t("Collections.Unavailable"));
-                  }
-                  const lastGameDate = preparation
-                    ? preparation.collection?.fetchSinceMs
-                      ? Number(preparation.collection.fetchSinceMs)
-                      : null
-                    : null;
-                  const target = preparation?.collection
-                    ? { kind: "linked" as const, collection: preparation.collection.id }
-                    : {
-                        kind: "unlinked" as const,
-                        database: await ensureAccountDatabaseHandle(
-                          database?.file,
-                          accountUsername,
-                          type,
-                        ),
-                        title: title + (type === "lichess" ? " Lichess" : " Chess.com"),
-                      };
-                  const destination =
-                    preparation?.destination ?? (await ensureDownloadDestination());
-                  await runAccountImport(store, {
+                  const result = await downloadAccountGames(store, {
                     provider: type,
-                    account: accountUsername,
-                    accountHandle: accountHandle ?? null,
-                    destination,
-                    pendingBatch: preparation?.pendingBatch ?? null,
-                    sinceMs: lastGameDate === null ? null : BigInt(lastGameDate),
-                    target,
+                    username: accountUsername,
+                    title,
+                    handle: accountHandle,
+                    database,
                   });
+                  if (result.status === "migration-required")
+                    setMigrationWorkspace(result.workspace);
                 } catch (cause) {
                   notifyUnlessCancelled(t("Common.Error"), cause, "database");
-                } finally {
-                  setDownloadsInFlight((previous) => {
-                    if (!previous.has(accountKey)) return previous;
-                    const next = new Map(previous);
-                    next.delete(accountKey);
-                    return next;
-                  });
-                  setStartedEmpty((previous) => {
-                    if (!previous.has(accountKey)) return previous;
-                    const next = new Set(previous);
-                    next.delete(accountKey);
-                    return next;
-                  });
                 }
               }}
             >

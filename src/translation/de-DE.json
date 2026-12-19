@@ -2853,6 +2853,8 @@
     "GameInfo.UntitledLine": "Unbenanntes Kapitel",
     "GameInfo.WhiteElo": "Elo Weiß",
     "GameLink.Failed": "Die Partie von {{site}} konnte nicht geöffnet werden",
+    "GameLink.NotAdded": "Sie wurde als ungespeicherte Partie geöffnet. Um sie hinzuzufügen, klicke in einer Minute noch einmal auf den Button im Browser.",
+    "GameLink.NotAddedTitle": "Partie nicht zu deinen heruntergeladenen Partien hinzugefügt",
     "GameLink.OpeningMessage": "Die Partie wird von {{site}} geladen...",
     "GameLink.OpeningTitle": "Partie wird geöffnet",
     "GameNameModal.RenameLine": "Kapitel umbenennen",

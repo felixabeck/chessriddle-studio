@@ -2853,6 +2853,8 @@
     "GameInfo.UntitledLine": "Untitled chapter",
     "GameInfo.WhiteElo": "White Elo",
     "GameLink.Failed": "Could not open the game from {{site}}",
+    "GameLink.NotAdded": "It opened as an unsaved game. To add it, click the button in your browser again in a minute.",
+    "GameLink.NotAddedTitle": "Game not added to your downloaded games",
     "GameLink.OpeningMessage": "Loading the game from {{site}}...",
     "GameLink.OpeningTitle": "Opening game",
     "GameNameModal.RenameLine": "Rename chapter",

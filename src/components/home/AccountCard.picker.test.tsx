@@ -9,6 +9,7 @@ import {
   accountCompletionsAtom,
   accountDownloadsInFlightAtom,
   databaseConversionStateAtom,
+  downloadDestinationAtom,
 } from "@/state/atoms";
 import { runAccountImport } from "@/state/accountCompletions";
 import { isErrorReported } from "@/platform/errors";
@@ -219,6 +220,8 @@ afterEach(async () => {
   host.remove();
 });
 async function renderCards(cards: Partial<React.ComponentProps<typeof AccountCard>>[] = [{}]) {
+  // The app loads saved settings before it renders; mounting the atom reads this test's value.
+  store.sub(downloadDestinationAtom, () => undefined);
   await act(async () =>
     root.render(
       <Provider store={store}>

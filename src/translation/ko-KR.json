@@ -2735,6 +2735,8 @@
     "GameInfo.UntitledLine": "제목 없는 챕터",
     "GameInfo.WhiteElo": "백 Elo",
     "GameLink.Failed": "{{site}} 게임을 열 수 없습니다",
+    "GameLink.NotAdded": "저장되지 않은 게임으로 열렸습니다. 추가하려면 1분 뒤에 브라우저의 버튼을 다시 클릭하세요.",
+    "GameLink.NotAddedTitle": "게임이 다운로드한 게임에 추가되지 않았습니다",
     "GameLink.OpeningMessage": "{{site}}에서 게임을 불러오는 중...",
     "GameLink.OpeningTitle": "게임 여는 중",
     "GameNameModal.RenameLine": "챕터 이름 바꾸기",

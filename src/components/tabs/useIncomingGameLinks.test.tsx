@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
     getLichessGame: vi.fn(),
     notifyUnlessCancelled: vi.fn(),
     warnSafely: vi.fn(),
+    openOwnGameLink: vi.fn(),
   };
 });
 
@@ -48,8 +49,13 @@ vi.mock("@mantine/notifications", () => ({
   notifications: { show: mocks.show, hide: mocks.hide },
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }));
-vi.mock("jotai", () => ({ useSetAtom: () => mocks.setTabs }));
-vi.mock("@/state/atoms", () => ({ tabsAtom: {} }));
+const own = vi.hoisted(() => ({ sessions: [] as unknown[] }));
+vi.mock("jotai", () => ({
+  useSetAtom: () => mocks.setTabs,
+  useStore: () => ({ get: () => own.sessions }),
+}));
+vi.mock("./ownGameLinks", () => ({ openOwnGameLink: mocks.openOwnGameLink }));
+vi.mock("@/state/atoms", () => ({ sessionsAtom: {}, tabsAtom: {} }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, string>) =>
@@ -106,6 +112,7 @@ beforeEach(() => {
   for (const mock of Object.values(mocks)) {
     if (typeof mock === "function" && "mockReset" in mock) mock.mockReset();
   }
+  own.sessions = [];
   mocks.takePendingGameLinks.mockResolvedValue([]);
   mocks.subscribe.mockImplementation(
     async (listener: () => void, onError: (cause: unknown) => void) => {
@@ -349,6 +356,62 @@ describe("useIncomingGameLinks", () => {
     expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
     expect(mocks.hide).toHaveBeenCalledOnce();
     root = createRoot(container);
+  });
+});
+
+describe("a link with connected accounts", () => {
+  beforeEach(() => {
+    own.sessions = [{}];
+    mocks.takePendingGameLinks.mockResolvedValueOnce([lichess]);
+  });
+
+  test("leaves a game shown as its stored copy alone", async () => {
+    mocks.openOwnGameLink.mockResolvedValue({ status: "handled" });
+
+    await act(async () => root.render(<Probe />));
+
+    expect(mocks.openOwnGameLink).toHaveBeenCalledExactlyOnceWith(
+      { link: lichess, pgn: "lichess pgn", tree },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(mocks.createTab).not.toHaveBeenCalled();
+    expect(mocks.hide).toHaveBeenCalledExactlyOnceWith(loadingIds()[0]);
+  });
+
+  test("opens another player's game as before and says nothing about it", async () => {
+    mocks.openOwnGameLink.mockResolvedValue({ status: "not-own" });
+
+    await act(async () => root.render(<Probe />));
+
+    expect(mocks.createTab).toHaveBeenCalledOnce();
+    expect(mocks.show).toHaveBeenCalledOnce();
+  });
+
+  test("opens a game that could not be added unsaved and says so", async () => {
+    mocks.openOwnGameLink.mockResolvedValue({ status: "not-added" });
+
+    await act(async () => root.render(<Probe />));
+
+    expect(mocks.createTab).toHaveBeenCalledOnce();
+    expect(mocks.show).toHaveBeenLastCalledWith({
+      color: "warning",
+      title: "GameLink.NotAddedTitle",
+      message: "GameLink.NotAdded",
+    });
+    expect(mocks.navigate).toHaveBeenCalledOnce();
+  });
+
+  test("reports a stored game that cannot be shown and opens no second tab", async () => {
+    const error = new Error("unreadable");
+    mocks.openOwnGameLink.mockResolvedValue({ status: "failed", error });
+
+    await act(async () => root.render(<Probe />));
+
+    expect(mocks.notifyUnlessCancelled).toHaveBeenCalledExactlyOnceWith(
+      'GameLink.Failed {"site":"Lichess"}',
+      error,
+    );
+    expect(mocks.createTab).not.toHaveBeenCalled();
   });
 });
 

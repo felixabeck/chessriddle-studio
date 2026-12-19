@@ -2,7 +2,7 @@
 id: online-accounts
 title: Account online e preparazione sugli avversari
 summary: Aggiungi account Lichess e Chess.com, scarica le tue partite e collega account online ai giocatori del database per studiare le aperture di un avversario.
-source: fb725d488406a0b7
+source: 4de88fe6f6163af4
 ---
 
 Gestisci i tuoi account Lichess e Chess.com su [[page:accounts]] ({{label:SideBar.Accounts}}).
@@ -17,6 +17,7 @@ Per aggiungere un account:
 Su ciascuna scheda account in [[page:accounts]]:
 - Fai clic su {{label:Home.Accounts.UpdateStats}} per aggiornare punteggi e statistiche.
 - Fai clic sul pulsante di download per scaricare le tue partite in un database locale (i download successivi scaricano solo le partite nuove dall’ultimo aggiornamento).
+- Dopo il primo download, Studio scarica da solo le tue nuove partite a ogni avvio.
 - Fai clic su {{label:Home.Accounts.RemoveAccount}} per rimuovere l’account.
 - Una volta scaricate le partite, la parte destra di [[page:accounts]] mostra le tue statistiche personali ({{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}} e {{label:Home.Personal.Openings}}).
 

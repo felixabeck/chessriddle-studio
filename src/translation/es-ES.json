@@ -2971,6 +2971,8 @@
     "GameInfo.UntitledLine": "Capítulo sin título",
     "GameInfo.WhiteElo": "Elo Blancas",
     "GameLink.Failed": "No se pudo abrir la partida de {{site}}",
+    "GameLink.NotAdded": "Se abrió como partida sin guardar. Para añadirla, vuelve a hacer clic en el botón del navegador dentro de un minuto.",
+    "GameLink.NotAddedTitle": "Partida no añadida a tus partidas descargadas",
     "GameLink.OpeningMessage": "Cargando la partida desde {{site}}...",
     "GameLink.OpeningTitle": "Abriendo partida",
     "GameNameModal.RenameLine": "Renombrar capítulo",

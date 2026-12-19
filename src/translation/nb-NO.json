@@ -2853,6 +2853,8 @@
     "GameInfo.UntitledLine": "Kapittel uten navn",
     "GameInfo.WhiteElo": "Elo hvit",
     "GameLink.Failed": "Kunne ikke åpne partiet fra {{site}}",
+    "GameLink.NotAdded": "Det ble åpnet som et ulagret parti. Klikk på knappen i nettleseren igjen om et minutt for å legge det til.",
+    "GameLink.NotAddedTitle": "Partiet ble ikke lagt til i de nedlastede partiene dine",
     "GameLink.OpeningMessage": "Laster partiet fra {{site}}...",
     "GameLink.OpeningTitle": "Åpner parti",
     "GameNameModal.RenameLine": "Gi kapittelet nytt navn",

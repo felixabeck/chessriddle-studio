@@ -8949,7 +8949,7 @@ mod native_tests {
     }
 
     #[tokio::test]
-    async fn incomplete_legacy_identity_stays_searchable_and_refuses_ambiguous_account_append() {
+    async fn incomplete_legacy_identity_stays_searchable_and_never_blocks_account_append() {
         let fixture = Fixture::new();
         let original =
             game(Some("123"), "e4 e5", "legacy history").replace("[UTCTime \"12:00:00\"]\n", "");
@@ -8970,18 +8970,21 @@ mod native_tests {
         let before = std::fs::read(fixture.path("migrated")).unwrap();
         let body = game(Some("123"), "e4 e5", "new provider body");
         let input = fixture.create("incoming", &body, WorkspaceFileType::Other);
-        assert!(matches!(
-            Arc::clone(&fixture.service)
-                .append_batch(
-                    fixture.state.pgn_path_authority.clone(),
-                    Uuid::parse_str(&collection.id).unwrap(),
-                    input,
-                    CancellationToken::new()
-                )
-                .await,
-            Err(Error::Conflict(_))
-        ));
-        assert_eq!(std::fs::read(fixture.path("migrated")).unwrap(), before);
+        // The stored copy names neither start time nor provider ID, so nothing says that the
+        // download is the same game: both are kept, and the account's downloads go on.
+        let outcome = Arc::clone(&fixture.service)
+            .append_batch(
+                fixture.state.pgn_path_authority.clone(),
+                Uuid::parse_str(&collection.id).unwrap(),
+                input,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome.appended, 1);
+        assert!(std::fs::read(fixture.path("migrated"))
+            .unwrap()
+            .starts_with(&before));
         assert_eq!(
             std::fs::read(fixture.path("incoming")).unwrap(),
             body.as_bytes()

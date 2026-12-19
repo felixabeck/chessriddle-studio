@@ -16,6 +16,7 @@ To add an account:
 On each account card on [[page:accounts]]:
 - Click {{label:Home.Accounts.UpdateStats}} to refresh your ratings and stats.
 - Click the download button to download your games into a local database (subsequent downloads fetch only new games since the last download).
+- After the first download, Studio fetches your new games by itself each time it starts.
 - Click {{label:Home.Accounts.RemoveAccount}} to remove the account.
 - Once games are downloaded, the right side of [[page:accounts]] displays your personal statistics ({{label:Home.Personal.Overview}}, {{label:Home.Personal.Ratings}}, and {{label:Home.Personal.Openings}}).
 

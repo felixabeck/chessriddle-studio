@@ -3089,6 +3089,8 @@
     "GameInfo.UntitledLine": "Глава без названия",
     "GameInfo.WhiteElo": "Elo Белые",
     "GameLink.Failed": "Не удалось открыть партию с {{site}}",
+    "GameLink.NotAdded": "Она открыта как несохранённая партия. Чтобы добавить её, нажмите кнопку в браузере ещё раз через минуту.",
+    "GameLink.NotAddedTitle": "Партия не добавлена к загруженным партиям",
     "GameLink.OpeningMessage": "Загрузка партии с {{site}}...",
     "GameLink.OpeningTitle": "Открытие партии",
     "GameNameModal.RenameLine": "Переименовать главу",

@@ -81,7 +81,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 installMatchMediaStub();
 
 import { TauriCommandError } from "@/platform/tauri";
-import { AccountCard, ensureAccountDatabaseHandle } from "./AccountCard";
+import { ensureAccountDatabaseHandle } from "@/state/accountDownload";
+import { AccountCard } from "./AccountCard";
 
 test("cleanup create does not run account database recovery", async () => {
   const cause = new TauriCommandError({

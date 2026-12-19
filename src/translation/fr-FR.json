@@ -2971,6 +2971,8 @@
     "GameInfo.UntitledLine": "Chapitre sans titre",
     "GameInfo.WhiteElo": "Elo Blancs",
     "GameLink.Failed": "Impossible d'ouvrir la partie depuis {{site}}",
+    "GameLink.NotAdded": "Elle s'est ouverte comme partie non enregistrée. Pour l'ajouter, cliquez à nouveau sur le bouton de votre navigateur dans une minute.",
+    "GameLink.NotAddedTitle": "Partie non ajoutée à vos parties téléchargées",
     "GameLink.OpeningMessage": "Chargement de la partie depuis {{site}}...",
     "GameLink.OpeningTitle": "Ouverture de la partie",
     "GameNameModal.RenameLine": "Renommer le chapitre",

@@ -17,6 +17,12 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - For the games you download from your Lichess and Chess.com accounts, "Open database" is now "Search games". It opens the same view as before, with filters and player and opening statistics. The games stay in their PGN file, so nothing is converted or moved.
 - Pointing at the "Files" heading no longer shows the name of the folder on your disk. You find the folder in the settings, under Directories.
 
+### Online accounts
+
+- "Analyze in ChessRiddle Studio" in your browser now opens your own finished Lichess and Chess.com games as the stored game in your downloaded games, so your analysis is saved there and nothing exists twice. A game that is not there yet is added first, casual Lichess games included. This works for accounts whose games you have downloaded once. Other players' games open as before.
+- Studio fetches the new games of these accounts by itself when it starts, so your statistics and the Coach stay up to date without a click.
+- A game without a start time that you saved into an account's file, for example one opened from Chess.com, no longer stops every later download of that account.
+
 ## 1.14.0
 
 ### Library

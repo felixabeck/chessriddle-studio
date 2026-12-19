@@ -2735,6 +2735,8 @@
     "GameInfo.UntitledLine": "未命名章节",
     "GameInfo.WhiteElo": "白方 Elo",
     "GameLink.Failed": "无法打开来自 {{site}} 的对局",
+    "GameLink.NotAdded": "该对局已作为未保存的对局打开。要添加它，请在一分钟后再次点击浏览器中的按钮。",
+    "GameLink.NotAddedTitle": "对局未添加到你下载的对局中",
     "GameLink.OpeningMessage": "正在从 {{site}} 加载对局...",
     "GameLink.OpeningTitle": "正在打开对局",
     "GameNameModal.RenameLine": "重命名章节",

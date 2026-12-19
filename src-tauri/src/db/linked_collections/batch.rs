@@ -189,7 +189,15 @@ fn append_absent(
             cancellation_check(cancellation)?;
             let (bytes, game) = identity_range(source, *range, Some(account), cancellation)?;
             let id = readable_provider_game_id(&bytes, account)?;
-            let Some(game) = game else {
+            // A stored game without players, date or start time (one the user saved here by hand)
+            // cannot be compared with a download. Like an unreadable one it is passed over, so it
+            // never blocks the account's downloads; its bytes stay as they are.
+            let comparable = game.and_then(|game| {
+                linked_semantic_fingerprint(&game, account)
+                    .ok()
+                    .map(|fingerprint| (game, fingerprint))
+            });
+            let Some((game, fingerprint)) = comparable else {
                 if let Some(id) = id {
                     transaction
                         .execute("INSERT OR IGNORE INTO Omitted VALUES(?)", [id])
@@ -204,7 +212,7 @@ fn append_absent(
                     rusqlite::params![
                         ordinal as i64,
                         id,
-                        linked_semantic_fingerprint(&game, account)?,
+                        fingerprint,
                         pgn::game_stamp(&bytes),
                         legacy_semantic_fingerprint(&game, account),
                         clock_free,
@@ -986,17 +994,38 @@ mod tests {
     }
 
     #[test]
-    fn conflicting_known_id_and_missing_identity_fields_refuse_append() {
+    fn conflicting_known_id_and_incomplete_download_refuse_append() {
         let source = game(Some("123"), "e4 e5", "first");
         assert!(matches!(
             append_fixture(&source, &game(Some("123"), "d4 d5", "changed")).0,
             Err(Error::Conflict(_))
         ));
-        let incomplete = game(None, "e4 e5", "legacy").replace("[UTCTime \"12:00:00\"]\n", "");
         assert!(matches!(
-            append_fixture(&incomplete, &game(Some("123"), "e4 e5", "new")).0,
+            append_fixture(&source, &without_start_time(Some("456"), "new")).0,
             Err(Error::Conflict(_))
         ));
+    }
+
+    fn without_start_time(id: Option<&str>, comment: &str) -> String {
+        game(id, "e4 e5", comment).replace("[UTCTime \"12:00:00\"]\n", "")
+    }
+
+    #[test]
+    fn stored_game_without_start_time_never_blocks_downloads() {
+        // Chess.com's single-game endpoint names no start time; saved here by hand, such a game
+        // used to refuse every later download of the account.
+        let saved = without_start_time(None, "saved by hand");
+        let download = game(Some("456"), "d4 d5", "download");
+        let (result, bytes) = append_fixture(&saved, &download);
+        assert_eq!(result.unwrap(), 1);
+        let combined = String::from_utf8(bytes).unwrap();
+        assert!(combined.starts_with(&saved), "the saved game changed");
+        assert!(combined.ends_with(&download));
+        // Its own provider ID still says that the game is there.
+        let saved = without_start_time(Some("123"), "saved by hand");
+        let (result, bytes) = append_fixture(&saved, &game(Some("123"), "e4 e5", "download"));
+        assert_eq!(result.unwrap(), 0, "a game known by its ID was added twice");
+        assert_eq!(bytes, saved.as_bytes());
     }
 
     #[test]
