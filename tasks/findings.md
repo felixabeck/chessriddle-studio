@@ -35434,7 +35434,7 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 
 ### The 320px install pop-up picture still shows the old panel tab strip behind its edge
 
-* **ID:** f-20261219-08 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261219-08 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-19, red `e2e (1/3)` on 999c8186b (`first-engine-install.spec.ts:75`, project `first-engine-install-narrow`)
 * **CI run:** 50481825715
@@ -35444,3 +35444,6 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** the one-line panel tabs changed what lies behind the pop-up at 320px, so pixels on its outer edge differ. The spec was not re-run after the strip's height was corrected, and the picture was not re-recorded.
 * **Next step:** re-record this one picture.
 * **Proof:** the spec fails in the container before and passes after.
+* **Closed 2026-12-19 in b321e95db (Claude Opus orchestrator, agy lenses):** re-recorded the one picture. With the one-line tabs the panel sits higher at 320px, so the pop-up's corners lie over the edge of the board.
+  * Proof: the spec failed 1 of 1 in the container before (36 counted pixels, all on the pop-up's outer edge, none inside it) and passed after re-recording. Every other `Test` job of 999c8186b was green.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"7337d29209d550839ae29dc16c82202f1e8b0c4725d0a9eafadc660fdb6f2053","header_sha256":"5e11c5412cef12604e52b46b34f26d4d70667b7db8e1145566aab7d22dbcfc18","header_status":"handled","input_sha256":"ab47b586109a37d2b8e023ff55a8773cbec765a0b6fbcf0d1bdf6deea4427931","kind":"mutation-receipt","operation":"b4ffdff9ef89ddf939b95a228b8bcb9544719c94e337fba20077a933ed817fac","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-08"],"target":"f-20261219-08","v":1} -->
