@@ -35366,3 +35366,20 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** the Date sort compares `Games.Date` as stored text so it can walk `games_date_time_idx` (`b5e9db23b`). f-20261219-02 gave Newest, the Tournaments list, position-search samples and date filters the shared `pgn_date::known` reader; this sort still has none.
 * **Next step:** decide how the Date sort orders text that is no date without losing the index walk on large databases (for example a stored sort key or storing unreadable Date tags as NULL at import plus a one-off rewrite), then prove it on the Mega-sized benchmark.
 * **Proof:** a test with the three stored forms lists the newest dated game first under Date descending; it goes red without the fix; the Mega benchmark shows no regression.
+
+---
+
+## 2026-12-19 — filed through the inbox spool
+
+### Remote CI repair: Test
+* **ID:** f-20261219-07 · **Status:** open · **Area:** ci-workflows · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 7ccaa28d-00ce-4091-b5b6-7f23e51c6223
+
+* **Impact class:** tooling
+* **Found by:** drain remote-CI check (Claude Code)
+* **Where:** workflow `Test`, jobs `e2e (1/3), rust-platform (macos-26-intel, x86_64-apple-darwin)`.
+* **Defect:** failed jobs: `e2e (1/3), rust-platform (macos-26-intel, x86_64-apple-darwin)` (first red run 50473010199 on `e8826408a0ca8c822a0fbb963f886d9223e838f4`).
+* **Run URL:** https://github.com/felixabeck/chessriddle-studio/actions/runs/50473010199
+* **Proof:** `gh run view 50473010199 --log-failed`
+* **CI run:** 50473010199
+* **Repair owner:** 1739e9ae-041f-48af-af48-0e70167aa0f6 on tuxedo-atlas, 2026-12-19T11:08:07Z
