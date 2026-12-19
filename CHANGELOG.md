@@ -2,7 +2,7 @@
 
 What changed in each ChessRiddle Studio release. The release workflow copies a version's section into its GitHub release, so keep each section plain Markdown: headings, lists and links.
 
-## Unreleased
+## 1.14.0
 
 ### Library
 
@@ -16,6 +16,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - Ask the Coach to review your training whenever you like: a week, two weeks or any period up to three months. It now gets the whole period at once: your results by type of puzzle beside the same time before, your rating changes, why puzzles failed, all your notes and every puzzle you missed. Before, it had to open your sessions one by one and could leave some out.
 - Write a note about a ChessRiddle puzzle you solved, too, for example that it was only a guess: "Add a note" stands where "What happened?" stands after a wrong puzzle.
 - Notes work without the mouse: N opens the note, Ctrl+Enter (Cmd+Enter on a Mac) saves it, and Enter goes on to the next puzzle. Saving a note never starts the Coach.
+- The Coach no longer counts your tournament games as online games when Lichess or Chess.com only relayed them. Games it has already reviewed are corrected by themselves.
 
 ### Analysis board
 
@@ -24,11 +25,17 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 ### Databases
 
 - "Lumbra + Lichess" keeps tournaments together when Studio builds it. Where the two sources name a tournament differently, its games used to end up under both names: the Candidates 2026 showed 26 games in one entry and 30 in the other. Now they are in one entry. Groups such as Open and Women stay separate. If you already have it, its card on the Web tab of Add Database now says that an older version built it: click "Update" there to build it again.
+- A tournament now shows a cross table in place of the simple leaderboard: who played whom, with points, ratings and performance. A round robin is a grid with the Sonneborn-Berger score, an open has one column per round, and a match one column per game. Click a result to open its game.
 - A player's Ratings tab no longer mixes different ratings in one curve. It shows Standard, Rapid and Blitz apart, and the results count only the games of the rating you look at. A game without a time control is placed by its event's name, so a "World Blitz Championship" game counts as blitz.
 - The official FIDE history now appears by itself when the player's games name one FIDE ID. For other players, "Show official FIDE rating" lets you choose the FIDE player once, and Studio remembers it.
 - Games played online have their own "Online" choice with results only, because their ratings come from different scales.
 - Time controls written in minutes, such as "90+30" or "15+10", are now read correctly: "Fill missing ratings" and "Replace ratings with FIDE" took a 90+30 game for rapid. Replacing also no longer skips over-the-board tournaments that Lichess relayed.
 - The board explorer's time-control buttons, the player card's time-control filter and the Coach read those time controls the same way, and also a time control in words such as "90 min + 30 sec" or "Rapid". In "Lumbra + Lichess", Classical used to miss about 180,000 games written as 90+30 or 60+30, and Rapid missed about 50,000 written as 15+10 or 10+5. Each database's search index is built once more on its next search, and the Coach puts your reviewed games under their right time control by itself.
+
+### Practice
+
+- "Train openings" starts at once. Before, it could wait for minutes while Studio counted how often your positions occur in the reference database. The count now runs in the background, and the remaining cards are put in order as it finishes.
+- After a move with a comment, training says that it is paused so that you can read the comment, and "Continue" stands out. Space continues, too.
 
 ### Chess books
 
