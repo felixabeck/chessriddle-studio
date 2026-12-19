@@ -2,7 +2,7 @@
 id: analysis-board
 title: Scacchiera di analisi, varianti, commenti e frecce
 summary: Inserisci mosse, modifica posizioni, gestisci varianti, scrivi commenti, aggiungi annotazioni e disegna frecce sulla scacchiera.
-source: beef053e67c02284
+source: 19d63cce9cc04b0c
 ---
 
 Apri una scacchiera di analisi da [[page:new-tab]] facendo clic su {{label:Home.Card.AnalysisBoard.Title}}, oppure aprendo una partita o un repertorio salvato da [[page:library]].
@@ -29,5 +29,7 @@ La scheda {{label:Board.Tabs.Info}} mostra le intestazioni della partita, la FEN
 Per organizzare la scacchiera di analisi, trascina la scheda di un pannello ({{label:Board.Tabs.Analysis}}, {{label:Board.Analysis.Report}}, {{label:Board.Tabs.Database}}, {{label:Board.Tabs.Annotate}}, {{label:Board.Tabs.Coach}} o {{label:Board.Tabs.Info}}) o l’impugnatura a sei punti di una scheda motore oppure usa le impugnature nella barra delle schede, nell’intestazione della notazione o nell’intestazione di un’area pannello per posizionare le aree accanto, sopra o sotto un’altra area con anteprima o da tastiera. Per estendere un pannello sopra due aree (ad esempio {{label:Board.Tabs.Database}} sopra notazione e schede), posiziona prima il pannello sopra una delle due e poi sposta l’altra accanto. Usa {{label:Board.Area.ReturnToTabs}} (o {{label:Board.Area.ReturnToEngines}} per una finestra motore) oppure trascina l’area sopra la barra delle schede per riportarla indietro.
 
 Le schede di repertorio, partita e preparazione contro l’avversario mantengono ciascuna il proprio layout attivo. Sono inclusi tre layout predefiniti ({{label:Board.Layout.Preset.Repertoire}}, {{label:Board.Layout.Preset.GameReview}} e {{label:Board.Layout.Preset.Preparation}}), e puoi salvare i tuoi layout, passare da uno all’altro oppure rinominare ed eliminare i layout salvati da {{label:Board.Action.More}} ({{label:Board.Layout.SaveAs}} e {{label:Board.Layout.Manage}}) o da {{label:Menu.View}} ({{label:Board.Layout.SaveAs}} e {{label:Board.Layout.LayoutsMenu}}). Usa [[setting:board-layout]] ({{label:Settings.BoardLayout.Reset}}) per ripristinare i layout predefiniti per tutti e tre i tipi di scheda mantenendo i tuoi layout salvati.
+
+Per ridimensionare le aree, trascina la linea che le separa. Cambiano solo le aree ai due lati della linea; un’area ridotta alla sua barra del titolo trasmette la spinta alla successiva.
 
 Per nascondere le schede, ad esempio quando ogni pannello che usi è mostrato come area propria, fai clic su {{label:Board.Area.HideTabs}} sotto la maniglia alla fine della barra delle schede; le aree vicine ne occupano lo spazio. Le schede mantengono posizione e dimensioni: mostrale di nuovo con il pulsante {{label:Board.Arrange.ShowTabs}} che compare nell’intestazione della notazione mentre sono nascoste, con una scorciatoia di scheda o generando il report. Un pannello che rimetti nelle schede mentre sono nascoste finisce nelle schede nascoste. Mentre le schede sono nascoste, {{label:Board.Arrange.ShowTabs}} si trova anche in {{label:Board.Action.More}} e in {{label:Menu.View}}.

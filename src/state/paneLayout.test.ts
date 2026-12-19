@@ -5,6 +5,7 @@ import {
     enforceLeafFloors,
     MOSAIC_DIVIDER_ALLOWANCE_PX,
     needsTwoPaneStack,
+    resizeBesideDivider,
     widthInPanes,
 } from "./paneLayout";
 
@@ -250,4 +251,203 @@ test("enforceLeafFloors keeps every split within 0-100 at a floor met only withi
             expect(split).toBeLessThanOrEqual(100);
         }
     }
+});
+
+type Split = Exclude<MosaicNode<string>, string>;
+const column = (first: MosaicNode<string>, second: MosaicNode<string>, splitPercentage: number) =>
+    ({ direction: "column", first, second, splitPercentage }) satisfies Split;
+const row = (first: MosaicNode<string>, second: MosaicNode<string>, splitPercentage: number) =>
+    ({ direction: "row", first, second, splitPercentage }) satisfies Split;
+
+/** Every leaf's pixels along one axis. */
+function sizes(node: MosaicNode<string>, axis: "row" | "column", size: number) {
+    const found: Record<string, number> = {};
+    const visit = (current: MosaicNode<string>, own: number) => {
+        if (typeof current === "string") {
+            found[current] = Math.round(own * 1000) / 1000;
+            return;
+        }
+        const share = current.direction === axis ? (current.splitPercentage ?? 50) / 100 : null;
+        visit(current.first, share === null ? own : own * share);
+        visit(current.second, share === null ? own : own * (1 - share));
+    };
+    visit(node, size);
+    return found;
+}
+
+const dragSize = { width: 1000, height: 1000 };
+// At 16px per rem a pushed pane keeps 48px of height and 128px of width, the engine 326px.
+const drag = (shown: MosaicNode<string>, next: MosaicNode<string>, start = shown) =>
+    resizeBesideDivider(start, shown, next, dragSize, 16, engineFloor);
+
+test("dragging the line below a pair of panes resizes only the pane at the line", () => {
+    // Database 400, Repertoire 100, tabs 500.
+    const pair = column("database", "repertoire", 80);
+    const shown = column(pair, "topRight", 50);
+    expect(sizes(drag(shown, column(pair, "topRight", 70)), "column", 1000)).toEqual({
+        database: 400,
+        repertoire: 300,
+        topRight: 300,
+    });
+});
+
+test("the same line behaves the same when the panes are nested the other way", () => {
+    // Database 400, Repertoire 100, tabs 500, with Repertoire and the tabs as the pair.
+    const shown = column("database", column("repertoire", "topRight", 100 / 6), 40);
+    const below = { ...shown, second: column("repertoire", "topRight", 50) };
+    expect(sizes(drag(shown, below), "column", 1000)).toEqual({
+        database: 400,
+        repertoire: 300,
+        topRight: 300,
+    });
+    // The line above Repertoire leaves the tabs alone.
+    expect(sizes(drag(shown, { ...shown, splitPercentage: 30 }), "column", 1000)).toEqual({
+        database: 300,
+        repertoire: 200,
+        topRight: 500,
+    });
+});
+
+test("a pane at its title bar passes the push on, and the same drag gives the size back", () => {
+    const pair = column("database", "repertoire", 80);
+    const start = column(pair, "topRight", 50);
+    const pushed = drag(start, column(pair, "topRight", 30));
+    expect(sizes(pushed, "column", 1000)).toEqual({
+        database: 252,
+        repertoire: 48,
+        topRight: 700,
+    });
+    const back = drag(pushed, { ...(pushed as Split), splitPercentage: 50 }, start);
+    expect(sizes(back, "column", 1000)).toEqual({ database: 400, repertoire: 100, topRight: 500 });
+    // Below both title bars the two shrink together.
+    expect(sizes(drag(start, column(pair, "topRight", 4.8)), "column", 1000)).toEqual({
+        database: 24,
+        repertoire: 24,
+        topRight: 952,
+    });
+    expect(sizes(drag(start, column(pair, "topRight", 0)), "column", 1000)).toEqual({
+        database: 0,
+        repertoire: 0,
+        topRight: 1000,
+    });
+});
+
+test("a pane already below its title bar is not enlarged by a push and grows from zero", () => {
+    const pair = column("database", "repertoire", 98);
+    const shown = column(pair, "topRight", 50);
+    expect(sizes(drag(shown, column(pair, "topRight", 40)), "column", 1000)).toEqual({
+        database: 390,
+        repertoire: 10,
+        topRight: 600,
+    });
+    const closed = column(pair, "topRight", 0);
+    expect(sizes(drag(closed, column(pair, "topRight", 40)), "column", 1000)).toEqual({
+        database: 0,
+        repertoire: 400,
+        topRight: 600,
+    });
+});
+
+test("columns follow the same rule, through stacked rows and with an engine's floor", () => {
+    const left = column("left", row("engine:a", "notation", 70), 60);
+    const shown = row(left, "topRight", 60);
+    // The board spans the column; below it only the notation touches the line.
+    expect(sizes(drag(shown, row(left, "topRight", 70)), "row", 1000)).toEqual({
+        left: 700,
+        "engine:a": 420,
+        notation: 280,
+        topRight: 300,
+    });
+    // The notation keeps 128px, then the engine gives way.
+    expect(sizes(drag(shown, row(left, "topRight", 50)), "row", 1000)).toEqual({
+        left: 500,
+        "engine:a": 372,
+        notation: 128,
+        topRight: 500,
+    });
+});
+
+test("a push runs through a whole group of panes before the next pane gives way", () => {
+    // Database 300 above a group of 200, tabs 500.
+    const push = (group: MosaicNode<string>) => {
+        const stack = column("database", group, 60);
+        return sizes(
+            drag(column(stack, "topRight", 50), column(stack, "topRight", 30)),
+            "column",
+            1000,
+        );
+    };
+    expect(push(column("repertoire", "annotate", 50))).toEqual({
+        database: 204,
+        repertoire: 48,
+        annotate: 48,
+        topRight: 700,
+    });
+    expect(push(row("repertoire", "annotate", 50))).toEqual({
+        database: 252,
+        repertoire: 48,
+        annotate: 48,
+        topRight: 700,
+    });
+});
+
+test("a pushed engine keeps its floor without squeezing the pane before it", () => {
+    // Board 300, engine 350, notation 150, tabs 200.
+    const left = row("left", row("engine:a", "notation", 70), 37.5);
+    const pushed = sizes(drag(row(left, "topRight", 80), row(left, "topRight", 60)), "row", 1000);
+    expect(pushed.left).toBeCloseTo(146);
+    expect(pushed["engine:a"]).toBeGreaterThanOrEqual(326);
+    expect(pushed.notation).toBeGreaterThan(125);
+    // Past every pane's least size they shrink together, but the engine stays at its floor.
+    const past = sizes(drag(row(left, "topRight", 80), row(left, "topRight", 45)), "row", 1000);
+    expect(past["engine:a"]).toBeGreaterThanOrEqual(320);
+});
+
+test("a divider stopped by an engine's floor leaves the panes behind it alone", () => {
+    const left = row("left", "topRight", 50);
+    const shown = row(left, "engine:a", 50);
+    const stopped = { left: 250, topRight: 427, "engine:a": 323 };
+    const once = drag(shown, row(left, "engine:a", 90));
+    expect(sizes(once, "row", 1000)).toEqual(stopped);
+    const further = drag(once, { ...(once as Split), splitPercentage: 95 }, shown);
+    expect(sizes(further, "row", 1000)).toEqual(stopped);
+});
+
+test("a divider below the board changes its own column only", () => {
+    const board = column(column("left", "database", 80), "bottomRight", 50);
+    const shown = row(board, "topRight", 40);
+    const next = { ...shown, first: { ...board, splitPercentage: 70 } };
+    const result = drag(shown, next) as Split;
+    expect(result.splitPercentage).toBe(40);
+    expect(sizes(result.first, "column", 1000)).toEqual({
+        left: 400,
+        database: 300,
+        bottomRight: 300,
+    });
+});
+
+test("a nested divider changes its own column only", () => {
+    const right = column(column("database", "repertoire", 80), "topRight", 50);
+    const shown = row("left", right, 40);
+    const next = { ...shown, second: { ...right, splitPercentage: 70 } };
+    const result = drag(shown, next) as Split;
+    expect(result.splitPercentage).toBe(40);
+    expect(sizes(result.second, "column", 1000)).toEqual({
+        database: 400,
+        repertoire: 300,
+        topRight: 300,
+    });
+});
+
+test("a drag keeps Mosaic's own result when nothing moved, nothing is measured or panes changed", () => {
+    const shown = column(column("database", "repertoire", 80), "topRight", 50);
+    const released = { ...shown };
+    const start = { ...shown, splitPercentage: 20 };
+    expect(drag(shown, released, start)).toBe(released);
+    const moved = { ...shown, splitPercentage: 70 };
+    expect(resizeBesideDivider(shown, shown, moved, { width: 0, height: 0 }, 16, engineFloor)).toBe(
+        moved,
+    );
+    expect(drag(shown, moved, "topRight")).toBe(moved);
+    expect(drag(shown, moved, row("database", "topRight", 50))).toBe(moved);
 });

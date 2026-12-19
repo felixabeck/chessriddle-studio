@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tabuleiro de análise, variantes, comentários e setas
 summary: Introduza lances, edite posições, gira variantes, escreva comentários, adicione anotações e desenhe setas no tabuleiro.
-source: beef053e67c02284
+source: 19d63cce9cc04b0c
 ---
 
 Abra um tabuleiro de análise a partir de [[page:new-tab]] clicando em {{label:Home.Card.AnalysisBoard.Title}}, ou abrindo uma partida ou repertório guardado a partir de [[page:library]].
@@ -29,5 +29,7 @@ O separador {{label:Board.Tabs.Info}} mostra os cabeçalhos da partida, a FEN, o
 Para organizar o tabuleiro de análise, arraste um separador de painel ({{label:Board.Tabs.Analysis}}, {{label:Board.Analysis.Report}}, {{label:Board.Tabs.Database}}, {{label:Board.Tabs.Annotate}}, {{label:Board.Tabs.Coach}} ou {{label:Board.Tabs.Info}}) ou a pega de seis pontos de um cartão de motor ou use as pegas na barra de separadores, no cabeçalho da notação ou no cabeçalho de uma área de painel para colocar áreas ao lado, acima ou abaixo de outra área com pré-visualização ou por teclado. Para colocar um painel sobre duas áreas (por exemplo, {{label:Board.Tabs.Database}} acima da notação e dos separadores), coloque primeiro o painel acima de uma delas e depois mova a outra para o lado. Use {{label:Board.Area.ReturnToTabs}} (ou {{label:Board.Area.ReturnToEngines}} para uma janela de motor) ou arraste a área de volta para a lista de separadores para a devolver.
 
 Os separadores de repertório, partida e preparação contra adversários mantêm cada um o seu próprio esquema ativo. Estão incluídos três esquemas predefinidos ({{label:Board.Layout.Preset.Repertoire}}, {{label:Board.Layout.Preset.GameReview}} e {{label:Board.Layout.Preset.Preparation}}), e pode guardar os seus próprios esquemas, alternar entre eles ou mudar o nome e eliminar esquemas guardados em {{label:Board.Action.More}} ({{label:Board.Layout.SaveAs}} e {{label:Board.Layout.Manage}}) ou em {{label:Menu.View}} ({{label:Board.Layout.SaveAs}} e {{label:Board.Layout.LayoutsMenu}}). Use [[setting:board-layout]] ({{label:Settings.BoardLayout.Reset}}) para repor os esquemas predefinidos dos três tipos de separador mantendo os seus esquemas guardados.
+
+Para redimensionar as áreas, arraste a linha entre elas. Só mudam as áreas dos dois lados da linha; uma área reduzida à sua barra de título passa o empurrão à seguinte.
 
 Para ocultar os separadores, por exemplo quando cada painel que usa é mostrado como área própria, clique em {{label:Board.Area.HideTabs}} por baixo da pega no fim da barra de separadores; as áreas vizinhas ocupam o seu espaço. Os separadores mantêm a posição e o tamanho: volte a mostrá-los com o botão {{label:Board.Arrange.ShowTabs}} que aparece no cabeçalho da notação enquanto estão ocultos, com um atalho de separador ou ao gerar o relatório. Um painel que devolva enquanto os separadores estão ocultos vai para os separadores ocultos. Enquanto os separadores estão ocultos, {{label:Board.Arrange.ShowTabs}} também está em {{label:Board.Action.More}} e em {{label:Menu.View}}.

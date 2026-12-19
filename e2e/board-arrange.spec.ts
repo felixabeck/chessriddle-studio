@@ -827,6 +827,86 @@ test("board-arrange: Photo panel pulls out, hides on non-review tabs while keepi
     await expect(photoTab).toHaveAttribute("aria-selected", "true");
 });
 
+test("board-arrange: a line between stacked panes resizes only the panes it touches", async ({
+    page,
+    mockScenario,
+}) => {
+    await mockScenario({});
+    await seedBoardLayouts(page, {
+        direction: "row",
+        first: "left",
+        splitPercentage: 45,
+        second: {
+            direction: "column",
+            splitPercentage: 60,
+            first: {
+                direction: "column",
+                first: "database",
+                second: "annotate",
+                splitPercentage: 75,
+            },
+            second: {
+                direction: "column",
+                first: "topRight",
+                second: "bottomRight",
+                splitPercentage: 60,
+            },
+        },
+    });
+    await openAnalysisBoard(page);
+
+    const database = page.locator('[data-panel-area="database"]');
+    const annotate = page.locator('[data-panel-area="annotate"]');
+    const tabs = page.locator("#topRight");
+    const notation = page.locator("#bottomRight");
+    const height = async (pane: typeof database) => (await pane.boundingBox())!.height;
+    const heights = async () => ({
+        database: await height(database),
+        annotate: await height(annotate),
+        tabs: await height(tabs),
+        notation: await height(notation),
+    });
+    await expect(database).toBeVisible();
+    await expect(annotate).toBeVisible();
+    const before = await heights();
+    // The line jumps to the pointer, which grabs it up to a pixel off its middle.
+    const expectHeight = (pane: typeof database, expected: number) =>
+        expect
+            .poll(async () => Math.abs((await height(pane)) - expected), {
+                message: `height ${expected}`,
+            })
+            .toBeLessThan(1.5);
+
+    // Grab the line below Annotate.
+    const area = (await annotate.boundingBox())!;
+    const x = area.x + area.width / 2;
+    const y = (area.y + area.height + (await tabs.boundingBox())!.y) / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 60, { steps: 6 });
+    await expectHeight(annotate, before.annotate + 60);
+    await expectHeight(database, before.database);
+    await expectHeight(tabs, before.tabs - 60);
+    await expectHeight(notation, before.notation);
+
+    // Pushed up past Annotate, its title bar stays whole and Database gives way.
+    await page.mouse.move(x, y - before.annotate - 60, { steps: 12 });
+    await expect.poll(async () => height(database)).toBeLessThan(before.database - 60);
+    const header = (await annotate.locator("[data-panel-header]").boundingBox())!;
+    const pushed = (await annotate.boundingBox())!;
+    expect(header.height).toBeGreaterThan(0);
+    expect(header.y + header.height).toBeLessThanOrEqual(pushed.y + pushed.height);
+    expect(pushed.height).toBeLessThan(header.height + 16);
+
+    // The same drag back to its start gives every pane its size back.
+    await page.mouse.move(x, y, { steps: 12 });
+    await page.mouse.up();
+    await expectHeight(database, before.database);
+    await expectHeight(annotate, before.annotate);
+    await expectHeight(tabs, before.tabs);
+    await expectHeight(notation, before.notation);
+});
+
 test("board-arrange: a narrowed engine card keeps a compact header and stops at its floor", async ({
     page,
     mockScenario,

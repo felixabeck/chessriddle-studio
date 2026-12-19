@@ -2,7 +2,7 @@
 id: analysis-board
 title: Échiquier d’analyse, variantes, commentaires et flèches
 summary: Saisissez des coups, éditez des positions, gérez des variantes, rédigez des commentaires, ajoutez des annotations et tracez des flèches sur l’échiquier.
-source: beef053e67c02284
+source: 19d63cce9cc04b0c
 ---
 
 Ouvrez un échiquier d’analyse depuis [[page:new-tab]] en cliquant sur {{label:Home.Card.AnalysisBoard.Title}}, ou en ouvrant une partie ou un répertoire enregistré depuis [[page:library]].
@@ -29,5 +29,7 @@ L’onglet {{label:Board.Tabs.Info}} affiche les en-têtes de la partie, le FEN,
 Pour organiser l’échiquier d’analyse, faites glisser un onglet de panneau ({{label:Board.Tabs.Analysis}}, {{label:Board.Analysis.Report}}, {{label:Board.Tabs.Database}}, {{label:Board.Tabs.Annotate}}, {{label:Board.Tabs.Coach}} ou {{label:Board.Tabs.Info}}) ou la poignée à six points d’une carte moteur ou utilisez les poignées de la barre d’onglets, de l’en-tête de la notation ou de l’en-tête d’une zone de panneau afin de placer des zones à côté, au-dessus ou au-dessous d’une autre zone avec aperçu ou au clavier. Pour étendre un panneau au-dessus de deux zones (par exemple {{label:Board.Tabs.Database}} au-dessus de la notation et des onglets), placez d’abord le panneau au-dessus de l’une d’elles, puis déplacez l’autre à côté. Cliquez sur {{label:Board.Area.ReturnToTabs}} (ou {{label:Board.Area.ReturnToEngines}} pour une fenêtre moteur) ou faites glisser la zone sur la barre d’onglets pour la remettre en place.
 
 Les onglets de répertoire, de partie et de préparation contre un adversaire conservent chacun leur propre disposition active. Trois préréglages sont inclus ({{label:Board.Layout.Preset.Repertoire}}, {{label:Board.Layout.Preset.GameReview}} et {{label:Board.Layout.Preset.Preparation}}), et vous pouvez enregistrer vos propres dispositions, passer de l’une à l’autre ou renommer et supprimer des dispositions enregistrées depuis {{label:Board.Action.More}} ({{label:Board.Layout.SaveAs}} et {{label:Board.Layout.Manage}}) ou depuis {{label:Menu.View}} ({{label:Board.Layout.SaveAs}} et {{label:Board.Layout.LayoutsMenu}}). Utilisez [[setting:board-layout]] ({{label:Settings.BoardLayout.Reset}}) pour restaurer les dispositions prédéfinies des trois types d’onglets tout en conservant vos dispositions enregistrées.
+
+Pour redimensionner les zones, faites glisser la ligne qui les sépare. Seules les zones de part et d’autre de la ligne changent ; une zone réduite à sa barre de titre transmet la poussée à la suivante.
 
 Pour masquer les onglets, par exemple lorsque chaque panneau utilisé est affiché comme une zone à part, cliquez sur {{label:Board.Area.HideTabs}} sous la poignée au bout de la barre d’onglets ; les zones voisines prennent leur place. Les onglets gardent leur position et leur taille : réaffichez-les avec le bouton {{label:Board.Arrange.ShowTabs}} qui apparaît dans l’en-tête de la notation tant qu’ils sont masqués, avec un raccourci d’onglet ou avec la génération du rapport. Un panneau remis dans les onglets pendant qu’ils sont masqués rejoint les onglets masqués. Tant que les onglets sont masqués, {{label:Board.Arrange.ShowTabs}} figure aussi dans {{label:Board.Action.More}} et dans {{label:Menu.View}}.

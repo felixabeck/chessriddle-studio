@@ -4,6 +4,10 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### Analysis board
+
+- Dragging the line between two panels now resizes only the panels on both sides of it. Before, every panel above the line grew or shrank with it: with Database and Repertoire above the tabs, the line below Repertoire mostly resized Database. A panel that is down to its title bar passes the push on to the next one, and gets its size back when you drag back without letting go.
+
 ### Databases
 
 - "Lumbra + Lichess" keeps tournaments together when Studio builds it. Where the two sources name a tournament differently, its games used to end up under both names: the Candidates 2026 showed 26 games in one entry and 30 in the other. Now they are in one entry. Groups such as Open and Women stay separate. A copy you already have does not change by itself: delete it and add it again from the Web tab of Add Database.

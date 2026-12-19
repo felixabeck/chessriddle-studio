@@ -2,7 +2,7 @@
 id: analysis-board
 title: Analysebrett, Varianten, Kommentare und Pfeile
 summary: Züge eingeben, Stellungen bearbeiten, Varianten verwalten, Kommentare schreiben, Annotationen setzen und Pfeile auf dem Brett zeichnen.
-source: beef053e67c02284
+source: 19d63cce9cc04b0c
 ---
 
 Öffne ein Analysebrett über [[page:new-tab]] mit einem Klick auf {{label:Home.Card.AnalysisBoard.Title}} oder indem du eine gespeicherte Partie oder ein Repertoire aus [[page:library]] öffnest.
@@ -29,5 +29,7 @@ Der Tab {{label:Board.Tabs.Info}} zeigt Partieköpfe, FEN, PGN-Text und Baumstat
 Um das Analysebrett anzuordnen, ziehe einen Panel-Tab ({{label:Board.Tabs.Analysis}}, {{label:Board.Analysis.Report}}, {{label:Board.Tabs.Database}}, {{label:Board.Tabs.Annotate}}, {{label:Board.Tabs.Coach}} oder {{label:Board.Tabs.Info}}) oder den Sechs-Punkte-Griff einer Engine-Karte oder nutze die Griff-Schaltflächen in der Tab-Leiste, in der Notationskopfzeile oder im Kopf eines Panel-Bereichs, um Bereiche mit Vorschau oder per Tastatur neben, über oder unter einem anderen Bereich zu platzieren. Um ein Panel über zwei Bereiche zu spannen (etwa {{label:Board.Tabs.Database}} über Notation und Tabs), platziere das Panel zuerst über einem der beiden und verschiebe dann den anderen daneben. Mit {{label:Board.Area.ReturnToTabs}} (oder {{label:Board.Area.ReturnToEngines}} für ein Engine-Fenster) oder durch Zurückziehen auf die Tab-Leiste gibst du einen Bereich zurück.
 
 Repertoire-, Partie- und Gegnervorbereitungs-Tabs behalten jeweils ihr eigenes aktives Layout. Drei fertige Vorlagen sind enthalten ({{label:Board.Layout.Preset.Repertoire}}, {{label:Board.Layout.Preset.GameReview}} und {{label:Board.Layout.Preset.Preparation}}), und du kannst eigene Layouts speichern, zwischen ihnen wechseln sowie gespeicherte Layouts über {{label:Board.Action.More}} ({{label:Board.Layout.SaveAs}} und {{label:Board.Layout.Manage}}) oder über {{label:Menu.View}} ({{label:Board.Layout.SaveAs}} und {{label:Board.Layout.LayoutsMenu}}) umbenennen und löschen. Mit [[setting:board-layout]] ({{label:Settings.BoardLayout.Reset}}) stellst du die voreingestellten Layouts für alle drei Tab-Arten wieder her; deine gespeicherten Layouts bleiben dabei erhalten.
+
+Um die Größe von Bereichen zu ändern, ziehe die Linie zwischen ihnen. Nur die Bereiche auf beiden Seiten der Linie ändern sich; ein Bereich, von dem nur noch die Titelleiste übrig ist, gibt den Schub an den nächsten weiter.
 
 Um die Tabs auszublenden, etwa wenn jedes genutzte Panel als eigener Bereich angezeigt wird, klicke auf {{label:Board.Area.HideTabs}} unter dem Griff am Ende der Tab-Leiste; die benachbarten Bereiche übernehmen ihren Platz. Die Tabs behalten Position und Größe: Du blendest sie mit der Schaltfläche {{label:Board.Arrange.ShowTabs}}, die bei ausgeblendeten Tabs in der Notationskopfzeile erscheint, mit einem Tab-Tastenkürzel oder mit „Bericht erstellen“ wieder ein. Ein Panel, das du bei ausgeblendeten Tabs zurückgibst, landet in den ausgeblendeten Tabs. Solange die Tabs ausgeblendet sind, findest du {{label:Board.Arrange.ShowTabs}} auch unter {{label:Board.Action.More}} und im Menü {{label:Menu.View}}.

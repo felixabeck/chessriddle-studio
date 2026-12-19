@@ -12,7 +12,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Mosaic } from "react-mosaic-component";
+import { Mosaic, type MosaicNode } from "react-mosaic-component";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { hasScoresheetPhotoPanel } from "@/utils/scoresheet";
 import { useRootFontPx } from "@/hooks/useRootFontPx";
@@ -52,6 +52,7 @@ import {
   ENGINE_AREA_FLOOR_REM,
   enforceLeafFloors,
   needsTwoPaneStack,
+  resizeBesideDivider,
 } from "@/state/paneLayout";
 import BoardArrangeOverlay from "./BoardArrangeOverlay";
 import { BoardNotationVisibilityContext } from "./boardNotationVisibility";
@@ -194,7 +195,7 @@ export default function BoardTabLayout({
     () => (treeStore ? hasScoresheetPhotoPanel(treeStore.getState()) : false),
   );
   const engines = useAtomValue(enginesAtom);
-  const { ref, width } = useMeasuredElementSize();
+  const { ref, width, height } = useMeasuredElementSize();
   const rootFont = useRootFontPx();
   const returnListenerRef = useRef<((panel: PanelAreaId) => void) | null>(null);
 
@@ -282,6 +283,8 @@ export default function BoardTabLayout({
     () => enforceLeafFloors(displayedArrangement, width, leafFloor),
     [displayedArrangement, width, leafFloor],
   );
+  // The arrangement when the current divider drag began. Every press forgets the previous drag's.
+  const dragStart = useRef<MosaicNode<BoardAreaId> | null>(null);
   const mode: "stacked" | "mosaic" = stacked ? "stacked" : "mosaic";
 
   // React owns the hosts, while this mount owns the portal destinations.
@@ -444,7 +447,15 @@ export default function BoardTabLayout({
 
   return (
     <>
-      <div ref={ref} className={classes.boardLayout} data-board-layout={mode}>
+      <div
+        ref={ref}
+        className={classes.boardLayout}
+        data-board-layout={mode}
+        onPointerDownCapture={(event) => {
+          // A second finger during a drag is not a new drag.
+          if (event.isPrimary) dragStart.current = null;
+        }}
+      >
         {stacked ? (
           <div className={classes.boardStack}>
             {stackedAreaIds.map((id) => (
@@ -461,8 +472,16 @@ export default function BoardTabLayout({
             value={mosaicArrangement}
             onChange={(next) => {
               if (next === null) return;
-              const floored = enforceLeafFloors(next, width, leafFloor);
-              setStoredArrangement((stored) => applyShownSplits(stored, floored, hiddenAreas));
+              dragStart.current ??= mosaicArrangement;
+              const resized = resizeBesideDivider(
+                dragStart.current,
+                mosaicArrangement,
+                next,
+                { width, height },
+                rootFont,
+                leafFloor,
+              );
+              setStoredArrangement((stored) => applyShownSplits(stored, resized, hiddenAreas));
             }}
             resize={resize}
           />

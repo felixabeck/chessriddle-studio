@@ -415,6 +415,65 @@ test("divider drag in case 2 updates analysis-board-layouts only; in case 3 upda
   );
 });
 
+/** The press every real divider drag starts with. */
+function pressDivider(isPrimary = true) {
+  return act(async () => {
+    document
+      .querySelector("[data-board-layout] [data-mosaic-tree]")!
+      .dispatchEvent(Object.assign(new Event("pointerdown", { bubbles: true }), { isPrimary }));
+  });
+}
+
+test("a divider drag resizes the panes at the line and restores pushed ones until the next press", async () => {
+  // 720px high: Database 360, notation 90, tabs 270.
+  const arrangement: BoardArrangement = {
+    direction: "row",
+    first: "left",
+    second: {
+      direction: "column",
+      first: {
+        direction: "column",
+        first: "database",
+        second: "bottomRight",
+        splitPercentage: 80,
+      },
+      second: "topRight",
+      splitPercentage: 62.5,
+    },
+    splitPercentage: 50,
+  };
+  seedGameLayout(arrangement);
+  await renderAt(1400, true);
+  type Column = { first: { splitPercentage: number }; splitPercentage: number };
+  const shownRight = () => (mosaicTree() as unknown as { second: Column }).second;
+  const drag = (splitPercentage: number) =>
+    act(async () =>
+      dividers.get("left+database+bottomRight+topRight")!({
+        ...(mosaicTree() as object),
+        second: { ...shownRight(), splitPercentage },
+      }),
+    );
+  const databaseHeight = () =>
+    (720 * shownRight().splitPercentage * shownRight().first.splitPercentage) / 10_000;
+
+  await pressDivider();
+  await drag(75);
+  expect(databaseHeight()).toBeCloseTo(360);
+  // Pushed past the notation's title bar, the database gives way and comes back.
+  await drag(25);
+  expect(databaseHeight()).toBeCloseTo(132);
+  // A second finger does not start another drag.
+  await pressDivider(false);
+  await drag(62.5);
+  expect(databaseHeight()).toBeCloseTo(360);
+
+  // A new press starts from what the last drag left.
+  await drag(25);
+  await pressDivider();
+  await drag(62.5);
+  expect(databaseHeight()).toBeCloseTo(132);
+});
+
 test("hidden coach panel area is omitted while Coach is off and kept across divider drags", async () => {
   const withCoach: BoardArrangement = {
     direction: "row",
@@ -442,7 +501,22 @@ test("hidden coach panel area is omitted while Coach is off and kept across divi
   });
   expect([...(latestContext?.shownPanelAreas ?? [])]).toEqual([]);
 
-  // Dragging a divider writes back past the hidden coach node.
+  // Dragging each divider writes back past the hidden coach node.
+  await pressDivider();
+  await act(async () =>
+    dividers.get("left+topRight+bottomRight")!({
+      direction: "row",
+      first: "left",
+      splitPercentage: 55,
+      second: {
+        direction: "column",
+        first: "topRight",
+        second: "bottomRight",
+        splitPercentage: 50,
+      },
+    }),
+  );
+  await pressDivider();
   await act(async () =>
     dividers.get("left+topRight+bottomRight")!({
       direction: "row",
@@ -2133,7 +2207,22 @@ test("hidden photo panel area is omitted without a review, kept across divider d
   });
   expect([...(latestContext?.shownPanelAreas ?? [])]).toEqual([]);
 
-  // Dragging a divider on a non-review tab preserves photo and its 35 % split in storage.
+  // Dragging each divider on a non-review tab preserves photo and its 35 % split in storage.
+  await pressDivider();
+  await act(async () =>
+    dividers.get("left+topRight+bottomRight")!({
+      direction: "row",
+      first: "left",
+      splitPercentage: 55,
+      second: {
+        direction: "column",
+        first: "topRight",
+        second: "bottomRight",
+        splitPercentage: 50,
+      },
+    }),
+  );
+  await pressDivider();
   await act(async () =>
     dividers.get("left+topRight+bottomRight")!({
       direction: "row",

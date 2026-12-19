@@ -2,7 +2,7 @@
 id: analysis-board
 title: Tablero de análisis, variantes, comentarios y flechas
 summary: Introduce jugadas, edita posiciones, gestiona variantes, escribe comentarios, añade anotaciones y dibuja flechas en el tablero.
-source: beef053e67c02284
+source: 19d63cce9cc04b0c
 ---
 
 Abre un tablero de análisis desde [[page:new-tab]] haciendo clic en {{label:Home.Card.AnalysisBoard.Title}} o abriendo una partida o repertorio guardado desde [[page:library]].
@@ -29,5 +29,7 @@ La pestaña {{label:Board.Tabs.Info}} muestra las cabeceras de la partida, el FE
 Para organizar el tablero de análisis, arrastra una pestaña de panel ({{label:Board.Tabs.Analysis}}, {{label:Board.Analysis.Report}}, {{label:Board.Tabs.Database}}, {{label:Board.Tabs.Annotate}}, {{label:Board.Tabs.Coach}} o {{label:Board.Tabs.Info}}) o el asa de seis puntos de una tarjeta de motor o usa los botones de agarre de la barra de pestañas, la cabecera de la notación o la cabecera de un área de panel para colocar áreas al lado, encima o debajo de otra área con vista previa o con el teclado. Para que un panel abarque dos áreas (por ejemplo, {{label:Board.Tabs.Database}} sobre la notación y las pestañas), coloca primero el panel encima de una de ellas y después mueve la otra a su lado. Usa {{label:Board.Area.ReturnToTabs}} (o {{label:Board.Area.ReturnToEngines}} para una ventana de motor) o arrastra el área sobre la lista de pestañas para devolverla.
 
 Las pestañas de repertorio, partida y preparación contra rivales mantienen cada una su propio diseño activo. Se incluyen tres diseños predefinidos ({{label:Board.Layout.Preset.Repertoire}}, {{label:Board.Layout.Preset.GameReview}} y {{label:Board.Layout.Preset.Preparation}}), y puedes guardar tus propios diseños, cambiar entre ellos o renombrar y eliminar diseños guardados desde {{label:Board.Action.More}} ({{label:Board.Layout.SaveAs}} y {{label:Board.Layout.Manage}}) o desde {{label:Menu.View}} ({{label:Board.Layout.SaveAs}} y {{label:Board.Layout.LayoutsMenu}}). Usa [[setting:board-layout]] ({{label:Settings.BoardLayout.Reset}}) para restaurar los diseños predefinidos de los tres tipos de pestaña conservando tus diseños guardados.
+
+Para cambiar el tamaño de las zonas, arrastra la línea que las separa. Solo cambian las zonas a ambos lados de la línea; una zona reducida a su barra de título pasa el empuje a la siguiente.
 
 Para ocultar las pestañas, por ejemplo cuando cada panel que usas se muestra como su propia zona, haz clic en {{label:Board.Area.HideTabs}} debajo del asa al final de la barra de pestañas; las zonas vecinas ocupan su espacio. Las pestañas conservan su posición y tamaño: vuelve a mostrarlas con el botón {{label:Board.Arrange.ShowTabs}} que aparece en el encabezado de la notación mientras están ocultas, con un atajo de pestaña o al generar el informe. Un panel que devuelves mientras las pestañas están ocultas pasa a las pestañas ocultas. Mientras las pestañas están ocultas, {{label:Board.Arrange.ShowTabs}} también aparece en {{label:Board.Action.More}} y en {{label:Menu.View}}.
