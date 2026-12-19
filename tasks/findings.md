@@ -35419,7 +35419,7 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 
 ### At 200% text size the training tab's variation tree card cuts off the moves and the step buttons
 
-* **ID:** f-20261219-05 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261219-05 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** behaviour
 * **Found by:** Claude Code 2026-12-19, while repairing the verdict picture of run 50473010199 (measured in `chessriddle-training.spec.ts`, scaled layout, 1440x900)
 * **Where:** `src/components/chessriddle/VariationTreeCard.module.css` (`.card`)
@@ -35427,6 +35427,8 @@ Proof (e2e container): the two late-game tests passed 320/320 with `--repeat-eac
 * **Defect:** the card's minimum height of 10rem is smaller than the header, the result and the step buttons together, which do not shrink, so the column never scrolls far enough to show them.
 * **Next step:** let the card grow to its fixed parts plus a readable list, so the column scrolls instead.
 * **Proof:** an e2e check that the step buttons lie inside the card at 200%.
+* **Handled 2026-12-19 (drain, lens tier):** commit 8f3e57df0. `VariationTreeCard.module.css`: `.card` takes `min-height: min-content`, `.notation` a 5rem floor with `contain: size`, so the card never shrinks below its header, result, step buttons and a readable list and the training column scrolls instead (d-20261219-16). Proof: a new geometry check in `chessriddle-training.spec.ts` (card not clipped, no step button below it, list at least 4.5rem) went red before the fix with exactly the filed numbers (`clientHeight 318, scrollHeight 549, stepsOutside 5`) and is green in all six desktop/narrow/scaled runs; the same mechanism had left a 15px sliver of moves in the 100% desktop verdict and clipped the session's "Make your first move" prompt, both re-recorded. A WebKit probe confirmed the same sizing (card 270 = fixed parts + 80px floor, column scrolls). The unclipped list exposed a side-line correction mark at 4.17:1 (axe); `MoveCell.module.css` now paints the wrong-move and correction tints over `var(--cf-card)`, where `theme.test.ts` measures the hue texts. Desktop `scrollTop === 0` check dropped (Next stays in the sticky dock); the window-size "What happened?" check tolerates 1px of fractional scroll rounding (content ends at 741.4px, scroll max is integral). Rejected: card scrolling itself, result banner inside the scrolling body (d-20261219-16). Lenses review-correctness and review-root-cause: APPROVE.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"5415695825f99228ae3121c4b2587b545e31c2cfde758d3caa61211de11c16a4","header_sha256":"ce239feee9ff8016beff617e55c151603a621b2675aeceb5038eb523bb34a420","header_status":"handled","input_sha256":"055dfca0b9624a52d0f3189953a08586c27696027dae44dc5bdf5d4c7f72f366","kind":"mutation-receipt","operation":"491a5d1578bcf1b92b39a1dfc957b367fc7a1de70eb9c6ca023f55f5cde8d731","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-05"],"target":"f-20261219-05","v":1} -->
 
 ---
 
