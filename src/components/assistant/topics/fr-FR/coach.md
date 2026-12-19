@@ -2,7 +2,7 @@
 id: coach
 title: Coach : vos parties et tendances
 summary: Analysez automatiquement vos propres parties en arrière-plan avec votre moteur local, suivez vos tendances transversales et affichez les bilans enregistrés sans relancer d'analyse.
-source: 652a1c1fbf0287d3
+source: ab7591eb41d0ae5c
 ---
 
 Ouvrez [[page:coach]] ({{label:SideBar.Coach}}) depuis le lien épinglé dans l’en-tête ou depuis le menu de l’application pour analyser vos propres parties et suivre des tendances sur l’ensemble. L’analyse s’exécute localement avec votre propre moteur d’échecs, et vos parties et analyses restent sur cet ordinateur. Depuis la page Coach, quelque chose part vers un fournisseur d’IA uniquement quand vous l’utilisez avec une connexion d’IA : les questions à votre Coach personnel, et une image d’échiquier dont vous lisez la position d’une leçon dans le carnet. Les notes que vous importez dans le carnet sont aussi envoyées, partie par partie, dès que vous lancez la lecture. Les parties que vous lisez en notes de partie sont envoyées aussi, chacune avec vos commentaires, une partie à la fois. Une image d’un document importé est envoyée lorsque vous demandez la lecture de sa position. Lorsqu’une question a besoin d’un fichier que vous avez joint à un support d’entraînement, le Coach personnel en lit des parties, et ces parties vont au fournisseur avec le nom du fichier. Lorsque vous demandez des leçons à partir de ses diagrammes, les images que lit le Coach y vont aussi. Lors d'un import de notes, les titres et les débuts des principes, leçons et notes déjà présents dans votre carnet sont envoyés avec elles, pour repérer les doublons.
@@ -27,4 +27,4 @@ Il faut au moins 5 parties analysées correspondantes pour afficher les chiffres
 
 Sous {{label:Coach.Games.Title}}, Studio affiche jusqu'à 50 de vos parties analysées les plus récentes. Cliquez sur une ligne pour ouvrir la partie sur l'échiquier d'analyse avec l'onglet {{label:Board.Analysis.Report}} au premier plan.
 
-Lorsque vous ouvrez une partie dont les coups correspondent à un bilan enregistré, {{label:Board.Analysis.Report}} propose un bouton « Afficher l’analyse du … » à côté de {{label:Board.Analysis.GenerateReport}} afin d'afficher immédiatement le bilan sans relancer le moteur. L'application d'un bilan enregistré écrit les signes de coups selon votre choix dans [[setting:review-marks]], comme un nouveau rapport, et peut être annulée.
+Lorsque vous ouvrez une partie dont les coups correspondent à un bilan enregistré, le bilan s'ouvre de lui-même, sans relancer le moteur : {{label:Board.Analysis.Report}} l'affiche, et ses évaluations et signes de coups figurent dans la notation selon votre choix dans [[setting:review-marks]]. Il est seulement affiché, jamais enregistré dans la partie, et vos propres signes restent.

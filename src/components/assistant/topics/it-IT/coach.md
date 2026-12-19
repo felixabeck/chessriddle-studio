@@ -2,7 +2,7 @@
 id: coach
 title: Coach: le tue partite e statistiche
 summary: Analizza automaticamente le tue partite in background con il tuo motore locale, consulta le statistiche aggregate e apri le analisi salvate senza ricalcolarle.
-source: 652a1c1fbf0287d3
+source: ab7591eb41d0ae5c
 ---
 
 Apri [[page:coach]] ({{label:SideBar.Coach}}) dal link fissato nell’intestazione o dal menu dell’applicazione per analizzare le tue partite e seguire gli schemi che si ripetono. L’analisi gira in locale con il tuo motore scacchistico, e le tue partite e analisi restano su questo computer. Dalla pagina del Coach qualcosa va a un fornitore di IA solo quando lo usi con una connessione IA: le domande al tuo Coach personale e un’immagine della scacchiera da cui leggi la posizione di una lezione nel quaderno. Anche gli appunti che importi nel taccuino vengono inviati, parte per parte, quando avvii la lettura. Vengono inviate anche le partite che leggi come note di partita, ciascuna con i tuoi commenti, una partita alla volta. Un’immagine di un documento importato viene inviata quando chiedi di leggerne la posizione. Quando una domanda ha bisogno di un file che hai allegato a un materiale di allenamento, il Coach personale ne legge alcune parti, e queste parti vanno al fornitore con il nome del file. Quando chiedi lezioni dai suoi diagrammi, vanno lì anche le immagini che il Coach legge. Quando importi note, insieme a esse vengono inviati i titoli e gli inizi dei principi, delle lezioni e delle note già presenti nel tuo quaderno, per trovare i doppioni.
@@ -27,4 +27,4 @@ Servono almeno 5 partite analizzate corrispondenti per visualizzare i numeri, e 
 
 In {{label:Coach.Games.Title}}, Studio elenca fino a 50 delle tue partite analizzate più recenti. Fai clic su una riga per aprire la partita sulla scacchiera di analisi con la scheda {{label:Board.Analysis.Report}} in primo piano.
 
-Quando apri una partita le cui mosse corrispondono a un'analisi salvata, {{label:Board.Analysis.Report}} mostra il pulsante «Mostra l’analisi del …» accanto a {{label:Board.Analysis.GenerateReport}} per aprire subito il report senza rieseguire il motore. Applicare un'analisi salvata scrive i segni delle mosse secondo la tua scelta in [[setting:review-marks]], esattamente come un report generato al momento, e può essere annullato.
+Quando apri una partita le cui mosse corrispondono a un'analisi salvata, l'analisi si apre da sola, senza rieseguire il motore: {{label:Board.Analysis.Report}} la mostra, e le sue valutazioni e i segni delle mosse compaiono nella notazione secondo la tua scelta in [[setting:review-marks]]. Viene solo mostrata, mai salvata nella partita, e i tuoi segni restano.

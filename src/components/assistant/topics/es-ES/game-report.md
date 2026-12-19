@@ -2,7 +2,7 @@
 id: game-report
 title: Revisión de partida y reporte
 summary: Analiza una partida con un motor local para ver la precisión, gráficos de valoración y tiempo, notas de apertura y repertorio, y momentos clave en el tablero.
-source: b8c8d339f7fdef9b
+source: 9e48d668cf2bbfd8
 ---
 
 El reporte de partida analiza cada jugada de la línea principal con un motor de ajedrez local y convierte los resultados en una revisión guiada de la partida.
@@ -20,7 +20,7 @@ En el diálogo {{label:Board.Analysis.GenerateReport}}:
 Mientras el reporte está en curso, puedes cancelarlo desde el botón de progreso. Editar la línea principal también cancela el reporte en curso.
 
 Una vez terminado, {{label:Board.Analysis.Report}} muestra:
-- Un encabezado discreto con el motor, el límite de búsqueda y la fecha, además de un botón pequeño {{label:Board.Analysis.Report.Regenerate}} al lado. El botón ancho {{label:Board.Analysis.GenerateReport}} solo aparece cuando no hay un reporte actual.
+- Un encabezado discreto con el motor, el límite de búsqueda y la fecha, además de un botón pequeño {{label:Board.Analysis.Report.Regenerate}} al lado. El botón {{label:Board.Analysis.GenerateReport}} solo aparece cuando no hay un reporte actual.
 - Una frase de resumen sobre el marcador cuando la partida comenzó desde una posición equilibrada; si comenzó desequilibrada, no se muestra ninguna frase.
 - Un único marcador con los nombres y ratings de los jugadores, {{label:Board.Analysis.Accuracy}} como cifra principal, {{label:Board.Analysis.Report.AverageLoss}}, la precisión por fase de la partida y las seis filas de calidad de jugada con los ceros atenuados. Al hacer clic en un recuento distinto de cero saltas a esas jugadas, y al pasar el cursor o enfocar con el teclado cualquier etiqueta se explica lo que mide.
 - Un gráfico de {{label:Board.Analysis.Report.Evaluation}} con línea de cero, con una explicación al pasar el cursor o enfocar con el teclado. Pasa el cursor por una jugada del gráfico para ver su valoración y las probabilidades de ganar de cada bando, incluida la de tablas cuando el motor la proporciona. Cuando al menos la mitad de las jugadas tienen reloj, aparece debajo una franja de {{label:Board.Analysis.Report.TimeUsage}}; haz clic en cualquier barra para ir a esa jugada.
@@ -29,5 +29,7 @@ Una vez terminado, {{label:Board.Analysis.Report}} muestra:
 - {{label:MistakePractice.Title}}, junto a {{label:Board.Analysis.Report.Regenerate}}, te lleva por tus errores y errores graves (`?` y `??`) de uno en uno. El tablero muestra la posición anterior al error y la jugada que se hizo; la notación y el motor quedan ocultos. Juega algo mejor: vale toda jugada que el informe no marcaría como imprecisión o peor, no solo la primera opción del motor. Tras una jugada incorrecta puedes volver a intentarlo o hacer clic en {{label:Training.ShowSolution}}. Si Studio no sabe qué jugador eres, elige primero el bando; al final también puedes practicar el otro. No se guarda nada y la partida no cambia. {{label:MistakePractice.BackToGame}} termina la práctica. Una jugada cuya marca hayas cambiado o quitado no aparece.
 - En tus momentos `?!`, `?` y `??`, y solo en los momentos `?` o `??` del rival, haz clic en {{label:Board.Analysis.Report.Explain}} para enfocar esa posición y abrir {{label:Board.Tabs.Coach}} con una pregunta sobre ese momento. Este botón permanece oculto si no hay ninguna conexión de IA configurada.
 - Mientras existe una conexión de IA y la revisión está al día, {{label:Board.Analysis.Report.Debrief}} aparece junto a {{label:Board.Analysis.Report.Regenerate}}. El repaso recorre la partida contigo: el Coach lee tus comentarios como tus propias ideas de antes del motor, comprueba lo que afirma con el motor, elige los dos a cuatro momentos que más importaron y los escribe en la nota de la partida mientras {{label:Coach.WriteAccess.GameNotes}} esté activado en {{label:Coach.WriteAccess.Title}}, en la página del Coach. Completa una nota que escribiste tú y solo sustituye tu propio texto si estás de acuerdo. El cambio aparece bajo la respuesta, donde {{label:Coach.Notebook.Changes.Action.Undo}} lo deshace; en la propia partida no se escribe nada. Si la conversación ya tiene mensajes, Studio pregunta primero si quieres empezar una conversación nueva, continuar en esta o no hacerlo ahora.
+
+Studio guarda el último reporte de cada partida en este ordenador. Cuando vuelves a abrir la partida, ese reporte se abre solo, o el que Studio hizo en segundo plano para tus propias partidas. Solo se muestra: no se escribe nada en la partida y tus propias marcas se conservan. Para guardar sus evaluaciones y marcas en la partida, usa {{label:Board.Analysis.Report.Regenerate}}. Los archivos de repertorio no abren un reporte por sí solos.
 
 Si editas la partida después, vuelve a generar el reporte con {{label:Board.Analysis.GenerateReport}} o {{label:Board.Analysis.Report.Regenerate}} para actualizar la revisión.

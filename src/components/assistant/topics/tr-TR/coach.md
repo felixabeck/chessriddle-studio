@@ -2,7 +2,7 @@
 id: coach
 title: Antrenör: kendi oyunlarınız ve içgörüler
 summary: Kendi oyunlarınızı yerel motorunuzla arka planda otomatik olarak analiz edin, oyunlar arası eğilimleri izleyin ve kayıtlı analizleri yeniden hesaplamadan açın.
-source: 652a1c1fbf0287d3
+source: ab7591eb41d0ae5c
 ---
 
 Kendi oyunlarınızı incelemek ve aralarındaki örüntüleri izlemek için [[page:coach]] ({{label:SideBar.Coach}}) sayfasını başlıktaki sabitlenmiş bağlantıdan veya uygulama menüsünden açın. İnceleme kendi satranç motorunuzla yerel olarak çalışır; oyunlarınız ve incelemeleriniz bu bilgisayarda kalır. Coach sayfasından bir yapay zekâ sağlayıcısına yalnızca bir yapay zekâ bağlantısıyla kullandığınız şeyler gider: kişisel Coach'unuza sorduğunuz sorular ve not defterinde bir dersin konumunu okuduğunuz tahta resmi. Deftere aktardığınız notlar da okumayı başlattığınızda bölüm bölüm gönderilir. Oyun notlarına dönüştürdüğünüz oyunlar da gönderilir; her biri yorumlarınızla, her seferinde bir oyun. İçe aktarılan bir belgedeki resim, konumunun okunmasını istediğinizde gönderilir. Bir soru, bir eğitim materyaline eklediğiniz bir dosyaya ihtiyaç duyduğunda kişisel Coach dosyanın bölümlerini okur ve bu bölümler dosyanın adıyla birlikte sağlayıcıya gider. Diyagramlarından ders istediğinizde Coach’un okuduğu resimler de oraya gider. Not aktardığınızda, kopyaların bulunabilmesi için not defterinizde zaten bulunan ilke, ders ve notların başlıkları ile başlangıçları da onlarla birlikte gönderilir.
@@ -27,4 +27,4 @@ Sayıların gösterilmesi için eşleşen en az 5 incelenmiş oyun gerekir; her 
 
 {{label:Coach.Games.Title}} altında Studio en yeni 50 incelenmiş oyununuzu listeler. Oyunu analiz tahtasında {{label:Board.Analysis.Report}} sekmesi önde olacak şekilde açmak için herhangi bir satıra tıklayın.
 
-Hamleleri kayıtlı bir analizle eşleşen bir oyunu açtığınızda {{label:Board.Analysis.Report}}, {{label:Board.Analysis.GenerateReport}} yanında «… tarihli analizi göster» düğmesini sunar; böylece motoru yeniden çalıştırmadan incelemeyi hemen görebilirsiniz. Kayıtlı bir analizi uygulamak, tıpkı yeni oluşturulan bir rapor gibi hamle işaretlerini [[setting:review-marks]] içindeki seçiminize göre yazar ve geri alınabilir.
+Hamleleri kayıtlı bir analizle eşleşen bir oyunu açtığınızda analiz, motoru yeniden çalıştırmadan kendiliğinden açılır: {{label:Board.Analysis.Report}} onu gösterir, değerlendirmeleri ve hamle işaretleri de [[setting:review-marks]] içindeki seçiminize göre notasyonda yer alır. Yalnızca gösterilir, oyuna asla kaydedilmez ve kendi işaretleriniz kalır.

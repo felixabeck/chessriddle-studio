@@ -2,7 +2,7 @@
 id: game-report
 title: Bilan de partie et rapports
 summary: Analysez une partie avec un moteur local pour examiner la précision, les graphiques d'évaluation et de temps, les notes d'ouverture et de répertoire ainsi que les moments clés sur l'échiquier.
-source: b8c8d339f7fdef9b
+source: 9e48d668cf2bbfd8
 ---
 
 Le rapport de partie analyse chaque coup de la ligne principale avec un moteur d'échecs local et transforme les résultats en un bilan guidé de la partie.
@@ -20,7 +20,7 @@ Dans la boîte de dialogue {{label:Board.Analysis.GenerateReport}} :
 Pendant l'exécution du rapport, vous pouvez l'annuler depuis le bouton de progression. Modifier la ligne principale annule également un rapport en cours.
 
 Une fois terminé, {{label:Board.Analysis.Report}} affiche :
-- Un en-tête discret indiquant le moteur, la limite de recherche et la date, accompagné d'un petit bouton {{label:Board.Analysis.Report.Regenerate}}. Le grand bouton {{label:Board.Analysis.GenerateReport}} n'apparaît que lorsqu'il n'y a pas de rapport à jour.
+- Un en-tête discret indiquant le moteur, la limite de recherche et la date, accompagné d'un petit bouton {{label:Board.Analysis.Report.Regenerate}}. Le bouton {{label:Board.Analysis.GenerateReport}} n'apparaît que lorsqu'il n'y a pas de rapport à jour.
 - Une phrase de résumé au-dessus du tableau de score lorsque la partie a commencé depuis une position équilibrée ; aucune phrase n'est affichée si le départ était déséquilibré.
 - Un seul tableau de score avec les noms et classements des joueurs, {{label:Board.Analysis.Accuracy}} comme chiffre principal, {{label:Board.Analysis.Report.AverageLoss}}, la précision par phase de jeu et les six lignes de qualité de coup dont les zéros sont atténués. Cliquer sur un total non nul saute aux coups correspondants, et survoler ou focaliser au clavier chaque libellé explique ce qu'il mesure.
 - Un graphique {{label:Board.Analysis.Report.Evaluation}} avec ligne de zéro, expliqué au survol ou au focus clavier. Survolez un coup dans le graphique pour voir son évaluation et les chances de gain de chaque camp, y compris la chance de nulle quand le moteur la fournit. Lorsqu'au moins la moitié des coups comporte un temps de pendule, une bande {{label:Board.Analysis.Report.TimeUsage}} s'affiche sous le graphique ; cliquez sur une barre pour accéder à ce coup.
@@ -29,5 +29,7 @@ Une fois terminé, {{label:Board.Analysis.Report}} affiche :
 - {{label:MistakePractice.Title}}, à côté de {{label:Board.Analysis.Report.Regenerate}}, vous fait passer en revue vos erreurs et vos gaffes (`?` et `??`) une par une. L'échiquier montre la position avant l'erreur et le coup joué ; la notation et le moteur restent cachés. Jouez un meilleur coup : tout coup que le rapport ne marquerait pas comme une imprécision ou pire compte, pas seulement le premier choix du moteur. Après un mauvais coup, vous pouvez réessayer ou cliquer sur {{label:Training.ShowSolution}}. Si Studio ne sait pas quel joueur vous êtes, choisissez d'abord le camp ; à la fin, vous pouvez aussi travailler l'autre camp. Rien n'est enregistré et la partie reste inchangée. {{label:MistakePractice.BackToGame}} termine l'exercice. Un coup dont vous avez changé ou retiré la marque n'est pas proposé.
 - Sur vos propres moments `?!`, `?` et `??`, et uniquement sur les moments `?` ou `??` de l’adversaire, cliquez sur {{label:Board.Analysis.Report.Explain}} pour focaliser cette position et ouvrir {{label:Board.Tabs.Coach}} avec une question sur ce moment. Ce bouton est masqué lorsqu’aucune connexion IA n’est configurée.
 - Tant qu'une connexion IA existe et que l'analyse est à jour, {{label:Board.Analysis.Report.Debrief}} apparaît à côté de {{label:Board.Analysis.Report.Regenerate}}. Le bilan parcourt la partie avec toi : le Coach lit tes commentaires comme tes propres idées d'avant le moteur, vérifie ses affirmations avec le moteur, choisit les deux à quatre moments qui ont compté et les écrit dans la note de la partie tant que {{label:Coach.WriteAccess.GameNotes}} est activé sous {{label:Coach.WriteAccess.Title}} sur la page Coach. Il complète une note que tu as écrite et ne remplace ton propre texte qu'avec ton accord. La modification apparaît sous la réponse, où {{label:Coach.Notebook.Changes.Action.Undo}} l'annule ; rien n'est écrit dans la partie elle-même. Si la conversation contient déjà des messages, Studio demande d'abord si tu veux commencer une nouvelle conversation, continuer dans celle-ci ou pas maintenant.
+
+Studio conserve le dernier rapport de chaque partie sur cet ordinateur. Lorsque vous rouvrez la partie, ce rapport s'ouvre de lui-même, ou celui que Studio a établi en arrière-plan pour vos propres parties. Il est seulement affiché : rien n'est écrit dans la partie et vos propres signes restent. Pour enregistrer ses évaluations et ses signes dans la partie, utilisez {{label:Board.Analysis.Report.Regenerate}}. Les fichiers de répertoire n'ouvrent pas de rapport d'eux-mêmes.
 
 Si vous modifiez la partie par la suite, régénérez le rapport avec {{label:Board.Analysis.GenerateReport}} ou {{label:Board.Analysis.Report.Regenerate}} pour mettre le bilan à jour.

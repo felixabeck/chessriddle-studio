@@ -423,6 +423,9 @@ vi.mock("../panels/analysis/AnalysisPanel", () => ({ default: () => null }));
 vi.mock("../panels/analysis/ReportPanel", () => ({
   default: () => <div data-testid="report-panel" />,
 }));
+vi.mock("../panels/analysis/StoredReviewLoader", () => ({
+  StoredReviewLoader: () => <span data-stored-review-loader />,
+}));
 vi.mock("../panels/analysis/BestMoves", () => ({
   default: ({
     engine,
@@ -734,7 +737,7 @@ describe("BoardAnalysis", () => {
   });
 
   test.each(["repertoire", "game"] as const)(
-    "passes the %s file type to Board, and marks open variations in a repertoire only",
+    "passes the %s file type to Board, and marks open variations and opens no stored review in a repertoire only",
     async (type) => {
       await act(async () =>
         jotaiStore.set(tabsAtom, (tabs) =>
@@ -759,6 +762,9 @@ describe("BoardAnalysis", () => {
       const notation = document.querySelector("[data-game-notation]");
       expect(notation?.getAttribute("data-mark-open-variations")).toBe(
         String(type === "repertoire"),
+      );
+      expect(document.querySelector("[data-stored-review-loader]") === null).toBe(
+        type === "repertoire",
       );
     },
   );

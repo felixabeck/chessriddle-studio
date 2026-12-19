@@ -73,6 +73,7 @@ import {
     type ListNode,
     stripScoresheetReviewMarks,
     withScoresheetReviewMarks,
+    type ReportState,
     type TreeNode,
     type TreeState,
     treeIteratorMainLine,
@@ -297,12 +298,13 @@ export interface TreeStoreState extends TreeState {
     applyReport: (result: GameAnalysis, request: ReportRequest) => boolean;
 
     /**
-     * Writes a stored review's derivation result onto the tree as one undoable edit, with the
-     * move marks `request.marks` asks for, no engine lines, and no novelty (O10).
+     * Shows a stored review on the game without making it part of it (`TreeNode.shownReview`): no
+     * undo step, no unsaved change, nothing saved. With the move marks `request.marks` asks for,
+     * beside the player's own, no engine lines, and no novelty (O10).
      * Refused (returns false) while a report is running in the tab, or if the mainline no longer
      * matches `request.fingerprint` or `derived`'s lengths.
      */
-    applyStoredReview: (derived: DerivedReport, request: StoredReviewRequest) => boolean;
+    showStoredReview: (derived: DerivedReport, request: StoredReviewRequest) => boolean;
 
     setReportInProgress: (value: boolean) => void;
     setReportOperationId: (value: string | null) => void;
@@ -912,7 +914,7 @@ type TreeMarkupActions = Pick<
     | "setShapes"
     | "setEngineScore"
     | "applyReport"
-    | "applyStoredReview"
+    | "showStoredReview"
     | "setReportInProgress"
     | "setReportOperationId"
     | "clearShapes"
@@ -1736,7 +1738,7 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
             return applied;
         },
 
-        applyStoredReview: (derived, request) => {
+        showStoredReview: (derived, request) => {
             let applied = false;
             set(
                 produce((state: Draft<TreeStoreState>) => {
@@ -1745,11 +1747,12 @@ function treeMarkupActions(set: TreeSet, get: TreeGet, tabId?: string): TreeMark
                         fingerprint: request.fingerprint,
                         engine: request.engine,
                         goMode: request.goMode,
-                        marks: request.marks,
+                        // A review that opens by itself never takes the player's own marks away.
+                        marks: request.marks === "all" ? "unmarked" : request.marks,
                         lines: false,
                         createdAt: request.createdAt,
+                        shownOnly: true,
                     });
-                    if (applied) state.dirty = true;
                 }),
             );
             return applied;
@@ -1930,7 +1933,6 @@ const UNDOABLE_EDITS = [
     "setResult",
     "setShapes",
     "applyReport",
-    "applyStoredReview",
     "clearShapes",
     "setPositionName",
     "setPositionOrder",
@@ -1938,7 +1940,8 @@ const UNDOABLE_EDITS = [
 ] as const;
 
 /**
- * Not recorded for undo: clipboard export, the engine's view-only score, report bookkeeping,
+ * Not recorded for undo: clipboard export, the engine's view-only score, report bookkeeping, a
+ * stored review shown on the game,
  * scoresheet review controls, and the Info panel's PGN text edit, which installs a whole document.
  */
 const NOT_UNDOABLE = [
@@ -1948,6 +1951,7 @@ const NOT_UNDOABLE = [
     "setEngineScore",
     "setReportInProgress",
     "setReportOperationId",
+    "showStoredReview",
     "clearUnsureMark",
     "setScoresheetCopyBlankTimes",
     "clearScoresheetLayout",
@@ -2134,7 +2138,7 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
     setResult: "edit",
     setShapes: "edit",
     applyReport: "edit",
-    applyStoredReview: "edit",
+    showStoredReview: "edit",
     clearShapes: "edit",
     clearUnsureMark: "edit",
     setScoresheetCopyBlankTimes: "edit",
@@ -2144,7 +2148,7 @@ export const READ_ACCESS: Record<keyof EditActions, "command" | "move" | "view" 
 /** What a refused action returns in Read: its "nothing happened" value where it has a result. */
 const READ_REFUSED_VALUE: Partial<Record<keyof EditActions, unknown>> = {
     applyReport: false,
-    applyStoredReview: false,
+    showStoredReview: false,
     deleteMoves: 0,
 };
 
@@ -2484,7 +2488,7 @@ export const createTreeStore = (
                 documentId: state.documentId,
                 scoresheetReview: state.scoresheetReview,
                 puzzleSession: state.puzzleSession,
-                report: state.report,
+                report: reportAfterReload(state.report),
                 position: pathAcrossTrees(state.root, state.position, tree.root),
             }));
             if (id) for (const listener of storedGameReloadListeners) listener(id);
@@ -2978,6 +2982,14 @@ function reportLineNodes(
     return first;
 }
 
+/**
+ * The report state a tab keeps when its stored game is read again. A review that was only shown is
+ * not in the stored game: without its summary the board shows it again.
+ */
+export function reportAfterReload(report: ReportState): ReportState {
+    return report.summary?.shownOnly ? { ...report, summary: null } : report;
+}
+
 export type StoredReviewRequest = {
     fingerprint: string;
     engine: string;
@@ -2996,6 +3008,8 @@ export type ApplyDerivedReportRequest = {
     createdAt: number;
     novelty?: GameAnalysis["novelty"];
     positions?: readonly ReportPosition[];
+    /** Show the report on the game without making it part of it (`TreeNode.shownReview`). */
+    shownOnly?: boolean;
 };
 
 /**
@@ -3009,14 +3023,18 @@ export type ApplyDerivedReportRequest = {
  *   player left it and keep the override.
  * - `null` with a move-quality mark (the player's own): `all` replaces it, `unmarked` and `none`
  *   leave the move's marks exactly as they are.
+ *
+ * With `shownOnly` a mark an earlier report wrote into the game stays, because it is saved with it.
  */
 function writeReportMarks(
     mainline: readonly ListNode[],
     marks: DerivedReport["marks"],
     mode: Exclude<ReportMarksMode, "unannotated">,
+    shownOnly: boolean,
 ) {
     mainline.forEach(({ node }, index) => {
         if (index === 0) return;
+        if (shownOnly && !node.shownReview?.mark && getReportMarkState(node) === "report") return;
         const present = moveQualityNagCodes(node.nags);
         const markState = getReportMarkState(node);
         if (mode !== "all" && markState !== "report") {
@@ -3034,6 +3052,10 @@ function writeReportMarks(
             node.nags = code === undefined ? kept : [...kept, code];
         }
         recordReportMarkWrite(node, code);
+        if (shownOnly && node.shownReview) {
+            if (code === undefined) delete node.shownReview.mark;
+            else node.shownReview.mark = true;
+        }
     });
 }
 
@@ -3069,11 +3091,13 @@ export function applyDerivedReport(
                 : "unmarked"
             : request.marks;
 
+    const shownOnly = request.shownOnly === true;
     // Index 0 is never removed, so the main line and its paths stay valid.
-    removeReportLines(state, mainline);
+    if (!shownOnly) removeReportLines(state, mainline);
 
     mainline.forEach(({ node }, index) => {
         const evaluation = derived.evaluations[index];
+        if (shownOnly) node.shownReview ??= { score: node.score, depth: node.depth };
         node.score = evaluation.score;
         node.depth = evaluation.depth;
         if (evaluation.score !== null) {
@@ -3081,7 +3105,8 @@ export function applyDerivedReport(
         }
     });
 
-    writeReportMarks(mainline, derived.marks, effectiveMarksMode);
+    writeReportMarks(mainline, derived.marks, effectiveMarksMode, shownOnly);
+    if (!shownOnly) for (const { node } of mainline) delete node.shownReview;
 
     const novelty = request.novelty ?? { kind: "notRequested" as const };
     if (novelty.kind === "found" || novelty.kind === "notFound") {
@@ -3133,6 +3158,7 @@ export function applyDerivedReport(
         fingerprint: request.fingerprint,
         judgement,
         ...(derived.facts.length > 0 ? { facts: derived.facts } : {}),
+        ...(shownOnly ? { shownOnly } : {}),
     };
     return true;
 }

@@ -396,7 +396,7 @@ test("the review marks select offers the four choices and stores the choice with
     ],
     choice: "Settings.ReviewMarks.None",
   });
-  // One stored value: the report dialog and "Show the review from …" read this same atom and key.
+  // One stored value: the report dialog and a stored review that opens read this same atom and key.
   expect(atoms.get(reportSettingsAtom)).toEqual({ ...others, marks: "none" });
   expect(JSON.parse(localStorage.getItem("report-settings")!)).toEqual({
     ...others,

@@ -36,6 +36,7 @@ import {
 } from "@/state/store/tree";
 import { getMainLine, reportRootFingerprint } from "@/utils/chess";
 import { type LocalEngine, withWinDrawLoss } from "@/utils/engines";
+import { storeUserReport } from "@/utils/coach/storeUserReport";
 import { isGameAnnotatedByPlayer } from "@/utils/gameReview";
 import { capabilityKey } from "@/utils/pathCapabilities";
 import { normalizeEngineOptions } from "@/components/engines/engineOptions";
@@ -307,8 +308,11 @@ function ReportModal({
         gameChanged = true;
         return;
       }
-      if (store.getState().applyReport(trusted, { ...request, createdAt: Date.now() }))
+      const finished = { ...request, createdAt: Date.now() };
+      if (store.getState().applyReport(trusted, finished)) {
+        void storeUserReport(store.getState().root, trusted, finished);
         notifyReportGaps(t, trusted);
+      }
     } catch (error) {
       if (!(await waitForReportOwner(tab, ownerEpoch)) || !operationCurrent()) return;
       if (gameChanged || !gameUnchanged()) {

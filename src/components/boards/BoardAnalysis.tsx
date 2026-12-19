@@ -106,6 +106,7 @@ import AnalysisPanel from "../panels/analysis/AnalysisPanel";
 import BestMoves from "../panels/analysis/BestMoves";
 import { notifyAnalysisPanelScroll } from "../panels/analysis/analysisPanelScroll";
 import ReportPanel from "../panels/analysis/ReportPanel";
+import { StoredReviewLoader } from "../panels/analysis/StoredReviewLoader";
 import AnnotationPanel from "../panels/annotation/AnnotationPanel";
 import BoardCoachPanel from "../panels/coach/BoardCoachPanel";
 import DatabasePanel from "../panels/database/DatabasePanel";
@@ -825,6 +826,8 @@ function BoardAnalysis() {
       />
       <PrintGameLoader store={store} session={printSession} onClose={closePrint} />
       <EvalListener />
+      {/* A repertoire trains by its saved marks, so a review is never shown over them. */}
+      {!isRepertoire && <StoredReviewLoader />}
       <FilePositionIndexSync />
       <PreparationLandingConsumer />
       <FocusLandingConsumer />

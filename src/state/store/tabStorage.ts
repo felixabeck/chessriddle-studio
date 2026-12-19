@@ -267,13 +267,15 @@ const reportSummarySchema = z
         facts: z.array(reviewFactSchema).max(MAX_REVIEW_FACTS).optional().catch(undefined),
         // A malformed judgement list is dropped without losing the rest of the summary; `[]` is kept.
         judgement: reviewJudgementSchema.optional().catch(undefined),
+        shownOnly: z.literal(true).optional().catch(undefined),
     })
     .transform((summary) => {
-        const { facts, judgement, ...rest } = summary;
+        const { facts, judgement, shownOnly, ...rest } = summary;
         return {
             ...rest,
             ...(facts !== undefined ? { facts } : {}),
             ...(judgement !== undefined ? { judgement } : {}),
+            ...(shownOnly ? { shownOnly } : {}),
         };
     });
 
@@ -357,6 +359,14 @@ function createPersistedTreeSchema() {
         reportMark: z.number().int().min(0).max(MAX_NAG).optional().catch(undefined),
         // Absent in tabs stored before 2026-11-29: no override, as before.
         reportMarkOverridden: z.literal(true).optional().catch(undefined),
+        shownReview: z
+            .object({
+                score: scoreSchema.nullable(),
+                depth: z.number().int().nonnegative().nullable(),
+                mark: z.literal(true).optional(),
+            })
+            .optional()
+            .catch(undefined),
         unsure: z.literal(true).optional().catch(undefined),
         clockCopied: z.literal(true).optional().catch(undefined),
         // A missing, malformed or over-long name reads as absent; on the root it is dropped in

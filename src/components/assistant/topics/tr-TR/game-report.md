@@ -2,7 +2,7 @@
 id: game-report
 title: Oyun incelemesi ve rapor
 summary: Doğruluk, değerlendirme ve süre grafiklerini, açılış ve repertuvar notlarını ve tahtadaki önemli anları görmek için oyunu yerel bir motorla analiz edin.
-source: b8c8d339f7fdef9b
+source: 9e48d668cf2bbfd8
 ---
 
 Oyun raporu, ana varyanttaki her hamleyi yerel bir satranç motoruyla analiz eder ve sonuçları adım adım bir oyun incelemesine dönüştürür.
@@ -20,7 +20,7 @@ Rapor oluşturmak için analiz tahtasında bir oyun açın, {{label:Board.Analys
 Rapor çalışırken ilerleme düğmesinden iptal edebilirsiniz. Ana varyantı düzenlemek de devam eden bir raporu iptal eder.
 
 Tamamlandığında {{label:Board.Analysis.Report}} şunları gösterir:
-- Motoru, arama sınırını ve tarihi gösteren sade bir başlık ve yanında küçük bir {{label:Board.Analysis.Report.Regenerate}} düğmesi. Tam genişlikteki {{label:Board.Analysis.GenerateReport}} düğmesi yalnızca güncel bir rapor olmadığında görünür.
+- Motoru, arama sınırını ve tarihi gösteren sade bir başlık ve yanında küçük bir {{label:Board.Analysis.Report.Regenerate}} düğmesi. {{label:Board.Analysis.GenerateReport}} düğmesi yalnızca güncel bir rapor olmadığında görünür.
 - Oyun dengeli bir konumdan başladıysa puan tablosunun üzerinde tek cümlelik bir özet; dengesiz bir başlangıçta özet cümlesi gösterilmez.
 - Oyuncu adlarını ve puanlarını, ana sayı olarak {{label:Board.Analysis.Accuracy}} değerini, {{label:Board.Analysis.Report.AverageLoss}} ölçütünü, oyun evrelerine göre doğruluğu ve sıfır değerleri soluklaştırılmış altı hamle kalitesi satırını içeren tek bir puan tablosu. Sıfır olmayan bir sayıya tıklamak o hamlelere atlar; herhangi bir etiketin üzerine gelmek veya klavyeyle odaklanmak o ölçütün neyi gösterdiğini açıklar.
 - Sıfır çizgili bir {{label:Board.Analysis.Report.Evaluation}} grafiği; üzerine gelindiğinde veya klavyeyle odaklanıldığında açıklanır. Grafikte bir hamlenin üzerine gelerek değerlendirmesini ve her iki tarafın kazanma şansını görebilirsiniz; motor bildiriyorsa beraberlik şansı da gösterilir. Hamlelerin en az yarısında saat bilgisi varsa grafiğin altında bir {{label:Board.Analysis.Report.TimeUsage}} şeridi görünür; herhangi bir çubuğa tıklayarak o hamleye gidebilirsiniz.
@@ -29,5 +29,7 @@ Tamamlandığında {{label:Board.Analysis.Report}} şunları gösterir:
 - {{label:Board.Analysis.Report.Regenerate}} yanındaki {{label:MistakePractice.Title}}, hatalarını ve büyük hatalarını (`?` ve `??`) tek tek önüne getirir. Tahta, hatadan önceki konumu ve oynanan hamleyi gösterir; notasyon ve motor gizli kalır. Daha iyi bir hamle oyna: yalnızca motorun ilk tercihi değil, raporun hassas olmayan ya da daha kötü diye işaretlemeyeceği her hamle sayılır. Yanlış bir hamleden sonra tekrar deneyebilir ya da {{label:Training.ShowSolution}} düğmesine tıklayabilirsin. Studio hangi oyuncu olduğunu bilmiyorsa önce tarafı seç; sonunda diğer tarafı da çalışabilirsin. Hiçbir şey kaydedilmez ve oyun değişmez. {{label:MistakePractice.BackToGame}} çalışmayı bitirir. İşaretini değiştirdiğin ya da kaldırdığın bir hamle yer almaz.
 - Kendi `?!`, `?` ve `??` anlarınızda, rakibinizin ise yalnızca `?` veya `??` anlarında {{label:Board.Analysis.Report.Explain}} düğmesine tıklayarak o konuma odaklanın ve o anla ilgili bir soruyla {{label:Board.Tabs.Coach}} sekmesini açın. Yapay zekâ bağlantısı yapılandırılmadığında bu düğme gizlenir.
 - Bir yapay zeka bağlantısı varken ve inceleme güncel olduğu sürece {{label:Board.Analysis.Report.Regenerate}} yanında {{label:Board.Analysis.Report.Debrief}} görünür. Değerlendirme oyunu seninle birlikte gözden geçirir: Koç yorumlarını motordan önceki kendi düşüncelerin olarak okur, iddialarını motorla kontrol eder, en önemli iki ila dört anı seçer ve Koç sayfasındaki {{label:Coach.WriteAccess.Title}} altında {{label:Coach.WriteAccess.GameNotes}} açık olduğu sürece bunları oyunun notuna yazar. Senin yazdığın bir nota ekleme yapar ve kendi metnini yalnızca onay verirsen değiştirir. Değişiklik yanıtın altında görünür ve {{label:Coach.Notebook.Changes.Action.Undo}} onu geri alır; oyunun kendisine hiçbir şey yazılmaz. Sohbette zaten mesajlar varsa Studio önce yeni bir sohbet mi başlatmak, bu sohbette mi devam etmek yoksa şimdi değil mi diye sorar.
+
+Studio her oyunun en son raporunu bu bilgisayarda saklar. Oyunu yeniden açtığınızda bu rapor ya da Studio'nun kendi oyunlarınız için arka planda hazırladığı rapor kendiliğinden açılır. Yalnızca gösterilir: oyuna hiçbir şey yazılmaz ve kendi işaretleriniz kalır. Değerlendirmelerini ve işaretlerini oyuna kaydetmek için {{label:Board.Analysis.Report.Regenerate}} düğmesini kullanın. Repertuvar dosyaları kendiliğinden rapor açmaz.
 
 Oyunu sonradan düzenlerseniz, incelemeyi güncellemek için {{label:Board.Analysis.GenerateReport}} veya {{label:Board.Analysis.Report.Regenerate}} ile raporu yeniden oluşturun.

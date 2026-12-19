@@ -2,7 +2,7 @@
 id: coach
 title: Treinador: as suas partidas e tendências
 summary: Analise automaticamente as suas próprias partidas em segundo plano com o motor local, acompanhe indicadores entre partidas e abra análises guardadas sem voltar a analisar.
-source: 652a1c1fbf0287d3
+source: ab7591eb41d0ae5c
 ---
 
 Abra [[page:coach]] ({{label:SideBar.Coach}}) a partir da ligação fixada no cabeçalho ou do menu da aplicação para rever as suas próprias partidas e acompanhar padrões entre elas. A revisão corre localmente com o seu próprio motor de xadrez, e as suas partidas e revisões ficam neste computador. A partir da página do Coach, algo vai para um fornecedor de IA só quando o usa com uma ligação de IA: as perguntas ao seu Coach pessoal e uma imagem de tabuleiro da qual lê a posição de uma lição no caderno. As notas que importa para o caderno também são enviadas, parte a parte, quando inicia a leitura. As partidas que lê como notas de partida também são enviadas, cada uma com os seus comentários, uma partida de cada vez. Uma imagem de um documento importado é enviada quando pede a leitura da sua posição. Quando uma pergunta precisa de um ficheiro que anexaste a um material de treino, o Coach pessoal lê partes dele, e essas partes vão para o fornecedor com o nome do ficheiro. Quando pedes lições a partir dos diagramas, as imagens que o Coach lê também vão para lá. Ao importar notas, seguem com elas os títulos e inícios dos princípios, lições e notas que já estão no seu caderno, para encontrar duplicados.
@@ -27,4 +27,4 @@ São necessárias pelo menos 5 partidas analisadas correspondentes para apresent
 
 Em {{label:Coach.Games.Title}}, o Studio lista até 50 das suas partidas analisadas mais recentes. Clique numa linha para abrir a partida no tabuleiro de análise com o separador {{label:Board.Analysis.Report}} em primeiro plano.
 
-Sempre que abre uma partida cujos lances correspondem a uma análise guardada, {{label:Board.Analysis.Report}} oferece o botão «Mostrar a análise de …» junto a {{label:Board.Analysis.GenerateReport}} para ver a revisão de imediato sem voltar a executar o motor. Aplicar uma análise guardada escreve os sinais de lances de acordo com a sua escolha em [[setting:review-marks]], tal como um novo relatório, e pode ser anulado.
+Sempre que abre uma partida cujos lances correspondem a uma análise guardada, a análise abre-se sozinha, sem voltar a executar o motor: {{label:Board.Analysis.Report}} mostra-a, e as avaliações e os sinais de lances aparecem na notação de acordo com a sua escolha em [[setting:review-marks]]. É apenas mostrada, nunca guardada na partida, e os seus próprios sinais mantêm-se.

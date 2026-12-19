@@ -1640,7 +1640,7 @@ function scholarsMateDerivedReport(): DerivedReport {
   };
 }
 
-test.each(["applyReport", "applyStoredReview"] as const)(
+test.each(["applyReport", "showStoredReview"] as const)(
   "F3/F5 gap: %s with mode 'none' lists engine key moments, counts, chart map and jump without touching node nags",
   async (method) => {
     store
@@ -1687,7 +1687,7 @@ test.each(["applyReport", "applyStoredReview"] as const)(
         },
       );
     } else {
-      applied = store.getState().applyStoredReview(derived, {
+      applied = store.getState().showStoredReview(derived, {
         fingerprint,
         engine: "Stockfish 17",
         goMode: { t: "Time", c: 500 },
@@ -2377,7 +2377,7 @@ function applyReviewMarks(
   mode: "unmarked" | "all" | "none" = "unmarked",
 ) {
   const state = store.getState();
-  return state.applyStoredReview(
+  return state.showStoredReview(
     {
       evaluations: marks.map((_, index) => ({ score: cp(index % 2 ? -10 : 10), depth: 18 })),
       marks,

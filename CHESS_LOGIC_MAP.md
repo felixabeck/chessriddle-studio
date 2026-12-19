@@ -181,8 +181,9 @@ panel's `reportRootFingerprint` SHA-256, and otherwise runs `analyze_game` under
 with tab name `"background-review"` (`500 ms` per move, `Threads = 1`, `Hash <= 128 MiB`, no novelty
 lookup). Every run carries a cancellation token and aborts immediately when paused, switched off,
 when the user starts a manual report (`activeUserReportsAtom`), when the engine changes or retires,
-or when the cache becomes unavailable. Stored reviews never modify PGNs or databases and are
-applied on open tabs only on user request via `applyStoredReview` in `ReportPanel.tsx`.
+or when the cache becomes unavailable. Stored reviews never modify PGNs or databases: a
+board without a current report only shows its game's review (`StoredReviewLoader`,
+`showStoredReview`), and `savedAnalysis` keeps it out of everything that is saved.
 
 ### Coach notebook store and lesson tree boundary
 

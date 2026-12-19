@@ -2,7 +2,7 @@
 id: coach
 title: Coach: Eigene Partien und Auswertungen
 summary: Eigene Partien automatisch im Hintergrund mit der lokalen Engine analysieren lassen, übergreifende Erkenntnisse ansehen und gespeicherte Auswertungen ohne erneute Analyse öffnen.
-source: 652a1c1fbf0287d3
+source: ab7591eb41d0ae5c
 ---
 
 Öffne [[page:coach]] ({{label:SideBar.Coach}}) über den angehefteten Link in der Kopfzeile oder über das Anwendungsmenü, um deine eigenen Partien auszuwerten und Muster über viele Partien hinweg zu erkennen. Die Auswertung läuft lokal mit deiner eigenen Schach-Engine, und deine Partien und Auswertungen bleiben auf diesem Computer. Von der Coach-Seite geht nur dann etwas an einen KI-Anbieter, wenn du es mit einer KI-Verbindung nutzt: Fragen an deinen persönlichen Coach und ein Brettbild, aus dem du die Stellung einer Lektion im Notizbuch liest. Notizen, die du ins Notizbuch importierst, werden ebenfalls gesendet, Teil für Teil, sobald du das Lesen startest. Ebenso werden die Partien gesendet, die du in Partienotizen einliest, jede mit deinen Kommentaren, eine Partie nach der anderen. Ein Bild aus einem importierten Dokument wird gesendet, wenn du seine Stellung lesen lässt. Wenn eine Frage eine Datei braucht, die du einem Trainingsmaterial angehängt hast, liest der persönliche Coach Teile davon, und diese Teile gehen mit dem Dateinamen an den Anbieter. Wenn du Lektionen aus seinen Diagrammen möchtest, gehen auch die Bilder dorthin, die der Coach liest. Beim Importieren von Notizen gehen die Titel und Anfänge der Grundsätze, Lektionen und Notizen, die schon in deinem Notizbuch stehen, mit, damit Doppelte gefunden werden.
@@ -27,4 +27,4 @@ Zahlen erscheinen ab mindestens 5 passenden ausgewerteten Partien; Veränderunge
 
 Unter {{label:Coach.Games.Title}} zeigt Studio bis zu 50 deiner neuesten ausgewerteten Partien. Ein Klick auf eine Zeile öffnet die Partie auf dem Analysebrett mit dem Tab {{label:Board.Analysis.Report}} im Vordergrund.
 
-Wenn du eine Partie öffnest, deren Zugfolge zu einer gespeicherten Analyse passt, bietet {{label:Board.Analysis.Report}} neben {{label:Board.Analysis.GenerateReport}} eine Schaltfläche „Analyse vom … anzeigen“, um den Bericht sofort ohne erneuten Engine-Lauf anzuzeigen. Das Übernehmen schreibt Zugzeichen so, wie du es in [[setting:review-marks]] gewählt hast, genau wie ein neu erzeugter Bericht, und lässt sich rückgängig machen.
+Wenn du eine Partie öffnest, deren Zugfolge zu einer gespeicherten Analyse passt, öffnet sich die Analyse von selbst, ohne erneuten Engine-Lauf: {{label:Board.Analysis.Report}} zeigt sie an, und ihre Bewertungen und Zugzeichen stehen in der Notation, so wie du es in [[setting:review-marks]] gewählt hast. Sie wird nur angezeigt und nie in der Partie gespeichert, und deine eigenen Zeichen bleiben.

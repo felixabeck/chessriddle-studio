@@ -1,6 +1,5 @@
 import { useOwnerTab, useOwnerTabId, useTabAtom } from "@/state/tabScope";
-import { reviewCacheErrorCode } from "@/platform/coach";
-import { safeFailureContext, warnSafely } from "@/platform/errors";
+import { warnSafely } from "@/platform/errors";
 import { tauri } from "@/platform/tauri";
 import { Button, Group, Paper, Stack, Text } from "@mantine/core";
 import equal from "fast-deep-equal";
@@ -25,7 +24,6 @@ import {
   matchesReviewFocus,
   mistakePracticeFamily,
   reportModalOpenFamily,
-  reportSettingsAtom,
   reviewFocusFamily,
 } from "@/state/atoms";
 import { assistantAvailableAtom } from "@/state/coachAvailability";
@@ -33,18 +31,12 @@ import { matchUserSide } from "@/state/ownGamesIdentity";
 import { selectStripTab } from "@/state/stripTab";
 import type { BasicAnnotation, MomentAnnotation } from "@/utils/annotation";
 import { emptyCounts, getGameStats, getMainLine, reportRootFingerprint } from "@/utils/chess";
-import {
-  computeAnalysisKeyFromRoot,
-  parseUsableStoredAnalysis,
-  sha256Hex,
-  type StoredAnalysisDocument,
-} from "@/utils/coach/reviewDocuments";
+import { computeAnalysisKeyFromRoot } from "@/utils/coach/reviewDocuments";
 import { formatMoveNumber } from "@/utils/format";
 import {
   type GameSummary,
   getMoveTimeUsage,
   resolveMainlineJudgements,
-  REVIEW_RULES_VERSION,
   type SummaryMoveRef,
   summarizeGame,
 } from "@/utils/gameReview";
@@ -68,14 +60,8 @@ import { TimeStrip } from "./TimeStrip";
 const MS_PER_SECOND = 1000;
 let nextExplainRequestSeq = 0;
 
-type StoredReviewOffer = {
-  documentId: number;
-  fingerprint: string;
-  document: StoredAnalysisDocument;
-};
-
 function ReportPanel() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const formatSan = useFormatSan();
 
   const [currentTab] = useOwnerTab();
@@ -198,127 +184,12 @@ function ReportPanel() {
   }, [setReportingMode]);
 
   const summary = useStore(store, (s) => s.report.summary ?? null);
-  const applyStoredReview = useStore(store, (s) => s.applyStoredReview);
   const goToMove = useStore(store, (s) => s.goToMove);
   const goToAnnotation = useStore(store, (s) => s.goToAnnotation);
   const moves = useMemo(() => getMainLine(root), [root]);
   const fingerprint = useMemo(() => reportRootFingerprint(root.fen, moves), [root.fen, moves]);
   const summaryCurrent = !!summary && summary.fingerprint === fingerprint;
   const hasMoves = root.children.length > 0;
-  const [storedOffer, setStoredOffer] = useState<StoredReviewOffer | null>(null);
-
-  useEffect(() => {
-    if (!hasMoves || summaryCurrent || inProgress) {
-      setStoredOffer(null);
-      return;
-    }
-
-    const lookupDocumentId = documentId;
-    const lookupFingerprint = fingerprint;
-    const expectedMainlineLength = moves.length + 1;
-    let cancelled = false;
-
-    setStoredOffer((prev) =>
-      prev && prev.documentId === lookupDocumentId && prev.fingerprint === lookupFingerprint
-        ? prev
-        : null,
-    );
-
-    const isCurrent = () => {
-      if (cancelled) return false;
-      const current = store.getState();
-      if (current.documentId !== lookupDocumentId) return false;
-      if (current.report.inProgress) return false;
-      const currentFingerprint = reportRootFingerprint(current.root.fen, getMainLine(current.root));
-      if (currentFingerprint !== lookupFingerprint) return false;
-      return !(current.report.summary && current.report.summary.fingerprint === currentFingerprint);
-    };
-
-    void (async () => {
-      let analysisKey: string;
-      try {
-        analysisKey = await sha256Hex(lookupFingerprint);
-      } catch (hashError) {
-        if (!isCurrent()) return;
-        warnSafely(
-          `ReportPanel: failed to hash report fingerprint (${safeFailureContext(hashError).message})`,
-        );
-        setStoredOffer(null);
-        return;
-      }
-      if (!isCurrent()) return;
-
-      try {
-        const raw = await tauri.reviewCacheGetAnalysis(analysisKey, REVIEW_RULES_VERSION);
-        if (!isCurrent()) return;
-
-        if (raw === null) {
-          setStoredOffer(null);
-          return;
-        }
-
-        const parsed = parseUsableStoredAnalysis(raw, expectedMainlineLength, REVIEW_RULES_VERSION);
-        if (!parsed) {
-          setStoredOffer(null);
-          try {
-            await tauri.reviewCacheReportInvalid("analysis", analysisKey, null);
-          } catch (reportError) {
-            if (reviewCacheErrorCode(reportError) !== "cancelled") {
-              warnSafely(
-                `ReportPanel: failed to report invalid stored analysis (${reviewCacheErrorCode(reportError)})`,
-              );
-            }
-          }
-          return;
-        }
-
-        setStoredOffer({
-          documentId: lookupDocumentId,
-          fingerprint: lookupFingerprint,
-          document: parsed,
-        });
-      } catch (error) {
-        if (!isCurrent()) return;
-        if (reviewCacheErrorCode(error) !== "cancelled") {
-          warnSafely(`ReportPanel: stored review lookup failed (${reviewCacheErrorCode(error)})`);
-        }
-        setStoredOffer(null);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [documentId, fingerprint, hasMoves, inProgress, moves.length, store, summaryCurrent]);
-
-  const activeStoredOffer =
-    !summaryCurrent &&
-    !inProgress &&
-    storedOffer &&
-    storedOffer.documentId === documentId &&
-    storedOffer.fingerprint === fingerprint
-      ? storedOffer
-      : null;
-
-  const handleApplyStoredReview = useCallback(() => {
-    if (!activeStoredOffer) return;
-    const current = store.getState();
-    if (current.documentId !== activeStoredOffer.documentId) {
-      setStoredOffer(null);
-      return;
-    }
-    const applied = applyStoredReview(activeStoredOffer.document.derived, {
-      fingerprint: activeStoredOffer.fingerprint,
-      engine: activeStoredOffer.document.engine,
-      goMode: activeStoredOffer.document.goMode,
-      // The stored choice at the click, the same one the report dialog and Settings edit.
-      marks: atomStore.get(reportSettingsAtom).marks,
-      createdAt: activeStoredOffer.document.analyzedAt,
-    });
-    if (!applied) {
-      setStoredOffer(null);
-    }
-  }, [activeStoredOffer, applyStoredReview, atomStore, store]);
 
   const userSide = useMemo(
     () => matchUserSide(headers.white, headers.black, ownNames),
@@ -587,48 +458,42 @@ function ReportPanel() {
                   size="xs"
                   leftSection={<RotateCcw size="0.875rem" />}
                   onClick={openReportingMode}
+                  data-tooltip={t("Board.Analysis.Report.RegenerateDesc")}
                 >
                   {t("Board.Analysis.Report.Regenerate")}
                 </Button>
               </Group>
             </div>
           ) : (
-            <Stack gap="xs">
-              <ProgressButton
-                id={progressId}
-                redoable
-                leftIcon={<ScanSearch size="0.875rem" />}
-                onClick={openReportingMode}
-                onCancel={handleCancel}
-                completeOnProgressSuccess={false}
-                labels={{
-                  action: t("Board.Analysis.GenerateReport"),
-                  inProgress: t("Board.Analysis.GeneratingReport"),
-                }}
-                inProgress={inProgress}
-                setInProgress={setInProgress}
-              />
-              {activeStoredOffer && (
-                <Button
-                  variant="default"
-                  classNames={{
-                    root: classes.storedReviewButton,
-                    label: classes.storedReviewButtonLabel,
-                  }}
-                  onClick={handleApplyStoredReview}
-                  data-testid="report-show-stored-review"
-                >
-                  {t("Board.Analysis.Report.ShowStoredReview", {
-                    date: formatReportDate(i18n.language, activeStoredOffer.document.analyzedAt),
-                  })}
-                </Button>
-              )}
+            <div className={classes.headerBar}>
               {summary && !summaryCurrent && (
-                <Text fz="sm" c="dimmed" data-testid="report-outdated">
+                <Text
+                  fz="sm"
+                  c="dimmed"
+                  className={classes.provenanceText}
+                  data-testid="report-outdated"
+                >
                   {t("Board.Analysis.Report.Outdated")}
                 </Text>
               )}
-            </Stack>
+              <div className={classes.generateButton} data-running={inProgress || undefined}>
+                <ProgressButton
+                  id={progressId}
+                  redoable
+                  compact
+                  leftIcon={<ScanSearch size="0.875rem" />}
+                  onClick={openReportingMode}
+                  onCancel={handleCancel}
+                  completeOnProgressSuccess={false}
+                  labels={{
+                    action: t("Board.Analysis.GenerateReport"),
+                    inProgress: t("Board.Analysis.GeneratingReport"),
+                  }}
+                  inProgress={inProgress}
+                  setInProgress={setInProgress}
+                />
+              </div>
+            </div>
           )}
 
           {gameSummary && (
@@ -646,12 +511,9 @@ function ReportPanel() {
 
             <Paper withBorder p="md">
               {stats.scoredPositions === 0 && !inProgress ? (
-                <Stack gap="xs" align="flex-start" data-testid="report-not-analysed">
-                  <Text c="dimmed">{t("Board.Analysis.Report.NotAnalysed")}</Text>
-                  <Button variant="default" size="xs" onClick={openReportingMode}>
-                    {t("Board.Analysis.GenerateReport")}
-                  </Button>
-                </Stack>
+                <Text c="dimmed" data-testid="report-not-analysed">
+                  {t("Board.Analysis.Report.NotAnalysed")}
+                </Text>
               ) : (
                 <Stack gap="xs">
                   <ExplainedLabel

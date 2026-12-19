@@ -322,6 +322,31 @@ describe("refreshing tabs after a Coach write or restore", () => {
         expect(state.position).toEqual([0, 0]);
     });
 
+    test.each([true, undefined])(
+        "a tab only in tab storage drops the summary of a review that was only shown (%s)",
+        async (shownOnly) => {
+            const tab = databaseTab();
+            const before = game(oldStamp);
+            before.report.summary = {
+                engine: "Stockfish 17",
+                goMode: { t: "Time", c: 500 },
+                createdAt: 1,
+                missingEvaluations: 0,
+                novelty: "notRequested",
+                fingerprint: "same moves",
+                ...(shownOnly ? { shownOnly } : {}),
+            };
+            stored(tab, before);
+            await refreshCoachGameTabs(
+                { getTabs: () => [tab], readTree: async () => game(newStamp, "Noted") },
+                event(),
+            );
+            expect(storedState(tab).sourceStamp).toBe(newStamp);
+            // Without it the board looks the review up and shows it again.
+            expect(Boolean(storedState(tab).report.summary)).toBe(!shownOnly);
+        },
+    );
+
     test("a dirty tab, a tab that became dirty during the read and a tab of another game stay as they were", async () => {
         const dirty = databaseTab();
         const dirtyStore = loaded(dirty, game(oldStamp, "", true));

@@ -2,7 +2,7 @@
 id: game-report
 title: 게임 복기 및 보고서
 summary: 로컬 엔진으로 기보를 분석하여 정확도, 평가 및 시간 그래프, 오프닝과 레퍼토리 메모, 보드 위 주요 장면을 확인합니다.
-source: b8c8d339f7fdef9b
+source: 9e48d668cf2bbfd8
 ---
 
 게임 보고서는 로컬 체스 엔진으로 메인라인의 모든 수를 분석하고 그 결과를 단계별 게임 복기로 정리해 줍니다.
@@ -20,7 +20,7 @@ source: b8c8d339f7fdef9b
 보고서가 실행되는 동안 진행 버튼에서 취소할 수 있습니다. 메인라인을 편집해도 진행 중인 보고서가 취소됩니다.
 
 완료되면 {{label:Board.Analysis.Report}}에 다음이 표시됩니다:
-- 사용한 엔진, 탐색 제한, 날짜가 적힌 간결한 헤더와 그 옆의 작은 {{label:Board.Analysis.Report.Regenerate}} 버튼. 전체 너비의 {{label:Board.Analysis.GenerateReport}} 버튼은 현재 보고서가 없을 때만 표시됩니다.
+- 사용한 엔진, 탐색 제한, 날짜가 적힌 간결한 헤더와 그 옆의 작은 {{label:Board.Analysis.Report.Regenerate}} 버튼. {{label:Board.Analysis.GenerateReport}} 버튼은 현재 보고서가 없을 때만 표시됩니다.
 - 균형 잡힌 포지션에서 시작한 게임이라면 스코어보드 위에 한 문장 요약이 표시됩니다. 불균형한 시작 포지션에서는 요약 문장이 표시되지 않습니다.
 - 플레이어 이름과 레이팅, 대표 수치인 {{label:Board.Analysis.Accuracy}}, {{label:Board.Analysis.Report.AverageLoss}}, 게임 단계별 정확도, 그리고 0이 흐리게 표시되는 여섯 가지 수 품질 행을 담은 하나의 스코어보드. 0이 아닌 숫자를 클릭하면 해당 수로 이동하며, 각 항목 라벨에 마우스를 올리거나 키보드로 포커스하면 의미를 설명해 줍니다.
 - 0 기준선이 있는 {{label:Board.Analysis.Report.Evaluation}} 그래프(마우스 오버 또는 키보드 포커스 시 설명 제공). 그래프에서 수 위에 마우스를 올리면 그 수의 평가와 양측의 승리 확률을 볼 수 있으며, 엔진이 제공하면 무승부 확률도 표시됩니다. 절반 이상의 수에 시계 시간이 기록되어 있으면 그래프 아래에 {{label:Board.Analysis.Report.TimeUsage}} 막대가 나타나며, 막대를 클릭하면 해당 수로 이동합니다.
@@ -29,5 +29,7 @@ source: b8c8d339f7fdef9b
 - {{label:Board.Analysis.Report.Regenerate}} 옆의 {{label:MistakePractice.Title}}은(는) 내 실수와 블런더(`?`, `??`)를 하나씩 차례로 보여 줍니다. 보드에는 실수 직전의 포지션과 실제로 둔 수가 표시되고, 기보와 엔진은 숨겨집니다. 더 좋은 수를 두세요. 엔진의 첫 번째 선택뿐 아니라 보고서가 부정확한 수 이하로 표시하지 않을 모든 수가 인정됩니다. 틀린 수를 둔 뒤에는 다시 시도하거나 {{label:Training.ShowSolution}}을(를) 클릭할 수 있습니다. Studio가 어느 쪽이 나인지 모르면 먼저 색을 선택하세요. 끝나면 상대편 실수도 연습할 수 있습니다. 아무것도 저장되지 않으며 게임은 그대로 유지됩니다. {{label:MistakePractice.BackToGame}}을(를) 누르면 연습이 끝납니다. 표시를 바꾸거나 지운 수는 나오지 않습니다.
 - 내 `?!`, `?`, `??` 장면과 상대의 `?`, `??` 장면에서만 {{label:Board.Analysis.Report.Explain}}을 클릭해 해당 포지션에 포커스하고 그 장면에 대한 질문과 함께 {{label:Board.Tabs.Coach}}를 열 수 있습니다. AI 연결이 설정되어 있지 않으면 이 버튼은 숨겨집니다.
 - AI 연결이 있고 리뷰가 최신인 동안 {{label:Board.Analysis.Report.Regenerate}} 옆에 {{label:Board.Analysis.Report.Debrief}}가 나타납니다. 복기는 대국을 함께 살펴봅니다. 코치는 당신의 주석을 엔진을 쓰기 전의 당신 생각으로 읽고, 자신의 주장을 엔진으로 확인하고, 가장 중요했던 두세 개에서 네 개의 순간을 고르고, 코치 페이지의 {{label:Coach.WriteAccess.Title}}에서 {{label:Coach.WriteAccess.GameNotes}}이 켜져 있으면 그 내용을 대국 노트에 씁니다. 직접 쓴 노트에는 내용을 보태고, 당신의 글은 동의한 경우에만 바꿉니다. 변경은 답변 아래에 표시되며 {{label:Coach.Notebook.Changes.Action.Undo}}로 되돌릴 수 있습니다. 대국 자체에는 아무것도 쓰이지 않습니다. 대화에 이미 메시지가 있으면 Studio가 먼저 새 대화를 시작할지, 이 대화에서 계속할지, 나중에 할지 묻습니다.
+
+Studio는 각 대국의 최신 보고서를 이 컴퓨터에 보관합니다. 대국을 다시 열면 그 보고서 또는 Studio가 자신의 대국을 위해 백그라운드에서 만든 보고서가 저절로 열립니다. 표시만 될 뿐 대국에는 아무것도 기록되지 않으며 자신의 기호는 그대로 남습니다. 평가와 기호를 대국에 저장하려면 {{label:Board.Analysis.Report.Regenerate}}을 사용하세요. 레퍼토리 파일에서는 보고서가 저절로 열리지 않습니다.
 
 나중에 기보를 수정했다면 {{label:Board.Analysis.GenerateReport}} 또는 {{label:Board.Analysis.Report.Regenerate}}로 보고서를 다시 생성해 복기 내용을 업데이트하세요.

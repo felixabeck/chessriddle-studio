@@ -26,4 +26,4 @@ At least 5 matching reviewed games are needed before numbers appear, and changes
 
 Under {{label:Coach.Games.Title}}, Studio lists up to 50 of your newest reviewed games. Click any row to open that game on the analysis board with {{label:Board.Analysis.Report}} in front.
 
-Whenever you open a game whose moves match a stored review, {{label:Board.Analysis.Report}} offers a "Show the review from …" button beside {{label:Board.Analysis.GenerateReport}} so you can view the review immediately without running the engine again. Applying a stored review writes move marks as your choice in [[setting:review-marks]] says, just like a newly generated report, and can be undone.
+Whenever you open a game whose moves match a stored review, the review opens by itself, without running the engine again: {{label:Board.Analysis.Report}} shows it, and its evaluations and move marks stand in the notation as your choice in [[setting:review-marks]] says. It is only shown, never saved into the game, and your own marks stay.

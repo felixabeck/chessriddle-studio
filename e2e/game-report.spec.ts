@@ -212,7 +212,10 @@ async function openReportTab(
     await page.getByRole("button", { name: "Open game", exact: true }).click();
     await page.getByRole("tab", { name: "Report", exact: true }).click();
     const panel = page.getByRole("tabpanel", { name: "Report", exact: true });
-    await expect(panel.getByText(/This game has no evaluations yet/)).toBeVisible();
+    // A stored review opens by itself; without one the tab offers the report.
+    if (storedAnalysisJson === undefined)
+        await expect(panel.getByText(/This game has no evaluations yet/)).toBeVisible();
+    else await expect(panel.getByTestId("report-provenance")).toBeVisible();
     await expect(panel.getByText("Opening: King's Pawn Game")).toBeVisible();
     if (test.info().project.name === "game-report-dim") {
         await expect(page.locator("html")).toHaveAttribute("data-cf-theme-variant", "dim");
@@ -289,7 +292,7 @@ test("game report: an empty Report tab offers the report and the dialog says wha
     await assertAccessible();
     await assertClockAndTabContrast(page);
 
-    await panel.getByRole("button", { name: "Generate report", exact: true }).first().click();
+    await panel.getByRole("button", { name: "Generate report", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Generate report" });
     // The marks choice starts at the default and says what it does to the game.
     await expect(dialog.getByRole("textbox", { name: "Mark moves" })).toHaveValue(
@@ -319,7 +322,7 @@ test("game report: the dialog without an engine points to the engines page", asy
         "Dialog snapshot is pinned on base projects",
     );
     const panel = await openReportTab(page, mockScenario, { engine: false });
-    await panel.getByRole("button", { name: "Generate report", exact: true }).first().click();
+    await panel.getByRole("button", { name: "Generate report", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Generate report" });
     await expect(dialog.getByRole("link", { name: "Add an engine" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Analyze", exact: true })).toBeDisabled();
@@ -336,7 +339,7 @@ test("game report: a run fills the Report tab from the native result", async ({
 }) => {
     const projectName = test.info().project.name;
     const panel = await openReportTab(page, mockScenario, { engine: true });
-    await panel.getByRole("button", { name: "Generate report", exact: true }).first().click();
+    await panel.getByRole("button", { name: "Generate report", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Generate report" });
     await dialog.getByRole("button", { name: "Analyze", exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -448,7 +451,7 @@ test("game report: practice mistakes finds a better move on the position before 
         test.info().project.name,
     );
     const panel = await openReportTab(page, mockScenario, { engine: true });
-    await panel.getByRole("button", { name: "Generate report", exact: true }).first().click();
+    await panel.getByRole("button", { name: "Generate report", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Generate report" });
     await dialog.getByRole("button", { name: "Analyze", exact: true }).click();
     await expect(panel.getByTestId("report-provenance")).toBeVisible();
@@ -550,7 +553,7 @@ test("game report: the running label stays readable over the bar and its track",
 }) => {
     // The native run stays open for the whole test, so the button holds its running state.
     const panel = await openReportTab(page, mockScenario, { engine: true, analyzeDelay: 600_000 });
-    await panel.getByRole("button", { name: "Generate report", exact: true }).first().click();
+    await panel.getByRole("button", { name: "Generate report", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Generate report" });
     await dialog.getByRole("button", { name: "Analyze", exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -644,16 +647,13 @@ test("game report: the marks choice set in Settings governs a stored review and 
     await page.getByRole("option", { name: "None", exact: true }).click();
     await expect(choice).toHaveValue("None");
 
-    // "Show the review from ..." follows the stored choice: no marks written to notation,
+    // A stored review opens by itself and follows the stored choice: no marks written to notation,
     // while the Review panel still shows the engine's key moments from the review's judgement.
     const panel = await openReportTab(page, mockScenario, {
         engine: true,
         storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
         keepStorage: true,
     });
-    await panel
-        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
-        .click();
     await expect(panel.getByTestId("report-accuracy")).toHaveCount(2);
     await assertEngineScoreboardCounts(panel);
     const storedMoments = panel.getByTestId("report-key-moment");
@@ -734,33 +734,16 @@ test.describe("in German", () => {
     });
 });
 
-test("game report: a stored review is offered on open and fills the Report tab without running an engine", async ({
+test("game report: a stored review opens by itself, marks included, without running an engine or changing the game", async ({
     page,
     mockScenario,
     assertAccessible,
 }) => {
-    const projectName = test.info().project.name;
     const panel = await openReportTab(page, mockScenario, {
         engine: false,
         storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
     });
 
-    const offerButton = panel.getByRole("button", {
-        name: "Show the review from Nov 20, 2026",
-        exact: true,
-    });
-    await expect(offerButton).toBeVisible();
-    await assertReportHasNoHorizontalOverflow(panel);
-    if (BASE_SNAPSHOT_PROJECTS.has(projectName)) {
-        await expect(panel).toHaveScreenshot("report-stored-offer.png", {
-            stylePath: scrollbarFreeScreenshot,
-        });
-    }
-    await assertAccessible();
-
-    await offerButton.click();
-
-    await expect(offerButton).toBeHidden();
     await expect(panel.getByTestId("report-provenance")).toHaveText(
         "Analyzed by Stockfish 17, 0.5 s per position, on Nov 20, 2026.",
     );
@@ -781,6 +764,34 @@ test("game report: a stored review is offered on open and fills the Report tab w
         rulesVersion: 1,
     });
     expect(invocations.filter(({ command }) => command === "analyze_game")).toHaveLength(0);
+
+    await expect(
+        page.locator("[data-notation-rows]").getByRole("button", { name: /^[N♘]f6\?\?$/ }),
+    ).toBeVisible();
+    // Nothing was saved; the player's own mark is, and the review's marks and numbers are not.
+    const written = () =>
+        page.evaluate(() =>
+            window.__E2E_TAURI__
+                .invocations()
+                .filter(({ command }) => command === "write_game")
+                .map(({ args }) => JSON.stringify(args)),
+        );
+    expect(await written()).toEqual([]);
+    await page.locator("[data-notation-rows]").getByRole("button", { name: /^e4$/ }).click();
+    await page.keyboard.press("2");
+    await expect.poll(async () => (await written()).length).toBe(1);
+    const [saved] = await written();
+    expect(saved).toContain("e4!");
+    expect(saved).not.toContain("f6??");
+    expect(saved).not.toContain("%eval");
+    await expect(
+        page.locator("[data-notation-rows]").getByRole("button", { name: /^[N♘]f6\?\?$/ }),
+    ).toBeVisible();
+
+    await expect(panel.getByRole("button", { name: "Regenerate", exact: true })).toHaveAttribute(
+        "data-tooltip",
+        "Analyze the game again. You choose the engine and the time first. The new report replaces this one.",
+    );
 
     await assertReportHasNoHorizontalOverflow(panel);
     await assertAccessible();
@@ -806,9 +817,6 @@ test("game report: hovering the Evaluation chart shows each side's winning chanc
         engine: false,
         storedAnalysisJson: storedAnalysisWithGap(),
     });
-    await panel
-        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
-        .click();
     await expect(panel.getByTestId("report-provenance")).toBeVisible();
 
     const chart = panel.locator(".recharts-wrapper").first();
@@ -843,9 +851,6 @@ test("game report: a key-moment Note action opens the game note dialog with a pr
         engine: false,
         storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
     });
-    await panel
-        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
-        .click();
 
     const moments = panel.getByTestId("report-key-moment");
     await expect(moments).toHaveCount(2);
@@ -889,9 +894,6 @@ test("game report: differing player marks and an opponent blunder show both judg
         moveNags: { 0: ["$7"], 2: ["$1"] },
         reportMarks: "none",
     });
-    await panel
-        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
-        .click();
     await expect(panel.getByTestId("report-provenance")).toBeVisible();
     await assertEngineScoreboardCounts(panel);
 
@@ -959,9 +961,6 @@ test("game report: the Inaccuracies switch in the Key moments head hides inaccur
         storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
         reportMarks: "unmarked",
     });
-    await panel
-        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
-        .click();
     const moments = panel.getByTestId("report-key-moment");
     await expect(moments).toHaveCount(2);
     await page.mouse.move(0, 0);
@@ -1003,15 +1002,12 @@ test("game report: changing and then removing a review mark in the notation upda
     mockScenario,
 }) => {
     // The stored review marks 2. Qh5?! and 3... Nf6??; with "Only moves I have not marked" both
-    // marks are written into the notation as the review's.
+    // marks are shown in the notation as the review's.
     const panel = await openReportTab(page, mockScenario, {
         engine: false,
         storedAnalysisJson: STORED_ANALYSIS_DOCUMENT,
         reportMarks: "unmarked",
     });
-    await panel
-        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
-        .click();
     const moments = panel.getByTestId("report-key-moment");
     await expect(moments).toHaveCount(2);
     await page.mouse.move(0, 0);
@@ -1161,9 +1157,6 @@ test("game report: Debrief with the Coach starts the debrief in the board's Coac
         ownNames: ["Schwarz"],
         extraCommands: debriefCoachCommands(),
     });
-    await panel
-        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
-        .click();
     await panel.getByTestId("report-debrief").click();
 
     // The board's Coach panel is shown and the debrief starts at once: the conversation is empty.
@@ -1353,9 +1346,6 @@ test("game report: Debrief with the Coach is sent from an empty Coach tab whose 
     await expect(body).toBeVisible();
     await expect(body.getByRole("button", { name: /GPT Test/ })).toBeVisible();
     await page.getByRole("tab", { name: "Report", exact: true }).click();
-    await panel
-        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
-        .click();
     await panel.getByTestId("report-debrief").click();
 
     // The strip mounts the Coach panel again and reads the list again: the debrief is sent anyway.
@@ -1389,9 +1379,6 @@ test("game report: a debrief whose Coach was not ready in time says so until the
         // The provider's model list never answers.
         extraCommands: { ...commands, coach_models: { ...commands.coach_models, hold: true } },
     });
-    await panel
-        .getByRole("button", { name: "Show the review from Nov 20, 2026", exact: true })
-        .click();
     await panel.getByTestId("report-debrief").click();
     const body = page.getByTestId("personal-coach-body");
     await expect(body).toBeVisible();

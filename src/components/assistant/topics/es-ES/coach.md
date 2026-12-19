@@ -2,7 +2,7 @@
 id: coach
 title: Entrenador: tus partidas y conclusiones
 summary: Analiza automáticamente tus partidas en segundo plano con tu motor local, consulta métricas entre partidas y abre análisis guardados sin volver a analizar.
-source: 652a1c1fbf0287d3
+source: ab7591eb41d0ae5c
 ---
 
 Abre [[page:coach]] ({{label:SideBar.Coach}}) desde el enlace fijado en la cabecera o desde el menú de la aplicación para revisar tus propias partidas y seguir patrones entre ellas. La revisión se hace localmente con tu propio motor de ajedrez, y tus partidas y revisiones se quedan en este ordenador. Desde la página del Coach, algo va a un proveedor de IA solo cuando lo usas con una conexión de IA: las preguntas a tu Coach personal y una imagen de tablero de la que lees la posición de una lección en el cuaderno. Las notas que importas al cuaderno también se envían, parte por parte, cuando empiezas la lectura. También se envían las partidas que lees como notas de partida, cada una con tus comentarios, una partida cada vez. Una imagen de un documento importado se envía cuando pides leer su posición. Cuando una pregunta necesita un archivo que adjuntaste a un material de entrenamiento, el Coach personal lee partes de él, y esas partes van al proveedor con el nombre del archivo. Cuando pides lecciones de sus diagramas, también van allí las imágenes que lee el Coach. Al importar notas, se envían con ellas los títulos y comienzos de los principios, lecciones y notas que ya están en tu cuaderno, para encontrar duplicados.
@@ -27,4 +27,4 @@ Hacen falta al menos 5 partidas analizadas que coincidan para mostrar cifras, y 
 
 En {{label:Coach.Games.Title}}, Studio muestra hasta 50 de tus partidas analizadas más recientes. Haz clic en cualquier fila para abrir esa partida en el tablero de análisis con la pestaña {{label:Board.Analysis.Report}} al frente.
 
-Cuando abres una partida cuyas jugadas coinciden con un análisis guardado, {{label:Board.Analysis.Report}} ofrece el botón «Mostrar el análisis del …» junto a {{label:Board.Analysis.GenerateReport}} para ver el informe al instante sin volver a ejecutar el motor. Aplicar un análisis guardado escribe las marcas de jugadas según tu elección en [[setting:review-marks]], igual que un informe nuevo, y se puede deshacer.
+Cuando abres una partida cuyas jugadas coinciden con un análisis guardado, el análisis se abre solo, sin volver a ejecutar el motor: {{label:Board.Analysis.Report}} lo muestra, y sus evaluaciones y marcas de jugadas aparecen en la notación según tu elección en [[setting:review-marks]]. Solo se muestra, nunca se guarda en la partida, y tus propias marcas se conservan.

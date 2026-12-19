@@ -4,6 +4,11 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### Analysis board
+
+- A game that already has a report now opens with it: your latest report, or the one Studio made in the background for your own games. The chart, the key moments and the marks in the notation are there at once. They are only shown, so nothing is written into your game, and your own marks stay.
+- "Generate report" is a small button now, and the second one below it is gone. Pointing at "Regenerate" says what it does.
+
 ### Library
 
 - For the games you download from your Lichess and Chess.com accounts, "Open database" is now "Search games". It opens the same view as before, with filters and player and opening statistics. The games stay in their PGN file, so nothing is converted or moved.

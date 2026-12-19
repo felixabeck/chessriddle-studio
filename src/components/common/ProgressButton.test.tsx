@@ -66,8 +66,22 @@ import { tauri } from "@/platform/tauri";
 
 vi.mock("@mantine/core", () => ({
   Box: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  Button: ({ children, disabled, onClick }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button type="button" disabled={disabled} onClick={onClick}>
+  Button: ({
+    children,
+    className,
+    disabled,
+    fullWidth,
+    onClick,
+    size,
+  }: React.ButtonHTMLAttributes<HTMLButtonElement> & { fullWidth?: boolean; size?: string }) => (
+    <button
+      type="button"
+      className={className}
+      data-full-width={fullWidth}
+      data-size={size}
+      disabled={disabled}
+      onClick={onClick}
+    >
       {children}
     </button>
   ),
@@ -111,6 +125,32 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
 });
+
+test.each([
+  { compact: false, inProgress: false, fullWidth: "true", wraps: true, size: undefined },
+  { compact: true, inProgress: false, fullWidth: "false", wraps: false, size: "xs" },
+  { compact: true, inProgress: true, fullWidth: "true", wraps: true, size: "xs" },
+])(
+  "compact $compact while running $inProgress: full width $fullWidth",
+  async ({ compact, inProgress, fullWidth, wraps, size }) => {
+    await act(async () => {
+      root.render(
+        <ProgressButton
+          id="engine_0"
+          compact={compact}
+          onClick={() => undefined}
+          labels={{ action: "Generate", inProgress: "Generating" }}
+          inProgress={inProgress}
+          setInProgress={() => undefined}
+        />,
+      );
+    });
+    const button = host.querySelector("button")!;
+    expect(button.dataset.fullWidth).toBe(fullWidth);
+    expect(button.dataset.size).toBe(size);
+    expect(button.classList.contains("wrap-button")).toBe(wraps);
+  },
+);
 
 test("a failed download does not mark the engine as installed", async () => {
   await act(async () => {

@@ -2,7 +2,7 @@
 id: game-report
 title: 对局复盘与报告
 summary: 使用本地引擎分析对局，查看准确率、评估与用时图表、开局与开局库提示，以及棋盘上的关键时刻。
-source: b8c8d339f7fdef9b
+source: 9e48d668cf2bbfd8
 ---
 
 对局报告会使用本地国际象棋引擎分析主变中的每一步棋，并将结果整理为引导式对局复盘。
@@ -20,7 +20,7 @@ source: b8c8d339f7fdef9b
 报告运行期间，你可以通过进度按钮取消。编辑主变同样会取消正在运行的报告。
 
 完成后，{{label:Board.Analysis.Report}} 会显示：
-- 简洁的标题栏，列出所用引擎、搜索限制和日期，旁边带有小号 {{label:Board.Analysis.Report.Regenerate}} 按钮。只有当前没有最新报告时，才会显示全宽的 {{label:Board.Analysis.GenerateReport}} 按钮。
+- 简洁的标题栏，列出所用引擎、搜索限制和日期，旁边带有小号 {{label:Board.Analysis.Report.Regenerate}} 按钮。只有当前没有最新报告时，才会显示 {{label:Board.Analysis.GenerateReport}} 按钮。
 - 如果对局从均势局面开始，记分牌上方会显示一句总结；从不均衡局面开始时则不显示总结句。
 - 一张汇总记分牌，包含棋手姓名与等级分、作为核心数字的 {{label:Board.Analysis.Accuracy}}、{{label:Board.Analysis.Report.AverageLoss}}、各阶段准确率以及六行着法质量统计（零值会变暗）。点击非零数字可跳转到对应着法，鼠标悬停或键盘聚焦任意指标标签都会显示其含义说明。
 - 带零线的 {{label:Board.Analysis.Report.Evaluation}} 图表，悬停或键盘聚焦时会显示说明。将指针悬停在图表中的某步棋上，可查看该步的评估和双方的胜率；引擎提供时还会显示和棋概率。当至少半数着法带有时钟时间时，图表下方会出现 {{label:Board.Analysis.Report.TimeUsage}} 条；点击任意柱条即可跳转到该步棋。
@@ -29,5 +29,7 @@ source: b8c8d339f7fdef9b
 - {{label:Board.Analysis.Report.Regenerate}} 旁边的 {{label:MistakePractice.Title}} 会逐一带你回顾自己的失误和严重失误（`?` 和 `??`）。棋盘显示失误前的局面和实际走的着法；记谱和引擎保持隐藏。走出更好的着法：只要报告不会将其标为不精确或更差，就算正确，而不只是引擎的首选。走错后可以重试，或点击 {{label:Training.ShowSolution}}。如果 Studio 不知道你是哪位棋手，请先选择一方；结束时也可以练习另一方。不会保存任何内容，对局保持不变。{{label:MistakePractice.BackToGame}} 结束练习。你更改或移除过标记的着法不会出现。
 - 在你自己的 `?!`、`?` 和 `??` 时刻上，以及仅在对手的 `?` 或 `??` 时刻上，点击 {{label:Board.Analysis.Report.Explain}} 可聚焦该局面并打开 {{label:Board.Tabs.Coach}}，附带关于该时刻的问题。未配置 AI 连接时，此按钮会隐藏。
 - 存在 AI 连接且复盘仍然有效时，{{label:Board.Analysis.Report.Regenerate}} 旁边会出现 {{label:Board.Analysis.Report.Debrief}}。复盘会和你一起过一遍这盘棋：教练把你的注释当作你在用引擎之前的想法来读，用引擎核对它的说法，选出最关键的两到四个时刻，并在教练页面的 {{label:Coach.WriteAccess.Title}} 中开启 {{label:Coach.WriteAccess.GameNotes}} 时把它们写进这盘棋的笔记。你自己写的笔记，它只做补充；你自己的文字只有在你同意后才会被替换。修改会显示在回答下方，可用 {{label:Coach.Notebook.Changes.Action.Undo}} 撤销；对局本身不会被写入任何内容。如果对话中已有消息，Studio 会先问你要开始新对话、在当前对话中继续，还是暂不。
+
+Studio 会在这台电脑上保留每局棋的最新报告。再次打开该对局时，这份报告会自动打开，或者打开 Studio 在后台为你自己的对局生成的报告。它只是显示：不会向对局写入任何内容，你自己的标记也会保留。要把其中的评估和标记保存到对局中，请使用 {{label:Board.Analysis.Report.Regenerate}}。开局库文件不会自动打开报告。
 
 如果你之后修改了棋局，请使用 {{label:Board.Analysis.GenerateReport}} 或 {{label:Board.Analysis.Report.Regenerate}} 重新生成报告以更新复盘内容。

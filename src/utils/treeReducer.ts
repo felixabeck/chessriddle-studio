@@ -104,7 +104,11 @@ export interface TreeNode {
     move: Move | null;
     san: string | null;
     children: TreeNode[];
-    /** The game's own evaluation: read from the source PGN or written by a game report. Saved. */
+    /**
+     * The game's own evaluation: read from the source PGN or written by a game report. Saved,
+     * unless a stored review is shown over it (`shownReview`): read what is saved with
+     * `savedAnalysis`.
+     */
     score: Score | null;
     depth: number | null;
     /**
@@ -145,6 +149,13 @@ export interface TreeNode {
      */
     reportMarkOverridden?: true;
     /**
+     * A stored review is shown on this move without being part of the game: `score`, `depth` and,
+     * with `mark`, the `reportMark` NAG are the review's, and this holds the game's own evaluation
+     * beneath. Everything that saves or copies the game reads `savedAnalysis`. Session and tab
+     * storage only; a report the user runs writes its values into the game and ends it.
+     */
+    shownReview?: ShownReview;
+    /**
      * Move flagged for review during a scoresheet photo import. Session and tab storage only:
      * never written to PGN, and only active while `scoresheetReview` is present.
      */
@@ -183,6 +194,22 @@ export interface TreeNode {
      * child); persisted as a bare `[%crcoachline]` on that move.
      */
     coachLine?: true;
+}
+
+/** The game's own evaluation beneath a shown review, and whether the review's mark is shown. */
+export type ShownReview = Pick<TreeNode, "score" | "depth"> & { mark?: true };
+
+/** The evaluation and NAGs that belong to the game, without those of a review only shown on it. */
+export function savedAnalysis(
+    node: Pick<TreeNode, "score" | "depth" | "nags" | "reportMark" | "shownReview">,
+): Pick<TreeNode, "score" | "depth" | "nags"> {
+    const { score, depth, nags, reportMark, shownReview } = node;
+    if (!shownReview) return { score, depth, nags };
+    return {
+        score: shownReview.score,
+        depth: shownReview.depth,
+        nags: shownReview.mark ? nags.filter((code) => code !== reportMark) : nags,
+    };
 }
 
 export type ListNode = {
@@ -642,13 +669,17 @@ function persistedNodeFields(node: TreeNode): Omit<TreeNode, "children"> {
         reportLine: _reportLine,
         reportMark: _reportMark,
         reportMarkOverridden: _reportMarkOverridden,
+        shownReview: _shownReview,
         unsure: _unsure,
         clockCopied: _clockCopied,
         ...kept
     } = node;
+    const { score, depth, nags } = savedAnalysis(node);
     return {
         ...kept,
-        nags: [...kept.nags],
+        score,
+        depth,
+        nags: [...nags],
         shapes: kept.shapes.map((shape) =>
             shape.modifiers ? { ...shape, modifiers: { ...shape.modifiers } } : { ...shape },
         ),
@@ -788,6 +819,8 @@ export interface ReportSummary {
      * Absent only on summaries from earlier builds or dropped as malformed on read.
      */
     judgement?: ReviewJudgementEntry[];
+    /** A stored review shown on the game (`TreeNode.shownReview`), not written into it. */
+    shownOnly?: true;
 }
 
 export interface ReportState {

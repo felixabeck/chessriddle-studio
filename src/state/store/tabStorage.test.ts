@@ -2,7 +2,12 @@ import type { ScoresheetLayoutBlock } from "@/bindings";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DrawShape } from "@lichess-org/chessground/draw";
 import { parseUci } from "chessops";
-import { createNode, defaultTree, MAX_GAME_END_TERMINATION_LENGTH } from "@/utils/treeReducer";
+import {
+    createNode,
+    defaultTree,
+    MAX_GAME_END_TERMINATION_LENGTH,
+    savedAnalysis,
+} from "@/utils/treeReducer";
 import { MAX_SCORESHEET_MOVE_NUMBER } from "@/utils/scoresheet";
 import { getReportMarkState } from "@/utils/gameReview";
 import { emptyPuzzleSession } from "@/state/puzzleSession";
@@ -3331,6 +3336,27 @@ test.each(["??", true, -1, 256, 1.5, null])(
     },
 );
 
+test("a review shown on the game stays apart from the game through a seed/read round trip", () => {
+    const tree = treeWith((state) => {
+        const move = createNode({
+            fen: "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+            move: parseUci("d2d4")!,
+            san: "d4",
+            halfMoves: 1,
+        });
+        move.nags = [4];
+        move.reportMark = 4;
+        move.score = { value: { type: "cp", value: -70 }, wdl: null };
+        move.depth = 16;
+        move.shownReview = { score: null, depth: null, mark: true };
+        state.root.children.push(move);
+    });
+    storage.seed("shown-review", tree);
+    const read = storage.read("shown-review")?.state as typeof tree;
+    expect(read.root.children[0].nags).toEqual([4]);
+    expect(savedAnalysis(read.root.children[0])).toEqual({ score: null, depth: null, nags: [] });
+});
+
 test("the override of a removed or changed report mark survives a seed/read round trip", () => {
     const tree = treeWith((state) => {
         const move = createNode({
@@ -3467,6 +3493,16 @@ test("report summary judgement survives a seed/read round trip", () => {
     storage.seed("report-judgement", tree);
     const read = storage.read("report-judgement")?.state as ReturnType<typeof defaultTree>;
     expect(read.report.summary).toEqual(summaryWithJudgement);
+});
+
+test("a summary of a review that is only shown keeps saying so through a seed/read round trip", () => {
+    const summary = { ...storedSummary, shownOnly: true as const };
+    const tree = treeWith((state) => {
+        state.report = { inProgress: false, operationId: null, summary };
+    });
+    storage.seed("report-shown-only", tree);
+    const read = storage.read("report-shown-only")?.state as ReturnType<typeof defaultTree>;
+    expect(read.report.summary).toEqual(summary);
 });
 
 test("an empty report summary judgement [] round-trips distinct from an absent judgement", () => {

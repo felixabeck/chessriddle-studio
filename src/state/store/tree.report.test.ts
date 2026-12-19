@@ -211,48 +211,30 @@ describe("applyDerivedReport", () => {
     });
 });
 
-describe("applyStoredReview", () => {
-    test("applies derived scores, replaces basic marks while keeping other marks, marks dirty, and supports one-step undo and redo", () => {
-        const store = makeStore("stored-review-undo-redo", ["e4", "e5"]);
-        // Set a basic mark (!) and a non-basic mark (+-) and novelty (N) on move 1, and a basic mark (?) on move 2.
-        store.getState().goToMove([0]);
-        store.getState().setAnnotation("!");
-        store.getState().setAnnotation("+-");
-        store.getState().setAnnotation("N");
-        store.getState().goToMove([0, 0]);
-        store.getState().setAnnotation("?");
+describe("showStoredReview", () => {
+    test("shows scores and marks with the summary, with no undo step and no unsaved change", () => {
+        const store = makeStore("stored-review-shown", ["e4", "e5"]);
         store.getState().save();
-        expect(store.getState().dirty).toBe(false);
-
-        const fingerprint = reportRootFingerprint(
-            store.getState().root.fen,
-            getMainLine(store.getState().root),
-        );
+        const { root } = store.getState();
+        const fingerprint = reportRootFingerprint(root.fen, getMainLine(root));
         const derived = makeDerived(3);
         const pastBefore = store.getState().history.past.length;
 
-        const applied = store.getState().applyStoredReview(derived, {
-            fingerprint,
-            engine: "Stockfish 17",
-            goMode: { t: "Time", c: 500 },
-            marks: "all",
-            createdAt: 1_700_000_000_000,
-        });
-
-        expect(applied).toBe(true);
+        expect(
+            store.getState().showStoredReview(derived, {
+                fingerprint,
+                engine: "Stockfish 17",
+                goMode: { t: "Time", c: 500 },
+                marks: "unmarked",
+                createdAt: 1_700_000_000_000,
+            }),
+        ).toBe(true);
         const after = store.getState();
-        expect(after.dirty).toBe(true);
-        expect(after.history.past.length).toBe(pastBefore + 1);
+        expect(after.dirty).toBe(false);
+        expect(after.history.past.length).toBe(pastBefore);
         expect(after.root.score).toEqual(derived.evaluations[0].score);
         expect(after.root.depth).toBe(12);
-        // Move 1: old basic mark (!) replaced by ??, non-basic marks (+-, N) kept.
-        expect(after.root.children[0].nags).toEqual([
-            ANNOTATION_INFO["+-"].nag,
-            ANNOTATION_INFO.N.nag,
-            ANNOTATION_INFO["??"].nag,
-        ]);
-        // Move 2: old basic mark (?) removed because derived.marks[2] is null.
-        expect(after.root.children[0].children[0].nags).toEqual([]);
+        expect(after.root.children[0].nags).toEqual([ANNOTATION_INFO["??"].nag]);
         expect(after.report.summary).toEqual({
             engine: "Stockfish 17",
             goMode: { t: "Time", c: 500 },
@@ -262,91 +244,30 @@ describe("applyStoredReview", () => {
             fingerprint,
             judgement: [{ mainlineIndex: 1, mark: "??" }],
             facts: derived.facts,
+            shownOnly: true,
         });
-
-        // One undo restores marks, scores and clears the report summary.
-        store.getState().undo();
-        const undone = store.getState();
-        expect(undone.root.score).toBeNull();
-        expect(undone.root.children[0].nags).toEqual([
-            ANNOTATION_INFO["!"].nag,
-            ANNOTATION_INFO["+-"].nag,
-            ANNOTATION_INFO.N.nag,
-        ]);
-        expect(undone.root.children[0].children[0].nags).toEqual([ANNOTATION_INFO["?"].nag]);
-        expect(undone.report.summary).toBeNull();
-
-        // Redo reapplies the stored review completely.
-        store.getState().redo();
-        const redone = store.getState();
-        expect(redone.root.score).toEqual(derived.evaluations[0].score);
-        expect(redone.root.children[0].nags).toEqual([
-            ANNOTATION_INFO["+-"].nag,
-            ANNOTATION_INFO.N.nag,
-            ANNOTATION_INFO["??"].nag,
-        ]);
-        expect(redone.root.children[0].children[0].nags).toEqual([]);
-        expect(redone.report.summary?.engine).toBe("Stockfish 17");
     });
 
-    test("removes earlier report lines while keeping user variations", () => {
-        const store = makeStore("stored-review-removes-report-lines", ["e4"]);
-        // Add a user variation 1. d4 alongside the mainline 1. e4.
+    test("keeps every variation, a report's better line included", () => {
+        const store = makeStore("stored-review-keeps-lines", ["e4"]);
         store.getState().goToMove([]);
         store.getState().makeMove({ payload: "d4", mainline: false });
-        const fingerprint = reportRootFingerprint(
-            store.getState().root.fen,
-            getMainLine(store.getState().root),
+        store.setState(
+            produce((state: ReturnType<typeof store.getState>) => {
+                state.root.children[1].reportLine = true;
+            }),
         );
-
-        // Apply a regular report with lines=true to insert a report-origin variation (1. c4).
-        store.getState().setReportOperationId("prior-report");
-        const reportPositions: ReportPosition[] = [
-            makeReportPosition(["c2c4"]),
-            {
-                best: [
-                    {
-                        nodes: 1n,
-                        depth: 12,
-                        score: { value: { type: "cp", value: -400 }, wdl: null },
-                        uciMoves: ["e7e5"],
-                        sanMoves: ["e5"],
-                        multipv: 1,
-                        nps: 1n,
-                    },
-                ],
-                terminal: null,
-                isSacrifice: false,
-            },
-        ];
+        const { root } = store.getState();
         expect(
-            store.getState().applyReport(
-                { positions: reportPositions, novelty: { kind: "notRequested" } },
-                {
-                    operationId: "prior-report",
-                    fingerprint,
-                    engine: "Stockfish",
-                    goMode: { t: "Time", c: 500 },
-                    marks: "all",
-                    lines: true,
-                    createdAt: 100,
-                },
-            ),
+            store.getState().showStoredReview(makeDerived(2), {
+                fingerprint: reportRootFingerprint(root.fen, getMainLine(root)),
+                engine: "Stockfish 17",
+                goMode: { t: "Time", c: 500 },
+                marks: "unmarked",
+                createdAt: 200,
+            }),
         ).toBe(true);
-        expect(store.getState().root.children.map((c) => c.san)).toEqual(["e4", "d4", "c4"]);
-        expect(store.getState().root.children[2].reportLine).toBe(true);
-
-        // Now apply a stored review: the report line (c4) is removed, the user variation (d4) stays.
-        const applied = store.getState().applyStoredReview(makeDerived(2), {
-            fingerprint,
-            engine: "Stockfish 17",
-            goMode: { t: "Time", c: 500 },
-            marks: "all",
-            createdAt: 200,
-        });
-        expect(applied).toBe(true);
         expect(store.getState().root.children.map((c) => c.san)).toEqual(["e4", "d4"]);
-        expect(store.getState().report.summary?.createdAt).toBe(200);
     });
 
     test("is refused on a changed mainline without mutating state, dirty flag, or history", () => {
@@ -360,7 +281,7 @@ describe("applyStoredReview", () => {
         store.getState().save();
         const pastBefore = store.getState().history.past.length;
 
-        const applied = store.getState().applyStoredReview(makeDerived(2), {
+        const applied = store.getState().showStoredReview(makeDerived(2), {
             fingerprint: originalFingerprint,
             engine: "Stockfish 17",
             goMode: { t: "Time", c: 500 },
@@ -385,7 +306,7 @@ describe("applyStoredReview", () => {
         store.getState().setReportInProgress(true);
         const pastBefore = store.getState().history.past.length;
 
-        const applied = store.getState().applyStoredReview(makeDerived(2), {
+        const applied = store.getState().showStoredReview(makeDerived(2), {
             fingerprint,
             engine: "Stockfish 17",
             goMode: { t: "Time", c: 500 },
@@ -530,7 +451,7 @@ describe("stored judgement in report summary (F1)", () => {
             const derived = makeDerivedWithMarks([null, "??", null, "?", "!"]);
 
             expect(
-                store.getState().applyStoredReview(derived, {
+                store.getState().showStoredReview(derived, {
                     fingerprint,
                     engine: "Stockfish 17",
                     goMode: { t: "Time", c: 500 },
@@ -554,7 +475,7 @@ describe("stored judgement in report summary (F1)", () => {
         const derived = makeDerivedWithMarks([null, null, null]);
 
         expect(
-            store.getState().applyStoredReview(derived, {
+            store.getState().showStoredReview(derived, {
                 fingerprint,
                 engine: "Stockfish 17",
                 goMode: { t: "Time", c: 500 },
@@ -577,7 +498,7 @@ describe("stored judgement in report summary (F1)", () => {
         const derived = makeDerivedWithMarks([null, "??", "!"]);
 
         expect(
-            store.getState().applyStoredReview(derived, {
+            store.getState().showStoredReview(derived, {
                 fingerprint,
                 engine: "Stockfish 17",
                 goMode: { t: "Time", c: 500 },

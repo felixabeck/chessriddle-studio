@@ -2,7 +2,7 @@
 id: game-report
 title: 對局覆盤與報告
 summary: 使用本機引擎分析對局，檢視準確度、評估與用時圖表、開局與開局庫提示，以及棋盤上的關鍵時刻。
-source: b8c8d339f7fdef9b
+source: 9e48d668cf2bbfd8
 ---
 
 對局報告會以本機西洋棋引擎分析主變中的每一步棋，並將結果整理成引導式的對局覆盤。
@@ -20,7 +20,7 @@ source: b8c8d339f7fdef9b
 報告執行期間，可透過進度按鈕取消。編輯主變也會取消正在執行的報告。
 
 完成後，{{label:Board.Analysis.Report}} 會顯示：
-- 簡潔的標頭列，顯示引擎、搜尋限制與日期，旁側附有小型的 {{label:Board.Analysis.Report.Regenerate}} 按鈕。只有在目前沒有最新報告時，才會顯示全寬的 {{label:Board.Analysis.GenerateReport}} 按鈕。
+- 簡潔的標頭列，顯示引擎、搜尋限制與日期，旁側附有小型的 {{label:Board.Analysis.Report.Regenerate}} 按鈕。只有在目前沒有最新報告時，才會顯示 {{label:Board.Analysis.GenerateReport}} 按鈕。
 - 若對局從均勢局面開始，記分板上方會顯示一句摘要；若從不均衡局面開局，則不顯示摘要句。
 - 單一記分板，列出棋手姓名與等級分、作為核心數值的 {{label:Board.Analysis.Accuracy}}、{{label:Board.Analysis.Report.AverageLoss}}、各階段準確度，以及六列着法品質統計（數值為零時會淡化顯示）。點擊非零數字可跳轉至對應着法；將指標懸停或以鍵盤聚焦任一指標標籤，即可查看其說明。
 - 附零線的 {{label:Board.Analysis.Report.Evaluation}} 圖表，懸停或鍵盤聚焦時會顯示說明。將指標停在圖表中的某步棋上，即可查看該步的評估與雙方的勝率；引擎提供時也會顯示和棋機率。當至少半數着法帶有時鐘時間時，圖表下方會出現 {{label:Board.Analysis.Report.TimeUsage}} 長條圖；點擊任一長條即可跳至該步棋。
@@ -29,5 +29,7 @@ source: b8c8d339f7fdef9b
 - {{label:Board.Analysis.Report.Regenerate}} 旁邊的 {{label:MistakePractice.Title}} 會逐一帶你回顧自己的失誤和嚴重失誤（`?` 和 `??`）。棋盤顯示失誤前的局面和實際走的著法；記譜和引擎保持隱藏。走出更好的著法：只要報告不會將其標為不精確或更差，就算正確，而不只是引擎的首選。走錯後可以重試，或點擊 {{label:Training.ShowSolution}}。如果 Studio 不知道你是哪位棋手，請先選擇一方；結束時也可以練習另一方。不會儲存任何內容，對局保持不變。{{label:MistakePractice.BackToGame}} 結束練習。你更改或移除過標記的著法不會出現。
 - 在你自己的 `?!`、`?` 與 `??` 時刻上，以及僅在對手的 `?` 或 `??` 時刻上，點擊 {{label:Board.Analysis.Report.Explain}} 可聚焦該局面並開啟 {{label:Board.Tabs.Coach}}，附上關於該時刻的問題。未設定任何 AI 連線時，此按鈕會隱藏。
 - 存在 AI 連線且覆盤仍然有效時，{{label:Board.Analysis.Report.Regenerate}} 旁邊會出現 {{label:Board.Analysis.Report.Debrief}}。覆盤會和你一起看過這盤棋：教練把你的註解當作你在用引擎之前的想法來讀，用引擎核對它的說法，選出最關鍵的兩到四個時刻，並在教練頁面的 {{label:Coach.WriteAccess.Title}} 中開啟 {{label:Coach.WriteAccess.GameNotes}} 時把它們寫進這盤棋的筆記。你自己寫的筆記，它只做補充；你自己的文字只有在你同意後才會被取代。修改會顯示在回答下方，可用 {{label:Coach.Notebook.Changes.Action.Undo}} 復原；對局本身不會被寫入任何內容。如果對話中已有訊息，Studio 會先問你要開始新對話、在目前對話中繼續，還是暫不。
+
+Studio 會在這台電腦上保留每局棋的最新報告。再次開啟該對局時，這份報告會自動開啟，或者開啟 Studio 在背景為你自己的對局產生的報告。它只是顯示：不會向對局寫入任何內容，你自己的標記也會保留。若要把其中的評估和標記儲存到對局中，請使用 {{label:Board.Analysis.Report.Regenerate}}。開局庫檔案不會自動開啟報告。
 
 若之後編輯了對局，請以 {{label:Board.Analysis.GenerateReport}} 或 {{label:Board.Analysis.Report.Regenerate}} 重新產生報告，以更新覆盤內容。

@@ -8772,6 +8772,10 @@ async function verifyGameReport(session) {
         const { tree } = await readActiveTabTree(session);
         return JSON.stringify([tree?.root, tree?.position]);
       };
+      // Tab storage is written a moment after the report shows: wait until it holds the report.
+      await waitFor("the report in tab storage", async () =>
+        Boolean((await readActiveTabTree(session)).tree?.report?.summary),
+      );
       const before = await savedTree();
       const practiceText = () =>
         session.execute(
@@ -9172,6 +9176,9 @@ export function downgradeReviewCacheToVersion2(databasePath) {
       "BEGIN; " +
         "DROP TRIGGER GameSummariesDeleteSheet; " +
         "DROP TABLE GameSheets; " +
+        // Version 5's table, or its migration step would meet it and start the cache over.
+        "DROP TRIGGER IF EXISTS GameSummariesKeepFormerId; " +
+        "DROP TABLE IF EXISTS FormerGameIds; " +
         "PRAGMA user_version = 2; " +
         "COMMIT;",
     );
@@ -9261,7 +9268,7 @@ export function assertStoredReviewWithoutNewAnalysis({
     );
   }
   if (!treeReport || typeof treeReport !== "object") {
-    throw new Error("missing tree.report state after accepting stored review");
+    throw new Error("missing tree.report state after showing the stored review");
   }
   if (treeReport.inProgress !== false) {
     throw new Error(`Review panel entered or remained in progress: ${JSON.stringify(treeReport)}`);
@@ -9499,7 +9506,7 @@ async function verifyCoachReview(session, { profileDirectory, onSessionChange } 
   }
 
   await assertion(
-    "CR5 opening a reviewed game and accepting the stored review fills provenance, accuracy and key moments without starting a new analysis",
+    "CR5 opening a reviewed game shows the stored review with provenance, accuracy and key moments, without a new analysis or an unsaved change",
     async () => {
       if (!reviewed) throw new Error("CR3 background review did not finish");
       const windowResult = await invoke("review_cache_query_reviewed_window", {
@@ -9540,17 +9547,6 @@ async function verifyCoachReview(session, { profileDirectory, onSessionChange } 
         "board route after opening reviewed game",
         "return location.pathname === '/'",
       );
-      const offerButton = await reachableStableCoordinates(
-        session,
-        "Show the review from offer button",
-        `document.querySelector('[data-testid="report-show-stored-review"]')`,
-      );
-      const preAcceptSnapshot = await readActiveTabTree(session);
-      if (preAcceptSnapshot.tree?.report?.inProgress === true) {
-        throw new Error("Review panel entered in-progress state before accepting stored review");
-      }
-      await clickAt(session, offerButton.x, offerButton.y);
-
       await verifyReportPanelAssertions(session, {
         timeoutMs: STORED_REVIEW_APPLY_TIMEOUT_MS,
         everyMs: 200,
@@ -9574,6 +9570,9 @@ async function verifyCoachReview(session, { profileDirectory, onSessionChange } 
         storedAnalyzedAt: storedAnalysis.analyzedAt,
         beforeClickAt,
       });
+      if (appliedSnapshot.tree?.dirty !== false) {
+        throw new Error("showing the stored review marked the game as changed");
+      }
       console.log(
         `  .. stored review createdAt matched pre-click analyzedAt (${storedAnalysis.analyzedAt} <= ${beforeClickAt})`,
       );
@@ -9592,8 +9591,6 @@ async function verifyCoachReview(session, { profileDirectory, onSessionChange } 
     "CR6 the cache rows of the seeded games carry both ratings and the lichess platform",
     async () => {
       if (!reviewed) throw new Error("CR3 background review did not finish");
-      // Accepting the stored review in CR5 changes the opened game's stored content: its old row
-      // is hidden until the next pass has reviewed the new content from the stored analysis.
       const windowResult = await waitFor(
         "every seeded game in the reviewed window after the next pass",
         async () => {
@@ -9666,13 +9663,15 @@ async function verifyCoachReview(session, { profileDirectory, onSessionChange } 
         () => {
           const schema = readReviewCacheSchema(cachePath);
           if (
-            schema.version !== 3 ||
+            schema.version < 3 ||
             !schema.tables.includes("GameSheets") ||
             !["UserRating", "OpponentRating", "Platform"].every((column) =>
               schema.columns.includes(column),
             )
           ) {
-            throw new Error(`cache is not at version 3 with GameSheets: ${JSON.stringify(schema)}`);
+            throw new Error(
+              `cache was not migrated to version 3 or later with GameSheets: ${JSON.stringify(schema)}`,
+            );
           }
           return {
             analysesAfter: readReviewCacheAnalyses(cachePath),

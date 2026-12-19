@@ -2,7 +2,7 @@
 id: coach
 title: Trener: dine partier og innsikt
 summary: Analyser egne partier automatisk i bakgrunnen med din lokale motor, følg mønstre på tvers av partier, og vis lagrede analyser uten å kjøre motoren på nytt.
-source: 652a1c1fbf0287d3
+source: ab7591eb41d0ae5c
 ---
 
 Åpne [[page:coach]] ({{label:SideBar.Coach}}) fra den festede lenken i toppfeltet eller fra programmenyen for å gå gjennom dine egne partier og følge mønstre på tvers av dem. Gjennomgangen kjører lokalt med din egen sjakkmotor, og partiene og gjennomgangene dine blir på denne datamaskinen. Fra Coach-siden går noe til en KI-leverandør bare når du bruker det med en KI-tilkobling: spørsmål til din personlige Coach, og et brettbilde du leser stillingen til en leksjon fra i notatboken. Notater du importerer til notatboken, sendes også, del for del, når du starter lesingen. Partier du leser inn som partinotater, sendes også, hver med kommentarene dine, ett parti om gangen. Et bilde fra et importert dokument sendes når du ber om å få lest stillingen i det. Når et spørsmål trenger en fil du har lagt ved et treningsmateriell, leser den personlige Coachen deler av den, og de delene går til leverandøren med filnavnet. Når du ber om leksjoner fra diagrammene, går også bildene Coachen leser dit. Når du importerer notater, sendes titlene og begynnelsene på prinsippene, leksjonene og notatene som allerede står i notatboken din, med, slik at dobbelter kan finnes.
@@ -27,4 +27,4 @@ Det kreves minst 5 samsvarende analyserte partier før tall vises, og endringer 
 
 Under {{label:Coach.Games.Title}} lister Studio opp inntil 50 av de nyeste analyserte partiene dine. Klikk på en rad for å åpne partiet på analysebrettet med fanen {{label:Board.Analysis.Report}} fremme.
 
-Når du åpner et parti der trekkene samsvarer med en lagret analyse, tilbyr {{label:Board.Analysis.Report}} knappen «Vis analysen fra …» ved siden av {{label:Board.Analysis.GenerateReport}}, slik at du kan se gjennomgangen umiddelbart uten å kjøre motoren igjen. Å ta i bruk en lagret analyse skriver trekktegn slik du har valgt i [[setting:review-marks]], på samme måte som en ny rapport, og kan angres.
+Når du åpner et parti der trekkene samsvarer med en lagret analyse, åpnes analysen av seg selv uten å kjøre motoren igjen: {{label:Board.Analysis.Report}} viser den, og vurderingene og trekktegnene står i notasjonen slik du har valgt i [[setting:review-marks]]. Den vises bare, lagres aldri i partiet, og dine egne tegn blir stående.

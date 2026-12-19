@@ -44,6 +44,7 @@ import {
     getResolvedPathLength,
     normalizeFen,
     sanitizeGameEndTermination,
+    savedAnalysis,
     type GameHeaders,
     type TreeNode,
     type TreeState,
@@ -116,7 +117,7 @@ export function getMoveText(
         }
         moveText += tree.san;
         if (opt.glyphs) {
-            for (const [index, code] of sortedNags(tree.nags).entries()) {
+            for (const [index, code] of sortedNags(savedAnalysis(tree).nags).entries()) {
                 const glyph = nagGlyph(code);
                 moveText += index === 0 && glyph && isBasicAnnotation(glyph) ? glyph : ` $${code}`;
             }
@@ -319,10 +320,13 @@ export function defaultPGN() {
  * A node's saved evaluation as `[%eval]` carries it (`0.29,20`, `#3`), or `""` when none is written
  * (no score, or a tablebase score).
  */
-export function formatPgnEval(node: Pick<TreeNode, "score" | "depth">): string {
-    if (node.score === null) return "";
-    const depth = node.depth === null ? "" : `,${node.depth}`;
-    const score = node.score.value;
+export function formatPgnEval(
+    node: Pick<TreeNode, "score" | "depth" | "nags" | "reportMark" | "shownReview">,
+): string {
+    const saved = savedAnalysis(node);
+    if (saved.score === null) return "";
+    const depth = saved.depth === null ? "" : `,${saved.depth}`;
+    const score = saved.score.value;
     return match(score.type)
         .with("cp", () => `${formatScore(score)}${depth}`)
         .with("mate", () => `#${score.value}${depth}`)

@@ -30,6 +30,8 @@ type Props = {
   setInProgress: (inProgress: boolean) => void;
   /** Whether the button clears native progress after a successful cancellation. */
   clearOnCancel?: boolean;
+  /** A small button as wide as its label; full width only while the action runs. */
+  compact?: boolean;
 };
 
 function ProgressButton({
@@ -45,6 +47,7 @@ function ProgressButton({
   inProgress,
   setInProgress,
   clearOnCancel = true,
+  compact = false,
 }: Props) {
   const { t } = useTranslation();
   const { progress, finished, isActive, clear, fence, item } = useProgress(id);
@@ -104,9 +107,10 @@ function ProgressButton({
   return (
     <Group gap="min(var(--mantine-spacing-xs), 2%)" wrap="nowrap">
       <Button
-        className={cx("wrap-button", classes.button)}
+        className={cx((!compact || showProgress) && "wrap-button", classes.button)}
         data-running={showProgress || undefined}
-        fullWidth
+        fullWidth={!compact || showProgress}
+        size={compact ? "xs" : undefined}
         onClick={() => {
           onClick(id);
         }}
@@ -135,7 +139,7 @@ function ProgressButton({
         <IconAction
           label={t("Common.Cancel", { defaultValue: "Cancel" })}
           variant="default"
-          size="lg"
+          size={compact ? "md" : "lg"}
           style={{ flexShrink: 0 }}
           onClick={() => void handleCancel()}
         >

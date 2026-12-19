@@ -188,7 +188,7 @@ Plan `tasks/plans/2026-12-09-coach-chat-pictures.md`, decisions `d-20261209-13` 
 
 ## Own games, background review, and the review cache
 
-Step 1 of the Coach platform identifies the user's own games, reviews them in the background with the user's own local engine, shows cross-game insights and the newest 50 reviewed games on `/coach`, and offers stored reviews when opening a matching game in the Review panel. It contains no AI and nothing of this step leaves the machine: no provider requests, no telemetry, and no new network traffic occur.
+Step 1 of the Coach platform identifies the user's own games, reviews them in the background with the user's own local engine, shows cross-game insights and the newest 50 reviewed games on `/coach`, and shows the stored review when a matching game is opened. It contains no AI and nothing of this step leaves the machine: no provider requests, no telemetry, and no new network traffic occur.
 
 **What is stored where:**
 
@@ -203,7 +203,7 @@ Step 1 of the Coach platform identifies the user's own games, reviews them in th
 **Local-only execution and non-destructive behaviour:**
 
 - The background reviewer (`src/utils/coach/backgroundReviewer.ts`, mounted via `src/components/coach/BackgroundReviewHost.tsx`) runs `analyze_game` locally with the user's chosen local engine (`500 ms` per position, `Threads = 1`, `Hash <= 128 MiB`, no novelty lookup) under reservation tab `background-review` after a `20 s` startup delay (or immediately when `/coach` opens). It stops immediately when the user starts a manual report, pauses, switches the setting off, changes/removes the engine, or when the cache becomes unavailable. A pass reads the own names, the connected accounts, the marked and the switched-off sources and the older-games switch once, when it starts; a change of any of them, like a change of the engine, stops the running pass and starts a new one at once. The game under analysis is cancelled without a stored record or a failed attempt and is analysed again.
-- Background review never writes into any user PGN file or database. A stored review is applied only when the user explicitly clicks "Show the review from …" in `ReportPanel`, which writes the open tab's evaluations and, as the user's stored marks choice says (`reportSettingsAtom.marks`: only moves the user has not marked by default, all moves, or none), its basic move marks through the shared report mutation core (`applyStoredReview`, with normal undo and unsaved-changes behaviour).
+- Background review never writes into any user PGN file or database. A stored review opens by itself on a board whose game has no current report (`StoredReviewLoader`, not on repertoire boards) and is only shown: `showStoredReview` writes the evaluations and marks onto the open tree with the game's own evaluation kept beneath in `TreeNode.shownReview`, records no undo step and no unsaved change, and PGN output reads `savedAnalysis`, so nothing of it is saved. The user's own marks always stay; `reportSettingsAtom.marks` otherwise decides which marks are shown. A report the user runs is written into the game as before and stored as the game's newest review (`storeUserReport`), replacing the older one.
 
 ## Notebook
 

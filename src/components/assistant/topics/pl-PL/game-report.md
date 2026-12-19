@@ -2,7 +2,7 @@
 id: game-report
 title: Przegląd partii i raport
 summary: Przeanalizuj partię lokalnym silnikiem, aby zobaczyć dokładność, wykresy oceny i czasu, informacje o debiucie i repertuarze oraz kluczowe momenty na szachownicy.
-source: b8c8d339f7fdef9b
+source: 9e48d668cf2bbfd8
 ---
 
 Raport partii analizuje każdy ruch wariantu głównego lokalnym silnikiem szachowym i zamienia wyniki w przejrzysty przegląd partii.
@@ -20,7 +20,7 @@ W oknie {{label:Board.Analysis.GenerateReport}}:
 Podczas generowania raportu możesz go anulować przyciskiem postępu. Edycja wariantu głównego również anuluje trwający raport.
 
 Po zakończeniu karta {{label:Board.Analysis.Report}} wyświetla:
-- Dyskretny nagłówek z nazwą silnika, limitem i datą oraz mały przycisk {{label:Board.Analysis.Report.Regenerate}} obok. Szeroki przycisk {{label:Board.Analysis.GenerateReport}} pojawia się tylko wtedy, gdy nie ma aktualnego raportu.
+- Dyskretny nagłówek z nazwą silnika, limitem i datą oraz mały przycisk {{label:Board.Analysis.Report.Regenerate}} obok. Przycisk {{label:Board.Analysis.GenerateReport}} pojawia się tylko wtedy, gdy nie ma aktualnego raportu.
 - Jednozdaniowe podsumowanie nad tablicą wyników, jeśli partia rozpoczęła się z wyrównanej pozycji; przy nierównym starcie podsumowanie nie jest wyświetlane.
 - Jedną tablicę wyników z nazwiskami i rankingami graczy, {{label:Board.Analysis.Accuracy}} jako główną liczbą, {{label:Board.Analysis.Report.AverageLoss}}, dokładnością w poszczególnych fazach partii oraz sześcioma wierszami jakości ruchów z przygaszonymi zerami. Kliknięcie niezerowej liczby przenosi do tych ruchów, a najechanie kursorem lub skupienie klawiaturą dowolnej etykiety wyjaśnia jej znaczenie.
 - Wykres {{label:Board.Analysis.Report.Evaluation}} z linią zera, z opisem dostępnym po najechaniu lub skupieniu klawiaturą. Najedź na ruch na wykresie, aby zobaczyć jego ocenę i szanse na wygraną każdej ze stron, w tym szansę na remis, gdy silnik ją podaje. Gdy co najmniej połowa ruchów zawiera czasy zegara, pod wykresem pojawia się pasek {{label:Board.Analysis.Report.TimeUsage}}; kliknij dowolny słupek, aby przejść do tego ruchu.
@@ -29,5 +29,7 @@ Po zakończeniu karta {{label:Board.Analysis.Report}} wyświetla:
 - {{label:MistakePractice.Title}} obok {{label:Board.Analysis.Report.Regenerate}} prowadzi kolejno przez twoje błędy i poważne błędy (`?` i `??`). Szachownica pokazuje pozycję przed błędem i zagrane posunięcie; notacja i silnik pozostają ukryte. Zagraj lepiej: liczy się każde posunięcie, którego raport nie oznaczyłby jako niedokładność lub gorzej, nie tylko pierwszy wybór silnika. Po złym posunięciu możesz spróbować ponownie albo kliknąć {{label:Training.ShowSolution}}. Jeśli Studio nie wie, którym graczem jesteś, najpierw wybierz stronę; na końcu możesz też poćwiczyć drugą. Nic nie jest zapisywane, a partia pozostaje bez zmian. {{label:MistakePractice.BackToGame}} kończy ćwiczenie. Posunięcie, którego oznaczenie zmieniono lub usunięto, jest pomijane.
 - Przy twoich momentach `?!`, `?` i `??` oraz wyłącznie przy momentach `?` lub `??` przeciwnika kliknij {{label:Board.Analysis.Report.Explain}}, aby ustawić tę pozycję i otworzyć {{label:Board.Tabs.Coach}} z pytaniem o dany moment. Przycisk ten jest ukryty, gdy nie skonfigurowano żadnego połączenia AI.
 - Dopóki istnieje połączenie AI i analiza jest aktualna, {{label:Board.Analysis.Report.Debrief}} pojawia się obok {{label:Board.Analysis.Report.Regenerate}}. Omówienie przechodzi z tobą przez partię: Coach czyta twoje komentarze jako twoje własne myśli sprzed silnika, sprawdza swoje twierdzenia silnikiem, wybiera od dwóch do czterech najważniejszych momentów i zapisuje je w notatce do partii, dopóki {{label:Coach.WriteAccess.GameNotes}} jest włączone w {{label:Coach.WriteAccess.Title}} na stronie Coacha. Uzupełnia notatkę napisaną przez ciebie, a twój własny tekst zastępuje tylko za twoją zgodą. Zmiana pojawia się pod odpowiedzią, gdzie {{label:Coach.Notebook.Changes.Action.Undo}} ją cofa; w samej partii nic się nie zmienia. Jeśli rozmowa ma już wiadomości, Studio najpierw pyta, czy rozpocząć nową rozmowę, kontynuować tę, czy nie teraz.
+
+Studio przechowuje najnowszy raport każdej partii na tym komputerze. Gdy ponownie otworzysz partię, ten raport otworzy się sam albo ten, który Studio przygotowało w tle dla twoich własnych partii. Jest tylko wyświetlany: nic nie jest zapisywane w partii, a twoje własne znaki pozostają. Aby zapisać jego oceny i znaki w partii, użyj {{label:Board.Analysis.Report.Regenerate}}. Pliki repertuaru nie otwierają raportu same.
 
 Jeśli później zmodyfikujesz partię, wygeneruj raport ponownie za pomocą {{label:Board.Analysis.GenerateReport}} lub {{label:Board.Analysis.Report.Regenerate}}, aby zaktualizować przegląd.

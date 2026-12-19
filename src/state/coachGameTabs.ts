@@ -4,7 +4,12 @@ import { tauri } from "@/platform/tauri";
 import { getFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import { scanBlockingTabs } from "@/state/quitGate";
 import { tabStorage } from "@/state/store/tabStorage";
-import { getCachedTreeStore, sameMainLine, type TreeStore } from "@/state/store/tree";
+import {
+    getCachedTreeStore,
+    reportAfterReload,
+    sameMainLine,
+    type TreeStore,
+} from "@/state/store/tree";
 import { getTabTreeKey, type Tab } from "@/state/workspaceTypes";
 import { databaseGameToTree } from "@/utils/databaseGameTree";
 import { databaseHandleKey } from "@/utils/db";
@@ -153,6 +158,7 @@ async function reloadDatabaseTab(
         ...state,
         root: next.root,
         headers: next.headers,
+        report: reportAfterReload(state.report),
         sourceStamp: next.sourceStamp,
         position: pathAcrossTrees(state.root, state.position, next.root),
     });

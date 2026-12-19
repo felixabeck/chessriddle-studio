@@ -10,6 +10,10 @@ import {
 } from "@/state/atoms";
 
 import ReportModal from "./ReportModal";
+import {
+  computeAnalysisKeyFromRoot,
+  parseUsableStoredAnalysis,
+} from "@/utils/coach/reviewDocuments";
 import { getMainLine } from "@/utils/chess";
 import {
   closeTreeStore,
@@ -41,6 +45,7 @@ function e4Tree() {
 
 const mocks = vi.hoisted(() => ({
   analyzeGame: vi.fn(),
+  reviewCachePutAnalysis: vi.fn(),
   cancelAnalysis: vi.fn(),
   prepareAnalysis: vi.fn(),
   startProgress: vi.fn(),
@@ -107,6 +112,7 @@ vi.mock("@/platform/tauri", () => ({
     prepareAnalysis: mocks.prepareAnalysis,
     startProgress: mocks.startProgress,
     collectionForDatabase: mocks.collection,
+    reviewCachePutAnalysis: mocks.reviewCachePutAnalysis,
   },
 }));
 vi.mock("@mantine/notifications", () => ({
@@ -223,6 +229,8 @@ vi.mock("../../common/AppModal", () => ({
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+const realCrypto = globalThis.crypto;
+
 let host: HTMLDivElement;
 let root: Root;
 let tree: TreeStore;
@@ -242,6 +250,7 @@ beforeEach(() => {
   mocks.prepareAnalysis.mockResolvedValue("report_tab-id_operation-uuid");
   mocks.cancelAnalysis.mockResolvedValue(undefined);
   mocks.analyzeGame.mockResolvedValue(emptyAnalysis);
+  mocks.reviewCachePutAnalysis.mockReset().mockResolvedValue(null);
   sessionStorage.removeItem("tab-id");
   tree = createTreeStore("tab-id");
   tree.getState().setState(e4Tree());
@@ -894,6 +903,34 @@ test("one notice names the positions without evaluation and the unavailable nove
     }),
   );
   expect(tree.getState().report.summary?.missingEvaluations).toBe(1);
+});
+
+test("a finished report is kept as the game's stored review, as the board shows it", async () => {
+  // The review's key is a real hash of the moves.
+  vi.stubGlobal("crypto", realCrypto);
+  mocks.analyzeGame.mockResolvedValue(completedAnalysis);
+  await renderReportModal();
+  await act(async () => host.querySelector("button")!.click());
+  await vi.waitFor(() => expect(mocks.reviewCachePutAnalysis).toHaveBeenCalledOnce());
+  const { root: game, report } = tree.getState();
+  const [key, rulesVersion, json] = mocks.reviewCachePutAnalysis.mock.calls[0];
+  expect(key).toBe(await computeAnalysisKeyFromRoot(game));
+  const stored = parseUsableStoredAnalysis(json, 2, rulesVersion)!;
+  expect(stored.analyzedAt).toBe(report.summary!.createdAt);
+  expect(stored.engine).toBe(report.summary!.engine);
+  expect(stored.derived.evaluations[1].score).toEqual(game.children[0].score);
+});
+
+test("a report that cannot be stored still stands on the board", async () => {
+  // The review's key is a real hash of the moves.
+  vi.stubGlobal("crypto", realCrypto);
+  mocks.reviewCachePutAnalysis.mockRejectedValueOnce(new Error("disk full"));
+  mocks.analyzeGame.mockResolvedValue(completedAnalysis);
+  await renderReportModal();
+  await act(async () => host.querySelector("button")!.click());
+  await vi.waitFor(() => expect(mocks.reviewCachePutAnalysis).toHaveBeenCalledOnce());
+  expect(tree.getState().report.summary?.engine).toBeDefined();
+  expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
 });
 
 test("a complete report shows no notice and a terminal position counts as evaluated", async () => {

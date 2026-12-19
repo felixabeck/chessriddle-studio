@@ -90,7 +90,7 @@ const EDIT_CALLS: Record<string, (state: TreeStoreState) => unknown> = {
             operationId: "x",
             documentId: state.documentId,
         } as never),
-    applyStoredReview: (state) => state.applyStoredReview({} as never, {} as never),
+    showStoredReview: (state) => state.showStoredReview({} as never, {} as never),
     clearShapes: (state) => state.clearShapes(),
     clearUnsureMark: (state) => state.clearUnsureMark(),
     setScoresheetCopyBlankTimes: (state) => state.setScoresheetCopyBlankTimes(true),
@@ -122,7 +122,7 @@ describe("Read mode", () => {
             "continueScoresheet",
             "fixScoresheetStop",
             "applyReport",
-            "applyStoredReview",
+            "showStoredReview",
             "clearUnsureMark",
             "setScoresheetCopyBlankTimes",
             "clearScoresheetLayout",
@@ -143,7 +143,7 @@ describe("Read mode", () => {
             });
         }
         expect(refusedValues.applyReport).toBe(false);
-        expect(refusedValues.applyStoredReview).toBe(false);
+        expect(refusedValues.showStoredReview).toBe(false);
     });
 
     test("commands change the repertoire in Read and can be undone and redone", () => {

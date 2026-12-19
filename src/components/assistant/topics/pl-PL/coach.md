@@ -2,7 +2,7 @@
 id: coach
 title: Trener: Twoje partie i wnioski
 summary: Automatycznie analizuj własne partie w tle za pomocą lokalnego silnika, śledź przekrojowe wnioski i otwieraj zapisane analizy bez ponownego liczenia.
-source: 652a1c1fbf0287d3
+source: ab7591eb41d0ae5c
 ---
 
 Otwórz [[page:coach]] ({{label:SideBar.Coach}}) z przypiętego łącza w nagłówku lub z menu aplikacji, aby przeglądać własne partie i śledzić powtarzające się wzorce. Przegląd działa lokalnie z Twoim własnym silnikiem szachowym, a Twoje partie i przeglądy zostają na tym komputerze. Ze strony Coacha coś trafia do dostawcy AI tylko wtedy, gdy używasz tego z połączeniem AI: pytania do Twojego osobistego Coacha oraz obraz szachownicy, z którego odczytujesz pozycję lekcji w notatniku. Notatki importowane do notatnika też są wysyłane, część po części, gdy rozpoczniesz czytanie. Wysyłane są też partie, które wczytujesz jako notatki do partii, każda z twoimi komentarzami, jedna partia naraz. Obraz z zaimportowanego dokumentu jest wysyłany, gdy poprosisz o odczytanie jego pozycji. Gdy pytanie wymaga pliku, który załączyłeś do materiału treningowego, osobisty Coach czyta jego części, a te części trafiają do dostawcy razem z nazwą pliku. Gdy prosisz o lekcje z jego diagramów, trafiają tam także obrazy, które czyta Coach. Przy imporcie notatek razem z nimi wysyłane są tytuły i początki zasad, lekcji i notatek, które są już w Twoim notatniku, aby znaleźć duplikaty.
@@ -27,4 +27,4 @@ Liczby pojawiają się po przeanalizowaniu co najmniej 5 pasujących partii, a z
 
 W sekcji {{label:Coach.Games.Title}} Studio pokazuje do 50 najnowszych przeanalizowanych partii. Kliknij dowolny wiersz, aby otworzyć partię na szachownicy analizy z kartą {{label:Board.Analysis.Report}} na wierzchu.
 
-Gdy otwierasz partię, której posunięcia pasują do zapisanej analizy, {{label:Board.Analysis.Report}} wyświetla przycisk „Pokaż analizę z …” obok {{label:Board.Analysis.GenerateReport}}, pozwalając od razu obejrzeć analizę bez ponownego uruchamiania silnika. Zastosowanie zapisanej analizy zapisuje znaki posunięć zgodnie z twoim wyborem w [[setting:review-marks]], tak samo jak nowy raport, i można je cofnąć.
+Gdy otwierasz partię, której posunięcia pasują do zapisanej analizy, analiza otwiera się sama, bez ponownego uruchamiania silnika: {{label:Board.Analysis.Report}} ją pokazuje, a jej oceny i znaki posunięć są widoczne w notacji zgodnie z twoim wyborem w [[setting:review-marks]]. Jest tylko wyświetlana, nigdy nie zapisywana w partii, a twoje własne znaki pozostają.

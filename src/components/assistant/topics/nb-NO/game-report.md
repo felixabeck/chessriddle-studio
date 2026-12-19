@@ -2,7 +2,7 @@
 id: game-report
 title: Partigjennomgang og rapport
 summary: Analyser et parti med en lokal motor for å se presisjon, vurderings- og tidsdiagrammer, åpnings- og repertoarnotater samt nøkkeløyeblikk på brettet.
-source: b8c8d339f7fdef9b
+source: 9e48d668cf2bbfd8
 ---
 
 Partirapporten analyserer hvert trekk i hovedvarianten med en lokal sjakkmotor og gjør resultatene om til en veiledet gjennomgang av partiet.
@@ -20,7 +20,7 @@ I dialogen {{label:Board.Analysis.GenerateReport}}:
 Mens en rapport kjører, kan du avbryte den fra fremdriftsknappen. Hvis du redigerer hovedvarianten, avbrytes også en pågående rapport.
 
 Når rapporten er ferdig, viser {{label:Board.Analysis.Report}}:
-- En dempet overskrift med motor, søkegrense og dato, samt en liten {{label:Board.Analysis.Report.Regenerate}}-knapp ved siden av. Den brede knappen {{label:Board.Analysis.GenerateReport}} vises bare når det ikke finnes noen gjeldende rapport.
+- En dempet overskrift med motor, søkegrense og dato, samt en liten {{label:Board.Analysis.Report.Regenerate}}-knapp ved siden av. Knappen {{label:Board.Analysis.GenerateReport}} vises bare når det ikke finnes noen gjeldende rapport.
 - En oppsummeringssetning over resultattavlen når partiet startet fra en balansert stilling; fra en ubalansert startstilling vises ingen oppsummeringssetning.
 - Én resultattavle med spillernavn og ratinger, {{label:Board.Analysis.Accuracy}} som hovedtall, {{label:Board.Analysis.Report.AverageLoss}}, presisjon per partifase og de seks radene for trekkvalitet med nullverdier tonet ned. Klikk på et tall større enn null for å hoppe til de trekkene, og hold musepekeren over eller fokuser på en etikett med tastaturet for å se forklaringen.
 - Et diagram for {{label:Board.Analysis.Report.Evaluation}} med nulllinje, med forklaring ved peker eller tastaturfokus. Hold pekeren over et trekk i diagrammet for å se vurderingen og vinnersjansene for hver side, også remissjansen når motoren oppgir den. Når minst halvparten av trekkene har klokketider, vises en stripe for {{label:Board.Analysis.Report.TimeUsage}} under diagrammet; klikk på en stolpe for å hoppe til det trekket.
@@ -29,5 +29,7 @@ Når rapporten er ferdig, viser {{label:Board.Analysis.Report}}:
 - {{label:MistakePractice.Title}}, ved siden av {{label:Board.Analysis.Report.Regenerate}}, tar deg gjennom feilene og bukkene dine (`?` og `??`) én om gangen. Brettet viser stillingen før feilen og trekket som ble spilt; notasjonen og motoren er skjult. Spill et bedre trekk: alle trekk rapporten ikke ville merket som unøyaktighet eller verre, teller, ikke bare motorens førstevalg. Etter et galt trekk kan du prøve igjen eller klikke {{label:Training.ShowSolution}}. Hvis Studio ikke vet hvilken spiller du er, velger du side først; til slutt kan du også øve på den andre siden. Ingenting lagres, og partiet forblir uendret. {{label:MistakePractice.BackToGame}} avslutter øvingen. Et trekk der du har endret eller fjernet merket, er ikke med.
 - På dine egne `?!`-, `?`- og `??`-øyeblikk, og bare på motstanderens `?`- eller `??`-øyeblikk, kan du klikke på {{label:Board.Analysis.Report.Explain}} for å fokusere den stillingen og åpne {{label:Board.Tabs.Coach}} med et spørsmål om øyeblikket. Denne knappen er skjult når ingen KI-tilkobling er satt opp.
 - Så lenge det finnes en KI-tilkobling og gjennomgangen er oppdatert, vises {{label:Board.Analysis.Report.Debrief}} ved siden av {{label:Board.Analysis.Report.Regenerate}}. Gjennomgangen går gjennom partiet med deg: Coachen leser kommentarene dine som dine egne tanker fra før motoren, sjekker påstandene sine med motoren, velger de to til fire øyeblikkene som betydde mest, og skriver dem inn i partiets notat så lenge {{label:Coach.WriteAccess.GameNotes}} er slått på under {{label:Coach.WriteAccess.Title}} på Coach-siden. Den legger til i et notat du har skrevet, og erstatter din egen tekst bare hvis du sier ja. Endringen vises under svaret, der {{label:Coach.Notebook.Changes.Action.Undo}} tar den tilbake; ingenting skrives inn i selve partiet. Har samtalen allerede meldinger, spør Studio først om du vil starte en ny samtale, fortsette i denne eller ikke nå.
+
+Studio beholder den nyeste rapporten for hvert parti på denne datamaskinen. Når du åpner partiet igjen, åpnes den rapporten av seg selv, eller den Studio laget i bakgrunnen for dine egne partier. Den vises bare: ingenting skrives inn i partiet, og dine egne tegn blir stående. For å lagre vurderingene og tegnene i partiet bruker du {{label:Board.Analysis.Report.Regenerate}}. Repertoarfiler åpner ikke en rapport av seg selv.
 
 Hvis du redigerer partiet etterpå, lag rapporten på nytt med {{label:Board.Analysis.GenerateReport}} eller {{label:Board.Analysis.Report.Regenerate}} for å oppdatere gjennomgangen.

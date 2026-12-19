@@ -1897,3 +1897,15 @@ finding ids and date.
 - **Supersedes in part:** "One detail pane for every Library file and database" of the same day: its "Open database" wording for files and its hover hint on the Files heading.
 - **Ruled out:** Listing account games under Databases, which would split the PGN files across two places in the Library.
 - **Date:** 2026-12-19.
+
+## 2026-12-19 — A game opens with its latest report
+
+- **Question:** When a game already has a report, does opening it show that report, and how do the report's buttons look?
+- **Choice (Felix, 2026-12-19, accepting the recommendation):**
+  - The latest report opens by itself: the one the user ran last, or the one Studio made in the background. Its evaluations, chart, key moments and the marks in the notation are there at once.
+  - It is only shown. Nothing is written into the game, so looking through games changes no file or database, and the user's own marks stay. "Regenerate" writes a new report into the game, as before.
+  - "Show the review from …" is gone. "Generate report" is one small button, and "Regenerate" has a hover hint that says what it does.
+- **Felix's words (verbatim, 2026-12-19):** "I think there should always be the report open that was made lastly and only if I want a different report. [...] Because most of the time I just want to see the old report that was already run. And additionally, I don't like those buttons. They are way too long and they should be much more compact, maybe next to each other." On the marks: "Yes, that's completely fine. Especially for online games where I didn't add those notes. I want the notes that were added by the report." On the recommendations: "Do everything as you recommend."
+- **Supersedes in part:** "2026-12-16 — The Coach reads the stored review of the open game" (showing the review stays the player's click) and the stored choice of 2026-11-29, whose "All moves" now replaces the user's marks only for a report the user runs.
+- **Decided by the implementing session (not Felix's words):** repertoire files do not open a report by themselves, because training reads their marks; undoing a report does not bring it back at once.
+- **Date:** 2026-12-19.

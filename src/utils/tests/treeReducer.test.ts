@@ -213,7 +213,12 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
     first.diagram = true;
     first.positionName = "Corner";
     first.engineScore = { value: { type: "cp", value: 99 }, wdl: null };
+    // A stored review shown on the move: its mark and evaluation are not part of the game.
     first.reportMark = 2;
+    first.nags.push(2);
+    first.shownReview = { score: first.score, depth: first.depth, mark: true };
+    first.score = { value: { type: "cp", value: -300 }, wdl: null };
+    first.depth = 12;
     first.unsure = true;
     first.clockCopied = true;
     const main = createNode({
@@ -263,7 +268,8 @@ test("annotatedLineToTree keeps everything a PGN holds on the line and lands on 
         diagram: true,
         positionName: "Corner",
     });
-    expect(move.score).toEqual(first.score);
+    expect(move.score).toEqual(first.shownReview.score);
+    expect(move.shownReview).toBeUndefined();
     expect(move.shapes).toEqual(first.shapes);
     expect(move.shapes).not.toBe(first.shapes);
     expect(move.shapes[1].modifiers).not.toBe(first.shapes[1].modifiers);

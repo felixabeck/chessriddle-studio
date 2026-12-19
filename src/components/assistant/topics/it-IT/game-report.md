@@ -2,7 +2,7 @@
 id: game-report
 title: Revisione della partita e report
 summary: Analizza una partita con un motore locale per vedere precisione, grafici di valutazione e tempo, note su apertura e repertorio e momenti chiave sulla scacchiera.
-source: b8c8d339f7fdef9b
+source: 9e48d668cf2bbfd8
 ---
 
 Il report della partita analizza ogni mossa della linea principale con un motore scacchistico locale e trasforma i risultati in una revisione guidata della partita.
@@ -20,7 +20,7 @@ Nella finestra {{label:Board.Analysis.GenerateReport}}:
 Mentre il report è in esecuzione, puoi annullarlo dal pulsante di avanzamento. Anche la modifica della linea principale annulla un report in corso.
 
 Al termine, {{label:Board.Analysis.Report}} mostra:
-- Un'intestazione discreta con motore, limite di ricerca e data, oltre a un piccolo pulsante {{label:Board.Analysis.Report.Regenerate}} accanto. Il pulsante a tutta larghezza {{label:Board.Analysis.GenerateReport}} appare solo quando non c'è un report aggiornato.
+- Un'intestazione discreta con motore, limite di ricerca e data, oltre a un piccolo pulsante {{label:Board.Analysis.Report.Regenerate}} accanto. Il pulsante {{label:Board.Analysis.GenerateReport}} appare solo quando non c'è un report aggiornato.
 - Una frase di riepilogo sopra il tabellone quando la partita è iniziata da una posizione equilibrata; da una posizione iniziale sbilanciata non viene mostrata alcuna frase.
 - Un unico tabellone con nomi e punteggi Elo dei giocatori, {{label:Board.Analysis.Accuracy}} come valore principale, {{label:Board.Analysis.Report.AverageLoss}}, precisione per fase di gioco e le sei righe di qualità delle mosse con gli zeri attenuati. Facendo clic su un conteggio diverso da zero si salta a quelle mosse, e passando il puntatore o portando il focus da tastiera su qualsiasi etichetta se ne legge la spiegazione.
 - Un grafico {{label:Board.Analysis.Report.Evaluation}} con linea dello zero, spiegato al passaggio del puntatore o al focus da tastiera. Passa il puntatore su una mossa del grafico per vedere la sua valutazione e le probabilità di vittoria di ciascun lato, inclusa quella di patta quando il motore la fornisce. Quando almeno la metà delle mosse include i tempi dell'orologio, sotto il grafico appare una barra {{label:Board.Analysis.Report.TimeUsage}}; fai clic su qualsiasi barra per andare a quella mossa.
@@ -29,5 +29,7 @@ Al termine, {{label:Board.Analysis.Report}} mostra:
 - {{label:MistakePractice.Title}}, accanto a {{label:Board.Analysis.Report.Regenerate}}, ti guida uno alla volta attraverso i tuoi errori e le tue sviste gravi (`?` e `??`). La scacchiera mostra la posizione prima dell'errore e la mossa giocata; la notazione e il motore restano nascosti. Gioca una mossa migliore: vale ogni mossa che il rapporto non segnerebbe come imprecisione o peggio, non solo la prima scelta del motore. Dopo una mossa sbagliata puoi riprovare o fare clic su {{label:Training.ShowSolution}}. Se Studio non sa quale giocatore sei, scegli prima il colore; alla fine puoi allenare anche l'altro. Non viene salvato nulla e la partita resta invariata. {{label:MistakePractice.BackToGame}} termina l'allenamento. Una mossa di cui hai cambiato o rimosso il segno non compare.
 - Sui tuoi momenti `?!`, `?` e `??`, e solo sui momenti `?` o `??` dell’avversario, fai clic su {{label:Board.Analysis.Report.Explain}} per mettere a fuoco quella posizione e aprire {{label:Board.Tabs.Coach}} con una domanda su quel momento. Questo pulsante è nascosto quando non è configurata alcuna connessione IA.
 - Finché esiste una connessione IA e la revisione è aggiornata, {{label:Board.Analysis.Report.Debrief}} compare accanto a {{label:Board.Analysis.Report.Regenerate}}. L'analisi con il Coach ripercorre la partita con te: il Coach legge i tuoi commenti come pensieri tuoi di prima del motore, verifica le sue affermazioni con il motore, sceglie i due-quattro momenti che contavano di più e li scrive nella nota della partita finché {{label:Coach.WriteAccess.GameNotes}} è attivo in {{label:Coach.WriteAccess.Title}} nella pagina del Coach. Integra una nota scritta da te e sostituisce il tuo testo solo con il tuo consenso. La modifica compare sotto la risposta, dove {{label:Coach.Notebook.Changes.Action.Undo}} la annulla; nella partita stessa non viene scritto nulla. Se la conversazione ha già dei messaggi, Studio chiede prima se iniziare una nuova conversazione, continuare in questa o non ora.
+
+Studio conserva l'ultimo report di ogni partita su questo computer. Quando riapri la partita, quel report si apre da solo, oppure quello che Studio ha creato in background per le tue partite. Viene solo mostrato: nella partita non viene scritto nulla e i tuoi segni restano. Per salvare le sue valutazioni e i suoi segni nella partita, usa {{label:Board.Analysis.Report.Regenerate}}. I file di repertorio non aprono un report da soli.
 
 Se modifichi la partita in seguito, rigenera il report con {{label:Board.Analysis.GenerateReport}} o {{label:Board.Analysis.Report.Regenerate}} per aggiornare la revisione.
