@@ -1,12 +1,17 @@
 import { tauri } from "@/platform/tauri";
 import { Box, Divider, Group, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { LibraryTypeBadge } from "@/components/library/presentation";
 import { libraryGamePositionAtom } from "@/components/library/memory";
-import { Pencil } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useStore } from "jotai";
-import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { useElementSize } from "@mantine/hooks";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
@@ -14,12 +19,10 @@ import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { tabsAtom } from "@/state/atoms";
 import { StaleFileGameError } from "@/state/fileStructureChange";
 import { rootFontPx } from "@/hooks/useRootFontPx";
-import { IconAction } from "@/components/common/IconAction";
 import { OpenGameButton, useGameOpen } from "@/components/common/gameOpen";
 import NewGameButton from "@/components/boards/NewGameButton";
 import { openFile } from "@/utils/openFile";
 import { runTabCreation } from "@/utils/tabs";
-import { capitalize, formatNumber } from "@/utils/format";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { normalizeError } from "@/platform/errors";
 import {
@@ -42,7 +45,7 @@ import { markFileTabsFreshness } from "@/state/fileStructureEffects";
 import classes from "./FileCard.module.css";
 
 // Below this card width the preview's move list has no room beside the board, and the action row
-// stacks Open game, New game, and the pencil. In rem, because both needs grow with the font scale
+// stacks. In rem, because both needs grow with the font scale
 // while a window width in px does not.
 const PREVIEW_CONTROLS_MIN_WIDTH_REM = 26;
 const GAME_LIST_MIN_HEIGHT = "8rem";
@@ -50,13 +53,11 @@ const GAME_LIST_MIN_HEIGHT = "8rem";
 // The parent keys this card by the handle key, so a different file remounts its game-name cache.
 function FileCard({
   selected,
-  onEditMetadata,
-  omitNewGame = false,
+  actions,
 }: {
   selected: FileMetadata;
-  onEditMetadata: () => void;
-  // The LinkedCollection panel above the card owns New game for that file.
-  omitNewGame?: boolean;
+  /** The actions beside Open game, instead of the file's own New game. */
+  actions?: (fullWidth: boolean) => ReactNode;
 }) {
   const { t } = useTranslation();
 
@@ -356,9 +357,12 @@ function FileCard({
       disabled={previewOmitted || selected.numGames <= 0 || page >= selected.numGames}
       fullWidth={narrow}
       repertoire={selected.metadata.type === "repertoire"}
+      primary
     />
   );
-  const newGame = !omitNewGame && (
+  const otherActions = actions ? (
+    actions(narrow)
+  ) : (
     <NewGameButton
       origin={{ kind: "fileDraft", file: selected }}
       explanation={t("Files.NewGame.Desc", {
@@ -368,56 +372,17 @@ function FileCard({
       fullWidth={narrow}
     />
   );
-  const edit = (
-    <IconAction label={t("Files.EditMetadata")} size="sm" onClick={onEditMetadata}>
-      <Pencil size="1rem" />
-    </IconAction>
-  );
-  const gameCount = (
-    <Text ta="center" c="dimmed" miw={0}>
-      {t("Files.GameCountSuffix", {
-        count: selected.numGames,
-        number: formatNumber(selected.numGames),
-        context: selected.metadata.type === "repertoire" ? "chapter" : undefined,
-      })}
-    </Text>
-  );
-
   return (
     <Stack h="100%" miw={0} w="100%" ref={cardRef}>
-      <Stack align="center" className={classes.header}>
-        <Text ta="center" fz="xl" fw="bold" miw={0} style={{ overflowWrap: "anywhere" }}>
-          {selected?.name}
-        </Text>
-        <LibraryTypeBadge size="md">
-          {t(`Files.FileType.${capitalize(selected.metadata.type)}`)}
-        </LibraryTypeBadge>
-      </Stack>
-      <Divider />
-
       {narrow ? (
-        <Stack gap="xs" px={{ base: 0, lg: "xs" }} className={classes.stacked}>
+        <Stack gap="xs" className={classes.stacked}>
           {openGame}
-          {newGame}
-          <Group gap="xs" wrap="wrap">
-            {edit}
-            {gameCount}
-          </Group>
+          {otherActions}
         </Stack>
       ) : (
-        <Group
-          align="center"
-          justify="space-between"
-          wrap="wrap"
-          px={{ base: 0, lg: "xs" }}
-          miw={0}
-        >
-          <Group gap="xs" wrap="wrap" miw={0}>
-            {openGame}
-            {newGame}
-            {edit}
-          </Group>
-          {gameCount}
+        <Group gap="xs" wrap="wrap" miw={0} className={classes.actions}>
+          {openGame}
+          {otherActions}
         </Group>
       )}
 

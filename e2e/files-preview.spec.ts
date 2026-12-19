@@ -17,6 +17,7 @@ import {
     type MockScenario,
     waitForFontsSettled,
     playBoardMove,
+    openLibraryDetailMenu,
 } from "./fixtures";
 
 // A wide, short window at 100% font with a file of many games: the shape in which the card's old
@@ -438,7 +439,8 @@ test("files-preview: returning to Library restores a late game after section hea
         await viewport.hover();
         await page.mouse.wheel(0, 3000);
         await expect(late).toHaveAttribute("aria-description", "Section 40");
-        await expect(late).toBeInViewport({ ratio: 1 });
+        // The list ends on a fraction of a pixel, so its last row may lack a sliver.
+        await expect(late).toBeInViewport({ ratio: 0.98 });
     }).toPass();
     await expectCellStaysInViewport(late);
     await late.dblclick();
@@ -466,7 +468,8 @@ test("files-preview: a late game stays in place when headings above it load", as
             element.scrollTop = element.scrollHeight;
         });
         await expect(late).toHaveAttribute("aria-description", "Section 40");
-        await expect(late).toBeInViewport({ ratio: 1 });
+        // The list ends on a fraction of a pixel, so its last row may lack a sliver.
+        await expect(late).toBeInViewport({ ratio: 0.98 });
     }).toPass();
     await expectCellStaysInViewport(late);
     const readRanges = () =>
@@ -481,12 +484,20 @@ test("files-preview: a late game stays in place when headings above it load", as
     const includesMiddle = ({ start, end }: { start: number; end: number }) =>
         start <= middleIndex && end >= middleIndex;
     expect(readsBefore.some(includesMiddle)).toBe(false);
-    await viewport.evaluate((element) => {
-        // The end-jump setup has loaded rows 21–39. This position reaches the unloaded gap.
-        element.scrollTop = element.scrollHeight / 3;
-    });
-    await expect.poll(async () => (await readRanges()).length).toBeGreaterThan(readsBefore.length);
-    expect((await readRanges()).slice(readsBefore.length).some(includesMiddle)).toBe(true);
+    // Step towards the middle row, which lies in the gap between the loaded ends. Its offset is not
+    // known: a loaded row with a heading is taller than one still to load.
+    await expect(async () => {
+        await list.evaluate((element, middle) => {
+            const viewport = element.closest(".mantine-ScrollArea-viewport")!;
+            const shown = [...element.querySelectorAll("[data-line-index]")].map((row) =>
+                Number(row.getAttribute("data-line-index")),
+            );
+            const step = viewport.clientHeight / 2;
+            if (Math.max(...shown) < middle) viewport.scrollTop += step;
+            else if (Math.min(...shown) > middle) viewport.scrollTop -= step;
+        }, middleIndex);
+        expect((await readRanges()).slice(readsBefore.length).some(includesMiddle)).toBe(true);
+    }).toPass({ intervals: [50] });
     await viewport.evaluate(async (element) => {
         element.scrollTop = element.scrollHeight;
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -1024,12 +1035,10 @@ test("files-preview: Export to PGN saves the file under its name where the user 
     await page.goto("/library");
     await page.getByRole("button", { name: /choose folder/i }).click();
     await selectFilesTreeRow(page, repertoire.name);
-    const exportButton = page.getByRole("button", { name: "Export to PGN", exact: true });
-    await expect(exportButton).toBeVisible();
+    const menu = await openLibraryDetailMenu(page);
     await waitForFontsSettled(page);
-    await expect(exportButton.locator("xpath=..")).toHaveScreenshot("files-export-pgn-actions.png");
-
-    await exportButton.click();
+    await expect(menu).toHaveScreenshot("files-detail-menu.png");
+    await menu.getByRole("menuitem", { name: "Export to PGN", exact: true }).click();
     const calls = (command: string) =>
         page.evaluate(
             (wanted) =>
@@ -1043,7 +1052,8 @@ test("files-preview: Export to PGN saves the file under its name where the user 
         .poll(() => calls("export_pgn_file"))
         .toEqual([{ file: repertoire.handle, destination: exportGrant.handle }]);
     expect(await calls("issue_pgn_export_destination")).toEqual([{ suggestedName: "Sicilian" }]);
-    await expect(exportButton).toBeEnabled();
+    const again = await openLibraryDetailMenu(page);
+    await expect(again.getByRole("menuitem", { name: "Export to PGN", exact: true })).toBeEnabled();
 });
 
 test("files-preview: a right click on the board offers flip, copy PGN and copy FEN", async ({
@@ -1254,6 +1264,8 @@ test("files-preview: numbered comment prose stays inline with its moves", async 
     page,
     mockScenario,
 }) => {
+    // Wide enough for the first move pair and its comment on one line beside the board.
+    await page.setViewportSize({ width: 1600, height: 900 });
     await mockScenario({
         commands: filesWorkspaceCommands([[repertoireFile]], {
             ...pgnFileCommands,

@@ -76,9 +76,10 @@ export default function NewGameButton({
   const startNewGame = useStartNewGame();
   const unavailable = disabled || !origin;
   return (
-    <ExplainedAction explanation={explanation} disabled={unavailable}>
+    <ExplainedAction explanation={explanation} disabled={unavailable} fullWidth={fullWidth}>
       <Button
         {...libraryButtonProps}
+        variant="default"
         disabled={unavailable}
         fullWidth={fullWidth}
         // A stretched button also takes wrap-button so its label keeps word-wrapping padding at

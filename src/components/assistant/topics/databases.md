@@ -13,10 +13,10 @@ To add a database, open [[page:library]] and click {{label:Library.AddDatabase}}
 Select a database in [[page:library]] to manage it:
 - Check {{label:Databases.Settings.ReferenceDatabase}} to make it the default reference database for the explorer, repertoire builder, game report novelties, and the Coach.
 - Check {{label:Databases.Settings.Indexed}} to create or remove search indexes for faster lookups.
-- Click {{label:Databases.Settings.Explore}} to open the database table view.
-- Under {{label:Databases.Card.Games}}, use {{label:Databases.Settings.AddGames}} to append PGN files or {{label:Databases.Settings.ExportPGN}} to export to PGN.
-- Under {{label:Databases.Settings.Manage}}, use {{label:Files.Move}} to move the database to another folder or {{label:Common.Delete}} to remove it. The same two actions are icons at the end of each database row.
-- Click {{label:Databases.Settings.AdvancedTools}} to show {{label:Databases.Settings.MergePlayers}}, which combines duplicate player entries, {{label:Databases.Settings.RemoveDup}} and {{label:Databases.Settings.RemoveEmpty}}, which clean up games, and {{label:Collections.Migrate}}, which keeps the games in a PGN file in your Library and makes the database that file's search index.
+- Click {{label:Databases.OpenDatabase}} to open the database table view.
+- Use {{label:Databases.Settings.AddGames}} to append PGN files or {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} to export to PGN.
+- Under {{label:Board.Action.More}} (⋯), use {{label:Files.Move}} to move the database to another folder or {{label:Common.Delete}} to remove it. The same two actions are icons at the end of each database row.
+- Click {{label:Board.Action.More}} (⋯) to show {{label:Databases.Settings.MergePlayers}}, which combines duplicate player entries, {{label:Databases.Settings.RemoveDup}} and {{label:Databases.Settings.RemoveEmpty}}, which clean up games, and {{label:Collections.Migrate}}, which keeps the games in a PGN file in your Library and makes the database that file's search index.
 
 Inside the database table view, switch between {{label:Common.Games}}, {{label:Databases.Card.Players}}, and {{label:Databases.Settings.Events}}:
 - Search and sort games, preview a game (the preview can hide its moves with the eye button, [[setting:hide-preview-moves]]), or open it on the analysis board. Click {{label:Common.MoreOptions}} for further filters, including {{label:Databases.Game.Event}} (each edition of a recurring tournament is listed with its year); while they are hidden, a dot on the button shows that one of them is set. {{label:Databases.Game.SearchByPosition}} opens a board whose {{label:Board.Tabs.Database}} panel shows this database's games for the position you set up or play there.

@@ -2,7 +2,7 @@
 id: library-and-files
 title: Dateien und die Bibliothek
 summary: Workspace-Ordner einrichten, PGN-Dateien erstellen und ordnen, Partien öffnen und speichern sowie den Papierkorb verwalten.
-source: b6e114e870d1b9b6
+source: 56a61ccd2c4826f1
 ---
 
 [[page:library]] ({{label:SideBar.Library}}) führt deine Workspace-PGN-Dateien (Partien, Repertoires, Turniere, Puzzles und sonstige Dateien) mit deinen Partiedatenbanken zusammen.
@@ -12,8 +12,8 @@ Bevor du Dateien anlegst, wähle einen Workspace-Ordner aus. Wenn noch kein Ordn
 In [[page:library]]:
 - Klicke auf {{label:Files.CreateFile}}, um eine neue PGN-Datei anzulegen, oder auf {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InFiles}}, um Dateien in Unterordner zu gliedern.
 - Nutze das Eingabefeld {{label:Common.Search}} und das Auswahlmenü {{label:Files.FileType}}, um nach Dateityp oder {{label:Library.GamesDatabase}} zu filtern.
-- Wähle eine Datei aus, um eine Vorschau ihrer Partien anzuzeigen (die Vorschau kann ihre Züge mit dem Auge-Button ausblenden, [[setting:hide-preview-moves]]), sie auf dem Analysebrett zu öffnen oder {{label:Files.Rename}}, {{label:Files.Move}} und {{label:Common.Delete}} zu verwenden.
-- {{label:Databases.Settings.ExportPGN}} in der Vorschau einer Datei speichert eine identische Kopie der Datei, zum Beispiel ein Repertoire mit allen Varianten, an einem Ort deiner Wahl.
+- Wähle eine Datei aus, um eine Vorschau ihrer Partien anzuzeigen (die Vorschau kann ihre Züge mit dem Auge-Button ausblenden, [[setting:hide-preview-moves]]), sie auf dem Analysebrett zu öffnen oder {{label:Board.Action.More}} (⋯) -> {{label:Files.Rename}}, {{label:Files.Move}} und {{label:Common.Delete}} zu verwenden.
+- {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} in der Vorschau einer Datei speichert eine identische Kopie der Datei, zum Beispiel ein Repertoire mit allen Varianten, an einem Ort deiner Wahl.
 - Ziehe eine PGN-Datei oder eine einzelne Partie auf eine Datenbank, um sie dorthin zu kopieren. Lege PGN-Dateien aus dem Dateimanager auf einer Datenbank ab, um sie zu importieren, oder an einer anderen Stelle, um sie als Brett-Tabs zu öffnen.
 - {{label:Library.NewFolder}} -> {{label:Library.NewFolder.InDatabases}} legt einen Ordner für deine Datenbanken an. Ziehe Datenbanken und Ordner hinein oder nutze {{label:Files.Move}}. Die Ordner sind echte Ordner in deinem Datenbank-Ordner. Neue Downloads deiner eigenen Online-Partien landen in {{label:Library.Folders.OnlineGames}}, die Partien eines Gegners in {{label:Library.Folders.Opponents}}; du kannst sie beliebig verschieben.
 

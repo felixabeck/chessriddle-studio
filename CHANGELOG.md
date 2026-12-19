@@ -4,6 +4,13 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 
 ## Unreleased
 
+### Library
+
+- The right side of the Library is tidier and looks the same for every file, repertoire and database: the name, type and number of games at the top, one row with the everyday actions, and everything else in the ⋯ menu at the top right. One button is gold: the one that opens what you selected.
+- The games you download from your Lichess and Chess.com accounts no longer show a block of database tools above their games. "Explore" is now "Open database", and replacing a player's name has its own small dialog.
+- "Remove Duplicates" and "Remove Empty Games" now ask before they delete anything.
+- The heading of your files no longer shows the name of the folder on your disk, which read like a description of the files. It appears when you point at the heading. Files with games are labelled "Games" instead of "Game".
+
 ### Coach
 
 - Ask the Coach to review your training whenever you like: a week, two weeks or any period up to three months. It now gets the whole period at once: your results by type of puzzle beside the same time before, your rating changes, why puzzles failed, all your notes and every puzzle you missed. Before, it had to open your sessions one by one and could leave some out.

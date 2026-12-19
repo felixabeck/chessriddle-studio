@@ -199,15 +199,12 @@ vi.mock("@mantine/core", async (importOriginal) => {
       </button>
     ),
     // The menu is always open here, so its items are plain buttons beside the target.
-    Menu: Object.assign(({ children }: { children: React.ReactNode }) => <>{children}</>, {
-      Target: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-      Dropdown: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-      Item: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-        <button type="button" {...props}>
-          {children}
-        </button>
-      ),
-    }),
+    Menu: (await import("@/tests/mantineMenuStub")).MenuStub,
+    ActionIcon: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+      <button type="button" {...props}>
+        {children}
+      </button>
+    ),
     // Tooltips need the Mantine provider this suite does without.
     Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     Center: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -377,23 +374,12 @@ vi.mock("./DirectoryTree", async (importOriginal) => ({
 vi.mock("./FileCard", async () => {
   const { useEffect, useRef } = await vi.importActual<typeof import("react")>("react");
   return {
-    default: function FileCardStub({
-      selected,
-      onEditMetadata,
-    }: {
-      selected: { name: string };
-      onEditMetadata: () => void;
-    }) {
+    default: function FileCardStub({ selected }: { selected: { name: string } }) {
       const mountName = useRef(selected.name);
       useEffect(() => {
         mocks.cardMounts.push(mountName.current);
       }, []);
-      return (
-        <>
-          <section data-testid="file-card">{selected.name}</section>
-          <button onClick={onEditMetadata}>Files.EditMetadata</button>
-        </>
-      );
+      return <section data-testid="file-card">{selected.name}</section>;
     },
   };
 });

@@ -1742,6 +1742,18 @@ async function verifyWorkspaceRestore(profileDirectory) {
   await releaseSession(fifth, "restore-final");
 }
 
+/** An entry of the open ⋯ menu in the Library's detail pane, by its label. */
+const LIBRARY_DETAIL_MENU_ITEM = `[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find(node => node.textContent.trim() === arguments[0])`;
+
+async function openLibraryDetailMenu(session) {
+  const more = await reachableStableCoordinates(
+    session,
+    "the Library detail pane's ⋯ menu",
+    `document.querySelector('[data-library-detail-header] button')`,
+  );
+  await clickAt(session, more.x, more.y);
+}
+
 async function showLibraryOverview(session) {
   await waitFor(
     "Library overview navigation",
@@ -4973,7 +4985,7 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
     },
   );
   await assertion(
-    "LU2 Library selection switches from file preview to database Explore and actions",
+    "LU2 Library selection switches from file preview to the database's own actions",
     async () => {
       await overview();
       const fileRow = await filesRowCoordinates(session, openingRowName);
@@ -4985,7 +4997,7 @@ async function verifyGameOpening(session, ownedRoot, filesWorkspace) {
       await clickAt(session, row.x, row.y);
       await wait(
         "database detail after file selection",
-        `return [...document.querySelectorAll('button')].some(node => node.textContent.trim() === "Explore") && [...document.querySelectorAll('button')].some(node => node.textContent.trim() === "Add Games") && ![...document.querySelectorAll('button')].some(node => node.textContent.trim() === "Open game")`,
+        `return [...document.querySelectorAll('button')].some(node => node.textContent.trim() === "New game") && [...document.querySelectorAll('button')].some(node => node.textContent.trim() === "Add Games") && ![...document.querySelectorAll('button')].some(node => node.textContent.trim() === "Open game")`,
       );
     },
   );
@@ -7528,10 +7540,10 @@ async function verifyFullApplication(profileDirectory, appEnvironment) {
       throw new Error("the metadata fixture already has a sidecar");
     const row = await filesRowCoordinates(session, filesMetadataRowName, FILES_PROBE_TIMEOUT_MS);
     await clickAt(session, row.x, row.y);
-    await clickMetadataControl(
-      "the FileCard Edit metadata control",
-      `document.querySelector('button[aria-label="Edit metadata"]')`,
-    );
+    await openLibraryDetailMenu(session);
+    await clickMetadataControl("the ⋯ menu's Edit metadata entry", LIBRARY_DETAIL_MENU_ITEM, [
+      "Edit metadata",
+    ]);
     await waitFor(
       "the metadata edit dialog with the unchanged Name",
       () =>
@@ -14824,11 +14836,12 @@ async function verifyRepertoireCombine(profileDirectory, screenshotDirectory) {
         await clickAt(session, fileRow.x, fileRow.y);
         // The button opens the native Save dialog, which WebDriver cannot drive: the export runs
         // through the same command with a Library file as its destination, as WD does for databases.
+        await openLibraryDetailMenu(session);
         await reachableStableCoordinates(
           session,
-          "the preview's Export to PGN button",
-          `[...document.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Export to PGN')`,
-          [],
+          "the ⋯ menu's Export to PGN entry",
+          LIBRARY_DETAIL_MENU_ITEM,
+          ["Export to PGN"],
           { timeoutMs: COMBINE_TIMEOUT_MS },
         );
         await writeFlowScreenshot(
@@ -15304,10 +15317,12 @@ ${libraryDragPgn(LIBRARY_DRAG_COPIED_WHITE, LIBRARY_DRAG_COPIED_MOVES)}`;
           { leftInset: 60 },
         );
         await clickAt(session, card.x, card.y);
+        await openLibraryDetailMenu(session);
         const move = await reachableStableCoordinates(
           session,
-          "database detail Move button",
-          `[...document.querySelectorAll('button')].find(node => node.textContent.trim() === 'Move' && !node.closest('[role="treeitem"]') && !node.closest('[role="dialog"]'))`,
+          "the database's ⋯ menu Move entry",
+          LIBRARY_DETAIL_MENU_ITEM,
+          ["Move"],
         );
         await clickAt(session, move.x, move.y);
         const root = await reachableStableCoordinates(

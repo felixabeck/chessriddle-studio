@@ -3,6 +3,7 @@ import { Provider, createStore } from "jotai";
 import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { chooseLibraryMenuItem } from "@/tests/libraryMenu";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { databaseHandleKey, NAME_SEARCH_DEBOUNCE_MS, type SuccessDatabaseInfo } from "@/utils/db";
@@ -123,8 +124,10 @@ test("Merge requires two committed players and editing either selection disables
       </Provider>,
     ),
   );
-  const inputs = host.querySelectorAll<HTMLInputElement>(".mantine-Autocomplete-input");
-  const merge = [...host.querySelectorAll("button")].find(
+  await chooseLibraryMenuItem("Databases.Settings.MergePlayers", "Board.Action.More");
+  await act(async () => vi.advanceTimersByTimeAsync(500));
+  const inputs = document.querySelectorAll<HTMLInputElement>(".mantine-Autocomplete-input");
+  const merge = [...document.querySelectorAll("button")].find(
     (button) => button.textContent === "Databases.Settings.Merge",
   )!;
   expect(inputs).toHaveLength(2);
@@ -148,6 +151,8 @@ test("Merge requires two committed players and editing either selection disables
   }
   await act(async () => merge.click());
   expect(mocks.mergePlayers).toHaveBeenCalledExactlyOnceWith(database.file, 1, 2);
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(merge.disabled).toBe(true);
   expect([...inputs].map((input) => input.value)).toEqual(["", ""]);
 });

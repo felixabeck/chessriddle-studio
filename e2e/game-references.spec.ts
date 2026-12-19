@@ -108,6 +108,11 @@ test("citations: formatted notation, keyboard choice and narrow missing guidance
     const reference = page.getByRole("button", { name: citation, exact: true });
     await expect(reference).toBeVisible();
     await expect(reference.locator("strong")).toHaveText("Beerdsen,T");
+    // The pointer still rests where the Library's Open game was, over a panel that then scrolls.
+    await page.mouse.move(0, 0);
+    await expect(page.locator('.mantine-ScrollArea-scrollbar[data-state="visible"]')).toHaveCount(
+        0,
+    );
     await capture("citations-notation");
     await expect(page).toHaveScreenshot("citations-notation.png", { fullPage: true });
     await focusByKeyboard(reference);

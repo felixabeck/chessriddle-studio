@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { initializeI18n } from "@/i18n";
 import { tabsAtom } from "@/state/atoms";
+import { chooseLibraryMenuItem, libraryMenuItems, openLibraryMenuItem } from "@/tests/libraryMenu";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import type { Tab } from "@/utils/tabs";
 import type { Directory, Entry, FileMetadata } from "./file";
@@ -101,19 +102,21 @@ async function render(
   selected: Entry | null,
   data: Entry[],
   {
-    linkedCollection = false,
     store = createStore(),
     requestMove = vi.fn(),
     setDeleteTarget = vi.fn(),
+    rename = vi.fn(),
+    editMetadata = vi.fn(),
   } = {},
 ) {
   const files = {
     selected,
     data,
     workspace: null,
-    linkedCollection,
     requestMove,
     setDeleteTarget,
+    rename,
+    editMetadata,
   } as unknown as FileWorkspace;
   await act(async () => {
     root.render(
@@ -126,10 +129,13 @@ async function render(
   });
 }
 
-const exportButton = () =>
-  [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Export to PGN",
-  );
+test("the header names the file, its type and how much it holds", async () => {
+  await render(games, [games]);
+  const header = () => container.querySelector("[data-library-detail-header]")!.textContent;
+  expect(header()).toBe("My gamesGames2 games");
+  await render(openGames, [openGames]);
+  expect(header()).toBe("Open gamesRepertoire2 chapters");
+});
 
 test("Export to PGN exports the selected file against the open tabs at the click", async () => {
   const store = createStore();
@@ -137,74 +143,46 @@ test("Export to PGN exports the selected file against the open tabs at the click
   store.set(tabsAtom, [{ value: "tab-1", name: "Open games", type: "analysis" }] as Tab[]);
   const tabs = store.get(tabsAtom);
   expect(tabs).toHaveLength(1);
-  await act(async () => exportButton()!.click());
+  await chooseLibraryMenuItem("Export to PGN");
   expect(mocks.exportLibraryFile).toHaveBeenCalledWith(
     expect.objectContaining({ file: openGames, tabs }),
   );
 });
 
-test("a linked collection's file has no second Export to PGN", async () => {
-  await render(games, [games], { linkedCollection: true });
-  expect(exportButton()).toBeUndefined();
-});
-
-const actionButtons = () =>
-  [...container.querySelectorAll("button")].filter((button) => button.textContent !== "");
-
-const actionButton = (label: string) =>
-  actionButtons().find((button) => button.textContent === label)!;
-const tooltips = () =>
-  [...document.querySelectorAll('[role="tooltip"]')].map((tip) => tip.textContent);
-async function hover(element: HTMLElement) {
-  // React derives onMouseEnter from mouseover.
-  await act(async () => {
-    element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    element.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
-  });
-}
-
-test("the file's actions stay quiet, each with its icon, and end with Delete", async () => {
+test("the ⋯ menu holds the file's actions, each with its icon, and ends with Delete", async () => {
   await render(openGames, [openGames]);
-  const icons = [
-    ["Rename", "lucide-pencil"],
-    ["Move", "lucide-folder-symlink"],
-    ["Export to PGN", "lucide-file-output"],
-    ["Version history", "lucide-history"],
-    ["Delete", "lucide-trash-2"],
+  const entries = [
+    ["Rename", "lucide-pencil", null],
+    ["Edit metadata", "lucide-tag", null],
+    ["Move", "lucide-folder-symlink", "Move this file to another folder."],
+    ["Export to PGN", "lucide-file-output", "Save a copy of this file as PGN."],
+    ["Version history", "lucide-history", "See and restore earlier versions of this file."],
+    ["Delete", "lucide-trash-2", "Moves the file to the trash. You can restore it from there."],
   ];
-  expect(actionButtons().map((button) => button.textContent)).toEqual(icons.map(([name]) => name));
-  for (const [name, icon] of icons) {
-    expect(actionButton(name).querySelector("svg")?.classList).toContain(icon);
-    expect(actionButton(name).dataset.variant).toBe("default");
-  }
+  await openLibraryMenuItem("Rename");
+  const items = libraryMenuItems();
+  expect(items.map((item) => [item.textContent, item.getAttribute("data-tooltip")])).toEqual(
+    entries.map(([name, , explanation]) => [name, explanation]),
+  );
+  for (const [index, [, icon]] of entries.entries())
+    expect(items[index].querySelector("svg")?.classList).toContain(icon);
+  for (const item of items)
+    expect(item.getAttribute("aria-description")).toBe(item.getAttribute("data-tooltip"));
 });
 
-test.each([
-  ["Move", "Move this file to another folder."],
-  ["Export to PGN", "Save a copy of this file as PGN."],
-  ["Version history", "See and restore earlier versions of this file."],
-  ["Delete", "Moves the file to the trash. You can restore it from there."],
-])("%s explains itself on hover", async (label, explanation) => {
-  await render(openGames, [openGames]);
-  await hover(actionButton(label));
-  await vi.waitFor(() => expect(tooltips()).toEqual([explanation]));
-});
-
-test("Rename needs no explanation", async () => {
-  await render(openGames, [openGames]);
-  await hover(actionButton("Rename"));
-  // The next button's hint proves hints do open here, and that Rename opened none before it.
-  await hover(actionButton("Move"));
-  await vi.waitFor(() => expect(tooltips()).toEqual(["Move this file to another folder."]));
-});
-
-test("Move and Delete act on the selected file", async () => {
+test("the menu's entries act on the selected file", async () => {
   const requestMove = vi.fn();
   const setDeleteTarget = vi.fn();
-  await render(openGames, [openGames], { requestMove, setDeleteTarget });
-  await act(async () => actionButton("Move").click());
+  const rename = vi.fn();
+  const editMetadata = vi.fn();
+  await render(openGames, [openGames], { requestMove, setDeleteTarget, rename, editMetadata });
+  await chooseLibraryMenuItem("Rename");
+  expect(rename).toHaveBeenCalledOnce();
+  await chooseLibraryMenuItem("Edit metadata");
+  expect(editMetadata).toHaveBeenCalledOnce();
+  await chooseLibraryMenuItem("Move");
   expect(requestMove).toHaveBeenCalledWith(openGames);
-  await act(async () => actionButton("Delete").click());
+  await chooseLibraryMenuItem("Delete");
   expect(setDeleteTarget).toHaveBeenCalledWith(openGames);
 });
 

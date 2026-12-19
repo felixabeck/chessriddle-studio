@@ -75,9 +75,6 @@ export function useFileWorkspace(
     selectedEntry: Entry | null,
     setSelectedEntry: (entry: Entry | null) => void,
     selectedWorkspaceKey?: string,
-    // The selected file is a linked collection's source: the collection panel above its preview
-    // owns New game and Export to PGN for it.
-    linkedCollection = false,
 ) {
     const { t } = useTranslation();
     const listingCache = useSWRConfig();
@@ -687,7 +684,6 @@ export function useFileWorkspace(
         loadFailureMessage,
         pickerPending: picker.pending,
         chooseWorkspace,
-        linkedCollection,
         refresh: mutate,
     };
 }

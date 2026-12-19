@@ -125,7 +125,14 @@ vi.mock("../common/FileInput", () => ({
     </button>
   ),
 }));
-vi.mock("../common/ConfirmModal", () => ({ default: () => null }));
+vi.mock("../common/ConfirmModal", () => ({
+  default: ({ opened, onConfirm }: { opened: boolean; onConfirm: () => void }) =>
+    opened ? (
+      <button type="button" onClick={onConfirm}>
+        confirm
+      </button>
+    ) : null,
+}));
 vi.mock("../common/GenericCard", () => ({
   default: ({
     id,
@@ -166,7 +173,7 @@ vi.mock("../common/ProgressButton", () => ({
 }));
 vi.mock("@/components/home/LichessLogo", () => ({ default: () => null }));
 vi.mock("@mantine/core", async () => ({
-  Collapse: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  Menu: (await import("@/tests/mantineMenuStub")).MenuStub,
   useMatches: (await import("@/tests/matchMedia")).baseResponsiveValue,
   Autocomplete: ({
     value,
@@ -667,7 +674,7 @@ test("DatabasesPage error cards have Delete but no reference toggle; successful 
   expect(store.get(referenceDbAtom)).toBeNull();
   await act(async () => errorCard.click());
   expect(buttonByText("Common.Delete")).toBeTruthy();
-  expect(buttonByText("Databases.Settings.Explore")).toBeUndefined();
+  expect(buttonByText("Databases.NewGame")).toBeUndefined();
   expect(buttonByText("Databases.Settings.AddGames")).toBeUndefined();
   expect(host.querySelector("[aria-label='Databases.Settings.Indexed']")).toBeNull();
 });
@@ -819,7 +826,7 @@ test.each(["delete", "refresh", "both"])(
         (button) => button.textContent === "Common.Delete",
       ),
     ).toBe(failure !== "refresh");
-    expect(buttonByText("Databases.Settings.Explore")).toBeUndefined();
+    expect(buttonByText("Databases.NewGame")).toBeUndefined();
   },
 );
 
@@ -1307,16 +1314,16 @@ test.each(
     await renderRoute();
     await selectExistingDatabase();
     const reloads = mocks.getDatabases.mock.calls.length;
-    const button = buttonByText(label)!;
-    await act(async () => button.click());
+    await act(async () => buttonByText(label)!.click());
+    // Nothing is deleted before the confirmation.
+    expect(action).not.toHaveBeenCalled();
+    await act(async () => buttonByText("confirm")!.click());
     expect(action).toHaveBeenCalledExactlyOnceWith(handleB);
-    expect(button.getAttribute("data-loading")).toBe("true");
     if (outcome === "failed") {
       await act(async () => rejectCleanup(new Error("cleanup failed")));
     } else {
       await act(async () => resolveCleanup());
     }
-    expect(buttonByText(label)?.getAttribute("data-loading")).toBeNull();
     expect(mocks.notify.mock.calls).toEqual(
       outcome === "failed"
         ? [[{ color: "danger", title: "Common.Error", message: "cleanup failed" }]]

@@ -261,17 +261,17 @@ describe("FileCard", () => {
 
   test("only a Repertoire's chapters can be renamed from the list", async () => {
     mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(mocks.selector).toMatchObject({ renamable: false, editableSections: false });
     const repertoire = { ...sampleFileA, metadata: { type: "repertoire" as const, tags: [] } };
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={repertoire} />, root);
+    await renderWithMantine(<FileCard selected={repertoire} />, root);
     expect(mocks.selector).toMatchObject({ renamable: true, editableSections: true });
   });
 
   test("a rename or section write from the list reads the preview again and rechecks the file's tabs", async () => {
     mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
     const repertoire = { ...sampleFileA, metadata: { type: "repertoire" as const, tags: [] } };
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={repertoire} />, root);
+    await renderWithMantine(<FileCard selected={repertoire} />, root);
     expect(mocks.readGames).toHaveBeenCalledTimes(1);
     const tabs = [
       {
@@ -293,10 +293,10 @@ describe("FileCard", () => {
 
   test("only Repertoire lists receive the production move flow and selection follows its line", async () => {
     mocks.readGames.mockResolvedValue([stampedGame('[Event "Preview"]\n\n*')]);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(mocks.onMoveLines).toBeUndefined();
     const repertoire = { ...sampleFileA, metadata: { type: "repertoire" as const, tags: [] } };
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={repertoire} />, root);
+    await renderWithMantine(<FileCard selected={repertoire} />, root);
     expect(mocks.onMoveLines).toBeTypeOf("function");
     await act(async () => {
       await mocks.onMoveLines!(
@@ -333,7 +333,7 @@ describe("FileCard", () => {
       const renderCard = () =>
         renderWithMantine(
           <Provider store={workspace}>
-            <FileCard onEditMetadata={vi.fn()} selected={repertoire} />
+            <FileCard selected={repertoire} />
           </Provider>,
           root,
         );
@@ -381,13 +381,13 @@ describe("FileCard", () => {
       },
     );
 
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
 
     expect(mocks.readGames).toHaveBeenCalledTimes(1);
     expect(signals[0].aborted).toBe(false);
 
     // Rapid switch to file B
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileB} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileB} />, root);
 
     expect(signals[0].aborted).toBe(true);
     expect(mocks.readGames).toHaveBeenCalledTimes(2);
@@ -418,7 +418,7 @@ describe("FileCard", () => {
       },
     );
 
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
 
     expect(capturedSignal).toBeDefined();
     expect(capturedSignal.aborted).toBe(false);
@@ -432,7 +432,7 @@ describe("FileCard", () => {
   test("cancelled readGames does not show failure notification", async () => {
     mocks.readGames.mockRejectedValue(cancellationError());
 
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
 
     expect(mocks.showNotification).not.toHaveBeenCalled();
     expect(container.querySelector("[data-testid='game-preview']")).toBeNull();
@@ -450,7 +450,7 @@ describe("FileCard", () => {
       .mockResolvedValueOnce([stampedGame("pgn-from-game-A", "a")])
       .mockRejectedValueOnce(error);
 
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(container.querySelector("[data-testid='game-preview']")?.textContent).toBe(
       "pgn-from-game-A",
     );
@@ -493,10 +493,7 @@ describe("FileCard", () => {
   test("renders neither the game selector nor the preview for an empty file", async () => {
     mocks.readGames.mockResolvedValueOnce([]);
 
-    await renderWithMantine(
-      <FileCard onEditMetadata={vi.fn()} selected={{ ...sampleFileA, numGames: 0 }} />,
-      root,
-    );
+    await renderWithMantine(<FileCard selected={{ ...sampleFileA, numGames: 0 }} />, root);
 
     expect(mocks.readGames).toHaveBeenCalledTimes(1);
     expect(container.querySelector("[data-testid='game-selector']")).toBeNull();
@@ -512,7 +509,7 @@ describe("FileCard", () => {
         }),
     );
 
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
 
     expect(mocks.readGames).toHaveBeenCalledTimes(1);
     expect(container.querySelector("[data-testid='game-selector']")).not.toBeNull();
@@ -532,7 +529,7 @@ describe("FileCard", () => {
     const error = new Error("Failed to read game A");
     mocks.readGames.mockRejectedValueOnce(error);
 
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
 
     expect(mocks.readGames).toHaveBeenCalledTimes(1);
     expect(mocks.readGames).toHaveBeenCalledWith(sampleFileA.handle, 0, 0, {
@@ -552,7 +549,7 @@ describe("FileCard", () => {
     mocks.readGames.mockResolvedValue([
       { pgn: "", stamp: "", revision: "revision", present: true, omission: "tooLarge" },
     ]);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
 
     expect(container.textContent).toContain("Files.GameTooLarge");
     expect(container.querySelector("[data-testid='game-preview']")).toBeNull();
@@ -570,7 +567,7 @@ describe("FileCard", () => {
     mocks.readGame
       .mockResolvedValueOnce(preview)
       .mockResolvedValueOnce({ ...preview, stamp: "s2", revision: "r2" });
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     const flip = container.querySelector<HTMLButtonElement>("[data-testid='flip-preview']");
     expect(flip).not.toBeNull();
     await act(async () => flip!.click());
@@ -597,7 +594,7 @@ describe("FileCard", () => {
     const preview = stampedGame("Preview");
     mocks.readGames.mockResolvedValue([preview]);
     mocks.readGame.mockResolvedValue(preview);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     await act(async () => {
       mocks.setGames!(
         new Map([
@@ -620,7 +617,7 @@ describe("FileCard", () => {
     const preview = stampedGame("Preview");
     mocks.readGames.mockResolvedValue([preview]);
     mocks.readGame.mockResolvedValue(preview);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     await act(async () =>
       container
         .querySelector<HTMLButtonElement>("[data-testid='flip-preview'][data-side='white']")!
@@ -650,7 +647,7 @@ describe("FileCard", () => {
       );
       mocks.readGame.mockResolvedValue(preview);
       mocks.setGameOrientation.mockResolvedValueOnce(written);
-      await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+      await renderWithMantine(<FileCard selected={sampleFileA} />, root);
       expect(mocks.readGames).toHaveBeenCalledTimes(1);
       const flip = container.querySelector<HTMLButtonElement>(
         "[data-testid='flip-preview'][data-side='black']",
@@ -681,7 +678,7 @@ describe("FileCard", () => {
     const preview = stampedGame("Preview");
     mocks.readGames.mockResolvedValue([preview]);
     mocks.readGame.mockResolvedValue({ ...preview, revision: "r-later" });
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[data-testid='flip-preview']")!.click(),
     );
@@ -705,7 +702,7 @@ describe("FileCard", () => {
       category: "stale-game",
       message: "stale",
     });
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(mocks.readGames).toHaveBeenCalledTimes(1);
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[data-testid='flip-preview']")!.click(),
@@ -728,7 +725,7 @@ describe("FileCard", () => {
     const preview = stampedGame("Preview");
     mocks.readGames.mockResolvedValue([preview]);
     mocks.readGame.mockResolvedValue({ ...preview, stamp: "other-stamp", revision: "r-later" });
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(mocks.readGames).toHaveBeenCalledTimes(1);
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[data-testid='flip-preview']")!.click(),
@@ -760,7 +757,7 @@ describe("FileCard", () => {
     getDefaultStore().set(tabsAtom, tabs);
     mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
     mocks.fileGameHasBlockingOpenTab.mockReturnValue(true);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[data-testid='flip-preview']")!.click(),
     );
@@ -783,7 +780,7 @@ describe("FileCard", () => {
     mocks.readGames
       .mockResolvedValueOnce([stampedGame("First")])
       .mockReturnValue(new Promise(() => {}));
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(container.querySelector("[data-testid='game-preview']")?.textContent).toBe("First");
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[data-testid='game-selector']")!.click(),
@@ -807,7 +804,7 @@ describe("FileCard", () => {
     const error = new Error("read failed");
     mocks.readGames.mockResolvedValue([preview]);
     mocks.readGame.mockRejectedValue(error);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[data-testid='flip-preview']")!.click(),
     );
@@ -825,7 +822,7 @@ describe("FileCard", () => {
   ])("a preview flip whose fresh read is $reason notifies and does not write", async ({ game }) => {
     mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
     mocks.readGame.mockResolvedValue(game);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(mocks.readGames).toHaveBeenCalledTimes(1);
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[data-testid='flip-preview']")!.click(),
@@ -849,7 +846,7 @@ describe("FileCard", () => {
     mocks.readGames.mockResolvedValue([preview]);
     mocks.readGame.mockResolvedValue(preview);
     mocks.setGameOrientation.mockRejectedValue(error);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(mocks.readGames).toHaveBeenCalledTimes(1);
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[data-testid='flip-preview']")!.click(),
@@ -863,7 +860,7 @@ describe("FileCard", () => {
     mocks.readGames.mockResolvedValue([
       { pgn: "", stamp: "", revision: "revision", present: true, omission: "tooLarge" },
     ]);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     mocks.readGames.mockResolvedValue([stampedGame("Readable next")]);
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[data-testid='game-selector']")!.click(),
@@ -877,7 +874,7 @@ describe("FileCard", () => {
 
   test("active readGames error triggers notification and clears a readable preview", async () => {
     mocks.readGames.mockResolvedValue([stampedGame("Readable preview")]);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(container.querySelector("[data-testid='game-preview']")?.textContent).toBe(
       "Readable preview",
     );
@@ -901,11 +898,11 @@ describe("FileCard", () => {
         }),
     );
 
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
 
     // Switch to file B before A fails
     mocks.readGames.mockResolvedValueOnce([stampedGame("pgn-b", "b")]);
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileB} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileB} />, root);
 
     // Now A fails late
     await act(async () => {
@@ -919,7 +916,7 @@ describe("FileCard", () => {
   test("a relisted copy of the same file keeps the page and reads no games again", async () => {
     mocks.readGames.mockResolvedValue([stampedGame("pgn-a", "a")]);
 
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(mocks.readGames).toHaveBeenCalledTimes(1);
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[data-testid='game-selector']")!.click(),
@@ -928,24 +925,19 @@ describe("FileCard", () => {
 
     await renderWithMantine(
       <FileCard
-        onEditMetadata={vi.fn()}
         selected={{ ...sampleFileA, name: "renamed", handle: { ...sampleFileA.handle } }}
       />,
       root,
     );
 
     expect(mocks.readGames).toHaveBeenCalledTimes(2);
-    expect(container.textContent).toContain("renamed");
     expect(container.querySelector("[data-testid='game-preview']")?.textContent).toBe("pgn-a");
   });
 
   test("remount restores the handle's position, clamps on read without rewriting, and keeps one slot", async () => {
     mocks.readGames.mockResolvedValue([stampedGame("preview")]);
     const renderFile = (selected: FileMetadata) =>
-      renderWithMantine(
-        <FileCard key={selected.handle.id.id} selected={selected} onEditMetadata={vi.fn()} />,
-        root,
-      );
+      renderWithMantine(<FileCard key={selected.handle.id.id} selected={selected} />, root);
     const next = () =>
       act(async () =>
         container.querySelector<HTMLButtonElement>("[data-testid='game-selector']")!.click(),
@@ -976,41 +968,31 @@ describe("FileCard", () => {
 
   test("a failed restored preview keeps the position, and a fresh store starts at the first game with storage retained", async () => {
     mocks.readGames.mockResolvedValue([stampedGame("preview")]);
-    await renderWithMantine(<FileCard selected={sampleFileA} onEditMetadata={vi.fn()} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     await act(async () =>
       container.querySelector<HTMLButtonElement>("[data-testid='game-selector']")!.click(),
     );
     const remembered = getDefaultStore().get(libraryGamePositionAtom);
     await renderWithMantine(null, root);
     mocks.readGames.mockRejectedValueOnce(new Error("restored read failed"));
-    await renderWithMantine(<FileCard selected={sampleFileA} onEditMetadata={vi.fn()} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(mocks.readGames).toHaveBeenLastCalledWith(sampleFileA.handle, 1, 1, expect.anything());
     expect(getDefaultStore().get(libraryGamePositionAtom)).toBe(remembered);
     await renderWithMantine(null, root);
     await renderWithMantine(
       <Provider store={createStore()}>
-        <FileCard selected={sampleFileA} onEditMetadata={vi.fn()} />
+        <FileCard selected={sampleFileA} />
       </Provider>,
       root,
     );
     expect(mocks.readGames).toHaveBeenLastCalledWith(sampleFileA.handle, 0, 0, expect.anything());
   });
 
-  test("renders the metadata-edit control and invokes its callback", async () => {
+  test("Open game is the card's one gold action", async () => {
     mocks.readGames.mockResolvedValue([stampedGame("pgn-a", "a")]);
-
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
-
-    const onEditMetadata = vi.fn();
-    await renderWithMantine(
-      <FileCard selected={sampleFileA} onEditMetadata={onEditMetadata} />,
-      root,
-    );
-    const edit = container.querySelector('[aria-label="Files.EditMetadata"]') as HTMLButtonElement;
-    expect(edit).not.toBeNull();
-    act(() => edit.click());
-    expect(onEditMetadata).toHaveBeenCalledOnce();
-    expect(openButton().textContent).toBe("Common.OpenGame");
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
+    expect(openButton().dataset.variant).toBe("filled");
+    expect(newGameButton()!.dataset.variant).toBe("default");
   });
 
   test("Open reads and seeds fresh game text instead of the preview", async () => {
@@ -1024,7 +1006,7 @@ describe("FileCard", () => {
     });
     const seed = vi.spyOn(tabStorage, "seed");
 
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     await vi.waitFor(() => expect(container.textContent).toContain("Old preview"));
     await act(async () => {
       openButton().click();
@@ -1054,21 +1036,15 @@ describe("FileCard", () => {
         stampedGame(`preview-${start + index}`),
       ),
     );
-    await renderWithMantine(
-      <FileCard onEditMetadata={vi.fn()} selected={{ ...sampleFileA, numGames: 2 }} />,
-      root,
-    );
+    await renderWithMantine(<FileCard selected={{ ...sampleFileA, numGames: 2 }} />, root);
   }
 
   test("labelled action is visible and enabled while preview loads, empty files cannot open", async () => {
     mocks.readGames.mockReturnValue(new Promise(() => {}));
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(openButton().textContent).toBe("Common.OpenGame");
     expect(openButton().disabled).toBe(false);
-    await renderWithMantine(
-      <FileCard onEditMetadata={vi.fn()} selected={{ ...sampleFileB, numGames: 0 }} />,
-      root,
-    );
+    await renderWithMantine(<FileCard selected={{ ...sampleFileB, numGames: 0 }} />, root);
     expect(openButton().disabled).toBe(true);
     await act(async () => openButton().click());
     expect(mocks.readGame).not.toHaveBeenCalled();
@@ -1131,7 +1107,7 @@ describe("FileCard", () => {
       index: 1,
     });
     await renderWithMantine(null, root);
-    await renderWithMantine(<FileCard selected={sampleFileA} onEditMetadata={vi.fn()} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     expect(
       container.querySelector('[data-line-index] [role="button"][aria-current="true"]')
         ?.textContent,
@@ -1241,7 +1217,7 @@ describe("FileCard", () => {
     mocks.readGame
       .mockRejectedValueOnce(new Error("fresh read failed"))
       .mockRejectedValueOnce(cancellationError());
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     await act(async () => openButton().click());
     expect(mocks.showNotification).toHaveBeenCalledWith(
       expect.objectContaining({ message: "fresh read failed" }),
@@ -1269,7 +1245,7 @@ describe("FileCard", () => {
   test("New game is enabled for an empty file, opens a fileDraft, and does not write", async () => {
     mocks.readGames.mockResolvedValue([]);
     const empty = { ...sampleFileA, numGames: 0 };
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={empty} />, root);
+    await renderWithMantine(<FileCard selected={empty} />, root);
     const button = newGameButton();
     expect(button).toBeDefined();
     expect(button!.disabled).toBe(false);
@@ -1288,11 +1264,10 @@ describe("FileCard", () => {
   ])("a $type file names its games with the catalogue variant '$variant'", async (file) => {
     mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
     const selected = { ...sampleFileA, metadata: { ...sampleFileA.metadata, type: file.type } };
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={selected} />, root);
+    await renderWithMantine(<FileCard selected={selected} />, root);
     const labels = [...container.querySelectorAll("button")].map((button) => button.textContent);
     expect(labels).toContain(`Common.OpenGame${file.variant}`);
     expect(labels).toContain(`Databases.NewGame${file.variant}`);
-    expect(container.textContent).toContain(`Files.GameCountSuffix${file.variant}`);
     const newGame = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === `Databases.NewGame${file.variant}`,
     );
@@ -1304,7 +1279,7 @@ describe("FileCard", () => {
     mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
     const tabs = await import("@/utils/tabs");
     const createTab = vi.spyOn(tabs, "createTab").mockRejectedValueOnce(new Error("quota"));
-    await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileA} />, root);
+    await renderWithMantine(<FileCard selected={sampleFileA} />, root);
     await act(async () => newGameButton()!.click());
     expect(mocks.notifyUnlessCancelled).toHaveBeenCalledWith("Common.Error", expect.any(Error));
     expect(mocks.navigate).not.toHaveBeenCalled();
@@ -1313,13 +1288,14 @@ describe("FileCard", () => {
     createTab.mockRestore();
   });
 
-  test("omits New game when the file backs a linked collection", async () => {
+  test("a linked collection puts its own actions in the place of New game", async () => {
     mocks.readGames.mockResolvedValue([stampedGame("Preview")]);
     await renderWithMantine(
-      <FileCard onEditMetadata={vi.fn()} selected={sampleFileA} omitNewGame />,
+      <FileCard selected={sampleFileA} actions={() => <button type="button">Own action</button>} />,
       root,
     );
     expect(newGameButton()).toBeUndefined();
+    expect(container.textContent).toContain("Own action");
   });
 
   describe("a repertoire's named positions", () => {
@@ -1361,7 +1337,7 @@ describe("FileCard", () => {
       const openFile = vi.spyOn(openFileModule, "openFile").mockResolvedValue("tree-tab");
       // Three games: every repertoire lists its tree's names, whatever its number of games.
       const threeGames = { ...repertoireFile, numGames: 3 };
-      await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={threeGames} />, root);
+      await renderWithMantine(<FileCard selected={threeGames} />, root);
       await vi.waitFor(() =>
         expect(container.querySelectorAll("[data-named-position]")).toHaveLength(2),
       );
@@ -1407,10 +1383,7 @@ describe("FileCard", () => {
           ],
         ),
       );
-      await renderWithMantine(
-        <FileCard onEditMetadata={vi.fn()} selected={repertoireFile} />,
-        root,
-      );
+      await renderWithMantine(<FileCard selected={repertoireFile} />, root);
       await vi.waitFor(() =>
         expect(container.querySelectorAll("[data-named-position]")).toHaveLength(5),
       );
@@ -1427,10 +1400,7 @@ describe("FileCard", () => {
     test("a tree without names, or a file whose document cannot be read, shows only its games", async () => {
       mocks.readGames.mockResolvedValue([stampedGame('[Event "Preview"]\n\n*')]);
       mocks.currentRepertoireDocument.mockResolvedValue(documentOf([["e4", "e5"]], []));
-      await renderWithMantine(
-        <FileCard onEditMetadata={vi.fn()} selected={repertoireFile} />,
-        root,
-      );
+      await renderWithMantine(<FileCard selected={repertoireFile} />, root);
       await vi.waitFor(() => expect(mocks.currentRepertoireDocument).toHaveBeenCalled());
       expect(container.querySelector("[data-named-positions]")).toBeNull();
       expect(container.querySelector("[data-testid='game-selector']")).not.toBeNull();
@@ -1440,7 +1410,7 @@ describe("FileCard", () => {
         ...repertoireFile,
         handle: { id: { id: "token-c" }, kind: "fileWorkspace" },
       };
-      await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={other} />, root);
+      await renderWithMantine(<FileCard selected={other} />, root);
       await vi.waitFor(() => expect(mocks.currentRepertoireDocument).toHaveBeenCalledTimes(2));
       expect(container.querySelector("[data-named-positions]")).toBeNull();
     });
@@ -1449,14 +1419,11 @@ describe("FileCard", () => {
       mocks.readGames.mockResolvedValue([stampedGame('[Event "Preview"]\n\n*')]);
       const named = documentOf([["e4"]], [[[0], "King pawn"]]);
       mocks.currentRepertoireDocument.mockResolvedValueOnce(named);
-      await renderWithMantine(
-        <FileCard onEditMetadata={vi.fn()} selected={repertoireFile} />,
-        root,
-      );
+      await renderWithMantine(<FileCard selected={repertoireFile} />, root);
       await vi.waitFor(() =>
         expect(container.querySelectorAll("[data-named-position]")).toHaveLength(1),
       );
-      await renderWithMantine(<FileCard onEditMetadata={vi.fn()} selected={sampleFileB} />, root);
+      await renderWithMantine(<FileCard selected={sampleFileB} />, root);
       expect(container.querySelector("[data-named-positions]")).toBeNull();
 
       // A slow answer for the first file lands after another repertoire is shown: ignored.
@@ -1466,20 +1433,14 @@ describe("FileCard", () => {
           answer = resolve;
         }),
       );
-      await renderWithMantine(
-        <FileCard onEditMetadata={vi.fn()} selected={repertoireFile} />,
-        root,
-      );
+      await renderWithMantine(<FileCard selected={repertoireFile} />, root);
       const otherRepertoire: FileMetadata = {
         ...repertoireFile,
         handle: { id: { id: "token-c" }, kind: "fileWorkspace" },
         name: "chapters",
       };
       mocks.currentRepertoireDocument.mockResolvedValueOnce(documentOf([], []));
-      await renderWithMantine(
-        <FileCard onEditMetadata={vi.fn()} selected={otherRepertoire} />,
-        root,
-      );
+      await renderWithMantine(<FileCard selected={otherRepertoire} />, root);
       await act(async () => answer(named));
       expect(container.querySelector("[data-named-positions]")).toBeNull();
       expect(container.querySelector("[data-testid='game-selector']")).not.toBeNull();
@@ -1487,10 +1448,7 @@ describe("FileCard", () => {
 
     test("a game file is never asked", async () => {
       mocks.readGames.mockResolvedValue([stampedGame('[Event "Preview"]\n\n*')]);
-      await renderWithMantine(
-        <FileCard onEditMetadata={vi.fn()} selected={{ ...sampleFileA, numGames: 1 }} />,
-        root,
-      );
+      await renderWithMantine(<FileCard selected={{ ...sampleFileA, numGames: 1 }} />, root);
       expect(mocks.currentRepertoireDocument).not.toHaveBeenCalled();
     });
   });

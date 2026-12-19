@@ -1,11 +1,22 @@
 import { libraryButtonProps, libraryDangerButtonProps } from "@/components/library/presentation";
 import NewGameButton from "@/components/boards/NewGameButton";
 import ExplainedAction from "@/components/library/ExplainedAction";
+import {
+  GameCleanupConfirm,
+  gameCleanupActions,
+  type GameCleanup,
+} from "@/components/library/gameCleanup";
+import {
+  LibraryDetailHeader,
+  MENU_ICON_SIZE,
+  type LibraryMenuAction,
+  type LibraryMenuGroup,
+} from "@/components/library/LibraryDetailHeader";
+import AppModal from "@/components/common/AppModal";
 import { tauri } from "@/platform/tauri";
 import {
   Button,
   Checkbox,
-  Collapse,
   Divider,
   Group,
   Loader,
@@ -17,20 +28,20 @@ import {
 } from "@mantine/core";
 import { useDebouncedValue, useToggle } from "@mantine/hooks";
 import {
-  ArrowRight,
   Camera,
-  ChevronDown,
-  ChevronRight,
+  Database,
+  FileOutput,
+  FilePlus,
   FolderSymlink,
   History,
   Link2,
-  Plus,
   Trash2,
+  UserPen,
 } from "lucide-react";
 import { useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { DatabaseHandle, DatabaseInfo } from "@/bindings";
+import type { DatabaseHandle } from "@/bindings";
 import { notifyUnlessCancelled } from "@/components/files/notifyError";
 import { coachEnabledAtom } from "@/state/coachAvailability";
 import { openPhotoGameDialogAtom } from "@/state/photoGame";
@@ -96,14 +107,156 @@ export function DatabaseLibraryDetail({
   const { selectedDatabase } = library;
   const coachEnabled = useAtomValue(coachEnabledAtom);
   const openPhotoGameDialog = useSetAtom(openPhotoGameDialogAtom);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [dialog, setDialog] = useState<"history" | "merge" | GameCleanup | null>(null);
   if (!selectedDatabase) return null;
   const root = library.root;
   const versioned = hasVersionHistory(root, selectedDatabase);
   const displayName = databaseDisplayName(selectedDatabase);
 
+  const succeeded = selectedDatabase.type === "success";
+  const actions = (entries: (LibraryMenuAction | false | undefined)[]) =>
+    entries.filter((entry): entry is LibraryMenuAction => Boolean(entry));
+  const groups: LibraryMenuGroup[] = [
+    {
+      key: "database",
+      label: t("Board.Tabs.Database"),
+      actions: actions([
+        succeeded && {
+          key: "export",
+          label: t("Databases.Settings.ExportPGN"),
+          icon: <FileOutput size={MENU_ICON_SIZE} aria-hidden />,
+          disabled: library.exportLoading,
+          onClick: () => library.exportPgn(selectedDatabase),
+        },
+        onRequestMove && {
+          key: "move",
+          label: t("Files.Move", { defaultValue: "Move" }),
+          explanation: t("Databases.Move.Desc"),
+          icon: <FolderSymlink size={MENU_ICON_SIZE} aria-hidden />,
+          opensDialog: true,
+          onClick: onRequestMove,
+        },
+        versioned && {
+          key: "history",
+          label: t("VersionHistory.Open", { defaultValue: "Version history" }),
+          explanation: t("VersionHistory.Open.DatabaseDesc"),
+          icon: <History size={MENU_ICON_SIZE} aria-hidden />,
+          opensDialog: true,
+          onClick: () => setDialog("history"),
+        },
+        succeeded &&
+          onLinkCollection && {
+            key: "link",
+            label: t("Collections.Migrate"),
+            explanation: t("Collections.Migrate.Desc"),
+            icon: <Link2 size={MENU_ICON_SIZE} aria-hidden />,
+            opensDialog: true,
+            onClick: onLinkCollection,
+          },
+      ]),
+    },
+    {
+      key: "cleanup",
+      label: t("Library.Actions.CleanUp"),
+      actions: succeeded
+        ? [
+            {
+              key: "merge",
+              label: t("Databases.Settings.MergePlayers"),
+              icon: <UserPen size={MENU_ICON_SIZE} aria-hidden />,
+              opensDialog: true,
+              onClick: () => setDialog("merge"),
+            },
+            ...gameCleanupActions({
+              t,
+              onDuplicates: () => setDialog("duplicates"),
+              onEmpty: () => setDialog("empty"),
+            }),
+          ]
+        : [],
+    },
+    {
+      key: "delete",
+      // An unreadable database shows its Delete under the error instead.
+      actions: actions([
+        succeeded && {
+          key: "delete",
+          label: t("Common.Delete"),
+          icon: <Trash2 size={MENU_ICON_SIZE} aria-hidden />,
+          opensDialog: true,
+          onClick: () => library.requestDelete(),
+        },
+      ]),
+    },
+  ].filter((group) => group.actions.length > 0);
+
+  async function cleanUp(kind: GameCleanup, file: DatabaseHandle) {
+    try {
+      await (kind === "empty" ? tauri.deleteEmptyGames(file) : tauri.deleteDuplicatedGames(file));
+    } catch (error) {
+      notifyUnlessCancelled(t("Common.Error"), error);
+    } finally {
+      // A failed cleanup may have removed some games.
+      void library.revalidateDatabases();
+    }
+  }
+
   return (
     <Stack>
+      <LibraryDetailHeader
+        title={displayName}
+        type={t("Library.GamesDatabase")}
+        meta={
+          selectedDatabase.type === "success" &&
+          t("Files.GameCountSuffix", {
+            count: selectedDatabase.game_count,
+            number: formatNumber(selectedDatabase.game_count),
+          })
+        }
+        groups={library.selectedIsTransient ? [] : groups}
+        pending={library.exportLoading}
+      />
+      {succeeded && (
+        <Group gap="xs" wrap="wrap" miw={0}>
+          <Button
+            {...libraryButtonProps}
+            leftSection={<Database size="1rem" aria-hidden />}
+            onClick={() => library.openDatabase(selectedDatabase)}
+          >
+            {t("Databases.OpenDatabase")}
+          </Button>
+          <NewGameButton
+            origin={{ kind: "databaseDraft", database: selectedDatabase.file }}
+            explanation={t("Databases.NewGame.Desc")}
+          />
+          {coachEnabled && (
+            <ExplainedAction explanation={t("Databases.PhotoGame.Desc")}>
+              <Button
+                {...libraryButtonProps}
+                variant="default"
+                leftSection={<Camera size="1rem" aria-hidden />}
+                onClick={() =>
+                  openPhotoGameDialog({
+                    origin: { kind: "databaseDraft", database: selectedDatabase.file },
+                  })
+                }
+              >
+                {t("Import.PhotoGame")}
+              </Button>
+            </ExplainedAction>
+          )}
+          <ExplainedAction explanation={t("Databases.Settings.AddGames.Desc")}>
+            <Button
+              {...libraryButtonProps}
+              variant="default"
+              leftSection={<FilePlus size="1rem" aria-hidden />}
+              onClick={() => library.addGames(selectedDatabase)}
+            >
+              {t("Databases.Settings.AddGames")}
+            </Button>
+          </ExplainedAction>
+        </Group>
+      )}
       {selectedDatabase.type === "error" ? (
         selectedDatabase.transient ? (
           <>
@@ -194,124 +347,27 @@ export function DatabaseLibraryDetail({
             </Stack>
           </Group>
           <InstalledDatabaseCredit database={selectedDatabase} />
-
-          <div>
-            {selectedDatabase.type === "success" && (
-              <Button
-                {...libraryButtonProps}
-                onClick={() => library.openDatabase(selectedDatabase)}
-                fullWidth
-                variant="default"
-                size="lg"
-                rightSection={<ArrowRight size="1rem" />}
-              >
-                {t("Databases.Settings.Explore")}
-              </Button>
-            )}
-          </div>
         </>
       )}
 
       {!library.selectedIsTransient && (
         <>
-          {/* Everyday actions first, the database's own management next, rare tools last. */}
-          {selectedDatabase.type === "success" && (
-            <>
-              <Divider variant="dashed" label={t("Databases.Card.Games")} />
-              <Group>
-                <NewGameButton
-                  origin={{ kind: "databaseDraft", database: selectedDatabase.file }}
-                  explanation={t("Databases.NewGame.Desc")}
-                />
-                {coachEnabled && (
-                  <ExplainedAction explanation={t("Databases.PhotoGame.Desc")}>
-                    <Button
-                      {...libraryButtonProps}
-                      variant="default"
-                      leftSection={<Camera size="1rem" />}
-                      onClick={() =>
-                        openPhotoGameDialog({
-                          origin: { kind: "databaseDraft", database: selectedDatabase.file },
-                        })
-                      }
-                    >
-                      {t("Import.PhotoGame")}
-                    </Button>
-                  </ExplainedAction>
-                )}
-                <ExplainedAction explanation={t("Databases.Settings.AddGames.Desc")}>
-                  <Button
-                    {...libraryButtonProps}
-                    variant="default"
-                    rightSection={<Plus size="1rem" />}
-                    onClick={() => library.addGames(selectedDatabase)}
-                  >
-                    {t("Databases.Settings.AddGames")}
-                  </Button>
-                </ExplainedAction>
-                <Button
-                  {...libraryButtonProps}
-                  rightSection={<ArrowRight size="1rem" />}
-                  variant="default"
-                  loading={library.exportLoading}
-                  onClick={() => library.exportPgn(selectedDatabase)}
-                >
-                  {t("Databases.Settings.ExportPGN")}
-                </Button>
-              </Group>
-            </>
-          )}
-
-          <Divider variant="dashed" label={t("Databases.Settings.Manage")} />
-          <Group>
-            {versioned && (
-              <ExplainedAction explanation={t("VersionHistory.Open.DatabaseDesc")}>
-                <Button
-                  {...libraryButtonProps}
-                  variant="default"
-                  leftSection={<History size="1rem" aria-hidden />}
-                  onClick={() => setHistoryOpen(true)}
-                >
-                  {t("VersionHistory.Open", { defaultValue: "Version history" })}
-                </Button>
-              </ExplainedAction>
-            )}
-            {onRequestMove && (
-              <ExplainedAction explanation={t("Databases.Move.Desc")}>
-                <Button
-                  {...libraryButtonProps}
-                  variant="default"
-                  leftSection={<FolderSymlink size="1rem" aria-hidden />}
-                  onClick={onRequestMove}
-                >
-                  {t("Files.Move", { defaultValue: "Move" })}
-                </Button>
-              </ExplainedAction>
-            )}
-            {/* Always the last button of the row, at its right end. */}
+          {/* A database that cannot be used is mostly waiting to be deleted. */}
+          {!succeeded && (
             <Button
               {...libraryDangerButtonProps}
-              ml="auto"
+              style={{ alignSelf: "flex-start" }}
               leftSection={<Trash2 size="1rem" aria-hidden />}
               onClick={() => library.requestDelete()}
             >
               {t("Common.Delete")}
             </Button>
-          </Group>
-
-          {selectedDatabase.type === "success" && (
-            <AdvancedTools
-              key={databaseHandleKey(selectedDatabase.file)}
-              selectedDatabase={selectedDatabase}
-              reload={library.revalidateDatabases}
-              onLinkCollection={onLinkCollection}
-            />
           )}
-          {versioned && historyOpen && (
+          {versioned && dialog === "history" && (
             <VersionHistoryModal
               key={`history:${databaseHandleKey(selectedDatabase.file)}`}
-              opened={historyOpen}
-              onClose={() => setHistoryOpen(false)}
+              opened
+              onClose={() => setDialog(null)}
               source={{ kind: "database", file: selectedDatabase.file }}
               name={displayName}
               copyDestination={(version) =>
@@ -321,6 +377,23 @@ export function DatabaseLibraryDetail({
                 await library.revalidateDatabases();
               }}
             />
+          )}
+          {succeeded && (
+            <>
+              <GameCleanupConfirm
+                kind={dialog === "empty" || dialog === "duplicates" ? dialog : null}
+                name={displayName}
+                onClose={() => setDialog(null)}
+                onConfirm={(kind) => cleanUp(kind, selectedDatabase.file)}
+              />
+              <MergePlayersDialog
+                key={databaseHandleKey(selectedDatabase.file)}
+                opened={dialog === "merge"}
+                onClose={() => setDialog(null)}
+                file={selectedDatabase.file}
+                reload={library.revalidateDatabases}
+              />
+            </>
           )}
         </>
       )}
@@ -405,84 +478,32 @@ function GeneralSettings({
   );
 }
 
-/** Rarely needed tools, folded away until asked for so they do not crowd the everyday actions. */
-function AdvancedTools({
-  selectedDatabase,
-  reload,
-  onLinkCollection,
-}: {
-  selectedDatabase: DatabaseInfo;
-  reload: () => void;
-  onLinkCollection?: () => void;
-}) {
-  const { t } = useTranslation();
-  const [opened, setOpened] = useState(false);
-  const id = useId();
-  return (
-    <Stack gap="xs">
-      <Button
-        variant="subtle"
-        color="gray"
-        justify="flex-start"
-        style={{ alignSelf: "flex-start" }}
-        leftSection={opened ? <ChevronDown size="1rem" /> : <ChevronRight size="1rem" />}
-        aria-expanded={opened}
-        aria-controls={id}
-        onClick={() => setOpened((old) => !old)}
-      >
-        {t("Databases.Settings.AdvancedTools")}
-      </Button>
-      <Collapse in={opened} id={id}>
-        <Stack>
-          <PlayerMerger selectedDatabase={selectedDatabase} reload={reload} />
-          <DuplicateRemover selectedDatabase={selectedDatabase} reload={reload} />
-          {onLinkCollection && (
-            <Stack>
-              <Text fz="lg" fw="bold">
-                {t("Collections.Migrate")}
-              </Text>
-              <Text fz="sm">{t("Collections.Migrate.Desc")}</Text>
-              <Button
-                {...libraryButtonProps}
-                variant="default"
-                style={{ alignSelf: "flex-start" }}
-                leftSection={<Link2 size="1rem" aria-hidden />}
-                onClick={onLinkCollection}
-              >
-                {t("Collections.Migrate")}
-              </Button>
-            </Stack>
-          )}
-        </Stack>
-      </Collapse>
-    </Stack>
-  );
-}
-
-function PlayerMerger({
-  selectedDatabase,
+/** Replaces one player of the database with another, for a player entered under two names. */
+function MergePlayersDialog({
+  opened,
+  onClose,
+  file,
   reload,
 }: {
-  selectedDatabase: DatabaseInfo;
+  opened: boolean;
+  onClose: () => void;
+  file: DatabaseHandle;
   reload: () => void;
 }) {
   const { t } = useTranslation();
-
   const [player1, setPlayer1] = useState<number | undefined>(undefined);
   const [player2, setPlayer2] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState(false);
 
   async function mergePlayers() {
-    if (player1 === undefined || player2 === undefined) {
-      return;
-    }
-    const file = selectedDatabase.file;
+    if (player1 === undefined || player2 === undefined) return;
     setLoading(true);
     try {
       await tauri.mergePlayers(file, player1, player2);
       reload();
       setPlayer1(undefined);
       setPlayer2(undefined);
+      onClose();
     } catch (error) {
       notifyUnlessCancelled(t("Common.Error"), error);
     } finally {
@@ -491,86 +512,36 @@ function PlayerMerger({
   }
 
   return (
-    <Stack>
-      <Text fz="lg" fw="bold">
-        {t("Databases.Settings.MergePlayers")}
-      </Text>
-      <Text fz="sm">{t("Databases.Settings.MergePlayers.Desc")}</Text>
-      <Group grow>
+    <AppModal
+      opened={opened}
+      onClose={onClose}
+      pending={loading}
+      title={t("Databases.Settings.MergePlayers")}
+    >
+      <Stack miw={0}>
+        <Text size="sm">{t("Databases.Settings.MergePlayers.Desc")}</Text>
         <PlayerSearchInput
           label={t("Databases.Player.One")}
-          file={selectedDatabase.file}
+          file={file}
           value={player1}
           setValue={setPlayer1}
+        />
+        <PlayerSearchInput
+          label={t("Databases.Player.Two")}
+          file={file}
+          value={player2}
+          setValue={setPlayer2}
         />
         <Button
           {...libraryButtonProps}
           loading={loading}
-          onClick={mergePlayers}
+          onClick={() => void mergePlayers()}
           disabled={player1 === undefined || player2 === undefined}
-          rightSection={<ArrowRight size="1rem" />}
         >
           {t("Databases.Settings.Merge")}
         </Button>
-        <PlayerSearchInput
-          label={t("Databases.Player.Two")}
-          file={selectedDatabase.file}
-          value={player2}
-          setValue={setPlayer2}
-        />
-      </Group>
-    </Stack>
-  );
-}
-
-function DuplicateRemover({
-  selectedDatabase,
-  reload,
-}: {
-  selectedDatabase: DatabaseInfo;
-  reload: () => void;
-}) {
-  const { t } = useTranslation();
-
-  const [loading, setLoading] = useState(false);
-  function runCleanup(action: (file: DatabaseHandle) => Promise<unknown>) {
-    setLoading(true);
-    void action(selectedDatabase.file)
-      .then(() => {
-        setLoading(false);
-        reload();
-      })
-      .catch((error) => {
-        setLoading(false);
-        reload();
-        notifyUnlessCancelled(t("Common.Error"), error);
-      });
-  }
-
-  return (
-    <Stack>
-      <Text fz="lg" fw="bold">
-        {t("Databases.Settings.BatchDelete")}
-      </Text>
-      <Text fz="sm">{t("Databases.Settings.BatchDelete.Desc")}</Text>
-      <Group>
-        <Button
-          {...libraryDangerButtonProps}
-          loading={loading}
-          onClick={() => runCleanup(tauri.deleteDuplicatedGames)}
-        >
-          {t("Databases.Settings.RemoveDup")}
-        </Button>
-
-        <Button
-          {...libraryDangerButtonProps}
-          loading={loading}
-          onClick={() => runCleanup(tauri.deleteEmptyGames)}
-        >
-          {t("Databases.Settings.RemoveEmpty")}
-        </Button>
-      </Group>
-    </Stack>
+      </Stack>
+    </AppModal>
   );
 }
 

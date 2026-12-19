@@ -1,15 +1,6 @@
-import {
-  Alert,
-  Button,
-  Checkbox,
-  Group,
-  Select,
-  SimpleGrid,
-  Stack,
-  Text,
-  TextInput,
-} from "@mantine/core";
+import { Alert, Button, Group, Select, Stack, Text, TextInput } from "@mantine/core";
 import { useAtom, useSetAtom } from "jotai";
+import { Database, FilePlus, RefreshCw, Star, UserPen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
@@ -27,24 +18,18 @@ import { pickPgnFile } from "@/utils/files";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import AppModal from "@/components/common/AppModal";
 import { wrappingButton } from "@/components/common/wrappingButton";
-import { libraryButtonProps, libraryDangerButtonProps } from "./presentation";
+import { libraryButtonProps } from "./presentation";
+import { GameCleanupConfirm, gameCleanupActions } from "./gameCleanup";
+import { LibraryDetailHeader, MENU_ICON_SIZE, type LibraryMenuGroup } from "./LibraryDetailHeader";
 import NewGameButton from "@/components/boards/NewGameButton";
 import ExplainedAction from "@/components/library/ExplainedAction";
 import { openDatabaseTab } from "@/components/databases/openDatabaseTab";
 
-const playerFieldStyles = {
-  label: { maxWidth: "100%", overflowWrap: "anywhere" },
-} as const;
-
-export function LinkedCollection({
-  collection,
-  workspace,
-  files,
-}: {
-  collection: CollectionDescriptor;
-  workspace: FileWorkspaceHandle;
-  files: FileMetadata[];
-}) {
+/**
+ * What can be done with the linked collection of a Library file: its state, and every action on it
+ * behind one flight, so two of them never run at once.
+ */
+export function useLinkedCollection(collection: CollectionDescriptor) {
   const { t } = useTranslation();
   const { mutate } = useSWRConfig();
   const navigate = useNavigate();
@@ -53,9 +38,6 @@ export function LinkedCollection({
   const [reference, setReference] = useAtom(referenceDbAtom);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [source, setSource] = useState<string | null>(null);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
   const flight = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -64,16 +46,19 @@ export function LinkedCollection({
       mounted.current = false;
     };
   }, []);
-  async function run(action: () => Promise<unknown>) {
-    if (flight.current) return;
+  /** Whether the action went through; a failure is reported here. */
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
+    if (flight.current) return false;
     flight.current = true;
     setPending(true);
     setMessage(null);
     try {
       await action();
       await mutate(isCollectionConsumer);
+      return true;
     } catch (error) {
       if (mounted.current) notifyUnlessCancelled(t("Common.Error"), error);
+      return false;
     } finally {
       flight.current = false;
       if (mounted.current) setPending(false);
@@ -84,8 +69,69 @@ export function LinkedCollection({
     if ((!outcome.indexReady || !outcome.durabilityConfirmed) && mounted.current)
       setMessage(t("Collections.CommittedPending"));
   }
+  const { database } = current;
   const ready =
-    !currency.error && !currency.pending && current.status === "ready" && current.database;
+    !currency.error && !currency.pending && current.status === "ready" && database !== null;
+  const edit = (edit: Parameters<typeof tauri.editLinkedCollection>[2]) =>
+    run(() => tauri.editLinkedCollection(current.id, current.generation, edit));
+  return {
+    current,
+    ready,
+    // Not while the state is still being read: the warning would flash on every selection.
+    unavailable: !ready && !currency.pending,
+    pending,
+    message,
+    isReference:
+      !!database && !!reference && databaseHandleKey(reference) === databaseHandleKey(database),
+    toggleReference: () =>
+      setReference((previous) =>
+        database && previous && databaseHandleKey(previous) === databaseHandleKey(database)
+          ? null
+          : database,
+      ),
+    open: () => {
+      if (database) openDatabaseTab({ database, navigate });
+    },
+    addGames: () =>
+      run(async () => {
+        const input = await pickPgnFile();
+        if (input) await append(input.handle);
+      }),
+    retryAppend: (batch: FileWorkspaceHandle) => run(() => append(batch)),
+    rebuild: () => run(() => tauri.rebuildLinkedCollection(current.id, true)),
+    relink: (workspace: FileWorkspaceHandle, file: FileWorkspaceHandle) =>
+      run(() => tauri.reselectLinkedCollection(current.id, workspace, file)),
+    restoreArchive: () =>
+      run(async () => {
+        const root = (await tauri.getDatabaseWorkspace()).root;
+        const destination = await tauri.createWorkspaceDatabase(
+          root,
+          `restored-${crypto.randomUUID()}.db3`,
+          { kind: "root" },
+        );
+        await tauri.restoreCollectionArchive(current.id, destination);
+      }),
+    removeEmpty: () => edit({ kind: "cleanup", empty: true, duplicates: false }),
+    removeDuplicates: () => edit({ kind: "cleanup", empty: false, duplicates: true }),
+    replacePlayer: (from: string, to: string) => edit({ kind: "renamePlayer", from, to }),
+  };
+}
+
+export type LinkedCollectionController = ReturnType<typeof useLinkedCollection>;
+
+/** What needs attention in a linked collection, each with its way out; nothing while it is fine. */
+export function LinkedCollectionNotices({
+  linked,
+  workspace,
+  files,
+}: {
+  linked: LinkedCollectionController;
+  workspace: FileWorkspaceHandle;
+  files: FileMetadata[];
+}) {
+  const { t } = useTranslation();
+  const { current, pending } = linked;
+  const [source, setSource] = useState<string | null>(null);
   if (current.status === "preservedOriginal")
     return (
       <Alert
@@ -99,199 +145,300 @@ export function LinkedCollection({
       </Alert>
     );
   return (
-    <Stack gap="xs" miw={0} className="wrap-anywhere" data-linked-collection={current.id}>
-      <Text fw={600}>{t("Collections.Linked")}</Text>
-      {!ready && <Alert color="warning">{t("Collections.Unavailable")}</Alert>}
-      {current.omitted > 0 && (
-        <Alert color="warning">{t("Collections.Omitted", { omitted: current.omitted })}</Alert>
+    <>
+      {linked.unavailable && (
+        <>
+          <Alert color="warning" flex="0 0 auto" className="wrap-anywhere">
+            {t("Collections.Unavailable")}
+          </Alert>
+          <Button
+            {...libraryButtonProps}
+            variant="default"
+            style={{ alignSelf: "flex-start", flexShrink: 0 }}
+            leftSection={<RefreshCw size="1rem" aria-hidden />}
+            loading={pending}
+            onClick={() => void linked.rebuild()}
+          >
+            {t("Collections.Rebuild")}
+          </Button>
+          <Group align="end" grow style={{ flexShrink: 0 }}>
+            <Select
+              miw={0}
+              label={t("Collections.Source")}
+              value={source}
+              onChange={setSource}
+              data={files.map((file) => ({
+                value: fileWorkspaceKey(file.handle),
+                label: file.name,
+              }))}
+            />
+            <Button
+              {...libraryButtonProps}
+              variant="default"
+              disabled={!source || pending}
+              onClick={() => {
+                const file = files.find((file) => fileWorkspaceKey(file.handle) === source);
+                if (file) void linked.relink(workspace, file.handle);
+              }}
+            >
+              {t("Collections.Relink")}
+            </Button>
+          </Group>
+        </>
       )}
-      {message && <Alert color="warning">{message}</Alert>}
+      {current.omitted > 0 && (
+        <Alert color="warning" flex="0 0 auto" className="wrap-anywhere">
+          {t("Collections.Omitted", { omitted: current.omitted })}
+        </Alert>
+      )}
+      {linked.message && (
+        <Alert color="warning" flex="0 0 auto" className="wrap-anywhere">
+          {linked.message}
+        </Alert>
+      )}
       {current.pendingBatch && (
-        <Alert color="warning">
+        <Alert color="warning" flex="0 0 auto" className="wrap-anywhere">
           <Text>{t("Collections.PendingAppend")}</Text>
           <Button
             {...libraryButtonProps}
+            variant="default"
             loading={pending}
-            onClick={() => void run(() => append(current.pendingBatch!))}
+            onClick={() => void linked.retryAppend(current.pendingBatch!)}
           >
             {t("Common.Retry")}
           </Button>
         </Alert>
       )}
-      <Group wrap="wrap">
-        <NewGameButton
-          origin={current.database ? { kind: "databaseDraft", database: current.database } : null}
-          explanation={t("Databases.NewGame.Desc")}
-          disabled={!ready || pending}
-        />
-        <Button
-          {...libraryButtonProps}
-          disabled={!ready || pending}
-          onClick={() =>
-            current.database && openDatabaseTab({ database: current.database, navigate })
-          }
-        >
-          {t("Databases.Explore")}
-        </Button>
-        <Button
-          {...libraryButtonProps}
-          loading={pending}
-          onClick={() =>
-            void run(async () => {
-              await tauri.rebuildLinkedCollection(current.id, true);
-            })
-          }
-        >
-          {t("Collections.Rebuild")}
-        </Button>
-        <ExplainedAction
-          explanation={t("Databases.Settings.AddGames.Desc")}
-          disabled={!ready || pending}
-        >
-          <Button
-            {...libraryButtonProps}
-            disabled={!ready || pending}
-            onClick={() =>
-              void run(async () => {
-                const input = await pickPgnFile();
-                if (!input) return;
-                await append(input.handle);
-              })
-            }
-          >
-            {t("Databases.Settings.AddGames")}
-          </Button>
-        </ExplainedAction>
-        <Button
-          {...libraryButtonProps}
-          disabled={!ready || pending}
-          onClick={() =>
-            void run(async () => {
-              const destination = await tauri.issuePgnExportDestination(null);
-              if (current.database)
-                await tauri.exportToPgn(current.database, destination.handle, null);
-            })
-          }
-        >
-          {t("Databases.Settings.ExportPGN")}
-        </Button>
-      </Group>
-      <Checkbox
-        disabled={!ready || pending}
-        label={t("Databases.Settings.ReferenceDatabase")}
-        checked={
-          !!current.database &&
-          !!reference &&
-          databaseHandleKey(reference) === databaseHandleKey(current.database)
-        }
-        onChange={(event) => setReference(event.currentTarget.checked ? current.database : null)}
+    </>
+  );
+}
+
+/** The everyday actions of a linked collection, beside its file's Open game. */
+export function LinkedCollectionActions({
+  linked,
+  fullWidth = false,
+}: {
+  linked: LinkedCollectionController;
+  fullWidth?: boolean;
+}) {
+  const { t } = useTranslation();
+  const { database } = linked.current;
+  const disabled = !linked.ready || linked.pending;
+  // A stretched button also takes wrap-button, as in NewGameButton.
+  const className = fullWidth ? "wrap-button" : undefined;
+  return (
+    <>
+      <NewGameButton
+        origin={database ? { kind: "databaseDraft", database } : null}
+        explanation={t("Databases.NewGame.Desc")}
+        disabled={disabled}
+        fullWidth={fullWidth}
       />
-      <Group wrap="wrap">
+      <Button
+        {...libraryButtonProps}
+        variant="default"
+        fullWidth={fullWidth}
+        className={className}
+        leftSection={<Database size="1rem" aria-hidden />}
+        disabled={disabled}
+        onClick={linked.open}
+      >
+        {t("Databases.OpenDatabase")}
+      </Button>
+      <ExplainedAction
+        explanation={t("Databases.Settings.AddGames.Desc")}
+        disabled={disabled}
+        fullWidth={fullWidth}
+      >
         <Button
-          {...libraryDangerButtonProps}
-          disabled={!ready || pending}
-          onClick={() =>
-            void run(async () => {
-              await tauri.editLinkedCollection(current.id, current.generation, {
-                kind: "cleanup",
-                empty: true,
-                duplicates: false,
-              });
-            })
-          }
+          {...libraryButtonProps}
+          variant="default"
+          fullWidth={fullWidth}
+          className={className}
+          leftSection={<FilePlus size="1rem" aria-hidden />}
+          disabled={disabled}
+          onClick={() => void linked.addGames()}
         >
-          {t("Databases.Settings.RemoveEmpty")}
+          {t("Databases.Settings.AddGames")}
         </Button>
-        <Button
-          {...libraryDangerButtonProps}
-          disabled={!ready || pending}
-          onClick={() =>
-            void run(async () => {
-              await tauri.editLinkedCollection(current.id, current.generation, {
-                kind: "cleanup",
-                empty: false,
-                duplicates: true,
-              });
-            })
-          }
-        >
-          {t("Databases.Settings.RemoveDup")}
-        </Button>
-      </Group>
-      <SimpleGrid type="container" cols={{ base: 1, "36rem": 3 }} style={{ alignItems: "end" }}>
+      </ExplainedAction>
+    </>
+  );
+}
+
+/**
+ * The linked collection's part of the ⋯ menu, and the dialogs its entries open. The caller renders
+ * `dialogs` beside the menu.
+ */
+export function useLinkedCollectionMenu(linked: LinkedCollectionController, name: string) {
+  const { t } = useTranslation();
+  const [dialog, setDialog] = useState<"empty" | "duplicates" | "player" | null>(null);
+  const close = () => setDialog(null);
+  const disabled = !linked.ready || linked.pending;
+  const groups: LibraryMenuGroup[] = [
+    {
+      key: "database",
+      label: t("Board.Tabs.Database"),
+      actions: [
+        {
+          key: "reference",
+          label: t("Databases.UseAsReference"),
+          icon: <Star size={MENU_ICON_SIZE} aria-hidden />,
+          disabled,
+          checked: linked.isReference,
+          onClick: linked.toggleReference,
+        },
+        {
+          key: "rebuild",
+          label: t("Collections.Rebuild"),
+          icon: <RefreshCw size={MENU_ICON_SIZE} aria-hidden />,
+          disabled: linked.pending,
+          onClick: () => void linked.rebuild(),
+        },
+      ],
+    },
+    {
+      key: "cleanup",
+      label: t("Library.Actions.CleanUp"),
+      actions: [
+        {
+          key: "player",
+          label: t("Collections.ReplacePlayer"),
+          icon: <UserPen size={MENU_ICON_SIZE} aria-hidden />,
+          disabled,
+          opensDialog: true,
+          onClick: () => setDialog("player"),
+        },
+        ...gameCleanupActions({
+          t,
+          disabled,
+          onDuplicates: () => setDialog("duplicates"),
+          onEmpty: () => setDialog("empty"),
+        }),
+      ],
+    },
+  ];
+  const dialogs = (
+    <>
+      <GameCleanupConfirm
+        kind={dialog === "empty" || dialog === "duplicates" ? dialog : null}
+        name={name}
+        onClose={close}
+        onConfirm={(kind) => (kind === "empty" ? linked.removeEmpty() : linked.removeDuplicates())}
+      />
+      <ReplacePlayerDialog
+        opened={dialog === "player"}
+        pending={linked.pending}
+        onClose={close}
+        onReplace={linked.replacePlayer}
+      />
+    </>
+  );
+  return { groups, dialogs };
+}
+
+function ReplacePlayerDialog({
+  opened,
+  pending,
+  onClose,
+  onReplace,
+}: {
+  opened: boolean;
+  pending: boolean;
+  onClose: () => void;
+  onReplace: (from: string, to: string) => Promise<boolean>;
+}) {
+  const { t } = useTranslation();
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  return (
+    <AppModal
+      opened={opened}
+      onClose={onClose}
+      pending={pending}
+      title={t("Collections.ReplacePlayer")}
+    >
+      <Stack miw={0}>
+        <Text size="sm">{t("Collections.ReplacePlayer.Desc")}</Text>
         <TextInput
-          miw={0}
-          styles={playerFieldStyles}
+          data-autofocus
           label={t("Collections.PlayerFrom")}
           value={from}
           onChange={(event) => setFrom(event.currentTarget.value)}
         />
         <TextInput
-          miw={0}
-          styles={playerFieldStyles}
           label={t("Collections.PlayerTo")}
           value={to}
           onChange={(event) => setTo(event.currentTarget.value)}
         />
         <Button
           {...libraryButtonProps}
-          disabled={!ready || pending || !from || !to}
+          loading={pending}
+          disabled={!from || !to}
+          // A refused replacement keeps the dialog and the typed names.
           onClick={() =>
-            void run(async () => {
-              await tauri.editLinkedCollection(current.id, current.generation, {
-                kind: "renamePlayer",
-                from,
-                to,
-              });
+            void onReplace(from, to).then((replaced) => {
+              if (!replaced) return;
+              setFrom("");
+              setTo("");
+              onClose();
             })
           }
         >
-          {t("Common.Save")}
+          {t("Collections.ReplacePlayer.Confirm")}
         </Button>
-      </SimpleGrid>
-      {!ready && (
-        <Group align="end" grow>
-          <Select
-            miw={0}
-            label={t("Collections.Source")}
-            value={source}
-            onChange={setSource}
-            data={files.map((file) => ({ value: fileWorkspaceKey(file.handle), label: file.name }))}
-          />
-          <Button
-            {...libraryButtonProps}
-            disabled={!source || pending}
-            onClick={() =>
-              void run(async () => {
-                const file = files.find((file) => fileWorkspaceKey(file.handle) === source);
-                if (file) await tauri.reselectLinkedCollection(current.id, workspace, file.handle);
-              })
-            }
-          >
-            {t("Collections.Relink")}
-          </Button>
+      </Stack>
+    </AppModal>
+  );
+}
+
+/** The detail pane of a linked collection whose file is not in the Library folder. */
+export function MissingCollectionDetail({
+  collection,
+  workspace,
+  files,
+}: {
+  collection: CollectionDescriptor;
+  workspace: FileWorkspaceHandle;
+  files: FileMetadata[];
+}) {
+  const { t } = useTranslation();
+  const linked = useLinkedCollection(collection);
+  const { groups, dialogs } = useLinkedCollectionMenu(linked, collection.name);
+  return (
+    <Stack gap="sm" miw={0} data-linked-collection={collection.id}>
+      <LibraryDetailHeader
+        title={collection.name}
+        type={t("Files.FileType.Game")}
+        groups={linked.ready ? groups : []}
+        pending={linked.pending}
+      />
+      <LinkedCollectionNotices linked={linked} workspace={workspace} files={files} />
+      {linked.ready && (
+        <Group gap="xs" wrap="wrap" miw={0}>
+          <LinkedCollectionActions linked={linked} />
         </Group>
       )}
-      {current.retiredDatabase && (
-        <Button
-          {...libraryButtonProps}
-          disabled={pending}
-          onClick={() =>
-            void run(async () => {
-              const root = (await tauri.getDatabaseWorkspace()).root;
-              const destination = await tauri.createWorkspaceDatabase(
-                root,
-                `restored-${crypto.randomUUID()}.db3`,
-                { kind: "root" },
-              );
-              await tauri.restoreCollectionArchive(current.id, destination);
-            })
-          }
-        >
-          {t("Collections.Restore")}
-        </Button>
-      )}
+      <ArchivedDatabaseRestore linked={linked} />
+      {dialogs}
     </Stack>
+  );
+}
+
+/** Offered while the database a collection replaced is still kept. */
+export function ArchivedDatabaseRestore({ linked }: { linked: LinkedCollectionController }) {
+  const { t } = useTranslation();
+  if (!linked.current.retiredDatabase) return null;
+  return (
+    <Button
+      {...libraryButtonProps}
+      variant="default"
+      style={{ alignSelf: "flex-start", flexShrink: 0 }}
+      disabled={linked.pending}
+      onClick={() => void linked.restoreArchive()}
+    >
+      {t("Collections.Restore")}
+    </Button>
   );
 }
 

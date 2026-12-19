@@ -24,7 +24,11 @@ import { useAtom, useAtomValue, useStore } from "jotai";
 import { expandedDatabaseFoldersAtom, fileWorkspaceDisplayNameAtom } from "@/state/atoms";
 import useSWR, { useSWRConfig } from "swr";
 import { tauri } from "@/platform/tauri";
-import { CollectionMigration, LinkedCollection, isCollectionConsumer } from "./LinkedCollection";
+import {
+  CollectionMigration,
+  MissingCollectionDetail,
+  isCollectionConsumer,
+} from "./LinkedCollection";
 import { useTranslation } from "react-i18next";
 import DirectoryTree, { type LibraryPeer } from "@/components/files/DirectoryTree";
 import { FILE_TYPE_EMOJI, FILE_TYPES, type FileType } from "@/components/files/file";
@@ -56,7 +60,7 @@ import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import { useCollectionCurrencies } from "@/state/linkedCollections";
 import { databaseGameCopiesAtom } from "@/components/databases/copyGameToDatabase";
 import { registerDatabaseDropTargets, type DatabaseDropTarget } from "./dropTargets";
-import { collectionsByFile, joinLibraryCollections } from "./libraryData";
+import { joinLibraryCollections } from "./libraryData";
 import { databaseFolderDisplayName, databaseFolderKey, databaseTreeRows } from "./databaseTree";
 import {
   folderAndDescendantKeys,
@@ -106,11 +110,6 @@ export default function LibraryPage() {
     },
   );
   const databaseFolders = useDatabaseFolders(databases);
-  const selectedLibraryFile =
-    selection?.kind === "workspace" && selection.entry?.type === "file" ? selection.entry : null;
-  const linkedCollection =
-    selectedLibraryFile != null &&
-    collectionsByFile(databases.collections).has(fileWorkspaceKey(selectedLibraryFile.handle));
   const files = useFileWorkspace(
     selection?.kind === "workspace" ? selection.entry : null,
     (entry) => {
@@ -123,7 +122,6 @@ export default function LibraryPage() {
       );
     },
     selection?.kind === "workspace" ? selection.workspaceKey : undefined,
-    linkedCollection,
   );
   const workspaceKey = files.workspace ? fileWorkspaceKey(files.workspace) : null;
   useEffect(() => {
@@ -514,7 +512,7 @@ export default function LibraryPage() {
                   {/* The tree draws its headings only around rows, so an empty folder is named here. */}
                   {loadedEmpty && !filteredEmpty && folderName && (
                     <Text c="dimmed" ta="center" size="sm" className="wrap-anywhere">
-                      {`${t("Files.Title", { defaultValue: "Files" })} · ${folderName}`}
+                      {`${t("Library.Folder", { defaultValue: "Folder" })}: ${folderName}`}
                     </Text>
                   )}
                   <Text c="dimmed" ta="center">
@@ -542,29 +540,12 @@ export default function LibraryPage() {
           miw={0}
           mih={split ? 0 : undefined}
           style={{ overflow: split ? "auto" : undefined }}
+          data-library-detail
         >
           {fileSelection ? (
-            linked && files.workspace ? (
-              <Stack h="100%" miw={0}>
-                <LinkedCollection
-                  key={linked.id}
-                  collection={linked}
-                  workspace={files.workspace}
-                  files={sourceFiles}
-                />
-                <Box
-                  flex={linked.status === "preservedOriginal" ? "0 0 100%" : "1 0 auto"}
-                  h={linked.status === "preservedOriginal" ? "100%" : undefined}
-                  miw={0}
-                >
-                  <FileWorkspaceDetail files={files} />
-                </Box>
-              </Stack>
-            ) : (
-              <FileWorkspaceDetail files={files} />
-            )
+            <FileWorkspaceDetail files={files} collection={linked} sourceFiles={sourceFiles} />
           ) : selectedMissing && files.workspace ? (
-            <LinkedCollection
+            <MissingCollectionDetail
               key={selectedMissing.id}
               collection={selectedMissing}
               workspace={files.workspace}

@@ -13,6 +13,7 @@ import {
   setExplorerFiltersAtom,
 } from "@/state/atoms";
 import { resetDatabaseTabs } from "@/tests/databaseTabs";
+import { chooseLibraryMenuItem } from "@/tests/libraryMenu";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { databaseHandleKey, type DatabaseList, type SuccessDatabaseInfo } from "@/utils/db";
@@ -190,7 +191,7 @@ async function click(label: string, within: ParentNode = host) {
 }
 
 async function confirmDelete() {
-  await click("Common.Delete");
+  await chooseLibraryMenuItem("Common.Delete", "Board.Action.More");
   const dialog = host.querySelector('[role="dialog"]')!;
   await click("Common.Delete", dialog);
 }
@@ -457,9 +458,11 @@ test("a failed post-cleanup list read preserves completed duplicate removal with
   const failure = new Error("post-cleanup listing failed");
   mocks.getDatabases.mockRejectedValue(failure);
 
-  await click("Databases.Settings.RemoveDup");
+  await chooseLibraryMenuItem("Databases.Settings.RemoveDup", "Board.Action.More");
+  expect(mocks.deleteDuplicatedGames).not.toHaveBeenCalled();
+  await click("Databases.Settings.RemoveDup", host.querySelector('[role="dialog"]')!);
   expect(mocks.deleteDuplicatedGames).toHaveBeenCalledExactlyOnceWith(database.file);
-  expect(button("Databases.Settings.RemoveDup").disabled).toBe(false);
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
   expect(cache.get(DATABASE_LIST_KEY)?.error).toBe(failure);
   expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
 });

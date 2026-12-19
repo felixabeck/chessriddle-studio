@@ -2,7 +2,7 @@
 id: databases
 title: Veritabanları, gezgin, konum arama, oyuncular ve turnuvalar
 summary: Oyun veritabanları ekleme veya indirme, referans veritabanı seçme, gezginde konum arama ve oyunları, oyuncuları ve turnuvaları inceleme.
-source: 7c4bea4d0a17dbf9
+source: 26f08e2f83b67d1a
 ---
 
 Veritabanları PGN dosyalarınızla birlikte [[page:library]] ({{label:SideBar.Library}}) içinde yer alır ve [[setting:databases-directory]] konumunda saklanır.
@@ -14,10 +14,10 @@ Bir veritabanı eklemek için [[page:library]] sayfasını açın ve {{label:Lib
 Yönetmek için [[page:library]] içinde bir veritabanı seçin:
 - Gezgin, repertuvar oluşturucu, oyun raporu yenilikleri ve Coach için varsayılan referans veritabanı yapmak amacıyla {{label:Databases.Settings.ReferenceDatabase}} kutusunu işaretleyin.
 - Daha hızlı aramalar için arama indeksleri oluşturmak veya kaldırmak üzere {{label:Databases.Settings.Indexed}} seçeneğini işaretleyin.
-- Veritabanı tablo görünümünü açmak için {{label:Databases.Settings.Explore}} düğmesine tıklayın.
-- {{label:Databases.Card.Games}} altında PGN dosyaları eklemek için {{label:Databases.Settings.AddGames}} veya PGN olarak dışa aktarmak için {{label:Databases.Settings.ExportPGN}} seçeneğini kullanın.
-- {{label:Databases.Settings.Manage}} altında veritabanını başka bir klasöre taşımak için {{label:Files.Move}} veya silmek için {{label:Common.Delete}} seçeneğini kullanın. Aynı iki işlem her veritabanı satırının sonunda simge olarak da bulunur.
-- Yinelenen oyuncu kayıtlarını birleştiren {{label:Databases.Settings.MergePlayers}}, oyunları temizleyen {{label:Databases.Settings.RemoveDup}} ve {{label:Databases.Settings.RemoveEmpty}} ile oyunları Kitaplığınızdaki bir PGN dosyasında tutup veritabanını o dosyanın arama dizini yapan {{label:Collections.Migrate}} seçeneğini görmek için {{label:Databases.Settings.AdvancedTools}} üzerine tıklayın.
+- Veritabanı tablo görünümünü açmak için {{label:Databases.OpenDatabase}} düğmesine tıklayın.
+- PGN dosyaları eklemek için {{label:Databases.Settings.AddGames}} veya PGN olarak dışa aktarmak için {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}} seçeneğini kullanın.
+- {{label:Board.Action.More}} (⋯) altında veritabanını başka bir klasöre taşımak için {{label:Files.Move}} veya silmek için {{label:Common.Delete}} seçeneğini kullanın. Aynı iki işlem her veritabanı satırının sonunda simge olarak da bulunur.
+- Yinelenen oyuncu kayıtlarını birleştiren {{label:Databases.Settings.MergePlayers}}, oyunları temizleyen {{label:Databases.Settings.RemoveDup}} ve {{label:Databases.Settings.RemoveEmpty}} ile oyunları Kitaplığınızdaki bir PGN dosyasında tutup veritabanını o dosyanın arama dizini yapan {{label:Collections.Migrate}} seçeneğini görmek için {{label:Board.Action.More}} (⋯) üzerine tıklayın.
 
 Veritabanı tablo görünümünde {{label:Common.Games}}, {{label:Databases.Card.Players}} ve {{label:Databases.Settings.Events}} arasında geçiş yapın:
 - Oyunları arayın ve sıralayın, bir oyunu önizleyin (önizleme, göz düğmesiyle hamleleri gizleyebilir, [[setting:hide-preview-moves]]) veya analiz tahtasında açın. Diğer filtreler için {{label:Common.MoreOptions}} düğmesine tıklayın; bunlardan biri {{label:Databases.Game.Event}} (düzenli yapılan bir turnuvanın her edisyonu yılıyla listelenir). Filtreler gizliyken düğmedeki nokta, birinin ayarlı olduğunu gösterir. {{label:Databases.Game.SearchByPosition}}, {{label:Board.Tabs.Database}} panelinde orada kurduğunuz ya da oynadığınız pozisyon için bu veritabanının oyunlarını gösteren bir tahta açar.

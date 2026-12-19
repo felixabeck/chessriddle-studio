@@ -205,7 +205,10 @@ test("Autosave on a database game shows Saving then Saved in the board bar witho
     });
     await page.goto("/library");
     await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
-    await page.getByRole("button", { name: "Open database", exact: true }).click();
+    await page
+        .locator("[data-library-detail]")
+        .getByRole("button", { name: "Open database", exact: true })
+        .click();
     await expect(page).toHaveURL(DATABASE_TAB_URL);
     await page.getByRole("row").filter({ hasText: gameOpeningFixture.games[0].white }).dblclick();
     await expect(page).toHaveURL("/");
@@ -256,7 +259,10 @@ test("an open database starts a new game for itself from its header, and lists t
     });
     await page.goto("/library");
     await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
-    await page.getByRole("button", { name: "Open database", exact: true }).click();
+    await page
+        .locator("[data-library-detail]")
+        .getByRole("button", { name: "Open database", exact: true })
+        .click();
     await expect(page).toHaveURL(DATABASE_TAB_URL);
     const databaseUrl = page.url();
 
@@ -323,7 +329,10 @@ test("an open database's header keeps New game and its arrow whole at 320px with
     await mockScenario({ commands: filesWorkspaceCommands([[]], gameOpeningCommands) });
     await page.goto("/library");
     await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
-    await page.getByRole("button", { name: "Open database", exact: true }).click();
+    await page
+        .locator("[data-library-detail]")
+        .getByRole("button", { name: "Open database", exact: true })
+        .click();
     await expect(page).toHaveURL(DATABASE_TAB_URL);
     const header = page.locator("[data-database-header]");
     await expect(header.getByRole("button", { name: "New game", exact: true })).toBeVisible();
@@ -358,7 +367,10 @@ test("games added from a file in an open database show their progress there, and
     });
     await page.goto("/library");
     await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
-    await page.getByRole("button", { name: "Open database", exact: true }).click();
+    await page
+        .locator("[data-library-detail]")
+        .getByRole("button", { name: "Open database", exact: true })
+        .click();
     await expect(page).toHaveURL(DATABASE_TAB_URL);
     const listReads = () =>
         page.evaluate(

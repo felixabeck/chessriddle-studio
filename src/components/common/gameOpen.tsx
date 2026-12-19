@@ -60,6 +60,7 @@ export function OpenGameButton({
   disabled = false,
   fullWidth = false,
   repertoire = false,
+  primary = false,
 }: {
   onOpen: () => void | Promise<void>;
   pending?: boolean;
@@ -67,11 +68,14 @@ export function OpenGameButton({
   fullWidth?: boolean;
   /** A repertoire's games are called chapters. */
   repertoire?: boolean;
+  /** The one gold action of its surface. */
+  primary?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <Button
-      variant="light"
+      variant={primary ? "filled" : "light"}
+      color={primary ? "gold" : undefined}
       leftSection={<ScanSearch size="1.2rem" />}
       disabled={disabled || pending}
       aria-busy={pending}

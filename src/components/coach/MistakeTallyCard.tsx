@@ -291,7 +291,7 @@ export function MistakeTallyCard({
                   <thead>
                     <tr>
                       <th scope="col" className={classes.tallyGameCol}>
-                        {t("Files.FileType.Game")}
+                        {t("Coach.GameNotes.Column.Game")}
                       </th>
                       {tally.categories.map((cat) => (
                         <th

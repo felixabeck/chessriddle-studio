@@ -2,7 +2,7 @@
 id: databases
 title: Bazy danych, eksplorator, wyszukiwanie pozycji, gracze i turnieje
 summary: Dodawaj lub pobieraj bazy partii, wybieraj bazę odniesienia, wyszukuj pozycje w eksploratorze i przeglądaj partie, graczy oraz turnieje.
-source: 7c4bea4d0a17dbf9
+source: 26f08e2f83b67d1a
 ---
 
 Bazy danych znajdują się w [[page:library]] ({{label:SideBar.Library}}) obok plików PGN i są przechowywane w [[setting:databases-directory]].
@@ -14,10 +14,10 @@ Aby dodać bazę danych, otwórz [[page:library]] i kliknij {{label:Library.AddD
 Wybierz bazę danych w [[page:library]], aby nią zarządzać:
 - Zaznacz {{label:Databases.Settings.ReferenceDatabase}}, aby ustawić ją jako domyślną bazę odniesienia dla eksploratora, kreatora repertuaru, nowinek w raporcie partii i Coach.
 - Zaznacz {{label:Databases.Settings.Indexed}}, aby utworzyć lub usunąć indeksy wyszukiwania w celu przyspieszenia zapytań.
-- Kliknij {{label:Databases.Settings.Explore}}, aby otworzyć widok tabeli bazy danych.
-- W sekcji {{label:Databases.Card.Games}} użyj {{label:Databases.Settings.AddGames}}, aby dopisać pliki PGN, lub {{label:Databases.Settings.ExportPGN}}, aby wyeksportować do PGN.
-- W sekcji {{label:Databases.Settings.Manage}} użyj {{label:Files.Move}}, aby przenieść bazę do innego folderu, lub {{label:Common.Delete}}, aby ją usunąć. Te same dwie czynności są ikonami na końcu każdego wiersza bazy.
-- Kliknij {{label:Databases.Settings.AdvancedTools}}, aby pokazać {{label:Databases.Settings.MergePlayers}}, które łączy zduplikowane wpisy graczy, {{label:Databases.Settings.RemoveDup}} i {{label:Databases.Settings.RemoveEmpty}}, które porządkują partie, oraz {{label:Collections.Migrate}}, które przenosi partie do pliku PGN w Twojej Bibliotece i czyni z bazy indeks wyszukiwania tego pliku.
+- Kliknij {{label:Databases.OpenDatabase}}, aby otworzyć widok tabeli bazy danych.
+- Użyj {{label:Databases.Settings.AddGames}}, aby dopisać pliki PGN, lub {{label:Board.Action.More}} (⋯) -> {{label:Databases.Settings.ExportPGN}}, aby wyeksportować do PGN.
+- W menu {{label:Board.Action.More}} (⋯) użyj {{label:Files.Move}}, aby przenieść bazę do innego folderu, lub {{label:Common.Delete}}, aby ją usunąć. Te same dwie czynności są ikonami na końcu każdego wiersza bazy.
+- Kliknij {{label:Board.Action.More}} (⋯), aby pokazać {{label:Databases.Settings.MergePlayers}}, które łączy zduplikowane wpisy graczy, {{label:Databases.Settings.RemoveDup}} i {{label:Databases.Settings.RemoveEmpty}}, które porządkują partie, oraz {{label:Collections.Migrate}}, które przenosi partie do pliku PGN w Twojej Bibliotece i czyni z bazy indeks wyszukiwania tego pliku.
 
 W widoku tabeli bazy danych przełączaj się między {{label:Common.Games}}, {{label:Databases.Card.Players}} i {{label:Databases.Settings.Events}}:
 - Wyszukuj i sortuj partie, podejrzyj partię (podgląd może ukryć ruchy przyciskiem oka, [[setting:hide-preview-moves]]) lub otwórz ją na tablicy analizy. Kliknij {{label:Common.MoreOptions}}, aby zobaczyć więcej filtrów, w tym {{label:Databases.Game.Event}} (każda edycja cyklicznego turnieju jest pokazana z rokiem); gdy są zwinięte, kropka na przycisku oznacza, że któryś z nich jest ustawiony. {{label:Databases.Game.SearchByPosition}} otwiera szachownicę, której panel {{label:Board.Tabs.Database}} pokazuje partie z tej bazy dla pozycji ustawionej lub rozegranej na niej.

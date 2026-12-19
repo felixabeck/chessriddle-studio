@@ -92,7 +92,7 @@ vi.mock("./PlayerSearchInput", () => ({ PlayerSearchInput: () => null }));
 vi.mock("@/components/common/IconAction", () => ({
   IconAction: () => <button type="button">Add New</button>,
 }));
-vi.mock("@mantine/core", () => {
+vi.mock("@mantine/core", async () => {
   const box = ({ children, role }: { children?: ReactNode; role?: string }) => (
     <div role={role}>{children}</div>
   );
@@ -107,7 +107,7 @@ vi.mock("@mantine/core", () => {
     ScrollArea: box,
     SimpleGrid: box,
     Stack: box,
-    Collapse: box,
+    Menu: (await import("@/tests/mantineMenuStub")).MenuStub,
     Text: box,
     ThemeIcon: box,
     Title: box,

@@ -1,5 +1,5 @@
-/* Title and badge never shrink. */
-.header {
+/* The action row never shrinks. */
+.actions {
   flex-shrink: 0;
 }
 

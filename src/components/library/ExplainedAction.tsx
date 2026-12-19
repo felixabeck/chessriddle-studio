@@ -10,15 +10,22 @@ import { VIEWPORT_CLAMPED_TOOLTIP_PROPS } from "@/components/common/ExplanationT
 export default function ExplainedAction({
   explanation,
   disabled = false,
+  fullWidth = false,
   children,
 }: {
   explanation: string;
   disabled?: boolean;
+  /** The button fills its row, also while the span wraps it. */
+  fullWidth?: boolean;
   children: ReactElement;
 }) {
   return (
     <Tooltip label={explanation} {...VIEWPORT_CLAMPED_TOOLTIP_PROPS}>
-      {disabled ? <span>{children}</span> : children}
+      {disabled ? (
+        <span style={fullWidth ? { display: "block", width: "100%" } : undefined}>{children}</span>
+      ) : (
+        children
+      )}
     </Tooltip>
   );
 }

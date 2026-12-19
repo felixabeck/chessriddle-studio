@@ -6,6 +6,7 @@ import {
     selectFilesTreeRow,
     test,
     waitForFontsSettled,
+    chooseLibraryDetailAction,
 } from "./fixtures";
 
 const repertoire = {
@@ -57,7 +58,7 @@ test("version-history: the file panel lists versions and confirms a restore", as
     await page.goto("/library");
     await page.getByRole("button", { name: "Choose folder", exact: true }).click();
     await selectFilesTreeRow(page, repertoire.name);
-    await page.getByRole("button", { name: "Version history", exact: true }).click();
+    await chooseLibraryDetailAction(page, "Version history");
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("listitem")).toHaveCount(3);
     await expect(dialog).toContainText("Before a restore");

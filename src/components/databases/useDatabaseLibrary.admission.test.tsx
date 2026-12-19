@@ -69,7 +69,7 @@ vi.mock("@/components/common/IconAction", () => ({
     <button type="button" aria-label={label} onClick={onClick} />
   ),
 }));
-vi.mock("@mantine/core", () => {
+vi.mock("@mantine/core", async () => {
   const box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Box: box,
@@ -79,7 +79,7 @@ vi.mock("@mantine/core", () => {
     Loader: () => null,
     Rating: () => null,
     Stack: box,
-    Collapse: box,
+    Menu: (await import("@/tests/mantineMenuStub")).MenuStub,
     Text: box,
     Tooltip: box,
     Checkbox: () => null,
@@ -105,6 +105,7 @@ vi.mock("@mantine/core", () => {
   };
 });
 vi.mock("@/components/common/ConfirmModal", () => ({ default: () => null }));
+vi.mock("@/components/common/AppModal", () => ({ default: () => null }));
 vi.mock("@/components/common/GenericCard", () => ({
   default: ({
     Header,
@@ -241,7 +242,7 @@ afterEach(async () => {
   sessionStorage.clear();
 });
 
-test.each(["openDatabase", "Explore", "Open button", "double-click"])(
+test.each(["openDatabase", "detail button", "Open button", "double-click"])(
   "%s refuses navigation when the tab cannot be stored, opens a new tab after retry, and a new one again",
   async (gesture) => {
     await act(async () =>
@@ -263,9 +264,9 @@ test.each(["openDatabase", "Explore", "Open button", "double-click"])(
         return nativeSetItem.call(this, key, value);
       });
     const open = () => {
-      if (gesture === "Explore")
+      if (gesture === "detail button")
         Array.from(host.querySelectorAll("button"))
-          .find((button) => button.textContent?.includes("Databases.Settings.Explore"))!
+          .findLast((button) => button.textContent === "Databases.OpenDatabase")!
           .click();
       else if (gesture === "double-click")
         host

@@ -32,6 +32,7 @@ import {
     DATABASE_TAB_URL,
     goToDatabaseTab,
     databaseTabLink,
+    chooseLibraryDetailAction,
 } from "./fixtures";
 import { serializeStorageValue } from "../src/state/store/debouncedStorage";
 import type { Locator, Page } from "@playwright/test";
@@ -42,18 +43,6 @@ import { createEmptyCard } from "ts-fsrs";
  * the window: at a narrow width and large text the popover once ran past the window's edge, and
  * the click missed its off-screen button (CI run 49477777173).
  */
-/**
- * Opens a database's Advanced tools and waits until the fold has finished growing: a control
- * clicked while it still grows is scrolled to a position that depends on the animation's timing.
- */
-async function openAdvancedTools(page: Page) {
-    const toggle = page.getByRole("button", { name: "Advanced tools", exact: true });
-    await toggle.click();
-    const fold = page.locator(`[id="${await toggle.getAttribute("aria-controls")}"]`);
-    // Mantine's Collapse drops its inline height once the opening transition has ended.
-    await expect(fold).not.toHaveAttribute("style", /height/);
-}
-
 async function addFoundPlayer(page: Page, find: Locator, name: string, button: string) {
     await find.getByRole("textbox", { name: "Player name", exact: true }).fill(name);
     const add = find.getByRole("button", { name: button, exact: true });
@@ -1448,13 +1437,13 @@ async function assertDatabaseCardBoundary(opener: Locator, title: string) {
 
 function mixedDesktopLibraryFixture() {
     const names = [
-        ["Beck-Kuckling-2026-10-11", "game", 2, "Game"],
+        ["Beck-Kuckling-2026-10-11", "game", 2, "Games"],
         ["Schw_Caro Kann", "repertoire", 128, "Repertoire"],
         [
             "Weiß_Königsgambit — annotated preparation for the next tournament round",
             "game",
             12480,
-            "Game",
+            "Games",
         ],
         ["Weiß_Alejechin", "puzzle", 0, "Puzzle"],
     ] as const;
@@ -1597,7 +1586,7 @@ async function openMixedLibrary(
     await expect(sections).toHaveCount(2);
     const assertCounts = async (fileCount: number, databaseCount: number) => {
         for (const [index, name, count] of [
-            [0, "Files · E2E collection", fileCount],
+            [0, "Files", fileCount],
             [1, "Databases", databaseCount],
         ] as const) {
             const section = sections.nth(index);
@@ -1621,7 +1610,8 @@ async function openMixedLibrary(
         await control.evaluate((element) =>
             element.scrollIntoView({ block: "nearest", inline: "nearest" }),
         );
-        await expect(control).toBeInViewport({ ratio: 1 });
+        // The game list's height is a fraction of a pixel, so its edge row may lack a sliver.
+        await expect(control).toBeInViewport({ ratio: 0.99 });
         await assertNothingClipped(control, { mode: "reachable" });
     };
     const snapshot = async (selection: string) => {
@@ -1725,7 +1715,7 @@ async function exerciseMixedDatabases(
         await expect(favourite.getByRole("radio", { name: "1", exact: true })).toBeChecked();
         await expect(page).toHaveURL("/library");
         await selectFilesTreeRow(page, database.title);
-        await reachable(detail.getByRole("button", { name: "Explore", exact: true }));
+        await reachable(detail.getByRole("button", { name: "Open database", exact: true }));
         await assertNothingClipped(detail, { mode: "reachable" });
         await assertNoHorizontalOverflow();
     }
@@ -1795,7 +1785,8 @@ for (const surface of desktopLibrarySurfaces) {
             for (const file of files) {
                 const row = tree.getByRole("treeitem", { name: file.name, exact: true });
                 const count = row.getByText(String(file.gameCount), { exact: true });
-                const badge = row.getByText(file.label, { exact: true });
+                // A stacked row also labels its count "Games"; the type badge comes after it.
+                const badge = row.getByText(file.label, { exact: true }).last();
                 const remove = row.getByRole("button", { name: "Delete", exact: true });
                 const move = row.getByRole("button", { name: "Move", exact: true });
                 await reachable(row);
@@ -1928,8 +1919,8 @@ for (const surface of desktopLibrarySurfaces) {
                 "The search index is unavailable",
             );
             await expect(
-                detail.getByRole("button", { name: "Explore", exact: true }),
-            ).toBeDisabled();
+                detail.getByRole("button", { name: "Open database", exact: true }),
+            ).toHaveCount(0);
             for (const name of ["Rebuild search index", "Source PGN", "Use selected source"]) {
                 const control =
                     name === "Source PGN"
@@ -2284,103 +2275,20 @@ test("database-files: fixed-coordinate file double-click stays on the requested 
     }
 });
 
-async function assertLinkedPlayerFields(detail: Locator) {
-    const names = ["Existing player name", "Replacement player name"];
-    for (const name of names) {
-        const input = detail.getByRole("textbox", { name, exact: true });
-        await expect(input).toHaveCount(1);
-        await expect(input).toBeVisible();
-        await input.evaluate((node) => {
-            const field = (node as HTMLInputElement).labels?.[0]?.parentElement;
-            if (!field) throw new Error("Linked player input has no associated label field");
-            field.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-        });
-        await expect(detail.getByText(name, { exact: true })).toBeVisible();
-        const geometry = await input.evaluate((element, names) => {
-            const node = element as HTMLInputElement;
-            const label = node.labels![0];
-            const field = label.parentElement!;
-            const collection = node.closest("[data-linked-collection]")!;
-            const otherInput = [...collection.querySelectorAll<HTMLInputElement>("input")].find(
-                (peer) => peer !== node && names.includes(peer.labels?.[0]?.textContent ?? ""),
-            );
-            const save = [...collection.querySelectorAll("button")].find(
-                (button) => button.textContent === "Save",
-            );
-            if (!otherInput || !save)
-                throw new Error("Linked player fields or Save action are missing");
-            const rect = (element: Element) => {
-                const bounds = element.getBoundingClientRect();
-                return {
-                    left: bounds.left,
-                    right: bounds.right,
-                    top: bounds.top,
-                    bottom: bounds.bottom,
-                    width: bounds.width,
-                    height: bounds.height,
-                };
-            };
-            const range = document.createRange();
-            range.selectNodeContents(label);
-            return {
-                labelText: label.textContent,
-                field: rect(field),
-                input: rect(node),
-                label: rect(label),
-                text: [...range.getClientRects()].map((bounds) => ({
-                    left: bounds.left,
-                    right: bounds.right,
-                    top: bounds.top,
-                    bottom: bounds.bottom,
-                    width: bounds.width,
-                    height: bounds.height,
-                })),
-                peers: [
-                    {
-                        name: otherInput.labels![0].textContent,
-                        bounds: rect(otherInput.labels![0].parentElement!),
-                    },
-                    { name: "Save", bounds: rect(save) },
-                ],
-            };
-        }, names);
-        expect(geometry.labelText).toBe(name);
-        expect(geometry.field.width, `${name} field must have width`).toBeGreaterThan(0);
-        expect(geometry.field.height, `${name} field must have height`).toBeGreaterThan(0);
-        expect(geometry.text.length, `${name} must render label text`).toBeGreaterThan(0);
-        const boxes = [
-            ...geometry.text.map((bounds, index) => ({
-                kind: `label text line ${index + 1}`,
-                bounds,
-            })),
-            { kind: "input", bounds: geometry.input },
-            { kind: "label box", bounds: geometry.label },
-        ];
-        for (const { kind, bounds } of boxes) {
-            const message = `${name} ${kind} must stay inside its own field`;
-            expect(bounds.width, message).toBeGreaterThan(0);
-            expect(bounds.height, message).toBeGreaterThan(0);
-            expect(bounds.left, message).toBeGreaterThanOrEqual(geometry.field.left - 1);
-            expect(bounds.right, message).toBeLessThanOrEqual(geometry.field.right + 1);
-            expect(bounds.top, message).toBeGreaterThanOrEqual(geometry.field.top - 1);
-            expect(bounds.bottom, message).toBeLessThanOrEqual(geometry.field.bottom + 1);
-        }
-        for (const peer of geometry.peers) {
-            expect(peer.bounds.width, `${peer.name} must have width`).toBeGreaterThan(0);
-            expect(peer.bounds.height, `${peer.name} must have height`).toBeGreaterThan(0);
-            for (const { kind, bounds } of [{ kind: "field", bounds: geometry.field }, ...boxes]) {
-                const width =
-                    Math.min(bounds.right, peer.bounds.right) -
-                    Math.max(bounds.left, peer.bounds.left);
-                const height =
-                    Math.min(bounds.bottom, peer.bounds.bottom) -
-                    Math.max(bounds.top, peer.bounds.top);
-                expect(width > 1 && height > 1, `${name} ${kind} must not cover ${peer.name}`).toBe(
-                    false,
-                );
-            }
-        }
+/** The player replacement of a linked file, in its dialog: both fields and the action fit. */
+async function assertReplacePlayerDialog(page: Page) {
+    await chooseLibraryDetailAction(page, "Replace player name");
+    const dialog = page.getByRole("dialog", { name: "Replace player name", exact: true });
+    for (const name of ["Existing player name", "Replacement player name"]) {
+        const field = dialog.getByRole("textbox", { name, exact: true });
+        await field.scrollIntoViewIfNeeded();
+        await expect(field).toBeInViewport({ ratio: 1 });
+        await expect(dialog.getByText(name, { exact: true })).toBeVisible();
     }
+    await expect(dialog.getByRole("button", { name: "Replace", exact: true })).toBeDisabled();
+    await assertNothingClipped(dialog, { mode: "reachable" });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
 }
 
 for (const surface of [
@@ -2446,7 +2354,7 @@ for (const surface of [
         await row.getByText(file.name, { exact: true }).click();
         const detail = page.locator("[data-linked-collection]");
         await expect(detail).toHaveAttribute("data-linked-collection", collection.id);
-        for (const name of ["Explore", "Rebuild search index", "Add Games", "Export to PGN"]) {
+        for (const name of ["Open game", "New game", "Open database", "Add Games"]) {
             const action = detail.getByRole("button", { name, exact: true });
             // Playwright's scrollIntoViewIfNeeded (Chromium's DOM.scrollIntoViewIfNeeded) can stop a
             // pixel or two short of a padded scroller's edge, so ratio 1 would measure the harness.
@@ -2454,7 +2362,7 @@ for (const surface of [
             await expect(action).toBeInViewport({ ratio: 1 });
             await assertNothingClipped(action, { mode: "reachable" });
         }
-        await assertLinkedPlayerFields(detail);
+        await assertReplacePlayerDialog(page);
         await assertNothingClipped(detail, { mode: "reachable" });
         await assertButtonGlyphsUnclipped(detail);
         await assertNoHorizontalOverflow();
@@ -2464,7 +2372,7 @@ for (const surface of [
         await expect(page).toHaveScreenshot(`library-linked-ready-${surface.name}.png`, {
             fullPage: true,
         });
-        await detail.getByRole("button", { name: "Explore", exact: true }).click();
+        await detail.getByRole("button", { name: "Open database", exact: true }).click();
         await expect(page).toHaveURL(DATABASE_TAB_URL);
         await page.getByRole("row").filter({ hasText: first.white }).dblclick();
         await expect(page).toHaveURL("/");
@@ -2517,15 +2425,14 @@ for (const surface of [
                 "The search index is unavailable",
             );
             await expect(
-                detail.getByRole("button", { name: "Explore", exact: true }),
-            ).toBeDisabled();
+                detail.getByRole("button", { name: "Open database", exact: true }),
+            ).toHaveCount(0);
             for (const label of ["Rebuild search index", "Use selected source"]) {
                 const action = detail.getByRole("button", { name: label, exact: true });
                 await action.scrollIntoViewIfNeeded();
                 await expect(action).toBeInViewport({ ratio: 1 });
                 await assertNothingClipped(action, { mode: "reachable" });
             }
-            await assertLinkedPlayerFields(detail);
             await assertNothingClipped(detail, { mode: "reachable" });
             await assertNoHorizontalOverflow();
             await assertAccessible();
@@ -2557,7 +2464,7 @@ for (const surface of [
             await expect(
                 page
                     .locator("[data-linked-collection]")
-                    .getByRole("button", { name: "Explore", exact: true }),
+                    .getByRole("button", { name: "Open database", exact: true }),
             ).toBeEnabled();
             const call = await page.evaluate(() =>
                 window.__E2E_TAURI__
@@ -2569,7 +2476,7 @@ for (const surface of [
                 workspace: filesWorkspaceFixture.workspace,
                 source: replacement.handle,
             });
-            await assertLinkedPlayerFields(detail);
+            await assertReplacePlayerDialog(page);
             await assertNoHorizontalOverflow();
             await capture(`library-linked-${status}-recovered-${surface.name}`);
             await expect(page).toHaveScreenshot(
@@ -2620,8 +2527,7 @@ for (const surface of [
         await page.goto("/library");
         await page.getByRole("button", { name: "Choose folder", exact: true }).click();
         await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
-        await openAdvancedTools(page);
-        await page.getByRole("button", { name: "Link to a PGN file", exact: true }).click();
+        await chooseLibraryDetailAction(page, "Link to a PGN file");
         const dialog = page.getByRole("dialog", { name: "Link to a PGN file", exact: true });
         await dialog.getByRole("textbox", { name: "Source PGN", exact: true }).click();
         await page
@@ -2658,8 +2564,10 @@ for (const surface of [
         await expect(role).toContainText("Preserved original");
         await expect(role).toContainText("The database version is now the active collection");
         await expect(page.locator("[data-linked-collection]")).toHaveCount(0);
-        for (const name of ["Explore", "Rebuild search index", "Add Games", "Export to PGN"])
-            await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+        for (const name of ["New game", "Open database", "Rebuild search index", "Add Games"])
+            await expect(
+                page.locator("[data-library-detail]").getByRole("button", { name, exact: true }),
+            ).toHaveCount(0);
         const board = page.locator(".cg-wrap").first();
         await board.scrollIntoViewIfNeeded();
         await expect(board).toBeVisible();
@@ -2684,9 +2592,9 @@ for (const surface of [
         const detail = page.locator("[data-linked-collection]");
         await expect(detail).toHaveAttribute("data-linked-collection", chosen.id);
         await expect(role).toHaveCount(0);
-        const explore = detail.getByRole("button", { name: "Explore", exact: true });
-        await expect(explore).toBeEnabled();
-        await assertLinkedPlayerFields(detail);
+        const openDatabase = detail.getByRole("button", { name: "Open database", exact: true });
+        await expect(openDatabase).toBeEnabled();
+        await assertReplacePlayerDialog(page);
         await assertNothingClipped(detail, { mode: "reachable" });
         await assertNoHorizontalOverflow();
         await assertAccessible();
@@ -2721,8 +2629,7 @@ for (const surface of [
         await page.goto("/library");
         await page.getByRole("button", { name: "Choose folder", exact: true }).click();
         await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
-        await openAdvancedTools(page);
-        await page.getByRole("button", { name: "Link to a PGN file", exact: true }).click();
+        await chooseLibraryDetailAction(page, "Link to a PGN file");
         const dialog = page.getByRole("dialog", { name: "Link to a PGN file", exact: true });
         await expect(dialog).toContainText("Original versions are preserved before linking");
         for (const name of ["Source PGN", "Future authoritative version", "Name"]) {
@@ -2828,11 +2735,19 @@ test("database-files: mixed Library retains hierarchy, selection, type filters a
     await page.getByRole("textbox", { name: "Search", exact: true }).fill("");
     await collision.last().getByText(sameName, { exact: true }).click();
     await expect(openGame).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Explore", exact: true })).toBeVisible();
+    await expect(
+        page
+            .locator("[data-library-detail]")
+            .getByRole("button", { name: "Open database", exact: true }),
+    ).toBeVisible();
     await page.getByRole("textbox", { name: "File type", exact: true }).click();
     await page.getByRole("option", { name: "Repertoire", exact: true }).click();
     await expect(collision).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Explore", exact: true })).toBeVisible();
+    await expect(
+        page
+            .locator("[data-library-detail]")
+            .getByRole("button", { name: "Open database", exact: true }),
+    ).toBeVisible();
     await page.getByRole("textbox", { name: "Search", exact: true }).fill("Needle");
     const folderRow = tree.getByRole("treeitem", { name: folder.name, exact: true });
     await folderRow.getByText(folder.name, { exact: true }).click();
@@ -2845,13 +2760,15 @@ test("database-files: mixed Library retains hierarchy, selection, type filters a
     await tree.getByRole("treeitem").getByText(sameName, { exact: true }).click();
     await assertAccessible();
     await assertNoHorizontalOverflow();
-    const explore = page.getByRole("button", { name: "Explore", exact: true });
-    const buttonBox = (await explore.boundingBox())!;
-    const labelBox = (await explore.locator(".mantine-Button-label").boundingBox())!;
+    const openDatabase = page
+        .locator("[data-library-detail]")
+        .getByRole("button", { name: "Open database", exact: true });
+    const buttonBox = (await openDatabase.boundingBox())!;
+    const labelBox = (await openDatabase.locator(".mantine-Button-label").boundingBox())!;
     const centreOffset = Math.abs(
         labelBox.y + labelBox.height / 2 - (buttonBox.y + buttonBox.height / 2),
     );
-    expect(centreOffset, "Explore label must be vertically centred").toBeLessThanOrEqual(2);
+    expect(centreOffset, "Open database label must be vertically centred").toBeLessThanOrEqual(2);
     await capture("library-database-selected");
     await expect(page).toHaveScreenshot("library-database-selected.png", { fullPage: true });
     // Clear the type filter and navigate across the final file row and database peer.
@@ -3627,7 +3544,7 @@ test("database-files: metadata-only editing fits 320px and relists the chosen ty
     await page.goto("/library");
     await page.getByRole("button", { name: /choose folder/i }).click();
     await selectFilesTreeRow(page, initial.name);
-    await page.getByRole("button", { name: "Edit metadata", exact: true }).click();
+    await chooseLibraryDetailAction(page, "Edit metadata");
     const dialog = page.getByRole("dialog", { name: "Edit metadata", exact: true });
     const name = dialog.getByRole("textbox", { name: "Name", exact: true });
     await expect(name).toBeFocused();
@@ -4105,7 +4022,11 @@ test("database-files: an unfinished import stays visible with Delete and no refe
     await expect(
         page.getByRole("button", { name: "Delete", exact: true }).filter({ hasText: "Delete" }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Explore", exact: true })).toHaveCount(0);
+    await expect(
+        page
+            .locator("[data-library-detail]")
+            .getByRole("button", { name: "Open database", exact: true }),
+    ).toHaveCount(0);
     await assertNoHorizontalOverflow();
     await assertAccessible();
     await capture("database-unfinished-import");
@@ -4141,7 +4062,10 @@ test("database-files: the Library link always shows the Library and the database
     await mockScenario(databaseScenario);
     await page.goto("/library");
     await page.getByRole("button").filter({ hasText: databaseTitle }).click();
-    await page.getByRole("button", { name: "Explore", exact: true }).click();
+    await page
+        .locator("[data-library-detail]")
+        .getByRole("button", { name: "Open database", exact: true })
+        .click();
     await expect(page).toHaveURL(DATABASE_TAB_URL);
     await expect(page.getByRole("heading", { name: databaseTitle, exact: true })).toBeVisible();
     const databaseTab = page.url();

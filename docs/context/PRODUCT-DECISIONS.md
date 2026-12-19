@@ -1872,3 +1872,16 @@ finding ids and date.
 - **Ruled out:** A note such as "26 of 56 games": the number of games a tournament should have cannot be told from its games (a single or double round robin, tie-break games), and points over games played and empty cells already show a gap. Merging a tournament that a database holds under several names.
 - **Decided by the implementing session (not Felix's words):** the grid is used when at least half of all pairings were played; a match between two players has one column per game; equal points outside a grid are ordered by performance; online pools without rounds, and tables that would need more than 60 result columns or more than 8 results in one cell, show the standings only. Points stand directly after the player, so they stay in view in the narrow pane.
 - **Date:** 2026-12-18.
+
+## 2026-12-19 — One detail pane for every Library file and database
+
+- **Question:** How should the Library's right column be arranged, so that it is not a stack of unrelated buttons, and do downloaded account games belong under Files or Databases?
+- **Choice (Felix, 2026-12-19, accepting the recommendation):**
+  - Files, repertoires and databases share one header (name, type, number of games), one row of everyday actions with one gold button, and a ⋯ menu that holds everything else in groups, Delete last. Databases keep their name, description and statistics below.
+  - "Explore" becomes "Open database"; "Replace player name" moves into a dialog; Remove Duplicates and Remove Empty Games ask first; an unavailable search index keeps its warning and repair in view.
+  - Account games stay PGN files under Files ("One Library", 2026-10-04). The Files heading no longer shows the folder's name, which read as a description ("Files · Repertoire"); it is a hover hint. The type badge says "Games".
+- **Felix's words (verbatim, 2026-12-19):** "The right side, the right column doesn't look very beautiful to me. It looks a bit unstructured with too many information. And the buttons don't have a system to me." On the heading: "Because it says above files repertoire in the left column. But this is not a repertoire, these are my games. So is this correctly saved like this? Or should it rather be in databases below?" On the recommendations: "Do everything as you recommend. Full auto on a separate worktree."
+- **Supersedes in part:** "2026-12-18 — The file panel's actions match the database panel" (Rename, Move, Export to PGN, Version history and Delete as visible buttons) and the Library actions layout of the same day (Games, Manage and Advanced tools sections of the database panel). The row icons for Delete and Move stay.
+- **Ruled out:** Converting account games to databases, or listing the PGN files under Databases, where moving, renaming and folders work differently.
+- **Decided by the implementing session (not Felix's words):** a linked file's Export to PGN copies the file itself, as for every other file, instead of writing it anew from its search index; a database that cannot be read keeps a visible Delete button; a collection whose file is missing shows only its repair.
+- **Date:** 2026-12-19.

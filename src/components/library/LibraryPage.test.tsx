@@ -12,6 +12,12 @@ import {
 import { readDatabaseTabs, resetDatabaseTabs } from "@/tests/databaseTabs";
 import { workspaceListingToEntries, type Entry } from "@/components/files/file";
 import type { ManagedDatabaseInfo } from "@/utils/db";
+import {
+  chooseLibraryMenuItem,
+  libraryMenuButton,
+  libraryMenuItems,
+  openLibraryMenuItem,
+} from "@/tests/libraryMenu";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import LibraryPage from "./LibraryPage";
@@ -25,6 +31,9 @@ import { databaseHandleKey } from "@/utils/db";
 import { databaseRowAt } from "./dropTargets";
 
 const mocks = vi.hoisted(() => ({
+  exportLibraryFile: vi.fn(),
+  exportToPgn: vi.fn(async () => undefined),
+  exportDestination: { handle: { id: { id: "export" }, kind: "fileWorkspace" } },
   deleteDatabase: vi.fn(async () => undefined),
   createDatabaseFolder: vi.fn(async () => undefined),
   files: [] as Entry[] | undefined,
@@ -119,6 +128,8 @@ vi.mock("@/platform/tauri", async () => ({
     appendCollectionGames: mocks.appendCollectionGames,
     migrateLinkedCollection: mocks.migrateLinkedCollection,
     convertPgn: mocks.convertPgn,
+    issuePgnExportDestination: vi.fn(async () => mocks.exportDestination),
+    exportToPgn: mocks.exportToPgn,
     // The list refresh after a conversion; this file's `mutate` never awaits its result.
     getDatabaseWorkspace: vi.fn(() => new Promise(() => {})),
   },
@@ -133,13 +144,26 @@ vi.mock("@/utils/files", async () => ({
   ...(await vi.importActual<typeof import("@/utils/files")>("@/utils/files")),
   pickPgnFile: mocks.pickPgnFile,
 }));
+vi.mock("@/components/files/exportLibraryFile", () => ({
+  exportLibraryFile: mocks.exportLibraryFile,
+}));
+vi.mock("@/components/library/VersionHistoryModal", () => ({
+  default: () => <output data-version-history />,
+}));
 vi.mock("@/utils/openFile", () => ({ openFile: mocks.openFile }));
 vi.mock("@mantine/notifications", () => ({ notifications: { show: mocks.notify } }));
 vi.mock("@/components/files/FileCard", () => ({
-  default: ({ selected, omitNewGame }: { selected: Entry; omitNewGame?: boolean }) => (
-    <output data-file-detail data-omit-new-game={omitNewGame ? "true" : "false"}>
-      {selected.name}
-    </output>
+  default: ({
+    selected,
+    actions,
+  }: {
+    selected: Entry;
+    actions?: (fullWidth: boolean) => React.ReactNode;
+  }) => (
+    <>
+      <output data-file-detail>{selected.name}</output>
+      {actions?.(false)}
+    </>
   ),
 }));
 vi.mock("@/components/databases/PlayerSearchInput", () => ({ PlayerSearchInput: () => null }));
@@ -411,13 +435,11 @@ test("one tree distinguishes equal-name and equal-key file/database identities a
   expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual(["Same name", "Same name"]);
   await click(rows()[0]);
   expect(host.querySelector("[data-file-detail]")).not.toBeNull();
-  expect(host.querySelector("[data-file-detail]")?.getAttribute("data-omit-new-game")).toBe(
-    "false",
-  );
-  expect(button("Rename")).toBeDefined();
+  expect(await openLibraryMenuItem("Rename")).toBeDefined();
   await click(rows()[1]);
   expect(host.querySelector("[data-file-detail]")).toBeNull();
-  expect(button("Rename")).toBeUndefined();
+  expect(await openLibraryMenuItem("Merge Players")).toBeDefined();
+  expect(libraryMenuItems().map((item) => item.textContent)).not.toContain("Rename");
   expect(host.querySelector('input[value="Same name"]')).not.toBeNull();
   expect(button("Add Games")).toBeDefined();
   expect(rows().map((row) => row.getAttribute("aria-selected"))).toEqual(["false", "true"]);
@@ -428,8 +450,6 @@ test("database detail explains its actions on hover", async () => {
   for (const [name, explanation] of [
     ["New game", "Enter a new game move by move and save it to this database."],
     ["Add Games", "Import games from a PGN file into this database."],
-    ["Move", "Move this database to another folder."],
-    ["Version history", "See and restore earlier versions of this database."],
   ]) {
     await act(async () => {
       button(name).dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
@@ -441,6 +461,11 @@ test("database detail explains its actions on hover", async () => {
       ).toContain(explanation),
     );
   }
+  for (const [name, explanation] of [
+    ["Move", "Move this database to another folder."],
+    ["Version history", "See and restore earlier versions of this database."],
+  ])
+    expect((await openLibraryMenuItem(name)).getAttribute("data-tooltip")).toBe(explanation);
 });
 
 test("section counts track displayed entries and filtering without changing the tree or hidden selection", async () => {
@@ -632,13 +657,56 @@ test("a linked collection composes one Library row and opens the existing explor
   expect(rows()).toHaveLength(1);
   await click(rows()[0]);
   expect(host.querySelector("[data-file-detail]")).not.toBeNull();
-  expect(host.querySelector("[data-file-detail]")?.getAttribute("data-omit-new-game")).toBe("true");
   expect(host.querySelector("[data-linked-collection]")).not.toBeNull();
-  await vi.waitFor(() => expect(button("Explore").disabled).toBe(false));
-  await click(button("Explore"));
+  await vi.waitFor(() => expect(button("Open database").disabled).toBe(false));
+  await click(button("Open database"));
   expect(mocks.navigate).toHaveBeenCalledWith(latestTabRoute("same-id"));
-  await click(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+  await chooseLibraryMenuItem("Use as reference database");
   expect(store.get(referenceDbAtom)).toEqual(database.file);
+  expect(
+    (await openLibraryMenuItem("Use as reference database")).getAttribute("aria-checked"),
+  ).toBe("true");
+  await chooseLibraryMenuItem("Use as reference database");
+  expect(store.get(referenceDbAtom)).toBeNull();
+});
+
+test("a linked file exports the file itself and shows its repair above its games", async () => {
+  const linked: import("@/bindings").CollectionDescriptor = {
+    ...missingCollection,
+    name: file.name,
+    file: file.handle,
+    omitted: 1,
+  };
+  mocks.collections = [linked];
+  mocks.databases = [];
+  await render();
+  await click(rows()[0]);
+  expect(host.querySelector("[data-linked-collection]")!.textContent).toContain(
+    "The search index is unavailable",
+  );
+  expect(host.textContent).toContain("Games omitted from search");
+  expect(button("Rebuild search index")).toBeDefined();
+  for (const name of ["New game", "Open database", "Add Games"])
+    expect(button(name).disabled).toBe(true);
+  await chooseLibraryMenuItem("Export to PGN");
+  expect(mocks.exportLibraryFile).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ file }),
+  );
+});
+
+test("the database's menu exports it and opens its version history", async () => {
+  await click(rows()[1]);
+  expect(host.querySelector("[data-library-detail-header]")!.textContent).toContain("games");
+  await chooseLibraryMenuItem("Export to PGN");
+  await vi.waitFor(() =>
+    expect(mocks.exportToPgn).toHaveBeenCalledExactlyOnceWith(
+      database.file,
+      mocks.exportDestination.handle,
+      null,
+    ),
+  );
+  await chooseLibraryMenuItem("Version history");
+  expect(host.querySelector("[data-version-history]")).not.toBeNull();
 });
 
 test("Database-choice original keeps its selected preview and role without old index actions", async () => {
@@ -667,10 +735,17 @@ test("Database-choice original keeps its selected preview and role without old i
     "Preserved original",
   );
   expect(host.textContent).toContain("The database version is now the active collection");
-  for (const action of ["Explore", "Rebuild search index", "Add Games", "Export to PGN"])
+  for (const action of ["Open database", "Rebuild search index", "Add Games", "New game"])
     expect(button(action)).toBeUndefined();
-  expect(host.querySelector('[aria-label="Replacement player name"]')).toBeNull();
-  expect(button("Rename")).toBeDefined();
+  await openLibraryMenuItem("Rename");
+  expect(libraryMenuItems().map((item) => item.textContent)).toEqual([
+    "Rename",
+    "Edit metadata",
+    "Move",
+    "Export to PGN",
+    "Version history",
+    "Delete",
+  ]);
 });
 
 test("keyboard focus traverses both kinds and Enter opens the database by capability", async () => {
@@ -730,20 +805,28 @@ test.each(["warning", "error"])(
     await render();
     await click(rows()[0]);
     await vi.waitFor(() => expect(button("Add Games").disabled).toBe(false));
-    const from = host.querySelector<HTMLInputElement>("input.mantine-TextInput-input")!;
-    await input(from, "A player");
+    await chooseLibraryMenuItem("Replace player name");
+    const form = () => host.querySelector<HTMLInputElement>('[role="dialog"] input');
+    await input(form()!, "A player");
     await click(button("Add Games"));
     expect(mocks.appendCollectionGames).toHaveBeenCalledOnce();
+    expect(host.querySelector("[data-library-detail-header]")!.getAttribute("aria-busy")).toBe(
+      "true",
+    );
     await click(rows()[1]);
-    const inheritedPending = button("Rebuild search index").getAttribute("data-loading");
-    const inheritedForm = host.querySelector<HTMLInputElement>(
-      "input.mantine-TextInput-input",
-    )!.value;
+    const inheritedPending = host
+      .querySelector("[data-library-detail-header]")!
+      .getAttribute("aria-busy");
+    const inheritedDialog = form();
+    await vi.waitFor(() => expect(button("Add Games").disabled).toBe(false));
+    await chooseLibraryMenuItem("Replace player name");
+    const inheritedForm = form()!.value;
     await act(async () => finish());
     expect(
       host.querySelector("[data-linked-collection]")?.getAttribute("data-linked-collection"),
     ).toBe(mocks.collections[1].id);
     expect.soft(inheritedPending, "B must not inherit A loading state").toBeNull();
+    expect.soft(inheritedDialog, "A's open dialog must not stay over B").toBeNull();
     expect.soft(inheritedForm, "B must start with its own form").toBe("");
     expect
       .soft(host.textContent, "B must not display A append warning")
@@ -765,14 +848,7 @@ test.each([false, true])(
     );
     await render();
     await click(rows()[1]);
-    // Advanced tools start folded away and open on request.
-    expect(button("Advanced tools").getAttribute("aria-expanded")).toBe("false");
-    const fold = document.getElementById(button("Advanced tools").getAttribute("aria-controls")!)!;
-    for (const tool of ["Merge", "Remove Duplicates", "Remove Empty Games", "Link to a PGN file"])
-      expect(fold.contains(button(tool))).toBe(true);
-    await click(button("Advanced tools"));
-    expect(button("Advanced tools").getAttribute("aria-expanded")).toBe("true");
-    await click(button("Link to a PGN file"));
+    await chooseLibraryMenuItem("Link to a PGN file");
     await click(
       [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
         (node) => node.textContent === "Link to a PGN file",
@@ -908,6 +984,21 @@ test("file creation uses a selected folder, and a database never becomes a file 
   expect(host.querySelector("[data-import]")).not.toBeNull();
 });
 
+test("another database does not inherit an open clean-up question", async () => {
+  const other = {
+    ...database,
+    file: { ...database.file, id: { id: "other" } },
+    title: "Other title",
+  } as ManagedDatabaseInfo;
+  mocks.databases = [database, other];
+  await render();
+  await click(rows()[1]);
+  await chooseLibraryMenuItem("Remove Duplicates");
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+  await click(rows()[2]);
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+});
+
 test("switching equal-filename database handles resets settings and suppresses pending stale edits", async () => {
   const other = {
     ...database,
@@ -940,6 +1031,8 @@ test("error metadata remains selectable with delete and without healthy-only ope
   await click(rows()[1]);
   expect(host.textContent).toContain("Corrupt metadata");
   expect(button("Delete")).toBeDefined();
+  await openLibraryMenuItem("Move");
+  expect(libraryMenuItems().map((item) => item.textContent)).not.toContain("Delete");
   expect(rows()[1].querySelector('button[aria-label="Delete"]')).not.toBeNull();
   expect(button("Add Games")).toBeUndefined();
   expect(button("Open database")).toBeUndefined();
@@ -1007,7 +1100,7 @@ test("an upgrading row with a known title is shown and found under it", async ()
 
 test("a pending Delete confirmation is retired when its selected row becomes transient", async () => {
   await click(rows()[1]);
-  await click(button("Delete"));
+  await chooseLibraryMenuItem("Delete");
   expect(host.querySelector('[role="dialog"]')).not.toBeNull();
   mocks.databases = [
     {
@@ -1021,11 +1114,11 @@ test("a pending Delete confirmation is retired when its selected row becomes tra
   ];
   await render();
   expect(host.querySelector('[role="dialog"]')).toBeNull();
-  expect(button("Delete")).toBeUndefined();
+  expect(libraryMenuButton()).toBeNull();
   mocks.databases = [database];
   await render();
   expect(host.querySelector('[role="dialog"]')).toBeNull();
-  expect(button("Delete")).toBeDefined();
+  expect(libraryMenuButton()).not.toBeNull();
 });
 
 test("a Databases tree holding only empty folders is not an empty library", async () => {
@@ -1046,7 +1139,7 @@ test("empty success differs from loading and source failure", async () => {
   expect(host.textContent).toContain("Your library is empty");
   expect(host.textContent).not.toContain("Files ·");
   await act(async () => store.set(fileWorkspaceDisplayNameAtom, "Repertoire"));
-  expect(host.textContent).toContain("Files · Repertoire");
+  expect(host.textContent).toContain("Folder: Repertoire");
   await click(button("Coming from ChessBase?"));
   expect(store.get(chessBaseGuideAtom)).toBe("link");
   await act(async () => store.set(librarySearchAtom, "missing"));
@@ -1249,7 +1342,7 @@ test("the clearable type filter hides rows while retaining detail and exposes an
       label: accessibleText(node),
     })),
   ).toEqual([
-    { emoji: "♟️", label: "Game" },
+    { emoji: "♟️", label: "Games" },
     { emoji: "📖", label: "Repertoire" },
     { emoji: "🏆", label: "Tournament" },
     { emoji: "🧩", label: "Puzzle" },

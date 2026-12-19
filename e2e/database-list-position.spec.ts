@@ -65,7 +65,10 @@ async function openDatabaseFromLibrary(page: Page, { load = true } = {}) {
     else await page.getByRole("button", { name: "Back", exact: true }).click();
     await expect(page).toHaveURL("/library");
     await selectFilesTreeRow(page, gameOpeningFixture.databaseTitle);
-    await page.getByRole("button", { name: "Open database", exact: true }).click();
+    await page
+        .locator("[data-library-detail]")
+        .getByRole("button", { name: "Open database", exact: true })
+        .click();
     await expect(page).toHaveURL(DATABASE_TAB_URL);
 }
 

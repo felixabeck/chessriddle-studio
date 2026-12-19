@@ -1058,6 +1058,21 @@ export function libraryLink(page: Page) {
     return page.getByRole("link", { name: /^(Library|Bibliothek)$/, exact: true });
 }
 
+/** Opens the ⋯ menu of the Library's detail pane. */
+export async function openLibraryDetailMenu(page: Page) {
+    await page.locator("[data-library-detail-header]").getByRole("button").click();
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await waitForTransitionsSettled(page);
+    return menu;
+}
+
+export async function chooseLibraryDetailAction(page: Page, name: string) {
+    const menu = await openLibraryDetailMenu(page);
+    await menu.getByRole("menuitem", { name, exact: true }).click();
+    await expect(menu).toHaveCount(0);
+}
+
 export async function goToLibrary(page: Page) {
     await libraryLink(page).click();
 }

@@ -19,6 +19,8 @@ import {
     waitForTransitionsSettled,
     waitForFontsSettled,
     type MockScenario,
+    chooseLibraryDetailAction,
+    openLibraryDetailMenu,
 } from "./fixtures";
 
 const { workspace, openingDirectory, pgnFile } = filesWorkspaceFixture;
@@ -362,7 +364,9 @@ for (const locale of ["en-US", "de-DE"] as const) {
                             exact: true,
                         })
                         .click();
-                } else await page.getByRole("button", { name: copy[trigger], exact: true }).click();
+                } else if (action === "file")
+                    await page.getByRole("button", { name: copy[trigger], exact: true }).click();
+                else await chooseLibraryDetailAction(page, copy[trigger]!);
                 const dialog = page.getByRole("dialog");
                 const input = dialog.getByRole("textbox", {
                     name: copy["Common.Name"],
@@ -1298,10 +1302,12 @@ test("async-errors: fits a selected PGN file and its card at 320px", async ({
     await assertPageNotClipped(page);
     await assertNothingClipped(fileRow);
 
-    // By text: each tree row also carries icon-only "Verschieben" and "Löschen" buttons.
-    for (const name of ["Umbenennen", "Verschieben", "Löschen"]) {
-        await expect(page.locator("button", { hasText: new RegExp(`^${name}$`) })).toBeVisible();
-    }
+    const menu = await openLibraryDetailMenu(page);
+    for (const name of ["Umbenennen", "Verschieben", "Löschen"])
+        await expect(menu.getByRole("menuitem", { name, exact: true })).toBeVisible();
+    await assertNothingClipped(menu);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Partie öffnen", exact: true })).toBeVisible();
     await expect(page.getByText("Weiss - Schwarz")).toBeVisible();
     // Both columns with everything in them: the controls and tree, the action row and the card.
@@ -1524,11 +1530,7 @@ for (const locale of ["en-US", "de-DE"] as const) {
                 .getByRole("button", { name: copy["Files.ChooseFolder"], exact: true })
                 .click();
             await selectFilesTreeRow(page, pgnFile.name);
-            // The file pane's Delete shows its label; the tree rows' Delete is only an icon.
-            await page
-                .getByRole("button", { name: copy["Common.Delete"], exact: true })
-                .filter({ hasText: copy["Common.Delete"] })
-                .click();
+            await chooseLibraryDetailAction(page, copy["Common.Delete"]!);
             const dialog = page.getByRole("dialog", {
                 name: copy["Files.MoveToTrash"],
                 exact: true,

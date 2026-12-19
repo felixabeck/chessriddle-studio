@@ -158,7 +158,7 @@ export default function DirectoryTree({
   label?: string;
   onVisibleCount?: (count: number) => void;
   grouped?: boolean;
-  /** Display name of the listed folder, shown beside the Files heading. */
+  /** Display name of the listed folder, shown when pointing at the Files heading. */
   folderName?: string;
   /**
    * A database or database folder row was released on a database folder or on the Databases
@@ -594,13 +594,18 @@ export default function DirectoryTree({
       {grouped && visible.length > 0 ? (
         <>
           <Box role="presentation" className={libraryClasses.section} data-section="files">
-            <LibrarySectionHeading count={fileCount} icon={<FileText />}>
+            <LibrarySectionHeading
+              count={fileCount}
+              icon={<FileText />}
+              // Only as a hint: beside the heading, a folder named "Repertoire" read as what the
+              // files are.
+              hint={
+                folderName
+                  ? `${t("Library.Folder", { defaultValue: "Folder" })}: ${folderName}`
+                  : undefined
+              }
+            >
               {t("Files.Title", { defaultValue: "Files" })}
-              {folderName && (
-                <Text component="span" inherit fw={400} c="dimmed">
-                  {` · ${folderName}`}
-                </Text>
-              )}
             </LibrarySectionHeading>
             {fileCount > 0 && (
               <div

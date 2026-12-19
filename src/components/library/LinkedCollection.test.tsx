@@ -13,10 +13,16 @@ import { createRoot } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 import type { CollectionDescriptor } from "@/bindings";
+import { chooseLibraryMenuItem, libraryMenuButton } from "@/tests/libraryMenu";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
 import enUS from "@/translation/en-US.json";
-import { CollectionMigration, LinkedCollection } from "./LinkedCollection";
+import {
+  CollectionMigration,
+  LinkedCollectionActions,
+  MissingCollectionDetail,
+  useLinkedCollection,
+} from "./LinkedCollection";
 import { readDatabaseTabs, resetDatabaseTabs } from "@/tests/databaseTabs";
 
 const mocks = vi.hoisted(() => ({
@@ -24,8 +30,6 @@ const mocks = vi.hoisted(() => ({
   rebuildLinkedCollection: vi.fn(),
   appendCollectionGames: vi.fn(),
   editLinkedCollection: vi.fn(),
-  issuePgnExportDestination: vi.fn(),
-  exportToPgn: vi.fn(),
   getDatabaseWorkspace: vi.fn(),
   createWorkspaceDatabase: vi.fn(),
   restoreCollectionArchive: vi.fn(),
@@ -79,12 +83,23 @@ const originalScroll = Object.getOwnPropertyDescriptor(Element.prototype, "scrol
 const label = (key: string) => (enUS.translation as Record<string, string>)[key] ?? key;
 const button = (key: string) =>
   [...document.querySelectorAll("button")].find((node) => node.textContent === label(key))!;
+const choose = (key: string) => chooseLibraryMenuItem(label(key));
+const dialogButton = (key: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+    (node) => node.textContent === label(key),
+  )!;
 const input = (key: string) =>
   document.getElementById(
     [...document.querySelectorAll("label")].find((node) => node.textContent === label(key))!
       .htmlFor,
   ) as HTMLInputElement;
 async function fill(key: string, value: string) {
+  // A dialog's content mounts with its opening transition.
+  await vi.waitFor(() =>
+    expect([...document.querySelectorAll("label")].map((node) => node.textContent)).toContain(
+      label(key),
+    ),
+  );
   await act(async () => {
     const node = input(key);
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(node, value);
@@ -130,7 +145,6 @@ beforeEach(() => {
     indexReady: false,
     durabilityConfirmed: true,
   });
-  mocks.issuePgnExportDestination.mockResolvedValue({ handle: source.handle });
   mocks.getDatabaseWorkspace.mockResolvedValue({
     root: { id: { id: "root" }, kind: "databaseRoot" },
     displayName: "Databases",
@@ -149,15 +163,15 @@ afterEach(async () => {
   else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 });
 
-test("linked controls dispatch file-domain append, lossless export, bulk edits, rebuild and archive restore", async () => {
+test("linked controls dispatch file-domain append, confirmed bulk edits, rebuild and archive restore", async () => {
   await render(
-    <LinkedCollection
+    <MissingCollectionDetail
       collection={{ ...collection, omitted: 1 }}
       workspace={workspace}
       files={[source]}
     />,
   );
-  await act(async () => button("Databases.Explore").click());
+  await act(async () => button("Databases.OpenDatabase").click());
   const [tab] = readDatabaseTabs();
   expect(tab?.database.id.id).toBe("cache");
   expect(mocks.navigate).toHaveBeenCalledWith({
@@ -168,10 +182,15 @@ test("linked controls dispatch file-domain append, lossless export, bulk edits, 
   await act(async () => button("Databases.Settings.AddGames").click());
   expect(mocks.appendCollectionGames).toHaveBeenCalledWith(collection.id, source.handle);
   expect(host.textContent).toContain(label("Collections.CommittedPending"));
-  await act(async () => button("Databases.Settings.ExportPGN").click());
-  expect(mocks.exportToPgn).toHaveBeenCalledWith(collection.database, source.handle, null);
-  await act(async () => button("Databases.Settings.RemoveEmpty").click());
-  await act(async () => button("Databases.Settings.RemoveDup").click());
+  for (const key of ["Databases.Settings.RemoveEmpty", "Databases.Settings.RemoveDup"]) {
+    const edits = mocks.editLinkedCollection.mock.calls.length;
+    await choose(key);
+    // Asks first.
+    expect(mocks.editLinkedCollection).toHaveBeenCalledTimes(edits);
+    await vi.waitFor(() => expect(dialogButton(key)).toBeDefined());
+    await act(async () => dialogButton(key).click());
+    expect(mocks.editLinkedCollection).toHaveBeenCalledTimes(edits + 1);
+  }
   expect(mocks.editLinkedCollection).toHaveBeenCalledWith(collection.id, collection.generation, {
     kind: "cleanup",
     empty: true,
@@ -182,15 +201,21 @@ test("linked controls dispatch file-domain append, lossless export, bulk edits, 
     empty: false,
     duplicates: true,
   });
+  await choose("Collections.ReplacePlayer");
   await fill("Collections.PlayerFrom", "Player");
   await fill("Collections.PlayerTo", "Edited Player");
-  await act(async () => button("Common.Save").click());
+  mocks.editLinkedCollection.mockRejectedValueOnce(new Error("file changed"));
+  await act(async () => button("Collections.ReplacePlayer.Confirm").click());
+  // A refusal keeps the names.
+  expect(input("Collections.PlayerTo").value).toBe("Edited Player");
+  await act(async () => button("Collections.ReplacePlayer.Confirm").click());
   expect(mocks.editLinkedCollection).toHaveBeenLastCalledWith(
     collection.id,
     collection.generation,
     { kind: "renamePlayer", from: "Player", to: "Edited Player" },
   );
-  await act(async () => button("Collections.Rebuild").click());
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+  await choose("Collections.Rebuild");
   expect(mocks.rebuildLinkedCollection).toHaveBeenCalledWith(collection.id, true);
   await act(async () => button("Collections.Restore").click());
   expect(mocks.restoreCollectionArchive).toHaveBeenCalledWith(collection.id, {
@@ -200,7 +225,9 @@ test("linked controls dispatch file-domain append, lossless export, bulk edits, 
 });
 
 test("New game in ready linked detail creates the same database draft and does not append", async () => {
-  await render(<LinkedCollection collection={collection} workspace={workspace} files={[source]} />);
+  await render(
+    <MissingCollectionDetail collection={collection} workspace={workspace} files={[source]} />,
+  );
   expect(button("Databases.NewGame").disabled).toBe(false);
   await act(async () => button("Databases.NewGame").click());
   expect(
@@ -218,17 +245,24 @@ test("New game in ready linked detail creates the same database draft and does n
 });
 
 test.each(["unavailable", "retired"] as const)(
-  "New game refuses a %s linked collection",
+  "a %s linked collection offers recovery and none of its actions",
   async (status) => {
     mocks.collectionForDatabase.mockResolvedValue({ ...collection, status });
     await render(
-      <LinkedCollection
+      <MissingCollectionDetail
         collection={{ ...collection, status }}
         workspace={workspace}
         files={[source]}
       />,
     );
-    expect(button("Databases.NewGame").disabled).toBe(true);
+    for (const key of [
+      "Databases.NewGame",
+      "Databases.OpenDatabase",
+      "Databases.Settings.AddGames",
+    ])
+      expect(button(key)).toBeUndefined();
+    expect(button("Collections.Rebuild")).toBeDefined();
+    expect(libraryMenuButton()).toBeNull();
   },
 );
 
@@ -244,7 +278,9 @@ const tooltips = () =>
   [...document.querySelectorAll('[role="tooltip"]')].map((tip) => tip.textContent);
 
 test("linked detail explains New game versus Add Games on hover", async () => {
-  await render(<LinkedCollection collection={collection} workspace={workspace} files={[source]} />);
+  await render(
+    <MissingCollectionDetail collection={collection} workspace={workspace} files={[source]} />,
+  );
   for (const key of ["Databases.NewGame", "Databases.Settings.AddGames"]) {
     await hover(key);
     await vi.waitFor(() => expect(tooltips()).toContain(label(`${key}.Desc`)));
@@ -252,9 +288,11 @@ test("linked detail explains New game versus Add Games on hover", async () => {
 });
 
 test("disabled New game and Add Games still explain themselves on hover", async () => {
-  const retired = { ...collection, status: "retired" as const };
-  mocks.collectionForDatabase.mockResolvedValue(retired);
-  await render(<LinkedCollection collection={retired} workspace={workspace} files={[source]} />);
+  mocks.collectionForDatabase.mockResolvedValue({ ...collection, status: "unavailable" });
+  function LinkedActions() {
+    return <LinkedCollectionActions linked={useLinkedCollection(collection)} />;
+  }
+  await render(<LinkedActions />);
   for (const key of ["Databases.NewGame", "Databases.Settings.AddGames"]) {
     expect(button(key).disabled).toBe(true);
     await hover(key);
@@ -266,7 +304,9 @@ test("Library recovery resumes the preserved native batch without selecting or s
   const owned = { id: { id: "owned-pending-input" }, kind: "fileWorkspace" as const };
   const pending = { ...collection, pendingBatch: owned };
   mocks.collectionForDatabase.mockResolvedValue(pending);
-  await render(<LinkedCollection collection={pending} workspace={workspace} files={[source]} />);
+  await render(
+    <MissingCollectionDetail collection={pending} workspace={workspace} files={[source]} />,
+  );
   expect(host.textContent).toContain(label("Collections.PendingAppend"));
   await act(async () => button("Common.Retry").click());
   expect(mocks.appendCollectionGames).toHaveBeenCalledExactlyOnceWith(collection.id, owned);
@@ -277,9 +317,8 @@ test("unavailable linked collection requires explicit source selection and keeps
   const unavailable = { ...collection, status: "unavailable" as const };
   mocks.collectionForDatabase.mockResolvedValue(unavailable);
   await render(
-    <LinkedCollection collection={unavailable} workspace={workspace} files={[source]} />,
+    <MissingCollectionDetail collection={unavailable} workspace={workspace} files={[source]} />,
   );
-  expect(button("Databases.Explore").disabled).toBe(true);
   await select("Collections.Source", source.name);
   await act(async () => button("Collections.Relink").click());
   expect(mocks.reselectLinkedCollection).toHaveBeenCalledWith(
