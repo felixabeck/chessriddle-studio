@@ -35582,3 +35582,20 @@ Handled 2026-12-20 in cc327e4ae. Mantine's `useFocusTrap` scheduled its focus in
 * **Proof:** the spec fails in the container before and passes after.
 * **Closed 2026-12-20 in 1c550f29c (Claude Opus orchestrator, agy lens):** re-recorded the one picture. The notation header's new Move button lies behind the pop-up's bottom right corner; the pop-up itself is unchanged. The spec failed in the container before and passes after.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d25f659f76806df4cacbd7902d932e446853e8510c95031e537fcdb7e18c4a96","header_sha256":"53211970a13596cc58fe0781e21d67011d89b5c27e9776d78eb5f7fce826a2c5","header_status":"handled","input_sha256":"33f012fcbe37927b6b36964df1a1e8df341d7f28da7bec267398196a92b1232d","kind":"mutation-receipt","operation":"ed0f4c777dfef1c733cf7599a259fb1e88cc7d3dad07d39e5d53ee0a5d35fffe","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-01"],"target":"f-20261220-01","v":1} -->
+
+---
+
+## 2026-12-20 — filed through the inbox spool
+
+### A range slider loses the last movement when the handle is released within one frame
+
+* **ID:** f-20261220-02 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** behaviour
+* **Found by:** Claude Code (Opus 5.5) 2026-12-20, post-push CI wait for 4e076e7d5
+* **CI run:** 50607040804 (head 4e076e7d5, job e2e (1/3)). The same test passed on 4da2dad0d, locally on 4e076e7d5 and in 24 repeats, so the failure is intermittent.
+* **Repair owner:** 599b9fa1-68a3-4070-adb1-a245838577f5 on tuxedo-atlas, 2026-12-20T10:00:53Z
+* **Where:** `@mantine/core` RangeSlider (`onMouseUpCapture` and `onTouchEndCapture` set `thumbIndex.current = -1`); `patches/@mantine__hooks@8.3.14.patch` (`useMove`); seen in `e2e/official-ratings.spec.ts:423`.
+* **Failure scenario:** Drag a handle of a two-handle slider and release it over the track before the next frame: the handle stays where the frame before left it. In CI the Ratings period stopped at 10/11/2023, four of five mouse steps, instead of 12/2023.
+* **Defect:** `useMove` applies the pending movement on release, but its document listener runs in the bubble phase, after the slider's capture handler has forgotten which handle is held, so the movement is dropped.
+* **Next step:** end the drag in the capture phase, where the document comes before the slider.
+* **Proof:** a component test that moves and releases within one frame.
