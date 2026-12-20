@@ -35691,3 +35691,20 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 * **Next step:** scan with one `find -printf` call, and use a copy of `bash` as the running app of the test.
 * **Handled (2026-12-20):** 6973e1564 (Claude Opus 5.5, agy lenses). One `find -printf` call lists the running programs; an aborted or empty scan keeps every release. Proof: all 38 installer tests pass on Ubuntu 24.04 and as a non-root user in `ubuntu:26.04`, where the script of 20e08c138 fails the two tests that were red in CI.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"2a74a645b78f16fb2bee50cc720abefe07400c4a56dc2e4f64f39f000d9c7430","header_sha256":"361dbdb469188106e599cf724e2fecced260a96005bdafd843e58b6b20fa8cfd","header_status":"handled","input_sha256":"e123d058cb977a69312180386b140e990f5747ceeccafed4b3b31e1c680e59a2","kind":"mutation-receipt","operation":"c6c8dbf673e6779add3f37b6281d8ac89553908dc780064b1dffc539b5045610","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-07"],"target":"f-20261220-07","v":1} -->
+
+---
+
+## 2026-12-20 — filed through the inbox spool
+
+### A preparation training shows a transposed position in the file's move order, not the opponent's
+
+* **ID:** f-20261220-09 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** build · **Blocked:** felix-decision
+* **Impact class:** behaviour
+* **Where:** `src/components/panels/practice/usePracticeSession.ts` (`newPractice` replays each position along the file's own tree through `resolvePracticeCard` and `buildPracticeReplay`); `src/utils/preparationRun.ts` (a run candidate is file, chapter and position).
+* **Failure scenario:** Felix prepares against Poysti with his Dutch file (1. c4 f5 2. Nc3 Nf6 3. d3 g6 4. g3 Bg7 5. Bg2). Poysti's game went 1. c4 f5 2. g3 Nf6 3. Bg2 g6 4. Nc3 Bg7 5. d3. Since the transposition build (2026-12-20) the training asks the position after 5. Bg2, but the board reaches it by the file's moves 2. Nc3 … 5. Bg2, not by Poysti's 2. g3 … 5. d3, and nothing on the training card says that he plays it in another order. Felix had accepted "the bridge moves are played automatically in the training, with a short note 'transposes into …'".
+* **Open question:** how should the training show that the opponent reaches the position in another order?
+* **Found by:** Claude Code (Opus 5.5), build "preparation follows transpositions", 2026-12-20. The Preparation tab already shows his order with "transposes into your line"; the practice engine plays only moves that stand in the file, so his moves cannot be played there without writing them into the file.
+* **Decision:** (A) A line on the training card above the board: "In Poysti's games: 1. c4 f5 2. g3 Nf6 3. Bg2 g6 4. Nc3 Bg7 5. d3 — transposes here." The board keeps the file's moves. Small change: the run carries the move list per position, the card shows it. (B) Play his moves on the board: the practice would need a board path outside the file's tree (its replay, takeback and grading all walk the file's tree), a large change to the practice engine with the risk of touching every training. (C) Nothing in the training; the Preparation tab's note is enough.
+* **Recommend:** (A). It tells you what the opponent actually plays at the moment you train the position, and leaves the practice engine and your file untouched. The case against it: the board still shows the file's order, so the move sequence you see played is not the one you will meet over the board.
+* **Product impact:** with (A) every training position his games reach only through a transposition shows his move order on the card; with (B) the board itself plays his moves before asking; with (C) the training looks as it does today and only the Preparation tab names the transposition.
+* **Session:** Claude Code (Opus 5.5) build session, worktree prep-transposition, 2026-12-20
