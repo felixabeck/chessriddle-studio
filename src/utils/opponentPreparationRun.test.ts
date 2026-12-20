@@ -321,6 +321,7 @@ describe("paused chapters", () => {
         vi.resetAllMocks();
         mocks.refreshRepertoireIndex.mockResolvedValue(undefined);
         mocks.searchPositionsStats.mockResolvedValue([]);
+        mocks.searchPosition.mockResolvedValue([[], []]);
     });
 
     test("are left out of the files a preparation works on, which keep their colour", async () => {
