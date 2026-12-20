@@ -77,7 +77,6 @@ import {
   showEvaluationsAtom,
   readCurrentCommentOnlyAtom,
 } from "@/state/atoms";
-import { classifyTreeNodes, preparationViewForSource } from "@/utils/opponentPreparation";
 import { keyMapAtom } from "@/state/keybinds";
 import { nagGlyphs } from "@/utils/annotation";
 import { formatScore } from "@/utils/score";
@@ -133,6 +132,7 @@ import {
   useFocusLabel,
   useNotationFocus,
 } from "@/components/boards/useNotationFocus";
+import { classifyTreeNodes, preparationViewForSource } from "@/utils/preparationNotation";
 
 // Room for three inline move rows, including their padding and line boxes.
 const NOTATION_MIN_HEIGHT_REM = "9rem";
@@ -685,6 +685,10 @@ function GameNotation({
       activePreparation.opponentColor,
       activePreparationView.playedPositions,
       preparationFileColor ?? undefined,
+      {
+        removedMoves: activePreparationView.graph.removedMoves,
+        followBelow: activePreparation.scope === "all",
+      },
     );
   }, [
     activePreparation,

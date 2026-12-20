@@ -464,3 +464,35 @@ describe("routing a file deck's cards to their training targets (A10, C6)", () =
         expect(dueTrainingTarget(document, treeCards.map(later), NOW)).toBeNull();
     });
 });
+
+it("a lower tier is planned alone, whatever is due or fits the time", () => {
+    const candidate = (
+        file: string,
+        positionKey: string,
+        tier: number,
+        kind: TimedRunCandidate["kind"],
+    ): TimedRunCandidate => ({
+        file,
+        game: 0,
+        positionKey,
+        kind,
+        weight: 0.5,
+        dueAt: 0,
+        treeIndex: 0,
+        tier,
+    });
+    const candidates = [
+        candidate("a", "his-a", 0, "unseen"),
+        candidate("b", "his-b", 0, "unseen"),
+        candidate("a", "reply-a", 1, "due"),
+    ];
+    const segments: string[][] = [];
+    let left: TimedRunCandidate[] = candidates;
+    for (;;) {
+        const segment = planNextSegment(left, 10_000, 0, 0);
+        if (!segment) break;
+        segments.push(segment.positionKeys);
+        left = removeSegmentCandidates(left, segment);
+    }
+    expect(segments).toEqual([["his-a"], ["his-b"], ["reply-a"]]);
+});

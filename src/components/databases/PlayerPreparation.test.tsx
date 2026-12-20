@@ -28,7 +28,6 @@ import { installResizeObserverStub } from "@/tests/resizeObserver";
 import { chooseSelectOption } from "@/tests/select";
 import { stubScrollIntoView } from "@/tests/scrollIntoView";
 import { databaseHandleKey } from "@/utils/db";
-import { INITIAL_BOARD_STATE } from "@/utils/opponentPreparation";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { Tab } from "@/utils/tabs";
 import PersonalPlayerCard from "../home/PersonalCard";
@@ -37,6 +36,7 @@ import type { OnlineGames } from "./useOnlineGames";
 import { preparationStartDate } from "./useOpponentPreparation";
 import PlayerPreparation from "./PlayerPreparation";
 import classes from "./PlayerPreparation.module.css";
+import { INITIAL_BOARD_STATE } from "@/utils/preparationGraph";
 
 /** This test's database tab view, kept in memory. */
 const viewStore = createMemoryDatabaseViewStore("test-view");

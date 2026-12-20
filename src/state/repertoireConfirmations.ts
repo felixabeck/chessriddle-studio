@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { digest64 } from "@/utils/digest64";
 
 /**
  * Positions with several own replies the user confirmed in the Repertoire panel's list, as
@@ -15,21 +16,6 @@ export const CONFIRMATION_KEY_LENGTH = 16;
  */
 export function confirmationKey(boardState: string, sans: readonly string[]): string {
     return digest64(`${boardState}|${[...new Set(sans)].sort().join(",")}`);
-}
-
-/** A 64-bit non-cryptographic digest of `text` as 16 hexadecimal digits (two seeded 32-bit mixes). */
-function digest64(text: string): string {
-    let h1 = 0xdeadbeef;
-    let h2 = 0x41c6ce57;
-    for (let index = 0; index < text.length; index += 1) {
-        const code = text.charCodeAt(index);
-        h1 = Math.imul(h1 ^ code, 2654435761);
-        h2 = Math.imul(h2 ^ code, 1597334677);
-    }
-    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-    const hex = (value: number) => (value >>> 0).toString(16).padStart(8, "0");
-    return hex(h2) + hex(h1);
 }
 
 /** At most this many keys are kept (about 40 KB); confirming another drops the oldest. */

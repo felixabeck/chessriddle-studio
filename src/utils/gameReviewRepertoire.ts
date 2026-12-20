@@ -7,8 +7,8 @@ import {
 } from "@/state/repertoireIndex";
 import { ANNOTATION_INFO } from "./annotation";
 import type { ReviewFact } from "./gameReview";
-import { chapterOrientation } from "./opponentPreparation";
 import { type GameHeaders, getBoardState, type TreeNode } from "./treeReducer";
+import { chapterOrientation } from "@/utils/preparationNotation";
 
 /** Maximum number of repertoire candidate moves named in a deviation sentence. */
 export const MAX_REPERTOIRE_DEVIATION_MOVES = 3;

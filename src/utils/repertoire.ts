@@ -215,17 +215,30 @@ export function treeStatisticsFromCounts(results: readonly PositionCountsForFen[
     return cache;
 }
 
-function opponentMoveFrequency(parent: TreeNode, child: TreeNode, stats: TreeStatistics): number {
-    const replies = parent.children.length;
-    const dbData = stats.get(getBoardState(parent.fen));
-    const recorded = dbData?.moves ?? [];
+/**
+ * How often `san` is played at a position by its recorded games. Without recorded games each of the
+ * repertoire's `replies` counts the same; a move they lack counts as one game, so the shares of one
+ * position can add up to more than 1.
+ */
+export function recordedMoveShare(
+    entry: TreeStatisticsEntry | undefined,
+    san: string | null,
+    replies: number,
+): number {
+    const recorded = entry?.moves ?? [];
     const recordedTotal = recorded.reduce((sum, move) => sum + moveGames(move), 0);
-    if (!dbData || recorded.length === 0 || recordedTotal <= 0) {
-        return replies > 0 ? 1 / replies : 0;
-    }
-    const recordedMove = child.san ? recorded.find((move) => move.move === child.san) : undefined;
+    if (recordedTotal <= 0) return replies > 0 ? 1 / replies : 0;
+    const recordedMove = san ? recorded.find((move) => move.move === san) : undefined;
     if (!recordedMove) return 1 / recordedTotal;
     return moveGames(recordedMove) / recordedTotal;
+}
+
+function opponentMoveFrequency(parent: TreeNode, child: TreeNode, stats: TreeStatistics): number {
+    return recordedMoveShare(
+        stats.get(getBoardState(parent.fen)),
+        child.san,
+        parent.children.length,
+    );
 }
 
 function childReach(

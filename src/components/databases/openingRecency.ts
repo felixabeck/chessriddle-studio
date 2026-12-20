@@ -1,4 +1,5 @@
-import type { PositionStats, RecentGame } from "@/bindings";
+import type { PositionStats, RecentGame, YearCount } from "@/bindings";
+import type { YearCountsRow } from "@/utils/gameYears";
 import { compareRecentGames, RECENT_GAMES_LIMIT } from "@/utils/repertoire";
 
 const VISIBLE_YEAR_COUNT = 8;
@@ -60,12 +61,9 @@ export function summarizeRecentGames(openings: readonly PositionStats[]): Recent
     };
 }
 
-/** A row with yearly counts; an online explorer row has none, which counts as no dated game. */
-type YearCountsRow = { year_counts?: PositionStats["year_counts"] };
-
 /** Maps a row's `year_counts` into 9 buckets: before `firstYear`, then 8 local calendar years up to `currentYear`. */
 export function yearBuckets(
-    yearCounts: PositionStats["year_counts"],
+    yearCounts: readonly YearCount[],
     currentYear: number,
 ): { firstYear: number; counts: number[] } {
     const firstYear = currentYear - VISIBLE_YEAR_COUNT + 1;
@@ -101,17 +99,6 @@ const TREND_MIN_YEARS = 3;
 const TREND_MIN_MOVE_GAMES = 10;
 
 export type TrendPoint = { year: number; share: number };
-
-/** The latest calendar year in which any row has a game, or `null` without a dated game. */
-export function latestGameYear(openings: readonly YearCountsRow[]): number | null {
-    let latest: number | null = null;
-    for (const row of openings) {
-        for (const { year, count } of row.year_counts ?? []) {
-            if (count > 0 && year > 0 && (latest === null || year > latest)) latest = year;
-        }
-    }
-    return latest;
-}
 
 /**
  * The move's share (0–1) of the position's games in each of the visible years up to `lastYear`

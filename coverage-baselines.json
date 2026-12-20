@@ -135,10 +135,12 @@
           "src/utils/databaseGame.ts",
           "src/utils/databaseGameTree.ts",
           "src/utils/db.ts",
+          "src/utils/digest64.ts",
           "src/utils/directories.ts",
           "src/utils/fileGameWrite.ts",
           "src/utils/files.ts",
           "src/utils/gameReferences.ts",
+          "src/utils/gameYears.ts",
           "src/utils/lineTitle.ts",
           "src/utils/openFile.ts",
           "src/utils/openTreeTab.ts",
@@ -146,6 +148,8 @@
           "src/utils/pgnDate.ts",
           "src/utils/practicePosition.ts",
           "src/utils/practiceScope.ts",
+          "src/utils/preparationGraph.ts",
+          "src/utils/preparationNotation.ts",
           "src/utils/preparationRun.ts",
           "src/utils/workspaceListing.ts"
         ]

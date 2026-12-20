@@ -1,4 +1,3 @@
-import { INITIAL_FEN } from "chessops/fen";
 import dayjs from "dayjs";
 import type {
     DatabaseHandle,
@@ -9,20 +8,40 @@ import type {
 import type { FileMetadata } from "@/components/files/file";
 import type { OpponentPeriod } from "@/state/opponentLinks";
 import {
-    type IndexedRepertoireChapter,
     type IndexedRepertoireFile,
     type RepertoireChapterNode,
     readRepertoireIndex,
     refreshRepertoireIndex,
     indexedRepertoireColor,
 } from "@/state/repertoireIndex";
+import { latestGameYear } from "@/utils/gameYears";
 import { type LineTitle, lineTitleOf } from "@/utils/lineTitle";
 import { dateOrderKey } from "@/utils/pgnDate";
-import { isUserToMove } from "@/utils/practiceScope";
-import { fetchBatchStatistics, mergePositionStats } from "@/utils/repertoire";
-import { getBoardState, type TreeNode } from "@/utils/treeReducer";
+import {
+    buildPreparationGraph,
+    type DefenceChoices,
+    type GraphOccurrence,
+    type GraphPosition,
+    groupPositions,
+    pathThrough,
+    playedFirstMoves,
+    INITIAL_BOARD_STATE,
+    positionStatsGames,
+    type PreparationGraph,
+    preparationLikelihood,
+    type PreparationSelection,
+    type PreparationTicks,
+    rowGames,
+    selectPreparation,
+} from "@/utils/preparationGraph";
+import { fetchBatchStatistics, mergePositionStats, type TreeStatistics } from "@/utils/repertoire";
+import {
+    chapterOrientation,
+    type MoveKey,
+    type PreparationColor,
+    userColorForOpponent,
+} from "@/utils/preparationNotation";
 
-export type PreparationColor = "white" | "black";
 export type PreparationSource = "otb" | "online" | "both";
 
 /** Minimum-games choices of the Preparation tab, in display order. */
@@ -40,9 +59,6 @@ export function parsePreparationMinGames(value: string): PreparationMinGames {
     );
 }
 
-/** `getBoardState` key of the standard chess starting position. */
-export const INITIAL_BOARD_STATE = getBoardState(INITIAL_FEN);
-
 export type PreparationLine = {
     workspaceKey: string;
     file: FileMetadata;
@@ -56,6 +72,10 @@ export type PreparationLine = {
     startHalfMoves: number;
     games: number;
     lastPlayed: string | null;
+    /** How likely the opponent reaches the line's position (0 to 1). */
+    chance: number;
+    /** The opponent's first move the line is shown under, or `null` without one. */
+    group: MoveKey | null;
 };
 
 export type PreparationGap = {
@@ -73,10 +93,36 @@ export type PreparationGap = {
     move: string;
     games: number;
     lastPlayed: string | null;
+    /** How likely the opponent plays the move there (0 to 1). */
+    chance: number;
+};
+
+/** The opponent's first move with the lines shown under it. */
+export type PreparationGroup = {
+    /** `null`: lines without a move of the opponent. */
+    key: MoveKey | null;
+    /** The position after the first move, where a choice between defences belongs. */
+    boardState: string | null;
+    moves: readonly string[];
+    startHalfMoves: number;
+    games: number;
+    lastPlayed: string | null;
+    chance: number;
+    /** He has long played another first move: starts unticked. */
+    old: boolean;
+    /** Empty when all its lines are shown under another first move that leads there too. */
+    lines: readonly PreparationLine[];
+    /** How many positions the lines it leads to train. */
+    positions: number;
 };
 
 export type PreparationView = {
+    /** The repertoire the view was computed from, with how likely each position is. */
+    graph: PreparationGraph;
+    reach: ReadonlyMap<string, number>;
+    /** Most likely first, like the groups, the lines of a group and the gaps. */
     lines: readonly PreparationLine[];
+    groups: readonly PreparationGroup[];
     gaps: readonly PreparationGap[];
     /** Selected games that reached the standard starting position; 0 when none. */
     total: number;
@@ -84,6 +130,8 @@ export type PreparationView = {
     playedPositions: ReadonlySet<string>;
     /** Selected games reaching each played position (only positions in `playedPositions`). */
     positionGames: ReadonlyMap<string, number>;
+    /** The first moves that start unticked (`PreparationGroup.old`). */
+    oldGroups: ReadonlySet<MoveKey>;
 };
 
 export type PreparationViews = {
@@ -91,61 +139,6 @@ export type PreparationViews = {
     online: PreparationView | null;
     both: PreparationView | null;
 };
-
-export type NodePreparationStatus = "played" | "open" | "excluded";
-
-export type NodeClassification = {
-    status: NodePreparationStatus;
-    relevant: boolean;
-};
-
-export type ChapterClassification = {
-    inPreparation: boolean;
-    nodes: readonly NodeClassification[];
-};
-
-export type TreeClassification = {
-    inPreparation: boolean;
-    nodes: Map<TreeNode, NodeClassification>;
-};
-
-/** The user's colour is the opposite of the opponent's colour. */
-export function userColorForOpponent(opponentColor: PreparationColor): PreparationColor {
-    return opponentColor === "white" ? "black" : "white";
-}
-
-/**
- * A chapter's colour: its own `Orientation`, else its repertoire's colour (O2 of the three-views
- * plan), White where no repertoire is known.
- */
-export function chapterOrientation(
-    orientation: PreparationColor | undefined,
-    fileColor: PreparationColor = "white",
-): PreparationColor {
-    return orientation ?? fileColor;
-}
-
-/** Resolves the active `PreparationView` for a source, falling back to `otb` when absent. */
-export function preparationViewForSource(
-    views: PreparationViews,
-    source: PreparationSource,
-): PreparationView {
-    if (source === "online") return views.online ?? views.otb;
-    if (source === "both") return views.both ?? views.otb;
-    return views.otb;
-}
-
-function rowGames(row: PositionStats): number {
-    return row.white + row.draw + row.black + row.unknown;
-}
-
-/** Number of selected games that reached a position, including `"*"` and unknown results. */
-function positionStatsGames(rows: readonly PositionStats[] | undefined): number {
-    if (!rows || rows.length === 0) return 0;
-    let total = 0;
-    for (const row of rows) total += rowGames(row);
-    return total;
-}
 
 /** Latest `last_played` over all rows of a position's statistics, the `"*"` row included. */
 function positionStatsLastPlayed(rows: readonly PositionStats[] | undefined): string | null {
@@ -199,17 +192,6 @@ export function combinePreparationStats(
     return combined;
 }
 
-type NodeOccurrence = {
-    workspaceKey: string;
-    file: FileMetadata;
-    chapter: number;
-    chapterTitle: LineTitle;
-    nodes: readonly RepertoireChapterNode[];
-    nodeIndex: number;
-    fileOrder: number;
-    chapterOrder: number;
-};
-
 /** The name of the nearest named node at or above `index` in `nodes`, or `undefined`. */
 export function nearestPositionName(
     nodes: readonly RepertoireChapterNode[],
@@ -224,13 +206,41 @@ export function nearestPositionName(
     return undefined;
 }
 
+/** Whether the chapter itself shows the whole way to the place by the first move `group`. */
+function showsPath(graph: PreparationGraph, place: GraphOccurrence, group: MoveKey | null) {
+    return place.group === group && graph.positions.get(place.root)!.predecessors.size === 0;
+}
+
+/** The place in the files a position is shown at: one that shows the way by `group`, if any. */
+function placeIn(
+    graph: PreparationGraph,
+    { occurrences }: GraphPosition,
+    group: MoveKey | null,
+): GraphOccurrence {
+    return occurrences.find((place) => showsPath(graph, place, group)) ?? occurrences[0];
+}
+
 /**
- * The title of a line or gap at `occ` (f-20261212-08, C6): the nearest named position at or above
- * it, else its game's title.
+ * How a line or gap is shown: its chapter, and the moves of the chapter, or of another way by the
+ * first move `group` when the chapter does not show one. The title (f-20261212-08, C6) is the
+ * nearest named position at or above the place, else its game's title.
  */
-function occurrenceTitle(occ: NodeOccurrence): LineTitle {
-    const name = nearestPositionName(occ.nodes, occ.nodeIndex);
-    return name !== undefined ? { name } : occ.chapterTitle;
+function shownPlace(graph: PreparationGraph, place: GraphOccurrence, group: MoveKey | null) {
+    const { workspaceKey, file, chapters } = graph.files[place.fileIndex];
+    const chapter = chapters[place.chapterIndex];
+    const node = chapter.nodes[place.nodeIndex];
+    const name = nearestPositionName(chapter.nodes, place.nodeIndex);
+    return {
+        workspaceKey,
+        file,
+        chapter: chapter.chapter,
+        chapterTitle: name !== undefined ? { name } : lineTitleOf(chapter.headers),
+        path: node.path,
+        boardState: node.boardState,
+        ...(showsPath(graph, place, group)
+            ? movesToNode(chapter.nodes, place.nodeIndex)
+            : pathThrough(graph, node.boardState, group)),
+    };
 }
 
 type MovesFromRoot = { moves: string[]; startHalfMoves: number };
@@ -252,26 +262,56 @@ export function movesToNode(
     return { moves: reversed, startHalfMoves };
 }
 
-type SortKey = {
+type Ranked = {
+    chance: number;
     games: number;
     lastPlayed: string | null;
-    fileOrder: number;
-    chapterOrder: number;
-    nodeIndex: number;
+    group: MoveKey | null;
+    place: GraphOccurrence;
 };
 
-function comparePreparationOrder(a: SortKey, b: SortKey): number {
+/** Most likely first, then more games, then played later, then file, chapter and tree order. */
+function compareRanked(a: Ranked, b: Ranked): number {
+    if (a.chance !== b.chance) return b.chance - a.chance;
     if (a.games !== b.games) return b.games - a.games;
     const dateA = dateOrderKey(a.lastPlayed);
     const dateB = dateOrderKey(b.lastPlayed);
     if (dateA !== dateB) return dateA < dateB ? 1 : -1;
-    if (a.fileOrder !== b.fileOrder) return a.fileOrder - b.fileOrder;
-    if (a.chapterOrder !== b.chapterOrder) return a.chapterOrder - b.chapterOrder;
-    return a.nodeIndex - b.nodeIndex;
+    return (
+        a.place.fileIndex - b.place.fileIndex ||
+        a.place.chapterIndex - b.place.chapterIndex ||
+        a.place.nodeIndex - b.place.nodeIndex
+    );
 }
 
+/** A first move last played this many years before another one at the same position is old. */
+const OLD_FIRST_MOVE_YEARS = 5;
+
+/** The opponent's first moves he has given up: he played another one there years later. */
+function oldFirstMoves(
+    graph: PreparationGraph,
+    stats: ReadonlyMap<string, readonly PositionStats[]>,
+): Set<MoveKey> {
+    const old = new Set<MoveKey>();
+    for (const [key, { parent, san, child }] of graph.groupMoves) {
+        const rows = stats.get(parent) ?? [];
+        const newest = latestGameYear(rows);
+        const played = rows.filter((row) => row.move === san);
+        const own = latestGameYear(played.length > 0 ? played : (stats.get(child) ?? []));
+        if (newest !== null && own !== null && newest - own >= OLD_FIRST_MOVE_YEARS) old.add(key);
+    }
+    return old;
+}
+
+/** What a view is computed with besides the opponent's games. */
+export type PreparationModel = {
+    choices?: DefenceChoices;
+    /** The general frequencies; `null` while they are not known. */
+    reference?: TreeStatistics | null;
+};
+
 /**
- * Computes one preparation view (lines, gaps, total, played positions) from the indexed
+ * Computes one preparation view (lines, groups, gaps, total, played positions) from the indexed
  * repertoire files and one batch statistics map. A position counts as played, and an uncovered
  * move as a gap, only when at least `minGames` selected games reached it; `total` always counts
  * every selected game.
@@ -281,152 +321,183 @@ export function computePreparationView(
     opponentColor: PreparationColor,
     stats: ReadonlyMap<string, readonly PositionStats[]>,
     minGames: PreparationMinGames,
+    { choices, reference = null }: PreparationModel = {},
 ): PreparationView {
-    const userColor = userColorForOpponent(opponentColor);
+    return preparationViewOf(
+        buildPreparationGraph(files, opponentColor, choices),
+        stats,
+        minGames,
+        reference,
+    );
+}
+
+function preparationViewOf(
+    graph: PreparationGraph,
+    stats: ReadonlyMap<string, readonly PositionStats[]>,
+    minGames: PreparationMinGames,
+    reference: TreeStatistics | null,
+): PreparationView {
     const playedPositions = new Set<string>();
     const positionGames = new Map<string, number>();
-    const positionLastPlayed = new Map<string, string | null>();
-
     for (const [fen, rows] of stats) {
         const games = positionStatsGames(rows);
         if (games >= minGames) {
             playedPositions.add(fen);
             positionGames.set(fen, games);
-            positionLastPlayed.set(fen, positionStatsLastPlayed(rows));
         }
     }
 
-    const total = positionStatsGames(stats.get(INITIAL_BOARD_STATE));
+    const { reach, moveShare } = preparationLikelihood(graph, stats, reference);
+    const oldGroups = oldFirstMoves(graph, stats);
+    const waysTo = playedFirstMoves(graph, playedPositions);
+    const groupChance = (group: MoveKey | null): number => {
+        const move = group === null ? undefined : graph.groupMoves.get(group);
+        return move ? reach.get(move.parent)! * moveShare(move.parent, move.san) : 1;
+    };
+    // Shown where his games lead to it, then under a first move he still plays, then the likelier.
+    const shownGroup = (boardState: string): MoveKey | null => {
+        const played = waysTo.get(boardState);
+        const rank = (group: MoveKey | null) => [
+            played?.has(group) ? 1 : 0,
+            group === null || !oldGroups.has(group) ? 1 : 0,
+            group === null ? 0 : 1,
+            groupChance(group),
+        ];
+        return [...graph.firstMoves.get(boardState)!.keys()].reduce((best, next) => {
+            const [a, b] = [rank(best), rank(next)];
+            const differing = a.findIndex((value, index) => value !== b[index]);
+            return differing >= 0 && b[differing] > a[differing] ? next : best;
+        });
+    };
 
-    // First occurrence per position in file, chapter and tree order, plus global child/move sets
-    // across every indexed chapter of the user's colour.
-    const firstOccurrence = new Map<string, NodeOccurrence>();
-    const positionsWithPlayedChild = new Set<string>();
-    const coveredMovesByPosition = new Map<string, Set<string>>();
-    const opponentToMovePositions = new Set<string>();
-
-    for (let fileOrder = 0; fileOrder < files.length; fileOrder++) {
-        const indexedFile = files[fileOrder];
-        for (let chapterOrder = 0; chapterOrder < indexedFile.chapters.length; chapterOrder++) {
-            const chapter = indexedFile.chapters[chapterOrder];
-            if (
-                chapterOrientation(
-                    chapter.headers.orientation,
-                    indexedRepertoireColor(indexedFile),
-                ) !== userColor
-            )
-                continue;
-            const chapterTitle = lineTitleOf(chapter.headers);
-            const { nodes } = chapter;
-            for (let nodeIndex = 0; nodeIndex < nodes.length; nodeIndex++) {
-                const node = nodes[nodeIndex];
-                if (!firstOccurrence.has(node.boardState)) {
-                    firstOccurrence.set(node.boardState, {
-                        workspaceKey: indexedFile.workspaceKey,
-                        file: indexedFile.file,
-                        chapter: chapter.chapter,
-                        chapterTitle,
-                        nodes,
-                        nodeIndex,
-                        fileOrder,
-                        chapterOrder,
-                    });
-                }
-                if (
-                    playedPositions.has(node.boardState) &&
-                    !isUserToMove(node.halfMoves, userColor)
-                ) {
-                    opponentToMovePositions.add(node.boardState);
-                }
-                if (node.parent >= 0) {
-                    const parentBoard = nodes[node.parent].boardState;
-                    if (playedPositions.has(node.boardState)) {
-                        positionsWithPlayedChild.add(parentBoard);
-                    }
-                    if (node.san !== null) {
-                        let covered = coveredMovesByPosition.get(parentBoard);
-                        if (!covered) {
-                            covered = new Set();
-                            coveredMovesByPosition.set(parentBoard, covered);
-                        }
-                        covered.add(node.san);
-                    }
-                }
-            }
-        }
-    }
-
-    const rawLines: (PreparationLine & SortKey)[] = [];
-    const rawGaps: (PreparationGap & SortKey)[] = [];
-
-    for (const [boardState, occ] of firstOccurrence) {
+    const rankedLines: Ranked[] = [];
+    const rankedGaps: (Ranked & { move: string })[] = [];
+    for (const boardState of graph.order) {
         const games = positionGames.get(boardState);
         if (games === undefined) continue;
-        const node = occ.nodes[occ.nodeIndex];
-        let cachedMoves: MovesFromRoot | null = null;
-        const getMoves = () => (cachedMoves ??= movesToNode(occ.nodes, occ.nodeIndex));
-        const chapterTitle = occurrenceTitle(occ);
-
-        if (!positionsWithPlayedChild.has(boardState)) {
-            rawLines.push({
-                workspaceKey: occ.workspaceKey,
-                file: occ.file,
-                chapter: occ.chapter,
-                chapterTitle,
-                path: node.path,
-                boardState,
-                ...getMoves(),
-                games,
-                lastPlayed: positionLastPlayed.get(boardState) ?? null,
-                fileOrder: occ.fileOrder,
-                chapterOrder: occ.chapterOrder,
-                nodeIndex: occ.nodeIndex,
+        const position = graph.positions.get(boardState)!;
+        const group = shownGroup(boardState);
+        const place = placeIn(graph, position, group);
+        const chance = reach.get(boardState)!;
+        if (![...position.moves.values()].some((child) => playedPositions.has(child))) {
+            const lastPlayed = positionStatsLastPlayed(stats.get(boardState));
+            rankedLines.push({ group, place, games, lastPlayed, chance });
+        }
+        if (position.userToMove) continue;
+        for (const row of stats.get(boardState) ?? []) {
+            const moveGames = rowGames(row);
+            if (row.move === "*" || moveGames < minGames || position.covered.has(row.move)) {
+                continue;
+            }
+            rankedGaps.push({
+                move: row.move,
+                group,
+                place,
+                games: moveGames,
+                lastPlayed: row.last_played,
+                chance: chance * moveShare(boardState, row.move),
             });
         }
-
-        if (opponentToMovePositions.has(boardState)) {
-            const covered = coveredMovesByPosition.get(boardState);
-            for (const row of stats.get(boardState) ?? []) {
-                if (row.move === "*") continue;
-                const moveGames = rowGames(row);
-                if (moveGames < minGames) continue;
-                if (covered?.has(row.move)) continue;
-                rawGaps.push({
-                    workspaceKey: occ.workspaceKey,
-                    file: occ.file,
-                    chapter: occ.chapter,
-                    chapterTitle,
-                    path: node.path,
-                    boardState,
-                    ...getMoves(),
-                    move: row.move,
-                    games: moveGames,
-                    lastPlayed: row.last_played,
-                    fileOrder: occ.fileOrder,
-                    chapterOrder: occ.chapterOrder,
-                    nodeIndex: occ.nodeIndex,
-                });
-            }
-        }
     }
+    rankedLines.sort(compareRanked);
+    rankedGaps.sort(compareRanked);
 
-    rawLines.sort(comparePreparationOrder);
-    rawGaps.sort(comparePreparationOrder);
+    const lines = rankedLines.map(
+        ({ group, place, games, lastPlayed, chance }): PreparationLine => ({
+            ...shownPlace(graph, place, group),
+            games,
+            lastPlayed,
+            chance,
+            group,
+        }),
+    );
 
-    const lines: PreparationLine[] = rawLines.map(
-        ({ fileOrder: _f, chapterOrder: _c, nodeIndex: _n, ...line }) => line,
-    );
-    const gaps: PreparationGap[] = rawGaps.map(
-        ({ fileOrder: _f, chapterOrder: _c, nodeIndex: _n, ...gap }) => gap,
-    );
+    const linesOf = new Map<MoveKey | null, PreparationLine[]>();
+    for (const line of lines) {
+        const known = linesOf.get(line.group);
+        if (known) known.push(line);
+        else linesOf.set(line.group, [line]);
+    }
+    // A first move he played stays visible when all its lines are shown under another one.
+    for (const [key, { child }] of graph.groupMoves) {
+        if (!linesOf.has(key) && playedPositions.has(child)) linesOf.set(key, []);
+    }
+    const groups = [...linesOf].map(([key, groupLines]): PreparationGroup => {
+        const belongs = (at: string) => waysTo.get(at)?.has(key) === true;
+        const ends = new Set(
+            lines
+                .filter((line) => line.group === key || belongs(line.boardState))
+                .map((line) => line.boardState),
+        );
+        const shared = {
+            key,
+            lines: groupLines,
+            positions: groupPositions({ graph, playedPositions }, ends, belongs).size,
+            chance: groupChance(key),
+            old: key !== null && oldGroups.has(key),
+        };
+        if (key === null) {
+            return {
+                ...shared,
+                boardState: null,
+                moves: [],
+                startHalfMoves: 0,
+                games: groupLines.reduce((sum, line) => sum + line.games, 0),
+                lastPlayed: groupLines.reduce<string | null>(
+                    (latest, line) =>
+                        dateOrderKey(line.lastPlayed) > dateOrderKey(latest)
+                            ? line.lastPlayed
+                            : latest,
+                    null,
+                ),
+            };
+        }
+        const boardState = graph.groupMoves.get(key)!.child;
+        return {
+            ...shared,
+            boardState,
+            ...pathThrough(graph, boardState, key),
+            games: positionGames.get(boardState) ?? 0,
+            lastPlayed: positionStatsLastPlayed(stats.get(boardState)),
+        };
+    });
+    groups.sort((a, b) => b.chance - a.chance);
 
     return {
+        graph,
+        reach,
         lines,
-        gaps,
-        total,
+        groups,
+        gaps: rankedGaps.map(
+            ({ group, place, move, games, lastPlayed, chance }): PreparationGap => ({
+                ...shownPlace(graph, place, group),
+                move,
+                games,
+                lastPlayed,
+                chance,
+            }),
+        ),
+        total: positionStatsGames(stats.get(INITIAL_BOARD_STATE)),
         playedPositions,
         positionGames,
+        oldGroups,
     };
+}
+
+/** What the ticks train in a view (`selectPreparation`). */
+export function preparationSelection(
+    view: PreparationView,
+    ticks: PreparationTicks,
+): PreparationSelection {
+    return selectPreparation(
+        {
+            graph: view.graph,
+            playedPositions: view.playedPositions,
+            linePositions: view.lines.map((line) => line.boardState),
+            oldGroups: view.oldGroups,
+        },
+        ticks,
+    );
 }
 
 /**
@@ -439,133 +510,16 @@ export function computePreparationViews(
     otbStats: ReadonlyMap<string, readonly PositionStats[]>,
     onlineStats: ReadonlyMap<string, readonly PositionStats[]> | null,
     minGames: PreparationMinGames,
+    { choices, reference = null }: PreparationModel = {},
 ): PreparationViews {
-    const otb = computePreparationView(files, opponentColor, otbStats, minGames);
-    if (!onlineStats) {
-        return { otb, online: null, both: null };
-    }
-    const online = computePreparationView(files, opponentColor, onlineStats, minGames);
-    const both = computePreparationView(
-        files,
-        opponentColor,
-        combinePreparationStats(otbStats, onlineStats),
-        minGames,
-    );
-    return { otb, online, both };
-}
-
-function nextNodeStatus(
-    isPlayed: boolean,
-    parentStatus: NodePreparationStatus | null,
-    parentIsUserToMove: boolean,
-): NodePreparationStatus {
-    if (isPlayed) return "played";
-    if (parentStatus === null) return "excluded";
-    if (parentStatus === "played") return parentIsUserToMove ? "open" : "excluded";
-    return parentStatus;
-}
-
-/**
- * Classifies every node of an indexed chapter (played / open / excluded / relevant).
- * A chapter whose orientation is not the user's colour, or that has no played node, has
- * `inPreparation: false`.
- */
-export function classifyChapterNodes(
-    chapter: Pick<IndexedRepertoireChapter, "headers" | "nodes">,
-    opponentColor: PreparationColor,
-    playedPositions: ReadonlySet<string>,
-    /** The colour of the chapter's repertoire: a chapter without its own takes it. */
-    fileColor: PreparationColor = "white",
-): ChapterClassification {
-    const userColor = userColorForOpponent(opponentColor);
-    const { nodes } = chapter;
-    if (chapterOrientation(chapter.headers.orientation, fileColor) !== userColor) {
-        return {
-            inPreparation: false,
-            nodes: nodes.map(() => ({ status: "excluded", relevant: false })),
-        };
-    }
-
-    const classifications: NodeClassification[] = new Array(nodes.length);
-    let inPreparation = false;
-
-    for (let i = 0; i < nodes.length; i++) {
-        const node = nodes[i];
-        const isPlayed = playedPositions.has(node.boardState);
-        if (isPlayed) inPreparation = true;
-        const parentStatus = node.parent >= 0 ? classifications[node.parent].status : null;
-        const parentIsUser =
-            node.parent >= 0 ? isUserToMove(nodes[node.parent].halfMoves, userColor) : false;
-        const status = nextNodeStatus(isPlayed, parentStatus, parentIsUser);
-        classifications[i] = { status, relevant: status === "played" || status === "open" };
-    }
-
-    // Propagate relevance upward: nodes are in pre-order, so `parent < i` always holds.
-    for (let i = nodes.length - 1; i >= 0; i--) {
-        if (classifications[i].relevant && nodes[i].parent >= 0) {
-            classifications[nodes[i].parent].relevant = true;
-        }
-    }
-
+    const graph = buildPreparationGraph(files, opponentColor, choices);
+    const view = (stats: ReadonlyMap<string, readonly PositionStats[]>) =>
+        preparationViewOf(graph, stats, minGames, reference);
+    if (!onlineStats) return { otb: view(otbStats), online: null, both: null };
     return {
-        inPreparation,
-        nodes: classifications,
-    };
-}
-
-/**
- * Classifies every node of a live `TreeNode` tree against the preparation's played positions, so
- * notation filtering follows live tree edits without a new search.
- */
-export function classifyTreeNodes(
-    root: TreeNode,
-    orientation: PreparationColor | undefined,
-    opponentColor: PreparationColor,
-    playedPositions: ReadonlySet<string>,
-    /** The colour of the tree's repertoire: a tree without its own takes it. */
-    fileColor: PreparationColor = "white",
-): TreeClassification {
-    const userColor = userColorForOpponent(opponentColor);
-    const nodes = new Map<TreeNode, NodeClassification>();
-    if (chapterOrientation(orientation, fileColor) !== userColor) {
-        const stack: TreeNode[] = [root];
-        while (stack.length > 0) {
-            const current = stack.pop()!;
-            nodes.set(current, { status: "excluded", relevant: false });
-            for (const child of current.children) stack.push(child);
-        }
-        return { inPreparation: false, nodes };
-    }
-
-    let inPreparation = false;
-    const postOrder: { node: TreeNode; parent: TreeNode | null }[] = [];
-    const stack: { node: TreeNode; parent: TreeNode | null }[] = [{ node: root, parent: null }];
-
-    while (stack.length > 0) {
-        const item = stack.pop()!;
-        const { node, parent } = item;
-        const isPlayed = playedPositions.has(getBoardState(node.fen));
-        if (isPlayed) inPreparation = true;
-        const parentStatus = parent ? nodes.get(parent)!.status : null;
-        const parentIsUser = parent ? isUserToMove(parent.halfMoves, userColor) : false;
-        const status = nextNodeStatus(isPlayed, parentStatus, parentIsUser);
-        nodes.set(node, { status, relevant: status === "played" || status === "open" });
-        postOrder.push(item);
-        for (let i = node.children.length - 1; i >= 0; i--) {
-            stack.push({ node: node.children[i], parent: node });
-        }
-    }
-
-    for (let i = postOrder.length - 1; i >= 0; i--) {
-        const { node, parent } = postOrder[i];
-        if (parent && nodes.get(node)!.relevant) {
-            nodes.get(parent)!.relevant = true;
-        }
-    }
-
-    return {
-        inPreparation,
-        nodes,
+        otb: view(otbStats),
+        online: view(onlineStats),
+        both: view(combinePreparationStats(otbStats, onlineStats)),
     };
 }
 

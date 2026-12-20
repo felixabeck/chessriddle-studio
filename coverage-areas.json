@@ -163,6 +163,8 @@
         "src/utils/databaseGameTree.ts",
         "src/utils/pgnDate.ts",
         "src/utils/gameReferences.ts",
+        "src/utils/gameYears.ts",
+        "src/utils/digest64.ts",
         "src/utils/directories.ts",
         "src/utils/files.ts",
         "src/utils/fileGameWrite.ts",
@@ -172,6 +174,8 @@
         "src/utils/opponentPreparation.ts",
         "src/utils/practicePosition.ts",
         "src/utils/practiceScope.ts",
+        "src/utils/preparationGraph.ts",
+        "src/utils/preparationNotation.ts",
         "src/utils/preparationRun.ts",
         "src/utils/workspaceListing.ts"
       ]

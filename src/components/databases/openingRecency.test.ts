@@ -1,12 +1,7 @@
+import { latestGameYear } from "@/utils/gameYears";
 import { expect, test } from "vitest";
 import type { PositionStats, RecentGame } from "@/bindings";
-import {
-    latestGameYear,
-    moveTrend,
-    sectionYearTotals,
-    summarizeRecentGames,
-    yearBuckets,
-} from "./openingRecency";
+import { moveTrend, sectionYearTotals, summarizeRecentGames, yearBuckets } from "./openingRecency";
 
 function statsRow(
     move: string,

@@ -26,11 +26,11 @@ import { fileDeckKey, resetPracticeMigrationForTests } from "@/state/practiceSto
 import type { RepertoireChapterNode, RepertoireSnapshot } from "@/state/repertoireIndex";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 import { installResizeObserverStub } from "@/tests/resizeObserver";
-import { INITIAL_BOARD_STATE } from "@/utils/opponentPreparation";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { Position } from "@/utils/practicePosition";
 import type { Tab } from "@/utils/tabs";
 import PlayerPreparation from "./PlayerPreparation";
+import { INITIAL_BOARD_STATE } from "@/utils/preparationGraph";
 
 const harness = vi.hoisted(() => ({
   store: null as ReturnType<typeof createStore> | null,
@@ -429,7 +429,15 @@ describe("PlayerPreparation training run", () => {
   };
 
   test("disables Train these lines with a reason when the preparation has no trainable candidate", async () => {
-    // Only the root (opponent to move) is played -> no user-to-move continuing node in scope.
+    // The only chapter stops after the opponent's first move: no answer to train.
+    const snapshot = twoChapterSnapshot();
+    const [file] = snapshot.files;
+    harness.readRepertoireIndex.mockReturnValue({
+      ...snapshot,
+      files: [
+        { ...file, chapters: [{ ...file.chapters[0], nodes: file.chapters[0].nodes.slice(0, 2) }] },
+      ],
+    });
     harness.fetchBatchStatistics.mockResolvedValue(
       new Map([[INITIAL_BOARD_STATE, [statRow("e4", 5)]]]),
     );
@@ -465,6 +473,14 @@ describe("PlayerPreparation training run", () => {
         path: [i],
         halfMoves: 1,
         hasContinuation: true,
+      });
+      manyNodes.push({
+        boardState: `pos-answer-${i} w - -`,
+        parent: manyNodes.length - 1,
+        san: "c5",
+        path: [i, 0],
+        halfMoves: 2,
+        hasContinuation: false,
       });
       stats.set(pos, [statRow("c5", 5 - i)]);
     }
@@ -519,13 +535,8 @@ describe("PlayerPreparation training run", () => {
     const launch = store.get(timedRunLaunchAtom)!;
     // 1 due + 4 unseen (exceeding practiceNewPerSessionAtom = 2 -> all 5 stay).
     expect(launch.candidates).toHaveLength(5);
-    expect(launch.candidates[0]).toMatchObject({
-      file: keyA,
-      game: 0,
-      positionKey: "pos-black-0 b - -",
-      kind: "due",
-    });
-    expect(launch.candidates.slice(1).every((c) => c.kind === "unseen")).toBe(true);
+    const due = launch.candidates.filter((candidate) => candidate.kind === "due");
+    expect(due).toMatchObject([{ file: keyA, game: 0, positionKey: "pos-black-0 b - -" }]);
     expect(launch.chapters).toEqual([{ file: keyA, game: 0, metadata: repFileA }]);
 
     // Notification reports 1 chapter left out.

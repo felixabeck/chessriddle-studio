@@ -13,14 +13,15 @@ import { databaseHandleKey } from "@/utils/db";
 import {
     computePreparationViews,
     DEFAULT_PREPARATION_MIN_GAMES,
-    type PreparationColor,
     type PreparationMinGames,
     type PreparationSource,
     type EmptyRepertoireReason,
     runOpponentPreparation,
 } from "@/utils/opponentPreparation";
+import { DEFAULT_PREPARATION_SCOPE } from "@/utils/preparationRun";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { OnlineGames } from "./useOnlineGames";
+import type { PreparationColor } from "@/utils/preparationNotation";
 
 export { preparationStartDate } from "@/utils/opponentPreparation";
 export type { EmptyRepertoireReason };
@@ -231,6 +232,7 @@ export function useOpponentPreparation({
                 period,
                 source: nextSource,
                 minGames: runMinGames,
+                scope: DEFAULT_PREPARATION_SCOPE,
                 views,
                 stats: { otb: result.otbStats, online: result.onlineStats },
                 files: result.files,

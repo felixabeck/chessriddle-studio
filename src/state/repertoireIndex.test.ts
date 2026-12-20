@@ -785,3 +785,11 @@ describe("the Coach's look-up under overlap (f-20261212-07, O12)", () => {
         expect(answer.text).toContain("As Black:");
     });
 });
+
+test("the index keeps which moves are marked as a mistake", async () => {
+    games = { Marked: ["1. e4 f6 $4 (1... c5) 2. d4 $6 (2. Nf3 $1) *"] };
+    serve([file("Marked", "repertoire", 1)]);
+    await refreshRepertoireIndex(workspace);
+    const { nodes } = readRepertoireIndex(workspace)!.files[0].chapters[0];
+    expect(nodes.filter((node) => node.mistake).map((node) => node.san)).toEqual(["f6", "d4"]);
+});

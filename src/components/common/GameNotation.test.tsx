@@ -9,6 +9,8 @@ import { createTreeStore, type TreeStore } from "@/state/store/tree";
 import type { FileOccurrenceLookup } from "@/state/transpositionTarget";
 import { TreeStateContext } from "./TreeStateContext";
 import { createNode, defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
+import { buildPreparationGraph } from "@/utils/preparationGraph";
+import { moveKey } from "@/utils/preparationNotation";
 import { openingLine } from "@/utils/tests/openingLine";
 import { removeFileFreshness, setFileFreshness } from "@/state/fileFreshness";
 import {
@@ -3338,6 +3340,16 @@ describe("collapse and expand all side lines", () => {
   });
 });
 
+/** The parts of a preparation view the notation does not read beyond the removed moves. */
+function emptyModel(removedMoves: ReadonlySet<string> = new Set()) {
+  return {
+    graph: { ...buildPreparationGraph([], "white"), removedMoves },
+    reach: new Map<string, number>(),
+    groups: [],
+    oldGroups: new Set<string>(),
+  };
+}
+
 describe("opponent preparation notation filtering", () => {
   function makePrep(
     played: string[],
@@ -3349,6 +3361,7 @@ describe("opponent preparation notation filtering", () => {
       total: 10,
       playedPositions: new Set(played),
       positionGames: new Map(played.map((fen) => [fen, 1])),
+      ...emptyModel(),
     };
     return {
       id: "prep-1",
@@ -3360,6 +3373,7 @@ describe("opponent preparation notation filtering", () => {
       period: 3,
       source: "otb",
       minGames: 1,
+      scope: "all",
       stats: { otb: new Map(), online: null },
       views: { otb: emptyView, online: null, both: null },
       files: [],
@@ -3603,6 +3617,47 @@ describe("opponent preparation notation filtering", () => {
     },
   );
 
+  test("below his games the notation follows the repertoire only in the widest scope, and never a defence taken out", async () => {
+    // Black repertoire: 1. e4 c5 (1... e5 2. Nf3 Nc6 (2... d6)) 2. Nf3
+    store.getState().makeMoves({ payload: ["e4", "c5", "Nf3"] });
+    store.getState().goToMove([0]);
+    store.getState().makeMoves({ payload: ["e5", "Nf3", "Nc6"] });
+    store.getState().goToMove([0, 1, 0]);
+    store.getState().makeMoves({ payload: ["d6"] });
+    store.getState().goToStart();
+    await act(async () => {
+      store.getState().setHeaders({ ...store.getState().headers, orientation: "black" });
+    });
+    const { root: start } = store.getState();
+    const e4 = start.children[0];
+    const played = [start, e4].map((node) => getBoardState(node.fen));
+    prepState.view = { preparationId: "prep-1", landing: null, showAllLines: false };
+    const show = async (
+      scope: import("@/utils/preparationRun").PreparationScope,
+      removed: string[] = [],
+    ) => {
+      const prep = makePrep(played, { scope });
+      const otb = { ...prep.views.otb, ...emptyModel(new Set(removed)) };
+      await act(async () => {
+        prepState.preparation = { ...prep, views: { ...prep.views, otb } };
+        prepState.notify();
+      });
+    };
+    await show("all");
+    await renderTopBar();
+    expect(host.querySelector('[data-node="e5"]')).not.toBeNull();
+    expect(host.querySelector('[data-node="d6"]')).not.toBeNull();
+
+    for (const scope of ["fill", "strict"] as const) {
+      await show(scope);
+      expect(host.querySelector('[data-node="e5"]')).not.toBeNull();
+      expect(host.querySelector('[data-node="d6"]')).toBeNull();
+    }
+
+    await show("all", [moveKey(getBoardState(e4.fen), "e5")]);
+    expect(host.querySelector('[data-node="e5"]')).toBeNull();
+  });
+
   test("follows live tree edits without a new search", async () => {
     const { e4, c5 } = setupVariedTree();
     prepState.preparation = makePrep([getBoardState(e4.fen), getBoardState(c5.fen)]);
@@ -3692,6 +3747,7 @@ describe("opponent preparation notation filtering", () => {
         total: 10,
         playedPositions: new Set(keys),
         positionGames: new Map(keys.map((k) => [k, 1])),
+        ...emptyModel(),
       };
     };
 
@@ -4433,9 +4489,17 @@ describe("repertoire view: focus and folding", () => {
       period: 3,
       source: "otb",
       minGames: 1,
+      scope: "all",
       stats: { otb: new Map(), online: null },
       views: {
-        otb: { lines: [], gaps: [], total: 10, playedPositions: played, positionGames: new Map() },
+        otb: {
+          lines: [],
+          gaps: [],
+          total: 10,
+          playedPositions: played,
+          positionGames: new Map(),
+          ...emptyModel(),
+        },
         online: null,
         both: null,
       },

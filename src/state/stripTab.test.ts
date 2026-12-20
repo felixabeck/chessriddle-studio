@@ -116,6 +116,7 @@ describe("selectStripTab", () => {
             period: null,
             source: "otb",
             minGames: 1,
+            scope: "fill",
             views: { gaps: [], lines: [] } as unknown as StoredOpponentPreparation["views"],
             stats: { otb: new Map(), online: null },
             files: [],

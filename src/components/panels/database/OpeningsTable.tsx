@@ -1,3 +1,4 @@
+import { latestGameYear } from "@/utils/gameYears";
 import { Group, Text, Tooltip } from "@mantine/core";
 import cx from "clsx";
 import { ChevronUp, ChevronsUpDown } from "lucide-react";
@@ -13,11 +14,7 @@ import { useFormatSan } from "@/hooks/useFormatSan";
 import type { ExplorerColumnId } from "@/state/atoms";
 import type { Opening } from "@/utils/db";
 import { formatNumber, formatSignedTenths } from "@/utils/format";
-import {
-  latestGameYear,
-  moveTrend,
-  sectionYearTotals,
-} from "@/components/databases/openingRecency";
+import { moveTrend, sectionYearTotals } from "@/components/databases/openingRecency";
 import BookMoveMarks, { hasBookMarks } from "./BookMoveMarks";
 import MoveTrend from "./MoveTrend";
 import {

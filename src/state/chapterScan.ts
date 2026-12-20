@@ -1,3 +1,4 @@
+import { hasMistakeNag } from "@/utils/annotation";
 import { parsePGNWithLossReport } from "@/utils/chess";
 import { positionFromFen } from "@/utils/chessops";
 import { getBoardState, treeIterator, type GameHeaders } from "@/utils/treeReducer";
@@ -14,6 +15,8 @@ export type ChapterPosition = {
     san: string | null;
     /** The node's position name (`[%crname]`), absent when it has none. */
     positionName?: string;
+    /** Present when the move carries a mistake mark (`hasMistakeNag`). */
+    mistake?: true;
 };
 
 export type ChapterScanResult = {
@@ -58,6 +61,7 @@ export async function scanChapterPositions(
             halfMoves: node.halfMoves,
             san: node.san,
             ...(node.positionName !== undefined ? { positionName: node.positionName } : {}),
+            ...(hasMistakeNag(node.nags) ? { mistake: true as const } : {}),
         });
         if (shouldContinue === false) break;
     }

@@ -36,7 +36,6 @@ import { answerReviewTool } from "@/utils/coach/reviewRequestTools";
 import { databaseHandleKey, getDatabases } from "@/utils/db";
 import { formatNumberedMove, numberMoves } from "@/utils/format";
 import {
-    chapterOrientation,
     DEFAULT_PREPARATION_MIN_GAMES,
     movesToNode,
     PREPARATION_MIN_GAMES_OPTIONS,
@@ -48,6 +47,7 @@ import {
 import type { Position } from "@/utils/practicePosition";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
 import { getBoardState } from "@/utils/treeReducer";
+import { chapterOrientation } from "@/utils/preparationNotation";
 
 /** Most bytes of the overview; must match `MAX_OVERVIEW_BYTES` in `personal_overview.rs`. */
 export const MAX_OVERVIEW_BYTES = 4 * 1024;
@@ -347,6 +347,11 @@ function preparationMinGames(requested: number | null | undefined): PreparationM
     return fitting.at(-1) ?? PREPARATION_MIN_GAMES_OPTIONS[0];
 }
 
+function chanceText(chance: number): string {
+    const percent = Math.round(chance * 100);
+    return percent < 1 ? "below 1 %" : `${percent} %`;
+}
+
 function preparationLineText(
     line: PreparationLine,
     cards: ReadonlyMap<string, FilePractice["cards"]>,
@@ -354,18 +359,18 @@ function preparationLineText(
     // The practice card at the line's last position, when the player practises it.
     const card = cards.get(line.workspaceKey)?.get(line.boardState);
     const title = clean(line.chapterTitle.name ?? `Chapter ${line.chapter + 1}`);
-    return `- "${clean(line.file.name)}", ${title}: ${numberedLine(line.moves, line.startHalfMoves)} — ${line.games} games, last ${line.lastPlayed ?? "unknown"}${card ? `; practice card: ${cardText(card)}` : ""}`;
+    return `- "${clean(line.file.name)}", ${title}: ${numberedLine(line.moves, line.startHalfMoves)} — chance ${chanceText(line.chance)}, ${line.games} games, last ${line.lastPlayed ?? "unknown"}${card ? `; practice card: ${cardText(card)}` : ""}`;
 }
 
 function preparationText(
     view: PreparationView,
     cards: ReadonlyMap<string, FilePractice["cards"]>,
 ): string[] {
-    const lines = [...view.lines].sort((a, b) => b.games - a.games).slice(0, MAX_LISTED);
-    const gaps = [...view.gaps].sort((a, b) => b.games - a.games).slice(0, MAX_LISTED);
+    const lines = view.lines.slice(0, MAX_LISTED);
+    const gaps = view.gaps.slice(0, MAX_LISTED);
     return [
         `The opponent's games from the starting position: ${view.total}.`,
-        "Most likely lines of the player's repertoire:",
+        "The player's repertoire lines, most likely first (the chance assumes the player plays the repertoire; newer games count more):",
         ...(lines.length > 0
             ? lines.map((line) => preparationLineText(line, cards))
             : ["- none reached"]),
@@ -373,7 +378,7 @@ function preparationText(
         ...(gaps.length > 0
             ? gaps.map(
                   (gap) =>
-                      `- "${clean(gap.file.name)}" after ${numberedLine(gap.moves, gap.startHalfMoves) || "the start"}: ${gap.move} — ${gap.games} games, last ${gap.lastPlayed ?? "unknown"}`,
+                      `- "${clean(gap.file.name)}" after ${numberedLine(gap.moves, gap.startHalfMoves) || "the start"}: ${gap.move} — chance ${chanceText(gap.chance)}, ${gap.games} games, last ${gap.lastPlayed ?? "unknown"}`,
               )
             : ["- none"]),
     ];

@@ -4,12 +4,13 @@ import type { PositionStats } from "@/bindings";
 import type { OpponentPeriod } from "@/state/opponentLinks";
 import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
 import type {
-    PreparationColor,
     PreparationMinGames,
     PreparationSource,
     PreparationViews,
 } from "@/utils/opponentPreparation";
+import type { PreparationScope } from "@/utils/preparationRun";
 import { tabAtomFamily } from "./tabFamilies";
+import type { PreparationColor } from "@/utils/preparationNotation";
 
 /** Identity fields that determine whether a stored preparation matches the current selection. */
 export type PreparationIdentity = {
@@ -62,6 +63,8 @@ export type StoredOpponentPreparation = {
         otb: ReadonlyMap<string, readonly PositionStats[]>;
         online: ReadonlyMap<string, readonly PositionStats[]> | null;
     };
+    /** What is trained after the opponent's own lines; the folded notation follows it too. */
+    scope: PreparationScope;
     /** Repertoire snapshot files this preparation was matched against (reference, not a copy). */
     files: readonly IndexedRepertoireFile[];
     partial: boolean;

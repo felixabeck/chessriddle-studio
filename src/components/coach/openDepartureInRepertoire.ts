@@ -8,7 +8,6 @@ import {
     indexedRepertoireColor,
 } from "@/state/repertoireIndex";
 import { openFile } from "@/utils/openFile";
-import { chapterOrientation } from "@/utils/opponentPreparation";
 import {
     activateOrOpenTab,
     type FindReviewedGameDeps,
@@ -19,6 +18,7 @@ import {
     positionBeforeMove,
     type ReviewedGameTarget,
 } from "./openReviewedGame";
+import { chapterOrientation } from "@/utils/preparationNotation";
 
 /** A position of the repertoire: the file, its chapter, and where the chapter has it. */
 export type RepertoirePosition = {

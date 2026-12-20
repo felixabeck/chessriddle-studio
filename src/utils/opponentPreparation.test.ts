@@ -1,144 +1,32 @@
 import { describe, expect, test } from "vitest";
-import type { FileWorkspaceHandle, PositionStats } from "@/bindings";
-import type { FileMetadata } from "@/components/files/file";
-import type {
-    IndexedRepertoireChapter,
-    IndexedRepertoireFile,
-    RepertoireChapterHeaders,
-    RepertoireChapterNode,
-} from "@/state/repertoireIndex";
-import { positionFromFen } from "@/utils/chessops";
-import { makeFen } from "chessops/fen";
-import { parseSan } from "chessops/san";
+import type { PositionStats } from "@/bindings";
+import type { RepertoireChapterNode } from "@/state/repertoireIndex";
 import {
-    classifyChapterNodes,
-    classifyTreeNodes,
+    boardAfter,
+    buildChapter,
+    line,
+    makeFile,
+    type MoveSpec,
+    statRow,
+    statsOfGames,
+} from "@/tests/preparationFixtures";
+import {
     collectPreparationFens,
     combinePreparationStats,
     computePreparationView,
     computePreparationViews,
-    INITIAL_BOARD_STATE,
     nearestPositionName,
     parsePreparationMinGames,
+} from "@/utils/opponentPreparation";
+import { getBoardState, type TreeNode } from "@/utils/treeReducer";
+import {
+    moveKey,
+    classifyTreeNodes,
     type NodeClassification,
     type PreparationColor,
     preparationViewForSource,
-} from "@/utils/opponentPreparation";
-import { defaultTree, getBoardState, type TreeNode } from "@/utils/treeReducer";
-
-function makeFileMetadata(name: string, numGames = 1): FileMetadata {
-    return {
-        type: "file",
-        handle: { id: { id: name }, kind: "file" } as unknown as FileWorkspaceHandle,
-        name,
-        numGames,
-        metadata: { type: "repertoire", tags: [] },
-        lastModified: 1,
-    };
-}
-
-type MoveSpec = { san: string; children?: MoveSpec[] };
-
-/** Builds a real chess tree and its matching `IndexedRepertoireChapter` from SAN specs. */
-function buildChapter(options: {
-    chapter?: number;
-    fen?: string;
-    headers?: Partial<RepertoireChapterHeaders>;
-    moves?: MoveSpec[];
-}): { chapter: IndexedRepertoireChapter; root: TreeNode } {
-    const tree = defaultTree(options.fen);
-    const root = tree.root;
-
-    function attach(parent: TreeNode, specs: MoveSpec[]) {
-        for (const spec of specs) {
-            const [pos, err] = positionFromFen(parent.fen);
-            if (!pos || err) throw new Error(`Invalid test FEN: ${parent.fen}`);
-            const move = parseSan(pos, spec.san);
-            if (!move) throw new Error(`Illegal test SAN "${spec.san}" from ${parent.fen}`);
-            pos.play(move);
-            const child: TreeNode = {
-                fen: makeFen(pos.toSetup()),
-                move,
-                san: spec.san,
-                children: [],
-                score: null,
-                depth: null,
-                halfMoves: parent.halfMoves + 1,
-                shapes: [],
-                nags: [],
-                comment: "",
-            };
-            parent.children.push(child);
-            if (spec.children) attach(child, spec.children);
-        }
-    }
-
-    if (options.moves) attach(root, options.moves);
-
-    const nodes: RepertoireChapterNode[] = [];
-    function flatten(node: TreeNode, parentIndex: number, path: number[]) {
-        const index = nodes.length;
-        nodes.push({
-            boardState: getBoardState(node.fen),
-            parent: parentIndex,
-            san: node.san,
-            path,
-            halfMoves: node.halfMoves,
-            hasContinuation: node.children.length > 0,
-        });
-        for (let i = 0; i < node.children.length; i++) {
-            flatten(node.children[i], index, [...path, i]);
-        }
-    }
-    flatten(root, -1, []);
-
-    const headers: RepertoireChapterHeaders = {
-        white: "",
-        black: "",
-        event: "",
-        ...options.headers,
-    };
-    return {
-        chapter: { chapter: options.chapter ?? 0, headers, nodes },
-        root,
-    };
-}
-
-function makeFile(name: string, chapters: IndexedRepertoireChapter[]): IndexedRepertoireFile {
-    return {
-        workspaceKey: `file:${name}`,
-        file: makeFileMetadata(name, chapters.length),
-        chapters,
-        partial: false,
-    };
-}
-
-function statRow(
-    move: string,
-    counts: Partial<Pick<PositionStats, "white" | "draw" | "black" | "unknown">>,
-    lastPlayed: string | null = null,
-    yearCounts: { year: number; count: number }[] = [],
-): PositionStats {
-    return {
-        move,
-        white: counts.white ?? 0,
-        draw: counts.draw ?? 0,
-        black: counts.black ?? 0,
-        unknown: counts.unknown ?? 0,
-        last_played: lastPlayed,
-        rating_bands: [],
-        year_counts: yearCounts,
-        recent: [],
-    };
-}
-
-function boardAfter(moves: string[], startFen?: string): string {
-    const { chapter } = buildChapter({
-        fen: startFen,
-        moves: moves.reduceRight<MoveSpec[]>((children, san) => [{ san, children }], []),
-    });
-    return chapter.nodes[chapter.nodes.length - 1].boardState;
-}
+} from "@/utils/preparationNotation";
+import { INITIAL_BOARD_STATE } from "@/utils/preparationGraph";
 
 describe("node classification (table-driven)", () => {
     const blackToMoveFen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
@@ -306,23 +194,21 @@ describe("node classification (table-driven)", () => {
     ];
 
     test.each(cases)("$name", (tc) => {
-        const { chapter, root } = buildChapter({
+        const { root } = buildChapter({
             fen: tc.fen,
             headers: { orientation: tc.orientation },
             moves: tc.moves,
         });
         const played = new Set(tc.playedBoardStates);
 
-        const indexedResult = classifyChapterNodes(chapter, tc.opponentColor, played);
-        expect(indexedResult.inPreparation).toBe(tc.expectedInPreparation);
-        expect(
-            chapter.nodes.map((node, i) => ({
-                path: node.path,
-                classification: indexedResult.nodes[i],
-            })),
-        ).toEqual(tc.expected);
-
-        const treeResult = classifyTreeNodes(root, tc.orientation, tc.opponentColor, played);
+        const treeResult = classifyTreeNodes(
+            root,
+            tc.orientation,
+            tc.opponentColor,
+            played,
+            undefined,
+            { followBelow: true },
+        );
         expect(treeResult.inPreparation).toBe(tc.expectedInPreparation);
         const byPath: Array<{ path: number[]; classification: NodeClassification }> = [];
         function walk(node: TreeNode, path: number[]) {
@@ -423,7 +309,8 @@ describe("lines, gaps, ordering, and transpositions across chapters", () => {
         ).toEqual([
             {
                 chapter: 1,
-                moves: ["Nf3", "Nc6", "e4", "e5", "Bb5"],
+                // The order his games took, not the chapter's.
+                moves: ["e4", "e5", "Nf3", "Nc6", "Bb5"],
                 games: 5,
                 // Latest date over posAfterBb5's own rows including "*"!
                 lastPlayed: "2026.04.10",
@@ -447,7 +334,7 @@ describe("lines, gaps, ordering, and transpositions across chapters", () => {
         ).toEqual([
             {
                 chapter: 1,
-                moves: ["Nf3", "Nc6", "e4", "e5", "Bb5"],
+                moves: ["e4", "e5", "Nf3", "Nc6", "Bb5"],
                 move: "a6",
                 games: 3,
                 lastPlayed: "2026.03.01",
@@ -491,7 +378,7 @@ describe("lines, gaps, ordering, and transpositions across chapters", () => {
         });
     });
 
-    test("lines and gaps sort by games desc, then last_played desc, then file, chapter, and tree order", () => {
+    test("equally likely lines and gaps sort by games, then last played, then file, chapter, and tree order", () => {
         const f0c0 = buildChapter({
             chapter: 0,
             headers: { white: "F0C0" },
@@ -508,14 +395,13 @@ describe("lines, gaps, ordering, and transpositions across chapters", () => {
         const files = [makeFile("Alpha", [f0c0.chapter]), makeFile("Beta", [f1c0.chapter])];
 
         const stats = new Map<string, PositionStats[]>([
-            [INITIAL_BOARD_STATE, [statRow("e4", { white: 20 }, "2026.01.01")]],
             // Same games (5), different dates -> later date first
             [boardAfter(["e4", "e5"]), [statRow("*", { white: 5 }, "2025.05.01")]],
             [boardAfter(["e4", "c5"]), [statRow("*", { white: 5 }, "2026.01.10")]],
             // Same games (5) and same date ("2025.05.01") -> tree/file order breaks ties
             [boardAfter(["d4", "d5"]), [statRow("*", { white: 5 }, "2025.05.01")]],
             [boardAfter(["c4", "e5"]), [statRow("*", { white: 5 }, "2025.05.01")]],
-            // Higher games (8) with null date still beats games (5) with recent date
+            // Undated throughout, so each game weighs the same: more games are likelier.
             [
                 boardAfter(["e4"]),
                 [
@@ -530,10 +416,10 @@ describe("lines, gaps, ordering, and transpositions across chapters", () => {
 
         const view = computePreparationView(files, "black", stats, 1);
         expect(view.lines.map((l) => `${l.file.name}:${l.moves.join(" ")}`)).toEqual([
-            "Alpha:e4 c5", // 5 games, 2026.01.10
-            "Alpha:e4 e5", // 5 games, 2025.05.01, file 0, earlier in tree
-            "Alpha:d4 d5", // 5 games, 2025.05.01, file 0, later in tree
-            "Beta:c4 e5", // 5 games, 2025.05.01, file 1
+            "Alpha:d4 d5", // certain after 1. d4: 5 games, 2025.05.01, file 0
+            "Beta:c4 e5", // certain after 1. c4: 5 games, 2025.05.01, file 1
+            "Alpha:e4 c5", // one of several replies: 5 games, 2026.01.10
+            "Alpha:e4 e5", // 5 games, 2025.05.01
         ]);
         expect(view.gaps.map((g) => g.move)).toEqual(["d6", "g6", "b6"]);
     });
@@ -836,13 +722,8 @@ describe("edge cases for gaps, lines, orientation filtering, and date ordering",
     });
 
     test("preparationViewForSource selects the matching source view and falls back to otb when absent", () => {
-        const view = (total: number) => ({
-            lines: [],
-            gaps: [],
-            total,
-            playedPositions: new Set<string>(),
-            positionGames: new Map<string, number>(),
-        });
+        const view = (count: number) =>
+            computePreparationView([], "white", statsOfGames([{ moves: "e4", count }]), 1);
         const otb = view(1);
         const online = view(2);
         const both = view(3);
@@ -857,7 +738,7 @@ describe("edge cases for gaps, lines, orientation filtering, and date ordering",
 
 describe("minimum games", () => {
     // Black repertoire (opponent = white): 1. e4 e5 2. Nf3 Nc6 and 2. Bc4 Nf6.
-    const { chapter } = buildChapter({
+    const { chapter, root } = buildChapter({
         headers: { black: "Open Games", orientation: "black" },
         moves: [
             {
@@ -941,9 +822,9 @@ describe("minimum games", () => {
 
     test("the folding classification follows the thresholded played positions", () => {
         const view = computePreparationView(files, "white", stats, 2);
-        const classification = classifyChapterNodes(chapter, "white", view.playedPositions);
-        const bc4Index = chapter.nodes.findIndex((node) => node.boardState === posBc4);
-        expect(classification.nodes[bc4Index]).toEqual({ status: "excluded", relevant: false });
+        const { nodes } = classifyTreeNodes(root, "black", "white", view.playedPositions);
+        const bc4 = root.children[0].children[0].children[1];
+        expect(nodes.get(bc4)).toEqual({ status: "excluded", relevant: false });
     });
 
     test("the online and Both views apply the same minimum to their own counts", () => {
@@ -1050,8 +931,8 @@ describe("line titles", () => {
     test("a line or gap is titled by the nearest named position, else by its chapter", () => {
         const view = computePreparationView([namedFile()], "black", stats, 1);
         expect(view.lines.map((line) => [line.moves.join(" "), line.chapterTitle])).toEqual([
-            ["e4 e5 Nf3", { name: "Open" }],
             ["d4 d5", expect.objectContaining({ name: "Chapter header" })],
+            ["e4 e5 Nf3", { name: "Open" }],
         ]);
         expect(view.gaps.map((gap) => [gap.move, gap.chapterTitle])).toEqual([
             ["e6", { name: "King pawn" }],
@@ -1096,4 +977,117 @@ test("the nearest named position at or above a node titles it", () => {
     expect(nearestPositionName(nodes, 6)).toBeUndefined();
     expect(nearestPositionName(nodes, 0)).toBeUndefined();
     expect(nearestPositionName(nodes, 99)).toBeUndefined();
+});
+
+describe("what the notation follows", () => {
+    // Black repertoire: 1. e4 c5 2. Nf3 d6, 2... Nc6 and 1... e5 2. Nf3 Nc6.
+    const { root } = buildChapter({
+        moves: [
+            {
+                san: "e4",
+                children: [
+                    { san: "c5", children: [{ san: "Nf3", children: [...line("d6", "d4")] }] },
+                    { san: "e5", children: [...line("Nf3", "Nc6", "Bb5")] },
+                ],
+            },
+        ],
+    });
+    const [c5, e5] = root.children[0].children;
+    const relevant = (played: string[][], follow?: Parameters<typeof classifyTreeNodes>[5]) => {
+        const { nodes } = classifyTreeNodes(
+            root,
+            "black",
+            "white",
+            new Set(played.map((moves) => boardAfter(moves))),
+            undefined,
+            follow,
+        );
+        return (node: typeof root) => nodes.get(node)!.relevant;
+    };
+
+    test("below his games only the next answer is shown, everything with followBelow", () => {
+        const isRelevant = relevant([[], ["e4"]]);
+        expect(isRelevant(c5)).toBe(true);
+        expect(isRelevant(c5.children[0])).toBe(false);
+        expect(relevant([[], ["e4"]], { followBelow: true })(c5.children[0])).toBe(true);
+    });
+
+    test("a defence taken out is hidden with all below it, though played by another move order", () => {
+        const played = [[], ["e4"], ["e4", "e5", "Nf3"]];
+        const removedMoves = new Set([moveKey(boardAfter(["e4"]), "e5")]);
+        expect(relevant(played)(e5)).toBe(true);
+        for (const followBelow of [false, true]) {
+            const isRelevant = relevant(played, { removedMoves, followBelow });
+            expect(isRelevant(e5)).toBe(false);
+            expect(isRelevant(e5.children[0])).toBe(false);
+            expect(isRelevant(c5)).toBe(true);
+        }
+    });
+});
+
+describe("groups and likelihood order", () => {
+    const black = (...chapters: MoveSpec[][]) =>
+        chapters.map(
+            (moves, index) =>
+                buildChapter({ chapter: index, headers: { orientation: "black" }, moves }).chapter,
+        );
+
+    test("his newer first move comes first although the old one has more games, and the old one is unticked", () => {
+        const files = [makeFile("Black", black(line("e4", "c5"), line("Nf3", "d5")))];
+        const stats = statsOfGames([
+            { moves: "e4 c5", year: 2006, count: 20 },
+            { moves: "Nf3 d5", year: 2020, count: 3 },
+        ]);
+        const view = computePreparationView(files, "white", stats, 1);
+        expect(view.groups.map(({ moves, games, old }) => [moves.join(" "), games, old])).toEqual([
+            ["Nf3", 3, false],
+            ["e4", 20, true],
+        ]);
+        expect(view.lines.map((entry) => entry.moves.join(" "))).toEqual(["Nf3 d5", "e4 c5"]);
+        expect(view.lines[0].chance).toBeGreaterThan(view.lines[1].chance);
+    });
+
+    test("a first move is old from five years on", () => {
+        const files = [makeFile("Black", black(line("e4", "c5"), line("Nf3", "d5")))];
+        const oldAt = (year: number) =>
+            computePreparationView(
+                files,
+                "white",
+                statsOfGames([
+                    { moves: "e4 c5", year },
+                    { moves: "Nf3 d5", year: 2020 },
+                ]),
+                1,
+            ).groups.find((group) => group.moves[0] === "e4")!.old;
+        expect(oldAt(2015)).toBe(true);
+        expect(oldAt(2016)).toBe(false);
+    });
+
+    test("a line reached by two first moves is shown under the one his games took", () => {
+        // File order puts the 1. d4 order first; his one game came by 1. c4.
+        const files = [
+            makeFile("Black", black(line("d4", "Nf6", "c4", "e6"), line("c4", "Nf6", "d4", "e6"))),
+        ];
+        const stats = statsOfGames([
+            { moves: "d4 d5", year: 2026, count: 100 },
+            { moves: "c4 Nf6 d4 e6", year: 2026 },
+        ]);
+        const view = computePreparationView(files, "white", stats, 1);
+        expect(view.lines.map((entry) => entry.moves.join(" "))).toContain("c4 Nf6 d4 e6");
+        expect(view.lines.map((entry) => entry.moves.join(" "))).not.toContain("d4 Nf6 c4 e6");
+    });
+
+    test("gaps are ranked by how likely they come up", () => {
+        const files = [makeFile("Black", black(line("e4", "c5", "Nf3", "d6")))];
+        const stats = statsOfGames([
+            { moves: "e4 c5 c3", year: 2010, count: 5 },
+            { moves: "e4 c5 Nf3 d6", year: 2026, count: 5 },
+            { moves: "d4", year: 2026, count: 2 },
+        ]);
+        const view = computePreparationView(files, "white", stats, 1);
+        expect(view.gaps.map((gap) => [...gap.moves, gap.move].join(" "))).toEqual([
+            "d4",
+            "e4 c5 c3",
+        ]);
+    });
 });

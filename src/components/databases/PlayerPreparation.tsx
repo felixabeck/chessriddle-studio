@@ -48,23 +48,21 @@ import {
 } from "@/utils/format";
 import type { LineTitle } from "@/utils/lineTitle";
 import { openFile } from "@/utils/openFile";
+import { NO_TICKS, INITIAL_BOARD_STATE } from "@/utils/preparationGraph";
 import {
-  INITIAL_BOARD_STATE,
   PREPARATION_MIN_GAMES_OPTIONS,
-  type PreparationColor,
+  preparationSelection,
   type PreparationGap,
   type PreparationLine,
   type PreparationMinGames,
   type PreparationSource,
   type PreparationView,
   parsePreparationMinGames,
-  preparationViewForSource,
-  userColorForOpponent,
 } from "@/utils/opponentPreparation";
 import { formatPgnYearMonth } from "@/utils/pgnDate";
 import {
   buildPreparationRunCandidates,
-  collectPreparationCandidateChapters,
+  preparationTargets,
   readPreparationDecks,
 } from "@/utils/preparationRun";
 import { createTab, findChapterTab, findTreeTab, runTabCreation } from "@/utils/tabs";
@@ -80,6 +78,11 @@ import { useOnlineGames } from "./useOnlineGames";
 import { preparationStartDate, useOpponentPreparation } from "./useOpponentPreparation";
 import classes from "./PlayerPreparation.module.css";
 import { PrepareOnBoardButton } from "./PrepareOnBoardButton";
+import {
+  type PreparationColor,
+  preparationViewForSource,
+  userColorForOpponent,
+} from "@/utils/preparationNotation";
 
 const INITIAL_ROW_LIMIT = 30;
 
@@ -298,24 +301,19 @@ export default function PlayerPreparation({
     };
   }, [preparationId, effectiveSource, minGames]);
 
-  const candidateChapters = useMemo(() => {
-    if (!preparationId || !activeView || !preparationFiles) return [];
-    return collectPreparationCandidateChapters(
-      preparationFiles,
-      opponentColor,
-      activeView.playedPositions,
-    );
-  }, [preparationId, preparationFiles, opponentColor, activeView]);
+  const scope = state.kind === "ready" ? state.preparation.scope : null;
+  const targets = useMemo(
+    () =>
+      activeView && scope
+        ? preparationTargets(activeView, preparationSelection(activeView, NO_TICKS), scope)
+        : [],
+    [activeView, scope],
+  );
 
-  const hasCandidates = candidateChapters.length > 0;
+  const hasCandidates = targets.length > 0;
 
   const startTrainingRun = useCallback(async () => {
-    if (
-      trainAbortRef.current !== null ||
-      state.kind !== "ready" ||
-      !activeView ||
-      candidateChapters.length === 0
-    ) {
+    if (trainAbortRef.current !== null || state.kind !== "ready" || targets.length === 0) {
       return;
     }
     const controller = new AbortController();
@@ -323,29 +321,26 @@ export default function PlayerPreparation({
     setStartingRun(true);
     setTrainError(null);
     try {
-      const decks = await readPreparationDecks(
-        atoms,
-        candidateChapters.map((chapter) => chapter.workspaceKey),
-        controller.signal,
+      const files = new Map(
+        targets.flatMap(({ sources }) =>
+          sources.map(({ workspaceKey, file }) => [workspaceKey, file] as const),
+        ),
       );
+      const decks = await readPreparationDecks(atoms, [...files.keys()], controller.signal);
       if (controller.signal.aborted) return;
       // Each file's training games (A10), from a document read in full; without one the file's
       // chapters are left out and counted.
       const trainingGames = new Map<string, Map<string, TrainingTarget>>();
-      const documentsRead = new Set<string>();
-      for (const chapter of candidateChapters) {
-        if (documentsRead.has(chapter.workspaceKey)) continue;
-        documentsRead.add(chapter.workspaceKey);
-        const document = await currentRepertoireDocument(chapter.file.handle);
+      for (const [workspaceKey, file] of files) {
+        const document = await currentRepertoireDocument(file.handle);
         if (controller.signal.aborted) return;
         if (document.status === "ready" && document.complete) {
-          trainingGames.set(chapter.workspaceKey, cardTrainingGames(document));
+          trainingGames.set(workspaceKey, cardTrainingGames(document));
         }
       }
 
       const { candidates, chapters, skippedChapters } = buildPreparationRunCandidates(
-        candidateChapters,
-        activeView,
+        targets,
         decks,
         trainingGames,
       );
@@ -408,7 +403,7 @@ export default function PlayerPreparation({
         setStartingRun(false);
       }
     }
-  }, [activeView, atoms, candidateChapters, minutes, navigate, setTabs, state.kind, t]);
+  }, [atoms, minutes, navigate, setTabs, state.kind, t, targets]);
 
   const otbLabel = t("Databases.OpeningTree.OverTheBoard", {
     defaultValue: "Over the board",

@@ -1,24 +1,15 @@
 import type { createStore } from "jotai";
+import { type Card, fsrs } from "ts-fsrs";
 import type { FileMetadata } from "@/components/files/file";
 import { deckCountable } from "@/components/library/useLibraryDueCounts";
-import {
-    sortRunCandidates,
-    type TimedRunCandidate,
-    type TrainingTarget,
-} from "@/components/panels/practice/runPlanner";
+import type { TimedRunCandidate, TrainingTarget } from "@/components/panels/practice/runPlanner";
 import { deckAtomFamily, type TimedRunChapter } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
-import { type IndexedRepertoireFile, indexedRepertoireColor } from "@/state/repertoireIndex";
 import { abortError, subscribeUntil } from "@/state/subscribeUntil";
 import { createConcurrencyLimit } from "@/utils/concurrency";
-import {
-    classifyChapterNodes,
-    type PreparationColor,
-    type PreparationView,
-    userColorForOpponent,
-} from "@/utils/opponentPreparation";
-import { type Position, validWeight } from "@/utils/practicePosition";
-import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
+import type { PreparationView } from "@/utils/opponentPreparation";
+import type { Position } from "@/utils/practicePosition";
+import type { GraphSource, PreparationGraph, PreparationSelection } from "@/utils/preparationGraph";
 import { getBoardState } from "@/utils/treeReducer";
 
 /** Maximum number of file decks hydrated concurrently before starting a preparation run. */
@@ -26,20 +17,35 @@ const PREPARATION_DECK_CONCURRENCY = 4;
 
 type JotaiStore = ReturnType<typeof createStore>;
 
-export type PreparationCandidateNode = {
-    boardState: string;
-    status: "played" | "open";
-    /** For open nodes, the `boardState` of the nearest played ancestor `F`; `null` for played nodes. */
-    playedAncestorBoardState: string | null;
-    /** Sequential index within this chapter in pre-order (`0, 1, 2, ...`). */
-    treeIndex: number;
-};
+/** What a preparation trains after the opponent's own lines. */
+export type PreparationScope =
+    /** His lines, then the common replies his games do not have. */
+    | "fill"
+    /** Only his lines. */
+    | "strict"
+    /** Everything below his lines, in one ranking. */
+    | "all";
 
-export type PreparationCandidateChapter = {
+export const DEFAULT_PREPARATION_SCOPE: PreparationScope = "fill";
+
+/** One file that can ask a position. */
+export type PreparationSourceFile = {
     workspaceKey: string;
     file: FileMetadata;
-    chapter: number;
-    nodes: readonly PreparationCandidateNode[];
+    /** The chapters of the file that hold the position. */
+    chapters: readonly number[];
+    /** The file's moves there, without repeats. */
+    answers: readonly string[];
+    order: number;
+};
+
+/** One position a preparation can train. */
+export type PreparationTarget = {
+    boardState: string;
+    /** 0 for the opponent's own positions, 1 for the common replies trained after them. */
+    tier: number;
+    reach: number;
+    sources: readonly PreparationSourceFile[];
 };
 
 export type PreparationRunBuildResult = {
@@ -48,200 +54,127 @@ export type PreparationRunBuildResult = {
     skippedChapters: number;
 };
 
-/** One chapter of one file, for the run's chapter list. */
-function chapterKey(file: string, game: TrainingTarget): string {
-    return `${file}\u0000${game}`;
+function sourceFiles(
+    graph: PreparationGraph,
+    sources: readonly GraphSource[],
+): PreparationSourceFile[] {
+    const byFile = new Map<number, GraphSource[]>();
+    for (const source of sources) {
+        const known = byFile.get(source.fileIndex);
+        if (known) known.push(source);
+        else byFile.set(source.fileIndex, [source]);
+    }
+    return [...byFile].map(([fileIndex, ofFile]) => ({
+        workspaceKey: graph.files[fileIndex].workspaceKey,
+        file: graph.files[fileIndex].file,
+        chapters: [...new Set(ofFile.map((source) => source.chapter))],
+        answers: [...new Set(ofFile.flatMap((source) => source.answers))],
+        order: ofFile[0].order,
+    }));
+}
+
+/** The positions a selection trains in `scope`, the opponent's own first, then by likelihood. */
+export function preparationTargets(
+    view: Pick<PreparationView, "graph" | "reach">,
+    selection: Pick<PreparationSelection, "his" | "replies">,
+    scope: PreparationScope,
+): PreparationTarget[] {
+    const target = (boardState: string, tier: number): PreparationTarget => ({
+        boardState,
+        tier,
+        reach: view.reach.get(boardState)!,
+        sources: sourceFiles(view.graph, view.graph.positions.get(boardState)!.sources),
+    });
+    const targets = [...selection.his].map((key) => target(key, 0));
+    if (scope !== "strict") {
+        const tier = scope === "all" ? 0 : 1;
+        for (const key of selection.replies) targets.push(target(key, tier));
+    }
+    return targets.sort(
+        (a, b) => a.tier - b.tier || b.reach - a.reach || a.sources[0].order - b.sources[0].order,
+    );
+}
+
+/** A move that is surely remembered still counts this much of its likelihood. */
+const MIN_FORGETTING = 0.05;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const scheduler = fsrs();
+
+/** How likely the user has forgotten the card's move; a new card counts as forgotten. */
+function forgetting(card: Card | undefined, now: Date): number {
+    if (!card || card.reps === 0) return 1;
+    const reviewed = card.last_review ? new Date(card.last_review).getTime() : Number.NaN;
+    if (!Number.isFinite(reviewed) || !(card.stability > 0)) return 1;
+    const days = Math.max(0, now.getTime() - reviewed) / MS_PER_DAY;
+    return Math.max(MIN_FORGETTING, 1 - scheduler.forgetting_curve(days, card.stability));
 }
 
 /**
- * Collects every chapter of the preparation that has at least one trainable node:
- * user to move, continuing, inside the chapter's `Start` scope, not excluded,
- * deduplicated per `boardState` in pre-order.
- */
-export function collectPreparationCandidateChapters(
-    files: readonly IndexedRepertoireFile[],
-    opponentColor: PreparationColor,
-    playedPositions: ReadonlySet<string>,
-): PreparationCandidateChapter[] {
-    const userColor = userColorForOpponent(opponentColor);
-    const result: PreparationCandidateChapter[] = [];
-
-    for (const indexedFile of files) {
-        for (const chapter of indexedFile.chapters) {
-            const classification = classifyChapterNodes(
-                chapter,
-                opponentColor,
-                playedPositions,
-                indexedRepertoireColor(indexedFile),
-            );
-            if (!classification.inPreparation) continue;
-
-            const start = chapter.headers.start ?? [];
-            const { nodes } = chapter;
-            const playedAncestorIndex = new Array<number>(nodes.length).fill(-1);
-            const seenBoardStates = new Set<string>();
-            const candidateNodes: PreparationCandidateNode[] = [];
-
-            for (let i = 0; i < nodes.length; i++) {
-                const node = nodes[i];
-                const status = classification.nodes[i].status;
-                if (status === "played") {
-                    playedAncestorIndex[i] = i;
-                } else if (status === "open") {
-                    playedAncestorIndex[i] =
-                        node.parent >= 0 ? playedAncestorIndex[node.parent] : -1;
-                } else {
-                    continue;
-                }
-
-                if (!isUserToMove(node.halfMoves, userColor)) continue;
-                if (!node.hasContinuation) continue;
-                if (!isInPracticeScope(node.path, start)) continue;
-                if (seenBoardStates.has(node.boardState)) continue;
-
-                seenBoardStates.add(node.boardState);
-                const ancestorIdx = status === "open" ? playedAncestorIndex[i] : -1;
-                candidateNodes.push({
-                    boardState: node.boardState,
-                    status,
-                    playedAncestorBoardState:
-                        ancestorIdx >= 0 ? nodes[ancestorIdx].boardState : null,
-                    treeIndex: candidateNodes.length,
-                });
-            }
-
-            if (candidateNodes.length > 0) {
-                result.push({
-                    workspaceKey: indexedFile.workspaceKey,
-                    file: indexedFile.file,
-                    chapter: chapter.chapter,
-                    nodes: candidateNodes,
-                });
-            }
-        }
-    }
-
-    return result;
-}
-
-function computePlayedWeights(
-    positionGames: ReadonlyMap<string, number>,
-    total: number,
-): Map<string, number> {
-    const weights = new Map<string, number>();
-    if (total > 0) {
-        for (const [boardState, games] of positionGames) {
-            if (games >= 1) {
-                weights.set(boardState, Math.min(1, games / total));
-            }
-        }
-        return weights;
-    }
-
-    const distinctGames = Array.from(
-        new Set(Array.from(positionGames.values()).filter((games) => games >= 1)),
-    ).sort((left, right) => right - left);
-    const rankByGames = new Map<number, number>();
-    distinctGames.forEach((games, index) => rankByGames.set(games, index + 1));
-
-    for (const [boardState, games] of positionGames) {
-        const rank = rankByGames.get(games);
-        if (rank !== undefined) {
-            weights.set(boardState, 1 / rank);
-        }
-    }
-    return weights;
-}
-
-/**
- * Builds timed-run candidates and chapters from the preparation's candidate chapters, their files'
- * settled decks (one per file) and each file's training games (`cardTrainingGames`, A10). One
- * candidate per (file, position), trained in its training game; a position no game on disk asks
- * is not offered. Chapters of a file whose deck cannot be read or written, or whose document is
- * not readable in full (no training games), are left out and counted. All unseen candidates stay
- * (the "New moves per session" cap does not apply).
+ * Builds timed-run candidates and chapters from a preparation's positions, their files' settled
+ * decks (one per file) and each file's training games (`cardTrainingGames`, A10). Within a tier
+ * the positions that are likely to come up and likely forgotten come first. The same position with
+ * the same moves in several files is asked once, by the first file that can. Chapters of a file
+ * whose deck cannot be read or written, or whose document is not readable in full (no training
+ * games), are left out and counted. All unseen candidates stay (the "New moves per session" cap
+ * does not apply).
  */
 export function buildPreparationRunCandidates(
-    candidateChapters: readonly PreparationCandidateChapter[],
-    view: Pick<PreparationView, "positionGames" | "total">,
+    targets: readonly PreparationTarget[],
     decks: ReadonlyMap<string, PracticeDeckValue>,
     trainingGames: ReadonlyMap<string, ReadonlyMap<string, TrainingTarget>>,
+    now: Date = new Date(),
 ): PreparationRunBuildResult {
-    const playedWeights = computePlayedWeights(view.positionGames, view.total);
-    const due: TimedRunCandidate[] = [];
-    const unseen: TimedRunCandidate[] = [];
-    const chapters: TimedRunChapter[] = [];
-    let skippedChapters = 0;
-    const offered = new Set<string>();
-    const chapterKeys = new Set<string>();
-    const deckByBoardOf = new Map<string, Map<string, Position>>();
+    const candidates: TimedRunCandidate[] = [];
+    const chapters = new Map<string, TimedRunChapter>();
+    const skipped = new Set<string>();
+    const cardsOf = new Map<string, Map<string, Position>>();
 
-    for (const chapter of candidateChapters) {
-        const deck = decks.get(chapter.workspaceKey);
-        const games = trainingGames.get(chapter.workspaceKey);
-        if (!deck || !deckCountable(deck) || !games) {
-            skippedChapters += 1;
-            continue;
-        }
-
-        let deckByBoard = deckByBoardOf.get(chapter.workspaceKey);
-        if (!deckByBoard) {
-            deckByBoard = new Map<string, Position>();
-            for (const position of deck.positions) {
-                const key = getBoardState(position.fen);
-                if (!deckByBoard.has(key)) deckByBoard.set(key, position);
+    for (const { boardState, tier, reach, sources } of targets) {
+        const asked = new Set<string>();
+        for (const { workspaceKey, file, chapters: held, answers, order } of sources) {
+            const deck = decks.get(workspaceKey);
+            const games = trainingGames.get(workspaceKey);
+            if (!deck || !deckCountable(deck) || !games) {
+                for (const chapter of held) skipped.add(`${workspaceKey}\u0000${chapter}`);
+                continue;
             }
-            deckByBoardOf.set(chapter.workspaceKey, deckByBoard);
-        }
+            const game = games.get(boardState);
+            const answerKey = [...answers].sort().join(" ");
+            if (game === undefined || asked.has(answerKey)) continue;
+            asked.add(answerKey);
 
-        for (const node of chapter.nodes) {
-            const game = games.get(node.boardState);
-            const key = `${chapter.workspaceKey}\u0000${node.boardState}`;
-            if (game === undefined || offered.has(key)) continue;
-            offered.add(key);
-            let weight: number | undefined;
-            if (node.status === "played") {
-                weight = validWeight(playedWeights.get(node.boardState));
-            } else if (node.playedAncestorBoardState !== null) {
-                const weightF = validWeight(playedWeights.get(node.playedAncestorBoardState));
-                const w = validWeight(deckByBoard.get(node.boardState)?.weight);
-                const wF = validWeight(deckByBoard.get(node.playedAncestorBoardState)?.weight);
-                if (weightF !== undefined && w !== undefined && wF !== undefined) {
-                    weight = validWeight(weightF * Math.min(1, w / wF));
+            let cards = cardsOf.get(workspaceKey);
+            if (!cards) {
+                cards = new Map();
+                for (const position of deck.positions) {
+                    const key = getBoardState(position.fen);
+                    if (!cards.has(key)) cards.set(key, position);
                 }
+                cardsOf.set(workspaceKey, cards);
             }
-
-            const stored = deckByBoard.get(node.boardState);
-            const kind = stored && stored.card.reps > 0 ? "due" : "unseen";
-            const rawDue = stored ? new Date(stored.card.due).getTime() : 0;
-            const dueAt = Number.isFinite(rawDue) ? rawDue : 0;
-
-            const candidate: TimedRunCandidate = {
-                file: chapter.workspaceKey,
+            const card = cards.get(boardState)?.card;
+            const dueAt = card ? new Date(card.due).getTime() : 0;
+            candidates.push({
+                file: workspaceKey,
                 game,
-                positionKey: node.boardState,
-                kind,
-                weight,
-                dueAt,
-                treeIndex: node.treeIndex,
-            };
-            if (kind === "due") due.push(candidate);
-            else unseen.push(candidate);
-            const chapterId = chapterKey(chapter.workspaceKey, game);
-            if (!chapterKeys.has(chapterId)) {
-                chapterKeys.add(chapterId);
-                chapters.push({ file: chapter.workspaceKey, game, metadata: chapter.file });
+                positionKey: boardState,
+                kind: card && card.reps > 0 ? "due" : "unseen",
+                weight: reach * forgetting(card, now),
+                dueAt: Number.isFinite(dueAt) ? dueAt : 0,
+                treeIndex: order,
+                tier,
+            });
+            const chapterKey = `${workspaceKey}\u0000${game}`;
+            if (!chapters.has(chapterKey)) {
+                chapters.set(chapterKey, { file: workspaceKey, game, metadata: file });
             }
         }
     }
 
-    sortRunCandidates(due, unseen);
-
-    return {
-        candidates: [...due, ...unseen],
-        chapters,
-        skippedChapters,
-    };
+    candidates.sort(
+        (a, b) => a.tier! - b.tier! || b.weight! - a.weight! || a.treeIndex - b.treeIndex,
+    );
+    return { candidates, chapters: [...chapters.values()], skippedChapters: skipped.size };
 }
 
 function readSingleDeck(

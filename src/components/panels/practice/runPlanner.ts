@@ -23,7 +23,14 @@ export type TimedRunCandidate = {
     weight?: number;
     dueAt: number;
     treeIndex: number;
+    /** A lower tier is trained first. Absent: due cards (0) before new ones (1). */
+    tier?: number;
 };
+
+/** The tier a candidate is trained in. */
+function candidateTier({ tier, kind }: Pick<TimedRunCandidate, "tier" | "kind">): number {
+    return tier ?? (kind === "due" ? 0 : 1);
+}
 
 export type TimedRunChapterPositions = {
     file: string;
@@ -174,10 +181,10 @@ export function planNextSegment(
     if (candidates.length === 0 || remainingSeconds <= 0) return null;
     const pace = timedRunPaceSeconds(presentedCount, elapsedMs);
     const k = Math.max(1, Math.floor(remainingSeconds / pace));
-    const hasDue = candidates.some((candidate) => candidate.kind === "due");
-    const considered = (
-        hasDue ? candidates.filter((candidate) => candidate.kind === "due") : candidates
-    ).slice(0, k);
+    const firstTier = Math.min(...candidates.map(candidateTier));
+    const considered = candidates
+        .filter((candidate) => candidateTier(candidate) === firstTier)
+        .slice(0, k);
     if (considered.length === 0) return null;
     const top = considered[0];
     const chapterCards = considered.filter(

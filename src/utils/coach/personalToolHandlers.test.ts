@@ -660,7 +660,10 @@ describe("answerPersonalTool", () => {
             startHalfMoves: 0,
             games: 7,
             lastPlayed: "2025",
+            chance: 0.416,
         };
+        // Less likely although played more often: the view's order is kept.
+        const rare = { ...line, chapterTitle: { name: "Rare" }, games: 30, chance: 0.004 };
         mocks.readPracticeDeckPositions.mockResolvedValue([
             card(practised[2], 0, new Date().toISOString()),
         ]);
@@ -672,7 +675,14 @@ describe("answerPersonalTool", () => {
             onlineStats: null,
             onlineFailed: true,
             views: {
-                otb: { lines: [line], gaps: [{ ...line, move: "c3", games: 2 }], total: 9 },
+                otb: {
+                    lines: [line, rare],
+                    gaps: [
+                        { ...line, move: "c3", games: 2, chance: 0.1 },
+                        { ...line, move: "b3", games: 8, chance: 0.02 },
+                    ],
+                    total: 9,
+                },
                 online: null,
                 both: null,
             },
@@ -690,9 +700,12 @@ describe("answerPersonalTool", () => {
             ),
         );
         expect(text).toContain(
-            '"Sicilian.pgn", Najdorf: 1. e4 c5 — 7 games, last 2025; practice card: never practised',
+            '"Sicilian.pgn", Najdorf: 1. e4 c5 — chance 42 %, 7 games, last 2025; practice card: never practised',
         );
-        expect(text).toContain("after 1. e4 c5: c3 — 2 games");
+        expect(text).toContain("after 1. e4 c5: c3 — chance 10 %, 2 games");
+        expect(text).toContain("chance below 1 %, 30 games");
+        expect(text.indexOf("Najdorf")).toBeLessThan(text.indexOf("Rare"));
+        expect(text.indexOf(": c3")).toBeLessThan(text.indexOf(": b3"));
         expect(text).toContain("starting position: 9");
         expect(text).toContain("The online games could not be searched.");
     });
