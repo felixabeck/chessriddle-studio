@@ -35609,7 +35609,7 @@ Handled 2026-12-20 in 37abf2b35 (Claude Opus 5.5, agy lenses). `patches/@mantine
 
 ### Scheduled Mutation run 50601230729: tree-path red with eight survivors in locatePositionAt
 
-* **ID:** f-20261220-03 · **Status:** open · **Area:** chess-tree · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261220-03 · **Status:** handled · **Area:** chess-tree · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5) 2026-12-20, `pnpm ci:remote:check` before the push of the three languages
 * **CI run:** 50601230729 (head 2e366764c, job `frontend-mutation (tree-path)`)
@@ -35618,3 +35618,6 @@ Handled 2026-12-20 in 37abf2b35 (Claude Opus 5.5, agy lenses). `patches/@mantine
 * **Defect:** the function builds a main line path to prefer the main line's node, but `treeIterator` already visits the whole main line before any variation, and the half-move check already excludes a position before the root. The eight surviving mutations change code that cannot change a result.
 * **Next step:** remove the path and the depth check, and pin the main line preference with a test.
 * **Proof:** the simplified function keeps its callers' tests green, and the next scheduled `tree-path` job is green.
+
+Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt` walks the tree once with `treeIterator`, which visits the main line before any variation. The path and the depth check are gone. Proof: the new case in `src/utils/treeReducer.locate.test.ts` pins the half-move and the main line preference; all 15,717 tests related to `treeReducer.ts` pass. The next scheduled `tree-path` job confirms it.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ba704e7327c78b81563d44f0760deeb89b951fdb2e76173b8e09de5aa51744b5","header_sha256":"708f7505040fb88a68ef4cf752947887b0ea4b72cb92297d250ec8e73a365eca","header_status":"handled","input_sha256":"fed26b6195ede60479cfa302f920c57a001b0389990ee31c9269458126d2a2bf","kind":"mutation-receipt","operation":"ce062fe4ce6e3a9126302387af99ebd00daa23419c8b832242d23c9d7a4d2fb3","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-03"],"target":"f-20261220-03","v":1} -->
