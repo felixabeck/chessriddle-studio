@@ -35628,10 +35628,12 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 
 ### Scheduled Mutation run 50601230729: tree-path red with eight survivors in locatePositionAt
 
-* **ID:** f-20261220-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261220-04 · **Status:** handled · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **CI run:** 50601230729
 * **Where:** `src/utils/treeReducer.ts` at `2e366764c`: 385:19, 386:9, 387:32, 388:27 (four mutations) and 388:54, all in the main-line path `locatePositionAt` builds before it searches.
 * **Failure scenario:** `frontend-mutation (tree-path)` (observed 2026-12-20) ended at 98.70 under its threshold of 100, and `pnpm ci:remote:check` refuses every code push while this red has no owner.
 * **Defect:** the path cannot change a result. `locateBoardState` falls back to `treeIterator`, which visits the first child first, so the main line's node comes first anyway; the same holds for the check of a position before the root.
 * **Found by:** Claude Code (Opus 5.5), 2026-12-20, while checking the remote for the opponent preparation's push.
+* **Handled (2026-12-20):** duplicate of f-20261220-03, filed for the same run by another session at the same time; b96e8bdad removed the same code.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"4ae227fd277e390e9a8688458275fa62e2570cf29fce2e3036be7951d86fd30b","header_sha256":"b77203d9cc2c7c4c50449417c6097303982c72400b5b74adc81246e58510dff0","header_status":"handled","input_sha256":"a7c17bc14b022fe29d8ac98ae3ffc57633a3d1124b8cadcc0e2dd92e27b24bf0","kind":"mutation-receipt","operation":"892c211ad1ca3921582a97b55c776f3839b16077d7a4c1b215c8e7626675ea34","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-04"],"target":"f-20261220-04","v":1} -->
