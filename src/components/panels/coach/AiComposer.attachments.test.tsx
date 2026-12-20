@@ -1,9 +1,11 @@
 import { MantineProvider } from "@mantine/core";
+import { atom, createStore, Provider } from "jotai";
 import { act, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { PgnFileDrag } from "@/bindings";
 import { CoachCommandError } from "@/platform/coach";
+import { createChatAttachmentsAtom } from "@/state/chatAttachments";
 import { installMatchMediaStub } from "@/tests/matchMedia";
 
 const mocks = vi.hoisted(() => ({
@@ -47,19 +49,15 @@ const picture = (index: number) => ({ dataUrl: `data:image/jpeg;base64,${index}`
 
 let latest: ChatAttachments | null = null;
 
+const attachmentsAtom = createChatAttachmentsAtom();
+const conversationAtom = atom<{ id: string; messages: Message[] }>({ id: "", messages: [] });
+let store: ReturnType<typeof createStore>;
+
 const onSubmit = vi.fn();
 
-function Harness({
-  messages = [] as Message[],
-  conversationId = "conversation-1",
-  composer = true,
-}: {
-  messages?: Message[];
-  conversationId?: string;
-  composer?: boolean;
-}) {
+function Harness({ composer = true }: { composer?: boolean }) {
   const [draft, setDraft] = useState("Question");
-  const attachments = useChatAttachments({ id: conversationId, messages });
+  const attachments = useChatAttachments(conversationAtom, attachmentsAtom);
   latest = attachments;
   return (
     <ChatDropArea attachments={composer ? attachments : null}>
@@ -87,6 +85,7 @@ let root: Root;
 
 beforeEach(() => {
   vi.resetAllMocks();
+  store = createStore();
   latest = null;
   onSubmit.mockReset();
   host = document.createElement("div");
@@ -100,11 +99,24 @@ afterEach(() => {
 });
 
 function show(node: ReactNode) {
-  act(() => root.render(<MantineProvider>{node}</MantineProvider>));
+  act(() =>
+    root.render(
+      <Provider store={store}>
+        <MantineProvider>{node}</MantineProvider>
+      </Provider>,
+    ),
+  );
 }
 
-function renderHarness(messages?: Message[], conversationId?: string) {
-  show(<Harness messages={messages} conversationId={conversationId} />);
+function renderHarness(messages: Message[] = [], conversationId = "conversation-1") {
+  act(() => store.set(conversationAtom, { id: conversationId, messages }));
+  show(<Harness />);
+}
+
+/** The composer goes away as it does with a switch to another tab. */
+function leave() {
+  act(() => root.unmount());
+  root = createRoot(host);
 }
 
 function deferred<T>() {
@@ -213,8 +225,8 @@ describe("composer pictures", () => {
     expect(latest?.pictures).toEqual(["data:a", "data:b"]);
 
     // With pictures already in the composer, a later failure replaces nothing.
-    act(() => root.unmount());
-    root = createRoot(host);
+    leave();
+    store = createStore();
     mocks.coachChatChoosePictures.mockResolvedValueOnce({
       photos: [picture(9)],
       skipped: 0,
@@ -444,5 +456,176 @@ describe("composer pictures: drop, paste and guards", () => {
     act(() => latest?.restore(["data:w1", "data:w2", "data:w3"]));
     expect(latest?.pictures).toEqual([picture(1).dataUrl, "data:w1", "data:w2"]);
     expect(one("ai-composer-pictures-status")?.textContent).toBe("Coach.ChatPictures.Skipped:1");
+  });
+});
+
+describe("composer pictures outlive the composer", () => {
+  test("pictures are still there after the composer was away, and can be removed", async () => {
+    mocks.coachChatChoosePictures.mockResolvedValueOnce({
+      photos: [picture(1), picture(2)],
+      skipped: 0,
+      failed: 0,
+    });
+    renderHarness();
+    click(one("ai-composer-attach"));
+    await settle();
+    leave();
+    expect(all("ai-composer-picture")).toHaveLength(0);
+    renderHarness();
+    expect(all("ai-composer-picture")).toHaveLength(2);
+    click(removeButtons()[0]);
+    expect(latest?.pictures).toEqual([picture(2).dataUrl]);
+  });
+
+  test("a picture still being read when the composer goes away is added, and Send waits for it", async () => {
+    const pending = deferred<{ photos: { dataUrl: string }[]; skipped: number; failed: number }>();
+    mocks.coachChatChoosePictures.mockReturnValueOnce(pending.promise);
+    renderHarness();
+    click(one("ai-composer-attach"));
+    leave();
+    renderHarness();
+    expect(host.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+    leave();
+    await act(async () => {
+      pending.resolve({ photos: [picture(1)], skipped: 0, failed: 0 });
+      await pending.promise;
+    });
+    renderHarness();
+    expect(latest?.busy).toBe(false);
+    expect(latest?.pictures).toEqual([picture(1).dataUrl]);
+  });
+
+  test("another conversation opened while the composer is away drops a picture being read", async () => {
+    const pending = deferred<{ photos: { dataUrl: string }[]; skipped: number; failed: number }>();
+    mocks.coachChatChoosePictures.mockReturnValueOnce(pending.promise);
+    renderHarness();
+    click(one("ai-composer-attach"));
+    leave();
+    store.set(conversationAtom, { id: "conversation-2", messages: [] });
+    await act(async () => {
+      pending.resolve({ photos: [picture(1)], skipped: 0, failed: 0 });
+      await pending.promise;
+    });
+    renderHarness([], "conversation-2");
+    expect(latest?.pictures).toEqual([]);
+    expect(latest?.busy).toBe(false);
+  });
+
+  test("a send drops a picture still being read, and what it would have said", async () => {
+    const late = deferred<{ photos: { dataUrl: string }[]; skipped: number; failed: number }>();
+    mocks.coachChatChoosePictures.mockReturnValueOnce(late.promise);
+    renderHarness();
+    click(one("ai-composer-attach"));
+    act(() => latest?.clear());
+    await act(async () => {
+      late.resolve({ photos: [picture(1)], skipped: 1, failed: 0 });
+      await late.promise;
+    });
+    expect(latest?.pictures).toEqual([]);
+    expect(latest?.status).toBeNull();
+
+    let fail!: (cause: unknown) => void;
+    mocks.coachChatChoosePictures.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    click(one("ai-composer-attach"));
+    act(() => latest?.clear());
+    await act(async () => fail(new CoachCommandError("photoUnreadable")));
+    expect(latest?.status).toBeNull();
+    expect(latest?.busy).toBe(false);
+  });
+
+  test("a picture that could not be read while the composer was away says so on return", async () => {
+    let fail!: (cause: unknown) => void;
+    mocks.coachChatChoosePictures.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    renderHarness();
+    click(one("ai-composer-attach"));
+    leave();
+    await act(async () => fail(new CoachCommandError("photoUnreadable")));
+    renderHarness();
+    expect(latest?.busy).toBe(false);
+    expect(one("ai-composer-pictures-status")?.textContent).toBe("Picture.Error.PhotoUnreadable");
+  });
+
+  test("a waiting question replaces the pictures a failed one gave back, not ones attached since", async () => {
+    const failed: Message[] = [
+      { id: "q1", role: "user", text: "What is this?", pictures: [picture(1).dataUrl] },
+      { id: "a1", role: "assistant", state: "failed", error: "providerFailure" },
+    ];
+    renderHarness(failed);
+    expect(latest?.pictures).toEqual([picture(1).dataUrl]);
+    act(() => latest?.restore(["data:w1"]));
+    expect(latest?.pictures).toEqual(["data:w1"]);
+
+    // The same picture, removed and attached again by the player, stays.
+    leave();
+    store = createStore();
+    renderHarness(failed);
+    click(removeButtons()[0]);
+    mocks.coachChatChoosePictures.mockResolvedValueOnce({
+      photos: [picture(1)],
+      skipped: 0,
+      failed: 0,
+    });
+    click(one("ai-composer-attach"));
+    await settle();
+    act(() => latest?.restore(["data:w1"]));
+    expect(latest?.pictures).toEqual([picture(1).dataUrl, "data:w1"]);
+  });
+
+  test("a failed question's pictures count as the player's own once one is removed or added", async () => {
+    const failed: Message[] = [
+      { id: "q1", role: "user", text: "What is this?", pictures: ["data:a", "data:b"] },
+      { id: "a1", role: "assistant", state: "failed", error: "providerFailure" },
+    ];
+    renderHarness(failed);
+    click(removeButtons()[0]);
+    act(() => latest?.restore(["data:w1"]));
+    expect(latest?.pictures).toEqual(["data:b", "data:w1"]);
+
+    leave();
+    store = createStore();
+    renderHarness(failed);
+    mocks.coachChatChoosePictures.mockResolvedValueOnce({
+      photos: [picture(1)],
+      skipped: 0,
+      failed: 0,
+    });
+    click(one("ai-composer-attach"));
+    await settle();
+    act(() => latest?.restore([]));
+    expect(latest?.pictures).toEqual(["data:a", "data:b", picture(1).dataUrl]);
+  });
+
+  test("a waiting question that came back keeps a failed question's pictures out", () => {
+    const failed: Message[] = [
+      { id: "q1", role: "user", text: "What is this?", pictures: [picture(1).dataUrl] },
+      { id: "a1", role: "assistant", state: "failed", error: "providerFailure" },
+    ];
+    renderHarness();
+    act(() => {
+      store.set(conversationAtom, { id: "conversation-1", messages: failed });
+      latest?.restore([]);
+    });
+    expect(latest?.pictures).toEqual([]);
+  });
+
+  test("a failed question's pictures, once removed, do not come back with the composer", async () => {
+    const failed: Message[] = [
+      { id: "q1", role: "user", text: "What is this?", pictures: ["data:a"] },
+      { id: "a1", role: "assistant", state: "failed", error: "providerFailure" },
+    ];
+    renderHarness(failed);
+    expect(latest?.pictures).toEqual(["data:a"]);
+    click(removeButtons()[0]);
+    leave();
+    renderHarness(failed);
+    expect(latest?.pictures).toEqual([]);
   });
 });

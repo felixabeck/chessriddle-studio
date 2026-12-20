@@ -83,7 +83,8 @@ const {
 const { applyAssistantTurnEvent, resetAssistantTurnForTests } =
   await import("@/state/assistantTurns");
 const { coachSelectionAtom } = await import("@/state/coach");
-const { personalCoachNoticeAcceptedAtom } = await import("@/state/personalCoach");
+const { personalAttachmentsAtom, personalCoachNoticeAcceptedAtom } =
+  await import("@/state/personalCoach");
 const { default: AssistantPanel, sanitizeInstalledEngines } = await import("./AssistantPanel");
 const { AssistantPanelHost } = await import("./AssistantPanelHost");
 
@@ -190,12 +191,16 @@ function button(name: string, scope: ParentNode = document) {
   )!;
 }
 
-async function ask(text: string) {
+async function type(text: string) {
   const field = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Assistant.Ask"]')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
+}
+
+async function ask(text: string) {
+  await type(text);
   await act(async () => button("Coach.Send").click());
 }
 
@@ -248,6 +253,25 @@ test("a picture alone is a question: Send opens with it and the conversation sho
   expect(question.textContent).toBe("");
   expect(host.querySelectorAll(`[${MESSAGE_ATTRIBUTE}]`)).toHaveLength(2);
   expect(button("Coach.Send").disabled).toBe(true);
+});
+
+test("the draft and its pictures are still there after the panel was closed", async () => {
+  mocks.coachChatChoosePictures.mockResolvedValue({
+    photos: [{ dataUrl: "data:image/jpeg;base64,AAAA" }],
+    skipped: 0,
+    failed: 0,
+  });
+  await renderPanel();
+  await type("Half a question");
+  await act(async () => button("Coach.ChatPictures.Attach").click());
+
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await renderPanel();
+  expect(host.querySelector("textarea")!.value).toBe("Half a question");
+  expect(host.querySelectorAll('[data-testid="ai-composer-picture"]')).toHaveLength(1);
+  // The Coach's question is another one.
+  expect(atoms.get(personalAttachmentsAtom).pictures).toEqual([]);
 });
 
 test("streamed text renders, finished links use registry labels, and clicking links opens targets and prefilled feedback", async () => {

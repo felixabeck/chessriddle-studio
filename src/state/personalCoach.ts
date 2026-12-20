@@ -22,6 +22,7 @@ import {
     newAiConversation,
     userHistoryItem,
 } from "./aiTurnController";
+import { createChatAttachmentsAtom } from "./chatAttachments";
 import type { InsightsFilters } from "@/utils/coach/insights";
 import { formatMoveNumber } from "@/utils/format";
 import { rootHalfMoves } from "@/utils/treeReducer";
@@ -362,6 +363,9 @@ export const personalRunningTurnAtom = atom<PersonalRunningTurn | null>(null);
 
 /** Composer draft for the personal Coach, kept in window state across page/mode switches. */
 export const personalDraftAtom = atom("");
+
+/** The pictures beside that draft, kept in window state with it. */
+export const personalAttachmentsAtom = createChatAttachmentsAtom();
 
 /**
  * A question sent while an answer runs (2026-12-10). It goes out by itself when that answer ends

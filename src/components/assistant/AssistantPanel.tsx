@@ -17,7 +17,9 @@ import { useChatAttachments } from "@/components/panels/coach/useChatAttachments
 import coachClasses from "@/components/panels/coach/CoachPanel.module.css";
 import { useAssistantErrorMessages } from "@/components/settings/coach/useCoachErrorMessages";
 import {
+  assistantAttachmentsAtom,
   assistantConversationAtom,
+  assistantDraftAtom,
   assistantNoticeAcceptedAtom,
   assistantRunningTurnAtom,
   withAssistantNoticeAccepted,
@@ -105,8 +107,8 @@ function AssistantPanel({
     openSettings,
   });
 
-  const [draft, setDraft] = useState("");
-  const attachments = useChatAttachments(conversation);
+  const [draft, setDraft] = useAtom(assistantDraftAtom);
+  const attachments = useChatAttachments(assistantConversationAtom, assistantAttachmentsAtom);
   const [notice, setNotice] = useState<string | null>(null);
   const { messages } = conversation;
   const shownTurn = running && !running.orphaned ? running : null;
@@ -137,7 +139,7 @@ function AssistantPanel({
     };
     void sendAssistantMessage(atoms, {
       question: text,
-      ...(pictures.length > 0 ? { pictures } : {}),
+      ...(pictures.length > 0 ? { pictures: [...pictures] } : {}),
       connection: chosen.connection.handle,
       model: chosen.model.id,
       effort: chosen.effort,

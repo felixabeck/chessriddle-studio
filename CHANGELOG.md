@@ -25,6 +25,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The Coach can now point to a move of any of your games, not only of the game on the board. Point at the move to see the position on a small board. Click it, and the game opens at exactly that move, while your board stays as it is. This works for your reviewed games and for games in your databases, also when you come back to an older answer with another game open.
 - The same works for lines that start in another game: you can step through them in the answer, and the arrow opens the game where the line starts. There you can insert the line as a variation.
 - With a Google Gemini key, the Coach now starts with the new Gemini Helium at medium effort. Gemini 4 Hydrogen stays in the list of recommended models. A model you chose yourself stays as it is.
+- A picture you add to a question stays there when you switch to another tab and come back, as your text already did. The Assistant now keeps both, too.
 
 ### Player statistics
 

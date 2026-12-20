@@ -22,6 +22,7 @@ import { coachConnectionsAtom, coachSelectionAtom } from "@/state/coach";
 import {
   personalCoachNoticeAcceptedAtom,
   personalConversationAtom,
+  personalAttachmentsAtom,
   personalDraftAtom,
   personalRunningTurnAtom,
 } from "@/state/personalCoach";
@@ -37,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   coachConnectionHandles: vi.fn(),
   coachConnections: vi.fn(),
   coachModels: vi.fn(),
+  coachChatChoosePictures: vi.fn(),
   prepareNativeRead: vi.fn(),
   cancelNativeRead: vi.fn(),
   personalTurn: vi.fn(),
@@ -69,6 +71,7 @@ vi.mock("@/platform/tauri", () => ({
     coachConnectionHandles: mocks.coachConnectionHandles,
     coachConnections: mocks.coachConnections,
     coachModels: mocks.coachModels,
+    coachChatChoosePictures: mocks.coachChatChoosePictures,
     prepareNativeRead: mocks.prepareNativeRead,
     cancelNativeRead: mocks.cancelNativeRead,
     personalTurn: mocks.personalTurn,
@@ -807,12 +810,24 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
     });
   });
 
-  test("the draft belongs to the window: it survives an unmount and the move between the dock and the board", async () => {
+  test("the draft and its pictures belong to the window: they survive an unmount and the move between the dock and the board", async () => {
     const store = await readyStore();
     const { tab, tree } = boardTab();
     const el = await mount(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
     await vi.waitFor(() => expect(el.querySelector("textarea")).not.toBeNull());
     await act(async () => store.set(personalDraftAtom, "Half a question"));
+    mocks.coachChatChoosePictures.mockResolvedValueOnce({
+      photos: [{ dataUrl: "data:image/jpeg;base64,AAAA" }],
+      skipped: 0,
+      failed: 0,
+    });
+    await act(async () =>
+      el.querySelector<HTMLButtonElement>('[data-testid="ai-composer-attach"]')!.click(),
+    );
+    const previews = (within: HTMLElement) =>
+      within.querySelectorAll('[data-testid="ai-composer-picture"]');
+    expect(previews(el)).toHaveLength(1);
+    expect(store.get(personalAttachmentsAtom).pictures).toHaveLength(1);
     await act(async () => root!.unmount());
     root = null;
     container!.remove();
@@ -823,8 +838,10 @@ describe("the one Coach in a board panel (step 4, K1)", () => {
         "Half a question",
       ),
     );
+    expect(previews(dock)).toHaveLength(1);
     await rerender(atBoard(tree, { tab, tree, engine, referenceDb: null }), store);
     expect((dock.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Half a question");
+    expect(previews(dock)).toHaveLength(1);
   });
 
   describe("game links (step 9)", () => {

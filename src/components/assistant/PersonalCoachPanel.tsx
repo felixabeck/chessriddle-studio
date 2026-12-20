@@ -81,6 +81,7 @@ import {
   PERSONAL_COACH_DEFAULT_EFFORT,
   personalCoachNoticeAcceptedAtom,
   personalConversationAtom,
+  personalAttachmentsAtom,
   personalDraftAtom,
   personalReturnedPicturesAtom,
   personalRunningTurnAtom,
@@ -572,7 +573,8 @@ function PersonalTranscript({
 
 /**
  * The personal Coach's conversation body (C6). Makes no layout assumptions about the dock that
- * wraps it; the composer's draft lives in window state (`personalDraftAtom`).
+ * wraps it; the composer's draft and its pictures live in window state
+ * (`personalDraftAtom`, `personalAttachmentsAtom`).
  */
 function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachPanelProps) {
   const { t } = useTranslation();
@@ -625,7 +627,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
   const { connectionsState, reloadConnections, connections, chosen, connection } = modelSelection;
 
   const { messages } = conversation;
-  const attachments = useChatAttachments(conversation);
+  const attachments = useChatAttachments(personalConversationAtom, personalAttachmentsAtom);
   const shownTurn = running && !running.orphaned ? running : null;
 
   const last = messages.at(-1);
@@ -794,7 +796,7 @@ function PersonalCoachPanel({ openSettings, board, openEngines }: PersonalCoachP
     }
     if (!ready || start.starting || !asksSomething) return;
     if (running && !canWait) return;
-    const pictures = attachments.pictures;
+    const pictures = [...attachments.pictures];
     if (running) {
       const refusal = waitWithQuestion(question, pictures.length > 0 ? pictures : undefined);
       if (refusal === "notReady") return;

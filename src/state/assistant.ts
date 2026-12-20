@@ -15,6 +15,7 @@ import {
     newAiConversation,
     userHistoryItem,
 } from "./aiTurnController";
+import { createChatAttachmentsAtom } from "./chatAttachments";
 import { createNoticeAcceptedAtom, withNoticeAccepted } from "./coach";
 import {
     assistantAvailableAtom,
@@ -85,6 +86,12 @@ export function newAssistantConversation(): AssistantConversation {
 
 /** In-memory conversation of this window. Never persisted to web storage. */
 export const assistantConversationAtom = atom<AssistantConversation>(newAssistantConversation());
+
+/** Composer draft for the Assistant, kept in window state while its panel is closed. */
+export const assistantDraftAtom = atom("");
+
+/** The pictures beside that draft, kept in window state with it. */
+export const assistantAttachmentsAtom = createChatAttachmentsAtom();
 
 /** The currently running Assistant turn in this window, if any. */
 export const assistantRunningTurnAtom = atom<AssistantRunningTurn | null>(null);

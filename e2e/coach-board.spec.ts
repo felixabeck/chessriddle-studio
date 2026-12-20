@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type {
     CoachChangeRecord,
     PersonalTurnInput,
@@ -1160,6 +1161,51 @@ test("a long answer offers the way back to its question (f-20261215-20)", async 
     await stream(`\n\n${linedText("Later", 12)}`);
     await expect(body.getByTestId("personal-coach-running")).toContainText("Later 12:");
     await atTop("What about the endgame?");
+});
+
+const PAGE_PICTURE = `data:image/jpeg;base64,${readFileSync(
+    new URL("./book-page.jpg", import.meta.url),
+).toString("base64")}`;
+
+test("a question's text and picture are still there after another tab", async ({
+    page,
+    mockScenario,
+}) => {
+    await prepareCoach(page);
+    await mockScenario({
+        commands: {
+            ...commands(),
+            coach_chat_choose_pictures: {
+                result: {
+                    photos: [
+                        {
+                            dataUrl: PAGE_PICTURE,
+                        },
+                    ],
+                    skipped: 0,
+                    failed: 0,
+                },
+            },
+        },
+    });
+    await page.goto("/");
+    const body = await openBoardCoach(page, [["e2", "e4"]]);
+    const field = body.locator("textarea").first();
+    await field.fill("What is this position?");
+    await body.getByRole("button", { name: "Attach pictures" }).click();
+    await expect(body.getByTestId("ai-composer-picture")).toHaveCount(1);
+
+    await page.getByRole("button", { name: "New Tab", exact: true }).click();
+    await expect(body).toHaveCount(0);
+    await page
+        .getByRole("tab", { name: /Analysis/ })
+        .first()
+        .click();
+    await expect(body).toBeVisible();
+    await expect(field).toHaveValue("What is this position?");
+    await expect(body.getByTestId("ai-composer-picture")).toHaveCount(1);
+    await body.getByRole("button", { name: "Remove picture" }).click();
+    await expect(body.getByTestId("ai-composer-picture")).toHaveCount(0);
 });
 
 test("a question sent while the Coach answers waits, comes back with ↑ to edit, and goes out when the answer ends", async ({
