@@ -22,12 +22,15 @@ type Recommendation = { id: string; note: ModelNote };
  * recommendation the provider does not list is left out, so an old entry never offers a missing
  * model. Gemini 4 Hydrogen (2026-12-07), GPT-6.2 Sol and Grok 4.6 (step 8 and Grok runs) answered
  * real Coach turns at effort medium. GPT-6.3 Astra is Felix's choice of 2026-12-16; GPT-6.2 Sol
- * stays behind it for accounts that do not have Astra yet and as the switch after a limit.
+ * stays behind it for accounts that do not have Astra yet and as the switch after a limit. Gemini
+ * Helium is Felix's choice of 2026-12-20, with Hydrogen behind it in the same way.
  */
 const RECOMMENDATIONS: Record<CatalogProvider, readonly Recommendation[]> = {
     gemini: [
-        // Free plan: 5 requests a minute and 20 a day each (AI Studio, 2026-12-07).
-        { id: "models/gemini-4-hydrogen", note: "freePlan" },
+        // All three work with the free plan. Hydrogen and 3.8 Flash: 5 requests a minute and 20 a
+        // day each (AI Studio, 2026-12-07); Google's documentation gives no number for Helium.
+        { id: "models/gemini-helium", note: "freePlan" },
+        { id: "models/gemini-4-hydrogen", note: "ownDailyLimit" },
         { id: "models/gemini-3.8-flash", note: "ownDailyLimit" },
     ],
     chatGpt: [
@@ -39,9 +42,12 @@ const RECOMMENDATIONS: Record<CatalogProvider, readonly Recommendation[]> = {
 
 /**
  * The effort a provider's models start at in every panel, before a panel's own preference (the
- * personal Coach's `high`). ChatGPT: medium (Felix, 2026-12-16).
+ * personal Coach's `high`). ChatGPT: medium (Felix, 2026-12-16). Gemini: medium (Felix, 2026-12-20).
  */
-const STARTING_EFFORT: Partial<Record<CatalogProvider, string>> = { chatGpt: "medium" };
+const STARTING_EFFORT: Partial<Record<CatalogProvider, string>> = {
+    chatGpt: "medium",
+    gemini: "medium",
+};
 
 /** The host of the Gemini preset's address (`COACH_PRESETS`). */
 const GEMINI_HOST = "generativelanguage.googleapis.com";

@@ -14,7 +14,7 @@ function model(id: string, extra: Partial<ModelInfo> = {}): ModelInfo {
 
 const ids = (models: readonly ModelInfo[]) => models.map((entry) => entry.id);
 
-test("a Gemini list keeps only chat models and puts Hydrogen first as the default", () => {
+test("a Gemini list keeps only chat models and puts Helium first as the default", () => {
     const listed = [
         model("models/gemini-2.5-flash"),
         model("models/gemini-3.8-flash"),
@@ -28,6 +28,7 @@ test("a Gemini list keeps only chat models and puts Hydrogen first as the defaul
         model("models/gemma-3-27b-it"),
         model("models/aqa"),
         model("models/gemini-4-hydrogen"),
+        model("models/gemini-helium"),
     ];
     const catalog = coachModelCatalog(gemini, listed);
 
@@ -35,18 +36,27 @@ test("a Gemini list keeps only chat models and puts Hydrogen first as the defaul
         "models/gemini-2.5-flash",
         "models/gemini-3.8-flash",
         "models/gemini-4-hydrogen",
+        "models/gemini-helium",
     ]);
     expect(catalog.recommended.map((entry) => [entry.model.id, entry.note])).toEqual([
-        ["models/gemini-4-hydrogen", "freePlan"],
+        ["models/gemini-helium", "freePlan"],
+        ["models/gemini-4-hydrogen", "ownDailyLimit"],
         ["models/gemini-3.8-flash", "ownDailyLimit"],
     ]);
-    expect(catalog.defaultModel).toBe("models/gemini-4-hydrogen");
+    expect(catalog.defaultModel).toBe("models/gemini-helium");
+    expect(catalog.startingEffort).toBe("medium");
 });
 
 test("a recommended model the provider does not list is left out, and the next one is the default", () => {
-    const catalog = coachModelCatalog(gemini, [model("models/gemini-3.8-flash")]);
-    expect(catalog.recommended.map((entry) => entry.model.id)).toEqual(["models/gemini-3.8-flash"]);
-    expect(catalog.defaultModel).toBe("models/gemini-3.8-flash");
+    const catalog = coachModelCatalog(gemini, [
+        model("models/gemini-3.8-flash"),
+        model("models/gemini-4-hydrogen"),
+    ]);
+    expect(catalog.recommended.map((entry) => entry.model.id)).toEqual([
+        "models/gemini-4-hydrogen",
+        "models/gemini-3.8-flash",
+    ]);
+    expect(catalog.defaultModel).toBe("models/gemini-4-hydrogen");
 
     const none = coachModelCatalog(gemini, [model("models/gemini-2.5-flash")]);
     expect(none.recommended).toEqual([]);

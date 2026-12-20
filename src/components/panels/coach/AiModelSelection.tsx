@@ -96,7 +96,7 @@ function useResolvedAiSelection(
  * Shared connection, model and effort selection for the Coach and the Assistant.
  * Both panels read and write the same persisted `coachSelectionAtom`. `defaultEffort` is the level
  * the panel uses when the user chose none (the personal Coach prefers `high`), unless the connection
- * has its own (`startingEffort`: ChatGPT starts at medium everywhere); the effort shown and the
+ * has its own (`startingEffort`: ChatGPT and Gemini start at medium everywhere); the effort shown and the
  * effort sent both come from `chosen`.
  */
 export function useAiModelSelection({
@@ -306,6 +306,12 @@ function useEffortLabel() {
 const SHOW_ALL_MODELS = " show-all";
 const SHOW_RECOMMENDED_MODELS = " show-recommended";
 
+/**
+ * Tall enough for three recommended models with a two-line note each and the "Show all models"
+ * entry below them. Mantine's 220px hid that entry behind a scroll.
+ */
+const MODEL_LIST_MAX_HEIGHT = 300;
+
 function isListSwitch(value: string | null) {
   return value === SHOW_ALL_MODELS || value === SHOW_RECOMMENDED_MODELS;
 }
@@ -444,6 +450,7 @@ export function AiModelFields({
           modelsState.status === "loading" ? t("Coach.ModelsLoading") : t("Coach.ChooseModel")
         }
         data={modelOptions.data}
+        maxDropdownHeight={MODEL_LIST_MAX_HEIGHT}
         onSearchChange={setModelSearch}
         dropdownOpened={modelListOpen}
         onDropdownOpen={() => setModelListOpen(true)}

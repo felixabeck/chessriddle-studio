@@ -51,6 +51,7 @@ const MODELS = [
   model("models/gemini-3.8-flash", "Gemini 3.8 Flash"),
   model("models/text-embedding-004", "Text Embedding 004"),
   model("models/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+  model("models/gemini-helium", "Gemini Helium"),
 ];
 
 const errors = new Proxy({} as Record<CoachError, string>, { get: (_, key) => String(key) });
@@ -131,35 +132,37 @@ function button(name: string) {
   );
 }
 
-test("a new Gemini connection starts at Hydrogen, medium, and shows the recommended models first", async () => {
+test("a new Gemini connection starts at Helium, medium, and shows the recommended models first", async () => {
   await render(<Fields />);
 
-  expect(modelInput().value).toBe("Gemini 4 Hydrogen");
+  expect(modelInput().value).toBe("Gemini Helium");
   expect(effortInput().value).toBe("Coach.Effort.Medium");
   // Recommended models only, each with its note, then the way to the rest; models that cannot
   // chat are not counted.
   expect(await options()).toEqual([
-    "Gemini 4 HydrogenCoach.ModelNote.FreePlan",
+    "Gemini HeliumCoach.ModelNote.FreePlan",
+    "Gemini 4 HydrogenCoach.ModelNote.OwnDailyLimit",
     "Gemini 3.8 FlashCoach.ModelNote.OwnDailyLimit",
-    "Coach.Models.ShowAll:3",
+    "Coach.Models.ShowAll:4",
   ]);
 
   // The switch keeps the list open and chooses nothing.
-  await click(option("Coach.Models.ShowAll:3"));
+  await click(option("Coach.Models.ShowAll:4"));
   expect(shownOptions()).toEqual([
-    "Gemini 4 HydrogenCoach.ModelNote.FreePlan",
+    "Gemini HeliumCoach.ModelNote.FreePlan",
+    "Gemini 4 HydrogenCoach.ModelNote.OwnDailyLimit",
     "Gemini 3.8 FlashCoach.ModelNote.OwnDailyLimit",
     "Gemini 2.5 Flash",
     "Coach.Models.ShowRecommended",
   ]);
   expect(store.get(coachSelectionAtom).model).toBeNull();
-  expect(modelInput().value).toBe("Gemini 4 Hydrogen");
+  expect(modelInput().value).toBe("Gemini Helium");
   expect(document.body.textContent).toContain("Coach.Models.Recommended");
   expect(document.body.textContent).toContain("Coach.Models.All");
   expect(document.body.textContent).not.toContain("Text Embedding 004");
 
   await click(option("Coach.Models.ShowRecommended"));
-  expect(shownOptions()).toHaveLength(3);
+  expect(shownOptions()).toHaveLength(4);
 
   // A model chosen from the list closes it, as before.
   await click(option("Gemini 3.8 FlashCoach.ModelNote.OwnDailyLimit"));
@@ -178,7 +181,8 @@ test("a chosen model outside the recommendation keeps the full list open", async
   expect(modelInput().value).toBe("Gemini 2.5 Flash");
   // The chosen model is among all models, so there is no way back to the shorter list.
   expect(await options()).toEqual([
-    "Gemini 4 HydrogenCoach.ModelNote.FreePlan",
+    "Gemini HeliumCoach.ModelNote.FreePlan",
+    "Gemini 4 HydrogenCoach.ModelNote.OwnDailyLimit",
     "Gemini 3.8 FlashCoach.ModelNote.OwnDailyLimit",
     "Gemini 2.5 Flash",
   ]);
@@ -186,7 +190,7 @@ test("a chosen model outside the recommendation keeps the full list open", async
   expect(effortInput().value).toBe("Coach.Effort.Default");
 });
 
-const HYDROGEN = "models/gemini-4-hydrogen";
+const HELIUM = "models/gemini-helium";
 
 function switchOffers() {
   return [...host.querySelectorAll("button")]
@@ -195,7 +199,7 @@ function switchOffers() {
 }
 
 test("after a limit, one click moves to the next recommended model and the offer goes", async () => {
-  const failure = <AiModelSwitch error="rateLimited" failedModel={HYDROGEN} />;
+  const failure = <AiModelSwitch error="rateLimited" failedModel={HELIUM} />;
   await render(
     <>
       <Fields />
@@ -203,13 +207,13 @@ test("after a limit, one click moves to the next recommended model and the offer
     </>,
   );
 
-  await click(button("Coach.SwitchModel:Gemini 3.8 Flash")!);
+  await click(button("Coach.SwitchModel:Gemini 4 Hydrogen")!);
   expect(store.get(coachSelectionAtom)).toEqual({
     connection: "gemini",
-    model: "models/gemini-3.8-flash",
+    model: "models/gemini-4-hydrogen",
     effort: null,
   });
-  expect(modelInput().value).toBe("Gemini 3.8 Flash");
+  expect(modelInput().value).toBe("Gemini 4 Hydrogen");
   expect(switchOffers()).toEqual([]);
 
   // Shown again after the panel was closed and opened: the failure names its model, so it does
@@ -222,7 +226,7 @@ test("after a limit, one click moves to the next recommended model and the offer
       {failure}
     </>,
   );
-  expect(modelInput().value).toBe("Gemini 3.8 Flash");
+  expect(modelInput().value).toBe("Gemini 4 Hydrogen");
   expect(switchOffers()).toEqual([]);
 });
 
@@ -230,7 +234,7 @@ test("a failure another model does not lift, or one without its model, offers no
   await render(
     <>
       <Fields />
-      <AiModelSwitch error="keyRejected" failedModel={HYDROGEN} />
+      <AiModelSwitch error="keyRejected" failedModel={HELIUM} />
       <AiModelSwitch error="rateLimited" failedModel={undefined} />
       <AiModelSwitch error="rateLimited" failedModel="models/gemini-2.5-flash" />
     </>,
@@ -246,18 +250,18 @@ test("only the newest failed answer offers the switch", async () => {
         state="failed"
         error="modelUnavailable"
         errorText="older"
-        failedModel={HYDROGEN}
+        failedModel={HELIUM}
       />
       <AiAnswerStatus
         state="failed"
         error="modelUnavailable"
         errorText="newest"
-        failedModel={HYDROGEN}
+        failedModel={HELIUM}
         newest
       />
     </>,
   );
-  expect(switchOffers()).toEqual(["Coach.SwitchModel:Gemini 3.8 Flash"]);
+  expect(switchOffers()).toEqual(["Coach.SwitchModel:Gemini 4 Hydrogen"]);
 });
 
 function effortInput() {
@@ -286,7 +290,7 @@ test("an effort picked for the recommended model before any model was chosen is 
   // The model in use is stored with the effort, so the reader keeps it.
   expect(store.get(coachSelectionAtom)).toEqual({
     connection: "gemini",
-    model: HYDROGEN,
+    model: HELIUM,
     effort: "high",
   });
   expect(effortInput().value).toBe("Coach.Effort.High");
@@ -322,17 +326,19 @@ test("a provider that lists only recommended models shows them best first, with 
     models: [
       model("models/gemini-3.8-flash", "Gemini 3.8 Flash"),
       model("models/gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+      model("models/gemini-helium", "Gemini Helium"),
     ],
     truncated: false,
   });
   await render(<Fields />);
   expect(await options()).toEqual([
-    "Gemini 4 HydrogenCoach.ModelNote.FreePlan",
+    "Gemini HeliumCoach.ModelNote.FreePlan",
+    "Gemini 4 HydrogenCoach.ModelNote.OwnDailyLimit",
     "Gemini 3.8 FlashCoach.ModelNote.OwnDailyLimit",
   ]);
 });
 
-test("a ChatGPT sign-in starts at Astra, medium, also in a panel that prefers high", async () => {
+test("ChatGPT and Gemini start at medium, also in a panel that prefers high", async () => {
   const chatGpt: ConnectionSummary = { ...gemini, handle: "g", kind: "chatGpt", address: null };
   mocks.coachConnections.mockResolvedValue([chatGpt]);
   mocks.coachModels.mockResolvedValue({
@@ -352,13 +358,23 @@ test("a ChatGPT sign-in starts at Astra, medium, also in a panel that prefers hi
   );
   expect(host.querySelector("output")!.textContent).toBe("gpt-6.3-astra high");
 
-  // Another provider keeps the panel's preference.
   localStorage.clear();
   mocks.coachConnections.mockResolvedValue([gemini]);
   mocks.coachModels.mockResolvedValue({ models: MODELS, truncated: false });
   store = createStore();
   await render(<HighPanel />);
-  expect(host.querySelector("output")!.textContent).toBe("models/gemini-4-hydrogen high");
+  expect(host.querySelector("output")!.textContent).toBe("models/gemini-helium medium");
+
+  // Another provider keeps the panel's preference.
+  localStorage.clear();
+  mocks.coachConnections.mockResolvedValue([{ ...gemini, kind: "grok", address: null }]);
+  mocks.coachModels.mockResolvedValue({
+    models: [model("grok-4.6", "Grok 4.6")],
+    truncated: false,
+  });
+  store = createStore();
+  await render(<HighPanel />);
+  expect(host.querySelector("output")!.textContent).toBe("grok-4.6 high");
 });
 
 test("all models shown for one connection does not carry over to the next", async () => {
@@ -383,8 +399,8 @@ test("all models shown for one connection does not carry over to the next", asyn
   store.set(coachSelectionAtom, { connection: "gemini", model: null, effort: null });
   await render(<Fields />);
   await options();
-  await click(option("Coach.Models.ShowAll:3"));
-  expect(shownOptions()).toHaveLength(4);
+  await click(option("Coach.Models.ShowAll:4"));
+  expect(shownOptions()).toHaveLength(5);
 
   await act(async () =>
     store.set(coachSelectionAtom, { connection: "chatgpt", model: null, effort: null }),

@@ -148,6 +148,7 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
                         listed("models/text-embedding-004", "models/text-embedding-004"),
                         listed("models/veo-3.0-generate", "models/veo-3.0-generate"),
                         listed("models/gemini-4-hydrogen", "models/gemini-4-hydrogen"),
+                        listed("models/gemini-helium", "models/gemini-helium"),
                     ],
                     truncated: false,
                 },
@@ -161,19 +162,22 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
     await page.getByRole("button", { name: /^Analysis Board$/ }).click();
     await page.getByRole("tab", { name: "Coach", exact: true }).click();
 
-    // Nothing was chosen: the connection starts at Gemini 4 Hydrogen, High.
+    // Nothing was chosen: the connection starts at Gemini Helium, Medium.
     const modelButton = page.getByRole("button", { name: /^AI model: / });
-    await expect(modelButton).toHaveText("models/gemini-4-hydrogen · High");
+    await expect(modelButton).toHaveText("models/gemini-helium · Medium");
     await expect(page.getByText("Choose a model to ask a question.")).toHaveCount(0);
 
     await modelButton.click();
     await page.getByRole("textbox", { name: "Model" }).click();
     const options = page.getByRole("option");
     await expect(options).toHaveText([
-        "models/gemini-4-hydrogenRecommended, works with a free plan",
+        "models/gemini-heliumRecommended, works with a free plan",
+        "models/gemini-4-hydrogenFree plan, with its own daily limit",
         "models/gemini-3.8-flashFree plan, with its own daily limit",
-        "Show all models (3)",
+        "Show all models (4)",
     ]);
+    // The way to the other models is in view without scrolling the list.
+    await expect(options.last()).toBeInViewport({ ratio: 1 });
     await waitForTransitionsSettled(page);
     await assertAccessible();
     await expect(page).toHaveScreenshot("coach-model-recommended.png", {
@@ -182,26 +186,25 @@ test("a Gemini connection starts at its recommended model and keeps the other mo
 
     // The last entry shows every model that can chat, in the open list; embeddings and video
     // models are left out, and nothing is chosen.
-    await page.getByRole("option", { name: "Show all models (3)" }).click();
+    await page.getByRole("option", { name: "Show all models (4)" }).click();
     await expect(options).toHaveText([
-        "models/gemini-4-hydrogenRecommended, works with a free plan",
+        "models/gemini-heliumRecommended, works with a free plan",
+        "models/gemini-4-hydrogenFree plan, with its own daily limit",
         "models/gemini-3.8-flashFree plan, with its own daily limit",
         "models/gemini-2.5-flash",
         "Show recommended models only",
     ]);
-    await expect(page.getByRole("textbox", { name: "Model" })).toHaveValue(
-        "models/gemini-4-hydrogen",
-    );
+    await expect(page.getByRole("textbox", { name: "Model" })).toHaveValue("models/gemini-helium");
     await waitForTransitionsSettled(page);
     await expect(page).toHaveScreenshot("coach-model-all.png", {
         clip: await popoverWithList(page),
     });
 
-    // High's G is the cap-height the nested overflow span used to shave.
+    // The label's tall letters and descenders are what the nested overflow span used to shave.
     await page.getByRole("textbox", { name: "Model" }).press("Escape");
     await expect(page.getByRole("listbox")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(modelButton).toHaveText("models/gemini-4-hydrogen · High");
+    await expect(modelButton).toHaveText("models/gemini-helium · Medium");
     await assertButtonGlyphsUnclipped(modelButton);
 
     const overflowPx = await modelButton.evaluate((button) => {
