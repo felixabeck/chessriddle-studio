@@ -1,4 +1,4 @@
-import { type MantineSpacing, SegmentedControl } from "@mantine/core";
+import { SegmentedControl } from "@mantine/core";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { RatingHistory, RatingKind, RatingSystem } from "./index";
@@ -28,20 +28,17 @@ export function RatingKindSwitch({
   shown,
   onChange,
   ariaLabel,
-  mt,
 }: {
   kinds: readonly RatingKind[];
   shown: RatingKind | undefined;
   onChange: (kindId: string) => void;
   ariaLabel?: string;
-  mt?: MantineSpacing;
 }) {
   const { t } = useTranslation();
   if (kinds.length < 2 || !shown) return null;
   return (
     <SegmentedControl
       size="xs"
-      mt={mt}
       aria-label={ariaLabel}
       value={shown.id}
       onChange={onChange}

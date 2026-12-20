@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { test, expect, databaseLayoutCommands, gameOpeningFixture } from "./fixtures";
 
 // Official FIDE ratings on a database player (feedback sheet row 14, step 1): the dialog lists the
@@ -461,26 +462,33 @@ test("official ratings: the games' FIDE ID draws the history, and online games s
         online: false,
         ...rest,
     });
-    const statistics = (fide_id: number | null) => ({
+    const standardDays = [
+        day("2023.03.12", 1902),
+        day("2024.02.15", 1960, { time_control: "90+30" }),
+    ];
+    const onlineDays = [
+        day("2024.06.01", 2950, { time_control: "60+1", online: true }),
+        day("2024.06.02", 2900, { time_control: "60+1", online: true }),
+    ];
+    const allDays = [
+        ...standardDays,
+        day("2024.05.01", 1850, { event_classes: ["blitz"] }),
+        ...onlineDays,
+    ];
+    const statistics = (fide_id: number | null, daily: typeof allDays) => ({
         fide_id,
         site_stats_data: [
             {
                 site: "?",
                 player: "First White",
-                daily: [
-                    day("2023.03.12", 1902),
-                    day("2024.02.15", 1960, { time_control: "90+30" }),
-                    day("2024.05.01", 1850, { event_classes: ["blitz"] }),
-                    day("2024.06.01", 2950, { time_control: "60+1", online: true }),
-                    day("2024.06.02", 2900, { time_control: "60+1", online: true }),
-                ],
+                daily,
                 openings: [],
                 colors: [],
                 latest: [],
             },
         ],
     });
-    const open = async (fideId: number | null) => {
+    const open = async (fideId: number | null, daily = allDays) => {
         await mockScenario({
             commands: {
                 ...commands,
@@ -490,7 +498,7 @@ test("official ratings: the games' FIDE ID draws the history, and online games s
                         fide_ratings: JSON.stringify(history),
                     },
                 },
-                get_players_game_info: { result: statistics(fideId) },
+                get_players_game_info: { result: statistics(fideId, daily) },
             },
         });
         await page.goto(`/databases/${gameOpeningFixture.databaseId}`);
@@ -533,4 +541,27 @@ test("official ratings: the games' FIDE ID draws the history, and online games s
         .getByRole("button", { name: "Show official FIDE rating", exact: true })
         .click();
     await expect(page.getByRole("dialog")).toContainText("FIDE Player Info");
+
+    // Whichever row comes first stands 12 px below the card's tabs: the button when one kind of
+    // games leaves no switch, and the game count when there is no button either.
+    const expectTopGap = async (card: Locator, firstRow: Locator) => {
+        await expect(firstRow).toBeVisible();
+        const tabs = (await card.getByRole("tablist").first().boundingBox())!;
+        const row = (await firstRow.boundingBox())!;
+        expect(Math.abs(row.y - (tabs.y + tabs.height) - 12)).toBeLessThan(1.5);
+    };
+    const oneKind = await open(null, standardDays);
+    const choose = oneKind.ratings.getByRole("button", {
+        name: "Show official FIDE rating",
+        exact: true,
+    });
+    await expect(oneKind.ratings.getByRole("radiogroup")).toHaveCount(0);
+    await expectTopGap(oneKind.card, choose);
+    await expect(oneKind.card).toHaveScreenshot("official-ratings-one-kind.png");
+
+    const onlineOnly = await open(null, onlineDays);
+    const gameCount = onlineOnly.ratings.getByText(/^2 Games ·/);
+    await expect(gameCount).toBeVisible();
+    await expect(onlineOnly.ratings.locator("[data-choose-official-player]")).toHaveCount(0);
+    await expectTopGap(onlineOnly.card, gameCount);
 });

@@ -269,10 +269,12 @@ function RatingsPanel({
   const formatDate = (date: number) => new Date(date).toLocaleDateString(i18n.language);
 
   const hasTimeline = timeline.start < timeline.end;
+  const showsFilters = !isDatabase || onlineFilters !== undefined;
 
   return (
-    <Stack ref={panelRef}>
-      {(!isDatabase || onlineFilters) && (
+    // Without the filters, whichever row comes first keeps its distance from the card's tabs.
+    <Stack ref={panelRef} pt={showsFilters ? undefined : "sm"}>
+      {showsFilters && (
         <div className={filterClasses.filters}>
           {(!onlineFilters || onlineFilters.sites.length > 1) && (
             <WebsiteAccountSelector
@@ -299,8 +301,6 @@ function RatingsPanel({
         kinds={kinds}
         shown={shownKind}
         onChange={chooseKind}
-        // On a database card nothing stands between the switch and the card's tabs.
-        mt={overTheBoardSystem && "sm"}
         ariaLabel={t("Home.Personal.Ratings.OfficialKind", { system: officialSystem?.label })}
       />
       {overTheBoardSystem &&
