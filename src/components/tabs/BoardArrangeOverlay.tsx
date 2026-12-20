@@ -1,6 +1,7 @@
 import { Button, Group, Text } from "@mantine/core";
 import { X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import IconAction from "@/components/common/IconAction";
 import { isPlainEscape, keyboardOwner } from "@/utils/keyboardOwnership";
@@ -14,6 +15,28 @@ interface BoardArrangeOverlayProps {
   onSelectTarget: (target: ArrangeTarget) => void;
   onCancelPlacing: () => void;
   resolveEngineName?: (engineId: string) => string | undefined;
+}
+
+/** The line where a dragged engine card goes in its list, in the window that shows the list. */
+function ReorderPreview({
+  index,
+  box,
+  page,
+}: {
+  index: number;
+  box: DragPreviewState["box"];
+  page?: HTMLElement;
+}) {
+  const line = (
+    <div
+      className={classes.reorderPreview}
+      data-testid="board-arrange-preview"
+      data-arrange-kind="reorder"
+      data-arrange-index={index}
+      style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+    />
+  );
+  return page ? createPortal(line, page) : line;
 }
 
 /**
@@ -101,17 +124,10 @@ export default function BoardArrangeOverlay({
     <>
       {dragPreview &&
         (dragPreview.target.kind === "reorder" ? (
-          <div
-            className={classes.reorderPreview}
-            data-testid="board-arrange-preview"
-            data-arrange-kind="reorder"
-            data-arrange-index={dragPreview.target.index}
-            style={{
-              left: dragPreview.box.left,
-              top: dragPreview.box.top,
-              width: dragPreview.box.width,
-              height: dragPreview.box.height,
-            }}
+          <ReorderPreview
+            index={dragPreview.target.index}
+            box={dragPreview.box}
+            page={"page" in dragPreview ? dragPreview.page : undefined}
           />
         ) : (
           <div

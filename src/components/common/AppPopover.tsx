@@ -238,11 +238,10 @@ export function AppPopover({
     }
     closedByEscapeRef.current = false;
     const timerId = window.setTimeout(() => {
-      const active = document.activeElement;
+      const page = triggerRef.current?.ownerDocument ?? document;
+      const active = page.activeElement;
       const focusStillInPopover =
-        active === null ||
-        active === document.body ||
-        Boolean(dropdownRef.current?.contains(active));
+        active === null || active === page.body || Boolean(dropdownRef.current?.contains(active));
       if (focusStillInPopover && triggerRef.current?.isConnected) {
         triggerRef.current.focus({ preventScroll: true });
       }

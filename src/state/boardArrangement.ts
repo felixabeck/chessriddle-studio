@@ -44,8 +44,8 @@ export const MAX_ENGINE_AREAS = 4;
 
 export type BoardAreaId = StaticBoardAreaId | EngineAreaId;
 
-/** Areas that can be left out of the shown arrangement: panel areas, engine areas, and the tab strip. */
-export type HideableAreaId = PanelAreaId | EngineAreaId | "topRight";
+/** Areas that can be left out of the shown arrangement: all but the board. */
+export type HideableAreaId = PanelAreaId | EngineAreaId | "topRight" | "bottomRight";
 
 export type BoardArrangement = MosaicNode<BoardAreaId>;
 
@@ -218,26 +218,41 @@ export function defaultBoardArrangement(): BoardArrangement {
     };
 }
 
-export function arrangementLeaves(node: BoardArrangement): BoardAreaId[] {
+export function arrangementLeaves<Leaf extends string>(node: MosaicNode<Leaf>): Leaf[] {
     return typeof node === "string"
         ? [node]
         : [...arrangementLeaves(node.first), ...arrangementLeaves(node.second)];
 }
 
-export function arrangementPanelAreas(node: BoardArrangement): PanelAreaId[] {
+export function arrangementPanelAreas(node: MosaicNode<BoardAreaId>): PanelAreaId[] {
     return arrangementLeaves(node).filter(isPanelArea);
 }
 
-export function arrangementEngineAreas(node: BoardArrangement): EngineAreaId[] {
-    return arrangementLeaves(node).filter(isEngineArea);
+export function arrangementEngineAreas<Leaf extends BoardAreaId>(
+    node: MosaicNode<Leaf>,
+): EngineAreaId[] {
+    return arrangementLeaves<BoardAreaId>(node).filter(isEngineArea);
+}
+
+const NOWHERE_ELSE: ReadonlySet<BoardAreaId> = new Set();
+
+/** Whether the tab strip holds a panel every board has; `elsewhere` are areas off the board. */
+export function hasStripPanel(
+    arrangement: BoardArrangement,
+    elsewhere: ReadonlySet<BoardAreaId>,
+): boolean {
+    const leaves = new Set(arrangementLeaves(arrangement));
+    return ALWAYS_PRESENT_PANEL_IDS.some((id) => !leaves.has(id) && !elsewhere.has(id));
 }
 
 /** Whether `panel` is in the tab strip and can be taken out without breaking the strip rule. */
-export function canTakeOutPanel(arrangement: BoardArrangement, panel: PanelAreaId): boolean {
-    const leaves = new Set(arrangementLeaves(arrangement));
-    if (leaves.has(panel)) return false;
-    leaves.add(panel);
-    return ALWAYS_PRESENT_PANEL_IDS.some((id) => !leaves.has(id));
+export function canTakeOutPanel(
+    arrangement: BoardArrangement,
+    panel: PanelAreaId,
+    elsewhere: ReadonlySet<BoardAreaId> = NOWHERE_ELSE,
+): boolean {
+    if (elsewhere.has(panel) || arrangementLeaves(arrangement).includes(panel)) return false;
+    return hasStripPanel(arrangement, new Set([...elsewhere, panel]));
 }
 
 /** Whether `area` is a valid engine leaf not yet in the arrangement and below `MAX_ENGINE_AREAS`. */
@@ -248,7 +263,7 @@ export function canTakeOutEngine(arrangement: BoardArrangement, area: EngineArea
     return engineAreas.length < MAX_ENGINE_AREAS;
 }
 
-function removeLeaf<Leaf extends string>(
+export function removeLeaf<Leaf extends string>(
     node: MosaicNode<Leaf>,
     target: Leaf,
 ): MosaicNode<Leaf> | null {
@@ -394,8 +409,8 @@ export interface EnginePresence {
  * has not loaded yet). Passed to `shownArrangement` and `applyShownSplits` so unloaded engines
  * stay in the stored tree without showing empty tiles.
  */
-export function hiddenEngineAreas(
-    arrangement: BoardArrangement,
+export function hiddenEngineAreas<Leaf extends BoardAreaId>(
+    arrangement: MosaicNode<Leaf>,
     engines: readonly EnginePresence[] | undefined,
 ): EngineAreaId[] {
     const engineAreas = arrangementEngineAreas(arrangement);

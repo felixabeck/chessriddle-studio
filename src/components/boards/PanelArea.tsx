@@ -1,5 +1,5 @@
 import { Paper } from "@mantine/core";
-import { X } from "lucide-react";
+import { SquareArrowOutUpRight, X } from "lucide-react";
 import {
   createContext,
   type MouseEvent as ReactMouseEvent,
@@ -28,7 +28,10 @@ interface PanelAreaProps {
   panel: PanelAreaId;
   title: string;
   icon: ReactNode;
+  /** Whether the panel is in the second window, which has no arranging of its own. */
+  inWindow?: boolean;
   onReturn: () => void;
+  onMoveToWindow?: () => void;
   onDragStart: (event: ReactPointerEvent<HTMLElement>) => void;
   onSuppressClick: (event: ReactMouseEvent) => void;
   onStartPlacing: () => void;
@@ -36,14 +39,17 @@ interface PanelAreaProps {
 }
 
 /**
- * A panel shown as its own tile on the analysis board, with its grip, icon, title and a button to
- * return it to the tab strip.
+ * A panel shown as its own tile: on the analysis board with a grip, a button to move it to the
+ * second window and one to return it to the tab strip, in the second window with one to return it
+ * to the main window.
  */
 export default function PanelArea({
   panel,
   title,
   icon,
+  inWindow = false,
   onReturn,
+  onMoveToWindow,
   onDragStart,
   onSuppressClick,
   onStartPlacing,
@@ -59,15 +65,26 @@ export default function PanelArea({
         area={panel}
         title={title}
         icon={icon}
-        arrangeable
+        arrangeable={!inWindow}
         onDragStart={onDragStart}
         onSuppressClick={onSuppressClick}
         onStartPlacing={onStartPlacing}
         actions={
           <>
             <span ref={setChromeSlot} className={classes.chromeSlot} />
+            {onMoveToWindow && !inWindow && (
+              <IconAction
+                label={t("Board.SecondWindow.Move")}
+                size="sm"
+                variant="subtle"
+                data-no-drag="true"
+                onClick={onMoveToWindow}
+              >
+                <SquareArrowOutUpRight size="0.875rem" />
+              </IconAction>
+            )}
             <IconAction
-              label={t("Board.Area.ReturnToTabs")}
+              label={inWindow ? t("Board.SecondWindow.Return") : t("Board.Area.ReturnToTabs")}
               size="sm"
               variant="subtle"
               data-no-drag="true"

@@ -317,6 +317,8 @@ const repertoireListsOnly = process.argv.includes("--repertoire-lists");
 // Combines fixture repertoire files in the Library root into one tree through the Library's dialog,
 // then keeps not-accepted replies and adds lines from another board.
 const repertoireCombineOnly = process.argv.includes("--repertoire-combine");
+// Board panels in the second native window: live both ways, closed by its user, reload, restart.
+const secondWindowOnly = process.argv.includes("--second-window");
 
 export const EXCLUSIVE_FLOW_FLAGS = [
   "--board-paste",
@@ -337,6 +339,7 @@ export const EXCLUSIVE_FLOW_FLAGS = [
   "--repertoire-lists",
   "--repertoire-scale",
   "--scoresheet-paste",
+  "--second-window",
   "--timed-run",
   "--workspace-restore",
 ];
@@ -18065,6 +18068,145 @@ function shSingleQuote(value) {
   return `'${String(value).replaceAll("'", "'\\''")}'`;
 }
 
+/**
+ * Runs `body` with `view`, the second window, as the app's own script reaches it: by its name.
+ * Only while the window is open, since the name would otherwise open a new one.
+ */
+function inSecondWindow(session, body, args = []) {
+  return session.execute(`const view = window.open("", "second-window"); ${body}`, args);
+}
+
+/** Moves a panel with a tile of its own, as the shipped layout gives these, by its header button. */
+async function movePanelOut(session, panel) {
+  const button = await reachableStableCoordinates(
+    session,
+    `the ${panel} header's way to the second window`,
+    `document.querySelector('[data-panel-area="' + arguments[0] + '"] [aria-label="Move to second window"]')`,
+    [panel],
+  );
+  await clickAt(session, button.x, button.y);
+}
+
+const onBoard = (session, panel) =>
+  session.execute(`return !!document.querySelector('[data-panel-area="' + arguments[0] + '"]');`, [
+    panel,
+  ]);
+
+const storedSecondWindow = (session) =>
+  session.execute(`return JSON.parse(localStorage.getItem("second-window") ?? "null");`);
+
+const waitForSecondWindowPanel = (session, panel) =>
+  waitFor(`${panel} in the second window`, async () => {
+    if (await onBoard(session, panel)) return false;
+    return inSecondWindow(
+      session,
+      `return !!view.document.querySelector('[data-panel-area="' + arguments[0] + '"]');`,
+      [panel],
+    );
+  });
+
+/** A window wide enough to arrange panels, which the harness's small output does not give. */
+async function openWideSession(label) {
+  const session = await openRestoreSession(label);
+  await session.call("POST", "/window/rect", { width: 1400, height: 1000 });
+  return session;
+}
+
+async function verifySecondWindow(screenshotDirectory) {
+  let session = await openWideSession("second-window");
+  let check = flowAssertion("second-window", screenshotDirectory, session);
+  try {
+    const opened = await check("SW1 a panel moves into a window with the app's look", async () => {
+      await clickButton(session, "Analysis Board");
+      await movePanelOut(session, "annotate");
+      await waitForSecondWindowPanel(session, "annotate");
+      const look = await inSecondWindow(
+        session,
+        `const of = (page) => {
+           const body = getComputedStyle(page.body);
+           return [page.compatMode, body.fontFamily, body.backgroundColor, body.fontSize].join("|");
+         };
+         return { second: of(view.document), main: of(document), title: view.document.title };`,
+      );
+      if (look.second !== look.main) throw new Error(JSON.stringify(look));
+      if (!look.title.startsWith("Second window")) throw new Error(`title ${look.title}`);
+    });
+    if (!opened) return;
+
+    await check(
+      "SW2 a board move reaches the panel and a mark set there the notation",
+      async () => {
+        await clickBoardMove(session, "e2e4", 1);
+        await inSecondWindow(
+          session,
+          `[...view.document.querySelectorAll("button")]
+           .find(node => node.getAttribute("aria-label") === "Good" || node.textContent.trim() === "!")
+           .click();`,
+        );
+        await waitFor("the mark in the notation", () =>
+          session.execute(
+            `return document.querySelector('[data-board-area="bottomRight"]').textContent.includes("e4!");`,
+          ),
+        );
+      },
+    );
+
+    await check("SW3 the move keys work in the second window", async () => {
+      await inSecondWindow(
+        session,
+        `view.document.body.dispatchEvent(new view.KeyboardEvent("keydown",
+           { key: "ArrowLeft", code: "ArrowLeft", bubbles: true, cancelable: true }));`,
+      );
+      await waitFor(
+        "the start position",
+        async () => (await readActiveTabTree(session)).tree?.position?.length === 0,
+      );
+    });
+    await writeFlowScreenshot("second-window", screenshotDirectory, "main.png", session);
+    const handles = await session.call("GET", "/window/handles");
+    const main = await session.call("GET", "/window");
+    await session.call("POST", "/window", { handle: handles.find((handle) => handle !== main) });
+    await writeFlowScreenshot("second-window", screenshotDirectory, "second.png", session);
+    await session.call("POST", "/window", { handle: main });
+
+    await check("SW4 closing the window returns the panel and forgets the layout", async () => {
+      await invokeIpc(session, "__SECOND_WINDOW_CLOSE__", "plugin:window|close", {
+        label: "panels",
+      });
+      await waitFor("Annotate back on the board", () => onBoard(session, "annotate"));
+      const stored = await storedSecondWindow(session);
+      if (stored?.layout !== null) throw new Error(JSON.stringify(stored));
+    });
+
+    await check("SW5 a reload brings the window back with its panel", async () => {
+      await movePanelOut(session, "database");
+      await waitForSecondWindowPanel(session, "database");
+      await session.execute("setTimeout(() => location.reload(), 0);");
+      await waitFor("the reloaded renderer", () =>
+        session.execute(closeControlProbe).catch(() => false),
+      );
+      await waitForSecondWindowPanel(session, "database");
+    });
+
+    await check("SW6 closing the main window ends the application", async () => {
+      const closed = await closeApplicationThroughTitlebar(session, "second-window");
+      if (!closed.gone) throw new Error(`still running: ${closed.survivors.join(", ")}`);
+    });
+  } finally {
+    await releaseSession(session, "second-window");
+  }
+
+  session = await openWideSession("second-window restart");
+  check = flowAssertion("second-window", screenshotDirectory, session);
+  try {
+    await check("SW7 the next start opens the window with its panel", async () => {
+      await waitForSecondWindowPanel(session, "database");
+    });
+  } finally {
+    await releaseSession(session, "second-window restart");
+  }
+}
+
 async function installXdgOpenStub(profileDirectory, baseEnv) {
   const stubDir = join(profileDirectory, "bin");
   const stubPath = join(stubDir, "xdg-open");
@@ -18511,6 +18653,8 @@ async function main() {
         profileDirectory,
         await flowScreenshotDirectory("database-selection", screenshotDirectory),
       );
+    } else if (secondWindowOnly) {
+      await verifySecondWindow(await flowScreenshotDirectory("second-window", screenshotDirectory));
     } else if (libraryDragOnly) {
       await verifyLibraryDrag(
         profileDirectory,

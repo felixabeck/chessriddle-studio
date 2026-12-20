@@ -883,6 +883,36 @@ async closeSplashscreen() : Promise<Result<null, ErrorPayload>> {
     else return { status: "error", error: e  as any };
 }
 },
+async closeSecondWindow() : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("close_second_window") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Brings the second window to the front; nothing happens without one.
+ */
+async focusSecondWindow() : Promise<Result<null, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("focus_second_window") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Whether the screen the second window was on is still there.
+ */
+async secondWindowScreenConnected(screen: SecondWindowScreen) : Promise<Result<boolean, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("second_window_screen_connected", { screen }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 /**
  * Verifies a detached minisign signature over the exact UTF-8 bytes of a bundled catalog
  * document. It authenticates the bytes only; callers parse the document afterwards.
@@ -3398,7 +3428,8 @@ personalToolRequest: PersonalToolRequest,
 personalTurnEvent: PersonalTurnEvent,
 pgnFileDrag: PgnFileDrag,
 progressEvent: ProgressEvent,
-scoresheetPhotosDropped: ScoresheetPhotosDropped
+scoresheetPhotosDropped: ScoresheetPhotosDropped,
+secondWindowChanged: SecondWindowChanged
 }>({
 assistantTurnEvent: "assistant-turn-event",
 bestMovesPayload: "best-moves-payload",
@@ -3417,7 +3448,8 @@ personalToolRequest: "personal-tool-request",
 personalTurnEvent: "personal-turn-event",
 pgnFileDrag: "pgn-file-drag",
 progressEvent: "progress-event",
-scoresheetPhotosDropped: "scoresheet-photos-dropped"
+scoresheetPhotosDropped: "scoresheet-photos-dropped",
+secondWindowChanged: "second-window-changed"
 })
 
 /** user-defined constants **/
@@ -6561,6 +6593,32 @@ export type ScoresheetPhotoBatch = { photos: ScoresheetPhoto[]; skipped: number;
 export type ScoresheetPhotosDropped = { drop: string; position: PgnFileDragPosition }
 export type ScoresheetReadInput = { connection: CoachConnectionHandle; model: string; effort?: string | null; photos: string[] }
 export type ScoresheetStop = { ply: number; tokens: string[]; clocks?: (number | null)[] | null }
+export type SecondWindowChange = 
+/**
+ * The user closed it. The app's own closing is never reported.
+ */
+{ kind: "closed" } | 
+/**
+ * It is on this screen now.
+ */
+{ kind: "screen"; screen: SecondWindowScreen }
+/**
+ * What happened to the second window, sent to the main window.
+ */
+export type SecondWindowChanged = { change: SecondWindowChange }
+/**
+ * Where the second window was, in a form that survives a restart.
+ */
+export type SecondWindowScreen = { 
+/**
+ * The system's name for the screen. Some systems have none.
+ */
+name: string | null; 
+/**
+ * How many connected screens had that name: two screens of one model share it. Without a
+ * name, how many screens were connected.
+ */
+count: number }
 export type SeenGameInput = { contentId: string; rowNumber: number; userRating: number | null; opponentRating: number | null; platform: ReviewPlatform }
 /**
  * The games a user selected in a game list: every result of its search but some, or a list.

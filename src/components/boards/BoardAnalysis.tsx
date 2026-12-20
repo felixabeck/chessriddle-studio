@@ -64,6 +64,8 @@ import {
   type PanelAreaId,
 } from "@/state/boardArrangement";
 import type { Engine } from "@/utils/engines";
+import type { WindowAreaId } from "@/state/secondWindow";
+import SecondWindowScope from "@/secondWindow/SecondWindowScope";
 import { selectStripTab } from "@/state/stripTab";
 import { resolveBoardLayoutKind } from "@/state/boardLayoutKind";
 import type { BoardLayoutKind } from "@/state/layoutPresets";
@@ -78,6 +80,7 @@ import { coachEnabledAtom } from "@/state/coach";
 import { firedByNativeMenu, keyMapAtom } from "@/state/keybinds";
 import { PrintGameLoader } from "./print/PrintGameLoader";
 import { useCommandShortcut } from "@/hooks/useCommandShortcut";
+import { normalizeError, warnSafely } from "@/platform/errors";
 import type { Annotation } from "@/utils/annotation";
 import {
   AddGameContext,
@@ -250,6 +253,9 @@ function BoardAnalysis() {
   const {
     shownPanelAreas,
     shownEngineAreas,
+    windowAreas,
+    moveToWindow,
+    returnFromWindow,
     getAreaTarget,
     arrangingAvailable,
     canTakeOut,
@@ -463,26 +469,30 @@ function BoardAnalysis() {
     book: { title: t("Board.Tabs.Book"), Icon: ChessBookIcon },
     info: { title: t("Board.Tabs.Info"), Icon: GameInfoIcon },
   };
+  const panelsOutsideStrip = useMemo<ReadonlySet<PanelAreaId>>(
+    () => new Set([...shownPanelAreas, ...[...windowAreas].filter(isPanelArea)]),
+    [shownPanelAreas, windowAreas],
+  );
   // A repertoire board's strip starts with its Repertoire panel, then Practice.
   const stripTabs = [
-    ...(isRepertoire && !shownPanelAreas.has("repertoire")
+    ...(isRepertoire && !panelsOutsideStrip.has("repertoire")
       ? [{ value: "repertoire", ...panelMeta.repertoire }]
       : []),
     ...(isRepertoire
       ? [{ value: "practice", title: t("Board.Tabs.Practice"), Icon: PracticeIcon }]
       : []),
-    ...(!shownPanelAreas.has("analysis") ? [{ value: "analysis", ...panelMeta.analysis }] : []),
-    ...(!shownPanelAreas.has("report") ? [{ value: "report", ...panelMeta.report }] : []),
-    ...(!shownPanelAreas.has("database") ? [{ value: "database", ...panelMeta.database }] : []),
-    ...(!shownPanelAreas.has("annotate") ? [{ value: "annotate", ...panelMeta.annotate }] : []),
-    ...(coachEnabled && !shownPanelAreas.has("coach")
+    ...(!panelsOutsideStrip.has("analysis") ? [{ value: "analysis", ...panelMeta.analysis }] : []),
+    ...(!panelsOutsideStrip.has("report") ? [{ value: "report", ...panelMeta.report }] : []),
+    ...(!panelsOutsideStrip.has("database") ? [{ value: "database", ...panelMeta.database }] : []),
+    ...(!panelsOutsideStrip.has("annotate") ? [{ value: "annotate", ...panelMeta.annotate }] : []),
+    ...(coachEnabled && !panelsOutsideStrip.has("coach")
       ? [{ value: "coach", ...panelMeta.coach }]
       : []),
-    ...(hasScoresheetPhoto && !shownPanelAreas.has("photo")
+    ...(hasScoresheetPhoto && !panelsOutsideStrip.has("photo")
       ? [{ value: "photo", ...panelMeta.photo }]
       : []),
-    ...(hasBook && !shownPanelAreas.has("book") ? [{ value: "book", ...panelMeta.book }] : []),
-    ...(!shownPanelAreas.has("info") ? [{ value: "info", ...panelMeta.info }] : []),
+    ...(hasBook && !panelsOutsideStrip.has("book") ? [{ value: "book", ...panelMeta.book }] : []),
+    ...(!panelsOutsideStrip.has("info") ? [{ value: "info", ...panelMeta.info }] : []),
   ];
   const stripTabIds = stripTabs.map((item) => item.value);
   // Fallback never shows Practice (keeps training mode aligned with the stored selection) and never
@@ -714,8 +724,19 @@ function BoardAnalysis() {
   };
 
   const takeOutPanels = PANEL_AREA_IDS.filter(
-    (panel) => !shownPanelAreas.has(panel) && isPanelAvailable(panel) && canTakeOut(panel),
+    (panel) => !panelsOutsideStrip.has(panel) && isPanelAvailable(panel) && canTakeOut(panel),
   );
+  const showInWindow = (area: WindowAreaId) => {
+    moveToWindow(area).catch((error: unknown) => {
+      warnSafely(`Second window: ${normalizeError(error).message}`);
+      notifyError({ category: "unexpected", message: t("Board.SecondWindow.OpenFailed") });
+    });
+  };
+  const returnToBoard = (area: WindowAreaId) => {
+    returnFromWindow(area).catch((error: unknown) => {
+      warnSafely(`Return from the second window: ${normalizeError(error).message}`);
+    });
+  };
   const tabList = (
     <BoardTabList
       activeTab={shownTab}
@@ -935,6 +956,21 @@ function BoardAnalysis() {
                             </Menu.Item>
                           );
                         })}
+                        {takeOutPanels.length > 0 && (
+                          <Menu.Label>{t("Board.SecondWindow.Move")}</Menu.Label>
+                        )}
+                        {takeOutPanels.map((panel) => {
+                          const { title, Icon } = panelMeta[panel];
+                          return (
+                            <Menu.Item
+                              key={`window-${panel}`}
+                              leftSection={<Icon size="0.875rem" />}
+                              onClick={() => showInWindow(panel)}
+                            >
+                              {title}
+                            </Menu.Item>
+                          );
+                        })}
                       </Menu.Dropdown>
                     </Menu>
                     {/* Unmounted while hidden: its open tooltip must not outlive the hidden strip. */}
@@ -960,7 +996,7 @@ function BoardAnalysis() {
                 </Tabs.Panel>
               )}
               {PANEL_AREA_IDS.filter(
-                (panel) => !shownPanelAreas.has(panel) && isPanelAvailable(panel),
+                (panel) => !panelsOutsideStrip.has(panel) && isPanelAvailable(panel),
               ).map((panel) => (
                 <Tabs.Panel key={panel} value={panel}>
                   {panelContent[panel]()}
@@ -970,26 +1006,36 @@ function BoardAnalysis() {
           </Paper>
         </Stack>
       </Portal>
-      {PANEL_AREA_IDS.filter((panel) => shownPanelAreas.has(panel) && isPanelAvailable(panel)).map(
-        (panel) => {
-          const { title, Icon } = panelMeta[panel];
-          return (
-            <Portal key={panel} target={getAreaTarget(panel)} style={{ height: "100%" }}>
-              <PanelArea
-                panel={panel}
-                title={title}
-                icon={<Icon size="1rem" />}
-                onReturn={() => returnPanel(panel)}
-                onDragStart={(e) => beginDrag(panel, e)}
-                onSuppressClick={consumeSuppressedClick}
-                onStartPlacing={() => startPlacing(panel)}
-              >
-                {panelContent[panel]()}
-              </PanelArea>
-            </Portal>
-          );
-        },
-      )}
+      {PANEL_AREA_IDS.filter(
+        (panel) => panelsOutsideStrip.has(panel) && isPanelAvailable(panel),
+      ).map((panel) => {
+        const { title, Icon } = panelMeta[panel];
+        const inWindow = windowAreas.has(panel);
+        const area = (
+          <PanelArea
+            panel={panel}
+            title={title}
+            icon={<Icon size="1rem" />}
+            inWindow={inWindow}
+            onReturn={() => (inWindow ? returnToBoard(panel) : returnPanel(panel))}
+            onMoveToWindow={() => showInWindow(panel)}
+            onDragStart={(e) => beginDrag(panel, e)}
+            onSuppressClick={consumeSuppressedClick}
+            onStartPlacing={() => startPlacing(panel)}
+          >
+            {panelContent[panel]()}
+          </PanelArea>
+        );
+        return (
+          <Portal
+            key={`${panel}-${inWindow ? "window" : "board"}`}
+            target={getAreaTarget(panel)}
+            style={{ height: "100%" }}
+          >
+            {inWindow ? <SecondWindowScope>{area}</SecondWindowScope> : area}
+          </Portal>
+        );
+      })}
       {[...shownEngineAreas].map((engineArea) => {
         const engineId = engineIdFromArea(engineArea);
         const engine = loadedEngines.find((e) => e.id === engineId);

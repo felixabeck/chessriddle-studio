@@ -1,4 +1,5 @@
 import type { HotkeyItem } from "@mantine/hooks";
+import { openDocuments } from "@/secondWindow/realm";
 
 /**
  * The event target decides keyboard ownership: a target inside an aria-modal dialog
@@ -11,11 +12,21 @@ export function keyboardOwner(event: KeyboardEvent): Element | null {
     if (target instanceof Element) {
         const dialog = target.closest('[aria-modal="true"]');
         if (dialog) return dialog;
-        if (target !== document.body && target !== document.documentElement) return null;
+        const page = target.ownerDocument;
+        if (target !== page.body && target !== page.documentElement) return null;
     }
 
-    const dialogs = document.querySelectorAll('[aria-modal="true"]');
-    return dialogs.item(dialogs.length - 1);
+    // An open dialog keeps the keyboard from both windows, its own window's dialog first.
+    const pages = openDocuments();
+    if (target instanceof Element) {
+        const own = target.ownerDocument;
+        pages.sort((a, b) => Number(b === own) - Number(a === own));
+    }
+    for (const page of pages) {
+        const dialogs = page.querySelectorAll('[aria-modal="true"]');
+        if (dialogs.length > 0) return dialogs.item(dialogs.length - 1);
+    }
+    return null;
 }
 
 export function isKeyboardOwnedElsewhere(event: KeyboardEvent, surface: Element | null): boolean {
@@ -95,5 +106,7 @@ export const ENGINE_LINE_PREVIEW_ATTRIBUTE = "data-engine-line-preview";
 
 /** True while an engine-line preview board is open: the move keys step it, not the game. */
 export function isEngineLinePreviewOpen(): boolean {
-    return document.querySelector(`[${ENGINE_LINE_PREVIEW_ATTRIBUTE}]`) !== null;
+    return openDocuments().some(
+        (page) => page.querySelector(`[${ENGINE_LINE_PREVIEW_ATTRIBUTE}]`) !== null,
+    );
 }

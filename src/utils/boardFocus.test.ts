@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { openSecondDocument } from "@/tests/secondDocument";
 import {
     installBoardFocusReturn,
     isFocusNavigationMode,
@@ -258,4 +259,25 @@ test("cleanup removes every listener, cancels a pending check and resets the mod
     expect(document.activeElement).toBe(byId("panel-tab"));
     byId("toolbar").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
     expect(isFocusNavigationMode()).toBe(false);
+});
+
+test("a control clicked in the second window gives up its focus, a text field keeps it", () => {
+    const second = openSecondDocument();
+    vi.spyOn(second.page, "hasFocus").mockReturnValue(true);
+    const button = second.page.createElement("button");
+    const input = second.page.createElement("input");
+    second.page.body.append(button, input);
+    try {
+        button.focus();
+        scheduleBoardFocusCheck();
+        vi.runAllTimers();
+        expect(second.page.activeElement).toBe(second.page.body);
+        expect(document.activeElement).not.toBe(board());
+        input.focus();
+        scheduleBoardFocusCheck();
+        vi.runAllTimers();
+        expect(second.page.activeElement).toBe(input);
+    } finally {
+        second.close();
+    }
 });

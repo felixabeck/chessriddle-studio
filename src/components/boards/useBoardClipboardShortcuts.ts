@@ -3,13 +3,14 @@ import { useHotkeys } from "react-hotkeys-hook";
 import { platform } from "@/platform/native";
 import { backgroundHotkeyOptions, BOARD_FOCUS_TARGET_SELECTOR } from "@/utils/keyboardOwnership";
 import { isTextField } from "@/utils/textField";
+import { focusedDocument } from "@/secondWindow/realm";
 
 /** Ignores held keys and keys meant for a text field, on top of the background ownership rules. */
 function ignoreClipboardKey(event: KeyboardEvent): boolean {
     return (
         event.repeat ||
         isTextField(event.target) ||
-        isTextField(document.activeElement) ||
+        isTextField(focusedDocument().activeElement) ||
         backgroundHotkeyOptions.ignoreEventWhen(event)
     );
 }
@@ -65,10 +66,12 @@ export function useBoardClipboardShortcuts({
     useEffect(() => {
         if (platform() !== "macos" || !pasteEnabled) return;
         const handler = (event: ClipboardEvent) => {
-            const focused = document.activeElement;
+            const page = focusedDocument();
+            const focused = page.activeElement;
             if (isTextField(event.target) || isTextField(focused)) return;
-            if (!(focused instanceof Element) || !focused.closest(BOARD_FOCUS_TARGET_SELECTOR))
-                return;
+            if (!(focused instanceof Element)) return;
+            // The second window has no board to focus; its page stands for the one in the main window.
+            if (page === document && !focused.closest(BOARD_FOCUS_TARGET_SELECTOR)) return;
             if (focused.closest('[aria-modal="true"]')) return;
             event.preventDefault();
             onPaste();

@@ -96,7 +96,8 @@ function PracticePanel() {
   const { t, i18n } = useTranslation();
   const formatSan = useFormatSan();
   const atoms = useAtomStore();
-  const { shownPanelAreas } = useContext(BoardArrangementContext);
+  const { shownPanelAreas, windowAreas } = useContext(BoardArrangementContext);
+  const repertoireOnScreen = shownPanelAreas.has("repertoire") || windowAreas.has("repertoire");
 
   const store = useContext(TreeStateContext)!;
   // The practice session follows the store; the deck sync and the counts follow the settled tree,
@@ -388,8 +389,8 @@ function PracticePanel() {
                 <Alert icon={<Info />}>
                   <Stack gap="xs">
                     <Text fz="sm">{t("Board.Practice.NoPositionForTrain1")}</Text>
-                    {/* The Repertoire panel shown as its own area is already on screen. */}
-                    {!shownPanelAreas.has("repertoire") && currentTab && (
+                    {/* The Repertoire panel shown outside the strip is already on screen. */}
+                    {!repertoireOnScreen && currentTab && (
                       <Button
                         variant="light"
                         size="xs"

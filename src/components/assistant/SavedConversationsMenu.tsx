@@ -172,8 +172,9 @@ function Row({
   // The name field takes the focus with it when it goes: the row keeps it.
   useEffect(() => {
     if (wasRenaming.current && !renaming) {
-      const active = document.activeElement;
-      if (active === null || active === document.body) openRef.current?.focus();
+      const page = openRef.current?.ownerDocument ?? document;
+      const active = page.activeElement;
+      if (active === null || active === page.body) openRef.current?.focus();
     }
     wasRenaming.current = renaming;
   }, [renaming]);

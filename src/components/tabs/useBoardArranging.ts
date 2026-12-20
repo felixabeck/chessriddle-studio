@@ -42,7 +42,13 @@ export const ARRANGE_DRAG_THRESHOLD_PX = 6;
 
 export type DragPreviewState =
     | { area: BoardAreaId; target: ArrangeTarget; returnZone?: ReturnZone; box: PreviewBox }
-    | { area: BoardAreaId; target: { kind: "reorder"; index: number }; box: PreviewBox };
+    | {
+          area: BoardAreaId;
+          target: { kind: "reorder"; index: number };
+          box: PreviewBox;
+          /** Where the box belongs when the list is in the second window instead of the layout. */
+          page?: HTMLElement;
+      };
 
 export interface PlacingState {
     area: BoardAreaId;
@@ -435,16 +441,20 @@ export function useBoardArranging({
                 rootFont: currentFont,
             } = latestRef.current;
 
-            const validTargets = enabled
-                ? validArrangeTargets({
-                      area,
-                      stored,
-                      displayed,
-                      hiddenAreas: hidden,
-                      width: currentWidth,
-                      rootFont: currentFont,
-                  })
-                : [];
+            // A pointer in the second window has no place on the board here; a list can be reordered.
+            const page = event.currentTarget.ownerDocument;
+            const inSecondWindow = page !== document;
+            const validTargets =
+                enabled && !inSecondWindow
+                    ? validArrangeTargets({
+                          area,
+                          stored,
+                          displayed,
+                          hiddenAreas: hidden,
+                          width: currentWidth,
+                          rootFont: currentFont,
+                      })
+                    : [];
             const canReorder = Boolean(reorder && reorder.reorderIds.length >= 2);
             if (validTargets.length === 0 && !canReorder) return;
 
@@ -474,6 +484,7 @@ export function useBoardArranging({
                 } = latestRef.current;
                 const layoutEl = currentLayoutRef.current;
                 const layoutRect = layoutEl?.getBoundingClientRect() ?? null;
+                const listFrame = inSecondWindow ? page.documentElement : layoutEl;
 
                 if (
                     current.reorder &&
@@ -482,7 +493,7 @@ export function useBoardArranging({
                 ) {
                     const visibleListRect = visibleClipRect(
                         current.reorder.listContainer,
-                        layoutEl,
+                        listFrame,
                     );
                     if (
                         visibleListRect &&
@@ -517,10 +528,20 @@ export function useBoardArranging({
                                     : visibleSlots[visibleSlot].index;
                             const target = { kind: "reorder" as const, index: fullSlot };
                             current.hoveredTarget = target;
-                            const box = layoutRect
-                                ? reorderPreviewBox(visibleSlot, layoutRect, cardRects)
+                            const frameRect = listFrame?.getBoundingClientRect();
+                            const box = frameRect
+                                ? reorderPreviewBox(visibleSlot, frameRect, cardRects)
                                 : null;
-                            setDragPreview(box ? { area: current.area, target, box } : null);
+                            setDragPreview(
+                                box
+                                    ? {
+                                          area: current.area,
+                                          target,
+                                          box,
+                                          page: inSecondWindow ? page.body : undefined,
+                                      }
+                                    : null,
+                            );
                             return;
                         }
                         // Inside the visible card list on the card's own slot: neither reorder nor pull-out.

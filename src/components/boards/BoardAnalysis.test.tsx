@@ -191,6 +191,7 @@ vi.mock("@mantine/core", async (importOriginal) => {
   );
   return {
     MantineProvider: actual.MantineProvider,
+    MantineThemeProvider: actual.MantineThemeProvider,
     ActionIcon: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
       <button type="button" {...props}>
         {children}
@@ -314,7 +315,7 @@ vi.mock("@/utils/sound", () => ({ playSound: vi.fn() }));
 vi.mock("@/platform/native", () => ({
   platform: () => mocks.platformName,
   error: vi.fn(),
-  warn: vi.fn(),
+  warn: vi.fn(async () => undefined),
   info: vi.fn(),
   debug: vi.fn(),
   trace: vi.fn(),
@@ -821,6 +822,9 @@ describe("BoardAnalysis", () => {
     const ctx: BoardArrangementContextValue = {
       shownPanelAreas: shownSet,
       shownEngineAreas: new Set<EngineAreaId>(),
+      windowAreas: new Set(),
+      moveToWindow: vi.fn(async () => undefined),
+      returnFromWindow: vi.fn(async () => undefined),
       getAreaTarget,
       arrangingAvailable: true,
       canTakeOut: (panel) => {
@@ -1104,6 +1108,55 @@ describe("BoardAnalysis", () => {
     });
   });
 
+  test("a panel in the second window leaves the strip and the menu, and offers only Return there", async () => {
+    const returnFromWindow = vi.fn(async () => undefined);
+    const moveToWindow = vi.fn(async () => undefined);
+    jotaiStore.set(tabFamily(tabId), "database");
+    await renderWithArrangement(["annotate"], undefined, {
+      windowAreas: new Set(["database"] as const),
+      returnFromWindow,
+      moveToWindow,
+    });
+    const tabs = () =>
+      Array.from(container.querySelectorAll('[role="tab"]'), (heading) => heading.textContent);
+    expect(tabs()).not.toContain("Board.Tabs.Database");
+    const inWindow = container.querySelector(
+      '[data-portal-target="database"] [data-panel-area="database"]',
+    )!;
+    expect(inWindow.querySelectorAll('[data-testid="database-panel"]')).toHaveLength(1);
+    expect(inWindow.querySelector('[aria-label="Board.SecondWindow.Move"]')).toBeNull();
+    expect(inWindow.querySelector("[data-arrange-grip]")).toBeNull();
+    await act(async () =>
+      inWindow
+        .querySelector<HTMLButtonElement>('[aria-label="Board.SecondWindow.Return"]')!
+        .click(),
+    );
+    expect(returnFromWindow).toHaveBeenCalledExactlyOnceWith("database");
+
+    // A panel on the board offers the way out in its header, a strip panel in the menu.
+    const onBoard = container.querySelector('[data-panel-area="annotate"]')!;
+    await act(async () =>
+      onBoard.querySelector<HTMLButtonElement>('[aria-label="Board.SecondWindow.Move"]')!.click(),
+    );
+    expect(moveToWindow).toHaveBeenLastCalledWith("annotate");
+    const items = [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.some((item) => item.textContent === "Board.Tabs.Database")).toBe(false);
+    await act(async () =>
+      items.findLast((item) => item.textContent === "Board.Tabs.Info")!.click(),
+    );
+    expect(moveToWindow).toHaveBeenLastCalledWith("info");
+
+    // The user reads why a panel stayed.
+    expect(mocks.notifyUnlessCancelled).not.toHaveBeenCalled();
+    moveToWindow.mockRejectedValueOnce(new Error("no window"));
+    await act(async () =>
+      onBoard.querySelector<HTMLButtonElement>('[aria-label="Board.SecondWindow.Move"]')!.click(),
+    );
+    expect(
+      mocks.notifyUnlessCancelled.mock.calls.map(([, cause]) => normalizeError(cause).message),
+    ).toEqual(["Board.SecondWindow.OpenFailed"]);
+  });
+
   test("Photo is a conditional panel area: draggable and in the menu while review is active, never a fallback, and returns to the strip on ×", async () => {
     await act(async () => {
       treeStore.setState({
@@ -1151,7 +1204,11 @@ describe("BoardAnalysis", () => {
     const menuItems = [...container.querySelectorAll('[role="menuitem"]')].map(
       (el) => el.textContent,
     );
-    expect(menuItems).toEqual(["Board.Arrange.MoveTabs", "Board.Arrange.ShowAsArea"]);
+    expect(menuItems).toEqual([
+      "Board.Arrange.MoveTabs",
+      "Board.Arrange.ShowAsArea",
+      "Board.Tabs.Photo",
+    ]);
 
     // Pulling Photo out renders it once in its own PanelArea portal with title, grip and ×; × returns it to the strip and selects it.
     await act(async () => jotaiStore.set(tabFamily(tabId), "photo"));

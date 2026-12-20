@@ -287,6 +287,7 @@
         "src/components/panels/info/**",
         "src/components/tabs/**",
         "src/routes/**",
+        "src/secondWindow/**",
         "src/utils/tabFiles.ts",
         "src/utils/tabTree.ts",
         "src/utils/tabs.ts"

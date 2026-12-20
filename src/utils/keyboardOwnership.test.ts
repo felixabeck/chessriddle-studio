@@ -3,7 +3,10 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { focusedDialogButton, press } from "@/tests/keyboard";
+import { openSecondDocument } from "@/tests/secondDocument";
 import {
+    ENGINE_LINE_PREVIEW_ATTRIBUTE,
+    isEngineLinePreviewOpen,
     isKeyHandledByFocusedWidget,
     isKeyboardOwnedElsewhere,
     keyboardOwner,
@@ -203,4 +206,26 @@ test("an evaluation puzzle's bar keeps the page keys from the game hotkeys", () 
     });
     bar.dispatchEvent(event);
     expect(handled).toBe(true);
+});
+
+test("an open dialog or line preview in either window keeps the keyboard in both", () => {
+    const second = openSecondDocument();
+    try {
+        expect(keyboardOwner(keyAt(second.page.body))).toBeNull();
+        expect(isEngineLinePreviewOpen()).toBe(false);
+
+        const { dialog } = focusedDialogButton(host);
+        expect(keyboardOwner(keyAt(second.page.body))).toBe(dialog);
+        const there = second.page.createElement("div");
+        there.setAttribute("aria-modal", "true");
+        there.setAttribute(ENGINE_LINE_PREVIEW_ATTRIBUTE, "");
+        second.page.body.append(there);
+        expect(keyboardOwner(keyAt(second.page.body))).toBe(there);
+        expect(keyboardOwner(keyAt(document.body))).toBe(dialog);
+        dialog.remove();
+        expect(keyboardOwner(keyAt(document.body))).toBe(there);
+        expect(isEngineLinePreviewOpen()).toBe(true);
+    } finally {
+        second.close();
+    }
 });

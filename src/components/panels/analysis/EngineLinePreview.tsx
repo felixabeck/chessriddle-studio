@@ -81,9 +81,10 @@ export function previewLeft(left: number, viewportWidth: number) {
 function previewPlacement(anchor: HTMLElement | null) {
   const rect = anchor?.getBoundingClientRect();
   if (!rect) return { left: 0, top: 0 };
+  const view = anchor?.ownerDocument.defaultView ?? window;
   return {
-    left: previewLeft(rect.left, window.innerWidth),
-    top: previewTop(rect.top, rect.bottom, window.innerHeight),
+    left: previewLeft(rect.left, view.innerWidth),
+    top: previewTop(rect.top, rect.bottom, view.innerHeight),
   };
 }
 

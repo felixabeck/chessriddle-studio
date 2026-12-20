@@ -52,7 +52,7 @@ export function useSwitchRow() {
         if (ownAction && event.currentTarget.contains(ownAction)) return;
       }
       // Dragging across the description to select it is not a request to flip the switch.
-      if (window.getSelection()?.isCollapsed === false) return;
+      if (event.currentTarget.ownerDocument.getSelection()?.isCollapsed === false) return;
       input.click();
     },
     [input],

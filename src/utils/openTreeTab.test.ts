@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/state/repertoireDocument", () => ({
     currentRepertoireDocument: mocks.currentRepertoireDocument,
 }));
+vi.mock("@/secondWindow/reveal", () => ({ revealInSecondWindow: () => false }));
 vi.mock("./treeTabState", () => ({ treeTabState: mocks.treeTabState }));
 vi.mock("./tabs", async (importOriginal) => ({
     ...(await importOriginal<typeof import("./tabs")>()),

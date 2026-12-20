@@ -1,4 +1,4 @@
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useStore as useAtomStore } from "jotai";
 import {
   createContext,
   type MouseEvent as ReactMouseEvent,
@@ -30,6 +30,7 @@ import {
   canTakeOutPanel,
   type EngineAreaId,
   type HideableAreaId,
+  hasStripPanel,
   hiddenEngineAreas,
   isEngineArea,
   isPanelArea,
@@ -40,7 +41,6 @@ import {
   returnEngineArea,
   returnPanelArea,
   shownArrangement,
-  type StaticBoardAreaId,
   switchEngineArea,
 } from "@/state/boardArrangement";
 import { enginesAtom } from "@/state/atoms";
@@ -58,6 +58,13 @@ import {
   resizeBesideDivider,
   tabsAreaFloor,
 } from "@/state/paneLayout";
+import {
+  secondWindowAreasAtom,
+  secondWindowViewAtom,
+  type WindowAreaId,
+} from "@/state/secondWindow";
+import { createLazyModuleLoader } from "@/utils/lazyModule";
+import { createAreaTarget, TargetHost } from "./areaTargets";
 import BoardArrangeOverlay from "./BoardArrangeOverlay";
 import { BoardNotationVisibilityContext } from "./boardNotationVisibility";
 import classes from "./BoardsPage.module.css";
@@ -69,28 +76,23 @@ const UNLIMITED_PERCENT = -1e6;
 const resize = { minimumPaneSizePercentage: UNLIMITED_PERCENT };
 const EMPTY_PANEL_SET: ReadonlySet<PanelAreaId> = new Set();
 const EMPTY_ENGINE_SET: ReadonlySet<EngineAreaId> = new Set();
+const EMPTY_WINDOW_SET: ReadonlySet<WindowAreaId> = new Set();
 
-/** DOM id of the portal destination for a static board area. Base areas keep their existing ids. */
-export function boardAreaTargetId(area: StaticBoardAreaId): string {
-  return isPanelArea(area) ? `board-area-${area}` : area;
-}
-
-function createAreaTarget(id: BoardAreaId): HTMLDivElement {
-  const element = document.createElement("div");
-  if (!isEngineArea(id)) {
-    element.id = boardAreaTargetId(id);
-  }
-  element.dataset.boardArea = id;
-  element.className = classes.portalTarget;
-  return element;
-}
+// Rarely needed, so the board does not carry it.
+const loadSecondWindow = createLazyModuleLoader(() => import("@/secondWindow/lifecycle"));
 
 export interface BoardArrangementContextValue {
   /** Panel areas currently shown as their own tiles on the board. */
   shownPanelAreas: ReadonlySet<PanelAreaId>;
   /** Engine areas currently shown as their own tiles on the board. */
   shownEngineAreas: ReadonlySet<EngineAreaId>;
-  /** Portal destination element owned by the layout mount for `area`. */
+  /** Areas shown in the second window instead of on the board or in the tab strip. */
+  windowAreas: ReadonlySet<WindowAreaId>;
+  /** Shows `area` in the second window; rejects when no window could be opened. */
+  moveToWindow: (area: WindowAreaId) => Promise<void>;
+  /** Brings `area` back from the second window to its place here. */
+  returnFromWindow: (area: WindowAreaId) => Promise<void>;
+  /** Portal destination element for `area`: the second window's, or the one this mount owns. */
   getAreaTarget: (area: BoardAreaId) => HTMLElement | undefined;
   /** Whether the analysis board's own arrangement is currently displayed and arrangeable. */
   arrangingAvailable: boolean;
@@ -127,6 +129,9 @@ const NOTATION_HIDDEN: ReadonlySet<BoardAreaId> = new Set<BoardAreaId>(["bottomR
 export const BoardArrangementContext = createContext<BoardArrangementContextValue>({
   shownPanelAreas: EMPTY_PANEL_SET,
   shownEngineAreas: EMPTY_ENGINE_SET,
+  windowAreas: EMPTY_WINDOW_SET,
+  moveToWindow: () => Promise.resolve(),
+  returnFromWindow: () => Promise.resolve(),
   getAreaTarget: () => undefined,
   arrangingAvailable: false,
   canTakeOut: () => false,
@@ -141,25 +146,6 @@ export const BoardArrangementContext = createContext<BoardArrangementContextValu
   tabsHidden: false,
   setTabsHidden: () => undefined,
 });
-
-function TargetHost({ target, direct = false }: { target: HTMLDivElement; direct?: boolean }) {
-  const attach = useCallback(
-    (host: HTMLElement | null) => {
-      if (host) (direct ? host.parentElement : host)?.appendChild(target);
-    },
-    [target, direct],
-  );
-  // Keep desktop destinations directly inside Mosaic's tile, as before.
-  return direct ? (
-    <span hidden ref={attach} />
-  ) : (
-    <div
-      ref={attach}
-      className={`mosaic-tile ${classes.targetHost}`}
-      data-board-slot={target.id || target.dataset.boardArea}
-    />
-  );
-}
 
 type BoardTabLayoutProps =
   | {
@@ -202,6 +188,10 @@ export default function BoardTabLayout({
     () => (treeStore ? hasScoresheetPhotoPanel(treeStore.getState()) : false),
   );
   const engines = useAtomValue(enginesAtom);
+  const atoms = useAtomStore();
+  const windowView = useAtomValue(secondWindowViewAtom);
+  const openWindowAreas = useAtomValue(secondWindowAreasAtom);
+  const windowAreas = arrangeable ? openWindowAreas : EMPTY_WINDOW_SET;
   const { ref, width, height } = useMeasuredElementSize();
   const rootFont = useRootFontPx();
   const returnListenerRef = useRef<((panel: PanelAreaId) => void) | null>(null);
@@ -247,6 +237,9 @@ export default function BoardTabLayout({
     for (const area of hiddenEngineAreas(storedArrangement, engines)) {
       next.add(area);
     }
+    for (const area of windowAreas) next.add(area);
+    // A layout can tile every panel the second window leaves over; a strip without one is empty.
+    if (!hasStripPanel(storedArrangement, windowAreas)) next.add("topRight");
     return next;
   }, [
     coachEnabled,
@@ -256,6 +249,7 @@ export default function BoardTabLayout({
     tabsHiddenHere,
     storedArrangement,
     engines,
+    windowAreas,
   ]);
   const displayedArrangement = useMemo(
     () => shownArrangement(storedArrangement, hiddenAreas),
@@ -342,9 +336,13 @@ export default function BoardTabLayout({
   }, [targets, activeAreaIds]);
 
   const getAreaTarget = useCallback(
-    (area: BoardAreaId): HTMLElement | undefined =>
-      activeAreaIds.has(area) ? targets.get(area) : undefined,
-    [targets, activeAreaIds],
+    (area: BoardAreaId): HTMLElement | undefined => {
+      if (windowView && (windowAreas as ReadonlySet<BoardAreaId>).has(area)) {
+        return windowView.slot(area as WindowAreaId);
+      }
+      return activeAreaIds.has(area) ? targets.get(area) : undefined;
+    },
+    [targets, activeAreaIds, windowView, windowAreas],
   );
 
   const registerReturnListener = useCallback((listener: ((panel: PanelAreaId) => void) | null) => {
@@ -357,6 +355,28 @@ export default function BoardTabLayout({
       setStoredArrangement((stored) => returnPanelArea(stored, panel));
     },
     [setStoredArrangement],
+  );
+
+  const moveToWindow = useCallback(
+    async (area: WindowAreaId) => {
+      const { moveToSecondWindow } = await loadSecondWindow();
+      if (!(await moveToSecondWindow(atoms, area))) {
+        throw new Error("the system opened no second window");
+      }
+    },
+    [atoms],
+  );
+
+  const returnFromWindow = useCallback(
+    async (area: WindowAreaId) => {
+      const { returnFromSecondWindow } = await loadSecondWindow();
+      // A panel without a tile of its own comes back to the strip, which then shows it.
+      if (isPanelArea(area) && !arrangementPanelAreas(storedArrangement).includes(area)) {
+        returnListenerRef.current?.(area);
+      }
+      returnFromSecondWindow(atoms, area);
+    },
+    [atoms, storedArrangement],
   );
 
   const returnEngineLeaf = useCallback(
@@ -374,8 +394,8 @@ export default function BoardTabLayout({
   );
 
   const canTakeOut = useCallback(
-    (panel: PanelAreaId) => canTakeOutPanel(storedArrangement, panel),
-    [storedArrangement],
+    (panel: PanelAreaId) => canTakeOutPanel(storedArrangement, panel, windowAreas),
+    [storedArrangement, windowAreas],
   );
 
   const canTakeOutEngineHere = useCallback(
@@ -434,6 +454,9 @@ export default function BoardTabLayout({
     () => ({
       shownPanelAreas,
       shownEngineAreas,
+      windowAreas,
+      moveToWindow,
+      returnFromWindow,
       getAreaTarget,
       arrangingAvailable: useArrangement,
       canTakeOut,
@@ -451,6 +474,9 @@ export default function BoardTabLayout({
     [
       shownPanelAreas,
       shownEngineAreas,
+      windowAreas,
+      moveToWindow,
+      returnFromWindow,
       getAreaTarget,
       useArrangement,
       canTakeOut,

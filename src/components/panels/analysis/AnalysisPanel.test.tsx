@@ -66,6 +66,9 @@ function makeArrangementCtx(
   return {
     shownPanelAreas: new Set<PanelAreaId>(),
     shownEngineAreas: new Set<EngineAreaId>(),
+    windowAreas: new Set(),
+    moveToWindow: async () => undefined,
+    returnFromWindow: vi.fn(async () => undefined),
     getAreaTarget: () => undefined,
     arrangingAvailable: true,
     canTakeOut: () => true,

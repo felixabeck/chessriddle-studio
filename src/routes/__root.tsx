@@ -11,7 +11,7 @@ import { exit, getCurrentWebviewWindow, getCurrentWindow, platform } from "@/pla
 import { logFailureSafely, warnSafely } from "@/platform/errors";
 import { tauri, tauriSubscriptions } from "@/platform/tauri";
 import { useAtom, useAtomValue, useSetAtom, useStore as useJotaiStore } from "jotai";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import AboutModal from "@/components/About";
@@ -93,6 +93,9 @@ import {
   type MenuHandle,
   type NativeMenuResource,
 } from "./-appMenu";
+
+// Its layout library must not weigh on the start, which rarely has a second window.
+const SecondWindowHost = lazy(() => import("@/secondWindow/SecondWindowHost"));
 
 async function createMenu(menuActions: MenuGroup[]): Promise<MenuHandle> {
   const menu = await assembleNativeMenuResources<NativeMenuResource>(menuActions, {
@@ -614,6 +617,9 @@ function RootShell() {
           onSaveAndQuit={saveAndQuit}
         />
         <FolderSwitchDialogHost />
+        <Suspense fallback={null}>
+          <SecondWindowHost />
+        </Suspense>
         <PhotoGameDialog />
         <AppShell.Header ref={headerRef} inert={headerHidden}>
           <NavigationRow

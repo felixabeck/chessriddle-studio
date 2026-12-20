@@ -36,7 +36,10 @@ function scrollAtEdge(container: HTMLElement, x: number, y: number, elapsed: num
     const bounds = container.getBoundingClientRect();
     // The edges the pointer can reach: a container may extend past the window.
     const top = Math.max(bounds.top, 0);
-    const bottom = Math.min(bounds.bottom, window.innerHeight);
+    const bottom = Math.min(
+        bounds.bottom,
+        container.ownerDocument.defaultView?.innerHeight ?? window.innerHeight,
+    );
     const edge = Math.min(AUTOSCROLL_EDGE_PX, (bottom - top) * AUTOSCROLL_EDGE_VIEWPORT_FRACTION);
     if (x < bounds.left || x >= bounds.right || y < top || y >= bottom || edge <= 0) return;
     const velocity =
@@ -70,6 +73,8 @@ export function attachPointerDrag(
         active: boolean;
         listeners: AbortController;
     };
+    // The second window's document when the list is shown there.
+    const page = root.ownerDocument;
     let session: Session | undefined;
     let suppressClick = false;
 
@@ -80,7 +85,7 @@ export function attachPointerDrag(
         previous.listeners.abort();
         if (previous.frame !== undefined) cancelAnimationFrame(previous.frame);
         previous.drag.preview.remove();
-        if (previous.active) document.body.classList.remove(classes.dragging);
+        if (previous.active) page.body.classList.remove(classes.dragging);
         releasePointerCaptureSafely(root, previous.pointerId);
         try {
             if (release && previous.active) previous.drag.drop(release.x, release.y);
@@ -153,9 +158,9 @@ export function attachPointerDrag(
                     }
                     current.active = true;
                     suppressClick = true;
-                    document.body.classList.add(classes.dragging);
-                    window.getSelection()?.removeAllRanges();
-                    document.body.append(drag.preview);
+                    page.body.classList.add(classes.dragging);
+                    page.getSelection()?.removeAllRanges();
+                    page.body.append(drag.preview);
                     drag.activate?.();
                     const container = drag.scrollContainer;
                     if (container)

@@ -29,11 +29,15 @@ export function registerDatabaseDropTargets(entries: readonly DatabaseDropTarget
 }
 
 /**
- * The registered database row under a point in CSS pixels of the viewport, whether or not it can
- * take games now.
+ * The registered database row under a point in CSS pixels of `page`'s viewport, whether or not it
+ * can take games now.
  */
-export function databaseRowAt(x: number, y: number): DatabaseDropHit | null {
-    const element = document.elementFromPoint(x, y)?.closest<HTMLElement>(DATABASE_DROP_SELECTOR);
+export function databaseRowAt(
+    x: number,
+    y: number,
+    page: Document = document,
+): DatabaseDropHit | null {
+    const element = page.elementFromPoint(x, y)?.closest<HTMLElement>(DATABASE_DROP_SELECTOR);
     const target = element && targets.get(element.dataset.databaseDrop!);
     return target ? { ...target, element } : null;
 }
@@ -43,8 +47,9 @@ export function databaseDropAt(
     payload: LibraryDragPayload,
     x: number,
     y: number,
+    page: Document = document,
 ): { element: HTMLElement; target: DatabaseDropTarget } | null {
-    const hit = databaseRowAt(x, y);
+    const hit = databaseRowAt(x, y, page);
     if (!hit) return null;
     const { element, ...target } = hit;
     return libraryDropAction(payload, {

@@ -98,7 +98,7 @@ export function attachLineDragController({
                 y >= viewportBounds.bottom
             )
                 return;
-            const hit = document.elementFromPoint(x, y);
+            const hit = viewport.ownerDocument.elementFromPoint(x, y);
             if (!hit || !viewport.contains(hit)) return;
             const hovered = hit.closest<HTMLElement>("[data-line-index]");
             const current = snapshot();
@@ -149,7 +149,10 @@ export function attachLineDragController({
             y = nextY;
             destination = reorder ? reorderAt() : undefined;
             marker.hidden = !destination;
-            database = !destination && copies ? databaseDropAt({ kind: "game" }, x, y) : null;
+            database =
+                !destination && copies
+                    ? databaseDropAt({ kind: "game" }, x, y, viewport.ownerDocument)
+                    : null;
             setDropHighlight(database?.element ?? null);
         };
 
@@ -158,7 +161,7 @@ export function attachLineDragController({
             // Only a list that can reorder has a reason to scroll to places inside it.
             scrollContainer: reorder ? viewport : undefined,
             activate: () => {
-                if (reorder) document.body.append(marker);
+                if (reorder) viewport.ownerDocument.body.append(marker);
             },
             move: update,
             drop: (nextX, nextY) => {

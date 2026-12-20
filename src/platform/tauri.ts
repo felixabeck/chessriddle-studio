@@ -821,6 +821,8 @@ export const tauriSubscriptions = {
     ) => events.databaseContentFailure.listen(callback),
     gameLinkPending: (callback: Parameters<typeof events.gameLinkPending.listen>[0]) =>
         events.gameLinkPending.listen(callback),
+    secondWindowChanged: (callback: Parameters<typeof events.secondWindowChanged.listen>[0]) =>
+        events.secondWindowChanged.listen(callback),
     librarySyncChanged: (callback: Parameters<typeof events.librarySyncChanged.listen>[0]) =>
         events.librarySyncChanged.listen(callback),
     coachGameChanged: (callback: Parameters<typeof events.coachGameChanged.listen>[0]) =>

@@ -1,6 +1,7 @@
 import { BOARD_TAB_PANEL_SELECTOR } from "@/components/tabs/boardTabDom";
 import { BOARD_FOCUS_TARGET_SELECTOR } from "@/utils/keyboardOwnership";
 import { isTextField } from "@/utils/textField";
+import { focusedDocument } from "@/secondWindow/realm";
 
 /**
  * Keyboard focus belongs to the shown workspace board unless the user navigates by the Tab key.
@@ -42,7 +43,8 @@ export function shownBoardFocusTarget(): HTMLElement | null {
 }
 
 function isPageRoot(element: Element): boolean {
-    return element === document.body || element === document.documentElement;
+    const page = element.ownerDocument;
+    return element === page.body || element === page.documentElement;
 }
 
 /**
@@ -52,7 +54,7 @@ function isPageRoot(element: Element): boolean {
  * text could not be copied.
  */
 function holdsMarkedText(active: Element | null): boolean {
-    const selection = document.getSelection();
+    const selection = (active?.ownerDocument ?? document).getSelection();
     if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return false;
     if (active === null || isPageRoot(active)) return true;
     const range = selection.getRangeAt(0);
@@ -78,9 +80,13 @@ function returnFocusToBoard() {
     pendingCheck = null;
     if (focusNavigation || pointerDown) return;
     const board = shownBoardFocusTarget();
-    if (board && shouldReturnFocusToBoard(document.activeElement, board)) {
-        board.focus({ preventScroll: true });
-    }
+    const page = focusedDocument();
+    const active = page.activeElement;
+    if (!board || !shouldReturnFocusToBoard(active, board)) return;
+    // The second window has no board to take the focus. Keys on its page root reach the same
+    // hotkeys, and a focused control there would swallow them.
+    if (page === board.ownerDocument) board.focus({ preventScroll: true });
+    else if (active && !isPageRoot(active)) (active as HTMLElement).blur();
 }
 
 /**

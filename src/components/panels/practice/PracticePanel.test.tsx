@@ -182,7 +182,12 @@ vi.mock("zustand", () => ({
 vi.mock("@/state/stripTab", () => ({ selectStripTab: vi.fn() }));
 vi.mock("@/components/tabs/BoardTabLayout", async () => {
   const { createContext } = await import("react");
-  return { BoardArrangementContext: createContext({ shownPanelAreas: new Set<string>() }) };
+  return {
+    BoardArrangementContext: createContext({
+      shownPanelAreas: new Set<string>(),
+      windowAreas: new Set<string>(),
+    }),
+  };
 });
 vi.mock("react-hotkeys-hook", () => ({ useHotkeys: vi.fn() }));
 vi.mock("@/state/practiceStorage", () => ({

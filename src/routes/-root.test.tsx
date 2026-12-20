@@ -98,6 +98,7 @@ vi.mock("@/platform/tauri", () => ({
     windowFocus: mocks.windowFocus,
     pgnFileDrag: mocks.pgnFileDrag,
     scoresheetPhotosDropped: async () => () => {},
+    secondWindowChanged: async () => () => {},
   },
 }));
 vi.mock("@/utils/boardFocus", () => ({ installBoardFocusReturn: mocks.installBoardFocusReturn }));

@@ -37,6 +37,7 @@ mod pgn_drop;
 mod practice;
 mod progress;
 mod puzzle;
+mod second_window;
 mod sound;
 mod system_appearance;
 mod unsaved_games;
@@ -1953,6 +1954,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::coach_read_game_note,
             coach::coach_read_tracking_sheet_part,
             close_splashscreen,
+            second_window::close_second_window,
+            second_window::focus_second_window,
+            second_window::second_window_screen_connected,
             verify_signed_bytes,
             prepare_native_read,
             cancel_native_read,
@@ -2265,6 +2269,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             coach::personal_bridge::PersonalToolCancel,
             coach::ScoresheetPhotosDropped,
             library_sync::LibrarySyncChanged,
+            second_window::SecondWindowChanged,
             coach::game_comments::CoachGameChanged,
             pgn_drop::PgnFileDrag
         ));
@@ -2298,6 +2303,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = tauri::Builder::default()
         .on_window_event(|window, event| {
+            if let Err(error) = second_window::handle_window_event(window, event) {
+                log::warn!("could not report a change of the second window: {error}");
+            }
             if let tauri::WindowEvent::DragDrop(event) = event {
                 if let Err(error) = native_databases::handle_drop(window, event) {
                     log::warn!("could not emit the dropped database selection: {error}");
@@ -2658,7 +2666,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .windows
                 .first()
                 .ok_or("main window configuration is missing")?;
-            tauri::WebviewWindowBuilder::from_config(app.handle(), main_window)?.build()?;
+            app.manage(second_window::ReportedScreen::default());
+            let opener = app.handle().clone();
+            let main_window =
+                tauri::WebviewWindowBuilder::from_config(app.handle(), main_window)?
+                    .on_new_window(move |url, features| {
+                        second_window::open(&opener, &url, features)
+                    })
+                    .on_page_load(|window, payload| {
+                        second_window::end_with_document(window.app_handle(), payload.event())
+                    })
+                    .build()?;
+            second_window::allow_scripted_open(&main_window);
             arm_main_window_reveal_fallback(app.handle().clone());
 
             log::info!("Finished rust initialization");
@@ -2698,6 +2717,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } = &event
             {
                 cancel_destroyed_window_operations(&app.state::<AppState>(), label);
+                second_window::end_with_main_window(app, label);
             }
             // macOS delivers a clicked link to the running or starting application as an event,
             // never as an argument.
@@ -5388,7 +5408,7 @@ mod blocking_offload_scans {
         assert!(setup.find("return Ok(());").unwrap() < queued);
         let config = setup.find("let main_window = app").unwrap();
         let window = setup
-            .find("tauri::WebviewWindowBuilder::from_config(app.handle(), main_window)?.build()?;")
+            .find("tauri::WebviewWindowBuilder::from_config(app.handle(), main_window)?\n")
             .unwrap();
         assert!(queued < config && config < window);
         assert!(setup[config..window].contains(".windows\n                .first()\n                .ok_or(\"main window configuration is missing\")?;"));
@@ -5401,9 +5421,11 @@ mod blocking_offload_scans {
         assert_eq!(setup.matches("MainWindowReveal").count(), 1);
         // The reveal fallback is armed only after the window exists, and before setup reports
         // success; nothing else may slip in between.
+        let built = setup[window..].split_once(".build()?;\n").unwrap();
+        assert_eq!(built.0.matches(';').count(), 0);
         assert_eq!(
-            setup[window..].trim(),
-            "tauri::WebviewWindowBuilder::from_config(app.handle(), main_window)?.build()?;\n            arm_main_window_reveal_fallback(app.handle().clone());\n\n            log::info!(\"Finished rust initialization\");\n\n            Ok(())"
+            built.1.trim(),
+            "second_window::allow_scripted_open(&main_window);\n            arm_main_window_reveal_fallback(app.handle().clone());\n\n            log::info!(\"Finished rust initialization\");\n\n            Ok(())"
         );
         assert_eq!(setup.matches("arm_main_window_reveal_fallback(").count(), 1);
     }

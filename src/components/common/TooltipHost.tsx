@@ -1,5 +1,7 @@
 import { Tooltip, type TooltipProps } from "@mantine/core";
+import { useAtomValue } from "jotai";
 import { useEffect, useState } from "react";
+import { secondWindowViewAtom } from "@/state/secondWindow";
 
 /** The tooltip of a longer text: it wraps, and a line break in the text shows as one. */
 export const LONG_TOOLTIP = {
@@ -92,7 +94,7 @@ export function TooltipHost() {
       else if (text !== hint.text) setHint({ ...hint, text });
     };
     const observer = new MutationObserver(follow);
-    observer.observe(document.body, {
+    observer.observe(hint.anchor.ownerDocument.body, {
       attributeFilter: ["data-tooltip"],
       childList: true,
       subtree: true,
@@ -102,5 +104,19 @@ export function TooltipHost() {
     return () => observer.disconnect();
   }, [opened, hint]);
 
-  return <Tooltip {...LONG_TOOLTIP} target={hint?.anchor} label={hint?.text} opened={opened} />;
+  // A hint belongs to the window its element is in.
+  const secondWindow = useAtomValue(secondWindowViewAtom);
+  const portalTarget =
+    secondWindow && hint?.anchor.ownerDocument === secondWindow.window.document
+      ? secondWindow.portalRoot
+      : undefined;
+  return (
+    <Tooltip
+      {...LONG_TOOLTIP}
+      portalProps={{ target: portalTarget }}
+      target={hint?.anchor}
+      label={hint?.text}
+      opened={opened}
+    />
+  );
 }

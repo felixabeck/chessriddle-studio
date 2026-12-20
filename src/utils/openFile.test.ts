@@ -30,6 +30,7 @@ vi.mock("@/utils/chess", async (importOriginal) => {
     return { ...actual, parsePGN: mocks.parsePGN };
 });
 
+vi.mock("@/secondWindow/reveal", () => ({ revealInSecondWindow: () => false }));
 vi.mock("./openTreeTab", () => ({ openTreeTab: mocks.openTreeTab }));
 
 vi.mock("./tabs", async (importOriginal) => ({

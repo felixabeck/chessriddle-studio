@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { pointer } from "@/tests/pointer";
+import { openSecondDocument } from "@/tests/secondDocument";
 import { attachPointerDrag, type PointerDrag } from "./pointerDrag";
 
 let root: HTMLDivElement;
@@ -242,4 +243,31 @@ test("a button that is the row's drag surface starts the drag, a control inside 
     expect(start).not.toHaveBeenCalled();
     pointer(name, "pointerdown", 10, 10);
     expect(start).toHaveBeenCalledOnce();
+});
+
+test("a list in the second window drags its preview there", () => {
+    const second = openSecondDocument();
+    const list = second.page.createElement("div");
+    const item = second.page.createElement("div");
+    list.append(item);
+    second.page.body.append(list);
+    let held: number | undefined;
+    list.setPointerCapture = (id) => {
+        held = id;
+    };
+    list.hasPointerCapture = (id) => held === id;
+    list.releasePointerCapture = () => undefined;
+    const end = attachPointerDrag(list, start);
+    try {
+        pointer(item, "pointerdown", 10, 10);
+        pointer(window, "pointermove", 20, 10);
+        expect(second.page.querySelector("body > [data-preview]")).not.toBeNull();
+        expect(preview()).toBeNull();
+        pointer(window, "pointerup", 20, 10);
+        expect(second.page.querySelector("[data-preview]")).toBeNull();
+        expect(second.page.body.classList).toHaveLength(0);
+    } finally {
+        end();
+        second.close();
+    }
 });

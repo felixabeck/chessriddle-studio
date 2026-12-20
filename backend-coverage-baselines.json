@@ -28,6 +28,7 @@
           "src-tauri/src/native_databases.rs",
           "src-tauri/src/native_databases/**",
           "src-tauri/src/pgn_drop.rs",
+          "src-tauri/src/second_window.rs",
           "src-tauri/src/system_appearance.rs",
           "src-tauri/src/version_history/**",
           "src-tauri/src/workspace_commands.rs",

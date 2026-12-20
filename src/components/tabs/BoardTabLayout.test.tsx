@@ -2,9 +2,10 @@ import { act, useContext, useEffect, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MantineProvider, Portal } from "@mantine/core";
 import { createStore, Provider, type PrimitiveAtom } from "jotai";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { MosaicNode } from "react-mosaic-component";
 import { installMatchMediaStub } from "@/tests/matchMedia";
+import { openSecondDocument } from "@/tests/secondDocument";
 
 const measured = vi.hoisted(() => ({ width: 1000, mounts: 0 }));
 /** Each rendered split's change handler, by its tiles, so a test can drag a divider. */
@@ -66,7 +67,8 @@ vi.mock("react-mosaic-component", () => {
 import { createStore as createZustandStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import type { TreeStore, TreeStoreState } from "@/state/store/tree";
-import BoardTabLayout, { BoardArrangementContext, boardAreaTargetId } from "./BoardTabLayout";
+import { boardAreaTargetId } from "./areaTargets";
+import BoardTabLayout, { BoardArrangementContext } from "./BoardTabLayout";
 import { BoardNotationVisibilityContext } from "./boardNotationVisibility";
 import { fontSizeAtom } from "@/state/atoms";
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
@@ -87,6 +89,11 @@ import {
   type PanelAreaId,
 } from "@/state/boardArrangement";
 import { tabsAreaFloor } from "@/state/paneLayout";
+import {
+  secondWindowStateAtom,
+  secondWindowViewAtom,
+  type WindowLayout,
+} from "@/state/secondWindow";
 
 function StatefulConsumer() {
   const [count, setCount] = useState(0);
@@ -2476,4 +2483,136 @@ test("a stored Repertoire area shows on a repertoire board, also in the preparat
   await renderAt(1400, true, "preparation", false);
   expect([...(latestContext?.shownPanelAreas ?? [])]).toEqual([]);
   expect(store.get(boardLayoutFamily("preparation")).arrangement).toEqual(withRepertoire);
+});
+
+describe("second window", () => {
+  /** An open second window holding `layout`, with one detached slot per area. */
+  async function openWindow(layout: WindowLayout) {
+    const slots = new Map<string, HTMLDivElement>();
+    const slot = (area: string) => {
+      if (!slots.has(area)) slots.set(area, document.createElement("div"));
+      return slots.get(area)!;
+    };
+    await act(async () => {
+      store.set(secondWindowStateAtom, { version: 1, layout, screen: null });
+      store.set(secondWindowViewAtom, {
+        window,
+        root: document.createElement("div"),
+        portalRoot: document.createElement("div"),
+        slot,
+      });
+    });
+    return slot;
+  }
+
+  test("a tiled panel is drawn there, and comes back to its stored place when the window ends", async () => {
+    seedGameLayout(THREE_PANE_ARRANGEMENT);
+    await renderAt(1200, true);
+    const slot = await openWindow("database");
+    expect(JSON.stringify(mosaicTree())).not.toContain("database");
+    expect([...latestContext!.shownPanelAreas]).toEqual([]);
+    expect([...latestContext!.windowAreas]).toEqual(["database"]);
+    expect(latestContext!.getAreaTarget("database")).toBe(slot("database"));
+    expect(readStoredGameLayout().arrangement).toEqual(THREE_PANE_ARRANGEMENT);
+
+    // The layout stays stored without a window, and then hides nothing here.
+    await act(async () => store.set(secondWindowViewAtom, null));
+    expect(mosaicTree()).toEqual(THREE_PANE_ARRANGEMENT);
+    expect(latestContext!.getAreaTarget("database")?.id).toBe(boardAreaTargetId("database"));
+  });
+
+  test("the strip keeps one panel, counting those in the window, and hides when none is left", async () => {
+    await renderAt(1200, true);
+    await openWindow({
+      direction: "row",
+      first: { direction: "column", first: "analysis", second: "report" },
+      second: { direction: "column", first: "database", second: "annotate" },
+    });
+    expect(latestContext!.canTakeOut("info")).toBe(false);
+    expect(latestContext!.canTakeOut("coach")).toBe(true);
+
+    // Info tiled by a stored layout leaves the strip nothing to show.
+    await act(async () =>
+      setGameArrangement(placeArea(getGameArrangement(), "info", "left", "bottom")),
+    );
+    expect(JSON.stringify(mosaicTree())).not.toContain("topRight");
+    expect(JSON.stringify(getGameArrangement())).toContain("topRight");
+  });
+
+  test("an engine list there is reordered there and never dropped on the board here", async () => {
+    store.set(enginesMock.atom!, [
+      { id: "e1", name: "One", loaded: true },
+      { id: "e2", name: "Two", loaded: true },
+    ]);
+    await renderAt(1400, true);
+    const layoutEl = container.querySelector<HTMLElement>("[data-board-layout]")!;
+    vi.spyOn(layoutEl, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1400, 800));
+    for (const [area, rect] of [
+      ["left", new DOMRect(0, 0, 700, 800)],
+      ["topRight", new DOMRect(700, 0, 700, 300)],
+      ["bottomRight", new DOMRect(700, 300, 700, 500)],
+    ] as const) {
+      const tile = latestContext!.getAreaTarget(area)!;
+      vi.spyOn(tile, "getBoundingClientRect").mockReturnValue(rect);
+    }
+    const arrangement = getGameArrangement();
+    const second = openSecondDocument();
+    const page = second.page;
+    vi.spyOn(page.documentElement, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 600, 600),
+    );
+    const list = page.createElement("div");
+    vi.spyOn(list, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 200));
+    for (const [index, id] of ["e1", "e2"].entries()) {
+      const card = page.createElement("div");
+      card.dataset.engineCardId = id;
+      vi.spyOn(card, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, index * 100, 400, 100),
+      );
+      card.setPointerCapture = vi.fn();
+      card.releasePointerCapture = vi.fn();
+      list.append(card);
+    }
+    page.body.append(list);
+    const onReorder = vi.fn();
+    list.firstElementChild!.addEventListener("pointerdown", (event) =>
+      latestContext!.beginDrag(
+        engineAreaId("e1"),
+        event as unknown as Parameters<NonNullable<typeof latestContext>["beginDrag"]>[1],
+        { listContainer: list, reorderIds: ["e1", "e2"], onReorder },
+      ),
+    );
+    const point = (target: EventTarget, type: string, clientX: number, clientY: number) =>
+      act(async () => {
+        target.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX, clientY }),
+        );
+      });
+    const line = (from: ParentNode) => from.querySelector('[data-testid="board-arrange-preview"]');
+    try {
+      await point(list.firstElementChild!, "pointerdown", 20, 20);
+      await point(window, "pointermove", 20, 190);
+      expect(line(page.body)?.getAttribute("data-arrange-index")).toBe("2");
+      expect(line(container)).toBeNull();
+      await point(window, "pointerup", 20, 190);
+      expect(onReorder).toHaveBeenCalledExactlyOnceWith(0, 1);
+
+      // Over the second window's empty part, which has the coordinates of the board here.
+      await point(list.firstElementChild!, "pointerdown", 20, 20);
+      await point(window, "pointermove", 500, 500);
+      expect(line(page.body)).toBeNull();
+      expect(line(container)).toBeNull();
+      await point(window, "pointerup", 500, 500);
+      expect(onReorder).toHaveBeenCalledTimes(1);
+      expect(getGameArrangement()).toEqual(arrangement);
+    } finally {
+      second.close();
+    }
+  });
+
+  test("a layout that cannot be arranged ignores the window", async () => {
+    await renderAt(1200);
+    await openWindow("database");
+    expect([...latestContext!.windowAreas]).toEqual([]);
+  });
 });

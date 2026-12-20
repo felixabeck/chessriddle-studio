@@ -239,9 +239,10 @@ function GameTable() {
       return {
         preview,
         activate: () => setDragging(carried.count),
-        move: (x, y) => setDropHighlight(databaseDropAt(payload, x, y)?.element ?? null),
+        move: (x, y) =>
+          setDropHighlight(databaseDropAt(payload, x, y, root.ownerDocument)?.element ?? null),
         drop: (x, y) => {
-          const hit = databaseDropAt(payload, x, y);
+          const hit = databaseDropAt(payload, x, y, root.ownerDocument);
           if (hit)
             dragState.current.copyTo(
               carried.selection,

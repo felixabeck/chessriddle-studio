@@ -8,10 +8,13 @@ import {
 } from "./atoms/preparation";
 import type { BoardArrangement } from "./boardArrangement";
 import { boardLayoutFamily } from "./layoutStorage";
+import { secondWindowStateAtom, secondWindowViewAtom } from "./secondWindow";
 import { selectStripTab } from "./stripTab";
 import type { Tab } from "./workspaceTypes";
 
 vi.mock("@/platform/native", () => ({ warn: vi.fn() }));
+const focusSecondWindow = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@/platform/tauri", () => ({ tauri: { focusSecondWindow } }));
 vi.mock("./persistError", () => ({ reportPersistError: vi.fn() }));
 
 const withDatabaseArea: BoardArrangement = {
@@ -84,6 +87,21 @@ describe("selectStripTab", () => {
     test("selects a panel shown as its own area without showing the strip", () => {
         selectStripTab(store, "game-tab", "database");
         expect(store.get(tabFamily("game-tab"))).toBe("database");
+        expect(store.get(boardLayoutFamily("game")).tabsHidden).toBe(true);
+    });
+
+    test("a panel in the second window brings that window forward and leaves the strip alone", () => {
+        store.set(secondWindowStateAtom, { version: 1, layout: "annotate", screen: null });
+        store.set(secondWindowViewAtom, {
+            window,
+            root: document.body,
+            portalRoot: document.body,
+            slot: () => document.createElement("div"),
+        });
+        const before = store.get(tabFamily("game-tab"));
+        selectStripTab(store, "game-tab", "annotate");
+        expect(focusSecondWindow).toHaveBeenCalledTimes(1);
+        expect(store.get(tabFamily("game-tab"))).toBe(before);
         expect(store.get(boardLayoutFamily("game")).tabsHidden).toBe(true);
     });
 

@@ -126,7 +126,13 @@ function deckResponse(cards: unknown[]) {
   };
 }
 
-function Panels({ shownAreas }: { shownAreas: ReadonlySet<PanelAreaId> }) {
+function Panels({
+  shownAreas,
+  windowAreas,
+}: {
+  shownAreas: ReadonlySet<PanelAreaId>;
+  windowAreas: ReadonlySet<PanelAreaId>;
+}) {
   const [panels, setPanels] = useState({ repertoire: true, practice: false });
   showPanels = setPanels;
   return (
@@ -134,6 +140,9 @@ function Panels({ shownAreas }: { shownAreas: ReadonlySet<PanelAreaId> }) {
       value={{
         shownPanelAreas: shownAreas,
         shownEngineAreas: new Set(),
+        windowAreas,
+        moveToWindow: async () => undefined,
+        returnFromWindow: async () => undefined,
         getAreaTarget: () => undefined,
         arrangingAvailable: false,
         canTakeOut: () => false,
@@ -160,6 +169,7 @@ async function mount(
   loadDeck: () => Promise<unknown> = async () => deckResponse(cards()),
   shownAreas: ReadonlySet<PanelAreaId> = new Set(),
   empty = false,
+  windowAreas: ReadonlySet<PanelAreaId> = new Set(),
 ) {
   tree = createTreeStore(undefined, defaultTree());
   const play = (moves: string[]) => {
@@ -200,7 +210,7 @@ async function mount(
         <Provider store={atoms}>
           <WorkspaceTabScope tabId={owner.value}>
             <TreeStateContext.Provider value={tree}>
-              <Panels shownAreas={shownAreas} />
+              <Panels shownAreas={shownAreas} windowAreas={windowAreas} />
             </TreeStateContext.Provider>
           </WorkspaceTabScope>
         </Provider>
@@ -519,10 +529,18 @@ test("the empty deck's button goes to the Repertoire panel and is absent while t
   expect(atoms.get(tabFamily(owner.value))).toBe("repertoire");
 
   await act(async () => root.render(null));
-  await mount(async () => deckResponse([]), new Set(["repertoire"]), true);
-  await act(async () => showPanels({ repertoire: true, practice: true }));
-  await vi.waitFor(() => expect(host.textContent).toContain("Board.Practice.NoPositionForTrain1"));
-  expect(host.textContent).not.toContain("Board.Practice.GoToRepertoire");
+  for (const [onBoard, inWindow] of [
+    [["repertoire"], []],
+    [[], ["repertoire"]],
+  ] as const) {
+    await act(async () => root.render(null));
+    await mount(async () => deckResponse([]), new Set(onBoard), true, new Set(inWindow));
+    await act(async () => showPanels({ repertoire: true, practice: true }));
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain("Board.Practice.NoPositionForTrain1"),
+    );
+    expect(host.textContent).not.toContain("Board.Practice.GoToRepertoire");
+  }
 });
 
 test("a start waiting for its deck is dropped when the deck's write is blocked, and stays dropped after a re-read", async () => {

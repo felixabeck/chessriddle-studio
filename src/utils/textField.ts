@@ -1,3 +1,5 @@
+import { focusedDocument } from "@/secondWindow/realm";
+
 /** Input types the user types text into. */
 const TEXT_INPUT_TYPES = new Set(["text", "search", "email", "url", "tel", "password", "number"]);
 /** Roles of custom widgets that take typed text or open a list from the keyboard. */
@@ -47,5 +49,5 @@ export function isTextField(target: EventTarget | null): boolean {
 export function isPictureShortcut(event: KeyboardEvent): boolean {
     if (event.altKey || !(event.ctrlKey || event.metaKey)) return false;
     if (event.key.toLowerCase() !== "v") return false;
-    return !isTextField(document.activeElement) && !isTextField(event.target);
+    return !isTextField(focusedDocument().activeElement) && !isTextField(event.target);
 }
