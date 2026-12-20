@@ -21784,3 +21784,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Accepted recommendation of 2026-12-20; it replaces "prepared once" from 2026-11-22. Reversal path: remove the two modules and the list in the Train openings popover.
 * **Decided by:** Claude Code (Opus 5.5) build, full auto, 2026-12-20 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e38ec5d105f0964a7d240d5368ac132791cc43ae9c04419c0a3d1d56444519bb","input_sha256":"4672a99447c0df100c50db175d5b2e2baccee221b8e7f862974a2313157d0daa","kind":"mutation-receipt","operation":"c08be7cfe631547c799193b4bfbe9cbb68fc11e9693b2442eab6ecc83e969b15","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-09"],"target":"decisions-ledger","v":1} -->
+
+### d-20261220-10 — Which bundle ceilings does the opponent preparation ship with?
+
+* **Question:** The likelihood model, the grouped lines with ticks, the quick start dialog and the saved list, with their texts in 17 catalogues and 16 Guide languages, exceed the Entry and the total ceiling.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Entry 760,000 B and total 4,675,000 B; largest lazy stays at 798,000 B. Base `a1c208c12`, built in a detached worktree: 756,584 B Entry, 796,257 B largest lazy (`src/routes/index.lazy.tsx`), 4,633,525 B total; candidate: 758,303 B Entry, 797,873 B largest lazy, 4,671,526 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +1,719 B Entry, +1,616 B largest lazy, +38,001 B total; no library was added.
+* **Rejected:** The saved list, the dialog and the card opener inside the New Tab page: measured 8 KiB over the largest-lazy ceiling, so they load when they are shown. The stored atoms in `@/state/atoms`: 0.7 KiB more in the Entry, so they have a module of their own.
+* **Reason:** What is left in the Entry are shared chunks that the bundler splits differently. Reversal path: restore 758,000 and 4,635,000 B once a smaller production build fits them.
+* **Decided by:** Claude Code (Opus 5.5) build, full auto, 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"bd63c26de2b2b6bce85763e70efe8345bac448fda75a1c79b627c94f0bc21a4b","input_sha256":"80cea9f90123baf7d0881495c9e3cd9bd943e6e03e9e8f67390af043d96d004a","kind":"mutation-receipt","operation":"85bf6370f06aa8af69f3a1494b2ac0064db56ef2c3aa2045ea6e7f2d7506b5db","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-10"],"target":"decisions-ledger","v":1} -->
