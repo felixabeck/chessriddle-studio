@@ -8286,6 +8286,19 @@ mod blocking_offload_scans {
                 "list_game_patterns",
                 "returns the compiled-in pattern catalogue; reads no database or file",
             ),
+            // second_window.rs (window management only)
+            (
+                "close_second_window",
+                "destroys the second window only; touches no local root",
+            ),
+            (
+                "focus_second_window",
+                "unminimizes and focuses the second window only; touches no local root",
+            ),
+            (
+                "second_window_screen_connected",
+                "compares the connected screens' names only; touches no local root",
+            ),
         ];
 
         let mut used_allowlist: std::collections::HashSet<&str> = std::collections::HashSet::new();
