@@ -21924,3 +21924,15 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Margins after the change: Entry 928 B, largest lazy 1,028 B, total 4,636 B. Reversal path: restore 5,094,000 B once a smaller production build fits it.
 * **Decided by:** Claude Code (Opus 5.5), build run, 2026-12-20 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"d846fd44cd465c9a2cc5c3cb554bbeaec07f7a12f4c56e9e2a9685a2f8c2f5e6","input_sha256":"90917b8aca7d37c2af20ace395a83e334441c4c841556cd80b530b590c1dde7b","kind":"mutation-receipt","operation":"f2eb9e35f5f46cbb02fd7b267ed3e171011f7c11648b957f7e7873168f5af94d","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-22"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-21 — recorded through the decisions lock
+
+### d-20261221-01 — Which largest-lazy and total bundle ceilings do the training pause's switches ship with?
+
+* **Question:** The pause and resume switches in the Library file menu and the chapter list, the Paused labels on Library rows and chapters, the note in the Practice panel, 11 new strings in each of the 20 catalogues and the Guide paragraph in 20 languages exceed the largest-lazy and total ceilings of d-20261220-22.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Largest lazy 801,000 B and total 5,110,000 B; Entry stays 762,000 B. Base `d4e6ec091`, built in a detached worktree: 760,740 B Entry, 798,415 B largest lazy (`src/routes/index.lazy.tsx`), 5,091,332 B total; candidate with all three phases: 761,324 B Entry, 800,003 B largest lazy (`src/routes/index.lazy.tsx`), 5,105,238 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +584 B Entry, +1,588 B largest lazy, +13,906 B total; no library was added. This replaces the largest-lazy and total ceilings of d-20261220-22.
+* **Rejected:** Loading the Library row's label on demand: the row reads the same document code the New Tab's due counts already load at once, so a split saves almost nothing; most of the growth is the strings and the Guide text, which every language needs.
+* **Reason:** Margins after the change: Entry 676 B, largest lazy 997 B, total 4,762 B. Reversal path: restore 800,000 B largest lazy and 5,099,000 B total once a smaller production build fits them.
+* **Decided by:** Claude Code (Opus 5.5), build run, 2026-12-21 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"7d97424da24d46a8c61dbfb4d81f108e03969f1390629b4fa9e20201b8a49d38","input_sha256":"201bf83a95a2adbb7c3f4914c96a23628277a2a118ad71a1b00e208fd89adf92","kind":"mutation-receipt","operation":"bed48cece39979bc3e17cc2b4c0ad45a2c9cea22c0ebe0628cfe208b908cf316","options":{"section":null},"request_id_sha256":null,"results":["d-20261221-01"],"target":"decisions-ledger","v":1} -->
