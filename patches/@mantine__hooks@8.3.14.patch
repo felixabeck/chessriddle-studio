@@ -1,3 +1,54 @@
+diff --git a/cjs/use-focus-trap/use-focus-trap.cjs b/cjs/use-focus-trap/use-focus-trap.cjs
+index 89286a86b49d4f001b2512cd1e002d61a42c0bb8..60339674dc5864d7456e201b4f96da8437cc2fbb 100644
+--- a/cjs/use-focus-trap/use-focus-trap.cjs
++++ b/cjs/use-focus-trap/use-focus-trap.cjs
+@@ -7,6 +7,16 @@ var tabbable = require('./tabbable.cjs');
+ 
+ function useFocusTrap(active = true) {
+   const ref = React.useRef(null);
++  // ChessRiddle Studio: focusing waits for a task. A trap that ends first must not focus later, or
++  // it takes focus from wherever the closing popup's action has moved it.
++  const pendingFocus = React.useRef(/* @__PURE__ */ new Set());
++  const scheduleFocus = (focus) => {
++    const timeout = window.setTimeout(() => {
++      pendingFocus.current.delete(timeout);
++      focus();
++    });
++    pendingFocus.current.add(timeout);
++  };
+   const focusNode = (node) => {
+     let focusElement = node.querySelector("[data-autofocus]");
+     if (!focusElement) {
+@@ -37,7 +47,7 @@ function useFocusTrap(active = true) {
+         return;
+       }
+       if (node) {
+-        setTimeout(() => {
++        scheduleFocus(() => {
+           if (node.getRootNode()) {
+             focusNode(node);
+           } else if (process.env.NODE_ENV === "development") {
+@@ -55,14 +65,18 @@ function useFocusTrap(active = true) {
+     if (!active) {
+       return void 0;
+     }
+-    ref.current && setTimeout(() => focusNode(ref.current));
++    ref.current && scheduleFocus(() => focusNode(ref.current));
+     const handleKeyDown = (event) => {
+       if (event.key === "Tab" && ref.current) {
+         scopeTab.scopeTab(ref.current, event);
+       }
+     };
+     document.addEventListener("keydown", handleKeyDown);
+-    return () => document.removeEventListener("keydown", handleKeyDown);
++    return () => {
++      pendingFocus.current.forEach((timeout) => window.clearTimeout(timeout));
++      pendingFocus.current.clear();
++      document.removeEventListener("keydown", handleKeyDown);
++    };
+   }, [active]);
+   return setRef;
+ }
 diff --git a/cjs/use-move/use-move.cjs b/cjs/use-move/use-move.cjs
 index 547aa02fa2e7baf989d66bcbfb2a690bb1ac1dad..af1c5df704fa924cefae3534b154bbea9645a4a3 100644
 --- a/cjs/use-move/use-move.cjs
@@ -41,6 +92,57 @@ index 547aa02fa2e7baf989d66bcbfb2a690bb1ac1dad..af1c5df704fa924cefae3534b154bbea
            setTimeout(() => {
              typeof handlers?.onScrubEnd === "function" && handlers.onScrubEnd();
            }, 0);
+diff --git a/esm/use-focus-trap/use-focus-trap.mjs b/esm/use-focus-trap/use-focus-trap.mjs
+index 4eafec07090cd7bd8eb5217682c8f3f51ab2d42e..f69bb2b2b42b644893210d3d4da99a6c371e0c29 100644
+--- a/esm/use-focus-trap/use-focus-trap.mjs
++++ b/esm/use-focus-trap/use-focus-trap.mjs
+@@ -5,6 +5,16 @@ import { FOCUS_SELECTOR, tabbable, focusable } from './tabbable.mjs';
+ 
+ function useFocusTrap(active = true) {
+   const ref = useRef(null);
++  // ChessRiddle Studio: focusing waits for a task. A trap that ends first must not focus later, or
++  // it takes focus from wherever the closing popup's action has moved it.
++  const pendingFocus = useRef(/* @__PURE__ */ new Set());
++  const scheduleFocus = (focus) => {
++    const timeout = window.setTimeout(() => {
++      pendingFocus.current.delete(timeout);
++      focus();
++    });
++    pendingFocus.current.add(timeout);
++  };
+   const focusNode = (node) => {
+     let focusElement = node.querySelector("[data-autofocus]");
+     if (!focusElement) {
+@@ -35,7 +45,7 @@ function useFocusTrap(active = true) {
+         return;
+       }
+       if (node) {
+-        setTimeout(() => {
++        scheduleFocus(() => {
+           if (node.getRootNode()) {
+             focusNode(node);
+           } else if (process.env.NODE_ENV === "development") {
+@@ -53,14 +63,18 @@ function useFocusTrap(active = true) {
+     if (!active) {
+       return void 0;
+     }
+-    ref.current && setTimeout(() => focusNode(ref.current));
++    ref.current && scheduleFocus(() => focusNode(ref.current));
+     const handleKeyDown = (event) => {
+       if (event.key === "Tab" && ref.current) {
+         scopeTab(ref.current, event);
+       }
+     };
+     document.addEventListener("keydown", handleKeyDown);
+-    return () => document.removeEventListener("keydown", handleKeyDown);
++    return () => {
++      pendingFocus.current.forEach((timeout) => window.clearTimeout(timeout));
++      pendingFocus.current.clear();
++      document.removeEventListener("keydown", handleKeyDown);
++    };
+   }, [active]);
+   return setRef;
+ }
 diff --git a/esm/use-move/use-move.mjs b/esm/use-move/use-move.mjs
 index fed7c2ba903310a2141ba53724787fca21ec0e0a..b686f545a91948c9d2ef761e90097af9af70d260 100644
 --- a/esm/use-move/use-move.mjs

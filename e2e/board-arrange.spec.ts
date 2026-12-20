@@ -750,7 +750,26 @@ test("board-arrange: the name of an engine window switches its engine in place",
     await item("Switch Stockfish").press("Enter");
     await expect.poll(() => engineWindow("switch-1").boundingBox()).toEqual(left);
     await expect.poll(() => engineWindow("switch-2").boundingBox()).toEqual(right);
+    // Focus must outlast the closing menu, which stays in the page while it fades out.
+    await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(name("Switch Stockfish")).toBeFocused();
+
+    // A pick made before the opening menu has taken focus must not lose it either.
+    await page.evaluate(() => {
+        new MutationObserver((_, observer) => {
+            const pick = Array.from(
+                document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+            ).find((element) => element.textContent?.includes("Switch Leela"));
+            if (!pick) return;
+            observer.disconnect();
+            pick.focus();
+            pick.click();
+        }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.keyboard.press("Enter");
+    await expect.poll(() => engineWindow("switch-2").boundingBox()).toEqual(left);
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(name("Switch Leela")).toBeFocused();
 });
 
 test("board-arrange: Photo panel pulls out, hides on non-review tabs while keeping its place, and returns on ×", async ({
