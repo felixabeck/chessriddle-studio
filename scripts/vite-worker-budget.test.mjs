@@ -143,7 +143,9 @@ describe("Vitest worker budget wiring", () => {
 
       // Vitest's own bail-out only matches `import.meta.glob(`; the typed form slipped past it.
       expect(
-        keyFor('const modules = import.meta.glob<{ translation: object }>("../translation/*.json");'),
+        keyFor(
+          'const modules = import.meta.glob<{ translation: object }>("../translation/*.json");',
+        ),
       ).toBe(false);
       expect(keyFor('const files = import.meta.glob("./*.md");')).toBe(false);
       expect(keyFor("export const value = 1;")).toEqual(expect.any(String));
