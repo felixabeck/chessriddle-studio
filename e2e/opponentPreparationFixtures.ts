@@ -89,7 +89,7 @@ export function preparationCommands(
         },
         {
             fen: AFTER_E4,
-            openings: [stat("c5", 8, 2, 2, "2026.09.10")],
+            openings: [stat("c5", 8, 2, 2, "2026.09.10"), stat("e5", 4, 2, 1, "2026.07.02")],
         },
         {
             fen: AFTER_E4_C5,

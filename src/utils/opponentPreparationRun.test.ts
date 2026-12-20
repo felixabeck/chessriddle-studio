@@ -97,3 +97,89 @@ describe("runOpponentPreparation", () => {
         ]);
     });
 });
+
+describe("the automatic period", () => {
+    const games = (count: number) => [
+        {
+            fen: getBoardState(START),
+            openings: [
+                {
+                    move: "e5",
+                    white: count,
+                    draw: 0,
+                    black: 0,
+                    unknown: 0,
+                    last_played: null,
+                    year_counts: [],
+                    rating_bands: [],
+                    recent: [],
+                },
+            ],
+        },
+    ];
+    const auto = (signal = new AbortController().signal) =>
+        runOpponentPreparation({
+            workspace,
+            otb,
+            online,
+            opponentColor: "black",
+            period: "auto",
+            minGames: 1,
+            signal,
+        });
+    /** Games per source by the search's start date: three years, five years, all. */
+    const serve = (byWindow: { otb: number[]; online: number[] }) => {
+        const windows: string[] = [];
+        mocks.searchPositionsStats.mockImplementation(
+            async (file: { id: string }, _fens: string[], filter: { startDate: string | null }) => {
+                const key = String(filter.startDate);
+                if (!windows.includes(key)) windows.push(key);
+                return games(byWindow[file.id === "mega" ? "otb" : "online"][windows.indexOf(key)]);
+            },
+        );
+        return windows;
+    };
+
+    beforeEach(() => {
+        vi.resetAllMocks();
+        mocks.refreshRepertoireIndex.mockResolvedValue(undefined);
+        mocks.readRepertoireIndex.mockReturnValue(snapshot);
+    });
+
+    test("stays with three years from 20 games on, both sources together", async () => {
+        const windows = serve({ otb: [12], online: [8] });
+        expect(await auto()).toMatchObject({ kind: "ready", period: 3 });
+        expect(windows).toHaveLength(1);
+    });
+
+    test("reaches further back while there are fewer, and takes all games at last", async () => {
+        serve({ otb: [12, 15], online: [7, 10] });
+        const five = await auto();
+        expect(five).toMatchObject({ kind: "ready", period: 5 });
+        // The lists are those of the window taken.
+        expect(five?.kind === "ready" && five.views.both?.total).toBe(25);
+
+        const windows = serve({ otb: [0, 0, 3], online: [0, 0, 1] });
+        expect(await auto()).toMatchObject({ kind: "ready", period: null });
+        expect(windows).toEqual([expect.any(String), expect.any(String), "null"]);
+    });
+
+    test("stopping between two windows ends the run", async () => {
+        const controller = new AbortController();
+        mocks.searchPositionsStats.mockImplementation(async () => {
+            controller.abort();
+            return games(1);
+        });
+        expect(await auto(controller.signal)).toBeNull();
+        expect(mocks.searchPositionsStats).toHaveBeenCalledTimes(2);
+    });
+
+    test("a failed search of any window is a failure", async () => {
+        let calls = 0;
+        mocks.searchPositionsStats.mockImplementation(async (file: { id: string }) => {
+            if (file.id === "mega" && ++calls === 2) throw new Error("disk");
+            return games(1);
+        });
+        expect((await auto())?.kind).toBe("search-failed");
+    });
+});

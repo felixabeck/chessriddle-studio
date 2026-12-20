@@ -34,7 +34,7 @@ import { localTodayCalendarDate } from "@/utils/coach/week";
 import { clean, error, MAX_TOOL_ANSWER_BYTES, ok, within } from "@/utils/coach/personalToolAnswer";
 import { answerReviewTool } from "@/utils/coach/reviewRequestTools";
 import { databaseHandleKey, getDatabases } from "@/utils/db";
-import { formatNumberedMove, numberMoves } from "@/utils/format";
+import { formatNumberedLine } from "@/utils/format";
 import {
     DEFAULT_PREPARATION_MIN_GAMES,
     movesToNode,
@@ -64,16 +64,9 @@ const MAX_REVIEWS_PER_DECK = 500;
 /** Lines, gaps and wrong positions an answer names at most. */
 const MAX_LISTED = 12;
 
-/** SAN moves numbered from the ply after `startHalfMoves`, as a reader writes them. */
-export function numberedLine(moves: readonly string[], startHalfMoves: number): string {
-    return numberMoves(moves, startHalfMoves)
-        .map((move) => formatNumberedMove(move))
-        .join(" ");
-}
-
 function lineText(chapter: IndexedRepertoireChapter, nodeIndex: number): string {
     const { moves, startHalfMoves } = movesToNode(chapter.nodes, nodeIndex);
-    return numberedLine(moves, startHalfMoves);
+    return formatNumberedLine(moves, startHalfMoves);
 }
 
 /** A chapter's colour: its own, else its file's (O2). */
@@ -359,7 +352,7 @@ function preparationLineText(
     // The practice card at the line's last position, when the player practises it.
     const card = cards.get(line.workspaceKey)?.get(line.boardState);
     const title = clean(line.chapterTitle.name ?? `Chapter ${line.chapter + 1}`);
-    return `- "${clean(line.file.name)}", ${title}: ${numberedLine(line.moves, line.startHalfMoves)} — chance ${chanceText(line.chance)}, ${line.games} games, last ${line.lastPlayed ?? "unknown"}${card ? `; practice card: ${cardText(card)}` : ""}`;
+    return `- "${clean(line.file.name)}", ${title}: ${formatNumberedLine(line.moves, line.startHalfMoves)} — chance ${chanceText(line.chance)}, ${line.games} games, last ${line.lastPlayed ?? "unknown"}${card ? `; practice card: ${cardText(card)}` : ""}`;
 }
 
 function preparationText(
@@ -378,7 +371,7 @@ function preparationText(
         ...(gaps.length > 0
             ? gaps.map(
                   (gap) =>
-                      `- "${clean(gap.file.name)}" after ${numberedLine(gap.moves, gap.startHalfMoves) || "the start"}: ${gap.move} — chance ${chanceText(gap.chance)}, ${gap.games} games, last ${gap.lastPlayed ?? "unknown"}`,
+                      `- "${clean(gap.file.name)}" after ${formatNumberedLine(gap.moves, gap.startHalfMoves) || "the start"}: ${gap.move} — chance ${chanceText(gap.chance)}, ${gap.games} games, last ${gap.lastPlayed ?? "unknown"}`,
               )
             : ["- none"]),
     ];

@@ -153,6 +153,18 @@ export function formatNumberedMove(
         : formatSan(move.san);
 }
 
+/** Moves after `startHalfMoves` as one numbered line. */
+export function formatNumberedLine(
+    sans: readonly string[],
+    startHalfMoves: number,
+    formatSan?: (san: string) => string,
+    separator?: string,
+): string {
+    return numberMoves(sans, startHalfMoves)
+        .map((move) => formatNumberedMove(move, formatSan, separator))
+        .join(" ");
+}
+
 export function capitalize(str: string) {
     return `${str.charAt(0).toUpperCase()}${str.slice(1)}`;
 }

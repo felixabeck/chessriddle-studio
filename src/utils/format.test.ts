@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
     capitalize,
+    formatNumberedLine,
     formatBytes,
     formatDecimal,
     formatMoveNumber,
@@ -253,4 +254,13 @@ test("skipped and failed files are separate sentences, and none means no message
     expect(formatSkippedAndFailed({ skipped: 3, failed: 0 }, sentence)).toBe("3 skipped.");
     expect(formatSkippedAndFailed({ skipped: 0, failed: 2 }, sentence)).toBe("2 failed.");
     expect(formatSkippedAndFailed({ skipped: 0, failed: 0 }, sentence)).toBeNull();
+});
+
+describe("formatNumberedLine", () => {
+    test("numbers from the root's own ply, so a Black-to-move or middlegame root reads right", () => {
+        expect(formatNumberedLine(["e4", "c5", "Nf3"], 0)).toBe("1. e4 c5 2. Nf3");
+        expect(formatNumberedLine(["c5", "Nf3"], 1)).toBe("1... c5 2. Nf3");
+        expect(formatNumberedLine(["Rd8", "Qe2"], 45)).toBe("23... Rd8 24. Qe2");
+        expect(formatNumberedLine([], 10)).toBe("");
+    });
 });

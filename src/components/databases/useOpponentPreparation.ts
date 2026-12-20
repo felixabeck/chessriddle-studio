@@ -4,26 +4,25 @@ import type { DatabaseHandle, Player } from "@/bindings";
 import {
     fileWorkspaceAtom,
     opponentPreparationAtom,
+    preparationDefencesAtom,
     preparationIdentityKey,
     type StoredOpponentPreparation,
 } from "@/state/atoms";
-import type { OpponentPeriod } from "@/state/opponentLinks";
 import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
 import { databaseHandleKey } from "@/utils/db";
 import {
-    computePreparationViews,
     DEFAULT_PREPARATION_MIN_GAMES,
-    type PreparationMinGames,
-    type PreparationSource,
+    type PreparationPeriod,
     type EmptyRepertoireReason,
     runOpponentPreparation,
+    withPreparationModel,
 } from "@/utils/opponentPreparation";
+import { NO_TICKS } from "@/utils/preparationGraph";
 import { DEFAULT_PREPARATION_SCOPE } from "@/utils/preparationRun";
 import { fileWorkspaceKey } from "@/utils/pathCapabilities";
 import type { OnlineGames } from "./useOnlineGames";
 import type { PreparationColor } from "@/utils/preparationNotation";
 
-export { preparationStartDate } from "@/utils/opponentPreparation";
 export type { EmptyRepertoireReason };
 
 export type PreparationJobState =
@@ -40,27 +39,11 @@ export type PreparationJobState =
 
 type InternalJobState = Exclude<PreparationJobState, { kind: "ready" }> | { kind: "idle" };
 
-/**
- * The stored preparation recomputed for another minimum from its kept statistics, under the same
- * id so open notation tabs and the training follow it; unchanged when it already has that minimum.
- */
-function withMinGames(
-    preparation: StoredOpponentPreparation,
-    minGames: PreparationMinGames,
-): StoredOpponentPreparation {
-    if (preparation.minGames === minGames) return preparation;
-    return {
-        ...preparation,
-        minGames,
-        views: computePreparationViews(
-            preparation.files,
-            preparation.opponentColor,
-            preparation.stats.otb,
-            preparation.stats.online,
-            minGames,
-        ),
-    };
-}
+/** What the user can change about a preparation without a new search. */
+export type PreparationSettings = Pick<
+    StoredOpponentPreparation,
+    "source" | "minGames" | "scope" | "choices" | "ticks"
+>;
 
 /**
  * Owns the opponent preparation job for the Preparation tab.
@@ -83,13 +66,12 @@ export function useOpponentPreparation({
     opponentName: string;
     online: OnlineGames | undefined;
     opponentColor: PreparationColor;
-    period: OpponentPeriod;
+    period: PreparationPeriod;
 }): {
     state: PreparationJobState;
     restart: () => void;
-    setSource: (source: PreparationSource) => void;
-    minGames: PreparationMinGames;
-    setMinGames: (minGames: PreparationMinGames) => void;
+    settings: PreparationSettings;
+    change: (change: Partial<PreparationSettings>) => void;
 } {
     const atoms = useStore();
     const workspace = useAtomValue(fileWorkspaceAtom);
@@ -138,12 +120,15 @@ export function useOpponentPreparation({
         stored && stored.cardDatabaseKey === cardDatabaseKey && stored.playerId === player.id
             ? stored
             : null;
-    const preferredSourceRef = useRef<PreparationSource>(storedForPlayer?.source ?? "otb");
-    const [minGames, setMinGamesState] = useState<PreparationMinGames>(
-        () => storedForPlayer?.minGames ?? DEFAULT_PREPARATION_MIN_GAMES,
-    );
-    const minGamesRef = useRef(minGames);
-    minGamesRef.current = minGames;
+    const [settings, setSettings] = useState<PreparationSettings>(() => ({
+        source: storedForPlayer?.source ?? "otb",
+        minGames: storedForPlayer?.minGames ?? DEFAULT_PREPARATION_MIN_GAMES,
+        scope: storedForPlayer?.scope ?? DEFAULT_PREPARATION_SCOPE,
+        choices: storedForPlayer?.choices ?? atoms.get(preparationDefencesAtom),
+        ticks: storedForPlayer?.ticks ?? NO_TICKS,
+    }));
+    const settingsRef = useRef(settings);
+    settingsRef.current = settings;
 
     const fileRef = useRef(file);
     fileRef.current = file;
@@ -157,10 +142,9 @@ export function useOpponentPreparation({
     useEffect(() => {
         const existing = atoms.get(opponentPreparationAtom);
         if (existing && existing.identityKey === identityKey) {
-            preferredSourceRef.current = existing.source;
-            // The minimum may have changed while another identity was shown.
-            const reconciled = withMinGames(existing, minGamesRef.current);
-            if (reconciled !== existing) atoms.set(opponentPreparationAtom, reconciled);
+            // A setting may have changed while another identity was shown.
+            const { source: _shown, ...wanted } = settingsRef.current;
+            atoms.set(opponentPreparationAtom, withPreparationModel(existing, wanted));
             setInternalState({ kind: "idle" });
             return;
         }
@@ -181,7 +165,7 @@ export function useOpponentPreparation({
 
         void (async () => {
             const currentOnlineFile = onlineFileRef.current;
-            const startMinGames = minGamesRef.current;
+            const asked = settingsRef.current;
             const result = await runOpponentPreparation({
                 workspace: currentWorkspace,
                 otb: { file: fileRef.current, playerId: player.id },
@@ -191,7 +175,8 @@ export function useOpponentPreparation({
                         : null,
                 opponentColor,
                 period,
-                minGames: startMinGames,
+                minGames: asked.minGames,
+                choices: asked.choices,
                 signal: runController.signal,
                 onSearching: (progressId) => {
                     if (isCurrent()) {
@@ -205,40 +190,27 @@ export function useOpponentPreparation({
                 setInternalState(result);
                 return;
             }
-            // The minimum may have changed while the searches ran.
-            const runMinGames = minGamesRef.current;
-            const views =
-                runMinGames === startMinGames
-                    ? result.views
-                    : computePreparationViews(
-                          result.files,
-                          opponentColor,
-                          result.otbStats,
-                          result.onlineStats,
-                          runMinGames,
-                      );
-            const nextSource: PreparationSource =
-                result.onlineStats !== null && !result.onlineFailed
-                    ? preferredSourceRef.current
-                    : "otb";
-
-            atoms.set(opponentPreparationAtom, {
+            // A setting may have changed while the searches ran.
+            const { source, ...wanted } = settingsRef.current;
+            const found: StoredOpponentPreparation = {
                 id: crypto.randomUUID(),
                 identityKey,
                 cardDatabaseKey,
                 playerId: player.id,
                 opponentName: opponentNameRef.current,
                 opponentColor,
-                period,
-                source: nextSource,
-                minGames: runMinGames,
-                scope: DEFAULT_PREPARATION_SCOPE,
-                views,
+                period: result.period,
+                requestedPeriod: period,
+                ...asked,
+                source: result.onlineStats !== null && !result.onlineFailed ? source : "otb",
+                reference: { status: "none" },
+                views: result.views,
                 stats: { otb: result.otbStats, online: result.onlineStats },
                 files: result.files,
                 partial: result.partial,
                 onlineFailed: result.onlineFailed,
-            });
+            };
+            atoms.set(opponentPreparationAtom, withPreparationModel(found, wanted));
             setInternalState({ kind: "idle" });
         })();
 
@@ -273,25 +245,14 @@ export function useOpponentPreparation({
         setRunNonce((n) => n + 1);
     }, [atoms, identityKey]);
 
-    const setSource = useCallback(
-        (source: PreparationSource) => {
-            preferredSourceRef.current = source;
+    const change = useCallback(
+        (changed: Partial<PreparationSettings>) => {
+            // A run that finishes before the next render reads the new settings.
+            settingsRef.current = { ...settingsRef.current, ...changed };
+            setSettings(settingsRef.current);
             const current = atoms.get(opponentPreparationAtom);
-            if (current && current.identityKey === identityKey && current.source !== source) {
-                atoms.set(opponentPreparationAtom, { ...current, source });
-            }
-        },
-        [atoms, identityKey],
-    );
-
-    const setMinGames = useCallback(
-        (next: PreparationMinGames) => {
-            // A run that finishes before the next render reads the new minimum.
-            minGamesRef.current = next;
-            setMinGamesState(next);
-            const current = atoms.get(opponentPreparationAtom);
-            if (current && current.identityKey === identityKey) {
-                atoms.set(opponentPreparationAtom, withMinGames(current, next));
+            if (current?.identityKey === identityKey) {
+                atoms.set(opponentPreparationAtom, withPreparationModel(current, changed));
             }
         },
         [atoms, identityKey],
@@ -307,8 +268,7 @@ export function useOpponentPreparation({
     return {
         state,
         restart,
-        setSource,
-        minGames,
-        setMinGames,
+        settings,
+        change,
     };
 }

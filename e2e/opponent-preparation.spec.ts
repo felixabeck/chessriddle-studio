@@ -53,6 +53,15 @@ test("opponent-preparation: lists lines and gaps and opens a line at its positio
     await page.mouse.move(0, 0);
     await expect(preview).toHaveScreenshot("opponent-preparation-tab.png");
 
+    // Unticking his first move takes its positions out of the training; ticking brings them back.
+    const start = prep.locator("[data-preparation-train-start]");
+    await expect(start).toContainText("Train 5 positions");
+    const firstMove = prep.getByRole("checkbox", { name: "Train 1. e4", exact: true });
+    await firstMove.click();
+    await expect(start).not.toContainText("5 positions");
+    await firstMove.click();
+    await expect(start).toContainText("Train 5 positions");
+
     // Raising the minimum drops the gap played in only 4 games, without a new search.
     const minGames = prep.getByRole("textbox", { name: "Minimum games", exact: true });
     await minGames.click();

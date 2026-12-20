@@ -31,6 +31,7 @@ import {
     type PreparationTarget,
     preparationTargets,
     readPreparationDecks,
+    sessionSize,
 } from "./preparationRun";
 
 const tauriMocks = vi.hoisted(() => ({
@@ -466,4 +467,22 @@ describe("readPreparationDecks", () => {
         expect(decks.size).toBe(7);
         expect(maxInFlight).toBe(4);
     });
+});
+
+test("a session holds what fits the minutes and says how much of it is not from his games", () => {
+    const target = (tier: number): PreparationTarget => ({
+        boardState: "",
+        tier,
+        his: tier === 0,
+        reach: 1,
+        sources: [],
+    });
+    const targets = [
+        ...Array.from({ length: 30 }, () => target(0)),
+        ...Array.from({ length: 30 }, () => target(1)),
+    ];
+    expect(sessionSize(targets, 10)).toEqual({ positions: 40, replies: 10, minutes: 10 });
+    expect(sessionSize(targets, 60)).toEqual({ positions: 60, replies: 30, minutes: 15 });
+    expect(sessionSize(targets.slice(0, 1), 10)).toEqual({ positions: 1, replies: 0, minutes: 1 });
+    expect(sessionSize([], 10).positions).toBe(0);
 });

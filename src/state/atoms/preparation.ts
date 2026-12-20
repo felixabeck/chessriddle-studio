@@ -5,10 +5,16 @@ import type { OpponentPeriod } from "@/state/opponentLinks";
 import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
 import type {
     PreparationMinGames,
+    PreparationPeriod,
     PreparationSource,
     PreparationViews,
 } from "@/utils/opponentPreparation";
 import type { PreparationScope } from "@/utils/preparationRun";
+import type { DefenceChoices, PreparationTicks } from "@/utils/preparationGraph";
+import type { TreeStatistics } from "@/utils/repertoire";
+import { rememberedDefencesSchema } from "../defenceChoices";
+import { createZodStorage } from "../utils";
+import { documentPreferences } from "./rendererState";
 import { tabAtomFamily } from "./tabFamilies";
 import type { PreparationColor } from "@/utils/preparationNotation";
 
@@ -19,8 +25,14 @@ export type PreparationIdentity = {
     playerId: number;
     onlineSource: { fileKey: string; playerId: number } | null;
     opponentColor: PreparationColor;
-    period: OpponentPeriod;
+    period: PreparationPeriod;
 };
+
+/** The general frequencies of a preparation's positions; only counted ones are used. */
+export type PreparationReference =
+    | { status: "none" | "pending" | "failed" }
+    /** `key` names the reference database and its state the counts were asked of. */
+    | { status: "ready"; key: string; counts: TreeStatistics };
 
 /** Canonical string key for comparing preparation identities. */
 export function preparationIdentityKey(identity: PreparationIdentity): string {
@@ -49,10 +61,18 @@ export type StoredOpponentPreparation = {
     playerId: number;
     opponentName: string;
     opponentColor: PreparationColor;
+    /** The searched period: what "auto" came to, else the chosen one. */
     period: OpponentPeriod;
+    requestedPeriod: PreparationPeriod;
     source: PreparationSource;
     minGames: PreparationMinGames;
-    /** Derived from `stats`, `files` and `minGames`; recomputed when the minimum changes. */
+    /** The user's moves where the repertoire holds several. */
+    choices: DefenceChoices;
+    /** What the user ticked and unticked. */
+    ticks: PreparationTicks;
+    /** The general frequencies the likelihoods lean on. */
+    reference: PreparationReference;
+    /** Derived from `stats`, `files`, `minGames`, `choices` and `reference`. */
     views: PreparationViews;
     /**
      * The fetched statistics the views were derived from, kept so a new minimum needs no new
@@ -88,4 +108,11 @@ export type TabPreparationView = {
 
 export const tabPreparationViewFamily = tabAtomFamily((_tabId: string) =>
     atom<TabPreparationView | null>(null),
+);
+
+/** The defences last chosen for any opponent: the start of a new preparation. */
+export const preparationDefencesAtom = documentPreferences.atomWithStorage<DefenceChoices>(
+    "preparation-defences",
+    {},
+    createZodStorage(rememberedDefencesSchema, localStorage),
 );

@@ -33,7 +33,7 @@ import type { Tab } from "@/utils/tabs";
 import PersonalPlayerCard from "../home/PersonalCard";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import type { OnlineGames } from "./useOnlineGames";
-import { preparationStartDate } from "./useOpponentPreparation";
+import { preparationStartDate } from "@/utils/opponentPreparation";
 import PlayerPreparation from "./PlayerPreparation";
 import classes from "./PlayerPreparation.module.css";
 import { INITIAL_BOARD_STATE } from "@/utils/preparationGraph";
@@ -195,10 +195,40 @@ function statRow(move: string, white: number, last_played = "2026.05.10"): Posit
 
 function makeStatsMap(): Map<string, PositionStats[]> {
   return new Map([
-    [INITIAL_BOARD_STATE, [statRow("e4", 10), statRow("d4", 4)]],
+    // Enough games for the automatic period to stay with the last three years.
+    [INITIAL_BOARD_STATE, [statRow("e4", 10), statRow("d4", 14)]],
     [AFTER_E4, [statRow("c5", 6)]],
     [AFTER_E4_C5, [statRow("Nf3", 6, "2026.08.01")]],
   ]);
+}
+
+/** 35 lines below 1. e4 c5: one first move with more lines than a list opens by itself. */
+function manyLineNodes() {
+  const [start, e4, c5] = makeSnapshot().files[0].chapters[0].nodes;
+  return [
+    start,
+    e4,
+    { ...c5, hasContinuation: true },
+    ...Array.from({ length: 35 }, (_, i) => ({
+      boardState: `fen-line-${i} b - -`,
+      parent: 2,
+      san: `M${i}`,
+      path: [0, 0, i],
+      halfMoves: 3,
+      hasContinuation: false,
+    })),
+  ];
+}
+
+function manyLineStats(): [string, PositionStats[]][] {
+  return [
+    [AFTER_E4, [statRow("c5", 40)]],
+    [AFTER_E4_C5, [statRow("M0", 40)]],
+    ...Array.from({ length: 35 }, (_, i): [string, PositionStats[]] => [
+      `fen-line-${i} b - -`,
+      [statRow("*", 40 - i)],
+    ]),
+  ];
 }
 
 function deferred<T>() {
@@ -265,6 +295,17 @@ describe("PlayerPreparation", () => {
     if (!input) throw new Error("Since select is not rendered");
     return input;
   }
+
+  const openGroup = async () => {
+    const toggle = await vi.waitFor(() => {
+      const found = container.querySelector<HTMLButtonElement>(
+        '[data-preparation-group] button[aria-expanded="false"]',
+      );
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    await act(async () => toggle.click());
+  };
 
   function minGamesInput() {
     const input = container.querySelector<HTMLInputElement>("[data-preparation-min-games]");
@@ -664,7 +705,7 @@ describe("PlayerPreparation", () => {
       secondRun.resolve(makeStatsMap());
     });
     await vi.waitFor(() => {
-      expect(store.get(opponentPreparationAtom)?.views.otb.total).toBe(14);
+      expect(store.get(opponentPreparationAtom)?.views.otb.total).toBe(24);
     });
   });
 
@@ -1071,7 +1112,7 @@ describe("PlayerPreparation", () => {
     });
 
     expect(
-      container.querySelector("[data-preparation-line-row] td:nth-child(2)")?.textContent?.trim(),
+      container.querySelector("[data-preparation-line-row] td:nth-child(3)")?.textContent?.trim(),
     ).toBe("1...\u00a0e5 2.\u00a0Nf3");
     const gapRow = container.querySelector("[data-preparation-gap-row]")!;
     expect(gapRow.querySelector("td:nth-child(2)")?.textContent?.trim()).toBe("1...\u00a0Nc6");
@@ -1083,7 +1124,7 @@ describe("PlayerPreparation", () => {
     // Symbol notation reaches the moves leading to a row too, not only the bold gap move.
     await act(async () => store.set(moveNotationTypeAtom, "symbols"));
     expect(
-      container.querySelector("[data-preparation-line-row] td:nth-child(2)")?.textContent?.trim(),
+      container.querySelector("[data-preparation-line-row] td:nth-child(3)")?.textContent?.trim(),
     ).toBe("1...\u00a0e5 2.\u00a0♘f3");
   });
 
@@ -1096,27 +1137,27 @@ describe("PlayerPreparation", () => {
       Array.from(container.querySelectorAll("[data-preparation-gap-row] td:nth-child(2)")).map(
         (cell) => cell.textContent?.trim(),
       );
-    expect(gapMoves()).toEqual(["1.\u00a0e4 c5 2.\u00a0♘f3", "1.\u00a0d4"]);
+    expect(gapMoves()).toEqual(["1.\u00a0d4", "1.\u00a0e4 c5 2.\u00a0♘f3"]);
     const gapLabels = Array.from(
       container.querySelectorAll("[data-preparation-gap-row] td:first-child > div:last-child"),
     ).map((cell) => cell.textContent?.trim());
     // A gap at the starting position belongs to no chapter, so it names the position instead.
-    expect(gapLabels).toEqual(["Sicilian — Mainline", "Databases.OpeningTree.Start"]);
-    const lineMoves = container.querySelector("[data-preparation-line-row] td:nth-child(2)")!;
+    expect(gapLabels).toEqual(["Databases.OpeningTree.Start", "Sicilian — Mainline"]);
+    const lineMoves = container.querySelector("[data-preparation-line-row] td:nth-child(3)")!;
     expect(lineMoves.textContent?.trim()).toBe("1.\u00a0e4 c5");
     expect(lineMoves.classList.contains(classes.moves)).toBe(false);
     expect(lineMoves.querySelector(`.${classes.moves}`)?.textContent?.trim()).toBe("1.\u00a0e4 c5");
     const gapCells = [...container.querySelectorAll("[data-preparation-gap-row] td:nth-child(2)")];
-    expect(gapCells[0].classList.contains(classes.moves)).toBe(false);
-    expect(gapCells[0].querySelector(`.${classes.moves}`)?.textContent?.trim()).toBe(
+    expect(gapCells[1].classList.contains(classes.moves)).toBe(false);
+    expect(gapCells[1].querySelector(`.${classes.moves}`)?.textContent?.trim()).toBe(
       "1.\u00a0e4 c5",
     );
-    expect(gapCells[0].querySelector(`.${classes.gapMove}`)?.textContent?.trim()).toBe(
+    expect(gapCells[1].querySelector(`.${classes.gapMove}`)?.textContent?.trim()).toBe(
       "2.\u00a0♘f3",
     );
-    expect(gapCells[1].classList.contains(classes.moves)).toBe(false);
-    expect(gapCells[1].querySelector(`.${classes.moves}`)).toBeNull();
-    expect(gapCells[1].querySelector(`.${classes.gapMove}`)?.textContent?.trim()).toBe(
+    expect(gapCells[0].classList.contains(classes.moves)).toBe(false);
+    expect(gapCells[0].querySelector(`.${classes.moves}`)).toBeNull();
+    expect(gapCells[0].querySelector(`.${classes.gapMove}`)?.textContent?.trim()).toBe(
       "1.\u00a0d4",
     );
     expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(1);
@@ -1131,14 +1172,14 @@ describe("PlayerPreparation", () => {
     const preparationId = store.get(opponentPreparationAtom)?.id;
     await chooseSelectOption(minGamesInput(), "5");
 
-    expect(gapMoves()).toEqual(["1.\u00a0e4 c5 2.\u00a0♘f3"]);
+    expect(gapMoves()).toEqual(["1.\u00a0d4", "1.\u00a0e4 c5 2.\u00a0♘f3"]);
     expect(container.querySelectorAll("[data-preparation-line-row]")).toHaveLength(1);
     expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(1);
     const stored = store.get(opponentPreparationAtom)!;
     expect(stored.minGames).toBe(5);
     // Open notation tabs follow the same preparation.
     expect(stored.id).toBe(preparationId);
-    expect(stored.views.otb.total).toBe(14);
+    expect(stored.views.otb.total).toBe(24);
 
     // A minimum above every count empties the lists with the minimum's own wording.
     mocks.fetchBatchStatistics.mockResolvedValue(
@@ -1197,10 +1238,13 @@ describe("PlayerPreparation", () => {
     await vi.waitFor(() => {
       expect(container.querySelector("[data-preparation-line-row]")).not.toBeNull();
     });
-    const cell = container.querySelector("[data-preparation-line-row] td:nth-child(2)")!;
+    const cell = container.querySelector("[data-preparation-line-row] td:nth-child(3)")!;
     expect(cell.textContent?.trim()).toBe("Databases.OpeningTree.Start");
     expect(cell.classList.contains(classes.moves)).toBe(false);
     expect(cell.querySelector(`.${classes.moves}`)).toBeNull();
+    expect(
+      container.querySelector("[data-preparation-line-row] input")?.getAttribute("aria-label"),
+    ).toContain("Databases.OpeningTree.Start");
   });
 
   const selectMinGames = async (value: string) => {
@@ -1257,7 +1301,8 @@ describe("PlayerPreparation", () => {
     expect(container.querySelector("[data-preparation-lines]")?.textContent).toContain(
       "Databases.Preparation.LinesBelowMinimum",
     );
-    expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(2);
+    // With 9 games in all, the automatic period searched both sources in all three windows.
+    expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(6);
   });
 
   test("returning to a stored preparation applies a minimum chosen while another colour was shown", async () => {
@@ -1282,7 +1327,7 @@ describe("PlayerPreparation", () => {
     await vi.waitFor(() => {
       expect(store.get(opponentPreparationAtom)?.minGames).toBe(5);
     });
-    expect(container.querySelectorAll("[data-preparation-gap-row]")).toHaveLength(1);
+    expect(store.get(opponentPreparationAtom)?.views.otb.playedPositions.size).toBe(3);
     expect(mocks.fetchBatchStatistics).toHaveBeenCalledTimes(1);
   });
 
@@ -1349,24 +1394,7 @@ describe("PlayerPreparation", () => {
   });
 
   test("more than 30 lines/gaps render 30 rows with Show all, and caller-initiated abort is not shown as a failure", async () => {
-    const manyNodes = [
-      {
-        boardState: INITIAL_BOARD_STATE,
-        parent: -1,
-        san: null,
-        path: [],
-        halfMoves: 0,
-        hasContinuation: true,
-      },
-      ...Array.from({ length: 35 }, (_, i) => ({
-        boardState: `fen-line-${i} w - -`,
-        parent: 0,
-        san: `M${i}`,
-        path: [i],
-        halfMoves: 1,
-        hasContinuation: false,
-      })),
-    ];
+    const manyNodes = manyLineNodes();
     mocks.readRepertoireIndex.mockReturnValue(
       makeSnapshot({
         files: [
@@ -1387,14 +1415,12 @@ describe("PlayerPreparation", () => {
     );
     const manyStats = new Map<string, PositionStats[]>([
       [INITIAL_BOARD_STATE, Array.from({ length: 35 }, (_, i) => statRow(`Gap${i}`, 40 - i))],
-      ...Array.from({ length: 35 }, (_, i): [string, PositionStats[]] => [
-        `fen-line-${i} w - -`,
-        [statRow("x", 40 - i)],
-      ]),
+      ...manyLineStats(),
     ]);
     mocks.fetchBatchStatistics.mockResolvedValue(manyStats);
 
     await renderTab();
+    await openGroup();
     await vi.waitFor(() => {
       expect(container.querySelectorAll("[data-preparation-line-row]").length).toBe(30);
       expect(container.querySelectorAll("[data-preparation-gap-row]").length).toBe(30);
@@ -1432,24 +1458,7 @@ describe("PlayerPreparation", () => {
   });
 
   test("switching player on a mounted PersonalCard resets colour, period, source and Show all state", async () => {
-    const manyNodes = [
-      {
-        boardState: INITIAL_BOARD_STATE,
-        parent: -1,
-        san: null,
-        path: [],
-        halfMoves: 0,
-        hasContinuation: true,
-      },
-      ...Array.from({ length: 35 }, (_, i) => ({
-        boardState: `fen-card-${i} w - -`,
-        parent: 0,
-        san: `M${i}`,
-        path: [i],
-        halfMoves: 1,
-        hasContinuation: false,
-      })),
-    ];
+    const manyNodes = manyLineNodes();
     mocks.readRepertoireIndex.mockReturnValue(
       makeSnapshot({
         files: [
@@ -1475,10 +1484,7 @@ describe("PlayerPreparation", () => {
     );
     const manyStats = new Map<string, PositionStats[]>([
       [INITIAL_BOARD_STATE, [statRow("e4", 40)]],
-      ...Array.from({ length: 35 }, (_, i): [string, PositionStats[]] => [
-        `fen-card-${i} w - -`,
-        [statRow("x", 40 - i)],
-      ]),
+      ...manyLineStats(),
     ]);
     mocks.fetchBatchStatistics.mockResolvedValue(manyStats);
 
@@ -1517,6 +1523,7 @@ describe("PlayerPreparation", () => {
 
     try {
       await renderCard(player, onlineA);
+      await openGroup();
       await vi.waitFor(() => {
         expect(container.querySelectorAll("[data-preparation-line-row]").length).toBe(30);
       });
@@ -1535,6 +1542,7 @@ describe("PlayerPreparation", () => {
         '[data-preparation-source] input[value="online"]',
       )!;
       await act(async () => onlineRadio.click());
+      await openGroup();
       expect(store.get(opponentPreparationAtom)?.source).toBe("online");
       const showAllBtn = container.querySelector<HTMLButtonElement>(
         "[data-preparation-show-all-lines]",
@@ -1542,7 +1550,7 @@ describe("PlayerPreparation", () => {
       await act(async () => showAllBtn.click());
       expect(container.querySelectorAll("[data-preparation-line-row]").length).toBe(35);
 
-      // Switch to player B on the same mounted card -> White, 3 years, Over the board, 30-row cap.
+      // Switch to player B on the same mounted card -> White, automatic period, Over the board, groups closed.
       await renderCard(playerB, onlineB);
       await vi.waitFor(() => {
         expect(store.get(opponentPreparationAtom)?.playerId).toBe(playerB.id);
@@ -1551,12 +1559,14 @@ describe("PlayerPreparation", () => {
         container.querySelector<HTMLInputElement>('[data-preparation-toolbar] input[value="white"]')
           ?.checked,
       ).toBe(true);
-      expect(periodInput().value).toBe("Databases.Opponent.ThreeYears");
+      expect(periodInput().value).toBe("Databases.Preparation.PeriodAuto");
       expect(
         container.querySelector<HTMLInputElement>('[data-preparation-source] input[value="otb"]')
           ?.checked,
       ).toBe(true);
       expect(store.get(opponentPreparationAtom)?.source).toBe("otb");
+      expect(container.querySelectorAll("[data-preparation-line-row]").length).toBe(0);
+      await openGroup();
       expect(container.querySelectorAll("[data-preparation-line-row]").length).toBe(30);
     } finally {
       viewStore.getState().setPlayersActiveTab("overview");
@@ -1744,6 +1754,13 @@ describe("PlayerPreparation", () => {
       expect(toolbarButtons.indexOf(refreshBtn)).toBe(toolbarButtons.indexOf(prepareBtn) - 1);
       expect(refreshBtn.getAttribute("aria-label")).toBe("Databases.Preparation.Refresh");
       expect(refreshBtn.textContent).toBe("");
+
+      // Before the automatic period is found, the board gets its first window.
+      expect(container.querySelector("[data-preparation-train-start]")).toBeNull();
+      await act(async () => prepareBtn.click());
+      expect(store.get(tabsAtom).at(-1)!.explorer?.options?.start_date).toBe(
+        preparationStartDate(3),
+      );
 
       // Select Black and 1 year.
       const blackRadio = container.querySelector<HTMLInputElement>(

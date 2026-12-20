@@ -42,8 +42,7 @@ vi.mock("@/utils/db", async (importOriginal) => ({
     getDatabases: mocks.getDatabases,
 }));
 
-const { answerPersonalTool, buildCoachOverview, numberedLine } =
-    await import("./personalToolHandlers");
+const { answerPersonalTool, buildCoachOverview } = await import("./personalToolHandlers");
 const { MAX_TOOL_ANSWER_BYTES } = await import("./personalToolAnswer");
 
 const workspace = { id: { id: "ws" }, kind: "fileWorkspace" } as unknown as FileWorkspaceHandle;
@@ -144,15 +143,6 @@ beforeEach(() => {
     mocks.readPracticeEpoch.mockResolvedValue({ epoch: "e1" });
     mocks.loadPracticeReviews.mockResolvedValue({ entries: [], nextCursor: null });
     mocks.getDatabases.mockResolvedValue({ databases: [] });
-});
-
-describe("numberedLine", () => {
-    test("numbers from the root's own ply, so a Black-to-move or middlegame root reads right", () => {
-        expect(numberedLine(["e4", "c5", "Nf3"], 0)).toBe("1. e4 c5 2. Nf3");
-        expect(numberedLine(["c5", "Nf3"], 1)).toBe("1... c5 2. Nf3");
-        expect(numberedLine(["Rd8", "Qe2"], 45)).toBe("23... Rd8 24. Qe2");
-        expect(numberedLine([], 10)).toBe("");
-    });
 });
 
 describe("buildCoachOverview", () => {

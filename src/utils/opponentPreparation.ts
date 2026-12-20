@@ -7,6 +7,7 @@ import type {
 } from "@/bindings";
 import type { FileMetadata } from "@/components/files/file";
 import type { OpponentPeriod } from "@/state/opponentLinks";
+import type { PreparationReference, StoredOpponentPreparation } from "@/state/atoms/preparation";
 import {
     type IndexedRepertoireFile,
     type RepertoireChapterNode,
@@ -43,6 +44,16 @@ import {
 } from "@/utils/preparationNotation";
 
 export type PreparationSource = "otb" | "online" | "both";
+
+/** "auto" takes the newest games and reaches further back while they are too few. */
+export type PreparationPeriod = OpponentPeriod | "auto";
+export const DEFAULT_PREPARATION_PERIOD: PreparationPeriod = "auto";
+/** The windows "auto" tries, newest first; the last one is taken whatever it holds. */
+const AUTO_PERIODS = [3, 5, null] as const satisfies readonly OpponentPeriod[];
+/** The window "auto" takes when it holds enough games. */
+export const AUTO_FIRST_PERIOD: OpponentPeriod = AUTO_PERIODS[0];
+/** With fewer games from the starting position "auto" takes the next window. */
+export const AUTO_PERIOD_MIN_GAMES = 20;
 
 /** Minimum-games choices of the Preparation tab, in display order. */
 export const PREPARATION_MIN_GAMES_OPTIONS = [1, 2, 3, 5] as const;
@@ -539,6 +550,8 @@ export type PreparationRunResult =
     | { kind: "search-failed"; error: unknown }
     | {
           kind: "ready";
+          /** The searched period. */
+          period: OpponentPeriod;
           files: readonly IndexedRepertoireFile[];
           partial: boolean;
           otbStats: Map<string, PositionStats[]>;
@@ -566,6 +579,42 @@ function buildFilter(
     };
 }
 
+/** The stored preparation with other settings or frequencies, recomputed under the same id. */
+export function withPreparationModel(
+    preparation: StoredOpponentPreparation,
+    change: Partial<
+        Pick<
+            StoredOpponentPreparation,
+            "source" | "minGames" | "scope" | "choices" | "ticks" | "reference"
+        >
+    >,
+): StoredOpponentPreparation {
+    const next = { ...preparation, ...change };
+    const counts = referenceCounts(next.reference);
+    if (
+        next.minGames === preparation.minGames &&
+        next.choices === preparation.choices &&
+        counts === referenceCounts(preparation.reference)
+    ) {
+        return next;
+    }
+    return {
+        ...next,
+        views: computePreparationViews(
+            next.files,
+            next.opponentColor,
+            next.stats.otb,
+            next.stats.online,
+            next.minGames,
+            { choices: next.choices, reference: counts },
+        ),
+    };
+}
+
+function referenceCounts(reference: PreparationReference): TreeStatistics | null {
+    return reference.status === "ready" ? reference.counts : null;
+}
+
 /**
  * The opponent preparation as the Preparation tab computes it, headless: the repertoire index is
  * brought up to date, the positions of the player's chapters for the colour are searched in the
@@ -582,6 +631,7 @@ export async function runOpponentPreparation({
     opponentColor,
     period,
     minGames,
+    choices,
     signal,
     readOnly = false,
     onSearching,
@@ -590,8 +640,9 @@ export async function runOpponentPreparation({
     otb: PreparationRunSource;
     online: PreparationRunSource | null;
     opponentColor: PreparationColor;
-    period: OpponentPeriod;
+    period: PreparationPeriod;
     minGames: PreparationMinGames;
+    choices?: DefenceChoices;
     signal: AbortSignal;
     readOnly?: boolean;
     /** Called once the searches start, with the first source's progress id. */
@@ -622,7 +673,76 @@ export async function runOpponentPreparation({
     }
 
     const fens = collectPreparationFens(snapshot.files, opponentColor);
-    const startDate = preparationStartDate(period);
+    const windows: readonly OpponentPeriod[] = period === "auto" ? AUTO_PERIODS : [period];
+    for (const window of windows) {
+        const found = await searchPeriod({
+            fens,
+            otb,
+            online,
+            opponentColor,
+            startDate: preparationStartDate(window),
+            signal,
+            readOnly,
+            onSearching,
+        });
+        if (found === null || "error" in found) {
+            return found && { kind: "search-failed", error: found.error };
+        }
+        const { otbStats, onlineStats, onlineFailed } = found;
+        const games =
+            positionStatsGames(otbStats.get(INITIAL_BOARD_STATE)) +
+            positionStatsGames(onlineStats?.get(INITIAL_BOARD_STATE));
+        if (games < AUTO_PERIOD_MIN_GAMES && window !== windows.at(-1)) continue;
+        return {
+            kind: "ready",
+            period: window,
+            files: snapshot.files,
+            partial: snapshot.partial,
+            otbStats,
+            onlineStats,
+            onlineFailed,
+            views: computePreparationViews(
+                snapshot.files,
+                opponentColor,
+                otbStats,
+                onlineStats,
+                minGames,
+                { choices },
+            ),
+        };
+    }
+    throw new Error("unreachable: the last period is always taken");
+}
+
+type PeriodSearch =
+    | {
+          otbStats: Map<string, PositionStats[]>;
+          onlineStats: Map<string, PositionStats[]> | null;
+          onlineFailed: boolean;
+      }
+    | { error: unknown };
+
+/** Searches both sources from `startDate` on; `null` once `signal` is aborted. */
+async function searchPeriod({
+    fens,
+    otb,
+    online,
+    opponentColor,
+    startDate,
+    signal,
+    readOnly,
+    onSearching,
+}: {
+    fens: readonly string[];
+    otb: PreparationRunSource;
+    online: PreparationRunSource | null;
+    opponentColor: PreparationColor;
+    startDate: string | null;
+    signal: AbortSignal;
+    readOnly: boolean;
+    onSearching?: (progressId: string) => void;
+}): Promise<PeriodSearch | null> {
+    if (signal.aborted) return null;
     const otbController = new AbortController();
     const otbProgressId = `opponent-prep:${crypto.randomUUID()}`;
     const onlineController = online ? new AbortController() : null;
@@ -662,7 +782,7 @@ export async function runOpponentPreparation({
         } catch (error) {
             // A failure of the first source aborts the same run's online search.
             onlineController?.abort();
-            return signal.aborted ? null : { kind: "search-failed", error };
+            return signal.aborted ? null : { error };
         }
         if (signal.aborted) return null;
 
@@ -674,21 +794,7 @@ export async function runOpponentPreparation({
             if (onlineResult.ok) onlineStats = onlineResult.stats;
             else onlineFailed = true;
         }
-        return {
-            kind: "ready",
-            files: snapshot.files,
-            partial: snapshot.partial,
-            otbStats,
-            onlineStats,
-            onlineFailed,
-            views: computePreparationViews(
-                snapshot.files,
-                opponentColor,
-                otbStats,
-                onlineStats,
-                minGames,
-            ),
-        };
+        return { otbStats, onlineStats, onlineFailed };
     } finally {
         signal.removeEventListener("abort", onAbort);
     }

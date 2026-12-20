@@ -1,8 +1,9 @@
 import type { TFunction } from "i18next";
+import type { PreparationPeriod } from "@/utils/opponentPreparation";
 import { OPPONENT_PERIODS, type OpponentPeriod } from "@/state/opponentLinks";
 
-/** Default period preset for the Preparation tab (3 years). */
-export const DEFAULT_PREPARATION_PERIOD: OpponentPeriod = 3;
+/** What an unknown stored or selected value reads as. */
+const FALLBACK_PERIOD: OpponentPeriod = 3;
 
 export function opponentPeriodToValue(period: OpponentPeriod): string {
     return period === null ? "all" : String(period);
@@ -10,7 +11,7 @@ export function opponentPeriodToValue(period: OpponentPeriod): string {
 
 export function valueToOpponentPeriod(
     value: string,
-    fallback: OpponentPeriod = DEFAULT_PREPARATION_PERIOD,
+    fallback: OpponentPeriod = FALLBACK_PERIOD,
 ): OpponentPeriod {
     if (value === "all") return null;
     const parsed = Number(value);
@@ -40,4 +41,18 @@ export function opponentPeriodOptions(
         value: opponentPeriodToValue(period),
         label: opponentPeriodLabel(period, t),
     }));
+}
+
+export function preparationPeriodToValue(period: PreparationPeriod): string {
+    return period === "auto" ? period : opponentPeriodToValue(period);
+}
+
+export function valueToPreparationPeriod(value: string): PreparationPeriod {
+    return value === "auto" ? value : valueToOpponentPeriod(value);
+}
+
+export function preparationPeriodLabel(period: PreparationPeriod, t: TFunction): string {
+    return period === "auto"
+        ? t("Databases.Preparation.PeriodAuto")
+        : opponentPeriodLabel(period, t);
 }

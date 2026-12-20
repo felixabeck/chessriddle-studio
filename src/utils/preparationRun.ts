@@ -2,7 +2,11 @@ import type { createStore } from "jotai";
 import { type Card, fsrs } from "ts-fsrs";
 import type { FileMetadata } from "@/components/files/file";
 import { deckCountable } from "@/components/library/useLibraryDueCounts";
-import type { TimedRunCandidate, TrainingTarget } from "@/components/panels/practice/runPlanner";
+import {
+    TIMED_RUN_INITIAL_PACE_SECONDS,
+    type TimedRunCandidate,
+    type TrainingTarget,
+} from "@/components/panels/practice/runPlanner";
 import { deckAtomFamily, type TimedRunChapter } from "@/state/atoms";
 import { fileDeckKey, type PracticeDeckValue } from "@/state/practiceStorage";
 import { abortError, subscribeUntil } from "@/state/subscribeUntil";
@@ -42,8 +46,10 @@ export type PreparationSourceFile = {
 /** One position a preparation can train. */
 export type PreparationTarget = {
     boardState: string;
-    /** 0 for the opponent's own positions, 1 for the common replies trained after them. */
+    /** 0 for what is trained first, 1 for the common replies trained after the opponent's own. */
     tier: number;
+    /** Stands in the opponent's games; else it is a common reply. */
+    his: boolean;
     reach: number;
     sources: readonly PreparationSourceFile[];
 };
@@ -79,20 +85,35 @@ export function preparationTargets(
     selection: Pick<PreparationSelection, "his" | "replies">,
     scope: PreparationScope,
 ): PreparationTarget[] {
-    const target = (boardState: string, tier: number): PreparationTarget => ({
+    const target = (boardState: string, tier: number, his: boolean): PreparationTarget => ({
         boardState,
         tier,
+        his,
         reach: view.reach.get(boardState)!,
         sources: sourceFiles(view.graph, view.graph.positions.get(boardState)!.sources),
     });
-    const targets = [...selection.his].map((key) => target(key, 0));
+    const targets = [...selection.his].map((key) => target(key, 0, true));
     if (scope !== "strict") {
         const tier = scope === "all" ? 0 : 1;
-        for (const key of selection.replies) targets.push(target(key, tier));
+        for (const key of selection.replies) targets.push(target(key, tier, false));
     }
     return targets.sort(
         (a, b) => a.tier - b.tier || b.reach - a.reach || a.sources[0].order - b.sources[0].order,
     );
+}
+
+/** What the first `minutes` of a training hold at the pace a run starts with. */
+export function sessionSize(
+    targets: readonly PreparationTarget[],
+    minutes: number,
+): { positions: number; replies: number; minutes: number } {
+    const fitting = Math.floor((minutes * 60) / TIMED_RUN_INITIAL_PACE_SECONDS);
+    const session = targets.slice(0, fitting);
+    return {
+        positions: session.length,
+        replies: session.filter((target) => !target.his).length,
+        minutes: Math.max(1, Math.ceil((session.length * TIMED_RUN_INITIAL_PACE_SECONDS) / 60)),
+    };
 }
 
 /** A move that is surely remembered still counts this much of its likelihood. */

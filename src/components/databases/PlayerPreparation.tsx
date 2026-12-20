@@ -12,7 +12,7 @@ import { notifications } from "@mantine/notifications";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
 import { RefreshCw } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DatabaseHandle, Player } from "@/bindings";
 import { fitSelectProps } from "@/components/common/fitSelectProps";
@@ -36,46 +36,49 @@ import {
   tabPreparationViewFamily,
   tabsAtom,
   timedRunLaunchAtom,
+  preparationDefencesAtom,
 } from "@/state/atoms";
-import { OPPONENT_PERIODS, type OpponentPeriod } from "@/state/opponentLinks";
+import { OPPONENT_PERIODS } from "@/state/opponentLinks";
 import { useFormatSan } from "@/hooks/useFormatSan";
 import { databaseHandleKey } from "@/utils/db";
 import {
   formatMoveNumber,
   formatNumberedMove,
+  formatNumberedLine,
   MOVE_NUMBER_NO_BREAK,
-  numberMoves,
 } from "@/utils/format";
-import type { LineTitle } from "@/utils/lineTitle";
 import { openFile } from "@/utils/openFile";
-import { NO_TICKS, INITIAL_BOARD_STATE } from "@/utils/preparationGraph";
+import { INITIAL_BOARD_STATE, tickKey } from "@/utils/preparationGraph";
 import {
   PREPARATION_MIN_GAMES_OPTIONS,
   preparationSelection,
-  type PreparationGap,
   type PreparationLine,
-  type PreparationMinGames,
   type PreparationSource,
   type PreparationView,
   parsePreparationMinGames,
+  preparationStartDate,
+  AUTO_FIRST_PERIOD,
+  DEFAULT_PREPARATION_PERIOD,
+  type PreparationPeriod,
+  type PreparationGroup,
 } from "@/utils/opponentPreparation";
-import { formatPgnYearMonth } from "@/utils/pgnDate";
 import {
   buildPreparationRunCandidates,
   preparationTargets,
   readPreparationDecks,
+  sessionSize,
+  type PreparationScope,
 } from "@/utils/preparationRun";
 import { createTab, findChapterTab, findTreeTab, runTabCreation } from "@/utils/tabs";
 import {
-  DEFAULT_PREPARATION_PERIOD,
   opponentPeriodLabel,
-  opponentPeriodOptions,
-  opponentPeriodToValue,
-  valueToOpponentPeriod,
+  preparationPeriodLabel,
+  preparationPeriodToValue,
+  valueToPreparationPeriod,
 } from "./opponentPeriod";
 import { usePrepareOpponentOnBoard } from "./prepareOpponentOnBoard";
 import { useOnlineGames } from "./useOnlineGames";
-import { preparationStartDate, useOpponentPreparation } from "./useOpponentPreparation";
+import { useOpponentPreparation } from "./useOpponentPreparation";
 import classes from "./PlayerPreparation.module.css";
 import { PrepareOnBoardButton } from "./PrepareOnBoardButton";
 import {
@@ -83,16 +86,17 @@ import {
   preparationViewForSource,
   userColorForOpponent,
 } from "@/utils/preparationNotation";
+import {
+  MAX_PREPARATION_DEFENCES,
+  MAX_REMEMBERED_DEFENCES,
+  withDefence,
+} from "@/state/defenceChoices";
+import { usePreparationReference } from "./usePreparationReference";
+import PreparationLines, { DefenceSelect } from "./PreparationLines";
+import { PreparationTable } from "./PreparationTable";
 
-const INITIAL_ROW_LIMIT = 30;
-
-/** Period options in display order: All games, 5 years, 3 years, 1 year. */
-const PERIOD_OPTIONS: readonly OpponentPeriod[] = [...OPPONENT_PERIODS].reverse();
-
-function formatChapterLabel(title: LineTitle, fallback: string): string {
-  const parts = [title.name, title.idea].filter((part): part is string => Boolean(part));
-  return parts.length > 0 ? parts.join(" — ") : fallback;
-}
+/** Period options in display order: Automatic, All games, 5 years, 3 years, 1 year. */
+const PERIOD_OPTIONS: readonly PreparationPeriod[] = ["auto", ...[...OPPONENT_PERIODS].reverse()];
 
 type PreparationRow = Pick<
   PreparationLine,
@@ -120,13 +124,6 @@ export default function PlayerPreparation({
   const stored = useAtomValue(opponentPreparationAtom);
   const minutes = useAtomValue(practiceTrainMinutesAtom);
   const formatSan = useFormatSan();
-  const numberedLine = useCallback(
-    (moves: readonly string[], startHalfMoves: number) =>
-      numberMoves(moves, startHalfMoves)
-        .map((move) => formatNumberedMove(move, formatSan, MOVE_NUMBER_NO_BREAK))
-        .join(" "),
-    [formatSan],
-  );
   const cardDatabaseKey = databaseHandleKey(file);
 
   const shortName =
@@ -140,11 +137,9 @@ export default function PlayerPreparation({
   const [opponentColor, setOpponentColor] = useState<PreparationColor>(() =>
     matchesPlayer ? stored.opponentColor : "white",
   );
-  const [period, setPeriod] = useState<OpponentPeriod>(() =>
-    matchesPlayer ? stored.period : DEFAULT_PREPARATION_PERIOD,
+  const [period, setPeriod] = useState<PreparationPeriod>(() =>
+    matchesPlayer ? stored.requestedPeriod : DEFAULT_PREPARATION_PERIOD,
   );
-  const [showAllLines, setShowAllLines] = useState(false);
-  const [showAllGaps, setShowAllGaps] = useState(false);
   const [opening, setOpening] = useState(false);
   const openAbortRef = useRef<AbortController | null>(null);
   const [startingRun, setStartingRun] = useState(false);
@@ -153,7 +148,7 @@ export default function PlayerPreparation({
 
   const online = useOnlineGames(player, file);
   const { preparing, prepare: prepareOnBoard } = usePrepareOpponentOnBoard();
-  const { state, restart, setSource, minGames, setMinGames } = useOpponentPreparation({
+  const { state, restart, settings, change } = useOpponentPreparation({
     player,
     file,
     opponentName: shortName,
@@ -177,18 +172,30 @@ export default function PlayerPreparation({
   const effectiveSource: PreparationSource =
     state.kind === "ready" && onlineAvailable ? state.preparation.source : "otb";
 
-  /** Every selection change shows the lists from their first rows again. */
-  const collapsingLists =
-    <Value,>(change: (next: Value) => void) =>
-    (next: Value) => {
-      change(next);
-      setShowAllLines(false);
-      setShowAllGaps(false);
-    };
-  const handleSourceChange = collapsingLists<PreparationSource>(setSource);
-  const handleColorChange = collapsingLists<PreparationColor>(setOpponentColor);
-  const handlePeriodChange = collapsingLists<OpponentPeriod>(setPeriod);
-  const handleMinGamesChange = collapsingLists<PreparationMinGames>(setMinGames);
+  const { minGames, scope, choices, ticks } = settings;
+  const setRemembered = useSetAtom(preparationDefencesAtom);
+  const choose = (boardState: string, san: string | null) => {
+    setRemembered((previous) => withDefence(previous, boardState, san, MAX_REMEMBERED_DEFENCES));
+    change({ choices: withDefence(choices, boardState, san, MAX_PREPARATION_DEFENCES) });
+  };
+  const toggleGroup = (group: PreparationGroup, ticked: boolean) => {
+    // The group decides for its lines again.
+    const own = new Set(group.lines.map((line) => tickKey(line.boardState)));
+    const lines = Object.entries(ticks.lines).filter(([key]) => !own.has(key));
+    change({
+      ticks: {
+        groups: { ...ticks.groups, [tickKey(group.key)]: ticked },
+        lines: Object.fromEntries(lines),
+      },
+    });
+  };
+  const toggleLine = (line: PreparationLine, ticked: boolean) =>
+    change({
+      ticks: { ...ticks, lines: { ...ticks.lines, [tickKey(line.boardState)]: ticked } },
+    });
+  const retryReference = usePreparationReference(
+    state.kind === "ready" ? state.preparation.id : null,
+  );
 
   const openRow = useCallback(
     async (row: PreparationRow) => {
@@ -299,18 +306,18 @@ export default function PlayerPreparation({
       trainAbortRef.current = null;
       setStartingRun(false);
     };
-  }, [preparationId, effectiveSource, minGames]);
+    // General frequencies arriving do not count: a training keeps the order it started with.
+  }, [preparationId, effectiveSource, minGames, scope, choices, ticks]);
 
-  const scope = state.kind === "ready" ? state.preparation.scope : null;
-  const targets = useMemo(
-    () =>
-      activeView && scope
-        ? preparationTargets(activeView, preparationSelection(activeView, NO_TICKS), scope)
-        : [],
-    [activeView, scope],
+  const selection = useMemo(
+    () => (activeView ? preparationSelection(activeView, ticks) : null),
+    [activeView, ticks],
   );
-
-  const hasCandidates = targets.length > 0;
+  const targets = useMemo(
+    () => (activeView && selection ? preparationTargets(activeView, selection, scope) : []),
+    [activeView, scope, selection],
+  );
+  const session = sessionSize(targets, minutes);
 
   const startTrainingRun = useCallback(async () => {
     if (trainAbortRef.current !== null || state.kind !== "ready" || targets.length === 0) {
@@ -410,8 +417,35 @@ export default function PlayerPreparation({
   });
   const onlineLabel = t("Databases.OpeningTree.Online", { defaultValue: "Online" });
   const bothLabel = t("Databases.Preparation.Both", { defaultValue: "Both" });
-  const periodOptions = opponentPeriodOptions(PERIOD_OPTIONS, t);
+  const periodOptions = PERIOD_OPTIONS.map((option) => ({
+    value: preparationPeriodToValue(option),
+    label: preparationPeriodLabel(option, t),
+  }));
+  const searchedPeriod =
+    state.kind === "ready"
+      ? state.preparation.period
+      : period === "auto"
+        ? AUTO_FIRST_PERIOD
+        : period;
   const minGamesOptions = PREPARATION_MIN_GAMES_OPTIONS.map((option) => String(option));
+  const scopeOptions: { value: PreparationScope; label: string }[] = [
+    { value: "fill", label: t("Databases.Preparation.ScopeFill", { name: shortName }) },
+    { value: "strict", label: t("Databases.Preparation.ScopeStrict", { name: shortName }) },
+    { value: "all", label: t("Databases.Preparation.ScopeAll") },
+  ];
+  // The user's choices before the opponent moved; one after his first move stands with its group.
+  const startChoices = useMemo(() => {
+    if (!activeView) return [];
+    const { options, groupMoves, positions } = activeView.graph;
+    const afterHisMove = new Set([...groupMoves.values()].map(({ child }) => child));
+    return [...options]
+      .filter(([boardState]) => !afterHisMove.has(boardState))
+      .map(([boardState, moves]) => ({
+        boardState,
+        moves,
+        halfMoves: positions.get(boardState)?.halfMoves ?? 0,
+      }));
+  }, [activeView]);
 
   return (
     <Stack className={classes.root} gap="sm" data-player-preparation>
@@ -422,7 +456,7 @@ export default function PlayerPreparation({
         <SegmentedControl
           aria-label={colorLabel}
           value={opponentColor}
-          onChange={(value) => handleColorChange(value as PreparationColor)}
+          onChange={(value) => setOpponentColor(value as PreparationColor)}
           data={[
             { value: "white", label: t("Fen.White") },
             { value: "black", label: t("Fen.Black") },
@@ -433,10 +467,10 @@ export default function PlayerPreparation({
           size="xs"
           allowDeselect={false}
           label={t("Databases.OpeningTree.Since", { defaultValue: "Since" })}
-          value={opponentPeriodToValue(period)}
+          value={preparationPeriodToValue(period)}
           onChange={(value) => {
             if (value == null) return;
-            handlePeriodChange(valueToOpponentPeriod(value));
+            setPeriod(valueToPreparationPeriod(value));
           }}
           data={periodOptions}
           {...fitSelectProps(periodOptions)}
@@ -449,7 +483,7 @@ export default function PlayerPreparation({
           value={String(minGames)}
           onChange={(value) => {
             if (value == null) return;
-            handleMinGamesChange(parsePreparationMinGames(value));
+            change({ minGames: parsePreparationMinGames(value) });
           }}
           data={minGamesOptions}
           {...fitSelectProps(minGamesOptions)}
@@ -471,7 +505,7 @@ export default function PlayerPreparation({
                   file,
                   player: player.id,
                   color: opponentColor,
-                  startDate: preparationStartDate(period),
+                  startDate: preparationStartDate(searchedPeriod),
                 },
                 online,
                 includeReference: true,
@@ -487,7 +521,7 @@ export default function PlayerPreparation({
           fullWidth
           data-preparation-source
           value={effectiveSource}
-          onChange={(next) => handleSourceChange(next as PreparationSource)}
+          onChange={(next) => change({ source: next as PreparationSource })}
           data={[
             {
               value: "otb",
@@ -619,124 +653,32 @@ export default function PlayerPreparation({
               defaultValue: "{{name}} as {{color}} ({{period}}) · {{count}} games",
               name: shortName,
               color: opponentColorName,
-              period: opponentPeriodLabel(period, t),
+              period: opponentPeriodLabel(searchedPeriod, t),
               count: activeView.total,
             })}
+            {period === "auto" && searchedPeriod !== AUTO_FIRST_PERIOD && (
+              <> · {t("Databases.Preparation.Widened")}</>
+            )}
           </Text>
-
-          {activeView.total === 0 &&
-          activeView.lines.length === 0 &&
-          activeView.gaps.length === 0 ? (
-            <div className={classes.inset} data-preparation-no-games>
-              <Text size="sm" c="dimmed">
-                {t("Databases.Preparation.NoGames", {
-                  defaultValue: "No games found for {{name}} as {{color}} ({{period}}).",
-                  name: shortName,
-                  color: opponentColorName,
-                  period: opponentPeriodLabel(period, t),
-                })}
-              </Text>
-            </div>
-          ) : (
-            <>
-              <PreparationList<PreparationLine>
-                title={t("Databases.Preparation.LinesTitle", {
-                  defaultValue: "Lines {{name}} plays",
-                  name: shortName,
-                })}
-                rows={activeView.lines}
-                total={activeView.total}
-                expanded={showAllLines}
-                onExpand={() => setShowAllLines(true)}
-                disabled={opening}
-                onOpen={(line) => void openRow(line)}
-                moveColumnHeader={t("Databases.Preparation.ColumnMoves", {
-                  defaultValue: "Moves",
-                })}
-                renderMoves={(line) =>
-                  line.moves.length > 0 ? (
-                    <span className={classes.moves}>
-                      {numberedLine(line.moves, line.startHalfMoves)}
-                    </span>
-                  ) : (
-                    t("Databases.OpeningTree.Start", {
-                      defaultValue: "Start position",
-                    })
-                  )
-                }
-                emptyText={
-                  minGames > 1
-                    ? t("Databases.Preparation.LinesBelowMinimum", {
-                        defaultValue:
-                          "None of your repertoire lines was played often enough for this minimum.",
-                      })
-                    : t("Databases.Preparation.LinesEmpty", {
-                        defaultValue: "None of your repertoire lines appeared in these games.",
-                      })
-                }
-                rowKey={(line) => `${line.workspaceKey}:${line.chapter}:${line.boardState}`}
-                listAttr="data-preparation-lines"
-                rowAttr="data-preparation-line-row"
-                showAllAttr="data-preparation-show-all-lines"
-              />
-              <PreparationList<PreparationGap>
-                title={t("Databases.Preparation.GapsTitle", {
-                  defaultValue: "Gaps in your repertoire",
-                })}
-                rows={activeView.gaps}
-                total={activeView.total}
-                expanded={showAllGaps}
-                onExpand={() => setShowAllGaps(true)}
-                disabled={opening}
-                onOpen={(gap) => void openRow(gap)}
-                moveColumnHeader={t("Databases.Preparation.ColumnMove", {
-                  defaultValue: "Uncovered move",
-                })}
-                renderMoves={(gap) => (
-                  <>
-                    {gap.moves.length > 0 ? (
-                      <span className={classes.moves}>
-                        {numberedLine(gap.moves, gap.startHalfMoves)}{" "}
-                      </span>
-                    ) : null}
-                    <span className={classes.gapMove}>
-                      {formatNumberedMove(
-                        {
-                          moveNumber: formatMoveNumber(gap.startHalfMoves + gap.moves.length + 1),
-                          san: gap.move,
-                        },
-                        formatSan,
-                        MOVE_NUMBER_NO_BREAK,
-                      )}
-                    </span>
-                  </>
-                )}
-                chapterLabelOf={(gap) =>
-                  gap.boardState === INITIAL_BOARD_STATE
-                    ? t("Databases.OpeningTree.Start", {
-                        defaultValue: "Start position",
-                      })
-                    : null
-                }
-                emptyText={
-                  minGames > 1
-                    ? t("Databases.Preparation.GapsBelowMinimum", {
-                        defaultValue: "No uncovered move was played often enough for this minimum.",
-                      })
-                    : t("Databases.Preparation.GapsEmpty", {
-                        defaultValue: "No uncovered moves found.",
-                      })
-                }
-                rowKey={(gap) => `${gap.workspaceKey}:${gap.chapter}:${gap.boardState}:${gap.move}`}
-                listAttr="data-preparation-gaps"
-                rowAttr="data-preparation-gap-row"
-                showAllAttr="data-preparation-show-all-gaps"
-              />
-            </>
+          {state.preparation.reference.status !== "ready" && (
+            <ReferenceNotice status={state.preparation.reference.status} onRetry={retryReference} />
           )}
 
           <div className={classes.inset} data-preparation-train>
             <Stack gap="xs">
+              <Select
+                className={classes.toolbarSelect}
+                size="xs"
+                allowDeselect={false}
+                label={t("Databases.Preparation.Scope")}
+                value={scope}
+                onChange={(value) => {
+                  if (value !== null) change({ scope: value as PreparationScope });
+                }}
+                data={scopeOptions}
+                {...fitSelectProps(scopeOptions)}
+                data-preparation-scope
+              />
               <div className={classes.trainFooter}>
                 <TrainMinutesControl
                   disabled={startingRun}
@@ -747,16 +689,26 @@ export default function PlayerPreparation({
                 <Button
                   size="xs"
                   loading={startingRun}
-                  disabled={!hasCandidates || startingRun}
+                  disabled={targets.length === 0 || startingRun}
                   onClick={() => void startTrainingRun()}
                   data-preparation-train-start
                 >
-                  {t("Databases.Preparation.TrainLines", {
-                    defaultValue: "Train these lines",
+                  {t("Databases.Preparation.TrainPositions", {
+                    count: session.positions,
+                    minutes: session.minutes,
                   })}
                 </Button>
               </div>
-              {!hasCandidates && (
+              {session.replies > 0 && (
+                <Text size="xs" c="dimmed" data-preparation-session>
+                  {t("Databases.Preparation.SessionParts", {
+                    own: session.positions - session.replies,
+                    replies: session.replies,
+                    name: shortName,
+                  })}
+                </Text>
+              )}
+              {targets.length === 0 && (
                 <Text size="sm" c="dimmed" data-preparation-train-disabled-reason>
                   {t("Databases.Preparation.NoTrainableLines", {
                     defaultValue: "No repertoire lines to train in this selection.",
@@ -774,143 +726,137 @@ export default function PlayerPreparation({
               )}
             </Stack>
           </div>
+
+          {activeView.total === 0 &&
+          activeView.lines.length === 0 &&
+          activeView.gaps.length === 0 ? (
+            <div className={classes.inset} data-preparation-no-games>
+              <Text size="sm" c="dimmed">
+                {t("Databases.Preparation.NoGames", {
+                  defaultValue: "No games found for {{name}} as {{color}} ({{period}}).",
+                  name: shortName,
+                  color: opponentColorName,
+                  period: opponentPeriodLabel(searchedPeriod, t),
+                })}
+              </Text>
+            </div>
+          ) : (
+            <>
+              {startChoices.map(({ boardState, moves, halfMoves }) => (
+                <DefenceSelect
+                  key={boardState}
+                  options={moves}
+                  startHalfMoves={halfMoves}
+                  value={choices[boardState]}
+                  onChange={(san) => choose(boardState, san)}
+                />
+              ))}
+              <PreparationLines
+                title={t("Databases.Preparation.LinesTitle", { name: shortName })}
+                groups={activeView.groups}
+                total={activeView.total}
+                selection={selection!}
+                optionsAt={(boardState) => activeView.graph.options.get(boardState)}
+                choices={choices}
+                disabled={opening}
+                emptyText={
+                  minGames > 1
+                    ? t("Databases.Preparation.LinesBelowMinimum")
+                    : t("Databases.Preparation.LinesEmpty")
+                }
+                onToggleGroup={toggleGroup}
+                onToggleLine={toggleLine}
+                onChoose={choose}
+                onOpen={(line) => void openRow(line)}
+              />
+              <div className={classes.inset} data-preparation-gaps>
+                <Text size="sm" fw={600} mb="xs">
+                  {t("Databases.Preparation.GapsTitle")}
+                </Text>
+                {activeView.gaps.length === 0 ? (
+                  <Text size="sm" c="dimmed">
+                    {minGames > 1
+                      ? t("Databases.Preparation.GapsBelowMinimum")
+                      : t("Databases.Preparation.GapsEmpty")}
+                  </Text>
+                ) : (
+                  <PreparationTable
+                    // Another selection shows the list from its first rows again.
+                    key={`${preparationId}:${effectiveSource}:${minGames}`}
+                    rows={activeView.gaps}
+                    total={activeView.total}
+                    disabled={opening}
+                    onOpen={(gap) => void openRow(gap)}
+                    moveColumnHeader={t("Databases.Preparation.ColumnMove")}
+                    renderMoves={(gap) => (
+                      <>
+                        {gap.moves.length > 0 ? (
+                          <span className={classes.moves}>
+                            {formatNumberedLine(
+                              gap.moves,
+                              gap.startHalfMoves,
+                              formatSan,
+                              MOVE_NUMBER_NO_BREAK,
+                            )}{" "}
+                          </span>
+                        ) : null}
+                        <span className={classes.gapMove}>
+                          {formatNumberedMove(
+                            {
+                              moveNumber: formatMoveNumber(
+                                gap.startHalfMoves + gap.moves.length + 1,
+                              ),
+                              san: gap.move,
+                            },
+                            formatSan,
+                            MOVE_NUMBER_NO_BREAK,
+                          )}
+                        </span>
+                      </>
+                    )}
+                    chapterLabelOf={(gap) =>
+                      gap.boardState === INITIAL_BOARD_STATE
+                        ? t("Databases.OpeningTree.Start")
+                        : null
+                    }
+                    rowKey={(gap) => `${gap.boardState}:${gap.move}`}
+                    rowAttr="data-preparation-gap-row"
+                    showAllAttr="data-preparation-show-all-gaps"
+                  />
+                )}
+              </div>
+            </>
+          )}
         </>
       )}
     </Stack>
   );
 }
 
-function formatGamesCount(
-  t: ReturnType<typeof useTranslation>["t"],
-  games: number,
-  total: number,
-): string {
-  return total > 0
-    ? t("Databases.Preparation.GamesOfTotal", {
-        defaultValue: "{{games}} of {{total}} games",
-        games,
-        total,
-      })
-    : t("Databases.Preparation.GamesCount", {
-        defaultValue: "{{games}} games",
-        games,
-      });
-}
-
-function PreparationList<Row extends PreparationRow>({
-  title,
-  rows,
-  total,
-  expanded,
-  onExpand,
-  disabled,
-  onOpen,
-  moveColumnHeader,
-  renderMoves,
-  chapterLabelOf,
-  emptyText,
-  rowKey,
-  listAttr,
-  rowAttr,
-  showAllAttr,
+/** How a missing general frequency is told: none set, still counting, or failed with a retry. */
+function ReferenceNotice({
+  status,
+  onRetry,
 }: {
-  title: string;
-  rows: readonly Row[];
-  total: number;
-  expanded: boolean;
-  onExpand: () => void;
-  disabled: boolean;
-  onOpen: (row: Row) => void;
-  moveColumnHeader: string;
-  renderMoves: (row: Row) => ReactNode;
-  /** Replaces the chapter title under the file name; `null` keeps the title. */
-  chapterLabelOf?: (row: Row) => string | null;
-  emptyText: string;
-  rowKey: (row: Row) => string;
-  listAttr: "data-preparation-lines" | "data-preparation-gaps";
-  rowAttr: "data-preparation-line-row" | "data-preparation-gap-row";
-  showAllAttr: "data-preparation-show-all-lines" | "data-preparation-show-all-gaps";
+  status: "none" | "pending" | "failed";
+  /** Absent while the reference database itself cannot be read: its check repeats by itself. */
+  onRetry: (() => void) | undefined;
 }) {
   const { t } = useTranslation();
-  const visible = expanded ? rows : rows.slice(0, INITIAL_ROW_LIMIT);
   return (
-    <div className={classes.inset} {...{ [listAttr]: "" }}>
-      <Text size="sm" fw={600} mb="xs">
-        {title}
+    <Group gap="xs" data-preparation-reference={status}>
+      <Text size="xs" c="dimmed">
+        {status === "none"
+          ? t("Databases.Preparation.ReferenceNone")
+          : status === "pending"
+            ? t("Databases.Preparation.ReferencePending")
+            : t("Databases.Preparation.ReferenceFailed")}
       </Text>
-      {rows.length === 0 ? (
-        <Text size="sm" c="dimmed">
-          {emptyText}
-        </Text>
-      ) : (
-        <>
-          <table className={classes.table}>
-            <thead>
-              <tr>
-                <th>
-                  {t("Databases.Preparation.ColumnLine", {
-                    defaultValue: "Line",
-                  })}
-                </th>
-                <th>{moveColumnHeader}</th>
-                <th className={classes.number}>{t("Common.Games")}</th>
-                <th className={classes.number}>
-                  {t("Databases.OpeningTree.LastPlayed", {
-                    defaultValue: "Last played",
-                  })}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((row) => {
-                const chapterLabel =
-                  chapterLabelOf?.(row) ??
-                  formatChapterLabel(
-                    row.chapterTitle,
-                    t("Databases.Preparation.ChapterFallback", {
-                      defaultValue: "Chapter {{number}}",
-                      number: row.chapter + 1,
-                    }),
-                  );
-                return (
-                  <tr
-                    key={rowKey(row)}
-                    className={classes.row}
-                    tabIndex={0}
-                    aria-disabled={disabled || undefined}
-                    {...{ [rowAttr]: "" }}
-                    onClick={() => onOpen(row)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        onOpen(row);
-                      }
-                    }}
-                  >
-                    <td>
-                      <div>{row.file.name}</div>
-                      <div className={classes.chapterTitle}>{chapterLabel}</div>
-                    </td>
-                    <td>{renderMoves(row)}</td>
-                    <td className={classes.number}>{formatGamesCount(t, row.games, total)}</td>
-                    <td className={classes.number}>{formatPgnYearMonth(row.lastPlayed)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {!expanded && rows.length > INITIAL_ROW_LIMIT && (
-            <Group justify="center" mt="xs">
-              <Button size="xs" variant="subtle" onClick={onExpand} {...{ [showAllAttr]: "" }}>
-                {t("Databases.Preparation.ShowAll", {
-                  defaultValue: "Show all ({{count}})",
-                  count: rows.length,
-                })}
-              </Button>
-            </Group>
-          )}
-        </>
+      {status === "failed" && onRetry && (
+        <Button size="compact-xs" variant="subtle" onClick={onRetry}>
+          {t("Common.Retry")}
+        </Button>
       )}
-    </div>
+    </Group>
   );
 }
