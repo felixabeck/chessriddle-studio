@@ -21754,3 +21754,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Felix: "only the moves", "the lines that will actually come in the game". Reversal path: `preparationTargets` and the sort in `computePreparationViews`.
 * **Decided by:** Claude Code (Opus 5.5) build, full auto, plan reviewed by agy, 2026-12-20 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"86606b4950474523e156729f7bee59ac9297e92d9dcfe7fe712354e4154bf6e2","input_sha256":"f4fc947caa66832a9d92332b8b6e73cd11b6ab665f0884bb954920ca44dddc19","kind":"mutation-receipt","operation":"fef16bc6a91b25985300f933471947c9ff5638be2a2a0b0bb3014cbcb3f7beac","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-06"],"target":"decisions-ledger","v":1} -->
+
+### d-20261220-07 — Where do the general frequencies of an opponent preparation come from?
+
+* **Question:** Chances lean on how often a reply is played in general. Ask the reference database for it, and who waits for the answer?
+* **Governs:** src/utils/preparationReference.ts, src/utils/quickPreparation.ts, src/components/databases/usePreparationReference.ts
+* **Chosen:** The stored native counts (`search_positions_counts`) for the positions where the opponent is to move, asked in the background; the tab says when they are missing, and the lists and Start never wait. The quick start waits at most 1 s and lets the count go on after the training has started, one at a time.
+* **Rejected:** Waiting 3 s and cancelling: measured in the 12.4 M game database, the first count of ten repertoire files takes 27 s and only a finished count is stored, so every start lost 3 s and never had the counts. Waiting for the whole count.
+* **Reason:** Measured in the real application on 2026-12-20: from Start to the first question 4.2 to 4.8 s on every start before, 1.05 s once the count is stored. Reversal path: `referenceWithin` in `quickPreparation.ts`.
+* **Decided by:** Claude Code (Opus 5.5) build, full auto, 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"0074a3bbd69bd30aba4a10b6f6314a823a7f4d75957760269a4d8b0ef5a6cee8","input_sha256":"4a265842c25e33e9e2f7dc67e033e03a21fa7229f8f62bade43703e9fd8143dd","kind":"mutation-receipt","operation":"8342af7fa4c60bc11ef175afc8d9cc8e46aa027e81b06e13575e369a72546bc9","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-07"],"target":"decisions-ledger","v":1} -->
