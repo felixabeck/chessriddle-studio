@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: टैब और नया टैब पेज
 summary: टैब खोलें, बदलें, क्रम में लगाएँ, नाम बदलें, प्रतिलिपि बनाएँ और बंद करें, और नया टैब पेज से काम शुरू करें।
-source: f327efa6305bacd9
+source: 48b9a8590f46d945
 ---
 
 सबसे ऊपर की नेविगेशन पंक्ति में ऐप का मेनू, [[page:library]] ({{label:SideBar.Library}}) का स्थायी लिंक, खुले हुए पेज टैब ([[page:accounts]], [[page:engines]], [[page:settings]]), आपके बोर्ड टैब, और {{label:Navigation.Feedback}} तथा {{label:Navigation.Assistant}} बटन होते हैं।
@@ -15,6 +15,7 @@ source: f327efa6305bacd9
 - {{label:Home.Card.Puzzle.Title}}: पहेली प्रशिक्षण खोलें।
 - {{label:Home.Card.Endgames.Title}}: Studio के ख़िलाफ़ सैद्धांतिक अंतिम खेलों का अभ्यास करें।
 - {{label:Coordinates.Title}}: खानों के नाम सीखें।
+- {{label:Home.Card.TrainOpenings.Title}}: तय समय तक अपने रेपर्टोयर की बाकी चालों का अभ्यास करें। वहाँ {{label:Home.Prepare.Title}} से आप एक नाम डालते हैं और उन लाइनों का अभ्यास करते हैं जो वह प्रतिद्वंद्वी संभवतः खेलेगा। {{label:Home.Prepare.Saved}} में आप पहले की तैयारी जारी रखते हैं।
 - {{label:Home.Card.NewRepertoire.Title}}: नई ओपनिंग रेपर्टोयर फ़ाइल बनाएँ।
 - {{label:Home.Card.ImportGame.Button}}: PGN फ़ाइल, पेस्ट किया हुआ PGN, ऑनलाइन बाजी का लिंक या FEN इंपोर्ट करें।
 
