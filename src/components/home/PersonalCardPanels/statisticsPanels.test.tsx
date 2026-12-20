@@ -12,10 +12,10 @@ vi.mock("react-i18next", () => ({
 }));
 const mocks = vi.hoisted(() => ({
   getOpeningFromName: vi.fn(),
-  treeProps: [] as { name: string; sources: unknown[] }[],
+  treeProps: [] as { name: string; sources: unknown[]; timeControls: unknown[] }[],
 }));
 vi.mock("@/components/databases/PlayerOpeningTree", () => ({
-  AccountOpeningTree: (props: { name: string; sources: unknown[] }) => {
+  AccountOpeningTree: (props: { name: string; sources: unknown[]; timeControls: unknown[] }) => {
     mocks.treeProps.push(props);
     return <div data-testid="account-opening-tree">{props.name}</div>;
   },
@@ -1396,6 +1396,7 @@ const accountSources = [
   },
 ];
 const lastTreeSources = () => mocks.treeProps.at(-1)!.sources;
+const lastTreeTimeControls = () => mocks.treeProps.at(-1)!.timeControls;
 
 test("Openings offers the board only for account sources and replaces the list with it", async () => {
   await render(<OpeningsPanel playerKey="Magnus" info={sortableOpenings} isDatabase />);
@@ -1454,8 +1455,9 @@ test("the board's sources follow the website, account and time-control filters",
     }),
   ]);
 
-  // Several ticked categories are searched together.
+  // Several ticked categories are searched together, and the tree hands them on to the board.
   await press("[data-testid='select-blitz-and-rapid']");
+  expect(lastTreeTimeControls()).toEqual(["blitz", "rapid"]);
   expect(lastTreeSources()).toEqual([
     expect.objectContaining({
       key: "a:1",
@@ -1477,6 +1479,7 @@ test("the board's sources follow the website, account and time-control filters",
 
   // "Any" is the absence of a filter, not a list of every known value.
   await press("[data-testid='select-any']");
+  expect(lastTreeTimeControls()).toEqual([]);
   expect(lastTreeSources()).toEqual([
     { key: "b:2", label: "Second on Lichess", file: handle("b"), player: 2 },
   ]);

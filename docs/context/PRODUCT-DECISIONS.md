@@ -1982,6 +1982,7 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-20):** "Do everything as you recommend. Full auto on a separate worktree."
 - **Decided by the implementing session (not Felix's words):** "Last games" also follows the Website filter of online games.
 - **Extended the same day:** The Openings tab of a database player had no time control filter. Asked whether it should get the same one, to prepare against only an opponent's classical and rapid games, Felix answered: "y do it now". It filters the over-the-board and the online games. Decided by the implementing session: "Prepare on board" carries the choice into the board's time-control buttons, where games without a stated time control count as classical unless their event's name says otherwise.
+- **"Analyze on board" too, the same day:** On the open question whether "Analyze on board" in the user's own statistics under Accounts should also take the time controls along, recommended "so both buttons work the same way", Felix answered: "Do everything as you recommend." With several accounts shown, the board still opens without a pinned database, and so without the filter. The board groups games by its own bounds, so Chess.com's longest rapid games (30 minutes) count as classical there.
 
 ## 2026-12-20 — Opponent preparation trains only the lines that will come up
 

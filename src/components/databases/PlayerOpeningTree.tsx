@@ -62,7 +62,7 @@ import { formatNumberedMove, numberMoves } from "@/utils/format";
 import { isHotkeySuppressed } from "@/utils/keyboardOwnership";
 import { formatPgnYearMonth } from "@/utils/pgnDate";
 import { isTextField } from "@/utils/textField";
-import { reviewTimeClassesOf } from "@/utils/timeControl";
+import { type PlayerTimeControl, reviewTimeClassesOf } from "@/utils/timeControl";
 import GamePreview from "./GamePreview";
 import { sectionYearTotals, summarizeRecentGames, type RecentGamesSummary } from "./openingRecency";
 import { type OnlineGames, useOnlineGames } from "./useOnlineGames";
@@ -170,6 +170,7 @@ function DatabasePlayerTree({
       ]}
       online={online}
       onlineSearch={onlineSearch()}
+      timeControls={timeControlFilter.selected}
       timeControlFilter={timeControlFilter}
     />
   );
@@ -179,11 +180,22 @@ function DatabasePlayerTree({
 export function AccountOpeningTree({
   name,
   sources,
+  timeControls,
 }: {
   name: string;
   sources: OpeningTreeSource[];
+  /** The ticked time controls, handed on to the board; each source carries its own filter. */
+  timeControls: readonly PlayerTimeControl[];
 }) {
-  return <OpeningTree variant="account" name={name} tabName={name} sources={sources} />;
+  return (
+    <OpeningTree
+      variant="account"
+      name={name}
+      tabName={name}
+      sources={sources}
+      timeControls={timeControls}
+    />
+  );
 }
 
 /** Mounts one unchanged single-database explorer query per source and hands all results on. */
@@ -273,6 +285,7 @@ function OpeningTree({
   sources,
   online,
   onlineSearch,
+  timeControls,
   timeControlFilter,
 }: {
   variant: OpeningTreeVariant;
@@ -283,6 +296,8 @@ function OpeningTree({
   online?: OnlineGames;
   /** The search behind that section; given with `online`. */
   onlineSearch?: OnlineSearch;
+  /** The ticked time controls, handed on to the board. */
+  timeControls: readonly PlayerTimeControl[];
   /** Absent offers no Time control filter. */
   timeControlFilter?: ReturnType<typeof useTimeControlFilter>;
 }) {
@@ -444,7 +459,7 @@ function OpeningTree({
               player: pinned.source.player,
               color,
               startDate: since.startDate,
-              timeClasses: reviewTimeClassesOf(timeControlFilter?.selected ?? []),
+              timeClasses: reviewTimeClassesOf(timeControls),
             },
           }
         : { color }),

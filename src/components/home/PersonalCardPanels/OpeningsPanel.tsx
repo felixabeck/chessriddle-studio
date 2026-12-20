@@ -218,6 +218,7 @@ function OpeningsPanel({
             key={playerKey}
             name={name}
             sources={filterOpeningSources(sources, { website, account, timeControls })}
+            timeControls={timeControls}
           />
         </div>
       ) : (

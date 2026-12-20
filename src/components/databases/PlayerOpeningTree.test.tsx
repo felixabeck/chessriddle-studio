@@ -43,6 +43,7 @@ import { expectHoverTooltip } from "@/tests/tooltip";
 import type { SupportedLocale } from "@/i18n";
 import { getNodeAtPath } from "@/utils/treeReducer";
 import { databaseHandleKey } from "@/utils/db";
+import type { PlayerTimeControl } from "@/utils/timeControl";
 import PlayerOpeningTree, {
   AccountOpeningTree,
   formatOpponentRating,
@@ -1372,7 +1373,10 @@ function answerPerDatabase() {
     path.id.id === file.id.id ? [lichessRows, [first]] : [chessComRows, [otherGame]],
   );
 }
-async function renderAccount(sources: OpeningTreeSource[]) {
+async function renderAccount(
+  sources: OpeningTreeSource[],
+  timeControls: readonly PlayerTimeControl[] = [],
+) {
   await act(async () =>
     root.render(
       <MantineProvider>
@@ -1380,7 +1384,7 @@ async function renderAccount(sources: OpeningTreeSource[]) {
           <SWRConfig
             value={{ provider: () => cache, dedupingInterval: 0, shouldRetryOnError: false }}
           >
-            <AccountOpeningTree name="GGalileo" sources={sources} />
+            <AccountOpeningTree name="GGalileo" sources={sources} timeControls={timeControls} />
           </SWRConfig>
         </Provider>
       </MantineProvider>,
@@ -1500,7 +1504,7 @@ test("an account tree without sources is empty, not failed", async () => {
 const blitzAtLichess = { lichess: ["300+0"], chessCom: [], other: [] };
 const rapidAtLichess = { lichess: ["600+5"], chessCom: [], other: [] };
 
-test("a time-control filter reaches the search, stays off the board and clears the selection", async () => {
+test("a time-control filter reaches the search and the board and clears the selection", async () => {
   answerPerDatabase();
   await renderAccount([{ ...lichess, siteTimeControls: blitzAtLichess }]);
   expect(mocks.searchPosition.mock.lastCall?.[1]).toMatchObject({
@@ -1519,7 +1523,7 @@ test("a time-control filter reaches the search, stays off the board and clears t
   // Returning to the first filter does not bring the old selection back.
   await renderAccount([{ ...lichess, siteTimeControls: blitzAtLichess }]);
   expect(container.querySelector("[data-opening-preview]")).toBeNull();
-  await renderAccount([{ ...lichess, siteTimeControls: rapidAtLichess }]);
+  await renderAccount([{ ...lichess, siteTimeControls: rapidAtLichess }], ["rapid", "not_stated"]);
 
   await click(button("Analyze on board"));
   const id = store.get(tabsAtom).at(-1)!.value;
@@ -1533,9 +1537,18 @@ test("a time-control filter reaches the search, stays off the board and clears t
     fen: "",
     type: "exact",
     result: "any",
+    // The board has no class for games without a stated time control; they count as classical.
+    time_classes: ["rapid", "classical"],
   });
   expect(store.get(tabFamily(id))).toBe("database");
   expect(store.get(tabsAtom).at(-1)!.name).toBe("GGalileo");
+
+  // Without a tick the board keeps every game.
+  await renderAccount([lichess]);
+  await click(button("Analyze on board"));
+  expect(store.get(localOptionsFamily(store.get(tabsAtom).at(-1)!.value))).not.toHaveProperty(
+    "time_classes",
+  );
 });
 
 test("an account tree stays neutral with Black and drops its selection when a source leaves", async () => {
@@ -1554,13 +1567,15 @@ test("an account tree stays neutral with Black and drops its selection when a so
 
 test("several merged sources open the line on the board without pinning a database", async () => {
   answerPerDatabase();
-  await renderAccount([lichess, chessCom]);
+  await renderAccount([lichess, chessCom], ["rapid"]);
   await click(row("e4"));
   await click(button("Analyze on board"));
   expect(mocks.navigate).toHaveBeenCalledWith({ to: "/" });
   const tab = store.get(tabsAtom).at(-1)!;
   expect(store.get(pinnedExplorerDatabaseFamily(tab.value))).toBeNull();
   expect(store.get(tabFamily(tab.value))).not.toBe("database");
+  // The time controls belong to the player's games, not to the database the board shows instead.
+  expect(store.get(localOptionsFamily(tab.value))).not.toHaveProperty("time_classes");
   treeStore = createTreeStore(tab.value);
   expect(treeStore.getState().root.children[0].san).toBe("e4");
 });
