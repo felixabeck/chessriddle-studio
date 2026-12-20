@@ -35644,7 +35644,7 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 
 ### Vitest's persistent module cache keeps an old `import.meta.glob` list after a file is added
 
-* **ID:** f-20261220-05 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261220-05 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5), 2026-12-20, in the pre-commit check of the Gemini Helium change
 * **Where:** `vite.config.ts`, `createVitestCacheKeyPlugin` and `experimental.fsModuleCache`; `src/tests/catalogues.ts` (`import.meta.glob("../translation/*.json")`)
@@ -35652,3 +35652,5 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 * **Defect:** observed 2026-12-20: the cached transform of `catalogues.ts` from 2026-12-18 listed 17 catalogues while 21 were on disk. The cache key covers the module's own text, not the files its glob expands to. Sixteen entries were stale; moving them away made all 45 related files pass on the same tree.
 * **Next step:** add what the globs expand to (at least the file names under `src/translation`) to the cache key.
 * **Proof:** with a warm cache, add a catalogue file and its locale, then run `pnpm exec vitest run src/components/settings/SettingsPage.test.tsx`: it fails before the fix and passes after it.
+* **Handled 2026-12-20 (5e38fe494):** the cause was narrower than the cache key. Vitest already refuses to cache a module whose raw source contains `import.meta.glob(`, but its substring check misses the TypeScript form `import.meta.glob<T>(` used by `src/tests/catalogues.ts` and ten test files. `createVitestCacheKeyPlugin` now returns `false` (Vitest's bail-out) for any module mentioning `import.meta.glob`. Regression test in `scripts/vite-worker-budget.test.mjs`. Proof on a real warm cache: with an extra `src/translation/xx-XX.json`, `SettingsPage.test.tsx` sees the new catalogue with the fix and stays stale-green without it. Rejected: hashing the glob's expanded file names into the key — it would have to resolve every glob pattern itself, where the bail-out matches Vitest's own policy for exactly this case.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"1bf114952e1ff321e6046e8a4982826c58d8192234a5abf718ac8b5df99837d5","header_sha256":"bff0fdb9ba7842bf09fa16f21f4113346101787fc5b80ef024e2e730863381aa","header_status":"handled","input_sha256":"8e021a657545fedf2546efe027ddb73eb8b3e6abee6405dc1a317bebd82cab2a","kind":"mutation-receipt","operation":"99b6a7d581c294aa068e08a72deeaf6b5885c782ed341991e2dd16445656d499","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-05"],"target":"f-20261220-05","v":1} -->
