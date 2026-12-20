@@ -57,6 +57,12 @@ describe("formatSanForDisplay", () => {
         ).toEqual(["Re2", "Md1", "Be1", "Gc4", "Kf3"]);
     });
 
+    test.each(["ja-JP"])("keeps the English letters in %s", (locale) => {
+        const moves = ["Ke2", "Qd1", "Re1", "Bc4", "Nf3"];
+        const letters = localePieceLetters(locale);
+        expect(moves.map((san) => formatSanForDisplay(san, letters))).toEqual(moves);
+    });
+
     test("writes multi-letter pieces", () => {
         expect(formatSanForDisplay("Kxe2", localePieceLetters("ru-RU"))).toBe("Крxe2");
     });

@@ -11,6 +11,7 @@ export const supportedLocales = [
   "fr-FR",
   "id-ID",
   "it-IT",
+  "ja-JP",
   "ko-KR",
   "nb-NO",
   "nl-NL",

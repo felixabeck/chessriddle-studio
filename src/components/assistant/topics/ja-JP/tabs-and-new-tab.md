@@ -1,0 +1,27 @@
+---
+id: tabs-and-new-tab
+title: タブと「新しいタブ」ページ
+summary: タブを開く、切り替える、並べ替える、名前を変える、複製する、閉じる方法と、「新しいタブ」ページからの始め方です。
+source: f327efa6305bacd9
+---
+
+上部のナビゲーション行には、アプリケーションメニュー、[[page:library]]（{{label:SideBar.Library}}）への固定リンク、開いているページタブ（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、盤のタブ、「{{label:Navigation.Feedback}}」ボタンと「{{label:Navigation.Assistant}}」ボタンがあります。
+
+新しいタブを開くには、「{{label:Tab.NewTab}}」（タブ列のプラスボタン）をクリックするか、{{label:Menu.File}} -> {{label:Menu.File.NewTab}} を使うか、「{{label:Settings.Keybinds.Actions.NEW_TAB}}」のショートカットを押します。[[page:new-tab]] に直接移動することもできます。
+
+[[page:new-tab]] では、操作ボタンから現在のタブで作業を始められます。
+- {{label:Home.Card.PlayChess.Button}}: エンジンまたはほかの人と対局します。
+- {{label:Home.Card.AnalysisBoard.Title}}: 空の分析盤を開きます。
+- {{label:Home.Card.Puzzle.Title}}: パズルトレーニングを開きます。
+- {{label:Home.Card.Endgames.Title}}: 理論的なエンドゲームを Studio 相手に練習します。
+- {{label:Coordinates.Title}}: マスの名前を覚えます。
+- {{label:Home.Card.NewRepertoire.Title}}: 新しいオープニングレパートリーのファイルを作ります。
+- {{label:Home.Card.ImportGame.Button}}: PGN ファイル、貼り付けた PGN、オンライン対局のリンク、FEN をインポートします。
+
+操作ボタンの下には、ライブラリと最近の対局が一覧表示されます。[[page:new-tab]] の「{{label:Home.Library.Search}}」ボックスと、「{{label:Home.Library.All}}」「{{label:Home.Library.Repertoires}}」「{{label:Home.Library.Games}}」「{{label:Home.Library.Due}}」のフィルターで項目を探せます。「{{label:Home.Library.OpenLibrary}}」をクリックすると [[page:library]] に移動します。
+
+盤のタブはタブ列で管理します。
+- タブをドラッグすると並べ替えられます。
+- タブを右クリックする（またはフォーカスのあるタブで Shift+F10 を押す）と、「{{label:Tab.Duplicate}}」「{{label:Tab.Rename}}」「{{label:Tab.Close}}」を選べます。フォーカスのあるタブで F2 を押して名前を変えることもできます。
+- たくさんのタブを開いているときは、「{{label:Tab.AllTabs}}」をクリックすると一覧からタブを選べます。
+- ページタブ（[[page:accounts]]、[[page:engines]]、[[page:settings]]）は、閉じるボタンで閉じます。

@@ -463,6 +463,7 @@ export default function Page() {
             { value: "uk_UA", label: "Ukrainian" },
             { value: "tr_TR", label: "Türkçe" },
             { value: "ko_KR", label: "한국어" },
+            { value: "ja_JP", label: "日本語" },
             { value: "de_DE", label: "Deutsch" },
           ]}
           value={(i18n.resolvedLanguage || i18n.language || "en-US").replace("-", "_")}
