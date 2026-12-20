@@ -21704,3 +21704,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** A throwaway probe passed on Linux, Windows and macOS (run 50534224411), and `pnpm verify:app --second-window` passes in the real application on Linux. Limits: on Wayland the system places the window, and notifications stay in the main window. Reversal path: remove `src/secondWindow/`, `second_window.rs` and the Move and Return buttons; nothing else depends on them.
 * **Decided by:** Claude Code (Opus 5.5), 2026-12-20 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"b3c6645f5b31cce277631bc908a6bf704db14089fe3b3fb95c974f032e288ee6","input_sha256":"c68f87c56919c55da821376753346dab19dc1ec235a1e7c1908314b1239b5380","kind":"mutation-receipt","operation":"b58e1e99672ab407159c3860a0ee12fc51b7fcf09b9f1eb0ed742ee90077dfc7","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-01"],"target":"decisions-ledger","v":1} -->
+
+### d-20261220-02 — Which bundle ceilings does the second window ship with?
+
+* **Question:** Board panels in a second window (the listener bridge every start installs, the stored window state, Move and Return in the panel, engine, notation and Coach headers; 5 new strings in each of the 16 catalogues) pass all three ceilings.
+* **Governs:** bundle-budgets.json, docs/bundle-budgets.md
+* **Chosen:** Entry 758,000 B, largest lazy 798,000 B, total 4,505,000 B. Base `617e29dd5`, built in a detached worktree: 752,992 B Entry, 791,348 B largest lazy (`src/routes/index.lazy.tsx`), 4,484,197 B total; candidate: 756,487 B Entry, 796,166 B largest lazy, 4,501,140 B total (gzip, `vite build`, production `buildBundleReport`, same installed dependencies). Deltas: +3,495 B Entry, +4,818 B largest lazy, +16,943 B total; no library was added.
+* **Rejected:** Keeping the window's host in the entry: it would have brought the tiling library along, about 36 KiB. The host, the opening code and the style mirroring load on demand.
+* **Reason:** The bridge has to be installed before the first module registers a global listener, so it belongs to the entry. Reversal path: restore 755,000 / 795,000 / 4,485,000 B once the second window leaves.
+* **Decided by:** Claude Code (Opus 5.5), 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"c236d2a48f86983e246a1b1cf4c8d694e2d449723e2c988ae0abd1b94b0d7a6d","input_sha256":"ed60c591955586aa40184d018946d20250a1d77c917e74c35cb780875b33823d","kind":"mutation-receipt","operation":"45779ea6e7e18abb8231de2e61375e61242235e88bc6ea7778187f9ffc3e27b5","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-02"],"target":"decisions-ledger","v":1} -->
