@@ -35621,3 +35621,17 @@ Handled 2026-12-20 in 37abf2b35 (Claude Opus 5.5, agy lenses). `patches/@mantine
 
 Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt` walks the tree once with `treeIterator`, which visits the main line before any variation. The path and the depth check are gone. Proof: the new case in `src/utils/treeReducer.locate.test.ts` pins the half-move and the main line preference; all 15,717 tests related to `treeReducer.ts` pass. The next scheduled `tree-path` job confirms it.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"ba704e7327c78b81563d44f0760deeb89b951fdb2e76173b8e09de5aa51744b5","header_sha256":"708f7505040fb88a68ef4cf752947887b0ea4b72cb92297d250ec8e73a365eca","header_status":"handled","input_sha256":"fed26b6195ede60479cfa302f920c57a001b0389990ee31c9269458126d2a2bf","kind":"mutation-receipt","operation":"ce062fe4ce6e3a9126302387af99ebd00daa23419c8b832242d23c9d7a4d2fb3","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-03"],"target":"f-20261220-03","v":1} -->
+
+---
+
+## 2026-12-20 — filed through the inbox spool
+
+### Scheduled Mutation run 50601230729: tree-path red with eight survivors in locatePositionAt
+
+* **ID:** f-20261220-04 · **Status:** open · **Area:** e2e-gate · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Impact class:** tooling
+* **CI run:** 50601230729
+* **Where:** `src/utils/treeReducer.ts` at `2e366764c`: 385:19, 386:9, 387:32, 388:27 (four mutations) and 388:54, all in the main-line path `locatePositionAt` builds before it searches.
+* **Failure scenario:** `frontend-mutation (tree-path)` (observed 2026-12-20) ended at 98.70 under its threshold of 100, and `pnpm ci:remote:check` refuses every code push while this red has no owner.
+* **Defect:** the path cannot change a result. `locateBoardState` falls back to `treeIterator`, which visits the first child first, so the main line's node comes first anyway; the same holds for the check of a position before the root.
+* **Found by:** Claude Code (Opus 5.5), 2026-12-20, while checking the remote for the opponent preparation's push.
