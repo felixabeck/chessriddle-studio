@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   access,
   chmod,
@@ -131,6 +132,15 @@ exec /usr/bin/rm "$@"
 `,
   );
   await writeFile(
+    join(bin, "readlink"),
+    `#!/bin/sh
+case "$INSTALL_FAILURE:$1" in
+  process-scan:/proc/*) exit 77 ;;
+esac
+exec /usr/bin/readlink "$@"
+`,
+  );
+  await writeFile(
     join(bin, "flock"),
     '#!/bin/sh\nif [ -n "$INSTALL_FLOCK_SEEN" ]; then /usr/bin/touch "$INSTALL_FLOCK_SEEN"; fi\nexec /usr/bin/flock "$@"\n',
   );
@@ -147,6 +157,7 @@ if [ "$INSTALL_FAILURE" = desktop-database ]; then echo "forced desktop database
   await chmod(join(bin, "mv"), 0o755);
   await chmod(join(bin, "rm"), 0o755);
   await chmod(join(bin, "flock"), 0o755);
+  await chmod(join(bin, "readlink"), 0o755);
   return { base, repo, install, data, bin, productName, binaryName, childRuns };
 }
 
@@ -634,6 +645,62 @@ test("retains only current and previous managed releases while preserving foreig
     await releaseNames(f.install),
     ["foreign-data", current.split("/").at(-1), previous.split("/").at(-1)].sort(),
   );
+});
+
+test("keeps the release a running app was started from until that app has closed", async (t) => {
+  const f = await fixture(t);
+  // A real executable: the kernel names the interpreter, not the release, for a running script.
+  await cp("/usr/bin/sleep", join(f.repo, "src-tauri/target/release", f.binaryName));
+  const first = run(f);
+  assert.equal(first.status, 0, first.stderr);
+  const running = await readlink(join(f.install, "current"));
+  const app = spawn(join(f.install, "current/bin", f.binaryName), ["600"], {
+    // A multi-call coreutils binary picks its program by this name.
+    argv0: "sleep",
+    detached: true,
+    stdio: "ignore",
+  });
+  const closed = once(app, "close");
+  f.childRuns.push({ child: app, result: closed });
+  await once(app, "spawn");
+
+  for (let installNumber = 0; installNumber < 3; installNumber += 1) {
+    const result = run(f);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const current = await readlink(join(f.install, "current"));
+  const previous = await readlink(join(f.install, "previous"));
+  assert.deepEqual(
+    await releaseNames(f.install),
+    [running, previous, current].map((release) => release.split("/").at(-1)).sort(),
+  );
+  const sound = join(running, "lib", f.productName, "sound/move.mp3");
+  assert.equal(await readFile(sound, "utf8"), "sound");
+
+  app.kill("SIGKILL");
+  await closed;
+  const last = run(f);
+  assert.equal(last.status, 0, last.stderr);
+  await assert.rejects(lstat(running), { code: "ENOENT" });
+  assert.deepEqual(
+    await releaseNames(f.install),
+    [current, await readlink(join(f.install, "current"))]
+      .map((release) => release.split("/").at(-1))
+      .sort(),
+  );
+});
+
+test("keeps every release and says so when the running programs cannot be listed", async (t) => {
+  const f = await fixture(t);
+  for (let installNumber = 0; installNumber < 2; installNumber += 1) {
+    assert.equal(run(f).status, 0);
+  }
+  const before = await releaseNames(f.install);
+  const result = run(f, "process-scan");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /could not list the running programs/u);
+  const current = await readlink(join(f.install, "current"));
+  assert.deepEqual(await releaseNames(f.install), [...before, current.split("/").at(-1)].sort());
 });
 
 test("leaves unmarked historical layouts in the install root as foreign siblings", async (t) => {

@@ -20,7 +20,10 @@ entry runs `~/.local/opt/chessriddle-studio/current/bin/chessriddle-studio`, a v
 (`scripts/install-local.sh:7-9`) (`VERSION` beside it names the commit; `$push` runs the install as
 its last step on master). So `pnpm build`,
 `verify:app` and a drain may overwrite `target/release` freely without changing what Felix is
-using, and an install while the app is running takes effect only at the next launch. The
+using, and an install while the app is running takes effect only at the next launch. The installer
+keeps `current`, `previous` and every release a running process was started from, because the app
+reads its sound files from its own release; a later install removes that release once the app has
+closed. The
 `bin/chessriddle-studio` + `lib/ChessRiddle Studio/` layout is what Tauri's `resource_dir()` requires outside a cargo
 output directory; resources beside the binary are not found.
 

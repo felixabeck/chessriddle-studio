@@ -342,14 +342,23 @@ is_marked_managed_release() {
 keep_current="$(readlink -f "$ROOT/current")"
 keep_previous=""
 [ ! -L "$ROOT/previous" ] || keep_previous="$(readlink -f "$ROOT/previous" || true)"
-for candidate in "$ROOT/releases"/*; do
-  [ -d "$candidate" ] && [ ! -L "$candidate" ] || continue
-  candidate_real="$(readlink -f "$candidate")"
-  [ "$candidate_real" = "$keep_current" ] && continue
-  [ "$candidate_real" = "$keep_previous" ] && continue
-  if is_marked_managed_release "$candidate"; then
-    rm -rf "$candidate"
-  fi
-done
+# A running app still reads its own release (each move sound is a file there), so that release stays
+# until an install after the app has closed. readlink also fails for other users' and exiting
+# processes, so only an empty list means that the scan itself failed.
+running_executables="$(readlink /proc/[0-9]*/exe 2> /dev/null || true)"
+if [ -z "$running_executables" ]; then
+  echo "could not list the running programs; superseded releases stay in $ROOT/releases until the next install" >&2
+else
+  for candidate in "$ROOT/releases"/*; do
+    [ -d "$candidate" ] && [ ! -L "$candidate" ] || continue
+    candidate_real="$(readlink -f "$candidate")"
+    [ "$candidate_real" = "$keep_current" ] && continue
+    [ "$candidate_real" = "$keep_previous" ] && continue
+    [[ $'\n'"$running_executables" == *$'\n'"$candidate_real/"* ]] && continue
+    if is_marked_managed_release "$candidate"; then
+      rm -rf "$candidate"
+    fi
+  done
+fi
 
 echo "installed $short → $ROOT/current/bin/$binary (desktop entry: $DESKTOP; $provenance)"
