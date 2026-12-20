@@ -174,7 +174,7 @@ test("sidebar groups drop Coach when it is disabled", () => {
     ]);
 });
 
-test("all 17 catalogues translate Restore open tabs at start and keep ChessRiddle Studio untranslated", async () => {
+test("every catalogue translates Restore open tabs at start and keeps ChessRiddle Studio untranslated", async () => {
     const enTitle = "Restore open tabs at start";
     const enDesc =
         "Reopen your tabs, their order and each game's position when ChessRiddle Studio starts. When off, only games with unsaved changes come back.";

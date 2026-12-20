@@ -99,6 +99,16 @@ describe("untranslated UI literal gate", () => {
     ]);
   });
 
+  test("permits a language's own name in the settings, in every script", () => {
+    const source = `const languages = [{ label: "Türkçe" }, { label: "हिन्दी" }, { label: "日本語" }];`;
+    expect(findLiterals(source, "src/components/settings/SettingsPage.tsx")).toEqual([]);
+    expect(findLiterals(source, "src/components/home/Welcome.tsx")).toEqual([
+      "Türkçe",
+      "हिन्दी",
+      "日本語",
+    ]);
+  });
+
   test("does not exempt split brand fragments outside documented product identity", () => {
     const wordmark = `<span><span>Chess</span><span>Riddle</span> <span>Studio</span></span>`;
     expect(findLiterals(wordmark, "src/components/home/Welcome.tsx")).toEqual([

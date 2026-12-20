@@ -1982,3 +1982,12 @@ finding ids and date.
 - **Felix's words (verbatim, 2026-12-20):** "Do everything as you recommend. Full auto on a separate worktree."
 - **Decided by the implementing session (not Felix's words):** "Last games" also follows the Website filter of online games. The Openings tab of a database player has no time control filter yet, so it is unchanged; the Openings filter is the one on the personal statistics.
 - **Date:** 2026-12-20.
+
+## 2026-12-20 — Indonesian, Japanese and Hindi follow together
+
+- **Question:** Should the three remaining languages come one by one, in another terminal, or together here?
+- **Choice (Felix, 2026-12-20, accepting the recommendation):** All three at once in one worktree, with one commit per language, one push and one CI run. Each ships complete, interface and Guide together.
+- **Felix's words (verbatim, 2026-12-20):** "What about the three remaining languages? I want to do all of them now." On the recommendation: "go".
+- **Ruled out:** One push per language, because each would cost a whole CI run without testing anything more.
+- **Decided by the implementing session (not Felix's words):** Indonesian addresses the user as "Anda" like the website, Japanese uses the polite です・ます form, Hindi uses "आप"; chess terms come from the website; the settings list the languages as "Bahasa Indonesia", "日本語" and "हिन्दी". Indonesian uses the letters R M B G K and the website's recorded voice. Japanese and Hindi keep the English letters, and their visualization puzzles are read in English, because the website has no recordings in these languages. No native speaker has checked the wording yet. Technical record: `d-20261220-05`.
+- **Date:** 2026-12-20.

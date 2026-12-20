@@ -9,7 +9,6 @@ const nonEnglishLocales = supportedLocales.filter(
 
 describe("helpTopicChunkName", () => {
   test("groups translated topic markdown modules into one chunk per locale", () => {
-    expect(nonEnglishLocales.length).toBe(15);
     for (const locale of nonEnglishLocales) {
       expect(
         helpTopicChunkName(`/repo/src/components/assistant/topics/${locale}/databases.md`),

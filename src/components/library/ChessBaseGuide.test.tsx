@@ -136,8 +136,7 @@ const keys = [
   "Tip4",
 ];
 
-test("all seventeen catalogues translate the guide with fallback disabled", async () => {
-  expect(Object.keys(catalogues)).toHaveLength(17);
+test("every catalogue translates the guide with fallback disabled", async () => {
   for (const [locale, catalogue] of Object.entries(catalogues)) {
     const i18n = createInstance();
     await i18n.init({ lng: locale, fallbackLng: false, resources: { [locale]: catalogue } });

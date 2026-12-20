@@ -57,7 +57,7 @@ function hasTranslatableWord(value) {
 function isStructuredTechnicalLiteral(value, filename) {
   const basename = filename.split("/").at(-1);
   if (namedAssetRegistries.has(basename))
-    return /^\d+%$|^\(\d+\)$/u.test(value) || /^[\p{L}\d .()]+$/u.test(value);
+    return /^\d+%$|^\(\d+\)$/u.test(value) || /^[\p{L}\p{M}\d .()]+$/u.test(value);
   return (
     productIdentitySources.has(basename) &&
     /^(?:ChessRiddle Studio|En Croissant|Lichess|Chess\.com|chess\.com|www\.encroissant\.org)$/u.test(
