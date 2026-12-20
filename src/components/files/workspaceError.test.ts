@@ -80,7 +80,7 @@ test.each(shippedCatalogues())(
         const value = translation["Files.OperationAndCleanupFailed"];
         expect(value).toBeTruthy();
         expect(value).toMatch(
-            /cleanup|Bereinigung|nettoyage|limpieza|pulizia|limpeza|oppryddingen|sprzątanie|очистка|очищення|ачыстка|temizleme|opruimen|後処理|pembersihan|정리|清理/,
+            /cleanup|Bereinigung|nettoyage|limpieza|pulizia|limpeza|oppryddingen|sprzątanie|очистка|очищення|ачыстка|temizleme|opruimen|सफ़ाई|後処理|pembersihan|정리|清理/,
         );
         expect(workspaceErrorMessage(cleanup, "fallback", i18n.t)).toBe(value);
     },

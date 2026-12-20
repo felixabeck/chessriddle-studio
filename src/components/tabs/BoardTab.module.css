@@ -14,3 +14,9 @@
   white-space: nowrap;
   line-height: 1.3;
 }
+
+/* Hindi vowel signs reach beyond the tight line; this room keeps them from being cut off. */
+.tabLabel:lang(hi) {
+  padding: 0.25em;
+  margin: -0.25em;
+}

@@ -91,6 +91,11 @@
   line-height: 1;
 }
 
+/* The title starts at the scroll area's edge, which would cut off the vowel signs above the line. */
+.title:lang(hi) {
+  line-height: 1.4;
+}
+
 /* The Look card's live board: a window on white's first three ranks of a full board. */
 .boardPreview {
   /* The window starts at rank 3, so a surround shows at its sides and below, never above. */

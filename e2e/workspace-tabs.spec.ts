@@ -18,6 +18,7 @@ import {
     assertNothingClipped,
     assertButtonGlyphsUnclipped,
     seedBoardLayouts,
+    waitForFontsSettled,
 } from "./fixtures";
 import { deserializeStorageValue } from "../src/state/store/debouncedStorage";
 import { getBoardState } from "../src/utils/treeReducer";
@@ -2224,4 +2225,81 @@ test("workspace-tabs: an overflowing unselected tab shows its close control on h
     await expect(close).toHaveCSS("opacity", "0");
     await unselected.focus();
     await expect(close).not.toHaveCSS("opacity", "0");
+});
+
+test.describe("Hindi labels", () => {
+    test.use({ appLocale: "hi-IN" });
+
+    // Vowel signs reach above and past the layout box, so no box measurement sees them cut. A label
+    // that hides its overflow must paint exactly what it paints with the overflow shown.
+    test("show every vowel sign in tabs, buttons and the settings title", async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        // Text edges blend a little differently once the overflow shows, which moves a few pixels.
+        // A cut sign is missing far more of them.
+        const changedPixels = (before: Buffer, after: Buffer) =>
+            page.evaluate(
+                async (images) => {
+                    const [a, b] = await Promise.all(
+                        images.map(async (image) => {
+                            const bitmap = await createImageBitmap(
+                                await (await fetch(`data:image/png;base64,${image}`)).blob(),
+                            );
+                            const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+                            const context = canvas.getContext("2d")!;
+                            context.drawImage(bitmap, 0, 0);
+                            return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+                        }),
+                    );
+                    let changed = 0;
+                    for (let i = 0; i < a.length; i += 4)
+                        if ([0, 1, 2].some((c) => Math.abs(a[i + c] - b[i + c]) > 48)) changed++;
+                    return changed;
+                },
+                [before, after].map((image) => image.toString("base64")),
+            );
+        const paintsAlikeUnclipped = async (locator: Locator) => {
+            const label = locator.filter({ visible: true }).first();
+            await expect(label).toBeVisible();
+            const box = (await label.boundingBox())!;
+            const clip = {
+                x: box.x - 4,
+                y: box.y - 4,
+                width: box.width + 8,
+                height: box.height + 8,
+            };
+            const clipped = await page.screenshot({ clip });
+            await label.evaluate((node) =>
+                (node as HTMLElement).style.setProperty("overflow", "visible", "important"),
+            );
+            expect(
+                await changedPixels(clipped, await page.screenshot({ clip })),
+                `pixels of "${await label.textContent()}" cut off`,
+            ).toBeLessThanOrEqual(3);
+        };
+
+        await page.goto("/");
+        await waitForFontsSettled(page);
+        await page.mouse.move(0, 899);
+        // "लाइब्रेरी" rises above the line, "खेलें" ends in a dot past its width.
+        await paintsAlikeUnclipped(page.getByText("लाइब्रेरी", { exact: true }));
+        await paintsAlikeUnclipped(page.getByText("नया टैब", { exact: true }));
+        await paintsAlikeUnclipped(page.locator(".mantine-Button-label", { hasText: "खेलें" }));
+
+        // The scroll area cuts whatever rises above its first line, so compare the title's upper
+        // half there with the same title moved down.
+        await page.goto("/settings?category=board");
+        await waitForFontsSettled(page);
+        const title = page.getByRole("tabpanel").getByText("बोर्ड", { exact: true }).first();
+        const box = (await title.boundingBox())!;
+        const clip = { x: box.x, y: box.y - 6, width: 60, height: 6 + box.height / 2 };
+        const atEdge = await page.screenshot({ clip });
+        await title.evaluate((node) => {
+            (node as HTMLElement).style.transform = "translateY(12px)";
+        });
+        const moved = await page.screenshot({ clip: { ...clip, y: clip.y + 12 } });
+        expect(
+            await changedPixels(atEdge, moved),
+            "pixels of the title cut off",
+        ).toBeLessThanOrEqual(3);
+    });
 });

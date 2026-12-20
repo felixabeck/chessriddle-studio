@@ -17,8 +17,8 @@ export const ENGLISH_PIECE_LETTERS: PieceLetters = { K: "K", Q: "Q", R: "R", B: 
 const PIECE_SYMBOLS: PieceLetters = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘" };
 
 /**
- * The piece letters chess players of each language write on their scoresheets. Chinese, Japanese
- * and Korean players read the English letters, so those locales keep them.
+ * The piece letters chess players of each language write on their scoresheets. Chinese, Hindi,
+ * Japanese and Korean players read the English letters, so those locales keep them.
  */
 const LOCALE_PIECE_LETTERS: Readonly<Record<SupportedLocale, PieceLetters>> = {
     "be-BY": { K: "Кр", Q: "Ф", R: "Л", B: "С", N: "К" },
@@ -27,6 +27,7 @@ const LOCALE_PIECE_LETTERS: Readonly<Record<SupportedLocale, PieceLetters>> = {
     "en-US": ENGLISH_PIECE_LETTERS,
     "es-ES": { K: "R", Q: "D", R: "T", B: "A", N: "C" },
     "fr-FR": { K: "R", Q: "D", R: "T", B: "F", N: "C" },
+    "hi-IN": ENGLISH_PIECE_LETTERS,
     "id-ID": { K: "R", Q: "M", R: "B", B: "G", N: "K" },
     "it-IT": { K: "R", Q: "D", R: "T", B: "A", N: "C" },
     "ja-JP": ENGLISH_PIECE_LETTERS,

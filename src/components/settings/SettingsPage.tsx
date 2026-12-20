@@ -462,6 +462,7 @@ export default function Page() {
             { value: "it_IT", label: "Italian" },
             { value: "uk_UA", label: "Ukrainian" },
             { value: "tr_TR", label: "Türkçe" },
+            { value: "hi_IN", label: "हिन्दी" },
             { value: "ko_KR", label: "한국어" },
             { value: "ja_JP", label: "日本語" },
             { value: "de_DE", label: "Deutsch" },

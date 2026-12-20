@@ -180,3 +180,13 @@ time,
 .mantine-Progress-label {
   font-variant-numeric: tabular-nums;
 }
+
+/* A Hindi word often ends in a sign that reaches beyond its width, as in "खोलें". These labels hide
+   their overflow for the ellipsis, so give that last sign room inside the label. */
+.mantine-Button-label:lang(hi),
+.mantine-Badge-label:lang(hi),
+.mantine-Text-root[data-truncate]:lang(hi),
+.mantine-Text-root[data-line-clamp]:lang(hi) {
+  padding-inline-end: 0.25em;
+  margin-inline-end: -0.25em;
+}

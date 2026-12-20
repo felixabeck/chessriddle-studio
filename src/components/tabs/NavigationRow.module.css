@@ -105,6 +105,12 @@
   text-overflow: ellipsis;
 }
 
+/* Hindi vowel signs reach beyond the tight line; this room keeps them from being cut off. */
+.compactLabel:lang(hi) {
+  padding: 0.25em;
+  margin: -0.25em;
+}
+
 .activityMark {
   width: 0.4375rem;
   height: 0.4375rem;

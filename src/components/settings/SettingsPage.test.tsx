@@ -350,9 +350,10 @@ test("the language select offers every supported language and loads the chosen o
   );
   // A language stands under its own name, so its readers find it from any interface language.
   const names = new Map(options.map((node) => [node.getAttribute("value"), node.textContent]));
-  expect(["id_ID", "ja_JP"].map((value) => names.get(value))).toEqual([
+  expect(["id_ID", "ja_JP", "hi_IN"].map((value) => names.get(value))).toEqual([
     "Bahasa Indonesia",
     "日本語",
+    "हिन्दी",
   ]);
   await act(async () => options.find((node) => node.textContent === "Nederlands")!.click());
   expect(changeLocale).toHaveBeenCalledWith("nl-NL");

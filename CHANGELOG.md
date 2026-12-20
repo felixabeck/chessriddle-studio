@@ -28,6 +28,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 ### Languages
 
 - ChessRiddle Studio is now available in Dutch: the whole app, the Guide, the piece letters in the notation (K D T L P) and the voice that reads visualization puzzles aloud. Choose "Nederlands" in the settings under General. A new installation starts in Dutch by itself if your computer is set to Dutch.
+- It is also available in Indonesian, Japanese and Hindi, each with the whole app and the Guide. Choose "Bahasa Indonesia", "日本語" or "हिन्दी" in the settings under General. Indonesian has its own piece letters in the notation (R M B G K) and the voice that reads visualization puzzles aloud. Japanese and Hindi keep the English piece letters, and that voice speaks English there for now.
 
 ## 1.15.0
 

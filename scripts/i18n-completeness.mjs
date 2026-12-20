@@ -9,6 +9,7 @@ export const supportedLocales = [
   "en-US",
   "es-ES",
   "fr-FR",
+  "hi-IN",
   "id-ID",
   "it-IT",
   "ja-JP",
