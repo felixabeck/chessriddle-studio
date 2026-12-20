@@ -2,7 +2,7 @@
 id: databases
 title: Databaser, utforsker, stillingssøk, spillere og turneringer
 summary: Legg til eller last ned partidatabaser, velg en referansedatabase, søk etter stillinger i utforskeren og bla gjennom partier, spillere og turneringer.
-source: 92c2b8e3ebea2077
+source: d594bf18968aecb6
 ---
 
 Databaser ligger i [[page:library]] ({{label:SideBar.Library}}) sammen med PGN-filene dine, og lagres i [[setting:databases-directory]].
@@ -33,6 +33,7 @@ På spillerkortet åpner du fanen {{label:Home.Personal.Preparation}} for å sam
 - Velg motstanderens farge, perioden {{label:Databases.OpeningTree.Since}} og (når nettkontoer er koblet til) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} eller {{label:Databases.Preparation.Both}}. Klikk {{label:Databases.Preparation.Refresh}} for å kjøre sammenligningen på nytt, eller klikk {{label:Databases.OpeningTree.Prepare}} for å åpne utgangsstillingen på et analysebrett med fanens farge og {{label:Databases.OpeningTree.Since}}-periode.
 - Øk {{label:Databases.Preparation.MinGames}} for å skjule linjer og hull motstanderen bare sjelden har spilt; filen din folder disse linjene sammen, og treningen utelater dem.
 - Gå gjennom variantene motstanderen spiller og {{label:Databases.Preparation.GapsTitle}}. Klikk en rad for å åpne repertoarfilen din i den stillingen med andre sidevarianter skjult; bytt mellom {{label:Notation.PreparationOpponentLines}} og {{label:Notation.PreparationAllLines}} i notasjonshodet.
+- Forlater partiet hans filene dine og kommer tilbake innen noen få trekk, viser varianten trekkrekkefølgen hans med «{{label:Databases.Preparation.Transposes}}», og de partiene teller ikke lenger som hull.
 - Variantene er gruppert etter motstanderens første trekk, de mest sannsynlige først. {{label:Databases.Preparation.ColumnChance}} viser hvor sannsynlig det er at en stilling oppstår når du spiller repertoaret ditt; nyere partier teller mer. Perioden {{label:Databases.Preparation.PeriodAuto}} tar de siste 3 årene. Med færre enn 20 partier tar den 5 år, og deretter alle partier.
 - Fjern haken ved et første trekk eller en variant du ikke vil trene på. Et første trekk motstanderen sluttet med for flere år siden, er uten hake fra start. Har repertoaret ditt flere svar, velger du ditt under {{label:Databases.Preparation.YourMove}}.
 - Velg minutter og hva du vil trene på under {{label:Databases.Preparation.Scope}}, og start. Treningen spør etter trekket ditt i stillingene som motstanderens partier nådde, de mest sannsynlige først. Tiden som er igjen, går til de vanligste svarene fra referansedatabasen din. Svarene dine oppdaterer den vanlige repetisjonsplanen.

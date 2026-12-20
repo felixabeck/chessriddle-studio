@@ -20,6 +20,9 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - You choose what to train: the lines are grouped by the opponent's first move, and each group and line has a tick. A first move the opponent gave up years ago starts unticked. Where your repertoire has several defenses, pick the one you want to play; Studio remembers it for the next opponent.
 - "Automatic" is the new period: the last 3 years, and more if the opponent has fewer than 20 games in them. The control shows which period it took, and its list explains the rule. Hover over "Chance" to read what the percentage means.
 - A preparation you trained is kept with its settings. It is listed under "Train openings" with the number of positions you have trained since, and "Continue" takes you straight back into it. The lines are read anew each time, so your changes to the repertoire and new games count.
+- The preparation follows the opponent through another move order. When his games leave your repertoire with a move of his and come back to it within a few moves, a line he reaches only this way shows his moves with "transposes into your line", the training asks your moves from that position on, and those games no longer count as gaps. A first move of his that is not in your repertoire but leads back into it gets a group of its own.
+- A first move the opponent gave up counts less. At his first move, a dated game now counts half when it is one and a half years older than his newest game; deeper in the lines this stays three years, and games without a date keep their weight. A move he often played years ago keeps a small chance, so you can still tick it if you expect a surprise.
+- Moves in the preparation lists no longer break across two lines inside a move such as O-O.
 
 ### Coach
 

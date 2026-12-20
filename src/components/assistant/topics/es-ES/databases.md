@@ -2,7 +2,7 @@
 id: databases
 title: Bases de datos, explorador, búsqueda de posición, jugadores y torneos
 summary: Añade o descarga bases de datos de partidas, elige una base de referencia, busca posiciones en el explorador y consulta partidas, jugadores y torneos.
-source: 92c2b8e3ebea2077
+source: d594bf18968aecb6
 ---
 
 Las bases de datos viven en [[page:library]] ({{label:SideBar.Library}}) junto a tus archivos PGN y se guardan en [[setting:databases-directory]].
@@ -33,6 +33,7 @@ En la ficha de un jugador, abre la pestaña {{label:Home.Personal.Preparation}} 
 - Elige el color del rival, el periodo {{label:Databases.OpeningTree.Since}} y (con cuentas en línea vinculadas) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} o {{label:Databases.Preparation.Both}}. Haz clic en {{label:Databases.Preparation.Refresh}} para volver a ejecutar la comparación, o haz clic en {{label:Databases.OpeningTree.Prepare}} para abrir la posición inicial en un tablero de análisis usando el color y el periodo {{label:Databases.OpeningTree.Since}} de esa pestaña.
 - Sube {{label:Databases.Preparation.MinGames}} para ocultar las líneas y huecos que el rival jugó solo rara vez; tu archivo pliega esas líneas y el entrenamiento las omite.
 - Revisa las líneas que juega el rival y {{label:Databases.Preparation.GapsTitle}}. Haz clic en cualquier fila para abrir tu archivo de repertorio en esa posición con las demás variantes ocultas; cambia entre {{label:Notation.PreparationOpponentLines}} y {{label:Notation.PreparationAllLines}} en la cabecera de la notación.
+- Si su partida sale de tus archivos y vuelve a ellos en pocas jugadas, la línea muestra su orden de jugadas con «{{label:Databases.Preparation.Transposes}}», y esas partidas ya no cuentan como huecos.
 - Las líneas se agrupan por la primera jugada del rival, las más probables primero. {{label:Databases.Preparation.ColumnChance}} indica la probabilidad de que una posición aparezca si juegas tu repertorio; las partidas recientes cuentan más. El periodo {{label:Databases.Preparation.PeriodAuto}} toma los últimos 3 años. Con menos de 20 partidas toma 5 años y, después, todas las partidas.
 - Desmarca una primera jugada o una línea que no quieras entrenar. Una primera jugada que el rival abandonó hace años empieza desmarcada. Si tu repertorio tiene varias respuestas, elige la tuya en {{label:Databases.Preparation.YourMove}}.
 - Fija los minutos y lo que quieres entrenar en {{label:Databases.Preparation.Scope}}, y empieza. El entrenamiento pide tu jugada en las posiciones a las que llegaron las partidas del rival, las más probables primero. El tiempo restante se dedica a las respuestas más comunes de tu base de datos de referencia. Tus respuestas actualizan el calendario normal de repetición espaciada.

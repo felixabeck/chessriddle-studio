@@ -2,7 +2,7 @@
 id: databases
 title: Basis data, penjelajah, pencarian posisi, pemain, dan turnamen
 summary: Tambahkan atau unduh basis data partai, pilih basis data referensi, cari posisi di penjelajah, dan jelajahi partai, pemain, dan turnamen.
-source: 92c2b8e3ebea2077
+source: d594bf18968aecb6
 ---
 
 Basis data berada di [[page:library]] ({{label:SideBar.Library}}) bersama berkas PGN Anda, dan disimpan di [[setting:databases-directory]].
@@ -33,6 +33,7 @@ Di tab {{label:Home.Personal.Preparation}} seorang pemain, bandingkan partainya 
 - Pilih warna lawan, periode {{label:Databases.OpeningTree.Since}}, dan (jika akun daring tertaut) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}}, atau {{label:Databases.Preparation.Both}}. Klik {{label:Databases.Preparation.Refresh}} untuk menjalankan perbandingan lagi, atau klik {{label:Databases.OpeningTree.Prepare}} untuk membuka posisi awal di papan analisis dengan warna dan periode {{label:Databases.OpeningTree.Since}} dari tab itu.
 - Naikkan {{label:Databases.Preparation.MinGames}} untuk menyembunyikan varian dan celah yang jarang dimainkan lawan; berkas Anda melipat varian itu dan latihan tidak menyertakannya.
 - Periksa varian yang dimainkan lawan dan {{label:Databases.Preparation.GapsTitle}}. Klik baris mana pun untuk membuka berkas repertoar Anda di posisi itu dengan varian sampingan lain disembunyikan; beralihlah antara {{label:Notation.PreparationOpponentLines}} dan {{label:Notation.PreparationAllLines}} di bagian atas notasi.
+- Jika partainya keluar dari berkas Anda dan kembali dalam beberapa langkah, varian menampilkan urutan langkahnya dengan “{{label:Databases.Preparation.Transposes}}”, dan partai-partai itu tidak lagi dihitung sebagai celah.
 - Varian dikelompokkan menurut langkah pertama lawan, yang paling mungkin lebih dulu. {{label:Databases.Preparation.ColumnChance}} menunjukkan seberapa besar kemungkinan suatu posisi muncul jika Anda memainkan repertoar Anda; partai yang lebih baru berbobot lebih besar. Periode {{label:Databases.Preparation.PeriodAuto}} mengambil 3 tahun terakhir. Jika ada kurang dari 20 partai, periode ini mengambil 5 tahun, lalu semua partai.
 - Hilangkan centang pada langkah pertama atau varian yang tidak ingin Anda latih. Langkah pertama yang sudah lama ditinggalkan lawan awalnya tidak dicentang. Jika repertoar Anda memiliki beberapa balasan, pilih balasan Anda di {{label:Databases.Preparation.YourMove}}.
 - Atur menit dan cakupan latihan di {{label:Databases.Preparation.Scope}}, lalu mulai. Latihan menanyakan langkah Anda di posisi yang dicapai partai lawan, yang paling mungkin lebih dulu. Sisa waktu dipakai untuk balasan yang paling umum dari basis data referensi Anda. Jawaban Anda memperbarui jadwal pengulangan berjarak yang biasa.

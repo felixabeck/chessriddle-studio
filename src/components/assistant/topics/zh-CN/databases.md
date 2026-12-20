@@ -2,7 +2,7 @@
 id: databases
 title: 数据库、开局探索器、局面搜索、棋手与赛事
 summary: 添加或下载棋局数据库、选择参考数据库、在探索器中搜索局面，以及浏览对局、棋手和赛事。
-source: 92c2b8e3ebea2077
+source: d594bf18968aecb6
 ---
 
 数据库与您的 PGN 文件一起位于 [[page:library]] ({{label:SideBar.Library}}) 中，并保存在 [[setting:databases-directory]]。
@@ -33,6 +33,7 @@ source: 92c2b8e3ebea2077
 - 选择对手的执棋颜色、{{label:Databases.OpeningTree.Since}} 时间范围，以及（在关联了在线账户时）{{label:Databases.OpeningTree.OverTheBoard}}、{{label:Databases.OpeningTree.Online}} 或 {{label:Databases.Preparation.Both}}。点击 {{label:Databases.Preparation.Refresh}} 可重新运行比较，或点击 {{label:Databases.OpeningTree.Prepare}} 使用该标签页的执色和 {{label:Databases.OpeningTree.Since}} 时间范围在分析棋盘上打开初始局面。
 - 提高 {{label:Databases.Preparation.MinGames}} 可隐藏对手很少下过的变化和漏洞；你的文件会折叠这些变化，训练也会跳过它们。
 - 查看对手常下的变化以及 {{label:Databases.Preparation.GapsTitle}}。点击任意一行即可在该局面打开您的开局库文件，并隐藏其他分支；在记谱栏顶部可在 {{label:Notation.PreparationOpponentLines}} 与 {{label:Notation.PreparationAllLines}} 之间切换。
+- 如果他的对局离开你的文件并在几步之内回来，该变化按他的着法顺序显示，并标注“{{label:Databases.Preparation.Transposes}}”，这些对局不再算作漏洞。
 - 变化按对手的第一步分组，最可能出现的排在最前。{{label:Databases.Preparation.ColumnChance}} 表示你按自己的开局库下棋时某个局面出现的可能性；较新的对局权重更高。时间范围 {{label:Databases.Preparation.PeriodAuto}} 取最近 3 年。不足 20 局时取 5 年，仍不足则取全部对局。
 - 取消勾选你不想训练的第一步或变化。对手多年前已放弃的第一步默认不勾选。如果你的开局库有多种应着，请在 {{label:Databases.Preparation.YourMove}} 中选择你的走法。
 - 设置分钟数，在 {{label:Databases.Preparation.Scope}} 中选择训练内容，然后开始。训练会在对手对局到达过的局面中询问你的着法，最可能出现的排在最前。剩余时间用于参考数据库中最常见的应着。你的回答会更新正常的间隔重复计划。
