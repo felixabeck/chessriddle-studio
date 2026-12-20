@@ -35568,7 +35568,7 @@ Handled 2026-12-20 in cc327e4ae. Mantine's `useFocusTrap` scheduled its focus in
 
 ### The scaled install pop-up picture misses the notation's new Move button behind its corner
 
-* **ID:** f-20261220-01 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261220-01 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** Claude Code 2026-12-20, red `e2e (1/3)` on 2cdc8df63 and 9ab552586 (`first-engine-install.spec.ts:75`, project `first-engine-install-scaled`)
 * **CI run:** 50579516612
@@ -35578,3 +35578,5 @@ Handled 2026-12-20 in cc327e4ae. Mantine's `useFocusTrap` scheduled its focus in
 * **Defect:** the notation header's new "Move to second window" button lies behind the pop-up's bottom right corner at 200% text size, so two pixels there differ beyond the threshold. The difference was seen before the push and wrongly left out of the re-recorded pictures.
 * **Next step:** re-record this one picture.
 * **Proof:** the spec fails in the container before and passes after.
+* **Closed 2026-12-20 in 1c550f29c (Claude Opus orchestrator, agy lens):** re-recorded the one picture. The notation header's new Move button lies behind the pop-up's bottom right corner; the pop-up itself is unchanged. The spec failed in the container before and passes after.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"d25f659f76806df4cacbd7902d932e446853e8510c95031e537fcdb7e18c4a96","header_sha256":"53211970a13596cc58fe0781e21d67011d89b5c27e9776d78eb5f7fce826a2c5","header_status":"handled","input_sha256":"33f012fcbe37927b6b36964df1a1e8df341d7f28da7bec267398196a92b1232d","kind":"mutation-receipt","operation":"ed0f4c777dfef1c733cf7599a259fb1e88cc7d3dad07d39e5d53ee0a5d35fffe","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-01"],"target":"f-20261220-01","v":1} -->
