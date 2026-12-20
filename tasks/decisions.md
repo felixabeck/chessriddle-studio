@@ -14283,7 +14283,7 @@ Former private decision identifier: d-20261029-14
 * **Chosen:** All games, 5 years, 3 years, 1 year, with 3 years first, the vocabulary of the opponent download (`OPPONENT_PERIODS`).
 * **Rejected:** The Openings tab's presets, which lack 3 years.
 * **Reason:** Matches the accepted default and an existing vocabulary. Reversal path: the preset list of the Preparation tab.
-* **Decided by:** Claude Code plan (agy-reviewed), adopted by Claude Code (Opus 5.5) build, full auto, 2026-11-24 · **Superseded-by:** -
+* **Decided by:** Claude Code plan (agy-reviewed), adopted by Claude Code (Opus 5.5) build, full auto, 2026-11-24 · **Superseded-by:** d-20261220-08
 
 ### d-20261124-27 — Does a preparation line need a minimum number of games?
 
@@ -14356,7 +14356,7 @@ Former private decision identifier: d-20261029-14
 * **Rejected:** Making the run's New Tab optional, which needs a second leave rule.
 * **Reason:** The timed run keeps one contract. Reversal path: the start handler of the Preparation tab.
 * **Decided by:** Claude Code plan (agy-reviewed), adopted by Claude Code (Opus 5.5) build, full auto, 2026-11-24 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":98,"effect_sha256":"861ecc826f16c07d063e9dfa80996234803d5fb38497f4809bb9b2c05f9c704d","input_sha256":"340f23a316506cf43f318902cda530244c4be91ffdd8764f888a31bef5031598","kind":"mutation-receipt","operation":"de926cf4700b9f09876c9dbfef271b45f9f6f244e766ba98bab9532dfa35a1cf","options":{"section":null},"request_id_sha256":null,"results":["d-20261124-24","d-20261124-25","d-20261124-26","d-20261124-27","d-20261124-28","d-20261124-29","d-20261124-30","d-20261124-31","d-20261124-32","d-20261124-33","d-20261124-34"],"target":"decisions-ledger","v":1} -->
+<!-- ledger-meta {"command":"record-decision","effect_lines":98,"effect_sha256":"f3058682da4c4bcb763fe661fd8ed87569a47f7a10b2f1751be87cd77251ee0e","input_sha256":"340f23a316506cf43f318902cda530244c4be91ffdd8764f888a31bef5031598","kind":"mutation-receipt","operation":"de926cf4700b9f09876c9dbfef271b45f9f6f244e766ba98bab9532dfa35a1cf","options":{"section":null},"request_id_sha256":null,"results":["d-20261124-24","d-20261124-25","d-20261124-26","d-20261124-27","d-20261124-28","d-20261124-29","d-20261124-30","d-20261124-31","d-20261124-32","d-20261124-33","d-20261124-34"],"target":"decisions-ledger","v":1} -->
 
 ## 2026-11-25 — recorded through the decisions lock
 
