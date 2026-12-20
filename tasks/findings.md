@@ -35541,7 +35541,7 @@ Removed the dead export `sheetMatchingEnded` from `src/state/trackingSheetImport
 
 ### e2e board-arrange: after two engine windows trade places by keyboard, focus does not reach the name button
 
-* **ID:** f-20261219-14 · **Status:** open · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261219-14 · **Status:** handled · **Area:** frontend-ui · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 10414103-5d6d-4850-952b-4d37df847ba2
 * **Impact class:** tooling
 * **Found by:** Claude Code (Opus 5.5) drain 2026-12-19, post-push CI wait for f-20261219-09
@@ -35552,3 +35552,6 @@ Removed the dead export `sheetMatchingEnded` from `src/state/trackingSheetImport
 * **Defect:** focus after a keyboard trade is not deterministic: the pending focus is applied once (plus one animation-frame retry) and nothing re-applies it if a later commit or the menu's own focus return moves focus away.
 * **Next step:** reproduce with a targeted repeated run of the spec in the e2e container, find what takes focus after the pending focus was applied, and make the focus hand-over deterministic.
 * **Proof:** CI log of job 155940749065: `expect(locator).toBeFocused() failed`, Received: inactive, at e2e/board-arrange.spec.ts:753.
+
+Handled 2026-12-20 in cc327e4ae. Mantine's `useFocusTrap` scheduled its focus in timers nothing cancelled. A menu item picked before they ran closed the menu and moved focus to the traded window's name button, then the late timers focused the closing dropdown, which unmounted with the focus. Measured in the e2e container: an instant pick lost focus in 25 of 25 runs. `patches/@mantine__hooks@8.3.14.patch` cancels the pending focus when the trap ends, which covers every menu, popover and dialog. Proof: `src/components/common/mantineFocusTrap.test.tsx` (red before the patch) and an instant trade in `e2e/board-arrange.spec.ts` (25 of 25 green, whole board-arrange project 14 of 14). Reviewed by agy lenses. The repair owner 10414103 had ended without a repair.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"b92a97bd6698fcf809bccd78e707d0282c834d0989004c193addaa6dc682c8e3","header_sha256":"abd4ea26efb7c0c737121a72d885bce23d4c6d00dbb8614fc42a5753eb4704f5","header_status":"handled","input_sha256":"d2df2acf4d5c9e7856ba62474b5f7e201f3dff879fc78ffb6cf23864b4725688","kind":"mutation-receipt","operation":"d5e63b07a11e61ee55f4743684b3582f46db9c15c02c1001f232b0ec39aaf9d0","options":{"section":null},"request_id_sha256":null,"results":["f-20261219-14"],"target":"f-20261219-14","v":1} -->
