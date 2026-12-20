@@ -532,12 +532,12 @@ test("a fresh automatic-shapes array with identical engine arrows does not set c
 });
 
 test.each([
-  ["default", null, undefined, { enabled: true, duration: 300 }],
+  ["default", null, undefined, { enabled: true, duration: 250 }],
   ["fast", '"fast"', undefined, { enabled: true, duration: 150 }],
   ["slow", '"slow"', undefined, { enabled: true, duration: 450 }],
   ["off", '"off"', undefined, { enabled: false }],
-  ["unknown preset", '"warp"', undefined, { enabled: true, duration: 300 }],
-  ["malformed JSON", "{", undefined, { enabled: true, duration: 300 }],
+  ["unknown preset", '"warp"', undefined, { enabled: true, duration: 250 }],
+  ["malformed JSON", "{", undefined, { enabled: true, duration: 250 }],
   ["slow with caller-disabled animation", '"slow"', false, { enabled: false, duration: 450 }],
 ])(
   "animation preference %s reaches Chessground",

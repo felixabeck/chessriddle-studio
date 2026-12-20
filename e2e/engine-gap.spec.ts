@@ -22,7 +22,7 @@ import {
 import type { Locator, Page } from "@playwright/test";
 import type { EngineOptions, ErrorPayload } from "../src/bindings/generated";
 
-/** Past the default piece animation (300 ms), below the engine lines' loading delay (1000 ms). */
+/** Past the default piece animation (250 ms), below the engine lines' loading delay (1000 ms). */
 const BOARD_SETTLE_MS = 400;
 
 async function expectReadableInertLine(row: Locator) {
