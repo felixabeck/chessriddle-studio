@@ -1,6 +1,7 @@
 import { Button, Checkbox, Group } from "@mantine/core";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ExplainedLabel } from "@/components/common/ExplainedLabel";
 import type { LineTitle } from "@/utils/lineTitle";
 import type { PreparationGap, PreparationLine } from "@/utils/opponentPreparation";
 import { formatPgnYearMonth } from "@/utils/pgnDate";
@@ -67,7 +68,13 @@ export function PreparationTable<Row extends PreparationRow>({
             <th>{moveColumnHeader}</th>
             <th className={classes.number}>{t("Common.Games")}</th>
             <th className={classes.number}>{t("Databases.OpeningTree.LastPlayed")}</th>
-            <th className={classes.number}>{t("Databases.Preparation.ColumnChance")}</th>
+            <th className={classes.number}>
+              <ExplainedLabel
+                label={t("Databases.Preparation.ColumnChance")}
+                explanation={t("Databases.Preparation.ChanceHint")}
+                className={classes.chanceHeading}
+              />
+            </th>
           </tr>
         </thead>
         <tbody>

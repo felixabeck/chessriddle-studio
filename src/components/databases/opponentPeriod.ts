@@ -56,3 +56,10 @@ export function preparationPeriodLabel(period: PreparationPeriod, t: TFunction):
         ? t("Databases.Preparation.PeriodAuto")
         : opponentPeriodLabel(period, t);
 }
+
+/** "Automatic" together with the window it took. */
+export function automaticPeriodLabel(taken: OpponentPeriod, t: TFunction): string {
+    return taken === null
+        ? t("Databases.Preparation.PeriodAutoAll")
+        : t("Databases.Preparation.PeriodAutoYears", { count: taken });
+}

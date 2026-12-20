@@ -2,7 +2,7 @@
 id: databases
 title: Bazy danych, eksplorator, wyszukiwanie pozycji, gracze i turnieje
 summary: Dodawaj lub pobieraj bazy partii, wybieraj bazę odniesienia, wyszukuj pozycje w eksploratorze i przeglądaj partie, graczy oraz turnieje.
-source: c4648efa1bb712ff
+source: 92c2b8e3ebea2077
 ---
 
 Bazy danych znajdują się w [[page:library]] ({{label:SideBar.Library}}) obok plików PGN i są przechowywane w [[setting:databases-directory]].
@@ -33,7 +33,7 @@ Na karcie gracza otwórz kartę {{label:Home.Personal.Preparation}}, aby porówn
 - Wybierz kolor przeciwnika, okres {{label:Databases.OpeningTree.Since}} oraz (przy powiązanych kontach internetowych) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} lub {{label:Databases.Preparation.Both}}. Kliknij {{label:Databases.Preparation.Refresh}}, aby uruchomić porównanie ponownie, albo kliknij {{label:Databases.OpeningTree.Prepare}}, aby otworzyć pozycję początkową na tablicy analizy z kolorem i okresem {{label:Databases.OpeningTree.Since}} z tej karty.
 - Zwiększ {{label:Databases.Preparation.MinGames}}, aby ukryć warianty i luki, które przeciwnik grał tylko rzadko; Twój plik zwija te warianty, a trening je pomija.
 - Przejrzyj warianty grane przez przeciwnika oraz {{label:Databases.Preparation.GapsTitle}}. Kliknij dowolny wiersz, aby otworzyć swój plik repertuaru w tej pozycji z ukrytymi pozostałymi wariantami pobocznymi; w nagłówku notacji przełączaj się między {{label:Notation.PreparationOpponentLines}} a {{label:Notation.PreparationAllLines}}.
-- Warianty są pogrupowane według pierwszego posunięcia przeciwnika, najbardziej prawdopodobne na początku. {{label:Databases.Preparation.ColumnChance}} mówi, jak prawdopodobna jest dana pozycja, gdy grasz swój repertuar; nowsze partie liczą się bardziej. Okres {{label:Databases.Preparation.PeriodAuto}} obejmuje ostatnie 3 lata, a przy małej liczbie partii więcej.
+- Warianty są pogrupowane według pierwszego posunięcia przeciwnika, najbardziej prawdopodobne na początku. {{label:Databases.Preparation.ColumnChance}} mówi, jak prawdopodobna jest dana pozycja, gdy grasz swój repertuar; nowsze partie liczą się bardziej. Okres {{label:Databases.Preparation.PeriodAuto}} obejmuje ostatnie 3 lata. Przy mniej niż 20 partiach obejmuje 5 lat, a potem wszystkie partie.
 - Odznacz pierwsze posunięcie lub wariant, którego nie chcesz trenować. Pierwsze posunięcie, z którego przeciwnik zrezygnował lata temu, jest na początku odznaczone. Jeśli twój repertuar zawiera kilka odpowiedzi, wybierz swoją w polu {{label:Databases.Preparation.YourMove}}.
 - Ustaw minuty i zakres w polu {{label:Databases.Preparation.Scope}}, a potem zacznij. Trening pyta o twoje posunięcie w pozycjach, do których doszły partie przeciwnika, najbardziej prawdopodobne na początku. Pozostały czas przypada najczęstszym odpowiedziom z twojej bazy odniesienia. Twoje odpowiedzi aktualizują zwykły harmonogram powtórek.
 - Aby przygotować się na przeciwnika, który ma tylko konto na Lichess lub Chess.com, kliknij {{label:Library.OnlineOpponent}} w [[page:library]], aby wyszukać jego konto, pobrać partie i otworzyć jego kartę od razu na karcie {{label:Home.Personal.Preparation}} (ponowne wpisanie tego samego konta otwiera ją bez kolejnego pobierania).

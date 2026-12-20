@@ -2,7 +2,7 @@
 id: databases
 title: Bases de données, explorateur, recherche de position, joueurs et tournois
 summary: Ajoutez ou téléchargez des bases de parties, choisissez une base de référence, recherchez des positions dans l’explorateur et parcourez parties, joueurs et tournois.
-source: c4648efa1bb712ff
+source: 92c2b8e3ebea2077
 ---
 
 Les bases de données se trouvent dans [[page:library]] ({{label:SideBar.Library}}) aux côtés de vos fichiers PGN et sont stockées dans [[setting:databases-directory]].
@@ -33,7 +33,7 @@ Sur la fiche d’un joueur, ouvrez l’onglet {{label:Home.Personal.Preparation}
 - Choisissez la couleur de l’adversaire, la période {{label:Databases.OpeningTree.Since}} et (avec des comptes en ligne liés) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} ou {{label:Databases.Preparation.Both}}. Cliquez sur {{label:Databases.Preparation.Refresh}} pour relancer la comparaison, ou cliquez sur {{label:Databases.OpeningTree.Prepare}} pour ouvrir la position de départ sur un échiquier d’analyse avec la couleur et la période {{label:Databases.OpeningTree.Since}} de cet onglet.
 - Augmentez {{label:Databases.Preparation.MinGames}} pour masquer les lignes et lacunes que l’adversaire n’a jouées que rarement ; votre fichier replie ces lignes et l’entraînement les laisse de côté.
 - Consultez les lignes jouées par l’adversaire et {{label:Databases.Preparation.GapsTitle}}. Cliquez sur une ligne pour ouvrir votre fichier de répertoire à cette position avec les autres variantes masquées ; basculez entre {{label:Notation.PreparationOpponentLines}} et {{label:Notation.PreparationAllLines}} dans l’en-tête de la notation.
-- Les lignes sont regroupées selon le premier coup de l’adversaire, les plus probables d’abord. {{label:Databases.Preparation.ColumnChance}} indique la probabilité qu’une position se présente si vous jouez votre répertoire ; les parties récentes comptent davantage. La période {{label:Databases.Preparation.PeriodAuto}} prend les 3 dernières années, et davantage s’il y a peu de parties.
+- Les lignes sont regroupées selon le premier coup de l’adversaire, les plus probables d’abord. {{label:Databases.Preparation.ColumnChance}} indique la probabilité qu’une position se présente si vous jouez votre répertoire ; les parties récentes comptent davantage. La période {{label:Databases.Preparation.PeriodAuto}} prend les 3 dernières années. Avec moins de 20 parties, elle prend 5 ans, puis toutes les parties.
 - Décochez un premier coup ou une ligne que vous ne voulez pas travailler. Un premier coup que l’adversaire a abandonné depuis des années est décoché au départ. Si votre répertoire contient plusieurs réponses, choisissez la vôtre sous {{label:Databases.Preparation.YourMove}}.
 - Réglez les minutes et ce que vous voulez travailler sous {{label:Databases.Preparation.Scope}}, puis lancez. L’entraînement demande votre coup dans les positions atteintes par les parties de l’adversaire, les plus probables d’abord. Le temps restant va aux réponses les plus courantes de votre base de référence. Vos réponses mettent à jour le calendrier normal de répétition espacée.
 - Pour vous préparer contre un adversaire qui n’a qu’un compte Lichess ou Chess.com, cliquez sur {{label:Library.OnlineOpponent}} dans [[page:library]] pour rechercher son compte, télécharger ses parties et ouvrir sa fiche directement sur l’onglet {{label:Home.Personal.Preparation}} (saisir le même compte à nouveau la rouvre sans retélécharger).

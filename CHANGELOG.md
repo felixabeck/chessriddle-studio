@@ -17,7 +17,7 @@ What changed in each ChessRiddle Studio release. The release workflow copies a v
 - The training follows the lines the opponent really plays. Until now, one game from years ago could bring in a whole repertoire file. Now it asks your move in the positions the opponent's games reached, in whatever move order, and your next answer where those games end. Time left goes to the most common replies from your reference database, and Studio says how many of those there are. If you want everything below these lines, or only these lines, choose it under "Train".
 - Every line shows the chance that it comes up when you play your repertoire. Newer games count more, and the likeliest lines come first, also in the list of gaps.
 - You choose what to train: the lines are grouped by the opponent's first move, and each group and line has a tick. A first move the opponent gave up years ago starts unticked. Where your repertoire has several defenses, pick the one you want to play; Studio remembers it for the next opponent.
-- "Automatic" is the new period: the last 3 years, and more if the opponent has few games.
+- "Automatic" is the new period: the last 3 years, and more if the opponent has fewer than 20 games in them. The control shows which period it took, and its list explains the rule. Hover over "Chance" to read what the percentage means.
 - A preparation you trained is kept with its settings. It is listed under "Train openings" with the number of positions you have trained since, and "Continue" takes you straight back into it. The lines are read anew each time, so your changes to the repertoire and new games count.
 
 ### Coach

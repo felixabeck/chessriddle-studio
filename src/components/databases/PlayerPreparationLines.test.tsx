@@ -60,6 +60,7 @@ vi.mock("react-i18next", () => ({
     t: (key: string, values?: Record<string, unknown>) =>
       values
         ? `${key}(${Object.entries(values)
+            .filter(([name]) => name !== "defaultValue")
             .map(([name, value]) => `${name}=${String(value)}`)
             .join(",")})`
         : key,
@@ -386,15 +387,71 @@ describe("the lines of a preparation", () => {
   test("too few recent games widen the period, and the tab says so", async () => {
     await show(files, games);
     const summary = () => container.querySelector("[data-preparation-summary]")!.textContent;
+    const period = () => container.querySelector<HTMLInputElement>("[data-preparation-period]")!;
     // 21 games in every window: the first one is enough.
     expect(summary()).not.toContain("Widened");
-    expect(summary()).toContain("period=Databases.Opponent.ThreeYears");
+    expect(period().value).toBe("Databases.Preparation.PeriodAutoYears(count=3)");
+    // The control names the window; the summary does not repeat it.
+    expect(summary()).not.toContain("period=");
 
     await act(async () => root.render(null));
     store.set(opponentPreparationAtom, null);
     await show(files, statsOfGames([{ moves: "Nf3 f5 g3 d6", year: 2020, count: 12 }]));
     expect(summary()).toContain("Databases.Preparation.Widened");
-    expect(summary()).toContain("period=Databases.OpeningTree.AllGames");
+    expect(period().value).toBe("Databases.Preparation.PeriodAutoAll");
+  });
+
+  test("the list of periods explains the automatic one, and a chosen period names no window", async () => {
+    await show(files, games);
+    const period = () => container.querySelector<HTMLInputElement>("[data-preparation-period]")!;
+    await act(async () => period().click());
+    const options = [...document.querySelectorAll('[role="option"]')].map(
+      (option) => option.textContent,
+    );
+    expect(options[0]).toBe(
+      "Databases.Preparation.PeriodAutoYears(count=3)Databases.Preparation.PeriodAutoHint(years=3,games=20)",
+    );
+    expect(options.filter((text) => text?.includes("PeriodAutoHint"))).toHaveLength(1);
+
+    await chooseSelectOption(period(), "5");
+    expect(period().value).toContain("Databases.OpeningTree.FiveYears");
+    await act(async () => period().click());
+    expect(document.querySelector('[role="option"]')!.textContent).toBe(
+      "Databases.Preparation.PeriodAutoDatabases.Preparation.PeriodAutoHint(years=3,games=20)",
+    );
+  });
+
+  test("the period control keeps its width when the search names the window", async () => {
+    const width = () =>
+      container.querySelector<HTMLElement>("[data-preparation-period]")!.parentElement!.style.width;
+    await show(files, games);
+    const ready = width();
+    expect(ready).toMatch(/^calc\(\d+ch/);
+
+    mocks.fetchBatchStatistics.mockReturnValue(new Promise(() => undefined));
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[data-preparation-refresh]")!.click(),
+    );
+    expect(container.querySelector<HTMLInputElement>("[data-preparation-period]")!.value).toBe(
+      "Databases.Preparation.PeriodAuto",
+    );
+    expect(width()).toBe(ready);
+  });
+
+  test("the chance heading explains the percentage on keyboard focus", async () => {
+    await show(files, games);
+    const heading = [...container.querySelectorAll<HTMLButtonElement>("th button")].find(
+      (button) => button.textContent === "Databases.Preparation.ColumnChance",
+    )!;
+    expect(document.body.textContent).not.toContain("Databases.Preparation.ChanceHint");
+    await act(async () => heading.focus());
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("Databases.Preparation.ChanceHint"),
+    );
+    await act(async () => heading.blur());
+    await vi.waitFor(() =>
+      expect(document.body.textContent).not.toContain("Databases.Preparation.ChanceHint"),
+    );
   });
 
   test("a minimum changed during the search counts for its result", async () => {

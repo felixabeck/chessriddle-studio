@@ -2,7 +2,7 @@
 id: databases
 title: 데이터베이스, 탐색기, 포지션 검색, 선수 및 토너먼트
 summary: 기보 데이터베이스 추가 또는 다운로드, 참조 데이터베이스 지정, 탐색기에서 포지션 검색, 대국·선수·토너먼트 탐색하기.
-source: c4648efa1bb712ff
+source: 92c2b8e3ebea2077
 ---
 
 데이터베이스는 PGN 파일과 함께 [[page:library]] ({{label:SideBar.Library}})에 표시되며 [[setting:databases-directory]]에 저장됩니다.
@@ -33,7 +33,7 @@ source: c4648efa1bb712ff
 - 상대의 색, {{label:Databases.OpeningTree.Since}} 기간을 고르고(온라인 계정이 연결된 경우) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} 또는 {{label:Databases.Preparation.Both}} 중 하나를 선택합니다. {{label:Databases.Preparation.Refresh}}을(를) 클릭하면 비교를 다시 실행하고, {{label:Databases.OpeningTree.Prepare}}을(를) 클릭하면 해당 탭의 색상과 {{label:Databases.OpeningTree.Since}} 기간을 사용해 분석 보드에서 시작 포지션을 엽니다.
 - 상대가 드물게만 둔 라인과 빈틈을 숨기려면 {{label:Databases.Preparation.MinGames}} 값을 높이세요. 파일에서 해당 라인이 접히고 훈련에서도 제외됩니다.
 - 상대가 두는 수순과 {{label:Databases.Preparation.GapsTitle}}을(를) 확인하세요. 행을 클릭하면 다른 곁가지 변화가 숨겨진 채 해당 포지션에서 레퍼토리 파일이 열리며, 기보 상단에서 {{label:Notation.PreparationOpponentLines}}와(과) {{label:Notation.PreparationAllLines}} 사이를 전환할 수 있습니다.
-- 라인은 상대의 첫 수에 따라 묶이며 가능성이 높은 것이 먼저 나옵니다. {{label:Databases.Preparation.ColumnChance}}은(는) 내 레퍼토리대로 둘 때 그 포지션이 나올 가능성을 나타내며, 최근 대국일수록 더 많이 반영됩니다. 기간 {{label:Databases.Preparation.PeriodAuto}}은(는) 최근 3년을 사용하고, 대국이 적으면 더 넓힙니다.
+- 라인은 상대의 첫 수에 따라 묶이며 가능성이 높은 것이 먼저 나옵니다. {{label:Databases.Preparation.ColumnChance}}은(는) 내 레퍼토리대로 둘 때 그 포지션이 나올 가능성을 나타내며, 최근 대국일수록 더 많이 반영됩니다. 기간 {{label:Databases.Preparation.PeriodAuto}}은(는) 최근 3년을 사용합니다. 대국이 20개 미만이면 5년, 그래도 부족하면 모든 대국을 사용합니다.
 - 훈련하지 않을 첫 수나 라인은 선택을 해제하세요. 상대가 몇 년 전에 그만둔 첫 수는 처음부터 선택이 해제되어 있습니다. 레퍼토리에 응수가 여러 개 있으면 {{label:Databases.Preparation.YourMove}}에서 내 응수를 고르세요.
 - 시간과 {{label:Databases.Preparation.Scope}}에서 훈련할 범위를 정하고 시작하세요. 상대의 대국이 도달한 포지션에서 내 수를 묻고, 가능성이 높은 것부터 묻습니다. 남는 시간은 참조 데이터베이스에서 가장 흔한 응수에 씁니다. 답은 평소의 간격 반복 일정에 반영됩니다.
 - Lichess 또는 Chess.com 계정만 있는 상대를 대비하려면 [[page:library]]에서 {{label:Library.OnlineOpponent}}을(를) 클릭해 계정을 조회하고 대국을 다운로드한 뒤 {{label:Home.Personal.Preparation}} 탭에서 바로 선수 카드를 여세요(같은 계정을 다시 입력하면 다시 다운로드하지 않고 바로 열립니다).

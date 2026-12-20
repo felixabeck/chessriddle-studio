@@ -42,7 +42,7 @@ import {
 } from "@/utils/gameReview";
 import type { ReportSummary } from "@/utils/treeReducer";
 import classes from "./AnalysisPanel.module.css";
-import { ExplainedLabel } from "./ExplainedLabel";
+import { ExplainedLabel } from "@/components/common/ExplainedLabel";
 import { reportEngineFailure } from "./engineFailure";
 import {
   buildExplainQuestion,

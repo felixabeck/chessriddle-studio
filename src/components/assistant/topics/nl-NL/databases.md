@@ -2,7 +2,7 @@
 id: databases
 title: Databases, verkenner, zoeken op stelling, spelers en toernooien
 summary: Voeg partijdatabases toe of download ze, kies een referentiedatabase, zoek stellingen in de verkenner en blader door partijen, spelers en toernooien.
-source: c4648efa1bb712ff
+source: 92c2b8e3ebea2077
 ---
 
 Databases staan in [[page:library]] ({{label:SideBar.Library}}) naast je PGN-bestanden en worden bewaard in [[setting:databases-directory]].
@@ -33,7 +33,7 @@ Vergelijk in de tab {{label:Home.Personal.Preparation}} van een speler zijn of h
 - Kies de kleur van de tegenstander, de periode {{label:Databases.OpeningTree.Since}} en (bij gekoppelde onlineaccounts) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} of {{label:Databases.Preparation.Both}}. Klik op {{label:Databases.Preparation.Refresh}} om opnieuw te vergelijken, of klik op {{label:Databases.OpeningTree.Prepare}} om de beginstelling op een analysebord te openen met de kleur en de periode {{label:Databases.OpeningTree.Since}} van die tab.
 - Verhoog {{label:Databases.Preparation.MinGames}} om varianten en gaten te verbergen die de tegenstander maar zelden speelde; je bestand klapt die varianten in en de training laat ze weg.
 - Bekijk de varianten die de tegenstander speelt en {{label:Databases.Preparation.GapsTitle}}. Klik op een rij om je repertoirebestand bij die stelling te openen met de andere zijvarianten verborgen; wissel in de kop van de notatie tussen {{label:Notation.PreparationOpponentLines}} en {{label:Notation.PreparationAllLines}}.
-- De varianten zijn gegroepeerd op de eerste zet van de tegenstander, de waarschijnlijkste eerst. {{label:Databases.Preparation.ColumnChance}} geeft aan hoe waarschijnlijk een stelling op het bord komt als je je repertoire speelt; nieuwere partijen tellen zwaarder. De periode {{label:Databases.Preparation.PeriodAuto}} neemt de laatste 3 jaar, en meer als er weinig partijen zijn.
+- De varianten zijn gegroepeerd op de eerste zet van de tegenstander, de waarschijnlijkste eerst. {{label:Databases.Preparation.ColumnChance}} geeft aan hoe waarschijnlijk een stelling op het bord komt als je je repertoire speelt; nieuwere partijen tellen zwaarder. De periode {{label:Databases.Preparation.PeriodAuto}} neemt de laatste 3 jaar. Bij minder dan 20 partijen neemt die 5 jaar en daarna alle partijen.
 - Haal het vinkje weg bij een eerste zet of een variant die je niet wilt trainen. Een eerste zet die de tegenstander jaren geleden heeft opgegeven, begint zonder vinkje. Bevat je repertoire meerdere antwoorden, kies dan het jouwe onder {{label:Databases.Preparation.YourMove}}.
 - Stel de minuten in en kies onder {{label:Databases.Preparation.Scope}} wat je wilt trainen, en start. De training vraagt je zet in de stellingen die in de partijen van de tegenstander voorkwamen, de waarschijnlijkste eerst. Resterende tijd gaat naar de meest gespeelde antwoorden uit je referentiedatabase. Je antwoorden tellen mee voor het normale herhalingsschema.
 - Heeft een tegenstander alleen een Lichess- of Chess.com-account, klik dan op {{label:Library.OnlineOpponent}} in [[page:library]] om het account op te zoeken, de partijen te downloaden en de kaart meteen op de tab {{label:Home.Personal.Preparation}} te openen (voer je hetzelfde account nogmaals in, dan opent de kaart zonder opnieuw te downloaden).

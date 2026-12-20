@@ -2,7 +2,7 @@
 id: databases
 title: データベース、エクスプローラー、局面検索、プレイヤー、大会
 summary: 対局データベースを追加・ダウンロードし、参照データベースを選び、エクスプローラーで局面を検索し、対局、プレイヤー、大会を見ます。
-source: c4648efa1bb712ff
+source: 92c2b8e3ebea2077
 ---
 
 データベースは、PGN ファイルと一緒に [[page:library]]（{{label:SideBar.Library}}）にあり、[[setting:databases-directory]] に保存されます。
@@ -33,7 +33,7 @@ source: c4648efa1bb712ff
 - 相手の色、「{{label:Databases.OpeningTree.Since}}」の期間、（オンラインアカウントを関連付けている場合は）「{{label:Databases.OpeningTree.OverTheBoard}}」「{{label:Databases.OpeningTree.Online}}」「{{label:Databases.Preparation.Both}}」を選びます。「{{label:Databases.Preparation.Refresh}}」をクリックすると、もう一度比較します。「{{label:Databases.OpeningTree.Prepare}}」をクリックすると、このタブの色と「{{label:Databases.OpeningTree.Since}}」の期間で、開始局面を分析盤に開きます。
 - 「{{label:Databases.Preparation.MinGames}}」を上げると、相手がまれにしか指さなかった手順と抜けが隠れます。ファイルではその手順が折りたたまれ、練習にも含まれません。
 - 相手が指す手順と「{{label:Databases.Preparation.GapsTitle}}」を確認します。行をクリックすると、ほかの枝の手順を隠した状態で、レパートリーのファイルがその局面で開きます。棋譜の見出しで「{{label:Notation.PreparationOpponentLines}}」と「{{label:Notation.PreparationAllLines}}」を切り替えます。
-- 手順は相手の初手ごとにまとめられ、可能性の高いものから並びます。「{{label:Databases.Preparation.ColumnChance}}」は、自分のレパートリーどおりに指したときにその局面になる可能性を示し、新しい対局ほど重く数えます。期間の「{{label:Databases.Preparation.PeriodAuto}}」は直近 3 年を使い、対局が少なければさらにさかのぼります。
+- 手順は相手の初手ごとにまとめられ、可能性の高いものから並びます。「{{label:Databases.Preparation.ColumnChance}}」は、自分のレパートリーどおりに指したときにその局面になる可能性を示し、新しい対局ほど重く数えます。期間の「{{label:Databases.Preparation.PeriodAuto}}」は直近 3 年を使います。20 局に満たない場合は 5 年、それでも足りなければすべての対局を使います。
 - 練習しない初手や手順はチェックを外します。相手が何年も前にやめた初手は、最初からチェックが外れています。レパートリーに応手が複数あるときは、「{{label:Databases.Preparation.YourMove}}」で自分の手を選びます。
 - 時間と「{{label:Databases.Preparation.Scope}}」を決めて開始します。相手の対局で現れた局面で自分の手を問い、可能性の高いものから出題します。残った時間は、参照データベースで最もよく指される応手に使います。回答は、通常の間隔反復の予定に反映されます。
 - Lichess または Chess.com のアカウントしかない相手に備えるには、[[page:library]] で「{{label:Library.OnlineOpponent}}」をクリックします。アカウントを探して対局をダウンロードし、カードを「{{label:Home.Personal.Preparation}}」タブで直接開きます（同じアカウントをもう一度入力すると、ダウンロードし直さずに開きます）。

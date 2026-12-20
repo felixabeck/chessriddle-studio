@@ -11,6 +11,11 @@
   composes: since from "./PlayerCardTab.module.css";
 }
 
+/* Wraps under its option instead of widening the list. */
+.periodHint {
+  max-width: 14rem;
+}
+
 .actions {
   composes: actions from "./PlayerCardTab.module.css";
 }
@@ -83,6 +88,12 @@
 
 .table th:nth-last-child(1) {
   width: 10%;
+}
+
+/* In a narrow card the icon goes below the word instead of out of the table. */
+.chanceHeading {
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .table .tick {

@@ -1,6 +1,8 @@
 import {
   Alert,
   Button,
+  CheckIcon,
+  Combobox,
   Group,
   Select,
   SegmentedControl,
@@ -54,6 +56,8 @@ import {
   parsePreparationMinGames,
   preparationStartDate,
   AUTO_FIRST_PERIOD,
+  AUTO_PERIOD_MIN_GAMES,
+  AUTO_PERIODS,
   type PreparationPeriod,
   type PreparationGroup,
 } from "@/utils/opponentPreparation";
@@ -61,6 +65,7 @@ import { preparationTargets, sessionSize, type PreparationScope } from "@/utils/
 import { startPreparationRun } from "@/utils/startPreparationRun";
 import { createTab, findChapterTab, findTreeTab, runTabCreation } from "@/utils/tabs";
 import {
+  automaticPeriodLabel,
   opponentPeriodLabel,
   preparationPeriodLabel,
   preparationPeriodToValue,
@@ -356,8 +361,16 @@ export default function PlayerPreparation({
   const bothLabel = t("Databases.Preparation.Both", { defaultValue: "Both" });
   const periodOptions = PERIOD_OPTIONS.map((option) => ({
     value: preparationPeriodToValue(option),
-    label: preparationPeriodLabel(option, t),
+    label:
+      option === "auto" && period === "auto" && state.kind === "ready"
+        ? automaticPeriodLabel(state.preparation.period, t)
+        : preparationPeriodLabel(option, t),
   }));
+  // Wide enough for every window "Automatic" may take, so the controls stay in place once it has.
+  const periodFit = fitSelectProps([
+    ...periodOptions,
+    ...AUTO_PERIODS.map((taken) => automaticPeriodLabel(taken, t)),
+  ]);
   const searchedPeriod =
     state.kind === "ready"
       ? state.preparation.period
@@ -410,7 +423,24 @@ export default function PlayerPreparation({
             change({ period: valueToPreparationPeriod(value) });
           }}
           data={periodOptions}
-          {...fitSelectProps(periodOptions)}
+          {...periodFit}
+          renderOption={({ option, checked }) => (
+            <>
+              {checked && <CheckIcon className={Combobox.classes.optionsDropdownCheckIcon} />}
+              <div>
+                {option.label}
+                {option.value === "auto" && (
+                  <Text size="xs" c="dimmed" className={classes.periodHint}>
+                    {t("Databases.Preparation.PeriodAutoHint", {
+                      years: AUTO_FIRST_PERIOD,
+                      games: AUTO_PERIOD_MIN_GAMES,
+                    })}
+                  </Text>
+                )}
+              </div>
+            </>
+          )}
+          data-preparation-period
         />
         <Select
           className={classes.toolbarSelect}
@@ -587,10 +617,9 @@ export default function PlayerPreparation({
 
           <Text size="sm" c="dimmed" className="wrap-anywhere" data-preparation-summary>
             {t("Databases.Preparation.Summary", {
-              defaultValue: "{{name}} as {{color}} ({{period}}) · {{count}} games",
+              defaultValue: "{{name}} as {{color}} · {{count}} games",
               name: shortName,
               color: opponentColorName,
-              period: opponentPeriodLabel(searchedPeriod, t),
               count: activeView.total,
             })}
             {period === "auto" && searchedPeriod !== AUTO_FIRST_PERIOD && (

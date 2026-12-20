@@ -54,9 +54,12 @@ export type PreparationSource = "otb" | "online" | "both";
 /** "auto" takes the newest games and reaches further back while they are too few. */
 export type PreparationPeriod = OpponentPeriod | "auto";
 /** The windows "auto" tries, newest first; the last one is taken whatever it holds. */
-const AUTO_PERIODS = [3, 5, null] as const satisfies readonly OpponentPeriod[];
-/** The window "auto" takes when it holds enough games. */
-export const AUTO_FIRST_PERIOD: OpponentPeriod = AUTO_PERIODS[0];
+export const AUTO_PERIODS = [3, 5, null] as const satisfies readonly OpponentPeriod[];
+/**
+ * The window "auto" takes when it holds enough games. The Slavic texts of `PeriodAutoHint` use the
+ * plural form for 2 to 4 years.
+ */
+export const AUTO_FIRST_PERIOD = AUTO_PERIODS[0];
 /** With fewer games from the starting position "auto" takes the next window. */
 export const AUTO_PERIOD_MIN_GAMES = 20;
 

@@ -1992,6 +1992,7 @@ finding ids and date.
 - **Ruled out:** Training everything below his lines by default; it stays as a choice. A generated preparation file.
 - **Supersedes:** in "2026-11-24 — Opponent preparation against the user's own repertoire, without AI", the order by how often he reached a line and the preparation that is not kept. Games and last date stay beside every chance.
 - **Decided by the implementing session (not Felix's words):** a third scope "Only his lines", without filling the time; the notation still never folds a file's main continuation; the minutes of a preparation are its own and no longer change the daily training; the training box stands above the lists. Technical record: `d-20261220-06` to `d-20261220-09`.
+- **Added the same day, after Felix asked "What does automatic mean? … should we explain this somehow?" and then ordered "Do everything as you recommend":** the period control names the window it took ("Automatic (3 years)") and its open list states the rule with the 20 games; the summary line no longer repeats the period; the "Chance" heading explains the percentage, because "1 of 22 games" beside "98 %" looked like a mistake.
 - **Date:** 2026-12-20.
 
 ## 2026-12-20 — Indonesian, Japanese and Hindi follow together

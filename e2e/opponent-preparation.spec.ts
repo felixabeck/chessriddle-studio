@@ -62,6 +62,29 @@ test("opponent-preparation: lists lines and gaps and opens a line at its positio
     await firstMove.click();
     await expect(start).toContainText("Train 5 positions");
 
+    // The period names the window it took, and its list explains the rule.
+    const period = prep.locator("[data-preparation-period]");
+    await expect(period).toHaveValue("Automatic (3 years)");
+    await period.click();
+    await expect(page.getByRole("option", { name: /^Automatic \(3 years\)/ })).toContainText(
+        "Last 3 years, or further back if there are fewer than 20 games",
+    );
+    await expect(preview).toHaveScreenshot("opponent-preparation-period-list.png");
+    await page.keyboard.press("Escape");
+
+    const chance = prep.getByRole("button", { name: "Chance", exact: true }).first();
+    const chanceFits = await chance.evaluate(
+        (heading) =>
+            heading.querySelector("svg")!.getBoundingClientRect().right <=
+            heading.closest("table")!.getBoundingClientRect().right,
+    );
+    expect(chanceFits).toBe(true);
+    await chance.hover();
+    await expect(page.getByRole("tooltip")).toContainText("Newer games count more.");
+    await expect(preview).toHaveScreenshot("opponent-preparation-chance-hint.png");
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+
     // Raising the minimum drops the gap played in only 4 games, without a new search.
     const minGames = prep.getByRole("textbox", { name: "Minimum games", exact: true });
     await minGames.click();

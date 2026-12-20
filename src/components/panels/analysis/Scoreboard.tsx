@@ -11,7 +11,7 @@ import {
 import type { GameStats } from "@/utils/chess";
 import type { GameHeaders } from "@/utils/treeReducer";
 import classes from "./AnalysisPanel.module.css";
-import { ExplainedLabel } from "./ExplainedLabel";
+import { ExplainedLabel } from "@/components/common/ExplainedLabel";
 
 const NO_VALUE = "–";
 

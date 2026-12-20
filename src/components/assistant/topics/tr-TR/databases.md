@@ -2,7 +2,7 @@
 id: databases
 title: Veritabanları, gezgin, konum arama, oyuncular ve turnuvalar
 summary: Oyun veritabanları ekleme veya indirme, referans veritabanı seçme, gezginde konum arama ve oyunları, oyuncuları ve turnuvaları inceleme.
-source: c4648efa1bb712ff
+source: 92c2b8e3ebea2077
 ---
 
 Veritabanları PGN dosyalarınızla birlikte [[page:library]] ({{label:SideBar.Library}}) içinde yer alır ve [[setting:databases-directory]] konumunda saklanır.
@@ -33,7 +33,7 @@ Bir oyuncunun kartında oyunlarını repertuvar dosyalarınızla karşılaştır
 - Rakibin rengini, {{label:Databases.OpeningTree.Since}} dönemini ve (bağlı çevrimiçi hesaplar varsa) {{label:Databases.OpeningTree.OverTheBoard}}, {{label:Databases.OpeningTree.Online}} veya {{label:Databases.Preparation.Both}} seçeneğini belirleyin. Karşılaştırmayı yeniden çalıştırmak için {{label:Databases.Preparation.Refresh}} düğmesine tıklayın veya bu sekmenin rengini ve {{label:Databases.OpeningTree.Since}} dönemini kullanarak başlangıç konumunu analiz tahtasında açmak için {{label:Databases.OpeningTree.Prepare}} düğmesine tıklayın.
 - Rakibin yalnızca nadiren oynadığı varyantları ve boşlukları gizlemek için {{label:Databases.Preparation.MinGames}} değerini artırın; dosyanız bu varyantları katlar ve antrenman onları dışarıda bırakır.
 - Rakibin oynadığı varyantları ve {{label:Databases.Preparation.GapsTitle}} listesini inceleyin. Repertuvar dosyanızı o konumda diğer yan varyantlar gizli olarak açmak için bir satıra tıklayın; notasyon başlığında {{label:Notation.PreparationOpponentLines}} ile {{label:Notation.PreparationAllLines}} arasında geçiş yapın.
-- Varyantlar rakibin ilk hamlesine göre gruplanır, en olası olanlar önce gelir. {{label:Databases.Preparation.ColumnChance}}, repertuvarını oynadığında bir konumun ne kadar olası olduğunu gösterir; yeni oyunlar daha çok sayılır. {{label:Databases.Preparation.PeriodAuto}} dönemi son 3 yılı, az oyun varsa daha fazlasını alır.
+- Varyantlar rakibin ilk hamlesine göre gruplanır, en olası olanlar önce gelir. {{label:Databases.Preparation.ColumnChance}}, repertuvarını oynadığında bir konumun ne kadar olası olduğunu gösterir; yeni oyunlar daha çok sayılır. {{label:Databases.Preparation.PeriodAuto}} dönemi son 3 yılı alır. 20 oyundan az varsa 5 yılı, sonra tüm oyunları alır.
 - Çalışmak istemediğin bir ilk hamlenin ya da varyantın işaretini kaldır. Rakibin yıllar önce bıraktığı bir ilk hamle başta işaretsizdir. Repertuvarında birden çok yanıt varsa seninkini {{label:Databases.Preparation.YourMove}} altında seç.
 - Dakikaları ve {{label:Databases.Preparation.Scope}} altında neyi çalışacağını belirle, sonra başlat. Antrenman, rakibin oyunlarının ulaştığı konumlarda senin hamleni sorar, en olası olanlar önce gelir. Kalan süre referans veritabanındaki en yaygın yanıtlara gider. Yanıtların normal aralıklı tekrar takvimini günceller.
 - Yalnızca Lichess veya Chess.com hesabı olan bir rakibe hazırlanmak için [[page:library]] içinde {{label:Library.OnlineOpponent}} düğmesine tıklayarak hesabını arayın, oyunlarını indirin ve kartını doğrudan {{label:Home.Personal.Preparation}} sekmesinde açın (aynı hesabı tekrar girdiğinizde yeniden indirmeden açılır).

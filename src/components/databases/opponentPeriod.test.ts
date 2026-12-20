@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import { describe, expect, test } from "vitest";
 import { OPPONENT_PERIODS } from "@/state/opponentLinks";
 import {
+    automaticPeriodLabel,
     opponentPeriodLabel,
     opponentPeriodOptions,
     opponentPeriodToValue,
@@ -46,5 +47,13 @@ describe("opponentPeriod helpers", () => {
         expect(valueToOpponentPeriod("auto")).toBe(3);
         expect(preparationPeriodLabel("auto", t)).toBe("Databases.Preparation.PeriodAuto");
         expect(preparationPeriodLabel(5, t)).toBe("Databases.OpeningTree.FiveYears");
+    });
+
+    test("the automatic period names the window it took", () => {
+        const withCount = ((key: string, values?: { count: number }) =>
+            values ? `${key}:${values.count}` : key) as unknown as TFunction;
+        expect(automaticPeriodLabel(3, withCount)).toBe("Databases.Preparation.PeriodAutoYears:3");
+        expect(automaticPeriodLabel(5, withCount)).toBe("Databases.Preparation.PeriodAutoYears:5");
+        expect(automaticPeriodLabel(null, withCount)).toBe("Databases.Preparation.PeriodAutoAll");
     });
 });

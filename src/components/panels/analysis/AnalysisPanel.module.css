@@ -160,39 +160,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Explained labels (O8). */
-.explainedTrigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-size: inherit;
-  font-weight: inherit;
-  line-height: inherit;
-  color: inherit;
-  border-radius: var(--cf-radius-xs);
-  cursor: help;
-  text-align: center;
-  max-width: 100%;
-}
-
-.explainedTriggerXs {
-  font-size: var(--mantine-font-size-xs);
-}
-
-.explainedTriggerDimmed {
-  color: var(--mantine-color-dimmed);
-}
-
-.explainedTrigger:focus-visible {
-  outline: 2px solid var(--cf-ring);
-  outline-offset: 2px;
-}
-
-.infoIcon {
-  flex-shrink: 0;
-  color: var(--mantine-color-dimmed);
-}
-
 /* The Evaluation heading above the report chart keeps its own width in the column. */
 .chartHeading {
   align-self: flex-start;

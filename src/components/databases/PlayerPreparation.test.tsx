@@ -1558,7 +1558,7 @@ describe("PlayerPreparation", () => {
         container.querySelector<HTMLInputElement>('[data-preparation-toolbar] input[value="white"]')
           ?.checked,
       ).toBe(true);
-      expect(periodInput().value).toBe("Databases.Preparation.PeriodAuto");
+      expect(periodInput().value).toBe("Databases.Preparation.PeriodAutoYears(count=3)");
       expect(
         container.querySelector<HTMLInputElement>('[data-preparation-source] input[value="otb"]')
           ?.checked,

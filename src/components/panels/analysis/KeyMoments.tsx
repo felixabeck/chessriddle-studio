@@ -29,7 +29,7 @@ import { formatMoveNumber } from "@/utils/format";
 import { formatMistakeKind } from "@/utils/gameReview";
 import { formatScore } from "@/utils/score";
 import classes from "./AnalysisPanel.module.css";
-import { ExplainedLabel } from "./ExplainedLabel";
+import { ExplainedLabel } from "@/components/common/ExplainedLabel";
 
 // The join moved to `src/utils/gameReview.ts` (step 4, K2); re-exported for this panel's callers.
 export { buildKeyMomentItems, type KeyMomentItem } from "@/utils/gameReview";

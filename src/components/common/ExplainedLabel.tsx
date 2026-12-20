@@ -1,8 +1,8 @@
 import { UnstyledButton } from "@mantine/core";
 import cx from "clsx";
 import { Info } from "lucide-react";
-import { ExplanationTooltip, useExplanationOpen } from "@/components/common/ExplanationTooltip";
-import classes from "./AnalysisPanel.module.css";
+import { ExplanationTooltip, useExplanationOpen } from "./ExplanationTooltip";
+import classes from "./ExplainedLabel.module.css";
 
 interface ExplainedLabelProps {
   label: string;
@@ -30,15 +30,15 @@ export function ExplainedLabel({
       <UnstyledButton
         type="button"
         className={cx(
-          classes.explainedTrigger,
-          size === "xs" && classes.explainedTriggerXs,
-          dimmed && classes.explainedTriggerDimmed,
+          classes.trigger,
+          size === "xs" && classes.xs,
+          dimmed && classes.dimmed,
           className,
         )}
         {...triggerProps}
       >
         <span>{label}</span>
-        <Info size={13} aria-hidden="true" className={classes.infoIcon} />
+        <Info size={13} aria-hidden="true" className={classes.icon} />
       </UnstyledButton>
     </ExplanationTooltip>
   );
