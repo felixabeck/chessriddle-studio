@@ -30,6 +30,7 @@ import {
 } from "@/utils/treeReducer";
 import { INITIAL_FEN } from "chessops/fen";
 import { repertoireColorOf, type RepertoireColor } from "@/state/repertoireColorRule";
+import { isTrainingPaused } from "@/utils/trainingPause";
 
 export type { RepertoireColor };
 
@@ -53,6 +54,8 @@ export type DocumentGame = {
     inTree: boolean;
     /** Why a usable game is not part of the tree: the other colour or another start position. */
     outside?: "color" | "start";
+    /** Its `[Training "paused"]` tag leaves it out of automatic training (`trainingPause.ts`). */
+    trainingPaused: boolean;
 };
 
 export type DocumentBound = "games" | "bytes" | RepertoireMergeRefusalReason;
@@ -141,6 +144,7 @@ export function buildDocument(
             usable: unusable === undefined && tree !== undefined,
             ...(unusable ? { reason: unusable } : {}),
             inTree: false,
+            trainingPaused: tree !== undefined && isTrainingPaused(tree.headers),
         };
     });
     const color = repertoireColorOf(games);

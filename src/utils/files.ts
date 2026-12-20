@@ -13,13 +13,18 @@ import type {
     FileWorkspaceDescriptor,
     FileWorkspaceHandle,
     GameNamesEdit,
+    GameStampRef,
     PgnBatch,
     PgnBatchResult,
     WorkspaceFileContent,
     WriteExpectation,
     WriteStamp,
 } from "@/bindings";
-import { fileWorkspaceAtom, fileWorkspaceDisplayNameAtom } from "@/state/atoms";
+import {
+    fileWorkspaceAtom,
+    fileWorkspaceDisplayNameAtom,
+    trainingPauseRevisionAtom,
+} from "@/state/atoms";
 import { beginFileWrite } from "@/state/fileFreshness";
 import { isAbsentHeader } from "@/state/gameSignature";
 import { parsePGN } from "./chess";
@@ -205,6 +210,28 @@ export async function setFileGameSection(
     return withFileWrite(handle, () =>
         tauri.setGameSection(handle, gameNumber, section, stamp, revision),
     );
+}
+
+/**
+ * Pauses or resumes the training of the named chapters, or of every chapter when `games` is
+ * null, in one write of the file at `revision`. A `null` revision or stamps in the result means
+ * written but not read back: the caller refreshes. Every call moves `trainingPauseRevisionAtom`.
+ */
+export async function setFileTrainingPaused(
+    handle: FileWorkspaceHandle,
+    revision: string,
+    games: GameStampRef[] | null,
+    paused: boolean,
+): Promise<PgnBatchResult> {
+    try {
+        return await withFileWrite(handle, () =>
+            tauri.setTrainingPaused(handle, revision, games, paused),
+        );
+    } finally {
+        // Due counts, pause labels and preparations read the pause again, also after a refusal,
+        // which can follow a change made elsewhere.
+        getDefaultStore().set(trainingPauseRevisionAtom, (count) => count + 1);
+    }
 }
 
 /** Renames one game in place: only its White, Black and Event tags change. */

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     setGameSection: vi.fn(),
     setGameOrientation: vi.fn(),
     setGameNames: vi.fn(),
+    setTrainingPaused: vi.fn(),
     issueFileWorkspace: vi.fn(),
     getDefaultFileWorkspace: vi.fn(),
     parsePGN: vi.fn(),
@@ -43,7 +44,11 @@ vi.mock("@/utils/chess", async (importOriginal) => {
 import { TauriCommandError } from "@/platform/tauri";
 import type { FileWorkspaceHandle, WorkspaceUnread, WriteStamp } from "@/bindings";
 import { defaultGame, makePgn } from "chessops/pgn";
-import { fileWorkspaceAtom, fileWorkspaceDisplayNameAtom } from "@/state/atoms";
+import {
+    fileWorkspaceAtom,
+    fileWorkspaceDisplayNameAtom,
+    trainingPauseRevisionAtom,
+} from "@/state/atoms";
 import {
     getFileFreshness,
     removeFileFreshness,
@@ -61,6 +66,7 @@ import {
     sameGameIdentity,
     setFileGameNames,
     setFileGameOrientation,
+    setFileTrainingPaused,
     writeDefaultFileWorkspace,
     writeFileGame,
 } from "./files";
@@ -608,19 +614,25 @@ const tagWrites = {
         native: () => mocks.setGameOrientation,
         write: (handle: FileWorkspaceHandle) =>
             setFileGameOrientation(handle, 0, "black", "stamp", "r1"),
-        value: "black",
+        args: (handle: FileWorkspaceHandle) => [handle, 0, "black", "stamp", "r1"],
     },
     setFileGameNames: {
         native: () => mocks.setGameNames,
         write: (handle: FileWorkspaceHandle) =>
             setFileGameNames(handle, 0, renamedNames, "stamp", "r1"),
-        value: renamedNames,
+        args: (handle: FileWorkspaceHandle) => [handle, 0, renamedNames, "stamp", "r1"],
+    },
+    setFileTrainingPaused: {
+        native: () => mocks.setTrainingPaused,
+        write: (handle: FileWorkspaceHandle) => setFileTrainingPaused(handle, "r1", null, true),
+        args: (handle: FileWorkspaceHandle) => [handle, "r1", null, true],
     },
 };
 
 test.each(
-    (["setFileGameOrientation", "setFileGameNames"] as const).flatMap((helper) =>
-        (["success", "rejection"] as const).map((outcome) => [helper, outcome] as const),
+    (["setFileGameOrientation", "setFileGameNames", "setFileTrainingPaused"] as const).flatMap(
+        (helper) =>
+            (["success", "rejection"] as const).map((outcome) => [helper, outcome] as const),
     ),
 )("%s tracks the write through %s and releases it afterward", async (helper, outcome) => {
     const tagWrite = tagWrites[helper];
@@ -657,13 +669,7 @@ test.each(
         );
         focus();
         await flushPromises();
-        expect(tagWrite.native()).toHaveBeenCalledExactlyOnceWith(
-            handle,
-            0,
-            tagWrite.value,
-            "stamp",
-            "r1",
-        );
+        expect(tagWrite.native()).toHaveBeenCalledExactlyOnceWith(...tagWrite.args(handle));
         expect(fileRevision).not.toHaveBeenCalled();
 
         let expectedOutcome:
@@ -685,6 +691,29 @@ test.each(
     } finally {
         stop();
     }
+});
+
+test("setFileTrainingPaused names the chapters and moves the pause counter, also on a refusal", async () => {
+    const handle: FileWorkspaceHandle = { id: { id: "pause" }, kind: "fileWorkspace" };
+    const games = [{ n: 1, stamp: "s1" }];
+    const bumps = () =>
+        mocks.storeSet.mock.calls.filter(([atom]) => atom === trainingPauseRevisionAtom);
+    mocks.storeSet.mockClear();
+
+    mocks.setTrainingPaused.mockResolvedValueOnce({ revision: "r2", stamps: ["s"] });
+    await expect(setFileTrainingPaused(handle, "r1", games, true)).resolves.toEqual({
+        revision: "r2",
+        stamps: ["s"],
+    });
+    expect(mocks.setTrainingPaused).toHaveBeenLastCalledWith(handle, "r1", games, true);
+    expect(bumps()).toHaveLength(1);
+    expect(bumps()[0][1](4)).toBe(5);
+
+    const refusal = new Error("stale");
+    mocks.setTrainingPaused.mockRejectedValueOnce(refusal);
+    await expect(setFileTrainingPaused(handle, "r1", null, false)).rejects.toBe(refusal);
+    expect(mocks.setTrainingPaused).toHaveBeenLastCalledWith(handle, "r1", null, false);
+    expect(bumps()).toHaveLength(2);
 });
 
 describe("ensureFileWorkspace", () => {

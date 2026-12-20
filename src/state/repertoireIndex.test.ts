@@ -26,6 +26,7 @@ const {
     repertoireContext,
     repertoireContextWith,
     resetRepertoireIndexForTests,
+    withoutPausedChapters,
 } = await import("./repertoireIndex");
 
 const workspace = {
@@ -1094,4 +1095,53 @@ describe("the Coach's look-up tells a position's notes and arrows", () => {
         const { text } = await look(['[Event "A"]\n\n1. e4 e5 2. Nf3 {Why.} *'], AFTER_E4_E5);
         expect(withoutCodes(text)).toBe('Repertoire file "Dutch", chapter "A":\n2. Nf3 {Why.}');
     });
+});
+
+test("a chapter's training tag is indexed from its PGN and follows a new revision", async () => {
+    games.Vienna = [
+        '[Training "paused"]\n\n1. e4 e5 2. Nc3 Nf6 *',
+        '[Training " PAUSED "]\n\n1. e4 e5 2. Nc3 Bc5 *',
+        '[Training "later"]\n\n1. e4 e5 2. Nc3 Nc6 *',
+        "1. e4 e5 2. Nc3 d6 *",
+    ];
+    serve([file("Vienna", "repertoire", 4)]);
+    await refreshRepertoireIndex(workspace);
+    const paused = () =>
+        readRepertoireIndex(workspace)!.files[0].chapters.map((chapter) => chapter.trainingPaused);
+    expect(paused()).toEqual([true, true, undefined, undefined]);
+
+    games.Vienna = games.Vienna.map((pgn) => pgn.replace(/\[Training "[^"]*"\]\n\n/, ""));
+    revisions.Vienna = "r2";
+    await refreshRepertoireIndex(workspace);
+    expect(paused()).toEqual([undefined, undefined, undefined, undefined]);
+});
+
+test("without its paused chapters a file keeps the whole file's colour", async () => {
+    games.Mixed = [
+        '[Orientation "black"]\n[Training "paused"]\n\n1. e4 c5 *',
+        '[Orientation "black"]\n[Training "paused"]\n\n1. d4 Nf6 *',
+        '[Orientation "white"]\n\n1. e4 e5 2. Nf3 *',
+        "1. e4 c6 *",
+    ];
+    serve([file("Mixed", "repertoire", 4)]);
+    await refreshRepertoireIndex(workspace);
+    const indexed = readRepertoireIndex(workspace)!.files[0];
+    expect(indexedRepertoireColor(indexed)).toBe("black");
+
+    const active = withoutPausedChapters(indexed)!;
+    expect(active.chapters.map((chapter) => chapter.chapter)).toEqual([2, 3]);
+    // Alone, the remaining chapters would vote white; the file stays black.
+    expect(indexedRepertoireColor(active)).toBe("black");
+    expect(withoutPausedChapters({ ...indexed, chapters: indexed.chapters.slice(2) })).toEqual({
+        ...indexed,
+        chapters: indexed.chapters.slice(2),
+    });
+
+    games.Mixed = games.Mixed.slice(0, 2);
+    revisions.Mixed = "r2";
+    serve([file("Mixed", "repertoire", 2)]);
+    await refreshRepertoireIndex(workspace);
+    expect(withoutPausedChapters(readRepertoireIndex(workspace)!.files[0])).toBeNull();
+    // A file without chapters has none left either.
+    expect(withoutPausedChapters({ ...indexed, chapters: [] })).toBeNull();
 });

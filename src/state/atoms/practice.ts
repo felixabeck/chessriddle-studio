@@ -14,6 +14,13 @@ import type { TimedRunCandidate, TrainingTarget } from "@/components/panels/prac
 
 export type { PracticeData } from "../practiceStorage";
 
+/**
+ * Counts this session's training pause and resume writes (`set_training_paused`). Due counts,
+ * pause labels and opponent preparations depend on it, so a write recomputes them; a pause
+ * written elsewhere (another device, a text editor) shows at their next read.
+ */
+export const trainingPauseRevisionAtom = atom(0);
+
 export const deckAtomFamily = atomFamily(
     (identity: PracticeFileDeckKey) =>
         initializeBeforeUse(createPracticeDeckAtom(identity), initializeRendererState),

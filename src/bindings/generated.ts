@@ -2404,6 +2404,19 @@ async setGameNames(file: FileWorkspaceHandle, n: number, names: GameNamesEdit, s
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Pauses or resumes the training of the named games, or of every game when `games` is absent,
+ * in one write of the file at `revision`. A game already in that state is kept byte for byte;
+ * when none changes nothing is written.
+ */
+async setTrainingPaused(file: FileWorkspaceHandle, revision: string, games: GameStampRef[] | null, paused: boolean) : Promise<Result<PgnBatchResult, ErrorPayload>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_training_paused", { file, revision, games, paused }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async downloadFile(id: string, url: string, destination: PathRef, filename: string, totalSize: number | null, jobId: string, integrity: ArtifactIntegrity) : Promise<Result<null, ErrorPayload>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("download_file", { id, url, destination, filename, totalSize, jobId, integrity }) };
@@ -4733,6 +4746,10 @@ export type GameSheetWrite =
 { kind: "failed"; sheetVersion: number }
 export type GameSignature = { white: string | null; black: string | null; event: string | null; site: string | null; date: string | null; round: string | null }
 export type GameSort = "id" | "date" | "newest" | "whiteElo" | "blackElo" | "plyCount" | "white" | "black" | "result" | "event" | "site" | "round" | "timeControl"
+/**
+ * A chapter a training-pause write names, with the stamp the caller read it at.
+ */
+export type GameStampRef = { n: number; stamp: string }
 export type GameState = { gameId: string; session: bigint; revision: bigint; status: GameStatus; initialFen: string; moves: GameMove[]; currentFen: string; ply: number; turn: string; whiteTime: bigint | null; blackTime: bigint | null; whitePlayer: string; blackPlayer: string }
 export type GameStatus = "playing" | { finished: { result: GameResult } }
 export type GameSummaryState = "reviewed" | "skipped" | "failed"
@@ -5700,7 +5717,7 @@ export type PersonalToolCancel = { turn: string; call: string }
 /**
  * Why the renderer could not answer, as the model reads it.
  */
-export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | "tooSlow" | "noRepertoire" | "reviewsUnavailable"
+export type PersonalToolErrorCode = "unavailable" | "notIndexed" | "notFound" | "tooSlow" | "noRepertoire" | "repertoirePaused" | "reviewsUnavailable"
 /**
  * The renderer's answer to one call.
  */

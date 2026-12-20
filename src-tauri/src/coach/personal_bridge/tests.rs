@@ -418,6 +418,12 @@ async fn failures_reach_the_model_as_codes_and_a_cancelled_turn_ends() {
         ),
         (
             Ok(PersonalToolOutcome::Error {
+                code: PersonalToolErrorCode::RepertoirePaused,
+            }),
+            "repertoirePaused",
+        ),
+        (
+            Ok(PersonalToolOutcome::Error {
                 code: PersonalToolErrorCode::NotFound,
             }),
             "notFound",

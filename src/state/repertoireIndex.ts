@@ -1,3 +1,4 @@
+import { isTrainingPaused } from "@/utils/trainingPause";
 import type { FileWorkspaceHandle, WorkspaceEntry } from "@/bindings";
 import { type FileMetadata, workspaceEntryToEntry } from "@/components/files/file";
 import { tauri } from "@/platform/tauri";
@@ -87,6 +88,8 @@ export type IndexedRepertoireChapter = {
      * colour does not vote. Absent means usable.
      */
     usable?: boolean;
+    /** Present when its `[Training "paused"]` tag leaves it out of automatic training. */
+    trainingPaused?: true;
     headers: RepertoireChapterHeaders;
     nodes: readonly RepertoireChapterNode[];
 };
@@ -118,6 +121,19 @@ export function indexedRepertoireColor(
     );
     indexedColors.set(file.chapters, color);
     return color;
+}
+
+/**
+ * The file without its paused chapters, for training and preparation; `null` when none is left.
+ * Its colour stays the whole file's, so pausing a chapter never turns the others' colour.
+ */
+export function withoutPausedChapters(file: IndexedRepertoireFile): IndexedRepertoireFile | null {
+    if (file.chapters.length === 0) return null;
+    if (!file.chapters.some((chapter) => chapter.trainingPaused)) return file;
+    const chapters = file.chapters.filter((chapter) => !chapter.trainingPaused);
+    if (chapters.length === 0) return null;
+    indexedColors.set(chapters, indexedRepertoireColor(file));
+    return { ...file, chapters };
 }
 
 /** Settled view of the workspace's repertoire index. */
@@ -342,6 +358,7 @@ async function indexFile(
             file.chapters.push({
                 chapter: game,
                 ...(scanResult.lossy ? { usable: false } : {}),
+                ...(isTrainingPaused(scanResult.headers) ? { trainingPaused: true as const } : {}),
                 headers: {
                     orientation: scanResult.headers.orientation,
                     start: scanResult.headers.start,

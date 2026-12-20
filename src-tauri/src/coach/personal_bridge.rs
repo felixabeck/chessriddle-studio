@@ -151,6 +151,8 @@ pub(crate) enum PersonalToolErrorCode {
     NotFound,
     TooSlow,
     NoRepertoire,
+    // Every repertoire chapter that would answer is paused for training.
+    RepertoirePaused,
     ReviewsUnavailable,
 }
 
@@ -583,6 +585,12 @@ fn error_code_result(code: PersonalToolErrorCode) -> String {
         PersonalToolErrorCode::NoRepertoire => coded_error_result(
             "noRepertoire",
             "The player has no repertoire files for this, or none could be read.",
+        ),
+        PersonalToolErrorCode::RepertoirePaused => coded_error_result(
+            "repertoirePaused",
+            "The player has paused the training of every repertoire chapter for this. Paused \
+             chapters stay in the repertoire but are left out of training and preparations \
+             until the player resumes them.",
         ),
         PersonalToolErrorCode::ReviewsUnavailable => coded_error_result(
             "reviewsUnavailable",

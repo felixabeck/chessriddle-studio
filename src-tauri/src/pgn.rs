@@ -3682,7 +3682,17 @@ pub(crate) enum AssembleSegment<'a> {
     },
     /// Validates, converts line endings to `eol`, and writes one game's text.
     Text { game_id: u32, pgn: &'a str },
+    /// Reads an existing game range from `source`, edits it, and writes the result like `Text`;
+    /// only this one game is held in memory.
+    Edited {
+        game_id: u32,
+        range: GameRange,
+        edit: &'a GameTextEdit,
+    },
 }
+
+/// An edit of one game's text, as `AssembleSegment::Edited` applies it.
+pub(crate) type GameTextEdit = dyn Fn(&[u8]) -> Result<Vec<u8>, Error> + Sync;
 
 pub(crate) struct AssembledGames {
     pub(crate) file: tempfile::NamedTempFile,
@@ -3928,6 +3938,21 @@ pub(crate) fn assemble_games<R: Read + Seek>(
                 assembled.write_all(&bytes)?;
                 *game_id
             }
+            AssembleSegment::Edited {
+                game_id,
+                range,
+                edit,
+            } => {
+                let source = source
+                    .as_deref_mut()
+                    .ok_or_else(|| Error::Conflict("PGN source is unavailable".into()))?;
+                let edited = edit(&read_range_bytes(source, *range, cancellation)?)?;
+                let text = std::str::from_utf8(&edited)
+                    .map_err(|_| malformed("edited PGN game is not valid UTF-8"))?;
+                let bytes = convert_and_validate_game_text(*game_id, text, eol, is_last_output)?;
+                assembled.write_all(&bytes)?;
+                *game_id
+            }
         };
         let end = assembled.as_file_mut().stream_position()?;
         written.push(WrittenSegment {
@@ -3980,7 +4005,6 @@ struct PreparedBatch {
     expected_count: usize,
     original_digest: String,
     output_digest: String,
-    changed: bool,
 }
 
 fn prepare_pgn_batch(
@@ -3989,7 +4013,7 @@ fn prepare_pgn_batch(
     file_size: u64,
     batch: &PgnBatch,
     cancellation: &CancellationToken,
-) -> Result<PreparedBatch, Error> {
+) -> Result<Option<PreparedBatch>, Error> {
     let count = games.len();
     let mut replacements: HashMap<usize, &PgnBatchReplace> =
         HashMap::with_capacity(batch.replace.len());
@@ -4100,16 +4124,17 @@ fn prepare_pgn_batch(
 
     let mut assembled = assemble_games(Some(source), prefix_end, eol, &segments, cancellation)?;
     let output_digest = streamed_digest(assembled.file.as_file_mut(), cancellation)?;
-    let changed = output_digest != original_digest;
-    Ok(PreparedBatch {
+    if output_digest == original_digest {
+        return Ok(None);
+    }
+    Ok(Some(PreparedBatch {
         assembled: assembled.file,
         deleted,
         appended: batch.append.len(),
         expected_count,
         original_digest,
         output_digest,
-        changed,
-    })
+    }))
 }
 
 fn read_all_game_stamps(
@@ -4179,10 +4204,62 @@ async fn apply_pgn_batch_core(
     revision: String,
     batch: PgnBatch,
     repository: PgnRepository,
+    rebind: PgnCapabilityRebind,
+) -> Result<PgnBatchResult, Error> {
+    if batch.replace.is_empty() && batch.delete.is_empty() && batch.append.is_empty() {
+        return rewrite_pgn_file(
+            lease,
+            resolved,
+            revision,
+            repository,
+            rebind,
+            "apply_pgn_batch",
+            None,
+        )
+        .await;
+    }
+    let prepare: PrepareRewrite = Box::new(move |source, games, file_size, token| {
+        prepare_pgn_batch(source, games, file_size, &batch, token)
+    });
+    rewrite_pgn_file(
+        lease,
+        resolved,
+        revision,
+        repository,
+        rebind,
+        "apply_pgn_batch",
+        Some(prepare),
+    )
+    .await
+}
+
+/// Builds a whole file's replacement from its current games at the pinned revision; `None` when
+/// the result would equal the file, so nothing is written.
+type PrepareRewrite = Box<
+    dyn FnOnce(
+            &mut crate::infra::inode_ownership::OwnedFile,
+            &[GameRange],
+            u64,
+            &CancellationToken,
+        ) -> Result<Option<PreparedBatch>, Error>
+        + Send,
+>;
+
+/// Replaces a PGN file in one atomic write under the practice and edit locks, after checking
+/// that it is still at `revision` and taking a version of it; returns the new revision and
+/// stamps, or the pinned ones when `prepare` is absent or changes nothing. A readback that fails
+/// after the write returns `None` for both: the write happened and the caller refreshes.
+async fn rewrite_pgn_file(
+    lease: OperationLease,
+    resolved: crate::infra::path_authority::ResolvedPath,
+    revision: String,
+    repository: PgnRepository,
     mut rebind: PgnCapabilityRebind,
+    operation_name: &'static str,
+    prepare: Option<PrepareRewrite>,
 ) -> Result<PgnBatchResult, Error> {
     let cancellation = lease.token();
-    crate::infra::operations::run_native_operation(lease, "apply_pgn_batch", async move {
+    crate::infra::operations::run_native_operation(lease, operation_name, async move {
         rebind.capture_binding()?;
         let practice_lock = repository.practice_mutation_lock(Some(&rebind))?;
         let _practice_guard = match &practice_lock {
@@ -4205,9 +4282,9 @@ async fn apply_pgn_batch_core(
             return Err(Error::StaleGame);
         }
         let count = games.len();
-        if batch.replace.is_empty() && batch.delete.is_empty() && batch.append.is_empty() {
+        let Some(prepare) = prepare else {
             return read_pinned_batch_result(&resolved, &rebind, &key, &games, &cancellation).await;
-        }
+        };
         capture_pgn_version(&repository, Some(&rebind), &resolved, count, &cancellation).await;
         let prepare_snapshot = resolved.pgn_snapshot()?;
         if snapshot_key(&prepare_snapshot) != key {
@@ -4218,12 +4295,12 @@ async fn apply_pgn_batch_core(
         let games_for_prepare = Arc::clone(&games);
         let prepared = BLOCKING_GATEWAY
             .spawn_cancellable(cancellation.clone(), move |token| {
-                prepare_pgn_batch(&mut source, &games_for_prepare, file_size, &batch, token)
+                prepare(&mut source, &games_for_prepare, file_size, token)
             })
             .await?;
-        if !prepared.changed {
+        let Some(prepared) = prepared else {
             return read_pinned_batch_result(&resolved, &rebind, &key, &games, &cancellation).await;
-        }
+        };
         let practice = repository.practice_file(Some(&rebind))?;
         let pending_id = if !prepared.deleted.is_empty() {
             if let Some((directory, file_id)) = &practice {
@@ -4261,7 +4338,7 @@ async fn apply_pgn_batch_core(
                 replacement: Some(PgnReplacement::Stream(prepared.assembled)),
                 expectation: None,
                 stale_on_snapshot_change: true,
-                operation_name: "apply_pgn_batch",
+                operation_name,
                 rebind: Some(rebind),
             },
             &repository,
@@ -4314,6 +4391,178 @@ async fn apply_pgn_batch_core(
         Ok(PgnBatchResult { revision, stamps })
     })
     .await
+}
+
+/// A chapter a training-pause write names, with the stamp the caller read it at.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GameStampRef {
+    pub n: u32,
+    pub stamp: String,
+}
+
+/// The tag that pauses a chapter's training: `[Training "paused"]`.
+const TRAINING_TAG: &str = "Training";
+const TRAINING_PAUSED: &str = "paused";
+
+/// Whether a game's opening tags pause its training: the last `Training` tag decides, its value
+/// trimmed and compared ignoring ASCII case, as the renderer reads it.
+fn training_paused_in(pgn: &[u8]) -> bool {
+    let text = crate::db::decode_pgn_lines(pgn);
+    let text: &str = &text;
+    opening_tag_pairs(text)
+        .into_iter()
+        .rev()
+        .find(|tag| &text[tag.name.clone()] == TRAINING_TAG)
+        .is_some_and(|tag| {
+            text[tag.value.clone()]
+                .trim()
+                .eq_ignore_ascii_case(TRAINING_PAUSED)
+        })
+}
+
+/// Pauses or resumes the training of the named games, or of every game when `games` is absent,
+/// in one write of the file at `revision`. A game already in that state is kept byte for byte;
+/// when none changes nothing is written.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_training_paused(
+    file: crate::infra::path_authority::FileWorkspaceHandle,
+    revision: String,
+    games: Option<Vec<GameStampRef>>,
+    paused: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<PgnBatchResult, Error> {
+    let lease = state.operations.accept("set_training_paused")?;
+    refuse_positional_collection_write(&state, &file)?;
+    let resolved = resolve_pgn(
+        &state,
+        &file,
+        crate::infra::path_authority::PathOperation::WritePgn,
+    )?;
+    let repository = state.pgn_repository.clone();
+    let rebind = PgnCapabilityRebind::new(state.pgn_path_authority.clone(), &file);
+    set_training_paused_core(lease, resolved, revision, games, paused, repository, rebind).await
+}
+
+async fn set_training_paused_core(
+    lease: OperationLease,
+    resolved: crate::infra::path_authority::ResolvedPath,
+    revision: String,
+    games: Option<Vec<GameStampRef>>,
+    paused: bool,
+    repository: PgnRepository,
+    rebind: PgnCapabilityRebind,
+) -> Result<PgnBatchResult, Error> {
+    let prepare: PrepareRewrite = Box::new(move |source, ranges, file_size, token| {
+        prepare_training_pause(source, ranges, file_size, games.as_deref(), paused, token)
+    });
+    rewrite_pgn_file(
+        lease,
+        resolved,
+        revision,
+        repository,
+        rebind,
+        "set_training_paused",
+        Some(prepare),
+    )
+    .await
+}
+
+/// The file with the training tag of the targeted games set to `paused`; `None` when every
+/// targeted game already is. A named game whose stamp differs is refused as stale.
+fn prepare_training_pause(
+    source: &mut (impl Read + Seek),
+    games: &[GameRange],
+    file_size: u64,
+    targets: Option<&[GameStampRef]>,
+    paused: bool,
+    cancellation: &CancellationToken,
+) -> Result<Option<PreparedBatch>, Error> {
+    let count = games.len();
+    let targeted: Vec<usize> = match targets {
+        None => (0..count).collect(),
+        Some(targets) => {
+            let mut seen = std::collections::HashSet::with_capacity(targets.len());
+            let mut targeted = Vec::with_capacity(targets.len());
+            for target in targets {
+                let stale = || {
+                    Error::PgnBatch(PgnBatchRefusal {
+                        game: target.n,
+                        reason: PgnBatchRefusalReason::Stale,
+                    })
+                };
+                let index = usize::try_from(target.n).map_err(|_| stale())?;
+                if index >= count {
+                    return Err(stale());
+                }
+                if !seen.insert(index) {
+                    return Err(Error::InvalidInput(
+                        "duplicate game index in training pause".into(),
+                    ));
+                }
+                let bytes = read_range_bytes(source, games[index], cancellation)?;
+                if game_stamp(&bytes) != target.stamp {
+                    return Err(stale());
+                }
+                targeted.push(index);
+            }
+            targeted
+        }
+    };
+    let mut edited = std::collections::HashSet::new();
+    for index in targeted {
+        let bytes = read_range_bytes(source, games[index], cancellation)?;
+        if bytes.is_empty() || training_paused_in(&bytes) == paused {
+            continue;
+        }
+        if refuse_multi_game_range(&bytes).is_err() {
+            return Err(Error::PgnBatch(PgnBatchRefusal {
+                game: u32::try_from(index).unwrap_or(u32::MAX),
+                reason: PgnBatchRefusalReason::SeveralGames,
+            }));
+        }
+        edited.insert(index);
+    }
+    if edited.is_empty() {
+        return Ok(None);
+    }
+
+    let original_digest = streamed_digest(source, cancellation)?;
+    let eol = detect_first_eol(source, cancellation)?;
+    let prefix_end = games.first().map_or(file_size, |first| first.start);
+    let value = paused.then_some(TRAINING_PAUSED.as_bytes());
+    let edit = move |pgn: &[u8]| edit_tag_pair(pgn, TRAINING_TAG, value);
+    let segments: Vec<_> = games
+        .iter()
+        .enumerate()
+        .map(|(index, &range)| {
+            let game_id = u32::try_from(index).unwrap_or(u32::MAX);
+            if edited.contains(&index) {
+                AssembleSegment::Edited {
+                    game_id,
+                    range,
+                    edit: &edit,
+                }
+            } else {
+                AssembleSegment::Keep {
+                    game_id,
+                    range,
+                    pad_blank_line_if_followed: index + 1 == count,
+                }
+            }
+        })
+        .collect();
+    let mut assembled = assemble_games(Some(source), prefix_end, eol, &segments, cancellation)?;
+    let output_digest = streamed_digest(assembled.file.as_file_mut(), cancellation)?;
+    Ok(Some(PreparedBatch {
+        assembled: assembled.file,
+        deleted: Vec::new(),
+        appended: 0,
+        expected_count: count,
+        original_digest,
+        output_digest,
+    }))
 }
 
 #[tauri::command]
@@ -11965,6 +12214,267 @@ mod tests {
         let state = app.state::<AppState>();
         state.pgn_path_authority.install(authority).unwrap();
         (directory, path, app, handle)
+    }
+
+    async fn run_test_pause(
+        state: &AppState,
+        handle: &crate::infra::path_authority::FileWorkspaceHandle,
+        revision: String,
+        games: Option<Vec<GameStampRef>>,
+        paused: bool,
+    ) -> Result<PgnBatchResult, Error> {
+        let lease = state.operations.accept("set_training_paused")?;
+        let resolved = resolve_pgn(
+            state,
+            handle,
+            crate::infra::path_authority::PathOperation::WritePgn,
+        )?;
+        let repository = state.pgn_repository.clone();
+        let rebind = PgnCapabilityRebind::new(state.pgn_path_authority.clone(), handle);
+        set_training_paused_core(lease, resolved, revision, games, paused, repository, rebind).await
+    }
+
+    #[test]
+    fn training_pause_reads_the_last_training_tag_ignoring_case_and_spaces() {
+        assert!(training_paused_in(
+            b"[Event \"A\"]\n[Training \"paused\"]\n\n1. e4 *\n"
+        ));
+        assert!(training_paused_in(b"[Training \" PAUSED \"]\n\n1. e4 *\n"));
+        assert!(!training_paused_in(b"[Training \"later\"]\n\n1. e4 *\n"));
+        assert!(!training_paused_in(b"[Event \"A\"]\n\n1. e4 *\n"));
+        assert!(!training_paused_in(
+            b"[Training \"paused\"]\n[Training \"other\"]\n\n1. e4 *\n"
+        ));
+        assert!(training_paused_in(
+            b"[Training \"other\"]\n[Training \"Paused\"]\n\n1. e4 *\n"
+        ));
+        // A tag-like comment after the moves is not an opening tag.
+        assert!(!training_paused_in(
+            b"[Event \"A\"]\n\n1. e4 {[Training \"paused\"]} *\n"
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn set_training_paused_pauses_every_game_and_keeps_paused_ones_byte_for_byte() {
+        let original: &[u8] = b"[Event \"A\"]\r\n\r\n1. e4 c5 *\r\n\r\n[Event \"B\"]\r\n[Training \"PAUSED\"]\r\n\r\n1. e4 c6 *\r\n\r\n[Event \"C\"]\r\n[Training \"paused\"]\r\n[Training \"no\"]\r\n\r\n1. d4 *\r\n";
+        let (_dir, path, app, handle) = batch_test_setup(original);
+        let state = app.state::<AppState>();
+        let (revision, _) = fresh_revision_and_stamps(&path);
+        let original_games = scan_games(Cursor::new(original)).unwrap();
+        let game_b = &original[original_games[1].start as usize..original_games[1].end as usize];
+
+        let result = run_test_pause(&state, &handle, revision, None, true)
+            .await
+            .unwrap();
+        let written = std::fs::read(&path).unwrap();
+        let ranges = scan_games(Cursor::new(&written)).unwrap();
+        assert_eq!(ranges.len(), 3);
+        let game =
+            |index: usize| &written[ranges[index].start as usize..ranges[index].end as usize];
+        assert!(
+            training_paused_in(game(0)),
+            "{}",
+            String::from_utf8_lossy(game(0))
+        );
+        assert_eq!(
+            game(1),
+            game_b,
+            "an already paused game is kept byte for byte"
+        );
+        let third = String::from_utf8_lossy(game(2));
+        assert_eq!(third.matches("[Training ").count(), 1, "{third}");
+        assert!(third.contains("[Training \"paused\"]\r\n"), "{third}");
+        assert!(!String::from_utf8_lossy(&written)
+            .replace("\r\n", "")
+            .contains('\n'));
+        let (fresh, stamps) = fresh_revision_and_stamps(&path);
+        assert_eq!(result.revision, Some(fresh.clone()));
+        assert_eq!(result.stamps, Some(stamps));
+
+        // Pausing again changes nothing and writes nothing.
+        let again = run_test_pause(&state, &handle, fresh.clone(), None, true)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), written);
+        assert_eq!(again.revision, Some(fresh));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn set_training_paused_resumes_named_games_and_refuses_stale_ones_without_writing() {
+        let original: &[u8] = b"[Event \"A\"]\n[Training \"paused\"]\n\n1. e4 c5 *\n\n[Event \"B\"]\n[Training \"paused\"]\n\n1. e4 c6 *\n";
+        let (_dir, path, app, handle) = batch_test_setup(original);
+        let state = app.state::<AppState>();
+        let (revision, stamps) = fresh_revision_and_stamps(&path);
+
+        let stale = run_test_pause(
+            &state,
+            &handle,
+            revision.clone(),
+            Some(vec![GameStampRef {
+                n: 1,
+                stamp: stamps[0].clone(),
+            }]),
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(
+            stale,
+            Error::PgnBatch(PgnBatchRefusal {
+                game: 1,
+                reason: PgnBatchRefusalReason::Stale
+            })
+        ));
+        let old_revision = run_test_pause(&state, &handle, "old".into(), None, false)
+            .await
+            .unwrap_err();
+        assert!(matches!(old_revision, Error::StaleGame), "{old_revision:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        run_test_pause(
+            &state,
+            &handle,
+            revision,
+            Some(vec![GameStampRef {
+                n: 1,
+                stamp: stamps[1].clone(),
+            }]),
+            false,
+        )
+        .await
+        .unwrap();
+        let written = std::fs::read(&path).unwrap();
+        let ranges = scan_games(Cursor::new(&written)).unwrap();
+        let game =
+            |index: usize| &written[ranges[index].start as usize..ranges[index].end as usize];
+        let original_ranges = scan_games(Cursor::new(original)).unwrap();
+        assert_eq!(
+            game(0),
+            &original[original_ranges[0].start as usize..original_ranges[0].end as usize]
+        );
+        assert!(!training_paused_in(game(1)));
+        assert!(!String::from_utf8_lossy(game(1)).contains("Training"));
+        assert!(String::from_utf8_lossy(game(1)).contains("1. e4 c6 *"));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn set_training_paused_pauses_one_named_game_and_replaces_or_removes_every_training_tag()
+    {
+        let original: &[u8] = b"[Event \"A\"]\n[Training \"other\"]\n[Training \"later\"]\n\n1. e4 c5 *\n\n[Event \"B\"]\n\n1. e4 c6 *\n";
+        let (_dir, path, app, handle) = batch_test_setup(original);
+        let state = app.state::<AppState>();
+        let (revision, stamps) = fresh_revision_and_stamps(&path);
+        let original_ranges = scan_games(Cursor::new(original)).unwrap();
+        let original_b =
+            &original[original_ranges[1].start as usize..original_ranges[1].end as usize];
+
+        let paused = run_test_pause(
+            &state,
+            &handle,
+            revision,
+            Some(vec![GameStampRef {
+                n: 0,
+                stamp: stamps[0].clone(),
+            }]),
+            true,
+        )
+        .await
+        .unwrap();
+        let written = std::fs::read(&path).unwrap();
+        let ranges = scan_games(Cursor::new(&written)).unwrap();
+        let game = |bytes: &[u8], index: usize| -> String {
+            let ranges = scan_games(Cursor::new(bytes)).unwrap();
+            String::from_utf8_lossy(
+                &bytes[ranges[index].start as usize..ranges[index].end as usize],
+            )
+            .into_owned()
+        };
+        let first = game(&written, 0);
+        assert_eq!(first.matches("[Training ").count(), 1, "{first}");
+        assert!(first.contains("[Training \"paused\"]"), "{first}");
+        assert!(first.contains("1. e4 c5 *"), "{first}");
+        assert_eq!(
+            &written[ranges[1].start as usize..ranges[1].end as usize],
+            original_b,
+            "an unnamed game is kept byte for byte"
+        );
+
+        // A game holding two Training tags loses both on resume.
+        let twice = b"[Event \"A\"]\n[Training \"paused\"]\n[Training \"Paused\"]\n\n1. e4 c5 *\n";
+        std::fs::write(&path, twice).unwrap();
+        let (revision, _) = fresh_revision_and_stamps(&path);
+        run_test_pause(&state, &handle, revision, None, false)
+            .await
+            .unwrap();
+        let resumed = std::fs::read(&path).unwrap();
+        let resumed = game(&resumed, 0);
+        assert!(!resumed.contains("Training"), "{resumed}");
+        assert!(resumed.contains("1. e4 c5 *"), "{resumed}");
+        assert!(paused.revision.is_some());
+    }
+
+    #[test]
+    fn prepare_training_pause_refuses_unknown_repeated_and_merged_games() {
+        let bytes = b"[Event \"A\"]\n\n1. e4 *\n\n[Event \"B\"]\n\n1. d4 *\n".to_vec();
+        let ranges = scan_games(Cursor::new(&bytes)).unwrap();
+        let stamp = |index: usize| {
+            game_stamp(&bytes[ranges[index].start as usize..ranges[index].end as usize])
+        };
+        let size = bytes.len() as u64;
+        let prepare = |ranges: &[GameRange], targets: &[GameStampRef]| {
+            prepare_training_pause(
+                &mut Cursor::new(bytes.clone()),
+                ranges,
+                size,
+                Some(targets),
+                true,
+                &CancellationToken::new(),
+            )
+        };
+
+        let beyond = prepare(
+            &ranges,
+            &[GameStampRef {
+                n: 2,
+                stamp: stamp(0),
+            }],
+        );
+        assert!(matches!(
+            beyond,
+            Err(Error::PgnBatch(PgnBatchRefusal {
+                game: 2,
+                reason: PgnBatchRefusalReason::Stale
+            }))
+        ));
+        let repeated = prepare(
+            &ranges,
+            &[
+                GameStampRef {
+                    n: 1,
+                    stamp: stamp(1),
+                },
+                GameStampRef {
+                    n: 1,
+                    stamp: stamp(1),
+                },
+            ],
+        );
+        assert!(matches!(repeated, Err(Error::InvalidInput(_))));
+
+        // One range that holds both games (a stale index) is refused, not rewritten as one game.
+        let merged = [GameRange {
+            start: 0,
+            end: size,
+        }];
+        let whole = game_stamp(&bytes);
+        let several = prepare(&merged, &[GameStampRef { n: 0, stamp: whole }]);
+        assert!(matches!(
+            several,
+            Err(Error::PgnBatch(PgnBatchRefusal {
+                game: 0,
+                reason: PgnBatchRefusalReason::SeveralGames
+            }))
+        ));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

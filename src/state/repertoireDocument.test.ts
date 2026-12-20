@@ -150,6 +150,23 @@ describe("the tree of a repertoire file", () => {
         expect(sans(document.tree?.root).sort()).toEqual(["Nc3", "Nf3"]);
     });
 
+    test("a game's Training tag reading paused marks it paused; it stays in the tree", async () => {
+        file.games = [
+            '[Training "paused"]\n\n1. e4 c5 *',
+            '[Training " Paused "]\n\n1. d4 Nf6 *',
+            '[Training "later"]\n\n1. c4 e5 *',
+            "1. Nf3 d5 *",
+        ];
+        const document = await read();
+        expect(document.games.map((game) => game.trainingPaused)).toEqual([
+            true,
+            true,
+            false,
+            false,
+        ]);
+        expect(document.games.every((game) => game.inTree)).toBe(true);
+    });
+
     test("a game without a colour joins a black file's tree as black", async () => {
         file.games = [black("1. e4 c5"), game("1. e4 e6")];
         const document = await read();
