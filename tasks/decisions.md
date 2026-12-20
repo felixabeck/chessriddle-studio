@@ -21774,3 +21774,13 @@ Former private decision identifier: d-20261029-14
 * **Reason:** Accepted recommendation of 2026-12-20. Reversal path: `AUTO_PERIODS` and the tab's default settings.
 * **Decided by:** Claude Code (Opus 5.5) build, full auto, 2026-12-20 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"29795f57a00c940d87b2fe8ea7bd5758f2c99dcb4e951cdec22d687e01203be4","input_sha256":"7f38ee9c7797b29fce4f84ad99fd951850ef8092f9efeec66c9ed7b404a409ee","kind":"mutation-receipt","operation":"f9707f960cac1e3a7af3ee9c2080a51b1525a1b76b0e4a0409999c05f2c42e5e","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-08"],"target":"decisions-ledger","v":1} -->
+
+### d-20261220-09 — What does a saved opponent preparation hold?
+
+* **Question:** Felix asked for a preparation to be kept per opponent. What is stored, and where?
+* **Governs:** src/state/savedPreparations.ts, src/state/preparationPreferences.ts
+* **Chosen:** Settings and progress, never lines: player name, database file name, color, period, source as chosen, minimum, scope, minutes, defenses, ticks and the digests of at most 400 positions. At most 30 entries in local storage, written when a training starts and when a setting of a saved one changes. Progress counts the positions reviewed since the first start, in any repertoire file; after 30 days without a start it begins anew. The atoms live outside `@/state/atoms`, because every start of the app loads that module.
+* **Rejected:** A generated preparation file: it would age beside the repertoire and double its practice cards. Keeping the computed lines: they are read again from the files and games in about a second.
+* **Reason:** Accepted recommendation of 2026-12-20; it replaces "prepared once" from 2026-11-22. Reversal path: remove the two modules and the list in the Train openings popover.
+* **Decided by:** Claude Code (Opus 5.5) build, full auto, 2026-12-20 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"e38ec5d105f0964a7d240d5368ac132791cc43ae9c04419c0a3d1d56444519bb","input_sha256":"4672a99447c0df100c50db175d5b2e2baccee221b8e7f862974a2313157d0daa","kind":"mutation-receipt","operation":"c08be7cfe631547c799193b4bfbe9cbb68fc11e9693b2442eab6ecc83e969b15","options":{"section":null},"request_id_sha256":null,"results":["d-20261220-09"],"target":"decisions-ledger","v":1} -->
