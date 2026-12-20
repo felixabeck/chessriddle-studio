@@ -2344,6 +2344,7 @@
     "Databases.Preparation.TrainGroup": "{{moves}} trainieren",
     "Databases.Preparation.TrainPositions_one": "{{count}} Stellung trainieren · etwa {{minutes}} Min.",
     "Databases.Preparation.TrainPositions_other": "{{count}} Stellungen trainieren · etwa {{minutes}} Min.",
+    "Databases.Preparation.Transposes": "Zugumstellung in deine Variante",
     "Databases.Preparation.Widened": "es gibt wenige neuere Partien, deshalb zählen auch ältere",
     "Databases.Preparation.YourMove": "Du spielst",
     "Databases.Reference.BlockedBusy": "{{title}} wird noch heruntergeladen. Versuche es erneut, wenn der Download fertig ist.",

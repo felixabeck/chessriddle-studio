@@ -2441,6 +2441,7 @@
     "Databases.Preparation.TrainPositions_one": "Allena {{count}} posizione · circa {{minutes}} min",
     "Databases.Preparation.TrainPositions_many": "Allena {{count}} posizioni · circa {{minutes}} min",
     "Databases.Preparation.TrainPositions_other": "Allena {{count}} posizioni · circa {{minutes}} min",
+    "Databases.Preparation.Transposes": "traspone nella tua variante",
     "Databases.Preparation.Widened": "ci sono poche partite recenti, quindi contano anche quelle più vecchie",
     "Databases.Preparation.YourMove": "Giochi",
     "Databases.Reference.BlockedBusy": "{{title}} è ancora in download. Riprova quando ha finito.",

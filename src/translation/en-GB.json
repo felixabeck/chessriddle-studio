@@ -2344,6 +2344,7 @@
     "Databases.Preparation.TrainGroup": "Train {{moves}}",
     "Databases.Preparation.TrainPositions_one": "Train {{count}} position · about {{minutes}} min",
     "Databases.Preparation.TrainPositions_other": "Train {{count}} positions · about {{minutes}} min",
+    "Databases.Preparation.Transposes": "transposes into your line",
     "Databases.Preparation.Widened": "there are few newer games, so older ones count too",
     "Databases.Preparation.YourMove": "You play",
     "Databases.Reference.BlockedBusy": "{{title}} is still downloading. Try again when it has finished.",

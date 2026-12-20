@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     refreshRepertoireIndex: vi.fn(),
     readRepertoireIndex: vi.fn(),
     searchPositionsStats: vi.fn(),
+    searchPosition: vi.fn(),
 }));
 
 vi.mock("@/state/repertoireIndex", async (importOriginal) => ({
@@ -15,7 +16,10 @@ vi.mock("@/state/repertoireIndex", async (importOriginal) => ({
     readRepertoireIndex: mocks.readRepertoireIndex,
 }));
 vi.mock("@/platform/tauri", () => ({
-    tauri: { searchPositionsStats: mocks.searchPositionsStats },
+    tauri: {
+        searchPositionsStats: mocks.searchPositionsStats,
+        searchPosition: mocks.searchPosition,
+    },
 }));
 
 const { runOpponentPreparation } = await import("./opponentPreparation");
@@ -78,6 +82,7 @@ describe("runOpponentPreparation", () => {
         mocks.refreshRepertoireIndex.mockResolvedValue(undefined);
         mocks.readRepertoireIndex.mockReturnValue(snapshot);
         mocks.searchPositionsStats.mockResolvedValue([]);
+        mocks.searchPosition.mockResolvedValue([[], []]);
     });
 
     test("a read-only run asks both searches never to build an index", async () => {
@@ -87,6 +92,11 @@ describe("runOpponentPreparation", () => {
             expect([otb.file, online.file]).toContain(file);
             expect(readOnly).toBe(true);
         }
+        expect(mocks.searchPosition).toHaveBeenCalledTimes(2);
+        for (const [file, query] of mocks.searchPosition.mock.calls) {
+            expect([otb.file, online.file]).toContain(file);
+            expect(query).toMatchObject({ readOnly: true, position: { fen: START } });
+        }
     });
 
     test("the Preparation tab's run may build the index", async () => {
@@ -95,6 +105,94 @@ describe("runOpponentPreparation", () => {
             false,
             false,
         ]);
+        for (const [, query] of mocks.searchPosition.mock.calls) {
+            expect(query).not.toHaveProperty("readOnly");
+        }
+    });
+
+    test("every search has its own progress id, his games the same filter as the statistics", async () => {
+        await run();
+        const ids = [
+            ...mocks.searchPositionsStats.mock.calls.map((call) => call[4]),
+            ...mocks.searchPosition.mock.calls.map((call) => call[2]),
+        ];
+        expect(new Set(ids).size).toBe(4);
+        for (const [file, query] of mocks.searchPosition.mock.calls) {
+            const [, , filter] = mocks.searchPositionsStats.mock.calls.find(
+                (call) => call[0] === file,
+            )!;
+            expect(query).toMatchObject({
+                player1: filter.player1 ?? null,
+                player2: filter.player2 ?? null,
+                startDate: filter.startDate ?? null,
+                includeUnknownResults: true,
+                sampleOrder: "date",
+            });
+        }
+    });
+
+    test("his games come back per source, reduced to their main line", async () => {
+        mocks.searchPosition.mockImplementation(async (file: { id: string }) => [
+            [],
+            file.id === "mega"
+                ? [
+                      { fen: START, moves: "1. e4 c5?! {Sicilian} (1... e5 2. Nf3) 2. Nf3 *" },
+                      // Another start, and no moves: left out.
+                      { fen: "8/8/8/8/8/8/8/K6k w - - 0 1", moves: "1. Kb2 *" },
+                      { fen: START, moves: "" },
+                  ]
+                : [{ fen: START, moves: "1. d4 d5 *" }],
+        ]);
+        const result = await run();
+        expect(result?.kind).toBe("ready");
+        if (result?.kind !== "ready") return;
+        expect(result.games.otb.map((game) => game.map((step) => step.san))).toEqual([
+            ["e4", "c5", "Nf3"],
+        ]);
+        expect(result.games.otb[0][1].boardState).toBe(
+            getBoardState("rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"),
+        );
+        expect(result.games.online?.map((game) => game.map((step) => step.san))).toEqual([
+            ["d4", "d5"],
+        ]);
+    });
+
+    test("his games failing online drops the online source like its statistics", async () => {
+        mocks.searchPosition.mockImplementation(async (file: { id: string }) => {
+            if (file.id === "online") throw new Error("disk");
+            return [[], []];
+        });
+        const result = await run();
+        expect(result).toMatchObject({ kind: "ready", onlineFailed: true, onlineStats: null });
+        expect(result?.kind === "ready" && result.games.online).toBeNull();
+    });
+
+    test("when his games fail, the same source's statistics search is stopped", async () => {
+        let statsSignal: AbortSignal | undefined;
+        mocks.searchPositionsStats.mockImplementation(
+            (file: { id: string }, ...rest: unknown[]) => {
+                if (file.id !== "online") return Promise.resolve([]);
+                const { signal } = rest.at(-1) as { signal: AbortSignal };
+                statsSignal = signal;
+                return new Promise((_, reject) =>
+                    signal.addEventListener("abort", () => reject(new Error("aborted"))),
+                );
+            },
+        );
+        mocks.searchPosition.mockImplementation(async (file: { id: string }) => {
+            if (file.id === "online") throw new Error("disk");
+            return [[], []];
+        });
+        expect(await run()).toMatchObject({ kind: "ready", onlineFailed: true });
+        expect(statsSignal?.aborted).toBe(true);
+    });
+
+    test("his games failing in the first source fail the run", async () => {
+        mocks.searchPosition.mockImplementation(async (file: { id: string }) => {
+            if (file.id === "mega") throw new Error("disk");
+            return [[], []];
+        });
+        expect((await run())?.kind).toBe("search-failed");
     });
 });
 
@@ -144,6 +242,7 @@ describe("the automatic period", () => {
         vi.resetAllMocks();
         mocks.refreshRepertoireIndex.mockResolvedValue(undefined);
         mocks.readRepertoireIndex.mockReturnValue(snapshot);
+        mocks.searchPosition.mockResolvedValue([[], []]);
     });
 
     test("stays with three years from 20 games on, both sources together", async () => {

@@ -2344,6 +2344,7 @@
     "Databases.Preparation.TrainGroup": "{{moves}} çalış",
     "Databases.Preparation.TrainPositions_one": "{{count}} konum çalış · yaklaşık {{minutes}} dk",
     "Databases.Preparation.TrainPositions_other": "{{count}} konum çalış · yaklaşık {{minutes}} dk",
+    "Databases.Preparation.Transposes": "varyantınıza geçiyor",
     "Databases.Preparation.Widened": "yeni oyun az olduğu için eskiler de sayılıyor",
     "Databases.Preparation.YourMove": "Siz oynuyorsunuz",
     "Databases.Reference.BlockedBusy": "{{title}} hâlâ indiriliyor. Bittiğinde yeniden deneyin.",

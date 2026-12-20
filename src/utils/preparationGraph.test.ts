@@ -256,13 +256,15 @@ describe("preparationLikelihood", () => {
             { moves: "d4", year: 2026, count: 8 },
         ]);
         expect(balanced).toBeCloseTo(0.5);
-        // Three years halve a game.
+        // At his first move a year and a half halve a game, so three years quarter it.
         expect(
             share([
-                { moves: "e4", year: 2023, count: 16 },
+                { moves: "e4", year: 2023, count: 32 },
                 { moves: "d4", year: 2026, count: 8 },
             ]),
         ).toBeCloseTo(0.5);
+        // An undated game weighs like a ten-year-old one at the ordinary half-life of three
+        // years, which his first move reaches after five.
         expect(
             share([
                 { moves: "e4", count: 8 },
@@ -270,14 +272,14 @@ describe("preparationLikelihood", () => {
             ]),
         ).toBeCloseTo(
             share([
-                { moves: "e4", year: 2016, count: 8 },
+                { moves: "e4", year: 2021, count: 8 },
                 { moves: "d4", year: 2026, count: 8 },
             ]),
         );
         // An opponent who stopped playing keeps his proportions.
         expect(
             share([
-                { moves: "e4", year: 2003, count: 16 },
+                { moves: "e4", year: 2003, count: 32 },
                 { moves: "d4", year: 2006, count: 8 },
             ]),
         ).toBeCloseTo(0.5);

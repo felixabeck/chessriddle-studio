@@ -8,7 +8,7 @@ import {
     toggleNotationViewOption,
     waitForFontsSettled,
 } from "./fixtures";
-import { preparationCommands } from "./opponentPreparationFixtures";
+import { dutchPreparationCommands, preparationCommands } from "./opponentPreparationFixtures";
 
 test("opponent-preparation: lists lines and gaps and opens a line at its position", async ({
     page,
@@ -233,6 +233,58 @@ test("opponent-preparation: narrow card stacks Since and Minimum games controls 
     });
 
     await assertNoHorizontalOverflow();
+});
+
+test("opponent-preparation: follows his games through another move order into the file", async ({
+    page,
+    mockScenario,
+    assertNoHorizontalOverflow,
+}) => {
+    await seedBoardLayouts(page);
+    await page.addInitScript(() => {
+        localStorage.setItem("mantine-color-scheme", "light");
+        localStorage.setItem("font-size", "100");
+        localStorage.setItem("auto-save", "false");
+    });
+    await page.clock.setFixedTime(new Date("2026-11-08T12:00:00Z"));
+
+    await mockScenario({ commands: dutchPreparationCommands() });
+
+    await page.goto("/library");
+    await page.getByRole("button", { name: "Choose folder", exact: true }).click();
+    await expect(page.getByText("Dutch vs c4")).toBeVisible();
+
+    await gotoPreservingStorage(page, `/databases/${gameOpeningFixture.databaseId}`);
+    await page.getByRole("tab", { name: "Players", exact: true }).click();
+    const players = page.getByRole("tabpanel", { name: "Players", exact: true });
+    await players
+        .locator('[data-database-pane="table"] tbody tr')
+        .filter({ hasText: "First White" })
+        .click();
+    const preview = players.locator('[data-database-pane="preview"]');
+    await preview.getByRole("tab", { name: "Preparation", exact: true }).click();
+
+    const prep = preview.locator("[data-player-preparation]");
+    const lines = prep.locator("[data-preparation-lines]");
+    // The line follows his order, 2. g3 ... 5. d3, and says that it transposes into the file.
+    await expect(lines.locator("[data-preparation-line-row]")).toHaveCount(1);
+    await expect(lines.locator("[data-preparation-line-row]")).toContainText("2.\u00a0g3");
+    await expect(lines.locator("[data-preparation-transposes]")).toHaveText(
+        "transposes into your line",
+    );
+    // Only the 2024 game, which never came back, is left as a gap.
+    const gaps = prep.locator("[data-preparation-gap-row]");
+    await expect(gaps).toHaveCount(1);
+    await expect(gaps).toContainText("1 of 2 games");
+    // His positions in the file are trained, 1... f5 and 5... O-O, then the file's replies to
+    // the order he does not play: 2. Nc3, 3. d3 and 4. g3.
+    await expect(prep.locator("[data-preparation-train-start]")).toContainText("Train 5 positions");
+
+    await assertNoHorizontalOverflow();
+    await waitForFontsSettled(page);
+    await page.mouse.move(0, 0);
+    await lines.scrollIntoViewIfNeeded();
+    await expect(lines).toHaveScreenshot("opponent-preparation-transposition.png");
 });
 
 test("opponent-preparation: names a repertoire without a color and opens its color choice", async ({

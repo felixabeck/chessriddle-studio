@@ -2344,6 +2344,7 @@
     "Databases.Preparation.TrainGroup": "{{moves}} का अभ्यास करें",
     "Databases.Preparation.TrainPositions_one": "{{count}} स्थिति का अभ्यास करें · लगभग {{minutes}} मिनट",
     "Databases.Preparation.TrainPositions_other": "{{count}} स्थितियों का अभ्यास करें · लगभग {{minutes}} मिनट",
+    "Databases.Preparation.Transposes": "आपकी लाइन में बदल जाती है",
     "Databases.Preparation.Widened": "हाल की बाजियाँ कम हैं, इसलिए पुरानी भी गिनी जाती हैं",
     "Databases.Preparation.YourMove": "आपकी चाल",
     "Databases.Reference.BlockedBusy": "{{title}} अभी डाउनलोड हो रहा है। पूरा होने पर फिर कोशिश करें।",

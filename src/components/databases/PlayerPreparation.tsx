@@ -90,7 +90,7 @@ import { usePreparationReference } from "./usePreparationReference";
 import { usePreparationSettings } from "./usePreparationSettings";
 import { notifySkippedChapters } from "./notifySkippedChapters";
 import PreparationLines, { DefenceSelect } from "./PreparationLines";
-import { PreparationTable } from "./PreparationTable";
+import { MoveTokens, PreparationTable } from "./PreparationTable";
 
 /** Period options in display order: Automatic, All games, 5 years, 3 years, 1 year. */
 const PERIOD_OPTIONS: readonly PreparationPeriod[] = ["auto", ...[...OPPONENT_PERIODS].reverse()];
@@ -760,12 +760,14 @@ export default function PlayerPreparation({
                       <>
                         {gap.moves.length > 0 ? (
                           <span className={classes.moves}>
-                            {formatNumberedLine(
-                              gap.moves,
-                              gap.startHalfMoves,
-                              formatSan,
-                              MOVE_NUMBER_NO_BREAK,
-                            )}{" "}
+                            <MoveTokens
+                              text={formatNumberedLine(
+                                gap.moves,
+                                gap.startHalfMoves,
+                                formatSan,
+                                MOVE_NUMBER_NO_BREAK,
+                              )}
+                            />{" "}
                           </span>
                         ) : null}
                         <span className={classes.gapMove}>

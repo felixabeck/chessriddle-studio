@@ -28,12 +28,15 @@ import { dateOrderKey } from "@/utils/pgnDate";
 import {
     buildPreparationGraph,
     type DefenceChoices,
+    type GraphBridge,
     type GraphOccurrence,
     type GraphPosition,
     groupPositions,
     pathThrough,
     playedFirstMoves,
+    playedRoutes,
     INITIAL_BOARD_STATE,
+    outgoing,
     positionStatsGames,
     type PreparationGraph,
     preparationLikelihood,
@@ -42,6 +45,7 @@ import {
     rowGames,
     selectPreparation,
 } from "@/utils/preparationGraph";
+import { fetchOpponentGames, type OpponentGame } from "@/utils/preparationGames";
 import { fetchBatchStatistics, mergePositionStats, type TreeStatistics } from "@/utils/repertoire";
 import {
     chapterOrientation,
@@ -96,6 +100,11 @@ export type PreparationLine = {
     chance: number;
     /** The opponent's first move the line is shown under, or `null` without one. */
     group: MoveKey | null;
+    /**
+     * His games reach the line only through a transposition: `moves` follow his games, and the
+     * files reach the position in another order.
+     */
+    transposes: boolean;
 };
 
 export type PreparationGap = {
@@ -294,18 +303,29 @@ function oldFirstMoves(
         const rows = stats.get(parent) ?? [];
         const newest = latestGameYear(rows);
         const played = rows.filter((row) => row.move === san);
-        const own = latestGameYear(played.length > 0 ? played : (stats.get(child) ?? []));
+        const after = played.length > 0 || child === null ? played : (stats.get(child) ?? []);
+        const own = latestGameYear(after);
         if (newest !== null && own !== null && newest - own >= OLD_FIRST_MOVE_YEARS) old.add(key);
     }
     return old;
 }
 
-/** What a view is computed with besides the opponent's games. */
+/** What a view is computed with besides the opponent's statistics. */
 export type PreparationModel = {
     choices?: DefenceChoices;
     /** The general frequencies; `null` while they are not known. */
     reference?: TreeStatistics | null;
+    /** His games, to follow them through a move order the files do not hold. */
+    games?: readonly OpponentGame[] | null;
 };
+
+/** His games per source, as the searches returned them. */
+export type PreparationGames = {
+    otb: readonly OpponentGame[];
+    online: readonly OpponentGame[] | null;
+};
+
+const NO_PREPARATION_GAMES: PreparationGames = { otb: [], online: null };
 
 /**
  * Computes one preparation view (lines, groups, gaps, total, played positions) from the indexed
@@ -318,22 +338,20 @@ export function computePreparationView(
     opponentColor: PreparationColor,
     stats: ReadonlyMap<string, readonly PositionStats[]>,
     minGames: PreparationMinGames,
-    { choices, reference = null }: PreparationModel = {},
+    { choices, reference = null, games = null }: PreparationModel = {},
 ): PreparationView {
-    return preparationViewOf(
-        buildPreparationGraph(files, opponentColor, choices),
-        stats,
-        minGames,
-        reference,
+    const { playedPositions, positionGames } = playedOf(stats, minGames);
+    const graph = buildPreparationGraph(
+        files,
+        opponentColor,
+        choices,
+        games ? { games, played: playedPositions } : null,
     );
+    return preparationViewOf(graph, stats, minGames, reference, playedPositions, positionGames);
 }
 
-function preparationViewOf(
-    graph: PreparationGraph,
-    stats: ReadonlyMap<string, readonly PositionStats[]>,
-    minGames: PreparationMinGames,
-    reference: TreeStatistics | null,
-): PreparationView {
+/** The positions at least `minGames` selected games reached, with their counts. */
+function playedOf(stats: ReadonlyMap<string, readonly PositionStats[]>, minGames: number) {
     const playedPositions = new Set<string>();
     const positionGames = new Map<string, number>();
     for (const [fen, rows] of stats) {
@@ -343,10 +361,28 @@ function preparationViewOf(
             positionGames.set(fen, games);
         }
     }
+    return { playedPositions, positionGames };
+}
 
+/** The share of his move at a position that his transpositions take back into the files. */
+function bridgedShare(bridges: readonly GraphBridge[], san: string): number {
+    let share = 0;
+    for (const bridge of bridges) if (bridge.sans[0] === san) share += bridge.fraction;
+    return Math.min(1, share);
+}
+
+function preparationViewOf(
+    graph: PreparationGraph,
+    stats: ReadonlyMap<string, readonly PositionStats[]>,
+    minGames: PreparationMinGames,
+    reference: TreeStatistics | null,
+    playedPositions: Set<string>,
+    positionGames: ReadonlyMap<string, number>,
+): PreparationView {
     const { reach, moveShare } = preparationLikelihood(graph, stats, reference);
     const oldGroups = oldFirstMoves(graph, stats);
-    const waysTo = playedFirstMoves(graph, playedPositions);
+    const routes = playedRoutes(graph, playedPositions);
+    const waysTo = playedFirstMoves(routes);
     const groupChance = (group: MoveKey | null): number => {
         const move = group === null ? undefined : graph.groupMoves.get(group);
         return move ? reach.get(move.parent)! * moveShare(move.parent, move.san) : 1;
@@ -376,23 +412,24 @@ function preparationViewOf(
         const group = shownGroup(boardState);
         const place = placeIn(graph, position, group);
         const chance = reach.get(boardState)!;
-        if (![...position.moves.values()].some((child) => playedPositions.has(child))) {
+        if (!outgoing(position).some(({ child }) => playedPositions.has(child))) {
             const lastPlayed = positionStatsLastPlayed(stats.get(boardState));
             rankedLines.push({ group, place, games, lastPlayed, chance });
         }
         if (position.userToMove) continue;
         for (const row of stats.get(boardState) ?? []) {
-            const moveGames = rowGames(row);
-            if (row.move === "*" || moveGames < minGames || position.covered.has(row.move)) {
-                continue;
-            }
+            if (row.move === "*" || position.covered.has(row.move)) continue;
+            // What his transpositions take back into the files is no gap.
+            const kept = 1 - bridgedShare(position.bridges, row.move);
+            const moveGames = Math.round(rowGames(row) * kept);
+            if (moveGames < minGames) continue;
             rankedGaps.push({
                 move: row.move,
                 group,
                 place,
                 games: moveGames,
                 lastPlayed: row.last_played,
-                chance: chance * moveShare(boardState, row.move),
+                chance: chance * moveShare(boardState, row.move) * kept,
             });
         }
     }
@@ -400,13 +437,19 @@ function preparationViewOf(
     rankedGaps.sort(compareRanked);
 
     const lines = rankedLines.map(
-        ({ group, place, games, lastPlayed, chance }): PreparationLine => ({
-            ...shownPlace(graph, place, group),
-            games,
-            lastPlayed,
-            chance,
-            group,
-        }),
+        ({ group, place, games, lastPlayed, chance }): PreparationLine => {
+            const shown = shownPlace(graph, place, group);
+            const transposes = routes.get(shown.boardState)?.get(group)?.bridged === true;
+            return {
+                ...shown,
+                ...(transposes ? pathThrough(graph, shown.boardState, group, routes) : {}),
+                games,
+                lastPlayed,
+                chance,
+                group,
+                transposes,
+            };
+        },
     );
 
     const linesOf = new Map<MoveKey | null, PreparationLine[]>();
@@ -415,9 +458,18 @@ function preparationViewOf(
         if (known) known.push(line);
         else linesOf.set(line.group, [line]);
     }
+    /** His row for a first move, at the position before it. */
+    const firstMoveRow = (parent: string, san: string) =>
+        stats.get(parent)?.find((row) => row.move === san);
     // A first move he played stays visible when all its lines are shown under another one.
-    for (const [key, { child }] of graph.groupMoves) {
-        if (!linesOf.has(key) && playedPositions.has(child)) linesOf.set(key, []);
+    for (const [key, { parent, san, child }] of graph.groupMoves) {
+        if (linesOf.has(key)) continue;
+        const row = firstMoveRow(parent, san);
+        const played =
+            child !== null
+                ? playedPositions.has(child)
+                : row !== undefined && rowGames(row) >= minGames;
+        if (played) linesOf.set(key, []);
     }
     const groups = [...linesOf].map(([key, groupLines]): PreparationGroup => {
         const belongs = (at: string) => waysTo.get(at)?.has(key) === true;
@@ -448,13 +500,26 @@ function preparationViewOf(
                 ),
             };
         }
-        const boardState = graph.groupMoves.get(key)!.child;
+        const { parent, san, child } = graph.groupMoves.get(key)!;
+        if (child === null) {
+            // His first move is not in the files: only his transpositions start with it.
+            const before = pathThrough(graph, parent, null);
+            const row = firstMoveRow(parent, san);
+            return {
+                ...shared,
+                boardState: null,
+                moves: [...before.moves, san],
+                startHalfMoves: before.startHalfMoves,
+                games: row ? rowGames(row) : 0,
+                lastPlayed: row?.last_played ?? null,
+            };
+        }
         return {
             ...shared,
-            boardState,
-            ...pathThrough(graph, boardState, key),
-            games: positionGames.get(boardState) ?? 0,
-            lastPlayed: positionStatsLastPlayed(stats.get(boardState)),
+            boardState: child,
+            ...pathThrough(graph, child, key),
+            games: positionGames.get(child) ?? 0,
+            lastPlayed: positionStatsLastPlayed(stats.get(child)),
         };
     });
     groups.sort((a, b) => b.chance - a.chance);
@@ -497,7 +562,7 @@ export function preparationSelection(
 
 /**
  * Derives the three source views (over the board, online, both) from the two fetched statistics
- * maps without triggering any additional search.
+ * maps and his games of each source, without triggering any additional search.
  */
 export function computePreparationViews(
     files: readonly IndexedRepertoireFile[],
@@ -505,16 +570,24 @@ export function computePreparationViews(
     otbStats: ReadonlyMap<string, readonly PositionStats[]>,
     onlineStats: ReadonlyMap<string, readonly PositionStats[]> | null,
     minGames: PreparationMinGames,
-    { choices, reference = null }: PreparationModel = {},
+    { choices, reference = null }: Omit<PreparationModel, "games"> = {},
+    games: PreparationGames = NO_PREPARATION_GAMES,
 ): PreparationViews {
-    const graph = buildPreparationGraph(files, opponentColor, choices);
-    const view = (stats: ReadonlyMap<string, readonly PositionStats[]>) =>
-        preparationViewOf(graph, stats, minGames, reference);
-    if (!onlineStats) return { otb: view(otbStats), online: null, both: null };
+    const view = (
+        stats: ReadonlyMap<string, readonly PositionStats[]>,
+        ofSource: readonly OpponentGame[],
+    ) =>
+        computePreparationView(files, opponentColor, stats, minGames, {
+            choices,
+            reference,
+            games: ofSource,
+        });
+    if (!onlineStats) return { otb: view(otbStats, games.otb), online: null, both: null };
+    const online = games.online ?? [];
     return {
-        otb: view(otbStats),
-        online: view(onlineStats),
-        both: view(combinePreparationStats(otbStats, onlineStats)),
+        otb: view(otbStats, games.otb),
+        online: view(onlineStats, online),
+        both: view(combinePreparationStats(otbStats, onlineStats), [...games.otb, ...online]),
     };
 }
 
@@ -540,6 +613,8 @@ export type PreparationRunResult =
           partial: boolean;
           otbStats: Map<string, PositionStats[]>;
           onlineStats: Map<string, PositionStats[]> | null;
+          /** His games of each source; `online` is `null` with the online statistics. */
+          games: PreparationGames;
           onlineFailed: boolean;
           views: PreparationViews;
       };
@@ -595,6 +670,7 @@ export function storedPreparation({
         reference: { status: "none" },
         views: result.views,
         stats: { otb: result.otbStats, online: result.onlineStats },
+        games: result.games,
         files: result.files,
         partial: result.partial,
         onlineFailed: result.onlineFailed,
@@ -629,6 +705,7 @@ export function withPreparationModel(
             next.stats.online,
             next.minGames,
             { choices: next.choices, reference: counts },
+            next.games,
         ),
     };
 }
@@ -710,11 +787,11 @@ export async function runOpponentPreparation({
         if (found === null || "error" in found) {
             return found && { kind: "search-failed", error: found.error };
         }
-        const { otbStats, onlineStats, onlineFailed } = found;
-        const games =
+        const { otbStats, onlineStats, games, onlineFailed } = found;
+        const total =
             positionStatsGames(otbStats.get(INITIAL_BOARD_STATE)) +
             positionStatsGames(onlineStats?.get(INITIAL_BOARD_STATE));
-        if (games < AUTO_PERIOD_MIN_GAMES && window !== windows.at(-1)) continue;
+        if (total < AUTO_PERIOD_MIN_GAMES && window !== windows.at(-1)) continue;
         return {
             kind: "ready",
             period: window,
@@ -722,6 +799,7 @@ export async function runOpponentPreparation({
             partial: snapshot.partial,
             otbStats,
             onlineStats,
+            games,
             onlineFailed,
             views: computePreparationViews(
                 snapshot.files,
@@ -730,6 +808,7 @@ export async function runOpponentPreparation({
                 onlineStats,
                 minGames,
                 { choices },
+                games,
             ),
         };
     }
@@ -740,9 +819,42 @@ type PeriodSearch =
     | {
           otbStats: Map<string, PositionStats[]>;
           onlineStats: Map<string, PositionStats[]> | null;
+          games: PreparationGames;
           onlineFailed: boolean;
       }
     | { error: unknown };
+
+/**
+ * One source's statistics and games, searched side by side under `controller`: when one fails, the
+ * other is aborted and the failure is thrown.
+ */
+async function searchSource(
+    source: PreparationRunSource & { fens: readonly string[] },
+    filter: PositionStatsFilter,
+    controller: AbortController,
+    progressId: string,
+    readOnly: boolean,
+): Promise<{ stats: Map<string, PositionStats[]>; games: OpponentGame[] }> {
+    const abortOnFailure = <T>(promise: Promise<T>) =>
+        promise.catch((error: unknown) => {
+            controller.abort();
+            throw error;
+        });
+    const [stats, games] = await Promise.all([
+        abortOnFailure(
+            fetchBatchStatistics(
+                source.fens,
+                source.file,
+                filter,
+                controller.signal,
+                progressId,
+                readOnly,
+            ),
+        ),
+        abortOnFailure(fetchOpponentGames(source.file, filter, controller.signal, readOnly)),
+    ]);
+    return { stats, games };
+}
 
 /** Searches both sources from `startDate` on; `null` once `signal` is aborted. */
 async function searchPeriod({
@@ -775,32 +887,30 @@ async function searchPeriod({
     signal.addEventListener("abort", onAbort, { once: true });
     try {
         onSearching?.(otbProgressId);
-        const otbPromise = fetchBatchStatistics(
-            fens,
-            otb.file,
+        const otbPromise = searchSource(
+            { ...otb, fens },
             buildFilter(otb.playerId, opponentColor, startDate),
-            otbController.signal,
+            otbController,
             otbProgressId,
             readOnly,
         );
         const onlinePromise =
             online && onlineController
-                ? fetchBatchStatistics(
-                      fens,
-                      online.file,
+                ? searchSource(
+                      { ...online, fens },
                       buildFilter(online.playerId, opponentColor, startDate),
-                      onlineController.signal,
+                      onlineController,
                       `opponent-prep-online:${crypto.randomUUID()}`,
                       readOnly,
                   ).then(
-                      (stats) => ({ ok: true as const, stats }),
+                      (found) => ({ ok: true as const, found }),
                       (error: unknown) => ({ ok: false as const, error }),
                   )
                 : null;
 
-        let otbStats: Map<string, PositionStats[]>;
+        let otbFound: { stats: Map<string, PositionStats[]>; games: OpponentGame[] };
         try {
-            otbStats = await otbPromise;
+            otbFound = await otbPromise;
         } catch (error) {
             // A failure of the first source aborts the same run's online search.
             onlineController?.abort();
@@ -808,15 +918,21 @@ async function searchPeriod({
         }
         if (signal.aborted) return null;
 
-        let onlineStats: Map<string, PositionStats[]> | null = null;
+        let onlineFound: { stats: Map<string, PositionStats[]>; games: OpponentGame[] } | null =
+            null;
         let onlineFailed = false;
         if (onlinePromise) {
             const onlineResult = await onlinePromise;
             if (signal.aborted) return null;
-            if (onlineResult.ok) onlineStats = onlineResult.stats;
+            if (onlineResult.ok) onlineFound = onlineResult.found;
             else onlineFailed = true;
         }
-        return { otbStats, onlineStats, onlineFailed };
+        return {
+            otbStats: otbFound.stats,
+            onlineStats: onlineFound?.stats ?? null,
+            games: { otb: otbFound.games, online: onlineFound?.games ?? null },
+            onlineFailed,
+        };
     } finally {
         signal.removeEventListener("abort", onAbort);
     }

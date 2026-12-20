@@ -2247,6 +2247,7 @@
     "Databases.Preparation.TrainDuration": "Durasi latihan",
     "Databases.Preparation.TrainGroup": "Latih {{moves}}",
     "Databases.Preparation.TrainPositions_other": "Latih {{count}} posisi · sekitar {{minutes}} menit",
+    "Databases.Preparation.Transposes": "bertransposisi ke varian Anda",
     "Databases.Preparation.Widened": "partai barunya sedikit, jadi yang lama ikut dihitung",
     "Databases.Preparation.YourMove": "Anda memainkan",
     "Databases.Reference.BlockedBusy": "{{title}} masih diunduh. Coba lagi setelah selesai.",

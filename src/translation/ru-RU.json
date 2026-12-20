@@ -2538,6 +2538,7 @@
     "Databases.Preparation.TrainPositions_few": "Тренировать {{count}} позиции · около {{minutes}} мин",
     "Databases.Preparation.TrainPositions_many": "Тренировать {{count}} позиций · около {{minutes}} мин",
     "Databases.Preparation.TrainPositions_other": "Тренировать {{count}} позиции · около {{minutes}} мин",
+    "Databases.Preparation.Transposes": "переходит в ваш вариант",
     "Databases.Preparation.Widened": "новых партий мало, поэтому учитываются и более старые",
     "Databases.Preparation.YourMove": "Вы играете",
     "Databases.Reference.BlockedBusy": "{{title}} ещё загружается. Повторите попытку, когда загрузка завершится.",

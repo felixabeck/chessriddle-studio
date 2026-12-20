@@ -1612,6 +1612,7 @@ test("BoardsPage passes kind prop reacting to isRepertoireTab, preparation openi
     reference: { status: "none" },
     views: { gaps: [], lines: [] } as unknown as StoredOpponentPreparation["views"],
     stats: { otb: new Map(), online: null },
+    games: { otb: [], online: null },
     files: [],
     partial: false,
     onlineFailed: false,

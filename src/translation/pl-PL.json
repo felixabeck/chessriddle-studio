@@ -2538,6 +2538,7 @@
     "Databases.Preparation.TrainPositions_few": "Trenuj {{count}} pozycje · około {{minutes}} min",
     "Databases.Preparation.TrainPositions_many": "Trenuj {{count}} pozycji · około {{minutes}} min",
     "Databases.Preparation.TrainPositions_other": "Trenuj {{count}} pozycji · około {{minutes}} min",
+    "Databases.Preparation.Transposes": "przechodzi w Twój wariant",
     "Databases.Preparation.Widened": "nowszych partii jest mało, więc liczą się też starsze",
     "Databases.Preparation.YourMove": "Grasz",
     "Databases.Reference.BlockedBusy": "{{title}} wciąż się pobiera. Spróbuj ponownie po zakończeniu.",

@@ -14,7 +14,7 @@ import type { PreparationGroup, PreparationLine } from "@/utils/opponentPreparat
 import type { DefenceOption, PreparationSelection } from "@/utils/preparationGraph";
 import { formatPgnYearMonth } from "@/utils/pgnDate";
 import classes from "./PlayerPreparation.module.css";
-import { formatChance, PreparationTable } from "./PreparationTable";
+import { formatChance, MoveTokens, PreparationTable } from "./PreparationTable";
 
 /** With no more lines than this every group starts open. */
 const OPEN_ALL_LINES = 10;
@@ -180,9 +180,16 @@ export default function PreparationLines({
                       onOpen={onOpen}
                       moveColumnHeader={t("Databases.Preparation.ColumnMoves")}
                       renderMoves={(line) => (
-                        <span className={line.moves.length > 0 ? classes.moves : undefined}>
-                          {movesText(line.moves, line.startHalfMoves)}
-                        </span>
+                        <>
+                          <span className={line.moves.length > 0 ? classes.moves : undefined}>
+                            <MoveTokens text={movesText(line.moves, line.startHalfMoves)} />
+                          </span>
+                          {line.transposes && (
+                            <Text size="xs" c="dimmed" data-preparation-transposes>
+                              {t("Databases.Preparation.Transposes")}
+                            </Text>
+                          )}
+                        </>
                       )}
                       rowKey={(line) => line.boardState}
                       rowAttr="data-preparation-line-row"

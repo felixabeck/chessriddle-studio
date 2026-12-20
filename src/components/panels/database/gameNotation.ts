@@ -1,9 +1,6 @@
-import { makeFen } from "chessops/fen";
-import { parsePgn } from "chessops/pgn";
-import { makeSanAndPlay, parseSan } from "chessops/san";
 import type { NormalizedGame } from "@/bindings";
-import { positionFromFen } from "@/utils/chessops";
 import { type NumberedMove, numberMoves } from "@/utils/format";
+import { gameMainline } from "@/utils/gameMainline";
 import { getBoardState, normalizeFen, rootHalfMoves } from "@/utils/treeReducer";
 
 const PREVIEW_MAX_PLIES = 8;
@@ -33,39 +30,21 @@ export function gameNotationPreview(
     targetFen?: string,
 ): GameNotationPreview {
     if (!game.moves?.trim()) return EMPTY_NOTATION;
-    const startFen = normalizeFen(game.fen);
-    const [pos] = positionFromFen(startFen);
-    if (!pos) return EMPTY_NOTATION;
-
-    let parsed;
-    try {
-        parsed = parsePgn(game.moves)[0];
-    } catch {
-        return EMPTY_NOTATION;
-    }
-    if (!parsed) return EMPTY_NOTATION;
+    const mainline = gameMainline(game);
+    if (!mainline) return EMPTY_NOTATION;
+    const { startFen, startBoardState, steps } = mainline;
 
     const startHalfMoves = rootHalfMoves(startFen);
     const targetBoardState =
         targetFen !== undefined ? getBoardState(normalizeFen(targetFen)) : undefined;
 
     let anchorIndex =
-        targetBoardState !== undefined && getBoardState(startFen) === targetBoardState ? 0 : -1;
-    const moves: string[] = [];
-
-    for (const node of parsed.moves.mainline()) {
-        const move = parseSan(pos, node.san);
-        if (!move) break;
-        const san = makeSanAndPlay(pos, move);
-        moves.push(san);
-        if (
-            targetBoardState !== undefined &&
-            anchorIndex === -1 &&
-            getBoardState(makeFen(pos.toSetup())) === targetBoardState
-        ) {
-            anchorIndex = moves.length;
-        }
+        targetBoardState !== undefined && startBoardState === targetBoardState ? 0 : -1;
+    if (targetBoardState !== undefined && anchorIndex === -1) {
+        const reached = steps.findIndex((step) => step.boardState === targetBoardState);
+        if (reached !== -1) anchorIndex = reached + 1;
     }
+    const moves = steps.map((step) => step.san);
 
     if (moves.length === 0) return EMPTY_NOTATION;
 

@@ -60,6 +60,11 @@
   font-family: var(--mantine-font-family-monospace);
   font-weight: 600;
   color: var(--cf-foreground);
+  white-space: nowrap;
+}
+
+.moveToken {
+  white-space: nowrap;
 }
 
 .chapterTitle {

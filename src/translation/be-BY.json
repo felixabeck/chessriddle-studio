@@ -2538,6 +2538,7 @@
     "Databases.Preparation.TrainPositions_few": "Трэніраваць {{count}} пазіцыі · каля {{minutes}} хв",
     "Databases.Preparation.TrainPositions_many": "Трэніраваць {{count}} пазіцый · каля {{minutes}} хв",
     "Databases.Preparation.TrainPositions_other": "Трэніраваць {{count}} пазіцыі · каля {{minutes}} хв",
+    "Databases.Preparation.Transposes": "пераходзіць у ваш варыянт",
     "Databases.Preparation.Widened": "новых партый мала, таму ўлічваюцца і старэйшыя",
     "Databases.Preparation.YourMove": "Вы гуляеце",
     "Databases.Reference.BlockedBusy": "{{title}} яшчэ спампоўваецца. Паспрабуйце зноў, калі спампоўка скончыцца.",

@@ -2247,6 +2247,7 @@
     "Databases.Preparation.TrainDuration": "練習時長",
     "Databases.Preparation.TrainGroup": "訓練 {{moves}}",
     "Databases.Preparation.TrainPositions_other": "訓練 {{count}} 個局面 · 約 {{minutes}} 分鐘",
+    "Databases.Preparation.Transposes": "轉入你的變化",
     "Databases.Preparation.Widened": "較新的對局很少，因此也計入較早的對局",
     "Databases.Preparation.YourMove": "你走",
     "Databases.Reference.BlockedBusy": "{{title}} 仍在下載。下載完成後再試一次。",

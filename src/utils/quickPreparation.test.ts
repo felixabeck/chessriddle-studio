@@ -30,6 +30,11 @@ vi.mock("@/state/repertoireIndex", async (importOriginal) => ({
     refreshRepertoireIndex: async () => undefined,
     readRepertoireIndex: mocks.readRepertoireIndex,
 }));
+// His own games are read beside the statistics; none here.
+vi.mock("@/utils/preparationGames", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/utils/preparationGames")>()),
+    fetchOpponentGames: async () => [],
+}));
 vi.mock("@/utils/repertoire", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/utils/repertoire")>()),
     fetchBatchStatistics: mocks.fetchBatchStatistics,

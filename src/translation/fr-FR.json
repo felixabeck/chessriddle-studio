@@ -2441,6 +2441,7 @@
     "Databases.Preparation.TrainPositions_one": "Travailler {{count}} position · environ {{minutes}} min",
     "Databases.Preparation.TrainPositions_many": "Travailler {{count}} positions · environ {{minutes}} min",
     "Databases.Preparation.TrainPositions_other": "Travailler {{count}} positions · environ {{minutes}} min",
+    "Databases.Preparation.Transposes": "transpose dans votre variante",
     "Databases.Preparation.Widened": "il y a peu de parties récentes, les plus anciennes comptent donc aussi",
     "Databases.Preparation.YourMove": "Vous jouez",
     "Databases.Reference.BlockedBusy": "{{title}} est encore en cours de téléchargement. Réessayez une fois terminé.",

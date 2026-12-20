@@ -2344,6 +2344,7 @@
     "Databases.Preparation.TrainGroup": "{{moves}} trainen",
     "Databases.Preparation.TrainPositions_one": "{{count}} stelling trainen · ongeveer {{minutes}} min",
     "Databases.Preparation.TrainPositions_other": "{{count}} stellingen trainen · ongeveer {{minutes}} min",
+    "Databases.Preparation.Transposes": "komt via zetverwisseling in je variant",
     "Databases.Preparation.Widened": "er zijn weinig nieuwere partijen, dus oudere tellen ook mee",
     "Databases.Preparation.YourMove": "Jij speelt",
     "Databases.Reference.BlockedBusy": "{{title}} wordt nog gedownload. Probeer het opnieuw als dat klaar is.",

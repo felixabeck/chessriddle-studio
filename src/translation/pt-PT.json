@@ -2441,6 +2441,7 @@
     "Databases.Preparation.TrainPositions_one": "Treinar {{count}} posição · cerca de {{minutes}} min",
     "Databases.Preparation.TrainPositions_many": "Treinar {{count}} posições · cerca de {{minutes}} min",
     "Databases.Preparation.TrainPositions_other": "Treinar {{count}} posições · cerca de {{minutes}} min",
+    "Databases.Preparation.Transposes": "transpõe para a sua variante",
     "Databases.Preparation.Widened": "há poucas partidas recentes, por isso as mais antigas também contam",
     "Databases.Preparation.YourMove": "Jogas",
     "Databases.Reference.BlockedBusy": "{{title}} ainda está a ser transferida. Tente novamente quando terminar.",

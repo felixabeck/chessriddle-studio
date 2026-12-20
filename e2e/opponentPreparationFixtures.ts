@@ -120,9 +120,81 @@ export function preparationCommands(
         }),
         get_progress: { result: null },
         search_positions_stats: { result: positionRows },
+        // His own games, read beside the statistics to follow transpositions; none here.
+        search_position: { result: [[], []] },
         // The repertoire views read the same rows as counts.
         search_positions_counts: {
             result: positionRows.map(({ fen, openings }) => ({ fen, moves: openings })),
+        },
+    };
+}
+
+/** Felix's case: a Dutch file reached by Poysti's games only through another move order. */
+const dutchFile = {
+    ...repertoireFile,
+    handle: { id: { id: "prep-dutch-file" }, kind: "fileWorkspace" as const },
+    name: "Dutch vs c4",
+};
+
+const dutchPgn =
+    '[Event "?"]\n[Site "?"]\n[Date "????.??.??"]\n[Round "?"]\n[White "1.c4"]\n[Black "3.d3"]\n[Orientation "black"]\n[Result "*"]\n\n1. c4 f5 2. Nc3 Nf6 3. d3 g6 4. g3 Bg7 5. Bg2 O-O *';
+
+const dutchTokens: Token[] = [
+    { type: "Header", value: { tag: "White", value: "1.c4" } },
+    { type: "Header", value: { tag: "Black", value: "3.d3" } },
+    { type: "Header", value: { tag: "Orientation", value: "black" } },
+    { type: "Header", value: { tag: "Result", value: "*" } },
+    ...["c4", "f5", "Nc3", "Nf6", "d3", "g6", "g3", "Bg7", "Bg2", "O-O"].map(
+        (san): Token => ({ type: "San", value: san }),
+    ),
+    { type: "Outcome", value: "*" },
+];
+
+const AFTER_C4 = "rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq -";
+const AFTER_C4_F5 = "rnbqkbnr/ppppp1pp/8/5p2/2P5/8/PP1PPPPP/RNBQKBNR w KQkq -";
+/** The file's 5. Bg2, his game's 5. d3. */
+const DUTCH_JOINED = "rnbqk2r/ppppp1bp/5np1/5p2/2P5/2NP2P1/PP2PPBP/R1BQK1NR b KQkq -";
+const DUTCH_CASTLED = "rnbq1rk1/ppppp1bp/5np1/5p2/2P5/2NP2P1/PP2PPBP/R1BQK1NR w KQ -";
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+export function dutchPreparationCommands(
+    revision = "e2e-opponent-prep-dutch-1",
+): NonNullable<MockScenario["commands"]> {
+    const chapters = [{ pgn: dutchPgn, stamp: "b".repeat(64), revision, present: true }];
+    const positionRows = [
+        { fen: START, openings: [stat("c4", 1, 1, 0, "2024.11.10")] },
+        { fen: AFTER_C4, openings: [stat("f5", 1, 1, 0, "2024.11.10")] },
+        { fen: AFTER_C4_F5, openings: [stat("g3", 1, 1, 0, "2024.11.10")] },
+        { fen: DUTCH_JOINED, openings: [stat("O-O", 0, 1, 0, "2022.11.20")] },
+        { fen: DUTCH_CASTLED, openings: [stat("*", 0, 1, 0, "2022.11.20")] },
+    ];
+    return {
+        ...databaseLayoutCommands,
+        ...filesWorkspaceCommands([[dutchFile]], {
+            list_file_workspace: { result: { entries: [dutchFile], unread: [] } },
+            count_pgn_games: { result: 1 },
+            read_games: { pgnGames: chapters },
+            read_game: { pgnGames: chapters },
+            file_revision: { result: revision },
+            lex_pgn: { pgnTokens: { [dutchPgn]: dutchTokens } },
+        }),
+        get_progress: { result: null },
+        search_positions_stats: { result: positionRows },
+        search_positions_counts: {
+            result: positionRows.map(({ fen, openings }) => ({ fen, moves: openings })),
+        },
+        // Poysti–Jakel 2022 reaches the file through 2. g3; the 2024 game leaves it.
+        search_position: {
+            result: [
+                [],
+                [
+                    {
+                        fen: START_FEN,
+                        moves: "1. c4 f5 2. g3 Nf6 3. Bg2 g6 4. Nc3 Bg7 5. d3 O-O *",
+                    },
+                    { fen: START_FEN, moves: "1. c4 f5 2. g3 e6 3. Bg2 Nf6 *" },
+                ],
+            ],
         },
     };
 }

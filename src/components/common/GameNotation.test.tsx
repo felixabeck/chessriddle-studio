@@ -3379,6 +3379,7 @@ describe("opponent preparation notation filtering", () => {
       ticks: { groups: {}, lines: {} },
       reference: { status: "none" },
       stats: { otb: new Map(), online: null },
+      games: { otb: [], online: null },
       views: { otb: emptyView, online: null, both: null },
       files: [],
       partial: false,
@@ -4499,6 +4500,7 @@ describe("repertoire view: focus and folding", () => {
       ticks: { groups: {}, lines: {} },
       reference: { status: "none" },
       stats: { otb: new Map(), online: null },
+      games: { otb: [], online: null },
       views: {
         otb: {
           lines: [],

@@ -4,6 +4,7 @@ import type { PositionStats } from "@/bindings";
 import type { OpponentPeriod } from "@/state/opponentLinks";
 import type { IndexedRepertoireFile } from "@/state/repertoireIndex";
 import type {
+    PreparationGames,
     PreparationMinGames,
     PreparationPeriod,
     PreparationSource,
@@ -75,7 +76,7 @@ export type StoredOpponentPreparation = {
     ticks: PreparationTicks;
     /** The general frequencies the likelihoods lean on. */
     reference: PreparationReference;
-    /** Derived from `stats`, `files`, `minGames`, `choices` and `reference`. */
+    /** Derived from `stats`, `games`, `files`, `minGames`, `choices` and `reference`. */
     views: PreparationViews;
     /**
      * The fetched statistics the views were derived from, kept so a new minimum needs no new
@@ -86,6 +87,11 @@ export type StoredOpponentPreparation = {
         otb: ReadonlyMap<string, readonly PositionStats[]>;
         online: ReadonlyMap<string, readonly PositionStats[]> | null;
     };
+    /**
+     * His games the transpositions were found in, kept for the same reason. Bounded by the search:
+     * at most 500 games of at most `OPPONENT_GAME_PLIES` moves per source.
+     */
+    games: PreparationGames;
     /** What is trained after the opponent's own lines; the folded notation follows it too. */
     scope: PreparationScope;
     /** How long a training lasts. */

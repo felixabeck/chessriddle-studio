@@ -2247,6 +2247,7 @@
     "Databases.Preparation.TrainDuration": "練習時間",
     "Databases.Preparation.TrainGroup": "{{moves}} を練習",
     "Databases.Preparation.TrainPositions_other": "{{count}} 局面を練習 · 約 {{minutes}} 分",
+    "Databases.Preparation.Transposes": "あなたの手順に合流",
     "Databases.Preparation.Widened": "最近の対局が少ないため、古い対局も含めています",
     "Databases.Preparation.YourMove": "自分の手",
     "Databases.Reference.BlockedBusy": "{{title}} はまだダウンロード中です。完了してからもう一度お試しください。",

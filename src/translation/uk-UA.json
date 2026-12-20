@@ -2538,6 +2538,7 @@
     "Databases.Preparation.TrainPositions_few": "Тренувати {{count}} позиції · близько {{minutes}} хв",
     "Databases.Preparation.TrainPositions_many": "Тренувати {{count}} позицій · близько {{minutes}} хв",
     "Databases.Preparation.TrainPositions_other": "Тренувати {{count}} позиції · близько {{minutes}} хв",
+    "Databases.Preparation.Transposes": "переходить у ваш варіант",
     "Databases.Preparation.Widened": "новіших партій мало, тому враховано й старіші",
     "Databases.Preparation.YourMove": "Ви граєте",
     "Databases.Reference.BlockedBusy": "{{title}} ще завантажується. Спробуйте знову, коли завантаження завершиться.",

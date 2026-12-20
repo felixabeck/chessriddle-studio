@@ -15,6 +15,7 @@ import {
     userColorForOpponent,
 } from "@/utils/preparationNotation";
 import { isInPracticeScope, isUserToMove } from "@/utils/practiceScope";
+import type { OpponentGame } from "@/utils/preparationGames";
 import { recordedMoveShare, type TreeStatistics } from "@/utils/repertoire";
 import { getBoardState } from "@/utils/treeReducer";
 
@@ -38,8 +39,23 @@ export type GraphOccurrence = {
     group: MoveKey | null;
 };
 
-/** The last move of a path to a position, with the path before it; `null` at a root. */
-type PathStep = { from: string; san: string; group: MoveKey | null } | null;
+/**
+ * The last step of a path to a position, with the path before it; `null` at a root. A step over a
+ * transposition holds all of its moves.
+ */
+export type PathStep = { from: string; sans: readonly string[]; group: MoveKey | null } | null;
+
+/**
+ * A transposition: the opponent's games leave the files at a position with a move the files do not
+ * hold there, and come back to a position of the files a few moves later.
+ */
+export type GraphBridge = {
+    /** His move first, then the moves of both sides up to `to`. */
+    sans: readonly string[];
+    to: string;
+    /** The share of his sample games with the first move here that took it. */
+    fraction: number;
+};
 
 /** A place where practice asks the position: the file's answers, in file order. */
 export type GraphSource = {
@@ -63,6 +79,11 @@ export type GraphPosition = {
     occurrences: GraphOccurrence[];
     /** Empty where practice does not ask the position. */
     sources: GraphSource[];
+    /**
+     * The transpositions his games take from here to a position they reach often enough; empty
+     * without his games.
+     */
+    bridges: GraphBridge[];
 };
 
 export type PreparationGraph = {
@@ -76,8 +97,11 @@ export type PreparationGraph = {
      * in a line of another one belongs to that line's first move.
      */
     firstMoves: ReadonlyMap<string, ReadonlyMap<MoveKey | null, PathStep>>;
-    /** The opponent's first moves: key → the position and move. */
-    groupMoves: ReadonlyMap<MoveKey, { parent: string; san: string; child: string }>;
+    /**
+     * The opponent's first moves: key → the position and move, with the position after it; `null`
+     * when the move is not in the files and only his games' transpositions start with it.
+     */
+    groupMoves: ReadonlyMap<MoveKey, { parent: string; san: string; child: string | null }>;
     /**
      * Where the user has several moves at the start or after the opponent's first move, with all of
      * them whatever is chosen there; only positions the other choices leave in the graph.
@@ -161,20 +185,32 @@ export function opponentToMovePositions(
     return [...found];
 }
 
+/** The moves and transpositions out of a position: SANs and the position they lead to. */
+export function outgoing(
+    position: GraphPosition,
+): { sans: readonly string[]; child: string; bridge: GraphBridge | null }[] {
+    return [
+        ...[...position.moves].map(([san, child]) => ({ sans: [san], child, bridge: null })),
+        ...position.bridges.map((bridge) => ({ sans: bridge.sans, child: bridge.to, bridge })),
+    ];
+}
+
 /**
  * Connects the positions: takes out each move that leads back to a position still open on the walk
  * from the roots (a repetition), enters the predecessors, and returns the positions ordered so that
  * each comes after all that lead to it. Nothing leads to the starting position, and the walk takes
- * the roots from the earliest on, so a return to an earlier one counts as the repetition.
+ * the roots from the earliest on, so a return to an earlier one counts as the repetition. The
+ * files' moves are linked first; a transposition that would close a repetition is left out, never
+ * a move of the files.
  */
 function linkPositions(positions: Map<string, GraphPosition>, roots: ReadonlySet<string>) {
     const state = new Map<string, "open" | "done">();
-    const finished: string[] = [];
     const startOf = (root: string) =>
         root === INITIAL_BOARD_STATE ? -1 : positions.get(root)!.halfMoves;
     const starts = new Set(roots);
     if (positions.has(INITIAL_BOARD_STATE)) starts.add(INITIAL_BOARD_STATE);
-    for (const root of [...starts].sort((a, b) => startOf(a) - startOf(b))) {
+    const ordered = [...starts].sort((a, b) => startOf(a) - startOf(b));
+    for (const root of ordered) {
         if (state.has(root)) continue;
         state.set(root, "open");
         const stack = [{ key: root, moves: [...positions.get(root)!.moves], next: 0 }];
@@ -182,7 +218,6 @@ function linkPositions(positions: Map<string, GraphPosition>, roots: ReadonlySet
             const top = stack[stack.length - 1];
             if (top.next === top.moves.length) {
                 state.set(top.key, "done");
-                finished.push(top.key);
                 stack.pop();
                 continue;
             }
@@ -198,45 +233,104 @@ function linkPositions(positions: Map<string, GraphPosition>, roots: ReadonlySet
             stack.push({ key: child, moves: [...positions.get(child)!.moves], next: 0 });
         }
     }
+
+    // A transposition stays only when its target does not already lead back to where it starts.
+    const leadsTo = (from: string, target: string) => {
+        const seen = new Set([from]);
+        const queue = [from];
+        while (queue.length > 0) {
+            const key = queue.pop()!;
+            if (key === target) return true;
+            for (const { child } of outgoing(positions.get(key)!)) {
+                if (!seen.has(child)) {
+                    seen.add(child);
+                    queue.push(child);
+                }
+            }
+        }
+        return false;
+    };
+    // Only the files' moves and the transpositions already kept count for the walk.
+    const candidates: { position: GraphPosition; bridge: GraphBridge }[] = [];
+    for (const position of positions.values()) {
+        for (const bridge of position.bridges) candidates.push({ position, bridge });
+        position.bridges = [];
+    }
+    for (const { position, bridge } of candidates) {
+        if (bridge.to === INITIAL_BOARD_STATE || leadsTo(bridge.to, position.boardState)) {
+            continue;
+        }
+        position.bridges.push(bridge);
+        positions.get(bridge.to)!.predecessors.add(position.boardState);
+    }
+
+    // Each position after all that lead to it.
+    const done = new Set<string>();
+    const finished: string[] = [];
+    for (const root of ordered) {
+        if (done.has(root)) continue;
+        done.add(root);
+        const stack = [{ key: root, edges: outgoing(positions.get(root)!), next: 0 }];
+        while (stack.length > 0) {
+            const top = stack[stack.length - 1];
+            if (top.next === top.edges.length) {
+                finished.push(top.key);
+                stack.pop();
+                continue;
+            }
+            const { child } = top.edges[top.next++];
+            if (done.has(child)) continue;
+            done.add(child);
+            stack.push({ key: child, edges: outgoing(positions.get(child)!), next: 0 });
+        }
+    }
     return finished.reverse();
 }
 
 /** The opponent's first moves and which of them lead to each position (`PreparationGraph`). */
 function linkFirstMoves(positions: ReadonlyMap<string, GraphPosition>, order: readonly string[]) {
     const firstMoves = new Map<string, Map<MoveKey | null, PathStep>>();
-    const groupMoves = new Map<MoveKey, { parent: string; san: string; child: string }>();
+    const groupMoves = new Map<MoveKey, { parent: string; san: string; child: string | null }>();
     for (const key of order) {
-        const { predecessors, moves, userToMove } = positions.get(key)!;
-        if (predecessors.size === 0) firstMoves.set(key, new Map([[null, null]]));
-        for (const [san, child] of moves) {
+        const position = positions.get(key)!;
+        if (position.predecessors.size === 0) firstMoves.set(key, new Map([[null, null]]));
+        for (const { sans, child, bridge } of outgoing(position)) {
             let found = firstMoves.get(child);
             if (!found) firstMoves.set(child, (found = new Map()));
             for (const before of firstMoves.get(key)!.keys()) {
                 let group = before;
-                if (!userToMove && before === null) {
-                    group = moveKey(key, san);
-                    groupMoves.set(group, { parent: key, san, child });
+                if (!position.userToMove && before === null) {
+                    group = moveKey(key, sans[0]);
+                    // A transposition does not pass the position after his first move.
+                    const after = bridge && sans.length > 1 ? null : child;
+                    if (after !== null || !groupMoves.has(group)) {
+                        groupMoves.set(group, { parent: key, san: sans[0], child: after });
+                    }
                 }
-                if (!found.has(group)) found.set(group, { from: key, san, group: before });
+                if (!found.has(group)) found.set(group, { from: key, sans, group: before });
             }
         }
     }
     return { firstMoves, groupMoves };
 }
 
-/** One path to the position by the opponent's first move `group`, from the root it starts at. */
+/**
+ * One path to the position by the opponent's first move `group`, from the root it starts at:
+ * along `steps`, by default any path of the files (`PreparationGraph.firstMoves`).
+ */
 export function pathThrough(
     graph: PreparationGraph,
     boardState: string,
     group: MoveKey | null,
+    steps: ReadonlyMap<string, ReadonlyMap<MoveKey | null, PathStep>> = graph.firstMoves,
 ): { moves: string[]; startHalfMoves: number } {
     const moves: string[] = [];
     let at = boardState;
-    let step = graph.firstMoves.get(at)!.get(group)!;
+    let step = steps.get(at)!.get(group)!;
     while (step !== null) {
-        moves.push(step.san);
+        for (let index = step.sans.length - 1; index >= 0; index--) moves.push(step.sans[index]);
         at = step.from;
-        step = graph.firstMoves.get(at)!.get(step.group)!;
+        step = steps.get(at)!.get(step.group)!;
     }
     return {
         moves: moves.reverse(),
@@ -245,15 +339,87 @@ export function pathThrough(
     };
 }
 
+/** At most this many half-moves after his move may pass before his game is back in the files. */
+export const BRIDGE_MAX_PLIES = 12;
+
+/**
+ * What transpositions are found in: his games, and the positions they reached often enough to
+ * count (`PreparationView.playedPositions`).
+ */
+export type TranspositionInput = {
+    games: readonly OpponentGame[];
+    played: ReadonlySet<string>;
+};
+
+/**
+ * Finds where his games leave the files with a move of his and come back to a played position of
+ * the files within `BRIDGE_MAX_PLIES` half-moves after it, at a position the game has not had
+ * before. Each game is followed on from where it came back.
+ */
+function attachBridges(
+    positions: ReadonlyMap<string, GraphPosition>,
+    opponent: TranspositionInput,
+) {
+    const taken = new Map<string, { from: string; sans: string[]; to: string; games: number }>();
+    /** Per position and move of his outside the files: the sample games that played it. */
+    const played = new Map<string, number>();
+    for (const game of opponent.games) {
+        const seen = new Set([INITIAL_BOARD_STATE]);
+        let at = INITIAL_BOARD_STATE;
+        for (let index = 0; index < game.length; index++) {
+            const from = positions.get(at);
+            const { san } = game[index];
+            if (from && !from.userToMove && !from.covered.has(san)) {
+                const moveKeyHere = moveKey(at, san);
+                played.set(moveKeyHere, (played.get(moveKeyHere) ?? 0) + 1);
+                const last = Math.min(game.length - 1, index + BRIDGE_MAX_PLIES);
+                const ahead = new Set<string>();
+                for (let next = index; next <= last; next++) {
+                    const target = game[next].boardState;
+                    if (
+                        positions.has(target) &&
+                        opponent.played.has(target) &&
+                        !seen.has(target) &&
+                        !ahead.has(target)
+                    ) {
+                        const sans = game.slice(index, next + 1).map((step) => step.san);
+                        const key = `${at}\u0000${sans.join(" ")}`;
+                        const known = taken.get(key);
+                        if (known) known.games++;
+                        else taken.set(key, { from: at, sans, to: target, games: 1 });
+                        for (let passed = index; passed < next; passed++) {
+                            seen.add(game[passed].boardState);
+                        }
+                        index = next;
+                        break;
+                    }
+                    ahead.add(target);
+                }
+            }
+            at = game[index].boardState;
+            seen.add(at);
+        }
+    }
+    for (const { from, sans, to, games } of taken.values()) {
+        positions.get(from)!.bridges.push({
+            sans,
+            to,
+            fraction: games / played.get(moveKey(from, sans[0]))!,
+        });
+    }
+}
+
 /**
  * Builds the graph of every chapter of the user's colour. The user's moves marked as a mistake,
  * the moves the choices take out and all that follows them are no part of it. A choice whose move
- * the files no longer offer has no effect.
+ * the files no longer offer has no effect. With his games, the transpositions they take into the
+ * files are part of it too.
  */
 export function buildPreparationGraph(
     files: readonly IndexedRepertoireFile[],
     opponentColor: PreparationColor,
     choices: DefenceChoices = {},
+    opponent: TranspositionInput | null = null,
 ): PreparationGraph {
     const userColor = userColorForOpponent(opponentColor);
     const options = defenceOptions(files, opponentColor);
@@ -317,6 +483,7 @@ export function buildPreparationGraph(
                     predecessors: new Set(),
                     occurrences: [],
                     sources: [],
+                    bridges: [],
                 };
                 positions.set(node.boardState, position);
             }
@@ -343,6 +510,7 @@ export function buildPreparationGraph(
         rank += nodes.length;
     }
 
+    if (opponent) attachBridges(positions, opponent);
     const order = linkPositions(positions, roots);
     return {
         files,
@@ -365,6 +533,11 @@ export function positionStatsGames(rows: readonly PositionStats[] | undefined): 
 
 /** After this many years a game counts half. */
 const RECENCY_HALF_LIFE_YEARS = 3;
+/**
+ * At his first move a game counts half after this many years: a first move he gave up fades
+ * faster than an old reply deep in a line (decided with agy, 2026-12-20).
+ */
+const FIRST_MOVE_HALF_LIFE_YEARS = 1.5;
 /** A game without a year counts as one this many years older than the newest. */
 const UNDATED_GAME_AGE_YEARS = 10;
 /** The general frequency weighs as much as this many of the opponent's newest games. */
@@ -390,17 +563,21 @@ export function preparationLikelihood(
     reference: TreeStatistics | null,
 ): Likelihood {
     const newestYear = latestGameYear([...stats.values()].flat());
-    const rowWeight = (row: PositionStats): number => {
+    const rowWeight = (row: PositionStats, halfLife = RECENCY_HALF_LIFE_YEARS): number => {
         let dated = 0;
         let weight = 0;
         for (const { year, count } of row.year_counts) {
             if (year <= 0 || newestYear === null) continue;
             dated += count;
-            weight += count * 0.5 ** ((newestYear - year) / RECENCY_HALF_LIFE_YEARS);
+            weight += count * 0.5 ** ((newestYear - year) / halfLife);
         }
+        // An undated game keeps its weight at his first move too: nothing says he gave it up.
         const undated = Math.max(0, rowGames(row) - dated);
         return weight + undated * 0.5 ** (UNDATED_GAME_AGE_YEARS / RECENCY_HALF_LIFE_YEARS);
     };
+    /** Where he is to move and has not moved yet on some way there: his first move. */
+    const isFirstMove = (position: GraphPosition) =>
+        !position.userToMove && graph.firstMoves.get(position.boardState)?.has(null) === true;
     const positionWeight = (boardState: string) =>
         (stats.get(boardState) ?? []).reduce((sum, row) => sum + rowWeight(row), 0);
 
@@ -415,7 +592,10 @@ export function preparationLikelihood(
         const own = new Map<string, number>();
         const rows = stats.get(position.boardState) ?? [];
         if (positionStatsGames(rows) > 0) {
-            for (const row of rows) own.set(row.move, rowWeight(row));
+            const halfLife = isFirstMove(position)
+                ? FIRST_MOVE_HALF_LIFE_YEARS
+                : RECENCY_HALF_LIFE_YEARS;
+            for (const row of rows) own.set(row.move, rowWeight(row, halfLife));
         } else {
             for (const [san, child] of position.moves) own.set(san, positionWeight(child));
         }
@@ -465,6 +645,12 @@ export function preparationLikelihood(
         for (const [san, child] of position.moves) {
             const passed = shares ? here * shareOf(shares, san) : here;
             reach.set(child, (reach.get(child) ?? 0) + passed);
+        }
+        // His transpositions start with a move of his, at the share of games that took them.
+        if (shares) {
+            for (const { sans, to, fraction } of position.bridges) {
+                reach.set(to, (reach.get(to) ?? 0) + here * shareOf(shares, sans[0]) * fraction);
+            }
         }
     }
 
@@ -543,10 +729,46 @@ function hasOpenMove(
     to: string,
     blocked: (move: MoveKey) => boolean,
 ): boolean {
-    for (const [san, child] of from.moves) {
-        if (child === to && !blocked(moveKey(from.boardState, san))) return true;
+    for (const { sans, child } of outgoing(from)) {
+        if (child === to && !blocked(moveKey(from.boardState, sans[0]))) return true;
     }
     return false;
+}
+
+/** A step of his games' way to a position; `bridged` when the way passes a transposition. */
+export type PlayedStep = (NonNullable<PathStep> & { bridged: boolean }) | null;
+
+/**
+ * Per position the ways his games take there from a start of the files over played positions
+ * only, per first move of his (`null`: he has not moved yet), each with its last step: a move of
+ * the files before a transposition. No entry where none does.
+ */
+export function playedRoutes(
+    graph: PreparationGraph,
+    playedPositions: ReadonlySet<string>,
+): Map<string, Map<MoveKey | null, PlayedStep>> {
+    const routes = new Map<string, Map<MoveKey | null, PlayedStep>>();
+    for (const key of graph.order) {
+        if (!playedPositions.has(key)) continue;
+        const position = graph.positions.get(key)!;
+        if (position.predecessors.size === 0) routes.set(key, new Map([[null, null]]));
+        const here = routes.get(key);
+        if (!here) continue;
+        for (const { sans, child, bridge } of outgoing(position)) {
+            if (!playedPositions.has(child)) continue;
+            let there = routes.get(child);
+            if (!there) routes.set(child, (there = new Map()));
+            for (const [before, step] of here) {
+                const way = position.userToMove || before !== null ? before : moveKey(key, sans[0]);
+                const bridged = bridge !== null || step?.bridged === true;
+                const known = there.get(way);
+                if (known === undefined || (known?.bridged && !bridged)) {
+                    there.set(way, { from: key, sans, group: before, bridged });
+                }
+            }
+        }
+    }
+    return routes;
 }
 
 /**
@@ -554,25 +776,9 @@ function hasOpenMove(
  * has not moved yet); no entry where none does.
  */
 export function playedFirstMoves(
-    graph: PreparationGraph,
-    playedPositions: ReadonlySet<string>,
+    routes: ReadonlyMap<string, ReadonlyMap<MoveKey | null, PlayedStep>>,
 ): Map<string, ReadonlySet<MoveKey | null>> {
-    const ways = new Map<string, Set<MoveKey | null>>();
-    for (const key of graph.order) {
-        if (!playedPositions.has(key)) continue;
-        const { predecessors, moves, userToMove } = graph.positions.get(key)!;
-        if (predecessors.size === 0) ways.set(key, new Set([null]));
-        for (const [san, child] of moves) {
-            if (!playedPositions.has(child)) continue;
-            for (const before of ways.get(key) ?? []) {
-                const way = userToMove || before !== null ? before : moveKey(key, san);
-                const known = ways.get(child);
-                if (known) known.add(way);
-                else ways.set(child, new Set([way]));
-            }
-        }
-    }
-    return ways;
+    return new Map([...routes].map(([key, ways]) => [key, new Set(ways.keys())]));
 }
 
 /** The trainable positions on the played paths to `lines` that `belongs` names. */
@@ -598,7 +804,7 @@ export function selectPreparation(
         ticks.groups[tickKey(group)] ?? (group === null || !oldGroups.has(group));
     const blockedMove = (move: MoveKey) => graph.groupMoves.has(move) && !isGroupTicked(move);
 
-    const played = playedFirstMoves(graph, playedPositions);
+    const played = playedFirstMoves(playedRoutes(graph, playedPositions));
     /** His games' own ways decide; any way only where his games came by none of the repertoire's. */
     const waysTo = (key: string) => played.get(key) ?? new Set(graph.firstMoves.get(key)!.keys());
     const isOpen = (key: string) => [...waysTo(key)].some(isGroupTicked);

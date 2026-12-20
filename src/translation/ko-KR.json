@@ -2247,6 +2247,7 @@
     "Databases.Preparation.TrainDuration": "훈련 시간",
     "Databases.Preparation.TrainGroup": "{{moves}} 훈련",
     "Databases.Preparation.TrainPositions_other": "포지션 {{count}}개 훈련 · 약 {{minutes}}분",
+    "Databases.Preparation.Transposes": "내 변화로 전환됨",
     "Databases.Preparation.Widened": "최근 대국이 적어 이전 대국도 함께 셉니다",
     "Databases.Preparation.YourMove": "내 수",
     "Databases.Reference.BlockedBusy": "{{title}}을(를) 아직 내려받는 중입니다. 끝나면 다시 시도하세요.",
