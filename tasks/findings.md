@@ -35681,7 +35681,7 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 
 ### Installer clean-up and its new test are red on Ubuntu 26.04 (`frontend` CI job)
 
-* **ID:** f-20261220-07 · **Status:** open · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261220-07 · **Status:** handled · **Area:** gate-scripts · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Impact class:** tooling
 * **Found by:** another Claude Code session, 2026-12-20, from the running `Test` run; repaired by the session that pushed 20e08c138
 * **CI run:** 50644469268 (head 20e08c138, job `frontend`)
@@ -35689,3 +35689,5 @@ Handled 2026-12-20 in b96e8bdad (Claude Opus 5.5, agy lenses). `locatePositionAt
 * **Failure scenario:** on Ubuntu 26.04 no superseded release was ever removed, and the `frontend` job was red on every push.
 * **Defect:** `readlink` of uutils coreutils stops at the first process it cannot read and prints nothing, so the scan counted as failed. The test copied `/usr/bin/sleep`, which is a symlink there and refuses to run under another name.
 * **Next step:** scan with one `find -printf` call, and use a copy of `bash` as the running app of the test.
+* **Handled (2026-12-20):** 6973e1564 (Claude Opus 5.5, agy lenses). One `find -printf` call lists the running programs; an aborted or empty scan keeps every release. Proof: all 38 installer tests pass on Ubuntu 24.04 and as a non-root user in `ubuntu:26.04`, where the script of 20e08c138 fails the two tests that were red in CI.
+<!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"2a74a645b78f16fb2bee50cc720abefe07400c4a56dc2e4f64f39f000d9c7430","header_sha256":"361dbdb469188106e599cf724e2fecced260a96005bdafd843e58b6b20fa8cfd","header_status":"handled","input_sha256":"e123d058cb977a69312180386b140e990f5747ceeccafed4b3b31e1c680e59a2","kind":"mutation-receipt","operation":"c6c8dbf673e6779add3f37b6281d8ac89553908dc780064b1dffc539b5045610","options":{"section":null},"request_id_sha256":null,"results":["f-20261220-07"],"target":"f-20261220-07","v":1} -->
