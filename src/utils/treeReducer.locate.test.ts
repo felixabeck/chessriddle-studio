@@ -1,6 +1,12 @@
 import { expect, test } from "vitest";
 import { createTreeStore } from "@/state/store/tree";
-import { defaultTree, getBoardState, getNodeAtPath, locateBoardState } from "@/utils/treeReducer";
+import {
+    defaultTree,
+    getBoardState,
+    getNodeAtPath,
+    locateBoardState,
+    locatePositionAt,
+} from "@/utils/treeReducer";
 
 /** Where a line that starts from `fen` can go in the tree now, as the Coach's insert asks it. */
 function resolveCoachInsertPath(
@@ -113,4 +119,20 @@ test("a path that runs past the end of its line is not returned, even where the 
     const found = locateBoardState(root, [0, 0, 7], getBoardState(end.fen));
     expect(found?.position).toEqual([0, 0]);
     expect(found?.node).toBe(end);
+});
+
+test("a position is found at the half-move asked for, on the main line before a variation", () => {
+    const store = game();
+    // The knights go out and back, so the starting position stands at half-moves 0 and 4.
+    store.getState().makeMoves({ payload: ["Nf3", "Nf6", "Ng1", "Ng8", "e4"] });
+    store.getState().goToMove([]);
+    store.getState().makeMoves({ payload: ["Nc3", "Nc6", "Nb1", "Nb8", "d4"] });
+    const { root } = store.getState();
+    expect(locatePositionAt(root, root.fen, 0)).toEqual([]);
+    // Both lines hold it at half-move 4.
+    expect(locatePositionAt(root, root.fen, 4)).toEqual([0, 0, 0, 0]);
+    const variation = [1, 0, 0, 0, 0];
+    expect(locatePositionAt(root, getNodeAtPath(root, variation).fen, 5)).toEqual(variation);
+    expect(locatePositionAt(root, root.fen, 2)).toBeNull();
+    expect(locatePositionAt(root, root.fen, -1)).toBeNull();
 });

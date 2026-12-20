@@ -382,17 +382,12 @@ export function locateBoardState(
  * `null` when the tree has none; a position before the root cannot be in it.
  */
 export function locatePositionAt(root: TreeNode, fen: string, halfMoves: number): number[] | null {
-    const depth = halfMoves - rootHalfMoves(root.fen);
-    if (depth < 0) return null;
-    const mainPath: number[] = [];
-    for (let node = root; mainPath.length < depth && node.children.length > 0; ) {
-        mainPath.push(0);
-        node = node.children[0];
+    const boardState = getBoardState(fen);
+    // The iterator visits the whole main line before any variation.
+    for (const { node, position } of treeIterator(root)) {
+        if (node.halfMoves === halfMoves && getBoardState(node.fen) === boardState) return position;
     }
-    return (
-        locateBoardState(root, mainPath, getBoardState(fen), (node) => node.halfMoves === halfMoves)
-            ?.position ?? null
-    );
+    return null;
 }
 
 export function normalizeTreeHalfMoves(root: TreeNode): void {
