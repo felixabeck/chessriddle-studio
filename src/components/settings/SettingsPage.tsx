@@ -449,6 +449,7 @@ export default function Page() {
             { value: "be_BY", label: "Belarusian" },
             { value: "zh_CN", label: "Chinese (Simplified)" },
             { value: "zh_TW", label: "Chinese (Traditional)" },
+            { value: "nl_NL", label: "Nederlands" },
             { value: "en_GB", label: "English (UK)" },
             { value: "en_US", label: "English (US)" },
             { value: "fr_FR", label: "Français" },

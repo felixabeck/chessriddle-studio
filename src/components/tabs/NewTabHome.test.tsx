@@ -1192,7 +1192,8 @@ test.each(shippedCatalogues())(
     }
     const translatedKeys = homeKeys.filter(
       (key) =>
-        !locale.startsWith("en-") && !(locale === "de-DE" && key === "Home.Library.Repertoires"),
+        !locale.startsWith("en-") &&
+        !(["de-DE", "nl-NL"].includes(locale) && key === "Home.Library.Repertoires"),
     );
     for (const key of translatedKeys) expect(translation[key]).not.toBe(english[key]);
     for (const count of [1, 2, 5, 22]) {

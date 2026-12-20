@@ -197,13 +197,13 @@ describe("personal coach notice acceptance (steps 3c, 4, 4b, 5a, 5b, 5c, 6, 8, 1
             english: file.includes("/en-"),
             text: translation[key] ?? "",
         }));
-        expect(texts).toHaveLength(16);
+        expect(texts).toHaveLength(17);
         expect(
             texts.filter(({ text }) => !text.includes("ChessRiddle") || !text.includes("Studio")),
         ).toEqual([]);
-        // Every language but the two English ones has a text of its own: 14 and the English one.
+        // Every language but the two English ones has a text of its own: 15 and the English one.
         const translated = texts.filter(({ english }) => !english).map(({ text }) => text);
-        expect(new Set([enUS.translation[key], ...translated]).size).toBe(15);
+        expect(new Set([enUS.translation[key], ...translated]).size).toBe(16);
         expect(noticeText()).toContain("your puzzle attempts from the website");
     });
 

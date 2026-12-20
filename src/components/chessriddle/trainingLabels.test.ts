@@ -31,7 +31,7 @@ const phaseKeys = [
     "Training.Settings.ShowSolutionLength",
 ];
 
-test("ships all 16 locales", () => expect(Object.keys(catalogues)).toHaveLength(16));
+test("ships all 17 locales", () => expect(Object.keys(catalogues)).toHaveLength(17));
 
 test.each(Object.entries(catalogues))(
     "all phase 1 and 2 strings resolve without fallback in %s",

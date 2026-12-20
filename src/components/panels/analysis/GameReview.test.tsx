@@ -1063,7 +1063,7 @@ test("mistake-kind labels from review facts disappear when the summary fingerpri
   expect(host.textContent).not.toContain("Board.Analysis.Report.MistakeKind.AllowsMate");
 });
 
-test("ships all 16 locales", () => expect(Object.keys(catalogues)).toHaveLength(16));
+test("ships all 17 locales", () => expect(Object.keys(catalogues)).toHaveLength(17));
 
 test.each(Object.entries(catalogues))(
   "every phase 2 to 5 finite message resolves without fallback in %s",

@@ -7,3 +7,14 @@ All user-visible application text must use `t()` or `<Trans>`. Run `pnpm i18n:ex
 The application lazy-loads the selected locale and `en-US` fallback. Always call `changeLocale()` rather than `i18n.changeLanguage()` directly so a selected language is loaded before it becomes active.
 
 For a finite set of messages, use literal keys in each `t()` call so extraction retains them. Adding catalogue entries alone does not preserve dynamically constructed keys. Test these messages against the shipped catalogues with fallback disabled after extraction.
+
+## Adding a language
+
+A language ships complete: the whole catalogue and every Guide topic in one change, so no interface is half in English.
+
+1. Register the locale in `src/i18n.ts`, `i18next.config.ts` and `scripts/i18n-completeness.mjs`, and offer it under its own name in `SettingsPage.tsx`.
+2. Add `src/translation/<locale>.json` with every `en-US` key and the plural forms of the language. `pnpm i18n:extract` puts the keys in order. A text that is equal to the English one fails `pnpm i18n:check`: reword it.
+3. Translate every topic into `src/components/assistant/topics/<locale>/`. `source:` is the first 16 hex digits of the English file's SHA-256, and labels and link targets stay the same.
+4. Add the piece letters players write on their scoresheets to `src/utils/moveNotation.ts`.
+5. If the website has a recorded voice for the language, add its words to `src/utils/moveSpeech.ts`, spelled as in the published manifest, and the voice to `VOICES` in `src-tauri/src/voice.rs`.
+6. Take chess terms from the website's catalogue for the language, look at the main pages in a wide and a narrow window, and raise the total bundle ceiling with a decision (`docs/bundle-budgets.md`).

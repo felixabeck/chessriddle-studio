@@ -12,6 +12,7 @@ export const supportedLocales = [
   "it-IT",
   "ko-KR",
   "nb-NO",
+  "nl-NL",
   "pl-PL",
   "pt-PT",
   "ru-RU",

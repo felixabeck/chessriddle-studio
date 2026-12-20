@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { resolveSupportedLocale } from "./i18n";
+import extractorConfig from "../i18next.config.ts?raw";
+import { supportedLocales as checkedLocales } from "../scripts/i18n-completeness.mjs";
+import { resolveSupportedLocale, supportedLocales } from "./i18n";
+
+const catalogues = import.meta.glob<{ translation: Record<string, string> }>(
+    "./translation/*.json",
+    { eager: true, import: "default" },
+);
 
 const { init, changeLanguage, addResourceBundle, hasResourceBundle } = vi.hoisted(() => ({
     init: vi.fn().mockResolvedValue(undefined),
@@ -44,9 +51,31 @@ describe("i18n catalogue loading", () => {
         expect(changeLanguage).toHaveBeenCalledWith("de-DE");
     });
 
+    test.each(supportedLocales)("%s loads its own catalogue", async (locale) => {
+        const { changeLocale } = await import("./i18n");
+
+        await expect(changeLocale(locale)).resolves.toBe(locale);
+
+        const loaded = addResourceBundle.mock.calls.find(([name]) => name === locale)!;
+        expect(loaded[2]).toEqual(catalogues[`./translation/${locale}.json`].translation);
+    });
+
+    test("the extractor, the completeness check and the app cover the same languages", () => {
+        const expected = [...supportedLocales].sort();
+        expect(Object.keys(catalogues).sort()).toEqual(
+            expected.map((locale) => `./translation/${locale}.json`),
+        );
+        expect([...checkedLocales].sort()).toEqual(expected);
+        const extracted = extractorConfig.match(/locales: \[([^\]]*)\]/)![1];
+        expect([...extracted.matchAll(/"([^"]+)"/g)].map(([, locale]) => locale).sort()).toEqual(
+            expected,
+        );
+    });
+
     test("normalizes aliases and falls back deterministically", async () => {
         expect(resolveSupportedLocale("de_DE")).toBe("de-DE");
         expect(resolveSupportedLocale("fr-CA")).toBe("fr-FR");
+        expect(resolveSupportedLocale("nl-BE")).toBe("nl-NL");
         expect(resolveSupportedLocale("unsupported")).toBe("en-US");
     });
 

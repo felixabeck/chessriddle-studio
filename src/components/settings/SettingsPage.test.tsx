@@ -31,6 +31,7 @@ import {
   settingsNavigationRequestAtom,
 } from "@/state/settingsNavigation";
 import { Route as SettingsRoute } from "@/routes/settings";
+import { changeLocale, supportedLocales } from "@/i18n";
 import { catalogueI18n } from "@/tests/catalogues";
 import { installInlineComputedStyleStub } from "@/tests/computedStyle";
 import { installMatchMediaStub } from "@/tests/matchMedia";
@@ -328,6 +329,27 @@ test("practice settings expose automatic/manual grading and the session new-move
   await blur();
   expect(limit.value).toBe("100");
   expect(atoms.get(practiceNewPerSessionAtom)).toBe(100);
+});
+
+test("the language select offers every supported language and loads the chosen one", async () => {
+  const { host } = await renderSettingsPage();
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-settings-category="general"]')!.click(),
+  );
+  const select = host.querySelector<HTMLInputElement>(
+    'input[aria-label="Settings.Appearance.Language"]',
+  )!;
+  await act(async () => select.click());
+  const options = [
+    ...document.querySelectorAll<HTMLElement>(
+      `#${select.getAttribute("aria-controls")} [role="option"]`,
+    ),
+  ];
+  expect(options.map((node) => node.getAttribute("value")).sort()).toEqual(
+    supportedLocales.map((locale) => locale.replace("-", "_")).sort(),
+  );
+  await act(async () => options.find((node) => node.textContent === "Nederlands")!.click());
+  expect(changeLocale).toHaveBeenCalledWith("nl-NL");
 });
 
 test("the material display select offers Off and stores none", async () => {

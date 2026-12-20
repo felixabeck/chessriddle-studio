@@ -43,6 +43,13 @@ describe("formatSanForDisplay", () => {
         expect(formatSanForDisplay("e8=Q", symbols)).toBe("e8=♕");
     });
 
+    test("writes the Dutch letters", () => {
+        const dutch = localePieceLetters("nl-NL");
+        expect(
+            ["Ke2", "Qd1", "Re1", "Bc4", "Nf3"].map((san) => formatSanForDisplay(san, dutch)),
+        ).toEqual(["Ke2", "Dd1", "Te1", "Lc4", "Pf3"]);
+    });
+
     test("writes multi-letter pieces", () => {
         expect(formatSanForDisplay("Kxe2", localePieceLetters("ru-RU"))).toBe("Крxe2");
     });

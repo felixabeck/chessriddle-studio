@@ -1965,3 +1965,12 @@ finding ids and date.
 - **Ruled out:** Opening the game and inserting the line with one click, because it leaves unsaved changes in that game.
 - **Decided by the implementing session (not Felix's words):** moves of the board's own game open that game too once another one is on the board. Answers written before this change keep their old behavior. A game that was moved or changed since its review shows its moves as plain text.
 - **Date:** 2026-12-19.
+
+## 2026-12-20 — Dutch is the first of four new languages
+
+- **Question:** Is it sensible to add Dutch, Japanese, Indonesian and Hindi now, all together or one at a time?
+- **Choice (Felix, 2026-12-20, accepting the recommendation):** One language first, and that is Dutch. It ships complete, interface and Guide together. The other three follow later, each complete as well.
+- **Felix's words (verbatim, 2026-12-20):** "Or maybe just one new language to start with?" On the recommendation: "Do everything as you recommend." and "Start with Dutch".
+- **Ruled out:** Shipping a language with the Guide still in English.
+- **Decided by the implementing session (not Felix's words):** informal address ("je"), chess terms as on the website except "penning" for a pin, where the website says "Pin"; "tab" for the panels beside the board and "tabblad" for the window's tabs; the settings list the language as "Nederlands"; the website's recorded Dutch voice is used for the visualization puzzles. No native speaker has checked the wording yet. Technical record: `d-20261220-03`.
+- **Date:** 2026-12-20.

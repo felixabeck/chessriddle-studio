@@ -70,6 +70,16 @@ const VOCABULARIES = {
         checkmate: "scacco matto",
         promotesTo: "promozione a",
     },
+    nl: {
+        pieces: { K: "koning", Q: "dame", R: "toren", B: "loper", N: "paard", P: "pion" },
+        colors: { white: "Wit", black: "Zwart" },
+        takes: "slaat",
+        castlesKingside: "korte rokade",
+        castlesQueenside: "lange rokade",
+        check: "schaak",
+        checkmate: "schaakmat",
+        promotesTo: "promoveert tot",
+    },
     pl: {
         pieces: { K: "król", Q: "hetman", R: "wieża", B: "goniec", N: "skoczek", P: "pion" },
         colors: { white: "Białe", black: "Czarne" },

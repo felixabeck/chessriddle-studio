@@ -10,6 +10,7 @@ export default defineConfig({
         "uk-UA",
         "be-BY",
         "nb-NO",
+        "nl-NL",
         "pl-PL",
         "es-ES",
         "it-IT",
