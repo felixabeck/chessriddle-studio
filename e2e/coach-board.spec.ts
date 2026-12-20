@@ -11,6 +11,7 @@ import {
     scrollbarFreeScreenshot,
     seedAnalysisEngines,
     test,
+    waitForFontsSettled,
     waitForTransitionsSettled,
     releaseHeld,
 } from "./fixtures";
@@ -985,6 +986,9 @@ const paragraphOffset = (transcript: Locator, start: string) =>
 
 /** Scrolls as the reader does until the paragraph that begins with `start` is near the top. */
 async function readFrom(transcript: Locator, start: string) {
+    // The figurine font loads with the first answer and wraps its lines anew. The transcript keeps
+    // the reader's line in place then, but only to a pixel.
+    await waitForFontsSettled(transcript.page());
     const offset = await paragraphOffset(transcript, start);
     await transcript.evaluate((viewport, by) => {
         viewport.scrollTop += by;
