@@ -343,11 +343,13 @@ keep_current="$(readlink -f "$ROOT/current")"
 keep_previous=""
 [ ! -L "$ROOT/previous" ] || keep_previous="$(readlink -f "$ROOT/previous" || true)"
 # A running app still reads its own release (each move sound is a file there), so that release stays
-# until an install after the app has closed. readlink also fails for other users' and exiting
-# processes, so only an empty list means that the scan itself failed.
-running_executables="$(readlink /proc/[0-9]*/exe 2> /dev/null || true)"
-if [ -z "$running_executables" ]; then
-  echo "could not list the running programs; superseded releases stay in $ROOT/releases until the next install" >&2
+# until an install after the app has closed. Every scan meets other users' processes, for which find
+# prints an empty line and ends with 1; a higher status or an empty list means that the scan failed.
+# Not readlink: the one of uutils coreutils (Ubuntu 26.04) stops at the first process it cannot read.
+scan_status=0
+running_executables="$(find /proc -maxdepth 2 -path '/proc/[0-9]*/exe' -printf '%l\n' 2> /dev/null)" || scan_status=$?
+if [ "$scan_status" -gt 1 ] || [ -z "$running_executables" ]; then
+  echo "could not list the running programs (find ended with $scan_status); superseded releases stay in $ROOT/releases until the next install" >&2
 else
   for candidate in "$ROOT/releases"/*; do
     [ -d "$candidate" ] && [ ! -L "$candidate" ] || continue
