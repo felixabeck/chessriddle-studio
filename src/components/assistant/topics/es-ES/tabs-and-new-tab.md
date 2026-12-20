@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Pestañas y la página Nueva pestaña
 summary: Abre, cambia, reordena, renombra, duplica y cierra pestañas, y empieza a trabajar desde la página Nueva pestaña.
-source: 678bcc166b309e19
+source: 48b9a8590f46d945
 ---
 
 La fila de navegación superior contiene el menú de la aplicación, un enlace fijado a [[page:library]] ({{label:SideBar.Library}}), las pestañas de página abiertas ([[page:accounts]], [[page:engines]], [[page:settings]]), tus pestañas de tablero y los botones {{label:Navigation.Feedback}} y {{label:Navigation.Assistant}}.

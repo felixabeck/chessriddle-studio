@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Укладкі і старонка новай укладкі
 summary: Адкрыццё, пераключэнне, змяненне парадку, перайменаванне, дубляванне і закрыццё ўкладак, а таксама пачатак працы са старонкі новай укладкі.
-source: 678bcc166b309e19
+source: 48b9a8590f46d945
 ---
 
 Верхні радок навігацыі змяшчае меню праграмы, замацаваную спасылку на [[page:library]] ({{label:SideBar.Library}}), адкрытыя ўкладкі старонак ([[page:accounts]], [[page:engines]], [[page:settings]]), укладкі дошак, а таксама кнопкі {{label:Navigation.Feedback}} і {{label:Navigation.Assistant}}.

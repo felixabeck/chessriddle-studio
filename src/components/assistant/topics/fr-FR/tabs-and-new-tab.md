@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Onglets et page Nouvel onglet
 summary: Ouvrez, changez, réorganisez, renommez, dupliquez et fermez des onglets, et démarrez vos tâches depuis la page Nouvel onglet.
-source: 678bcc166b309e19
+source: 48b9a8590f46d945
 ---
 
 La barre de navigation en haut regroupe le menu de l’application, un lien épinglé vers [[page:library]] ({{label:SideBar.Library}}), les onglets de page ouverts ([[page:accounts]], [[page:engines]], [[page:settings]]), vos onglets d’échiquier ainsi que les boutons {{label:Navigation.Feedback}} et {{label:Navigation.Assistant}}.

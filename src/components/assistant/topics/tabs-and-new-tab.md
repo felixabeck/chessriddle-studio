@@ -14,7 +14,7 @@ On [[page:new-tab]], the action buttons start a workflow in the current tab:
 - {{label:Home.Card.Puzzle.Title}}: open puzzle training.
 - {{label:Home.Card.Endgames.Title}}: practice theoretical endgames against Studio.
 - {{label:Coordinates.Title}}: Learn the names of the squares.
-- {{label:Home.Card.TrainOpenings.Title}}: practise the due moves of your repertoires for a set time. With {{label:Home.Prepare.Title}} there, you enter a name and train the lines that opponent is likely to play. Under {{label:Home.Prepare.Saved}} you go on with an earlier preparation.
+- {{label:Home.Card.TrainOpenings.Title}}: practice the due moves of your repertoires for a set time. With {{label:Home.Prepare.Title}} there, you enter a name and train the lines that opponent is likely to play. Under {{label:Home.Prepare.Saved}} you go on with an earlier preparation.
 - {{label:Home.Card.NewRepertoire.Title}}: create a new opening repertoire file.
 - {{label:Home.Card.ImportGame.Button}}: import a PGN file, pasted PGN, online game link, or FEN.
 

@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Separadores e página Novo separador
 summary: Abra, alterne, reordene, mude o nome, duplique e feche separadores, e comece tarefas na página Novo separador.
-source: 678bcc166b309e19
+source: 48b9a8590f46d945
 ---
 
 A barra de navegação no topo contém o menu da aplicação, uma ligação fixa para [[page:library]] ({{label:SideBar.Library}}), os separadores de página abertos ([[page:accounts]], [[page:engines]], [[page:settings]]), os seus separadores de tabuleiro e os botões {{label:Navigation.Feedback}} e {{label:Navigation.Assistant}}.

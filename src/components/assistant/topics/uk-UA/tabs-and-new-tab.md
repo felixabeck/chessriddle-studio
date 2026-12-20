@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Вкладки та сторінка нової вкладки
 summary: Відкриття, перемикання, зміна порядку, перейменування, дублювання та закриття вкладок, а також початок роботи зі сторінки нової вкладки.
-source: 678bcc166b309e19
+source: 48b9a8590f46d945
 ---
 
 Верхній рядок навігації містить меню програми, закріплене посилання на [[page:library]] ({{label:SideBar.Library}}), відкриті вкладки сторінок ([[page:accounts]], [[page:engines]], [[page:settings]]), вкладки дощок, а також кнопки {{label:Navigation.Feedback}} і {{label:Navigation.Assistant}}.

@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Tabs und die Seite Neuer Tab
 summary: Tabs öffnen, wechseln, neu anordnen, umbenennen, duplizieren und schließen sowie Aufgaben auf der Seite Neuer Tab starten.
-source: 678bcc166b309e19
+source: 48b9a8590f46d945
 ---
 
 Die Navigationsleiste am oberen Rand enthält das Anwendungsmenü, einen angehefteten Link zu [[page:library]] ({{label:SideBar.Library}}), alle geöffneten Seitentabs ([[page:accounts]], [[page:engines]], [[page:settings]]), deine Brett-Tabs sowie die Schaltflächen {{label:Navigation.Feedback}} und {{label:Navigation.Assistant}}.

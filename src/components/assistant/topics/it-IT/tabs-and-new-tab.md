@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: Schede e pagina Nuova scheda
 summary: Apri, cambia, riordina, rinomina, duplica e chiudi le schede e avvia le attività dalla pagina Nuova scheda.
-source: 678bcc166b309e19
+source: 48b9a8590f46d945
 ---
 
 La riga di navigazione in alto contiene il menu dell’applicazione, un collegamento fissato a [[page:library]] ({{label:SideBar.Library}}), le eventuali schede di pagina aperte ([[page:accounts]], [[page:engines]], [[page:settings]]), le tue schede scacchiera e i pulsanti {{label:Navigation.Feedback}} e {{label:Navigation.Assistant}}.

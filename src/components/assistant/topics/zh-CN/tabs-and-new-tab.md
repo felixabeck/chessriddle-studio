@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: 标签页与新建标签页页面
 summary: 打开、切换、排序、重命名、复制和关闭标签页，并从新建标签页页面开始工作。
-source: 678bcc166b309e19
+source: 48b9a8590f46d945
 ---
 
 顶部导航栏包含应用程序菜单、固定到 [[page:library]] ({{label:SideBar.Library}}) 的链接、已打开的页面标签（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、棋盘标签页，以及 {{label:Navigation.Feedback}} 和 {{label:Navigation.Assistant}} 按钮。

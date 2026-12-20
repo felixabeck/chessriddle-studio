@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: 分頁與新分頁頁面
 summary: 開啟、切換、重新排序、重新命名、複製與關閉分頁，並從新分頁頁面開始工作。
-source: 678bcc166b309e19
+source: 48b9a8590f46d945
 ---
 
 頂部導覽列包含應用程式選單、釘選至 [[page:library]] ({{label:SideBar.Library}}) 的連結、已開啟的頁面分頁（[[page:accounts]]、[[page:engines]]、[[page:settings]]）、棋盤分頁，以及 {{label:Navigation.Feedback}} 與 {{label:Navigation.Assistant}} 按鈕。

@@ -2,7 +2,7 @@
 id: tabs-and-new-tab
 title: 탭과 새 탭 페이지
 summary: 탭 열기, 전환, 순서 변경, 이름 바꾸기, 복제, 닫기 및 새 탭 페이지에서 작업 시작하기.
-source: 678bcc166b309e19
+source: 48b9a8590f46d945
 ---
 
 상단 탐색 줄에는 애플리케이션 메뉴, 고정된 [[page:library]] ({{label:SideBar.Library}}) 링크, 열려 있는 페이지 탭([[page:accounts]], [[page:engines]], [[page:settings]]), 보드 탭, 그리고 {{label:Navigation.Feedback}} 및 {{label:Navigation.Assistant}} 버튼이 있습니다.
