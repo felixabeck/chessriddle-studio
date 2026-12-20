@@ -8,6 +8,11 @@ import { installPatchedChessgroundHarness, SQUARE } from "@/tests/patchedChessgr
 const flushFrames = installPatchedChessgroundHarness();
 
 const DURATION = BOARD_ANIMATION_DURATION_MS.normal;
+/**
+ * Just after a movement's end. At exactly `DURATION` after a start with decimals, as the clock
+ * gives it, rounding can leave the movement a hair short of its end.
+ */
+const PAST_END = DURATION + 1;
 /** One frame at 60 Hz. */
 const FRAME = 1000 / 60;
 /** What the first frame may count of the wait since the position was set. */
@@ -60,7 +65,7 @@ test("a late first frame shows movement but skips no more than one frame of it",
     flushFrames(start + DURATION - 1);
     expect(animating()).toBe(true);
 
-    flushFrames(start + DURATION);
+    flushFrames(start + PAST_END);
     expect(row()).toBeCloseTo(4);
     expect(animating()).toBe(false);
     api.destroy();
@@ -89,7 +94,7 @@ test("a frame timed before the position was set starts the movement at its origi
 
     flushFrames(early + DURATION - 1);
     expect(animating()).toBe(true);
-    flushFrames(early + DURATION);
+    flushFrames(early + PAST_END);
     expect(row()).toBeCloseTo(4);
     expect(animating()).toBe(false);
     api.destroy();
@@ -128,7 +133,7 @@ test("a move set during a running animation gets its own duration", () => {
     flushFrames(second - HEAD_START + DURATION / 2);
     expect(row()).toBeCloseTo(4.5);
 
-    flushFrames(second - HEAD_START + DURATION);
+    flushFrames(second - HEAD_START + PAST_END);
     expect(row()).toBeCloseTo(4);
     expect(animating()).toBe(false);
     api.destroy();
@@ -145,7 +150,7 @@ test("two moves set before the first frame share one frame loop and start at the
     const first = lateFrameTime();
     flushFrames(first);
     expect(row()).toBeCloseTo(5 - covered(HEAD_START), 4);
-    flushFrames(first - HEAD_START + DURATION);
+    flushFrames(first - HEAD_START + PAST_END);
     expect(row()).toBeCloseTo(4);
     expect(animating()).toBe(false);
     api.destroy();
